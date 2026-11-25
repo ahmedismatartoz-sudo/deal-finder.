@@ -3567,6 +3567,7 @@ def admin_sms_interessati(request: Request):
 
 from .vetrina import api_vetrina, foto_vetrina
 from . import admin_sito as _admin_sito  # noqa: E402
+from . import gestionale as _gestionale  # noqa: E402
 
 routes = [
     Route("/api/vetrina/supercar", api_vetrina_supercar),     # prima di /api/vetrina/{slug}
@@ -3617,6 +3618,7 @@ routes = [
     Route("/mi/{token}/stop", sms_mi_stop, methods=["GET", "POST"]),
     Route("/mi/{token}/si", sms_mi_si, methods=["POST"]),
     Route("/mi/{token}", sms_mi_interessa),
+    *_gestionale.ROTTE,                   # 26/11: gestionale dei commercianti (stock, feed Google, mini-sito /salone/<slug>)
     *_admin_sito.ROTTE,                   # 12/11: pannello → Sito (ribassi, in cima, auto tolte) senza deploy
     Route("/api/activity", my_activity),
     Route("/api/notifications", notifications),
