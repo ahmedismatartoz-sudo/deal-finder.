@@ -180,6 +180,14 @@ def carrozzeria(v) -> str | None:
     return None
 
 
+def carrozzeria_scheda(v) -> str | None:
+    """28/11 (revisione): la scheda del gestionale e i portali (gestionale_canali.CARROZZERIE) scrivono "station wagon"
+    e "pick-up", l'inserimento "station_wagon" e "pickup": salvata così, la scheda non la mostrava e l'estensione non
+    la compilava."""
+    k = carrozzeria(v)
+    return {"station_wagon": "station wagon", "pickup": "pick-up"}.get(k, k) if k else None
+
+
 # ------------------------------------------------------------------ targa nei testi
 _RE_TARGA_TESTO = re.compile(r"\b[A-Z]{2}\s?-?\d{3}\s?-?[A-Z]{2}\b", re.I)
 
@@ -1441,7 +1449,7 @@ async def salva(request: Request):
             lingue = {k: {"titolo": togli_targa(t[k].get("titolo"), targa)[:150],
                           "descrizione": togli_targa(t[k].get("descrizione"), targa)[:5000]}
                       for k in ("de", "en") if isinstance(t.get(k), dict) and t[k].get("descrizione")}
-            extra = {"carrozzeria": v.get("carrozzeria"), "porte": v.get("porte"), "posti": v.get("posti"),
+            extra = {"carrozzeria": carrozzeria_scheda(v.get("carrozzeria")), "porte": v.get("porte"), "posti": v.get("posti"),
                      "cilindrata_cc": v.get("cilindrata_cc"), "euro": v.get("euro"),
                      "prima_immatricolazione": v.get("prima_immatricolazione"),
                      "provenienza": json.dumps({k: c["da"] for k, c in campi.items() if c}, ensure_ascii=False),

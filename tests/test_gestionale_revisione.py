@@ -114,3 +114,9 @@ def test_controllo_annunci_con_tempo_massimo():
     assert conti["controllati"] == 0 and not visti            # tempo finito: il resto al giro dopo
     conti = GC.giro_canali(_Conn(righe=righe), controlla=lambda r: visti.append(r["id"]) or "attivo")
     assert conti["controllati"] == 5 and visti == [0, 1, 2, 3, 4]
+
+
+def test_carrozzeria_dell_inserimento_come_quella_della_scheda():
+    for k in GI.CARROZZERIE:
+        assert GI.carrozzeria_scheda(k) in GC.CARROZZERIE, k
+    assert GI.carrozzeria_scheda("Station Wagon") == "station wagon" and GI.carrozzeria_scheda(None) is None
