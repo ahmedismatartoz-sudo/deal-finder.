@@ -54,6 +54,7 @@ async function carica(silenzioso) {
     G.imp = G.dati.importazione;
   } catch (e) { G.err = e.message; }
   if (!silenzioso || !$dlg.open) render();
+  if (G.dati && location.hash === "#aggiungi" && document.getElementById("gs-ins").hidden) apriAggiungi();
   if (G.dati && !G.prezzi && G.dati.auto.some(a => a.stato !== "venduta" && a.mercato_vecchio)) aggiornaPrezzi();
   if (G.imp && G.imp.stato === "in_corso") setTimeout(seguiImport, 4000);
 }
@@ -274,11 +275,18 @@ async function caricaFoto(id, files) {
   }
 }
 
+/* "Aggiungi auto": inserimento automatico (gestionale_inserimento.js); se non c'è, la scheda a mano */
+function apriAggiungi() {
+  if (!window.SkovoIns) { apriScheda(null); return; }
+  SkovoIns.apri({api, toast, aMano: () => apriScheda(null), fine: fatto => { if (fatto) { G.filtro = "attive"; G.tab = "stock"; } carica(); }});
+}
+
 /* ---------- azioni ---------- */
 const AZIONI = {
   tab(el) { G.tab = el.dataset.v; render(); window.scrollTo(0, 0); },
   filtro(el) { G.filtro = el.dataset.v; render(); },
-  nuova() { apriScheda(null); },
+  nuova() { apriAggiungi(); },
+  "nuova-mano"() { apriScheda(null); },
   modifica(el) { apriScheda(auto(el.dataset.id)); },
   annuncio(el) { apriAnnuncio(auto(el.dataset.id)); },
   chiudi() { $dlg.close(); render(); },

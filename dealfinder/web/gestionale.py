@@ -45,7 +45,7 @@ from .auth import _secret
 log = logging.getLogger("gestionale")
 
 MAX_AUTO = 300                 # auto per commerciante
-MAX_FOTO = 12                  # foto per auto
+MAX_FOTO = 20                  # foto per auto (28/11: 20, come l'inserimento automatico)
 FOTO_LATO = 1280               # lato lungo delle foto caricate (le foto del sito degli affari sono a 960)
 FOTO_BYTE_MAX = 9_000_000      # una foto per richiesta; il sito accetta richieste fino a 12 MB
 PREZZO_ORE = 24                # il prezzo di mercato salvato si rifà dopo queste ore
@@ -826,7 +826,8 @@ def pagina(request: Request):
     """GET /gestionale: la pagina dell'area (i dati arrivano dalle API con il token del sito)."""
     cartella = _app().SITE
     files = [cartella / "gestionale.html", cartella / "gestionale.js", cartella / "gestionale.css", cartella / "app.css",
-             cartella / "gestionale_canali.js", cartella / "gestionale_canali.css"]          # aggancio canali
+             cartella / "gestionale_canali.js", cartella / "gestionale_canali.css",          # aggancio canali
+             cartella / "gestionale_inserimento.js", cartella / "gestionale_inserimento.css"]
     chiave = tuple(f.stat().st_mtime_ns for f in files)
     if _pagina_cache.get("chiave") != chiave:
         ver = hashlib.sha256(b"".join(f.read_bytes() for f in files[1:])).hexdigest()[:10]
@@ -857,3 +858,6 @@ ROTTE = [
     Route("/salone/{slug}", sito_salone),
     Route("/salone/{slug}/auto/{id:int}", sito_auto),
 ]
+
+# 28/11: inserimento automatico (foto, targa, versione, prezzo consigliato): aggiunge le sue rotte a ROTTE
+from . import gestionale_inserimento as _inserimento  # noqa: E402,F401
