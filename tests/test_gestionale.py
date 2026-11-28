@@ -376,8 +376,8 @@ def _db():
         if db is not None:
             db.execute("CREATE TABLE dealers (id BIGSERIAL PRIMARY KEY, name TEXT NOT NULL, email TEXT)")
             db.execute("INSERT INTO dealers (name, email) VALUES ('Rossi', 'rossi@example.it'), ('Bianchi', 'b@example.it')")
-            pg_vero.migra(db, "065_gestionale.sql")
-            pg_vero.migra(db, "065_gestionale.sql")              # idempotente: due volte senza errori
+            pg_vero.migra(db, "066_gestionale.sql")
+            pg_vero.migra(db, "066_gestionale.sql")              # idempotente: due volte senza errori
         _PG["db"] = db
     return _PG["db"]
 
@@ -754,5 +754,5 @@ def test_nessun_accesso_ai_portali_con_le_credenziali_dei_commercianti():
             assert vietato not in senza_commenti, (modulo.__name__, vietato)
         if modulo is not GI:           # lì "password" compare solo per RIFIUTARE i link con credenziali dentro
             assert "password" not in senza_commenti and "login" not in senza_commenti, modulo.__name__
-    tabella = open(__file__.replace("tests/test_gestionale.py", "db/migrations/065_gestionale.sql")).read().lower()
+    tabella = open(__file__.replace("tests/test_gestionale.py", "db/migrations/066_gestionale.sql")).read().lower()
     assert "password" not in tabella and "credenzial" not in tabella
