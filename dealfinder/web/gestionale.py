@@ -13,6 +13,8 @@ tocca solo le sue auto.
    foto in zip; stock in CSV e XML.
 5. Feed Google vehicle ads: /feed/google/<slug>.xml, pubblico. È l'UNICA pubblicazione automatica.
 6. Mini-sito /salone/<slug>: noindex salvo scelta del commerciante.
+7. Canali e vendita (28/11): gestionale_canali.py (estensione Chrome che compila i moduli dei portali, "togli
+   ovunque"); qui solo gli agganci, segnati "aggancio canali".
 
 MAI qui: pubblicazione sui portali con account o password dei commercianti, accessi automatici ai loro pannelli,
 qualunque cosa che finga di essere una persona. La pubblicazione sui portali arriverà solo dopo la loro approvazione,
@@ -64,6 +66,14 @@ COLONNE = ("id, dealer_id, stato, marca, modello, versione, anno, km, carburante
            "(CASE WHEN stato = 'venduta' THEN COALESCE(venduta_il::date, CURRENT_DATE) ELSE CURRENT_DATE END "
            "- in_stock_dal) AS giorni, "
            "(mercato_at IS NULL OR mercato_at < now() - make_interval(hours => %s)) AS mercato_vecchio")
+# aggancio canali (migrazione 067)
+COLONNE += (", mese, carrozzeria, porte, posti, testi_esteri, sparita_il, togli_da, togli_ovunque_dal, "
+            "(EXTRACT(EPOCH FROM now() - togli_ovunque_dal) / 60)::int AS togli_min_fa")
+
+
+def _gc():
+    from . import gestionale_canali as GC        # import qui: gestionale_canali importa questo modulo
+    return GC
 
 
 def _app():
@@ -250,10 +260,11 @@ def pulisci(data: dict, parziale: bool = False) -> dict:
         if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", g) or g > time.strftime("%Y-%m-%d", time.gmtime(time.time() + 86400)):
             _err(400, "Data di ingresso in stock non valida")
         out["in_stock_dal"] = g
+    out.update(_gc().pulisci_extra(data, c))          # aggancio canali
     return out
 
 
-def _auto_json(r: dict, foto: list, proposta=None, salone: dict | None = None) -> dict:
+def _auto_json(r: dict, foto: list, proposta=None, salone: dict | None = None, canali: dict | None = None) -> dict:
     a = {k: r.get(k) for k in ("id", "stato", "marca", "modello", "versione", "anno", "km", "carburante", "cambio",
                                "potenza_kw", "prezzo", "colore", "descrizione", "targa", "telaio", "titolo_annuncio",
                                "testo_annuncio", "testo_da", "origine", "origine_url", "giorni")}
@@ -273,6 +284,7 @@ def _auto_json(r: dict, foto: list, proposta=None, salone: dict | None = None) -
     a["proposta"] = str(proposta)[:10] if proposta else None
     a["titolo"] = U.titolo(r)
     a["google_manca"] = (U.mancanti_google({**r, "foto": foto}, salone or {}) if r.get("stato") == "in_vendita" else [])
+    a.update(_gc().json_auto(r, foto, salone, canali))          # aggancio canali
     return a
 
 
@@ -293,6 +305,7 @@ def _salone_json(s: dict | None) -> dict | None:
                                  "codice_negozio", "sito_attivo", "indicizzabile")}
     out["link_sito"] = f"{base}/salone/{s['slug']}"
     out["link_feed"] = f"{base}/feed/google/{s['slug']}.xml"
+    out.update(_gc().salone_json_extra(s))                        # aggancio canali
     return out
 
 
@@ -340,8 +353,10 @@ def stato(request: Request):
         foto = _foto_di(conn, u["id"])
         prop = _proposte(conn, u["id"])
         imp = _ultimo_import(conn, u["id"])
-    auto = [_auto_json(r, foto.get(r["id"], []), prop.get(r["id"]), sal) for r in righe]
+        can = _gc().canali_di(conn, u["id"])                      # aggancio canali
+    auto = [_auto_json(r, foto.get(r["id"], []), prop.get(r["id"]), sal, can.get(r["id"])) for r in righe]
     return _app().jsonify({
+        **_gc().stato_extra(u["id"], sal, auto),                  # aggancio canali
         "salone": _salone_json(sal), "auto": auto, "importazione": imp,
         "limiti": {"auto": MAX_AUTO, "foto": MAX_FOTO, "ferma_giorni": list(U.FERMA_GIORNI)},
         "conteggi": {"in_vendita": sum(1 for a in auto if a["stato"] == "in_vendita"),
@@ -393,7 +408,8 @@ async def auto_modifica(request: Request):
         foto = _foto_di(conn, u["id"], aid).get(aid, [])
         prop = _proposte(conn, u["id"]).get(aid)
         sal = _salone(conn, u["id"])
-    return _app().jsonify({"auto": _auto_json(riga, foto, prop, sal)})
+        can = _gc().canali_di(conn, u["id"], aid).get(aid)        # aggancio canali
+    return _app().jsonify({"auto": _auto_json(riga, foto, prop, sal, can)})
 
 
 async def auto_venduta(request: Request):
@@ -668,7 +684,8 @@ async def salone_salva(request: Request):
     v = {"slug": slug, "nome": nome, "indirizzo": _testo(data.get("indirizzo"), 120),
          "comune": _testo(data.get("comune"), 60), "provincia": prov, "telefono": tel,
          "descrizione": _testo(data.get("descrizione"), 1200), "codice_negozio": _testo(data.get("codice_negozio"), 64),
-         "sito_attivo": bool(data.get("sito_attivo", True)), "indicizzabile": bool(data.get("indicizzabile", False))}
+         "sito_attivo": bool(data.get("sito_attivo", True)), "indicizzabile": bool(data.get("indicizzabile", False)),
+         **_gc().salone_extra(data)}                              # aggancio canali
     with _app().connect() as conn:
         if conn.execute("SELECT 1 FROM gestionale_saloni WHERE slug=%s AND dealer_id<>%s", (slug, u["id"])).fetchone():
             _err(409, "Questo indirizzo è già di un altro salone: scegline un altro")
@@ -808,7 +825,8 @@ _pagina_cache: dict = {}
 def pagina(request: Request):
     """GET /gestionale: la pagina dell'area (i dati arrivano dalle API con il token del sito)."""
     cartella = _app().SITE
-    files = [cartella / "gestionale.html", cartella / "gestionale.js", cartella / "gestionale.css", cartella / "app.css"]
+    files = [cartella / "gestionale.html", cartella / "gestionale.js", cartella / "gestionale.css", cartella / "app.css",
+             cartella / "gestionale_canali.js", cartella / "gestionale_canali.css"]          # aggancio canali
     chiave = tuple(f.stat().st_mtime_ns for f in files)
     if _pagina_cache.get("chiave") != chiave:
         ver = hashlib.sha256(b"".join(f.read_bytes() for f in files[1:])).hexdigest()[:10]

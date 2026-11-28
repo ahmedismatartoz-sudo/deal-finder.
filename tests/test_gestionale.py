@@ -378,6 +378,7 @@ def _db():
             db.execute("INSERT INTO dealers (name, email) VALUES ('Rossi', 'rossi@example.it'), ('Bianchi', 'b@example.it')")
             pg_vero.migra(db, "066_gestionale.sql")
             pg_vero.migra(db, "066_gestionale.sql")              # idempotente: due volte senza errori
+            pg_vero.migra(db, "067_gestionale_canali.sql")       # 28/11: canali (gestionale_canali.py)
         _PG["db"] = db
     return _PG["db"]
 

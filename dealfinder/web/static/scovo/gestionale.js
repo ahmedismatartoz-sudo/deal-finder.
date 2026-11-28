@@ -114,7 +114,7 @@ function riga(a) {
        <button class="gs-btn small danger" data-act="elimina" data-id="${a.id}">Elimina</button>`;
   return `<li class="gs-car${a.stato === "venduta" ? " sold" : ""}">${foto}
     <div><h2>${esc(a.titolo)}</h2><p class="gs-meta">${esc(meta(a)) || "Dati da completare"}</p>
-      <div class="gs-tags">${tag.join("")}</div><div class="gs-acts">${azioni}</div></div>
+      <div class="gs-tags">${tag.join("")}</div><div class="gs-acts">${azioni}</div>${window.GSC ? GSC.riga(a) : ""}</div>
     <div class="gs-price"><b>${a.prezzo ? eur(a.prezzo) : "Senza prezzo"}</b>${consiglio(a)}${ferma}</div></li>`;
 }
 function vistaStock() {
@@ -162,6 +162,7 @@ function vistaSalone() {
       ${campo("Indirizzo della pagina", "slug", s.slug, {nota: "skovo…/salone/questo-nome", attr: 'maxlength="50" autocapitalize="none" spellcheck="false"'})}
       ${campo("Via e numero", "indirizzo", s.indirizzo, {attr: 'maxlength="120" autocomplete="street-address"'})}
       ${campo("Comune", "comune", s.comune, {attr: 'maxlength="60"'})}
+      ${window.GSC ? GSC.campiSalone(s) : ""}
       ${campo("Provincia (sigla)", "provincia", s.provincia, {nota: "serve anche per i confronti di prezzo", attr: 'maxlength="2" autocapitalize="characters"'})}
       ${campo("Telefono per i clienti", "telefono", s.telefono, {attr: 'type="tel" maxlength="25" autocomplete="tel"'})}
       ${campo("Codice negozio Google", "codice_negozio", s.codice_negozio, {nota: "dal Profilo dell'attività, per il feed", attr: 'maxlength="64" spellcheck="false"'})}
@@ -192,8 +193,8 @@ function render() {
     return;
   }
   if (!G.dati) { $gs.innerHTML = `<p class="gs-wait">${G.err ? esc(G.err) : "Carico il tuo stock…"}</p>`; return; }
-  const tabs = [["stock", "Stock"], ["pubblica", "Esporta e pubblica"], ["salone", "Salone"], ["importa", "Importa"]];
-  const corpo = G.tab === "pubblica" ? vistaPubblica() : G.tab === "salone" ? vistaSalone() : G.tab === "importa" ? vistaImporta() : vistaStock();
+  const tabs = [["stock", "Stock"], ["canali", "Canali"], ["pubblica", "Esporta e pubblica"], ["salone", "Salone"], ["importa", "Importa"]];
+  const corpo = G.tab === "canali" && window.GSC ? GSC.vista() : G.tab === "pubblica" ? vistaPubblica() : G.tab === "salone" ? vistaSalone() : G.tab === "importa" ? vistaImporta() : vistaStock();
   $gs.innerHTML = `<header class="gs-top"><div><h1>${esc((G.dati.salone && G.dati.salone.nome) || "Il tuo stock")}</h1><p>Gestionale Skovo</p></div>
       <nav><a href="/">Torna agli affari</a></nav></header>
     <div class="gs-tabs" role="tablist">${tabs.map(([k, t]) => `<button role="tab" data-act="tab" data-v="${k}" aria-selected="${G.tab === k}">${t}</button>`).join("")}</div>
@@ -226,6 +227,7 @@ function apriScheda(a) {
       ${campo("In stock dal", "in_stock_dal", a.in_stock_dal, {attr: 'type="date"'})}
       ${campo("Targa", "targa", a.targa, {nota: "facoltativa, mai mostrata in pubblico", attr: 'maxlength="9" autocapitalize="characters" spellcheck="false"'})}
       ${campo("Telaio (VIN)", "telaio", a.telaio, {nota: "facoltativo, solo per il feed Google", attr: 'maxlength="17" autocapitalize="characters" spellcheck="false"'})}
+      ${window.GSC ? GSC.campiScheda(a, sel) : ""}
       <label class="gs-f wide">Dotazioni <small>una per riga</small><textarea id="dotazioni" name="dotazioni">${esc((a.dotazioni || []).join("\n"))}</textarea></label>
       <label class="gs-f wide">Note e descrizione<textarea id="descrizione" name="descrizione" maxlength="5000">${esc(a.descrizione || "")}</textarea></label>
       <div class="gs-f wide">Foto <small>${a.id ? `al massimo ${G.dati.limiti.foto}; la prima è la copertina` : "salva la scheda, poi aggiungi le foto"}</small>
@@ -354,6 +356,7 @@ document.addEventListener("submit", async e => {
       errore("e-auto", "");
       const v = valori(f, ["marca", "modello", "versione", "anno", "km", "carburante", "cambio", "potenza_kw", "prezzo", "colore", "in_stock_dal", "targa", "telaio", "descrizione"]);
       v.dotazioni = f.querySelector("#dotazioni").value.split("\n").map(x => x.trim()).filter(Boolean);
+      if (window.GSC) Object.assign(v, GSC.valoriScheda(f));
       const id = f.dataset.id;
       const r = await api(id ? `/api/gestionale/auto/${id}` : "/api/gestionale/auto", {method: id ? "PUT" : "POST", body: v});
       sostituisci(r.auto);
@@ -364,7 +367,7 @@ document.addEventListener("submit", async e => {
       sostituisci(r.auto); $dlg.close(); toast("Testo salvato"); render();
     } else if (f.id === "f-salone") {
       errore("e-salone", "");
-      const r = await api("/api/gestionale/salone", {method: "PUT", body: valori(f, ["nome", "slug", "indirizzo", "comune", "provincia", "telefono", "codice_negozio", "descrizione", "sito_attivo", "indicizzabile"])});
+      const r = await api("/api/gestionale/salone", {method: "PUT", body: {...valori(f, ["nome", "slug", "indirizzo", "comune", "provincia", "telefono", "codice_negozio", "descrizione", "sito_attivo", "indicizzabile"]), ...(window.GSC ? GSC.valoriSalone(f) : {})}});
       G.dati.salone = r.salone; toast("Salone salvato"); carica();
     } else if (f.id === "f-import") {
       errore("e-import", "");

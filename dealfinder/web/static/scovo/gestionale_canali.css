@@ -1,0 +1,36 @@
+/* Canali del gestionale (28/11): pulsante Pubblica, finestra dei 7 canali, pagina Canali, vendita. Colori di app.css. */
+.gsc-riga{margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
+.gsc-acts{margin-top:0;align-items:center}
+.gsc-avv{margin:8px 0 0;padding:8px 12px;border-radius:12px;background:var(--fill);font:var(--t-sub);display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.gsc-avv.warn{background:color-mix(in srgb,var(--warn) 14%,transparent)}
+.gsc-avv.bad{background:color-mix(in srgb,var(--bad) 12%,transparent)}
+.gsc-avv a{color:var(--link);font-weight:600}
+.gsc-lista{list-style:none;margin:14px 0 0;padding:0;display:flex;flex-direction:column}
+.gsc-c{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 12px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
+.gsc-c label{display:flex;gap:12px;align-items:flex-start;cursor:pointer}
+.gsc-c input{width:22px;height:22px;margin:1px 0 0;accent-color:var(--cta)}
+.gsc-c b{display:block}
+.gsc-c small{display:block;color:var(--muted);font:var(--t-foot)}
+.gsc-c small.gsc-manca{color:var(--bad)}
+.gsc-auto{width:22px;text-align:center;color:var(--good);font-weight:700}
+.gsc-az{grid-column:1/-1;display:flex;gap:8px;flex-wrap:wrap;padding-left:34px}
+.gsc-az:empty{display:none}
+.gsc-ext{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:10px 0 14px}
+.gsc-tab{width:100%;border-collapse:collapse}
+.gsc-tab th,.gsc-tab td{text-align:left;padding:10px 8px;border-top:1px solid var(--line);vertical-align:top}
+.gsc-tab thead th{border-top:0;color:var(--muted);font:var(--t-foot)}
+.gsc-tab small{display:block;color:var(--muted);font:var(--t-foot)}
+.gsc-passi{list-style:none;margin:12px 0 0;padding:0;display:flex;flex-direction:column;gap:12px}
+.gsc-passi li{display:grid;grid-template-columns:96px minmax(0,1fr);gap:12px;align-items:center}
+.gsc-passi p{margin:2px 0 0}
+.gsc-fig{margin:0;height:64px;border-radius:12px;background:var(--fill);position:relative;overflow:hidden}
+.gsc-fig span{position:absolute;left:8px;top:6px;font:700 18px/1 var(--round);color:var(--cta)}
+/* disegni dei passi della guida (CSS, niente immagini esterne) */
+.gsc-fig::after{content:"";position:absolute;right:10px;bottom:10px;border-radius:6px}
+.gsc-scarica::after{width:28px;height:34px;background:var(--card);box-shadow:inset 0 -10px 0 var(--cta)}
+.gsc-indirizzo::after{left:30px;height:16px;background:var(--card);box-shadow:var(--sh-1)}
+.gsc-interruttore::after{width:38px;height:20px;border-radius:10px;background:var(--cta);box-shadow:inset -18px 0 0 var(--card)}
+.gsc-carica::after{width:52px;height:20px;background:var(--card);box-shadow:inset 0 0 0 2px var(--cta)}
+.gsc-fatto::after{width:24px;height:12px;border:solid var(--good);border-width:0 0 4px 4px;border-radius:0;transform:rotate(-45deg);right:20px;bottom:24px}
+@media (max-width:640px){.gsc-c{grid-template-columns:minmax(0,1fr)}.gsc-az{padding-left:0}.gsc-passi li{grid-template-columns:72px minmax(0,1fr)}}
+.gs-tag.bad{background:var(--bad-soft);color:var(--bad)}

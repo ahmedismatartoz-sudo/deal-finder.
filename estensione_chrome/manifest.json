@@ -1,0 +1,30 @@
+{
+  "manifest_version": 3,
+  "name": "Skovo - compila annunci",
+  "short_name": "Skovo annunci",
+  "version": "1.0.0",
+  "description": "Compila nel tuo browser i moduli di inserimento dei portali con i dati del gestionale Skovo. Il clic su Pubblica lo fai sempre tu.",
+  "icons": {"16": "icone/16.png", "48": "icone/48.png", "128": "icone/128.png"},
+  "action": {"default_popup": "popup.html", "default_title": "Skovo - compila annunci",
+             "default_icon": {"16": "icone/16.png", "48": "icone/48.png", "128": "icone/128.png"}},
+  "background": {"service_worker": "background.js"},
+  "options_page": "opzioni.html",
+  "permissions": ["storage", "scripting", "alarms", "notifications"],
+  "host_permissions": [
+    "https://scovo.onrender.com/*", "https://skovo.app/*", "https://*.skovo.app/*", "https://scovo.it/*", "https://*.scovo.it/*",
+    "https://*.subito.it/*", "https://*.autoscout24.it/*", "https://*.autoscout24.com/*",
+    "https://www.facebook.com/marketplace/*",
+    "https://*.automobile.it/*", "https://*.autosupermarket.it/*", "https://*.mobile.de/*",
+    "http://localhost/*", "http://127.0.0.1/*"
+  ],
+  "content_scripts": [
+    {"matches": ["https://scovo.onrender.com/*", "https://skovo.app/*", "https://*.skovo.app/*", "https://scovo.it/*", "https://*.scovo.it/*", "http://localhost/*"],
+     "js": ["ponte.js"], "run_at": "document_start"},
+    {"matches": ["https://*.subito.it/*", "https://*.autoscout24.it/*", "https://*.autoscout24.com/*",
+                 "https://www.facebook.com/marketplace/*", "https://*.automobile.it/*", "https://*.autosupermarket.it/*", "https://*.mobile.de/*", "http://127.0.0.1/finto/*"],
+     "js": ["config.js", "lib/accesso.js"], "run_at": "document_idle"}
+  ],
+  "externally_connectable": {
+    "matches": ["https://scovo.onrender.com/*", "https://skovo.app/*", "https://*.skovo.app/*", "https://scovo.it/*", "https://*.scovo.it/*", "http://localhost/*"]
+  }
+}

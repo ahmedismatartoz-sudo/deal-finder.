@@ -3568,6 +3568,7 @@ def admin_sms_interessati(request: Request):
 from .vetrina import api_vetrina, foto_vetrina
 from . import admin_sito as _admin_sito  # noqa: E402
 from . import gestionale as _gestionale  # noqa: E402
+from . import gestionale_canali as _gestionale_canali  # noqa: E402
 
 routes = [
     Route("/api/vetrina/supercar", api_vetrina_supercar),     # prima di /api/vetrina/{slug}
@@ -3618,6 +3619,7 @@ routes = [
     Route("/mi/{token}/stop", sms_mi_stop, methods=["GET", "POST"]),
     Route("/mi/{token}/si", sms_mi_si, methods=["POST"]),
     Route("/mi/{token}", sms_mi_interessa),
+    *_gestionale_canali.ROTTE,            # 28/11: canali (estensione Chrome dei portali) e "togli ovunque"
     *_gestionale.ROTTE,                   # 26/11: gestionale dei commercianti (stock, feed Google, mini-sito /salone/<slug>)
     *_admin_sito.ROTTE,                   # 12/11: pannello → Sito (ribassi, in cima, auto tolte) senza deploy
     Route("/api/activity", my_activity),
@@ -3916,6 +3918,10 @@ def _tempo_reale():
                             lg.warning("MISURA_STIME ultimi %s giorni: %s", os.environ.get("MISURA_GIORNI", "3"), tr.riepilogo_misure(conn))
             except Exception as e:
                 lg.warning("TR verifica non riuscita: %s", str(e)[:300])
+            try:                    # 28/11: annunci del gestionale ancora online? (al massimo ogni 30 minuti)
+                _gestionale_canali.giro_canali_se_tocca()
+            except Exception as e:
+                lg.warning("GESTIONALE controllo annunci non riuscito: %s", str(e)[:300])
             time.sleep(max(30, float(os.environ.get("TR_VERIFICA_MIN", "10")) * 60 - (time.time() - t0)))
 
     def nuovi():
