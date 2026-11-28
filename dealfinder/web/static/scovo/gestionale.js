@@ -55,6 +55,7 @@ async function carica(silenzioso) {
   } catch (e) { G.err = e.message; }
   if (!silenzioso || !$dlg.open) render();
   if (G.dati && location.hash === "#aggiungi" && document.getElementById("gs-ins").hidden) apriAggiungi();
+  if (G.dati) vaiAllAuto();
   if (G.dati && !G.prezzi && G.dati.auto.some(a => a.stato !== "venduta" && a.mercato_vecchio)) aggiornaPrezzi();
   if (G.imp && G.imp.stato === "in_corso") setTimeout(seguiImport, 4000);
 }
@@ -81,6 +82,28 @@ async function seguiImport() {
   } catch (e) { /* si riprova al prossimo caricamento */ }
 }
 
+/* 29/11 "L'ho comprata" dal sito: /gestionale#auto=<id> apre lo stock su quell'auto (evidenziata) */
+function vaiAllAuto() {
+  const m = /^#auto=(\d+)$/.exec(location.hash || "");
+  if (!m) return;
+  const a = auto(m[1]);
+  history.replaceState(null, "", location.pathname);
+  if (!a) return;
+  G.tab = "stock"; G.filtro = a.stato === "bozza" ? "bozze" : a.stato === "venduta" ? "vendute" : "attive"; G.evid = a.id;
+  render();
+  const el = document.getElementById("gs-auto-" + a.id);
+  if (el) { el.scrollIntoView({block: "center"}); el.focus({preventScroll: true}); }
+  if (a.stato === "bozza" && a.da_sito) toast("Auto nel tuo stock: controlla i dati e pubblica");
+}
+/* margine reale: comprata a X, rivendita consigliata Y, guadagno stimato Y − X (solo per te) */
+function margine(a) {
+  const m = a.margine;
+  if (!m || a.stato === "venduta") return "";
+  const riv = m.rivendita ? `<span>Rivendita consigliata <b>${eur(m.rivendita)}</b></span>` : `<span>Rivendita: pochi confronti, nessun numero</span>`;
+  const g = m.guadagno != null ? `<span class="gs-mg-g ${m.guadagno >= 0 ? "pos" : "neg"}">Guadagno stimato <b>${m.guadagno >= 0 ? "" : "−"}${eur(Math.abs(m.guadagno))}</b></span>` : "";
+  return `<div class="gs-mg" title="Solo per te: non va nel mini-sito, nel feed né sui portali"><span>Comprata a <b>${eur(m.comprata_a)}</b></span>${riv}${g}</div>`;
+}
+
 /* ---------- viste ---------- */
 function meta(a) {
   return [a.anno, a.km != null ? num(a.km) + " km" : null, (CARB.find(c => c[0] === a.carburante) || [])[1], a.cambio,
@@ -98,7 +121,7 @@ function consiglio(a) {
 function riga(a) {
   const foto = a.foto[0] ? `<img class="gs-ph" src="${esc(a.foto[0].url)}" alt="" loading="lazy" decoding="async">` : `<span class="gs-ph">Senza foto</span>`;
   const tag = [];
-  if (a.stato === "bozza") tag.push(`<span class="gs-tag draft">Importata: da controllare</span>`);
+  if (a.stato === "bozza") tag.push(`<span class="gs-tag draft">${a.da_sito ? "Comprata su Skovo: da controllare" : "Importata: da controllare"}</span>`);
   if (a.stato === "venduta") tag.push(`<span class="gs-tag good">Venduta${a.venduta_il ? " il " + esc(a.venduta_il.split("-").reverse().join("/")) : ""}</span>`);
   if (a.stato !== "venduta") tag.push(`<span class="gs-tag${a.avviso ? " warn" : ""}">${a.giorni} giorni in stock</span>`);
   if (a.testo_annuncio) tag.push(`<span class="gs-tag">Annuncio pronto</span>`);
@@ -110,12 +133,13 @@ function riga(a) {
   const azioni = a.stato === "venduta"
     ? `<button class="gs-btn small" data-act="rimetti" data-id="${a.id}">Rimetti in vendita</button><button class="gs-btn small danger" data-act="elimina" data-id="${a.id}">Elimina</button>`
     : `<button class="gs-btn small" data-act="modifica" data-id="${a.id}">Modifica</button>
-       ${a.stato === "bozza" ? `<button class="gs-btn small main" data-act="conferma" data-id="${a.id}">Conferma e metti in vendita</button>`
+       ${a.stato === "bozza" && a.da_sito ? `<button class="gs-btn small main" data-act="controlla" data-id="${a.id}">Controlla e pubblica</button>`
+         : a.stato === "bozza" ? `<button class="gs-btn small main" data-act="conferma" data-id="${a.id}">Conferma e metti in vendita</button>`
                              : `<button class="gs-btn small" data-act="annuncio" data-id="${a.id}">Annuncio</button><button class="gs-btn small" data-act="venduta" data-id="${a.id}">Venduta</button>`}
        <button class="gs-btn small danger" data-act="elimina" data-id="${a.id}">Elimina</button>`;
-  return `<li class="gs-car${a.stato === "venduta" ? " sold" : ""}">${foto}
+  return `<li class="gs-car${a.stato === "venduta" ? " sold" : ""}${G.evid === a.id ? " evid" : ""}" id="gs-auto-${a.id}" tabindex="-1">${foto}
     <div><h2>${esc(a.titolo)}</h2><p class="gs-meta">${esc(meta(a)) || "Dati da completare"}</p>
-      <div class="gs-tags">${tag.join("")}</div><div class="gs-acts">${azioni}</div>${window.GSC ? GSC.riga(a) : ""}</div>
+      <div class="gs-tags">${tag.join("")}</div>${margine(a)}<div class="gs-acts">${azioni}</div>${window.GSC ? GSC.riga(a) : ""}</div>
     <div class="gs-price"><b>${a.prezzo ? eur(a.prezzo) : "Senza prezzo"}</b>${consiglio(a)}${ferma}</div></li>`;
 }
 function vistaStock() {
@@ -209,11 +233,11 @@ function fotoGriglia(a) {
     <button type="button" data-act="foto-giu" data-id="${a.id}" data-f="${f.id}" ${i === a.foto.length - 1 ? "disabled" : ""} aria-label="Sposta dopo la foto ${i + 1}">→</button>
     <button type="button" data-act="foto-via" data-id="${a.id}" data-f="${f.id}" aria-label="Elimina la foto ${i + 1}">✕</button></figcaption></figure>`).join("");
 }
-function apriScheda(a) {
+function apriScheda(a, pubblica) {
   a = a || {dotazioni: [], foto: []};
   const sel = (id, lista, v, vuoto) => `<select id="${id}" name="${id}"><option value="">${vuoto}</option>${lista.map(([k, t]) => `<option value="${k}" ${v === k ? "selected" : ""}>${t}</option>`).join("")}</select>`;
-  $dlg.innerHTML = `<form id="f-auto" data-id="${a.id || ""}">
-    <header><h2 id="gs-dlg-t">${a.id ? "Modifica l'auto" : "Nuova auto"}</h2><button type="button" class="gs-x" data-act="chiudi" aria-label="Chiudi">✕</button></header>
+  $dlg.innerHTML = `<form id="f-auto" data-id="${a.id || ""}"${pubblica ? ' data-pubblica="1"' : ""}>
+    <header><h2 id="gs-dlg-t">${pubblica ? "Controlla e pubblica" : a.id ? "Modifica l'auto" : "Nuova auto"}</h2><button type="button" class="gs-x" data-act="chiudi" aria-label="Chiudi">✕</button></header>
     <div class="body"><div class="gs-form">
       ${campo("Marca", "marca", a.marca, {attr: 'required maxlength="60"'})}
       ${campo("Modello", "modello", a.modello, {attr: 'required maxlength="80"'})}
@@ -223,7 +247,8 @@ function apriScheda(a) {
       <label class="gs-f">Alimentazione${sel("carburante", CARB, a.carburante, "Scegli")}</label>
       <label class="gs-f">Cambio${sel("cambio", [["manuale", "Manuale"], ["automatico", "Automatico"]], a.cambio, "Scegli")}</label>
       ${campo("Potenza kW", "potenza_kw", a.potenza_kw, {attr: 'inputmode="numeric"'})}
-      ${campo("Prezzo €", "prezzo", a.prezzo, {attr: 'inputmode="numeric"'})}
+      ${campo("Prezzo €", "prezzo", a.prezzo, {nota: a.margine && a.margine.rivendita ? "rivendita consigliata " + eur(a.margine.rivendita) : "", attr: 'inputmode="numeric"'})}
+      ${campo("Comprata a €", "comprata_a", a.comprata_a, {nota: "solo per te, per il guadagno", attr: 'inputmode="numeric"'})}
       ${campo("Colore", "colore", a.colore, {nota: "Google lo chiede", attr: 'maxlength="40"'})}
       ${campo("In stock dal", "in_stock_dal", a.in_stock_dal, {attr: 'type="date"'})}
       ${campo("Targa", "targa", a.targa, {nota: "facoltativa, mai mostrata in pubblico", attr: 'maxlength="9" autocapitalize="characters" spellcheck="false"'})}
@@ -234,7 +259,7 @@ function apriScheda(a) {
       <div class="gs-f wide">Foto <small>${a.id ? `al massimo ${G.dati.limiti.foto}; la prima è la copertina` : "salva la scheda, poi aggiungi le foto"}</small>
         ${a.id ? `<div class="gs-photos" id="gs-photos">${fotoGriglia(a)}</div><input type="file" id="foto-file" accept="image/jpeg,image/png,image/webp" multiple>` : ""}</div>
     </div><p class="gs-err" id="e-auto" role="alert" hidden></p></div>
-    <footer><button type="button" class="gs-btn" data-act="chiudi">Chiudi</button><button class="gs-btn main" type="submit">${a.id ? "Salva" : "Salva e aggiungi le foto"}</button></footer></form>`;
+    <footer><button type="button" class="gs-btn" data-act="chiudi">Chiudi</button><button class="gs-btn main" type="submit">${pubblica ? "Metti in vendita e pubblica" : a.id ? "Salva" : "Salva e aggiungi le foto"}</button></footer></form>`;
   if (!$dlg.open) $dlg.showModal();
 }
 function apriAnnuncio(a) {
@@ -288,6 +313,7 @@ const AZIONI = {
   nuova() { apriAggiungi(); },
   "nuova-mano"() { apriScheda(null); },
   modifica(el) { apriScheda(auto(el.dataset.id)); },
+  controlla(el) { apriScheda(auto(el.dataset.id), true); },
   annuncio(el) { apriAnnuncio(auto(el.dataset.id)); },
   chiudi() { $dlg.close(); render(); },
   prezzi() { aggiornaPrezzi(true); },
@@ -362,13 +388,15 @@ document.addEventListener("submit", async e => {
   try {
     if (f.id === "f-auto") {
       errore("e-auto", "");
-      const v = valori(f, ["marca", "modello", "versione", "anno", "km", "carburante", "cambio", "potenza_kw", "prezzo", "colore", "in_stock_dal", "targa", "telaio", "descrizione"]);
+      const v = valori(f, ["marca", "modello", "versione", "anno", "km", "carburante", "cambio", "potenza_kw", "prezzo", "comprata_a", "colore", "in_stock_dal", "targa", "telaio", "descrizione"]);
+      if (f.dataset.pubblica) v.stato = "in_vendita";
       v.dotazioni = f.querySelector("#dotazioni").value.split("\n").map(x => x.trim()).filter(Boolean);
       if (window.GSC) Object.assign(v, GSC.valoriScheda(f));
       const id = f.dataset.id;
       const r = await api(id ? `/api/gestionale/auto/${id}` : "/api/gestionale/auto", {method: id ? "PUT" : "POST", body: v});
       sostituisci(r.auto);
-      if (id) { $dlg.close(); toast("Salvata"); carica(); } else { apriScheda(r.auto); toast("Salvata: ora aggiungi le foto"); carica(true); }
+      if (id && f.dataset.pubblica && window.GSC) { $dlg.close(); toast("In vendita: scegli dove pubblicarla"); GSC.apriPubblica(r.auto); carica(true); }
+      else if (id) { $dlg.close(); toast("Salvata"); carica(); } else { apriScheda(r.auto); toast("Salvata: ora aggiungi le foto"); carica(true); }
     } else if (f.id === "f-annuncio") {
       errore("e-annuncio", "");
       const r = await api(`/api/gestionale/auto/${f.dataset.id}`, {method: "PUT", body: valori(f, ["titolo_annuncio", "testo_annuncio"])});

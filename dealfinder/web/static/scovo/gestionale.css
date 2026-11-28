@@ -80,6 +80,12 @@
 .gs-photos .cover{position:absolute;left:6px;top:6px;background:var(--cta);color:var(--cta-ink);font:var(--t-cap);padding:2px 7px;border-radius:999px}
 .gs-toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);z-index:50;background:var(--cta);color:var(--cta-ink);padding:12px 18px;border-radius:14px;font:600 15px/20px var(--body);max-width:calc(100% - 32px);box-shadow:var(--sh-3)}
 .gs-note{font:var(--t-foot);color:var(--muted);margin:10px 0 0;max-width:75ch}
+/* 29/11 "L'ho comprata": margine reale (solo per il commerciante) e auto aperta dal sito */
+.gs-mg{display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:10px;padding:8px 11px;border-radius:12px;background:var(--soft);font:var(--t-foot);color:var(--ink-2)}
+.gs-mg b{color:var(--ink);font-weight:600}
+.gs-mg-g.pos b{color:var(--good)}.gs-mg-g.neg b{color:var(--bad)}
+.gs-car.evid{box-shadow:0 0 0 2px var(--good),var(--sh-1)}
+.gs-car:focus{outline:none}
 @media (max-width:760px){
   .gs{padding:0 14px 80px}
   .gs-sum{grid-template-columns:repeat(2,minmax(0,1fr))}

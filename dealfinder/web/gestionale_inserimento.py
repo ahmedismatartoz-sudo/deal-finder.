@@ -535,12 +535,16 @@ def riga_auto(v: dict, km=None, prezzo=None) -> dict:
             "prezzo": prezzo, "colore": v.get("colore")}
 
 
-def prezzo_consigliato(v: dict, km, base: dict | None, vb=None, oggi=None) -> dict:
+def prezzo_consigliato(v: dict, km, base, vb=None, oggi=None) -> dict:
     """Prezzo consigliato dai confronti (gestionale_uscite.prezzo_giusto: mediana prudente arrotondata in giù).
-    consigliato ≤ mercato ≤ mediana; con pochi confronti nessun numero. Fasce: vende in fretta / in linea / alto."""
+    consigliato ≤ mercato ≤ mediana; con pochi confronti nessun numero. Fasce: vende in fretta / in linea / alto.
+    29/11: `base` può essere anche la catena delle zone [(zona, base)] (basi_per): vale la prima zona con un prezzo."""
     if km in (None, ""):
         return {"stato": "servono_km", "testo": "Scrivi i km per il prezzo consigliato", "confronti": 0}
-    m = U.prezzo_giusto(riga_auto(v, int(km)), base, vb, oggi)
+    if isinstance(base, list):
+        m = _prezzo_catena(riga_auto(v, int(km)), base, vb, oggi)
+    else:
+        m = U.prezzo_giusto(riga_auto(v, int(km)), base, vb, oggi)
     if not m.get("mercato"):
         return {"stato": "dati_insufficienti", "confronti": 0, "motivo": m.get("motivo"),
                 "testo": ("Mancano marca, modello, alimentazione o anno" if m.get("motivo") == "dati_auto_incompleti"
@@ -551,9 +555,23 @@ def prezzo_consigliato(v: dict, km, base: dict | None, vb=None, oggi=None) -> di
     veloce = int(mercato * (1 - U.SOGLIA_PREZZO)) // 100 * 100
     alto = int(mercato * (1 + U.SOGLIA_PREZZO)) // 100 * 100
     dove = "commercianti" if m["fonte"] == "commercianti" else "auto vendute"
-    return {"stato": "ok", "consigliato": consigliato, "mercato": mercato, "confronti": m["confronti"],
-            "fonte": m["fonte"], "fasce": {"veloce_fino": veloce, "alto_oltre": alto},
-            "testo": f"Confrontata con {m['confronti']} auto simili ({dove}) nella tua zona", "regola": m.get("regola")}
+    out = {"stato": "ok", "consigliato": consigliato, "mercato": mercato, "confronti": m["confronti"],
+           "fonte": m["fonte"], "fasce": {"veloce_fino": veloce, "alto_oltre": alto},
+           "testo": f"Confrontata con {m['confronti']} auto simili ({dove}) nella tua zona", "regola": m.get("regola")}
+    if m.get("zona"):
+        out["zona"] = m["zona"]
+    return out
+
+
+def _prezzo_catena(riga: dict, basi: list, vb=None, oggi=None) -> dict:
+    """Come gestionale.prezzo_giusto_zone (prima zona della catena con un mercato), con vb/oggi per le prove."""
+    for i, (z, b) in enumerate(basi):
+        m = U.prezzo_giusto(riga, b, vb, oggi)
+        if m.get("mercato") or i == len(basi) - 1 or m.get("motivo") == "dati_auto_incompleti":
+            if len(basi) > 1:
+                m["zona"] = z
+            return m
+    return U.prezzo_giusto(riga, None, vb, oggi)
 
 
 def fascia(prezzo, p: dict | None) -> str | None:
@@ -797,7 +815,8 @@ _BASI_LOCK = threading.Lock()
 
 def base_per(conn, dealer_id: int, v: dict) -> dict | None:
     """Basi del gruppo marca/modello/alimentazione nella zona del salone (gestionale._base_gruppo = valore_base.carica),
-    tenute 15 minuti in memoria: il prezzo si ricalcola a ogni km scritto."""
+    tenute 15 minuti in memoria: il prezzo si ricalcola a ogni km scritto. Per la versione: la zona finale
+    (valore_base.zona_di, come prima); per il prezzo vale la catena delle zone (basi_per)."""
     t = U.riga_valutazione(riga_auto(v, 0))
     if not t:
         return None
@@ -815,13 +834,50 @@ def base_per(conn, dealer_id: int, v: dict) -> dict | None:
             pass
         log.warning("INSERIMENTO confronti non letti: %s", type(e).__name__)
         return None
+    _in_cache(k, base)
+    return base
+
+
+def _in_cache(k: tuple, base: dict) -> None:
     # 28/11 (revisione): un gruppo grande (Golf diesel a Milano) sono migliaia di righe: in memoria al massimo
     # BASI_MAX gruppi, si toglie il più vecchio (il web ha 2 GB e quasi tutti servono all'elenco del sito)
     with _BASI_LOCK:                              # richieste in più fili insieme (run_in_threadpool)
         for vecchio in sorted(_BASI, key=lambda x: _BASI[x][0])[:max(0, len(_BASI) - BASI_MAX + 1)]:
             _BASI.pop(vecchio, None)
         _BASI[k] = (time.time(), base)
-    return base
+
+
+def basi_per(conn, dealer_id: int, v: dict) -> list | None:
+    """29/11 (cliente, 00:07): [(zona, base)] per il PREZZO consigliato, con la catena delle zone del sito
+    (gestionale.catena: zona propria -> vicine -> Milano per le province lontane; una zona sola per le altre, cioè
+    esattamente base_per di prima). Le zone che mancano in memoria si leggono con una query sola."""
+    t = U.riga_valutazione(riga_auto(v, 0))
+    if not t:
+        return None
+    zone = G.catena(G._salone(conn, dealer_id))
+    if len(zone) <= 1:
+        b = base_per(conn, dealer_id, v)
+        return [(zone[0] if zone else "milano", b)] if b is not None else None
+    adesso, out, manca = time.time(), {}, []
+    for z in zone:
+        c = _BASI.get((t["make"], t["model"], t["fuel"], z))
+        if c and adesso - c[0] < BASE_CACHE_S:
+            out[z] = c[1]
+        else:
+            manca.append(z)
+    if manca:
+        try:
+            for z, b in G.basi_catena(conn, t["make"], t["model"], t["fuel"], manca):
+                out[z] = b
+                _in_cache((t["make"], t["model"], t["fuel"], z), b)
+        except Exception as e:
+            try:
+                conn.rollback()
+            except Exception:
+                pass
+            log.warning("INSERIMENTO confronti non letti: %s", type(e).__name__)
+            return None
+    return [(z, out.get(z) or {}) for z in zone]
 
 
 def _completa_versione(conn, dealer_id: int, campi: dict, visura: dict | None, an: dict) -> tuple[dict | None, dict | None]:
@@ -1259,7 +1315,7 @@ async def prezzo(request: Request):
         with _app().connect() as conn:
             r = _aperto(conn, u["id"], ins)
             v = valori(r["campi"] or {})
-            p = prezzo_consigliato(v, km, base_per(conn, u["id"], v) if U.riga_valutazione(riga_auto(v, km)) else None)
+            p = prezzo_consigliato(v, km, basi_per(conn, u["id"], v) if U.riga_valutazione(riga_auto(v, km)) else None)
             _salva_bozza(conn, ins, km=km, prezzo=p)
             conn.commit()
             return {"km": km, "prezzo": p}
@@ -1492,8 +1548,7 @@ async def salva(request: Request):
             riga = G._mia(conn, u["id"], aid)
             p = r.get("prezzo") if r.get("km") == d["km"] else None
             if U.riga_valutazione(riga):
-                b = base_per(conn, u["id"], v)
-                G._salva_mercato(conn, aid, U.prezzo_giusto(riga, b))
+                G._salva_mercato(conn, aid, G.prezzo_giusto_zone(riga, basi_per(conn, u["id"], v) or []))
             # la bozza è chiusa: niente più foto né targa doppie nel database
             conn.execute("UPDATE gestionale_inserimento_foto SET contenuto=NULL, migliorata=NULL WHERE inserimento_id=%s",
                          (ins,))

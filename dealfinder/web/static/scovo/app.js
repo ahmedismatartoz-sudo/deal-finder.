@@ -940,6 +940,7 @@ function viewDetail(){
       ${dSez("Avvisi", `${c.avviso_verifica ? `<div class="note-box bad" role="note"><b>Verificare prima di pagare.</b> Alcuni segnali dell'annuncio vanno controllati: guarda l'auto e i documenti dal vivo e non dare soldi prima di averla vista.</div>` : ""}
         ${d && d.controlli && d.controlli.length ? `<ul class="checks">${d.controlli.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}
         ${!c.avviso_verifica && !(d && d.controlli && d.controlli.length) ? `<p class="k5-none">Nessun avviso particolare. Guarda comunque l'auto e i documenti dal vivo prima di pagare.</p>` : ""}`)}
+      ${perm("auto") && d && !d.err ? boxComprata(c) : ""}
       ${c.aperta || perm("auto") ? `<section class="box fb" style="padding:14px 16px"><h2>Com'è andata?</h2><div class="wrap">${ESITI.map(([v,l]) => `<button class="pill" data-act="esito" data-v="${v}" aria-pressed="${S.esito && S.esito[c.id] === v}">${l}</button>`).join("")}</div><span class="hint">Ci aiuta a trovarti auto migliori.</span></section>` : ""}
       <p class="hint dock-note">Annuncio di un ${c.commerciante ? "commerciante" : d && d.privato === false ? "venditore" : "privato"} su ${esc(c.fonte || "")} · ${esc(c.zona)}</p>${c.chat_subito && !(d && d.tel) ? `<p class="hint dock-note chat-note">${esc(contact.note)}</p>` : ""}
     </div>
@@ -1164,16 +1165,39 @@ async function azSalva(){
   AP.busy = false; render({keep:true});
 }
 
+/* 29/11 (cliente): "L'ho comprata" = l'auto entra nel TUO stock del gestionale come bozza già compilata */
+const inGest = () => store.get("ingest", {}) || {};
+function boxComprata(c){
+  const gia = inGest()[c.id];
+  return `<section class="box fb k5-compra" style="padding:14px 16px"><h2>L'hai comprata?</h2>
+    <p class="hint" style="margin:2px 0 10px">La mettiamo nel tuo gestionale già compilata: dati, foto, prezzo di rivendita consigliato e testo dell'annuncio. Tu controlli e pubblichi.</p>
+    ${gia ? `<a class="btn btn-dark" style="width:100%" href="/gestionale#auto=${Number(gia)}">Apri nel gestionale</a>`
+          : `<button class="btn btn-dark" style="width:100%" data-act="comprata-apri">L'ho comprata</button>`}</section>`;
+}
 function sheetComprata(){
+  const c = (S.cars || []).find(x => x.id === S.sel) || S.detail[S.sel] || {};
+  const p = c.prezzo_annuncio || c.prezzo || "";
   return `
   <div class="sheet-wrap" data-act="close-bg"><div class="sheet" role="dialog" aria-modal="true" aria-labelledby="ch">
     <div class="sheet-head"><h2 id="ch">Comprata!</h2><button class="link" data-act="close">Chiudi</button></div>
     <div class="sheet-body">
-      <label class="field">Quanto l'hai pagata? (facoltativo)<input id="paid" type="number" inputmode="numeric" placeholder="es. 3200"></label>
-      <span class="hint">Il prezzo vero ci aiuta a stimare meglio le prossime auto. Non lo vede nessun altro.</span>
+      <label class="field">Comprata a (€)<input id="paid" type="number" inputmode="numeric" placeholder="es. 3200" value="${esc(String(p))}"></label>
+      <span class="hint">Di base è il prezzo dell'annuncio: cambialo se l'hai pagata meno. Lo vedi solo tu, nel gestionale, per il guadagno stimato.</span>
     </div>
-    <div class="sheet-foot"><button class="btn btn-dark" style="width:100%" data-act="comprata-ok">Salva</button></div>
+    <div class="sheet-foot" style="display:grid;gap:8px"><button class="btn btn-dark" style="width:100%" data-act="comprata-gest">Mettila nel mio gestionale</button>
+      <button class="btn" style="width:100%" data-act="comprata-ok">Salva solo il prezzo</button></div>
   </div></div>`;
+}
+async function compraNelGestionale(){
+  const id = S.sel, v = Number((document.getElementById("paid") || {}).value || 0);
+  if (v && v < 100) { toast("Scrivi il prezzo a cui l'hai comprata"); return; }
+  try {
+    const r = await api("/api/gestionale/da_sito/" + id, {method: "POST", body: v ? {comprata_a: v} : {}});
+    const m = inGest(); m[id] = r.auto_id; store.set("ingest", m);
+    S.esito = S.esito || {}; S.esito[id] = "comprata"; S.sheet = null;
+    toast(r.gia ? "È già nel tuo gestionale: la apro" : "Messa nel tuo gestionale");
+    location.href = r.link;
+  } catch (e) { toast(e.message); render({keep:true}); }
 }
 
 /* ---------- Vendi ---------- */
@@ -2664,6 +2688,8 @@ $app.addEventListener("click", e => {
     case "venduta-ok": { const p = Number((document.getElementById("sold") || {}).value || 0);
       if (!(p >= 100)) { toast("Scrivi il prezzo a cui l'hai rivenduta"); return; }
       S.sheet = null; sendEsito("venduta", {sold_eur: p}); return; }
+    case "comprata-apri": S.sheet = "comprata"; break;
+    case "comprata-gest": compraNelGestionale(); return;
     case "comprata-ok": { const p = (document.getElementById("paid") || {}).value; S.sheet = null; sendEsito("comprata", p ? {bought_eur: Number(p)} : {}); return; }
     case "cerca-pezzi": { const d = S.detail[S.sel] || {}; R.pezzi = (d.pezzi || []).map(p => p.pezzo).slice(0, 8); R.stato = "form"; R.err = ""; S.sheet = null; go("ricambi"); return; }
     case "logout": logout(); return;

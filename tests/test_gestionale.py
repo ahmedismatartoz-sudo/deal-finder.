@@ -379,6 +379,7 @@ def _db():
             pg_vero.migra(db, "066_gestionale.sql")
             pg_vero.migra(db, "066_gestionale.sql")              # idempotente: due volte senza errori
             pg_vero.migra(db, "067_gestionale_canali.sql")       # 28/11: canali (gestionale_canali.py)
+            pg_vero.migra(db, "070_gestionale_comprata.sql")     # 29/11: "L'ho comprata", doppio controllo
         _PG["db"] = db
     return _PG["db"]
 
