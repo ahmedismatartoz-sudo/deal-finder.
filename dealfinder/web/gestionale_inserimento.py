@@ -58,6 +58,7 @@ BOZZA_GIORNI = 3                # una bozza aperta da meno di così si riprende
 ANALISI_MORTA_S = 300
 MIGLIORA_MORTA_S = 600
 BASE_CACHE_S = 900
+BASI_MAX = 8
 TETTI_GIORNO = {"vision_ai": 40, "visura": 30, "versione_ai": 80, "testi_ai": 60, "foto_ai": 300}
 
 TIPI_FOTO = {"tre_quarti_anteriore": "3/4 anteriore", "laterale_sx": "Laterale sinistro", "anteriore": "Anteriore",
@@ -783,6 +784,7 @@ def stato_json(conn, r: dict, dealer_id: int) -> dict:
 
 # ------------------------------------------------------------------ basi dei confronti (stesse del prezzo giusto)
 _BASI: dict = {}
+_BASI_LOCK = threading.Lock()
 
 
 def base_per(conn, dealer_id: int, v: dict) -> dict | None:
@@ -805,9 +807,12 @@ def base_per(conn, dealer_id: int, v: dict) -> dict | None:
             pass
         log.warning("INSERIMENTO confronti non letti: %s", type(e).__name__)
         return None
-    if len(_BASI) > 30:
-        _BASI.clear()
-    _BASI[k] = (time.time(), base)
+    # 28/11 (revisione): un gruppo grande (Golf diesel a Milano) sono migliaia di righe: in memoria al massimo
+    # BASI_MAX gruppi, si toglie il più vecchio (il web ha 2 GB e quasi tutti servono all'elenco del sito)
+    with _BASI_LOCK:                              # richieste in più fili insieme (run_in_threadpool)
+        for vecchio in sorted(_BASI, key=lambda x: _BASI[x][0])[:max(0, len(_BASI) - BASI_MAX + 1)]:
+            _BASI.pop(vecchio, None)
+        _BASI[k] = (time.time(), base)
     return base
 
 
