@@ -15,3 +15,6 @@ data/marketing_gruppi*.json
 data/commercianti*.json
 data/lead_mi*.json
 data/lead_mb*.json
+
+# 28/11: pacchetto dell'estensione Chrome (si rifà con python3 estensione_chrome/crea_zip.py)
+estensione_chrome.zip
