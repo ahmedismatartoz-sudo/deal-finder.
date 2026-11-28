@@ -1457,11 +1457,14 @@ async def salva(request: Request):
             copri = data.get("copri_targa", (r["opzioni"] or {}).get("copri_targa", True))
             sal = G._salone(conn, u["id"]) or {}
             logo = _logo(conn, u["id"]) if copri else None
-            foto = conn.execute("SELECT id, contenuto, migliorata, scelta, targa_box, migliorata_coperta "
-                                "FROM gestionale_inserimento_foto WHERE inserimento_id=%s ORDER BY posizione, id",
-                                (ins,)).fetchall()
+            ids = [x["id"] for x in conn.execute("SELECT id FROM gestionale_inserimento_foto WHERE inserimento_id=%s "
+                                                 "ORDER BY posizione, id", (ins,)).fetchall()]
             pos = 0
-            for f in foto[:G.MAX_FOTO]:
+            for fid in ids[:G.MAX_FOTO]:               # una foto alla volta in memoria (originale + migliorata)
+                f = conn.execute("SELECT id, contenuto, migliorata, scelta, targa_box, migliorata_coperta "
+                                 "FROM gestionale_inserimento_foto WHERE id=%s", (fid,)).fetchone()
+                if not f:
+                    continue
                 mig = G._bytes(f.get("migliorata")) if f.get("scelta") == "migliorata" else None
                 c = mig or G._bytes(f.get("contenuto"))
                 if not c:
