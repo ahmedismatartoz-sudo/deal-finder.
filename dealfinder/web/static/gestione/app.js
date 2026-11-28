@@ -460,7 +460,11 @@ async function viewAdmin() {
         <div class="panel"><h2>Uso AI oggi</h2>${table(o.ai_usage_today, [["task", "Attività"], ["calls", "Chiamate"], ["input_tokens", "Token in"], ["output_tokens", "Token out"], ["web_searches", "Ricerche"]])}</div>
       </div>
       <h2>Annunci per stato (7 giorni)</h2>${table(o.stages, [["stage", "Stato"], ["stage_reason", "Motivo"], ["n", "Annunci"]])}
-      <h2>Vendi e Ricambi oggi</h2>${table(o.servizi_oggi || [], [["service", "Servizio"], ["n", "Usi"], ["ok", "Riusciti"]])}`;
+      <h2>Vendi e Ricambi oggi</h2>${table(o.servizi_oggi || [], [["service", "Servizio"], ["n", "Usi"], ["ok", "Riusciti"]])}
+      ${o.ricerche_salvate ? `<h2>Ricerche salvate (avvisi via email)</h2><table class="kv"><tr><td>Ricerche (attive)</td><td>${o.ricerche_salvate.ricerche} (${o.ricerche_salvate.attive})</td></tr>
+        <tr><td>Commercianti</td><td>${o.ricerche_salvate.commercianti}</td></tr><tr><td>Email ultime 24 ore / 7 giorni</td><td>${o.ricerche_salvate.email_24h} / ${o.ricerche_salvate.email_7g}</td></tr>
+        <tr><td>Auto segnalate (24 ore)</td><td>${o.ricerche_salvate.auto_24h}</td></tr><tr><td>In coda</td><td>${o.ricerche_salvate.in_coda}</td></tr>
+        <tr><td>Email non partite (24 ore)</td><td>${o.ricerche_salvate.errori_24h}</td></tr></table>` : ""}`;
     }).catch((err) => { st.innerHTML = `<p class="note">Stato delle fonti non disponibile ora (${esc(err.message)}).</p>`; });
   } catch (err) { box.innerHTML = `<div class="empty error">${esc(err.message)}</div>`; }
 }

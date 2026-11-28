@@ -519,7 +519,8 @@ function viewList(){
       <label class="qsel ${S.kmMax !== "" ? "on" : ""}"><span class="sr">Chilometri massimi</span><select id="q-kmax">${opts(KM_STEPS.map(v => [v, "Fino a " + num(v) + " km"]), S.kmMax, "Km")}</select></label>
       <label class="qsel ${S.raggio ? "on" : ""}"><span class="sr">Distanza</span><select id="q-raggio">${opts(DIST_STEPS.map(v => [v, "Entro " + v + " km"]), S.raggio || "", "Tutte le distanze")}</select></label>
     </div></div>
-    ${ac.length ? `<div class="chips fchips" role="group" aria-label="Filtri attivi">${ac.map(([k,l]) => `<button class="chip on" data-act="unf" data-v="${k}" aria-label="Togli filtro ${esc(l)}">${esc(l)}<span aria-hidden="true">×</span></button>`).join("")}<button class="chip clear" data-act="reset">Azzera tutto</button></div>` : ""}`;
+    ${ac.length ? `<div class="chips fchips" role="group" aria-label="Filtri attivi">${ac.map(([k,l]) => `<button class="chip on" data-act="unf" data-v="${k}" aria-label="Togli filtro ${esc(l)}">${esc(l)}<span aria-hidden="true">×</span></button>`).join("")}<button class="chip clear" data-act="reset">Azzera tutto</button></div>` : ""}
+    ${!scV && S.token ? rsBarra() : ""}`;
   const nome1 = S.user && S.user.name ? esc(String(S.user.name).trim().split(/\s+/)[0]) : "";
   const mini = `<div class="minibar" id="minibar"><span class="mb-t">${trV ? "Da trattare" : scV ? "Supercar" : incV ? "Incidentate" : ecoV ? "Sotto 3.000" : "Affari"}<small>${list.length} auto</small></span><button class="mb-b" data-act="filters" aria-label="Filtri${nf ? ", " + nf + " attivi" : ""}">${ICON.sliders}${nf ? `<span class="count-pill">${nf}</span>` : ""}</button></div>`;
   return header(trV ? "Da trattare" : scV ? "Supercar Europa" : incV ? "Incidentate" : ecoV ? "Sotto 3.000" : nome1 ? "Ciao, " + nome1 : "Le auto di oggi", trV ? `${list.length} auto sotto 10.000 € e 100.000 km · con uno sconto piccolo diventano un affare` : scV ? `${list.length} supercar di privati in tutta Europa · prima i prezzi migliori sul mercato` : incV ? `${list.length} auto incidentate da riparare · ${S.policy ? "rivendita prudente" : "rivendita −" + S.sconto + "%"}` : ecoV ? `${list.length} auto con il numero, sotto i 3.000 €` : riassunto(list), right, trV || scV || incV || ecoV ? "Scovo" : oggi()) + `${mini}
@@ -1030,6 +1031,7 @@ function sheetFilters(){
         : `<section class="fgrp"><h3>Rivendita sotto il mercato</h3>${seg([[0,"Pieno"],[5,"−5%"],[10,"−10%"]], S.sconto, "sconto", 3)}
         <span class="hint">I guadagni si ricalcolano subito.</span></section>`}
     </div>
+    ${S.token && sezioneDi(S.route) !== "supercar" ? `<div class="rs-in-filtri">${rsBarra()}</div>` : ""}
     <div class="sheet-foot fpanel-foot"><button class="btn" data-act="reset">Azzera</button><button class="btn btn-dark" data-act="close" id="show">${n ? `Mostra ${n} auto` : "Nessuna auto: cambia i filtri"}</button></div>
   </div></div>`;
 }
@@ -1251,6 +1253,181 @@ function viewRicambi(){
   </main>`;
 }
 
+/* ---------- 28/11 (cliente): ricerche salvate con avviso via email (#/ricerche, API /api/ricerche) ----------
+   I filtri del sito si salvano come sono; l'abbinamento lo fa il server con la stessa regola di filtered()
+   (web/ricerche_salvate.py). La prima volta si chiede l'email degli avvisi con il consenso (doppio opt-in). */
+const RS = {list: null, avvisi: null, limite: 20, err: "", busy: false, prev: null, form: null, mod: null, edit: null,
+  em: {email: "", consenso: false, err: "", busy: false, dopo: null}};
+const BELL = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>';
+const GUAD_STEPS = [500, 1000, 1500, 2000, 2500, 3000, 4000, 5000];
+function filtriCorrenti(){
+  return {sezione: sezioneDi(S.route), marche: S.brands.slice(), modello: S.modello, min: S.min, max: S.max, kmMin: S.kmMin, kmMax: S.kmMax,
+    annoMin: S.annoMin, annoMax: S.annoMax, carb: S.carb.slice(), raggio: S.raggio, stato: S.stato, zona: S.zona || "tutte"};
+}
+async function rsCarica(){
+  try { const r = await api("/api/ricerche"); RS.list = r.ricerche || []; RS.avvisi = r.avvisi || null; RS.limite = r.limite || 20; RS.err = ""; }
+  catch (e) { RS.err = e.message; if (!RS.list) RS.list = []; }
+  if (S.route === "ricerche" || S.sheet) render({keep:true});
+}
+function rsBarra(){
+  if (RS.edit) return `<div class="rs-bar rs-edit"><span>${BELL}<span>Stai cambiando i filtri di <b>«${esc(RS.edit.nome)}»</b></span></span>
+    <span class="rs-bar-b"><button class="btn btn-dark" data-act="rs-apri">Aggiorna la ricerca</button><button class="link" data-act="rs-edit-x">Annulla</button></span></div>`;
+  return `<button class="rs-save" data-act="rs-apri">${BELL}<span>Salva questa ricerca e avvisami via email</span></button>`;
+}
+async function rsApri(){
+  if (!S.token) { toast("Entra per salvare le ricerche"); go("entra"); return; }
+  const base = RS.edit ? (RS.edit.filtri || {}) : {};
+  RS.form = {nome: RS.edit ? RS.edit.nome : "", nomeMio: false, frequenza: RS.edit ? RS.edit.frequenza : "subito",
+    versione: base.versione || "", cambio: base.cambio || "", guadagno_min: base.guadagno_min || "", err: "", busy: false};
+  RS.prev = null; S.sheet = "rs-salva"; render({keep:true});
+  if (!RS.list) rsCarica();
+  rsAnteprima();
+}
+function rsFiltriForm(){ const f = RS.form || {}; return Object.assign(filtriCorrenti(), {versione: f.versione, cambio: f.cambio, guadagno_min: f.guadagno_min}); }
+let rsPrevT = null;
+async function rsAnteprima(){
+  try { const r = await api("/api/ricerche", {method: "POST", body: {anteprima: true, filtri: rsFiltriForm()}}); RS.prev = r; }
+  catch (e) { RS.prev = {nome: "", n_ora: -1}; if (e.status === 402) { S.sheet = null; } }
+  if (S.sheet === "rs-salva") { const sb = document.querySelector(".sheet-body"), sy = sb ? sb.scrollTop : 0; render({keep:true}); const sb2 = document.querySelector(".sheet-body"); if (sb2) sb2.scrollTop = sy; }
+}
+function rsLeggiForm(){
+  const v = id => { const el = document.getElementById(id); return el ? el.value : null; };
+  if (!RS.form) return;
+  const n = v("rs-nome"); if (n != null && n !== (RS.prev && RS.prev.nome)) { RS.form.nome = n; RS.form.nomeMio = !!n.trim(); }
+  const ve = v("rs-versione"); if (ve != null) RS.form.versione = ve.trim();
+  const g = v("rs-guad"); if (g != null) RS.form.guadagno_min = g;
+}
+function riassuntoFiltri(f){
+  f = f || {};
+  const rng = (a, b, fmt, u) => a && b ? fmt(a) + "–" + fmt(b) + u : a ? "da " + fmt(a) + u : b ? "fino a " + fmt(b) + u : "";
+  return [(f.marche || []).join(", ") + (f.modello ? " " + f.modello : ""), f.versione, rng(f.annoMin, f.annoMax, String, ""), rng(f.min, f.max, num, " €"),
+    f.kmMax ? "max " + num(f.kmMax) + " km" : "", (f.carb || []).join(", "), f.cambio ? "cambio " + f.cambio : "",
+    f.raggio ? "entro " + f.raggio + " km" : "tutte le distanze", f.guadagno_min ? "guadagno da " + num(f.guadagno_min) + " €" : ""]
+    .map(x => String(x || "").trim()).filter(Boolean).join(" · ");
+}
+function rsCentroTxt(){ return posOk() ? (S.pos.comune || "la tua posizione") : "Milano"; }
+function sheetRsSalva(){
+  const f = RS.form || {}, p = RS.prev, ff = rsFiltriForm();
+  const nome = f.nomeMio ? f.nome : (p && p.nome) || "";
+  const pieno = !RS.edit && RS.list && RS.list.length >= RS.limite;
+  const seg = (items, cur, act) => `<div class="seg" style="grid-template-columns:repeat(${items.length},minmax(0,1fr))">${items.map(([v,l]) => `<button data-act="${act}" data-v="${v}" aria-pressed="${String(cur) === String(v)}">${l}</button>`).join("")}</div>`;
+  return `<div class="sheet-wrap" data-act="close-bg"><div class="sheet rs-sheet" role="dialog" aria-modal="true" aria-labelledby="rsh">
+    <div class="sheet-head"><div><h2 id="rsh">${RS.edit ? "Aggiorna la ricerca" : "Salva questa ricerca"}</h2><span class="hint">Ti scriviamo appena entra sul sito un'auto così</span></div><button class="link" data-act="close">Chiudi</button></div>
+    <div class="sheet-body">
+      <label class="field">Nome<input id="rs-nome" type="text" maxlength="120" value="${esc(nome)}" placeholder="Nome automatico"></label>
+      <div class="rs-filtri"><span class="lbl">Filtri</span><span>${esc(riassuntoFiltri(ff))}</span>
+        ${ff.raggio ? `<small class="hint">Distanza da ${esc(rsCentroTxt())}, la posizione salvata nel tuo account</small>` : ""}
+        ${p && p.n_ora >= 0 ? `<small class="rs-ora">${p.n_ora === 0 ? "Nessuna auto così sul sito in questo momento" : p.n_ora === 1 ? "1 auto così sul sito adesso (ti avvisiamo per le nuove)" : p.n_ora + " auto così sul sito adesso (ti avvisiamo per le nuove)"}</small>` : ""}</div>
+      <section class="fgrp"><h3>Quando avvisarti</h3>${seg([["subito","Subito"],["giorno","Riepilogo alle 8:00"]], f.frequenza, "rs-freq")}
+        <span class="hint">${f.frequenza === "giorno" ? "Un'email al giorno alle 8 con tutte le auto nuove." : "Un'email appena entra un'auto (mai tra le 22 e le 8: quelle della notte arrivano alle 8)."}</span></section>
+      <section class="fgrp"><h3>In più (facoltativo)</h3>
+        <label class="field">Versione o allestimento<input id="rs-versione" type="text" maxlength="40" value="${esc(f.versione || "")}" placeholder="es. GTD, Highline, 1.6 TDI"></label>
+        <span class="lbl" style="margin-top:6px">Cambio</span>${seg([["","Tutti"],["manuale","Manuale"],["automatico","Automatico"]], f.cambio || "", "rs-cambio")}
+        <label class="frow" style="margin-top:6px"><span class="frow-k">Guadagno minimo</span><span class="frow-v" aria-hidden="true">${f.guadagno_min ? "Almeno " + num(f.guadagno_min) + " €" : "Come sul sito"}</span>${ICON.next}<select id="rs-guad">${opts(GUAD_STEPS.map(v => [v, "Almeno " + num(v) + " €"]), f.guadagno_min, "Come sul sito")}</select></label>
+      </section>
+      ${RS.avvisi && RS.avvisi.email && RS.avvisi.consenso ? `<span class="hint">Avvisi a <b>${esc(RS.avvisi.email)}</b>${RS.avvisi.confermata ? "" : " · da confermare"}</span>` : ""}
+      ${pieno ? `<span class="err" role="alert">Hai già ${RS.limite} ricerche salvate: eliminane una da «Le mie ricerche».</span>` : ""}
+      ${f.err ? `<span class="err" role="alert">${esc(f.err)}</span>` : ""}
+    </div>
+    <div class="sheet-foot"><button class="btn btn-dark" style="width:100%" data-act="rs-salva-go" ${f.busy || pieno ? "disabled" : ""}>${f.busy ? "Salvo…" : RS.edit ? "Aggiorna la ricerca" : "Salva e avvisami via email"}</button></div>
+  </div></div>`;
+}
+function rsServeEmail(){ const a = RS.avvisi; return !a || !a.email || !a.consenso; }
+function rsApriEmail(dopo){
+  const a = RS.avvisi || {};
+  RS.em = {email: a.email || a.email_account || (S.user && S.user.email) || "", consenso: false, err: "", busy: false, dopo: dopo || null};
+  S.sheet = "rs-email"; render({keep:true});
+}
+function sheetRsEmail(){
+  const m = RS.em, rev = RS.avvisi && RS.avvisi.email && !RS.avvisi.consenso;
+  return `<div class="sheet-wrap" data-act="close-bg"><div class="sheet rs-sheet" role="dialog" aria-modal="true" aria-labelledby="rseh">
+    <div class="sheet-head"><h2 id="rseh">A quale email ti mandiamo gli avvisi?</h2><button class="link" data-act="close">Chiudi</button></div>
+    <div class="sheet-body">
+      <span class="hint">${rev ? "Avevi disattivato gli avvisi. Riattivali con il tuo consenso: anche le ricerche tornano attive." : "Te lo chiediamo solo la prima volta: vale per tutte le tue ricerche."}</span>
+      <label class="field">Email<input id="rs-email" type="email" inputmode="email" autocomplete="email" maxlength="200" value="${esc(m.email)}" placeholder="nome@azienda.it"></label>
+      <button class="rs-ck" data-act="rs-consenso" role="checkbox" aria-checked="${m.consenso}"><i aria-hidden="true"></i><span>Voglio ricevere le email con le auto nuove per le mie ricerche</span></button>
+      <span class="hint rs-priv">Usiamo questo indirizzo solo per gli avvisi delle tue ricerche, non lo diamo a nessuno. Puoi disattivarli da ogni email con un clic. <a href="/privacy" target="_blank" rel="noopener">Privacy</a></span>
+      ${m.err ? `<span class="err" role="alert">${esc(m.err)}</span>` : ""}
+    </div>
+    <div class="sheet-foot"><button class="btn btn-dark" style="width:100%" data-act="rs-email-go" ${m.busy || !m.consenso ? "disabled" : ""}>${m.busy ? "Salvo…" : m.consenso ? "Continua" : "Spunta il consenso per continuare"}</button></div>
+  </div></div>`;
+}
+async function rsEmailGo(){
+  const el = document.getElementById("rs-email"); if (el) RS.em.email = el.value.trim();
+  if (!/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(RS.em.email)) { RS.em.err = "Scrivi un indirizzo email valido"; render({keep:true}); return; }
+  if (!RS.em.consenso) { RS.em.err = "Serve il tuo consenso per mandarti gli avvisi"; render({keep:true}); return; }
+  RS.em.busy = true; RS.em.err = ""; render({keep:true});
+  try {
+    const r = await api("/api/ricerche/email", {method: "PUT", body: {email: RS.em.email, consenso: true, riattiva: RS.em.dopo === "riattiva"}});
+    RS.avvisi = r; RS.em.busy = false;
+    const msg = r.confermata ? "Avvisi a " + r.email : "Ti abbiamo scritto a " + r.email + ": conferma l'indirizzo per ricevere gli avvisi";
+    if (RS.em.dopo === "salva") { S.sheet = "rs-salva"; await rsSalva(msg); return; }
+    S.sheet = null; toast(msg); rsCarica();
+  } catch (e) { RS.em.busy = false; RS.em.err = e.message; render({keep:true}); }
+}
+async function rsSalva(msgEmail){
+  rsLeggiForm();
+  const f = RS.form; if (!f) return;
+  if (!RS.edit && rsServeEmail()) { rsApriEmail("salva"); return; }
+  f.busy = true; f.err = ""; render({keep:true});
+  const body = {filtri: rsFiltriForm(), frequenza: f.frequenza, nome: f.nomeMio ? f.nome : ""};
+  try {
+    if (RS.edit) { await api("/api/ricerche/" + RS.edit.id, {method: "PUT", body}); }
+    else await api("/api/ricerche", {method: "POST", body});
+    const ed = RS.edit; RS.edit = null; S.sheet = null; f.busy = false;
+    toast(msgEmail || (ed ? "Ricerca aggiornata" : (RS.avvisi && !RS.avvisi.confermata ? "Ricerca salvata: conferma la tua email per ricevere gli avvisi" : "Ricerca salvata: ti avvisiamo via email")));
+    await rsCarica();
+    if (ed) go("ricerche");
+  } catch (e) { f.busy = false; f.err = e.message; render({keep:true}); }
+}
+async function rsAzione(id, dati){
+  try { const r = await api("/api/ricerche/" + id, {method: "PUT", body: dati}); RS.list = r.ricerche || RS.list; RS.avvisi = r.avvisi || RS.avvisi; }
+  catch (e) { toast(e.message); }
+  render({keep:true});
+}
+async function rsElimina(id){
+  const r = (RS.list || []).find(x => x.id === id); if (!r) return;
+  if (!confirm("Eliminare la ricerca «" + r.nome + "»?")) return;
+  try { await api("/api/ricerche/" + id, {method: "DELETE"}); RS.list = RS.list.filter(x => x.id !== id); toast("Ricerca eliminata"); }
+  catch (e) { toast(e.message); }
+  render({keep:true});
+}
+async function rsRimanda(){
+  try { await api("/api/ricerche/email/rimanda", {method: "POST"}); toast("Email di conferma mandata a " + (RS.avvisi && RS.avvisi.email || "te")); }
+  catch (e) { toast(e.message); }
+}
+function rsModifica(id){
+  const r = (RS.list || []).find(x => x.id === id); if (!r) return;
+  RS.edit = r; const f = r.filtri || {};
+  /* i filtri della ricerca diventano quelli del sito: si cambiano lì e si tocca "Aggiorna la ricerca" */
+  Object.assign(S, {brands: (f.marche || []).slice(), modello: f.modello || "", min: f.min != null ? String(f.min) : "", max: f.max != null ? String(f.max) : "",
+    kmMin: f.kmMin != null ? String(f.kmMin) : "", kmMax: f.kmMax != null ? String(f.kmMax) : "", annoMin: f.annoMin != null ? String(f.annoMin) : "",
+    annoMax: f.annoMax != null ? String(f.annoMax) : "", carb: (f.carb || []).slice(), raggio: f.raggio || 0, stato: f.stato || "tutte", zona: f.zona || "tutte", bot: null});
+  saveFilters(); go(f.sezione && f.sezione !== "affari" ? f.sezione : "affari");
+}
+function viewRicerche(){
+  const a = RS.avvisi, l = RS.list;
+  const freq = r => r.frequenza === "giorno" ? "Riepilogo alle 8:00" : "Subito";
+  let stato = "";
+  if (a && a.email && !a.consenso) stato = `<div class="rs-avv off"><b>Avvisi disattivati</b><span>Le ricerche sono in pausa e non ti mandiamo email.</span><button class="btn btn-dark" data-act="rs-riattiva">Riattiva gli avvisi</button></div>`;
+  else if (a && a.email && !a.confermata) stato = `<div class="rs-avv wait"><b>Conferma la tua email</b><span>Ti abbiamo scritto a <b>${esc(a.email)}</b>: tocca il link nell'email. Fino ad allora le ricerche sono salvate ma gli avvisi restano in attesa.</span>
+    <span class="rs-avv-b"><button class="btn" data-act="rs-rimanda">Rimanda email di conferma</button><button class="link" data-act="rs-cambia-email">Cambia email</button></span></div>`;
+  else if (a && a.email) stato = `<div class="rs-avv ok"><span>Gli avvisi arrivano a <b>${esc(a.email)}</b></span><button class="link" data-act="rs-cambia-email">Cambia email</button></div>`;
+  const righe = (l || []).map(r => `<article class="rs-item${r.attiva ? "" : " paused"}">
+      <div class="rs-top"><h3>${esc(r.nome)}</h3><span class="rs-pill ${r.attiva ? "on" : ""}">${r.attiva ? "Attiva" : "In pausa"}</span></div>
+      <p class="rs-sub">${esc(riassuntoFiltri(r.filtri))}</p>
+      <p class="rs-meta">${freq(r)} · ${r.inviate ? r.inviate + (r.inviate === 1 ? " auto segnalata" : " auto segnalate") : "nessuna auto segnalata finora"}</p>
+      <div class="rs-act"><button class="btn" data-act="rs-toggle" data-v="${r.id}">${r.attiva ? "Metti in pausa" : "Riattiva"}</button>
+        <button class="btn" data-act="rs-mod" data-v="${r.id}">Modifica</button>
+        <button class="btn" data-act="rs-freq-l" data-v="${r.id}">${r.frequenza === "giorno" ? "Passa a subito" : "Passa al riepilogo"}</button>
+        <button class="link danger" data-act="rs-del" data-v="${r.id}">Elimina</button></div></article>`).join("");
+  const vuoto = `<div class="empty"><span class="empty-ic">${BELL}</span><strong style="font:700 19px var(--disp)">Nessuna ricerca salvata</strong>
+    <span class="meta">Imposta i filtri (marca, prezzo, km, distanza…) e tocca «Salva questa ricerca»: ti scriviamo appena entra un'auto così.</span>
+    <button class="btn btn-dark" data-act="tab" data-v="affari">Vai alle auto</button></div>`;
+  return svcHead("Le mie ricerche", l ? `${l.length} di ${RS.limite} · ti avvisiamo via email per le auto nuove` : "Carico…").replace('class="top"', 'class="top top-plain"')
+    + `<main class="list rs-list">${RS.err ? `<div class="banner">${esc(RS.err)}</div>` : ""}${stato}${l == null ? `<div class="empty"><div class="spin" aria-hidden="true"></div></div>` : l.length ? righe : vuoto}</main>`;
+}
+
 /* ---------- Profilo ---------- */
 const P = {open:false, err:"", ok:false, busy:false};
 function viewProfilo(){
@@ -1262,7 +1439,8 @@ function viewProfilo(){
     <div class="plist">
       <button data-act="pwd">${ri("lock", "Cambia password")}${ICON.next}</button>
       ${u.ha_pagamento ? `<button data-act="portale">${ri("cardp", "Abbonamento: carta, fatture, disdetta")}${ICON.next}</button>` : ""}
-      <button data-act="az-open">${ri("build", "Dati della tua azienda")}${ICON.next}</button></div>
+      <button data-act="az-open">${ri("build", "Dati della tua azienda")}${ICON.next}</button>
+      <button data-act="tab" data-v="ricerche"><span class="pl-ic"><i>${BELL}</i>Le mie ricerche</span>${ICON.next}</button></div>
     ${P.open ? `<section class="box form" style="padding:16px">
       <label class="field">Password attuale<input id="p-old" type="password" autocomplete="current-password"></label>
       <label class="field">Nuova password (almeno 8 caratteri)<input id="p-new" type="password" autocomplete="new-password" minlength="8"></label>
@@ -1391,7 +1569,7 @@ function logout(silent){
 const isList = r => r === "affari" || r === "trattare" || r === "incidentate" || r === "economiche" || r === "supercar";
 /* 23/11: vetrina a parte "Sportive e supercar in Lombardia" (#/supercar-lombardia): annunci al prezzo del venditore, non affari */
 const SCL = "supercar-lombardia";
-const conAbbonamento = r => isList(r) || r === "auto" || r === SCL;
+const conAbbonamento = r => isList(r) || r === "auto" || r === SCL || r === "ricerche";
 function parseHash(){
   const h = location.hash.replace(/^#\/?/, "");
   const m = h.match(/^auto\/(\d+)$/);
@@ -1407,7 +1585,7 @@ function parseHash(){
   if (ab) return {route: "abbonamento", esito: ab[1]};
   if (!canBrowse()) return {route: "vetrina"};
   if (h === "ricambi") { location.replace("/incentivi/"); }
-  return {route: ["vendi","profilo","trattare","incidentate","economiche","supercar","vendute",SCL].includes(h) ? h : "affari", sel: null};
+  return {route: ["vendi","profilo","trattare","incidentate","economiche","supercar","vendute",SCL,"ricerche"].includes(h) ? h : "affari", sel: null};
 }
 function go(route, replace){
   const h = "#/" + route;
@@ -1449,6 +1627,7 @@ function applyRoute(){
   if (isList(S.route) && canBrowse()) loadCars();
   if (S.route === "vendute" && canBrowse()) { loadVendute(); if (!S.cars) loadCars(); }
   if (S.route === SCL && S.token) loadScl();
+  if (S.route === "ricerche" && S.token) rsCarica();
 }
 window.addEventListener("popstate", () => { if (S.sheet === "cerca") cmSpegni(); if (S.sheet) { S.sheet = null; } applyRoute(); });
 
@@ -1993,12 +2172,12 @@ function render(opts){
   else if (S.token && S.pagaStato && conAbbonamento(S.route)) { html = viewPagamento(); }
   else if (S.paywall && S.token && conAbbonamento(S.route)) { html = viewPaywall(); }
   else if (S.route === "auto") { html = viewDetail(); }
-  else html = (S.route === "vendi" ? viewVendi() : S.route === "ricambi" ? viewRicambi() : S.route === "profilo" ? viewProfilo() : S.route === "vendute" ? viewVendute() : S.route === SCL ? viewScl() : viewList()) + tabBar();
+  else html = (S.route === "vendi" ? viewVendi() : S.route === "ricambi" ? viewRicambi() : S.route === "profilo" ? viewProfilo() : S.route === "vendute" ? viewVendute() : S.route === SCL ? viewScl() : S.route === "ricerche" ? viewRicerche() : viewList()) + tabBar();
   if (canBrowse()) {
     if ((isList(S.route) || S.route === "vendute") && !S.sheet && !VC.on && !S.paywall) html += cmFab();     // 9/11: "Chiedi" = Cercamela (piano Max)
     if (VC.on && S.sheet !== "bot" && S.route !== "auto") html += vcDock();
-    html += S.sheet === "filters" ? sheetFilters() : S.sheet === "parts" ? sheetParts() : S.sheet === "comprata" ? sheetComprata() : S.sheet === "venduta" ? sheetVenduta() : S.sheet === "appuntamento" ? sheetAppuntamento() : S.sheet === "azienda" ? sheetAzienda() : S.sheet === "bot" ? sheetBot() : S.sheet === "cerca" ? sheetCerca() : S.sheet === "altro" ? sheetAltro() : S.sheet === "pos" ? sheetPos() : "";
-    const t = S.route === "auto" ? ((S.cars || []).find(c => c.id === S.sel) || {}).nome : ({affari:"Affari", trattare:"Da trattare", incidentate:"Incidentate", economiche:"Sotto 3.000 €", supercar:"Supercar Europa", "supercar-lombardia":"Sportive e supercar in Lombardia", vendute:"Già vendute", vendi:"Vendi", ricambi:"Ricambi", profilo:"Profilo"})[S.route];
+    html += S.sheet === "filters" ? sheetFilters() : S.sheet === "parts" ? sheetParts() : S.sheet === "comprata" ? sheetComprata() : S.sheet === "venduta" ? sheetVenduta() : S.sheet === "appuntamento" ? sheetAppuntamento() : S.sheet === "azienda" ? sheetAzienda() : S.sheet === "bot" ? sheetBot() : S.sheet === "cerca" ? sheetCerca() : S.sheet === "altro" ? sheetAltro() : S.sheet === "pos" ? sheetPos() : S.sheet === "rs-salva" ? sheetRsSalva() : S.sheet === "rs-email" ? sheetRsEmail() : "";
+    const t = S.route === "auto" ? ((S.cars || []).find(c => c.id === S.sel) || {}).nome : ({affari:"Affari", trattare:"Da trattare", incidentate:"Incidentate", economiche:"Sotto 3.000 €", supercar:"Supercar Europa", "supercar-lombardia":"Sportive e supercar in Lombardia", vendute:"Già vendute", vendi:"Vendi", ricambi:"Ricambi", profilo:"Profilo", ricerche:"Le mie ricerche"})[S.route];
     document.title = (t ? t + " · " : "") + "Scovo";
   }
   if (S.sheet && S.sheet === FX.sheet) html = html.replace('class="sheet-wrap', 'class="sheet-wrap still');
@@ -2410,6 +2589,21 @@ $app.addEventListener("click", e => {
     case "brand": S.brands = S.brands.includes(v) ? S.brands.filter(x => x !== v) : S.brands.concat([v]); saveFilters(); break;
     case "band": setBand(v); saveFilters(); break;
     case "filters": S.sheet = "filters"; break;
+    case "rs-apri": rsApri(); return;
+    case "rs-edit-x": RS.edit = null; break;
+    case "rs-freq": rsLeggiForm(); RS.form.frequenza = v; break;
+    case "rs-cambio": rsLeggiForm(); RS.form.cambio = v; clearTimeout(rsPrevT); rsPrevT = setTimeout(rsAnteprima, 50); break;
+    case "rs-salva-go": rsSalva(); return;
+    case "rs-consenso": { const el = document.getElementById("rs-email"); if (el) RS.em.email = el.value; RS.em.consenso = !RS.em.consenso; RS.em.err = ""; break; }
+    case "rs-email-go": rsEmailGo(); return;
+    case "rs-riattiva": rsApriEmail("riattiva"); return;
+    case "rs-cambia-email": rsApriEmail(null); return;
+    case "rs-rimanda": rsRimanda(); return;
+    case "rs-toggle": { const r = (RS.list || []).find(x => x.id === Number(v)); if (!r) return;
+      if (!r.attiva && rsServeEmail()) { rsApriEmail("riattiva"); return; } rsAzione(r.id, {attiva: !r.attiva}); return; }
+    case "rs-freq-l": { const r = (RS.list || []).find(x => x.id === Number(v)); if (r) rsAzione(r.id, {frequenza: r.frequenza === "giorno" ? "subito" : "giorno"}); return; }
+    case "rs-mod": rsModifica(Number(v)); return;
+    case "rs-del": rsElimina(Number(v)); return;
     case "altro": S.sheet = "altro"; break;
     case "altro-vai": S.sheet = null; if (v === S.route) break; go(v); return;
     case "parts": S.sheet = "parts"; break;
@@ -2519,6 +2713,16 @@ $app.addEventListener("change", e => {
   const sb = document.querySelector(".sheet-body"), sy = sb ? sb.scrollTop : 0;
   render({keep: true});
   const sb2 = document.querySelector(".sheet-body"); if (sb2) sb2.scrollTop = sy;
+});
+/* 28/11: foglio "Salva ricerca": guadagno minimo e versione cambiano il conteggio delle auto di adesso */
+$app.addEventListener("change", e => {
+  if (e.target.id !== "rs-guad" || !RS.form) return;
+  rsLeggiForm(); rsAnteprima();
+});
+$app.addEventListener("input", e => {
+  if (!RS.form || (e.target.id !== "rs-versione" && e.target.id !== "rs-nome")) return;
+  rsLeggiForm();
+  if (e.target.id === "rs-versione") { clearTimeout(rsPrevT); rsPrevT = setTimeout(rsAnteprima, 500); }
 });
 $app.addEventListener("change", e => {
   const k = {"scl-marca": "marca", "scl-pmin": "pmin", "scl-pmax": "pmax", "scl-ord": "ord"}[e.target.id];

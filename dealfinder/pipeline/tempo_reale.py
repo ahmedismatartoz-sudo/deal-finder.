@@ -42,7 +42,8 @@ REGIONI = {
 }
 _codici_regione: dict[str, int] = {}
 LOCK = {"nuovi": 734101, "verifica": 734102, "telefoni": 734103, "targhe": 734104, "completo": 734105,
-        "rinfresca": 734106, "lettura": 734107}       # 25/11: lettura completa della zona (lettura_completa.py)
+        "rinfresca": 734106, "lettura": 734107,       # 25/11: lettura completa della zona (lettura_completa.py)
+        "ricerche": 734108}                           # 28/11: ricerche salvate con avviso via email (web/ricerche_salvate.py)
 
 
 # ------------------------------------------------------------------ fondamenta della velocità (16/11, FOND_VELOCITA.md)

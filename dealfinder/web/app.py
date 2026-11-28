@@ -527,6 +527,12 @@ def admin_overview(request: Request):
                 "SELECT count(*) AS n FROM access_requests WHERE NOT handled").fetchone()["n"],
         }
         out["allarmi"] = alarms(conn)
+        try:                                   # 28/11: ricerche salvate (tabelle della 069, se già applicata)
+            from . import ricerche_salvate as _rs
+            out["ricerche_salvate"] = _rs.contatori(conn)
+        except Exception:
+            conn.rollback()
+            out["ricerche_salvate"] = None
     return jsonify(out)
 
 
@@ -2253,9 +2259,18 @@ def api_vetrina_supercar(request: Request):
                     "aggiornato": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())})
 
 
-def affari(request: Request):
-    user = viewer(request, "auto")
+def _items_affari(user: dict) -> list[dict]:
+    """28/11: le auto di /api/affari per questo utente (prezzo mostrato, segno "vetrina"), le stesse per la pagina e
+    per le ricerche salvate (web/ricerche_salvate.py: un'auto non visibile sul sito non va mai in email)."""
+    return _items_e_vetrina(user)[0]
+
+
+def _items_e_vetrina(user: dict) -> tuple[list[dict], int]:
     items = [dict(scovo.con_netto(scovo.in_cima(scovo.prezzo_sito(it)))) for it in _elenco_per(user["id"], user.get("role") == "admin")]
+    return items, _segna_vetrina(items)
+
+
+def _segna_vetrina(items: list[dict]) -> int:
     # vetrina: le auto scelte a mano (economiche, con tanto margine, quasi tutte sane), in testa all'elenco
     vet = _vetrina()
     per_id = {it["id"]: it for it in items}
@@ -2268,7 +2283,13 @@ def affari(request: Request):
         if b: scelte.append(b.pop(0))
     for n, it in enumerate(scelte):
         it["vetrina"] = n
-    n = len(scelte)
+    return len(scelte)
+
+
+def affari(request: Request):
+    user = viewer(request, "auto")
+    items, n = _items_e_vetrina(user)
+    vet = _vetrina()
     try:      # 23/11 sera: riquadro "Sportive e supercar in Lombardia: N auto" (solo dalla memoria, mai dal database)
         from . import vetrina_supercar as _vs
         n_scl = _vs.totale_in_memoria()
@@ -3567,6 +3588,7 @@ def admin_sms_interessati(request: Request):
 
 from .vetrina import api_vetrina, foto_vetrina
 from . import admin_sito as _admin_sito  # noqa: E402
+from . import ricerche_salvate as _ricerche_salvate  # noqa: E402
 
 routes = [
     Route("/api/vetrina/supercar", api_vetrina_supercar),     # prima di /api/vetrina/{slug}
@@ -3618,6 +3640,7 @@ routes = [
     Route("/mi/{token}/si", sms_mi_si, methods=["POST"]),
     Route("/mi/{token}", sms_mi_interessa),
     *_admin_sito.ROTTE,                   # 12/11: pannello → Sito (ribassi, in cima, auto tolte) senza deploy
+    *_ricerche_salvate.ROTTE,             # 28/11: ricerche salvate con avviso via email
     Route("/api/activity", my_activity),
     Route("/api/notifications", notifications),
     Route("/api/notifications/seen", notifications_seen, methods=["POST"]),
@@ -7632,13 +7655,58 @@ def _lavoro_subito():
         logging.getLogger("lavoro").warning("LAVORO_SUBITO avviato: %s", modo)
 
 
+_ricerche = {"t": 0.0, "in_corso": False}
+
+
+def _accesso_ricerche(d: dict) -> bool:
+    """Stesso controllo di richiede(request, "auto") per un commerciante senza richiesta: account attivo e non scaduto,
+    permesso "auto", abbonamento (con la tolleranza)."""
+    if d.get("role") == "admin":
+        return True
+    with connect() as conn:
+        r = conn.execute("SELECT 1 FROM dealers WHERE id=%s AND active AND (accesso_fino IS NULL OR accesso_fino > now())",
+                         (d["dealer_id"],)).fetchone()
+        return bool(r) and "auto" in permessi_di(conn, {"id": d["dealer_id"], "role": d.get("role")}) \
+            and puo_vedere_auto(conn, d["dealer_id"])
+
+
+def _ricerche_giro() -> None:
+    """28/11: ricerche salvate con avviso via email (web/ricerche_salvate.py), al massimo una volta al minuto, in un
+    filo a parte (le email non fermano il controllo delle impostazioni), sotto il lucchetto "ricerche" (una sola copia
+    del sito alla volta). Non solleva mai."""
+    from . import ricerche_salvate as RS
+    if _ricerche["in_corso"] or time.time() - _ricerche["t"] < RS.OGNI_S:
+        return
+    if not _elenco.get("pronto") or not _elenco.get("items"):
+        return
+    _ricerche.update(in_corso=True, t=time.time())
+
+    def go():
+        try:
+            from ..pipeline import tempo_reale as tr
+            base_items = list(_elenco.get("items") or [])
+            tr.con_lucchetto("ricerche", RS.esegui, None, base_items,
+                             lambda did, admin: _items_affari({"id": did, "role": "admin" if admin else "commerciante"}),
+                             _accesso_ricerche)
+        except Exception as e:
+            logging.getLogger("ricerche").warning("RICERCHE_SALVATE giro non riuscito: %s", type(e).__name__)
+        finally:
+            _ricerche["in_corso"] = False
+    threading.Thread(target=go, daemon=True, name="ricerche").start()
+
+
 def _avvia_controllo_impostazioni() -> None:
     """12/11: ogni SITO_IMPOSTAZIONI_CONTROLLO_S (30) secondi le impostazioni del sito: le auto tolte dal pannello
-    escono anche dalle email e dalle foto (che usano l'elenco in memoria), non solo dalle pagine."""
+    escono anche dalle email e dalle foto (che usano l'elenco in memoria), non solo dalle pagine.
+    28/11: nello stesso giro le ricerche salvate (una volta al minuto, in un filo a parte)."""
     def giro():
         while True:
             time.sleep(float(os.environ.get("SITO_IMPOSTAZIONI_CONTROLLO_S", "30")))
             _filtra_impostazioni()
+            try:
+                _ricerche_giro()
+            except Exception as e:
+                logging.getLogger("ricerche").warning("RICERCHE_SALVATE non avviate: %s", type(e).__name__)
     threading.Thread(target=giro, daemon=True, name="impostazioni").start()
 
 
