@@ -1305,13 +1305,15 @@ async def logo_carica(request: Request):
     m = re.match(r"^data:image/(?:jpeg|png|webp);base64,([A-Za-z0-9+/=\s]+)$", str(data.get("logo") or ""))
     if not m:
         _err(400, "Logo non valido: usa un file PNG, JPEG o WebP")
-    raw = base64.b64decode(m.group(1), validate=False)
+    try:
+        raw = base64.b64decode(m.group(1), validate=False)
+    except Exception:
+        _err(400, "Logo non valido")
     if len(raw) > 2_000_000:
         _err(413, "Logo troppo grande")
 
     def png():
-        from PIL import Image
-        im = Image.open(io.BytesIO(raw)).convert("RGBA")
+        im = G.apri_immagine(raw, 600, pixel_max=20_000_000).convert("RGBA")
         im.thumbnail((600, 200))
         out = io.BytesIO()
         im.save(out, "PNG", optimize=True)

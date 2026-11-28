@@ -109,11 +109,27 @@ def url_foto(foto_id: int) -> str:
     return f"/salone-foto/{int(foto_id)}.jpg?s={firma_foto(foto_id)}"
 
 
+PIXEL_MAX = 50_000_000        # 28/11 (revisione): oltre, un PNG di 500 KB si apriva in 500+ MB di memoria (web: 2 GB)
+
+
+def apri_immagine(raw: bytes, lato: int | None = None, pixel_max: int = PIXEL_MAX):
+    """Image di PIL controllata PRIMA di decodificarla: niente "bombe" (foto piccole da caricare ma enormi una volta
+    aperte). I JPEG si decodificano già ridotti (draft) quando serve solo il lato `lato`."""
+    from PIL import Image
+    im = Image.open(io.BytesIO(raw))
+    w, h = im.size
+    if w <= 0 or h <= 0 or w * h > pixel_max or max(w, h) > 30000:
+        raise ValueError("immagine troppo grande")
+    if lato and im.format == "JPEG":
+        im.draft("RGB", (lato, lato))
+    return im
+
+
 def riduci(raw: bytes, lato: int = FOTO_LATO) -> bytes | None:
     """JPEG ridotto (lato lungo `lato`), senza dati EXIF (posizione, telefono). None se non è un'immagine."""
     try:
-        from PIL import Image, ImageOps
-        im = Image.open(io.BytesIO(raw))
+        from PIL import ImageOps
+        im = apri_immagine(raw, lato)
         im = ImageOps.exif_transpose(im)
         if im.mode not in ("RGB", "L"):
             im = im.convert("RGB")
