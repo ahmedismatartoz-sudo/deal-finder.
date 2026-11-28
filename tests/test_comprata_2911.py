@@ -63,7 +63,8 @@ def _jpg(colore=(30, 90, 160)) -> bytes:
     return out.getvalue()
 
 
-PV_BUONO = {"M": 14230, "n": 9, "M_fonte": "commercianti", "categoria": "opportunita", "margine": 2100}
+PV_BUONO = {"M": 14230, "R": 13600, "R_finale": 13480, "n": 9, "M_fonte": "commercianti", "categoria": "opportunita",
+            "margine": 1650}
 
 
 def _sul_sito(lid=501, prezzo=11500, pv=None):
@@ -154,9 +155,9 @@ def test_importazione_bozza_compilata_con_foto_e_margine():
         assert a["versione"].startswith("1.6 TDI Business") and a["colore"] == "Grigio scuro"
         assert a["carrozzeria"] == "berlina" and (a["porte"], a["posti"]) == (5, 5)
         assert "Clima automatico" in a["dotazioni"] and "Sensori di parcheggio" in a["dotazioni"]
-        # comprata a = prezzo dell'annuncio; rivendita = mercato della valutazione arrotondato in giù; guadagno Y - X
-        assert a["comprata_a"] == 11500 and a["prezzo"] == 14200
-        assert a["margine"] == {"comprata_a": 11500, "rivendita": 14200, "da": "sito", "guadagno": 2700}
+        # comprata a = prezzo dell'annuncio; rivendita = la "Rivendita" della scheda del sito (R_finale); guadagno Y - X
+        assert a["comprata_a"] == 11500 and a["prezzo"] == 13480
+        assert a["margine"] == {"comprata_a": 11500, "rivendita": 13480, "da": "sito", "guadagno": 1980}
         # foto: le due salvate dal sito subito, la terza scaricata in sottofondo
         assert len(a["foto"]) == 3
         for f in a["foto"]:
@@ -171,7 +172,7 @@ def test_importazione_bozza_compilata_con_foto_e_margine():
         assert db.execute("SELECT origine_url FROM gestionale_auto WHERE id=%s", (a["id"],)).fetchone()["origine_url"] == LINK
         # "comprata a" modificabile; il guadagno si rifà
         a2 = c.put(f"/api/gestionale/auto/{a['id']}", json={"comprata_a": "10.900"}).json()["auto"]
-        assert a2["margine"]["guadagno"] == 3300
+        assert a2["margine"]["guadagno"] == 2580
         # "Controlla e pubblica": la bozza passa in vendita
         assert c.put(f"/api/gestionale/auto/{a['id']}", json={"stato": "in_vendita"}).json()["auto"]["stato"] == "in_vendita"
 
@@ -179,8 +180,8 @@ def test_importazione_bozza_compilata_con_foto_e_margine():
 def test_comprata_a_dal_tasto_e_pochi_confronti_nessun_numero():
     if _db() is None:
         return
-    pochi = {"M": 14230, "n": 3, "M_fonte": "commercianti"}
-    ripiego = {"M": 14230, "n": 12, "M_fonte": "ripiego", "stima_ripiego": {"livello": "largo"}}
+    pochi = {"M": 14230, "R": 13500, "n": 3, "M_fonte": "commercianti"}
+    ripiego = {"M": 14230, "R": 13500, "n": 12, "M_fonte": "ripiego", "stima_ripiego": {"livello": "largo"}}
     with _Ambiente(elenco=[_sul_sito(601, pv=pochi), _sul_sito(602, pv=ripiego)]) as (c, db):
         _pulisci(db)
         _listing(db, 601)
@@ -193,6 +194,22 @@ def test_comprata_a_dal_tasto_e_pochi_confronti_nessun_numero():
             assert auto_[aid]["prezzo"] is None and m["rivendita"] is None and m["guadagno"] is None
         assert auto_[a1]["comprata_a"] == 10800
         assert c.post("/api/gestionale/da_sito/603", json={"comprata_a": 5}).status_code in (400, 404)
+
+
+def test_rivendita_consigliata_e_la_rivendita_del_sito_mai_gonfiata():
+    """Coordinatore 29/11: la rivendita consigliata è la "Rivendita" della scheda (app.js numeri: R_finale, se no R),
+    mai sopra il mercato M, nessun numero senza valore prudente o con pochi confronti."""
+    riv = GCO.rivendita_consigliata
+    pv = {"M": 14230, "n": 9, "M_fonte": "commercianti"}
+    assert riv({"pv": {**pv, "R": 13600, "R_finale": 13480}}) == 13480
+    assert riv({"pv": {**pv, "R": 13600}}) == 13600
+    assert riv({"pv": json.dumps({**pv, "R": 13600})}) == 13600
+    assert riv({"pv": {**pv, "R": 15000}}) == 14230                                  # mai sopra il mercato
+    assert riv({"pv": pv}) is None                                                     # senza R: nessun numero
+    assert riv({"pv": {**pv, "R": 13600, "n": 4}}) is None                             # pochi confronti
+    assert riv({"pv": {**pv, "R": 13600, "M_fonte": None}}) is None                    # non prudente
+    assert riv({"pv": {**pv, "R": 13600, "pochi_confronti": True}}) is None
+    assert riv({}) is None
 
 
 def test_una_sola_volta_per_auto_e_commerciante():
@@ -229,7 +246,7 @@ def test_niente_dati_del_privato_nei_testi_ne_nelle_uscite():
         # anche l'API intera (niente descrizione del privato, niente link)
         _senza_privato(json.dumps(a, ensure_ascii=False))
         # e le uscite pubbliche dopo la messa in vendita
-        c.put(f"/api/gestionale/auto/{aid}", json={"stato": "in_vendita", "prezzo": 14200})
+        c.put(f"/api/gestionale/auto/{aid}", json={"stato": "in_vendita", "prezzo": 13480})
         sal = c.get("/api/gestionale").json()["salone"]
         for u in (f"/salone/{sal['slug']}", f"/salone/{sal['slug']}/auto/{aid}", f"/feed/google/{sal['slug']}.xml"):
             r = c.get(u)

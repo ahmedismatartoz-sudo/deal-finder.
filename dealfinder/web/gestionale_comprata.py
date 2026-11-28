@@ -6,9 +6,10 @@ ha comprato un'auto del sito la mette nel SUO stock del gestionale come bozza "d
   posti, optional) dalle colonne dell'annuncio e dai dati del veicolo letti dal sito (core/dati_auto.unisci);
 - foto: quelle che il sito ha già salvato (photo_cache, le stesse di /api/foto) si copiano subito; le altre si
   scaricano in sottofondo con lo stesso scaricamento e gli stessi limiti del sito (web/foto: 15 MB per foto, ridotte);
-- prezzo di acquisto ("comprata a") = prezzo dell'annuncio, modificabile; rivendita consigliata = mercato della
-  valutazione del sito SOLO se è un valore prudente (commercianti o vendute, mai sopra la mediana) con abbastanza
-  confronti (valore_base.N_MIN_SITO), altrimenti nessun numero; il prezzo di vendita della scheda parte da lì;
+- prezzo di acquisto ("comprata a") = prezzo dell'annuncio, modificabile; rivendita consigliata = la stessa
+  "Rivendita" della scheda del sito (R della valutazione, mai sopra il mercato) SOLO se la valutazione è un valore
+  prudente (commercianti o vendute) con abbastanza confronti (valore_base.N_MIN_SITO), altrimenti nessun numero; il
+  prezzo di vendita della scheda parte da lì;
 - titolo e testo dell'annuncio come nel gestionale (AI veloce entro i tetti, o modello fisso) con i SOLI dati del
   veicolo: niente descrizione del privato, quindi mai telefono, nome, targa o link dell'annuncio nei testi.
 L'auto entra UNA sola volta per commerciante (origine 'skovo' + indice unico gestionale_auto_origine_idx): la seconda
@@ -87,18 +88,20 @@ def _pv(it: dict) -> dict:
 
 
 def rivendita_consigliata(it: dict) -> int | None:
-    """Mercato della valutazione del sito, solo se è un valore PRUDENTE (valore_base: commercianti o vendute, alla
-    mediana dei confronti scontata, mai sopra) con almeno N_MIN_SITO confronti. Arrotondato in giù. Altrimenti None
-    (stima di ripiego, allargata o pochi confronti: nessun numero)."""
+    """29/11 (coordinatore, "non gonfiare i prezzi"): la STESSA "Rivendita" che la scheda del sito mostra al
+    commerciante (valutazione: R_finale, o R se manca; app.js numeri()), così sito e gestionale coincidono. Solo se la
+    valutazione ha un valore PRUDENTE (valore_base: commercianti o vendute) con almeno N_MIN_SITO confronti, e mai
+    sopra il mercato M. Altrimenti None (stima di ripiego, allargata o pochi confronti: nessun numero)."""
     from ..pricing import valore_base as VB
     pv = _pv(it)
     m, n = pv.get("M"), pv.get("n")
+    r = pv.get("R_finale") if pv.get("R_finale") is not None else pv.get("R")
     if pv.get("M_fonte") not in VB.FONTI_PRUDENTI or pv.get("pochi_confronti") or pv.get("stima_ripiego"):
         return None
     try:
-        if not m or int(n or 0) < VB.N_MIN_SITO:
+        if not m or not r or int(n or 0) < VB.N_MIN_SITO:
             return None
-        return int(float(m)) // 50 * 50 or None
+        return min(int(round(float(r))), int(float(m))) or None
     except (TypeError, ValueError):
         return None
 
