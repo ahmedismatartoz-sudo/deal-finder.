@@ -544,17 +544,35 @@ def coda_estensione(request: Request):
     return resp
 
 
-def giro_canali(conn, controlla=None, limite: int = CONTROLLO_PER_GIRO) -> dict:
+CONTROLLO_MAX_S = 150          # 28/11 (revisione): il giro gira nel filo della verifica del sito: mai più di così
+
+
+def giro_canali(conn, controlla=None, limite: int = CONTROLLO_PER_GIRO, tempo_max_s: float = CONTROLLO_MAX_S) -> dict:
     """Controllo periodico dal server (al massimo ogni CONTROLLO_MIN minuti per annuncio, con le pause della verifica
     del sito): gli annunci pubblicati su Subito e AutoScout24 ci sono ancora? Se uno è sparito: segna_sparito.
-    Facebook e gli altri portali NON si leggono dal server: lì lo vede l'estensione."""
+    Facebook e gli altri portali NON si leggono dal server: lì lo vede l'estensione.
+    Al massimo `tempo_max_s` secondi per giro (portali lenti): quelli non controllati restano per il giro dopo."""
+    client = []
     if controlla is None:
         from ..pipeline import tempo_reale as tr
         cas, csb = tr._client_as(), tr._client_subito()
+        client = [cas, csb]
 
         def controlla(r):
             return tr._controlla_annuncio({"id": r["id"], "source": r["portale"], "url": r["url"]}, cas, csb, None,
                                           lenient=True)[1]
+    try:
+        return _giro_canali(conn, controlla, limite, tempo_max_s)
+    finally:
+        for c in client:                       # connessioni ai portali chiuse a ogni giro
+            try:
+                c.close()
+            except Exception:
+                pass
+
+
+def _giro_canali(conn, controlla, limite: int, tempo_max_s: float) -> dict:
+    t0 = time.time()
     righe = conn.execute(
         "SELECT c.id, c.auto_id, c.portale, c.url FROM gestionale_canali c JOIN gestionale_auto a ON a.id = c.auto_id "
         "WHERE c.stato='pubblicato' AND c.url IS NOT NULL AND c.portale = ANY(%s) AND a.stato='in_vendita' "
@@ -562,6 +580,8 @@ def giro_canali(conn, controlla=None, limite: int = CONTROLLO_PER_GIRO) -> dict:
         "ORDER BY c.controllato_il NULLS FIRST LIMIT %s", (list(CONTROLLATI_DAL_SERVER), CONTROLLO_MIN, limite)).fetchall()
     conti = {"controllati": 0, "spariti": 0, "in_coda": 0}
     for r in righe:
+        if time.time() - t0 > tempo_max_s:
+            break
         try:
             st = controlla(r)
         except Exception:
