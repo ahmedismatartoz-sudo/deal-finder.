@@ -72,3 +72,6 @@ ALTER TABLE gestionale_auto ADD COLUMN IF NOT EXISTS prima_immatricolazione TEXT
 ALTER TABLE gestionale_auto ADD COLUMN IF NOT EXISTS provenienza JSONB;             -- {campo: targa|foto|ai|mano}
 ALTER TABLE gestionale_auto ADD COLUMN IF NOT EXISTS testi_lingue JSONB;            -- {"de": {...}, "en": {...}}
 ALTER TABLE gestionale_auto ADD COLUMN IF NOT EXISTS inserimento_id BIGINT;
+
+-- 28/11 (revisione): conteggio di tutti i commercianti insieme per i tetti globali (gestionale.TETTI_GLOBALI_GIORNO)
+CREATE INDEX IF NOT EXISTS gestionale_uso_cosa_idx ON gestionale_uso (cosa, at);

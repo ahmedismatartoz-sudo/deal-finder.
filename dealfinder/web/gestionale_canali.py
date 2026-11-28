@@ -283,7 +283,7 @@ def scrivi_estero(a: dict, chiedi=None, disponibile=None) -> dict:
         return out
     except Exception as e:
         log.warning("GESTIONALE testi esteri AI non riusciti: %s", type(e).__name__)
-    return fisso
+    return {**fisso, "_tentata": True}               # chiamata fatta (e pagata): conta nel tetto
 
 
 def _testi_esteri(conn, r: dict, dealer_id: int) -> dict:
@@ -299,9 +299,10 @@ def _testi_esteri(conn, r: dict, dealer_id: int) -> dict:
         return {lg: t[lg] for lg in LINGUE_ESTERE if lg in t}
     oggi = conn.execute("SELECT count(*) AS n FROM gestionale_uso WHERE dealer_id=%s AND cosa='annuncio_ai' "
                         "AND at > date_trunc('day', now())", (dealer_id,)).fetchone()["n"]
-    nuovi = ({lg: testo_modello_estero(r, lg) for lg in LINGUE_ESTERE} if oggi >= G.ANNUNCI_AI_GIORNO
-             else scrivi_estero(r))
-    if any(v.get("scritto_da") == "ai" for v in nuovi.values()):
+    nuovi = ({lg: testo_modello_estero(r, lg) for lg in LINGUE_ESTERE}
+             if oggi >= G.ANNUNCI_AI_GIORNO or not G.uso_globale_ok(conn, "annuncio_ai") else scrivi_estero(r))
+    tentata = bool(nuovi.pop("_tentata", False))
+    if tentata or any(v.get("scritto_da") == "ai" for v in nuovi.values()):
         conn.execute("INSERT INTO gestionale_uso (dealer_id, cosa) VALUES (%s,'annuncio_ai')", (dealer_id,))
     conn.execute("UPDATE gestionale_auto SET testi_esteri=%s WHERE id=%s AND dealer_id=%s",
                  (json.dumps({**nuovi, "chiave": chiave}, ensure_ascii=False), r["id"], dealer_id))

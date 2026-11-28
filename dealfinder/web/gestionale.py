@@ -55,6 +55,10 @@ IMPORT_PAUSA_MIN = 10          # tra un'importazione e la successiva dello stess
 IMPORT_MORTA_MIN = 30          # un'importazione "in corso" da più tempo è finita male (riavvio del sito)
 FOTO_RIPROVA_ORE = 6
 RISERVATI = {"dati", "admin", "api", "feed", "nuovo", "skovo", "scovo"}
+# 28/11 (revisione): tetti GLOBALI al giorno (tutti i commercianti insieme) delle funzioni che costano, oltre a quelli
+# per commerciante: con molti saloni nuovi la spesa resta limitata anche se qualcuno usa il gestionale a raffica.
+TETTI_GLOBALI_GIORNO = {"annuncio_ai": 3000, "vision_ai": 1000, "versione_ai": 3000, "testi_ai": 3000,
+                        "visura": 300, "foto_ai": 3000}
 
 CAMPI = ("marca", "modello", "versione", "anno", "km", "carburante", "cambio", "potenza_kw", "prezzo", "colore",
          "descrizione", "targa", "telaio", "dotazioni", "titolo_annuncio", "testo_annuncio", "in_stock_dal")
@@ -96,6 +100,19 @@ def _base() -> str:
 
 def _in_sottofondo(fn, *args) -> None:
     threading.Thread(target=fn, args=args, daemon=True, name="gestionale-import").start()
+
+
+def uso_globale_ok(conn, cosa: str, n: int = 1) -> bool:
+    """True se oggi, sommando tutti i commercianti, c'è ancora posto per `n` usi di `cosa` (TETTI_GLOBALI_GIORNO)."""
+    tetto = TETTI_GLOBALI_GIORNO.get(cosa)
+    if tetto is None:
+        return True
+    fatti = conn.execute("SELECT count(*) AS n FROM gestionale_uso WHERE cosa=%s AND at > date_trunc('day', now())",
+                         (cosa,)).fetchone()["n"]
+    if fatti + n > tetto:
+        log.warning("GESTIONALE tetto globale del giorno raggiunto: %s (%d)", cosa, tetto)
+        return False
+    return True
 
 
 # ------------------------------------------------------------------ foto
@@ -632,7 +649,8 @@ def scrivi_annuncio(a: dict, chiedi=None, disponibile=None) -> dict:
                     "scritto_da": "ai"}
     except Exception as e:
         log.warning("GESTIONALE annuncio AI non riuscito: %s", type(e).__name__)
-    return U.testo_modello(a)
+    # la chiamata c'è stata (e si paga) anche se la risposta non serve: conta nel tetto del giorno
+    return {**U.testo_modello(a), "_tentata": True}
 
 
 async def annuncio(request: Request):
@@ -645,8 +663,9 @@ async def annuncio(request: Request):
             a = _mia(conn, u["id"], aid)
             oggi = conn.execute("SELECT count(*) AS n FROM gestionale_uso WHERE dealer_id=%s AND cosa='annuncio_ai' "
                                 "AND at > date_trunc('day', now())", (u["id"],)).fetchone()["n"]
-            t = U.testo_modello(a) if oggi >= ANNUNCI_AI_GIORNO else scrivi_annuncio(a)
-            if t["scritto_da"] == "ai":
+            t = (U.testo_modello(a) if oggi >= ANNUNCI_AI_GIORNO or not uso_globale_ok(conn, "annuncio_ai")
+                 else scrivi_annuncio(a))
+            if t.pop("_tentata", False) or t["scritto_da"] == "ai":
                 conn.execute("INSERT INTO gestionale_uso (dealer_id, cosa) VALUES (%s,'annuncio_ai')", (u["id"],))
             conn.execute("UPDATE gestionale_auto SET titolo_annuncio=%s, testo_annuncio=%s, testo_da=%s, aggiornato=now() "
                          "WHERE id=%s AND dealer_id=%s", (t["titolo"], t["descrizione"], t["scritto_da"], aid, u["id"]))

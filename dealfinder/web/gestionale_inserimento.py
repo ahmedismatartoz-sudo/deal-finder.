@@ -306,10 +306,11 @@ def analizza_foto(jpegs: list[bytes], usage_sink=None) -> dict:
                    usage_sink=usage_sink)
         a = normalizza_analisi(r.data, n)
         a["messaggio"] = None
-        return a
     except Exception as e:
         log.warning("INSERIMENTO analisi AI non riuscita: %s", type(e).__name__)
-        return analisi_vuota(n, "L'analisi AI non è riuscita: riprova o scegli i dati dalla lista")
+        a = analisi_vuota(n, "L'analisi AI non è riuscita: riprova o scegli i dati dalla lista")
+    a["ai_chiamata"] = True              # anche se non è riuscita: la chiamata si paga e conta nel tetto
+    return a
 
 
 def ordine_consigliato(tipi: list[str], ordine_ai: list[int] | None = None) -> list[int]:
@@ -443,8 +444,9 @@ scheda) e un elenco numerato di versioni come le scrivono gli annunci. Scegli la
 {"indice": numero della versione scelta oppure null, "confidenza": 0-1, "motivo": breve, in italiano}"""
 
 
-def scegli_versione(dati: dict, candidati: list[dict], usage_sink=None) -> dict:
-    """{"scelta", "sicura", "alternative", "da" (targa|dati|ai|nessuna), "testo"}."""
+def scegli_versione(dati: dict, candidati: list[dict], usage_sink=None, ai_ok: bool = True) -> dict:
+    """{"scelta", "sicura", "alternative", "da" (targa|dati|ai|nessuna), "testo"}. `ai_ok` False: niente arbitro AI
+    (tetto del giorno). Se l'arbitro è stato chiamato il risultato ha "ai_chiamata": True."""
     da_targa = bool(dati.get("_da_targa"))
     vis = (dati.get("versione") or "").strip() or None
     alt = [c["versione"] for c in candidati]
@@ -463,11 +465,13 @@ def scegli_versione(dati: dict, candidati: list[dict], usage_sink=None) -> dict:
                 "kw": primo["kw"], "testo": "Unica versione con questo motore nei nostri dati" if da_targa else
                 "Versione più vicina ai dati: da confermare"}
     chiedi, disponibile, ai = _ai()
-    if len(candidati) > 1 and disponibile():
+    chiamata = False
+    if len(candidati) > 1 and ai_ok and disponibile():
         dd = {k: dati.get(k) for k in ("marca", "modello", "versione", "descrizione", "anno", "potenza_kw",
                                        "cilindrata_cc", "carburante", "cambio", "versione_indizi") if dati.get(k)}
         elenco = "\n".join(f"{i}. {c['versione']}" + (f" ({c['kw']} kW)" if c.get("kw") else "")
                            for i, c in enumerate(candidati))
+        chiamata = True
         try:
             r = chiedi("gestionale_inserimento_versione", ai.MODEL_FAST, SISTEMA_VERSIONE,
                        [{"type": "text", "text": "Dati: " + json.dumps(dd, ensure_ascii=False) + "\nVersioni:\n" + elenco}],
@@ -478,13 +482,16 @@ def scegli_versione(dati: dict, candidati: list[dict], usage_sink=None) -> dict:
                 c = candidati[i]
                 sicura = _float(d.get("confidenza")) >= 0.8 and da_targa
                 return {"scelta": c["versione"], "sicura": sicura, "alternative": [x for x in alt if x != c["versione"]],
-                        "da": "ai", "kw": c["kw"],
+                        "da": "ai", "kw": c["kw"], "ai_chiamata": True,
                         "testo": ("Scelta dall'AI tra le versioni con questo motore" if sicura else
                                   "Scelta dall'AI: da confermare")}
         except Exception as e:
             log.warning("INSERIMENTO arbitro versione non riuscito: %s", type(e).__name__)
-    return {"scelta": primo["versione"], "sicura": False, "alternative": alt[1:], "da": "dati", "kw": primo["kw"],
-            "testo": "Più versioni possibili: da confermare"}
+    out = {"scelta": primo["versione"], "sicura": False, "alternative": alt[1:], "da": "dati", "kw": primo["kw"],
+           "testo": "Più versioni possibili: da confermare"}
+    if chiamata:
+        out["ai_chiamata"] = True
+    return out
 
 
 # ------------------------------------------------------------------ 5. km tipici, 6. prezzo consigliato
@@ -609,7 +616,9 @@ def scrivi_testi(v: dict, km, dotazioni: list, note: str | None, difetti: list, 
                  usage_sink=None) -> dict:
     chiedi, disponibile, ai = _ai()
     out = None
+    chiamata = False
     if disponibile():
+        chiamata = True
         try:
             r = chiedi("gestionale_inserimento_testi", ai.MODEL_FAST, SISTEMA_TESTI,
                        [{"type": "text", "text": "Dati dell'auto: " + json.dumps(
@@ -625,6 +634,8 @@ def scrivi_testi(v: dict, km, dotazioni: list, note: str | None, difetti: list, 
     out = out or testi_modello(v, km, dotazioni, note, difetti)
     for k in ("it", "de", "en"):
         out[k] = {"titolo": togli_targa(out[k]["titolo"], targa), "descrizione": togli_targa(out[k]["descrizione"], targa)}
+    if chiamata:
+        out["ai_chiamata"] = True
     return out
 
 
@@ -640,7 +651,8 @@ def _usa(conn, dealer_id: int, cosa: str, n: int = 1) -> None:
 
 
 def _puo(conn, dealer_id: int, cosa: str, n: int = 1) -> bool:
-    return _uso_oggi(conn, dealer_id, cosa) + n <= TETTI_GIORNO[cosa]
+    """Tetto del giorno del commerciante e tetto globale (gestionale.TETTI_GLOBALI_GIORNO, tutti i saloni insieme)."""
+    return _uso_oggi(conn, dealer_id, cosa) + n <= TETTI_GIORNO[cosa] and G.uso_globale_ok(conn, cosa, n)
 
 
 def _sink(conn):
@@ -810,7 +822,10 @@ def _completa_versione(conn, dealer_id: int, campi: dict, visura: dict | None, a
     ver = None
     if v.get("marca") and v.get("modello"):
         cand = candidati_versione(base, dati)
-        ver = scegli_versione(dati, cand, _sink(conn))
+        ai_ok = CHIEDI is not None or (len(cand) > 1 and _puo(conn, dealer_id, "versione_ai"))
+        ver = scegli_versione(dati, cand, _sink(conn), ai_ok=ai_ok)
+        if ver.pop("ai_chiamata", False):
+            _usa(conn, dealer_id, "versione_ai")
         if ver.get("scelta"):
             da = "targa" if ver["sicura"] and ver["da"] in ("targa", "dati") else "ai"
             imposta(campi, "versione", ver["scelta"], da, controlla=not ver["sicura"])
@@ -838,11 +853,11 @@ def esegui_analisi(ins_id: int, dealer_id: int, connetti=None) -> None:
                                  "ORDER BY posizione, id", (ins_id,)).fetchall()
             ids = [x["id"] for x in righe]
             jpegs = [G._bytes(x["contenuto"]) or b"" for x in righe]
-            if CHIEDI is None and _uso_oggi(conn, dealer_id, "vision_ai") >= TETTI_GIORNO["vision_ai"]:
+            if CHIEDI is None and not _puo(conn, dealer_id, "vision_ai"):
                 an = analisi_vuota(len(ids), "Hai usato molte analisi AI oggi: scegli i dati dalla lista")
             else:
                 an = analizza_foto(jpegs, _sink(conn))
-                if an.get("messaggio") is None:
+                if an.pop("ai_chiamata", False):
                     _usa(conn, dealer_id, "vision_ai")
             for i, fid in enumerate(ids):
                 f = an["foto"][i]
@@ -1260,7 +1275,7 @@ async def testi(request: Request):
                 t = scrivi_testi(v, r.get("km"), dot, note, an.get("difetti_visibili") or [], targa, _sink(conn))
             else:
                 t = testi_modello(v, r.get("km"), dot, note, an.get("difetti_visibili") or [])
-            if t.get("da") == "ai":
+            if t.pop("ai_chiamata", False):
                 _usa(conn, u["id"], "testi_ai")
             _salva_bozza(conn, ins, testi=t)
             conn.commit()
