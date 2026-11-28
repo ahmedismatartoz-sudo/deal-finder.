@@ -1427,6 +1427,10 @@ async def salva(request: Request):
                      "inserimento_id": ins,
                      "testo_da": (("mano" if data.get("testi_modificati") else t.get("da") or "mano")
                                   if d.get("testo_annuncio") else None)}
+            for k in [k for k in extra if k in d]:       # 28/11: anche pulisci() dei canali dà carrozzeria/porte/posti
+                if d[k] is None:
+                    d[k] = extra[k]
+                del extra[k]
             col = list(d) + list(extra)
             vals = [d[k] for k in d] + [extra[k] for k in extra]
             segnaposto = ["%s::jsonb" if k in ("provenienza", "testi_lingue", "dotazioni") else "%s" for k in col]
