@@ -639,9 +639,24 @@ async def annuncio(request: Request):
     return _app().jsonify(await run_in_threadpool(lavoro))
 
 
-def _per_uscite(conn, dealer_id: int, stati: tuple) -> list:
+def _pubblica(r: dict) -> dict:
+    """Riga per le uscite PUBBLICHE (mini-sito, feed Google): senza targa, e la targa tolta anche dai testi scritti a
+    mano dal commerciante (titolo, descrizione, versione, dotazioni). Le esportazioni del commerciante restano intere."""
+    targa = r.get("targa")
+    out = {**r, "targa": None}
+    if targa:
+        senza = _gc()._senza_targa
+        for k in ("titolo_annuncio", "testo_annuncio", "descrizione", "versione", "colore"):
+            if out.get(k):
+                out[k] = senza(out[k], targa) or None
+        out["dotazioni"] = [x for x in (senza(d, targa) for d in U.dotazioni(r)) if x]
+    return out
+
+
+def _per_uscite(conn, dealer_id: int, stati: tuple, pubblica: bool = False) -> list:
     foto = _foto_di(conn, dealer_id)
-    return [_piatta(r, foto.get(r["id"], [])) for r in _elenco(conn, dealer_id) if r["stato"] in stati]
+    return [_piatta(_pubblica(r) if pubblica else r, foto.get(r["id"], []))
+            for r in _elenco(conn, dealer_id) if r["stato"] in stati]
 
 
 def esporta(request: Request):
@@ -716,7 +731,7 @@ def feed_google(request: Request):
     """GET /feed/google/<slug>.xml: feed pubblico dei vehicle ads per Google Merchant Center."""
     with _app().connect() as conn:
         sal = _salone_pubblico(conn, request.path_params["slug"])
-        auto = _per_uscite(conn, sal["dealer_id"], ("in_vendita",)) if sal else []
+        auto = _per_uscite(conn, sal["dealer_id"], ("in_vendita",), pubblica=True) if sal else []
     if not sal:
         return Response("Feed non trovato", status_code=404)
     return Response(U.feed_google(sal, auto, _base()).encode("utf-8"), media_type="application/xml; charset=utf-8",
@@ -727,7 +742,7 @@ def sito_salone(request: Request):
     """GET /salone/<slug>: mini-sito pubblico del salone (noindex salvo scelta del commerciante)."""
     with _app().connect() as conn:
         sal = _salone_pubblico(conn, request.path_params["slug"])
-        auto = _per_uscite(conn, sal["dealer_id"], ("in_vendita",)) if sal else []
+        auto = _per_uscite(conn, sal["dealer_id"], ("in_vendita",), pubblica=True) if sal else []
     if not sal:
         return HTMLResponse("Pagina non trovata", status_code=404, headers={"X-Robots-Tag": "noindex, nofollow"})
     return HTMLResponse(U.pagina_salone(sal, auto, _base()), headers={"Cache-Control": "public, max-age=300", **_robots(sal)})
@@ -745,7 +760,7 @@ def sito_auto(request: Request):
             foto = _foto_di(conn, sal["dealer_id"], aid).get(aid, []) if r else []
     if not sal or not r:
         return HTMLResponse("Auto non più disponibile", status_code=404, headers={"X-Robots-Tag": "noindex, nofollow"})
-    return HTMLResponse(U.pagina_auto(sal, _piatta(r, foto), _base()),
+    return HTMLResponse(U.pagina_auto(sal, _piatta(_pubblica(r), foto), _base()),
                         headers={"Cache-Control": "public, max-age=300", **_robots(sal)})
 
 
