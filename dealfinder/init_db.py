@@ -265,7 +265,17 @@ def main() -> None:
             logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
             from .pipeline import manuale
             with connect() as conn:
-                print("Auto scartate a mano tolte dal sito:", manuale.applica_scarti(conn))
+                # 28/11: all'avvio non si aspetta mai un lucchetto o una query lenta (con il database carico il deploy
+                # scadeva prima di aprire la porta): se serve troppo, si salta e si rifà al prossimo avvio
+                conn.execute("SET lock_timeout = '10s'")
+                conn.execute("SET statement_timeout = '90s'")
+                try:
+                    print("Auto scartate a mano tolte dal sito:", manuale.applica_scarti(conn), flush=True)
+                finally:
+                    conn.rollback()
+                    conn.execute("RESET lock_timeout")
+                    conn.execute("RESET statement_timeout")
+                    conn.commit()
             from .web import controllo_foto
             controllo_foto.once()
         except Exception as e:
@@ -276,6 +286,7 @@ def main() -> None:
         from .core.normalize import parse_int
         from .db import log_job
         with connect() as conn:
+            conn.execute("SET lock_timeout = '10s'")   # 28/11: come sopra, mai fermi all'avvio
             if not conn.execute("SELECT 1 FROM job_runs WHERE job='ripara:prezzi:v1' AND ok").fetchone():
                 finish = log_job(conn, "ripara:prezzi:v1")
                 n = 0
