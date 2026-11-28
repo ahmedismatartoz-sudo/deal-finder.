@@ -85,6 +85,12 @@ def _app():
     return A
 
 
+def _ar():
+    """aggancio annunci/rata (29/11): pubblicità (feed Google 2026, Meta) e simulatore di rata / prenotazione."""
+    from . import gestionale_annunci as GA, gestionale_rata as GR
+    return GA, GR
+
+
 def _utente(request: Request) -> dict:
     return _app().current_user(request)
 
@@ -316,7 +322,8 @@ def _auto_json(r: dict, foto: list, proposta=None, salone: dict | None = None, c
     a["avviso"] = U.avviso_ferma(r.get("giorni")) if r.get("stato") == "in_vendita" else None
     a["proposta"] = str(proposta)[:10] if proposta else None
     a["titolo"] = U.titolo(r)
-    a["google_manca"] = (U.mancanti_google({**r, "foto": foto}, salone or {}) if r.get("stato") == "in_vendita" else [])
+    a["google_manca"] = (_ar()[0].mancanti_google({**r, "foto": foto}, salone or {})       # aggancio annunci/rata
+                         if r.get("stato") == "in_vendita" else [])
     a.update(_gc().json_auto(r, foto, salone, canali))          # aggancio canali
     return a
 
@@ -396,7 +403,7 @@ def stato(request: Request):
                      "bozze": sum(1 for a in auto if a["stato"] == "bozza"),
                      "vendute": sum(1 for a in auto if a["stato"] == "venduta"),
                      "ferme": sum(1 for a in auto if a["avviso"]),
-                     "nel_feed": sum(1 for r in righe if U.nel_feed(_piatta(r, foto.get(r["id"], []))))}})
+                     "nel_feed": sum(1 for r in righe if _ar()[0].nel_feed(_piatta(r, foto.get(r["id"], [])), sal))}})  # aggancio annunci/rata
 
 
 async def auto_crea(request: Request):
@@ -764,13 +771,7 @@ def _robots(sal: dict) -> dict:
 
 def feed_google(request: Request):
     """GET /feed/google/<slug>.xml: feed pubblico dei vehicle ads per Google Merchant Center."""
-    with _app().connect() as conn:
-        sal = _salone_pubblico(conn, request.path_params["slug"])
-        auto = _per_uscite(conn, sal["dealer_id"], ("in_vendita",), pubblica=True) if sal else []
-    if not sal:
-        return Response("Feed non trovato", status_code=404)
-    return Response(U.feed_google(sal, auto, _base()).encode("utf-8"), media_type="application/xml; charset=utf-8",
-                    headers={"Cache-Control": "public, max-age=900", "X-Robots-Tag": "noindex"})
+    return _ar()[0].feed_google_rotta(request)            # aggancio annunci/rata: regole 2026 (VIN, data immatricolazione)
 
 
 def sito_salone(request: Request):
@@ -795,8 +796,10 @@ def sito_auto(request: Request):
             foto = _foto_di(conn, sal["dealer_id"], aid).get(aid, []) if r else []
     if not sal or not r:
         return HTMLResponse("Auto non più disponibile", status_code=404, headers={"X-Robots-Tag": "noindex, nofollow"})
-    return HTMLResponse(U.pagina_auto(sal, _piatta(_pubblica(r), foto), _base()),
-                        headers={"Cache-Control": "public, max-age=300", **_robots(sal)})
+    pub = _piatta(_pubblica(r), foto)
+    html = U.pagina_auto(sal, pub, _base())
+    html = _ar()[1].inserisci(html, _ar()[1].blocco_scheda(sal, pub, request.query_params))   # aggancio annunci/rata
+    return HTMLResponse(html, headers={"Cache-Control": "public, max-age=300", **_robots(sal)})
 
 
 # ------------------------------------------------------------------ importazione dello stock
@@ -877,7 +880,8 @@ def pagina(request: Request):
     cartella = _app().SITE
     files = [cartella / "gestionale.html", cartella / "gestionale.js", cartella / "gestionale.css", cartella / "app.css",
              cartella / "gestionale_canali.js", cartella / "gestionale_canali.css",          # aggancio canali
-             cartella / "gestionale_inserimento.js", cartella / "gestionale_inserimento.css"]
+             cartella / "gestionale_inserimento.js", cartella / "gestionale_inserimento.css",
+             cartella / "gestionale_annunci.js", cartella / "gestionale_rata.js", cartella / "gestionale_annunci.css"]  # aggancio annunci/rata
     chiave = tuple(f.stat().st_mtime_ns for f in files)
     if _pagina_cache.get("chiave") != chiave:
         ver = hashlib.sha256(b"".join(f.read_bytes() for f in files[1:])).hexdigest()[:10]
@@ -911,3 +915,6 @@ ROTTE = [
 
 # 28/11: inserimento automatico (foto, targa, versione, prezzo consigliato): aggiunge le sue rotte a ROTTE
 from . import gestionale_inserimento as _inserimento  # noqa: E402,F401
+# 29/11: aggancio annunci/rata (pubblicità Google/Meta, simulatore di rata e prenotazione): aggiungono le rotte a ROTTE
+from . import gestionale_annunci as _annunci  # noqa: E402,F401
+from . import gestionale_rata as _rata  # noqa: E402,F401

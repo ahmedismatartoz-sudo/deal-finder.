@@ -1,0 +1,31 @@
+/* Pubblicità e Rata e visite del gestionale (29/11): colori, raggi e ombre di app.css. */
+.gsa-h{margin:16px 0 8px;font:600 16px/22px var(--body)}
+.gsa-ok,.gsa-no{display:inline-block;font:var(--t-cap);padding:3px 9px;border-radius:999px;margin-right:6px}
+.gsa-ok{background:var(--good-soft);color:var(--good)}
+.gsa-no{background:var(--warn-soft);color:var(--warn)}
+.gsa-warn{color:var(--warn)}
+.gsa-end{display:flex;align-items:flex-end}
+.gsa-tab{overflow-x:auto;margin-top:8px}
+.gsa-tab table{width:100%;border-collapse:collapse;font:var(--t-sub)}
+.gsa-tab th{text-align:left;font:var(--t-foot);color:var(--muted);padding:6px 8px;border-bottom:1px solid var(--line)}
+.gsa-tab td{padding:10px 8px;border-top:1px solid var(--line);vertical-align:top}
+.gsa-tab td em{display:block;font-style:normal;color:var(--warn);margin-top:4px}
+.gsa-tab td small{display:block;color:var(--muted);margin-top:4px}
+.gsa-steps{margin:6px 0 0;padding-left:22px;font:var(--t-sub);color:var(--ink-2);max-width:78ch}
+.gsa-steps li{margin:0 0 10px}
+.gsr-dur{display:flex;flex-wrap:wrap;gap:4px 16px}
+.gsr-ris{background:var(--soft);border-radius:12px;padding:14px;margin-top:14px}
+.gsr-big{display:flex;flex-wrap:wrap;gap:6px 18px;margin:0 0 8px;font:500 16px/22px var(--body)}
+.gsr-big b{font:700 18px/22px var(--round)}
+.gsr-es{margin:0;font:var(--t-foot);color:var(--ink-2)}
+.gsr-req{list-style:none;margin:0;padding:0}
+.gsr-req li{display:flex;justify-content:space-between;gap:12px;padding:12px 0;border-top:1px solid var(--line);flex-wrap:wrap}
+.gsr-req li.done{opacity:.65}
+.gsr-req p{margin:3px 0;font:var(--t-sub)}
+.gsr-req small{color:var(--muted)}
+.gsr-req .gs-tag{margin-left:6px}
+@media(max-width:640px){
+  .gsa-tab thead{display:none}
+  .gsa-tab tr{display:block;border-top:1px solid var(--line);padding:8px 0}
+  .gsa-tab td{display:block;border:0;padding:4px 0}
+}

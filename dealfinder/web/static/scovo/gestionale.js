@@ -195,7 +195,9 @@ function render() {
   }
   if (!G.dati) { $gs.innerHTML = `<p class="gs-wait">${G.err ? esc(G.err) : "Carico il tuo stock…"}</p>`; return; }
   const tabs = [["stock", "Stock"], ["canali", "Canali"], ["pubblica", "Esporta e pubblica"], ["salone", "Salone"], ["importa", "Importa"]];
-  const corpo = G.tab === "canali" && window.GSC ? GSC.vista() : G.tab === "pubblica" ? vistaPubblica() : G.tab === "salone" ? vistaSalone() : G.tab === "importa" ? vistaImporta() : vistaStock();
+  tabs.splice(3, 0, ...(window.GSA ? GSA.tabs : []), ...(window.GSR ? GSR.tabs : []));          /* aggancio annunci/rata */
+  const extra = (window.GSA && GSA.vista(G.tab)) || (window.GSR && GSR.vista(G.tab));            /* aggancio annunci/rata */
+  const corpo = extra ? extra : G.tab === "canali" && window.GSC ? GSC.vista() : G.tab === "pubblica" ? vistaPubblica() : G.tab === "salone" ? vistaSalone() : G.tab === "importa" ? vistaImporta() : vistaStock();
   $gs.innerHTML = `<header class="gs-top"><div><h1>${esc((G.dati.salone && G.dati.salone.nome) || "Il tuo stock")}</h1><p>Gestionale Skovo</p></div>
       <nav><a href="/">Torna agli affari</a></nav></header>
     <div class="gs-tabs" role="tablist">${tabs.map(([k, t]) => `<button role="tab" data-act="tab" data-v="${k}" aria-selected="${G.tab === k}">${t}</button>`).join("")}</div>

@@ -609,7 +609,8 @@ def test_api_salone_esportazioni_feed_e_mini_sito():
         return
     with _Ambiente() as (c, db):
         _pulisci_db(db)
-        aid = c.post("/api/gestionale/auto", json=NUOVA).json()["auto"]["id"]
+        # 29/11: feed Google 2026, senza telaio (VIN) l'auto resta fuori (gestionale_annunci)
+        aid = c.post("/api/gestionale/auto", json={**NUOVA, "telaio": "WVWZZZ1KZAW000001"}).json()["auto"]["id"]
         venduta = c.post("/api/gestionale/auto", json={**NUOVA, "modello": "Polo", "targa": ""}).json()["auto"]["id"]
         c.post(f"/api/gestionale/auto/{venduta}/venduta")
         c.post(f"/api/gestionale/auto/{aid}/foto", json={"foto": _png()})

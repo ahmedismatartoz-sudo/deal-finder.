@@ -462,6 +462,7 @@ def test_api_flusso_completo_targa_mai_in_pubblico():
                           "(contenuto IS NOT NULL OR migliorata IS NOT NULL)", (ins,)).fetchone()["n"] == 0
         assert c.post(f"/api/gestionale/inserimento/{ins}/salva", json={"km": 1}).status_code == 409
         # targa MAI in pubblico: mini-sito, scheda, feed, esportazioni standard, testi
+        db.execute("UPDATE gestionale_auto SET telaio='WVWZZZ1KZAW000001' WHERE id=%s", (a["id"],))  # 29/11: VIN per il feed Google
         uscite = [c.get("/salone/auto-rossi").text, c.get(f"/salone/auto-rossi/auto/{a['id']}").text,
                   c.get("/feed/google/auto-rossi.xml").text, c.get("/api/gestionale/esporta.csv").text,
                   c.get("/api/gestionale/esporta.xml").text]
