@@ -886,6 +886,31 @@ class _Scena:
         A._sms_ip.clear()
 
 
+def _marchio_email(corpo):
+    """29/11 (cliente): la pagina dei link delle email porta il marchio delle email, mai Skovo (nemmeno icona o meta)."""
+    assert "<title>Auto da Privati</title>" in corpo and '<p class="marca">Auto da Privati</p>' in corpo
+    assert not re.search(r"sk[o0]vo|scovo", corpo, re.I)
+
+
+def test_pagina_delle_email_marchio_auto_da_privati_e_sms_invariati():
+    """Ogni pagina del canale email (pulsante, riprova, numero errato, grazie, conferma, fatto, errore) è "Auto da
+    Privati"; le stesse pagine degli SMS restano Skovo, con i testi di prima."""
+    varianti = [dict(chiedi="x"), dict(chiedi="x", riprova=True), dict(chiedi="x", tel_errato=True, tel="12"), {},
+                dict(conferma=True), dict(stop=True), dict(errore=True)]
+    for v in varianti:
+        _marchio_email(SS.pagina("abc23456", canale="email", **v))
+        sms = SS.pagina("abc2345", **v)
+        assert "<title>Skovo</title>" in sms and '<p class="marca">Skovo</p>' in sms and "Auto da Privati" not in sms
+        assert '<link rel="icon" href="/static/scovo/favicon.svg"' in sms
+    assert "Grazie!</h1>\n<p>Ti chiamiamo a breve.</p>" in SS.pagina("abc23456", canale="email")
+    assert "📞 Chiamatemi</button>" in SS.pagina("abc23456", canale="email", chiedi="x")
+    fatto = SS.pagina("abc23456", canale="email", stop=True)
+    assert "<h1>Fatto.</h1>\n<p>Non riceverai più nostre email.</p>" in fatto
+    sms = SS.pagina("abc2345", chiedi="x")
+    assert "per spiegarti come funziona Skovo." in sms and "348 242 5633" in sms
+    assert "Non riceverai più SMS da Skovo." in SS.pagina("abc2345", stop=True)
+
+
 def test_il_link_dell_email_apre_il_pulsante_e_solo_il_pulsante_registra():
     s = _Scena()
     try:
@@ -895,10 +920,12 @@ def test_il_link_dell_email_apre_il_pulsante_e_solo_il_pulsante_registra():
             r = A.sms_mi_interessa(_req("/mi/abc23456", "abc23456", ua="Mozilla/5.0 (Windows NT 10.0; Win64; x64)"))
         corpo = r.body.decode()
         assert r.status_code == 200 and r.background is None and "Grazie!" not in corpo and "📞 Chiamatemi</button>" in corpo
-        assert '<form class="si" method="post" action="/mi/abc23456/si">' in corpo and "348 242 5633" in corpo
+        assert '<form class="si" method="post" action="/mi/abc23456/si">' in corpo
         assert '<a class="no" href="/mi/abc23456/stop">Non mi interessa</a>' in corpo and "noindex" in r.headers["x-robots-tag"]
         assert "Salone Prova" not in corpo and "titolare" not in corpo and "9876" not in corpo
-        assert senza_t(corpo) == senza_t(SS.pagina("abc23456", chiedi="x"))                    # la stessa pagina degli SMS
+        assert senza_t(corpo) == senza_t(SS.pagina("abc23456", canale="email", chiedi="x"))
+        _marchio_email(corpo)                                                                 # 29/11: "Auto da Privati"
+        assert "Lasciaci il tuo numero: ti chiamiamo per spiegarti come funziona." in corpo
         assert len(s.db.clic) == 3 and not s.db.si
         assert s.log.righe == [f"EMAIL_APERTO token=abc23456 canale=email n={i}" for i in (1, 2, 3)]
         assert not s.brevo.chiamate                                                           # aprire non chiede niente a Brevo
@@ -916,7 +943,8 @@ def test_il_link_dell_email_apre_il_pulsante_e_solo_il_pulsante_registra():
         assert s.db.si[0]["tel_lasciato"] == "3481112233" and "2233" not in corpo
         assert "Non voglio più ricevere email" in corpo and "Non voglio più ricevere SMS" not in corpo
         assert 'action="/mi/abc23456/stop"' in corpo and "Salone Prova" not in corpo and "titolare" not in corpo
-        assert corpo.replace("email</button>", "SMS</button>") == SS.pagina("abc23456")          # per il resto la stessa pagina
+        assert corpo == SS.pagina("abc23456", canale="email")
+        _marchio_email(corpo)
         assert len(s.db.si) == 1
         # senza numero, o con un numero non italiano, non si registra niente: messaggio rosso e di nuovo il campo
         for tel, motivo in ((None, "manca"), ("", "manca"), ("123", "non_valido"), ("+33 6 12 34 56 78", "non_valido")):
@@ -967,7 +995,8 @@ def test_non_mi_interessa_chiede_conferma_e_solo_il_pulsante_disiscrive():
         assert 'method="post" action="/mi/abc23456/stop"' in corpo and "Grazie!" not in corpo
         assert not s.brevo.messi and impronta("titolare@salone.it") not in s.db.disiscritti     # un'anteprima non disiscrive
         r = A.sms_mi_stop(_req("/mi/abc23456/stop", "abc23456", metodo="POST"))
-        assert "Non riceverai più email" in r.body.decode() and "<form" not in r.body.decode()
+        assert "<p>Non riceverai più nostre email.</p>" in r.body.decode() and "<form" not in r.body.decode()
+        _marchio_email(r.body.decode())
         assert s.brevo.messi == [(f"{B}/contacts/titolare%40salone.it", {"emailBlacklisted": True})]
         assert impronta("titolare@salone.it") in s.db.disiscritti and s.log.righe[-1].startswith("EMAIL_STOP token=abc23456")
         # database fermo: mai "Fatto.", la pagina dice di riprovare con 503
