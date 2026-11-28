@@ -25,6 +25,7 @@ def dati() -> dict:
     """Le regole come le vede QUESTO processo (moduli già importati: valgono le variabili lette al loro import)."""
     from . import regole as RG
     from .pricing import policy_v2 as PV
+    from .pricing import valore_base as VB
     from .web import scovo
     from .web import sito_regole as SR
     r = RG.regole()
@@ -38,7 +39,10 @@ def dati() -> dict:
                   "SCONTO_DEFAULT": scovo.SCONTO_DEFAULT, "MIN_MOSTRATO": scovo.MIN_MOSTRATO},
         "sito_regole": dataclasses.asdict(SR.Regole.da_env()),
         "zona": {"PROVINCE_100KM": sorted(SR.PROVINCE_100KM), "PROVINCE_SITO": sorted(SR.PROVINCE_SITO), "RAVENNA": sorted(SR.RAVENNA), "ROMA": sorted(SR.ROMA),
-                 "TORINO": sorted(SR.TORINO)},
+                 "TORINO": sorted(SR.TORINO),
+                 # 29/11 (mercato per zona): zone di mercato delle 12 province lontane e raggio delle vicine
+                 "MERCATO_ZONE": {k: sorted(v) for k, v in VB.ZONE_MERCATO.items()},
+                 "MERCATO_PROPRIA": dict(sorted(VB.PROPRIA.items())), "MERCATO_RAGGIO_KM": VB.RAGGIO_VICINE_KM},
         "trattativa": PV.TRATTA_MAX,
     }
     return json.loads(json.dumps(d, sort_keys=True, default=str))

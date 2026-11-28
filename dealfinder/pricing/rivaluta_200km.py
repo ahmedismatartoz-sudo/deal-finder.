@@ -29,11 +29,23 @@ aspetta fino a ATTESA_MIN minuti) e la riga di _lungo (mai due processi). Le pro
 "rivaluta_200km:<etichetta>"): dopo un riavvio si riprende dalla provincia successiva.
 Log: RIVALUTA_200KM {per_provincia: {letti, sbloccati, valutati, con_margine, promosse, dati_insufficienti}, ...}.
 
-Mercato (non gonfiare i prezzi): il valore resta quello di valore_base.zona_di, cioè per le province lontane i
-commercianti e le vendute delle 16 province della zona di Milano (PROVINCE_100KM). valore_base ha mercati per zona
-(Milano, Torino, Ravenna) ma non per le province nuove: crearne uno (es. Veneto/Trentino, Liguria, Emilia) cambierebbe
-il calcolo del valore, ed è una decisione del cliente. Segnalato; il conteggio dati_insufficienti per provincia dice
-dove il mercato di Milano non basta.
+Mercato (non gonfiare i prezzi): il 28/11 il valore era quello di valore_base.zona_di, cioè per le province lontane i
+commercianti e le vendute delle 16 province della zona di Milano (PROVINCE_100KM). Dal 29/11 (decisione del cliente
+28/11 23:41, "prezzo di mercato per zona") le 12 province lontane hanno il mercato della loro zona con ripiego graduale
+(valore_base.catena_zone: zona propria -> vicine entro 100 km -> Milano), stesse regole del valore prudente.
+
+29/11, modo "zona" (rivalutazione LEGGERA delle sole 12 province lontane col mercato per zona):
+    BREVO_IMPORT_LISTE=rivaluta_200km:<etichetta>:0:zona
+- solo le province di LONTANE (Milano, Torino e Ravenna non cambiano: non si rifanno);
+- <ore> = 0: tutte le auto delle condizioni di IDS_SQL, anche quelle valutate di recente col mercato di Milano;
+- nessuno sblocco (SBLOCCA_SQL è già stato fatto dal lavoro del 28/11 e mercato_nord non segna più i privati);
+- LEGGERO sul database (la notte del 28-29/11 una rivalutazione completa l'ha rallentato fino a impedire il deploy):
+  blocchi di BLOCCO_LEGGERO (40) auto, PAUSA_BLOCCO_S (3 s) tra un blocco e l'altro, PAUSA_GRUPPO_LEGGERO (0,2 s) a
+  ogni gruppo, statement_timeout STATEMENT_TIMEOUT_S (20 s) su ogni connessione del lavoro (una query lenta si ferma,
+  il blocco si salta e si conta in blocchi_errore; RESET a fine blocco: la connessione torna al pool pulita).
+Stima: ~1.500-3.000 privati attivi nelle 12 province (dati SITO_PROVINCE/RIVALUTA_200KM del 28/11), ~40-75 blocchi; un
+blocco da 40 auto ~10-20 s (una query per gruppo e zona) + 3 s di pausa: circa 15-30 minuti in tutto, al massimo
+ORE_MAX ore (poi si ferma e riprende dalla provincia dopo).
 """
 from __future__ import annotations
 
@@ -54,6 +66,11 @@ PAUSA_GRUPPO_S = 0.05          # come valore_base.rivaluta: il sito resta reatti
 BLOCCO = 200
 ORE_MAX = 5                    # oltre: si ferma e solleva (_lungo riprende dalla provincia dopo al prossimo avvio)
 ATTESA_MIN = 40                # minuti di attesa al massimo se le utilitarie stanno girando nello stesso processo
+# 29/11 modo "zona" (leggero): vedi sopra
+BLOCCO_LEGGERO = 40
+PAUSA_BLOCCO_S = 3.0
+PAUSA_GRUPPO_LEGGERO = 0.2
+STATEMENT_TIMEOUT_S = 20
 
 _MOT = "btrim(split_part(COALESCE(l.stage_reason, ''), '|', 1))"
 # 1. privati "solo prezzo" di mercato_nord: annunci normali (solo il motivo mercato_nord, mai fuori_regole)
@@ -84,6 +101,40 @@ def province() -> list:
     return [p for p in LONTANE if p in tutte] + [p for p in tutte if p not in LONTANE]
 
 
+def leggi_modo(spec: str) -> str:
+    """rivaluta_200km:<etichetta>:<ore>:zona -> "zona" (leggero, solo le lontane); altrimenti "" (il lavoro del 28/11)."""
+    parti = (spec or "").split(":")
+    return "zona" if len(parti) > 3 and parti[3].strip().lower() == "zona" else ""
+
+
+def province_modo(modo: str) -> list:
+    """Province del lavoro: modo "zona" = solo le 12 lontane (quelle col mercato per zona), altrimenti le 33."""
+    if modo == "zona":
+        from .valore_base import PROPRIA
+        return [p for p in LONTANE if p in PROPRIA]
+    return province()
+
+
+def _leggera(connetti, secondi: int):
+    """Connessione del modo leggero: statement_timeout di sessione, tolto (RESET) prima di tornare al pool."""
+    from contextlib import contextmanager
+
+    @contextmanager
+    def cm():
+        with connetti() as conn:
+            conn.execute(f"SET statement_timeout = '{int(secondi)}s'")
+            try:
+                yield conn
+            finally:
+                try:
+                    conn.rollback()
+                    conn.execute("RESET statement_timeout")
+                    conn.commit()
+                except Exception:
+                    pass
+    return cm
+
+
 def leggi_spec(spec: str) -> tuple[str, int]:
     """rivaluta_200km:<etichetta>[:<ore>] -> (etichetta, ore)."""
     parti = (spec or "").split(":")
@@ -95,7 +146,7 @@ def leggi_spec(spec: str) -> tuple[str, int]:
 
 
 def lavoro(spec: str = "", connetti=None, ves=None, fatto=None, segna=None, finito=None, lucchetto=None,
-           adesso=time.time) -> dict:
+           adesso=time.time, dormi=None) -> dict:
     """BREVO_IMPORT_LISTE=rivaluta_200km:<etichetta>[:<ore>]. Tutto sostituibile nei test."""
     from .. import regole as RG
     from ..pipeline import passi
@@ -108,9 +159,17 @@ def lavoro(spec: str = "", connetti=None, ves=None, fatto=None, segna=None, fini
     ves = ves or valuta_e_scrivi
     lucchetto = lucchetto if lucchetto is not None else R._UTIL_LOCK
     etichetta, ore = leggi_spec(spec)
+    modo = leggi_modo(spec)
+    leggero = modo == "zona"
     job = f"rivaluta_200km:{etichetta}"
     t0 = adesso()
     esito: dict = {"job": job, "ore": ore, "per_provincia": {}, "fermata": None}
+    if leggero:
+        esito["modo"] = modo
+        connetti = _leggera(connetti, STATEMENT_TIMEOUT_S)
+    blocco = BLOCCO_LEGGERO if leggero else BLOCCO
+    pausa_g = PAUSA_GRUPPO_LEGGERO if leggero else PAUSA_GRUPPO_S
+    dormi = dormi or time.sleep
     if not lucchetto.acquire(timeout=ATTESA_MIN * 60):
         esito["fermata"] = "utilitarie_in_corso"
         log.warning("RIVALUTA_200KM %s", json.dumps(esito, ensure_ascii=False))
@@ -120,7 +179,7 @@ def lavoro(spec: str = "", connetti=None, ves=None, fatto=None, segna=None, fini
             fatto = fatto or passi.fatto
             segna = segna or passi.segna
             a = RG.regole().ammissione
-            for p in province():
+            for p in province_modo(modo):
                 if fatto(f"prov:{p}"):
                     continue
                 if adesso() - t0 > ORE_MAX * 3600:
@@ -128,7 +187,7 @@ def lavoro(spec: str = "", connetti=None, ves=None, fatto=None, segna=None, fini
                     break
                 st: Counter = Counter()
                 with connetti() as conn:
-                    sbloccati = [r["id"] for r in conn.execute(SBLOCCA_SQL, {"p": p}).fetchall()]
+                    sbloccati = [] if leggero else [r["id"] for r in conn.execute(SBLOCCA_SQL, {"p": p}).fetchall()]
                     conn.commit()
                     righe = [dict(r) for r in conn.execute(IDS_SQL, {
                         "p": p, "lo": PREZZO_MIN, "hi": PREZZO_MAX, "anno": int(a.anno_min), "km": int(a.km_max),
@@ -136,13 +195,15 @@ def lavoro(spec: str = "", connetti=None, ves=None, fatto=None, segna=None, fini
                     conn.commit()
                 st["sbloccati"] = len(sbloccati)
                 st["letti"] = len(righe)
-                for pezzo in _blocchi(righe, BLOCCO):
+                for n_b, pezzo in enumerate(_blocchi(righe, blocco)):
                     if adesso() - t0 > ORE_MAX * 3600:
                         esito["fermata"] = "tempo"
                         break
+                    if leggero and n_b:
+                        dormi(PAUSA_BLOCCO_S)                 # il database respira tra un blocco e l'altro
                     try:
                         with connetti() as conn:
-                            es = ves(conn, pezzo, FONTE, pubblica=False, pausa_gruppo=PAUSA_GRUPPO_S)
+                            es = ves(conn, pezzo, FONTE, pubblica=False, pausa_gruppo=pausa_g)
                             conn.commit()
                             buone = R.scelte_utilitarie(es)
                             n, promosse = R.promuovi_utilitarie(conn, buone)
@@ -158,10 +219,16 @@ def lavoro(spec: str = "", connetti=None, ves=None, fatto=None, segna=None, fini
                     st["dati_insufficienti"] += sum(1 for v in es.valutazioni.values()
                                                     if v.get("categoria") == "dati_insufficienti")
                     st["errori"] += int(es.stats.get("errore", 0))
+                    for k, n in es.stats.items():               # 29/11: zona di mercato usata (mercato_zona:<zona>)
+                        if str(k).startswith("mercato_zona:"):
+                            st[k] += int(n)
                 esito["per_provincia"][p] = {k: int(st.get(k, 0)) for k in (
                     "letti", "sbloccati", "valutati", "con_margine", "promosse", "dati_insufficienti")}
                 if st.get("blocchi_errore"):
                     esito["per_provincia"][p]["blocchi_errore"] = int(st["blocchi_errore"])
+                zz = {k.split(":", 1)[1]: int(n) for k, n in st.items() if str(k).startswith("mercato_zona:")}
+                if zz:
+                    esito["per_provincia"][p]["mercato_zona"] = zz
                 if esito["fermata"]:
                     break
                 segna(f"prov:{p}")
@@ -171,6 +238,7 @@ def lavoro(spec: str = "", connetti=None, ves=None, fatto=None, segna=None, fini
     tot: Counter = Counter()
     for v in esito["per_provincia"].values():
         tot.update({k: n for k, n in v.items() if isinstance(n, int)})
+        tot.update({"mercato_zona:" + z: n for z, n in (v.get("mercato_zona") or {}).items()})
     esito["totale"] = dict(tot)
     esito["minuti"] = round((adesso() - t0) / 60)
     log.warning("RIVALUTA_200KM %s", json.dumps(esito, ensure_ascii=False))

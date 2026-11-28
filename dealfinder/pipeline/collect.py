@@ -777,7 +777,10 @@ def run(mode: str) -> Counter:
                         pv = listing.province or pv
                         if mode == "mercato_nord":
                             from ..pricing.ricalcolo import NORD
-                            if not pv or pv not in NORD or pv in ZONA:
+                            from ..zone import PROVINCE_200KM
+                            # 29/11 (mercato per zona): anche le province dei 200 km fuori da NORD (Massa-Carrara):
+                            # i suoi commercianti fanno da confronti nella zona Liguria (valore_base.ZONE_MERCATO)
+                            if not pv or (pv not in NORD and pv not in PROVINCE_200KM) or pv in ZONA:
                                 stats["mercato_nord:fuori"] += 1
                                 stats["scarto:fuori_nord"] += 1
                                 continue

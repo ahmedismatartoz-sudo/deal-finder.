@@ -8,7 +8,8 @@ Per ogni auto (valutazione.valuta_e_scrivi, unico punto che scrive valutazioni_p
 - base V = auto VENDUTE (sparite negli ultimi VENDUTE_GIORNI giorni dopo almeno MIN_GIORNI_ONLINE giorni online,
   ultimo prezzo prima di sparire), di privati e commercianti;
 - solo auto pulite (base_vendute._pulita), stessa marca/modello/alimentazione, stessa ZONA del sito dell'auto
-  (sito_regole: Milano = PROVINCE_100KM, Torino con Torino, Ravenna con Ravenna; le province lontane con Milano),
+  (sito_regole: Milano = PROVINCE_100KM, Torino con Torino, Ravenna con Ravenna; dal 29/11 le 12 province lontane
+  dei 200 km prima con la loro zona e le vicine, poi Milano: catena_zone),
   confronti e correzioni di base_vendute.stima_dettaglio (anno ±1 / km ±25%, poi ±2 / ±40%, potenza ±10% e stesso
   cambio se noti, prezzi riportati all'anno/km dell'auto, mediana dopo il taglio 0,65–1,5);
 - 19/11 (cliente: "gravissimo errore di gonfiamento prezzi: tante auto hanno un valore di mercato sovrastimato"),
@@ -158,7 +159,9 @@ def zona_di(provincia) -> str:
     28/11 (raggio 200 km): le province nuove del sito (Verona, Genova, Savona, Modena, Trento, Vicenza...) NON hanno un
     mercato proprio: si confrontano con commercianti e vendute delle 16 province della zona di Milano
     (sito_regole.PROVINCE_100KM, invariata apposta: allargarla cambierebbe il valore anche delle auto di Milano). Mercato
-    unico, nessun correttivo: segnalato al cliente."""
+    unico, nessun correttivo: segnalato al cliente.
+    29/11 (mercato per zona, decisione del cliente): zona_di resta la zona FINALE, quella di ripiego (Milano per le
+    lontane); la valutazione prova prima la zona propria e le vicine (catena_zone, valuta_catena)."""
     p = str(provincia or "").strip().upper()
     for nome, prov in zone().items():
         if nome != "milano" and p in prov:
@@ -171,16 +174,157 @@ def province_sito() -> list:
     return sorted(set().union(*zone().values()))
 
 
-def carica(conn, make: str, model: str, fuel: str, zona: str = "milano") -> dict:
-    """{"D": commercianti freschi puliti, "V": vendute pulite} del gruppo nella zona (una query, solo questo gruppo)."""
-    prov = zone().get(zona) or zone()["milano"]
-    righe = conn.execute(GRUPPO_SQL, {"mk": _varianti(make), "md": _varianti(model), "fu": fuel,
-                                      "prov": sorted(prov), "vg": BV.VENDUTE_GIORNI}).fetchall()
-    mk, md = str(make or "").lower(), str(model or "").lower()
-    rr = [norm(r) for r in righe if str(r["make"] or "").lower() == mk and str(r["model"] or "").lower() == md]
+# ------------------------------------------------------------------ 29/11: mercato per zona (decisione del cliente)
+# Cliente (28/11 23:41): "prezzo di mercato per zona: molto importante, mettila subito in alto".
+# COME ERA (dal 18/11, e col raggio di 200 km dal 28/11): tre mercati, Milano (sito_regole.PROVINCE_100KM, 16
+# province), Torino (TO AT CN BI VC) e Ravenna (RA FC RN FE BO). Le 12 province nuove dei 200 km (Verona, Vicenza,
+# Trento, Genova, Savona, Imperia, La Spezia, Massa, Parma, Reggio Emilia, Modena, Aosta) NON avevano un mercato:
+# zona_di le mandava a Milano, cioè un'auto di Verona o Savona si confrontava con commercianti e vendute delle 16
+# province lombarde/piemontesi. Effetto: circa 1 su 4 "dati_insufficienti" (passo "valutata" del sito) e un prezzo di
+# mercato che poteva essere sbagliato in su o in giù.
+# COME DIVENTA: per QUELLE 12 province (solo quelle) il valore si cerca prima nel mercato della SUA zona, con ripiego
+# graduale (catena_zone):
+#   1. zona propria (ZONE_MERCATO, elenco per regione: annunci di commercianti e vendute della sua area);
+#   2. zona vicina più ampia: tutte le province col capoluogo entro RAGGIO_VICINE_KM (100) dal capoluogo della provincia
+#      dell'auto (geo.PROVINCE, haversine), qualunque regione (Verona: MN VI BS PD TN RO CR FE RE MO PR...);
+#   3. Milano, il calcolo di prima (zona_di), con la stima di ripiego e la stima allargata come oggi.
+# Si passa al livello dopo SOLO se il livello non dà un VALORE PRUDENTE (stima_prudente: stessi percentili, stessi
+# sconti, stessi minimi di confronti n_min / n_min_livello2 / n_min_fragile, stesso taglio 0,65–1,5): mai la zona "più
+# conveniente", sempre la prima che ha abbastanza auto uguali. Con un valore prudente la valutazione si tiene QUALUNQUE
+# sia l'esito (anche anti-truffa o non conveniente: non si cerca un altro mercato per farla entrare). La stima di
+# ripiego (confronti allargati) e la stima allargata d'Italia restano SOLO all'ultimo livello (Milano), come oggi.
+# Milano, Torino e Ravenna: catena di un solo elemento = valutazione IDENTICA a prima (nessun campo in più).
+# Perché elenchi + raggio e non solo raggio: l'elenco tiene insieme i mercati simili (riviera ligure, Emilia lungo la
+# via Emilia, Veneto-Trentino), il raggio dal CAPOLUOGO (non dalle coordinate del singolo annuncio) dà la stessa base a
+# tutte le auto di una provincia: una query per gruppo e zona, risultati ripetibili e verificabili, nessuna query nuova
+# (stessa GRUPPO_SQL, stessi indici su make/model/fuel). Le coordinate per auto (geo.coords_auto) cambierebbero la base
+# auto per auto (una query per auto) per un guadagno di 10-30 km, sotto l'errore dei capoluoghi stessi.
+# Interruttore senza deploy: automatismi "mercato_zona" (acceso di default; false = tutte le province lontane di
+# nuovo col solo mercato di Milano, come il 28/11).
+ZONE_MERCATO = {
+    "veneto_trentino": frozenset({"VR", "VI", "TN"}),
+    "liguria": frozenset({"GE", "SV", "SP", "IM", "MS"}),             # Massa-Carrara: costa, a 26 km dalla Spezia
+    "emilia": frozenset({"PC", "PR", "RE", "MO"}),                    # Piacenza solo come dati (resta zona Milano)
+    "aosta_torino": frozenset({"AO", "TO", "AT", "CN", "BI", "VC"}),  # Aosta con Torino (TO-AO 80 km)
+}
+# provincia -> zona propria: SOLO le 12 province dei 200 km senza mercato. Le province delle zone di Milano, Torino e
+# Ravenna NON sono qui (Piacenza e Torino sono nelle zone sopra solo come dati per le vicine): il loro valore non cambia
+PROPRIA = {"VR": "veneto_trentino", "VI": "veneto_trentino", "TN": "veneto_trentino",
+           "GE": "liguria", "SV": "liguria", "SP": "liguria", "IM": "liguria", "MS": "liguria",
+           "PR": "emilia", "RE": "emilia", "MO": "emilia", "AO": "aosta_torino"}
+RAGGIO_VICINE_KM = 100
+VICINE = "vicine:"               # nome della zona vicina: "vicine:VR"
+FONTI_PRUDENTI = ("commercianti", "vendute")
+
+
+def mercato_zona_attivo() -> bool:
+    """Interruttore automatismi "mercato_zona" (acceso di default). Mai un errore: acceso."""
+    try:
+        from .. import automatismi
+        return automatismi.attivo("mercato_zona")
+    except Exception:
+        return True
+
+
+def province_vicine(provincia, raggio: float = RAGGIO_VICINE_KM) -> frozenset:
+    """Province col capoluogo entro `raggio` km dal capoluogo di `provincia` (geo.PROVINCE), mai Roma e dintorni."""
+    from ..geo import PROVINCE, km
+    from ..zone import ROMA
+    c = PROVINCE.get(str(provincia or "").strip().upper())
+    if not c:
+        return frozenset()
+    return frozenset(p for p, x in PROVINCE.items() if km(c, x) <= raggio and p not in ROMA)
+
+
+def province_zona(nome: str) -> frozenset:
+    """Province di una zona di mercato: zone() (milano/torino/ravenna), ZONE_MERCATO o "vicine:<sigla>".
+    Nome sconosciuto = Milano (come carica di prima)."""
+    z = zone()
+    if nome in z:
+        return z[nome]
+    if nome in ZONE_MERCATO:
+        return ZONE_MERCATO[nome]
+    if str(nome).startswith(VICINE):
+        vic = province_vicine(str(nome)[len(VICINE):])
+        if vic:
+            return vic
+    return z["milano"]
+
+
+def catena_zone(provincia) -> list:
+    """Zone di mercato in ordine di ripiego per un'auto della `provincia`: [zona propria, "vicine:<sigla>", "milano"]
+    per le 12 province di PROPRIA, altrimenti [zona_di(provincia)] (Milano, Torino, Ravenna: come prima). Zone con le
+    stesse province di una precedente si saltano (stessi dati, stessa risposta)."""
+    finale = zona_di(provincia)
+    p = str(provincia or "").strip().upper()
+    if finale != "milano" or p not in PROPRIA or p in zone()["milano"] or not mercato_zona_attivo():
+        return [finale]
+    out, viste = [], []
+    for nome in (PROPRIA[p], VICINE + p, finale):
+        pr = province_zona(nome)
+        if nome != finale and pr in viste:
+            continue
+        viste.append(pr)
+        out.append(nome)
+    return out
+
+
+def ha_valore_prudente(v: dict) -> bool:
+    """La valutazione ha un valore prudente (commercianti o vendute, non ripiego né allargata)?"""
+    return isinstance(v, dict) and v.get("M_fonte") in FONTI_PRUDENTI
+
+
+def valuta_catena(t: dict, catena: list, base_di, soglia: int, rg=None, cfg=None) -> tuple:
+    """(valutazione, zona usata) provando le zone della `catena` in ordine (base_di(zona) -> base del gruppo).
+    Si tiene la PRIMA zona con un valore prudente; l'ultima (Milano) si tiene sempre, con tutto quello che fa oggi.
+    Catena di una sola zona: esattamente valuta(t, base, ...) di prima, nessun campo in più."""
+    if len(catena) <= 1:
+        z = catena[0] if catena else "milano"
+        return valuta(t, base_di(z), soglia, rg, cfg), z
+    provate = []
+    for i, z in enumerate(catena):
+        v = valuta(t, base_di(z), soglia, rg, cfg)
+        ultima = i == len(catena) - 1
+        if ultima or ha_valore_prudente(v) or v.get("motivo_dati") in ("dati_auto_incompleti", "auto_non_pulita"):
+            v["mercato_zona"] = {"zona": z, "livello": i + 1, "catena": list(catena), "provate": provate,
+                                 "province": sorted(province_zona(z))}
+            if i:
+                v.setdefault("ipotesi", []).append(
+                    f"mercato della zona {z} (livello {i + 1}): nelle zone più vicine "
+                    f"({', '.join(x['zona'] for x in provate)}) troppo poche auto uguali")
+            else:
+                v.setdefault("ipotesi", []).append(f"mercato della zona {z} (auto confrontate con la sua zona)")
+            return v, z
+        provate.append({"zona": z, "motivo": v.get("motivo_dati") or ("ripiego" if v.get("M_fonte") else None)})
+    raise AssertionError("catena vuota")          # non si arriva qui: l'ultima zona si tiene sempre
+
+
+def _base_da_righe(rr: list) -> dict:
     base = dividi(rr)
     base["Dv"] = vecchi_commercianti(rr)           # solo per sapere cosa riaprire: mai nella stima
     return base
+
+
+def carica_zone(conn, make: str, model: str, fuel: str, nomi) -> dict:
+    """{zona: base} per più zone del gruppo con UNA query sull'unione delle loro province (la catena di un'auto
+    lontana costa una lettura per gruppo come prima, non tre). Righe divise per provincia in Python."""
+    nomi = list(dict.fromkeys(nomi))
+    insiemi = {n: province_zona(n) for n in nomi}
+    tutte = sorted(set().union(*insiemi.values())) if insiemi else []
+    righe = conn.execute(GRUPPO_SQL, {"mk": _varianti(make), "md": _varianti(model), "fu": fuel,
+                                      "prov": tutte, "vg": BV.VENDUTE_GIORNI}).fetchall()
+    mk, md = str(make or "").lower(), str(model or "").lower()
+    rr = [norm(r) for r in righe if str(r["make"] or "").lower() == mk and str(r["model"] or "").lower() == md]
+    if len(nomi) == 1:
+        return {nomi[0]: _base_da_righe(rr)}
+    return {n: _base_da_righe([r for r in rr if str(r.get("province") or "").upper() in pr])
+            for n, pr in insiemi.items()}
+
+
+def carica(conn, make: str, model: str, fuel: str, zona: str = "milano") -> dict:
+    """{"D": commercianti freschi puliti, "V": vendute pulite} del gruppo nella zona (una query, solo questo gruppo)."""
+    nome = zona if (zona in zone() or zona in ZONE_MERCATO or str(zona).startswith(VICINE)) else "milano"
+    return carica_zone(conn, make, model, fuel, [nome])[nome]
 
 
 def dividi(righe: list) -> dict:

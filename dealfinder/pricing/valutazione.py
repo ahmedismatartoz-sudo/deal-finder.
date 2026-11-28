@@ -325,6 +325,15 @@ def _ordina(conn, ids: list) -> list:
     return [r["id"] for r in righe]
 
 
+def _carica_catena(conn, key: tuple, zone: list) -> dict:
+    """{zona: base} del gruppo `key`: una zona sola = VB.carica come prima del 29/11; più zone (catena di un'auto delle
+    province lontane) = VB.carica_zone, una query sull'unione delle province."""
+    from . import valore_base as VB
+    if len(zone) == 1:
+        return {zone[0]: VB.carica(conn, *key, zona=zone[0])}
+    return VB.carica_zone(conn, *key, zone)
+
+
 def valuta_e_scrivi(conn, ids: list, fonte: str, extra: dict | None = None, tieni=None, blocco: int = 300,
                     soglia_fn=None, pubblica: bool | None = None, pausa_gruppo: float = 0.0) -> Esito:
     """Valuta e salva le auto `ids` (unico punto d'ingresso). fonte: 'cron', 'cron-utilitarie', 'web-nuovi',
@@ -403,18 +412,23 @@ def valuta_e_scrivi(conn, ids: list, fonte: str, extra: dict | None = None, tien
                     # gruppo e zona. Il gruppo si segna SOLO dopo una lettura riuscita: se VB.carica fallisce, l'auto
                     # dopo la rilegge (prima restava la base del gruppo precedente)
                     key = (r["make"], r["model"], r["fuel"])
-                    zona = VB.zona_di(r.get("province"))
+                    # 29/11 (mercato per zona): catena delle zone dell'auto. Milano, Torino, Ravenna: una zona sola
+                    # (zona_di, come prima); le 12 province lontane: zona propria, vicine entro 100 km, Milano. Le
+                    # basi mancanti della catena si leggono con UNA query (carica_zone, unione delle province)
+                    catena = VB.catena_zone(r.get("province"))
                     if key != gruppo:
                         if gruppo is not None and pausa_gruppo:
                             __import__("time").sleep(pausa_gruppo)
-                        nuova_base = VB.carica(conn, *key, zona=zona)
-                        gruppo, basi, n_gruppo = key, {zona: nuova_base}, 0
-                    elif zona not in basi:
-                        basi[zona] = VB.carica(conn, *key, zona=zona)
+                        nuove = _carica_catena(conn, key, catena)
+                        gruppo, basi, n_gruppo = key, nuove, 0
+                    elif any(z not in basi for z in catena):
+                        basi.update(_carica_catena(conn, key, [z for z in catena if z not in basi]))
                     n_gruppo += 1
                     if pausa_gruppo and n_gruppo % 20 == 0:
                         __import__("time").sleep(0.01)           # gruppi grandi: il sito resta reattivo
-                    v = VB.valuta(t, basi[zona], soglia_fn(int(r["price_eur"])), rg, cfg)
+                    v, zona = VB.valuta_catena(t, catena, basi.__getitem__, soglia_fn(int(r["price_eur"])), rg, cfg)
+                    if len(catena) > 1:
+                        es.stats["mercato_zona:" + zona.split(":")[0]] += 1
                     # 25/11: stima allargata SOLO per le auto rimaste dati_insufficienti:pochi_confronti (le altre
                     # valutazioni restano identiche; al più il campo di misura allargata_prova)
                     v = SA.dopo_valutazione(v, t, basi[zona], soglia_fn(int(r["price_eur"])), rg, cfg,

@@ -20,6 +20,8 @@ numeri raccolta_contatti_minuti e raccolta_contatti_siti) e raccolta_contatti_in
 default (si accendono scrivendo true nella chiave).
 Dal 25/11 lettura_completa (lettura completa di Subito e AutoScout24 nella zona, pipeline/lettura_completa.py): accesa
 di default; {"lettura_completa": false} la ferma entro un minuto, senza deploy.
+Dal 29/11 mercato_zona (mercato per zona delle 12 province lontane dei 200 km, pricing/valore_base.catena_zone):
+acceso di default; {"mercato_zona": false} le rimanda al solo mercato di Milano (come il 28/11), entro un minuto.
 La chiave NON è tra impostazioni.CHIAVI: dal pannello non si scrive. Per spegnere (rollback senza deploy):
     INSERT INTO sito_impostazioni (chiave, valore) VALUES ('automatismi','{"confronti_notte": false}')
     ON CONFLICT (chiave) DO UPDATE SET valore = sito_impostazioni.valore || EXCLUDED.valore
@@ -31,7 +33,8 @@ import os
 
 CHIAVE = "automatismi"
 NOMI = ("memoria_auto", "confronti_notte", "controllo_tutte", "salute", "salute_azioni",
-        "chat_subito", "stima_ripiego", "stima_ripiego_largo", "verifica_sconto_alto", "lettura_completa")
+        "chat_subito", "stima_ripiego", "stima_ripiego_largo", "verifica_sconto_alto", "lettura_completa",
+        "mercato_zona")
 # interruttori SPENTI di default (chi li legge passa default=False): si accendono solo scrivendo true nella chiave
 NOMI_SPENTI = ("raccolta_contatti", "raccolta_contatti_in_lead_email")
 PREFISSO_ENV = "AUTOMATISMO_"

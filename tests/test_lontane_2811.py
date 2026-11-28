@@ -344,9 +344,10 @@ def test_regole_e_mercato_invariati():
     a = regole().ammissione
     assert a.km_max == 150_000 and a.anno_min == 2007
     assert SR.Regole().commercianti_totale == 60
-    # mercato: le province lontane si confrontano ancora con la zona di Milano (segnalato al cliente)
+    # mercato: zona_di resta Milano (zona FINALE di ripiego); dal 29/11 prima la zona propria e le vicine
     for p in ("VR", "MO", "VI", "TN", "SV", "IM", "AO", "SP", "MS"):
         assert VB.zona_di(p) == "milano", p
+        assert VB.catena_zone(p)[0] == VB.PROPRIA[p] and VB.catena_zone(p)[-1] == "milano", p
     assert VB.zone()["milano"] == SR.PROVINCE_100KM
 
 
@@ -421,4 +422,6 @@ def test_lettura_completa_province_nuove_solo_privati(monkeypatch):
     for sn, sp in visti:
         per.setdefault(sn, set()).add(sp)
     assert per["VR"] == {True} and per["AO"] == {True} and per["MI"] == {False} and per["GE"] == {False}
-    assert "privati_in=zona_subito() - set(tutte())" in inspect.getsource(LC.giro)
+    # 29/11 (mercato per zona): la lettura completa tiene anche i commercianti dei 200 km (COMMERCIANTI_200KM)
+    assert "privati_in=privati_in_subito(tutte())" in inspect.getsource(LC.giro)
+    assert LC.privati_in_subito(tutte()) == frozenset()

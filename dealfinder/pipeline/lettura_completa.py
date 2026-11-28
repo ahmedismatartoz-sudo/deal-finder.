@@ -252,6 +252,25 @@ def zona_subito() -> set:
     return (set(tutte()) | set(PROVINCE_200KM)) - set(ROMA)
 
 
+# 29/11 (mercato per zona, decisione del cliente 28/11 23:41): i COMMERCIANTI di Subito delle province nuove dei 200 km
+# (Verona, Vicenza, Trento, Modena, Savona, Imperia, La Spezia, Massa, Aosta) si salvano anche loro, come nella zona:
+# sono i confronti del mercato della loro zona (pricing/valore_base.ZONE_MERCATO; commercianti ricontrollati negli
+# ultimi 10 giorni). Prima si tenevano solo i privati e il mercato di quelle zone aveva soltanto i commercianti di
+# AutoScout24 letti da mercato_nord (una volta a settimana: spesso oltre i 10 giorni). Le pagine sono le stesse (nessuna
+# richiesta in più ai portali): cambia solo cosa si salva (tempo_reale._salva, come i commercianti della zona e come
+# quelli che il tempo reale legge già nei 200 km: la lettura completa salva senza valutare; regole e tetti dei
+# commercianti invariati). Con il database pieno (db.db_pieno, oltre CE_DB_MAX_GB) si torna ai soli privati ovunque
+# (solo_privati). Carico: il primo ciclo aggiunge circa 15-25 mila righe in un giorno (pezzi di 12 minuti ogni 30),
+# poi solo gli aggiornamenti a blocchi degli invariati. False = come prima.
+COMMERCIANTI_200KM = True
+
+
+def privati_in_subito(zona_attiva) -> frozenset:
+    """Province di Subito in cui la lettura completa tiene SOLO i privati: nessuna dal 29/11 (COMMERCIANTI_200KM),
+    prima le province dei 200 km fuori dalla zona attiva."""
+    return frozenset() if COMMERCIANTI_200KM else frozenset(zona_subito() - set(zona_attiva))
+
+
 def fasce_subito() -> list:
     from .tempo_reale import FASCE_SUBITO
     f = [(a, b) for a, b in FASCE_SUBITO if a < PREZZO_MAX]
@@ -512,7 +531,7 @@ def giro(conn, minuti: float | None = None, forza: bool = False, fonti=FONTI, le
             col = SubitoCollector(proxy=None)        # mai proxy né Web Unlocker: solo l'interfaccia di ricerca
             from ..zone import tutte
             leggi_subito(L, col, zona_subito(), solo_privati=bool(db_pieno(conn)),
-                         privati_in=zona_subito() - set(tutte()))
+                         privati_in=privati_in_subito(tutte()))
 
         def _as(L):
             leggi_autoscout(L, client_autoscout(tr))
