@@ -518,6 +518,12 @@ def solo_aperti(conn) -> list[dict]:
     return [dict(r) for r in righe]
 
 
+MARCA_EMAIL = "Auto da Privati"        # 29/11: il nome con cui sono firmate le email (pagina dei link delle email)
+# l'icona della pagina delle email: un quadrato verde, nessun logo né nome (il file /static/scovo/... è il logo Skovo)
+ICONA_EMAIL = ("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' "
+               "height='32' rx='7' fill='%230f7b4b'/%3E%3C/svg%3E")
+
+
 def pagina(token: str | None = None, stop: bool = False, canale: str = "sms", conferma: bool = False,
            errore: bool = False, chiedi: str | None = None, riprova: bool = False, tel_errato: bool = False,
            tel: str = "") -> str:
@@ -531,9 +537,15 @@ def pagina(token: str | None = None, stop: bool = False, canale: str = "sms", co
     canale "email": il pulsante in fondo parla di email (e disiscrive da Brevo). conferma: la pagina che si apre dal
     pulsante "Non mi interessa" (GET /mi/<token>/stop): chiede conferma, la disiscrizione parte solo dal
     pulsante (POST), così le anteprime automatiche dei programmi di posta non disiscrivono nessuno. errore: la
-    disiscrizione non è stata registrata (database fermo): la pagina lo dice e fa riprovare, mai "Fatto."."""
+    disiscrizione non è stata registrata (database fermo): la pagina lo dice e fa riprovare, mai "Fatto.".
+    29/11 (cliente): le email partono firmate "Auto da Privati", senza il nome Skovo; la pagina dei link delle email
+    (canale "email", cioè token di 8 caratteri: il link nelle email già programmate non cambia) porta lo stesso
+    marchio e non nomina mai Skovo (titolo, testi, icona). Gli SMS restano Skovo."""
     tok = token_pulito(token)
-    cosa = "email" if canale == "email" else "SMS"
+    email = canale == "email"
+    cosa = "email" if email else "SMS"
+    marca = MARCA_EMAIL if email else "Skovo"
+    icona = ICONA_EMAIL if email else "/static/scovo/favicon.svg"
     segno = "M5 12.5l4.5 4.5L19 7.5"
     modulo = (f'<form method="post" action="/mi/{html.escape(tok)}/stop"><button class="{{}}" type="submit">'
               f'Non voglio più ricevere {cosa}</button></form>') if tok else ""
@@ -547,7 +559,8 @@ def pagina(token: str | None = None, stop: bool = False, canale: str = "sms", co
         segno = "M12 7v6M12 17h.01"
         centro = ""
     elif stop:
-        titolo, testo = "Fatto.", f"Non riceverai più {cosa} da Skovo. Se cambi idea, chiamaci quando vuoi."
+        titolo, testo = "Fatto.", ("Non riceverai più nostre email." if email else
+                                   f"Non riceverai più {cosa} da Skovo. Se cambi idea, chiamaci quando vuoi.")
         sotto = ""
     elif conferma:
         titolo, testo = "Non ti interessa?", f"Nessun problema. Conferma qui sotto e non ti mandiamo più {cosa}."
@@ -557,8 +570,9 @@ def pagina(token: str | None = None, stop: bool = False, canale: str = "sms", co
     elif chiedi is not None and tok:
         titolo = "Tocca di nuovo il pulsante" if riprova else "Vuoi che ti chiamiamo?"
         testo = (("Non abbiamo registrato la richiesta. " if riprova else "") +
-                 f"Scrivi il tuo numero, tocca il pulsante verde e ti chiamiamo dal <strong>{TEL_TITOLARE_TESTO}</strong> "
-                 "per spiegarti come funziona Skovo.")
+                 ("Lasciaci il tuo numero: ti chiamiamo per spiegarti come funziona." if email else
+                  f"Scrivi il tuo numero, tocca il pulsante verde e ti chiamiamo dal <strong>{TEL_TITOLARE_TESTO}</strong> "
+                  "per spiegarti come funziona Skovo."))
         scritto = html.escape(re.sub(r"[^\d\s.+\-/()]", "", str(tel or ""))[:30], quote=True)
         invalido = ' aria-invalid="true" aria-describedby="tel-err"' if tel_errato else ""
         avviso = ('<p class="err" id="tel-err" role="alert">Numero non valido: scrivi un cellulare o un fisso italiano.</p>'
@@ -587,8 +601,8 @@ def pagina(token: str | None = None, stop: bool = False, canale: str = "sms", co
 <meta name="robots" content="noindex, nofollow">
 <meta name="color-scheme" content="light dark">
 <meta name="format-detection" content="telephone=no">
-<title>Skovo</title>
-<link rel="icon" href="/static/scovo/favicon.svg" type="image/svg+xml">
+<title>{marca}</title>
+<link rel="icon" href="{icona}" type="image/svg+xml">
 <style>
 :root{{--bg:#f6f4ef;--card:#fff;--ink:#16181d;--muted:#5d6470;--line:#e4e0d6;--acc:#0f7b4b;--acc-ink:#fff;--err:#b3261e}}
 @media (prefers-color-scheme:dark){{:root{{--bg:#0f1114;--card:#191c21;--ink:#f1efe9;--muted:#a3a9b4;--line:#2a2e36;--acc:#2fbf7f;--acc-ink:#06130c;--err:#ff8a80}}}}
@@ -623,7 +637,7 @@ a.no{{display:inline-block}}
 </head>
 <body>
 <main>
-<p class="marca">Skovo</p>
+<p class="marca">{marca}</p>
 <div class="ok" aria-hidden="true"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="{segno}"/></svg></div>
 <h1>{titolo}</h1>
 <p>{testo}</p>
