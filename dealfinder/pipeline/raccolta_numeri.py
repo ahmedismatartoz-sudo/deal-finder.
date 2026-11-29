@@ -39,6 +39,8 @@ from collections import Counter
 from html import unescape
 from urllib.parse import quote
 
+ZONA_UNLOCKER = "web_unlocker1"   # 29/11: zona Web Unlocker creata nell'account Bright Data del cliente
+
 from .raccolta60 import comuni_zona, nn, slug
 
 log = logging.getLogger("lead")
@@ -361,9 +363,14 @@ class Rete:
         self.sub.min_delay_s = float(os.environ.get("RNUM_PAUSA_MIN", "1.2"))
         self.sub.max_delay_s = float(os.environ.get("RNUM_PAUSA_MAX", "2.4"))
         self.lock = threading.Lock()
+        # 29/11: zona Web Unlocker SOLO per questa raccolta (Pagine Gialle e vetrine bloccate). Non si mette
+        # BRIGHTDATA_UNLOCKER_ZONE su Render: farebbe passare dal Web Unlocker (a pagamento) TUTTE le pagine Subito dei
+        # collettori. Chiave: BRIGHTDATA_API_KEY (già esistente, nessuna variabile nuova: Render è a 300).
+        self.bd_zona = os.environ.get("BRIGHTDATA_UNLOCKER_ZONE") or ZONA_UNLOCKER
+        self.bd_chiave = (os.environ.get("BRIGHTDATA_API_KEY") or "").strip()
 
     def sblocco(self) -> bool:
-        return bool(self.sub.unlocker_zone and self.sub.unlocker_key)
+        return bool(self.bd_zona and self.bd_chiave)
 
     def api(self, params: dict) -> list:
         r = self.sub._api(params)
@@ -375,8 +382,8 @@ class Rete:
     def pagina(self, url: str, sblocco: bool) -> tuple[int, str]:
         if sblocco and self.sblocco():
             r = self.sub.client.post("https://api.brightdata.com/request",
-                                     headers={"Authorization": f"Bearer {self.sub.unlocker_key}"},
-                                     json={"zone": self.sub.unlocker_zone, "url": url, "format": "raw", "country": "it"},
+                                     headers={"Authorization": f"Bearer {self.bd_chiave}"},
+                                     json={"zone": self.bd_zona, "url": url, "format": "raw", "country": "it"},
                                      timeout=120)
             code = 403 if r.headers.get("x-brd-error") else r.status_code
         else:
