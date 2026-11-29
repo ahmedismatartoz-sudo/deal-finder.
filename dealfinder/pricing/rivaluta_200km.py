@@ -71,6 +71,7 @@ BLOCCO_LEGGERO = 40
 PAUSA_BLOCCO_S = 3.0
 PAUSA_GRUPPO_LEGGERO = 0.2
 STATEMENT_TIMEOUT_S = 20
+IDS_TIMEOUT_S = 120            # solo la scelta delle auto della provincia (all'avvio il database è carico: 20 s non bastano)
 
 _MOT = "btrim(split_part(COALESCE(l.stage_reason, ''), '|', 1))"
 # 1. privati "solo prezzo" di mercato_nord: annunci normali (solo il motivo mercato_nord, mai fuori_regole)
@@ -189,6 +190,8 @@ def lavoro(spec: str = "", connetti=None, ves=None, fatto=None, segna=None, fini
                 with connetti() as conn:
                     sbloccati = [] if leggero else [r["id"] for r in conn.execute(SBLOCCA_SQL, {"p": p}).fetchall()]
                     conn.commit()
+                    if leggero:                               # 29/11 03:46: la scelta delle auto (una query per
+                        conn.execute(f"SET LOCAL statement_timeout = '{IDS_TIMEOUT_S}s'")   # provincia) all'avvio
                     righe = [dict(r) for r in conn.execute(IDS_SQL, {
                         "p": p, "lo": PREZZO_MIN, "hi": PREZZO_MAX, "anno": int(a.anno_min), "km": int(a.km_max),
                         "ore": int(ore), "sbloccati": sbloccati, "buone": sorted(scovo.CATEGORIE_SITO)}).fetchall()]
