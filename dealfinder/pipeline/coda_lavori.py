@@ -65,10 +65,11 @@ SPOSTABILI: dict = {
     "lettura_subito_200km:": (False, ()),  # 28/11 (cliente: "Subito anche a 200 km"): lettura una tantum, SOLO nel sito
     "rivaluta_200km:": (False, ()),     # 28/11 (cliente: lontane alla valutazione e al sito): una tantum, SOLO nel sito
     "esporta_raccolta:": (False, BREVO),  # 25/11 (cliente): i cellulari di raccolta_contatti in una lista Brevo; SOLO nel sito
+    "conteggio_numeri:": (False, ()),     # 29/11 (cliente): tutti i numeri di commercianti per distanza da Sesto; SOLO nel sito
 }
 # 16/11 sera (cliente: "il risultato adesso"): voci eseguite da coda_lavori.esegui ma SEMPRE nel sito, appena dopo
 # il deploy (filo di brevo_liste in web/app.py), mai messe nella coda del cron, qualunque sia LAVORI_NEL_CRON
-SOLO_SITO = ("clienti_tel:", "utenti:", "censimento:", "giro1711:", "perche_fuori:ora", "conta_mercato:", "base_vendute:", "rivaluta_base:", "rivaluta_allargata:", "ribassi_spenti:", "ribassi_accesi:", "non_aperti:", "esporta_raccolta:", "lettura_completa:", "lettura_zona:", "lettura_200km:", "lettura_subito_200km:", "rivaluta_200km:")   # 17/11 21:43 cliente: "lancialo adesso" (perche_fuori:ora = subito nel sito)
+SOLO_SITO = ("clienti_tel:", "utenti:", "censimento:", "giro1711:", "perche_fuori:ora", "conta_mercato:", "base_vendute:", "rivaluta_base:", "rivaluta_allargata:", "ribassi_spenti:", "ribassi_accesi:", "non_aperti:", "esporta_raccolta:", "conteggio_numeri:", "lettura_completa:", "lettura_zona:", "lettura_200km:", "lettura_subito_200km:", "rivaluta_200km:")   # 17/11 21:43 cliente: "lancialo adesso" (perche_fuori:ora = subito nel sito)
 RIPIEGO_ORE = 6                 # voci brevi non prese da nessun cron entro tante ore: le fa il sito
 RIPIEGO_ORE_LUNGHI = 30         # voci lunghe: il passo notturno passa una volta al giorno
 
@@ -430,6 +431,14 @@ def esegui(v: str) -> bool | None:
             from ..marketing import esporta_raccolta as ER
             ER.lavoro(v)
         return _lungo(f"esporta_raccolta:{v.split(':', 1)[1][:40]}", "ESPORTA_RACCOLTA", _esporta_raccolta)
+    if v.startswith("conteggio_numeri:"):  # 29/11 (cliente: "abbiamo pochissimi cellulari?"): conteggio_numeri:<etichetta>
+        # [:brevo]. Tutti i numeri di commercianti di tutte le fonti del database, per distanza da Sesto San Giovanni;
+        # nel log UNA riga CONTEGGIO_NUMERI di soli conteggi. Con ":brevo" i cellulari entro 50 km in una lista Brevo
+        # nuova (non invia niente). Nel sito (SOLO_SITO); _lungo: una volta per voce, fatta solo a lavoro finito
+        def _conteggio_numeri():
+            from ..marketing import conteggio_numeri as CN
+            CN.lavoro(v)
+        return _lungo(f"conteggio_numeri:{v.split(':', 1)[1][:50]}", "CONTEGGIO_NUMERI", _conteggio_numeri)
     if v.startswith("lettura_completa:"):  # 25/11 (cliente): un ciclo della lettura completa della zona, subito, una
         # volta per etichetta (lettura_completa:ora). A pezzi, con pause e arresto al primo blocco; solo conteggi nei log
         def _lettura():

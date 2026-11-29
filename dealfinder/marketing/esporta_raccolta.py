@@ -106,9 +106,11 @@ def _client():
     return httpx.Client(headers={"api-key": key, "accept": "application/json"}, timeout=60)
 
 
-def attributi(c, dormi=time.sleep) -> tuple[set[str], bool]:
-    """(attributi di ATTRIBUTI che ci sono in Brevo, creando quelli che mancano; True se l'account ha WHATSAPP)."""
+def attributi(c, dormi=time.sleep, voluti: dict | None = None) -> tuple[set[str], bool]:
+    """(attributi di `voluti` (ATTRIBUTI) che ci sono in Brevo, creando quelli che mancano; True se l'account ha
+    WHATSAPP). 29/11: `voluti` anche per conteggio_numeri (KM_SESTO, FONTE)."""
     from .email_esempi import chiedi
+    voluti = ATTRIBUTI if voluti is None else voluti
 
     def esistenti() -> set[str]:
         r = chiedi(c, "get", f"{API}/contacts/attributes", dormi)
@@ -116,15 +118,15 @@ def attributi(c, dormi=time.sleep) -> tuple[set[str], bool]:
             raise RuntimeError(f"attributi di Brevo non letti (HTTP {r.status_code})")
         return {str(a.get("name") or "").upper() for a in (r.json() or {}).get("attributes") or []}
     ci_sono = esistenti()
-    mancano = [a for a in ATTRIBUTI if a not in ci_sono]
+    mancano = [a for a in voluti if a not in ci_sono]
     for a in mancano:
         try:
-            chiedi(c, "post", f"{API}/contacts/attributes/normal/{a}", dormi, json={"type": ATTRIBUTI[a]})
+            chiedi(c, "post", f"{API}/contacts/attributes/normal/{a}", dormi, json={"type": voluti[a]})
         except Exception:
             pass
     if mancano:
         ci_sono = esistenti()
-    return {a for a in ATTRIBUTI if a in ci_sono}, "WHATSAPP" in ci_sono
+    return {a for a in voluti if a in ci_sono}, "WHATSAPP" in ci_sono
 
 
 def _lista(c, nome: str, dormi=time.sleep) -> tuple[int, bool]:
@@ -160,19 +162,20 @@ def _id_del_numero(c, tel: str, dormi) -> int | None:
         return None
 
 
-def carica(c, lid: int, contatti: list[dict], ci_sono: set, whatsapp: bool, dormi=time.sleep) -> dict:
+def carica(c, lid: int, contatti: list[dict], ci_sono: set, whatsapp: bool, dormi=time.sleep, corpo=None) -> dict:
     """Un contatto per numero (POST /contacts). 201 creato, 204 aggiornato. Se Brevo dice che il numero è già di un
     altro contatto (400), quel contatto si cerca per numero e si aggiunge alla lista. Solo conteggi."""
     from .email_esempi import chiedi
     n = {"creati": 0, "aggiornati": 0, "gia_in_brevo_aggiunti": 0, "rifiutati": 0, "errori": 0}
     gia: list[int] = []
+    fa_corpo = corpo or corpo_contatto      # 29/11: conteggio_numeri passa il suo (KM_SESTO, FONTE)
     for d in contatti:
-        corpo = corpo_contatto(d, lid, ci_sono, whatsapp)
+        corpo_d = fa_corpo(d, lid, ci_sono, whatsapp)
         try:
-            r = chiedi(c, "post", f"{API}/contacts", dormi, json=corpo)
+            r = chiedi(c, "post", f"{API}/contacts", dormi, json=corpo_d)
             if r.status_code == 400 and whatsapp:                # WHATSAPP rifiutato o già di un altro: solo con SMS
-                corpo["attributes"].pop("WHATSAPP", None)
-                r = chiedi(c, "post", f"{API}/contacts", dormi, json=corpo)
+                corpo_d["attributes"].pop("WHATSAPP", None)
+                r = chiedi(c, "post", f"{API}/contacts", dormi, json=corpo_d)
         except Exception:
             n["errori"] += 1
             continue
