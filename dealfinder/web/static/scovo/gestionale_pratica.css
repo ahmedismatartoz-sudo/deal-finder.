@@ -1,0 +1,52 @@
+/* Pratica completa del gestionale (29/11): contratto, firma, fattura, documenti. Colori e raggi di app.css. */
+.gsp-riga{margin-top:8px}
+.gs-dlg:has(.gsp){width:min(1180px,calc(100vw - 24px))}
+.gsp .body{display:flex;flex-direction:column;gap:12px}
+.gsp-auto{margin:0}
+.gsp-passi{display:flex;gap:6px;list-style:none;margin:0;padding:0;flex-wrap:wrap}
+.gsp-passi li{display:flex;align-items:center;gap:6px;font:var(--t-foot);color:var(--muted);background:var(--soft);border-radius:999px;padding:5px 11px 5px 5px}
+.gsp-passi b{display:inline-flex;width:22px;height:22px;border-radius:50%;align-items:center;justify-content:center;background:var(--fill);color:var(--ink-2);font:600 12px/1 var(--body)}
+.gsp-passi li.ok{color:var(--good)}
+.gsp-passi li.ok b{background:var(--good);color:var(--on-good)}
+.gsp-griglia{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:14px;align-items:start}
+.gsp-col{display:flex;flex-direction:column;gap:12px;min-width:0}
+.gsp-box{background:var(--soft);border-radius:var(--r-in);padding:14px 16px}
+.gsp-box h3{margin:0 0 10px;font:var(--t-head);display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:space-between}
+.gsp-box summary{cursor:pointer;font:var(--t-head);display:flex;flex-direction:column;gap:2px;margin-bottom:2px}
+.gsp-box summary small{font:var(--t-foot);color:var(--muted)}
+.gsp-box details[open] summary{margin-bottom:10px}
+details.gsp-box[open]>summary{margin-bottom:12px}
+.gsp-box .gs-note{margin:6px 0 0}
+.gsp-box .gs-acts{margin-top:10px}
+.gsp-step{background:var(--card);box-shadow:var(--sh-1)}
+.gsp-manca{margin:0 0 6px;padding:8px 11px;border-radius:12px;background:var(--warn-soft);color:var(--warn);font:var(--t-foot)}
+.gsp-legale{font:var(--t-foot)!important;color:var(--muted)}
+.gsp-seg{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 12px}
+.gsp-seg label{display:flex;gap:8px;align-items:flex-start;background:var(--raised);border:1px solid var(--line);border-radius:12px;padding:10px 12px;font:500 15px/20px var(--body);cursor:pointer}
+.gsp-seg label:has(input:checked){outline:2px solid var(--focus);outline-offset:-2px}
+.gsp-seg input{margin-top:3px}
+.gsp-seg-col{flex-direction:column}
+.gsp-seg-col span{display:flex;flex-direction:column;gap:2px}
+.gsp-seg-col small{color:var(--muted);font:var(--t-foot)}
+.gsp-perm{display:flex;gap:8px;align-items:center;margin:14px 0 10px;font:600 14px/20px var(--body)}
+.gsp-docs{list-style:none;margin:0;padding:0}
+.gsp-docs li{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:9px 0;border-top:1px solid var(--line)}
+.gsp-docs li:first-child{border-top:0}
+.gsp-docs li>span:first-child{display:flex;flex-direction:column;min-width:0}
+.gsp-docs small{color:var(--muted);font:var(--t-foot);overflow-wrap:anywhere}
+.gsp-docs .gs-acts{margin:0;flex-shrink:0}
+.gsp-docs li.old{opacity:.65}
+.gsp-todo{margin:0 0 10px;padding-left:20px;font:var(--t-sub)}
+.gsp-todo li{margin:3px 0}
+.gsp-costi{width:100%;border-collapse:collapse;font:var(--t-foot)}
+.gsp-costi td{padding:5px 0;border-top:1px solid var(--line)}
+.gsp-costi td:last-child{text-align:right;white-space:nowrap;padding-left:10px}
+.gsp-costi tr.sub td{font-weight:600}
+.gsp-costi tr.tot td{font:600 15px/20px var(--body);color:var(--ink)}
+.gsp-ipt{margin-top:12px}
+.gsp-file{position:relative}
+.gsp-prev iframe{width:100%;height:min(78vh,900px);border:0;border-radius:12px;background:#fff}
+@media (max-width:860px){
+  .gsp-griglia{grid-template-columns:1fr}
+  .gsp-docs li{flex-direction:column;align-items:flex-start}
+}

@@ -113,9 +113,10 @@ function riga(a) {
        ${a.stato === "bozza" ? `<button class="gs-btn small main" data-act="conferma" data-id="${a.id}">Conferma e metti in vendita</button>`
                              : `<button class="gs-btn small" data-act="annuncio" data-id="${a.id}">Annuncio</button><button class="gs-btn small" data-act="venduta" data-id="${a.id}">Venduta</button>`}
        <button class="gs-btn small danger" data-act="elimina" data-id="${a.id}">Elimina</button>`;
+  /* aggancio pratica: GSP.riga(a) = pulsante "Contratto e documenti" (gestionale_pratica.js) */
   return `<li class="gs-car${a.stato === "venduta" ? " sold" : ""}">${foto}
     <div><h2>${esc(a.titolo)}</h2><p class="gs-meta">${esc(meta(a)) || "Dati da completare"}</p>
-      <div class="gs-tags">${tag.join("")}</div><div class="gs-acts">${azioni}</div>${window.GSC ? GSC.riga(a) : ""}</div>
+      <div class="gs-tags">${tag.join("")}</div><div class="gs-acts">${azioni}</div>${window.GSC ? GSC.riga(a) : ""}${window.GSP ? GSP.riga(a) : ""}</div>
     <div class="gs-price"><b>${a.prezzo ? eur(a.prezzo) : "Senza prezzo"}</b>${consiglio(a)}${ferma}</div></li>`;
 }
 function vistaStock() {

@@ -877,7 +877,8 @@ def pagina(request: Request):
     cartella = _app().SITE
     files = [cartella / "gestionale.html", cartella / "gestionale.js", cartella / "gestionale.css", cartella / "app.css",
              cartella / "gestionale_canali.js", cartella / "gestionale_canali.css",          # aggancio canali
-             cartella / "gestionale_inserimento.js", cartella / "gestionale_inserimento.css"]
+             cartella / "gestionale_inserimento.js", cartella / "gestionale_inserimento.css",
+             cartella / "gestionale_pratica.js", cartella / "gestionale_pratica.css"]                 # aggancio pratica
     chiave = tuple(f.stat().st_mtime_ns for f in files)
     if _pagina_cache.get("chiave") != chiave:
         ver = hashlib.sha256(b"".join(f.read_bytes() for f in files[1:])).hexdigest()[:10]
@@ -911,3 +912,5 @@ ROTTE = [
 
 # 28/11: inserimento automatico (foto, targa, versione, prezzo consigliato): aggiunge le sue rotte a ROTTE
 from . import gestionale_inserimento as _inserimento  # noqa: E402,F401
+# 29/11: pratica completa (contratto, firma, fattura elettronica, documenti dell'auto): aggiunge le sue rotte a ROTTE
+from . import gestionale_pratica as _pratica  # noqa: E402,F401  aggancio pratica
