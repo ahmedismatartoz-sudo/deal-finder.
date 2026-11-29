@@ -23,6 +23,19 @@ from ..db import connect
 
 log = logging.getLogger("ciclo")
 
+import threading as _th
+_MOTIVO = _th.local()     # 29/11: perché inizia() ha detto None, per chi lancia le voci (lavori_parallelo)
+
+
+def ultimo_motivo() -> str | None:
+    """'gia_fatto' | 'in_corso' (lucchetto preso da un altro processo, es. l'istanza vecchia durante un deploy) |
+    'tentativi' | 'preso' | None, per il thread corrente; azzera_motivo() prima di lanciare una voce."""
+    return getattr(_MOTIVO, "v", None)
+
+
+def azzera_motivo() -> None:
+    _MOTIVO.v = None
+
 
 def _due(job: str, hours: int) -> bool:
     with connect() as conn:
@@ -147,15 +160,18 @@ def inizia(job: str, tentativi_max: int = 3, connetti=None) -> LavoroUnaVolta | 
             conn.commit()
             cm.__exit__(None, None, None)
             log.warning("LAVORO %s: già in corso in un altro processo, salto", job)
+            _MOTIVO.v = "in_corso"
             return None
         lav = LavoroUnaVolta(job, conn, cm.__exit__)
         if conn.execute("SELECT 1 FROM job_runs WHERE job=%s AND ok LIMIT 1", (job,)).fetchone():
             lav._rilascia()
+            _MOTIVO.v = "gia_fatto"
             return None
         n = conn.execute("SELECT count(*) AS n FROM job_runs WHERE job=%s AND ok IS NOT TRUE", (job,)).fetchone()["n"]
         if n >= tentativi_max:
             lav._rilascia()
             log.warning("LAVORO %s: %d tentativi non riusciti, non riprovo da solo", job, n)
+            _MOTIVO.v = "tentativi"
             return None
         # 16/11 (fond-server): righe aperte dei lavori "fratelli" (stesso nome senza la data finale, es.
         # valore_reale_notte:20261115 per valore_reale_notte:20261116) con il battito fermo: interrotte. Solo quelle
@@ -170,6 +186,7 @@ def inizia(job: str, tentativi_max: int = 3, connetti=None) -> LavoroUnaVolta | 
         batti(lav.id)                      # 16/11: battito finché il lavoro è aperto
         if n:
             log.warning("LAVORO %s: riprendo dopo %d tentativi non finiti", job, n)
+        _MOTIVO.v = "preso"
         return lav
     except Exception:
         if lav is not None:

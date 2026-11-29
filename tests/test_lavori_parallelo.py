@@ -224,7 +224,7 @@ def test_voce_gia_fatta_si_salta(monkeypatch):
     monkeypatch.setenv("BATTITO", "0")
     es = _piano(LP.catene("cell_annunci:2911+cell_annunci:3011"), lambda v, o: CL.esegui(v)).avvia().attendi(10)
     assert chiamate == ["3011"]                        # la 2911 era già fatta: non si rifà
-    assert {e["voce"]: e["esito"] for e in es} == {"cell_annunci:2911": "finito", "cell_annunci:3011": "fatto"}
+    assert {e["voce"]: e["esito"] for e in es} == {"cell_annunci:2911": "gia_fatto", "cell_annunci:3011": "fatto"}
 
 
 # ------------------------------------------------------------------------------------------------ coda del cron
@@ -316,3 +316,46 @@ def test_pg_rimetti_in_coda_e_chiudi_fatta():
     CL.metti("cell_annunci:z", connetti=cn)
     assert CL.prendi("web", None, connetti=cn) == []
     assert CL.prendi("web", None, connetti=cn, ripiego_ore_lunghi=0) == ["cell_annunci:z"]
+
+
+def test_voce_in_corso_altrove_aspetta_e_non_fa_partire_la_catena():
+    """29/11: durante un deploy la voce lunga è ancora "in corso" nell'istanza vecchia (lucchetto preso): la catena
+    non deve trattarla come finita; si riprova finché il lucchetto si libera e la voce parte qui."""
+    from dealfinder.pipeline import ciclo
+    from dealfinder.pipeline import lavori_parallelo as LP
+    chiamate = []
+    stato = {"n": 0}
+
+    def esegui(voce, ora):
+        chiamate.append(voce)
+        if voce == "raccolta60:a":
+            stato["n"] += 1
+            if stato["n"] < 3:
+                ciclo._MOTIVO.v = "in_corso"
+                return None
+            ciclo._MOTIVO.v = "preso"
+            return True
+        return True
+    dormite = []
+    p = LP.Piano(catene=[["raccolta60:a", "raccolta_contatti:b"]], esegui=esegui, posti=LP.Posti(4),
+                 memoria_alta=None, dormi=dormite.append, attesa_altrove_s=1)
+    p._catena(0)
+    assert chiamate.count("raccolta60:a") == 3, chiamate
+    assert chiamate.index("raccolta_contatti:b") > 2
+    assert len(dormite) == 2
+
+
+def test_in_corso_altrove_troppo_a_lungo_ferma_la_catena():
+    from dealfinder.pipeline import ciclo
+    from dealfinder.pipeline import lavori_parallelo as LP
+    chiamate = []
+
+    def esegui(voce, ora):
+        chiamate.append(voce)
+        ciclo._MOTIVO.v = "in_corso"
+        return None
+    p = LP.Piano(catene=[["raccolta60:a", "raccolta_contatti:b"]], esegui=esegui, posti=LP.Posti(4),
+                 memoria_alta=None, dormi=lambda s: None, attesa_altrove_s=0, attesa_altrove_max_s=0)
+    p._catena(0)
+    assert "raccolta_contatti:b" not in chiamate
+    assert any(e["esito"] == "non_partita" for e in p.esiti)

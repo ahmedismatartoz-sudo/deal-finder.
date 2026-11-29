@@ -45,7 +45,12 @@ LAVORI_PARALLELI_MAX = 4          # voci non di invio insieme nel sito (database
 MEMORIA_QUOTA = 0.70              # RSS del sito oltre il 70% del limite del container = memoria alta
 ATTESA_MEMORIA_S = 30             # ogni quanto si ricontrolla la memoria mentre si aspetta
 ATTESA_MEMORIA_LOG_S = 300        # un log ogni 5 minuti di attesa
-ATTESA_MEMORIA_MAX_S = 2 * 3600   # oltre: voce lunga in coda per il cron (se si può), altrimenti parte comunque
+ATTESA_MEMORIA_MAX_S = 2 * 3600
+# 29/11: voce "in corso in un altro processo" (di solito l'istanza VECCHIA del sito durante un deploy, che poi viene
+# spenta e la perde): non è "finita". Si riprova ogni ATTESA_ALTROVE_S finché il lucchetto si libera (allora la voce
+# riparte qui, riprendendo dai passi fatti se la voce li salva) o risulta fatta; oltre ATTESA_ALTROVE_MAX_S si lascia.
+ATTESA_ALTROVE_S = 120
+ATTESA_ALTROVE_MAX_S = 6 * 3600   # oltre: voce lunga in coda per il cron (se si può), altrimenti parte comunque
 SINONIMO_ORA = "ora:"
 ECCEZIONI_PIU = ("mix:", "rimetti:", "giro_lotto:")      # valore intero = una voce sola (16/11: '+' del fuso orario)
 
@@ -211,6 +216,9 @@ class Piano:
     attesa_max_s: float | None = None
     passo_s: float | None = None
     esiti: list = field(default_factory=list)
+    attesa_altrove_s: float = ATTESA_ALTROVE_S
+    attesa_altrove_max_s: float = ATTESA_ALTROVE_MAX_S
+    dormi: Callable[[float], None] = time.sleep
 
     def __post_init__(self):
         self._cond = threading.Condition()
@@ -251,6 +259,8 @@ class Piano:
         lg.warning("LAVORI_PARALLELO %s", json.dumps(riga, ensure_ascii=False))
 
     def _lancia(self, voce: str, ora: bool) -> str:
+        from . import ciclo as _ciclo
+        _ciclo.azzera_motivo()
         try:
             r = self.esegui(voce, ora)
         except Exception as e:
@@ -260,7 +270,16 @@ class Piano:
             return "non_finito"
         if isinstance(r, str):
             return r
-        return "fatto" if r is True else "finito"
+        if r is True:
+            return "fatto"
+        m = _ciclo.ultimo_motivo()
+        if m == "in_corso":
+            return "in_corso_altrove"
+        if m == "gia_fatto":
+            return "gia_fatto"
+        if m == "tentativi":
+            return "tentativi_esauriti"
+        return "finito"
 
     def _voce(self, i: int, j: int, voce_ora: str, ultima: bool) -> str:
         voce, ora = senza_ora(voce_ora)
@@ -297,6 +316,15 @@ class Piano:
             esito = self._lancia(voce, ora)
         finally:
             self.posti.lascia()
+        while esito == "in_corso_altrove" and time.monotonic() - t1 < self.attesa_altrove_max_s:
+            lg.warning("LAVORI_PARALLELO %s in corso in un altro processo: riprovo tra %d s", nome(voce),
+                       int(self.attesa_altrove_s))
+            self.dormi(self.attesa_altrove_s)
+            self.posti.prendi(voce, None)
+            try:
+                esito = self._lancia(voce, ora)
+            finally:
+                self.posti.lascia()
         self._scrivi(voce, "parallelo", attesa, time.monotonic() - t1, esito)
         return esito
 
@@ -304,7 +332,8 @@ class Piano:
         cat = self.catene[i]
         for j, v in enumerate(cat):
             esito = self._voce(i, j, v, ultima=(j == len(cat) - 1))
-            if esito in ("errore", "non_finito", "in_coda", "coda_non_riuscita") and j < len(cat) - 1:
+            if esito in ("errore", "non_finito", "in_coda", "coda_non_riuscita", "in_corso_altrove",
+                         "tentativi_esauriti") and j < len(cat) - 1:
                 resto = cat[j + 1:]
                 lg.warning("LAVORI_PARALLELO catena ferma dopo %s (%s): %d voci dopo non partono (%s)", nome(v), esito,
                            len(resto), ",".join(nome(x) for x in resto)[:200])
