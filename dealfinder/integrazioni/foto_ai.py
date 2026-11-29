@@ -29,18 +29,58 @@ DA VERIFICARE alla prima prova vera: che le chiavi Photoroom comincino davvero c
 "photoroom:<chiave>"); che l'upscale Photoroom sia attivo sul piano; per Claid che "category": "cars" e
 "upscale": "photo" siano accettati insieme e il formato esatto di "output"; i tempi (oltre 60 s si va in errore e si
 riprova a mano) e i costi per foto.
+
+MODO RISPARMIO (29/11, cliente: "per targa e foto voglio risparmiare tantissimo e avere la qualità più alta"), solo con
+i fornitori che sanno scontornare (Photoroom e il finto; con Claid tutto resta come sopra):
+    lavora_foto(jpeg, modo, ambiente, provider, cache, ...) -> {"jpeg", "modo", "costo_usd", "chiamate", "da_cache",
+                                                                 "controllo", "nota"}
+  - COPERTINA (prima foto esterna): Image Editing Plus come sopra (0,10 $), con lo showroom DEL SALONE come sfondo,
+    ombra AI, luce che preserva il colore, upscale AI fino a 4K. Prezzi Photoroom verificati il 29/11.
+  - ALTRE FOTO ESTERNE (fino a FOTO_AI_MAX_PER_AUTO in tutto, copertina compresa): SOLO Remove Background Basic
+    (0,02 $), che dà la maschera alfa; la composizione si fa qui, gratis: pixel ORIGINALI dell'auto (mai ritoccati)
+    sopra lo showroom del salone, ombra di contatto morbida calcolata dalla maschera, stessa posizione e dimensione
+    (la targa resta dove l'ha trovata l'analisi), poi ingrandimento uniforme di qualità (Lanczos + nitidezza leggera)
+    fino a 3840 px di lato lungo (al massimo 4x: oltre il 2x la foto è segnata "4K da foto piccola").
+  - INTERNI: nessuna chiamata. CACHE per impronta sha256 dei byte (CacheDB, tabella gestionale_foto_ai_cache): la
+    stessa foto non si paga due volte, anche ricaricata.
+  - CONTROLLO "AUTO IDENTICA" (controlla_identica) prima di accettare OGNI foto lavorata: le due foto riportate alla
+    stessa scala, dentro la maschera dell'auto: SSIM sulla luminanza (media e minimo per riquadro, così anche un graffio
+    cancellato si vede), Delta E medio e IoU delle maschere (forma e posizione). Copertina che non passa: si scarta e
+    la foto si ricompone in locale (la maschera c'è già, nessun costo in più); composizione locale che non passa: resta
+    l'originale. Nei log solo conteggi (FOTO_CONTROLLO).
+  - SHOWROOM DEL SALONE (ambiente_salone): stile di lusso scelto in modo deterministico dal commerciante (seme
+    dall'id), con varianti di colore e luce, sempre lo stesso per tutte le sue auto e diverso da quello degli altri; il
+    commerciante può cambiarlo. Con SFONDO_SALONE_DAL_FORNITORE l'ambiente 4K si genera UNA volta per salone con il
+    fornitore (prompt che descrive solo l'ambiente + seed fisso) e si salva; se non riesce si disegna in locale.
+Photoroom Remove Background API v1 (DA VERIFICARE alla prima prova vera):
+    POST https://sdk.photoroom.com/v1/segment, header x-api-key, multipart image_file, format=png, channels=alpha
+    (solo la maschera), size=full, crop=false (stessa inquadratura dell'originale). Risposta: PNG.
+Plus, campi aggiunti DA VERIFICARE: background.imageFile (lo showroom salvato del salone; se il fornitore risponde 400
+si riprova con background.prompt + background.seed), shadow.mode=ai.soft; per generare l'ambiente: imageFile PNG
+trasparente, removeBackground=false, background.prompt, background.seed, outputSize=3840x2880. Da tarare con foto vere:
+le soglie di SOGLIE_CONTROLLO (la luce AI della copertina può alzare il Delta E: allora la copertina si ricompone in
+locale, che è prudente ma da controllare quanto spesso succede).
 """
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import logging
 import os
+import random
 
 log = logging.getLogger("gestionale.foto_ai")
 
-LATO_4K = 3840                    # lato lungo massimo chiesto ai fornitori
+LATO_4K = 3840                    # lato lungo massimo chiesto ai fornitori e delle foto lavorate
 TIMEOUT_S = 90
+INGRANDIMENTO_MAX = 4.0           # ingrandimento locale massimo
+FOTO_AI_MAX_PER_AUTO = 8          # foto esterne lavorate in automatico per auto (copertina + 7); altre solo a mano
+COSTO_USD = {"completa": 0.10, "scontorno": 0.02}     # Photoroom Plus / Basic, prezzi verificati il 29/11
+SFONDO_SALONE_DAL_FORNITORE = True                    # ambiente del salone generato una volta dal fornitore
+SOGLIE_CONTROLLO = {"ssim": 0.92, "ssim_blocco": 0.80, "iou": 0.97, "delta_e": 4.0}
+LATO_CONTROLLO = 1024             # scala comune del controllo "auto identica"
+FOTO_CACHE_GIORNI = 365
 
 VINCOLO_ETICO = ("Cambiamo solo sfondo, luce e risoluzione, e copriamo la targa. L'auto resta com'è: graffi, "
                  "ammaccature e difetti non vengono nascosti. La foto originale resta sempre disponibile.")
@@ -48,14 +88,18 @@ VINCOLO_ETICO = ("Cambiamo solo sfondo, luce e risoluzione, e copriamo la targa.
 # Sfondi tra cui sceglie il commerciante. "colore" per i fornitori che fanno solo tinta unita, "prompt" per quelli
 # che generano un ambiente (Photoroom); il prompt descrive SOLO l'ambiente, mai l'auto.
 SFONDI = {
-    "showroom": {"nome": "Showroom", "colore": "#E9E8E4",
+    # 29/11: lo showroom personale del salone (ambiente_salone); per Claid vale il colore
+    "salone": {"nome": "Il tuo showroom", "colore": "#E6E4DF", "salone": True,
+               "prompt": "empty luxury car showroom, polished floor, soft even studio lighting, no other cars, no "
+                         "people, no text"},
+    "showroom":{"nome": "Showroom", "colore": "#E9E8E4",
                  "prompt": "empty modern car showroom, light grey polished concrete floor, white walls, soft even "
                            "studio lighting, no other cars, no people, no text"},
     "bianco": {"nome": "Bianco", "colore": "#F7F7F5", "prompt": None},
     "grigio": {"nome": "Grigio neutro", "colore": "#CFD1D4", "prompt": None},
     "scuro": {"nome": "Antracite", "colore": "#2E3135", "prompt": None},
 }
-SFONDO_PREDEFINITO = "showroom"
+SFONDO_PREDEFINITO = "salone"
 
 
 class Errore(Exception):
@@ -173,27 +217,30 @@ class PhotoroomProvider(Provider):
     def __init__(self, chiave: str, http=None):
         self.chiave, self.http = chiave, http
 
-    def campi(self, sfondo: dict, lato_ingresso: int) -> dict:
+    URL_SCONTORNO = "https://sdk.photoroom.com/v1/segment"        # Remove Background API v1 (Basic)
+
+    def campi(self, sfondo: dict, lato_ingresso: int, con_immagine: bool = False) -> dict:
         c = {"removeBackground": "true", "referenceBox": "originalImage", "outputSize": "originalImage",
              "lighting.mode": "ai.preserve-hue-and-saturation", "export.format": "jpeg"}
-        if sfondo.get("prompt"):
+        if con_immagine:
+            pass                                      # background.imageFile va nei file della richiesta
+        elif sfondo.get("prompt"):
             c["background.prompt"] = sfondo["prompt"]
+            if sfondo.get("seed") is not None:
+                c["background.seed"] = str(int(sfondo["seed"]))
         else:
             c["background.color"] = sfondo["colore"].lstrip("#")
+        if sfondo.get("salone"):
+            c["shadow.mode"] = "ai.soft"              # ombra sul pavimento: tocca solo lo sfondo
         if lato_ingresso < LATO_4K:
             c["upscale.mode"] = "ai.fast"
         return c
 
-    def migliora(self, jpeg: bytes, sfondo: dict) -> bytes:
+    def _post(self, url: str, data: dict, files: dict):
         import httpx
-        im = _apri(jpeg)
-        if im.width * im.height > 1_000_000:          # l'upscale ai.fast accetta al massimo 1 Mpx in ingresso
-            jpeg = _jpeg(im, 1150)
-            im = _apri(jpeg)
         http = self.http or httpx.Client(timeout=TIMEOUT_S)
         try:
-            r = http.post(self.URL, headers={"x-api-key": self.chiave}, data=self.campi(sfondo, max(im.size)),
-                          files={"imageFile": ("foto.jpg", jpeg, "image/jpeg")})
+            r = http.post(url, headers={"x-api-key": self.chiave}, data=data, files=files)
         except Exception as e:
             raise Errore(f"rete: {type(e).__name__}") from None
         if r.status_code == 402:
@@ -203,6 +250,37 @@ class PhotoroomProvider(Provider):
         if r.status_code >= 400:
             raise Errore(f"servizio foto: HTTP {r.status_code}", r.status_code)
         return r.content
+
+    def migliora(self, jpeg: bytes, sfondo: dict) -> bytes:
+        im = _apri(jpeg)
+        if im.width * im.height > 1_000_000:          # l'upscale ai.fast accetta al massimo 1 Mpx in ingresso
+            jpeg = _jpeg(im, 1150)
+            im = _apri(jpeg)
+        files = {"imageFile": ("foto.jpg", jpeg, "image/jpeg")}
+        if sfondo.get("immagine"):                    # lo showroom salvato del salone: coerenza con le altre foto
+            try:
+                return self._post(self.URL, self.campi(sfondo, max(im.size), True),
+                                  {**files, "background.imageFile": ("sfondo.jpg", sfondo["immagine"], "image/jpeg")})
+            except Errore as e:
+                if e.status != 400:
+                    raise
+                log.warning("FOTO_AI photoroom: sfondo come immagine non accettato, provo con il prompt")
+        return self._post(self.URL, self.campi(sfondo, max(im.size)), files)
+
+    def scontorna(self, jpeg: bytes) -> bytes:
+        """Solo la maschera alfa (Remove Background Basic): stessa inquadratura dell'originale."""
+        return self._post(self.URL_SCONTORNO, {"format": "png", "channels": "alpha", "size": "full", "crop": "false"},
+                          {"image_file": ("foto.jpg", jpeg, "image/jpeg")})
+
+    def genera_ambiente(self, prompt: str, seed: int, w: int = LATO_4K, h: int = 2880) -> bytes:
+        """L'ambiente vuoto del salone (una volta per salone e stile): soggetto trasparente, sfondo dal prompt."""
+        from PIL import Image
+        vuoto = io.BytesIO()
+        Image.new("RGBA", (64, 48), (0, 0, 0, 0)).save(vuoto, "PNG")
+        return self._post(self.URL, {"removeBackground": "false", "background.prompt": prompt,
+                                     "background.seed": str(int(seed)), "outputSize": f"{w}x{h}",
+                                     "export.format": "jpeg"},
+                          {"imageFile": ("vuoto.png", vuoto.getvalue(), "image/png")})
 
 
 class ClaidProvider(Provider):
@@ -272,6 +350,17 @@ class FintoProvider(Provider):
         k = lato / max(w, h)
         return _jpeg(im.resize((int(w * k), int(h * k)), Image.LANCZOS))
 
+    def scontorna(self, jpeg: bytes) -> bytes:
+        """Maschera finta: un'ellisse nella parte bassa centrale (dove di solito sta l'auto)."""
+        from PIL import Image, ImageDraw
+        self.chiamate += 1
+        w, h = _apri(jpeg).size
+        m = Image.new("L", (w, h), 0)
+        ImageDraw.Draw(m).ellipse((int(w * 0.15), int(h * 0.38), int(w * 0.85), int(h * 0.86)), fill=255)
+        out = io.BytesIO()
+        m.save(out, "PNG")
+        return out.getvalue()
+
 
 def crea_provider(nome: str | None = None, chiave: str | None = None) -> Provider | None:
     if nome is None:
@@ -304,3 +393,508 @@ def migliora_foto(jpeg: bytes, sfondo: str = SFONDO_PREDEFINITO, provider: Provi
         out = copri_targa(out, box_targa, testo_targa, logo)
     log.info("FOTO_AI %s: foto migliorata", p.nome)
     return out
+
+
+# ------------------------------------------------------------------ modo risparmio (29/11)
+def impronta_foto(b: bytes) -> str:
+    """Impronta dei byte: la stessa foto (anche ricaricata) ha la stessa impronta e non si paga due volte."""
+    return hashlib.sha256(b or b"").hexdigest()
+
+
+def sa_scontornare(p) -> bool:
+    """True per i fornitori del modo risparmio (Photoroom, finto); Claid resta com'era."""
+    return p is not None and callable(getattr(p, "scontorna", None))
+
+
+class CacheNulla:
+    def leggi(self, chiave):
+        return None
+
+    def scrivi(self, chiave, contenuto, info=None):
+        pass
+
+
+class CacheMemoria(CacheNulla):
+    def __init__(self):
+        self.d = {}
+
+    def leggi(self, chiave):
+        return self.d.get(chiave)
+
+    def scrivi(self, chiave, contenuto, info=None):
+        self.d[chiave] = (contenuto, info or {})
+
+
+class CacheDB(CacheNulla):
+    """Tabella gestionale_foto_ai_cache (migrazione 073). Un errore della cache non ferma mai il lavoro."""
+
+    def __init__(self, conn):
+        self.conn = conn
+
+    def leggi(self, chiave):
+        try:
+            r = self.conn.execute("SELECT contenuto, info FROM gestionale_foto_ai_cache WHERE chiave=%s AND "
+                                  "creato > now() - make_interval(days => %s)", (chiave, FOTO_CACHE_GIORNI)).fetchone()
+        except Exception as e:
+            log.warning("FOTO_AI cache non leggibile: %s", type(e).__name__)
+            self._indietro()
+            return None
+        if not r:
+            return None
+        info = r.get("info")
+        if isinstance(info, str):
+            try:
+                info = json.loads(info)
+            except ValueError:
+                info = {}
+        c = r["contenuto"]
+        return (bytes(c) if isinstance(c, (memoryview, bytearray)) else c), (info or {})
+
+    def scrivi(self, chiave, contenuto, info=None):
+        try:
+            self.conn.execute("INSERT INTO gestionale_foto_ai_cache (chiave, contenuto, info) VALUES (%s,%s,%s::jsonb) "
+                              "ON CONFLICT (chiave) DO UPDATE SET contenuto=EXCLUDED.contenuto, info=EXCLUDED.info, "
+                              "creato=now()", (chiave, contenuto, json.dumps(info or {}, ensure_ascii=False)))
+            if random.random() < 0.02:
+                self.conn.execute("DELETE FROM gestionale_foto_ai_cache WHERE creato < now() - make_interval(days => %s)",
+                                  (FOTO_CACHE_GIORNI,))
+            self.conn.commit()
+        except Exception as e:
+            log.warning("FOTO_AI cache non scritta: %s", type(e).__name__)
+            self._indietro()
+
+    def _indietro(self):
+        try:
+            self.conn.rollback()
+        except Exception:
+            pass
+
+
+# ------------------------------------------------------------------ showroom di lusso del salone
+_SENZA = ", wide view at low eye level, no cars, no vehicles, no people, no text, no logos"
+STILI = {
+    "marmo": {"nome": "Marmo chiaro", "parete": (238, 235, 230), "pavimento": (228, 225, 220), "trama": "marmo",
+              "prompt": "empty luxury car showroom, polished light marble floor with soft grey veins, warm white walls"},
+    "cemento_scuro": {"nome": "Cemento lucido scuro", "parete": (74, 76, 80), "pavimento": (56, 58, 62), "trama": "lucido",
+                      "prompt": "empty luxury car showroom, dark polished concrete floor with glossy reflections, "
+                                "charcoal walls"},
+    "parquet": {"nome": "Parquet caldo", "parete": (234, 228, 218), "pavimento": (156, 112, 76), "trama": "parquet",
+                "prompt": "empty boutique car showroom, warm oak parquet floor, cream walls"},
+    "studio_nero": {"nome": "Studio nero con luci a strisce", "parete": (24, 25, 28), "pavimento": (34, 35, 38),
+                    "trama": "strisce", "prompt": "empty black car photo studio, glossy black floor, long horizontal LED "
+                                                  "light strips on the walls"},
+    "vetrato": {"nome": "Showroom vetrato", "parete": (226, 232, 236), "pavimento": (204, 206, 208), "trama": "vetrate",
+                "prompt": "empty modern glass car showroom, floor-to-ceiling windows with soft daylight, light grey "
+                          "stone floor"},
+    "studio_bianco": {"nome": "Studio bianco", "parete": (246, 246, 244), "pavimento": (234, 234, 232), "trama": None,
+                      "prompt": "empty seamless white infinity cove car photo studio, soft diffused light"},
+    "pietra_calda": {"nome": "Pietra calda", "parete": (228, 220, 206), "pavimento": (198, 186, 166),
+                     "trama": "piastrelle", "prompt": "empty luxury car showroom, large warm beige stone tiles floor, "
+                                                      "travertine walls"},
+}
+
+
+def seme_salone(dealer_id, giro: int = 0) -> int:
+    return int(hashlib.sha256(f"scovo-showroom:{dealer_id}:{int(giro)}".encode()).hexdigest()[:12], 16)
+
+
+def stile_salone(dealer_id, stile: str | None = None, giro: int = 0) -> dict:
+    """Ambiente del salone, deterministico: stesso commerciante → stesso ambiente su tutte le sue auto; commercianti
+    diversi → semi diversi, quindi stile e/o varianti di colore, luce e trama diversi."""
+    s = seme_salone(dealer_id, giro)
+    rnd = random.Random(s)
+    chiavi = list(STILI)
+    k = stile if stile in STILI else chiavi[s % len(chiavi)]
+    b = STILI[k]
+    calore, luce, luce_x, trama_f = rnd.uniform(-1, 1), rnd.uniform(0.93, 1.05), rnd.uniform(0.25, 0.75), rnd.uniform(0.8, 1.25)
+
+    def tinta(c):
+        t = 7 * calore
+        return tuple(max(0, min(255, int(round(v * luce + d)))) for v, d in zip(c, (t, t * 0.3, -t)))
+
+    caldo = "warm" if calore > 0.33 else "cool" if calore < -0.33 else "neutral"
+    verso = "left" if luce_x < 0.42 else "right" if luce_x > 0.58 else "above"
+    parete = tinta(b["parete"])
+    return {"stile": k, "nome": b["nome"], "giro": int(giro), "seme": s, "seed": s % 2_147_483_647, "salone": True,
+            "parete": parete, "pavimento": tinta(b["pavimento"]), "trama": b["trama"], "luce_x": luce_x,
+            "trama_f": trama_f, "colore": "#%02X%02X%02X" % parete,
+            "prompt": f"{b['prompt']}, {caldo} soft lighting from the {verso}{_SENZA}", "chiave": f"{k}:{s:x}"}
+
+
+def ambiente_semplice(chiave: str) -> dict:
+    """Gli sfondi semplici (bianco, grigio, antracite, showroom generico) come ambiente per la composizione locale."""
+    sf = SFONDI.get(chiave) or SFONDI["showroom"]
+    c = sf["colore"].lstrip("#")
+    rgb = tuple(int(c[i:i + 2], 16) for i in (0, 2, 4))
+    return {"stile": chiave, "nome": sf["nome"], "seme": 0, "parete": rgb, "pavimento": tuple(int(v * 0.95) for v in rgb),
+            "trama": None, "luce_x": 0.5, "trama_f": 1.0, "colore": sf["colore"], "prompt": sf.get("prompt"),
+            "chiave": f"semplice:{chiave}"}
+
+
+def disegna_ambiente(amb: dict, w: int, h: int, orizzonte: float = 0.55):
+    """Lo showroom disegnato in codice: parete, pavimento con sfumatura, raccordo morbido, luce e trama dello stile."""
+    import numpy as np
+    from PIL import Image
+    y = ((np.arange(h, dtype=np.float32) + 0.5) / h)[:, None]
+    x = ((np.arange(w, dtype=np.float32) + 0.5) / w)[None, :]
+    o, lx, tf = float(orizzonte), float(amb.get("luce_x", 0.5)), float(amb.get("trama_f", 1.0))
+    fase = (amb.get("seme") or 0) % 1000 / 159.0
+    pav = np.clip((y - o) / 0.025 + 0.5, 0, 1)                               # 0 parete, 1 pavimento (raccordo)
+    t = np.clip((y - o) / max(0.05, 1 - o), 0, 1)                            # profondità del pavimento
+    f_par = 0.86 + 0.18 * np.exp(-(((x - lx) / 0.45) ** 2 + ((y - o * 0.6) / 0.6) ** 2))
+    f_pav = (1.04 - 0.16 * t) * (0.90 + 0.12 * np.exp(-((x - lx) / 0.6) ** 2))
+    extra_par = np.zeros((h, w), np.float32)
+    extra_pav = np.zeros((h, w), np.float32)
+    z = 1.0 / (t + 0.04)
+    xw = (x - 0.5) * z
+    trama = amb.get("trama")
+    vicino = np.clip(t * 5, 0, 1)                                            # niente trama fitta sull'orizzonte
+    if trama == "marmo":
+        v = np.sin(xw * 9 * tf + 2.4 * np.sin(z * 2.3 * tf + xw * 3 + fase) + fase)
+        vena = np.exp(-(v / 0.06) ** 2) * 0.07 * vicino
+        f_pav = f_pav * (1 - vena)
+    elif trama == "parquet":
+        p = xw * 6 * tf
+        q = p - np.floor(p)
+        idx = np.floor(p)
+        tono = 0.94 + 0.12 * ((np.sin(idx * 12.9898 + fase) * 43758.5453) % 1.0)
+        f_pav = f_pav * (1 + (tono - 1) * vicino) * (1 - 0.14 * vicino * (np.minimum(q, 1 - q) / (6 * tf) / z < 0.0012))
+    elif trama == "piastrelle":
+        a = xw * 1.6 * tf
+        b = z * 1.2 * tf
+        qa, qb = a - np.floor(a), b - np.floor(b)
+        righe = (np.minimum(qa, 1 - qa) / (1.6 * tf) / z < 0.0012) | (np.minimum(qb, 1 - qb) < 0.02 * (1 + t))
+        f_pav = f_pav * (1 - 0.07 * vicino * righe)
+    elif trama == "strisce":
+        n = 3 + int(tf * 2)
+        lato = np.clip(1 - np.abs(x - 0.5) / 0.42, 0, 1) ** 0.3
+        for i in range(n):
+            yi = 0.08 + (o - 0.18) * i / max(1, n - 1)
+            extra_par += 0.85 * np.exp(-((y - yi) / 0.005) ** 2) * lato + 0.12 * np.exp(-((y - yi) / 0.03) ** 2) * lato
+            extra_pav += 0.18 * np.exp(-((y - (2 * o - yi)) / 0.02) ** 2) * lato
+    elif trama == "vetrate":
+        p = x * 6 * tf + fase
+        q = p - np.floor(p)
+        f_par = f_par * (1 - 0.35 * (np.minimum(q, 1 - q) < 0.012)) * (1 + 0.06 * (1 - y))
+    elif trama == "lucido":
+        extra_pav += 0.10 * np.exp(-((x - lx) / 0.15) ** 2) * np.exp(-(t / 0.5) ** 2)
+    par = np.array(amb["parete"], np.float32)
+    pv = np.array(amb["pavimento"], np.float32)
+    img = par * f_par[..., None] * (1 - pav[..., None]) + pv * f_pav[..., None] * pav[..., None]
+    img += (255 * (extra_par * (1 - pav) + extra_pav * pav))[..., None]        # luci: si sommano, anche sul nero
+    rng = np.random.default_rng(int(amb.get("seme") or 0) % (2 ** 32))
+    img += rng.uniform(-0.6, 0.6, size=(h, w, 1)).astype(np.float32)           # niente bande nelle sfumature
+    return Image.fromarray(np.clip(img, 0, 255).astype(np.uint8), "RGB")
+
+
+def anteprima_ambiente(amb: dict, w: int = 960, h: int = 600) -> bytes:
+    if amb.get("immagine"):
+        return _jpeg(_copri_area(_apri(amb["immagine"]), (w, h)))
+    return _jpeg(disegna_ambiente(amb, w, h, 0.58))
+
+
+def _copri_area(im, size):
+    """Ridimensiona e ritaglia al centro per riempire `size` (come CSS cover)."""
+    from PIL import Image
+    w, h = size
+    k = max(w / im.width, h / im.height)
+    r = im.resize((max(w, round(im.width * k)), max(h, round(im.height * k))), Image.LANCZOS)
+    x0, y0 = (r.width - w) // 2, (r.height - h) // 2
+    return r.crop((x0, y0, x0 + w, y0 + h))
+
+
+def _immagine_credibile(b: bytes) -> bool:
+    try:
+        from PIL import ImageStat
+        im = _apri(b)
+        return min(im.size) >= 1000 and ImageStat.Stat(im.convert("L")).stddev[0] > 3
+    except Exception:
+        return False
+
+
+def ambiente_salone(conn, dealer_id: int, provider=None) -> dict:
+    """Lo showroom del salone (tabella gestionale_sfondi_salone). La prima volta, con SFONDO_SALONE_DAL_FORNITORE e un
+    fornitore che lo sa fare, UNA chiamata genera l'ambiente 4K (salvato: "costo_usd" nel risultato); se non riesce si
+    disegna in locale e non si riprova fino al prossimo cambio di stile."""
+    r = conn.execute("SELECT stile, giro, contenuto, da FROM gestionale_sfondi_salone WHERE dealer_id=%s",
+                     (dealer_id,)).fetchone()
+    if not r:
+        amb = stile_salone(dealer_id)
+        conn.execute("INSERT INTO gestionale_sfondi_salone (dealer_id, stile, giro) VALUES (%s,%s,0) "
+                     "ON CONFLICT (dealer_id) DO NOTHING", (dealer_id, amb["stile"]))
+        conn.commit()
+        contenuto, da = None, None
+    else:
+        amb = stile_salone(dealer_id, r["stile"], r["giro"])
+        contenuto, da = r.get("contenuto"), r.get("da")
+    amb["costo_usd"] = 0.0
+    if contenuto:
+        amb["immagine"] = bytes(contenuto)
+        amb["da"] = "fornitore"
+    elif da is None and SFONDO_SALONE_DAL_FORNITORE and callable(getattr(provider, "genera_ambiente", None)):
+        try:
+            img = provider.genera_ambiente(amb["prompt"], amb["seed"])
+            if not _immagine_credibile(img):
+                raise Errore("ambiente non credibile")
+            img = _jpeg(_apri(img), LATO_4K, 90)
+            conn.execute("UPDATE gestionale_sfondi_salone SET contenuto=%s, da='fornitore', aggiornato=now() "
+                         "WHERE dealer_id=%s", (img, dealer_id))
+            amb.update(immagine=img, da="fornitore", costo_usd=COSTO_USD["completa"])
+            log.info("FOTO_AI ambiente del salone generato dal fornitore: costo_usd %.2f", COSTO_USD["completa"])
+        except Exception as e:
+            log.warning("FOTO_AI ambiente del salone non generato (%s): lo disegno in locale",
+                        e.motivo if isinstance(e, Errore) else type(e).__name__)
+            conn.execute("UPDATE gestionale_sfondi_salone SET da='locale', aggiornato=now() WHERE dealer_id=%s",
+                         (dealer_id,))
+            amb["da"] = "locale"
+        conn.commit()
+    else:
+        amb["da"] = "locale"
+    amb["chiave"] = f"{amb['chiave']}:{amb['da']}"
+    return amb
+
+
+def cambia_stile(conn, dealer_id: int, stile: str | None = None) -> dict:
+    """Il commerciante cambia showroom: nuovo giro (nuove varianti) e, se non lo sceglie, uno stile diverso."""
+    r = conn.execute("SELECT stile, giro FROM gestionale_sfondi_salone WHERE dealer_id=%s", (dealer_id,)).fetchone()
+    giro = (r["giro"] + 1) if r else 1
+    prima = r["stile"] if r else stile_salone(dealer_id)["stile"]
+    if stile not in STILI:
+        stile = stile_salone(dealer_id, None, giro)["stile"]
+        if stile == prima:
+            ch = list(STILI)
+            stile = ch[(ch.index(prima) + 1) % len(ch)]
+    conn.execute("INSERT INTO gestionale_sfondi_salone (dealer_id, stile, giro) VALUES (%s,%s,%s) ON CONFLICT (dealer_id) "
+                 "DO UPDATE SET stile=EXCLUDED.stile, giro=EXCLUDED.giro, contenuto=NULL, da=NULL, aggiornato=now()",
+                 (dealer_id, stile, giro))
+    conn.commit()
+    return stile_salone(dealer_id, stile, giro)
+
+
+# ------------------------------------------------------------------ composizione locale (gratis)
+def _maschera(png: bytes, size):
+    from PIL import Image
+    m = Image.open(io.BytesIO(png))
+    if m.mode in ("RGBA", "LA") or (m.mode == "P" and "transparency" in m.info):
+        m = m.convert("RGBA").getchannel("A")
+    else:
+        m = m.convert("L")
+    if m.size != tuple(size):
+        m = m.resize(tuple(size), Image.LANCZOS)
+    return m
+
+
+def _riquadro_auto(m):
+    return m.point(lambda v: 255 if v > 128 else 0).getbbox()
+
+
+def ombra_contatto(m, size):
+    """Ombra morbida sotto l'auto, dalla sola maschera: sagoma schiacciata e sfocata + alone ampio. Solo sul pavimento."""
+    from PIL import Image, ImageChops, ImageDraw, ImageFilter
+    bb = _riquadro_auto(m)
+    s = Image.new("L", size, 0)
+    if not bb:
+        return s
+    x0, y0, x1, y1 = bb
+    bw, bh = x1 - x0, y1 - y0
+    sil = m.crop(bb).resize((bw, max(2, int(bh * 0.08))))
+    contatto = Image.new("L", size, 0)
+    contatto.paste(sil, (x0, y1 - sil.height + max(1, int(bh * 0.03))))
+    contatto = contatto.filter(ImageFilter.GaussianBlur(max(1.0, bh * 0.02))).point(lambda v: int(v * 0.75))
+    alone = Image.new("L", size, 0)
+    ImageDraw.Draw(alone).ellipse((x0 - bw * 0.03, y1 - bh * 0.05, x1 + bw * 0.03, y1 + bh * 0.07), fill=255)
+    alone = alone.filter(ImageFilter.GaussianBlur(max(1.0, bh * 0.05))).point(lambda v: int(v * 0.45))
+    return ImageChops.lighter(contatto, alone)
+
+
+def componi(orig, m, amb: dict):
+    """Auto ORIGINALE (pixel identici dove la maschera è piena) sopra lo showroom, con l'ombra sotto. Stessa
+    dimensione e posizione dell'originale."""
+    from PIL import Image
+    bb = _riquadro_auto(m)
+    if not bb:
+        raise Errore("auto non trovata nella foto")
+    w, h = orig.size
+    orizzonte = max(0.3, min(0.75, (bb[1] + 0.45 * (bb[3] - bb[1])) / h))
+    sfondo = _copri_area(_apri(amb["immagine"]), (w, h)) if amb.get("immagine") else disegna_ambiente(amb, w, h, orizzonte)
+    ombra = ombra_contatto(m, (w, h)).point(lambda v: int(v * 0.6))
+    sfondo = Image.composite(Image.new("RGB", (w, h), (0, 0, 0)), sfondo, ombra)
+    return Image.composite(orig.convert("RGB"), sfondo, m)
+
+
+def ingrandisci(im, lato: int = LATO_4K):
+    """Ridimensionamento UNIFORME di tutta la foto fino a `lato` (Lanczos + nitidezza leggera, al massimo 4x).
+    -> (immagine, nota): nota "4K da foto piccola" se serviva più del 2x."""
+    from PIL import Image, ImageFilter
+    w, h = im.size
+    k = lato / max(w, h)
+    nota = "4K da foto piccola" if k > 2 else None
+    k = min(k, INGRANDIMENTO_MAX)
+    if abs(k - 1) < 1e-3:
+        return im, nota
+    out = im.resize((max(1, round(w * k)), max(1, round(h * k))), Image.LANCZOS)
+    if k > 1:
+        out = out.filter(ImageFilter.UnsharpMask(radius=1.2, percent=35, threshold=2))
+    return out, nota
+
+
+# ------------------------------------------------------------------ controllo "auto identica"
+CONTROLLO = {"ok": 0, "scartate": 0}
+
+
+def _conta_controllo(ok: bool, motivo: str | None = None) -> None:
+    CONTROLLO["ok" if ok else "scartate"] += 1
+    log.info("FOTO_CONTROLLO ok=%d scartate=%d motivo=%s", CONTROLLO["ok"], CONTROLLO["scartate"], motivo or "-")
+
+
+def _media_box(a, r: int):
+    import numpy as np
+    k = 2 * r + 1
+    p = np.pad(a, r, mode="edge")
+    c = np.pad(p.cumsum(0).cumsum(1), ((1, 0), (1, 0)))
+    return (c[k:, k:] - c[:-k, k:] - c[k:, :-k] + c[:-k, :-k]) / (k * k)
+
+
+def _ssim_mappa(a, b, r: int = 3):
+    c1, c2 = (0.01 * 255) ** 2, (0.03 * 255) ** 2
+    ma, mb = _media_box(a, r), _media_box(b, r)
+    saa = _media_box(a * a, r) - ma * ma
+    sbb = _media_box(b * b, r) - mb * mb
+    sab = _media_box(a * b, r) - ma * mb
+    return ((2 * ma * mb + c1) * (2 * sab + c2)) / ((ma * ma + mb * mb + c1) * (saa + sbb + c2))
+
+
+def _lab(rgb):
+    import numpy as np
+    c = rgb / 255.0
+    c = np.where(c > 0.04045, ((c + 0.055) / 1.055) ** 2.4, c / 12.92)
+    xyz = c @ np.array([[0.4124, 0.2126, 0.0193], [0.3576, 0.7152, 0.1192], [0.1805, 0.0722, 0.9505]], np.float64)
+    xyz = xyz / np.array([0.95047, 1.0, 1.08883])
+    f = np.where(xyz > 0.008856, np.cbrt(xyz), 7.787 * xyz + 16 / 116)
+    return np.stack([116 * f[..., 1] - 16, 500 * (f[..., 0] - f[..., 1]), 200 * (f[..., 1] - f[..., 2])], -1)
+
+
+def controlla_identica(orig, m_orig, lavorata, m_lav=None, soglie: dict | None = None) -> dict:
+    """Confronta l'auto dell'originale e della foto lavorata, riportate alla stessa scala (LATO_CONTROLLO), dentro la
+    maschera: IoU delle maschere (forma e posizione), SSIM della luminanza (media e minimo per riquadro di 16 px: un
+    graffio cancellato abbassa il suo riquadro), Delta E medio (CIE76). {"ok", "ssim", "ssim_blocco", "iou",
+    "delta_e", "motivo", "testo"}."""
+    import numpy as np
+    from PIL import Image, ImageFilter
+    s = {**SOGLIE_CONTROLLO, **(soglie or {})}
+    w, h = orig.size
+
+    def esito(motivo, **misure):
+        ok = motivo is None
+        return {"ok": ok, **misure, "motivo": motivo,
+                "testo": "Auto verificata identica" if ok else f"Scartata: {motivo}"}
+
+    if abs(lavorata.width / lavorata.height - w / h) > 0.02:
+        return esito("inquadratura diversa dall'originale")
+    k = min(1.0, LATO_CONTROLLO / max(w, h))
+    size = (max(16, round(w * k)), max(16, round(h * k)))
+    a = np.asarray(orig.convert("RGB").resize(size, Image.BOX), np.float64)
+    b = np.asarray(lavorata.convert("RGB").resize(size, Image.BOX), np.float64)
+    mo_i = m_orig.resize(size, Image.BILINEAR)
+    mp_i = (m_lav or m_orig).resize(size, Image.BILINEAR)
+    mo, mp = np.asarray(mo_i) > 127, np.asarray(mp_i) > 127
+    iou = float((mo & mp).sum() / max(1, (mo | mp).sum()))
+    core = (np.asarray(mo_i.filter(ImageFilter.MinFilter(7))) > 200) & (np.asarray(mp_i.filter(ImageFilter.MinFilter(7))) > 200)
+    if core.sum() < 400:
+        return esito("auto non trovata nella foto", iou=round(iou, 4))
+    pesi = np.array([0.299, 0.587, 0.114])
+    sm = _ssim_mappa(a @ pesi, b @ pesi)
+    ssim = float(sm[core].mean())
+    t = 16
+    hh, ww = (core.shape[0] // t) * t, (core.shape[1] // t) * t
+    ct = core[:hh, :ww].reshape(hh // t, t, ww // t, t).sum((1, 3))
+    st = (sm * core)[:hh, :ww].reshape(hh // t, t, ww // t, t).sum((1, 3))
+    validi = ct >= t * t * 0.5
+    blocco = float((st[validi] / ct[validi]).min()) if validi.any() else ssim
+    de = float(np.sqrt(((_lab(a) - _lab(b)) ** 2).sum(-1))[core].mean())
+    misure = {"ssim": round(ssim, 4), "ssim_blocco": round(blocco, 4), "iou": round(iou, 4), "delta_e": round(de, 2)}
+    if iou < s["iou"]:
+        return esito("forma o posizione dell'auto diversa", **misure)
+    if ssim < s["ssim"] or blocco < s["ssim_blocco"]:
+        return esito("dettagli dell'auto cambiati", **misure)
+    if de > s["delta_e"]:
+        return esito("colore dell'auto cambiato", **misure)
+    return esito(None, **misure)
+
+
+# ------------------------------------------------------------------ una foto in modo risparmio
+def lavora_foto(jpeg: bytes, modo: str, ambiente: dict, provider: Provider, cache=None, box_targa=None,
+                testo_targa: str | None = None, logo: bytes | None = None, lato_finale: int = LATO_4K) -> dict:
+    """modo "completa" (copertina: Plus + controllo, se non passa ricomposta in locale) o "scontorno" (solo maschera
+    Basic + composizione locale). Solleva Errore se la foto non si può accettare: chi chiama tiene l'originale.
+    -> {"jpeg", "modo", "costo_usd", "chiamate", "da_cache", "controllo", "nota", "coperta"}"""
+    cache = cache or CacheNulla()
+    orig = _apri(jpeg)
+    h = impronta_foto(jpeg)
+    chiamate = {"completa": 0, "scontorno": 0}
+    da_cache = 0
+    copri_k = impronta_foto(json.dumps([box_targa, testo_targa, impronta_foto(logo) if logo else None,
+                                        lato_finale]).encode())[:16]
+    k_c = f"completa:{provider.nome}:{ambiente.get('chiave', '-')}:{copri_k}:{h}"
+    if modo == "completa":
+        c = cache.leggi(k_c)
+        if c:
+            info = c[1] or {}
+            return {"jpeg": c[0], "modo": "completa", "costo_usd": 0.0, "chiamate": chiamate, "da_cache": 1,
+                    "controllo": info.get("controllo"), "nota": info.get("nota"), "coperta": bool(info.get("coperta"))}
+    k_m = f"maschera:{provider.nome}:{h}"
+    c = cache.leggi(k_m)
+    if c:
+        mpng = c[0]
+        da_cache += 1
+    else:
+        mpng = provider.scontorna(jpeg)
+        chiamate["scontorno"] += 1
+        cache.scrivi(k_m, mpng, {"tipo": "maschera"})
+    m = _maschera(mpng, orig.size)
+    finale, controllo, note, modo_finale = None, None, [], "scontorno"
+    if modo == "completa":
+        try:
+            p = _apri(provider.migliora(jpeg, ambiente))
+            chiamate["completa"] += 1
+            mp = _maschera(provider.scontorna(_jpeg(p, max(orig.size))), p.size)
+            chiamate["scontorno"] += 1
+            controllo = controlla_identica(orig, m, p, mp)
+        except Errore as e:
+            log.warning("FOTO_AI copertina dal fornitore non riuscita: %s", e.motivo)
+            controllo, p = {"ok": False, "motivo": "servizio foto non riuscito"}, None
+        except Exception as e:
+            log.warning("FOTO_AI copertina dal fornitore non leggibile: %s", type(e).__name__)
+            controllo, p = {"ok": False, "motivo": "risultato non leggibile"}, None
+        if controllo["ok"]:
+            finale, n = ingrandisci(p, lato_finale)
+            modo_finale = "completa"
+            if n:
+                note.append(n)
+        else:
+            if p is not None:
+                _conta_controllo(False, controllo.get("motivo"))
+            note.append(f"Copertina ricomposta in locale ({controllo.get('motivo')}): l'auto resta quella vera")
+    if finale is None:
+        comp = componi(orig, m, ambiente)
+        finale, n = ingrandisci(comp, lato_finale)
+        if n:
+            note.append(n)
+        controllo = controlla_identica(orig, m, finale)
+        if not controllo["ok"]:
+            _conta_controllo(False, controllo.get("motivo"))
+            raise Errore(f"controllo auto identica non superato ({controllo.get('motivo')}): resta l'originale")
+    _conta_controllo(True)
+    out = _jpeg(finale, None, 90)
+    coperta = False
+    if box_targa:
+        c2 = copri_targa(out, box_targa, testo_targa, logo)
+        coperta, out = c2 is not out and c2 != out, c2
+    costo = round(sum(COSTO_USD[k] * v for k, v in chiamate.items()), 4)
+    info = {"modo": modo_finale, "costo_usd": costo, "chiamate": chiamate, "da_cache": da_cache,
+            "controllo": controllo, "nota": "; ".join(note) or None, "coperta": coperta}
+    if modo_finale == "completa":
+        cache.scrivi(k_c, out, info)
+    log.info("FOTO_AI %s: foto %s, chiamate completa=%d scontorno=%d, da_cache=%d, costo_usd %.2f", provider.nome,
+             modo_finale, chiamate["completa"], chiamate["scontorno"], da_cache, costo)
+    return {**info, "jpeg": out}

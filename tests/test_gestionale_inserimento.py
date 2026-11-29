@@ -371,7 +371,7 @@ def _db():
             pg_vero.migra(db, "066_gestionale.sql", "067_gestionale_canali.sql", "068_gestionale_inserimento.sql")
             pg_vero.migra(db, "068_gestionale_inserimento.sql")          # idempotente
             pg_vero.migra(db, "070_gestionale_comprata.sql")             # 29/11: comprata_a, rivendita_consigliata
-            pg_vero.migra(db, "068_gestionale_inserimento.sql", "070_gestionale_comprata.sql", "071_gestionale_annunci_rata.sql", "072_gestionale_pratica.sql")   # 29/11 unione: tutte le migrazioni del gestionale (idempotenti)
+            pg_vero.migra(db, "068_gestionale_inserimento.sql", "070_gestionale_comprata.sql", "071_gestionale_annunci_rata.sql", "072_gestionale_pratica.sql", "073_foto_risparmio.sql")   # 29/11 unione: tutte le migrazioni del gestionale (idempotenti)
         _PG["db"] = db
     return _PG["db"]
 
@@ -439,7 +439,7 @@ def test_api_flusso_completo_targa_mai_in_pubblico():
         assert r.status_code == 202 and r.json()["in_coda"] == 2                       # solo le esterne
         st = c.get(f"/api/gestionale/inserimento/{ins}").json()
         est = [f for f in st["foto"] if f["esterna"]]
-        assert all(f["migliora_stato"] == "fatta" and f["url_migliorata"] and f["scelta"] == "migliorata" for f in est)
+        assert all(f["migliora_stato"] == "fatta" and f["url_migliorata"] and f["scelta"] == "migliorata" for f in est), est
         assert st["foto"][2]["migliora_stato"] == "no" and st["opzioni"]["sfondo"] == "grigio"
         assert c.get(est[0]["url_migliorata"]).status_code == 200 and c.get(est[0]["url"]).status_code == 200
         assert c.get(est[0]["url"].replace("s=", "s=0")).status_code == 404               # senza firma giusta niente foto

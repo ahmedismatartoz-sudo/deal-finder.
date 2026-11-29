@@ -14,6 +14,8 @@ Percorso (pagina "Aggiungi auto" del gestionale, static/scovo/gestionale_inserim
     confronti arrotondata in giù): MAI sopra la mediana, nessun numero con pochi confronti ("dati insufficienti");
  7. descrizione AI in italiano, tedesco e inglese (mobile.de), tono da salone serio, modificabile;
  8. foto esterne migliorate (integrazioni/foto_ai, in coda in sottofondo, prima/dopo): solo se c'è FOTO_AI_KEY;
+    29/11 modo risparmio: copertina con l'AI del fornitore, altre (fino a FOTO_AI_MAX_PER_AUTO) scontornate e
+    ricomposte in locale nello showroom del salone, 4K, controllo "auto identica", cache, costo stimato per auto;
  9. "Salva": l'auto entra in gestionale_auto + gestionale_foto (stesse tabelle del gestionale v1).
 Senza chiavi esterne funziona lo stesso: analisi AI delle foto e marca/modello/versione scelti dalla lista.
 
@@ -52,8 +54,8 @@ FOTO_MIN = 8                    # consigliate (sotto si avvisa, non si blocca)
 FOTO_MAX = 20
 LATO_BOZZA = 1920               # foto della bozza (anche ingresso per il fornitore foto)
 LATO_AI = 1024                  # foto mandate all'AI (la targa deve restare leggibile)
-LATO_MIGLIORATA = 2560          # foto migliorate salvate nello stock (il fornitore lavora fino a 4K, il database no)
-CONF_TARGA = 0.6                # sotto questa confidenza la targa si fa confermare prima della visura
+LATO_MIGLIORATA = FA.LATO_4K     # 29/11 (cliente): foto esterne lavorate in 4K (3840 px di lato lungo)
+CONF_TARGA = 0.6                # sotto questa confidenza la targa si fa confermare prima della visura (che si paga)
 BOZZA_GIORNI = 3                # una bozza aperta da meno di così si riprende
 ANALISI_MORTA_S = 300
 MIGLIORA_MORTA_S = 600
@@ -75,8 +77,10 @@ CARROZZERIE = {"berlina": "Berlina", "station_wagon": "Station wagon", "suv": "S
                "furgone": "Furgone", "pickup": "Pick-up"}
 CAMPI_SCHEDA = ("marca", "modello", "versione", "anno", "prima_immatricolazione", "carburante", "cambio", "potenza_kw",
                 "cilindrata_cc", "euro", "porte", "posti", "carrozzeria", "colore")
-FONTI = ("targa", "foto", "ai", "mano")
-PRIORITA = {"ai": 1, "foto": 2, "targa": 3, "mano": 4}
+FONTI = ("targa", "foto", "ai", "annuncio", "mano")
+PRIORITA = {"ai": 1, "foto": 2, "targa": 3, "annuncio": 3, "mano": 4}
+FONTI_CERTE = ("targa", "annuncio", "mano")     # dati che non serve ricomprare dal servizio targhe
+CAMPI_VISURA = ("versione", "potenza_kw", "carburante")
 
 # Ganci per i test (None = il vero): AI, fornitori, lavoro in sottofondo.
 CHIEDI = None                   # funzione come ai.client.ask_json
@@ -377,6 +381,13 @@ def campi_da_analisi(campi: dict, a: dict) -> None:
     imposta(campi, "anno", a.get("anno_stimato"), "ai", controlla=True)
     imposta(campi, "carburante", a.get("carburante"), "ai", controlla=True)
     imposta(campi, "cambio", a.get("cambio"), "foto", controlla=True)
+
+
+def dati_certi(campi: dict) -> bool:
+    """29/11: marca, modello, versione, kW e alimentazione già certi (scheda scritta dal commerciante, annuncio
+    importato con dati completi, visura già fatta): la visura a pagamento non serve."""
+    return all((campi.get(k) or {}).get("v") not in (None, "") and (campi.get(k) or {}).get("da") in FONTI_CERTE
+               for k in ("marca", "modello") + CAMPI_VISURA)
 
 
 def valori(campi: dict) -> dict:
@@ -740,6 +751,7 @@ def url_foto(fid: int, versione: str = "o", copri: bool = False, t: str = "") ->
 
 
 _FOTO_COL = ("id, posizione, tipo, problemi, targa_box, migliora_stato, migliora_errore, scelta, migliorata_coperta, "
+             "migliora_info, "
              "(migliorata IS NOT NULL) AS ha_migliorata, (contenuto IS NOT NULL) AS ha_contenuto, "
              "(migliora_stato = 'in_corso' AND migliora_inizio < now() - make_interval(secs => %s)) AS morta")
 
@@ -752,6 +764,7 @@ def _foto(conn, ins_id: int) -> list[dict]:
         r = dict(r)
         r["problemi"] = _j(r.get("problemi"), []) or []
         r["targa_box"] = _j(r.get("targa_box"), None)
+        r["migliora_info"] = _j(r.get("migliora_info"), None) or {}
         if r.pop("morta"):
             conn.execute("UPDATE gestionale_inserimento_foto SET migliora_stato='in_coda' WHERE id=%s", (r["id"],))
             r["migliora_stato"] = "in_coda"
@@ -767,7 +780,48 @@ def _foto_json(f: dict, copri: bool) -> dict:
             "targa_trovata": box, "url": url_foto(f["id"], "o", copri and box),
             "url_migliorata": url_foto(f["id"], "m", t=str(f["id"]) + t[:1]) if f.get("ha_migliorata") else None,
             "migliora_stato": f.get("migliora_stato"), "migliora_errore": f.get("migliora_errore"),
-            "scelta": f.get("scelta") or "originale"}
+            "scelta": f.get("scelta") or "originale", "lavoro": _lavoro_json(f.get("migliora_info") or {})}
+
+
+def _lavoro_json(i: dict) -> dict | None:
+    """Come è stata lavorata la foto: modo, costo, cache, esito del controllo "auto identica"."""
+    if not i or not i.get("modo"):
+        return {"modo_chiesto": i.get("modo_chiesto")} if i and i.get("modo_chiesto") else None
+    c = i.get("controllo") or {}
+    return {"modo": i["modo"], "modo_nome": {"completa": "Copertina con AI", "scontorno": "Sfondo ricomposto"}.get(i["modo"]),
+            "costo_usd": i.get("costo_usd"), "da_cache": bool(i.get("da_cache")), "nota": i.get("nota"),
+            "controllo": {"ok": c.get("ok"), "testo": c.get("testo") or ("Auto verificata identica" if c.get("ok") else
+                                                                         "Controllo non disponibile"),
+                          "misure": {k: c.get(k) for k in ("ssim", "ssim_blocco", "iou", "delta_e") if k in c}}}
+
+
+def costo_foto(foto: list[dict]) -> dict:
+    """Stima del costo delle foto di quest'auto (solo conteggi) e quanto sarebbe costato tutto con l'AI completa."""
+    lavorate = [f.get("migliora_info") or {} for f in foto if (f.get("migliora_info") or {}).get("modo")]
+    noto = all(i.get("costo_usd") is not None for i in lavorate)
+    usd = sum((i.get("costo_usd") or 0) + (i.get("costo_ambiente_usd") or 0) for i in lavorate)
+    return {"lavorate": len(lavorate), "completa": sum(i["modo"] == "completa" for i in lavorate),
+            "scontorno": sum(i["modo"] == "scontorno" for i in lavorate),
+            "da_cache": sum(bool(i.get("da_cache")) and not i.get("costo_usd") for i in lavorate),
+            "verificate": sum(bool((i.get("controllo") or {}).get("ok")) for i in lavorate),
+            "costo_usd": round(usd, 2) if noto else None,
+            "senza_risparmio_usd": round(len(lavorate) * FA.COSTO_USD["completa"], 2) if noto else None,
+            "tetto": FA.FOTO_AI_MAX_PER_AUTO}
+
+
+def sfondo_salone_json(conn, dealer_id: int) -> dict:
+    try:
+        r = conn.execute("SELECT stile, giro, da FROM gestionale_sfondi_salone WHERE dealer_id=%s", (dealer_id,)).fetchone()
+    except Exception:
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+        r = None
+    a = FA.stile_salone(dealer_id, r["stile"], r["giro"]) if r else FA.stile_salone(dealer_id)
+    return {"stile": a["stile"], "nome": a["nome"], "colore": a["colore"], "da": (r or {}).get("da"),
+            "anteprima": f"/api/gestionale/sfondo-salone.jpg?g={a['giro']}-{a['stile']}",
+            "stili": [{"k": k, "nome": v["nome"]} for k, v in FA.STILI.items()]}
 
 
 def stato_json(conn, r: dict, dealer_id: int) -> dict:
@@ -802,6 +856,7 @@ def stato_json(conn, r: dict, dealer_id: int) -> dict:
         "possibilita": {"ai": bool(disp()), "visura": visura_attiva(), "foto_ai": foto_ai_attivo()},
         "sfondi": [{"k": k, "nome": s["nome"], "colore": s["colore"]} for k, s in FA.SFONDI.items()],
         "vincolo_foto": FA.VINCOLO_ETICO,
+        "costo_foto": costo_foto(foto), "sfondo_salone": sfondo_salone_json(conn, dealer_id),
         "liste": {"carburanti": list(U.CARBURANTI), "cambi": list(U.CAMBI),
                   "carrozzerie": [[k, t] for k, t in CARROZZERIE.items()], "tipi_foto": TIPI_FOTO},
         "limiti": {"foto_min": FOTO_MIN, "foto_max": FOTO_MAX},
@@ -903,13 +958,28 @@ def _completa_versione(conn, dealer_id: int, campi: dict, visura: dict | None, a
     return ver, km_tipici(valori(campi).get("anno"), base)
 
 
-def _visura(conn, dealer_id: int, targa: str) -> dict:
+def _visura(conn, dealer_id: int, targa: str, campi: dict | None = None) -> dict:
+    """29/11 risparmio: prima la cache (gratis, comune a tutti i commercianti, 365 giorni, non conta nel tetto); poi,
+    solo se mancano versione, kW o alimentazione, la chiamata a pagamento."""
+    r = VT.dati_da_targa(targa, conn, VISURA, solo_cache=True)
+    if r.get("motivo") != "non_in_cache":
+        return r
+    if not visura_attiva():
+        return VT.dati_da_targa(targa, conn, VISURA)                 # "nessun_provider": niente da pagare
+    if campi is not None and dati_certi(campi):
+        VT.conta("saltate")
+        return {"ok": False, "motivo": "saltata", "da_cache": False, "costo_eur": 0.0, "provider": None,
+                "messaggio": "Marca, modello, versione, potenza e alimentazione sono già certi: nessuna ricerca a "
+                             "pagamento"}
     if visura_attiva() and not _puo(conn, dealer_id, "visura"):
         return {"ok": False, "motivo": "tetto", "messaggio": "Hai fatto molte visure oggi: riprova domani"}
     r = VT.dati_da_targa(targa, conn, VISURA)
     if r.get("provider") and not r.get("da_cache") and r.get("motivo") != "nessun_provider":
         _usa(conn, dealer_id, "visura")
     return r
+
+
+_ESITO_VISURA = ("ok", "motivo", "messaggio", "provider", "da_cache", "costo_eur")
 
 
 def esegui_analisi(ins_id: int, dealer_id: int, connetti=None) -> None:
@@ -947,11 +1017,18 @@ def esegui_analisi(ins_id: int, dealer_id: int, connetti=None) -> None:
             visura = None
             esito_visura = None
             if targa and (r.get("targa_da") == "mano" or t["confidenza"] >= CONF_TARGA):
-                vr = _visura(conn, dealer_id, targa)
-                esito_visura = {k: vr.get(k) for k in ("ok", "motivo", "messaggio", "provider", "da_cache")}
+                vr = _visura(conn, dealer_id, targa, r["campi"] or {})
+                esito_visura = {k: vr.get(k) for k in _ESITO_VISURA}
                 if vr.get("ok"):
                     visura = vr["dati"]
                     campi_da_visura(campi, visura)
+            elif targa:
+                # 29/11: targa letta con poca sicurezza: niente chiamata a pagamento su una targa forse sbagliata
+                VT.conta("saltate")
+                esito_visura = {"ok": False, "motivo": "da_confermare", "provider": None, "da_cache": False,
+                                "costo_eur": 0.0,
+                                "messaggio": "Targa letta con poca sicurezza: confermala o correggila e premi "
+                                             "\"Conferma\" per cercare i dati tecnici (la ricerca si paga)"}
             campi_da_analisi(campi, an)
             ver, kmt = _completa_versione(conn, dealer_id, campi, visura, an)
             salvata = {k: an[k] for k in ("colore", "carrozzeria", "marca", "modello", "confidenza_modello",
@@ -989,13 +1066,16 @@ def _logo(conn, dealer_id: int) -> bytes | None:
 
 
 def lavora_coda(ins_id: int, dealer_id: int, connetti=None, max_foto: int = FOTO_MAX) -> int:
-    """Migliora le foto in coda della bozza una alla volta. Una foto non riuscita resta originale (stato errore)."""
+    """Migliora le foto in coda della bozza una alla volta. Una foto non riuscita resta originale (stato errore).
+    29/11: con un fornitore che sa scontornare (Photoroom) modo risparmio (foto_ai.lavora_foto: copertina "completa",
+    le altre "scontorno" + composizione locale, controllo "auto identica", cache); con Claid come prima."""
     connetti = connetti or _app().connect
     with _LOCK:
         if ins_id in _IN_LAVORO:
             return 0
         _IN_LAVORO.add(ins_id)
     fatte = 0
+    amb = None
     try:
         p = FOTO or FA.crea_provider()
         for _ in range(max_foto):
@@ -1004,7 +1084,7 @@ def lavora_coda(ins_id: int, dealer_id: int, connetti=None, max_foto: int = FOTO
                     "UPDATE gestionale_inserimento_foto SET migliora_stato='in_corso', migliora_inizio=now() "
                     "WHERE id = (SELECT id FROM gestionale_inserimento_foto WHERE inserimento_id=%s AND "
                     "migliora_stato='in_coda' ORDER BY posizione, id LIMIT 1 FOR UPDATE SKIP LOCKED) "
-                    "RETURNING id, contenuto, targa_box", (ins_id,)).fetchone()
+                    "RETURNING id, contenuto, targa_box, migliora_info", (ins_id,)).fetchone()
                 conn.commit()
                 if not f:
                     break
@@ -1012,25 +1092,57 @@ def lavora_coda(ins_id: int, dealer_id: int, connetti=None, max_foto: int = FOTO
                 op = r["opzioni"] or {}
                 copri = op.get("copri_targa", True)
                 box = _j(f.get("targa_box"), None)
+                chiesto = (_j(f.get("migliora_info"), None) or {}).get("modo_chiesto") or "scontorno"
                 sal = G._salone(conn, dealer_id) or {}
                 logo = _logo(conn, dealer_id) if copri and box else None
+                sfondo = op.get("sfondo") or FA.SFONDO_PREDEFINITO
                 try:
                     if p is None:
                         raise FA.Errore("servizio foto non configurato")
-                    out = FA.migliora_foto(G._bytes(f["contenuto"]), op.get("sfondo") or FA.SFONDO_PREDEFINITO, p,
-                                           box if copri else None, sal.get("nome"), logo, LATO_MIGLIORATA)
+                    if FA.sa_scontornare(p):
+                        info = {}
+                        if amb is None:
+                            amb = (FA.ambiente_salone(conn, dealer_id, p) if (FA.SFONDI.get(sfondo) or {}).get("salone")
+                                   else FA.ambiente_semplice(sfondo))
+                            if amb.get("costo_usd"):
+                                info["costo_ambiente_usd"] = amb["costo_usd"]
+                        ris = FA.lavora_foto(G._bytes(f["contenuto"]), chiesto, amb, p, FA.CacheDB(conn),
+                                             box if copri else None, sal.get("nome"), logo, LATO_MIGLIORATA)
+                        out = ris.pop("jpeg")
+                        info.update(ris, modo_chiesto=chiesto)
+                        coperta = bool(ris.get("coperta"))
+                        pagata = bool(ris.get("costo_usd") or info.get("costo_ambiente_usd"))
+                    else:
+                        out = FA.migliora_foto(G._bytes(f["contenuto"]), sfondo, p, box if copri else None,
+                                               sal.get("nome"), logo, LATO_MIGLIORATA)
+                        info = {"modo": "completa", "modo_chiesto": chiesto, "costo_usd": None,
+                                "controllo": {"ok": None, "testo": "Controllo non disponibile con questo fornitore"}}
+                        coperta, pagata = bool(copri and box), True
                     conn.execute("UPDATE gestionale_inserimento_foto SET migliorata=%s, migliora_stato='fatta', "
-                                 "migliora_errore=NULL, scelta='migliorata', migliorata_coperta=%s WHERE id=%s",
-                                 (out, bool(copri and box), f["id"]))
-                    _usa(conn, dealer_id, "foto_ai")
+                                 "migliora_errore=NULL, scelta='migliorata', migliorata_coperta=%s, "
+                                 "migliora_info=%s::jsonb WHERE id=%s",
+                                 (out, coperta, json.dumps(info, ensure_ascii=False), f["id"]))
+                    if pagata:
+                        _usa(conn, dealer_id, "foto_ai")
                     fatte += 1
                 except Exception as e:
                     motivo = e.motivo if isinstance(e, FA.Errore) else "non riuscita"
                     log.warning("INSERIMENTO foto non migliorata: commerciante %s, foto %s: %s", dealer_id, f["id"],
                                 motivo if isinstance(e, FA.Errore) else type(e).__name__)
+                    try:
+                        conn.rollback()
+                    except Exception:
+                        pass
                     conn.execute("UPDATE gestionale_inserimento_foto SET migliora_stato='errore', migliora_errore=%s "
                                  "WHERE id=%s", (f"Non migliorata: {motivo}"[:160], f["id"]))
                 conn.commit()
+        if fatte:
+            with connetti() as conn:
+                c = costo_foto(_foto(conn, ins_id))
+                conn.commit()
+            log.info("FOTO_AI auto: commerciante %s, bozza %s, lavorate %d, completa %d, scontorno %d, da_cache %d, "
+                     "verificate %d, costo_usd %s", dealer_id, ins_id, c["lavorate"], c["completa"], c["scontorno"],
+                     c["da_cache"], c["verificate"], c["costo_usd"])
     finally:
         with _LOCK:
             _IN_LAVORO.discard(ins_id)
@@ -1265,8 +1377,8 @@ async def modifica(request: Request):
                 agg.update(targa_cifrata=VT.cifra(t) if t else None, targa_impronta=VT.impronta(t) if t else None,
                            targa_da="mano" if t else None, targa_conf=1.0 if t else None)
                 if t:
-                    vr = _visura(conn, u["id"], t)
-                    an["visura"] = {k: vr.get(k) for k in ("ok", "motivo", "messaggio", "provider", "da_cache")}
+                    vr = _visura(conn, u["id"], t, campi)
+                    an["visura"] = {k: vr.get(k) for k in _ESITO_VISURA}
                     if vr.get("ok"):
                         visura = vr["dati"]
                         an["visura_dati"] = visura
@@ -1363,9 +1475,18 @@ async def migliora(request: Request):
     with _app().connect() as conn:
         r = _aperto(conn, u["id"], ins)
         foto = _foto(conn, ins)
+        esterne = [f for f in foto if f.get("tipo") in ESTERNE]
+        copertina = esterne[0]["id"] if esterne else None          # la prima foto esterna dell'annuncio
         chieste = set(int(x) for x in (data.get("foto") or []) if str(x).isdigit())
-        da_fare = [f["id"] for f in foto if (f["id"] in chieste if chieste else f.get("tipo") in ESTERNE)
-                   and f.get("tipo") in ESTERNE and f["migliora_stato"] in ("no", "errore", "fatta")]
+        liberi = ("no", "errore", "fatta")
+        if chieste:                                     # scelte a mano: anche oltre il tetto (si pagano)
+            da_fare = [f["id"] for f in esterne if f["id"] in chieste and f["migliora_stato"] in liberi]
+            fuori = 0
+        else:                                           # in automatico: copertina + 7 al massimo
+            da_fare = [f["id"] for f in esterne[:FA.FOTO_AI_MAX_PER_AUTO] if f["migliora_stato"] in liberi]
+            fuori = max(0, len(esterne) - FA.FOTO_AI_MAX_PER_AUTO)
+        massima = data.get("qualita") == "massima"
+        modi = {fid: ("completa" if fid == copertina or massima else "scontorno") for fid in da_fare}
         if not da_fare:
             _err(400, "Nessuna foto esterna da migliorare (gli interni non si modificano)")
         if not _puo(conn, u["id"], "foto_ai", len(da_fare)):
@@ -1375,11 +1496,51 @@ async def migliora(request: Request):
             op["sfondo"] = data["sfondo"]
         _salva_bozza(conn, ins, opzioni=op)
         for fid in da_fare:
-            conn.execute("UPDATE gestionale_inserimento_foto SET migliora_stato='in_coda', migliora_errore=NULL "
-                         "WHERE id=%s", (fid,))
+            conn.execute("UPDATE gestionale_inserimento_foto SET migliora_stato='in_coda', migliora_errore=NULL, "
+                         "migliora_info=%s::jsonb WHERE id=%s", (json.dumps({"modo_chiesto": modi[fid]}), fid))
         conn.commit()
+    risparmio = FA.sa_scontornare(FOTO or FA.crea_provider())
+    # stima massima (senza cache): copertina = Plus + 2 maschere (originale e controllo), le altre = 1 maschera
+    stima = (round(sum(FA.COSTO_USD["completa"] + 2 * FA.COSTO_USD["scontorno"] if m == "completa"
+                       else FA.COSTO_USD["scontorno"] for m in modi.values()), 2) if risparmio else None)
     _in_sottofondo(lavora_coda, ins, u["id"])
-    return _app().jsonify({"ok": True, "in_coda": len(da_fare)}, 202)
+    return _app().jsonify({"ok": True, "in_coda": len(da_fare), "fuori_tetto": fuori, "copertina": copertina,
+                           "stima_costo_usd": stima}, 202)
+
+
+def sfondo_salone(request: Request):
+    """GET /api/gestionale/sfondo-salone: lo showroom del salone (stile e stili tra cui scegliere)."""
+    u = _utente(request)
+    with _app().connect() as conn:
+        out = sfondo_salone_json(conn, u["id"])
+        conn.commit()
+    return _app().jsonify(out)
+
+
+async def sfondo_salone_cambia(request: Request):
+    """POST /api/gestionale/sfondo-salone {"stile": chiave | null}: cambia lo showroom del salone (null = un altro
+    a sorpresa). Vale per le foto lavorate da ora in poi."""
+    u = _utente(request)
+    data = await _app().body(request)
+    stile = data.get("stile")
+    if stile is not None and stile not in FA.STILI:
+        _err(400, "Stile non valido")
+    with _app().connect() as conn:
+        FA.cambia_stile(conn, u["id"], stile)
+        out = sfondo_salone_json(conn, u["id"])
+        conn.commit()
+    return _app().jsonify(out)
+
+
+def sfondo_salone_anteprima(request: Request):
+    u = _utente(request)
+    with _app().connect() as conn:
+        r = conn.execute("SELECT stile, giro, contenuto FROM gestionale_sfondi_salone WHERE dealer_id=%s",
+                         (u["id"],)).fetchone()
+    a = FA.stile_salone(u["id"], r["stile"], r["giro"]) if r else FA.stile_salone(u["id"])
+    if r and r.get("contenuto"):
+        a["immagine"] = G._bytes(r["contenuto"])
+    return Response(FA.anteprima_ambiente(a), media_type="image/jpeg", headers={"Cache-Control": "private, max-age=3600"})
 
 
 async def logo_carica(request: Request):
@@ -1541,7 +1702,8 @@ async def salva(request: Request):
                 box = _j(f.get("targa_box"), None)
                 if copri and box and not (mig and f.get("migliorata_coperta")):
                     c = FA.copri_targa(c, box, sal.get("nome"), logo)
-                c = G.riduci(c, LATO_MIGLIORATA if mig else G.FOTO_LATO) or c
+                if not mig:                            # 29/11: la migliorata è già 4K e senza EXIF: niente seconda
+                    c = G.riduci(c, G.FOTO_LATO) or c  # compressione che ne abbasserebbe la qualità
                 conn.execute("INSERT INTO gestionale_foto (auto_id, posizione, contenuto, provata) VALUES (%s,%s,%s,now())",
                              (aid, pos, c))
                 pos += 1
@@ -1579,6 +1741,9 @@ ROTTE = [
     Route("/api/gestionale/inserimento/{id:int}/migliora", migliora, methods=["POST"]),
     Route("/api/gestionale/inserimento/{id:int}/salva", salva, methods=["POST"]),
     Route("/api/gestionale/logo", logo_carica, methods=["POST"]),
+    Route("/api/gestionale/sfondo-salone", sfondo_salone),
+    Route("/api/gestionale/sfondo-salone", sfondo_salone_cambia, methods=["POST"]),
+    Route("/api/gestionale/sfondo-salone.jpg", sfondo_salone_anteprima),
     Route("/gestionale-bozza-foto/{id:int}.jpg", foto_bozza),
 ]
 
