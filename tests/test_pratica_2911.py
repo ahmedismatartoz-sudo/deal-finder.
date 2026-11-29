@@ -245,7 +245,7 @@ def _db():
         if db is not None:
             db.execute("CREATE TABLE dealers (id BIGSERIAL PRIMARY KEY, name TEXT NOT NULL, email TEXT)")
             db.execute("INSERT INTO dealers (name, email) VALUES ('Rossi', 'r@example.it'), ('Verdi', 'v@example.it')")
-            pg_vero.migra(db, "066_gestionale.sql", "067_gestionale_canali.sql", "068_gestionale_inserimento.sql",
+            pg_vero.migra(db, "066_gestionale.sql", "067_gestionale_canali.sql", "068_gestionale_inserimento.sql", "070_gestionale_comprata.sql",
                           "072_gestionale_pratica.sql")
             pg_vero.migra(db, "072_gestionale_pratica.sql")              # idempotente
         _PG["db"] = db
