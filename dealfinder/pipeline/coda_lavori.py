@@ -34,6 +34,7 @@ SPOSTABILI: dict = {
     "raccolta60:": (True, ()),
     "raccolta_numeri:": (True, ()),     # 18/11 (cliente, OK): nuovi numeri di saloni (vetrine Subito + Pagine Gialle)
     "raccolta_contatti:": (True, ()),   # 25/11 (cliente): email e cellulari dai siti dei saloni (robots.txt, pause)
+    "leadmaps_fitto:": (True, ("APIFY_TOKEN",)),  # 29/11 (cliente, Sesto): Google Maps in ogni comune entro 50 km
     "censimento:": (False, ()),         # 16/11 sera: sola lettura, niente AI; SOLO nel sito (SOLO_SITO), subito
     "mix:": (False, BREVO),
     "togli_lista:": (False, BREVO),
@@ -208,6 +209,9 @@ def durata_prevista(v: str, env: dict | None = None) -> float:
         except ValueError:
             ore = 3.0
         return ore * 60 + 15
+    if p == "leadmaps_fitto:":            # tetto di tempo per notte (lead_maps_fitto.ORE_GIRO) più un margine
+        from .lead_maps_fitto import ORE_GIRO
+        return ORE_GIRO * 60 + 15
     if p == "raccolta_contatti:":         # tetto di tempo del giro (RACC_ORE) più la consegna
         try:
             ore = float(env.get("RACC_ORE") or 2)
@@ -492,6 +496,10 @@ def esegui(v: str) -> bool | None:
         # Pagine Gialle). Fatta solo a lavoro finito; a tempo finito si rimanda e la notte dopo riprende dai passi fatti
         from . import raccolta_numeri as RN
         return RN.esegui_voce(v)
+    if v.startswith("leadmaps_fitto:"):    # 29/11 (cliente, Sesto): Google Maps fitto, leadmaps_fitto:<etichetta>:<max_posti>;
+        # fatta a tetto raggiunto, a tempo finito si rimanda e la notte dopo riprende dalle ricerche non fatte
+        from . import lead_maps_fitto as LMF
+        return LMF.esegui_voce(v)
     if v.startswith("raccolta_contatti:"):  # 25/11 (cliente): email e cellulari dai siti dei saloni; a tempo finito si
         # rimanda e la notte dopo riprende dai siti non ancora letti
         from . import raccolta_contatti as RC
