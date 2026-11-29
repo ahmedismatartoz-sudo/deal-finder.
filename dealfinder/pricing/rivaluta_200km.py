@@ -71,7 +71,8 @@ BLOCCO_LEGGERO = 40
 PAUSA_BLOCCO_S = 3.0
 PAUSA_GRUPPO_LEGGERO = 0.2
 STATEMENT_TIMEOUT_S = 20
-IDS_TIMEOUT_S = 120            # solo la scelta delle auto della provincia (all'avvio il database è carico: 20 s non bastano)
+IDS_TIMEOUT_S = 900            # solo la scelta delle auto della provincia: all'avvio il database è carico (29/11: 20 e 120 s non bastavano)
+ATTESA_AVVIO_S = 1800          # modo zona: aspetta 30 min dall'avvio (fine del primo ELENCO) prima di partire
 
 _MOT = "btrim(split_part(COALESCE(l.stage_reason, ''), '|', 1))"
 # 1. privati "solo prezzo" di mercato_nord: annunci normali (solo il motivo mercato_nord, mai fuori_regole)
@@ -171,6 +172,8 @@ def lavoro(spec: str = "", connetti=None, ves=None, fatto=None, segna=None, fini
     blocco = BLOCCO_LEGGERO if leggero else BLOCCO
     pausa_g = PAUSA_GRUPPO_LEGGERO if leggero else PAUSA_GRUPPO_S
     dormi = dormi or time.sleep
+    if leggero and dormi is time.sleep:          # 29/11: non partire insieme al primo ELENCO dopo l'avvio
+        dormi(ATTESA_AVVIO_S)
     if not lucchetto.acquire(timeout=ATTESA_MIN * 60):
         esito["fermata"] = "utilitarie_in_corso"
         log.warning("RIVALUTA_200KM %s", json.dumps(esito, ensure_ascii=False))
