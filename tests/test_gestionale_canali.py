@@ -26,6 +26,8 @@ def _db():
             pg_vero.migra(db, "066_gestionale.sql")
             pg_vero.migra(db, "067_gestionale_canali.sql")
             pg_vero.migra(db, "067_gestionale_canali.sql")       # idempotente: due volte senza errori
+            pg_vero.migra(db, "070_gestionale_comprata.sql")     # 29/11: doppio controllo (sospetto_il)
+            pg_vero.migra(db, "068_gestionale_inserimento.sql", "070_gestionale_comprata.sql", "071_gestionale_annunci_rata.sql", "072_gestionale_pratica.sql")   # 29/11 unione: tutte le migrazioni del gestionale (idempotenti)
         _PG["db"] = db
     return _PG["db"]
 
@@ -298,8 +300,14 @@ def test_annuncio_sparito_dal_server_coda_e_annulla():
             return "scomparso" if r["portale"] == "autoscout24" else "attivo"
         conti = GC.giro_canali(db, controlla=controlla)
         assert sorted(visti) == ["autoscout24", "subito"]             # Facebook mai letto dal server
-        assert conti == {"controllati": 2, "spariti": 1, "in_coda": 1}
+        # 29/11: la prima volta è solo "sospetto", nessuna coda
+        assert conti == {"controllati": 2, "spariti": 0, "in_coda": 0, "sospetti": 1, "riapparsi": 0}
+        assert not c.get("/api/gestionale").json()["auto"][0]["togli_in_coda"]
         assert GC.giro_canali(db, controlla=controlla)["controllati"] == 0        # al massimo ogni 30 minuti
+        db.execute("UPDATE gestionale_canali SET controllato_il = now() - interval '31 minutes', "
+                   "sospetto_il = sospetto_il - interval '31 minutes'")
+        conti = GC.giro_canali(db, controlla=controlla)               # secondo controllo, 31 minuti dopo: ancora via
+        assert (conti["spariti"], conti["in_coda"]) == (1, 1)
         a = c.get("/api/gestionale").json()["auto"][0]
         assert a["togli_in_coda"] and a["togli_da"] == "autoscout24" and a["togli_tra_min"] == 10
         assert a["canali"]["autoscout24"]["stato"] == "tolto" and a["stato"] == "in_vendita"

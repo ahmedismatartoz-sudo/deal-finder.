@@ -12,8 +12,9 @@ inglese) e Google (automatico: è il feed /feed/google/<slug>.xml del gestionale
 2. Stato per canale: da_pubblicare | compilato | pubblicato | da_aggiornare (prezzo cambiato) | da_togliere (venduta)
    | tolto; Google: automatico (nel feed) o fuori_feed. Controllo prima di aprire i portali (dati obbligatori).
 3. Vendita: "Togli ovunque" (POST .../togli) e coda "togli dagli altri portali" quando un annuncio sparisce da un
-   portale (visto dal server per Subito e AutoScout24 con la verifica del sito, al massimo ogni 30 minuti; visto
-   dall'estensione quando il commerciante lo toglie lui). La coda parte dopo ANNULLA_MIN minuti ("Non era venduta").
+   portale (visto dal server per Subito e AutoScout24 con la verifica del sito, al massimo ogni 30 minuti, e dal 29/11
+   riconfermato da un secondo controllo almeno RICONFERMA_MIN minuti dopo; visto dall'estensione quando il commerciante
+   lo toglie lui: subito). La coda parte dopo ANNULLA_MIN minuti ("Non era venduta").
    Togliere è l'UNICA cosa in cui l'estensione preme dei pulsanti (Elimina e la sua conferma), su richiesta del
    commerciante. Facebook non si legge mai dal server.
 
@@ -72,7 +73,7 @@ def json_auto(r: dict, foto: list, salone: dict | None, canali: dict | None) -> 
     """Campi in più per l'auto nell'API del gestionale: canali, controlli prima di pubblicare, vendita."""
     return {
         "mese": r.get("mese"), "carrozzeria": r.get("carrozzeria"), "porte": r.get("porte"), "posti": r.get("posti"),
-        "canali": stato_canali(r, canali, r.get("stato") == "in_vendita" and U.nel_feed(G._piatta(r, foto))),
+        "canali": stato_canali(r, canali, r.get("stato") == "in_vendita" and G._ar()[0].nel_feed(G._piatta(r, foto))),
         "mancanti_canali": {p: mancanti_canale(r, foto, salone, p) for p in PORTALI},
         "sparita_il": str(r["sparita_il"])[:16] if r.get("sparita_il") else None,
         "togli_da": r.get("togli_da"),
@@ -439,7 +440,7 @@ async def canali_salva(request: Request):
             conn.execute(
                 "INSERT INTO gestionale_canali (auto_id, dealer_id, portale, stato, url, prezzo) VALUES (%s,%s,%s,%s,%s,%s) "
                 "ON CONFLICT (auto_id, portale) DO UPDATE SET stato=EXCLUDED.stato, "
-                "url=COALESCE(EXCLUDED.url, gestionale_canali.url), prezzo=EXCLUDED.prezzo, aggiornato_il=now()",
+                "url=COALESCE(EXCLUDED.url, gestionale_canali.url), prezzo=EXCLUDED.prezzo, aggiornato_il=now(), sospetto_il=NULL",
                 (aid, dealer_id, portale, st, url, a.get("prezzo") if st == "pubblicato" else None))
             if st == "tolto":
                 _togli_finito(conn, aid)
@@ -449,7 +450,7 @@ async def canali_salva(request: Request):
         foto = G._foto_di(conn, dealer_id, aid).get(aid, [])
     log.info("GESTIONALE canale %s: commerciante %s, auto %s, %s%s", portale, dealer_id, aid, stato,
              " (estensione)" if firma else "")
-    return G._app().jsonify({"canali": stato_canali(a, righe, U.nel_feed(G._piatta(a, foto)))})
+    return G._app().jsonify({"canali": stato_canali(a, righe, G._ar()[0].nel_feed(G._piatta(a, foto)))})
 
 
 # ------------------------------------------------------------------ vendita: togli ovunque (28/11, cliente 20:34)
@@ -457,8 +458,8 @@ def segna_sparito(conn, a: dict, portale: str) -> bool:
     """L'annuncio non c'è più su `portale` (tolto dal commerciante): canale "sparito", auto "Venduta?" e, se il salone
     lo vuole (default sì) e l'auto è su altri portali, coda "togli dagli altri" (parte dopo ANNULLA_MIN minuti).
     Ritorna True se l'auto è finita in coda."""
-    conn.execute("UPDATE gestionale_canali SET stato='sparito', aggiornato_il=now(), controllato_il=now() "
-                 "WHERE auto_id=%s AND portale=%s", (a["id"], portale))
+    conn.execute("UPDATE gestionale_canali SET stato='sparito', aggiornato_il=now(), controllato_il=now(), "
+                 "sospetto_il=NULL WHERE auto_id=%s AND portale=%s", (a["id"], portale))
     if a.get("stato") != "in_vendita" or a.get("togli_ovunque_dal"):
         return False
     sal = G._salone(conn, a["dealer_id"]) or {}
@@ -571,14 +572,23 @@ def giro_canali(conn, controlla=None, limite: int = CONTROLLO_PER_GIRO, tempo_ma
                 pass
 
 
+# 29/11 (cliente, 00:07): un annuncio che il SERVER vede sparito si riconferma con un secondo controllo almeno
+# RICONFERMA_MIN minuti dopo (una pagina del portale che risponde male una volta non deve togliere l'auto da tutti):
+# ancora sparito = coda "togli dagli altri" (con i suoi ANNULLA_MIN minuti per "Non era venduta"); riapparso = annullato.
+# Quando è l'ESTENSIONE a vedere che il commerciante l'ha tolto lui (stato "tolto_sul_portale") resta immediato.
+RICONFERMA_MIN = 30
+
+
 def _giro_canali(conn, controlla, limite: int, tempo_max_s: float) -> dict:
     t0 = time.time()
     righe = conn.execute(
-        "SELECT c.id, c.auto_id, c.portale, c.url FROM gestionale_canali c JOIN gestionale_auto a ON a.id = c.auto_id "
+        "SELECT c.id, c.auto_id, c.portale, c.url, c.sospetto_il, "
+        "(EXTRACT(EPOCH FROM now() - c.sospetto_il) / 60) AS sospetto_min "
+        "FROM gestionale_canali c JOIN gestionale_auto a ON a.id = c.auto_id "
         "WHERE c.stato='pubblicato' AND c.url IS NOT NULL AND c.portale = ANY(%s) AND a.stato='in_vendita' "
         "AND (c.controllato_il IS NULL OR c.controllato_il < now() - make_interval(mins => %s)) "
         "ORDER BY c.controllato_il NULLS FIRST LIMIT %s", (list(CONTROLLATI_DAL_SERVER), CONTROLLO_MIN, limite)).fetchall()
-    conti = {"controllati": 0, "spariti": 0, "in_coda": 0}
+    conti = {"controllati": 0, "spariti": 0, "in_coda": 0, "sospetti": 0, "riapparsi": 0}
     for r in righe:
         if time.time() - t0 > tempo_max_s:
             break
@@ -588,11 +598,21 @@ def _giro_canali(conn, controlla, limite: int, tempo_max_s: float) -> dict:
             st = "errore"
         conn.execute("UPDATE gestionale_canali SET controllato_il=now() WHERE id=%s", (r["id"],))
         conti["controllati"] += 1
-        if st == "scomparso":
+        sospetto = r.get("sospetto_il") is not None
+        if st == "scomparso" and not sospetto:
+            # prima volta: solo "sospetto", nessuna coda. Si riguarda al giro dopo (almeno RICONFERMA_MIN minuti)
+            conn.execute("UPDATE gestionale_canali SET sospetto_il=now() WHERE id=%s", (r["id"],))
+            conti["sospetti"] += 1
+        elif st == "scomparso" and float(r.get("sospetto_min") or 0) >= RICONFERMA_MIN:
+            conn.execute("UPDATE gestionale_canali SET sospetto_il=NULL WHERE id=%s", (r["id"],))
             a = conn.execute(f"SELECT {G.COLONNE} FROM gestionale_auto WHERE id=%s", (G.PREZZO_ORE, r["auto_id"])).fetchone()
             conti["spariti"] += 1
             if a and segna_sparito(conn, a, r["portale"]):
                 conti["in_coda"] += 1
+        elif st == "attivo" and sospetto:
+            conn.execute("UPDATE gestionale_canali SET sospetto_il=NULL WHERE id=%s", (r["id"],))   # riapparso: annullato
+            conti["riapparsi"] += 1
+        # "errore" (portale che non risponde): il sospetto resta com'è, si riprova al giro dopo
         conn.commit()
     if conti["controllati"]:
         log.info("GESTIONALE controllo annunci: %s", conti)

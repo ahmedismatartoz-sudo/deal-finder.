@@ -248,6 +248,7 @@ def _db():
             db.execute("INSERT INTO dealers (name, email) VALUES ('Rossi', 'rossi@example.it'), ('Bianchi', 'b@example.it')")
             pg_vero.migra(db, "066_gestionale.sql", "067_gestionale_canali.sql", "071_gestionale_annunci_rata.sql")
             pg_vero.migra(db, "071_gestionale_annunci_rata.sql")              # idempotente
+            pg_vero.migra(db, "068_gestionale_inserimento.sql", "070_gestionale_comprata.sql", "071_gestionale_annunci_rata.sql", "072_gestionale_pratica.sql")   # 29/11 unione: tutte le migrazioni del gestionale (idempotenti)
         _PG["db"] = db
     return _PG["db"]
 
