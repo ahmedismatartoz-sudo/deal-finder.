@@ -194,6 +194,6 @@ def test_parametri_e_voce_solo_nel_sito_senza_ai():
         assert vietato not in ce, vietato
     # il sito mette la voce nella coda (ramo generico di BREVO_IMPORT_LISTE)
     app = open(os.path.join(QUI, "dealfinder", "web", "app.py")).read()
-    i = app.index("if _cl.spostabile(v) and not forza:")
+    i = app.index("if _cl.spostabile(v) and not forza:")       # 29/11: il piano passa forza=True e decide lui la coda
     blocco = app[i:i + 500]
     assert "_cl.metti(v)" in blocco and "if _cl._prefisso(v):" in blocco and "_cl.esegui(v)" in blocco

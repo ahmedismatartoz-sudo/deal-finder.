@@ -1638,9 +1638,12 @@ def avvia_lavori_notte() -> None:
 
 
 def fase_lavori_notte(t0: float) -> dict:
-    """Processo pulito e leggero: esegue i lavori lunghi in coda, ognuno in un suo processo (uno alla volta), solo se la
-    durata prevista sta nel tempo, sempre entro RENDER_ORE_MAX (11,5) ore dall'avvio del cron."""
+    """Processo pulito e leggero: esegue i lavori lunghi in coda, ognuno in un suo processo, solo se la durata prevista
+    sta nel tempo, sempre entro RENDER_ORE_MAX (11,5) ore dall'avvio del cron. 29/11: fino a
+    coda_lavori.CRON_PARALLELI_MAX (2) insieme invece che uno alla volta; la seconda parte solo se TUTTO il container
+    (cgroup) è sotto CRON_MEMORIA_QUOTA del limite (512 MB), altrimenti aspetta che la prima finisca."""
     import time as _t
+    from .. import memoria
     from . import coda_lavori, turni
     giro = turni.Giro("notte_lavori", t0, ore=float(os.environ.get("RENDER_ORE_MAX") or RENDER_ORE_MAX)).apri()
     esito: dict = {}
@@ -1648,7 +1651,11 @@ def fase_lavori_notte(t0: float) -> dict:
         giro.fase("lavori_lunghi")
         resto = min(float(os.environ.get("NOTTE_FINE_ORE") or NOTTE_FINE_ORE) * 60 + 60 - giro.passate_min(),
                     giro.resto_min())
-        esito = coda_lavori.esegui_coda(lunghi=True, budget_min=max(0.0, resto), separato=True)
+        from . import lavori_parallelo as _lp
+        posti = _lp.Posti(coda_lavori.CRON_PARALLELI_MAX)
+        esito = coda_lavori.esegui_coda(
+            lunghi=True, budget_min=max(0.0, resto), separato=True, posti=posti,
+            memoria_alta=lambda: posti.attivi > 0 and memoria.container_alto(coda_lavori.CRON_MEMORIA_QUOTA))
     except Exception as e:
         log.warning("NOTTE lavori in coda non fatti: %s", str(e)[:200])
     finally:

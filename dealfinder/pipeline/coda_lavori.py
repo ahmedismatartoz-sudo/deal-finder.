@@ -13,6 +13,13 @@ Le voci che leggono l'elenco del sito in memoria (su_misura, nuovi_sm, rinvio_sm
 nel sito. LAVORI_NEL_CRON (sul sito): 'lunghi' (predefinito) manda al cron solo le voci lunghe (raccolta60, perche_fuori,
 prova_cieca: quelle che gonfiano il sito); 'tutti' anche le brevi (chiamate Brevo: partono al giro dopo, fino a 3 ore);
 '0' torna a prima. LAVORI_CRON=0 (sul cron) spegne l'esecuzione nel cron (le voci restano in coda, poi il sito le fa).
+
+29/11 (cliente: "tutto ciò che è indipendente in parallelo", pipeline/lavori_parallelo.py): il sito ha 2 GB e le voci
+lunghe girano di nuovo SUBITO nel sito, in parallelo; la coda resta solo come RIPIEGO quando la memoria del sito è alta
+(o quando una voce lunga si ferma a tempo finito e va ripresa). Nel sito il ripiego le riprende appena la memoria torna
+sotto soglia (prendi con ripiego_ore_lunghi=0), senza aspettare la notte; nel cron le lunghe in coda girano fino a
+CRON_PARALLELI_MAX insieme (la seconda parte solo se il container è sotto CRON_MEMORIA_QUOTA). Le voci di invio, anche
+qui, una alla volta nell'ordine della coda.
 """
 from __future__ import annotations
 
@@ -21,6 +28,7 @@ import json
 import logging
 import os
 import re
+import threading
 import time
 
 lg = logging.getLogger("scovo")
@@ -73,6 +81,8 @@ SPOSTABILI: dict = {
 SOLO_SITO = ("clienti_tel:", "utenti:", "censimento:", "giro1711:", "perche_fuori:ora", "conta_mercato:", "base_vendute:", "rivaluta_base:", "rivaluta_allargata:", "ribassi_spenti:", "ribassi_accesi:", "non_aperti:", "esporta_raccolta:", "conteggio_numeri:", "lettura_completa:", "lettura_zona:", "lettura_200km:", "lettura_subito_200km:", "rivaluta_200km:")   # 17/11 21:43 cliente: "lancialo adesso" (perche_fuori:ora = subito nel sito)
 RIPIEGO_ORE = 6                 # voci brevi non prese da nessun cron entro tante ore: le fa il sito
 RIPIEGO_ORE_LUNGHI = 30         # voci lunghe: il passo notturno passa una volta al giorno
+CRON_PARALLELI_MAX = 2          # 29/11: voci lunghe insieme nel cron (512 MB), ognuna nel suo processo
+CRON_MEMORIA_QUOTA = 0.5        # 29/11: la seconda voce in parallelo parte solo con il container sotto il 50% del limite
 
 SQL_TABELLA = """CREATE TABLE IF NOT EXISTS coda_lavori (
     valore     TEXT PRIMARY KEY,
@@ -146,15 +156,18 @@ def metti(v: str, connetti=None) -> bool:
     return True
 
 
-def prendi(chi: str, lunghi: bool | None, connetti=None, ripiego_ore: float | None = None) -> list[str]:
+def prendi(chi: str, lunghi: bool | None, connetti=None, ripiego_ore: float | None = None,
+           ripiego_ore_lunghi: float | None = None) -> list[str]:
     """Le voci da fare adesso per `chi` ('cron' o 'web'), segnate 'in_corso' (FOR UPDATE SKIP LOCKED: due processi non
     prendono la stessa). cron: 'in_coda' (lunghi=True le lunghe, False le brevi, None tutte). web: 'web' e le 'in_coda'
-    più vecchie di ripiego_ore. Una riga 'in_corso' da più di 13 ore (processo morto) torna prendibile."""
+    più vecchie di ripiego_ore (le lunghe: ripiego_ore_lunghi, 0 = subito). Una riga 'in_corso' da più di 13 ore
+    (processo morto) torna prendibile."""
     with (connetti or _connetti)() as c:
         assicura(c)
         if chi == "web":
             ore = float(ripiego_ore if ripiego_ore is not None else (os.environ.get("LAVORI_RIPIEGO_ORE") or RIPIEGO_ORE))
-            ore_l = max(ore, float(os.environ.get("LAVORI_RIPIEGO_ORE_LUNGHI") or RIPIEGO_ORE_LUNGHI))
+            ore_l = (float(ripiego_ore_lunghi) if ripiego_ore_lunghi is not None else
+                     max(ore, float(os.environ.get("LAVORI_RIPIEGO_ORE_LUNGHI") or RIPIEGO_ORE_LUNGHI)))
             righe = c.execute(
                 "SELECT valore FROM coda_lavori WHERE stato = 'web' OR (stato = 'in_coda' AND creato_at < now() - "
                 "make_interval(hours => CASE WHEN lungo THEN %s ELSE %s END)) OR (stato = 'in_corso' AND preso_at < "
@@ -177,6 +190,41 @@ def segna(v: str, stato: str, nota: str = "", connetti=None) -> None:
         c.execute("UPDATE coda_lavori SET stato = %s, finito_at = CASE WHEN %s IN ('fatto', 'errore') THEN now() "
                   "ELSE finito_at END, nota = %s WHERE valore = %s", (stato, stato, nota[:300], v))
         c.commit()
+
+
+def rimetti_in_coda(v: str, nota: str = "", connetti=None) -> None:
+    """29/11: una voce lunga partita nel sito e non finita (tempo finito, errore) torna in coda per il ripiego (sito
+    appena la memoria lo permette, oppure il cron), anche se la riga c'era già come 'fatto'/'errore'/'web'. Una riga
+    'in_corso' (la sta facendo qualcun altro) non si tocca."""
+    with (connetti or _connetti)() as c:
+        assicura(c)
+        c.execute("INSERT INTO coda_lavori (valore, lungo, nota) VALUES (%s, %s, %s) ON CONFLICT (valore) DO UPDATE "
+                  "SET stato = 'in_coda', creato_at = now(), nota = EXCLUDED.nota "
+                  "WHERE coda_lavori.stato IN ('fatto', 'errore', 'web')", (v, lungo(v), nota[:300]))
+        c.commit()
+
+
+def chiudi_fatta(v: str, connetti=None) -> None:
+    """29/11: una voce finita nel sito: la sua riga in coda (se c'è, e non la sta facendo nessuno) diventa 'fatto'."""
+    with (connetti or _connetti)() as c:
+        assicura(c)
+        c.execute("UPDATE coda_lavori SET stato = 'fatto', finito_at = now(), chi = 'web', nota = 'fatta nel sito' "
+                  "WHERE valore = %s AND stato IN ('in_coda', 'errore', 'web')", (v,))
+        c.commit()
+
+
+def dopo_nel_sito(v: str, esito) -> None:
+    """Dopo una voce lunga fatta nel sito: True = fatta (riga in coda chiusa), False = non finita (torna in coda).
+    None (già fatta o in corso altrove) non cambia niente. Mai un errore."""
+    if not lungo(v) or esito is None:
+        return
+    try:
+        if esito is True:
+            chiudi_fatta(v)
+        elif esito is False:
+            rimetti_in_coda(v, "non finita nel sito: si riprende")
+    except Exception as e:
+        lg.warning("LAVORI %s: coda non aggiornata (%s)", v.split(":")[0][:30], type(e).__name__)
 
 
 DURATE_MIN = {"perche_fuori:": 60, "prova_cieca:": 60, "cell_annunci:": 60}     # minuti previsti (senza storia); brevi 5
@@ -235,48 +283,70 @@ def esegui_in_processo(v: str, timeout_s: float) -> None:
 
 
 def esegui_coda(lunghi: bool | None, budget_min: float = 60.0, chi: str = "cron", connetti=None, esegui_fn=None,
-                separato: bool = False) -> dict:
+                separato: bool = False, paralleli: int = 1, ripiego_ore_lunghi: float | None = None, posti=None,
+                memoria_alta=None) -> dict:
     """Esegue le voci in coda. Una voce parte solo se la sua durata prevista (durata_prevista) sta nel tempo che resta di
     `budget_min`; altrimenti torna 'in_coda' per il giro dopo. Nel cron, una voce a cui manca una variabile passa al
-    sito ('web'). separato=True: ogni voce in un processo nuovo con tempo massimo (vedi esegui_in_processo)."""
+    sito ('web'). separato=True: ogni voce in un processo nuovo con tempo massimo (vedi esegui_in_processo).
+    29/11: paralleli > 1 (o `posti`, il semaforo del sito) = le voci non di invio insieme, fino a quel numero (prima di
+    ogni posto si aspetta finché memoria_alta() è vera); le voci di invio sempre una alla volta, nell'ordine della coda
+    (pipeline/lavori_parallelo.py). paralleli=1 senza posti: una alla volta come prima."""
     if chi == "cron" and os.environ.get("LAVORI_CRON", "1") == "0":
         return {"spento": True}
     t0 = time.time()
     esito: dict = {}
     try:
-        vals = prendi(chi, lunghi, connetti)
+        vals = prendi(chi, lunghi, connetti, ripiego_ore_lunghi=ripiego_ore_lunghi)
     except Exception as e:
         log.warning("LAVORI coda non letta: %s", type(e).__name__)
         return {"errore": type(e).__name__}
-    for v in vals:
+    blocco = threading.Lock()
+
+    def una(v: str, _ora: bool = False) -> str:
         resto = budget_min - (time.time() - t0) / 60
         prevista = durata_prevista(v)
         if prevista > resto:
             segna(v, "in_coda", f"non ci sta: prevista {prevista:.0f} min, restano {max(resto, 0):.0f}", connetti)
-            esito[v[:60]] = "rimandato"
-            esito["rimandati"] = esito.get("rimandati", 0) + 1
-            continue
+            with blocco:
+                esito[v[:60]] = "rimandato"
+                esito["rimandati"] = esito.get("rimandati", 0) + 1
+            return "rimandato"
         manca = mancano(v) if chi == "cron" else []
         if manca:
             segna(v, "web", "mancano nel cron: " + ",".join(manca), connetti)
             log.warning("LAVORI %s al sito: nel cron mancano %s", v[:60], ",".join(manca))
-            esito[v[:60]] = "web"
-            continue
+            with blocco:
+                esito[v[:60]] = "web"
+            return "web"
         try:
             if esegui_fn is not None:
                 esegui_fn(v)
             elif separato:
                 esegui_in_processo(v, resto * 60)
             else:
-                esegui(v)
+                if esegui(v) is False and chi == "web":
+                    raise RuntimeError("non finita")
             segna(v, "fatto", chi, connetti)
-            esito[v[:60]] = "fatto"
+            r = "fatto"
         except TimeoutError as e:
             segna(v, "in_coda", "interrotto: " + str(e)[:200], connetti)     # si riprende (non è fatta)
-            esito[v[:60]] = "interrotto"
+            r = "interrotto"
         except Exception as e:
             segna(v, "errore", type(e).__name__ + ": " + str(e)[:200], connetti)
-            esito[v[:60]] = "errore"
+            r = "errore"
+        with blocco:
+            esito[v[:60]] = r
+        return r
+
+    if vals and (paralleli > 1 or posti is not None):
+        from . import lavori_parallelo as LP
+        p = posti or LP.Posti(paralleli)
+        LP.Piano([[v] for v in vals], una, posti=p, memoria_alta=memoria_alta, va_in_coda=None,
+                 invio_lock=threading.Lock() if posti is None else LP.INVIO_SITO,
+                 attesa_max_s=max(60.0, budget_min * 60)).avvia().attendi()
+    else:
+        for v in vals:
+            una(v)
     if esito:
         log.warning("LAVORI (%s, %s) %s", chi, "lunghi" if lunghi else ("brevi" if lunghi is False else "tutti"),
                     json.dumps(esito, ensure_ascii=False)[:500])

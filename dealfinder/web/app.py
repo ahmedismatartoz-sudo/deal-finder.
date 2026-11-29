@@ -4548,40 +4548,34 @@ def _tempo_reale():
 
     threading.Thread(target=esame_software, daemon=True, name="esame").start()
 
-    def _lavoro_ora(voce: str) -> None:
-        """29/11: una voce "ora:" eseguita subito nel sito, senza passare dalla coda del cron (forza=True)."""
-        lg.warning("LAVORO_ORA %s parte adesso nel sito, in parallelo", voce[:60])
-        try:
-            brevo_liste(voce, forza=True)
-        except Exception as e:
-            lg.warning("LAVORO_ORA %s non riuscito: %s", voce[:60], str(e)[:200])
+    def _voce_nel_sito(voce: str, ora: bool = False):
+        """29/11: una voce del piano (pipeline/lavori_parallelo.py), eseguita nel sito. Il ripiego nella coda del cron
+        (memoria alta) lo decide il piano prima di prendere il posto: qui forza=True."""
+        return brevo_liste(voce, forza=True)
+
+    def _voce_in_coda(voce: str) -> bool:
+        from ..pipeline import coda_lavori as _cl
+        return _cl.metti(voce)
+
+    def _voce_spostabile(voce: str) -> bool:
+        from ..pipeline import coda_lavori as _cl
+        return _cl.spostabile(voce)
 
     def brevo_liste(v: str | None = None, forza: bool = False):
         """22/10 (cliente): carica una volta in Brevo le 6 liste dei commercianti (data/marketing_gruppi.json).
-        8/11: più lavori una tantum insieme separati da '+' (es. 'zona:0811+utenti:0811'), uno dopo l'altro."""
+        8/11: più lavori una tantum insieme separati da '+'. 29/11 (cliente: "tutto ciò che è indipendente gira in
+        parallelo"): BREVO_IMPORT_LISTE si scompone in pipeline/lavori_parallelo.py: '+' = voci INDIPENDENTI, partono
+        tutte subito, ognuna nel suo thread (al massimo LAVORI_PARALLELI_MAX insieme); '>' = dipendenza ("a>b>c" in
+        ordine); voci di invio in una sola corsia, nell'ordine scritto; voci lunghe subito nel sito, nella coda del
+        cron solo con la memoria del sito alta. "ora:<voce>" (29/11 14:27) resta accettato: subito nel sito, mai in
+        coda. Eccezioni di sempre: un valore che comincia con mix:/rimetti:/giro_lotto: è una voce sola ('+' del fuso)."""
         if v is None:
-            v = os.environ.get("BREVO_IMPORT_LISTE") or ""
-            if "+" in v and not v.startswith(("mix:", "rimetti:", "giro_lotto:")):   # 16/11: '+' del fuso orario
-                parti = [x.strip() for x in v.split("+") if x.strip()]
-                # 29/11 (cliente: "non può essere che quando si fa una cosa l'altra non si può fare"): le voci
-                # "ora:<voce>" partono SUBITO nel sito, ognuna nel suo thread, in parallelo alle altre (niente coda del
-                # cron); le altre restano una dopo l'altra come prima. Stesse chiavi: una voce già fatta o in corso
-                # altrove (cron) non si rifà.
-                for parte in [p for p in parti if p.startswith("ora:")]:
-                    threading.Thread(target=_lavoro_ora, args=(parte[4:],), daemon=True,
-                                     name="ora-" + parte[4:].split(":")[0][:20]).start()
-                for parte in [p for p in parti if not p.startswith("ora:")]:
-                    try:
-                        brevo_liste(parte)
-                    except Exception as e:
-                        lg.warning("LAVORO %s non riuscito: %s", parte.split(":")[0], str(e)[:200])
-                return
-            if v.startswith("ora:"):
-                _lavoro_ora(v[4:])
-                return
-        # 16/11 (fond-server): le voci lunghe (raccolta60, perche_fuori, prova_cieca; con LAVORI_NEL_CRON=tutti anche le
-        # chiamate Brevo brevi) non si fanno più qui: vanno nella coda del cron (pipeline/coda_lavori.py, stesso codice,
-        # stesse chiavi _una_volta). Se il cron non le prende (variabile mancante, cron fermo) le fa il sito, come prima.
+            from ..pipeline import lavori_parallelo as _lp
+            _lp.avvia(os.environ.get("BREVO_IMPORT_LISTE") or "", _voce_nel_sito,
+                      va_in_coda=_voce_in_coda, puo_coda=_voce_spostabile)
+            return
+        v, _ora = (v[4:], True) if v.startswith("ora:") else (v, False)
+        forza = forza or _ora
         if v.startswith("email_esempi:"):     # 24/11 (cliente): il messaggio dei WhatsApp per email. Prepara in Brevo
             # token, attributi delle 2 auto e le due liste (con e senza esempi). Nessuna campagna, nessun invio. Nel
             # sito: gli servono le auto pubblicate adesso (le foto /email-foto/ esistono solo per quelle)
@@ -4609,7 +4603,7 @@ def _tempo_reale():
                 lg.warning("SMS_SALONI non riuscito: %s", str(e)[:200])
             return
         from ..pipeline import coda_lavori as _cl
-        if _cl.spostabile(v) and not forza:
+        if _cl.spostabile(v) and not forza:       # chiamata diretta senza piano: come prima (il piano passa forza=True)
             try:
                 _cl.metti(v)
                 return
@@ -4617,8 +4611,9 @@ def _tempo_reale():
                 lg.warning("LAVORI %s non messo in coda (%s): lo fa il sito", v[:60], type(e).__name__)
         if _cl._prefisso(v):
             time.sleep(30)
-            _cl.esegui(v)
-            return
+            r = _cl.esegui(v)
+            _cl.dopo_nel_sito(v, r)               # 29/11: lunga finita = riga in coda chiusa; non finita = di nuovo in coda
+            return r
         if v.startswith("su_misura2:"):       # 8/11 pomeriggio (cliente): chi oggi non ha ricevuto, campagna in bozza + esempi
             time.sleep(30)
             try:
@@ -4802,17 +4797,25 @@ def _tempo_reale():
 
     def lavori_ripiego():
         """16/11 (fond-server): voci della coda che il cron non può fare (gli manca una variabile, es. BREVO_API_KEY) o
-        che nessun cron ha preso entro LAVORI_RIPIEGO_ORE ore: le fa il sito, con lo stesso codice e le stesse chiavi."""
+        che nessun cron ha preso entro LAVORI_RIPIEGO_ORE ore: le fa il sito, con lo stesso codice e le stesse chiavi.
+        29/11: le voci LUNGHE in coda (messe lì perché la memoria del sito era alta, o non finite) le riprende il sito
+        appena la memoria torna sotto soglia, senza aspettare la notte del cron: ogni giro in un suo thread, con i posti
+        e la corsia di invio del sito (pipeline/lavori_parallelo.py)."""
         from ..pipeline import coda_lavori as _cl
+        from ..pipeline import lavori_parallelo as _lp
         if _cl.modo() == "0":
             return
         time.sleep(600)
         while True:
             try:
-                _cl.esegui_coda(None, budget_min=24 * 60, chi="web")
+                if not _lp.memoria_alta_sito():   # prendi segna 'in_corso' (SKIP LOCKED): due giri non prendono la stessa
+                    threading.Thread(target=_cl.esegui_coda, args=(None,), daemon=True,
+                                     name="lavori-ripiego-giro",
+                                     kwargs={"budget_min": 24 * 60, "chi": "web", "ripiego_ore_lunghi": 0,
+                                             "posti": _lp.POSTI_SITO, "memoria_alta": _lp.memoria_alta_sito}).start()
             except Exception as e:
                 lg.warning("LAVORI ripiego non riuscito: %s", type(e).__name__)
-            time.sleep(1800)
+            time.sleep(300)
     threading.Thread(target=lavori_ripiego, daemon=True, name="lavori-ripiego").start()
 
     def lead_email_subito():

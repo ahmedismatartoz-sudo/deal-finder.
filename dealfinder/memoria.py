@@ -155,6 +155,32 @@ def alta(quota: float = 0.6, limite_mb: float | None = None, rss: float | None =
         return False
 
 
+USO_V2 = "/sys/fs/cgroup/memory.current"
+USO_V1 = "/sys/fs/cgroup/memory/memory.usage_in_bytes"
+
+
+def uso_container_mb(v2: str = USO_V2, v1: str = USO_V1) -> float:
+    """29/11: memoria usata da TUTTO il container (tutti i processi, cgroup v2 poi v1) in MB; 0 se non leggibile.
+    La usa il cron (512 MB) per decidere se un secondo lavoro in parallelo può partire."""
+    for percorso in (v2, v1):
+        try:
+            with open(percorso) as f:
+                return int(f.read().strip()) / 1e6
+        except Exception:
+            continue
+    return 0.0
+
+
+def container_alto(quota: float, limite_mb: float | None = None, uso: float | None = None) -> bool:
+    """Uso del container oltre quota × limite. Non leggibile = non alto. Mai un errore."""
+    try:
+        u = uso_container_mb() if uso is None else float(uso)
+        lim = limite_container()[0] if limite_mb is None else float(limite_mb)
+        return u > 0 and lim > 0 and u > float(quota) * lim
+    except Exception:
+        return False
+
+
 def limita_arene() -> bool:
     n = int(os.environ.get("MEMORIA_ARENE", "2") or 0)
     c = _c()
