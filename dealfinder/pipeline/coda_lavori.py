@@ -34,6 +34,7 @@ SPOSTABILI: dict = {
     "raccolta60:": (True, ()),
     "raccolta_numeri:": (True, ()),     # 18/11 (cliente, OK): nuovi numeri di saloni (vetrine Subito + Pagine Gialle)
     "raccolta_contatti:": (True, ()),   # 25/11 (cliente): email e cellulari dai siti dei saloni (robots.txt, pause)
+    "cell_annunci:": (True, ()),        # 29/11 (cliente): cellulari dei saloni scritti negli annunci già nel database
     "censimento:": (False, ()),         # 16/11 sera: sola lettura, niente AI; SOLO nel sito (SOLO_SITO), subito
     "mix:": (False, BREVO),
     "togli_lista:": (False, BREVO),
@@ -177,7 +178,7 @@ def segna(v: str, stato: str, nota: str = "", connetti=None) -> None:
         c.commit()
 
 
-DURATE_MIN = {"perche_fuori:": 60, "prova_cieca:": 60}     # minuti previsti (senza storia); brevi 5
+DURATE_MIN = {"perche_fuori:": 60, "prova_cieca:": 60, "cell_annunci:": 60}     # minuti previsti (senza storia); brevi 5
 
 
 def durata_prevista(v: str, env: dict | None = None) -> float:
@@ -492,6 +493,14 @@ def esegui(v: str) -> bool | None:
         # Pagine Gialle). Fatta solo a lavoro finito; a tempo finito si rimanda e la notte dopo riprende dai passi fatti
         from . import raccolta_numeri as RN
         return RN.esegui_voce(v)
+    if v.startswith("cell_annunci:"):      # 29/11 (cliente): cellulari dei commercianti dal testo degli annunci di
+        # listings (a blocchi, nessuna rete); fatta solo a lavoro finito (righe CELL_ANN in lead_consegne)
+        etichetta = re.sub(r"[^A-Za-z0-9-]", "", v.split(":", 1)[1])[:20] or "2911"
+
+        def _cell_annunci():
+            from . import cell_annunci as CA
+            CA.lavoro(etichetta)
+        return _lungo(f"cell_annunci:{etichetta}", "CELL_ANNUNCI", _cell_annunci)
     if v.startswith("raccolta_contatti:"):  # 25/11 (cliente): email e cellulari dai siti dei saloni; a tempo finito si
         # rimanda e la notte dopo riprende dai siti non ancora letti
         from . import raccolta_contatti as RC
