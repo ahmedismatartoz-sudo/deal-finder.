@@ -80,7 +80,8 @@ const GSC = (() => {
     const daTogliere = PORTALI.filter(p => (can[p.id] || {}).stato === "da_togliere");
     let avviso = "";
     if (a.togli_in_coda && a.stato !== "venduta") {
-      avviso = `<div class="gsc-avv warn" data-gsc="coda">Tolta da ${esc(nome(a.togli_da))}: ${a.togli_tra_min ? `la tolgo dagli altri portali tra ${a.togli_tra_min} min` : "la sto togliendo dagli altri portali"}
+      /* 29/11: avviso del "togli ovunque" automatico, con i minuti che restano per dire "Non era venduta" */
+      avviso = `<div class="gsc-avv warn" data-gsc="coda" role="status"><span><b>${esc(a.modello || a.titolo)}</b>: sembra venduta su ${esc(nome(a.togli_da))}, ${a.togli_tra_min ? `la togliamo da tutti tra ${a.togli_tra_min} ${a.togli_tra_min === 1 ? "minuto" : "minuti"}` : "la stiamo togliendo da tutti i portali"}</span>
         <button class="gs-btn small" data-act="gsc-annulla" data-id="${a.id}">Non era venduta</button></div>`;
     } else if (a.sparita_il && a.stato === "in_vendita") {
       avviso = `<div class="gsc-avv warn" data-gsc="venduta">Venduta? L'annuncio non c'è più su ${esc(nome(a.togli_da))}.

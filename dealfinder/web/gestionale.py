@@ -15,6 +15,8 @@ tocca solo le sue auto.
 6. Mini-sito /salone/<slug>: noindex salvo scelta del commerciante.
 7. Canali e vendita (28/11): gestionale_canali.py (estensione Chrome che compila i moduli dei portali, "togli
    ovunque"); qui solo gli agganci, segnati "aggancio canali".
+8. "L'ho comprata" (29/11): gestionale_comprata.py, l'auto del sito entra nello stock come bozza (comprata a,
+   rivendita consigliata, guadagno stimato). Prezzo giusto con il mercato per zona del sito (catena, 29/11).
 
 MAI qui: pubblicazione sui portali con account o password dei commercianti, accessi automatici ai loro pannelli,
 qualunque cosa che finga di essere una persona. La pubblicazione sui portali arriverà solo dopo la loro approvazione,
@@ -73,6 +75,8 @@ COLONNE = ("id, dealer_id, stato, marca, modello, versione, anno, km, carburante
 # aggancio canali (migrazione 067)
 COLONNE += (", mese, carrozzeria, porte, posti, testi_esteri, sparita_il, togli_da, togli_ovunque_dal, "
             "(EXTRACT(EPOCH FROM now() - togli_ovunque_dal) / 60)::int AS togli_min_fa")
+# 29/11: "L'ho comprata" dal sito (migrazione 070, gestionale_comprata.py): prezzo di acquisto e rivendita consigliata
+COLONNE += ", comprata_a, rivendita_consigliata"
 
 
 def _gc():
@@ -294,6 +298,8 @@ def pulisci(data: dict, parziale: bool = False) -> dict:
             _err(400, "Data di ingresso in stock non valida")
         out["in_stock_dal"] = g
     out.update(_gc().pulisci_extra(data, c))          # aggancio canali
+    if "comprata_a" in data:                          # 29/11: "comprata a" (solo per il commerciante, mai in pubblico)
+        out["comprata_a"] = _intero(data.get("comprata_a"), "Comprata a", 100, 5_000_000)
     return out
 
 
@@ -318,6 +324,13 @@ def _auto_json(r: dict, foto: list, proposta=None, salone: dict | None = None, c
     a["titolo"] = U.titolo(r)
     a["google_manca"] = (U.mancanti_google({**r, "foto": foto}, salone or {}) if r.get("stato") == "in_vendita" else [])
     a.update(_gc().json_auto(r, foto, salone, canali))          # aggancio canali
+    # 29/11 "L'ho comprata": margine reale (solo per il commerciante); il link dell'annuncio del privato non esce mai
+    from . import gestionale_comprata as GCO
+    a["margine"] = GCO.margine(r)
+    a["comprata_a"] = r.get("comprata_a")
+    if r.get("origine") == GCO.ORIGINE:
+        a["origine_url"] = None
+        a["da_sito"] = True
     return a
 
 
@@ -565,11 +578,48 @@ def _base_gruppo(conn, make: str, model: str, fuel: str, zona: str) -> dict:
     return VB.carica(conn, make, model, fuel, zona)
 
 
+# 29/11 (cliente, 00:07): il prezzo giusto del gestionale usa lo STESSO mercato per zona del sito
+# (valore_base.catena_zone: zona propria -> vicine entro 100 km -> Milano per le 12 province lontane dei 200 km; Milano,
+# Torino e Ravenna una zona sola, come prima). Stesso interruttore automatismi "mercato_zona" (dentro catena_zone).
+# Si tiene la PRIMA zona che dà un prezzo (prezzo_giusto: mediana prudente arrotondata in giù, nessun numero con pochi
+# confronti), mai la zona "più conveniente"; l'ultima (Milano) si tiene sempre. Il gestionale non è nell'impronta delle
+# regole del sito: qui non cambia nessuna soglia.
+def catena(sal: dict | None) -> list:
+    """Zone di mercato in ordine di ripiego per il salone (la sua provincia)."""
+    from ..pricing import valore_base as VB
+    return VB.catena_zone((sal or {}).get("provincia")) or [_zona(sal)]
+
+
+def basi_catena(conn, make: str, model: str, fuel: str, zone: list) -> list:
+    """[(zona, base)] del gruppo per le zone della catena: una zona = _base_gruppo come prima; più zone = UNA query
+    sull'unione delle province (valore_base.carica_zone, come la valutazione del sito)."""
+    from ..pricing import valore_base as VB
+    if len(zone) <= 1:
+        z = zone[0] if zone else "milano"
+        return [(z, _base_gruppo(conn, make, model, fuel, z))]
+    basi = VB.carica_zone(conn, make, model, fuel, zone)
+    return [(z, basi.get(z) or {}) for z in zone]
+
+
+def prezzo_giusto_zone(a: dict, basi: list) -> dict:
+    """U.prezzo_giusto sulla prima zona della catena che dà un mercato (stesse garanzie); con più zone il risultato
+    dice quale zona ha dato il prezzo ("zona", "livello_zona")."""
+    if not basi:
+        return U.prezzo_giusto(a, None)
+    for i, (z, b) in enumerate(basi):
+        m = U.prezzo_giusto(a, b)
+        if m.get("mercato") or i == len(basi) - 1 or m.get("motivo") == "dati_auto_incompleti":
+            if len(basi) > 1:
+                m["zona"], m["livello_zona"] = z, i + 1
+            return m
+    raise AssertionError("catena vuota")
+
+
 def calcola_prezzi(conn, dealer_id: int, tutte: bool = False, max_gruppi: int = PREZZI_PER_GIRO) -> dict:
     """Rifà il prezzo di mercato delle auto non vendute che non l'hanno o l'hanno vecchio (`tutte`: di tutte).
     Una query dei confronti per gruppo marca/modello/alimentazione, al massimo `max_gruppi` gruppi per chiamata."""
     sal = _salone(conn, dealer_id)
-    zona = _zona(sal)
+    zone = catena(sal)
     righe = [r for r in _elenco(conn, dealer_id) if r["stato"] != "venduta" and (tutte or r["mercato_vecchio"])]
     gruppi: dict = {}
     senza = []
@@ -583,13 +633,13 @@ def calcola_prezzi(conn, dealer_id: int, tutte: bool = False, max_gruppi: int = 
     chiavi = list(gruppi)
     for k in chiavi[:max_gruppi]:
         try:
-            base = _base_gruppo(conn, k[0], k[1], k[2], zona)
+            basi = basi_catena(conn, k[0], k[1], k[2], zone)
         except Exception as e:
             conn.rollback()
             log.warning("GESTIONALE prezzo non calcolato per un gruppo: %s", type(e).__name__)
             continue
         for r in gruppi[k]:
-            _salva_mercato(conn, r["id"], U.prezzo_giusto(r, base))
+            _salva_mercato(conn, r["id"], prezzo_giusto_zone(r, basi))
             fatti += 1
     conn.commit()
     return {"calcolate": fatti, "restano": sum(len(gruppi[k]) for k in chiavi[max_gruppi:])}
@@ -914,3 +964,5 @@ ROTTE = [
 from . import gestionale_inserimento as _inserimento  # noqa: E402,F401
 # 29/11: pratica completa (contratto, firma, fattura elettronica, documenti dell'auto): aggiunge le sue rotte a ROTTE
 from . import gestionale_pratica as _pratica  # noqa: E402,F401  aggancio pratica
+# 29/11: "L'ho comprata" dal sito degli affari (POST /api/gestionale/da_sito/<id>): aggiunge la sua rotta a ROTTE
+from . import gestionale_comprata as _comprata  # noqa: E402,F401
