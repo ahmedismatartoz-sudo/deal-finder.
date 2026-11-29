@@ -4548,17 +4548,36 @@ def _tempo_reale():
 
     threading.Thread(target=esame_software, daemon=True, name="esame").start()
 
+    def _lavoro_ora(voce: str) -> None:
+        """29/11: una voce "ora:" eseguita subito nel sito, senza passare dalla coda del cron (forza=True)."""
+        lg.warning("LAVORO_ORA %s parte adesso nel sito, in parallelo", voce[:60])
+        try:
+            brevo_liste(voce, forza=True)
+        except Exception as e:
+            lg.warning("LAVORO_ORA %s non riuscito: %s", voce[:60], str(e)[:200])
+
     def brevo_liste(v: str | None = None, forza: bool = False):
         """22/10 (cliente): carica una volta in Brevo le 6 liste dei commercianti (data/marketing_gruppi.json).
         8/11: più lavori una tantum insieme separati da '+' (es. 'zona:0811+utenti:0811'), uno dopo l'altro."""
         if v is None:
             v = os.environ.get("BREVO_IMPORT_LISTE") or ""
             if "+" in v and not v.startswith(("mix:", "rimetti:", "giro_lotto:")):   # 16/11: '+' del fuso orario
-                for parte in [x.strip() for x in v.split("+") if x.strip()]:
+                parti = [x.strip() for x in v.split("+") if x.strip()]
+                # 29/11 (cliente: "non può essere che quando si fa una cosa l'altra non si può fare"): le voci
+                # "ora:<voce>" partono SUBITO nel sito, ognuna nel suo thread, in parallelo alle altre (niente coda del
+                # cron); le altre restano una dopo l'altra come prima. Stesse chiavi: una voce già fatta o in corso
+                # altrove (cron) non si rifà.
+                for parte in [p for p in parti if p.startswith("ora:")]:
+                    threading.Thread(target=_lavoro_ora, args=(parte[4:],), daemon=True,
+                                     name="ora-" + parte[4:].split(":")[0][:20]).start()
+                for parte in [p for p in parti if not p.startswith("ora:")]:
                     try:
                         brevo_liste(parte)
                     except Exception as e:
                         lg.warning("LAVORO %s non riuscito: %s", parte.split(":")[0], str(e)[:200])
+                return
+            if v.startswith("ora:"):
+                _lavoro_ora(v[4:])
                 return
         # 16/11 (fond-server): le voci lunghe (raccolta60, perche_fuori, prova_cieca; con LAVORI_NEL_CRON=tutti anche le
         # chiamate Brevo brevi) non si fanno più qui: vanno nella coda del cron (pipeline/coda_lavori.py, stesso codice,
