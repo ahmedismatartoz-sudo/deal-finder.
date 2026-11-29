@@ -309,9 +309,33 @@
     return `<section class="gsi-card" aria-labelledby="gsi-t-m"><div class="gsi-h"><h2 id="gsi-t-m">Foto da showroom</h2><span class="gsi-count">${est.length} esterne</span></div>
       <p class="gsi-etica">${esc(ins.vincolo_foto)}</p>
       <div class="gsi-chips" role="radiogroup" aria-label="Sfondo">${ins.sfondi.map(s => `<button type="button" role="radio" aria-checked="${ins.opzioni.sfondo === s.k}" class="gsi-chip sf" data-gi="sfondo" data-v="${s.k}"><i style="background:${esc(s.colore)}"></i>${esc(s.nome)}</button>`).join("")}</div>
+      ${vistaShowroom()}
       ${copri}
+      ${vistaCosto()}
       <button class="gs-btn main gsi-big" data-gi="migliora" ${inCorso ? "disabled" : ""}>${inCorso ? "Miglioro le foto…" : fatte.length ? "Rifai le foto esterne" : "Migliora le foto esterne"}</button>
       <div id="gsi-pd">${vistaPrimaDopo()}</div></section>`;
+  }
+  function euro(v) { return v == null ? "" : v.toLocaleString("it-IT", {minimumFractionDigits: 2, maximumFractionDigits: 2}); }
+  function vistaShowroom() {
+    const ss = S.ins.sfondo_salone;
+    if (!ss || S.ins.opzioni.sfondo !== "salone") return "";
+    return `<div class="gsi-showroom"><img src="${esc(ss.anteprima)}" alt="Il tuo showroom: ${esc(ss.nome)}" loading="lazy" width="320" height="200" style="max-width:100%;height:auto;border-radius:8px">
+      <p class="gsi-note">Il tuo showroom: <b>${esc(ss.nome)}</b>. È solo tuo e uguale su tutte le tue auto.</p>
+      <div class="gsi-row"><select id="gsi-stile" aria-label="Stile dello showroom">${ss.stili.map(x => `<option value="${esc(x.k)}" ${x.k === ss.stile ? "selected" : ""}>${esc(x.nome)}</option>`).join("")}</select>
+        <button type="button" class="gs-btn" data-gi="stile">Usa questo stile</button><button type="button" class="gs-btn" data-gi="stile-altro">Un altro a sorpresa</button></div></div>`;
+  }
+  function vistaCosto() {
+    const c = S.ins.costo_foto;
+    if (!c) return "";
+    const tetto = `<p class="gsi-note">In automatico lavoriamo fino a ${c.tetto} foto esterne: la copertina con l'AI (massima qualità), le altre con lo sfondo ricomposto in 4K. Le altre restano originali.</p>`;
+    if (!c.lavorate || c.costo_usd == null) return tetto;
+    return tetto + `<p class="gsi-note good">Costo stimato di queste foto: <b>${euro(c.costo_usd)} $</b>${c.senza_risparmio_usd != null ? ` (tutte con l'AI completa sarebbero ${euro(c.senza_risparmio_usd)} $)` : ""}${c.da_cache ? `, ${c.da_cache} già pagate prima (gratis)` : ""}. Auto verificata identica in ${c.verificate} foto su ${c.lavorate}.</p>`;
+  }
+  function vistaLavoro(f) {
+    const l = f.lavoro;
+    if (!l || !l.modo) return "";
+    const ok = l.controllo && l.controllo.ok;
+    return `<p class="gsi-note ${ok ? "good" : "warn"}">${esc(l.modo_nome || "")}${l.da_cache ? " · già pagata prima: gratis" : l.costo_usd != null ? ` · ${euro(l.costo_usd)} $` : ""} · ${esc(l.controllo ? l.controllo.testo : "")}${l.nota ? ` · ${esc(l.nota)}` : ""}</p>`;
   }
   function vistaPrimaDopo() {
     const est = S.ins.foto.filter(f => f.esterna && f.migliora_stato !== "no");
@@ -319,7 +343,12 @@
     return `<ul class="gsi-pd">${est.map(f => `<li><div class="gsi-pd-img">
         <figure${f.scelta === "originale" ? ' class="on"' : ""}><img src="${esc(f.url)}" alt="Prima: ${esc(f.tipo_nome || "")}" loading="lazy"><figcaption>Prima</figcaption></figure>
         <figure${f.scelta === "migliorata" ? ' class="on"' : ""}>${f.url_migliorata ? `<img src="${esc(f.url_migliorata)}" alt="Dopo: ${esc(f.tipo_nome || "")}" loading="lazy">` : `<span class="gsi-ph">${f.migliora_stato === "errore" ? esc(f.migliora_errore || "Non riuscita") : f.migliora_stato === "in_corso" ? "Lavoro…" : "In coda"}</span>`}<figcaption>Dopo</figcaption></figure></div>
+      ${vistaLavoro(f)}
       ${f.url_migliorata ? `<div class="gsi-seg" role="radiogroup" aria-label="Quale tenere: ${esc(f.tipo_nome || "")}"><button type="button" role="radio" aria-checked="${f.scelta === "originale"}" data-gi="scegli" data-f="${f.id}" data-v="originale">Tieni l'originale</button><button type="button" role="radio" aria-checked="${f.scelta === "migliorata"}" data-gi="scegli" data-f="${f.id}" data-v="migliorata">Tieni la migliorata</button></div>` : ""}</li>`).join("")}</ul>`;
+  }
+  async function cambiaStile(stile) {
+    try { S.ins.sfondo_salone = await D.api("/api/gestionale/sfondo-salone", {method: "POST", body: {stile}}); disegnaMigliora(); }
+    catch (e) { D.toast(e.message); }
   }
   function disegnaMigliora() { const el = document.getElementById("gsi-m-box"); if (el) el.innerHTML = vistaMigliora(); const g = document.getElementById("gsi-grid"); if (g) g.innerHTML = griglia(); }
   function vistaTesti() {
@@ -434,10 +463,13 @@
     "lista-versioni"() { listaVersioni(); },
     async sfondo(el) { S.ins.opzioni.sfondo = el.dataset.v; disegnaMigliora(); try { await D.api(`/api/gestionale/inserimento/${S.ins.id}`, {method: "PUT", body: {opzioni: {sfondo: el.dataset.v}}}); } catch (e) { D.toast(e.message); } },
     async migliora() {
-      try { await D.api(`/api/gestionale/inserimento/${S.ins.id}/migliora`, {method: "POST", body: {sfondo: S.ins.opzioni.sfondo}});
-        S.ins.foto.forEach(f => { if (f.esterna) f.migliora_stato = "in_coda"; }); disegnaMigliora(); seguiFoto(); }
+      try { const r = await D.api(`/api/gestionale/inserimento/${S.ins.id}/migliora`, {method: "POST", body: {sfondo: S.ins.opzioni.sfondo}});
+        if (r.stima_costo_usd != null) D.toast(`Foto in lavorazione: costo stimato al massimo ${euro(r.stima_costo_usd)} $${r.fuori_tetto ? ` (${r.fuori_tetto} foto restano originali)` : ""}`);
+        S.ins = await D.api(`/api/gestionale/inserimento/${S.ins.id}`); disegnaMigliora(); seguiFoto(); }
       catch (e) { D.toast(e.message); }
     },
+    async stile() { await cambiaStile(document.getElementById("gsi-stile").value); },
+    async "stile-altro"() { await cambiaStile(null); },
     async scegli(el) {
       try { const r = await D.api(`/api/gestionale/inserimento/foto/${el.dataset.f}`, {method: "PUT", body: {scelta: el.dataset.v}}); S.ins.foto = r.foto; disegnaMigliora(); } catch (e) { D.toast(e.message); }
     },

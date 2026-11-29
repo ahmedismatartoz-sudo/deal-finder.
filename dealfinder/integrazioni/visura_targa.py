@@ -22,7 +22,26 @@ Fornitori (si sceglie dal codice in base alla chiave presente, nessuna variabile
              Seats, BodyType, RegistrationDate...) e se non arrivano restano vuoti e li stima l'AI dalle foto
              ("da controllare"); (3) il formato di EngineSize (cm³ o litri) e di PowerKW (numero o testo); (4) il
              costo per richiesta sulla pagina prezzi della console.
+  "infotarga" InfoTarga (29/11, nessun contratto né verifica d'identità), dalla STESSA variabile: OPENAPI_TOKEN=
+             "infotarga:<chiave>". Documentazione letta il 29/11 (infotarga.com/docs/v3):
+                 POST https://api.infotarga.com/v3/query, header x-api-key: <chiave>, Content-Type: application/json,
+                 body {"plate": "<TARGA>", "type": "car", "services": ["details"]}
+                 Risposta {"success", "timestamp", "code", "message", "data": {...}}; esito di ogni servizio in
+                 data.services.<nome> (completed | partial | empty | failed | unavailable | unsupported). Campi noti:
+                 data.vehicle.engine.energySources (petrol, diesel, electricity, lpg, methane, hydrogen,
+                 lpg-or-methane, other), .powertrain (combustion, hybrid, electric, fuel-cell, other), powerKw,
+                 powerMetricHp, fiscalHp, displacementCc, emissions.euroClass.stage.
+             DA VERIFICARE alla prima chiamata vera: i NOMI ESATTI di marca, modello, allestimento, immatricolazione,
+             cambio (non documentati): da_infotarga li cerca in modo difensivo (make/brand/marca, model/modello,
+             version/trim/allestimento, registrationDate/firstRegistration, gearbox/transmission...) anche annidati
+             sotto data.vehicle, e alla prima risposta scrive nei log SOLO I NOMI dei campi ricevuti (mai valori né
+             targa) per aggiustarli. Prezzo: piano Flex 0,32 EUR a richiesta, senza canone.
   "finto"    per i test e le prove locali (nessuna rete): OPENAPI_TOKEN="finto" o provider="finto".
+
+RISPARMIO (29/11): la cache gestionale_visure è per impronta della targa (non per commerciante) e dura CACHE_GIORNI =
+365: una targa già cercata da chiunque non si paga più. Chi chiama (gestionale_inserimento) legge prima la sola cache
+(solo_cache=True, gratis) e paga la chiamata solo se mancano versione, kW o alimentazione e la targa è sicura
+(letta con confidenza alta o confermata dal commerciante). Nei log solo conteggi: chiamate_pagate, da_cache, saltate.
 
 Nota: dealfinder/ai/plate.py (servizi Vendi e Ricambi) legge già OPENAPI_TOKEN con un indirizzo configurabile; questo
 modulo è separato per non cambiare quei servizi e ha una cache sua (gestionale_visure, impronta HMAC con SECRET_KEY
@@ -41,6 +60,9 @@ import re
 log = logging.getLogger("gestionale.visura")
 
 OPENAPI_URL = "https://automotive.openapi.com/IT-car/{targa}"
+INFOTARGA_URL = "https://api.infotarga.com/v3/query"
+COSTO_EUR = {"openapi": 0.40, "infotarga": 0.32}        # per richiesta (openapi 0,18 con abbonamento), verificati 29/11
+COSTO_EUR_ALTRI = 0.40                                   # stima per il finto e i fornitori senza prezzo noto
 OPENAPI_URL_TEST = "https://test.automotive.openapi.com/IT-car/{targa}"
 CACHE_GIORNI = 365            # i dati tecnici di una targa non cambiano: una visura vale un anno
 NON_TROVATA_GIORNI = 7        # una targa non trovata si riprova dopo una settimana
@@ -252,6 +274,170 @@ class OpenapiProvider(Provider):
         return da_openapi(corpo)
 
 
+ENERGIA = {"petrol": "benzina", "diesel": "diesel", "electricity": "elettrica", "lpg": "gpl", "methane": "metano",
+           "lpg-or-methane": None, "hydrogen": None, "other": None}
+
+
+def _cerca(d, nomi: tuple, profondita: int = 3):
+    """Primo valore non vuoto con uno dei `nomi` (senza maiuscole), anche in dizionari annidati."""
+    if not isinstance(d, dict) or profondita < 0:
+        return None
+    basso = {str(k).lower(): v for k, v in d.items()}
+    for n in nomi:
+        v = basso.get(n.lower())
+        if isinstance(v, dict):
+            v = v.get("description") or v.get("name") or v.get("value") or v.get("label") or v.get("text")
+        if v not in (None, "", [], {}):
+            return v
+    for v in d.values():
+        if isinstance(v, dict):
+            r = _cerca(v, nomi, profondita - 1)
+            if r not in (None, "", [], {}):
+                return r
+    return None
+
+
+def _nomi_campi(d, prefisso: str = "", profondita: int = 4) -> list[str]:
+    """Solo i NOMI dei campi (mai i valori): per aggiustare il parser alla prima risposta vera."""
+    out = []
+    if isinstance(d, dict) and profondita >= 0:
+        for k, v in d.items():
+            nome = f"{prefisso}{k}"
+            out.append(nome)
+            out += _nomi_campi(v, nome + ".", profondita - 1)
+    return out
+
+
+def da_infotarga(risposta: dict) -> dict | None:
+    """Risposta di InfoTarga v3 (servizio details) → i nostri campi. Difensivo: i nomi di marca, modello, versione e
+    immatricolazione non sono documentati (DA VERIFICARE). None se mancano marca o modello."""
+    if not isinstance(risposta, dict):
+        return None
+    d = risposta.get("data") if isinstance(risposta.get("data"), dict) else risposta
+    veic = d.get("vehicle") if isinstance(d.get("vehicle"), dict) else d
+    motore = veic.get("engine") if isinstance(veic.get("engine"), dict) else {}
+    marca = _cerca(veic, ("make", "brand", "marca", "manufacturer", "makeDescription", "carMake")) or \
+        _cerca(d, ("make", "brand", "marca"))
+    modello = _cerca(veic, ("model", "modello", "modelName", "modelDescription", "carModel")) or \
+        _cerca(d, ("model", "modello"))
+    if isinstance(marca, (dict, list)) or isinstance(modello, (dict, list)) or not marca or not modello:
+        return None
+    fonti = motore.get("energySources") or _cerca(veic, ("energySources", "fuel", "fuelType", "alimentazione"))
+    fonti = fonti if isinstance(fonti, list) else [fonti] if fonti else []
+    treno = str(motore.get("powertrain") or _cerca(veic, ("powertrain",)) or "").lower()
+    carb = None
+    if treno == "electric":
+        carb = "elettrica"
+    elif treno == "hybrid":
+        carb = "ibrida"
+    else:
+        for f in fonti:
+            f = str(f or "").lower()
+            if f in ENERGIA and ENERGIA[f]:
+                carb = ENERGIA[f]
+                break
+        carb = carb or (carburante(fonti[0]) if fonti else None)
+        if carb == "benzina" and any(str(f).lower() in ("lpg", "lpg-or-methane") for f in fonti):
+            carb = "gpl"
+        elif carb == "benzina" and any(str(f).lower() == "methane" for f in fonti):
+            carb = "metano"
+    kw = _num(motore.get("powerKw") or _cerca(veic, ("powerKw", "kw")))
+    cv = _num(motore.get("powerMetricHp") or _cerca(veic, ("powerMetricHp", "powerHp", "cv")))
+    if kw is None and cv:
+        kw = round(cv * 0.7355)
+    if cv is None and kw:
+        cv = round(kw / 0.7355)
+    cil = _num(motore.get("displacementCc") or _cerca(veic, ("displacementCc", "displacement", "engineSize")))
+    if cil is not None and cil < 20:
+        cil *= 1000
+    em = motore.get("emissions") if isinstance(motore.get("emissions"), dict) else (veic.get("emissions") or {})
+    euro = None
+    if isinstance(em, dict):
+        ec = em.get("euroClass")
+        euro = ec.get("stage") if isinstance(ec, dict) else ec
+    data_imm = _cerca(veic, ("registrationDate", "firstRegistration", "firstRegistrationDate", "immatricolazione",
+                             "dataImmatricolazione", "registration"))
+    anno = _num(_cerca(veic, ("registrationYear", "year", "anno", "modelYear")))
+    if isinstance(data_imm, (dict, list)):
+        data_imm = None
+    if not anno and data_imm:
+        m = re.search(r"(19|20)\d{2}", str(data_imm))
+        anno = float(m.group(0)) if m else None
+    prima = None
+    if data_imm:
+        m = re.search(r"((?:19|20)\d{2})-(\d{2})-(\d{2})", str(data_imm))
+        m2 = re.search(r"(\d{1,2})/(\d{1,2})/((?:19|20)\d{2})", str(data_imm))
+        prima = (f"{m.group(1)}-{m.group(2)}-{m.group(3)}" if m else
+                 f"{m2.group(3)}-{int(m2.group(2)):02d}-{int(m2.group(1)):02d}" if m2 else None)
+    if not prima and anno:
+        prima = str(int(anno))
+    versione = _cerca(veic, ("version", "trim", "allestimento", "versione", "variant", "trimLevel"))
+    descr = _cerca(veic, ("description", "descrizione", "fullName"))
+    euro_t = str(euro).strip() if euro not in (None, "") else None
+    if euro_t and euro_t.isdigit():
+        euro_t = f"Euro {euro_t}"
+    return {
+        "marca": str(marca).strip().title() if str(marca).isupper() else str(marca).strip(),
+        "modello": str(modello).strip(),
+        "versione": str(versione).strip() if versione and not isinstance(versione, (dict, list)) else None,
+        "descrizione": str(descr).strip() if descr and not isinstance(descr, (dict, list)) else None,
+        "cilindrata_cc": int(round(cil)) if cil else None,
+        "potenza_kw": int(round(kw)) if kw else None,
+        "potenza_cv": int(round(cv)) if cv else None,
+        "carburante": carb,
+        "cambio": cambio(_cerca(veic, ("gearbox", "transmission", "gearboxType", "cambio"))),
+        "prima_immatricolazione": prima,
+        "anno": int(anno) if anno else None,
+        "euro": euro_t,
+        "porte": int(_num(_cerca(veic, ("doors", "numberOfDoors", "porte"))) or 0) or None,
+        "posti": int(_num(_cerca(veic, ("seats", "numberOfSeats", "posti"))) or 0) or None,
+        "carrozzeria": (str(_cerca(veic, ("bodyType", "body", "bodyStyle", "carrozzeria")) or "").strip().lower() or None),
+    }
+
+
+class InfotargaProvider(Provider):
+    nome = "infotarga"
+    _NOMI_SCRITTI = False                 # i nomi dei campi si scrivono nei log solo alla prima risposta
+
+    def __init__(self, chiave: str, http=None):
+        self.chiave, self.http = chiave, http
+
+    def cerca(self, targa: str) -> dict | None:
+        import httpx
+        http = self.http or httpx.Client(timeout=25)
+        try:
+            r = http.post(INFOTARGA_URL, headers={"x-api-key": self.chiave, "Content-Type": "application/json",
+                                                  "Accept": "application/json"},
+                          json={"plate": targa, "type": "car", "services": ["details"]})
+        except Exception as e:
+            raise Errore(f"rete: {type(e).__name__}") from None
+        if r.status_code == 404:
+            return None
+        if r.status_code == 402:
+            raise Errore("credito finito sul servizio targhe", 402)
+        if r.status_code in (401, 403):
+            raise Errore("chiave del servizio targhe non valida", r.status_code)
+        if r.status_code >= 400:
+            raise Errore(f"servizio targhe: HTTP {r.status_code}", r.status_code)
+        try:
+            corpo = r.json()
+        except ValueError:
+            raise Errore("risposta non leggibile") from None
+        if not InfotargaProvider._NOMI_SCRITTI and isinstance(corpo, dict):
+            InfotargaProvider._NOMI_SCRITTI = True
+            log.info("VISURA infotarga: campi ricevuti (solo nomi): %s", ", ".join(_nomi_campi(corpo.get("data"))[:120]))
+        if not isinstance(corpo, dict) or corpo.get("success") is False:
+            return None
+        d = corpo.get("data") if isinstance(corpo.get("data"), dict) else {}
+        esito = ((d.get("services") or {}).get("details") if isinstance(d.get("services"), dict) else None)
+        esito = esito.get("status") if isinstance(esito, dict) else esito
+        if esito in ("empty", "unsupported"):
+            return None
+        if esito in ("failed", "unavailable"):
+            raise Errore(f"servizio targhe: dettagli {esito}")
+        return da_infotarga(corpo)
+
+
 # Visure finte: per i test e per provare la pagina senza pagare. Targhe di fantasia.
 FINTE = {
     "FZ123AB": {"data": {"CarMake": "VOLKSWAGEN", "CarModel": "Golf", "Version": "1.6 TDI 115 CV Business BlueMotion",
@@ -283,16 +469,21 @@ def provider_attivo() -> str | None:
     t = (os.environ.get("OPENAPI_TOKEN") or "").strip()
     if not t:
         return None
-    return "finto" if t == "finto" else "openapi"
+    if t == "finto":
+        return "finto"
+    return "infotarga" if t.lower().startswith("infotarga:") else "openapi"
 
 
 def crea_provider(nome: str | None = None) -> Provider | None:
     nome = nome or provider_attivo()
     if nome == "finto":
         return FintoProvider()
+    t = (os.environ.get("OPENAPI_TOKEN") or "").strip()
+    if nome == "infotarga":
+        k = t[len("infotarga:"):].strip() if t.lower().startswith("infotarga:") else ""
+        return InfotargaProvider(k) if k else None
     if nome == "openapi":
-        t = (os.environ.get("OPENAPI_TOKEN") or "").strip()
-        return OpenapiProvider(t) if t else None
+        return OpenapiProvider(t) if t and not t.lower().startswith("infotarga:") else None
     return None
 
 
@@ -313,31 +504,57 @@ def _da_cache(conn, h: str):
     return r["provider"], d, r["esito"]
 
 
-def dati_da_targa(targa, conn=None, provider: Provider | str | None = None) -> dict:
+CONTATORI = {"chiamate_pagate": 0, "da_cache": 0, "saltate": 0}
+
+
+def conta(cosa: str) -> None:
+    """Solo conteggi nei log (mai la targa)."""
+    CONTATORI[cosa] = CONTATORI.get(cosa, 0) + 1
+    log.info("VISURA conteggi: chiamate_pagate=%d da_cache=%d saltate=%d", CONTATORI["chiamate_pagate"],
+             CONTATORI["da_cache"], CONTATORI["saltate"])
+
+
+def costo_eur(nome: str | None) -> float:
+    return COSTO_EUR.get(nome or "", COSTO_EUR_ALTRI)
+
+
+def dati_da_targa(targa, conn=None, provider: Provider | str | None = None, solo_cache: bool = False) -> dict:
     """{"ok": bool, "dati": {...} | None, "motivo": None | "targa_non_valida" | "nessun_provider" | "non_trovata" |
-    "errore", "messaggio", "provider", "da_cache"}. Non solleva mai e non scrive mai la targa nei log."""
+    "errore" | "non_in_cache", "messaggio", "provider", "da_cache", "costo_eur"}. Non solleva mai e non scrive mai
+    la targa nei log. La cache (impronta HMAC, uguale per tutti i commercianti) vale CACHE_GIORNI. Con
+    solo_cache=True non si paga mai: o la cache o "non_in_cache"."""
     t = normalizza(targa)
-    out = {"ok": False, "dati": None, "motivo": None, "messaggio": None, "provider": None, "da_cache": False}
+    out = {"ok": False, "dati": None, "motivo": None, "messaggio": None, "provider": None, "da_cache": False,
+           "costo_eur": 0.0}
     if not valida(t):
         return {**out, "motivo": "targa_non_valida", "messaggio": "Targa non valida (forma AB123CD)"}
-    p = crea_provider(provider) if not isinstance(provider, Provider) else provider
     h = impronta(t) if conn is not None else None
     if h:
         try:
             c = _da_cache(conn, h)
         except Exception as e:
             log.warning("VISURA cache non leggibile: %s", type(e).__name__)
+            try:
+                conn.rollback()
+            except Exception:
+                pass
             c = None
         if c:
+            conta("da_cache")
             nome, dati, esito = c
             if esito == "ok" and dati:
                 return {**out, "ok": True, "dati": dati, "provider": nome, "da_cache": True}
             return {**out, "motivo": "non_trovata", "provider": nome, "da_cache": True,
                     "messaggio": "Il servizio targhe non conosce questa targa: scegli il modello dalla lista"}
+    if solo_cache:
+        return {**out, "motivo": "non_in_cache"}
+    p = crea_provider(provider) if not isinstance(provider, Provider) else provider
     if p is None:
         return {**out, "motivo": "nessun_provider",
                 "messaggio": "Servizio targhe non attivo: marca e modello dalle foto, versione da scegliere"}
     out["provider"] = p.nome
+    out["costo_eur"] = costo_eur(p.nome)                   # la richiesta si paga anche se va male
+    conta("chiamate_pagate")
     try:
         dati = p.cerca(t)
     except Errore as e:

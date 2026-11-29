@@ -71,8 +71,11 @@ def nuovo_db(nome: str) -> "Conn | None":
 
 
 def psql(d: str, db: str, sql: str) -> str:
-    r = subprocess.run(["psql", "-h", d, "-p", "54329", "-U", "postgres", "-d", db, "-X", "-q", "-t", "-A",
-                        "-v", "ON_ERROR_STOP=1", "-c", sql], capture_output=True, text=True, timeout=60)
+    base = ["psql", "-h", d, "-p", "54329", "-U", "postgres", "-d", db, "-X", "-q", "-t", "-A", "-v", "ON_ERROR_STOP=1"]
+    if len(sql) > 100_000:          # 29/11: foto 4K in bytea oltre il limite degli argomenti: il testo da stdin
+        r = subprocess.run(base + ["-1", "-f", "-"], input=sql, capture_output=True, text=True, timeout=120)
+    else:
+        r = subprocess.run(base + ["-c", sql], capture_output=True, text=True, timeout=60)
     if r.returncode:
         raise RuntimeError(r.stderr.strip()[:500])
     return r.stdout
@@ -147,8 +150,12 @@ class Conn:
             out = psql(self.d, self.db, f"WITH _r_ AS ({testo}) SELECT coalesce(json_agg(_r_), '[]') FROM _r_")
             righe = [_da_json(r) for r in json.loads(out.strip() or "[]")]
             return _Ris(righe, len(righe))
-        r = subprocess.run(["psql", "-h", self.d, "-p", "54329", "-U", "postgres", "-d", self.db, "-X", "-A", "-t",
-                            "-v", "ON_ERROR_STOP=1", "-c", testo], capture_output=True, text=True, timeout=60)
+        base = ["psql", "-h", self.d, "-p", "54329", "-U", "postgres", "-d", self.db, "-X", "-A", "-t", "-v",
+                "ON_ERROR_STOP=1"]
+        if len(testo) > 100_000:      # 29/11: foto 4K in bytea oltre il limite degli argomenti: il testo da stdin
+            r = subprocess.run(base + ["-f", "-"], input=testo, capture_output=True, text=True, timeout=120)
+        else:
+            r = subprocess.run(base + ["-c", testo], capture_output=True, text=True, timeout=60)
         if r.returncode:
             raise RuntimeError(r.stderr.strip()[:500])
         m = re.search(r"(?m)^(?:UPDATE|DELETE|INSERT \d+) (\d+)\s*$", r.stdout)

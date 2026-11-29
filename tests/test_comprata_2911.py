@@ -48,7 +48,7 @@ def _db():
             db.execute("CREATE TABLE dealer_feedback (id BIGSERIAL PRIMARY KEY, listing_id BIGINT, dealer_id BIGINT, "
                        "status TEXT, reason TEXT, bought_eur INT, sold_eur INT, days_to_sell INT, "
                        "at TIMESTAMPTZ NOT NULL DEFAULT now())")
-            for m in ("066_gestionale.sql", "067_gestionale_canali.sql", "068_gestionale_inserimento.sql", "070_gestionale_comprata.sql", "071_gestionale_annunci_rata.sql", "072_gestionale_pratica.sql",
+            for m in ("066_gestionale.sql", "067_gestionale_canali.sql", "068_gestionale_inserimento.sql", "070_gestionale_comprata.sql", "071_gestionale_annunci_rata.sql", "072_gestionale_pratica.sql", "073_foto_risparmio.sql",
                       "070_gestionale_comprata.sql"):                    # idempotente: due volte senza errori
                 pg_vero.migra(db, m)
         _PG["db"] = db

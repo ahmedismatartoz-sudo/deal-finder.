@@ -248,7 +248,7 @@ def _db():
             pg_vero.migra(db, "066_gestionale.sql", "067_gestionale_canali.sql", "068_gestionale_inserimento.sql", "070_gestionale_comprata.sql",
                           "072_gestionale_pratica.sql")
             pg_vero.migra(db, "072_gestionale_pratica.sql")              # idempotente
-            pg_vero.migra(db, "068_gestionale_inserimento.sql", "070_gestionale_comprata.sql", "071_gestionale_annunci_rata.sql", "072_gestionale_pratica.sql")   # 29/11 unione: tutte le migrazioni del gestionale (idempotenti)
+            pg_vero.migra(db, "068_gestionale_inserimento.sql", "070_gestionale_comprata.sql", "071_gestionale_annunci_rata.sql", "072_gestionale_pratica.sql", "073_foto_risparmio.sql")   # 29/11 unione: tutte le migrazioni del gestionale (idempotenti)
         _PG["db"] = db
     return _PG["db"]
 
