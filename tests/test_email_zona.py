@@ -1,0 +1,29 @@
+from dealfinder.marketing import email_zona as EZ
+
+
+class L:
+    def trova(self, comune, prov=None):
+        return {"Sesto San Giovanni": ("Sesto San Giovanni", "MI", 0.0, True),
+                "Brescia": ("Brescia", "BS", 80.0, True),
+                "Roma": ("Roma", "RM", 480.0, True),
+                "Lodi": ("Lodi", "LO", 33.0, False)}.get(comune)
+
+
+def test_solo_entro_50km_niente_roma_niente_pec():
+    righe = [{"nome": "A", "comune": "Sesto San Giovanni", "prov": "MI", "email": "a@a.it pec@pec.it"},
+             {"nome": "B", "comune": "Roma", "prov": "RM", "email": "b@b.it"},
+             {"nome": "C", "comune": "Brescia", "prov": "BS", "email": "c@c.it"},
+             {"nome": "D", "comune": "Lodi", "prov": "LO", "email": "d@d.it"},
+             {"nome": "Loconte auto", "comune": "Sesto San Giovanni", "prov": "MI", "email": "l@l.it"},
+             {"nome": "E", "comune": "Sesto San Giovanni", "prov": "MI", "email": ""}]
+    c, tolti = EZ.scegli(righe, L())
+    assert [d["email"] for d in c] == ["a@a.it"]
+    assert tolti["roma"] == 1 and tolti["oltre_50_km"] == 1 and tolti["comune_sconosciuto"] == 1
+    assert tolti["esclusi"] == 1 and tolti["senza_email"] == 1
+
+
+def test_etichetta():
+    assert EZ.etichetta("email_zona:3011") == "3011"
+    import pytest
+    with pytest.raises(ValueError):
+        EZ.etichetta("email_zona:")

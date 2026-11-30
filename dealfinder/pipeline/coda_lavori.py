@@ -75,10 +75,11 @@ SPOSTABILI: dict = {
     "rivaluta_200km:": (False, ()),     # 28/11 (cliente: lontane alla valutazione e al sito): una tantum, SOLO nel sito
     "esporta_raccolta:": (False, BREVO),  # 25/11 (cliente): i cellulari di raccolta_contatti in una lista Brevo; SOLO nel sito
     "conteggio_numeri:": (False, ()),     # 29/11 (cliente): tutti i numeri di commercianti per distanza da Sesto; SOLO nel sito
+    "email_zona:": (False, ()),           # 30/11 (cliente): email dei saloni entro 50 km in una lista Brevo nuova; SOLO nel sito
 }
 # 16/11 sera (cliente: "il risultato adesso"): voci eseguite da coda_lavori.esegui ma SEMPRE nel sito, appena dopo
 # il deploy (filo di brevo_liste in web/app.py), mai messe nella coda del cron, qualunque sia LAVORI_NEL_CRON
-SOLO_SITO = ("clienti_tel:", "utenti:", "censimento:", "giro1711:", "perche_fuori:ora", "conta_mercato:", "base_vendute:", "rivaluta_base:", "rivaluta_allargata:", "ribassi_spenti:", "ribassi_accesi:", "non_aperti:", "esporta_raccolta:", "conteggio_numeri:", "lettura_completa:", "lettura_zona:", "lettura_200km:", "lettura_subito_200km:", "rivaluta_200km:")   # 17/11 21:43 cliente: "lancialo adesso" (perche_fuori:ora = subito nel sito)
+SOLO_SITO = ("clienti_tel:", "utenti:", "censimento:", "giro1711:", "perche_fuori:ora", "conta_mercato:", "base_vendute:", "rivaluta_base:", "rivaluta_allargata:", "ribassi_spenti:", "ribassi_accesi:", "non_aperti:", "esporta_raccolta:", "conteggio_numeri:", "email_zona:", "lettura_completa:", "lettura_zona:", "lettura_200km:", "lettura_subito_200km:", "rivaluta_200km:")   # 17/11 21:43 cliente: "lancialo adesso" (perche_fuori:ora = subito nel sito)
 RIPIEGO_ORE = 6                 # voci brevi non prese da nessun cron entro tante ore: le fa il sito
 RIPIEGO_ORE_LUNGHI = 30         # voci lunghe: il passo notturno passa una volta al giorno
 CRON_PARALLELI_MAX = 2          # 29/11: voci lunghe insieme nel cron (512 MB), ognuna nel suo processo
@@ -510,6 +511,12 @@ def esegui(v: str) -> bool | None:
             from ..marketing import conteggio_numeri as CN
             CN.lavoro(v)
         return _lungo(f"conteggio_numeri:{v.split(':', 1)[1][:50]}", "CONTEGGIO_NUMERI", _conteggio_numeri)
+    if v.startswith("email_zona:"):        # 30/11 (cliente: "niente Roma, metti le email dentro Brevo"): le email dei
+        # saloni entro 50 km da Sesto (copie R60 in Brevo) in una lista nuova "Skovo email entro 50 km <et>"; non invia
+        def _email_zona():
+            from ..marketing import email_zona as EZ
+            EZ.lavoro(v)
+        return _lungo(f"email_zona:{v.split(':', 1)[1][:40]}", "EMAIL_ZONA", _email_zona)
     if v.startswith("lettura_completa:"):  # 25/11 (cliente): un ciclo della lettura completa della zona, subito, una
         # volta per etichetta (lettura_completa:ora). A pezzi, con pause e arresto al primo blocco; solo conteggi nei log
         def _lettura():

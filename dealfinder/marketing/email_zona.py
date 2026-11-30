@@ -1,0 +1,158 @@
+"""30/11 (cliente: "non devi prendere le persone di Roma ... metti le e-mail nuove dentro Brevo"): le email dei
+saloni ENTRO 50 KM DA SESTO SAN GIOVANNI in una lista Brevo nuova, da usare per le prossime campagne al posto delle
+liste vecchie (91/93/95 avevano saloni di tutta Italia, Roma compresa).
+
+Voce: email_zona:<etichetta>   (nel sito, una volta per etichetta). Non invia niente.
+
+Fonte: le copie della raccolta R60 che raccolta60 lascia in Brevo come modelli NON attivi ("R60 <et> dati k/n", una
+riga JSON per salone: nome, comune, prov, email, ...): tutte le raccolte che ci sono, la più recente vince.
+Tenute solo: comune riconosciuto entro RAGGIO_KM da Sesto, mai provincia RM, mai i saloni esclusi, solo indirizzi
+validi (niente PEC / noreply). Un contatto per email con NOME, COMUNE, PROV, KM_SESTO.
+Nel log UNA riga EMAIL_ZONA {json} di soli conteggi (mai indirizzi).
+"""
+from __future__ import annotations
+
+import html
+import json
+import logging
+import re
+import time
+
+lg = logging.getLogger("scovo")
+API = "https://api.brevo.com/v3"
+RAGGIO_KM = 50
+LISTA = "Skovo email entro 50 km {}"
+ATTRIBUTI = {"NOME": "text", "COMUNE": "text", "PROV": "text", "KM_SESTO": "float"}
+EMAIL = re.compile(r"^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,10}$")
+NO_EMAIL = re.compile(r"pec\.|legalmail|noreply|no-reply|postacert")
+ESCLUSI = re.compile(r"(?i)loconte|officine\s*mulino|cosval|autoeautovarese|\bsr\s*auto\b|gt\s*automobili|privacar|"
+                     r"vroom|noleggi|demoli")
+NO_PROV = {"RM"}
+
+
+def etichetta(v: str) -> str:
+    parti = v.split(":")
+    if len(parti) != 2 or not parti[1].strip():
+        raise ValueError("voce da scrivere come email_zona:<etichetta>")
+    return re.sub(r"[^A-Za-z0-9_-]", "", parti[1])[:30] or "x"
+
+
+def righe_r60(c, dormi=time.sleep) -> list[dict]:
+    """Le righe JSON dei modelli inattivi 'R60 ... dati ...', dai più recenti."""
+    from .email_esempi import chiedi
+    out: list[dict] = []
+    off = 0
+    while True:
+        r = chiedi(c, "get", f"{API}/smtp/templates", dormi,
+                   params={"templateStatus": "false", "limit": 100, "offset": off, "sort": "desc"})
+        if r.status_code >= 300:
+            raise RuntimeError(f"modelli Brevo non letti (HTTP {r.status_code})")
+        tt = (r.json() or {}).get("templates") or []
+        for t in tt:
+            nome = str(t.get("name") or "")
+            if not (nome.startswith("R60 ") and " dati " in nome):
+                continue
+            testo = html.unescape(re.sub(r"<[^>]+>", "\n", t.get("htmlContent") or ""))
+            for riga in testo.splitlines():
+                riga = riga.strip()
+                if riga.startswith("{"):
+                    try:
+                        out.append(json.loads(riga))
+                    except ValueError:
+                        pass
+        if len(tt) < 100:
+            return out
+        off += 100
+
+
+def scegli(righe: list[dict], luoghi) -> tuple[list[dict], dict]:
+    """(contatti entro RAGGIO_KM, conteggi dei tolti). Per email il comune più vicino."""
+    per: dict[str, dict] = {}
+    tolti = {"roma": 0, "comune_sconosciuto": 0, "oltre_50_km": 0, "esclusi": 0, "senza_email": 0}
+    for r in righe:
+        mail = [e for e in re.split(r"[\s,;]+", str(r.get("email") or "").lower())
+                if EMAIL.match(e) and not NO_EMAIL.search(e)]
+        if not mail:
+            tolti["senza_email"] += 1
+            continue
+        pv = str(r.get("prov") or "").strip().upper()[:2]
+        if pv in NO_PROV:
+            tolti["roma"] += 1
+            continue
+        if ESCLUSI.search(str(r.get("nome") or "")):
+            tolti["esclusi"] += 1
+            continue
+        luogo = luoghi.trova(r.get("comune"), pv or None)
+        if not luogo or not luogo[3]:
+            tolti["comune_sconosciuto"] += 1
+            continue
+        nome_c, pv_c, km, _ = luogo
+        if pv_c in NO_PROV:
+            tolti["roma"] += 1
+            continue
+        if km > RAGGIO_KM:
+            tolti["oltre_50_km"] += 1
+            continue
+        for e in mail:
+            if e not in per or km < per[e]["km"]:
+                per[e] = {"email": e, "nome": str(r.get("nome") or "")[:120], "comune": nome_c, "prov": pv_c, "km": km}
+    return sorted(per.values(), key=lambda d: (d["km"], d["email"])), tolti
+
+
+def corpo(d: dict, lid: int, ci_sono: set) -> dict:
+    attr = {}
+    for nome, k in (("NOME", "nome"), ("COMUNE", "comune"), ("PROV", "prov"), ("KM_SESTO", "km")):
+        if nome in ci_sono and d.get(k) not in (None, ""):
+            attr[nome] = d[k]
+    return {"email": d["email"], "attributes": attr, "listIds": [lid], "updateEnabled": True}
+
+
+def carica(c, lid: int, contatti: list[dict], ci_sono: set, dormi=time.sleep) -> dict:
+    from .email_esempi import chiedi
+    n = {"creati": 0, "aggiornati": 0, "rifiutati": 0, "errori": 0}
+    for d in contatti:
+        try:
+            r = chiedi(c, "post", f"{API}/contacts", dormi, json=corpo(d, lid, ci_sono))
+        except Exception:
+            n["errori"] += 1
+            continue
+        if r.status_code == 201:
+            n["creati"] += 1
+        elif r.status_code < 300:
+            n["aggiornati"] += 1
+        else:
+            n["rifiutati"] += 1
+    return n
+
+
+def lavoro(v: str, client=None, dormi=time.sleep, luoghi=None) -> dict:
+    from . import esporta_raccolta as ER
+    et = etichetta(v)
+    if luoghi is None:
+        from .conteggio_numeri import Luoghi
+        luoghi = Luoghi()
+    c = client or ER._client()
+    try:
+        righe = righe_r60(c, dormi)
+        contatti, tolti = scegli(righe, luoghi)
+        esito = {"etichetta": et, "righe_r60": len(righe), "email_entro_50km": len(contatti),
+                 "entro_20km": sum(d["km"] <= 20 for d in contatti), "entro_30km": sum(d["km"] <= 30 for d in contatti),
+                 "tolti": tolti}
+        if contatti:
+            ci_sono, _ = ER.attributi(c, dormi, voluti=ATTRIBUTI)
+            lid, nuova = ER._lista(c, LISTA.format(et), dormi)
+            esito.update({"lista": lid, "lista_nome": LISTA.format(et), "lista_nuova": nuova,
+                          **carica(c, lid, contatti, ci_sono, dormi)})
+    except Exception as e:
+        lg.warning("EMAIL_ZONA ERRORE: %s", e if type(e) is RuntimeError else type(e).__name__)
+        raise
+    finally:
+        if client is None:
+            try:
+                c.close()
+            except Exception:
+                pass
+    lg.warning("EMAIL_ZONA %s", json.dumps(esito, ensure_ascii=False))
+    if esito.get("errori"):
+        raise RuntimeError(f"{esito['errori']} email non caricate per errori di Brevo")
+    return esito
