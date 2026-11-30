@@ -289,11 +289,12 @@ def leggi_subito(L: Lettore, col, zona: set, solo_privati: bool = False, privati
 
 # ------------------------------------------------------------------ AutoScout24
 
-def as_url(cap: str, raggio: str, lo: int, hi: int, page: int, years=None, anno_min: int = 2007) -> str:
+def as_url(cap: str, raggio: str, lo: int, hi: int, page: int, years=None, anno_min: int = 2007,
+           custtype: str = "P") -> str:
     from ..collectors.autoscout import BASE
     y0, y1 = years or (anno_min, None)
     anni = f"&fregfrom={y0}" + (f"&fregto={y1}" if y1 else "")
-    return (f"{BASE}/lst?atype=C&cy=I&ustate=N%2CU&damaged_listing=include&custtype=P&zip={cap}&zipr={raggio}"
+    return (f"{BASE}/lst?atype=C&cy=I&ustate=N%2CU&damaged_listing=include&custtype={custtype}&zip={cap}&zipr={raggio}"
             f"&pricefrom={lo}&priceto={hi}{anni}&sort=age&desc=1&page={page}")
 
 
@@ -329,10 +330,11 @@ def _as_pagina(L: Lettore, client, url: str) -> tuple[list, int | None]:
 
 
 def as_fetta(L: Lettore, client, cap: str, raggio: str, lo: int, hi: int, years, visti: set, divisore,
-             anno_min: int = 2007) -> None:
-    """Una ricerca di privati (centro, raggio, prezzo, anni) fino in fondo; oltre 400 risultati si divide."""
+             anno_min: int = 2007, custtype: str = "P") -> None:
+    """Una ricerca di privati (centro, raggio, prezzo, anni) fino in fondo; oltre 400 risultati si divide.
+    30/11: custtype="D" = concessionari (solo prezzi di confronto per il mercato di una zona, es. Roma)."""
     from ..collectors.autoscout import parse_item
-    gruppo = f"{cap}:{raggio}"
+    gruppo = f"{cap}:{raggio}" + ("" if custtype == "P" else f":{custtype}")
     ricerca = f"{gruppo}:{lo}-{hi}" + (f":{years[0]}-{years[1]}" if years else "")
     chiave = "as:" + ricerca
     if L.fatto(chiave):
@@ -342,7 +344,7 @@ def as_fetta(L: Lettore, client, cap: str, raggio: str, lo: int, hi: int, years,
         CL.nota("autoscout24", ricerca, gruppo=gruppo, totale=totale, pagine=pagine, motivo="divisa")
         L.segna(chiave + ":div")
         for a, b, ys in pezzi:
-            as_fetta(L, client, cap, raggio, a, b, ys, visti, divisore, anno_min)
+            as_fetta(L, client, cap, raggio, a, b, ys, visti, divisore, anno_min, custtype)
 
     if L.fatto(chiave + ":div"):
         pezzi = divisore(lo, hi, years)
@@ -353,7 +355,7 @@ def as_fetta(L: Lettore, client, cap: str, raggio: str, lo: int, hi: int, years,
     oltre_tetto = False
     while True:
         try:
-            items, tot = _as_pagina(L, client, as_url(cap, raggio, lo, hi, pagina + 1, years, anno_min))
+            items, tot = _as_pagina(L, client, as_url(cap, raggio, lo, hi, pagina + 1, years, anno_min, custtype))
         except Errore:
             return L.errore("autoscout24", ricerca, gruppo)
         except Tempo:
@@ -375,7 +377,7 @@ def as_fetta(L: Lettore, client, cap: str, raggio: str, lo: int, hi: int, years,
             if not l or not l.price_eur or l.source_id in visti:
                 continue
             visti.add(l.source_id)
-            l.seller_type = "privato"     # deciso dalla ricerca (custtype=P)
+            l.seller_type = "privato" if custtype == "P" else "commerciante"     # deciso dalla ricerca (custtype)
             if isinstance(l.raw, dict):   # memoria: dell'annuncio originale solo il venditore, MAI i numeri di telefono
                 v = l.raw.get("seller")
                 l.raw = {"seller": {k: x for k, x in v.items() if k != "phones"}} if isinstance(v, dict) else {}
@@ -412,7 +414,8 @@ def centri_autoscout() -> list:
     return [("20121", str(_raggio_as()))] + [c for c in AS_CENTRI_EXTRA]
 
 
-def leggi_autoscout(L: Lettore, client, fasce=None, centri=None, anno_min: int | None = None) -> None:
+def leggi_autoscout(L: Lettore, client, fasce=None, centri=None, anno_min: int | None = None,
+                    custtype: str = "P") -> None:
     import os
     from ..collectors.autoscout import AutoScoutCollector
     from .tempo_reale import _fasce_as
@@ -421,7 +424,7 @@ def leggi_autoscout(L: Lettore, client, fasce=None, centri=None, anno_min: int |
     visti: set = set()
     for cap, raggio in (centri or centri_autoscout()):
         for lo, hi in (fasce or _fasce_as()):
-            as_fetta(L, client, cap, raggio, lo, hi, None, visti, divisore, anno)
+            as_fetta(L, client, cap, raggio, lo, hi, None, visti, divisore, anno, custtype)
 
 
 # ------------------------------------------------------------------ stato del ciclo (tabella tempo_reale)
@@ -717,6 +720,21 @@ def lavoro_zona(spec: str = "", dormi=time.sleep) -> dict:
             esito["autoscout_fermo"] = type(e).__name__
         except Exception as e:
             esito["autoscout_errore"] = type(e).__name__
+        # 30/11 (cliente: "deve entrare tutto per domani"): per Roma nel database non c'erano prezzi dei commercianti
+        # (il cron del mercato legge AutoScout24 entro 350 km da Milano) e il mercato di Roma usa SOLO commercianti
+        # e vendute della zona: quasi tutte le auto finivano in "dati insufficienti". Qui si leggono anche gli
+        # annunci dei CONCESSIONARI entro 100 km da Roma, salvati come commercianti: solo prezzi di confronto, mai
+        # proposti (il sito mostra solo privati).
+        if set(prov) & set(ROMA_SITO) and "autoscout_fermo" not in esito:
+            prima = esito["per_fonte"].get("autoscout24", 0)
+            try:
+                leggi_autoscout(L, client_autoscout(tr), centri=centri, custtype="D")
+            except (Tempo, Blocco) as e:
+                esito["commercianti_fermo"] = type(e).__name__
+            except Exception as e:
+                esito["commercianti_errore"] = type(e).__name__
+            esito["commercianti_salvati"] = esito["per_fonte"].get("autoscout24", 0) - prima
+        log.warning("LETTURA_ZONA %s", json.dumps(esito, ensure_ascii=False)[:1500])
         return esito
 
     t0 = time.time()

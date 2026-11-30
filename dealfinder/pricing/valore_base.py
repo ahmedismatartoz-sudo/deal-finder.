@@ -259,6 +259,10 @@ def catena_zone(provincia) -> list:
     stesse province di una precedente si saltano (stessi dati, stessa risposta)."""
     finale = zona_di(provincia)
     p = str(provincia or "").strip().upper()
+    # 30/11 (cliente: "deve entrare tutto"): Roma prima col mercato di Roma; se lì i confronti non bastano, ripiego
+    # sul mercato di Milano come le province lontane (stesse regole del valore prudente, nessuna soglia cambiata).
+    if finale == "roma" and mercato_zona_attivo():
+        return ["roma", "milano"]
     if finale != "milano" or p not in PROPRIA or p in zone()["milano"] or not mercato_zona_attivo():
         return [finale]
     out, viste = [], []
