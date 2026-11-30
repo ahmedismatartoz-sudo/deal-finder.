@@ -270,7 +270,10 @@ def main() -> None:
                 conn.execute("SET lock_timeout = '10s'")
                 conn.execute("SET statement_timeout = '90s'")
                 try:
-                    print("Auto scartate a mano tolte dal sito:", manuale.applica_scarti(conn), flush=True)
+                    # 30/11: con il database carico gli scarti all'avvio hanno superato i 15 minuti del deploy (due deploy
+                    # scaduti): AVVIO_SCARTI=0 li salta a questo avvio; poi si rimette a 1 (si applicano solo qui)
+                    if os.environ.get("AVVIO_SCARTI", "1") == "1":
+                        print("Auto scartate a mano tolte dal sito:", manuale.applica_scarti(conn), flush=True)
                 finally:
                     conn.rollback()
                     conn.execute("RESET lock_timeout")
