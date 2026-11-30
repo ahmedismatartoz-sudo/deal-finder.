@@ -27,3 +27,23 @@ def test_etichetta():
     import pytest
     with pytest.raises(ValueError):
         EZ.etichetta("email_zona:")
+
+
+def test_righe_racc_dalle_consegne():
+    from contextlib import contextmanager
+    from dealfinder.marketing import email_zona as EZ
+
+    class C:
+        def execute(self, *a):
+            return self
+
+        def fetchall(self):
+            return [{"dati": {"nome": "Car Plus", "comune": "Cavenago di Brianza", "prov": "MB", "email": "info@carplus.it",
+                              "altre_email": "vendite@carplus.it"}}]
+
+    @contextmanager
+    def cn():
+        yield C()
+    r = EZ.righe_racc(cn)
+    assert r == [{"nome": "Car Plus", "comune": "Cavenago di Brianza", "prov": "MB",
+                  "email": "info@carplus.it vendite@carplus.it"}]

@@ -67,6 +67,25 @@ def righe_r60(c, dormi=time.sleep) -> list[dict]:
         off += 100
 
 
+def righe_racc(connetti=None) -> list[dict]:
+    """30/11: anche le email trovate dai siti dei saloni (raccolta_contatti, righe RACC_EMAIL di lead_consegne: email
+    più altre_email), stessa forma delle righe R60. Database non raggiungibile: lista vuota."""
+    try:
+        if connetti is None:
+            from ..db import connect as connetti
+        with connetti() as c:
+            rr = c.execute("SELECT dati FROM lead_consegne WHERE tipo = 'RACC_EMAIL' ORDER BY id DESC LIMIT 50000").fetchall()
+    except Exception as e:
+        lg.warning("EMAIL_ZONA righe RACC_EMAIL non lette: %s", type(e).__name__)
+        return []
+    out = []
+    for r in rr:
+        d = r["dati"] if isinstance(r["dati"], dict) else json.loads(r["dati"] or "{}")
+        out.append({"nome": d.get("nome"), "comune": d.get("comune"), "prov": d.get("prov"),
+                    "email": " ".join(x for x in (d.get("email"), d.get("altre_email")) if x)})
+    return out
+
+
 def scegli(righe: list[dict], luoghi) -> tuple[list[dict], dict]:
     """(contatti entro RAGGIO_KM, conteggi dei tolti). Per email il comune più vicino."""
     per: dict[str, dict] = {}
@@ -139,6 +158,8 @@ def lavoro(v: str, client=None, dormi=time.sleep, luoghi=None) -> dict:
     c = client or ER._client()
     try:
         righe = righe_r60(c, dormi)
+        if client is None:
+            righe = righe + righe_racc()          # 30/11: anche le email dai siti dei saloni (raccolta_contatti)
         contatti, tolti = scegli(righe, luoghi)
         esito = {"etichetta": et, "righe_r60": len(righe), "email_entro_50km": len(contatti),
                  "entro_20km": sum(d["km"] <= 20 for d in contatti), "entro_30km": sum(d["km"] <= 30 for d in contatti),

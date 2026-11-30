@@ -147,6 +147,58 @@ def escluso(*testi) -> bool:
     return False
 
 
+# 30/11 20:33 (cliente: "massimo 50 km, trova modi diversi per raccogliere molte più email", senza spendere): i
+# commercianti già trovati negli annunci (AutoScout24, Subito) che NON hanno né email né sito. Il sito si indovina dal
+# nome (domini_candidati: "Car Plus Srl" -> carplus.it, carplus.com, car-plus.it...) e si tiene SOLO se la home nomina
+# il comune del salone e una parola del nome (sito_del_salone): poi si legge come ogni altro sito (email e cellulari).
+FORME = re.compile(r"\b(s\.?r\.?l\.?s?|s\.?n\.?c\.?|s\.?a\.?s\.?|s\.?p\.?a\.?|soc(ieta)?|coop|ditta|impresa|"
+                   r"di|del|della|dei|e|ed|c|&|f\.?lli|fratelli|group|gruppo|italia|commercio|vendita|compravendita|"
+                   r"autosalone|concessionaria|usato|usate|import|export)\b")
+
+
+GENERICI = {"auto", "cars", "motor", "motors", "autos", "autoauto", "garage", "service", "autoservice", "car-service"}
+
+
+def domini_candidati(nome: str, quanti: int = 6) -> list[str]:
+    """Domini probabili del sito di un salone dal suo nome (senza forma societaria e titolari "di Rossi Mario").
+    Funzione pura: nessuna richiesta."""
+    import unicodedata
+    n = unicodedata.normalize("NFKD", str(nome or "")).encode("ascii", "ignore").decode().lower()
+    n = re.sub(r"\bdi\s+[a-z]+(\s+[a-z]+)?\s*$", " ", n)            # "di Rossi Mario" in fondo
+    n = re.sub(r"\s+-\s+.*$", " ", n)                                # "Autoshop - Amoruso ..."
+    n = re.sub(r"[.,'’]", " ", FORME.sub(" ", n))
+    n = re.sub(r"\b(f\s*lli|s\s*r\s*l\s*s?|s\s*n\s*c|s\s*a\s*s|s\s*p\s*a)\b", " ", n)
+    t = [x for x in re.findall(r"[a-z0-9]+", n) if len(x) >= 2][:4]
+    if not t or len("".join(t)) < 4:
+        return []
+    basi = []
+    for k in (len(t), 2, 1):
+        if 1 <= k <= len(t):
+            for b in ("".join(t[:k]), "-".join(t[:k])):
+                if len(b) >= 4 and b not in basi and b not in GENERICI:
+                    basi.append(b)
+    if len(t[0]) >= 3 and not t[0].startswith("auto"):
+        basi.append("auto" + "".join(t[:2]))
+    out = []
+    for b in basi:
+        for tld in ("it", "com"):
+            d = f"{b}.{tld}"
+            if d not in out:
+                out.append(d)
+    return out[:quanti]
+
+
+def sito_del_salone(html: str, nome: str, comune: str) -> bool:
+    """La home indovinata è del salone: nomina il comune e almeno una parola del nome. Funzione pura."""
+    from .raccolta60 import slug
+    t = slug(re.sub(r"<[^>]+>", " ", _senza_script(html)))
+    c = slug(str(comune or "").split("(")[0].split(" - ")[0])
+    if len(c) < 3 or c not in t:
+        return False
+    parole = [p for p in re.findall(r"[a-z0-9]+", slug(FORME.sub(" ", str(nome or "").lower()))) if len(p) >= 4]
+    return any(p in t for p in parole)
+
+
 def _senza_script(html: str) -> str:
     return re.sub(r"<(script|style|noscript|svg)\b[^>]*>.*?</\1>", " ", html or "", flags=re.S | re.I)
 
@@ -369,7 +421,7 @@ class Archivio:
         with self._c() as c:
             r = c.execute(
                 "UPDATE lead_contatti SET tentato = now(), tentativi = tentativi + 1 WHERE dominio IN ("
-                "SELECT dominio FROM lead_contatti WHERE dominio !~ '^pg:' AND (tentato IS NULL OR "
+                "SELECT dominio FROM lead_contatti WHERE dominio !~ '^(pg|dg):' AND (tentato IS NULL OR "
                 "(esito = 'errore' AND tentativi < 3 AND tentato < now() - make_interval(days => %s))) "
                 "ORDER BY tentato NULLS FIRST, dominio LIMIT %s FOR UPDATE SKIP LOCKED) "
                 "RETURNING dominio, sito, nome, comune, prov, origine, rif", (int(rifai_giorni), int(quanti))).fetchall()
@@ -491,12 +543,24 @@ class Archivio:
                 "AND NOT EXISTS (SELECT 1 FROM lead_contatti k WHERE k.rif = d.chiave) ORDER BY d.chiave LIMIT %s",
                 (list(PROVINCE), int(quanti))).fetchall())
 
-    def aggiungi(self, dom: str, d: dict) -> bool:
+    def senza_email(self, quanti: int) -> list[dict]:
+        """30/11: commercianti degli annunci senza email e senza sito, mai cercati per dominio (riga "dg:" con lo
+        stesso rif in lead_contatti)."""
+        with self._c() as c:
+            return list(c.execute(
+                "SELECT d.chiave, d.nome, d.comune, upper(d.prov) AS prov FROM lead_tutti_dealer d "
+                "LEFT JOIN lead_email e ON e.chiave = d.chiave WHERE coalesce(e.sito, '') = '' "
+                "AND cardinality(coalesce(e.email, '{}'::text[])) = 0 "
+                "AND coalesce(d.nome, '') <> '' AND coalesce(d.comune, '') <> '' AND upper(d.prov) = ANY(%s::text[]) "
+                "AND NOT EXISTS (SELECT 1 FROM lead_contatti k WHERE k.rif = d.chiave AND k.dominio ~ '^dg:') "
+                "ORDER BY d.chiave LIMIT %s", (list(PROVINCE), int(quanti))).fetchall())
+
+    def aggiungi(self, dom: str, d: dict, origine: str = "pg") -> bool:
         with self._c() as c:
             n = c.execute("INSERT INTO lead_contatti (dominio, sito, nome, comune, prov, origine, rif, cell, cell_nuovi, "
-                          "esito, tentato) VALUES (%s,%s,%s,%s,%s,'pg',%s,%s::text[],%s::text[],%s,%s) "
+                          "esito, tentato) VALUES (%s,%s,%s,%s,%s,%s,%s,%s::text[],%s::text[],%s,%s) "
                           "ON CONFLICT (dominio) DO NOTHING",
-                          (dom, d.get("sito"), d.get("nome"), d.get("comune"), d.get("prov"), d.get("rif"),
+                          (dom, d.get("sito"), d.get("nome"), d.get("comune"), d.get("prov"), origine, d.get("rif"),
                            d.get("cell") or [], d.get("cell_nuovi") or [], d.get("esito"), d.get("tentato"))).rowcount
             c.commit()
         return bool(n)
@@ -725,6 +789,62 @@ class Raccolta:
                 self.st["cell_nuovi"] += len(nuovi)
                 self.st["cell_trovati"] += len(cell)
 
+    def domini(self, dg_max: int) -> None:
+        """30/11: per i commercianti senza email né sito si prova il sito indovinato dal nome (domini_candidati); se
+        la home nomina comune e nome (sito_del_salone) il sito entra tra quelli da leggere. Un DNS che non risponde
+        costa pochi millisecondi: nessuna richiesta HTTP ai domini che non esistono."""
+        import hashlib
+        import socket
+        from concurrent.futures import ThreadPoolExecutor
+        from .raccolta60 import nel_raggio
+        from .raccolta_numeri import vende_auto
+
+        def esiste(d: str) -> bool:
+            try:
+                socket.getaddrinfo(d, 443)
+                return True
+            except Exception:
+                return False
+
+        def uno(r: dict) -> None:
+            h = "dg:" + hashlib.sha1(str(r["chiave"]).encode()).hexdigest()[:20]
+            base = {"nome": r["nome"], "comune": r["comune"], "prov": r["prov"], "rif": r["chiave"], "tentato": "now"}
+            if escluso(r["nome"]) or not vende_auto(r["nome"]) or not nel_raggio(r["comune"], r["prov"]):
+                self.arch.aggiungi(h, {**base, "esito": "escluso"}, "dominio")
+                return
+            trovato = None
+            for d in domini_candidati(r["nome"]):
+                if not self.tempo():
+                    return                            # riga non segnata: si riprende al giro dopo
+                if not esiste(d) and not esiste("www." + d):
+                    with self.lock:
+                        self.st["dg_dns_no"] += 1
+                    continue
+                html, url, es = self.pagina(f"https://{d}/")
+                if es != "ok":
+                    html, url, es = self.pagina(f"http://{d}/")
+                if es == "ok" and sito_del_salone(html, r["nome"], r["comune"]):
+                    trovato = (dominio(url) or d, url)
+                    break
+                with self.lock:
+                    self.st["dg_non_suo"] += 1
+            if trovato and self.arch.aggiungi(trovato[0], {**base, "sito": trovato[1], "esito": None, "tentato": None},
+                                              "dominio"):
+                with self.lock:
+                    self.st["dg_siti_trovati"] += 1
+            self.arch.aggiungi(h, {**base, "esito": "dg_trovato" if trovato else "dg_niente"}, "dominio")
+            with self.lock:
+                self.st["dg_provati"] += 1
+
+        with ThreadPoolExecutor(max(1, int(_env_f("RACC_DG_PARALLELI", 6))), thread_name_prefix="dg") as ex:
+            while dg_max > 0 and self.tempo():
+                righe = self.arch.senza_email(min(60, dg_max))
+                if not righe:
+                    return
+                dg_max -= len(righe)
+                list(ex.map(uno, righe))
+                log.warning("RACCOLTA domini: %s", json.dumps({k: v for k, v in self.st.items() if k.startswith("dg_")}))
+
     def consegna(self) -> None:
         """Righe RACC_EMAIL / RACC_CELL in lead_consegne per i contatti nuovi non ancora consegnati."""
         soglia = int(_env_f("RACC_TEL_COMUNE", 4))
@@ -773,7 +893,8 @@ def _rete_pg():
         return None
 
 
-def lavoro(minuti: float, max_siti: int, pg_max: int = 0, archivio=None, rete=None, rete_pg=None) -> dict:
+def lavoro(minuti: float, max_siti: int, pg_max: int = 0, archivio=None, rete=None, rete_pg=None,
+           dg_max: int = 0) -> dict:
     """Un giro: semina dei siti, lettura (fino a `minuti` e `max_siti`), consegna. Ritorna solo conteggi;
     "da_riprendere": True se restano siti mai letti."""
     arch = archivio or Archivio()
@@ -793,6 +914,11 @@ def lavoro(minuti: float, max_siti: int, pg_max: int = 0, archivio=None, rete=No
                     R.paginegialle(pg_max, rete_pg)
                 except Exception as e:
                     log.warning("RACCOLTA Pagine Gialle interrotta: %s", type(e).__name__)
+        if dg_max > 0:                            # 30/11: siti indovinati dal nome, poi letti con gli altri
+            try:
+                R.domini(dg_max)
+            except Exception as e:
+                log.warning("RACCOLTA domini interrotta: %s", type(e).__name__)
         R.siti()
         R.consegna()
     finally:
@@ -826,13 +952,19 @@ def esegui_voce(v: str) -> bool | None:
     parti = v.split(":")
     etichetta = re.sub(r"[^A-Za-z0-9-]", "", parti[1] if len(parti) > 1 else "")[:20] or "2511"
     m = re.fullmatch(r"pg(\d{1,5})", parti[2] if len(parti) > 2 else "")
+    # 30/11: raccolta_contatti:<etichetta>:dg<N> = fino a N commercianti senza email né sito cercati per dominio
+    mdg = re.fullmatch(r"dg(\d{1,5})", parti[2] if len(parti) > 2 else "")
+    if mdg:
+        m = None
     chiave = f"raccolta_contatti:{etichetta}"
     lav = inizia(chiave, tentativi_max=int(_env_f("RACC_TENTATIVI", 3)))
     if not lav:
         log.warning("RACCOLTA %s già fatta (o in corso in un altro processo)", chiave)
         return None
     try:
-        esito = lavoro(_env_f("RACC_ORE", 2) * 60, int(_env_f("RACC_MAX_SITI", 20000)), pg_max=int(m.group(1)) if m else 0)
+        extra = {"dg_max": int(mdg.group(1))} if mdg else {}
+        esito = lavoro(_env_f("RACC_ORE", 2) * 60, int(_env_f("RACC_MAX_SITI", 20000)), pg_max=int(m.group(1)) if m else 0,
+                       **extra)
     except Exception as e:
         lav.fallito(e)
         log.warning("RACCOLTA non riuscita: %s", type(e).__name__)
