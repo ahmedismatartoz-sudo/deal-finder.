@@ -28,6 +28,8 @@ NO_EMAIL = re.compile(r"pec\.|legalmail|noreply|no-reply|postacert")
 ESCLUSI = re.compile(r"(?i)loconte|officine\s*mulino|cosval|autoeautovarese|\bsr\s*auto\b|gt\s*automobili|privacar|"
                      r"vroom|noleggi|demoli")
 NO_PROV = {"RM"}
+# 30/11 11:43 cliente: "togli tutti quelli di Sesto" e "anche quelli di Cinisello Balsamo"
+NO_COMUNI = {"Sesto San Giovanni", "Cinisello Balsamo"}
 
 
 def etichetta(v: str) -> str:
@@ -87,6 +89,9 @@ def scegli(righe: list[dict], luoghi) -> tuple[list[dict], dict]:
             tolti["comune_sconosciuto"] += 1
             continue
         nome_c, pv_c, km, _ = luogo
+        if nome_c in NO_COMUNI:
+            tolti["sesto_cinisello"] = tolti.get("sesto_cinisello", 0) + 1
+            continue
         if pv_c in NO_PROV:
             tolti["roma"] += 1
             continue
