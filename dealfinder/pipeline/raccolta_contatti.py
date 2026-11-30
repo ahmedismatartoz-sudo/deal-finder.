@@ -951,11 +951,9 @@ def esegui_voce(v: str) -> bool | None:
     from .ciclo import inizia
     parti = v.split(":")
     etichetta = re.sub(r"[^A-Za-z0-9-]", "", parti[1] if len(parti) > 1 else "")[:20] or "2511"
-    m = re.fullmatch(r"pg(\d{1,5})", parti[2] if len(parti) > 2 else "")
-    # 30/11: raccolta_contatti:<etichetta>:dg<N> = fino a N commercianti senza email né sito cercati per dominio
-    mdg = re.fullmatch(r"dg(\d{1,5})", parti[2] if len(parti) > 2 else "")
-    if mdg:
-        m = None
+    # 30/11: dopo l'etichetta, in qualsiasi ordine, pg<N> (Pagine Gialle per nome) e dg<N> (sito indovinato dal nome)
+    m = next((x for x in (re.fullmatch(r"pg(\d{1,5})", p) for p in parti[2:]) if x), None)
+    mdg = next((x for x in (re.fullmatch(r"dg(\d{1,5})", p) for p in parti[2:]) if x), None)
     chiave = f"raccolta_contatti:{etichetta}"
     lav = inizia(chiave, tentativi_max=int(_env_f("RACC_TENTATIVI", 3)))
     if not lav:
