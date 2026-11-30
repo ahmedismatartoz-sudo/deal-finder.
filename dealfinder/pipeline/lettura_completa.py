@@ -248,8 +248,8 @@ def province_subito(zona: set) -> list:
 def zona_subito() -> set:
     """Province di Subito della lettura completa: la zona attiva (zone.tutte()) e, dal 28/11 (Subito 200 km, decisione
     del cliente), tutte le province entro 200 km da Milano (zone.PROVINCE_200KM). Mai Roma."""
-    from ..zone import PROVINCE_200KM, ROMA, tutte
-    return (set(tutte()) | set(PROVINCE_200KM)) - set(ROMA)
+    from ..zone import PROVINCE_200KM, ROMA, ROMA_SITO, tutte
+    return ((set(tutte()) | set(PROVINCE_200KM)) - set(ROMA)) | set(ROMA_SITO)     # 30/11: Roma entro 100 km da CG
 
 
 # 29/11 (mercato per zona, decisione del cliente 28/11 23:41): i COMMERCIANTI di Subito delle province nuove dei 200 km
@@ -679,26 +679,40 @@ def lavoro_zona(spec: str = "", dormi=time.sleep) -> dict:
         L = Lettore(salva, scadenza=time.time() + LAVORO_ORE_MAX * 3600, dormi=tr._dormi, fermato=tr.fermato,
                     fatto=lambda k: False, segna=lambda k: None)
         col = SubitoCollector(proxy=None)
-        reg = REGION_CODES.get(ZONA_MIRATA_REGIONE)
+        # 30/11: la regione di Subito di ogni provincia (tempo_reale.REGIONI: Lazio, Umbria, Abruzzo per Roma);
+        # le province che non ci sono restano sulla regione di prima (Emilia-Romagna, Ferrara)
+        gruppi = regioni_subito(prov)
+        dentro = {p for _, _, pp in gruppi for p in pp}
+        resto = [p for p in prov if p not in dentro]
+        if resto:
+            gruppi.append((ZONA_MIRATA_REGIONE, REGION_CODES.get(ZONA_MIRATA_REGIONE), resto))
+        fermo = False
+        for _, reg, pp in gruppi:
+            if fermo:
+                break
+            try:
+                keys = col._province_keys(reg, set(pp), 100)
+            except Exception as e:
+                keys = {}
+                log.warning("LETTURA_ZONA codici province non letti: %s", type(e).__name__)
+            for sn in pp:
+                key = keys.get(sn)
+                if not key:
+                    esito["chiavi_mancanti"].append(sn)
+                    continue
+                visti: set = set()
+                for ps, pe in fasce_subito():
+                    try:
+                        subito_fetta(L, col, reg, key, sn, ps, pe, visti, False)
+                    except (Tempo, Blocco) as e:
+                        esito["subito_fermo"] = type(e).__name__
+                        fermo = isinstance(e, Blocco)
+                        break
+        from ..zone import ROMA_SITO
+        centri = [("00191", str(int(__import__("dealfinder.zone", fromlist=["x"]).RAGGIO_ROMA_KM)))] \
+            if set(prov) & set(ROMA_SITO) else list(ZONA_MIRATA_AS)
         try:
-            keys = col._province_keys(reg, set(prov), 100)
-        except Exception as e:
-            keys = {}
-            log.warning("LETTURA_ZONA codici province non letti: %s", type(e).__name__)
-        for sn in prov:
-            key = keys.get(sn)
-            if not key:
-                esito["chiavi_mancanti"].append(sn)
-                continue
-            visti: set = set()
-            for ps, pe in fasce_subito():
-                try:
-                    subito_fetta(L, col, reg, key, sn, ps, pe, visti, False)
-                except (Tempo, Blocco) as e:
-                    esito["subito_fermo"] = type(e).__name__
-                    break
-        try:
-            leggi_autoscout(L, client_autoscout(tr), centri=list(ZONA_MIRATA_AS))
+            leggi_autoscout(L, client_autoscout(tr), centri=centri)
         except (Tempo, Blocco) as e:
             esito["autoscout_fermo"] = type(e).__name__
         except Exception as e:

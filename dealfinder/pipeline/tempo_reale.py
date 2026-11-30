@@ -40,6 +40,10 @@ REGIONI = {
     "valle-d-aosta": ["AO"],
     "toscana": ["MS"],
 }
+# 30/11 (cliente: tutte le auto buone entro 100 km da CG Auto Roma Group): Roma e dintorni (zone.ROMA_SUBITO), in fondo
+from ..zone import ROMA_SUBITO as _RS, SITO_ROMA as _SR  # noqa: E402
+if _SR:
+    REGIONI.update({k: list(v) for k, v in _RS.items()})
 _codici_regione: dict[str, int] = {}
 LOCK = {"nuovi": 734101, "verifica": 734102, "telefoni": 734103, "targhe": 734104, "completo": 734105,
         "rinfresca": 734106, "lettura": 734107,       # 25/11: lettura completa della zona (lettura_completa.py)
@@ -819,7 +823,7 @@ def _zona() -> set:
     (sito_regole.PROVINCE_SITO), Torino, Ravenna."""
     try:
         from ..web import sito_regole as SR
-        return set(SR.PROVINCE_SITO) | set(SR.RAVENNA) | set(SR.TORINO)
+        return set(SR.PROVINCE_SITO) | set(SR.RAVENNA) | set(SR.TORINO) | set(SR.ROMA_SITO)
     except Exception:
         return set()
 
@@ -2066,14 +2070,14 @@ def _salva(conn, listings: list, stats: Counter, coda: bool = False) -> list[int
     persistente (tabella tr_coda) NELLA STESSA transazione dell'annuncio: un riavvio non li perde."""
     from ..core.normalize import normalize_fields
     from ..db import upsert_listing_con_scheda as upsert_listing      # 12/11: anche la scheda tecnica (dati_auto)
-    from ..zone import MILANO, PROVINCE_200KM, RAVENNA, ROMA, TORINO
+    from ..zone import MILANO, PROVINCE_200KM, RAVENNA, ROMA, ROMA_SITO, TORINO
     from .collect import doppione_altro_sito
     da_valutare = []
     # 27/11: anche Ravenna e dintorni (FE, RA, BO, FC, RN), già ammessi sul sito: prima gli annunci letti di Ferrara
     # venivano scartati qui e la lettura mirata (lettura_zona:) non salvava niente da Subito.
     # 28/11 (raggio 200 km, decisione del cliente): anche tutte le province entro 200 km da Milano (zone.PROVINCE_200KM:
     # Verona, Savona, Modena, Trento, Vicenza, Aosta, La Spezia, Massa, Imperia, Cuneo...). Mai Roma.
-    zona = (set(MILANO) | set(TORINO) | set(RAVENNA) | set(PROVINCE_200KM)) - set(ROMA)
+    zona = ((set(MILANO) | set(TORINO) | set(RAVENNA) | set(PROVINCE_200KM)) - set(ROMA)) | set(ROMA_SITO)   # 30/11: Roma
     km_max, anno_min = int(os.environ.get("KM_MASSIMO", "180000")), int(os.environ.get("ANNO_MINIMO", "2007"))
     prima = _gia_salvati(conn, listings) if _invariati_veloci() else {}
     invariati: list = []

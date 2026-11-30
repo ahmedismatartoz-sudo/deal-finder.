@@ -707,6 +707,16 @@ def run(mode: str) -> Counter:
                              "max_price": max_price, "max_pages": int(os.environ.get("TORINO_PAGINE", "10")),
                              "cheap_pages": 2}))
 
+        if mode == "opportunita" and os.environ.get("ZONA_ROMA", "1") == "1":
+            # 30/11 (cliente: tutte le auto buone entro 100 km da CG Auto Roma Group): ogni giro anche gli annunci più
+            # recenti di Roma e dintorni (zone.ROMA_SUBITO: Lazio, Terni, L'Aquila)
+            from ..zone import ROMA_SUBITO, SITO_ROMA
+            if SITO_ROMA:
+                for reg, prov in ROMA_SUBITO.items():
+                    sources.append((SubitoCollector(proxy=settings.scraper_proxy),
+                                    {"region": reg, "provinces": [p.lower() for p in prov], "max_price": max_price,
+                                     "max_pages": int(os.environ.get("ROMA_PAGINE", "10")), "cheap_pages": 2}))
+
     with connect() as conn:
         from .ciclo import fb_job
         # 12/11 ricontrollo: mercato_nord registra il GIRO con un nome suo; "collect:mercato_nord" (quello che lo rende
@@ -2001,7 +2011,7 @@ if __name__ == "__main__":
     if mode == "roma":
         from . import manuale, mille, recheck
         from .ciclo import _due
-        from ..zone import ROMA
+        from ..zone import ROMA_ZONA as ROMA
         versione = os.environ.get("ROMA_VERSIONE", "roma-v1")
         if _due("collect:roma", int(os.environ.get("ROMA_ORE", "20"))):
             run("roma")
@@ -2029,7 +2039,7 @@ if __name__ == "__main__":
         # uno dopo l'altro (un solo processo: memoria limitata)
         from . import manuale, mille, recheck
         from .ciclo import _due
-        from ..zone import ROMA, ZONE
+        from ..zone import ROMA_ZONA as ROMA, ZONE
         lavori = [
             (os.environ.get("ROMA_VERSIONE", "roma-v1"),
              dict(province=list(ROMA), quanti=int(os.environ.get("ROMA_QUANTI", "1000")), promettenti=True)),

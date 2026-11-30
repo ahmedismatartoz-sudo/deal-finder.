@@ -441,7 +441,7 @@ def motivo_fuori(r: dict, *, scarti=frozenset(), nomi=None, nomi_comm=None, nome
     if prezzo < PREZZO_VERO_MIN:
         return "senza_prezzo"
     prov, lombarda = provincia_vetrina(r.get("province"), r.get("city"), r.get("region"))
-    if prov in SR.ROMA or _n(r.get("province")) in ("roma", "latina", "frosinone", "viterbo", "rieti"):
+    if prov in SR.ROMA_ZONA or _n(r.get("province")) in ("roma", "latina", "frosinone", "viterbo", "rieti"):
         return "roma"
     if not lombarda:
         return "fuori_lombardia"

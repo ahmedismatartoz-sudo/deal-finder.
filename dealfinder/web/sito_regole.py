@@ -85,7 +85,14 @@ log = logging.getLogger("scovo")
 PROVINCE_100KM = frozenset({"MI", "MB", "VA", "CO", "LC", "BG", "LO", "PV", "CR", "BS", "MN", "SO",
                             "NO", "PC", "AL", "VB"})
 RAVENNA = frozenset({"RA", "FC", "RN", "FE", "BO"})
-ROMA = frozenset({"RM", "LT", "FR", "VT", "RI"})
+# 30/11 17:18 (cliente: "far entrare tutte le auto buone nel raggio di 100 km da CG Auto Roma Group"): ROMA, le province
+# escluse ovunque, è vuoto con SITO_ROMA acceso (zone.py); ROMA_SITO = province entro 100 km da CG, sul sito solo le
+# auto entro 100 km dalla posizione di CG (entro_roma). SITO_ROMA=0: Roma mai, come prima.
+from .. import zone as _Z  # noqa: E402
+
+ROMA = frozenset(_Z.ROMA)
+ROMA_ZONA = frozenset(_Z.ROMA_ZONA)
+ROMA_SITO = frozenset(_Z.ROMA_SITO)
 # 28/11 (raggio 200 km, decisione del cliente 27/11 23:59: "leggete tutto e fate entrare tutto, sempre con posizione
 # attiva"): le auto di TUTTE le province con il capoluogo entro 200 km da Milano entrano sul sito (zone.PROVINCE_200KM,
 # 33 province, elenco e km in zone.py). Passo zona (r_zona), diagnosi per provincia, rinfresco e coda del controllo.
@@ -437,6 +444,18 @@ def r_no_roma(it, g):
     return "roma" if _r(it).get("provincia") in ROMA else None
 
 
+def entro_roma(it) -> bool:
+    """30/11: auto entro zone.RAGGIO_ROMA_KM (100) da CG Auto Roma Group, sulla posizione dell'auto (it["geo"]: annuncio,
+    comune o capoluogo); senza posizione basta la provincia di ROMA_SITO (capoluogo entro 100 km)."""
+    if _r(it).get("provincia") not in ROMA_SITO:
+        return False
+    g = it.get("geo")
+    if g and len(g) == 2 and g[0] is not None and g[1] is not None:
+        from ..geo import km
+        return km((float(g[0]), float(g[1])), _Z.CENTRO_ROMA) <= _Z.RAGGIO_ROMA_KM
+    return True
+
+
 def km_da_milano(provincia: str | None) -> float | None:
     from ..geo import coords, km
     c, m = coords(provincia), coords("MI")
@@ -448,6 +467,8 @@ def r_zona(it, g):
     # 28/11: PROVINCE_SITO (entro 200 km da Milano) al posto di PROVINCE_100KM, decisione del cliente
     if it.get("supercar") or p in PROVINCE_SITO or p in RAVENNA or p in TORINO:
         return None
+    if p in ROMA_SITO:
+        return None if entro_roma(it) else "roma_oltre_100_km"     # 30/11: Roma entro 100 km da CG Auto Roma Group
     if g.fascia_fuori_max > 0 and fascia(it) and p not in ROMA:
         d = km_da_milano(p)
         if d is not None:

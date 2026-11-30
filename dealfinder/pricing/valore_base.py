@@ -150,6 +150,8 @@ def zone() -> dict:
     out = {"milano": frozenset(SR.PROVINCE_100KM), "ravenna": frozenset(SR.RAVENNA)}
     if SR.TORINO:
         out["torino"] = frozenset(SR.TORINO)
+    if SR.ROMA_SITO:
+        out["roma"] = frozenset(SR.ROMA_SITO)     # 30/11: le auto di Roma si confrontano con il mercato di Roma
     return out
 
 

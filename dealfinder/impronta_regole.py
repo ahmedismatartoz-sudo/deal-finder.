@@ -40,6 +40,8 @@ def dati() -> dict:
         "sito_regole": dataclasses.asdict(SR.Regole.da_env()),
         "zona": {"PROVINCE_100KM": sorted(SR.PROVINCE_100KM), "PROVINCE_SITO": sorted(SR.PROVINCE_SITO), "RAVENNA": sorted(SR.RAVENNA), "ROMA": sorted(SR.ROMA),
                  "TORINO": sorted(SR.TORINO),
+                 # 30/11: Roma entro 100 km da CG Auto Roma Group
+                 "ROMA_SITO": sorted(SR.ROMA_SITO), "ROMA_RAGGIO_KM": __import__("dealfinder.zone", fromlist=["x"]).RAGGIO_ROMA_KM,
                  # 29/11 (mercato per zona): zone di mercato delle 12 province lontane e raggio delle vicine
                  "MERCATO_ZONE": {k: sorted(v) for k, v in VB.ZONE_MERCATO.items()},
                  "MERCATO_PROPRIA": dict(sorted(VB.PROPRIA.items())), "MERCATO_RAGGIO_KM": VB.RAGGIO_VICINE_KM},

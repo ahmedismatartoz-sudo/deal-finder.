@@ -648,14 +648,14 @@ def _geo(r: dict):
 
 def area(r: dict) -> str:
     """Zona di lavoro: "ravenna", "torino" (9/11) oppure "milano" (Milano e dintorni)."""
-    from ..zone import MILANO, PROVINCE_200KM, RAVENNA, ROMA
+    from ..zone import MILANO, PROVINCE_200KM, RAVENNA, ROMA_SITO, ROMA_ZONA
     from .sito_regole import TORINO
     pv = (r.get("province") or "").upper()
     if pv in RAVENNA:
         return "ravenna"
     if pv in TORINO:
         return "torino"
-    if pv in ROMA:
+    if pv in ROMA_ZONA or pv in ROMA_SITO:
         return "roma"
     # 28/11: anche le province entro 200 km da Milano (Verona, Savona, Modena...) sono "Milano e dintorni" nel filtro zona
     return "milano" if (not pv or pv in MILANO or pv in ("MN", "SO") or pv in PROVINCE_200KM) else "italia"

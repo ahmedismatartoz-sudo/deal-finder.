@@ -61,7 +61,11 @@ REGION_CODES = {"lombardia": 4, "emilia-romagna": int(__import__("os").environ.g
                 "valle-d-aosta": int(__import__("os").environ.get("SUBITO_CODICE_VDA", "1")),
                 "trentino-alto-adige": int(__import__("os").environ.get("SUBITO_CODICE_TRENTINO", "5")),
                 "veneto": int(__import__("os").environ.get("SUBITO_CODICE_VENETO", "6")),
-                "toscana": int(__import__("os").environ.get("SUBITO_CODICE_TOSCANA", "9"))}
+                "toscana": int(__import__("os").environ.get("SUBITO_CODICE_TOSCANA", "9")),
+                # 30/11 (Roma entro 100 km da CG Auto Roma Group): Terni e L'Aquila, codici dall'ordine delle regioni
+                # (10 Umbria, 11 Marche, 12 Lazio verificato, 13 Abruzzo)
+                "umbria": int(__import__("os").environ.get("SUBITO_CODICE_UMBRIA", "10")),
+                "abruzzo": int(__import__("os").environ.get("SUBITO_CODICE_ABRUZZO", "13"))}
 # 17/11: codici interni delle province (geo.city.key) visti nei log della raccolta profonda (15-16/11), per regione:
 # ripiego quando una provincia non compare nelle prime pagine (_province_keys)
 PROVINCE_KEYS_NOTE = {

@@ -106,7 +106,8 @@ def province() -> list:
 def leggi_modo(spec: str) -> str:
     """rivaluta_200km:<etichetta>:<ore>:zona -> "zona" (leggero, solo le lontane); altrimenti "" (il lavoro del 28/11)."""
     parti = (spec or "").split(":")
-    return "zona" if len(parti) > 3 and parti[3].strip().lower() == "zona" else ""
+    m = parti[3].strip().lower() if len(parti) > 3 else ""
+    return m if m in ("zona", "roma") else ""
 
 
 def province_modo(modo: str) -> list:
@@ -114,6 +115,9 @@ def province_modo(modo: str) -> list:
     if modo == "zona":
         from .valore_base import PROPRIA
         return [p for p in LONTANE if p in PROPRIA]
+    if modo == "roma":          # 30/11: Roma e dintorni entro 100 km da CG Auto Roma Group (zone.ROMA_SITO), leggero
+        from ..zone import ROMA_SITO
+        return list(ROMA_SITO)
     return province()
 
 
@@ -162,7 +166,7 @@ def lavoro(spec: str = "", connetti=None, ves=None, fatto=None, segna=None, fini
     lucchetto = lucchetto if lucchetto is not None else R._UTIL_LOCK
     etichetta, ore = leggi_spec(spec)
     modo = leggi_modo(spec)
-    leggero = modo == "zona"
+    leggero = modo in ("zona", "roma")
     job = f"rivaluta_200km:{etichetta}"
     t0 = adesso()
     esito: dict = {"job": job, "ore": ore, "per_provincia": {}, "fermata": None}
