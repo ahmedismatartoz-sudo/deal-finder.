@@ -75,11 +75,12 @@ SPOSTABILI: dict = {
     "rivaluta_200km:": (False, ()),     # 28/11 (cliente: lontane alla valutazione e al sito): una tantum, SOLO nel sito
     "esporta_raccolta:": (False, BREVO),  # 25/11 (cliente): i cellulari di raccolta_contatti in una lista Brevo; SOLO nel sito
     "conteggio_numeri:": (False, ()),     # 29/11 (cliente): tutti i numeri di commercianti per distanza da Sesto; SOLO nel sito
+    "interessati_email:": (False, ()),    # 30/11 17:40 (cliente): elenco degli interessati con i numeri a info@skovo.app
     "email_zona:": (False, ()),           # 30/11 (cliente): email dei saloni entro 50 km in una lista Brevo nuova; SOLO nel sito
 }
 # 16/11 sera (cliente: "il risultato adesso"): voci eseguite da coda_lavori.esegui ma SEMPRE nel sito, appena dopo
 # il deploy (filo di brevo_liste in web/app.py), mai messe nella coda del cron, qualunque sia LAVORI_NEL_CRON
-SOLO_SITO = ("clienti_tel:", "utenti:", "censimento:", "giro1711:", "perche_fuori:ora", "conta_mercato:", "base_vendute:", "rivaluta_base:", "rivaluta_allargata:", "ribassi_spenti:", "ribassi_accesi:", "non_aperti:", "esporta_raccolta:", "conteggio_numeri:", "email_zona:", "lettura_completa:", "lettura_zona:", "lettura_200km:", "lettura_subito_200km:", "rivaluta_200km:")   # 17/11 21:43 cliente: "lancialo adesso" (perche_fuori:ora = subito nel sito)
+SOLO_SITO = ("clienti_tel:", "utenti:", "censimento:", "giro1711:", "perche_fuori:ora", "conta_mercato:", "base_vendute:", "rivaluta_base:", "rivaluta_allargata:", "ribassi_spenti:", "ribassi_accesi:", "non_aperti:", "esporta_raccolta:", "conteggio_numeri:", "email_zona:", "interessati_email:", "lettura_completa:", "lettura_zona:", "lettura_200km:", "lettura_subito_200km:", "rivaluta_200km:")   # 17/11 21:43 cliente: "lancialo adesso" (perche_fuori:ora = subito nel sito)
 RIPIEGO_ORE = 6                 # voci brevi non prese da nessun cron entro tante ore: le fa il sito
 RIPIEGO_ORE_LUNGHI = 30         # voci lunghe: il passo notturno passa una volta al giorno
 CRON_PARALLELI_MAX = 2          # 29/11: voci lunghe insieme nel cron (512 MB), ognuna nel suo processo
@@ -511,6 +512,11 @@ def esegui(v: str) -> bool | None:
             from ..marketing import conteggio_numeri as CN
             CN.lavoro(v)
         return _lungo(f"conteggio_numeri:{v.split(':', 1)[1][:50]}", "CONTEGGIO_NUMERI", _conteggio_numeri)
+    if v.startswith("interessati_email:"):    # 30/11 17:40 (cliente: "trovami questi numeri"): per email a info@
+        def _interessati():
+            from ..marketing import interessati_email as IE
+            IE.lavoro(v)
+        return _lungo(f"interessati_email:{v.split(':', 1)[1][:40]}", "INTERESSATI_EMAIL", _interessati)
     if v.startswith("email_zona:"):        # 30/11 (cliente: "niente Roma, metti le email dentro Brevo"): le email dei
         # saloni entro 50 km da Sesto (copie R60 in Brevo) in una lista nuova "Skovo email entro 50 km <et>"; non invia
         def _email_zona():
