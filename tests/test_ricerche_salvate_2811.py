@@ -376,7 +376,7 @@ def test_revoca_dal_link_pausa_tutte_poi_riattiva():
 
 def test_frontend_pulsante_pagina_e_pannello_email():
     js = _js()
-    assert "Salva questa ricerca e avvisami via email" in js and 'S.route === "ricerche" ? viewRicerche()' in js
+    assert "Avvisami quando esce l'auto che cerco" in js and 'S.route === "ricerche" ? viewRicerche()' in js
     assert "A quale email ti mandiamo gli avvisi?" in js
     assert "Voglio ricevere le email con le auto nuove per le mie ricerche" in js
     assert 'aria-checked="${m.consenso}"' in js and "consenso: false" in js          # casella mai prespuntata

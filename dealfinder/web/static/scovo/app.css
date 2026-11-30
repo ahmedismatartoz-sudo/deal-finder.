@@ -1962,3 +1962,10 @@ main.list:has(> .card.k5)>.sec-h{margin-bottom:-14px}
 .rs-act .btn{min-height:40px;padding:0 12px;font-size:14px}
 .rs-act .danger{color:#d70015;font-weight:700;margin-left:auto}
 @media (min-width:900px){.rs-list{max-width:760px;margin:0 auto}}
+
+/* 30/11 (cliente): "Avvisami quando esce l'auto che cerco" ben visibile, non più un tratteggio grigio */
+.rs-save{border:0;background:var(--tip);color:var(--tip-ink);justify-content:flex-start;text-align:left;padding:10px 14px;min-height:56px}
+.rs-save svg{width:22px;height:22px}
+.rs-save>span{display:flex;flex-direction:column;gap:2px;min-width:0}
+.rs-save b{font:700 15.5px var(--body)}
+.rs-save small{font:500 13px var(--body);opacity:.85}

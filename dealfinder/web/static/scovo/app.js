@@ -520,7 +520,7 @@ function viewList(){
       <label class="qsel ${S.raggio ? "on" : ""}"><span class="sr">Distanza</span><select id="q-raggio">${opts(DIST_STEPS.map(v => [v, "Entro " + v + " km"]), S.raggio || "", "Tutte le distanze")}</select></label>
     </div></div>
     ${ac.length ? `<div class="chips fchips" role="group" aria-label="Filtri attivi">${ac.map(([k,l]) => `<button class="chip on" data-act="unf" data-v="${k}" aria-label="Togli filtro ${esc(l)}">${esc(l)}<span aria-hidden="true">×</span></button>`).join("")}<button class="chip clear" data-act="reset">Azzera tutto</button></div>` : ""}
-    ${!scV && S.token ? rsBarra() : ""}`;
+    ${!scV ? rsBarra() : ""}`;
   const nome1 = S.user && S.user.name ? esc(String(S.user.name).trim().split(/\s+/)[0]) : "";
   const mini = `<div class="minibar" id="minibar"><span class="mb-t">${trV ? "Da trattare" : scV ? "Supercar" : incV ? "Incidentate" : ecoV ? "Sotto 3.000" : "Affari"}<small>${list.length} auto</small></span><button class="mb-b" data-act="filters" aria-label="Filtri${nf ? ", " + nf + " attivi" : ""}">${ICON.sliders}${nf ? `<span class="count-pill">${nf}</span>` : ""}</button></div>`;
   return header(trV ? "Da trattare" : scV ? "Supercar Europa" : incV ? "Incidentate" : ecoV ? "Sotto 3.000" : nome1 ? "Ciao, " + nome1 : "Le auto di oggi", trV ? `${list.length} auto sotto 10.000 € e 100.000 km · con uno sconto piccolo diventano un affare` : scV ? `${list.length} supercar di privati in tutta Europa · prima i prezzi migliori sul mercato` : incV ? `${list.length} auto incidentate da riparare · ${S.policy ? "rivendita prudente" : "rivendita −" + S.sconto + "%"}` : ecoV ? `${list.length} auto con il numero, sotto i 3.000 €` : riassunto(list), right, trV || scV || incV || ecoV ? "Scovo" : oggi()) + `${mini}
@@ -1032,7 +1032,7 @@ function sheetFilters(){
         : `<section class="fgrp"><h3>Rivendita sotto il mercato</h3>${seg([[0,"Pieno"],[5,"−5%"],[10,"−10%"]], S.sconto, "sconto", 3)}
         <span class="hint">I guadagni si ricalcolano subito.</span></section>`}
     </div>
-    ${S.token && sezioneDi(S.route) !== "supercar" ? `<div class="rs-in-filtri">${rsBarra()}</div>` : ""}
+    ${sezioneDi(S.route) !== "supercar" ? `<div class="rs-in-filtri">${rsBarra()}</div>` : ""}
     <div class="sheet-foot fpanel-foot"><button class="btn" data-act="reset">Azzera</button><button class="btn btn-dark" data-act="close" id="show">${n ? `Mostra ${n} auto` : "Nessuna auto: cambia i filtri"}</button></div>
   </div></div>`;
 }
@@ -1296,7 +1296,7 @@ async function rsCarica(){
 function rsBarra(){
   if (RS.edit) return `<div class="rs-bar rs-edit"><span>${BELL}<span>Stai cambiando i filtri di <b>«${esc(RS.edit.nome)}»</b></span></span>
     <span class="rs-bar-b"><button class="btn btn-dark" data-act="rs-apri">Aggiorna la ricerca</button><button class="link" data-act="rs-edit-x">Annulla</button></span></div>`;
-  return `<button class="rs-save" data-act="rs-apri">${BELL}<span>Salva questa ricerca e avvisami via email</span></button>`;
+  return `<button class="rs-save" data-act="rs-apri">${BELL}<span><b>Avvisami quando esce l'auto che cerco</b><small>Salva questi filtri: ti mandiamo un'email appena entra un'auto così</small></span></button>`;
 }
 async function rsApri(){
   if (!S.token) { toast("Entra per salvare le ricerche"); go("entra"); return; }
@@ -1474,7 +1474,7 @@ function viewProfilo(){
     <div class="plist"><div><span>Rivendita</span><span class="v">${S.sconto}% sotto mercato</span></div><div><span>Tagliando e pulizia</span><span class="v">max ${eur(S.costs)}</span></div><div><span>Riparazioni</span><span class="v">solo pezzi</span></div></div>
     <span class="hint" style="padding:0 4px">Lo sconto di rivendita si cambia dai Filtri. Ogni auto sparisce dopo che 7 commercianti l'hanno contattata.</span>
     <div class="sec-title">Scovo</div>
-    <div class="plist"><a href="/gestionale">${ri("build", "Gestionale: il tuo stock")}${ICON.next}</a>${installRiga(ri)}${u.role === "admin" ? `<a href="/gestione">${ri("gear", "Gestione (amministratore)")}${ICON.next}</a>` : ""}<a href="/chi-siamo">${ri("info", "Chi siamo")}${ICON.next}</a><a href="/privacy">${ri("shield", "Privacy")}${ICON.next}</a><a href="/condizioni">${ri("doc", "Condizioni d'uso")}${ICON.next}</a></div>
+    <div class="plist"><a href="/gestionale">${ri("build", "Il tuo stock (gestionale)")}${ICON.next}</a>${installRiga(ri)}${u.role === "admin" ? `<a href="/gestione">${ri("gear", "Gestione (amministratore)")}${ICON.next}</a>` : ""}<a href="/chi-siamo">${ri("info", "Chi siamo")}${ICON.next}</a><a href="/privacy">${ri("shield", "Privacy")}${ICON.next}</a><a href="/condizioni">${ri("doc", "Condizioni d'uso")}${ICON.next}</a></div>
     <div class="plist plist-solo"><button data-act="logout"><span class="danger">${ICON.out}Esci</span></button></div>
   </main>`;
 }
@@ -2165,7 +2165,9 @@ function tabBar(){
   const ic = p => `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;
   const voce = ([id,l,p]) => `<button data-act="tab" data-v="${id}" aria-current="${cur === id ? "page" : "false"}">${ic(p)}<span>${l}</span></button>`;
   const altro = altre.length ? `<button data-act="altro" aria-haspopup="dialog" aria-current="${ALTRE.includes(cur) ? "page" : "false"}">${ic('<circle cx="12" cy="12" r="9"/><path d="M8 12h.01M12 12h.01M16 12h.01"/>')}<span>Altro</span></button>` : "";
-  return `<nav class="tabs" aria-label="Sezioni"><span class="tab-ind" aria-hidden="true"></span>${ok.filter(([id]) => !ALTRE.includes(id) && id !== "profilo").map(voce).join("")}${altro}${ok.filter(([id]) => id === "profilo").map(voce).join("")}</nav>`;
+  /* 30/11 (cliente): lo stock (gestionale) sempre in vista nella barra, non più solo dentro Profilo */
+  const stock = `<button data-act="tab" data-v="stock" aria-current="false">${ic('<path d="M3 21V9l9-6 9 6v12"/><path d="M7 21v-7h10v7"/><path d="M7 17h10"/>')}<span>Stock</span></button>`;
+  return `<nav class="tabs" aria-label="Sezioni"><span class="tab-ind" aria-hidden="true"></span>${ok.filter(([id]) => !ALTRE.includes(id) && id !== "profilo").map(voce).join("")}${altro}${stock}${ok.filter(([id]) => id === "profilo").map(voce).join("")}</nav>`;
 }
 function sheetAltro(){
   const cur = S.route === "auto" ? (S.fromInc || "affari") : S.route;
@@ -2588,7 +2590,7 @@ $app.addEventListener("click", e => {
   const act = t.dataset.act, v = t.dataset.v;
   if (act === "close-bg" && e.target !== t) return;
   switch (act) {
-    case "tab": if (v === "incentivi") { location.href = "/incentivi/"; return; } if (v === S.route) { window.scrollTo({top: 0, behavior: "smooth"}); return; } go(v); return;
+    case "tab": if (v === "incentivi") { location.href = "/incentivi/"; return; } if (v === "stock") { location.href = "/gestionale"; return; } if (v === S.route) { window.scrollTo({top: 0, behavior: "smooth"}); return; } go(v); return;
     case "open": S.full = null; if (VC.on) vcEnd(); S.fromList = true; S.fromInc = S.route === "affari" ? null : S.route; go("auto/" + v); return;
     case "back": S.full = null; if (S.fromList && S.route === "auto") { S.fromList = false; history.back(); } else go(S.fromInc || "affari", true); return;
     case "reload": loadCars(true); return;

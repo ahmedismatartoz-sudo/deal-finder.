@@ -271,3 +271,17 @@
 .hm-seo{font-size:13px;line-height:1.7;padding-top:6px;padding-bottom:18px;opacity:.85}
 .hm-seo p{margin:4px 0}
 .hm-seo a{color:inherit}
+
+/* 30/11 (cliente): avvisi via email e tutto quello che fa lo stock, ben visibili nella pagina iniziale */
+.hm-alert{display:grid;grid-template-columns:auto 1fr;gap:28px;align-items:start}
+.hm-alert-ic{width:72px;height:72px;border-radius:20px;background:var(--mist);color:var(--plate-2);display:grid;place-items:center}
+@media (max-width:700px){.hm-alert{grid-template-columns:1fr;gap:16px}.hm-alert-ic{width:56px;height:56px;border-radius:16px}}
+.hm-feat{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:16px;margin-top:36px}
+.hm-feat article{background:var(--paper);border:1px solid var(--line);border-radius:16px;padding:20px}
+.hm-feat h3{font-size:18px;font-weight:650;margin:0 0 6px}
+.hm-feat p{margin:0;color:var(--ink-2);font-size:15.5px;line-height:1.5}
+.hm-feat p+p{margin-top:8px}
+.hm-feat p b{color:var(--ink)}
+.hm-feat .hm-feat-foto{grid-column:span 2;border-color:var(--plate-2)}
+@media (max-width:620px){.hm-feat .hm-feat-foto{grid-column:auto}}
+.hm-feat-cta{margin-top:28px}

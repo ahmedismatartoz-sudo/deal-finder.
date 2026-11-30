@@ -152,12 +152,39 @@ function vistaStock() {
     ? `<div class="gs-empty"><h2>Il tuo stock è vuoto</h2><p>Aggiungi la prima auto a mano, oppure importa quelle che hai già su AutoScout24 o Subito: leggiamo la pagina pubblica del tuo salone e prepariamo le schede da controllare.</p>
        <button class="gs-btn main" data-act="nuova">Aggiungi un'auto</button> <button class="gs-btn" data-act="tab" data-v="importa">Importa lo stock</button></div>`
     : `<div class="gs-empty"><p>Nessuna auto in questo elenco.</p></div>`;
-  return `<div class="gs-sum">${box("attive", c.in_vendita + c.bozze, "nel piazzale")}${box("bozze", c.bozze, "da controllare")}
+  return `${strisciaCosaFa()}<div class="gs-sum">${box("attive", c.in_vendita + c.bozze, "nel piazzale")}${box("bozze", c.bozze, "da controllare")}
       ${box("ferme", c.ferme, "ferme da 30 giorni o più", c.ferme ? "warn" : "")}${box("vendute", c.vendute, "vendute")}</div>
     <div class="gs-bar"><span class="gs-note" style="margin:0">Il prezzo di mercato viene dalle auto simili dei commercianti e da quelle vendute nella tua zona. Con pochi confronti non diamo nessun numero.</span>
       <span style="display:flex;gap:8px;flex-wrap:wrap"><button class="gs-btn" data-act="prezzi" ${G.prezzi ? "disabled" : ""}>${G.prezzi ? "Calcolo i prezzi…" : "Ricalcola i prezzi"}</button>
       <button class="gs-btn main" data-act="nuova">Aggiungi un'auto</button></span></div>
     ${lista.length ? `<ul class="gs-list">${lista.map(riga).join("")}</ul>` : vuoto}`;
+}
+/* 30/11 (cliente): "far vedere tutto quello che fa lo stock" - pagina "Cosa fa" e striscia in cima allo stock */
+const COSA_FA = [
+  ["Aggiungi un'auto dalle foto", "Carichi le foto dal telefono: l'AI legge la targa, trova la versione esatta e compila la scheda da sola. I km li scrivi tu.", "nuova"],
+  ["Foto da showroom con l'AI", "<b>Cosa cambia:</b> lo sfondo (il tuo showroom, bianco, grigio o antracite), la luce e la nitidezza, fino al 4K; la targa viene coperta, anche con il logo del salone. <b>Cosa NON cambia:</b> l'auto. Graffi, ammaccature e difetti restano come sono. Solo foto esterne. Vedi prima e dopo e scegli tu: l'originale resta sempre.", "nuova"],
+  ["Prezzo giusto per la tua zona", "Per ogni auto: prezzo alto, in linea o basso rispetto alle auto simili dei commercianti e a quelle vendute vicino a te. Con pochi confronti non diamo numeri.", "stock"],
+  ["Annuncio scritto per te", "Titolo e descrizione pronti in italiano, tedesco e inglese. Li cambi come vuoi.", "stock"],
+  ["Pubblica su 7 canali", "Subito, AutoScout24, Facebook Marketplace, Automobile.it, Autosupermarket, mobile.de e Google. L'estensione per Chrome compila i moduli dei portali al posto tuo.", "canali"],
+  ["Venduta? Togli ovunque", "Segni l'auto come venduta e ti aiutiamo a toglierla da tutti i portali.", "canali"],
+  ["Auto ferme", "Giorni nel piazzale per ogni auto, avviso a 30 e 60 giorni, «Proponi alla rete» agli altri commercianti.", "stock"],
+  ["Pubblicità su Google e Facebook", "Feed per gli annunci di veicoli di Google e catalogo per Meta, aggiornati da soli.", "pubblicita"],
+  ["Il sito del tuo salone", "Una pagina con le tue auto, il simulatore della rata e la prenotazione della visita o della prova.", "salone"],
+  ["Contratto, firma e fattura", "Dall'auto venduta: contratto in PDF, firma elettronica, fattura elettronica (anche in regime del margine), promemoria del passaggio di proprietà.", "stock"],
+  ["Importa lo stock che hai già", "Incolli il link del tuo salone su AutoScout24 o Subito: le schede arrivano pronte da controllare. Non ci servono le tue password.", "importa"],
+  ["Dagli affari allo stock", "Hai comprato un'auto trovata su Skovo? «L'ho comprata» e entra qui già compilata, con prezzo consigliato e guadagno stimato.", null],
+  ["File dello stock", "CSV ed XML dello stock, per Excel o per caricare le auto a mano dove vuoi.", "pubblica"],
+];
+function vistaCosaFa() {
+  const vai = k => !k ? "" : k === "nuova" ? `<button class="gs-btn small main" data-act="nuova">Prova adesso</button>`
+    : `<button class="gs-btn small" data-act="tab" data-v="${k}">Apri</button>`;
+  return `<section class="gs-panel"><h2>Tutto quello che fa il tuo stock</h2>
+    <p>Il gestionale è incluso con Skovo. Ecco ogni cosa che fa per te, dall'auto appena comprata all'auto venduta.</p>
+    <ul class="gs-cosafa">${COSA_FA.map(([t, d, k]) => `<li><div><h3>${esc(t)}</h3><p>${d}</p></div>${vai(k)}</li>`).join("")}</ul></section>`;
+}
+function strisciaCosaFa() {
+  return `<div class="gs-cf-strip"><span><b>Foto da showroom con l'AI</b> (l'auto non si tocca: cambiano solo sfondo, luce e nitidezza) · prezzo giusto · 7 portali · contratto e fattura</span>
+    <button class="gs-btn small" data-act="tab" data-v="cosafa">Vedi tutto quello che fa</button></div>`;
 }
 function vistaPubblica() {
   const d = G.dati, s = d.salone;
@@ -219,10 +246,10 @@ function render() {
     return;
   }
   if (!G.dati) { $gs.innerHTML = `<p class="gs-wait">${G.err ? esc(G.err) : "Carico il tuo stock…"}</p>`; return; }
-  const tabs = [["stock", "Stock"], ["canali", "Canali"], ["pubblica", "Esporta e pubblica"], ["salone", "Salone"], ["importa", "Importa"]];
+  const tabs = [["stock", "Stock"], ["cosafa", "Cosa fa"], ["canali", "Canali"], ["pubblica", "Esporta e pubblica"], ["salone", "Salone"], ["importa", "Importa"]];
   tabs.splice(3, 0, ...(window.GSA ? GSA.tabs : []), ...(window.GSR ? GSR.tabs : []));          /* aggancio annunci/rata */
   const extra = (window.GSA && GSA.vista(G.tab)) || (window.GSR && GSR.vista(G.tab));            /* aggancio annunci/rata */
-  const corpo = extra ? extra : G.tab === "canali" && window.GSC ? GSC.vista() : G.tab === "pubblica" ? vistaPubblica() : G.tab === "salone" ? vistaSalone() : G.tab === "importa" ? vistaImporta() : vistaStock();
+  const corpo = extra ? extra : G.tab === "canali" && window.GSC ? GSC.vista() : G.tab === "pubblica" ? vistaPubblica() : G.tab === "salone" ? vistaSalone() : G.tab === "importa" ? vistaImporta() : G.tab === "cosafa" ? vistaCosaFa() : vistaStock();
   $gs.innerHTML = `<header class="gs-top"><div><h1>${esc((G.dati.salone && G.dati.salone.nome) || "Il tuo stock")}</h1><p>Gestionale Skovo</p></div>
       <nav><a href="/">Torna agli affari</a></nav></header>
     <div class="gs-tabs" role="tablist">${tabs.map(([k, t]) => `<button role="tab" data-act="tab" data-v="${k}" aria-selected="${G.tab === k}">${t}</button>`).join("")}</div>

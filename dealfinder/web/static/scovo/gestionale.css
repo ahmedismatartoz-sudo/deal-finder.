@@ -97,3 +97,14 @@
   .gs-form{grid-template-columns:1fr}
 }
 @media (prefers-reduced-motion:no-preference){.gs-btn,.gs-tabs button{transition:opacity var(--t-fast) var(--ease)}.gs-btn:active{opacity:.7}}
+
+/* 30/11 (cliente): tutto quello che fa lo stock, in vista */
+.gs-cf-strip{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px;margin:0 0 14px;padding:12px 14px;
+  border-radius:12px;background:var(--tip);color:var(--tip-ink);font-size:14px;line-height:1.4}
+.gs-cosafa{list-style:none;margin:14px 0 0;padding:0;display:grid;gap:10px}
+.gs-cosafa li{display:flex;gap:12px;align-items:flex-start;justify-content:space-between;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--card)}
+.gs-cosafa h3{margin:0 0 4px;font-size:16px}
+.gs-cosafa p{margin:0;color:var(--muted);font-size:14px;line-height:1.45}
+.gs-cosafa p b{color:var(--ink)}
+.gs-cosafa .gs-btn{flex:none}
+@media (max-width:600px){.gs-cosafa li{flex-direction:column;gap:8px}}
