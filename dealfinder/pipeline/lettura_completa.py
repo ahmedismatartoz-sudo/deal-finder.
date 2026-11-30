@@ -653,6 +653,9 @@ ZONA_MIRATA_REGIONE = "emilia-romagna"
 ZONA_MIRATA_AS = (("44121", "35"), ("48121", "60"))   # Ferrara 35 km, Ravenna 60 km (Romagna e basso ferrarese)
 
 
+LAVORO_ZONA_ATTESA_MIN = 20
+
+
 def lavoro_zona(spec: str = "", dormi=time.sleep) -> dict:
     """BREVO_IMPORT_LISTE=lettura_zona:<etichetta>[:FE,RA,...]: una lettura completa e mirata, una volta per etichetta.
     Stesso lucchetto della lettura completa (mai due letture insieme); salva come il tempo reale."""
@@ -739,6 +742,11 @@ def lavoro_zona(spec: str = "", dormi=time.sleep) -> dict:
 
     t0 = time.time()
     st = tr.con_lucchetto("lettura", corpo)
+    # 30/11 sera: durante un aggiornamento del sito la copia vecchia tiene il lucchetto per qualche minuto e la
+    # lettura risultava "fatta" senza aver letto niente: si aspetta fino a LAVORO_ZONA_ATTESA_MIN minuti
+    while st is None and time.time() - t0 < LAVORO_ZONA_ATTESA_MIN * 60:
+        dormi(60)
+        st = tr.con_lucchetto("lettura", corpo)
     if st is None:
         esito["saltato"] = "lucchetto occupato: riprovare con un'altra etichetta"
     esito["minuti"] = round((time.time() - t0) / 60)

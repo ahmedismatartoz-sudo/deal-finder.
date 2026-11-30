@@ -18,8 +18,24 @@ def test_utilitarie_anche_ravenna():
 def test_lavoro_zona_lucchetto_occupato(monkeypatch):
     from dealfinder.pipeline import lettura_completa as LC, tempo_reale as tr
     monkeypatch.setattr(tr, "con_lucchetto", lambda nome, fn, *a: None)
-    es = LC.lavoro_zona("lettura_zona:prova:FE")
+    orologio = [0.0]
+    monkeypatch.setattr(LC.time, "time", lambda: orologio[0])
+    attese = []
+
+    def dormi(s):
+        attese.append(s)
+        orologio[0] += s
+    es = LC.lavoro_zona("lettura_zona:prova:FE", dormi=dormi)
     assert es["province"] == ["FE"] and "saltato" in es
+    assert len(attese) == LC.LAVORO_ZONA_ATTESA_MIN          # 30/11: aspetta il lucchetto prima di rinunciare
+
+
+def test_lavoro_zona_lucchetto_poi_libero(monkeypatch):
+    from dealfinder.pipeline import lettura_completa as LC, tempo_reale as tr
+    giri = []
+    monkeypatch.setattr(tr, "con_lucchetto", lambda nome, fn, *a: giri.append(1) or (None if len(giri) < 3 else {}))
+    es = LC.lavoro_zona("lettura_zona:prova:FE", dormi=lambda s: None)
+    assert "saltato" not in es and len(giri) == 3
 
 
 def test_salva_tiene_ravenna_e_dintorni():
