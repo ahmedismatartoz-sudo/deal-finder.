@@ -65,6 +65,10 @@ TIPO_CELL = "RACC_CELL"
 UA = "ScovoContatti/1.0 (+https://scovo.it; contatti aziendali pubblici di autosaloni)"
 # province con almeno un comune entro 50 km da Milano: primo filtro nel database; quello vero è per comune (nel_raggio)
 PROVINCE = ("MI", "MB", "BG", "BS", "CO", "CR", "LC", "LO", "PV", "VA", "NO", "PC", "AL", "VC")
+# 30/11: con RACCOLTA_RAGGIO_KM oltre 50 anche le province col capoluogo nel raggio (raccolta60.province_raggio)
+from .raccolta60 import RAGGIO_KM as _RK, province_raggio as _pr  # noqa: E402
+if _RK > 50:
+    PROVINCE = tuple(dict.fromkeys(PROVINCE + tuple(sorted(_pr()))))
 TIPI_SITO = ("RNUM", "RNUM_GREZZE", "R60", "R60T")
 PAGINE_FISSE = ("contatti", "chi-siamo")
 LINK_UTILI = re.compile(r"contatt|contact|chi[-_ ]?siamo|about|azienda|dove[-_ ]?siamo", re.I)

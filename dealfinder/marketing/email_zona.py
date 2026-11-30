@@ -20,8 +20,8 @@ import time
 
 lg = logging.getLogger("scovo")
 API = "https://api.brevo.com/v3"
-RAGGIO_KM = 50
-LISTA = "Skovo email entro 50 km {}"
+RAGGIO_KM = int(__import__("os").environ.get("RACCOLTA_RAGGIO_KM") or 50)    # 30/11: come raccolta60
+LISTA = "Skovo email entro " + str(RAGGIO_KM) + " km {}"
 ATTRIBUTI = {"NOME": "text", "COMUNE": "text", "PROV": "text", "KM_SESTO": "float"}
 EMAIL = re.compile(r"^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,10}$")
 NO_EMAIL = re.compile(r"pec\.|legalmail|noreply|no-reply|postacert")

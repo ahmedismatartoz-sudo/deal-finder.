@@ -57,6 +57,19 @@ def testo(html: str) -> str:
 # raccolta_numeri, lead_email, raccolta_contatti). Sta nel codice, non in una variabile. Vale solo per queste raccolte:
 # le zone del sito e le regole sulle auto leggono data/comuni_60km.json per conto loro e non cambiano.
 RAGGIO_KM = 50
+# 30/11 20:29 (cliente: "serve di più, trova un modo per trovare queste email", senza spendere): RACCOLTA_RAGGIO_KM
+# allarga il raggio delle raccolte di contatti (default 50 come prima). Oltre i 60 km l'elenco dei comuni
+# (data/comuni_60km.json) non basta: si accetta la provincia col capoluogo entro il raggio (province_raggio), mai Roma.
+RAGGIO_KM = int(os.environ.get("RACCOLTA_RAGGIO_KM") or RAGGIO_KM)
+
+
+def province_raggio(raggio: float | None = None) -> dict:
+    """{provincia: km del capoluogo da Milano} per le province col capoluogo entro `raggio` km (mai Roma e dintorni)."""
+    from ..geo import PROVINCE, km
+    from ..zone import ROMA_ZONA
+    r = float(RAGGIO_KM if raggio is None else raggio)
+    c = (45.466647, 9.1906475)
+    return {p: round(km(c, x), 1) for p, x in PROVINCE.items() if km(c, x) <= r and p not in ROMA_ZONA}
 
 
 def comuni_zona(raggio: float | None = None) -> dict:
@@ -94,7 +107,13 @@ def nel_raggio(comune, prov=None, zona: dict | None = None) -> tuple | None:
     if z:
         return z
     pv = str(prov or "").strip().upper()[:2]
-    return (c or None, pv, None) if pv in ("MI", "MB") else None
+    if pv in ("MI", "MB"):
+        return (c or None, pv, None)
+    if RAGGIO_KM > 60:                       # 30/11: oltre l'elenco dei comuni, la provincia col capoluogo nel raggio
+        pr = province_raggio()
+        if pv in pr:
+            return (c or None, pv, pr[pv])
+    return None
 
 
 def dati_pagina(html: str) -> dict:
