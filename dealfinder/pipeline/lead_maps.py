@@ -169,6 +169,57 @@ def _outscraper(chiave: str, ricerca: str, quanti: int) -> list[dict]:
     return out
 
 
+BD_MAPS = "gd_m8ebnr0q2qlklc02fz"   # Bright Data: Google Maps, scoperta per parola/luogo
+
+
+def _brightdata(chiave: str, ricerca: str, quanti: int) -> list[dict]:
+    """1/12 sera (cliente: "usa Bright Data, abbiamo già i crediti"): stessa ricerca su Google Maps via il Web Scraper API
+    di Bright Data (BRIGHTDATA_API_KEY su Render). Si paga a posto letto. Restituisce i posti con i nomi di campo di Apify."""
+    h = {"Authorization": f"Bearer {chiave}"}
+    r = httpx.post("https://api.brightdata.com/datasets/v3/scrape",
+                   params={"dataset_id": BD_MAPS, "type": "discover_new", "discover_by": "location",
+                           "include_errors": "false", "format": "json"},
+                   headers=h, json={"input": [{"country": "IT", "keyword": ricerca}], "limit_per_input": quanti},
+                   timeout=330)
+    if r.status_code in (401, 402, 403):
+        raise Fermo(f"Bright Data rifiuta ({r.status_code}): {r.text[:200]}")
+    if r.status_code == 202:   # lavoro lungo: si aspetta la fotografia dei risultati
+        sid = (r.json() or {}).get("snapshot_id")
+        if not sid:
+            return []
+        for _ in range(60):
+            time.sleep(10)
+            r = httpx.get(f"https://api.brightdata.com/datasets/v3/snapshot/{sid}", params={"format": "json"},
+                          headers=h, timeout=120)
+            if r.status_code == 200:
+                break
+            if r.status_code in (401, 402, 403):
+                raise Fermo(f"Bright Data rifiuta ({r.status_code}): {r.text[:200]}")
+        else:
+            return []
+    r.raise_for_status()
+    try:
+        dati = r.json()
+    except Exception:
+        dati = [json.loads(x) for x in r.text.splitlines() if x.strip().startswith("{")]
+    posti = dati if isinstance(dati, list) else (dati.get("data") or [])
+    if posti and isinstance(posti[0], dict) and not _CHIAVI_VISTE.get("bd"):
+        _CHIAVI_VISTE["bd"] = True
+        log.warning("LEADMAPS Bright Data campi: %s", sorted(posti[0].keys()))
+    out = []
+    for p in posti:
+        if not isinstance(p, dict) or p.get("error"):
+            continue
+        cats = p.get("all_categories") or []
+        out.append({"placeId": p.get("place_id"), "title": p.get("name"), "address": p.get("address"),
+                    "city": None, "postalCode": None, "state": None, "phone": p.get("phone_number"),
+                    "website": p.get("open_website") or p.get("website"), "categoryName": p.get("category"),
+                    "categories": cats if isinstance(cats, list) else [str(cats)],
+                    "totalScore": p.get("rating"), "reviewsCount": p.get("reviews_count"),
+                    "permanentlyClosed": bool(p.get("permanently_closed"))})
+    return out
+
+
 def completa_siti(limite: int = 300) -> dict:
     """1/11: posti di Milano e provincia salvati senza sito: si richiede a Outscraper la scheda (per place_id, 1 risultato)
     e si salvano sito e telefono. Costa 1 risultato per posto."""
@@ -202,13 +253,17 @@ def completa_siti(limite: int = 300) -> dict:
 
 def giro() -> dict:
     osk = os.environ.get("OUTSCRAPER_KEY")
-    if os.environ.get("MAPS_FORNITORE", "").strip().lower() == "apify":
-        osk = None   # 1/12: Outscraper senza credito (402): si usa l'account Apify esistente
+    forn = os.environ.get("MAPS_FORNITORE", "").strip().lower()
+    if forn in ("apify", "brightdata"):
+        osk = None   # 1/12: Outscraper senza credito (402)
+    bdk = (os.environ.get("BRIGHTDATA_API_KEY") or "").strip() if forn == "brightdata" else ""
+    if bdk:
+        tok = None
     tok = (os.environ.get("APIFY_TOKENS") or os.environ.get("APIFY_TOKEN"))
-    if not (osk or tok):
+    if not (osk or tok or bdk):
         log.warning("LEADMAPS senza OUTSCRAPER_KEY né APIFY_TOKEN: niente da fare")
         return {"fatto": False, "motivo": "chiave mancante"}
-    log.warning("LEADMAPS uso %s", "Outscraper" if osk else "Apify")
+    log.warning("LEADMAPS uso %s", "Bright Data" if bdk else ("Outscraper" if osk else "Apify"))
     from ..db import connect
     massimo = int(os.environ.get("MAPS_MAX_POSTI", "1000"))
     letti = nuovi = ricerche = 0
@@ -225,7 +280,9 @@ def giro() -> dict:
         corpo = {"searchStringsArray": [ricerca], "locationQuery": "Lombardia, Italia", "language": "it",
                  "maxCrawledPlacesPerSearch": quanti, "skipClosedPlaces": True, "scrapePlaceDetailPage": False}
         try:
-            if osk:
+            if bdk:
+                posti = _brightdata(bdk, ricerca, min(quanti, int(os.environ.get("MAPS_PER_RICERCA", "20"))))
+            elif osk:
                 posti = _outscraper(osk, ricerca, quanti)
             else:
                 # 1/11: token nell'intestazione, non nell'indirizzo (così non finisce nei log in caso di errore)
