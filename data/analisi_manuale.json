@@ -191423,5 +191423,1021 @@
   "id": 437848,
   "esito": "scartata",
   "motivo": "controllo finale: Peugeot 2008 1.6 VTi segnata anno 2008 (modello uscito nel 2013): anno sbagliato"
+ },
+ {
+  "id": 436473,
+  "esito": "incidentata",
+  "danno": "grave",
+  "danni": [
+   {
+    "part": "parafango_anteriore",
+    "side": null,
+    "action": "sostituire",
+    "severity": "grave",
+    "source": "foto"
+   },
+   {
+    "part": "portiera_anteriore",
+    "side": null,
+    "action": "sostituire",
+    "severity": "grave",
+    "source": "foto"
+   },
+   {
+    "part": "airbag",
+    "side": null,
+    "action": "sostituire",
+    "severity": "grave",
+    "source": "foto"
+   }
+  ],
+  "ricambi": [
+   {
+    "label": "ricambi carrozzeria e meccanica dell'urto (stima)",
+    "low": 2500,
+    "high": 4500
+   }
+  ],
+  "ricambi_min": 2500,
+  "ricambi_max": 4500,
+  "rivendita_prudente": 9500,
+  "mercato_da_rivendita": true,
+  "nota": "BMW Z4 2010 45.000 km incidentata sul lato sinistro con airbag esplosi; motore illeso secondo il venditore. Riparata simili a 11.000-12.000.",
+  "controlli": [
+   "misurare longheroni e ossatura",
+   "verificare airbag, centraline e pretensionatori"
+  ],
+  "airbag": true,
+  "audit": "inc0112"
+ },
+ {
+  "id": 612896,
+  "esito": "incidentata",
+  "danno": "grave",
+  "danni": [
+   {
+    "part": "frontale",
+    "side": null,
+    "action": "sostituire",
+    "severity": "grave",
+    "source": "foto"
+   },
+   {
+    "part": "cofano",
+    "side": null,
+    "action": "sostituire",
+    "severity": "grave",
+    "source": "foto"
+   },
+   {
+    "part": "radiatori_traversa",
+    "side": null,
+    "action": "sostituire",
+    "severity": "grave",
+    "source": "foto"
+   },
+   {
+    "part": "ruota",
+    "side": null,
+    "action": "sostituire",
+    "severity": "grave",
+    "source": "foto"
+   }
+  ],
+  "ricambi": [
+   {
+    "label": "ricambi carrozzeria e meccanica dell'urto (stima)",
+    "low": 2500,
+    "high": 4500
+   }
+  ],
+  "ricambi_min": 2500,
+  "ricambi_max": 4500,
+  "rivendita_prudente": 8000,
+  "mercato_da_rivendita": true,
+  "nota": "Mini Countryman All4 2014 49.000 km automatica: frontale distrutto (cofano, paraurti, fari, radiatori, ruota sx). Riparata simili a 9.500-10.500.",
+  "controlli": [
+   "misurare longheroni e ossatura",
+   "verificare radiatori e sospensione lato urto"
+  ],
+  "airbag": false,
+  "audit": "inc0112"
+ },
+ {
+  "id": 615160,
+  "esito": "incidentata",
+  "danno": "grave",
+  "danni": [
+   {
+    "part": "frontale",
+    "side": null,
+    "action": "sostituire",
+    "severity": "grave",
+    "source": "foto"
+   },
+   {
+    "part": "airbag",
+    "side": null,
+    "action": "sostituire",
+    "severity": "grave",
+    "source": "foto"
+   }
+  ],
+  "ricambi": [
+   {
+    "label": "ricambi carrozzeria e meccanica dell'urto (stima)",
+    "low": 3000,
+    "high": 5000
+   }
+  ],
+  "ricambi_min": 3000,
+  "ricambi_max": 5000,
+  "rivendita_prudente": 13000,
+  "mercato_da_rivendita": true,
+  "nota": "Seat Leon ST FR 2020 81.000 km: danni anteriori con airbag esplosi (anche tendina laterale). Riparata simili a 15.000-16.000.",
+  "controlli": [
+   "misurare longheroni e ossatura",
+   "verificare airbag, centraline e pretensionatori"
+  ],
+  "airbag": true,
+  "audit": "inc0112"
+ },
+ {
+  "id": 611870,
+  "esito": "incidentata",
+  "danno": "grave",
+  "danni": [
+   {
+    "part": "frontale",
+    "side": null,
+    "action": "sostituire",
+    "severity": "grave",
+    "source": "foto"
+   },
+   {
+    "part": "parafango_anteriore",
+    "side": null,
+    "action": "sostituire",
+    "severity": "grave",
+    "source": "foto"
+   }
+  ],
+  "ricambi": [
+   {
+    "label": "ricambi carrozzeria e meccanica dell'urto (stima)",
+    "low": 2500,
+    "high": 4000
+   }
+  ],
+  "ricambi_min": 2500,
+  "ricambi_max": 4000,
+  "rivendita_prudente": 10500,
+  "mercato_da_rivendita": true,
+  "nota": "Renault Captur 1.0 TCe 2021 59.000 km non marciante dopo sinistro, danno importante sulla fiancata/anteriore. Riparata simili a 12.500-13.500.",
+  "controlli": [
+   "misurare longheroni e ossatura",
+   "verificare radiatori e sospensione lato urto"
+  ],
+  "airbag": false,
+  "audit": "inc0112"
+ },
+ {
+  "id": 613933,
+  "esito": "incidentata",
+  "danno": "grave",
+  "danni": [
+   {
+    "part": "frontale",
+    "side": null,
+    "action": "sostituire",
+    "severity": "grave",
+    "source": "foto"
+   },
+   {
+    "part": "parafango_anteriore",
+    "side": null,
+    "action": "sostituire",
+    "severity": "grave",
+    "source": "foto"
+   },
+   {
+    "part": "ruota",
+    "side": null,
+    "action": "sostituire",
+    "severity": "grave",
+    "source": "foto"
+   }
+  ],
+  "ricambi": [
+   {
+    "label": "ricambi carrozzeria e meccanica dell'urto (stima)",
+    "low": 2500,
+    "high": 4000
+   }
+  ],
+  "ricambi_min": 2500,
+  "ricambi_max": 4000,
+  "rivendita_prudente": 11000,
+  "mercato_da_rivendita": true,
+  "nota": "Mazda MX-5 ND 2016: anteriore sinistro distrutto con ruota, resto (interni, motore, capote, posteriore) intatto. Riparata simili a 13.000-14.000.",
+  "controlli": [
+   "misurare longheroni e ossatura",
+   "verificare radiatori e sospensione lato urto"
+  ],
+  "airbag": false,
+  "audit": "inc0112"
+ },
+ {
+  "id": 11852,
+  "esito": "incidentata",
+  "danno": "grave",
+  "danni": [
+   {
+    "part": "frontale",
+    "side": null,
+    "action": "sostituire",
+    "severity": "grave",
+    "source": "foto"
+   },
+   {
+    "part": "portiera_anteriore",
+    "side": null,
+    "action": "sostituire",
+    "severity": "grave",
+    "source": "foto"
+   },
+   {
+    "part": "airbag",
+    "side": null,
+    "action": "sostituire",
+    "severity": "grave",
+    "source": "foto"
+   }
+  ],
+  "ricambi": [
+   {
+    "label": "ricambi carrozzeria e meccanica dell'urto (stima)",
+    "low": 4000,
+    "high": 6500
+   }
+  ],
+  "ricambi_min": 4000,
+  "ricambi_max": 6500,
+  "rivendita_prudente": 15000,
+  "mercato_da_rivendita": true,
+  "nota": "Opel Vivaro furgone 2022 70.000 km: frontale e fiancata sinistra pesanti con airbag esplosi. Riparato simili a 18.000-19.000 + IVA dove commerciale.",
+  "controlli": [
+   "misurare longheroni e ossatura",
+   "verificare airbag, centraline e pretensionatori"
+  ],
+  "airbag": true,
+  "audit": "inc0112"
+ },
+ {
+  "id": 640906,
+  "esito": "incidentata",
+  "danno": "grave",
+  "danni": [
+   {
+    "part": "frontale",
+    "side": null,
+    "action": "sostituire",
+    "severity": "grave",
+    "source": "foto"
+   },
+   {
+    "part": "parafango_anteriore",
+    "side": null,
+    "action": "sostituire",
+    "severity": "grave",
+    "source": "foto"
+   },
+   {
+    "part": "airbag",
+    "side": null,
+    "action": "sostituire",
+    "severity": "grave",
+    "source": "foto"
+   }
+  ],
+  "ricambi": [
+   {
+    "label": "ricambi carrozzeria e meccanica dell'urto (stima)",
+    "low": 3000,
+    "high": 5000
+   }
+  ],
+  "ricambi_min": 3000,
+  "ricambi_max": 5000,
+  "rivendita_prudente": 14500,
+  "mercato_da_rivendita": true,
+  "nota": "Mini Countryman F60 One D 2018 70.000 km: anteriore sinistro distrutto con airbag esplosi, resto integro. Riparata simili a 16.000-17.000.",
+  "controlli": [
+   "misurare longheroni e ossatura",
+   "verificare airbag, centraline e pretensionatori"
+  ],
+  "airbag": true,
+  "audit": "inc0112"
+ },
+ {
+  "id": 619846,
+  "esito": "incidentata",
+  "danno": "grave",
+  "danni": [
+   {
+    "part": "frontale",
+    "side": null,
+    "action": "sostituire",
+    "severity": "grave",
+    "source": "foto"
+   },
+   {
+    "part": "paraurti_posteriore",
+    "side": null,
+    "action": "sostituire",
+    "severity": "grave",
+    "source": "foto"
+   },
+   {
+    "part": "portiera_posteriore",
+    "side": null,
+    "action": "sostituire",
+    "severity": "grave",
+    "source": "foto"
+   }
+  ],
+  "ricambi": [
+   {
+    "label": "ricambi carrozzeria e meccanica dell'urto (stima)",
+    "low": 5000,
+    "high": 8000
+   }
+  ],
+  "ricambi_min": 5000,
+  "ricambi_max": 8000,
+  "rivendita_prudente": 19000,
+  "mercato_da_rivendita": true,
+  "nota": "Hyundai Tucson ibrida 2022 140.000 km: danni davanti, dietro e sul lato sinistro, airbag non esplosi, si accende. Riparata simili a 21.000-23.000.",
+  "controlli": [
+   "misurare longheroni e ossatura",
+   "verificare radiatori e sospensione lato urto"
+  ],
+  "airbag": false,
+  "audit": "inc0112"
+ },
+ {
+  "id": 612864,
+  "esito": "incidentata",
+  "danno": "grave",
+  "danni": [
+   {
+    "part": "frontale",
+    "side": null,
+    "action": "sostituire",
+    "severity": "grave",
+    "source": "foto"
+   },
+   {
+    "part": "cofano",
+    "side": null,
+    "action": "sostituire",
+    "severity": "grave",
+    "source": "foto"
+   },
+   {
+    "part": "faro_anteriore",
+    "side": null,
+    "action": "sostituire",
+    "severity": "grave",
+    "source": "foto"
+   }
+  ],
+  "ricambi": [
+   {
+    "label": "ricambi carrozzeria e meccanica dell'urto (stima)",
+    "low": 1200,
+    "high": 2200
+   }
+  ],
+  "ricambi_min": 1200,
+  "ricambi_max": 2200,
+  "rivendita_prudente": 6000,
+  "mercato_da_rivendita": true,
+  "nota": "Kia Venga GPL 2015 94.000 km: frontale distrutto (paraurti, cofano, fari), motore e radiatore integri secondo il venditore. Riparata simili a 7.000-7.500.",
+  "controlli": [
+   "misurare longheroni e ossatura",
+   "verificare radiatori e sospensione lato urto"
+  ],
+  "airbag": false,
+  "audit": "inc0112"
+ },
+ {
+  "id": 901276,
+  "esito": "incidentata",
+  "danno": "grave",
+  "danni": [
+   {
+    "part": "frontale",
+    "side": null,
+    "action": "sostituire",
+    "severity": "grave",
+    "source": "foto"
+   },
+   {
+    "part": "portiera_anteriore",
+    "side": null,
+    "action": "sostituire",
+    "severity": "grave",
+    "source": "foto"
+   },
+   {
+    "part": "parafango_anteriore",
+    "side": null,
+    "action": "sostituire",
+    "severity": "grave",
+    "source": "foto"
+   }
+  ],
+  "ricambi": [
+   {
+    "label": "ricambi carrozzeria e meccanica dell'urto (stima)",
+    "low": 2500,
+    "high": 4500
+   }
+  ],
+  "ricambi_min": 2500,
+  "ricambi_max": 4500,
+  "rivendita_prudente": 11000,
+  "mercato_da_rivendita": true,
+  "nota": "Fiat Fiorino 1.3 Multijet 2024 60.000 km: anteriore sinistro e porta pesanti, airbag ok, motore ok. Riparato simili a 12.500-13.500.",
+  "controlli": [
+   "misurare longheroni e ossatura",
+   "verificare radiatori e sospensione lato urto"
+  ],
+  "airbag": false,
+  "audit": "inc0112"
+ },
+ {
+  "id": 638206,
+  "esito": "incidentata",
+  "danno": "medio",
+  "danni": [
+   {
+    "part": "frontale",
+    "side": null,
+    "action": "sostituire",
+    "severity": "medio",
+    "source": "foto"
+   },
+   {
+    "part": "paraurti_anteriore",
+    "side": null,
+    "action": "sostituire",
+    "severity": "medio",
+    "source": "foto"
+   },
+   {
+    "part": "cofano",
+    "side": null,
+    "action": "sostituire",
+    "severity": "medio",
+    "source": "foto"
+   }
+  ],
+  "ricambi": [
+   {
+    "label": "ricambi carrozzeria e meccanica dell'urto (stima)",
+    "low": 2500,
+    "high": 4500
+   }
+  ],
+  "ricambi_min": 2500,
+  "ricambi_max": 4500,
+  "rivendita_prudente": 13000,
+  "mercato_da_rivendita": true,
+  "nota": "Jeep Compass 2018 140.000 km benzina: danno sul frontale, riparabile secondo il venditore. Riparata simili a 15.000-16.000.",
+  "controlli": [
+   "misurare longheroni e ossatura",
+   "verificare radiatori e sospensione lato urto"
+  ],
+  "airbag": false,
+  "audit": "inc0112"
+ },
+ {
+  "id": 621736,
+  "esito": "incidentata",
+  "danno": "grave",
+  "danni": [
+   {
+    "part": "frontale",
+    "side": null,
+    "action": "sostituire",
+    "severity": "grave",
+    "source": "foto"
+   },
+   {
+    "part": "airbag",
+    "side": null,
+    "action": "sostituire",
+    "severity": "grave",
+    "source": "foto"
+   }
+  ],
+  "ricambi": [
+   {
+    "label": "ricambi carrozzeria e meccanica dell'urto (stima)",
+    "low": 1500,
+    "high": 3000
+   }
+  ],
+  "ricambi_min": 1500,
+  "ricambi_max": 3000,
+  "rivendita_prudente": 5000,
+  "mercato_da_rivendita": true,
+  "nota": "Alfa MiTo 1.4 GPL 2014 146.000 km: frontale distrutto con airbag esplosi, motore integro e cinghia fatta. Riparata simili a 6.000-6.500.",
+  "controlli": [
+   "misurare longheroni e ossatura",
+   "verificare airbag, centraline e pretensionatori"
+  ],
+  "airbag": true,
+  "audit": "inc0112"
+ },
+ {
+  "id": 620835,
+  "esito": "incidentata",
+  "danno": "medio",
+  "danni": [
+   {
+    "part": "cofano",
+    "side": null,
+    "action": "sostituire",
+    "severity": "medio",
+    "source": "foto"
+   },
+   {
+    "part": "paraurti_anteriore",
+    "side": null,
+    "action": "sostituire",
+    "severity": "medio",
+    "source": "foto"
+   },
+   {
+    "part": "faro_anteriore",
+    "side": null,
+    "action": "sostituire",
+    "severity": "medio",
+    "source": "foto"
+   }
+  ],
+  "ricambi": [
+   {
+    "label": "ricambi carrozzeria e meccanica dell'urto (stima)",
+    "low": 600,
+    "high": 1200
+   }
+  ],
+  "ricambi_min": 600,
+  "ricambi_max": 1200,
+  "rivendita_prudente": 3000,
+  "mercato_da_rivendita": true,
+  "nota": "Suzuki Splash 1.0 2011 130.000 km: cofano, paraurti e fari rotti, cammina e il motore parte. Riparata simili a 3.500-4.000.",
+  "controlli": [
+   "misurare longheroni e ossatura",
+   "verificare radiatori e sospensione lato urto"
+  ],
+  "airbag": false,
+  "audit": "inc0112"
+ },
+ {
+  "id": 611737,
+  "esito": "incidentata",
+  "danno": "grave",
+  "danni": [
+   {
+    "part": "frontale",
+    "side": null,
+    "action": "sostituire",
+    "severity": "grave",
+    "source": "foto"
+   },
+   {
+    "part": "radiatori_traversa",
+    "side": null,
+    "action": "sostituire",
+    "severity": "grave",
+    "source": "foto"
+   },
+   {
+    "part": "cofano",
+    "side": null,
+    "action": "sostituire",
+    "severity": "grave",
+    "source": "foto"
+   }
+  ],
+  "ricambi": [
+   {
+    "label": "ricambi carrozzeria e meccanica dell'urto (stima)",
+    "low": 1500,
+    "high": 2500
+   }
+  ],
+  "ricambi_min": 1500,
+  "ricambi_max": 2500,
+  "rivendita_prudente": 5500,
+  "mercato_da_rivendita": true,
+  "nota": "Opel Corsa 1.2 2016 123.000 km: frontale distrutto (radiatori, cofano, fari), meccanica a posto secondo il venditore. Riparata simili a 6.500-7.000.",
+  "controlli": [
+   "misurare longheroni e ossatura",
+   "verificare radiatori e sospensione lato urto"
+  ],
+  "airbag": false,
+  "audit": "inc0112"
+ },
+ {
+  "id": 619838,
+  "esito": "incidentata",
+  "danno": "grave",
+  "danni": [
+   {
+    "part": "frontale",
+    "side": null,
+    "action": "sostituire",
+    "severity": "grave",
+    "source": "foto"
+   },
+   {
+    "part": "paraurti_posteriore",
+    "side": null,
+    "action": "sostituire",
+    "severity": "grave",
+    "source": "foto"
+   },
+   {
+    "part": "airbag",
+    "side": null,
+    "action": "sostituire",
+    "severity": "grave",
+    "source": "foto"
+   }
+  ],
+  "ricambi": [
+   {
+    "label": "ricambi carrozzeria e meccanica dell'urto (stima)",
+    "low": 3000,
+    "high": 5000
+   }
+  ],
+  "ricambi_min": 3000,
+  "ricambi_max": 5000,
+  "rivendita_prudente": 9500,
+  "mercato_da_rivendita": true,
+  "nota": "Peugeot 208 GTi 2016 105.000 km: anteriore e posteriore sinistro danneggiati con airbag esplosi. Riparata simili a 11.000-12.000.",
+  "controlli": [
+   "misurare longheroni e ossatura",
+   "verificare airbag, centraline e pretensionatori"
+  ],
+  "airbag": true,
+  "audit": "inc0112"
+ },
+ {
+  "id": 611388,
+  "esito": "incidentata",
+  "danno": "grave",
+  "danni": [
+   {
+    "part": "frontale",
+    "side": null,
+    "action": "sostituire",
+    "severity": "grave",
+    "source": "foto"
+   },
+   {
+    "part": "airbag",
+    "side": null,
+    "action": "sostituire",
+    "severity": "grave",
+    "source": "foto"
+   }
+  ],
+  "ricambi": [
+   {
+    "label": "ricambi carrozzeria e meccanica dell'urto (stima)",
+    "low": 1500,
+    "high": 2800
+   }
+  ],
+  "ricambi_min": 1500,
+  "ricambi_max": 2800,
+  "rivendita_prudente": 7000,
+  "mercato_da_rivendita": true,
+  "nota": "Nissan Micra 1.2 2016 80.000 km: frontale distrutto con airbag esplosi, longheroni dritti secondo il venditore. Riparata simili a 8.000-8.500.",
+  "controlli": [
+   "misurare longheroni e ossatura",
+   "verificare airbag, centraline e pretensionatori"
+  ],
+  "airbag": true,
+  "audit": "inc0112"
+ },
+ {
+  "id": 613271,
+  "esito": "incidentata",
+  "danno": "grave",
+  "danni": [
+   {
+    "part": "frontale",
+    "side": null,
+    "action": "sostituire",
+    "severity": "grave",
+    "source": "foto"
+   },
+   {
+    "part": "parafango_anteriore",
+    "side": null,
+    "action": "sostituire",
+    "severity": "grave",
+    "source": "foto"
+   },
+   {
+    "part": "ruota",
+    "side": null,
+    "action": "sostituire",
+    "severity": "grave",
+    "source": "foto"
+   }
+  ],
+  "ricambi": [
+   {
+    "label": "ricambi carrozzeria e meccanica dell'urto (stima)",
+    "low": 1800,
+    "high": 3500
+   }
+  ],
+  "ricambi_min": 1800,
+  "ricambi_max": 3500,
+  "rivendita_prudente": 5500,
+  "mercato_da_rivendita": true,
+  "nota": "Audi A3 1.4 TFSI 2010 140.000 km: anteriore sinistro distrutto con ruota spostata (sospensione da rifare), motore e cambio recenti. Riparata simili a 6.500-7.000.",
+  "controlli": [
+   "misurare longheroni e ossatura",
+   "verificare radiatori e sospensione lato urto"
+  ],
+  "airbag": false,
+  "audit": "inc0112"
+ },
+ {
+  "id": 620828,
+  "esito": "incidentata",
+  "danno": "medio",
+  "danni": [
+   {
+    "part": "paraurti_anteriore",
+    "side": null,
+    "action": "sostituire",
+    "severity": "medio",
+    "source": "foto"
+   },
+   {
+    "part": "faro_anteriore",
+    "side": null,
+    "action": "sostituire",
+    "severity": "medio",
+    "source": "foto"
+   },
+   {
+    "part": "parafango_anteriore",
+    "side": null,
+    "action": "sostituire",
+    "severity": "medio",
+    "source": "foto"
+   }
+  ],
+  "ricambi": [
+   {
+    "label": "ricambi carrozzeria e meccanica dell'urto (stima)",
+    "low": 500,
+    "high": 1000
+   }
+  ],
+  "ricambi_min": 500,
+  "ricambi_max": 1000,
+  "rivendita_prudente": 3800,
+  "mercato_da_rivendita": true,
+  "nota": "Peugeot 107 1.0 2012 110.000 km: anteriore destro tamponato (paraurti, faro, parafango), motore funzionante. Riparata simili a 4.300-4.700.",
+  "controlli": [
+   "misurare longheroni e ossatura",
+   "verificare radiatori e sospensione lato urto"
+  ],
+  "airbag": false,
+  "audit": "inc0112"
+ },
+ {
+  "id": 647283,
+  "esito": "incidentata",
+  "danno": "medio",
+  "danni": [
+   {
+    "part": "portiera_posteriore",
+    "side": null,
+    "action": "sostituire",
+    "severity": "medio",
+    "source": "foto"
+   },
+   {
+    "part": "parafango_posteriore",
+    "side": null,
+    "action": "sostituire",
+    "severity": "medio",
+    "source": "foto"
+   }
+  ],
+  "ricambi": [
+   {
+    "label": "ricambi carrozzeria e meccanica dell'urto (stima)",
+    "low": 900,
+    "high": 1800
+   }
+  ],
+  "ricambi_min": 900,
+  "ricambi_max": 1800,
+  "rivendita_prudente": 6500,
+  "mercato_da_rivendita": true,
+  "nota": "Citroen C4 Cactus 2016 140.000 km con GPL: urto sul posteriore destro (porta, parafango), funzionante, cinghia e freni fatti. Riparata simili a 7.500-8.000.",
+  "controlli": [
+   "misurare longheroni e ossatura",
+   "verificare radiatori e sospensione lato urto"
+  ],
+  "airbag": false,
+  "audit": "inc0112"
+ },
+ {
+  "id": 612875,
+  "esito": "incidentata",
+  "danno": "grave",
+  "danni": [
+   {
+    "part": "portiera_anteriore",
+    "side": null,
+    "action": "sostituire",
+    "severity": "grave",
+    "source": "foto"
+   },
+   {
+    "part": "portiera_posteriore",
+    "side": null,
+    "action": "sostituire",
+    "severity": "grave",
+    "source": "foto"
+   }
+  ],
+  "ricambi": [
+   {
+    "label": "ricambi carrozzeria e meccanica dell'urto (stima)",
+    "low": 1000,
+    "high": 2000
+   }
+  ],
+  "ricambi_min": 1000,
+  "ricambi_max": 2000,
+  "rivendita_prudente": 4500,
+  "mercato_da_rivendita": true,
+  "nota": "Seat Mii 2014 130.000 km: urto sul lato sinistro (porte), motore intatto; da verificare il montante centrale. Riparata simili a 5.200-5.800.",
+  "controlli": [
+   "misurare longheroni e ossatura",
+   "verificare radiatori e sospensione lato urto"
+  ],
+  "airbag": false,
+  "audit": "inc0112"
+ },
+ {
+  "id": 483309,
+  "esito": "incidentata",
+  "danno": "grave",
+  "danni": [
+   {
+    "part": "frontale",
+    "side": null,
+    "action": "sostituire",
+    "severity": "grave",
+    "source": "foto"
+   },
+   {
+    "part": "ruota",
+    "side": null,
+    "action": "sostituire",
+    "severity": "grave",
+    "source": "foto"
+   },
+   {
+    "part": "airbag",
+    "side": null,
+    "action": "sostituire",
+    "severity": "grave",
+    "source": "foto"
+   }
+  ],
+  "ricambi": [
+   {
+    "label": "ricambi carrozzeria e meccanica dell'urto (stima)",
+    "low": 2000,
+    "high": 3500
+   }
+  ],
+  "ricambi_min": 2000,
+  "ricambi_max": 3500,
+  "rivendita_prudente": 6000,
+  "mercato_da_rivendita": true,
+  "nota": "Chevrolet Trax 1.7 diesel AWD 2014 125.000 km: anteriore sinistro distrutto con ruota e sospensione, airbag esplosi, motore e cambio funzionanti. Riparata simili a 7.000-7.500.",
+  "controlli": [
+   "misurare longheroni e ossatura",
+   "verificare airbag, centraline e pretensionatori"
+  ],
+  "airbag": true,
+  "audit": "inc0112"
+ },
+ {
+  "id": 430860,
+  "esito": "incidentata",
+  "danno": "grave",
+  "danni": [
+   {
+    "part": "frontale",
+    "side": null,
+    "action": "sostituire",
+    "severity": "grave",
+    "source": "foto"
+   },
+   {
+    "part": "faro_anteriore",
+    "side": null,
+    "action": "sostituire",
+    "severity": "grave",
+    "source": "foto"
+   }
+  ],
+  "ricambi": [
+   {
+    "label": "ricambi carrozzeria e meccanica dell'urto (stima)",
+    "low": 1000,
+    "high": 2000
+   }
+  ],
+  "ricambi_min": 1000,
+  "ricambi_max": 2000,
+  "rivendita_prudente": 3800,
+  "mercato_da_rivendita": true,
+  "nota": "Opel Astra diesel 2011 130.000 km: frontale danneggiato (paraurti, fari, cofano, radiatori da controllare). Riparata simili a 4.300-4.800.",
+  "controlli": [
+   "misurare longheroni e ossatura",
+   "verificare radiatori e sospensione lato urto"
+  ],
+  "airbag": false,
+  "audit": "inc0112"
+ },
+ {
+  "id": 632236,
+  "esito": "incidentata",
+  "danno": "grave",
+  "danni": [
+   {
+    "part": "frontale",
+    "side": null,
+    "action": "sostituire",
+    "severity": "grave",
+    "source": "foto"
+   },
+   {
+    "part": "parafango_anteriore",
+    "side": null,
+    "action": "sostituire",
+    "severity": "grave",
+    "source": "foto"
+   },
+   {
+    "part": "faro_anteriore",
+    "side": null,
+    "action": "sostituire",
+    "severity": "grave",
+    "source": "foto"
+   }
+  ],
+  "ricambi": [
+   {
+    "label": "ricambi carrozzeria e meccanica dell'urto (stima)",
+    "low": 1800,
+    "high": 3500
+   }
+  ],
+  "ricambi_min": 1800,
+  "ricambi_max": 3500,
+  "rivendita_prudente": 7000,
+  "mercato_da_rivendita": true,
+  "nota": "Mercedes B 180 CDI automatica 2012 80.000 km: anteriore sinistro danneggiato (faro, parafango, paraurti, ruota), airbag da verificare; motore e cambio ok. Riparata simili a 8.000-8.500.",
+  "controlli": [
+   "misurare longheroni e ossatura",
+   "verificare radiatori e sospensione lato urto"
+  ],
+  "airbag": false,
+  "audit": "inc0112"
  }
 ]
