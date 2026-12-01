@@ -87,6 +87,13 @@ def righe_racc(connetti=None) -> list[dict]:
     return out
 
 
+def _da_indirizzo(ind) -> tuple[str | None, str | None]:
+    """2/12: i posti letti con Bright Data non hanno comune/provincia separati: si prendono dall'indirizzo
+    ("Via Roma 1, 20099 Sesto San Giovanni MI")."""
+    m = re.search(r"\b\d{5}\s+([^,]+?)\s+([A-Z]{2})\b", str(ind or ""))
+    return (m.group(1).strip(), m.group(2)) if m else (None, None)
+
+
 def righe_maps(connetti=None) -> list[dict]:
     """1/12 (cliente: "dobbiamo trovare nuove email"): anche le email lette dai siti trovati su Google Maps (lead_maps +
     lead_email 'maps:<place_id>'), con nome, comune e provincia della scheda Maps. Database non raggiungibile: vuota."""
@@ -94,32 +101,35 @@ def righe_maps(connetti=None) -> list[dict]:
         if connetti is None:
             from ..db import connect as connetti
         with connetti() as c:
-            rr = c.execute("SELECT m.nome, m.comune, m.prov, array_to_string(e.email, ' ') AS email "
+            rr = c.execute("SELECT m.nome, m.comune, m.prov, m.indirizzo, array_to_string(e.email, ' ') AS email "
                            "FROM lead_maps m JOIN lead_email e ON e.chiave = 'maps:' || m.place_id "
                            "WHERE cardinality(e.email) > 0 LIMIT 50000").fetchall()
     except Exception as e:
         lg.warning("EMAIL_ZONA righe Maps non lette: %s", type(e).__name__)
         return []
-    return [{"nome": r["nome"], "comune": r["comune"], "prov": r["prov"], "email": r["email"]} for r in rr]
+    return [{"nome": r["nome"], "comune": r["comune"] or _da_indirizzo(r.get("indirizzo"))[0],
+             "prov": r["prov"] or _da_indirizzo(r.get("indirizzo"))[1], "email": r["email"]} for r in rr]
 
 
-def righe_indovinate(connetti=None) -> list[dict]:
-    """1/12 sera: info@<dominio> indovinati (lead_email_indovinate, dominio con MX). Solo con EMAIL_ZONA_INDOVINATE=1."""
+def righe_indovinate(connetti=None, forza: bool = False) -> list[dict]:
+    """1/12 sera: info@<dominio> indovinati (lead_email_indovinate, dominio con MX). Solo con EMAIL_ZONA_INDOVINATE=1
+    (o forza=True, per la lista di prova a parte)."""
     import os as _os
-    if _os.environ.get("EMAIL_ZONA_INDOVINATE") != "1":
+    if not forza and _os.environ.get("EMAIL_ZONA_INDOVINATE") != "1":
         return []
     try:
         if connetti is None:
             from ..db import connect as connetti
         with connetti() as c:
             rr = c.execute("SELECT coalesce(m.nome, d.nome) AS nome, coalesce(m.comune, d.comune) AS comune, "
-                           "coalesce(m.prov, d.prov) AS prov, i.email FROM lead_email_indovinate i "
+                           "coalesce(m.prov, d.prov) AS prov, m.indirizzo, i.email FROM lead_email_indovinate i "
                            "LEFT JOIN lead_maps m ON i.chiave = 'maps:' || m.place_id "
                            "LEFT JOIN lead_tutti_dealer d ON d.chiave = i.chiave WHERE i.mx LIMIT 50000").fetchall()
     except Exception as e:
         lg.warning("EMAIL_ZONA indovinate non lette: %s", type(e).__name__)
         return []
-    return [{"nome": r["nome"], "comune": r["comune"], "prov": r["prov"], "email": r["email"]} for r in rr]
+    return [{"nome": r["nome"], "comune": r["comune"] or _da_indirizzo(r.get("indirizzo"))[0],
+             "prov": r["prov"] or _da_indirizzo(r.get("indirizzo"))[1], "email": r["email"]} for r in rr]
 
 
 def scegli(righe: list[dict], luoghi) -> tuple[list[dict], dict]:
@@ -236,13 +246,32 @@ def lavoro(v: str, client=None, dormi=time.sleep, luoghi=None) -> dict:
         luoghi = Luoghi()
     c = client or ER._client()
     try:
-        righe = righe_r60(c, dormi)
-        if client is None:
+        if et.startswith("ind"):
+            # 2/12 notte (cliente: "manda adesso a tutti gli info@ dal dominio .net e vediamo quanti ne escono"):
+            # lista SOLO con gli info@ indovinati entro 50 km, tolti i saloni che hanno già un'email vera
+            vere = righe_r60(c, dormi) + (righe_racc() + righe_maps() if client is None else [])
+            ok_vere, _ = scegli(vere, luoghi)
+            gia = {(_norm(d.get("nome")), (d.get("comune") or "").lower()) for d in ok_vere}
+            contatti, tolti = scegli(righe_indovinate(forza=True) if client is None else [], luoghi)
+            prima = len(contatti)
+            contatti = [d for d in contatti if (_norm(d.get("nome")), (d.get("comune") or "").lower()) not in gia]
+            tolti["hanno_gia_email_vera"] = prima - len(contatti)
+            if client is None:
+                contatti, tolti["interessati_e_no"] = togli(contatti, *esclusioni())
+            righe = contatti
+        else:
+            righe = None
+        if righe is None:
+            righe = righe_r60(c, dormi)
+        if et.startswith("ind"):
+            pass
+        elif client is None:
             righe = righe + righe_racc()          # 30/11: anche le email dai siti dei saloni (raccolta_contatti)
             righe = righe + righe_maps() + righe_indovinate()   # 1/12: siti Google Maps (+ info@ indovinate se chieste)
-        contatti, tolti = scegli(righe, luoghi)
-        if client is None:
-            contatti, tolti["interessati_e_no"] = togli(contatti, *esclusioni())
+        if not et.startswith("ind"):
+            contatti, tolti = scegli(righe, luoghi)
+            if client is None:
+                contatti, tolti["interessati_e_no"] = togli(contatti, *esclusioni())
         esito = {"etichetta": et, "righe_r60": len(righe), "email_entro_50km": len(contatti),
                  "entro_20km": sum(d["km"] <= 20 for d in contatti), "entro_30km": sum(d["km"] <= 30 for d in contatti),
                  "tolti": tolti}

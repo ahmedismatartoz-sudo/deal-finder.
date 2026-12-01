@@ -112,9 +112,15 @@ def giro(solo_nomi: bool = False) -> dict:
             "WHERE e.chiave IS NULL AND d.chiave LIKE '%%/concessionari/%%' ORDER BY d.prov, d.chiave").fetchall()
                    if nel_raggio(r["comune"], r["prov"])]
         try:
+            # 2/12: i posti di Bright Data hanno il comune solo nell'indirizzo ("..., 20099 Sesto San Giovanni MI")
+            def _cp(r):
+                if r["comune"]:
+                    return r["comune"], r["prov"]
+                m_ = re.search(r"\b\d{5}\s+([^,]+?)\s+([A-Z]{2})\b", r["indirizzo"] or "")
+                return (m_.group(1).strip(), m_.group(2)) if m_ else (None, r["prov"])
             maps = [(r["place_id"], r["sito"]) for r in conn.execute(
-                "SELECT m.place_id, m.sito, m.comune, m.prov FROM lead_maps m LEFT JOIN lead_email e ON e.chiave = 'maps:' || m.place_id "
-                "WHERE e.chiave IS NULL AND m.sito IS NOT NULL").fetchall() if nel_raggio(r["comune"], r["prov"])]
+                "SELECT m.place_id, m.sito, m.comune, m.prov, m.indirizzo FROM lead_maps m LEFT JOIN lead_email e ON e.chiave = 'maps:' || m.place_id "
+                "WHERE e.chiave IS NULL AND m.sito IS NOT NULL").fetchall() if nel_raggio(*_cp(r))]
         except Exception:
             conn.rollback()
             maps = []

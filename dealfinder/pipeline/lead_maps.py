@@ -218,8 +218,10 @@ def _brightdata(chiave: str, ricerca, quanti: int):
             di = p.get("discovery_input") or p.get("input") or {}
             kw = di.get("keyword") if isinstance(di, dict) else None
             dove = out.setdefault(kw or ricerca[0], [])
+        _m_ = re.search(r"\b(\d{5})\s+([^,]+?)\s+([A-Z]{2})\b", str(p.get("address") or ""))
         dove.append({"placeId": p.get("place_id"), "title": p.get("name"), "address": p.get("address"),
-                    "city": None, "postalCode": None, "state": None, "phone": p.get("phone_number"),
+                    "city": _m_.group(2).strip() if _m_ else None, "postalCode": _m_.group(1) if _m_ else None,
+                    "state": _m_.group(3) if _m_ else None, "phone": p.get("phone_number"),
                     "website": p.get("open_website") or p.get("website"), "categoryName": p.get("category"),
                     "categories": cats if isinstance(cats, list) else [str(cats)],
                     "totalScore": p.get("rating"), "reviewsCount": p.get("reviews_count"),
