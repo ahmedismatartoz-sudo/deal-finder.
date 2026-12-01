@@ -60,6 +60,9 @@ def _cf(hexs: str) -> str:
 def _email(testo: str) -> list[str]:
     testo = testo + " " + " ".join(_cf(h) for h in re.findall(r'(?:data-cfemail="|email-protection#)([0-9a-fA-F]{6,})', testo))
     testo = unescape(testo).replace("[at]", "@").replace("(at)", "@").replace(" @ ", "@")
+    # 1/12 sera: "info [chiocciola] x [punto] it", "info at x dot it", "info&#64;x.it" (già da unescape)
+    testo = re.sub(r"\s*[\[\(\{]\s*(?:at|chiocciola)\s*[\]\)\}]\s*", "@", testo, flags=re.I)
+    testo = re.sub(r"\s*[\[\(\{]\s*(?:dot|punto)\s*[\]\)\}]\s*", ".", testo, flags=re.I)
     out = []
     for e in EMAIL.findall(testo):
         e = e.strip(".").lower()
@@ -120,9 +123,12 @@ def giro(solo_nomi: bool = False) -> dict:
         prov = [x.strip().upper() for x in (os.environ.get("LEADE_PROV") or "").split(",") if x.strip()] or None
         with connect() as conn:
             riprova = [(r["chiave"], r["sito"], r["nome"], r["comune"]) for r in conn.execute(
-                "SELECT e.chiave, e.sito, d.nome, d.comune, d.prov FROM lead_email e LEFT JOIN lead_tutti_dealer d ON d.chiave = e.chiave "
+                # 1/12 sera: anche i siti trovati su Google Maps (chiave 'maps:<place_id>')
+                "SELECT e.chiave, e.sito, coalesce(d.nome, m.nome) AS nome, coalesce(d.comune, m.comune) AS comune, "
+                "coalesce(d.prov, m.prov) AS prov FROM lead_email e LEFT JOIN lead_tutti_dealer d ON d.chiave = e.chiave "
+                "LEFT JOIN lead_maps m ON e.chiave = 'maps:' || m.place_id "
                 "WHERE cardinality(e.email) = 0 AND e.fonte IS DISTINCT FROM %(m)s "
-                "AND (%(p)s::text[] IS NULL OR upper(d.prov) = ANY(%(p)s))", {"p": prov, "m": _marca()}).fetchall()
+                "AND (%(p)s::text[] IS NULL OR upper(coalesce(d.prov, m.prov)) = ANY(%(p)s))", {"p": prov, "m": _marca()}).fetchall()
                        if nel_raggio(r["comune"], r["prov"])]
         log.warning("LEADE_RIPROVA %d siti da riprovare", len(riprova))
     pagine = trovati = provati = 0
@@ -421,4 +427,52 @@ def _giro_nomi(dal_sito, salva, connect) -> dict:
     with ThreadPoolExecutor(max(1, int(os.environ.get("LEADE_PARALLELI_MAPS", "6")))) as ex:
         list(ex.map(lambda r: _sicuro(uno, r), rows))
     log.warning("LEADE_NOMI_FINE %s", st)
+    return st
+
+
+SQL_INDOVINATE = """CREATE TABLE IF NOT EXISTS lead_email_indovinate (
+    chiave text PRIMARY KEY, email text NOT NULL, dominio text, mx boolean, creato timestamptz DEFAULT now())"""
+PREFISSI = ["info"]
+
+
+def _mx(dominio: str) -> bool | None:
+    """Il dominio riceve posta? Risposta DNS (MX) via DNS-over-HTTPS di Google. None = non si sa."""
+    try:
+        import httpx
+        r = httpx.get("https://dns.google/resolve", params={"name": dominio, "type": "MX"}, timeout=10)
+        d = r.json()
+        return any(a.get("type") == 15 for a in d.get("Answer") or [])
+    except Exception:
+        return None
+
+
+def indovina(massimo: int = 3000) -> dict:
+    """1/12 sera (cliente: "prova tutte e due le cose"): per i commercianti con un sito proprio dove non c'è nessuna email
+    si prova info@<dominio>, solo se il dominio ha un server di posta (MX). Gli indirizzi indovinati NON vanno nelle
+    liste normali: tabella a parte lead_email_indovinate, usata da email_zona solo con EMAIL_ZONA_INDOVINATE=1."""
+    from ..db import connect
+    st = {"provati": 0, "con_mx": 0, "senza_mx": 0, "dubbi": 0, "portali": 0}
+    with connect() as conn:
+        conn.execute(SQL_INDOVINATE)
+        conn.commit()
+        righe = conn.execute(
+            "SELECT e.chiave, e.sito FROM lead_email e LEFT JOIN lead_email_indovinate i ON i.chiave = e.chiave "
+            "WHERE cardinality(e.email) = 0 AND e.sito IS NOT NULL AND i.chiave IS NULL LIMIT %s", (massimo,)).fetchall()
+    for r in righe:
+        dom = urlparse(r["sito"] if "//" in r["sito"] else "http://" + r["sito"]).netloc.lower().removeprefix("www.")
+        dom = dom.split(":")[0]
+        if not dom or "." not in dom or NO_SITI.search(dom) or NO_DOMINI.search(dom):
+            st["portali"] += 1
+            continue
+        st["provati"] += 1
+        mx = _mx(dom)
+        if mx is None:
+            st["dubbi"] += 1
+            continue
+        st["con_mx" if mx else "senza_mx"] += 1
+        with connect() as conn:
+            conn.execute("INSERT INTO lead_email_indovinate (chiave, email, dominio, mx) VALUES (%s,%s,%s,%s) "
+                         "ON CONFLICT (chiave) DO NOTHING", (r["chiave"], f"{PREFISSI[0]}@{dom}", dom, mx))
+            conn.commit()
+    log.warning("LEADE_INDOVINA %s", st)
     return st

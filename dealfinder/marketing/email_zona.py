@@ -103,6 +103,25 @@ def righe_maps(connetti=None) -> list[dict]:
     return [{"nome": r["nome"], "comune": r["comune"], "prov": r["prov"], "email": r["email"]} for r in rr]
 
 
+def righe_indovinate(connetti=None) -> list[dict]:
+    """1/12 sera: info@<dominio> indovinati (lead_email_indovinate, dominio con MX). Solo con EMAIL_ZONA_INDOVINATE=1."""
+    import os as _os
+    if _os.environ.get("EMAIL_ZONA_INDOVINATE") != "1":
+        return []
+    try:
+        if connetti is None:
+            from ..db import connect as connetti
+        with connetti() as c:
+            rr = c.execute("SELECT coalesce(m.nome, d.nome) AS nome, coalesce(m.comune, d.comune) AS comune, "
+                           "coalesce(m.prov, d.prov) AS prov, i.email FROM lead_email_indovinate i "
+                           "LEFT JOIN lead_maps m ON i.chiave = 'maps:' || m.place_id "
+                           "LEFT JOIN lead_tutti_dealer d ON d.chiave = i.chiave WHERE i.mx LIMIT 50000").fetchall()
+    except Exception as e:
+        lg.warning("EMAIL_ZONA indovinate non lette: %s", type(e).__name__)
+        return []
+    return [{"nome": r["nome"], "comune": r["comune"], "prov": r["prov"], "email": r["email"]} for r in rr]
+
+
 def scegli(righe: list[dict], luoghi) -> tuple[list[dict], dict]:
     """(contatti entro RAGGIO_KM, conteggi dei tolti). Per email il comune più vicino."""
     per: dict[str, dict] = {}
@@ -220,7 +239,7 @@ def lavoro(v: str, client=None, dormi=time.sleep, luoghi=None) -> dict:
         righe = righe_r60(c, dormi)
         if client is None:
             righe = righe + righe_racc()          # 30/11: anche le email dai siti dei saloni (raccolta_contatti)
-            righe = righe + righe_maps()          # 1/12: e quelle dei siti trovati su Google Maps
+            righe = righe + righe_maps() + righe_indovinate()   # 1/12: siti Google Maps (+ info@ indovinate se chieste)
         contatti, tolti = scegli(righe, luoghi)
         if client is None:
             contatti, tolti["interessati_e_no"] = togli(contatti, *esclusioni())

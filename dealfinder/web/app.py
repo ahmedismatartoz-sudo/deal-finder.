@@ -4850,6 +4850,8 @@ def _tempo_reale():
             from ..pipeline import lead_email as LE
             LE.giro()
             LE.esporta()
+            if os.environ.get("LEADE_INDOVINA") == "1":   # 1/12 sera: info@dominio con MX, in tabella a parte
+                LE.indovina(int(os.environ.get("LEADE_INDOVINA_MAX", "3000")))
         except Exception as e:
             lg.warning("LEADE_SUBITO non riuscito: %s", str(e)[:300])
     threading.Thread(target=lead_email_subito, daemon=True, name="lead-email").start()
@@ -5544,6 +5546,11 @@ def _tempo_reale():
                     esito["email"] = LE.giro()
                 except Exception as e:
                     L.warning("LEADMAPS_WEB email non riuscite: %s", str(e)[:200])
+                if os.environ.get("LEADE_INDOVINA") == "1":   # 1/12 sera: info@dominio con MX, in tabella a parte
+                    try:
+                        esito["indovinate"] = LE.indovina(int(os.environ.get("LEADE_INDOVINA_MAX", "3000")))
+                    except Exception as e:
+                        L.warning("LEADMAPS_WEB indovinate non riuscite: %s", str(e)[:200])
                 fine(True, esito)
             with connect() as conn:
                 r = conn.execute("""SELECT count(*) AS posti, count(*) FILTER (WHERE m.sito IS NOT NULL) AS con_sito,
