@@ -56,7 +56,7 @@ SEZIONI = ("affari", "trattare", "incidentate", "economiche")
 CARB = ("benzina", "diesel", "gpl", "metano", "ibrida", "elettrica")
 CAMBI = ("manuale", "automatico")
 RAGGI = (0, 20, 50, 100, 200, 500)
-ZONE = ("tutte", "milano", "torino", "novara", "ravenna")
+ZONE = ("tutte", "milano", "torino", "novara", "ravenna", "roma")
 STATI = ("tutte", "sane", "danni")
 MILANO_C = (45.4642, 9.19)        # come MILANO_C di app.js: centro senza posizione salvata
 

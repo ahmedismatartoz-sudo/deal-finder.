@@ -363,9 +363,9 @@ function botMatch(c, b){
 }
 function brandsAll(){ return [...new Set((S.cars || []).map(c => c.marca))].sort((a,b) => (a === "Altro") - (b === "Altro") || a.localeCompare(b, "it")); }
 function brandCounts(){ const o = {}; filtered({brands: []}).forEach(c => o[c.marca] = (o[c.marca] || 0) + 1); return o; }
-const ZONE_ALL = [["tutte","Tutte le zone"],["milano","Milano e dintorni"],["torino","Torino e dintorni"],["novara","Novara e dintorni"],["ravenna","Ravenna e dintorni"]];   // 4/11: Roma mai sul sito
-function zoneCounts(){ const o = {milano:0, torino:0, ravenna:0, italia:0}; filtered({zona:"tutte"}).forEach(c => { const a = c.area || "milano"; o[a] = (o[a] || 0) + 1; }); o.tutte = o.milano + o.ravenna + (o.italia || 0); return o; }
-function zoneList(){ return ZONE_ALL.filter(([k]) => ["milano","torino","ravenna"].includes(k)); }
+const ZONE_ALL = [["tutte","Tutte le zone"],["milano","Milano e dintorni"],["torino","Torino e dintorni"],["novara","Novara e dintorni"],["ravenna","Ravenna e dintorni"],["roma","Roma e dintorni"]];   // 1/12 (cliente): Roma entro 100 km da CG Auto Roma Group
+function zoneCounts(){ const o = {milano:0, torino:0, ravenna:0, roma:0, italia:0}; filtered({zona:"tutte"}).forEach(c => { const a = c.area || "milano"; o[a] = (o[a] || 0) + 1; }); o.tutte = o.milano + o.ravenna + o.roma + (o.italia || 0); return o; }
+function zoneList(){ return ZONE_ALL.filter(([k]) => ["milano","torino","ravenna","roma"].includes(k)); }
 function dueZone(){ return true; }       // Milano e Ravenna sempre visibili nei filtri
 const CARB = [["benzina","Benzina"],["diesel","Diesel"],["gpl","GPL"],["metano","Metano"],["ibrida","Ibrida"],["elettrica","Elettrica"]];
 const carbKey = t => { t = String(t || "").toLowerCase(); return t.startsWith("ibrid") ? "ibrida" : t; };
@@ -1008,7 +1008,7 @@ function sheetFilters(){
         <div class="pos-centro"><span>Da <b>${esc(centroNome())}</b>${daTe() ? " · tua posizione" : ""}</span><button class="link" data-act="pos-cambia">Cambia posizione</button></div>
         ${seg(RAGGI, S.raggio, "raggio-f", 3)}
       </section>
-      <section class="fgrp"><h3>Zona</h3>${seg([["tutte", "Tutte"], ["milano", "Milano"], ["torino", "Torino"], ["novara", "Novara"]], ["milano","torino","novara"].includes(S.zona) ? S.zona : "tutte", "zona-f", 4)}</section>
+      <section class="fgrp"><h3>Zona</h3>${seg([["tutte", "Tutte"], ["milano", "Milano"], ["torino", "Torino"], ["novara", "Novara"], ["roma", "Roma"]], ["milano","torino","novara","roma"].includes(S.zona) ? S.zona : "tutte", "zona-f", 5)}</section>
       <section class="fgrp"><h3>Marca e modello</h3><div class="fgrid">
         ${sel("f-marca", "Marca", opts(marche.map(m => [m, m + " (" + bc[m] + ")"]), S.brands[0] || "", "Tutte le marche"))}
         ${sel("f-modello", "Modello", S.brands.length ? opts(modelli.map(m => [m, m + " (" + mc[m] + ")"]), S.modello, "Tutti i modelli") : `<option value="">Scegli prima la marca</option>`)}
