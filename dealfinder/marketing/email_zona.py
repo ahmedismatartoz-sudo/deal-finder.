@@ -30,7 +30,7 @@ ESCLUSI = re.compile(r"(?i)loconte|officine\s*mulino|cosval|autoeautovarese|\bsr
                      r"vroom|noleggi|demoli")
 NO_PROV = {"RM"}
 # 30/11 11:43 cliente: "togli tutti quelli di Sesto" e "anche quelli di Cinisello Balsamo"
-NO_COMUNI = {"Sesto San Giovanni", "Cinisello Balsamo"}
+NO_COMUNI: set = set()   # 2/12 notte (cliente): Sesto e Cinisello NON più esclusi, né per email né per WhatsApp
 
 
 def etichetta(v: str) -> str:

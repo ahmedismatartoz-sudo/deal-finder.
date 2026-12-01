@@ -17,9 +17,9 @@ def test_solo_entro_50km_niente_roma_niente_pec():
              {"nome": "Loconte auto", "comune": "Sesto San Giovanni", "prov": "MI", "email": "l@l.it"},
              {"nome": "E", "comune": "Sesto San Giovanni", "prov": "MI", "email": ""}]
     c, tolti = EZ.scegli(righe, L())
-    assert [d["email"] for d in c] == []          # 30/11: niente Sesto né Cinisello
+    assert [d["email"] for d in c] == ["a@a.it"]  # 2/12: Sesto e Cinisello di nuovo dentro (cliente)
     assert tolti["roma"] == 1 and tolti["oltre_50_km"] == 1 and tolti["comune_sconosciuto"] == 1
-    assert tolti["esclusi"] == 1 and tolti["senza_email"] == 1 and tolti["sesto_cinisello"] == 1
+    assert tolti["esclusi"] == 1 and tolti["senza_email"] == 1 and "sesto_cinisello" not in tolti
 
 
 def test_etichetta():
