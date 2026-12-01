@@ -3756,6 +3756,27 @@ def _aggiorna_visibili():
     threading.Thread(target=loop, daemon=True, name="visibili").start()
 
 
+def _paga_carta_nuovi():
+    """1/12 16:10 (cliente: "togli qualsiasi tipo di abbonamento, devono ancora pagare, mettila la pagina che devono
+    pagare"): i commercianti creati dopo PAGA_CARTA_DAL (ora ISO) devono pagare con carta prima di vedere le auto
+    (paga_carta) e hanno solo il permesso "auto". Gli amministratori mai."""
+    dal = os.environ.get("PAGA_CARTA_DAL", "").strip()
+    if not dal:
+        return
+    lg = logging.getLogger("scovo")
+    try:
+        with connect() as conn:
+            righe = conn.execute(
+                "UPDATE dealers SET paga_carta=true, permessi=%s WHERE role <> 'admin' AND created_at >= %s::timestamptz "
+                "RETURNING id, name, company", (["auto"], dal)).fetchall()
+            conn.commit()
+        for r in righe:
+            sessions.dimentica_account(r["id"])
+        lg.warning("PAGA_CARTA nuovi account dal %s: %s", dal, [(r["id"], r["name"], r["company"]) for r in righe])
+    except Exception as e:
+        lg.warning("PAGA_CARTA non riuscito: %s", str(e)[:200])
+
+
 def _azzera_no_subito():
     """Una volta: i "senza numero" di Subito decisi solo dal testo tornano "da controllare" (il bottone Chiama si vede
     solo nella pagina)."""
@@ -4046,6 +4067,7 @@ def _tempo_reale():
             time.sleep(float(os.environ.get("TR_TARGHE_MIN", "5")) * 60)
 
     _azzera_no_subito()
+    _paga_carta_nuovi()
     if os.environ.get("TR_TARGHE", "0") == "1":     # 25/10 (cliente): le targhe non servono, conta solo il numero
         threading.Thread(target=targhe, daemon=True, name="tr-targhe").start()
     threading.Thread(target=verifica, daemon=True, name="tr-verifica").start()
