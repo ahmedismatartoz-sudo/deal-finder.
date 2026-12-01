@@ -188,7 +188,7 @@ def _brightdata(chiave: str, ricerca, quanti: int):
         sid = (r.json() or {}).get("snapshot_id")
         if not sid:
             return []
-        for _ in range(180):
+        for _ in range(int(os.environ.get("MAPS_BD_ATTESA_MIN", "120")) * 6):
             time.sleep(10)
             r = httpx.get(f"https://api.brightdata.com/datasets/v3/snapshot/{sid}", params={"format": "json"},
                           headers=h, timeout=120)
