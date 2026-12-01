@@ -531,7 +531,7 @@ def verifica(massimo: int = 12000) -> dict:
         righe = conn.execute(
             "SELECT e.chiave, e.sito FROM lead_email e WHERE cardinality(e.email) = 0 AND e.sito IS NOT NULL "
             "AND NOT EXISTS (SELECT 1 FROM lead_email_verificate v WHERE v.chiave = e.chiave AND v.ok)").fetchall()
-        gia = {r["email"] for r in conn.execute("SELECT email FROM lead_email_verificate").fetchall()}
+        gia = {r["email"] for r in conn.execute("SELECT email FROM lead_email_verificate WHERE stato IS DISTINCT FROM 'catch_all' OR ok").fetchall()}
         senza_mx = {r["dominio"] for r in conn.execute("SELECT dominio FROM lead_email_indovinate WHERE mx = false").fetchall()}
     st = {"saloni": 0, "verificati": 0, "buoni": 0, "cattivi": 0, "dubbi": 0, "portali": 0, "senza_mx": 0}
     lavori = []
