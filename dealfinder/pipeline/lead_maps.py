@@ -172,14 +172,15 @@ def _outscraper(chiave: str, ricerca: str, quanti: int) -> list[dict]:
 BD_MAPS = "gd_m8ebnr0q2qlklc02fz"   # Bright Data: Google Maps, scoperta per parola/luogo
 
 
-def _brightdata(chiave: str, ricerca: str, quanti: int) -> list[dict]:
+def _brightdata(chiave: str, ricerca, quanti: int):
     """1/12 sera (cliente: "usa Bright Data, abbiamo già i crediti"): stessa ricerca su Google Maps via il Web Scraper API
     di Bright Data (BRIGHTDATA_API_KEY su Render). Si paga a posto letto. Restituisce i posti con i nomi di campo di Apify."""
     h = {"Authorization": f"Bearer {chiave}"}
     r = httpx.post("https://api.brightdata.com/datasets/v3/scrape",
                    params={"dataset_id": BD_MAPS, "type": "discover_new", "discover_by": "location",
                            "include_errors": "false", "format": "json"},
-                   headers=h, json={"input": [{"country": "IT", "keyword": ricerca}], "limit_per_input": quanti},
+                   headers=h, json={"input": [{"country": "IT", "keyword": k} for k in (ricerca if isinstance(ricerca, list) else [ricerca])],
+                         "limit_per_input": quanti},
                    timeout=330)
     if r.status_code in (401, 402, 403):
         raise Fermo(f"Bright Data rifiuta ({r.status_code}): {r.text[:200]}")
@@ -187,7 +188,7 @@ def _brightdata(chiave: str, ricerca: str, quanti: int) -> list[dict]:
         sid = (r.json() or {}).get("snapshot_id")
         if not sid:
             return []
-        for _ in range(60):
+        for _ in range(180):
             time.sleep(10)
             r = httpx.get(f"https://api.brightdata.com/datasets/v3/snapshot/{sid}", params={"format": "json"},
                           headers=h, timeout=120)
@@ -206,12 +207,18 @@ def _brightdata(chiave: str, ricerca: str, quanti: int) -> list[dict]:
     if posti and isinstance(posti[0], dict) and not _CHIAVI_VISTE.get("bd"):
         _CHIAVI_VISTE["bd"] = True
         log.warning("LEADMAPS Bright Data campi: %s", sorted(posti[0].keys()))
-    out = []
+    lotto = isinstance(ricerca, list)
+    out = {k: [] for k in ricerca} if lotto else []
     for p in posti:
         if not isinstance(p, dict) or p.get("error"):
             continue
         cats = p.get("all_categories") or []
-        out.append({"placeId": p.get("place_id"), "title": p.get("name"), "address": p.get("address"),
+        dove = out
+        if lotto:
+            di = p.get("discovery_input") or p.get("input") or {}
+            kw = di.get("keyword") if isinstance(di, dict) else None
+            dove = out.setdefault(kw or ricerca[0], [])
+        dove.append({"placeId": p.get("place_id"), "title": p.get("name"), "address": p.get("address"),
                     "city": None, "postalCode": None, "state": None, "phone": p.get("phone_number"),
                     "website": p.get("open_website") or p.get("website"), "categoryName": p.get("category"),
                     "categories": cats if isinstance(cats, list) else [str(cats)],
@@ -271,9 +278,9 @@ def giro() -> dict:
         conn.execute(SQL)
         conn.commit()
         fatte = {r["ricerca"] for r in conn.execute("SELECT ricerca FROM lead_maps_fatte").fetchall()}
-    for ricerca, quanti in _ricerche():
-        if ricerca in fatte:
-            continue
+    tutte = [(r_, q_) for r_, q_ in _ricerche() if r_ not in fatte]
+    cache: dict = {}
+    for i_, (ricerca, quanti) in enumerate(tutte):
         if letti >= massimo:
             break
         quanti = min(quanti, max(1, massimo - letti))
@@ -281,7 +288,13 @@ def giro() -> dict:
                  "maxCrawledPlacesPerSearch": quanti, "skipClosedPlaces": True, "scrapePlaceDetailPage": False}
         try:
             if bdk:
-                posti = _brightdata(bdk, ricerca, min(quanti, int(os.environ.get("MAPS_PER_RICERCA", "20"))))
+                if ricerca not in cache:
+                    n_ = int(os.environ.get("MAPS_BD_LOTTO", "25"))
+                    gruppo = [x for x, _ in tutte[i_:i_ + n_]]
+                    cache.update(_brightdata(bdk, gruppo, int(os.environ.get("MAPS_PER_RICERCA", "20"))))
+                    for x in gruppo:
+                        cache.setdefault(x, [])
+                posti = cache.pop(ricerca, [])
             elif osk:
                 posti = _outscraper(osk, ricerca, quanti)
             else:
