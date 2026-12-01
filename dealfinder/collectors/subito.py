@@ -49,7 +49,7 @@ API_HEADERS = {
 # c=2 auto, t=s vendita, r=4 Lombardia, ordinati dal più recente.
 API_SEARCH = "https://hades.subito.it/v1/search/items"
 REGION_CODES = {"lombardia": 4, "emilia-romagna": int(__import__("os").environ.get("SUBITO_CODICE_EMILIA", "8")),
-                "lazio": int(__import__("os").environ.get("SUBITO_CODICE_LAZIO", "12")),
+                "lazio": int(__import__("os").environ.get("SUBITO_CODICE_LAZIO", "11")),   # 1/12: 12 è le MARCHE (log: AN, AP, FM, MC, PU)
                 # 3/11: codici già usati dal giro della zona (benzina_mi) e dal tempo reale (_SUB_REGIONI_NOTE)
                 "piemonte": int(__import__("os").environ.get("SUBITO_CODICE_PIEMONTE", "2")),
                 "liguria": int(__import__("os").environ.get("SUBITO_CODICE_LIGURIA", "3")),
@@ -83,7 +83,7 @@ PROVINCE_KEYS_NOTE = {
     9: {"MS": "6"},                                                                     # Toscana (AR FI GR LI LU prima)
     # 1/12 (Roma, cliente): stanotte la lettura completa di Subito non ha trovato i codici di RM, LT, FR, VT, RI
     # negli annunci; dedotti con la stessa regola alfabetica (Frosinone, Latina, Rieti, Roma, Viterbo)
-    12: {"FR": "1", "LT": "2", "RI": "3", "RM": "4", "VT": "5"},                         # Lazio
+    11: {"FR": "1", "LT": "2", "RI": "3", "RM": "4", "VT": "5"},                         # Lazio (12 = Marche)
     10: {"PG": "1", "TR": "2"},                                                         # Umbria
     13: {"CH": "1", "AQ": "2", "PE": "3", "TE": "4"},                                   # Abruzzo
 }

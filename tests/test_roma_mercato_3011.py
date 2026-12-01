@@ -34,7 +34,7 @@ def test_senza_roma_nessun_cambio():
 def test_codici_lazio_noti():
     from dealfinder.collectors.subito import PROVINCE_KEYS_NOTE, REGION_CODES
     assert PROVINCE_KEYS_NOTE[REGION_CODES["lazio"]]["RM"] == "4"
-    assert set(PROVINCE_KEYS_NOTE[12]) == {"RM", "LT", "FR", "VT", "RI"}
+    assert REGION_CODES["lazio"] == 11 and set(PROVINCE_KEYS_NOTE[11]) == {"RM", "LT", "FR", "VT", "RI"}
 
 
 def test_lettura_zona_solo_subito(monkeypatch):
