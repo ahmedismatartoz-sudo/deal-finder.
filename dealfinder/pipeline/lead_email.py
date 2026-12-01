@@ -573,6 +573,9 @@ def verifica(massimo: int = 12000) -> dict:
                 return
             except Exception as e:
                 ok, stato = None, type(e).__name__
+            if stato == "catch_all":
+                # 2/12: dominio che accetta tutto: non rimbalza mai (Brevo al sicuro). Si tiene solo info@, il più letto.
+                ok = p == "info"
             with lock:
                 st["verificati"] += 1
                 st["buoni" if ok else ("cattivi" if ok is False else "dubbi")] += 1
