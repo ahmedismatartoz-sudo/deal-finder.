@@ -71,6 +71,21 @@ def _ricerche() -> list[tuple[str, int]]:
                    if v["pv"] in ("VA", "PV", "LO") and v["comune"] not in visti and v.get("km", 99) <= 40]
     except Exception:
         pass
+    # 1/12 sera (cliente: "ce ne servono molto di più, leggi tutti"): MAPS_TUTTI_KM=50 aggiunge tutti i comuni
+    # entro quel raggio (comuni_60km.json), non solo VA/PV/LO a 40 km
+    try:
+        tkm = float(os.environ.get("MAPS_TUTTI_KM") or 0)
+    except ValueError:
+        tkm = 0
+    if tkm:
+        try:
+            visti = {c for c, _ in comuni}
+            for v in sorted(json.loads((base / "comuni_60km.json").read_text()).values(), key=lambda v: v.get("km", 99)):
+                if v.get("km", 99) <= tkm and v["comune"] not in visti:
+                    comuni.append((v["comune"], v["pv"]))
+                    visti.add(v["comune"])
+        except Exception:
+            pass
     # 1/11 (cliente: "solo Milano e dintorni, appuntamenti più vicini, non Como, Bergamo ecc."): MAPS_SOLO_PROV=MI
     solo = {p.strip().upper() for p in (os.environ.get("MAPS_SOLO_PROV") or "").split(",") if p.strip()}
     if solo:
