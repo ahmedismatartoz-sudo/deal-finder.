@@ -187,6 +187,8 @@ def completa_siti(limite: int = 300) -> dict:
 
 def giro() -> dict:
     osk = os.environ.get("OUTSCRAPER_KEY")
+    if os.environ.get("MAPS_FORNITORE", "").strip().lower() == "apify":
+        osk = None   # 1/12: Outscraper senza credito (402): si usa l'account Apify esistente
     tok = (os.environ.get("APIFY_TOKENS") or os.environ.get("APIFY_TOKEN"))
     if not (osk or tok):
         log.warning("LEADMAPS senza OUTSCRAPER_KEY né APIFY_TOKEN: niente da fare")
