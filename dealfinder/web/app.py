@@ -4856,6 +4856,20 @@ def _tempo_reale():
             lg.warning("LEADE_SUBITO non riuscito: %s", str(e)[:300])
     threading.Thread(target=lead_email_subito, daemon=True, name="lead-email").start()
 
+    def reoon_web():
+        """2/12 notte (cliente): verifica con Reoon degli indirizzi info@/vendite@/... dei saloni senza email.
+        Una volta per etichetta (REOON_GIRO=<tag>). Nei log solo conteggi."""
+        tag = os.environ.get("REOON_GIRO")
+        if not tag or not os.environ.get("REOON_API_KEY"):
+            return
+        time.sleep(100)
+        try:
+            from ..pipeline import lead_email as LE   # ripetibile: salta le email già verificate
+            LE.verifica(int(os.environ.get("REOON_MAX", "12000")))
+        except Exception as e:
+            lg.warning("REOON non riuscito: %s", str(e)[:300])
+    threading.Thread(target=reoon_web, daemon=True, name="reoon").start()
+
     def auto_invio():
         """28/10 notte (cliente): raccolta email aggressiva + invio subito appena arrivano (marketing/auto_invio.py)."""
         if os.environ.get("AUTO_INVIO") != "1":

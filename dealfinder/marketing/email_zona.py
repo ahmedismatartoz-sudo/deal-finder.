@@ -132,6 +132,23 @@ def righe_indovinate(connetti=None, forza: bool = False) -> list[dict]:
              "prov": r["prov"] or _da_indirizzo(r.get("indirizzo"))[1], "email": r["email"]} for r in rr]
 
 
+def righe_verificate(connetti=None) -> list[dict]:
+    """2/12 notte: indirizzi controllati con Reoon che esistono davvero (lead_email_verificate ok=true)."""
+    try:
+        if connetti is None:
+            from ..db import connect as connetti
+        with connetti() as c:
+            rr = c.execute("SELECT coalesce(m.nome, d.nome) AS nome, coalesce(m.comune, d.comune) AS comune, "
+                           "coalesce(m.prov, d.prov) AS prov, m.indirizzo, v.email FROM lead_email_verificate v "
+                           "LEFT JOIN lead_maps m ON v.chiave = 'maps:' || m.place_id "
+                           "LEFT JOIN lead_tutti_dealer d ON d.chiave = v.chiave WHERE v.ok LIMIT 50000").fetchall()
+    except Exception as e:
+        lg.warning("EMAIL_ZONA verificate non lette: %s", type(e).__name__)
+        return []
+    return [{"nome": r["nome"], "comune": r["comune"] or _da_indirizzo(r.get("indirizzo"))[0],
+             "prov": r["prov"] or _da_indirizzo(r.get("indirizzo"))[1], "email": r["email"]} for r in rr]
+
+
 def scegli(righe: list[dict], luoghi) -> tuple[list[dict], dict]:
     """(contatti entro RAGGIO_KM, conteggi dei tolti). Per email il comune più vicino."""
     per: dict[str, dict] = {}
@@ -267,7 +284,7 @@ def lavoro(v: str, client=None, dormi=time.sleep, luoghi=None) -> dict:
             pass
         elif client is None:
             righe = righe + righe_racc()          # 30/11: anche le email dai siti dei saloni (raccolta_contatti)
-            righe = righe + righe_maps() + righe_indovinate()   # 1/12: siti Google Maps (+ info@ indovinate se chieste)
+            righe = righe + righe_maps() + righe_indovinate() + righe_verificate()   # + info@/vendite@ verificate con Reoon
         if not et.startswith("ind"):
             contatti, tolti = scegli(righe, luoghi)
             if client is None:

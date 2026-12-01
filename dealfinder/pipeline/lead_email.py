@@ -482,3 +482,112 @@ def indovina(massimo: int = 3000) -> dict:
             conn.commit()
     log.warning("LEADE_INDOVINA %s", st)
     return st
+
+
+SQL_VERIFICATE = """CREATE TABLE IF NOT EXISTS lead_email_verificate (
+    email text PRIMARY KEY, chiave text, dominio text, ok boolean, stato text, creato timestamptz DEFAULT now())"""
+PREFISSI_VERIFICA = ["info", "vendite", "commerciale", "amministrazione", "contatti", "vendita"]
+
+
+def _reoon(chiave_api: str, email: str) -> tuple[bool | None, str]:
+    """Reoon Email Verifier, modalità power (controlla la casella senza mandare email). (ok, stato). None = non si sa."""
+    import httpx
+    r = httpx.get("https://emailverifier.reoon.com/api/v1/verify",
+                  params={"email": email, "key": chiave_api, "mode": "power"}, timeout=90)
+    if r.status_code in (401, 402, 403, 429):
+        raise RuntimeError(f"Reoon rifiuta ({r.status_code}): {r.text[:150]}")
+    d = r.json()
+    if not _CHIAVI_REOON["ok"]:
+        _CHIAVI_REOON["ok"] = True
+        log.warning("REOON campi: %s", {k: d.get(k) for k in d if k != "email"})
+    stato = str(d.get("status") or "").lower()
+    if d.get("is_catch_all") or stato in ("catch_all", "unknown", "spamtrap", "disposable"):
+        return False, stato or "dubbio"
+    if "is_deliverable" in d:            # se Reoon lo dice esplicitamente, vale quello (anche per info@, role_account)
+        return (True, stato) if d.get("is_deliverable") is True else (False, stato or "non_consegnabile")
+    if stato in ("safe", "valid", "role_account"):
+        return True, stato
+    if stato in ("invalid", "inbox_full", "disabled"):
+        return False, stato
+    return None, stato
+
+
+_CHIAVI_REOON = {"ok": False}
+
+
+def verifica(massimo: int = 12000) -> dict:
+    """2/12 notte (cliente: "verifica tantissimo, hai 14k crediti"): per ogni salone con un sito proprio ma senza
+    email si provano info@, vendite@, commerciale@, ... con Reoon (REOON_API_KEY). Ci si ferma al primo indirizzo che
+    esiste. Gli indirizzi buoni vanno in lead_email_verificate (ok=true) e da lì nelle liste (email_zona)."""
+    from concurrent.futures import ThreadPoolExecutor
+    from ..db import connect
+    k = (os.environ.get("REOON_API_KEY") or "").strip()
+    if not k:
+        return {"fatto": False, "motivo": "REOON_API_KEY mancante"}
+    with connect() as conn:
+        conn.execute(SQL_VERIFICATE)
+        conn.execute(SQL_INDOVINATE)
+        conn.commit()
+        righe = conn.execute(
+            "SELECT e.chiave, e.sito FROM lead_email e WHERE cardinality(e.email) = 0 AND e.sito IS NOT NULL "
+            "AND NOT EXISTS (SELECT 1 FROM lead_email_verificate v WHERE v.chiave = e.chiave AND v.ok)").fetchall()
+        gia = {r["email"] for r in conn.execute("SELECT email FROM lead_email_verificate").fetchall()}
+        senza_mx = {r["dominio"] for r in conn.execute("SELECT dominio FROM lead_email_indovinate WHERE mx = false").fetchall()}
+    st = {"saloni": 0, "verificati": 0, "buoni": 0, "cattivi": 0, "dubbi": 0, "portali": 0, "senza_mx": 0}
+    lavori = []
+    visti_dom = set()
+    for r in righe:
+        dom = urlparse(r["sito"] if "//" in r["sito"] else "http://" + r["sito"]).netloc.lower().removeprefix("www.").split(":")[0]
+        if not dom or "." not in dom or NO_SITI.search(dom) or NO_DOMINI.search(dom):
+            st["portali"] += 1
+            continue
+        if dom in senza_mx:
+            st["senza_mx"] += 1
+            continue
+        if dom in visti_dom:
+            continue
+        visti_dom.add(dom)
+        lavori.append((r["chiave"], dom))
+    st["saloni"] = len(lavori)
+    usati = [0]
+    lock = __import__("threading").Lock()
+    fermo = [False]
+
+    def uno(x):
+        chiave, dom = x
+        for p in PREFISSI_VERIFICA:
+            if fermo[0]:
+                return
+            em = f"{p}@{dom}"
+            if em in gia:
+                continue
+            with lock:
+                if usati[0] >= massimo:
+                    return
+                usati[0] += 1
+            try:
+                ok, stato = _reoon(k, em)
+            except RuntimeError as e:
+                log.warning("REOON %s: mi fermo", str(e)[:200])
+                fermo[0] = True
+                return
+            except Exception as e:
+                ok, stato = None, type(e).__name__
+            with lock:
+                st["verificati"] += 1
+                st["buoni" if ok else ("cattivi" if ok is False else "dubbi")] += 1
+            with connect() as conn:
+                conn.execute("INSERT INTO lead_email_verificate (email, chiave, dominio, ok, stato) VALUES (%s,%s,%s,%s,%s) "
+                             "ON CONFLICT (email) DO UPDATE SET ok = EXCLUDED.ok, stato = EXCLUDED.stato",
+                             (em, chiave, dom, ok, stato))
+                conn.commit()
+            if ok:
+                return            # un indirizzo buono per salone basta
+            if stato in ("catch_all",):
+                return            # dominio che accetta tutto: inutile provare altri nomi
+    with ThreadPoolExecutor(int(os.environ.get("REOON_PARALLELI", "5")), thread_name_prefix="reoon") as ex:
+        for i, _ in enumerate(ex.map(uno, lavori)):
+            if i and i % 100 == 0:
+                log.warning("REOON avanzamento: %d/%d saloni, %s", i, len(lavori), st)
+    log.warning("REOON_FINE %s", st)
+    return st
