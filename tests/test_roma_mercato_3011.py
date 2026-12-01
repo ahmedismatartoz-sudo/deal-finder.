@@ -29,3 +29,26 @@ def test_senza_roma_nessun_cambio():
                         "assert V.catena_zone('RM') == ['milano'], V.catena_zone('RM')"],
                        env=env, capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
+
+
+def test_codici_lazio_noti():
+    from dealfinder.collectors.subito import PROVINCE_KEYS_NOTE, REGION_CODES
+    assert PROVINCE_KEYS_NOTE[REGION_CODES["lazio"]]["RM"] == "4"
+    assert set(PROVINCE_KEYS_NOTE[12]) == {"RM", "LT", "FR", "VT", "RI"}
+
+
+def test_lettura_zona_solo_subito(monkeypatch):
+    from dealfinder.pipeline import lettura_completa as LC, tempo_reale as tr
+    chiamate = []
+    monkeypatch.setattr(LC, "leggi_autoscout", lambda *a, **k: chiamate.append(k))
+    monkeypatch.setattr(tr, "con_lucchetto", lambda nome, fn, *a: fn(None))
+
+    class Col:
+        def __init__(self, proxy=None):
+            pass
+
+        def _province_keys(self, reg, wanted, lim):
+            return {}
+    monkeypatch.setattr("dealfinder.collectors.subito.SubitoCollector", Col)
+    es = LC.lavoro_zona("lettura_zona:prova:RM:subito", dormi=lambda s: None)
+    assert es.get("solo_subito") and chiamate == [] and es["chiavi_mancanti"] == ["RM"]

@@ -81,6 +81,11 @@ PROVINCE_KEYS_NOTE = {
     5: {"TN": "2"},                                                                     # Trentino-Alto Adige (BZ 1)
     6: {"VR": "6", "VI": "7"},                                                          # Veneto (BL PD RO TV VE prima)
     9: {"MS": "6"},                                                                     # Toscana (AR FI GR LI LU prima)
+    # 1/12 (Roma, cliente): stanotte la lettura completa di Subito non ha trovato i codici di RM, LT, FR, VT, RI
+    # negli annunci; dedotti con la stessa regola alfabetica (Frosinone, Latina, Rieti, Roma, Viterbo)
+    12: {"FR": "1", "LT": "2", "RI": "3", "RM": "4", "VT": "5"},                         # Lazio
+    10: {"PG": "1", "TR": "2"},                                                         # Umbria
+    13: {"CH": "1", "AQ": "2", "PE": "3", "TE": "4"},                                   # Abruzzo
 }
 PROVINCE_CODES = {"milano": "MI", "monza-e-della-brianza": "MB", "bergamo": "BG", "brescia": "BS",
                   "como": "CO", "varese": "VA", "lecco": "LC", "lodi": "LO", "pavia": "PV",
@@ -505,20 +510,29 @@ class SubitoCollector(Collector):
         veniva SALTATA dalla lettura profonda; ora si usa il codice già visto nei log (PROVINCE_KEYS_NOTE, codici in
         ordine alfabetico dentro la regione) per le province mancanti della regione."""
         keys: dict = {}
+        visti: Counter = Counter()
+        annunci = 0
         for page in range(10):
             r = self._api({"c": 2, "r": region, "t": "s", "lim": lim, "start": page * lim, "sort": "datedesc"})
             self.pause()
             if r.status_code != 200:
+                log.warning("subito: codici province regione %s, risposta %s", region, r.status_code)
                 break
             for it in (r.json() or {}).get("ads") or []:
+                annunci += 1
                 city = ((it.get("geo") or {}).get("city") or {})
                 sn, key = (city.get("short_name") or "").upper(), city.get("key")
+                visti[f"{sn}={key}"] += 1
                 if sn in wanted and key:
                     keys[sn] = key
             if wanted <= set(keys):
                 break
+        if not wanted <= set(keys):
+            # 1/12: diagnosi (stanotte Roma senza codici): cosa c'era davvero negli annunci della regione
+            log.warning("subito: codici province regione %s mancanti %s; annunci %d, visti %s", region,
+                        sorted(wanted - set(keys)), annunci, dict(visti.most_common(12)))
         note = PROVINCE_KEYS_NOTE.get(int(region)) if str(region).isdigit() else None
-        if note and keys:                  # solo se la regione risponde (con un codice regione sbagliato: niente)
+        if note and (keys or annunci):     # solo se la regione risponde (con un codice regione sbagliato: niente)
             for sn in sorted(wanted - set(keys)):
                 if sn in note:
                     keys[sn] = note[sn]

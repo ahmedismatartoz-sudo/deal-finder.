@@ -664,6 +664,10 @@ def lavoro_zona(spec: str = "", dormi=time.sleep) -> dict:
     parti = spec.split(":")
     prov = [p.strip().upper() for p in (parti[2] if len(parti) > 2 and parti[2] else "FE").split(",") if p.strip()]
     esito: dict = {"province": prov, "salvati": 0, "per_fonte": {}, "chiavi_mancanti": []}
+    # 1/12: lettura_zona:<et>:<province>:subito = solo Subito (AutoScout già letto la notte prima)
+    solo_subito = len(parti) > 3 and parti[3].strip().lower() == "subito"
+    if solo_subito:
+        esito["solo_subito"] = True
 
     def corpo(conn):
         def salva(listings: list) -> int:
@@ -718,7 +722,8 @@ def lavoro_zona(spec: str = "", dormi=time.sleep) -> dict:
         centri = [("00191", str(int(__import__("dealfinder.zone", fromlist=["x"]).RAGGIO_ROMA_KM)))] \
             if set(prov) & set(ROMA_SITO) else list(ZONA_MIRATA_AS)
         try:
-            leggi_autoscout(L, client_autoscout(tr), centri=centri)
+            if not solo_subito:
+                leggi_autoscout(L, client_autoscout(tr), centri=centri)
         except (Tempo, Blocco) as e:
             esito["autoscout_fermo"] = type(e).__name__
         except Exception as e:
@@ -728,7 +733,9 @@ def lavoro_zona(spec: str = "", dormi=time.sleep) -> dict:
         # e vendute della zona: quasi tutte le auto finivano in "dati insufficienti". Qui si leggono anche gli
         # annunci dei CONCESSIONARI entro 100 km da Roma, salvati come commercianti: solo prezzi di confronto, mai
         # proposti (il sito mostra solo privati).
-        if set(prov) & set(ROMA_SITO) and "autoscout_fermo" not in esito:
+        if solo_subito:
+            pass
+        elif set(prov) & set(ROMA_SITO) and "autoscout_fermo" not in esito:
             prima = esito["per_fonte"].get("autoscout24", 0)
             try:
                 leggi_autoscout(L, client_autoscout(tr), centri=centri, custtype="D")
