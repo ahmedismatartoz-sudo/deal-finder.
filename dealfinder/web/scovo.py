@@ -203,6 +203,11 @@ def _ribasso_fasce(ora=None) -> list[tuple[int, int]]:
         # (prima una variabile vuota su Render riaccendeva il ribasso per sempre)
         if not fino or (ora or datetime.now(timezone.utc)) >= datetime.fromisoformat(fino):
             return []
+        # 1/12 (cliente: "toglili adesso e attivali a mezzogiorno e 25"): SITO_RIBASSO_DA = ora di accensione,
+        # così si programma senza riavviare il sito all'ora giusta
+        da = os.environ.get("SITO_RIBASSO_DA", "").strip()
+        if da and (ora or datetime.now(timezone.utc)) < datetime.fromisoformat(da):
+            return []
         raw = os.environ.get("SITO_RIBASSO", RIBASSO_SCHEMA)
         return sorted((int(a), max(0, min(3000, int(b)))) for a, b in (x.split(":") for x in raw.split(",") if x.strip()))
     except Exception:
