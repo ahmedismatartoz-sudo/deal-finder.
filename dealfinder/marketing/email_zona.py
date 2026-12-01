@@ -87,6 +87,22 @@ def righe_racc(connetti=None) -> list[dict]:
     return out
 
 
+def righe_maps(connetti=None) -> list[dict]:
+    """1/12 (cliente: "dobbiamo trovare nuove email"): anche le email lette dai siti trovati su Google Maps (lead_maps +
+    lead_email 'maps:<place_id>'), con nome, comune e provincia della scheda Maps. Database non raggiungibile: vuota."""
+    try:
+        if connetti is None:
+            from ..db import connect as connetti
+        with connetti() as c:
+            rr = c.execute("SELECT m.nome, m.comune, m.prov, array_to_string(e.email, ' ') AS email "
+                           "FROM lead_maps m JOIN lead_email e ON e.chiave = 'maps:' || m.place_id "
+                           "WHERE cardinality(e.email) > 0 LIMIT 50000").fetchall()
+    except Exception as e:
+        lg.warning("EMAIL_ZONA righe Maps non lette: %s", type(e).__name__)
+        return []
+    return [{"nome": r["nome"], "comune": r["comune"], "prov": r["prov"], "email": r["email"]} for r in rr]
+
+
 def scegli(righe: list[dict], luoghi) -> tuple[list[dict], dict]:
     """(contatti entro RAGGIO_KM, conteggi dei tolti). Per email il comune più vicino."""
     per: dict[str, dict] = {}
@@ -204,6 +220,7 @@ def lavoro(v: str, client=None, dormi=time.sleep, luoghi=None) -> dict:
         righe = righe_r60(c, dormi)
         if client is None:
             righe = righe + righe_racc()          # 30/11: anche le email dai siti dei saloni (raccolta_contatti)
+            righe = righe + righe_maps()          # 1/12: e quelle dei siti trovati su Google Maps
         contatti, tolti = scegli(righe, luoghi)
         if client is None:
             contatti, tolti["interessati_e_no"] = togli(contatti, *esclusioni())

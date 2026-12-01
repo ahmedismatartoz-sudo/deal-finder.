@@ -65,3 +65,19 @@ def test_roma_prima_rm():
                         "p=R.province_modo('roma'); assert p[0]=='RM' and len(p)==7, p"],
                        env=dict(os.environ, SITO_ROMA="1"), capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
+
+
+def test_righe_maps_0112():
+    from dealfinder.marketing import email_zona as EZ
+
+    class C:
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def execute(self, q, *a):
+            class R:
+                def fetchall(self_):
+                    return [{"nome": "Auto X", "comune": "Monza", "prov": "MB", "email": "a@x.it b@x.it"}]
+            return R()
+    rr = EZ.righe_maps(connetti=lambda: C())
+    assert rr == [{"nome": "Auto X", "comune": "Monza", "prov": "MB", "email": "a@x.it b@x.it"}]
+    assert EZ.righe_maps(connetti=lambda: (_ for _ in ()).throw(RuntimeError())) == []
