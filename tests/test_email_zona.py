@@ -47,3 +47,21 @@ def test_righe_racc_dalle_consegne():
     r = EZ.righe_racc(cn)
     assert r == [{"nome": "Car Plus", "comune": "Cavenago di Brianza", "prov": "MB",
                   "email": "info@carplus.it vendite@carplus.it"}]
+
+
+def test_togli_interessati_0112(monkeypatch):
+    from dealfinder.marketing import email_zona as EZ
+    monkeypatch.setenv("EMAIL_ZONA_ESCLUDI", "Shop Car Import|Auto Palma|x@y.it")
+    mail, nomi = EZ.esclusioni(connetti=lambda: (_ for _ in ()).throw(RuntimeError("no db")))
+    cc = [{"email": "a@b.it", "nome": "Shop Car Import Export Di Zaccagna"}, {"email": "x@y.it", "nome": "Altro"},
+          {"email": "c@d.it", "nome": "Auto Palma di Palma Giovanni"}, {"email": "e@f.it", "nome": "Autosalone Rossi"}]
+    out, n = EZ.togli(cc, mail, nomi)
+    assert [d["email"] for d in out] == ["e@f.it"] and n == 3
+
+
+def test_roma_prima_rm():
+    import os, subprocess, sys
+    r = subprocess.run([sys.executable, "-c", "from dealfinder.pricing import rivaluta_200km as R;"
+                        "p=R.province_modo('roma'); assert p[0]=='RM' and len(p)==7, p"],
+                       env=dict(os.environ, SITO_ROMA="1"), capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr

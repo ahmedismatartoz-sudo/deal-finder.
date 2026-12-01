@@ -24,7 +24,7 @@ print(json.dumps({
     "rm": z("RM", [41.90, 12.50]), "cassino": z("FR", [41.49, 13.83]), "terni": z("TR"), "gr": z("GR"),
     "mi": z("MI"), "mercato": sorted(VB.zone().get("roma", [])), "zona_di": VB.zona_di("LT"),
     "regioni": [r for r, _, _ in LC.regioni_subito(zone.ROMA_SITO)], "subito": sorted(set(zone.ROMA_SITO) & LC.zona_subito()),
-    "salva_tr": sorted(set(zone.ROMA_SITO) & tr._zona()), "rivaluta": R2.province_modo(R2.leggi_modo("rivaluta_200km:x:0:roma")),
+    "salva_tr": sorted(set(zone.ROMA_SITO) & tr._zona()), "rivaluta": sorted(R2.province_modo(R2.leggi_modo("rivaluta_200km:x:0:roma"))),
     "area": scovo.area({"province": "AQ"}),
 }))
 '''

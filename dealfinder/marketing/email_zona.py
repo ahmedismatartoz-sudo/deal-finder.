@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import html
 import json
+import os
 import logging
 import re
 import time
@@ -123,6 +124,49 @@ def scegli(righe: list[dict], luoghi) -> tuple[list[dict], dict]:
     return sorted(per.values(), key=lambda d: (d["km"], d["email"])), tolti
 
 
+def esclusioni(connetti=None) -> tuple[set, list]:
+    """1/12 (cliente: "togli quelli che hanno detto mi interessa e non mi interessa"): email e nomi da togliere.
+    Dal database: chi ha premuto "Chiamatemi" (email e SMS) e chi ha chiesto lo stop; da EMAIL_ZONA_ESCLUDI
+    (separati da |): nomi dei saloni o email, per le risposte WhatsApp ("Mi interessa" / "Non mi interessa")."""
+    mail: set = set()
+    nomi: list = []
+    for t in (x.strip() for x in os.environ.get("EMAIL_ZONA_ESCLUDI", "").split("|")):
+        if "@" in t:
+            mail.add(t.lower())
+        elif len(t) >= 4:
+            nomi.append(_norm(t))
+    try:
+        if connetti is None:
+            from ..db import connect as connetti
+        from . import email_esempi as EE
+        from . import sms_saloni as SS
+        with connetti() as c:
+            rr = list(EE.interessati(c))
+            try:
+                rr += list(SS.interessati(c))
+            except Exception:
+                pass
+        for r in rr:
+            if r.get("email"):
+                mail.update(e for e in re.split(r"[\s,;]+", str(r["email"]).lower()) if "@" in e)
+            if r.get("nome") and len(_norm(r["nome"])) >= 4:
+                nomi.append(_norm(r["nome"]))
+    except Exception as e:
+        lg.warning("EMAIL_ZONA interessati non letti: %s", type(e).__name__)
+    return mail, nomi
+
+
+def _norm(t) -> str:
+    return re.sub(r"[^a-z0-9]", "", str(t or "").lower())[:14]
+
+
+def togli(contatti: list[dict], mail: set, nomi: list) -> tuple[list[dict], int]:
+    out = [d for d in contatti if d["email"] not in mail and not any(n and n in _norm(d.get("nome")) or
+                                                                       (len(_norm(d.get("nome"))) >= 6 and _norm(d.get("nome")) in n)
+                                                                       for n in nomi)]
+    return out, len(contatti) - len(out)
+
+
 def corpo(d: dict, lid: int, ci_sono: set) -> dict:
     attr = {}
     for nome, k in (("NOME", "nome"), ("COMUNE", "comune"), ("PROV", "prov"), ("KM_SESTO", "km")):
@@ -161,6 +205,8 @@ def lavoro(v: str, client=None, dormi=time.sleep, luoghi=None) -> dict:
         if client is None:
             righe = righe + righe_racc()          # 30/11: anche le email dai siti dei saloni (raccolta_contatti)
         contatti, tolti = scegli(righe, luoghi)
+        if client is None:
+            contatti, tolti["interessati_e_no"] = togli(contatti, *esclusioni())
         esito = {"etichetta": et, "righe_r60": len(righe), "email_entro_50km": len(contatti),
                  "entro_20km": sum(d["km"] <= 20 for d in contatti), "entro_30km": sum(d["km"] <= 30 for d in contatti),
                  "tolti": tolti}
