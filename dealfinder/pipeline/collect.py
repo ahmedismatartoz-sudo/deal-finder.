@@ -1899,6 +1899,10 @@ if __name__ == "__main__":
         sys.exit(0)
     # COLLECT_MODO (da Render) cambia il lavoro di un servizio senza toccare il comando di avvio
     mode = os.environ.get("COLLECT_MODO") or mode
+    if mode == "uso_cliente":                        # 2/12: resoconto d'uso di un cliente (solo lettura), poi stop
+        from . import uso_cliente as _uc
+        _uc.main()
+        sys.exit(0)
     # 16/11 (fond-server): righe "in corso" con il battito fermo (processi morti) chiuse come interrotte (prima della sentinella:
     # così non le conta come allarmi)
     try:
