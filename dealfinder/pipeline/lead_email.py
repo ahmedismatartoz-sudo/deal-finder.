@@ -434,6 +434,9 @@ def _giro_nomi(dal_sito, salva, connect) -> dict:
         salva(r["chiave"], email, sito, fonte if email else "nome_maps")
         st["nuove_email"] += bool(email)
         n = st["con_sito"]
+        if n <= 12:   # 2/12: controllo (solo il dominio del sito del salone e il titolo su Maps, mai email)
+            log.warning("LEADE_NOMI esempio: %s | %s -> %s | email %s", (r["nome"] or "")[:40], (p.get("title") or "")[:40],
+                        urlparse(sito).netloc[:60], bool(email))
         if n % 50 == 0:
             log.warning("LEADE_NOMI avanzamento: %s", st)
 
