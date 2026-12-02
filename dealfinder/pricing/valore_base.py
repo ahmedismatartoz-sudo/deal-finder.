@@ -214,6 +214,13 @@ ZONE_MERCATO = {
 PROPRIA = {"VR": "veneto_trentino", "VI": "veneto_trentino", "TN": "veneto_trentino",
            "GE": "liguria", "SV": "liguria", "SP": "liguria", "IM": "liguria", "MS": "liguria",
            "PR": "emilia", "RE": "emilia", "MO": "emilia", "AO": "aosta_torino"}
+# 2/12 21:14 (cliente, per il commerciante di Sergnano): "i confronti facciamoli vicini perché i prezzi di Milano sono
+# molto più bassi". Le auto di Cremona, Bergamo e Brescia si confrontano PRIMA con commercianti e vendute di quelle tre
+# province (Lombardia est); se lì non c'è un valore prudente (stessi minimi di confronti, stessi percentili e sconti),
+# ripiego su Milano come prima. Province da env MERCATO_LOCALE (vuoto = spento, tutto come prima).
+ZONE_MERCATO["lombardia_est"] = frozenset({"BG", "BS", "CR"})
+LOCALE = {p.strip().upper(): "lombardia_est" for p in os.environ.get("MERCATO_LOCALE", "CR,BG,BS").split(",")
+          if p.strip().upper() in ZONE_MERCATO["lombardia_est"]}
 RAGGIO_VICINE_KM = 100
 VICINE = "vicine:"               # nome della zona vicina: "vicine:VR"
 FONTI_PRUDENTI = ("commercianti", "vendute")
@@ -263,6 +270,8 @@ def catena_zone(provincia) -> list:
     # sul mercato di Milano come le province lontane (stesse regole del valore prudente, nessuna soglia cambiata).
     if finale == "roma" and mercato_zona_attivo():
         return ["roma", "milano"]
+    if finale == "milano" and p in LOCALE and mercato_zona_attivo():
+        return [LOCALE[p], "milano"]
     if finale != "milano" or p not in PROPRIA or p in zone()["milano"] or not mercato_zona_attivo():
         return [finale]
     out, viste = [], []

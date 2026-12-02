@@ -91,9 +91,9 @@ def test_catena_delle_zone():
         assert VB.VICINE + p in c, p
     assert VB.catena_zone("VR") == ["veneto_trentino", "vicine:VR", "milano"]
     assert VB.catena_zone("AO") == ["aosta_torino", "vicine:AO", "milano"]
-    # le zone di prima: un solo mercato, come prima
+    # le zone di prima: un solo mercato, come prima (2/12: tranne Cremona/Bergamo/Brescia, prima Lombardia est)
     for p in SR.PROVINCE_100KM:
-        assert VB.catena_zone(p) == ["milano"], p
+        assert VB.catena_zone(p) == (["lombardia_est", "milano"] if p in VB.LOCALE else ["milano"]), p
     for p in SR.TORINO:
         assert VB.catena_zone(p) == ["torino"], p
     for p in SR.RAVENNA:
@@ -215,7 +215,7 @@ def _mercato_misto():
 
 def test_milano_torino_ravenna_identiche_a_prima():
     righe = _mercato_misto()
-    prov = sorted(set(SR.PROVINCE_100KM) | set(SR.TORINO) | set(SR.RAVENNA))
+    prov = sorted((set(SR.PROVINCE_100KM) | set(SR.TORINO) | set(SR.RAVENNA)) - set(VB.LOCALE))   # 2/12: CR BG BS a parte
     assert len(SR.PROVINCE_100KM) == 16
     for p in prov:
         for prezzo in (2000, 5000, 6500, 9000):

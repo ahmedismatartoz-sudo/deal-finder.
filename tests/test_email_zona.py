@@ -99,3 +99,12 @@ def test_frazione_milano_tenuta_0212():
     assert [d["email"] for d in ok] == ["a@a.it"] and ok[0]["comune"] == "Fizzonasco"
     assert tolti["comune_sconosciuto"] == 1 and tolti["provincia_vicina"] == 1
     assert tolti["ignoti_esempi"] == {"Frazione X|BG": 1}
+
+
+def test_mercato_locale_lombardia_est_0212():
+    """2/12: auto di Cremona/Bergamo/Brescia confrontate prima con la Lombardia est, poi Milano; Milano invariata."""
+    from dealfinder.pricing import valore_base as V
+    assert V.catena_zone("CR") == ["lombardia_est", "milano"]
+    assert V.catena_zone("BS") == ["lombardia_est", "milano"]
+    assert V.catena_zone("MI") == ["milano"] and V.catena_zone("LO") == ["milano"]
+    assert V.province_zona("lombardia_est") == frozenset({"BG", "BS", "CR"})

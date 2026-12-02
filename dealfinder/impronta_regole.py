@@ -44,7 +44,7 @@ def dati() -> dict:
                  "ROMA_SITO": sorted(SR.ROMA_SITO), "ROMA_RAGGIO_KM": __import__("dealfinder.zone", fromlist=["x"]).RAGGIO_ROMA_KM,
                  # 29/11 (mercato per zona): zone di mercato delle 12 province lontane e raggio delle vicine
                  "MERCATO_ZONE": {k: sorted(v) for k, v in VB.ZONE_MERCATO.items()},
-                 "MERCATO_PROPRIA": dict(sorted(VB.PROPRIA.items())), "MERCATO_RAGGIO_KM": VB.RAGGIO_VICINE_KM},
+                 "MERCATO_PROPRIA": dict(sorted(VB.PROPRIA.items())), "MERCATO_RAGGIO_KM": VB.RAGGIO_VICINE_KM, "MERCATO_LOCALE": dict(sorted(VB.LOCALE.items()))},
         "trattativa": PV.TRATTA_MAX,
     }
     return json.loads(json.dumps(d, sort_keys=True, default=str))
