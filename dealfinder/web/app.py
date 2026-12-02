@@ -1467,11 +1467,19 @@ def _supercar_super(gia: set, opens: dict, stats=None) -> list:
 _dump_fatto = {"t": 0.0}
 
 
-def _dump_candidati(pool: list[dict], sul_sito: set | None = None) -> None:
+def _dump_candidati(pool: list[dict], sul_sito: set | None = None, fun=None) -> None:
     """26/10 (cliente: "analizza e sceglimi tu 100 auto dei candidati"): una volta, nei log, tutte le auto di privati
     con il numero e fino a 150.000 km, con i numeri del calcolo e il link dell'annuncio. Niente dati del venditore."""
     lg = logging.getLogger("scovo")
     righe = []
+    fuori = {}      # 3/12 (cliente: "devono entrare molte più auto"): in quale passo è uscita ogni auto, e perché
+    if fun is not None:
+        for passo, ids in (getattr(fun, "tolti", None) or {}).items():
+            for i in ids:
+                fuori.setdefault(i, passo)
+        for i, m in (getattr(fun, "motivo_id", None) or {}).items():
+            if fuori.get(i) and ":" not in fuori[i]:
+                fuori[i] = f"{fuori[i]}:{m}"
     for it in pool:
         pv = it.get("pv") or {}
         if (it.get("km") or 0) > 150000 or not pv.get("M"):
@@ -1482,7 +1490,8 @@ def _dump_candidati(pool: list[dict], sul_sito: set | None = None) -> None:
                       "n": pv.get("n"), "cat": pv.get("categoria"), "zona": it.get("zona"),
                       "sito": (it["id"] in sul_sito) if sul_sito is not None else None,
                       "metodo": pv.get("metodo"), "livello": pv.get("livello"),
-                      "R_da": pv.get("R_da"), "netto": pv.get("netto"), "n_gemelle": pv.get("n_gemelle")})   # 12/11 margini
+                      "R_da": pv.get("R_da"), "netto": pv.get("netto"), "n_gemelle": pv.get("n_gemelle"),   # 12/11 margini
+                      "fuori": fuori.get(it["id"])})
     for k in range(0, len(righe), 40):
         lg.warning("DUMP_CANDIDATI %d/%d %s", k, len(righe), json.dumps(righe[k:k + 40], ensure_ascii=False))
     lg.warning("DUMP_CANDIDATI_FINE %d", len(righe))
@@ -1994,7 +2003,7 @@ def _calcola_elenco() -> None:
     _salva_funnel_giorno(fun)
     if _pool_revisione is not None:
         try:
-            _dump_candidati(_pool_revisione, {it["id"] for it in out})
+            _dump_candidati(_pool_revisione, {it["id"] for it in out}, fun)
         except Exception as e:
             logging.getLogger("scovo").warning("DUMP_CANDIDATI non riuscito: %s", str(e)[:200])
     _log_controllo_finale(out)

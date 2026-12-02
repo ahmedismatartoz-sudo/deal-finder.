@@ -1109,6 +1109,7 @@ class Funnel:
     diesel_extra: dict = field(default_factory=dict)   # {n, candidate, entrate}
     chat_subito: dict = field(default_factory=dict)    # 20/11: {n, candidate, per_bene, entrate, attesa_ai}
     tolti: dict = field(default_factory=dict)       # passo -> ids tolti
+    motivo_id: dict = field(default_factory=dict)   # 3/12: id -> motivo (solo per i passi con un motivo per auto)
 
     def passo(self, nome, prima, dopo, motivi=None):
         self.passi.append({"passo": nome, "entrate": len(prima), "uscite": len(prima) - len(dopo),
@@ -1130,6 +1131,7 @@ def _applica(items, nome, f, g, fun: Funnel):
         if m:
             motivi[m] += 1
             tolti.append(it.get("id"))
+            fun.motivo_id[it.get("id")] = m
         else:
             dentro.append(it)
     tieni = dict(motivi.most_common(12))
