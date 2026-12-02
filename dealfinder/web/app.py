@@ -4865,6 +4865,22 @@ def _tempo_reale():
             lg.warning("LEADE_SUBITO non riuscito: %s", str(e)[:300])
     threading.Thread(target=lead_email_subito, daemon=True, name="lead-email").start()
 
+    def dividi_web():
+        """2/12 notte (cliente: 5 versioni dell'email, "divise in 5 gruppi"): DIVIDI_LISTA=<id>:<N>:<etichetta>
+        (+ DIVIDI_ESCLUDI) divide una lista Brevo in N liste nuove. Una volta per valore; la chiave Brevo è solo qui."""
+        v = os.environ.get("DIVIDI_LISTA")
+        if not v:
+            return
+        time.sleep(60)
+        try:
+            from ..pipeline.ciclo import _una_volta
+            if _una_volta(f"dividi:{v}"):
+                from ..marketing import dividi_lista as DL
+                DL.lavoro(v, os.environ.get("DIVIDI_ESCLUDI", ""))
+        except Exception as e:
+            lg.warning("DIVIDI_LISTA non riuscito: %s", str(e)[:300])
+    threading.Thread(target=dividi_web, daemon=True, name="dividi-lista").start()
+
     def reoon_web():
         """2/12 notte (cliente): verifica con Reoon degli indirizzi info@/vendite@/... dei saloni senza email.
         Una volta per etichetta (REOON_GIRO=<tag>). Nei log solo conteggi."""
