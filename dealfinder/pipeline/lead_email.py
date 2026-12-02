@@ -124,6 +124,19 @@ def giro(solo_nomi: bool = False) -> dict:
         except Exception:
             conn.rollback()
             maps = []
+        maps_senza = []
+        if os.environ.get("LEADE_INDOVINA_MAPS") == "1":
+            # 2/12 (cliente: "fai la 1"): posti Maps entro 50 km SENZA sito: si prova il dominio dal nome
+            try:
+                maps_senza = [(r["place_id"], r["nome"], _cp(r)[0]) for r in conn.execute(
+                    "SELECT m.place_id, m.nome, m.comune, m.prov, m.indirizzo FROM lead_maps m "
+                    "LEFT JOIN lead_email e ON e.chiave = 'maps:' || m.place_id "
+                    "WHERE e.chiave IS NULL AND m.sito IS NULL AND coalesce(m.nome, '') <> ''").fetchall()
+                    if nel_raggio(*_cp(r))]
+            except Exception:
+                conn.rollback()
+                maps_senza = []
+            log.warning("LEADE_INDOVINA_MAPS %d posti senza sito", len(maps_senza))
     riprova = []
     if os.environ.get("LEADE_RIPROVA") == "1":                  # 28/10: siti già visti senza email, con le pagine nuove
         prov = [x.strip().upper() for x in (os.environ.get("LEADE_PROV") or "").split(",") if x.strip()] or None
@@ -321,6 +334,25 @@ def giro(solo_nomi: bool = False) -> dict:
     from concurrent.futures import ThreadPoolExecutor
     with ThreadPoolExecutor(max(1, int(os.environ.get("LEADE_PARALLELI_MAPS", "6")))) as ex:
         list(ex.map(lambda x: _sicuro(da_maps, x), maps))
+    ind = {"provati": 0, "siti": 0, "email": 0}
+
+    def da_maps_senza(x):
+        pid, nome, comune = x
+        ind["provati"] += 1
+        sito = indovina_sito(nome, comune)
+        if not sito:
+            salva("maps:" + pid, [], None, "indovina_no")     # segnato: non si riprova
+            return
+        ind["siti"] += 1
+        email, fonte = dal_sito(sito)
+        salva("maps:" + pid, email, sito, fonte or "indovina_sito")
+        ind["email"] += bool(email)
+        if ind["siti"] % 50 == 0:
+            log.warning("LEADE_INDOVINA_MAPS avanzamento: %s", ind)
+    if maps_senza:
+        with ThreadPoolExecutor(max(1, int(os.environ.get("LEADE_PARALLELI_MAPS", "6")))) as ex:
+            list(ex.map(lambda x: _sicuro(da_maps_senza, x), maps_senza))
+        log.warning("LEADE_INDOVINA_MAPS_FINE %s", ind)
     with connect() as conn:
         tot = conn.execute("SELECT count(*) n, count(*) FILTER (WHERE cardinality(email) > 0) c FROM lead_email").fetchone()
         resto = conn.execute("SELECT count(*) n FROM lead_tutti_dealer d LEFT JOIN lead_email e ON e.chiave = d.chiave "

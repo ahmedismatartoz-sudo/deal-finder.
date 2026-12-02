@@ -4852,6 +4852,15 @@ def _tempo_reale():
             LE.esporta()
             if os.environ.get("LEADE_INDOVINA") == "1":   # 1/12 sera: info@dominio con MX, in tabella a parte
                 LE.indovina(int(os.environ.get("LEADE_INDOVINA_MAX", "3000")))
+            dopo = os.environ.get("LEADE_SUBITO_DOPO")
+            if dopo:
+                # 2/12 (cliente: "fai la 1"): poi Reoon sui siti nuovi senza email e lista Brevo entro 50 km, una volta
+                from ..pipeline.ciclo import _una_volta
+                if _una_volta(f"leade_dopo:{dopo}"):
+                    if os.environ.get("REOON_API_KEY"):
+                        LE.verifica(int(os.environ.get("REOON_MAX", "12000")))
+                    from ..marketing import email_zona as EZ
+                    EZ.lavoro(f"email_zona:s{dopo}")
         except Exception as e:
             lg.warning("LEADE_SUBITO non riuscito: %s", str(e)[:300])
     threading.Thread(target=lead_email_subito, daemon=True, name="lead-email").start()
