@@ -379,10 +379,13 @@ def _giro_nomi(dal_sito, salva, connect) -> dict:
     from concurrent.futures import ThreadPoolExecutor
     from . import lead_maps as LM
     osk = os.environ.get("OUTSCRAPER_KEY")
-    if not osk:
-        log.warning("LEADE_NOMI senza OUTSCRAPER_KEY")
+    # 2/12 (cliente: "fai le prime tre cose"): con MAPS_FORNITORE=brightdata la ricerca nome + comune va su Bright Data,
+    # a lotti (LEADE_NOMI_LOTTO ricerche per richiesta, LEADE_NOMI_LOTTI richieste insieme)
+    bdk = (os.environ.get("BRIGHTDATA_API_KEY") or "").strip() if os.environ.get("MAPS_FORNITORE") == "brightdata" else ""
+    if not osk and not bdk:
+        log.warning("LEADE_NOMI senza OUTSCRAPER_KEY / BRIGHTDATA_API_KEY")
         return {}
-    prov = [p.strip().upper() for p in (os.environ.get("LEADE_NOMI_PROV") or "MI,MB,VA,CO,LC,BG,LO").split(",") if p.strip()]
+    prov = [p.strip().upper() for p in (os.environ.get("LEADE_NOMI_PROV") or "MI,MB,VA,CO,LC,BG,LO,PV,NO,CR").split(",") if p.strip()]
     with connect() as conn:
         rows = conn.execute(
             "SELECT d.chiave, d.nome, d.comune, d.prov FROM lead_tutti_dealer d LEFT JOIN lead_email e ON e.chiave = d.chiave "
@@ -396,19 +399,23 @@ def _giro_nomi(dal_sito, salva, connect) -> dict:
     log.warning("LEADE_NOMI parte: %d commercianti senza email (province %s)", len(rows), ",".join(prov))
     fermo = {"si": False}
 
-    def uno(r):
+    def ricerca(r):
+        com = (r["comune"] or "").split("-")[0].strip()
+        return f"{r['nome']} {com}".strip()
+
+    def uno(r, posti=None):
         if fermo["si"]:
             return
-        com = (r["comune"] or "").split("-")[0].strip()
-        try:
-            posti = LM._outscraper(osk, f"{r['nome']} {com}".strip(), 1)
-        except LM.Fermo as e:
-            fermo["si"] = True
-            log.warning("LEADE_NOMI Outscraper: %s", str(e)[:200])
-            return
-        except Exception:
-            st["errori"] += 1
-            return
+        if posti is None:
+            try:
+                posti = LM._outscraper(osk, ricerca(r), 1)
+            except LM.Fermo as e:
+                fermo["si"] = True
+                log.warning("LEADE_NOMI Outscraper: %s", str(e)[:200])
+                return
+            except Exception:
+                st["errori"] += 1
+                return
         p = posti[0] if posti else None
         if not p:
             st["senza_risultato"] += 1
@@ -430,8 +437,35 @@ def _giro_nomi(dal_sito, salva, connect) -> dict:
         if n % 50 == 0:
             log.warning("LEADE_NOMI avanzamento: %s", st)
 
-    with ThreadPoolExecutor(max(1, int(os.environ.get("LEADE_PARALLELI_MAPS", "6")))) as ex:
-        list(ex.map(lambda r: _sicuro(uno, r), rows))
+    if bdk:
+        n_lotto = max(1, int(os.environ.get("LEADE_NOMI_LOTTO", "100")))
+        lotti = [rows[i:i + n_lotto] for i in range(0, len(rows), n_lotto)]
+        fatti = {"n": 0}
+
+        def lotto(gruppo):
+            if fermo["si"]:
+                return
+            kws = list(dict.fromkeys(ricerca(r) for r in gruppo))
+            try:
+                res = LM._brightdata(bdk, kws, 1)
+            except LM.Fermo as e:
+                fermo["si"] = True
+                log.warning("LEADE_NOMI Bright Data: %s", str(e)[:200])
+                return
+            except Exception as e:
+                st["errori"] += len(gruppo)
+                log.warning("LEADE_NOMI lotto non riuscito: %s", type(e).__name__)
+                return
+            with ThreadPoolExecutor(max(1, int(os.environ.get("LEADE_PARALLELI_MAPS", "6")))) as ex2:
+                list(ex2.map(lambda r: _sicuro(uno, r, res.get(ricerca(r)) or []), gruppo))
+            fatti["n"] += 1
+            log.warning("LEADE_NOMI lotto %d/%d: %s", fatti["n"], len(lotti), st)
+
+        with ThreadPoolExecutor(max(1, int(os.environ.get("LEADE_NOMI_LOTTI", "4")))) as ex:
+            list(ex.map(lambda g: _sicuro(lotto, g), lotti))
+    else:
+        with ThreadPoolExecutor(max(1, int(os.environ.get("LEADE_PARALLELI_MAPS", "6")))) as ex:
+            list(ex.map(lambda r: _sicuro(uno, r), rows))
     log.warning("LEADE_NOMI_FINE %s", st)
     return st
 

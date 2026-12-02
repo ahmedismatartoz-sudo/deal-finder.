@@ -5595,6 +5595,12 @@ def _tempo_reale():
                 fine = log_job(conn, f"lead_nomi:{tag}")
                 esito = LE.giro(solo_nomi=True)
                 fine(True, esito)
+            if os.environ.get("LEADE_NOMI_DOPO") == "1":
+                # 2/12: poi Reoon sui siti trovati senza email e la lista Brevo nuova entro 50 km (email_zona:n<tag>)
+                if os.environ.get("REOON_API_KEY"):
+                    LE.verifica(int(os.environ.get("REOON_MAX", "12000")))
+                from ..marketing import email_zona as EZ
+                EZ.lavoro(f"email_zona:n{tag}")
         except Exception as e:
             L.warning("LEADE_NOMI non riuscito: %s", str(e)[:300])
     threading.Thread(target=lead_nomi_web, daemon=True, name="lead_nomi_web").start()

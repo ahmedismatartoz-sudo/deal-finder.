@@ -29,6 +29,8 @@ NO_EMAIL = re.compile(r"pec\.|legalmail|noreply|no-reply|postacert")
 ESCLUSI = re.compile(r"(?i)loconte|officine\s*mulino|cosval|autoeautovarese|\bsr\s*auto\b|gt\s*automobili|privacar|"
                      r"vroom|noleggi|demoli")
 NO_PROV = {"RM"}
+PROV_DENTRO = {"MI", "MB"}   # 2/12: province tutte entro 50 km da Sesto
+CAPOLUOGO = {"MI": "Milano", "MB": "Monza"}
 # 30/11 11:43 cliente: "togli tutti quelli di Sesto" e "anche quelli di Cinisello Balsamo"
 NO_COMUNI: set = set()   # 2/12 notte (cliente): Sesto e Cinisello NON più esclusi, né per email né per WhatsApp
 
@@ -153,6 +155,7 @@ def scegli(righe: list[dict], luoghi) -> tuple[list[dict], dict]:
     """(contatti entro RAGGIO_KM, conteggi dei tolti). Per email il comune più vicino."""
     per: dict[str, dict] = {}
     tolti = {"roma": 0, "comune_sconosciuto": 0, "oltre_50_km": 0, "esclusi": 0, "senza_email": 0}
+    ignoti: dict[str, int] = {}
     for r in righe:
         mail = [e for e in re.split(r"[\s,;]+", str(r.get("email") or "").lower())
                 if EMAIL.match(e) and not NO_EMAIL.search(e)]
@@ -167,8 +170,16 @@ def scegli(righe: list[dict], luoghi) -> tuple[list[dict], dict]:
             tolti["esclusi"] += 1
             continue
         luogo = luoghi.trova(r.get("comune"), pv or None)
+        if luogo and not luogo[3] and luogo[1] in PROV_DENTRO:
+            # 2/12 (cliente: "fai le prime tre cose"): frazione o nome strano ma provincia MI/MB: tutta la provincia sta
+            # entro 50 km da Sesto, si tiene con i km del capoluogo
+            com = re.sub(r"\s+", " ", str(r.get("comune") or "")).strip()[:60]
+            luogo = (com or CAPOLUOGO[luogo[1]], luogo[1], luogo[2], True)
+            tolti["provincia_vicina"] = tolti.get("provincia_vicina", 0) + 1
         if not luogo or not luogo[3]:
             tolti["comune_sconosciuto"] += 1
+            k = f"{str(r.get('comune') or '-').strip()[:30]}|{pv or '-'}"
+            ignoti[k] = ignoti.get(k, 0) + 1
             continue
         nome_c, pv_c, km, _ = luogo
         if nome_c in NO_COMUNI:
@@ -183,6 +194,8 @@ def scegli(righe: list[dict], luoghi) -> tuple[list[dict], dict]:
         for e in mail:
             if e not in per or km < per[e]["km"]:
                 per[e] = {"email": e, "nome": str(r.get("nome") or "")[:120], "comune": nome_c, "prov": pv_c, "km": km}
+    if ignoti:   # solo nomi di comuni (mai indirizzi email): per capire cosa manca nella tabella dei comuni
+        tolti["ignoti_esempi"] = dict(sorted(ignoti.items(), key=lambda x: -x[1])[:25])
     return sorted(per.values(), key=lambda d: (d["km"], d["email"])), tolti
 
 

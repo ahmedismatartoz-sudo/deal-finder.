@@ -81,3 +81,21 @@ def test_righe_maps_0112():
     rr = EZ.righe_maps(connetti=lambda: C())
     assert rr == [{"nome": "Auto X", "comune": "Monza", "prov": "MB", "email": "a@x.it b@x.it"}]
     assert EZ.righe_maps(connetti=lambda: (_ for _ in ()).throw(RuntimeError())) == []
+
+
+def test_frazione_milano_tenuta_0212():
+    """2/12: comune non riconosciuto ma provincia MI/MB: si tiene (tutta la provincia è entro 50 km da Sesto);
+    in altre province resta fuori e finisce negli esempi dei comuni ignoti."""
+    class L:
+        def trova(self, comune, prov=None):
+            if comune == "Fizzonasco":
+                return (None, "MI", 9.0, False)
+            if comune == "Frazione X":
+                return (None, "BG", 45.0, False)
+            return None
+    righe = [{"nome": "A", "comune": "Fizzonasco", "prov": "MI", "email": "a@a.it"},
+             {"nome": "B", "comune": "Frazione X", "prov": "BG", "email": "b@b.it"}]
+    ok, tolti = EZ.scegli(righe, L())
+    assert [d["email"] for d in ok] == ["a@a.it"] and ok[0]["comune"] == "Fizzonasco"
+    assert tolti["comune_sconosciuto"] == 1 and tolti["provincia_vicina"] == 1
+    assert tolti["ignoti_esempi"] == {"Frazione X|BG": 1}
