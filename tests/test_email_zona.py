@@ -106,5 +106,14 @@ def test_mercato_locale_lombardia_est_0212():
     from dealfinder.pricing import valore_base as V
     assert V.catena_zone("CR") == ["lombardia_est", "milano"]
     assert V.catena_zone("BS") == ["lombardia_est", "milano"]
-    assert V.catena_zone("MI") == ["milano"] and V.catena_zone("LO") == ["milano"]
-    assert V.province_zona("lombardia_est") == frozenset({"BG", "BS", "CR"})
+    assert V.catena_zone("MI") == ["milano"] and V.catena_zone("MB") == ["milano"]
+    assert V.province_zona("lombardia_est") == frozenset({"BG", "BS", "CR", "MN"})
+
+
+def test_mercato_locale_tutte_le_lontane_0312():
+    """3/12: ogni provincia lontana della zona di Milano prima col suo mercato locale, poi Milano."""
+    from dealfinder.pricing import valore_base as V
+    assert V.catena_zone("LO") == ["lombardia_sud", "milano"]
+    assert V.catena_zone("VA") == ["laghi", "milano"] and V.catena_zone("SO") == ["laghi", "milano"]
+    assert V.catena_zone("NO") == ["piemonte_nord", "milano"] and V.catena_zone("MN") == ["lombardia_est", "milano"]
+    assert V.catena_zone("TO") == ["torino"] and V.catena_zone("VR")[0] == "veneto_trentino"

@@ -218,9 +218,19 @@ PROPRIA = {"VR": "veneto_trentino", "VI": "veneto_trentino", "TN": "veneto_trent
 # molto più bassi". Le auto di Cremona, Bergamo e Brescia si confrontano PRIMA con commercianti e vendute di quelle tre
 # province (Lombardia est); se lì non c'è un valore prudente (stessi minimi di confronti, stessi percentili e sconti),
 # ripiego su Milano come prima. Province da env MERCATO_LOCALE (vuoto = spento, tutto come prima).
-ZONE_MERCATO["lombardia_est"] = frozenset({"BG", "BS", "CR"})
-LOCALE = {p.strip().upper(): "lombardia_est" for p in os.environ.get("MERCATO_LOCALE", "CR,BG,BS").split(",")
-          if p.strip().upper() in ZONE_MERCATO["lombardia_est"]}
+# 3/12 00:01 (cliente: "le macchine lontane confrontale con le macchine lontane"): lo stesso per TUTTE le province
+# della zona di Milano tranne Milano e Monza. Ogni provincia lontana ha un mercato locale di province vicine e simili;
+# se lì non c'è un valore prudente (stessi minimi, percentili e sconti), ripiego su Milano come prima.
+LOCALI = {
+    "lombardia_est": frozenset({"BG", "BS", "CR", "MN"}),     # Bergamo, Brescia, Cremona, Mantova
+    "laghi": frozenset({"VA", "CO", "LC", "SO"}),             # Varese, Como, Lecco, Sondrio
+    "lombardia_sud": frozenset({"LO", "PV", "PC", "AL"}),     # Lodi, Pavia, Piacenza, Alessandria
+    "piemonte_nord": frozenset({"NO", "VB"}),                 # Novara, Verbano
+}
+ZONE_MERCATO.update(LOCALI)
+_LOCALE_ON = {p.strip().upper() for p in os.environ.get("MERCATO_LOCALE", ",".join(sorted(set().union(*LOCALI.values()))))
+              .split(",") if p.strip()}
+LOCALE = {p: z for z, pp in LOCALI.items() for p in sorted(pp) if p in _LOCALE_ON}
 RAGGIO_VICINE_KM = 100
 VICINE = "vicine:"               # nome della zona vicina: "vicine:VR"
 FONTI_PRUDENTI = ("commercianti", "vendute")

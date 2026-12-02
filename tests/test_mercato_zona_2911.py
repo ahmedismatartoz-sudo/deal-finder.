@@ -93,7 +93,7 @@ def test_catena_delle_zone():
     assert VB.catena_zone("AO") == ["aosta_torino", "vicine:AO", "milano"]
     # le zone di prima: un solo mercato, come prima (2/12: tranne Cremona/Bergamo/Brescia, prima Lombardia est)
     for p in SR.PROVINCE_100KM:
-        assert VB.catena_zone(p) == (["lombardia_est", "milano"] if p in VB.LOCALE else ["milano"]), p
+        assert VB.catena_zone(p) == ([VB.LOCALE[p], "milano"] if p in VB.LOCALE else ["milano"]), p
     for p in SR.TORINO:
         assert VB.catena_zone(p) == ["torino"], p
     for p in SR.RAVENNA:
