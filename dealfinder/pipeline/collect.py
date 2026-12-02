@@ -1903,6 +1903,10 @@ if __name__ == "__main__":
         from . import uso_cliente as _uc
         _uc.main()
         sys.exit(0)
+    if mode == "dividi_lista":                       # 2/12 notte: una lista Brevo divisa in N gruppi, poi stop
+        from ..marketing import dividi_lista as _dl
+        _dl.main()
+        sys.exit(0)
     # 16/11 (fond-server): righe "in corso" con il battito fermo (processi morti) chiuse come interrotte (prima della sentinella:
     # così non le conta come allarmi)
     try:
