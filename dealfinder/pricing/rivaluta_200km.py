@@ -94,6 +94,10 @@ IDS_SQL = ("SELECT l.id, l.make, l.model, l.fuel FROM listings l "
            "     OR (l.stage IS DISTINCT FROM 'approfondito' AND EXISTS (SELECT 1 FROM valutazioni_policy vp "
            "         WHERE vp.listing_id = l.id AND vp.categoria = ANY(%(buone)s)))) "
            "ORDER BY lower(COALESCE(l.make, '')), lower(COALESCE(l.model, '')), COALESCE(l.fuel, ''), l.id")
+# 6/12: con <ore> = 0 si rifanno TUTTE le auto della provincia: le condizioni sulle valutazioni salvate (EXISTS per
+# riga) non escludono niente ma rendevano la scelta lentissima (Bergamo: statement timeout dopo 15 minuti)
+IDS_SQL_TUTTE = IDS_SQL.split("AND (l.id = ANY(%(sbloccati)s)")[0] + \
+    "ORDER BY lower(COALESCE(l.make, '')), lower(COALESCE(l.model, '')), COALESCE(l.fuel, ''), l.id"
 
 
 def province() -> list:
@@ -206,7 +210,7 @@ def lavoro(spec: str = "", connetti=None, ves=None, fatto=None, segna=None, fini
                     conn.commit()
                     if leggero:                               # 29/11 03:46: la scelta delle auto (una query per
                         conn.execute(f"SET LOCAL statement_timeout = '{IDS_TIMEOUT_S}s'")   # provincia) all'avvio
-                    righe = [dict(r) for r in conn.execute(IDS_SQL, {
+                    righe = [dict(r) for r in conn.execute(IDS_SQL_TUTTE if int(ore) == 0 and not sbloccati else IDS_SQL, {
                         "p": p, "lo": PREZZO_MIN, "hi": PREZZO_MAX, "anno": int(a.anno_min), "km": int(a.km_max),
                         "ore": int(ore), "sbloccati": sbloccati, "buone": sorted(scovo.CATEGORIE_SITO)}).fetchall()]
                     conn.commit()

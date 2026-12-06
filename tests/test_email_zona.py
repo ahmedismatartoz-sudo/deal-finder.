@@ -146,3 +146,9 @@ def test_rivaluta_modo_locali_0612():
     pp = R2.province_modo("locali")
     assert set(pp) == set(VB.LOCALE) and pp[0] in VB.LOCALI["lombardia_est"]
     assert "MI" not in pp and "MB" not in pp and "seller_type = 'privato'" in R2.IDS_SQL
+
+
+def test_rivaluta_ore_zero_senza_exists_0612():
+    from dealfinder.pricing import rivaluta_200km as R2
+    assert "EXISTS" not in R2.IDS_SQL_TUTTE and "seller_type = 'privato'" in R2.IDS_SQL_TUTTE
+    assert R2.IDS_SQL_TUTTE.rstrip().endswith("l.id") and "%(ore)s" not in R2.IDS_SQL_TUTTE
