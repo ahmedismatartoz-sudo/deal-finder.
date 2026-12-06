@@ -3111,6 +3111,18 @@ def foto_email(request: Request):
     return Response(content, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=604800"})
 
 
+def reel_video(request: Request):
+    """6/12 (cliente: reel per Facebook con foto, voce e musica): video fatti sul server da marketing/reel.py.
+    Indirizzo con token casuale; CORS per facebook.com, così il browser del cliente li carica sulla pagina."""
+    from ..marketing import reel as _reel
+    dati = _reel.scarica(str(request.path_params.get("tok") or ""))
+    if not dati:
+        return Response(status_code=404, headers={"Cache-Control": "no-store"})
+    return Response(dati, media_type="video/mp4", headers={
+        "Cache-Control": "public, max-age=86400", "Access-Control-Allow-Origin": "https://www.facebook.com",
+        "Content-Disposition": "inline; filename=skovo_reel.mp4"})
+
+
 async def cambia_password(request: Request):
     user = current_user(request)
     data = await body(request)
@@ -3636,6 +3648,7 @@ routes = [
     Route("/api/admin/richieste-auto/{id:int}", admin_richiesta_auto_aggiorna, methods=["POST"]),
     Route("/api/foto/{id:int}/{pos:int}", foto_auto),
     Route("/email-foto/{id:int}/{pos:int}.jpg", foto_email),
+    Route("/reel/{tok}.mp4", reel_video),
     Route("/admin/commercianti-tel.csv", commercianti_tel),
     Route("/api/admin/lead.csv", admin_lead_csv),
     Route("/api/admin/dati-riservati", admin_dati_riservati, methods=["POST"]),
@@ -4889,6 +4902,27 @@ def _tempo_reale():
         except Exception as e:
             lg.warning("DIVIDI_LISTA non riuscito: %s", str(e)[:300])
     threading.Thread(target=dividi_web, daemon=True, name="dividi-lista").start()
+
+    def reel_web():
+        """6/12 (cliente: reel con foto delle auto, voce ElevenLabs e musica): REEL_GIRO=<etichetta>[:<n>] fa <n> video
+        verticali dalle auto di privati del sito (marketing/reel.py). Una volta per etichetta; la chiave della voce
+        resta qui. Nel log REEL_PRONTO con gli indirizzi /reel/<token>.mp4."""
+        v = os.environ.get("REEL_GIRO")
+        if not v:
+            return
+        for _ in range(60):          # aspetta l'elenco del sito
+            if _elenco.get("items"):
+                break
+            time.sleep(30)
+        try:
+            from ..pipeline.ciclo import _una_volta
+            if _una_volta(f"reel:{v}"):
+                from ..marketing import reel as _reel
+                base = (os.environ.get("PUBLIC_URL") or "https://scovo.onrender.com").rstrip("/")
+                _reel.lavoro(v, list(_elenco.get("items") or []), base)
+        except Exception as e:
+            lg.warning("REEL_GIRO non riuscito: %s", str(e)[:300])
+    threading.Thread(target=reel_web, daemon=True, name="reel").start()
 
     def reoon_web():
         """2/12 notte (cliente): verifica con Reoon degli indirizzi info@/vendite@/... dei saloni senza email.
