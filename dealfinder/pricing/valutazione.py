@@ -54,7 +54,15 @@ UPSERT_SQL = """INSERT INTO valutazioni_policy (listing_id, policy_version, cate
       OR (COALESCE(valutazioni_policy.metodo, '') = 'base_vendute') <> (COALESCE(EXCLUDED.metodo, '') = 'base_vendute')
       OR (COALESCE(EXCLUDED.metodo, '') = 'base_vendute' AND valutazioni_policy.categoria = ANY(%s)
           AND NOT (EXCLUDED.categoria = ANY(%s)))
+      OR (EXCLUDED.dati->'mercato_zona'->>'zona' = ANY(%s)
+          AND COALESCE(valutazioni_policy.dati->'mercato_zona'->>'zona', 'milano')
+              <> EXCLUDED.dati->'mercato_zona'->>'zona')
    RETURNING listing_id"""
+# 6/12 (cliente: "fai le prime due cose", auto delle zone lontane): ultimo parametro = mercati locali (valore_base.LOCALI).
+# Una valutazione fatta col mercato locale della provincia (laghi, Lombardia est/sud, Piemonte nord) sostituisce SUBITO
+# quella salvata con un'altra zona (di solito Milano): prima la guardia dei "meno confronti" la rifiutava, perché il
+# mercato locale ha per forza meno auto di Milano, e il confronto con le auto vicine restava fermo (deve_scrivere
+# "zona_locale"). Dopo la prima scrittura valgono le regole di sempre (stessa zona: dati pari o più, 36 ore).
 METODO_BASE = "base_vendute"          # = valore_base.METODO (scritto anche nella condizione SQL qui sopra)
 # 18/11: passaggio tra il calcolo di prima e valore_base (colonna metodo): si scrive sempre (deve_scrivere
 # "calcolo_cambiato"), anche nel ritorno indietro con VALORE_BASE=vecchio. Col calcolo nuovo, una salvata buona
@@ -264,9 +272,16 @@ def _cat_sito() -> set:
     return set(scovo.CATEGORIE_SITO)
 
 
+def _zone_locali() -> list:
+    """Nomi dei mercati locali (valore_base.LOCALI): laghi, lombardia_est, lombardia_sud, piemonte_nord."""
+    from . import valore_base as VB
+    return sorted(VB.LOCALI)
+
+
 def deve_scrivere(esistente: dict | None, n_nuovo: int, imp_auto: str, imp_regole: str, now=None,
                   ore: int | None = None, giudicata_nuova: bool = False,
-                  metodo_nuovo: str | None = None, categoria_nuova: str | None = None) -> tuple[bool, str]:
+                  metodo_nuovo: str | None = None, categoria_nuova: str | None = None,
+                  zona_nuova: str | None = None) -> tuple[bool, str]:
     """Stessa regola della condizione SQL di UPSERT_SQL (qui per i contatori e per i test).
     12/11 sera (regole.Scrittura.giudice_vince): una valutazione passata dal giudice AI con confronti tolti si scrive
     sempre (prima restava rifiutata fino a 36 ore perché il giudice riduce n)."""
@@ -285,6 +300,9 @@ def deve_scrivere(esistente: dict | None, n_nuovo: int, imp_auto: str, imp_regol
             and categoria_nuova not in _cat_sito():
         # 18/11 (giudice): col calcolo nuovo un'auto che non è più buona esce subito, anche con meno confronti
         return True, "uscita_dal_sito"
+    if zona_nuova in _zone_locali() and "zona" in esistente and (esistente.get("zona") or "milano") != zona_nuova:
+        # 6/12: prima valutazione col mercato locale della provincia: si scrive anche con meno confronti di Milano
+        return True, "zona_locale"
     if esistente.get("in_attesa"):
         return True, "in_attesa_giudice"                # 15/11 (giudice A2): la riga salvata aspetta il giudice
     vince = RG.regole().scrittura.giudice_vince
@@ -477,7 +495,8 @@ def valuta_e_scrivi(conn, ids: list, fonte: str, extra: dict | None = None, tien
                 # salvata risultava meno "vecchia" di quanto la vede la condizione SQL, che usa now() alla scrittura)
                 ok, perche = deve_scrivere(prima.get(lid), v.get("n") or 0, imp_a, imp_r,
                                            datetime.now(timezone.utc), ore, giu, metodo_nuovo=v.get("metodo"),
-                                           categoria_nuova=v.get("categoria"))
+                                           categoria_nuova=v.get("categoria"),
+                                           zona_nuova=(v.get("mercato_zona") or {}).get("zona"))
                 if perche == "vecchia":
                     # 17/11 (giudice): il motivo ORIGINALE si salva prima di "giudice_mancante": una riga salvata più
                     # vecchia di ore_validita resta nel database (tieni_precedente) ma NON si pubblica (margine su un
@@ -724,6 +743,7 @@ def _salvate(conn, ids: list) -> dict:
     """Righe già salvate (per la guardia): n, impronte, data, categoria, in attesa del giudice."""
     if _SCHEMA["nuovo"] is not False:
         righe = _q(conn, "SELECT listing_id, n, impronta_auto, impronta_regole, computed_at, categoria, metodo, "
+                         "COALESCE(dati->'mercato_zona'->>'zona', 'milano') AS zona, "
                          "COALESCE((dati->'ai_confronti'->>'tolti')::int, 0) AS tolti, "
                          "COALESCE((dati->>'giudice_mancante') = 'true', false) AS in_attesa "
                          "FROM valutazioni_policy WHERE listing_id = ANY(%s) AND policy_version = %s",
@@ -745,7 +765,7 @@ def _scrivi(conn, lid, v: dict, pr, imp_a: str, imp_r: str, fonte: str, ore: int
             cur = conn.execute(UPSERT_SQL, (lid, P.POLICY_VERSION, v["categoria"], v.get("margine"), riass, dati, prj,
                                             int(v.get("n") or 0), imp_a, imp_r, fonte, v.get("metodo"), ore,
                                             bool(RG.regole().scrittura.giudice_vince), bool(giudicata_nuova),
-                                            sorted(_cat_sito()), sorted(_cat_sito())))
+                                            sorted(_cat_sito()), sorted(_cat_sito()), _zone_locali()))
             _SCHEMA["nuovo"] = True
             return cur.fetchone() is not None if hasattr(cur, "fetchone") else True
         except Exception as e:

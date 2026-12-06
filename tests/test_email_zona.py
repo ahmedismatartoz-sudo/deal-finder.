@@ -117,3 +117,24 @@ def test_mercato_locale_tutte_le_lontane_0312():
     assert V.catena_zone("VA") == ["laghi", "milano"] and V.catena_zone("SO") == ["laghi", "milano"]
     assert V.catena_zone("NO") == ["piemonte_nord", "milano"] and V.catena_zone("MN") == ["lombardia_est", "milano"]
     assert V.catena_zone("TO") == ["torino"] and V.catena_zone("VR")[0] == "veneto_trentino"
+
+
+def test_zona_locale_si_scrive_anche_con_meno_confronti_0612():
+    from dealfinder.pricing import valutazione as VZ
+    from datetime import datetime, timezone
+    now = datetime.now(timezone.utc)
+    salvata = {"n": 40, "impronta_auto": "a", "impronta_regole": "r", "computed_at": now, "categoria": "non_conveniente",
+               "metodo": "base_vendute", "tolti": 0, "in_attesa": False, "zona": "milano"}
+    # prima volta col mercato locale: si scrive anche con meno confronti di Milano
+    assert VZ.deve_scrivere(salvata, 8, "a", "r", now, 36, metodo_nuovo="base_vendute", categoria_nuova="candidato",
+                            zona_nuova="laghi") == (True, "zona_locale")
+    # stessa zona locale già salvata: regole di sempre (meno confronti = rifiutata)
+    assert VZ.deve_scrivere(dict(salvata, zona="laghi"), 8, "a", "r", now, 36, metodo_nuovo="base_vendute",
+                            categoria_nuova="candidato", zona_nuova="laghi") == (False, "meno_confronti")
+    # ritorno a Milano: regole di sempre
+    assert VZ.deve_scrivere(dict(salvata, zona="laghi", n=50), 8, "a", "r", now, 36, metodo_nuovo="base_vendute",
+                            categoria_nuova="non_conveniente", zona_nuova="milano") == (False, "meno_confronti")
+    # riga senza il campo zona (database vecchio): nessun cambio
+    s2 = {k: v for k, v in salvata.items() if k != "zona"}
+    assert VZ.deve_scrivere(s2, 8, "a", "r", now, 36, zona_nuova="laghi") == (False, "meno_confronti")
+    assert "mercato_zona'->>'zona' = ANY(%s)" in VZ.UPSERT_SQL
