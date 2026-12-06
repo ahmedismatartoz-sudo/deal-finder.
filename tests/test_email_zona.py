@@ -138,3 +138,11 @@ def test_zona_locale_si_scrive_anche_con_meno_confronti_0612():
     s2 = {k: v for k, v in salvata.items() if k != "zona"}
     assert VZ.deve_scrivere(s2, 8, "a", "r", now, 36, zona_nuova="laghi") == (False, "meno_confronti")
     assert "mercato_zona'->>'zona' = ANY(%s)" in VZ.UPSERT_SQL
+
+
+def test_rivaluta_modo_locali_0612():
+    from dealfinder.pricing import rivaluta_200km as R2, valore_base as VB
+    assert R2.leggi_modo("rivaluta_200km:loc0612:0:locali") == "locali"
+    pp = R2.province_modo("locali")
+    assert set(pp) == set(VB.LOCALE) and pp[0] in VB.LOCALI["lombardia_est"]
+    assert "MI" not in pp and "MB" not in pp and "seller_type = 'privato'" in R2.IDS_SQL

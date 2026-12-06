@@ -107,7 +107,7 @@ def leggi_modo(spec: str) -> str:
     """rivaluta_200km:<etichetta>:<ore>:zona -> "zona" (leggero, solo le lontane); altrimenti "" (il lavoro del 28/11)."""
     parti = (spec or "").split(":")
     m = parti[3].strip().lower() if len(parti) > 3 else ""
-    return m if m in ("zona", "roma") else ""
+    return m if m in ("zona", "roma", "locali") else ""
 
 
 def province_modo(modo: str) -> list:
@@ -115,6 +115,12 @@ def province_modo(modo: str) -> list:
     if modo == "zona":
         from .valore_base import PROPRIA
         return [p for p in LONTANE if p in PROPRIA]
+    if modo == "locali":        # 6/12 (cliente: "far ricalcolare le auto lontane più in fretta"): le 14 province
+        # lontane della zona di Milano col mercato locale (valore_base.LOCALE), prima Lombardia est (Sergnano), poi
+        # laghi, Lombardia sud, Piemonte nord. Solo privati (IDS_SQL): i commercianti restano solo confronti
+        from .valore_base import LOCALE, LOCALI
+        ordine = ["lombardia_est", "laghi", "lombardia_sud", "piemonte_nord"]
+        return sorted(LOCALE, key=lambda p: (ordine.index(LOCALE[p]) if LOCALE[p] in ordine else 9, p))
     if modo == "roma":          # 30/11: Roma e dintorni entro 100 km da CG Auto Roma Group (zone.ROMA_SITO), leggero
         from ..zone import ROMA_SITO
         # 1/12 (cliente: le auto di Roma subito): prima la provincia di Roma, che ha quasi tutte le auto
@@ -167,7 +173,7 @@ def lavoro(spec: str = "", connetti=None, ves=None, fatto=None, segna=None, fini
     lucchetto = lucchetto if lucchetto is not None else R._UTIL_LOCK
     etichetta, ore = leggi_spec(spec)
     modo = leggi_modo(spec)
-    leggero = modo in ("zona", "roma")
+    leggero = modo in ("zona", "roma", "locali")
     job = f"rivaluta_200km:{etichetta}"
     t0 = adesso()
     esito: dict = {"job": job, "ore": ore, "per_provincia": {}, "fermata": None}
@@ -178,7 +184,7 @@ def lavoro(spec: str = "", connetti=None, ves=None, fatto=None, segna=None, fini
     pausa_g = PAUSA_GRUPPO_LEGGERO if leggero else PAUSA_GRUPPO_S
     dormi = dormi or time.sleep
     if leggero and dormi is time.sleep:          # 29/11: non partire insieme al primo ELENCO dopo l'avvio
-        dormi(300 if modo == "roma" else ATTESA_AVVIO_S)   # 1/12: Roma urgente, 5 minuti bastano
+        dormi(300 if modo in ("roma", "locali") else ATTESA_AVVIO_S)   # 1/12: Roma urgente, 5 minuti bastano
     if not lucchetto.acquire(timeout=ATTESA_MIN * 60):
         esito["fermata"] = "utilitarie_in_corso"
         log.warning("RIVALUTA_200KM %s", json.dumps(esito, ensure_ascii=False))
