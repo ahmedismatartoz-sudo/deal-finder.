@@ -182,8 +182,8 @@ def _brightdata(chiave: str, ricerca, quanti: int):
                    headers=h, json={"input": [{"country": "IT", "keyword": k} for k in (ricerca if isinstance(ricerca, list) else [ricerca])],
                          "limit_per_input": quanti},
                    timeout=330)
-    if r.status_code in (401, 402, 403):
-        raise Fermo(f"Bright Data rifiuta ({r.status_code}): {r.text[:200]}")
+    if r.status_code in (400, 401, 402, 403):   # 7/12: 400 su ogni ricerca, si ferma e si vede il motivo
+        raise Fermo(f"Bright Data rifiuta ({r.status_code}): {r.text[:300]}")
     if r.status_code == 202:   # lavoro lungo: si aspetta la fotografia dei risultati
         sid = (r.json() or {}).get("snapshot_id")
         if not sid:

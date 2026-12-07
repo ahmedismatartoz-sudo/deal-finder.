@@ -6254,6 +6254,33 @@ def _tempo_reale():
             L.warning("ESPORTA_TEL non riuscito: %s", str(e)[:300])
     threading.Thread(target=esporta_tel, daemon=True, name="esporta_tel").start()
 
+    def copia_brevo():
+        """7/12 sera (cliente: "lavora adesso"): le consegne recenti di numeri AZIENDALI (CELL_ANN, RACC_CELL, RNUM) copiate
+        in modelli Brevo NON attivi come quelle R60, per leggerle senza l'area amministratore. Una volta per etichetta
+        (COPIA_BREVO, default 0712). Solo attività, mai privati; nei log solo i conteggi."""
+        tag = os.environ.get("COPIA_BREVO", "0712")
+        if not tag or tag == "0":
+            return
+        time.sleep(int(os.environ.get("COPIA_BREVO_RITARDO_S", "60")))
+        L = logging.getLogger("scovo")
+        try:
+            from ..pipeline.ciclo import _due, _una_volta  # noqa: F401
+            if not _una_volta(f"copia_brevo:{tag}"):
+                return
+            from ..pipeline.raccolta60 import _brevo_copie
+            tipi = [t.strip() for t in os.environ.get("COPIA_BREVO_TIPI", "CELL_ANN,RACC_CELL,RNUM").split(",") if t.strip()]
+            esito = {}
+            with connect() as conn:
+                for t in tipi:
+                    righe = [r["dati"] if isinstance(r["dati"], dict) else json.loads(r["dati"]) for r in conn.execute(
+                        "SELECT dati FROM lead_consegne WHERE tipo=%s AND at > now() - interval '36 hours' ORDER BY id",
+                        (t,)).fetchall()]
+                    esito[t] = [len(righe), _brevo_copie(righe, f"COPIA-{t}-{tag}") if righe else 0]
+            L.warning("COPIA_BREVO_FINE %s", esito)
+        except Exception as e:
+            L.warning("COPIA_BREVO non riuscita: %s", str(e)[:300])
+    threading.Thread(target=copia_brevo, daemon=True, name="copia_brevo").start()
+
     def rimetti_brevo():
         """2/11: RINVIO_INVIA=rimetti<n> ricarica in Brevo i contatti vecchi fino a 1.498 (nessun invio). Una volta per etichetta."""
         tag = os.environ.get("RINVIO_INVIA") or ""
