@@ -103,6 +103,24 @@ def _ricerche() -> list[tuple[str, int]]:
     out = []
     # 2/11 notte (cliente: "ricerche per marca"): concessionarie e saloni per marca nelle città della zona
     # MAPS_MARCHE="Fiat|Volkswagen|..." e MAPS_CITTA_MARCHE="Monza MB|Como CO|..." -> "concessionaria Fiat Monza MB"
+    # 7/12 sera (cliente: "spremi tutta Milano e tutti i 50 km"): griglia di punti attorno a Sesto (MAPS_GRIGLIA="50:5",
+    # raggio km : passo km) con le parole MAPS_PAROLE: ogni ricerca è "parola @lat,lon,zoom" (Bright Data cerca attorno
+    # al punto, non per nome di comune, così escono anche i posti che la ricerca per comune non mostra)
+    gr = (os.environ.get("MAPS_GRIGLIA") or "").split(":")
+    if len(gr) == 2:
+        import math
+        raggio, passo = float(gr[0]), float(gr[1])
+        lat0, lon0 = 45.5363, 9.2386
+        n = int(raggio // passo)
+        punti = []
+        for i in range(-n, n + 1):
+            for j in range(-n, n + 1):
+                if math.hypot(i * passo, j * passo) <= raggio:
+                    punti.append((math.hypot(i, j), round(lat0 + i * passo / 111.0, 4),
+                                  round(lon0 + j * passo / (111.0 * math.cos(math.radians(lat0))), 4)))
+        punti.sort()
+        zoom = int(os.environ.get("MAPS_GRIGLIA_ZOOM", "14"))
+        return [(f"{p} @{la},{lo},{zoom}", int(os.environ.get("MAPS_PER_RICERCA", "20"))) for _, la, lo in punti for p in parole]
     marche = [m.strip() for m in (os.environ.get("MAPS_MARCHE") or "").split("|") if m.strip()]
     citta_m = [c.strip() for c in (os.environ.get("MAPS_CITTA_MARCHE") or "").split("|") if c.strip()]
     for c in citta_m:
@@ -172,6 +190,15 @@ def _outscraper(chiave: str, ricerca: str, quanti: int) -> list[dict]:
 BD_MAPS = "gd_m8ebnr0q2qlklc02fz"   # Bright Data: Google Maps, scoperta per parola/luogo
 
 
+def _bd_input(k: str) -> dict:
+    """"parola @lat,lon,zoom" (griglia) -> ricerca attorno al punto; altrimenti solo la parola (con il comune dentro)."""
+    m = re.match(r"(.+?) @([\d.]+),([\d.]+),(\d+)$", k)
+    if m:
+        return {"country": "IT", "keyword": m.group(1), "lat": float(m.group(2)), "long": float(m.group(3)),
+                "zoom_level": int(m.group(4))}
+    return {"country": "IT", "keyword": k}
+
+
 def _brightdata(chiave: str, ricerca, quanti: int):
     """1/12 sera (cliente: "usa Bright Data, abbiamo già i crediti"): stessa ricerca su Google Maps via il Web Scraper API
     di Bright Data (BRIGHTDATA_API_KEY su Render). Si paga a posto letto. Restituisce i posti con i nomi di campo di Apify."""
@@ -179,7 +206,7 @@ def _brightdata(chiave: str, ricerca, quanti: int):
     r = httpx.post("https://api.brightdata.com/datasets/v3/scrape",
                    params={"dataset_id": BD_MAPS, "type": "discover_new", "discover_by": "location",
                            "include_errors": "false", "format": "json"},
-                   headers=h, json={"input": [{"country": "IT", "keyword": k} for k in (ricerca if isinstance(ricerca, list) else [ricerca])],
+                   headers=h, json={"input": [_bd_input(k) for k in (ricerca if isinstance(ricerca, list) else [ricerca])],
                          "limit_per_input": quanti},
                    timeout=330)
     if r.status_code in (400, 401, 402, 403):   # 7/12: 400 su ogni ricerca, si ferma e si vede il motivo
@@ -217,7 +244,7 @@ def _brightdata(chiave: str, ricerca, quanti: int):
         if lotto:
             di = p.get("discovery_input") or p.get("input") or {}
             kw = di.get("keyword") if isinstance(di, dict) else None
-            dove = out.setdefault(kw or ricerca[0], [])
+            dove = out[kw] if kw in out else out[ricerca[0]]   # griglia: la parola non basta a ritrovare il punto
         _m_ = re.search(r"\b(\d{5})\s+([^,]+?)\s+([A-Z]{2})\b", str(p.get("address") or ""))
         dove.append({"placeId": p.get("place_id"), "title": p.get("name"), "address": p.get("address"),
                     "city": _m_.group(2).strip() if _m_ else None, "postalCode": _m_.group(1) if _m_ else None,
