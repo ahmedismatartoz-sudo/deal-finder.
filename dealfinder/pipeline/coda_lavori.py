@@ -43,7 +43,8 @@ SPOSTABILI: dict = {
     "raccolta_numeri:": (True, ()),     # 18/11 (cliente, OK): nuovi numeri di saloni (vetrine Subito + Pagine Gialle)
     "raccolta_contatti:": (True, ()),   # 25/11 (cliente): email e cellulari dai siti dei saloni (robots.txt, pause)
     "cell_annunci:": (True, ()),        # 29/11 (cliente): cellulari dei saloni scritti negli annunci già nel database
-    "osm:": (False, ()),                # 8/12 (cliente): saloni da OpenStreetMap, gratis (una chiamata, pochi secondi)
+    "osm:": (False, ()),
+    "brevo_programma:": (False, BREVO),  # 9/12 (cliente): bozze Brevo -> destinatari e invio programmato                # 8/12 (cliente): saloni da OpenStreetMap, gratis (una chiamata, pochi secondi)
     "copia_brevo:": (False, BREVO),     # 8/12: consegne recenti (CELL_ANN, RACC_CELL, OSM...) in modelli Brevo non attivi
     "censimento:": (False, ()),         # 16/11 sera: sola lettura, niente AI; SOLO nel sito (SOLO_SITO), subito
     "mix:": (False, BREVO),
@@ -595,6 +596,38 @@ def esegui(v: str) -> bool | None:
             from . import cell_annunci as CA
             CA.lavoro(etichetta)
         return _lungo(f"cell_annunci:{etichetta}", "CELL_ANNUNCI", _cell_annunci)
+    if v.startswith("brevo_programma:"):   # 9/12 (cliente: "programma per domani alle 9", bozze create da Claude)
+        # brevo_programma:<AAAAMMGGTHHMM>:<id>=<lista>.<lista>~<esclusa>.<esclusa>;<id>=...  (ora di Roma)
+        try:
+            import httpx
+            from datetime import datetime
+            from zoneinfo import ZoneInfo
+            from .ciclo import _una_volta
+            _, quando, piano = v.split(":", 2)
+            if not _una_volta(f"brevo_programma:{quando}:{piano}"[:200]):
+                lg.warning("BREVO_PROGRAMMA già fatto")
+                return
+            ora = datetime.strptime(quando, "%Y%m%dT%H%M").replace(tzinfo=ZoneInfo("Europe/Rome"))
+            key = (os.environ.get("BREVO_API_KEY") or "").strip().strip('"').strip("'")
+            esito = {}
+            for parte in [x for x in piano.split(";") if x.strip()]:
+                cid, _, liste = parte.partition("=")
+                inc, _, esc = liste.partition("~")
+                rec = {"listIds": [int(x) for x in inc.split(".") if x.strip()]}
+                if esc.strip():
+                    rec["exclusionListIds"] = [int(x) for x in esc.split(".") if x.strip()]
+                c = httpx.get(f"https://api.brevo.com/v3/emailCampaigns/{int(cid)}", headers={"api-key": key}, timeout=30)
+                stato = (c.json() or {}).get("status") if c.status_code == 200 else f"http:{c.status_code}"
+                if stato != "draft":                      # mai toccare una campagna già programmata o inviata
+                    esito[cid] = f"saltata:{stato}"
+                    continue
+                r = httpx.put(f"https://api.brevo.com/v3/emailCampaigns/{int(cid)}", headers={"api-key": key},
+                              json={"recipients": rec, "scheduledAt": ora.isoformat()}, timeout=30)
+                esito[cid] = r.status_code if r.status_code < 300 else f"{r.status_code}:{r.text[:120]}"
+            lg.warning("BREVO_PROGRAMMA %s %s", ora.isoformat(), esito)
+        except Exception as e:
+            lg.warning("BREVO_PROGRAMMA non riuscito: %s", str(e)[:300])
+        return
     if v.startswith("osm:"):               # 8/12 (cliente: "più numeri, gratis"): osm:<etichetta>
         try:
             from .ciclo import _una_volta
