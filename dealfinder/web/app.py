@@ -6316,6 +6316,19 @@ def _tempo_reale():
             L.warning("RACC_GRATIS siti non riuscita: %s", str(e)[:300])
     threading.Thread(target=raccolta_gratis, daemon=True, name="raccolta_gratis").start()
 
+    def osm_ancora():
+        """8/12 notte: secondo tentativo OpenStreetMap (il primo: server Overpass occupati), una volta (OSM_TAG)."""
+        tag = os.environ.get("OSM_TAG", "0812b")
+        time.sleep(int(os.environ.get("RACC_GRATIS_RITARDO_S", "150")))
+        try:
+            from ..pipeline.ciclo import _una_volta
+            if tag and tag != "0" and _una_volta(f"osm:{tag}"):
+                from ..pipeline.osm_saloni import esegui as osm
+                osm(tag)
+        except Exception as e:
+            logging.getLogger("scovo").warning("OSM non riuscita: %s", str(e)[:400])
+    threading.Thread(target=osm_ancora, daemon=True, name="osm_ancora").start()
+
     def rimetti_brevo():
         """2/11: RINVIO_INVIA=rimetti<n> ricarica in Brevo i contatti vecchi fino a 1.498 (nessun invio). Una volta per etichetta."""
         tag = os.environ.get("RINVIO_INVIA") or ""

@@ -53,19 +53,20 @@ def _numeri(t: dict) -> list[str]:
 
 
 def scarica(km: float) -> list[dict]:
-    q = (f'[out:json][timeout:180];(nwr["shop"="car"](around:{int(km * 1000)},{LAT0},{LON0});'
-         f'nwr["shop"="car"]["second_hand"](around:{int(km * 1000)},{LAT0},{LON0}););out center tags;')
-    ultimo = ""
-    for url in MIRROR:
+    dlat, dlon = km / 111.0, km / 78.0
+    q = (f'[out:json][timeout:120][bbox:{LAT0 - dlat:.3f},{LON0 - dlon:.3f},{LAT0 + dlat:.3f},{LON0 + dlon:.3f}];'
+         'nwr["shop"="car"];out center tags;')
+    ultimo = []
+    for url in MIRROR * 2:
         try:
             r = httpx.post(url, data={"data": q}, timeout=240, headers={"User-Agent": "scovo-lead/1.0"})
             if r.status_code == 200:
                 return r.json().get("elements", [])
-            ultimo = f"{url.split('/')[2]}:{r.status_code}"
+            ultimo.append(f"{url.split('/')[2]}:{r.status_code}")
         except Exception as e:
-            ultimo = f"{url.split('/')[2]}:{type(e).__name__}"
-        time.sleep(5)
-    raise RuntimeError("Overpass non risponde (" + ultimo + ")")
+            ultimo.append(f"{url.split('/')[2]}:{type(e).__name__}")
+        time.sleep(20)
+    raise RuntimeError("Overpass non risponde (" + " ".join(ultimo) + ")")
 
 
 def esegui(etichetta: str = "") -> dict:
