@@ -6281,6 +6281,41 @@ def _tempo_reale():
             L.warning("COPIA_BREVO non riuscita: %s", str(e)[:300])
     threading.Thread(target=copia_brevo, daemon=True, name="copia_brevo").start()
 
+    def raccolta_gratis():
+        """8/12 notte (cliente: "più numeri, senza spendere, mettili in atto adesso"): fonti gratuite, una volta per
+        etichetta (RACC_GRATIS, default 0812): 1) saloni da OpenStreetMap; 2) lettura dei siti dei saloni (anche quelli
+        nuovi di OSM) e siti indovinati dal nome per chi non ce l'ha (dg), poi copie Brevo dei cellulari nuovi."""
+        tag = os.environ.get("RACC_GRATIS", "0812")
+        if not tag or tag == "0":
+            return
+        time.sleep(int(os.environ.get("RACC_GRATIS_RITARDO_S", "150")))
+        L = logging.getLogger("scovo")
+        try:
+            from ..pipeline.ciclo import _una_volta
+            if not _una_volta(f"raccolta_gratis:{tag}"):
+                return
+        except Exception as e:
+            L.warning("RACC_GRATIS non parte: %s", str(e)[:200])
+            return
+        try:
+            from ..pipeline.osm_saloni import esegui as osm
+            osm(tag)
+        except Exception as e:
+            L.warning("OSM non riuscita: %s", str(e)[:300])
+        try:
+            from ..pipeline.raccolta_contatti import esegui_voce
+            esegui_voce(f"raccolta_contatti:{tag}:dg{os.environ.get('RACC_GRATIS_DG', '4000')}")
+            from ..pipeline.raccolta60 import _brevo_copie
+            with connect() as conn:
+                righe = [r["dati"] if isinstance(r["dati"], dict) else json.loads(r["dati"]) for r in conn.execute(
+                    "SELECT dati FROM lead_consegne WHERE tipo='RACC_CELL' AND at > now() - interval '20 hours' ORDER BY id"
+                ).fetchall()]
+            L.warning("RACC_GRATIS_FINE cellulari_dai_siti=%d modelli=%d", len(righe),
+                      _brevo_copie(righe, f"COPIA-RACC_CELL-{tag}") if righe else 0)
+        except Exception as e:
+            L.warning("RACC_GRATIS siti non riuscita: %s", str(e)[:300])
+    threading.Thread(target=raccolta_gratis, daemon=True, name="raccolta_gratis").start()
+
     def rimetti_brevo():
         """2/11: RINVIO_INVIA=rimetti<n> ricarica in Brevo i contatti vecchi fino a 1.498 (nessun invio). Una volta per etichetta."""
         tag = os.environ.get("RINVIO_INVIA") or ""
