@@ -39,9 +39,9 @@ TIPO = "CELL_ANN"
 PROVINCE = ("MI", "MB", "VA", "CO", "LC", "BG", "LO", "PV", "CR", "NO")
 FONTI = ("subito", "autoscout24")
 GIORNI = 90                     # attivi o visti negli ultimi 90 giorni
-BLOCCO_ID = 5000                # id per query (intervallo della chiave primaria)
+BLOCCO_ID = 2500                # id per query (8/12: era 5000, 11 blocchi su 303 andavano in timeout il 7/12)
 PAUSA_S = 0.3                   # pausa tra due blocchi
-TIMEOUT_QUERY = "15s"           # statement_timeout di ogni query (SET LOCAL)
+TIMEOUT_QUERY = "25s"           # statement_timeout di ogni query (SET LOCAL; 8/12: era 15s)
 TEL_COMUNE = 4                  # un numero su 4 o più saloni diversi (cioè più di 3) non è di un salone
 TEMPO_MAX_MIN = 50              # oltre: il lavoro si ferma senza consegnare (si riprova, al massimo 3 volte)
 DESCR_MAX = 6000                # caratteri della descrizione letti per annuncio
@@ -300,7 +300,7 @@ def lavoro(etichetta: str, archivio: Archivio | None = None, zona: dict | None =
             raise TimeoutError(f"oltre {tempo_max_min:.0f} minuti")
         a = min(da + BLOCCO_ID, hi)
         righe = None
-        for prova in range(2):
+        for prova in range(1):                  # 8/12: una prova sola, poi subito a pezzi (prima due prove uguali)
             try:
                 righe = A.blocco(da, a)
                 break

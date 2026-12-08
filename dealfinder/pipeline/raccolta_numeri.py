@@ -47,7 +47,7 @@ log = logging.getLogger("lead")
 
 TIPO_GREZZE = "RNUM_GREZZE"
 TIPO_FINALE = "RNUM"
-VETRINA = "https://impresapiu.subito.it/shops/{}"
+VETRINA = "https://impresapiu.subito.it/shops/{}-negozio"   # 8/12: senza "-<nome>" ora risponde 404 (il nome dopo il trattino può essere qualsiasi)
 PG_URL = "https://www.paginegialle.it/ricerca/{cat}/{dove}"
 PG_CATEGORIE = ("autoveicoli usati", "automobili commercio", "concessionari auto")
 # province delle vetrine Subito: la Lombardia della zona e Novara (regione Subito, codice provincia interno)

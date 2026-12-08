@@ -181,9 +181,9 @@ class _Rete:
         if "impresapiu" in url and self.vetrine_403 and not sblocco:
             return 403, ""
         if "impresapiu" in url:
-            if url.endswith("98765"):
+            if "/shops/98765-" in url:
                 return 200, _leggi("vetrina_subito.html")
-            return 200, _leggi("vetrina_solo_testo.html") if url.endswith("11111") else "<html>senza numeri</html>"
+            return 200, _leggi("vetrina_solo_testo.html") if "/shops/11111-" in url else "<html>senza numeri</html>"
         if self.pg == "bloccata":
             return 200, _leggi("pg_captcha.html")
         return 200, _leggi("paginegialle.html") if "Cesano" in url else "<html></html>"
@@ -224,7 +224,7 @@ def test_tetto_di_tempo_e_ripresa(monkeypatch):
     fatti = set(a.p)
     e2 = RN.lavoro("t2", archivio=a, rete=rete, zona=ZONA, ore=0.05)            # il giro dopo riprende e finisce
     assert not e2.get("da_riprendere") and e2["giro"] == 2
-    gia = [u for u in rete.chiamate if u.endswith("/shops/98765")]
+    gia = [u for u in rete.chiamate if "/shops/98765-" in u]
     assert ("vetrina:98765" in fatti) == (len(gia) == 1)                       # vetrina letta una volta sola
     nomi = {r["nome"] for r in a.fin}
     assert {"Autosalone Brianza Motors", "Brugherio Car", "Rossi Automobili Srl", "Verdi Car Center"} <= nomi

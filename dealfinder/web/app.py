@@ -1999,6 +1999,7 @@ def _calcola_elenco() -> None:
             _vs.avvia(connect, _scarti_cliente_ids)
     except Exception as e:
         logging.getLogger("scovo").warning("VETRINA_SUPERCAR avvio: %s", str(e)[:200])
+    _elenco["diesel_extra_ids"] = set(diesel_extra or ())   # 8/12: anche per la fotografia ogni 10 minuti
     _sentinella(out, diesel_extra)
     _salva_funnel_giorno(fun)
     if _pool_revisione is not None:
@@ -6254,80 +6255,8 @@ def _tempo_reale():
             L.warning("ESPORTA_TEL non riuscito: %s", str(e)[:300])
     threading.Thread(target=esporta_tel, daemon=True, name="esporta_tel").start()
 
-    def copia_brevo():
-        """7/12 sera (cliente: "lavora adesso"): le consegne recenti di numeri AZIENDALI (CELL_ANN, RACC_CELL, RNUM) copiate
-        in modelli Brevo NON attivi come quelle R60, per leggerle senza l'area amministratore. Una volta per etichetta
-        (COPIA_BREVO, default 0712). Solo attività, mai privati; nei log solo i conteggi."""
-        tag = os.environ.get("COPIA_BREVO", "0712")
-        if not tag or tag == "0":
-            return
-        time.sleep(int(os.environ.get("COPIA_BREVO_RITARDO_S", "60")))
-        L = logging.getLogger("scovo")
-        try:
-            from ..pipeline.ciclo import _due, _una_volta  # noqa: F401
-            if not _una_volta(f"copia_brevo:{tag}"):
-                return
-            from ..pipeline.raccolta60 import _brevo_copie
-            tipi = [t.strip() for t in os.environ.get("COPIA_BREVO_TIPI", "CELL_ANN,RACC_CELL,RNUM").split(",") if t.strip()]
-            esito = {}
-            with connect() as conn:
-                for t in tipi:
-                    righe = [r["dati"] if isinstance(r["dati"], dict) else json.loads(r["dati"]) for r in conn.execute(
-                        "SELECT dati FROM lead_consegne WHERE tipo=%s AND at > now() - interval '36 hours' ORDER BY id",
-                        (t,)).fetchall()]
-                    esito[t] = [len(righe), _brevo_copie(righe, f"COPIA-{t}-{tag}") if righe else 0]
-            L.warning("COPIA_BREVO_FINE %s", esito)
-        except Exception as e:
-            L.warning("COPIA_BREVO non riuscita: %s", str(e)[:300])
-    threading.Thread(target=copia_brevo, daemon=True, name="copia_brevo").start()
-
-    def raccolta_gratis():
-        """8/12 notte (cliente: "più numeri, senza spendere, mettili in atto adesso"): fonti gratuite, una volta per
-        etichetta (RACC_GRATIS, default 0812): 1) saloni da OpenStreetMap; 2) lettura dei siti dei saloni (anche quelli
-        nuovi di OSM) e siti indovinati dal nome per chi non ce l'ha (dg), poi copie Brevo dei cellulari nuovi."""
-        tag = os.environ.get("RACC_GRATIS", "0812")
-        if not tag or tag == "0":
-            return
-        time.sleep(int(os.environ.get("RACC_GRATIS_RITARDO_S", "150")))
-        L = logging.getLogger("scovo")
-        try:
-            from ..pipeline.ciclo import _una_volta
-            if not _una_volta(f"raccolta_gratis:{tag}"):
-                return
-        except Exception as e:
-            L.warning("RACC_GRATIS non parte: %s", str(e)[:200])
-            return
-        try:
-            from ..pipeline.osm_saloni import esegui as osm
-            osm(tag)
-        except Exception as e:
-            L.warning("OSM non riuscita: %s", str(e)[:300])
-        try:
-            from ..pipeline.raccolta_contatti import esegui_voce
-            esegui_voce(f"raccolta_contatti:{tag}:dg{os.environ.get('RACC_GRATIS_DG', '4000')}")
-            from ..pipeline.raccolta60 import _brevo_copie
-            with connect() as conn:
-                righe = [r["dati"] if isinstance(r["dati"], dict) else json.loads(r["dati"]) for r in conn.execute(
-                    "SELECT dati FROM lead_consegne WHERE tipo='RACC_CELL' AND at > now() - interval '20 hours' ORDER BY id"
-                ).fetchall()]
-            L.warning("RACC_GRATIS_FINE cellulari_dai_siti=%d modelli=%d", len(righe),
-                      _brevo_copie(righe, f"COPIA-RACC_CELL-{tag}") if righe else 0)
-        except Exception as e:
-            L.warning("RACC_GRATIS siti non riuscita: %s", str(e)[:300])
-    threading.Thread(target=raccolta_gratis, daemon=True, name="raccolta_gratis").start()
-
-    def osm_ancora():
-        """8/12 notte: secondo tentativo OpenStreetMap (il primo: server Overpass occupati), una volta (OSM_TAG)."""
-        tag = os.environ.get("OSM_TAG", "0812b")
-        time.sleep(int(os.environ.get("RACC_GRATIS_RITARDO_S", "150")))
-        try:
-            from ..pipeline.ciclo import _una_volta
-            if tag and tag != "0" and _una_volta(f"osm:{tag}"):
-                from ..pipeline.osm_saloni import esegui as osm
-                osm(tag)
-        except Exception as e:
-            logging.getLogger("scovo").warning("OSM non riuscita: %s", str(e)[:400])
-    threading.Thread(target=osm_ancora, daemon=True, name="osm_ancora").start()
+    # 8/12: i lavori una tantum del 7-8/12 (copie Brevo, raccolta gratis, OpenStreetMap) ora sono voci di
+    # BREVO_IMPORT_LISTE: copia_brevo:<etichetta>[:TIPI][:ore], osm:<etichetta>, raccolta_contatti:<etichetta>:dg<N>
 
     def rimetti_brevo():
         """2/11: RINVIO_INVIA=rimetti<n> ricarica in Brevo i contatti vecchi fino a 1.498 (nessun invio). Una volta per etichetta."""

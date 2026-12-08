@@ -274,6 +274,12 @@ def c_regole_cliente(conn, ctx: dict) -> dict:
     km_max = int(os.environ.get("KM_MASSIMO_SITO", str(KM_SITO_DEFAULT)) or KM_SITO_DEFAULT)
     roma = [r["listing_id"] for r in sito if (r.get("area") or "").lower() == "roma"
             or (r.get("provincia") or "").upper() == "RM"]
+    try:                                             # 8/12: con SITO_ROMA acceso (cliente) Roma sul sito è voluta
+        from .zone import SITO_ROMA as _sr
+        if _sr:
+            roma = []
+    except Exception:
+        pass
     km = [r["listing_id"] for r in sito if r.get("km") is not None and int(r["km"]) > km_max]
     nomi = [n.strip() for n in os.environ.get("SITO_COMMERCIANTI_NOMI", "loconte").split(",") if n.strip()]
     try:                                             # 15/11: la stessa lista del sito (tutti i commercianti esclusi)
@@ -973,7 +979,10 @@ def istantanea_da_app() -> int:
     items = list(el.get("items") or [])
     if not items:                                   # elenco non ancora costruito: non si cancella la fotografia
         return 0
-    return salva_istantanea(items)
+    # 8/12: i diesel in più non sono segnati negli items del sito (tolti dai dati): senza questo la fotografia ogni
+    # 10 minuti li contava tra i 40 commercianti lontani (allarme falso "60 su 40")
+    dx = el.get("diesel_extra_ids") or set()
+    return salva_istantanea([dict(it, diesel_extra=True) if it.get("id") in dx else it for it in items])
 
 
 def _ciclo_web(ogni_min: int, passo_s: int, attesa_s: int) -> None:

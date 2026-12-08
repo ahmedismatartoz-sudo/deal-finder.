@@ -43,6 +43,8 @@ SPOSTABILI: dict = {
     "raccolta_numeri:": (True, ()),     # 18/11 (cliente, OK): nuovi numeri di saloni (vetrine Subito + Pagine Gialle)
     "raccolta_contatti:": (True, ()),   # 25/11 (cliente): email e cellulari dai siti dei saloni (robots.txt, pause)
     "cell_annunci:": (True, ()),        # 29/11 (cliente): cellulari dei saloni scritti negli annunci già nel database
+    "osm:": (False, ()),                # 8/12 (cliente): saloni da OpenStreetMap, gratis (una chiamata, pochi secondi)
+    "copia_brevo:": (False, BREVO),     # 8/12: consegne recenti (CELL_ANN, RACC_CELL, OSM...) in modelli Brevo non attivi
     "censimento:": (False, ()),         # 16/11 sera: sola lettura, niente AI; SOLO nel sito (SOLO_SITO), subito
     "mix:": (False, BREVO),
     "togli_lista:": (False, BREVO),
@@ -593,6 +595,41 @@ def esegui(v: str) -> bool | None:
             from . import cell_annunci as CA
             CA.lavoro(etichetta)
         return _lungo(f"cell_annunci:{etichetta}", "CELL_ANNUNCI", _cell_annunci)
+    if v.startswith("osm:"):               # 8/12 (cliente: "più numeri, gratis"): osm:<etichetta>
+        try:
+            from .ciclo import _una_volta
+            from . import osm_saloni as OS
+            et = re.sub(r"[^A-Za-z0-9-]", "", v.split(":", 1)[1])[:20] or "osm"
+            if not _una_volta(f"osm:{et}"):
+                lg.warning("OSM %s già fatta", et)
+                return
+            OS.esegui(et)
+        except Exception as e:
+            lg.warning("OSM non riuscita: %s", str(e)[:300])
+        return
+    if v.startswith("copia_brevo:"):       # 8/12: copia_brevo:<etichetta>[:TIPO1,TIPO2][:ore] -> modelli Brevo non attivi
+        try:
+            from .ciclo import _una_volta
+            from .raccolta60 import _brevo_copie
+            from ..db import connect
+            parti = v.split(":")
+            et = re.sub(r"[^A-Za-z0-9-]", "", parti[1] if len(parti) > 1 else "")[:20] or "copia"
+            tipi = [t for t in re.split(r"[,+]", parti[2] if len(parti) > 2 else "CELL_ANN,RACC_CELL,OSM") if t]
+            ore = int(parti[3]) if len(parti) > 3 and parti[3].isdigit() else 36
+            if not _una_volta(f"copia_brevo:{et}"):
+                lg.warning("COPIA_BREVO %s già fatta", et)
+                return
+            esito = {}
+            with connect() as conn:
+                for t in tipi:
+                    righe = [r["dati"] if isinstance(r["dati"], dict) else json.loads(r["dati"]) for r in conn.execute(
+                        "SELECT dati FROM lead_consegne WHERE tipo=%s AND at > now() - make_interval(hours => %s) "
+                        "ORDER BY id", (t, ore)).fetchall()]
+                    esito[t] = [len(righe), _brevo_copie(righe, f"COPIA-{t}-{et}") if righe else 0]
+            lg.warning("COPIA_BREVO_FINE %s", esito)
+        except Exception as e:
+            lg.warning("COPIA_BREVO non riuscita: %s", str(e)[:300])
+        return
     if v.startswith("raccolta_contatti:"):  # 25/11 (cliente): email e cellulari dai siti dei saloni; a tempo finito si
         # rimanda e la notte dopo riprende dai siti non ancora letti
         from . import raccolta_contatti as RC
