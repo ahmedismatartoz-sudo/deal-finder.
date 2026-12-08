@@ -237,11 +237,11 @@ def _as_esito(client, url: str) -> tuple[str, dict | None, str | None]:
         r = client.get(url)
     except Exception as e:
         log.info("TR autoscout %s: %s", url, str(e)[:100])
-        return "errore", None, None
+        return "errore", None, "eccezione:" + type(e).__name__        # 8/12: il motivo nel log (prima null)
     if r.status_code in (404, 410):
         return "scomparso", None, "404"
     if r.status_code != 200:
-        return "errore", None, None
+        return "errore", None, f"http:{r.status_code}"
     if "/lst" in str(r.url) and "/annunci/" not in str(r.url):
         return "scomparso", None, "reindirizzato"      # rimandati alla ricerca: annuncio tolto
     props = ((next_data(r.text) or {}).get("props") or {}).get("pageProps") or {}
@@ -249,7 +249,7 @@ def _as_esito(client, url: str) -> tuple[str, dict | None, str | None]:
     if not isinstance(det, dict):
         if "non è più disponibile" in (r.text or "").lower():
             return "scomparso", None, "rimosso"
-        return "errore", None, None
+        return "errore", None, "senza_dati:" + ("captcha" if "captcha" in (r.text or "").lower() else str(len(r.text or "")))
     _diagnostica_as(det)
     return "attivo", det, None
 
@@ -544,7 +544,7 @@ def _as_vivo_con_prova(cas, url: str) -> tuple[str, dict | None, str | None]:
     reg = _Registra(cas)
     st, det, motivo = _as_esito(reg, url)
     if st == "errore":
-        return st, det, motivo or _motivo_blocco(reg)
+        return st, det, _motivo_blocco(reg)            # 8/12: solo i blocchi (il motivo diagnostico di _as_esito resta per la verifica)
     if st != "attivo":
         return st, det, motivo
     low = _testo_chiaro(_RE_NEXT_DATA.sub(" ", getattr(reg.ultima, "text", "") or ""))

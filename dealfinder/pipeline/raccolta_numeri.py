@@ -697,6 +697,12 @@ class Raccolta:
                     except Exception:
                         code, html = 0, ""
                     self.http["paginegialle"][code] += 1
+                    if code in (401, 402) and self.http["paginegialle"][code] >= 3:   # 8/12: sblocco spento o senza
+                        self.pg_bloccata = True                                      # credito (Bright Data "not active")
+                        self.completa["paginegialle"] = True
+                        log.warning("RNUM Pagine Gialle: lo sblocco rifiuta (%s, conto non attivo o senza credito): "
+                                    "continuo solo con le vetrine Subito", code)
+                        return
                     if pg_bloccata(code, html) or code == 0:
                         di_fila += 1
                         if di_fila >= max_bl:

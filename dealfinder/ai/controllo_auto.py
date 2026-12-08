@@ -320,7 +320,10 @@ def blocchi_foto(fonti: list[str], modo: str | None = None, http=None) -> list[d
 # ------------------------------------------------------------------ chiamata
 def _chiama_claude(testo: str, foto: list[dict]):
     """(json, token_in, token_out, modello). L'AIResult non serve: la spesa la registra chi chiama."""
-    kwargs = dict(model=AI.MODEL_FAST, max_tokens=int(_env("CONTROLLO_MAX_TOKENS", "350")), system=SISTEMA,
+    # 8/12: con una foto che non è dell'auto il modello scriveva prima un commento e la risposta si troncava a 350 token
+    # (13 controlli persi il 7-8/12): più spazio e la richiesta esplicita di cominciare dal JSON
+    testo = testo + "\n\nRispondi SOLO con l'oggetto JSON, senza testo prima o dopo (anche se le foto non sono dell'auto)."
+    kwargs = dict(model=AI.MODEL_FAST, max_tokens=int(_env("CONTROLLO_MAX_TOKENS", "700")), system=SISTEMA,
                   messages=[{"role": "user", "content": [*foto, {"type": "text", "text": testo}]}])
     resp = AI.crea(**kwargs)
     text = "".join(getattr(b, "text", "") for b in resp.content if getattr(b, "type", "") == "text")
