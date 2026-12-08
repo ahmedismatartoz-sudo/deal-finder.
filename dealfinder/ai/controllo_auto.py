@@ -914,11 +914,21 @@ def coda_dal_sito(items: list[dict], out: list[dict], fun, g=None) -> dict:
     tutte_attivo = controlla_tutte()
     sa_tutte, sa_gia, sa_fuori = set(), set(), {}     # 19/11: per stato_coda (solo id e conteggi)
     sa_auto: list = []                                # 24/11: le stesse auto, per la seconda verifica (verifica_sconto)
+    attesa: list = []        # 9/12 (controllo P1): auto ferme in "aspetta_controllo_ai" che passerebbero tutto il resto
     for it in items:
         if it.get("id") not in tolti:
             continue
         try:
-            if SR.esito_truffa(dict(it), g)[1] != "sconto_alto_da_controllare":
+            motivo_tr = SR.esito_truffa(dict(it), g)[1]
+            if motivo_tr == "aspetta_controllo_ai":
+                # prima non entravano mai in questa coda e la coda normale le prendeva solo se valutate nelle ultime
+                # 12 ore: potevano restare ferme per sempre. Stesso controllo, stesse soglie: cambia solo chi entra.
+                if not _non_entrerebbe(it, g, comm, lont) and isinstance(it.get("id"), int):
+                    attesa.append(it)
+                    if gia_controllata(it):
+                        gia.add(it["id"])
+                continue
+            if motivo_tr != "sconto_alto_da_controllare":
                 continue
             m = _non_entrerebbe(it, g, comm, lont)
         except Exception:
@@ -956,6 +966,10 @@ def coda_dal_sito(items: list[dict], out: list[dict], fun, g=None) -> dict:
     if dopo:
         motivi["entra_dopo_tetto_commercianti"] = len(dopo)
         entra = entra + dopo
+    if attesa:
+        attesa.sort(key=lambda it: priorita_sito(it, SR, scovo))
+        motivi["entra_aspetta_controllo_ai"] = len(attesa)
+        entra = entra + attesa
     # 20/11 (corsia chat di Subito): dopo le auto con sconto alto, le auto della corsia a cui manca solo il controllo
     # Claude (_chat_attesa: senza avvisi, margine sopra il minimo), le migliori prima, al massimo 2 volte il tetto
     chat: list = []

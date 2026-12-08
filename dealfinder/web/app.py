@@ -1273,15 +1273,26 @@ def _fattori_calibra() -> list:
     return out
 
 
+_difetti_ultimi: dict = {}   # 9/12: ultima lettura buona dei difetti AI (per non far passare i "gravi" su un errore)
+
+
 def _difetti_letti(ids: list) -> dict:
-    try:
-        with connect() as conn:
-            if not conn.execute("SELECT to_regclass('ai_difetti') AS t").fetchone()["t"]:
-                return {}
-            return {r["listing_id"]: dict(r) for r in conn.execute(
-                "SELECT listing_id, costo, grave, motivo FROM ai_difetti WHERE listing_id = ANY(%s)", (ids,)).fetchall()}
-    except Exception:
-        return {}
+    """Difetti letti dall'AI per le auto dell'elenco. 9/12 (controllo: falla dell'antitruffa): prima, se la lettura
+    falliva, tornava {} e le auto con difetto grave passavano per quel giro. Ora si riprova una volta e, se fallisce
+    ancora, si usa l'ultima lettura buona (stesse decisioni: mai più permissivo di prima)."""
+    for prova in range(2):
+        try:
+            with connect() as conn:
+                if not conn.execute("SELECT to_regclass('ai_difetti') AS t").fetchone()["t"]:
+                    return {}
+                out = {r["listing_id"]: dict(r) for r in conn.execute(
+                    "SELECT listing_id, costo, grave, motivo FROM ai_difetti WHERE listing_id = ANY(%s)", (ids,)).fetchall()}
+            _difetti_ultimi.update(out)
+            return out
+        except Exception as e:
+            if prova:
+                logging.getLogger("scovo").warning("DIFETTI lettura non riuscita, uso l'ultima buona: %s", str(e)[:150])
+    return {i: _difetti_ultimi[i] for i in ids if i in _difetti_ultimi}
 
 
 from .sito_regole import PROVINCE_100KM  # noqa: E402  (12 province entro 100 km da Milano, una sola definizione)

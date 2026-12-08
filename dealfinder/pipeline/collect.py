@@ -841,6 +841,9 @@ def run(mode: str) -> Counter:
                     if event in ("prezzo", "riapparso") and not solo_confronto:
                         # prezzo cambiato: l'annuncio va rivalutato
                         conn.execute("UPDATE listings SET stage='nuovo' WHERE id=%s AND stage<>'nuovo'", (lid,))
+                        conn.commit()
+                        from .tempo_reale import coda_rivaluta    # 9/12: subito nella coda (prima fino a ~24 ore)
+                        coda_rivaluta(conn, lid, event)
                     stats[f"{collector.source}:{event}"] += 1
                     if listing.source == "autoscout24" and event == "nuovo" and listing.seller_type == "privato" \
                             and doppione_altro_sito(conn, listing, lid):

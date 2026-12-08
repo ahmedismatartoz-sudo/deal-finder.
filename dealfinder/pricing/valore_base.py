@@ -90,7 +90,7 @@ SELECT l.id, l.source, l.url, l.make, l.model, l.version_raw, l.fuel, l.gearbox,
        COALESCE(l.damage_class, 'sconosciuto') AS danno,
        COALESCE(l.problem_search, false) AS problema, COALESCE(l.damage_declared, false) AS dichiarato,
        btrim(split_part(COALESCE(l.stage_reason, ''), '|', 1)) AS stage,
-       EXTRACT(EPOCH FROM (now() - COALESCE(l.last_checked_at, l.last_seen_at))) / 86400 AS giorni_visto,
+       EXTRACT(EPOCH FROM (now() - GREATEST(l.last_checked_at, l.last_seen_at))) / 86400 AS giorni_visto,  -- 9/12: GREATEST (il tempo reale fissa last_checked_at una volta, la raccolta aggiorna last_seen_at)
        EXTRACT(EPOCH FROM (now() - l.disappeared_at)) / 86400 AS giorni_sparita,
        EXTRACT(EPOCH FROM (COALESCE(l.disappeared_at, now()) - l.first_seen_at)) / 86400 AS giorni_online
 FROM listings l

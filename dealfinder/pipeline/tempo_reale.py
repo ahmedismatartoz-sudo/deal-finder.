@@ -582,22 +582,28 @@ def segna_prezzo_cambiato(conn, lid: int, nuovo: int) -> None:
     conn.execute("INSERT INTO price_events (listing_id, event, price_eur) VALUES (%s,'prezzo',%s)", (lid, int(nuovo)))
     conn.commit()
     # 8/12 (controllo P3): prima l'auto usciva dal sito e nessuno la rivalutava fino al giro del giorno dopo (il prezzo
-    # nel database era già quello nuovo: le letture la vedevano "invariata"). Ora va nella coda del tempo reale
-    # (preso_at NULL: la prende il primo giro, ~2 minuti). Senza coda (TR_CODA=0 o tabella assente) come prima.
+    # nel database era già quello nuovo: le letture la vedevano "invariata"). Ora va nella coda del tempo reale.
+    coda_rivaluta(conn, lid, "ribasso")
+
+
+def coda_rivaluta(conn, lid: int, evento: str = "prezzo") -> None:
+    """9/12: un annuncio da rivalutare (prezzo cambiato o riapparso, trovato da QUALSIASI lettura: rinfresco, cron,
+    confronti) va nella coda del tempo reale con preso_at NULL: lo prende il primo giro (~2 minuti). Senza coda
+    (TR_CODA=0 o tabella assente) non fa niente: resta lo stage 'nuovo' come prima."""
     try:
         if coda_attiva(conn):
             conn.execute(
                 "INSERT INTO tr_coda (listing_id, fonte, evento, annuncio_at, letto_at, preso_at, tentativi) "
-                "SELECT id, source, 'ribasso', now(), now(), NULL, 0 FROM listings WHERE id=%s "
-                "ON CONFLICT (listing_id) DO UPDATE SET evento='ribasso', letto_at=now(), preso_at=NULL, tentativi=0, "
-                "valutato_at=NULL, esito=NULL, pubblicato_at=NULL, sito_at=NULL", (lid,))
+                "SELECT id, source, %s, now(), now(), NULL, 0 FROM listings WHERE id=%s "
+                "ON CONFLICT (listing_id) DO UPDATE SET evento=EXCLUDED.evento, letto_at=now(), preso_at=NULL, "
+                "tentativi=0, valutato_at=NULL, esito=NULL, pubblicato_at=NULL, sito_at=NULL", (evento, lid))
             conn.commit()
     except Exception as e:
         try:
             conn.rollback()
         except Exception:
             pass
-        log.warning("TR coda: ribasso %s non messo in coda: %s", lid, str(e)[:150])
+        log.warning("TR coda: %s %s non messo in coda: %s", evento, lid, str(e)[:150])
 
 
 def _prezzo_as(det) -> int | None:
@@ -1730,6 +1736,7 @@ _AS_SCOMPARSI_DB: set = set()
 
 
 _as_veloce_diag: Counter = Counter()
+_as_roma_ultimo = [0.0]   # 9/12: ultimo giro veloce AutoScout24 su Roma
 
 
 def _autoscout_nuovi(conn, pagine: int | None = None) -> list:
@@ -1746,59 +1753,71 @@ def _autoscout_nuovi(conn, pagine: int | None = None) -> list:
     if pagine is None:
         pagine = _intenv("TR_RECUPERO_AS_PAGINE", 20) if _avvio.get("primo") else _intenv("TR_AS_PAGINE_VELOCE", 10)
     pagine = max(1, min(20, pagine))
-    fermo_su_nota = False
-    page = 0
-    for page in range(1, pagine + 1):
-        if fermato():
-            fermo_su_nota = True                   # arresto: non è un buco di copertura
-            break
-        url = (f"{BASE}/lst?atype=C&cy=I&ustate=N%2CU&damaged_listing=include{_ct()}&zip=20121"
-               f"&zipr={_raggio_as()}&adage=1&pricefrom=300&priceto={_as_prezzo_max()}"
-               f"&fregfrom={os.environ.get('ANNO_MINIMO', '2007')}&sort=age&desc=1&page={page}")
-        from . import as_riprova                   # 12/11 (§3.4): riprova con attesa crescente su 429/5xx/rete
-        r = as_riprova.get(client, url, "TR autoscout ricerca", dormi=_dormi)
-        if r is None:
-            fermo_su_nota = True
-            _CL.nota("autoscout24", "veloce", motivo="blocco" if as_riprova.fermo() else "errore")
-            break
-        if r.status_code != 200:
-            log.warning("TR autoscout ricerca HTTP %s", r.status_code)
-            fermo_su_nota = True
-            _CL.nota("autoscout24", "veloce", pagine=1, motivo=_CL.motivo_http(r.status_code))
-            break
-        _props = ((next_data(r.text) or {}).get("props") or {}).get("pageProps") or {}
-        items = _props.get("listings") or []
-        _CL.nota("autoscout24", "veloce", pagine=1, letti=len(items), totale=_totale_as(_props) if page == 1 else None,
-                 motivo="tetto_pagine" if items else "fine_risultati")      # 25/11: misura della copertura
-        if not items:
-            fermo_su_nota = True                   # finiti i risultati: letto tutto
-            break
-        ids = [str(it.get("id")) for it in items if isinstance(it, dict)]
-        noti = _as_noti(conn, ids)
-        gia = noti | (set(ids) & visti)
-        nuovi_pagina = set()
-        for it in items:
-            l = parse_item(it)
-            if not l:
-                visti.add(str(it.get("id")))       # illeggibile: non si salverebbe comunque
-                continue
-            if str(l.source_id) in gia or str(l.source_id) in nuovi_pagina:
-                continue
-            nuovi_pagina.add(str(l.source_id))
-            if l.province and l.province.upper() not in zona:
-                visti.add(str(l.source_id))        # fuori zona: mai nel database, niente pagina di dettaglio
-                continue
-            if _solo_privati():
-                l.seller_type = "privato"
-            out.append(l)                          # in zona: "visto" solo dopo il salvataggio (_segna_visti)
-        if len(gia) >= len(ids):           # pagina tutta già vista: i successivi sono più vecchi
-            fermo_su_nota = True
-            _CL.nota("autoscout24", "veloce", motivo="gia_visto")
-            break
-    if page and not fermo_su_nota:
-        _as_veloce_diag["tetto_pagine"] += 1
-        log.warning("TR autoscout veloce: %d pagine lette senza una pagina tutta già vista (%d volte da avvio): "
-                    "il resto lo recupera la lettura completa", page, _as_veloce_diag["tetto_pagine"])
+    # 9/12 (cliente: "a Roma voglio moltissime più auto"): oltre a Milano, ogni TR_AS_ROMA_MIN minuti (5) anche il
+    # centro di Roma (00191, ROMA_RAGGIO_KM): prima un privato AutoScout24 di Roma arrivava solo con la lettura completa
+    # del giorno dopo. Stesso limitatore, stesse regole di zona e di salvataggio.
+    centri = [("20121", _raggio_as())]
+    try:
+        from ..zone import SITO_ROMA as _sr, RAGGIO_ROMA_KM as _rr
+        if _sr and time.time() - _as_roma_ultimo[0] >= _intenv("TR_AS_ROMA_MIN", 5) * 60:
+            centri.append(("00191", int(_rr)))
+            _as_roma_ultimo[0] = time.time()
+    except Exception:
+        pass
+    for zip_c, zipr_c in centri:
+        fermo_su_nota = False
+        page = 0
+        for page in range(1, pagine + 1):
+            if fermato():
+                fermo_su_nota = True                   # arresto: non è un buco di copertura
+                break
+            url = (f"{BASE}/lst?atype=C&cy=I&ustate=N%2CU&damaged_listing=include{_ct()}&zip={zip_c}"
+                   f"&zipr={zipr_c}&adage=1&pricefrom=300&priceto={_as_prezzo_max()}"
+                   f"&fregfrom={os.environ.get('ANNO_MINIMO', '2007')}&sort=age&desc=1&page={page}")
+            from . import as_riprova                   # 12/11 (§3.4): riprova con attesa crescente su 429/5xx/rete
+            r = as_riprova.get(client, url, "TR autoscout ricerca", dormi=_dormi)
+            if r is None:
+                fermo_su_nota = True
+                _CL.nota("autoscout24", "veloce", motivo="blocco" if as_riprova.fermo() else "errore")
+                break
+            if r.status_code != 200:
+                log.warning("TR autoscout ricerca HTTP %s", r.status_code)
+                fermo_su_nota = True
+                _CL.nota("autoscout24", "veloce", pagine=1, motivo=_CL.motivo_http(r.status_code))
+                break
+            _props = ((next_data(r.text) or {}).get("props") or {}).get("pageProps") or {}
+            items = _props.get("listings") or []
+            _CL.nota("autoscout24", "veloce", pagine=1, letti=len(items), totale=_totale_as(_props) if page == 1 else None,
+                     motivo="tetto_pagine" if items else "fine_risultati")      # 25/11: misura della copertura
+            if not items:
+                fermo_su_nota = True                   # finiti i risultati: letto tutto
+                break
+            ids = [str(it.get("id")) for it in items if isinstance(it, dict)]
+            noti = _as_noti(conn, ids)
+            gia = noti | (set(ids) & visti)
+            nuovi_pagina = set()
+            for it in items:
+                l = parse_item(it)
+                if not l:
+                    visti.add(str(it.get("id")))       # illeggibile: non si salverebbe comunque
+                    continue
+                if str(l.source_id) in gia or str(l.source_id) in nuovi_pagina:
+                    continue
+                nuovi_pagina.add(str(l.source_id))
+                if l.province and l.province.upper() not in zona:
+                    visti.add(str(l.source_id))        # fuori zona: mai nel database, niente pagina di dettaglio
+                    continue
+                if _solo_privati():
+                    l.seller_type = "privato"
+                out.append(l)                          # in zona: "visto" solo dopo il salvataggio (_segna_visti)
+            if len(gia) >= len(ids):           # pagina tutta già vista: i successivi sono più vecchi
+                fermo_su_nota = True
+                _CL.nota("autoscout24", "veloce", motivo="gia_visto")
+                break
+        if page and not fermo_su_nota:
+            _as_veloce_diag["tetto_pagine"] += 1
+            log.warning("TR autoscout veloce: %d pagine lette senza una pagina tutta già vista (%d volte da avvio): "
+                        "il resto lo recupera la lettura completa", page, _as_veloce_diag["tetto_pagine"])
     return _as_completa(client, out)
 
 

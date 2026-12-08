@@ -757,6 +757,9 @@ def salva(conn, annunci: list, g: dict, province: set, st: Counter) -> set:
             if event in ("prezzo", "riapparso"):
                 conn.execute("UPDATE listings SET stage='nuovo' WHERE id=%s AND stage<>'nuovo'", (lid,))
             conn.commit()
+            if event in ("prezzo", "riapparso"):
+                from ..pipeline.tempo_reale import coda_rivaluta   # 9/12: subito nella coda (prima fino a ~24 ore)
+                coda_rivaluta(conn, lid, event)
         except Exception as e:
             try:
                 conn.rollback()
