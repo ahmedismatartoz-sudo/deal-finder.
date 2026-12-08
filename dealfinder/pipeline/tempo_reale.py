@@ -581,6 +581,23 @@ def segna_prezzo_cambiato(conn, lid: int, nuovo: int) -> None:
     conn.execute("UPDATE listings SET price_eur=%s, stage='nuovo' WHERE id=%s", (int(nuovo), lid))
     conn.execute("INSERT INTO price_events (listing_id, event, price_eur) VALUES (%s,'prezzo',%s)", (lid, int(nuovo)))
     conn.commit()
+    # 8/12 (controllo P3): prima l'auto usciva dal sito e nessuno la rivalutava fino al giro del giorno dopo (il prezzo
+    # nel database era già quello nuovo: le letture la vedevano "invariata"). Ora va nella coda del tempo reale
+    # (preso_at NULL: la prende il primo giro, ~2 minuti). Senza coda (TR_CODA=0 o tabella assente) come prima.
+    try:
+        if coda_attiva(conn):
+            conn.execute(
+                "INSERT INTO tr_coda (listing_id, fonte, evento, annuncio_at, letto_at, preso_at, tentativi) "
+                "SELECT id, source, 'ribasso', now(), now(), NULL, 0 FROM listings WHERE id=%s "
+                "ON CONFLICT (listing_id) DO UPDATE SET evento='ribasso', letto_at=now(), preso_at=NULL, tentativi=0, "
+                "valutato_at=NULL, esito=NULL, pubblicato_at=NULL, sito_at=NULL", (lid,))
+            conn.commit()
+    except Exception as e:
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+        log.warning("TR coda: ribasso %s non messo in coda: %s", lid, str(e)[:150])
 
 
 def _prezzo_as(det) -> int | None:
