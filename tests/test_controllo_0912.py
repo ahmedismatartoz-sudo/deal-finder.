@@ -293,14 +293,14 @@ def test_caricamento_scheda_sconosciuta_ed_errore():
             pass
     try:
         VT.leggi = lambda conn, ids: {1: None, 2: "diversa"}
-        with env(VERSIONE_SENZA_SCHEDA=None, VERSIONE_TECNICA=None):
+        with env(VERSIONE_SENZA_SCHEDA="1", VERSIONE_TECNICA=None):
             v, _ = PA.dati_caricamento(C(), [], jev)
             assert v == {1: "sconosciuta", 2: "diversa"}
-        with env(VERSIONE_SENZA_SCHEDA="0", VERSIONE_TECNICA=None):
+        with env(VERSIONE_SENZA_SCHEDA=None, VERSIONE_TECNICA=None):   # 9/12: spento di default
             v, _ = PA.dati_caricamento(C(), [], jev)
             assert v == {1: None, 2: "diversa"}
         VT.leggi = lambda conn, ids: (_ for _ in ()).throw(RuntimeError("db"))
-        with env(VERSIONE_SENZA_SCHEDA=None, VERSIONE_TECNICA=None):
+        with env(VERSIONE_SENZA_SCHEDA="1", VERSIONE_TECNICA=None):
             v, _ = PA.dati_caricamento(C(), [], jev)
             assert v == {}                                    # errore: nessun dato, l'auto resta fuori come prima
     finally:
