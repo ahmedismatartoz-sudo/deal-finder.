@@ -811,7 +811,7 @@ def test_pg_vero_rilettura_della_decisione_gia_verificate_e_segno():
     c.execute("UPDATE decisione_ai SET computed_at = now() - interval '1 hour'")
     t_elenco = time.time()
     with env(**NO_ENV):
-        righe = {r["id"]: r for r in c.execute(VS.VERIFICA_SQL, {"ids": ids, "nf": 3}).fetchall()}
+        righe = {r["id"]: r for r in c.execute(VS.VERIFICA_SQL, {"ids": ids, "nf": 3, "nconf": 10}).fetchall()}
         assert set(righe) == set(ids)
         r = righe[a]
         assert r["n_foto"] == 4 and len(r["foto"]) == 3 and r["d_prezzo"] == 8000 and r["d_verifica"] is None
@@ -822,7 +822,7 @@ def test_pg_vero_rilettura_della_decisione_gia_verificate_e_segno():
         assert VS.senza_chiamata(righe[senza_storico]) == "storico_mancante"          # nessuna riga in price_events
         # il primo controllo rifà la decisione di b (truffa netta) dopo l'elenco: riletta, non si ridiscute
         CA.salva(c, {"id": b, "price_eur": 8000, "cat": "opportunita", "margine": 3500}, dict(grigia, truffa=.8), "imp", 100)
-        rb = c.execute(VS.VERIFICA_SQL, {"ids": [b], "nf": 3}).fetchone()
+        rb = c.execute(VS.VERIFICA_SQL, {"ids": [b], "nf": 3, "nconf": 10}).fetchone()
         assert rb["d_truffa"] == .8 and VS.decisione_cambiata(rb, None, time.time() + 60, G) is True   # netta
         assert VS.decisione_cambiata(dict(rb, d_truffa=.35), None, t_elenco - 60, G) is True           # dopo l'elenco
         # il segno: anche su una risposta NULL (COALESCE), e poi l'auto è tra le già verificate
@@ -831,14 +831,14 @@ def test_pg_vero_rilettura_della_decisione_gia_verificate_e_segno():
         VS._segna(c, senza_storico, {"esito": "non_pulita", "motivi": ["truffa"]})
         VS._segna(c, a, {"esito": "ok"})
         assert VS.gia_verificate(c, ids) == {a, senza_storico}
-        ra = c.execute(VS.VERIFICA_SQL, {"ids": [a], "nf": 3}).fetchone()
+        ra = c.execute(VS.VERIFICA_SQL, {"ids": [a], "nf": 3, "nconf": 10}).fetchone()
         assert ra["d_verifica"]["esito"] == "ok" and ra["d_truffa"] == .35               # il resto della risposta resta
         assert VS.senza_chiamata(ra) == "gia_verificata"
         assert VS.fatte_oggi(c) == 0
         # 24/11 sera: "non_valida" scritta dalla lettura di prima (senza "v") = di nuovo verificabile, una volta
         VS._segna(c, b, {"esito": "non_valida"})
         assert VS.gia_verificate(c, ids) == {a, senza_storico}
-        rb = c.execute(VS.VERIFICA_SQL, {"ids": [b], "nf": 3}).fetchone()
+        rb = c.execute(VS.VERIFICA_SQL, {"ids": [b], "nf": 3, "nconf": 10}).fetchone()
         assert VS.da_rifare(rb["d_verifica"]) and VS.senza_chiamata(dict(rb, d_truffa=.35)) is None
         VS._segna(c, b, {"esito": "non_valida", "v": VS.SEGNO_V, "difetto": "troncata"})
         assert VS.gia_verificate(c, ids) == {a, b, senza_storico}

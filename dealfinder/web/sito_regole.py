@@ -650,6 +650,12 @@ def r_jev(it, g):
         if g.versione_tecnica and r.get("versione_tecnica") == "uguale":
             it["versione_solo_nome"] = True    # 13/11: stessa scheda tecnica, diverso solo il nome dell'allestimento
             return None
+        if g.versione_tecnica and r.get("versione_tecnica") == "sconosciuta":
+            # 9/12 (T5): scheda tecnica non trovata: il solo giudizio dell'AI non toglie l'auto. Resta segnata come
+            # "solo nome" (fuori dalle corsie "per bene": diesel in più e chat) e contata a parte
+            it["versione_solo_nome"] = True
+            it["versione_senza_scheda"] = True
+            return None
         return "versioni_molto_diverse"
     return None
 
@@ -1158,6 +1164,7 @@ def elenco_sito(items: list[dict], g: Regole | None = None, scrivi_log: bool = T
         it.pop("_perizia_attesa", None)
         it.pop("sconto_confermato_ai", None)
         it.pop("versione_solo_nome", None)
+        it.pop("versione_senza_scheda", None)     # 9/12 (T5)
         it.pop("ripiego_prudente", None)
         it.pop("stima_ripiego", None)
         it.pop("stima_allargata", None)
@@ -1255,6 +1262,7 @@ def elenco_sito(items: list[dict], g: Regole | None = None, scrivi_log: bool = T
                                                   "da_trattare": sum(1 for it in items if it.get("trattare")),
                                                   "piu_auto": {"sconto_alto_confermate": sum(1 for it in items if it.get("sconto_confermato_ai")),
                                                                "versione_solo_nome": sum(1 for it in items if it.get("versione_solo_nome")),
+                                                               "versione_senza_scheda": sum(1 for it in items if it.get("versione_senza_scheda")),
                                                                "ripiego_prudente": sum(1 for it in items if it.get("ripiego_prudente")),
                                                                "stima_ripiego": sum(1 for it in items if it.get("stima_ripiego"))},
                                                   "diesel_extra": fun.diesel_extra,

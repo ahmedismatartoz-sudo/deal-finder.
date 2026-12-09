@@ -22,6 +22,10 @@ Differenze volute rispetto a Jev:
     rimpicciolite a CONTROLLO_FOTO_LATO (512 px, ~260 token l'una) e buttate subito dopo la chiamata.
     CONTROLLO_FOTO_MODO=url manda invece gli indirizzi (li scarica Anthropic: zero memoria, ma foto intere ≈ 1.600
     token l'una); se l'indirizzo non si scarica si riprova in base64 e poi senza foto;
+    9/12 (P2): le auto con sconto alto (serve_conferma) hanno 4-6 foto da 768 px (stesso modello, stesse soglie;
+    tetto CONTROLLO_FOTO_CONFERMA_MAX_GIORNO chiamate al giorno); quelle rifiutate col metodo di prima solo per
+    mancanza di materiale si ricontrollano una volta (CONTROLLO_FOTO_CONFERMA, CONTROLLO_RICONTROLLO_FOTO);
+  - 9/12 (P4): la chiave di riuso comprende l'impronta dei confronti giudicati (_conf_imp, CONTROLLO_CONFRONTI_CHIAVE);
   - nessuna chiamata quando il testo e i dati bastano già a togliere l'auto dal sito (segnali duri, solo leasing,
     km o anno fuori regola): scartata_dal_testo.
 Priorità: auto nuove, poi prezzo cambiato, poi le altre (sconto alto e margine alto prima); per ultimo il rinnovo
@@ -122,6 +126,88 @@ def modo_foto() -> str:
 
 def valida_giorni() -> int:
     return int(_env("CONTROLLO_VALIDA_GIORNI", "14"))
+
+
+# 9/12 (P2, analisi 4 §1.2): le auto con sconto alto che il sito ammette solo con la conferma dell'AI (serve_conferma)
+# al PRIMO controllo avevano 2 foto da 512 px: con così poco materiale il modello veloce rispondeva spesso "non si
+# capisce" (0,5), che per lo sconto alto vale "no". Ora 4-6 foto da 768 px, STESSO modello veloce, STESSE soglie
+# (sito_regole.sconto_confermato_ai non cambia): solo più materiale da guardare. Tetto di chiamate al giorno con il
+# metodo nuovo (costo ~0,008 $ l'una invece di ~0,0033 $); oltre il tetto si torna al metodo di prima.
+# Interruttore: CONTROLLO_FOTO_CONFERMA=0 → come prima (2 foto da 512 px per tutte).
+METODO_CONFERMA = "foto_conferma"          # segno nella risposta salvata (decisione_ai.risposta->>'_metodo')
+
+
+def foto_conferma_attiva() -> bool:
+    return _env("CONTROLLO_FOTO_CONFERMA", "1") != "0" and not foto_spente()
+
+
+def n_foto_conferma() -> int:
+    """Foto per il primo controllo delle auto con sconto alto: tra 4 e 6 (default 6), mai meno di CONTROLLO_FOTO."""
+    try:
+        n = int(float(_env("CONTROLLO_FOTO_CONFERMA_N", "6")))
+    except ValueError:
+        n = 6
+    return max(n_foto(), min(6, max(4, n)))
+
+
+def lato_conferma() -> int:
+    try:
+        return max(256, int(float(_env("CONTROLLO_FOTO_CONFERMA_LATO", "768"))))
+    except ValueError:
+        return 768
+
+
+def max_giorno_conferma() -> int:
+    """Chiamate al giorno con il metodo nuovo (ora di Roma), per il costo. 0 = metodo nuovo mai usato."""
+    try:
+        return max(0, int(float(_env("CONTROLLO_FOTO_CONFERMA_MAX_GIORNO", "300"))))
+    except ValueError:
+        return 300
+
+
+def ricontrollo_foto_attivo() -> bool:
+    """9/12 (P2): le auto con sconto alto già controllate col metodo di prima e non confermate SOLO per mancanza di
+    materiale (motivi_materiale) si ricontrollano UNA volta col metodo nuovo. CONTROLLO_RICONTROLLO_FOTO=0 = mai."""
+    return _env("CONTROLLO_RICONTROLLO_FOTO", "1") != "0" and foto_conferma_attiva()
+
+
+def n_foto_lette() -> int:
+    """Foto da leggere dal database (AUTO_SQL): quelle del metodo nuovo se acceso. L'impronta usa sempre le prime
+    n_foto() (impronta_auto): le decisioni già salvate restano riusabili come prima."""
+    return n_foto_conferma() if foto_conferma_attiva() else n_foto()
+
+
+# 9/12 (P4/T5, analisi 4 §2): il giudizio versione_ok si dà sui confronti di QUEL momento, ma la decisione si riusava
+# (prezzo cambiato fino al 10%, rinnovo "inutile", stesso prezzo per 14 giorni) anche dopo una nuova valutazione con
+# confronti diversi: il sito usava il margine dei confronti nuovi con il giudizio sui confronti vecchi. Ora l'impronta
+# dei confronti mandati all'AI (_conf_imp, calcolata da Postgres: IMP_CONFRONTI_SQL) si salva con la decisione e fa
+# parte della chiave di riuso. Interruttore: CONTROLLO_CONFRONTI_CHIAVE=0 → come prima.
+def chiave_confronti_attiva() -> bool:
+    return _env("CONTROLLO_CONFRONTI_CHIAVE", "1") != "0"
+
+
+def riconfronto_per_giro() -> int:
+    """Al massimo tante decisioni "versioni molto diverse" allo stesso prezzo da rifare per giro (confronti cambiati)."""
+    try:
+        return max(0, int(float(_env("CONTROLLO_RICONFRONTO_PER_GIRO", "10"))))
+    except ValueError:
+        return 10
+
+
+def versione_forte() -> float:
+    """Stessa soglia del sito (Regole.jev_versione_forte): sotto = "versioni molto diverse"."""
+    from ..web.sito_regole import Regole
+    return float(Regole.da_env().jev_versione_forte)
+
+
+def imp_confronti_sql(dati: str) -> str:
+    """Impronta (md5) dei confronti mandati all'AI, calcolata da Postgres sulla colonna jsonb `dati` della valutazione:
+    solo i campi che vedono l'AI (versione, anno, kW, cambio, km) delle prime %(nconf)s righe, nell'ordine. Un cambio
+    dei soli prezzi dei confronti non la cambia. Sempre da Postgres (mai da Python): stessa scrittura dei numeri."""
+    return ("md5(COALESCE((SELECT string_agg(concat_ws('|', COALESCE(e->>'versione', ''), COALESCE(e->>'anno', ''), "
+            "COALESCE(e->>'kw', ''), COALESCE(e->>'cambio', ''), COALESCE(e->>'km', '')), '#' ORDER BY n) "
+            f"FROM jsonb_array_elements(CASE WHEN jsonb_typeof({dati}->'confronti') = 'array' THEN {dati}->'confronti' "
+            "ELSE '[]'::jsonb END) WITH ORDINALITY AS t(e, n) WHERE n <= %(nconf)s), ''))")
 
 
 def attiva() -> bool:
@@ -270,13 +356,37 @@ def scaduta(d_at, giorni: int | None = None) -> bool:
     return d_at <= datetime.now(timezone.utc) - timedelta(days=valida_giorni() if giorni is None else giorni)
 
 
-def riusabile(d_prezzo, d_impronta, prezzo, imp: str, d_at=None) -> bool:
+def riusabile(d_prezzo, d_impronta, prezzo, imp: str, d_at=None, confronti_diversi: bool = False) -> bool:
     """Decisione Claude già fatta sullo stesso contenuto: si riusa se il prezzo è salito o sceso al massimo del 10%
     (un calo forte si ricontrolla: può essere un prezzo esca). 15/11 (giudice A6): mai una decisione scaduta
-    (d_at più vecchia di valida_giorni()): quella si rinnova (classe 3, quota dei rinnovi)."""
-    if not d_impronta or d_impronta != imp or not d_prezzo or not prezzo or scaduta(d_at):
+    (d_at più vecchia di valida_giorni()): quella si rinnova (classe 3, quota dei rinnovi).
+    9/12 (P4): mai una decisione presa con confronti diversi da quelli di oggi (confronti_cambiati)."""
+    if not d_impronta or d_impronta != imp or not d_prezzo or not prezzo or scaduta(d_at) or confronti_diversi:
         return False
     return float(prezzo) >= 0.9 * float(d_prezzo)
+
+
+def confronti_cambiati(r: dict) -> bool:
+    """9/12 (P4): la decisione Claude è stata presa su confronti diversi da quelli della valutazione di oggi.
+    r: riga di CAND_SQL (conf_imp = impronta dei confronti di oggi, d_conf_imp = quella salvata con la decisione,
+    d_versione_ok). Le decisioni di prima del 9/12 non hanno l'impronta: per non ripagarle tutte, si considerano
+    cambiate solo quelle con "versioni molto diverse" (versione_ok sotto la soglia del sito), le sole per cui il
+    giudizio sui confronti vecchi toglie l'auto. Interruttore spento o impronta di oggi sconosciuta: False."""
+    if not chiave_confronti_attiva() or r.get("d_fonte") != "claude" or not r.get("conf_imp"):
+        return False
+    if r.get("d_conf_imp"):
+        return r["d_conf_imp"] != r["conf_imp"]
+    v = r.get("d_versione_ok")
+    return v is not None and float(v) < versione_forte()
+
+
+def riconfronto(r: dict) -> bool:
+    """Decisione allo stesso prezzo, valida, da rifare SOLO perché i confronti sono cambiati (quota per giro)."""
+    if r.get("d_fonte") != "claude" or r.get("d_prezzo") is None or r.get("price_eur") is None:
+        return False
+    if int(r["d_prezzo"]) != int(r["price_eur"]) or scaduta(r.get("d_at")):
+        return False
+    return confronti_cambiati(r)
 
 
 MAX_TENTATIVI_FOTO = 3        # decisioni salvate senza foto viste (auto CON foto): al massimo 3, poi vale com'è
@@ -304,14 +414,17 @@ def senza_foto_per_giro() -> int:
 
 
 # ------------------------------------------------------------------ foto
-def blocchi_foto(fonti: list[str], modo: str | None = None, http=None) -> list[dict]:
+def blocchi_foto(fonti: list[str], modo: str | None = None, http=None, quante: int | None = None,
+                 lato: int | None = None) -> list[dict]:
+    """9/12 (P2): quante/lato per il metodo delle auto con sconto alto (None = CONTROLLO_FOTO e CONTROLLO_FOTO_LATO)."""
     modo = modo or modo_foto()
     out = []
     if modo == "0":
         return out
     uniche = list(dict.fromkeys(f for f in (fonti or []) if f))      # 17/11: la stessa foto due volte non si paga
-    for src in uniche[:n_foto()]:
-        b = AI.image_url_block(src) if modo == "url" else AI.image_block(src, http=http, side=int(_env("CONTROLLO_FOTO_LATO", "512")))
+    lato = lato or int(_env("CONTROLLO_FOTO_LATO", "512"))
+    for src in uniche[:n_foto() if quante is None else quante]:
+        b = AI.image_url_block(src) if modo == "url" else AI.image_block(src, http=http, side=lato)
         if b:
             out.append(b)
     return out
@@ -352,7 +465,7 @@ def errore_scarico_foto(e) -> bool:
 
 
 def controlla(r: dict, fonti_foto: list[str], confronti=None, perizia=None, chiama=None, http=None,
-              paga=None, serve_foto: bool = False) -> dict:
+              paga=None, serve_foto: bool = False, metodo: str | None = None) -> dict:
     """Un controllo con ripieghi sulle foto. Ritorna {"x": risposta validata | None, "errore": eccezione | None,
     "token": [(in, out, modello), ...], "foto": n}. `paga(token_in, token_out, modello)` si chiama SUBITO dopo ogni
     chiamata riuscita (registrazione e commit della spesa, anche se poi la risposta non è valida).
@@ -362,9 +475,14 @@ def controlla(r: dict, fonti_foto: list[str], confronti=None, perizia=None, chia
     22/11 (ripiego foto): se Anthropic non riesce a scaricare una foto mandata per indirizzo (errore_scarico_foto) si
     ripete UNA volta con le foto scaricate da noi (base64, saltando quelle che non si scaricano; la chiamata rifiutata
     non si paga, quella ripetuta passa da `paga` come le altre). Se nemmeno noi ne scarichiamo una: con serve_foto è
-    FotoNonScaricabili (come senza foto, non l'errore 400), senza serve_foto la chiamata senza foto di sempre."""
+    FotoNonScaricabili (come senza foto, non l'errore 400), senza serve_foto la chiamata senza foto di sempre.
+    9/12 (P2) metodo=METODO_CONFERMA: n_foto_conferma() foto da lato_conferma() px (stesso modello, stesse domande);
+    la risposta porta il segno _metodo. Altrimenti come prima: n_foto() foto da CONTROLLO_FOTO_LATO."""
     chiama = chiama or _chiama_claude
     token: list = []
+    nuovo = metodo == METODO_CONFERMA
+    quante = n_foto_conferma() if nuovo else n_foto()
+    lato = lato_conferma() if nuovo else None
     modi = [modo_foto()] if fonti_foto and n_foto() else ["0"]
     if serve_foto:
         if modi[0] == "0":
@@ -378,9 +496,9 @@ def controlla(r: dict, fonti_foto: list[str], confronti=None, perizia=None, chia
     ultimo = None
     scarico = None                                # 22/11: il 400 "Unable to download the file" (foto per indirizzo)
     b64_ok = None                                 # foto scaricate da noi (None = base64 non ancora provato)
-    provate = min(len(dict.fromkeys(f for f in (fonti_foto or []) if f)), n_foto())
+    provate = min(len(dict.fromkeys(f for f in (fonti_foto or []) if f)), quante)
     for m in modi:
-        foto = blocchi_foto(fonti_foto, m, http=http) if m != "0" else []
+        foto = blocchi_foto(fonti_foto, m, http=http, quante=quante, lato=lato) if m != "0" else []
         if m == "base64":
             b64_ok = len(foto)
             if scarico is not None:
@@ -414,6 +532,8 @@ def controlla(r: dict, fonti_foto: list[str], confronti=None, perizia=None, chia
             return {"x": None, "errore": e, "token": token, "foto": 0}
         x["_foto"] = 0 if m == "0" else n_mandate
         x["_modello"] = modello
+        if nuovo and x["_foto"]:
+            x["_metodo"] = METODO_CONFERMA            # 9/12 (P2): controllo fatto con il metodo nuovo (una volta basta)
         return {"x": x, "errore": None, "token": token, "foto": x["_foto"]}
     if serve_foto and ultimo is None:
         return {"x": None, "errore": FotoNonScaricabili("foto non scaricabili: nessuna chiamata"), "token": token,
@@ -482,6 +602,18 @@ _SENZA_FOTO = """(d.fonte = 'claude' AND EXISTS (SELECT 1 FROM listing_photos p 
         AND CASE WHEN d.risposta->>'_foto' IS NOT NULL THEN (d.risposta->>'_foto')::int = 0
                  ELSE d.risposta->'danni_foto'->>'noul' IS NULL AND d.risposta->'foto_internet'->>'noul' IS NULL END)"""
 _TENTATIVI_FOTO = "COALESCE(NULLIF(d.risposta->>'_tentativi_foto', '')::int, 1)"
+# 9/12 (P2): auto con sconto alto già controllata col metodo di prima (nessun _metodo) e non confermata solo per
+# mancanza di materiale (la lista ricontrollo_ids la fa coda_dal_sito, con motivi_materiale): UNA volta col metodo
+# nuovo. Non se ha già avuto la seconda verifica (ok o non pulita: ha già visto più foto col modello migliore).
+_RICONTROLLO = """(c.id = ANY(%(ricontrollo_ids)s::bigint[]) AND d.fonte = 'claude' AND d.prezzo = l.price_eur
+        AND d.risposta->>'_metodo' IS NULL AND d.risposta->'guasto' IS NOT NULL
+        AND COALESCE(d.risposta->'_verifica'->>'esito', '') NOT IN ('ok', 'non_pulita'))"""
+# 9/12 (P4): "versioni molto diverse" allo stesso prezzo giudicata su confronti diversi da quelli di oggi (impronta
+# salvata diversa o assente, come controllo_auto.confronti_cambiati): si rifà (quota per giro: riconfronto_per_giro)
+_IMP_CONF_VP = imp_confronti_sql("vp.dati")
+_RICONFRONTO = """(%(riconfronto)s AND d.fonte = 'claude' AND d.prezzo = l.price_eur
+        AND (d.risposta->'versione_ok'->>'noul')::float < %(v_forte)s
+        AND COALESCE(d.risposta->>'_conf_imp', '') <> """ + _IMP_CONF_VP + ")"
 _CAND_FINE = """
 ), dz AS (
   SELECT l.id FROM listings l
@@ -500,7 +632,9 @@ SELECT l.id, l.price_eur, l.telefono_ok, vp.categoria AS cat, vp.margine,
        d.truffa AS d_truffa, l.stage_reason AS stage_reason,
        (COALESCE(d.fonte, 'jev') <> 'claude' AND d.prezzo = l.price_eur AND d.risposta->'guasto' IS NOT NULL
         AND d.computed_at >= now() - interval '7 days' AND c.id NOT IN (SELECT id FROM dz)) AS solo_sconto,
-       """ + _SENZA_FOTO + """ AS d_senza_foto, """ + _TENTATIVI_FOTO + """ AS d_tentativi_foto
+       """ + _SENZA_FOTO + """ AS d_senza_foto, """ + _TENTATIVI_FOTO + """ AS d_tentativi_foto,
+       d.risposta->>'_conf_imp' AS d_conf_imp, (d.risposta->'versione_ok'->>'noul')::float AS d_versione_ok,
+       """ + _IMP_CONF_VP + """ AS conf_imp, """ + _RICONTROLLO + """ AS d_ricontrollo
 FROM (SELECT id FROM cand UNION SELECT id FROM dz) c
 JOIN listings l ON l.id = c.id AND l.status = 'attivo' AND l.price_eur IS NOT NULL
 JOIN LATERAL (SELECT categoria, margine, riassunto, dati FROM valutazioni_policy v WHERE v.listing_id = l.id
@@ -519,6 +653,8 @@ WHERE d.listing_id IS NULL OR d.prezzo <> l.price_eur OR d.risposta->'guasto' IS
        AND btrim(split_part(COALESCE(l.stage_reason, ''), '|', 1)) <> 'incidentata'
        AND NULLIF(vp.riassunto->>'M', '')::numeric - l.price_eur > %(sa_min)s
        AND COALESCE(d.truffa, 0) >= %(sa_pulita)s)
+   OR """ + _RICONTROLLO + """
+   OR """ + _RICONFRONTO + """
 ORDER BY (d.listing_id IS NULL) DESC
 LIMIT 3000"""
 CAND_SQL = _CAND_INIZIO + _CAND_FINE
@@ -538,7 +674,8 @@ SELECT l.id, l.source, l.title, l.description, l.make, l.model, l.version_raw, l
        (SELECT count(*) FROM listing_photos p WHERE p.listing_id = l.id) AS n_foto,
        (SELECT array_agg(source_url ORDER BY position) FROM (SELECT source_url, position FROM listing_photos p
          WHERE p.listing_id = l.id ORDER BY position LIMIT %(nf)s) f) AS foto,
-       vp.dati->'confronti' AS confronti, vp.categoria AS cat, vp.margine
+       vp.dati->'confronti' AS confronti, vp.categoria AS cat, vp.margine,
+       """ + _IMP_CONF_VP + """ AS conf_imp
 FROM listings l
 JOIN LATERAL (SELECT dati, categoria, margine FROM valutazioni_policy v WHERE v.listing_id = l.id
               ORDER BY v.computed_at DESC LIMIT 1) vp ON true
@@ -589,6 +726,8 @@ def classe(r: dict) -> int:
         return 1                                  # prezzo cambiato: classe 1 anche se scaduta (riuso già escluso)
     if r.get("d_incompleta") or senza_foto_da_rifare(r):
         return 2                                  # 15/11 (giudice A1): senza foto viste = non definitiva
+    if r.get("d_ricontrollo") or riconfronto(r):
+        return 2                                  # 9/12 (P2, P4): da rifare col metodo nuovo / con i confronti di oggi
     return 3
 
 
@@ -634,6 +773,35 @@ def spesa_oggi(conn) -> tuple[int, float, float]:
     usd = sum(AI.costo(r["model"], int(r["i"] or 0), int(r["o"] or 0)) for r in rows)
     rin = sum(AI.costo(r["model"], int(r["i"] or 0), int(r["o"] or 0)) for r in rows if r.get("task") == TASK_RINNOVO)
     return n, round(usd, 4), round(rin, 4)
+
+
+_CONFERMA_OGGI: dict = {"giorno": None, "n": 0}     # 9/12 (P2): chiamate col metodo nuovo avviate oggi (processo)
+
+
+def _conta_conferma() -> None:
+    g = _giorno_roma()
+    if _CONFERMA_OGGI["giorno"] != g:
+        _CONFERMA_OGGI.update(giorno=g, n=0)
+    _CONFERMA_OGGI["n"] += 1
+
+
+def conferme_oggi(conn) -> int:
+    """9/12 (P2): controlli col metodo nuovo di oggi (ora di Roma): il più alto tra le decisioni salvate oggi con il
+    segno _metodo e le chiamate avviate da questo processo (anche fallite: prudente per il costo). Mai un errore."""
+    g = _giorno_roma()
+    mem = _CONFERMA_OGGI["n"] if _CONFERMA_OGGI["giorno"] == g else 0
+    try:
+        r = conn.execute("SELECT count(*) AS n FROM decisione_ai WHERE fonte = 'claude' AND risposta->>'_metodo' = %s "
+                         "AND computed_at > date_trunc('day', now() AT TIME ZONE 'Europe/Rome') AT TIME ZONE 'Europe/Rome'",
+                         (METODO_CONFERMA,)).fetchone()
+        db = int((r or {}).get("n") or 0)
+    except Exception:
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+        db = 0
+    return max(mem, db)
 
 
 def ore_roma() -> float:
@@ -684,6 +852,10 @@ def salva(conn, r: dict, x: dict, imp: str, token: int, tentativi: int | None = 
     risp["_foto"] = int(x.get("_foto") or 0)          # 15/11 (giudice A1): foto davvero mandate all'AI
     if tentativi:
         risp["_tentativi_foto"] = int(tentativi)
+    # 9/12: metodo del controllo (P2: più foto per lo sconto alto) e impronta dei confronti giudicati (P4: chiave di riuso)
+    for k in ("_metodo", "_conf_imp"):
+        if x.get(k):
+            risp[k] = str(x[k])
     conn.execute(
         """INSERT INTO decisione_ai (listing_id, prezzo, decisione, confidenza, p_compra, truffa, versione_ok,
              dati_coerenti, stato, correzione_pct, categoria_calcoli, margine_calcoli, risposta, token, fonte, impronta,
@@ -755,10 +927,17 @@ def parametri_diesel() -> dict:
         chat_ids = [int(i) for i in ((coda_sito_fresca() or {}).get("chat") or [])]
     except Exception:
         chat_ids = []
+    try:            # 9/12 (P2): auto con sconto alto da ricontrollare una volta col metodo nuovo (coda_dal_sito)
+        ric_ids = [int(i) for i in ((coda_sito_fresca() or {}).get("ricontrollo") or [])] if ricontrollo_foto_attivo() else []
+    except Exception:
+        ric_ids = []
     return {"chat_ids": chat_ids, "dz_attivo": g.diesel_extra > 0, "dz_prov": sorted(SR.PROVINCE_100KM), "dz_anno": g.diesel_anno_min,
             "dz_km": g.diesel_km_max,
             # 14/11 sera: sconto alto fermo con la sola decisione Jev (sconto_fermo); il limite esatto è in Python
-            "sa_min": min(e for _f, e in g.sconto_euro), "sa_pulita": g.ai_pulita, "sa_supercar": SA_SUPERCAR}
+            "sa_min": min(e for _f, e in g.sconto_euro), "sa_pulita": g.ai_pulita, "sa_supercar": SA_SUPERCAR,
+            # 9/12 (P4): impronta dei confronti (prime confronti_max() righe) e soglia delle versioni molto diverse
+            "nconf": confronti_max(), "v_forte": float(g.jev_versione_forte), "riconfronto": chiave_confronti_attiva(),
+            "ricontrollo_ids": ric_ids}
 
 
 # ------------------------------------------------------------------ 17/11 (notte-03): coda dal sito e misura
@@ -966,6 +1145,18 @@ def coda_dal_sito(items: list[dict], out: list[dict], fun, g=None) -> dict:
     if dopo:
         motivi["entra_dopo_tetto_commercianti"] = len(dopo)
         entra = entra + dopo
+    # 9/12 (P2): tra le auto con sconto alto in coda già controllate e non confermate, quelle a cui è mancato solo il
+    # materiale (motivi_materiale): un nuovo controllo col metodo con più foto, una volta (CAND_SQL: _RICONTROLLO)
+    ricontrollo: list = []
+    if ricontrollo_foto_attivo():
+        for it in entra:
+            try:
+                if it.get("id") in sa_tutte and isinstance(it.get("id"), int) and da_ricontrollare_foto(it, g):
+                    ricontrollo.append(it["id"])
+            except Exception:
+                continue
+        if ricontrollo:
+            motivi["ricontrollo_foto"] = len(ricontrollo)
     if attesa:
         attesa.sort(key=lambda it: priorita_sito(it, SR, scovo))
         motivi["entra_aspetta_controllo_ai"] = len(attesa)
@@ -999,6 +1190,7 @@ def coda_dal_sito(items: list[dict], out: list[dict], fun, g=None) -> dict:
                 mis["entrate_sito"].add(lid)
     CODA_SITO.update(t=time.time(), entra=[it["id"] for it in entra], fuori=fuori, sul_sito=dentro,
                      motivi=dict(motivi), inutili=inutili, gia_controllate=gia, chat=[it["id"] for it in chat],
+                     ricontrollo=ricontrollo,
                      sconto_alto=sa_tutte, sconto_alto_gia=sa_gia, sconto_alto_fuori=sa_fuori)
     # 24/11 (cliente): seconda verifica delle auto già controllate e rimaste in zona grigia (ai/verifica_sconto.py):
     # qui solo l'elenco degli id idonei e i conteggi per motivo; le chiamate le fa il giro, in background
@@ -1147,6 +1339,26 @@ def gia_controllata(it: dict) -> bool:
     return j.get("fonte") == "claude" and j.get("stesso_prezzo") is not False and j.get("danni") is not None
 
 
+# 9/12 (P2): motivi di "non confermata" (verifica_sconto.motivi_non_confermata, specchio di sconto_confermato_ai) che
+# dicono "non si capisce" (materiale insufficiente), non "c'è un segnale": truffa o annuncio vero nella fascia di
+# dubbio, foto da internet / truffa / annuncio vero lasciati vuoti. Un segnale vero (truffa da 0,50, annuncio vero
+# sotto 0,50, foto da internet da 0,50, danni, dati non coerenti, "scarta", perizia) NON si ricontrolla mai.
+MOTIVI_MATERIALE = ("truffa_zona_grigia", "auto_vera_zona_grigia", "foto_internet_mancante", "truffa_mancante",
+                    "auto_vera_mancante")
+
+
+def da_ricontrollare_foto(it: dict, g=None) -> bool:
+    """L'auto (elemento dell'elenco del sito, con _r["jev"]) ha una decisione Claude con le foto viste che non conferma
+    lo sconto alto SOLO per mancanza di materiale. Il "una volta" e il metodo di prima li controlla il database
+    (_RICONTROLLO: nessun _metodo nella risposta, nessuna seconda verifica fatta)."""
+    if not ricontrollo_foto_attivo() or not gia_controllata(it):
+        return False
+    from ..web import sito_regole as SR
+    from . import verifica_sconto as VS
+    m = VS.motivi_non_confermata(it, g or SR.Regole.da_env())
+    return bool(m) and all(x in MOTIVI_MATERIALE for x in m)
+
+
 def coda_sito_fresca() -> dict | None:
     """La coda del sito vale CONTROLLO_CODA_SITO_MIN minuti (30): senza elenco recente il giro fa come prima."""
     if not CODA_SITO.get("t") or time.time() - CODA_SITO["t"] > 60 * float(_env("CONTROLLO_CODA_SITO_MIN", "30")):
@@ -1204,6 +1416,8 @@ def rinnovo_inutile(r: dict, a: dict) -> bool:
     # dell'AI: l'impronta non copre confronti né perizia, che in 14 giorni cambiano
     if r.get("d_senza_foto") or serve_conferma(r):
         return False
+    if confronti_cambiati(r):
+        return False                              # 9/12 (P4): confronti diversi = domanda diversa
     return scaduta(r.get("d_at"))
 
 
@@ -1348,16 +1562,35 @@ def _giro_controllo(conn, massimo: int | None = None, chiama=None) -> dict:
         st["senza_foto_rimandate"] += _rimandate
     if not righe:
         return dict(stop or {}, candidate=0, in_coda=n_cand, fatte_oggi=fatte_oggi)
-    auto = {a["id"]: dict(a) for a in conn.execute(AUTO_SQL, {"ids": list(leggere), "nf": n_foto()}).fetchall()}
+    auto = {a["id"]: dict(a) for a in conn.execute(AUTO_SQL, {"ids": list(leggere), "nf": n_foto_lette(),
+                                                              "nconf": confronti_max()}).fetchall()}
     perizie = _perizie(conn, list(auto))
+    # 9/12 (P2): chiamate col metodo nuovo ancora disponibili oggi (tetto per il costo; oltre: metodo di prima)
+    posti_conferma = max(0, max_giorno_conferma() - conferme_oggi(conn)) if foto_conferma_attiva() else 0
     da_fare = []
     for r in righe:
         a = auto.get(r["id"])
         if not a:
             continue
-        a["_imp"] = impronta(a, list(a.get("foto") or []))
-        if r.get("d_fonte") == "claude" and not senza_foto_da_rifare(r) \
-                and riusabile(r.get("d_prezzo"), r.get("d_impronta"), a["price_eur"], a["_imp"], r.get("d_at")):
+        # 9/12 (P2): l'impronta resta sulle prime n_foto() foto anche se ne leggiamo di più (decisioni già salvate
+        # riusabili come prima)
+        a["_imp"] = impronta(a, list(a.get("foto") or [])[:n_foto()])
+        if r.get("d_ricontrollo") and not riconfronto(r) and not (r.get("d_prezzo") is not None
+                and r.get("price_eur") is not None and int(r["d_prezzo"]) != int(r["price_eur"])) \
+                and not scaduta(r.get("d_at")) and not senza_foto_da_rifare(r) and not r.get("d_incompleta"):
+            # 9/12 (P2): ricontrollo UNA volta col metodo nuovo; senza posti oggi resta com'è (stessa domanda col
+            # metodo di prima = stessa risposta: nessuna spesa) e torna in coda domani
+            if posti_conferma <= 0 or not serve_conferma(r):
+                st["ricontrollo_foto_rimandate"] += 1
+                (CODA_SITO.get("da_fare_ids") or set()).discard(a["id"])
+                continue
+            r["_ricontrollo"] = True
+        elif riconfronto(r):
+            # 9/12 (P4): stessa decisione allo stesso prezzo, ma giudicata su confronti diversi: si rifà (quota per giro)
+            r["_riconfronto"] = True
+        if r.get("d_fonte") == "claude" and not senza_foto_da_rifare(r) and not r.get("_ricontrollo") \
+                and riusabile(r.get("d_prezzo"), r.get("d_impronta"), a["price_eur"], a["_imp"], r.get("d_at"),
+                              confronti_diversi=confronti_cambiati(r)):
             # stesso contenuto, solo il prezzo cambiato di poco: la decisione vale anche al prezzo nuovo
             conn.execute("UPDATE decisione_ai SET prezzo=%s WHERE listing_id=%s AND fonte='claude'", (a["price_eur"], a["id"]))
             st["riusate"] += 1
@@ -1391,7 +1624,23 @@ def _giro_controllo(conn, massimo: int | None = None, chiama=None) -> dict:
                     st["senza_foto_rimandate"] += 1      # quota del giro finita: resta in coda per il giro dopo
                     continue
                 st["senza_foto_in_giro"] += 1
+            if r.get("_riconfronto"):
+                if st["riconfronto_in_giro"] >= riconfronto_per_giro():
+                    st["riconfronto_rimandate"] += 1      # quota del giro finita: resta in coda per il giro dopo
+                    continue
+                st["riconfronto_in_giro"] += 1
             a["_classe"] = classe(r)
+            # 9/12 (P2): sconto alto (serve la conferma) → metodo con più foto, finché ci sono posti oggi
+            if a["_conferma"] and posti_conferma > 0:
+                a["_metodo"] = METODO_CONFERMA
+                posti_conferma -= 1
+                _conta_conferma()
+                st["foto_conferma"] += 1
+                if r.get("_ricontrollo"):
+                    st["ricontrollo_foto"] += 1
+            elif r.get("_ricontrollo"):
+                st["ricontrollo_foto_rimandate"] += 1
+                continue
             da_fare.append(a)
         elif r.get("_sito"):
             st["sito_restanti"] += 1                     # 19/11: al giro dopo (entro 2 minuti, web/app.py)
@@ -1456,9 +1705,10 @@ def _giro_controllo(conn, massimo: int | None = None, chiama=None) -> dict:
             conf = a.get("confronti") or []
             if isinstance(conf, str):
                 conf = json.loads(conf)
+            # 9/12 (P2): col metodo di prima blocchi_foto manda le prime n_foto() come sempre (AUTO_SQL ne legge di più)
             return a, controlla(a, list(a.get("foto") or []), conf, perizie.get(a["id"]), chiama=chiama, http=http,
                                 paga=paga_per(a["id"], a.get("_classe") == 3, a.get("_sito")),
-                                serve_foto=bool(a.get("_conferma")))
+                                serve_foto=bool(a.get("_conferma")), metodo=a.get("_metodo"))
         except Exception as e:                     # un'auto rotta non ferma il blocco
             return a, {"x": None, "errore": e, "token": [], "foto": 0}
 
@@ -1482,6 +1732,8 @@ def _giro_controllo(conn, massimo: int | None = None, chiama=None) -> dict:
                 log.warning("CONTROLLO_AI %s non riuscito: %s", a["id"], str(e)[:200])
             return st["errore"] >= 5 and not st["fatte"]
         x = res["x"]
+        if a.get("conf_imp"):
+            x["_conf_imp"] = a["conf_imp"]                 # 9/12 (P4): i confronti su cui è stata data la risposta
         tent = tentativi_foto(a, leggere.get(a["id"]), x)
         salva(conn, a, x, a["_imp"], sum(t[0] for t in res["token"]), tent)
         if tent:
@@ -1562,7 +1814,10 @@ def _giro_controllo(conn, massimo: int | None = None, chiama=None) -> dict:
            "entrate_oggi": len(mis["entrate"]), "entrate_sito_oggi": len(mis["entrate_sito"]),
            "entrate_per_usd": round(len(mis["entrate"]) / mis["usd"], 1) if mis["usd"] else None,
            "entrate_sito_per_usd": round(len(mis["entrate_sito"]) / mis["usd_sito"], 1) if mis["usd_sito"] else None,
-           "foto": f"{n_foto()}x{_env('CONTROLLO_FOTO_LATO', '512')}px {modo_foto()}", **dict(st)}
+           "foto": f"{n_foto()}x{_env('CONTROLLO_FOTO_LATO', '512')}px {modo_foto()}",
+           # 9/12 (P2): metodo delle auto con sconto alto e posti rimasti oggi
+           "foto_sconto_alto": (f"{n_foto_conferma()}x{lato_conferma()}px, tetto {max_giorno_conferma()}/giorno"
+                                if foto_conferma_attiva() else "come le altre"), **dict(st)}
     for k in ("sito_in_coda", "sito_fatte", "sito_confermabili", "sito_restanti"):
         res.setdefault(k, 0)                       # 19/11: sempre nella riga (convergenza della coda del sito)
     CODA_SITO["usd_oggi"] = (_giorno_roma(), res["usd_oggi"])
