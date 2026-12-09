@@ -870,7 +870,8 @@ def conta_freschezza(conn) -> dict:
 
 
 def ordina_rinfresco(righe: list[dict], sul_sito: set, zona: set, adesso: float | None = None,
-                     tentati: dict | None = None, riprova_s: float = 7200, fresc: float = 48) -> list[dict]:
+                     tentati: dict | None = None, riprova_s: float = 7200, fresc: float = 48,
+                     prioritari=()) -> list[dict]:
     """Ordine di priorità (solo dati, testabile): 1) auto che erano sul sito di recente, 2) buone (categoria del sito
     o top) della zona, 3) altre buone; le altre auto e le buone senza numero (telefono_ok false) non si riaprono. Dentro ogni gruppo prima quelle
     ANCORA fresche più vicine alla scadenza (restano sul sito senza buchi), poi le scadute più recenti (le più
@@ -878,6 +879,7 @@ def ordina_rinfresco(righe: list[dict], sul_sito: set, zona: set, adesso: float 
     cat = set(_categorie_sito())
     adesso = time.time() if adesso is None else adesso
     tentati = _rinfresco_tentati if tentati is None else tentati
+    prio = {int(i): k for k, i in enumerate(prioritari or ())}     # 9/12: id -> posto nell'ordine del sito
     out = []
     for r in righe:
         if adesso - tentati.get(int(r["id"]), -1e18) < riprova_s:
@@ -888,15 +890,21 @@ def ordina_rinfresco(righe: list[dict], sul_sito: set, zona: set, adesso: float 
             continue
         if not recente and r.get("telefono_ok") is False:
             continue                            # senza numero non va sul sito (telefono obbligatorio)
-        gruppo = 0 if recente else (1 if r.get("prov") in zona else 2)
+        # 9/12 (imbuto T1): subito dopo le auto che erano sul sito, quelle buone uscite dall'elenco SOLO per la
+        # freschezza indicate dal sito (web/app._passo_0: zona, numero non escluso, prima i privati sopra soglia).
+        # Senza prioritari l'ordine è quello di prima.
+        gruppo = 0 if recente else 1 if int(r["id"]) in prio else (2 if r.get("prov") in zona else 3)
         ore = float(r.get("ore") or 0)
         scaduta = ore >= fresc
+        if gruppo == 1:                         # 9/12: nell'ordine del sito (prima i privati col numero sopra soglia)
+            out.append(((1, scaduta, prio[int(r["id"])], 0), r))
+            continue
         out.append(((gruppo, scaduta, ore if scaduta else -ore, -(r.get("margine") or 0)), r))
     out.sort(key=lambda x: x[0])
     return [r for _k, r in out]
 
 
-def giro_rinfresca(conn, sul_sito=()) -> Counter:
+def giro_rinfresca(conn, sul_sito=(), prioritari=()) -> Counter:
     """Rinfresco mirato (dopo ogni verifica, stesso ritmo): riapre al massimo RINFRESCA_MAX (40) annunci tra le auto
     approfondite controllate da più di FRESCHEZZA_ORE − RINFRESCA_ANTICIPO_ORE ore (36) e da meno di
     RINFRESCA_FINO_GIORNI giorni (7), nell'ordine di ordina_rinfresco. 'attivo' con prova = last_checked_at adesso
@@ -926,9 +934,12 @@ def giro_rinfresca(conn, sul_sito=()) -> Counter:
     for k in [k for k, t in _rinfresco_tentati.items() if adesso - t > p["riprova_s"]]:
         _rinfresco_tentati.pop(k, None)                 # memoria piccola
     scelte = ordina_rinfresco([dict(r) for r in righe], {int(i) for i in sul_sito or ()}, _zona(), adesso,
-                              riprova_s=p["riprova_s"], fresc=p["fresc"])[:p["max"]]
+                              riprova_s=p["riprova_s"], fresc=p["fresc"], prioritari=prioritari)[:p["max"]]
     stats["candidate"] = len(righe)
     stats["scelte"] = len(scelte)
+    if prioritari:                                       # 9/12 (imbuto T1): quante scelte dal passo_0 del sito
+        _pr = {int(i) for i in prioritari} - {int(i) for i in sul_sito or ()}
+        stats["scelte_prioritarie"] = sum(1 for r in scelte if int(r["id"]) in _pr)
     if not scelte:
         stats["_tornati"] = []             # type: ignore[assignment]
         return stats

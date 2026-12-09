@@ -1969,3 +1969,7 @@ main.list:has(> .card.k5)>.sec-h{margin-bottom:-14px}
 .rs-save>span{display:flex;flex-direction:column;gap:2px;min-width:0}
 .rs-save b{font:700 15.5px var(--body)}
 .rs-save small{font:500 13px var(--body);opacity:.85}
+
+/* 9/12 (durata A): pulsante "Mostra anche le altre N auto oltre 100 km" in fondo all'elenco */
+.oltre-box{display:flex;justify-content:center;padding:18px 0 8px}
+.oltre-btn{width:100%;max-width:520px;min-height:48px;white-space:normal}

@@ -209,8 +209,51 @@ TEL_ESTERO_RE = re.compile(r"(?<![\w+])(?:\+|00)(?!39)([1-9]\d{0,2})[\s.\-/]?\(?
 DANNI_DICHIARATI = {"leggero", "medio", "grave", "alto_rischio"}
 
 
+# 9/12 (controlli P3): "testo_pagamento_estero" che capisce il "no". Il venditore onesto scrive "no spedizioni",
+# "non effettuo spedizioni", "ritiro a mano, no corriere", "niente western union", "diffidate da chi chiede bonifico
+# anticipato": prima facevano scattare il segnale duro di truffa (89 auto il 7/12, senza nemmeno il controllo AI).
+# Ora un pezzo di pagamento/spedizione NON conta se subito prima c'è una negazione, nella stessa frase, separata solo da
+# spazi e al massimo 3 parole "di servizio" (effettuo, si accettano, da chi chiede...). Qualunque altra parola in mezzo
+# ("se non puoi venire spedisco", "nessun problema per la spedizione") o una virgola = segnale come prima. Le frasi su
+# auto o venditore all'estero e i militari non si negano mai. Le auto liberate passano comunque dal controllo AI della
+# truffa (ai/controllo_auto: senza il segnale vanno alla chiamata normale). Interruttore: VB_TRUFFA_NEGAZIONE=0.
+_NEGABILE_RE = re.compile(
+    r"(?i)^(caparra|acconto|anticipo|bonifico|deposito|pagamento|versamento|western|money|postepay|ricarica|paypal|"
+    r"escrow|spedizion|spedisc|spedit|corriere|trasportator|consegna)")
+_SEP = r"[\s/'’\-]+"
+_NEG = r"(?i)(?<!\w)(no|non|niente|nessun[ao]?|né|mai|diffidate|diffidare|diffido|evitare|evitate|evito|esclus[aeio]|astenersi)"
+_SERVIZIO = (r"si|ci|effettu\w*|facci\w*|fa|fanno|accett\w*|esegu\w*|previst\w*|ammess\w*|possibil\w*|richied\w*|"
+             r"chied\w*|da|di|a|al|alla|per|con|tramite|via|il|la|le|lo|i|gli|un|una|uso|usiamo|chi|tipo|e|o|ed|"
+             r"pagament\w*|pagare")
+# per spedizione/corriere valgono come parole di servizio anche le altre parole della spedizione ("no spedizioni o
+# corriere"); per i pagamenti NO: "no spedizioni bonifico anticipato" resta un segnale
+_NEG_PAGAMENTO_RE = re.compile(_NEG + "(?:" + _SEP + "(?:" + _SERVIZIO + ")){0,3}" + _SEP + "$")
+_NEG_SPEDIZIONE_RE = re.compile(_NEG + "(?:" + _SEP + "(?:" + _SERVIZIO
+                                + r"|spedizion\w*|spedisc\w*|spedit\w*|corriere|trasportator\w*|consegn\w*)){0,3}"
+                                + _SEP + "$")
+_SPEDIZIONE_RE = re.compile(r"(?i)^(spedizion|spedisc|spedit|corriere|trasportator|consegna)")
+
+
+def _negato(testo: str, inizio: int, pezzo: str) -> bool:
+    prima = testo[max(0, inizio - 80):inizio]
+    r = _NEG_SPEDIZIONE_RE if _SPEDIZIONE_RE.match(pezzo) else _NEG_PAGAMENTO_RE
+    return bool(r.search(prima))
+
+
 def testo_truffa(testo: str | None) -> bool:
-    return bool(TRUFFA_RE.search(testo or ""))
+    t = testo or ""
+    if os.environ.get("VB_TRUFFA_NEGAZIONE", "1") == "0":
+        return bool(TRUFFA_RE.search(t))
+    pos = 0
+    while True:
+        m = TRUFFA_RE.search(t, pos)
+        if not m:
+            return False
+        if not (_NEGABILE_RE.match(m.group(0)) and _negato(t, m.start(), m.group(0))):
+            return True
+        # negato: si riparte dal carattere dopo l'inizio (non dalla fine), così un pezzo vero dentro lo stesso tratto
+        # ("no caparra, bonifico prima di vedere") si trova lo stesso
+        pos = m.start() + 1
 
 
 def tel_estero(testo: str | None) -> bool:
@@ -1269,12 +1312,22 @@ def elenco_sito(items: list[dict], g: Regole | None = None, scrivi_log: bool = T
                                                   **({"chat_subito": fun.chat_subito} if fun.chat_subito else {}),
                                                   "fascia_fuori_zona": sum(1 for it in items if it.get("fuori_zona_km") is not None),
                                                   "caricamento": caricamento or {},
+                                                  # 9/12 (imbuto T1): auto perse PRIMA dell'imbuto (freschezza
+                                                  # scaduta, schede saltate per motivo), da web/app._conta_passo_0
+                                                  **({"passo_0": passo_0(caricamento)} if passo_0(caricamento) else {}),
                                                   "passi": fun.passi}, ensure_ascii=False, default=str))
         try:
             log.warning("SITO_PROVINCE %s", json.dumps(funnel_province(tutte, items, fun), ensure_ascii=False))
         except Exception as e:                     # solo diagnosi: non deve mai fermare il sito
             log.warning("SITO_PROVINCE non riuscita: %s", str(e)[:200])
     return items, fun
+
+
+def passo_0(caricamento: dict | None) -> dict:
+    """9/12 (imbuto T1): il "passo 0" del SITO_FUNNEL dai conteggi del caricamento (chiavi p0_*): auto fuori
+    dall'elenco per freschezza scaduta (tutte, buone, prioritarie per il rinfresco, privati col numero sopra soglia),
+    schede saltate per motivo (senza_scheda_<motivo>) e schede fatte con la valutazione nuova (scheda_da_pv)."""
+    return {k[3:]: v for k, v in sorted((caricamento or {}).items()) if str(k).startswith("p0_")}
 
 
 # 26/11 (cliente: "a Novara, Cremona, Crema, Pavia solo 20 auto? c'è qualche problema"): per provincia, quante auto
