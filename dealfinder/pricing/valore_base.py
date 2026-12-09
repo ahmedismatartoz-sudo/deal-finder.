@@ -92,7 +92,8 @@ SELECT l.id, l.source, l.url, l.make, l.model, l.version_raw, l.fuel, l.gearbox,
        btrim(split_part(COALESCE(l.stage_reason, ''), '|', 1)) AS stage,
        EXTRACT(EPOCH FROM (now() - GREATEST(l.last_checked_at, l.last_seen_at))) / 86400 AS giorni_visto,  -- 9/12: GREATEST (il tempo reale fissa last_checked_at una volta, la raccolta aggiorna last_seen_at)
        EXTRACT(EPOCH FROM (now() - l.disappeared_at)) / 86400 AS giorni_sparita,
-       EXTRACT(EPOCH FROM (COALESCE(l.disappeared_at, now()) - l.first_seen_at)) / 86400 AS giorni_online
+       EXTRACT(EPOCH FROM (COALESCE(l.disappeared_at, now()) - l.first_seen_at)) / 86400 AS giorni_online,
+       """ + BV.SQL_PULIZIA + """
 FROM listings l
 WHERE l.make = ANY(%(mk)s) AND l.model = ANY(%(md)s) AND l.fuel = %(fu)s
   AND l.province = ANY(%(prov)s)
@@ -353,11 +354,9 @@ def carica(conn, make: str, model: str, fuel: str, zona: str = "milano") -> dict
 
 
 def dividi(righe: list) -> dict:
-    """Le due basi di base_vendute (stessi criteri della prova): righe già normalizzate (norm)."""
-    pulite = [r for r in righe if BV._pulita(r)]
-    D = [r for r in pulite if r["status"] == "attivo" and r.get("seller_type") == "commerciante"
-         and (r.get("giorni_visto") if r.get("giorni_visto") is not None else 99) <= BV.FRESCHI_GIORNI]
-    V = [r for r in pulite if r["status"] == "scomparso" and (r.get("giorni_online") or 0) >= BV.MIN_GIORNI_ONLINE]
+    """Le due basi di base_vendute (stessi criteri della prova): righe già normalizzate (norm).
+    9/12: BV.basi, con le pulizie dei confronti (prezzo condizionato, danni nel testo, doppioni, ripubblicazioni)."""
+    D, V = BV.basi(righe)
     return {"D": D, "V": V}
 
 
@@ -752,7 +751,9 @@ def pulita(t: dict, cfg=None) -> str | None:
     r = {"danno": "nessuno", "problema": False, "dichiarato": False,
          "stage": str(t.get("stage_reason") or "").split("|", 1)[0].strip(),
          "price_flags": t.get("price_flags") or []}
-    if not BV._pulita(r):
+    # 9/12: confronto=False, le pulizie dei soli confronti (prezzo condizionato, danni nel testo) non toccano l'auto
+    # valutata: chi entra o esce dal sito per danni o prezzo resta deciso come prima
+    if not BV._pulita(r, confronto=False):
         return "annuncio non pulito (prezzo non affidabile o scartato)"
     return None
 
@@ -935,6 +936,10 @@ def _valuta(t: dict, base: dict, soglia: int, rg, cfg, stato: dict) -> dict:
     lid = t.get("id")
     D = [c for c in base.get("D") or [] if lid is None or c.get("id") != lid]
     V = [c for c in base.get("V") or [] if lid is None or c.get("id") != lid]
+    if BV.acceso(BV.VAR_DOPPIONI):
+        # 9/12 (P1): mai il doppione dell'auto stessa (lo stesso annuncio sull'altro portale), come policy_v2.pulisci
+        D = [c for c in D if not BV.doppione(c, tt)]
+        V = [c for c in V if not BV.doppione(c, tt)]
     vb = rg.valore_base
     sp = stima_prudente(D, V, tt, vb)
     out.update(stima_D=sp["stima_D"], n_D=sp["n_D"], stima_V=sp["stima_V"], n_V=sp["n_V"],

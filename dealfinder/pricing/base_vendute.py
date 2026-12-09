@@ -42,10 +42,13 @@ nel risultato "finestra_giorni". Lancio: base_vendute:rip30 poi base_vendute:rip
 from __future__ import annotations
 
 import logging
+import os
 import re
 import statistics
 import time
 from collections import Counter, defaultdict
+
+from ..core import normalize as N
 
 log = logging.getLogger("dealfinder.pricing")
 
@@ -68,8 +71,60 @@ BAD_STAGE = {"doppione", "truffa", "prezzo_finto", "dati_incoerenti"}
 
 N_MIN_SITO = 5             # = valore_base.N_MIN_SITO (qui senza importarlo: modulo di sola misura)
 
+# ------------------------------------------------------------------ 9/12: confronti puliti
+# Analisi del 9/12 (4_sotto_soglia E1/E2/E3, 1_milano_vs_torino L3, 8/12 P1/P2, 3_valutazione 2.2/2.3): dal 18/11
+# questi confronti tenevano dati SBAGLIATI che il calcolo di prima (policy_v2) toglieva. Ogni correzione TOGLIE solo
+# confronti sbagliati (nessuna regola, soglia, sconto, minimo di confronti o finestra cambia) e ha il suo interruttore
+# di emergenza con una variabile d'ambiente (default acceso; "0" = come prima, senza deploy di codice):
+# - VB_PREZZO_CONDIZIONATO (E1/L3): commercianti col prezzo valido solo con finanziamento / con permuta / passaggio
+#   escluso / "a partire da"... fuori dai confronti (core.normalize.prezzo_condizionato, colonna prezzo_condizionato);
+# - VB_DANNO_TESTO (E2): auto con danni scritti come incidente, sinistro, botta, ammaccatura, grandine... fuori dai
+#   confronti "sani" (core.normalize.danno_testo, colonna danno_testo). Solo confronti: l'auto valutata e chi entra
+#   nel sito per danni NON cambiano (valore_base.pulita chiama _pulita con confronto=False);
+# - VB_STESSO_TIPO_VEICOLO (E3): autocarri N1/van/cargo e plug-in confrontati solo con lo stesso tipo (come
+#   policy_v2.carrozzeria e _ibride_diverse prima del 18/11);
+# - VB_DOPPIONI_CONFRONTI (P1): la stessa auto dello stesso venditore su Subito e AutoScout24 conta una volta sola (al
+#   prezzo più basso), e mai il doppione dell'auto valutata;
+# - VB_RIPUBBLICATE_NON_VENDUTE (P2): un annuncio sparito di un'auto che lo stesso venditore ha ancora online (o ha
+#   rimesso subito) non conta come "venduto".
+# Le due colonne di testo si calcolano in Postgres (niente descrizioni lette dal sito); con l'interruttore spento la
+# colonna è "false" fin dall'avvio (le variabili d'ambiente si leggono all'avvio del processo).
+VAR_CONDIZIONATO = "VB_PREZZO_CONDIZIONATO"
+VAR_DANNO_TESTO = "VB_DANNO_TESTO"
+VAR_TIPO_VEICOLO = "VB_STESSO_TIPO_VEICOLO"
+VAR_DOPPIONI = "VB_DOPPIONI_CONFRONTI"
+VAR_RIPUBBLICATE = "VB_RIPUBBLICATE_NON_VENDUTE"
+
+
+def acceso(var: str) -> bool:
+    """Interruttore di emergenza 9/12: acceso salvo la variabile d'ambiente a "0"."""
+    return os.environ.get(var, "1").strip() != "0"
+
+
+def _sql_condizionato() -> str:
+    if not acceso(VAR_CONDIZIONATO):
+        return "false"
+    return ("CASE WHEN l.seller_type = 'commerciante' THEN "
+            + N.sql_testo(N.PREZZO_CONDIZIONATO_PG, N.PREZZO_CONDIZIONATO_NEG_PG) + " ELSE false END")
+
+
+def _sql_danno_testo() -> str:
+    return N.sql_testo(N.DANNO_TESTO_PG, N.DANNO_TESTO_NEG_PG) if acceso(VAR_DANNO_TESTO) else "false"
+
+
+def sql_pulizia() -> str:
+    """Colonne in più per la pulizia dei confronti (POOL_SQL e valore_base.GRUPPO_SQL)."""
+    return ("l.vehicle_id, l.city, l.title, l.fuel_tipo, "
+            "EXTRACT(EPOCH FROM (now() - l.first_seen_at)) / 86400 AS giorni_inizio, "
+            f"COALESCE({_sql_condizionato()}, false) AS prezzo_condizionato, "
+            f"COALESCE({_sql_danno_testo()}, false) AS danno_testo")
+
+
+SQL_PULIZIA = sql_pulizia()
+
 POOL_SQL = """
-SELECT l.make, l.model, l.fuel, l.gearbox, l.power_kw, l.year, l.mileage_km, l.price_eur, l.price_flags,
+SELECT l.id, l.source, l.version_raw, l.first_seen_at, l.disappeared_at, """ + SQL_PULIZIA + """,
+       l.make, l.model, l.fuel, l.gearbox, l.power_kw, l.year, l.mileage_km, l.price_eur, l.price_flags,
        l.seller_type, l.status, l.province, l.telefono_ok, COALESCE(l.damage_class, 'sconosciuto') AS danno,
        COALESCE(l.problem_search, false) AS problema, COALESCE(l.damage_declared, false) AS dichiarato,
        btrim(split_part(COALESCE(l.stage_reason, ''), '|', 1)) AS stage,
@@ -83,11 +138,43 @@ WHERE l.province = ANY(%(prov)s) AND l.make IS NOT NULL AND l.model IS NOT NULL 
 ORDER BY lower(l.make), lower(l.model), l.fuel"""
 
 
-def _pulita(r: dict) -> bool:
-    return (r["danno"] in ("nessuno", "sconosciuto") and not r["problema"] and not r["dichiarato"]
+def _pulita(r: dict, confronto: bool = True) -> bool:
+    """Riga pulita. confronto=True (default): riga usata come CONFRONTO, con in più le pulizie del 9/12 (prezzo
+    condizionato dei commercianti, danni scritti nel testo). confronto=False: l'auto da valutare (valore_base.pulita)
+    e i privati della misura, con le regole di prima."""
+    if not (r["danno"] in ("nessuno", "sconosciuto") and not r["problema"] and not r["dichiarato"]
             and r["stage"] not in BAD_STAGE
             and not r["stage"].startswith("analisi_manuale")
-            and not (set(r["price_flags"] or ()) & BAD_FLAGS))
+            and not (set(r["price_flags"] or ()) & BAD_FLAGS)):
+        return False
+    if confronto:
+        # 9/12 (E1/L3): prezzo vincolato a finanziamento, permuta, passaggio escluso... (solo commercianti)
+        if r.get("prezzo_condizionato") and r.get("seller_type") == "commerciante" and acceso(VAR_CONDIZIONATO):
+            return False
+        # 9/12 (E2): danni scritti con parole che RE_PROBLEM non riconosce (incidente, sinistro, botta, grandine...)
+        if r.get("danno_testo") and acceso(VAR_DANNO_TESTO):
+            return False
+    return True
+
+
+# 9/12 (E3): come policy_v2._CARROZZERIE "commerciale" (6/11: Doblò Cargo, Panda Van): stesso motore e stessa potenza
+# dell'auto, ma vale meno (e spesso il prezzo è senza IVA)
+RE_COMMERCIALE = re.compile(r"\bvan\b|\bcargo\b|furgon|autocarro|\bn1\b", re.I)
+
+
+def tipo_veicolo(x: dict) -> tuple:
+    """9/12 (E3): (autocarro/van, plug-in) dalla versione e dal titolo (plug-in come policy_v2.ibrida_tipo: colonna
+    fuel_tipo, testo e sigle). Calcolato una volta per riga (chiave "_tipo_veicolo")."""
+    tv = x.get("_tipo_veicolo")
+    if tv is None:
+        testo = f"{x.get('version_raw') or ''} {x.get('title') or ''}"
+        plugin = False
+        if x.get("fuel") == "ibrida":
+            from .policy_v2 import ibrida_tipo
+            plugin = ibrida_tipo(x)[0] == "plug-in"
+        tv = (bool(RE_COMMERCIALE.search(testo)), plugin)
+        x["_tipo_veicolo"] = tv
+    return tv
 
 
 def _adatta(c: dict, t: dict) -> float:
@@ -105,7 +192,140 @@ def _simile(c: dict, t: dict, anni: int, km: float) -> bool:
         return False
     if c["gearbox"] and t["gearbox"] and c["gearbox"] != t["gearbox"]:
         return False
+    # 9/12 (E3): autocarro N1/van con autocarro, plug-in con plug-in (mai con l'auto normale o l'ibrida leggera)
+    if acceso(VAR_TIPO_VEICOLO) and tipo_veicolo(c) != tipo_veicolo(t):
+        return False
     return True
+
+
+# ------------------------------------------------------------------ 9/12: doppioni e ripubblicazioni (P1, P2)
+KM_STESSA_AUTO = 1500          # come policy_v2._stessa_auto e db.ripubblicazione
+PREZZO_DOPPIONE = 0.07         # come policy_v2._stessa_auto (almeno 200 €)
+PREZZO_RIPUBBLICATA = {"commerciante": 0.07, "privato": 0.20}   # il privato spesso ripubblica a un prezzo più basso
+RIPUBBLICA_GIORNI = 30         # = db.RIPUBBLICATO_GIORNI: annuncio nuovo entro 30 giorni dalla sparizione
+
+
+def _cambio(g) -> str | None:
+    if not g:
+        return None
+    g = str(g).lower()
+    return "automatico" if g.startswith(("auto", "semi", "sequ", "dsg", "cvt")) else "manuale" if g.startswith("man") else g
+
+
+def _citta(c) -> str:
+    return re.sub(r"[^a-z]", "", str(c or "").lower())
+
+
+def _stessi_dati(a: dict, b: dict) -> bool:
+    """Stessa auto fisica dello stesso venditore (per quanto si può sapere: nel database non c'è l'identità del
+    venditore): stesso anno, tipo di venditore e provincia, km ±1.500, stesso comune, cambio e potenza ±10% se noti."""
+    if a.get("year") != b.get("year") or a.get("mileage_km") is None or b.get("mileage_km") is None:
+        return False
+    if (a.get("seller_type") or "") != (b.get("seller_type") or ""):
+        return False
+    if str(a.get("province") or "").upper() != str(b.get("province") or "").upper():
+        return False
+    if abs(float(a["mileage_km"]) - float(b["mileage_km"])) > KM_STESSA_AUTO:
+        return False
+    ga, gb = _cambio(a.get("gearbox")), _cambio(b.get("gearbox"))
+    if ga and gb and ga != gb:
+        return False
+    pa, pb = a.get("power_kw"), b.get("power_kw")
+    if pa and pb and abs(float(pa) - float(pb)) > 0.10 * max(float(pa), float(pb)):
+        return False
+    ca, cb = _citta(a.get("city")), _citta(b.get("city"))
+    return not (ca and cb and ca != cb)
+
+
+def _prezzo_vicino(a: dict, b: dict, tol: float) -> bool:
+    pa, pb = a.get("price_eur"), b.get("price_eur")
+    return bool(pa and pb and abs(float(pa) - float(pb)) <= max(200.0, tol * max(float(pa), float(pb))))
+
+
+def _stessa_riga(a: dict, b: dict) -> bool:
+    return a is b or (a.get("id") is not None and a.get("id") == b.get("id"))
+
+
+def doppione(a: dict, b: dict) -> bool:
+    """9/12 (P1): la stessa auto dello stesso venditore pubblicata due volte, di solito su due portali (Subito e
+    AutoScout24): portali diversi (o stesso veicolo riconosciuto), stessi dati, prezzo ±7% (come policy_v2._stessa_auto)."""
+    if _stessa_riga(a, b):
+        return False
+    stesso_veicolo = bool(a.get("vehicle_id")) and a.get("vehicle_id") == b.get("vehicle_id")
+    if not stesso_veicolo and (not a.get("source") or not b.get("source") or a.get("source") == b.get("source")):
+        return False
+    return _stessi_dati(a, b) and _prezzo_vicino(a, b, PREZZO_DOPPIONE)
+
+
+def ripubblicata(v: dict, a: dict) -> bool:
+    """9/12 (P2): la riga SPARITA `v` non è una vendita perché `a` (stessa auto, stesso venditore, prezzo vicino o
+    stesso veicolo riconosciuto) era ancora online dopo la sparizione di `v` (annuncio attivo visto dopo, o sparito
+    più tardi) ed è comparsa al più RIPUBBLICA_GIORNI giorni dopo: annuncio tolto e rimesso, o ancora sull'altro
+    portale. Il segno 'ripubblicato' del database (db.ripubblicazione) scatta solo se il vecchio è già sparito quando
+    arriva il nuovo: qui si guarda anche il caso inverso (nuovo annuncio messo prima di togliere il vecchio)."""
+    if _stessa_riga(a, v) or v.get("status") != "scomparso":
+        return False
+    gs, gi = v.get("giorni_sparita"), a.get("giorni_inizio")
+    if gs is None or gi is None or float(gi) < float(gs) - RIPUBBLICA_GIORNI:
+        return False
+    if a.get("status") == "attivo":
+        gv = a.get("giorni_visto")
+        if gv is None or float(gv) >= float(gs):
+            return False
+    else:
+        ga = a.get("giorni_sparita")
+        if ga is None or float(ga) >= float(gs) - 1:
+            return False
+    stesso_veicolo = bool(v.get("vehicle_id")) and v.get("vehicle_id") == a.get("vehicle_id")
+    tol = PREZZO_RIPUBBLICATA.get(v.get("seller_type"), PREZZO_RIPUBBLICATA["commerciante"])
+    return _stessi_dati(a, v) and (stesso_veicolo or _prezzo_vicino(a, v, tol))
+
+
+def _chiave(r: dict) -> tuple:
+    return (r.get("year"), r.get("seller_type") or "", str(r.get("province") or "").upper())
+
+
+def _secchi(righe: list) -> dict:
+    out: dict = defaultdict(list)
+    for r in righe:
+        out[_chiave(r)].append(r)
+    return out
+
+
+def togli_doppioni(righe: list) -> list:
+    """9/12 (P1): ogni auto una volta sola, al prezzo PIÙ BASSO (prudente). L'ordine delle righe tenute non cambia."""
+    tolte = set()
+    for gruppo in _secchi(righe).values():
+        if len(gruppo) < 2:
+            continue
+        tenute: list = []
+        for r in sorted(gruppo, key=lambda x: float(x.get("price_eur") or 0)):
+            if any(doppione(r, k) for k in tenute):
+                tolte.add(id(r))
+            else:
+                tenute.append(r)
+    return [r for r in righe if id(r) not in tolte] if tolte else righe
+
+
+def togli_ripubblicate(V: list, righe: list) -> list:
+    """9/12 (P2): tolte le vendute che non sono vendite (ripubblicata), guardando TUTTE le righe del gruppo (anche
+    quelle non pulite: l'annuncio ancora online dice comunque che l'auto non è venduta)."""
+    secchi = _secchi(righe)
+    return [v for v in V if not any(ripubblicata(v, a) for a in secchi.get(_chiave(v), ()))]
+
+
+def basi(righe: list) -> tuple[list, list]:
+    """(D, V) del gruppo: commercianti freschi puliti e vendute pulite (stessi criteri della prova e del sito), con le
+    pulizie del 9/12 (doppioni e ripubblicazioni, ognuna col suo interruttore)."""
+    pulite = [r for r in righe if _pulita(r)]
+    D = [r for r in pulite if r["status"] == "attivo" and r.get("seller_type") == "commerciante"
+         and (r.get("giorni_visto") if r.get("giorni_visto") is not None else 99) <= FRESCHI_GIORNI]
+    V = [r for r in pulite if r["status"] == "scomparso" and (r.get("giorni_online") or 0) >= MIN_GIORNI_ONLINE]
+    if acceso(VAR_RIPUBBLICATE):
+        V = togli_ripubblicate(V, righe)
+    if acceso(VAR_DOPPIONI):
+        D, V = togli_doppioni(D), togli_doppioni(V)
+    return D, V
 
 
 def percentile(valori, q: float) -> float:
@@ -222,10 +442,7 @@ def _gruppo(righe: list, st: dict, prec: dict, esempi: list, rapp: dict | None =
     from . import valore_base as VB
     vb = RG.regole().valore_base
     rapp = rapp if rapp is not None else defaultdict(list)
-    pulite = [r for r in righe if _pulita(r)]
-    D = [r for r in pulite if r["status"] == "attivo" and r["seller_type"] == "commerciante"
-         and (r["giorni_visto"] or 99) <= FRESCHI_GIORNI]
-    V = [r for r in pulite if r["status"] == "scomparso" and (r["giorni_online"] or 0) >= MIN_GIORNI_ONLINE]
+    D, V = basi(righe)                  # 9/12: le stesse basi del sito (valore_base.dividi), pulizie del 9/12 comprese
     for v in V:                                   # 1. precisione sulle vendute recenti
         if (v["giorni_sparita"] or 99) > giorni or v["year"] < ANNO_MIN or v["mileage_km"] > KM_MAX:
             continue
@@ -283,7 +500,7 @@ def _gruppo(righe: list, st: dict, prec: dict, esempi: list, rapp: dict | None =
             else:
                 st["vendute_sito_senza_stima"] += 1
     for t in righe:                                # 2. affari tra i privati attivi
-        if (t["status"] != "attivo" or t["seller_type"] == "commerciante" or not _pulita(t)
+        if (t["status"] != "attivo" or t["seller_type"] == "commerciante" or not _pulita(t, confronto=False)
                 or t["year"] < ANNO_MIN or t["mileage_km"] > KM_MAX or t["price_eur"] > 200000
                 or (t["giorni_visto"] or 99) > ATTIVI_GIORNI):
             continue

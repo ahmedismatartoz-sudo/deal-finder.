@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import datetime
+import os
 import re
 import unicodedata
 
@@ -97,6 +98,120 @@ PROVINCE_REGION = {"MI": "Lombardia", "MB": "Lombardia", "BG": "Lombardia", "BS"
 
 RE_PLUS_IVA = re.compile(r"\+\s*i\.?v\.?a|iva\s*esclusa|esclusa\s*iva|oltre\s*iva|netto\s*(di\s*)?iva|iva\s*a\s*parte", re.I)  # 6/11: anche "NETTO IVA"
 RE_LEASING = re.compile(r"\b(rata|rate|al\s*mese|/\s*mese|leasing|noleggio|anticipo|finanziamento\s+da)\b", re.I)
+# 9/12 (E5, analisi 4_sotto_soglia): RE_LEASING scattava anche su "no rate", "non accetto rate", "ex noleggio",
+# "riscattata dal leasing", "nessuna rata residua" e sulla frase di rito "possibilità di leasing/noleggio" (lo stesso
+# errore corretto per il sito il 6/11, web/app.py RE_PROMO_COMMERCIANTE): privati veri scartati come "prezzo non
+# affidabile" e commercianti veri tolti dai confronti. Ora una parola di RE_LEASING NON conta se è negata (no, non,
+# niente, nessun, senza, mai), passata (ex noleggio, riscattata dal leasing, fine leasing, rata finita/pagata) o di rito
+# (possibilità di / disponibile anche il leasing o noleggio). Tutto il resto resta "rata" come prima (rata da 199,
+# 199 €/mese, anticipo 3.000, auto in leasing...). Interruttore: VB_RATA_NEGATA=0 = regola di prima.
+RE_RATA_NEGATA_PRIMA = re.compile(r"(?:\b(?:no|non|niente|nessun[ao]?|senza|mai|zero)\s+(?:[^\s.,;:!?]+\s+){0,2}"
+                                  r"|\bex[\s-]+|\b(?:riscatt\w*|uscit\w*|provenient\w*|fine|finito|terminat\w*|"
+                                  r"conclus\w*)\s+(?:da[il]?\s+|del\s+|dal\s+|il\s+|lo\s+|un\s+)?"
+                                  r"|\b(?:possibilit\S*|possibile|disponibil\w*|eventual\w*|offriamo|proponiamo|"
+                                  r"effettuiamo|anche)\s+(?:di\s+|del\s+|con\s+|in\s+|a\s+|il\s+)?(?:\w+\s+)?)$", re.I)
+RE_RATA_PASSATA_DOPO = re.compile(r"^\s*(?:finit\w*|pagat\w*|estint\w*|saldat\w*|chius\w*|riscattat\w*|"
+                                  r"conclus\w*|terminat\w*|residu\w*\s+(?:zero|nessun\w*|0))\b", re.I)
+
+
+def rata_negata_attiva() -> bool:
+    return os.environ.get("VB_RATA_NEGATA", "1").strip() != "0"
+
+
+def rata_vera(text: str | None) -> bool:
+    """9/12 (E5): il testo dice davvero che il prezzo è a rata / leasing (RE_LEASING), senza contare le parole negate,
+    passate o di rito (vedi sopra). Con VB_RATA_NEGATA=0: RE_LEASING.search come prima."""
+    t = text or ""
+    if not rata_negata_attiva():
+        return bool(RE_LEASING.search(t))
+    for m in RE_LEASING.finditer(t):
+        if RE_RATA_NEGATA_PRIMA.search(t[max(0, m.start() - 40):m.start()]):
+            continue
+        if RE_RATA_PASSATA_DOPO.search(t[m.end():m.end() + 25]):
+            continue
+        return True
+    return False
+
+
+# 9/12 (E1/L3 ed E2, analisi 4_sotto_soglia e 1_milano_vs_torino): due segni usati SOLO per pulire i confronti del
+# valore (pricing/base_vendute._pulita), mai per decidere lo stato dell'auto da valutare né chi entra nel sito.
+# Espressioni scritte una volta sola in sintassi Postgres (\m \M = inizio/fine parola, nessun apostrofo né "%": vanno
+# dentro GRUPPO_SQL/POOL_SQL) e convertite per Python con _pg_re (come web/app.py _PROMO_RE).
+# E1: prezzo CONDIZIONATO di un commerciante (vale solo con finanziamento, con permuta, passaggio escluso, "a partire
+# da", con incentivi/rottamazione, messa su strada esclusa): quel prezzo è più basso del prezzo vero in contanti. Come
+# policy_v2.RE_FIN (calcolo di prima, perso il 18/11) più le condizioni di prezzo di app.RE_PROMO_COMMERCIANTE. NON
+# scatta sulla frase di rito "possibilità di finanziamento" / "finanziamenti fino a 84 mesi", né su TAN/TAEG o +IVA
+# (l'IVA è già corretta da RE_PLUS_IVA). Le negazioni ("prezzo non vincolato al finanziamento") si tolgono prima.
+PREZZO_CONDIZIONATO_PG = (
+    r"(solo|esclusivamente|unicamente|vincolat\w*|subordinat\w*|previo|valid\w*|obbligatori\w*)\s+(solo\s+)?"
+    r"(con\s+|a\s+|al\s+|il\s+|un\s+|tramite\s+|in\s+|alla\s+)?(sottoscrizione\s+(di\s+)?(un\s+)?)?(finanziament|leasing)"
+    r"|(prezz\w*|offert\w*|promo\w*)\s+([^\s.,;:!?]+\s+){0,3}(con|tramite|previo|in)\s+(un\s+|il\s+|nostro\s+)?"
+    r"(finanziament|leasing)"
+    r"|in\s+caso\s+di\s+finanziament|finanziamento\s+obbligatori|salvo\s+approvazione"
+    r"|prezz\w*\s+riservat\w*\s+a\s+chi\s+finanzi|(prezzo|importo)\s+finanziat"
+    r"|prezz\w*\s+(\w+\s+)?(con|in)\s+permuta|valid\w*\s+(solo\s+)?con\s+permuta|solo\s+con\s+permuta"
+    r"|permuta\s+obbligatori|\d\s*(€|euro)?\s+con\s+permuta"
+    r"|esclus\w*\s+(il\s+)?passaggio|passaggio\s+(di\s+propriet\S*\s+)?(esclus|non\s+inclus|a\s+parte|da\s+aggiungere)"
+    r"|\+\s*(il\s+)?passaggio|oltre\s+(al\s+|il\s+)?passaggio"
+    r"|a\s+partire\s+da\s*(€|euro)?\s*\d|prezz\w*\s+a\s+partire"
+    r"|con\s+(gli\s+|l\W\s*)?(eco)?incentiv|\mrottamazion|\mecobonus"
+    r"|esclus\w*\s+(la\s+)?messa\s+su\s+strada|messa\s+su\s+strada\s+(esclus|a\s+parte|non\s+inclus)"
+    r"|\+\s*messa\s+su\s+strada")
+PREZZO_CONDIZIONATO_NEG_PG = r"(non|senza|nessun\w*)\s+([^\s.,;:!?]+\s+){0,2}(vincol|obblig|subordin)\w*"
+# E2: danni scritti con parole che RE_PROBLEM (sotto) non riconosce: "ha avuto un incidente", "sinistro stradale",
+# "botta sulla portiera", "ammaccatura", "danni da grandine", "tamponata", "airbag esploso", "frizione da fare",
+# "spia del motore accesa", "fap intasato". RE_PROBLEM NON si allarga: decide anche i "danni da leggere" dell'auto
+# valutata (valutazione.prepara) e damage_declared (sotto), cioè chi entra nel sito. Le negazioni ("mai avuto
+# incidenti", "nessun sinistro", "senza ammaccature", "incidenti: nessuno") e le polizze ("assicurazione grandine") si
+# tolgono prima. "sinistro" da solo è il lato sinistro: conta solo come nome ("un sinistro", "sinistro stradale").
+DANNO_TESTO_PG = (
+    r"\mincident[ei]\M|\msinistri\M"
+    r"|\m(un|il|del|dal|uno|piccolo|lieve|leggero|causa|seguito\s+di|avuto|subito|da)\s+sinistro\M"
+    r"|\msinistro\s+(stradale|con\s+colpa|riparato|attivo|passivo)"
+    r"|\mbott(a|e|arella|arelle|ina|ine)\M|\mammaccat|\mgrandin[ae]\M|\mtamponat[ao]\M|\murtat[ao]\M|\murto\M"
+    r"|\mairbag\s+(esplos|apert|scoppiat)|frizione\s+da\s+fare|\mspia\s+(del|della)\s+(motore|avaria|centralina)"
+    r"|\m(fap|dpf|egr)\s+(intasat|ostruit|da\s+(pulire|sostituire|rigenerare|fare))")
+DANNO_TESTO_NEG_PG = (
+    r"(mai|non|nessun\w*|zero|senza|esente\s+da|esent\w*\s+da|privo\s+di|priva\s+di|alcun\w*)\s+"
+    r"([^\s.,;:!?]+\s+){0,3}(incident|sinistr|bott|ammacc|grandin|tampon|urt|airbag|spi|fap|dpf|egr|frizion)\w*"
+    r"|(incident|sinistr)\w*\s*[:=-]?\s*(no|nessuno|mai|zero|0)\M"
+    r"|(polizz|assicura|copertur|garanzi|kasko|furto)\w*\s+([^\s.,;:!?]+\s+){0,4}grandin\w*")
+
+
+def _pg_re(rx: str) -> "re.Pattern":
+    r"""Espressione scritta per Postgres (\m \M) in Python (\b)."""
+    return re.compile(rx.replace(r"\m", r"\b").replace(r"\M", r"\b"), re.I)
+
+
+RE_PREZZO_CONDIZIONATO = _pg_re(PREZZO_CONDIZIONATO_PG)
+RE_PREZZO_CONDIZIONATO_NEG = _pg_re(PREZZO_CONDIZIONATO_NEG_PG)
+RE_DANNO_TESTO = _pg_re(DANNO_TESTO_PG)
+RE_DANNO_TESTO_NEG = _pg_re(DANNO_TESTO_NEG_PG)
+
+
+def prezzo_condizionato(text: str | None) -> bool:
+    """9/12 (E1): il testo dice che il prezzo vale solo a una condizione (stesso criterio della colonna SQL
+    prezzo_condizionato di base_vendute.POOL_SQL / valore_base.GRUPPO_SQL, che lo applica ai soli commercianti)."""
+    return bool(RE_PREZZO_CONDIZIONATO.search(RE_PREZZO_CONDIZIONATO_NEG.sub(" ", text or "")))
+
+
+def danno_testo(text: str | None) -> bool:
+    """9/12 (E2): danni scritti con parole che RE_PROBLEM non riconosce (stesso criterio della colonna SQL
+    danno_testo). Solo per pulire i confronti: NON tocca damage_declared né i "danni da leggere"."""
+    return bool(RE_DANNO_TESTO.search(RE_DANNO_TESTO_NEG.sub(" ", text or "")))
+
+
+def sql_testo(espressione_pg: str, negazioni_pg: str) -> str:
+    """Pezzo di SQL vero/falso: titolo + descrizione, tolte le negazioni, confrontato con l'espressione (sintassi
+    Postgres). Le espressioni vanno nel testo della query (nessun parametro in più nelle chiamate): niente apostrofi
+    né "%" (segnaposto di psycopg)."""
+    for rx in (espressione_pg, negazioni_pg):
+        if "'" in rx or "%" in rx:
+            raise ValueError("espressione non adatta al testo SQL")
+    return (f"(regexp_replace(COALESCE(l.title, '') || ' ' || COALESCE(l.description, ''), '{negazioni_pg}', ' ', 'gi')"
+            f" ~* '{espressione_pg}')")
+
+
 RE_IMPORT = re.compile(r"\b(da\s+immatricolare|import(azione)?|km\s*0\s*estero|targa\s+(tedesca|estera))\b", re.I)
 RE_PROBLEM = re.compile(
     r"\b(incident(?:at)?[ao]|indidentat[ao]|incidntat[ao]|sinistrat[ao]|danneggiat[ao]|grandinat[ao]|da sistemare|da riparare|da rivedere|"
@@ -159,7 +274,7 @@ def normalize_price(listing: Listing) -> Listing:
     if price is not None and RE_PLUS_IVA.search(text) and "plus_iva" not in flags:   # 28/10: mai due volte
         flags.add("plus_iva")
         price = round(price * 1.22)
-    if RE_LEASING.search(text):
+    if rata_vera(text):                    # 9/12 (E5): non più su "no rate", "ex noleggio", "riscattata dal leasing"
         flags.add("leasing_o_rata")
     if RE_IMPORT.search(text):
         flags.add("importazione")
