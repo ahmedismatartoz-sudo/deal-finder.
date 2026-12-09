@@ -1,7 +1,8 @@
 """24/11 (cliente: OK esplicito a verificare in automatico le auto ferme per "sconto_alto_da_controllare").
 
 Com'era: un'auto con lo sconto in euro oltre il limite della fascia (sito_regole.Regole.sconto_euro) entra solo se il
-controllo Claude (ai/controllo_auto.py: modello veloce, 2 foto piccole) la conferma (sito_regole.sconto_confermato_ai).
+controllo Claude (ai/controllo_auto.py: modello veloce, 2 foto piccole; dal 9/12 per queste auto 4-6 foto da 768 px,
+stesse soglie) la conferma (sito_regole.sconto_confermato_ai).
 Il controllo gira già da solo su tutta la coda, senza tetto di spesa (18-19/11). Quelle che restano ferme sono quindi,
 quasi tutte, auto GIÀ controllate una volta e non confermate: non si richiedono mai più ("stessa domanda, stessa
 risposta") finché non cambia il prezzo, il contenuto o passano 14 giorni.
@@ -527,6 +528,7 @@ SELECT l.id, l.source, l.title, l.description, l.make, l.model, l.version_raw, l
        (SELECT array_agg(source_url ORDER BY position) FROM (SELECT source_url, position FROM listing_photos p
          WHERE p.listing_id = l.id ORDER BY position LIMIT %(nf)s) f) AS foto,
        vp.dati->'confronti' AS confronti, vp.categoria AS cat, vp.margine,
+       """ + CA.imp_confronti_sql("vp.dati") + """ AS conf_imp,
        EXTRACT(EPOCH FROM now() - l.first_seen_at) / 3600.0 AS ore_online,
        (SELECT max(pe.price_eur) FROM price_events pe WHERE pe.listing_id = l.id) AS prezzo_max,
        d.prezzo AS d_prezzo, d.risposta->'_verifica' AS d_verifica,
@@ -662,7 +664,8 @@ def giro(conn, chiama=None, foto=None, g=None, primo: dict | None = None, massim
     da_fare = []
     for k in range(0, len(leggere), PAGINA):           # a pagine, nell'ordine di priorità dell'elenco
         pagina = leggere[k:k + PAGINA]
-        righe = {r["id"]: dict(r) for r in conn.execute(VERIFICA_SQL, {"ids": pagina, "nf": n_foto()}).fetchall()}
+        righe = {r["id"]: dict(r) for r in conn.execute(VERIFICA_SQL, {"ids": pagina, "nf": n_foto(),
+                                                                       "nconf": CA.confronti_max()}).fetchall()}
         buone = []
         for i in pagina:
             a = righe.get(i)
@@ -780,6 +783,8 @@ def giro(conn, chiama=None, foto=None, g=None, primo: dict | None = None, massim
                     raise RispostaNonLetta("booleani_al_posto_dei_punteggi")
                 x = CA.valida(dati, con_foto=True, con_confronti=bool(conf))
                 x["_foto"], x["_modello"] = n_mandate, mod
+                if a.get("conf_imp"):
+                    x["_conf_imp"] = a["conf_imp"]     # 9/12 (P4): confronti giudicati, chiave di riuso come il primo controllo
                 no = pulita(x, g)
             except CA.ControlloNonValido as e:
                 x, difetto = None, tipo_difetto(e)

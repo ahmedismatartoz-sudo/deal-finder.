@@ -23,6 +23,11 @@ def dati_caricamento(conn, items: list[dict], jev: dict, stats=None) -> tuple[di
         try:
             from ..pricing import versione_tecnica as VT
             versioni = VT.leggi(conn, ids_v)
+            # 9/12 (T5): scheda tecnica letta ma verdetto impossibile (dati mancanti) = "sconosciuta": la sola
+            # differenza di versione dell'AI non toglie l'auto (sito_regole.r_jev). Un errore di lettura invece
+            # lascia versioni vuoto (None): l'auto resta fuori come prima. VERSIONE_SENZA_SCHEDA=0 → come prima.
+            if os.environ.get("VERSIONE_SENZA_SCHEDA", "1") != "0":
+                versioni = {k: (v or "sconosciuta") for k, v in versioni.items()}
         except Exception as e:
             conn.rollback()
             log.warning("VERSIONE_TECNICA non letta: %s", str(e)[:200])
