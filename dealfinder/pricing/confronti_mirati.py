@@ -416,6 +416,81 @@ JOB_RICHIESTA = "confronti_mirati:richiesta"
 LOCK = 734131                  # = lucchetto del giro nel sito: mai due raccolte mirate insieme
 ZONA_REGIONE = {"milano": "lombardia", "torino": "piemonte", "ravenna": "emilia-romagna"}
 ZONA_CAP = {"milano": "20121", "torino": "10121", "ravenna": "48121"}
+# 9/12 (rapporto 3_valutazione §2.4): le auto di Verona, Vicenza, Trento, Genova, Savona, La Spezia, Imperia, Massa,
+# Parma, Reggio Emilia, Modena e Aosta (valore_base.PROPRIA) si valutano PRIMA col mercato della loro zona
+# (catena_zone), ma la ricerca notturna dei confronti non le prendeva (NOTTE_SQL solo sulle province di
+# valore_base.zone()) e in ogni caso cercava in Lombardia (zona_di = "milano", CAP 20121). Roma (zona "roma") era
+# cercata in Lombardia perché qui mancava la voce. Ora: gruppo con la zona propria (zona_notte), regioni di Subito e
+# centro/raggio di AutoScout24 della zona, confronti tenuti nelle province della zona e delle vicine (province_notte).
+# Stesse regole: stessi filtri di utile(), stessi minimi di confronti nella valutazione (nessuna regola cambia).
+# Interruttore di emergenza VB_CONFRONTI_NOTTE_ZONA=0 (come prima del 9/12).
+ZONA_REGIONI_LONTANE = {"veneto_trentino": ("veneto", "trentino-alto-adige"), "liguria": ("liguria",),
+                        "emilia": ("emilia-romagna",), "aosta_torino": ("valle-d-aosta", "piemonte"),
+                        "roma": ("lazio",)}       # Roma: Lazio (RM LT FR VT RI); TR e AQ restano fuori dalla ricerca
+ZONA_CAP_LONTANE = {"veneto_trentino": ("37121", 100),      # Verona: VI 45 km, TN 85 km
+                    "liguria": ("16121", 150),              # Genova: SV 45, SP 80, MS 95, IM 100 km (strada di più)
+                    "emilia": ("42121", 100),               # Reggio Emilia: PR 27, MO 24 km
+                    "aosta_torino": ("11100", 100),         # Aosta: TO 80 km
+                    "roma": ("00191", 100)}                 # CG Auto Roma Group (zone.CENTRO_ROMA)
+
+
+def zona_giusta_attiva() -> bool:
+    """9/12: interruttore di emergenza VB_CONFRONTI_NOTTE_ZONA (acceso di default; "0" = come prima)."""
+    return os.environ.get("VB_CONFRONTI_NOTTE_ZONA", "1") != "0"
+
+
+def zona_notte(provincia) -> str:
+    """Zona del gruppo della ricerca notturna: per le 12 province lontane (valore_base.PROPRIA, mercato per zona
+    acceso) la loro zona di mercato, il primo livello di catena_zone; altrimenti zona_di come prima (Roma: "roma")."""
+    from . import valore_base as VB
+    z = VB.zona_di(provincia)
+    p = str(provincia or "").strip().upper()
+    if zona_giusta_attiva() and z == "milano" and p in VB.PROPRIA and VB.mercato_zona_attivo():
+        return VB.PROPRIA[p]
+    return z
+
+
+def regioni_zona(zona: str) -> list:
+    """Regioni di Subito della zona: le lontane e Roma le loro (ZONA_REGIONI_LONTANE), le altre come prima."""
+    if zona_giusta_attiva() and zona in ZONA_REGIONI_LONTANE:
+        return list(ZONA_REGIONI_LONTANE[zona])
+    return [ZONA_REGIONE.get(zona, "lombardia")]
+
+
+def cap_zona(zona: str) -> tuple:
+    """(CAP, raggio in km) del centro della ricerca AutoScout24 della zona."""
+    if zona_giusta_attiva() and zona in ZONA_CAP_LONTANE:
+        return ZONA_CAP_LONTANE[zona]
+    return ZONA_CAP.get(zona, "20121"), 100
+
+
+def province_notte(zona: str, zone: dict | None = None) -> set:
+    """Province in cui un annuncio trovato vale come confronto del gruppo (utile). Milano, Torino, Ravenna, Roma: le
+    province della zona, come prima. Zone delle lontane: la zona di mercato più le vicine entro 100 km di ogni sua
+    provincia (i due primi livelli di catena_zone), solo dentro le province che il sito legge (zone.PROVINCE_200KM e
+    le zone del sito: mai annunci di province che la raccolta non tiene)."""
+    from . import valore_base as VB
+    zone = zone if zone is not None else VB.zone()
+    if zona in zone:
+        return set(zone[zona])
+    if not zona_giusta_attiva() or zona not in VB.ZONE_MERCATO or zona not in ZONA_REGIONI_LONTANE:
+        return set(zone["milano"])
+    from .. import zone as Z
+    pr = set(VB.ZONE_MERCATO[zona])
+    for p, z in VB.PROPRIA.items():
+        if z == zona:
+            pr |= set(VB.province_vicine(p))
+    return pr & (set(Z.PROVINCE_200KM) | set().union(*zone.values()))
+
+
+def province_righe_notte() -> list:
+    """Province delle auto della ricerca notturna (NOTTE_SQL): quelle delle zone del sito come prima, più le 12
+    province lontane del mercato per zona (9/12)."""
+    from . import valore_base as VB
+    pr = set(VB.province_sito())
+    if zona_giusta_attiva() and VB.mercato_zona_attivo():
+        pr |= set(VB.PROPRIA)
+    return sorted(pr)
 
 NOTTE_SQL = """
 SELECT l.id, l.make, l.model, l.fuel, l.year, l.mileage_km, l.price_eur, l.province, l.telefono_ok,
@@ -627,36 +702,41 @@ def cerca_subito(sub, g: dict, pagine: int, st: Counter) -> list:
     """Ricerca mirata su Subito (stessa interfaccia della raccolta, search_parole): parole "marca modello", regione
     della zona, dal più recente. Nessuna fascia di prezzo. Ritorna gli annunci (Listing)."""
     from ..collectors import subito as S
-    reg = None if g["zona"] == ZONA_ITALIA else S.REGION_CODES.get(ZONA_REGIONE.get(g["zona"], "lombardia"), 4)
+    # 9/12: le zone delle province lontane e Roma si cercano nelle LORO regioni (regioni_zona), una dopo l'altra;
+    # Milano, Torino, Ravenna: una regione sola, come prima
+    regioni = [None] if g["zona"] == ZONA_ITALIA else [S.REGION_CODES.get(n, 4) for n in regioni_zona(g["zona"])]
     out = []
-    for page in range(pagine):
-        try:
-            r = sub._api(parametri_subito(g, reg, page))
-        except Exception:
-            st["subito:errore"] += 1
+    for reg in regioni:
+        if st["subito:bloccato"]:
             break
-        sub.pause()
-        st["pagine"] += 1
-        st["subito:pagine"] += 1
-        if getattr(r, "status_code", None) != 200:
-            st[f"subito:http_{getattr(r, 'status_code', 'x')}"] += 1
-            if getattr(r, "status_code", None) in (403, 429):
-                st["subito:bloccato"] = 1
-            break
-        try:
-            ads = (r.json() or {}).get("ads") or []
-        except Exception:
-            st["subito:risposta_illeggibile"] += 1
-            break
-        for it in ads:
+        for page in range(pagine):
             try:
-                l = S.parse_item(it)
+                r = sub._api(parametri_subito(g, reg, page))
             except Exception:
-                l = None
-            if l is not None:
-                out.append(l)
-        if len(ads) < 100:
-            break
+                st["subito:errore"] += 1
+                break
+            sub.pause()
+            st["pagine"] += 1
+            st["subito:pagine"] += 1
+            if getattr(r, "status_code", None) != 200:
+                st[f"subito:http_{getattr(r, 'status_code', 'x')}"] += 1
+                if getattr(r, "status_code", None) in (403, 429):
+                    st["subito:bloccato"] = 1
+                break
+            try:
+                ads = (r.json() or {}).get("ads") or []
+            except Exception:
+                st["subito:risposta_illeggibile"] += 1
+                break
+            for it in ads:
+                try:
+                    l = S.parse_item(it)
+                except Exception:
+                    l = None
+                if l is not None:
+                    out.append(l)
+            if len(ads) < 100:
+                break
     return out
 
 
@@ -666,7 +746,8 @@ _SLUG_NO: set = set()          # (marca, modello) la cui pagina AutoScout24 è r
 def url_autoscout(base: str, percorso: str, g: dict, page: int) -> str:
     """Pagina di ricerca AutoScout24 di un gruppo: `percorso` = "marca/modello" (o la sola marca), solo concessionari,
     100 km dal centro della zona, anni del gruppo, dal più recente. Mai un prezzo minimo o massimo."""
-    dove = "" if g["zona"] == ZONA_ITALIA else f"&zip={ZONA_CAP.get(g['zona'], '20121')}&zipr=100"   # 25/11: Italia
+    cap, raggio = cap_zona(g["zona"])            # 9/12: centro e raggio della zona (lontane e Roma: la loro)
+    dove = "" if g["zona"] == ZONA_ITALIA else f"&zip={cap}&zipr={raggio}"   # 25/11: Italia
     return (f"{base}/lst/{percorso}?atype=C&cy=I&ustate=N%2CU&damaged_listing=exclude&custtype=D"
             f"{dove}&fregfrom={g['anno_da']}&fregto={g['anno_a']}"
             f"&sort=age&desc=1&page={page}")
@@ -965,11 +1046,17 @@ def notte(connetti=None, cerca_sub=None, cerca_as=None, rivaluta=None, riapri=No
                 return out
             try:
                 prima = motivi_zona(conn, a)
-                righe = [dict(r) for r in conn.execute(NOTTE_SQL, _parametri(a)).fetchall()]
+                # 9/12: anche le auto delle 12 province lontane (province_righe_notte), raggruppate con la LORO zona
+                # (zona_notte) e non con Milano
+                par = dict(_parametri(a), prov=province_righe_notte())
+                righe = [dict(r) for r in conn.execute(NOTTE_SQL, par).fetchall()]
                 conn.commit()
                 st["auto_pochi_confronti"] = len(righe)
-                gruppi = gruppi_notte(righe, scovo.soglia, VB.zona_di, limite_notte("gruppi", NOTTE_GRUPPI),
+                gruppi = gruppi_notte(righe, scovo.soglia, zona_notte, limite_notte("gruppi", NOTTE_GRUPPI),
                                       cercati=gruppi_cercati(conn), st=st)
+                for g in gruppi:
+                    if g["zona"] in ZONA_REGIONI_LONTANE:
+                        st["gruppi_zona:" + g["zona"]] += 1
                 st["gruppi"] = len(gruppi)
                 zone = VB.zone()
                 # 25/11: ricerche in tutta Italia (cerca_italia) solo coi collector veri, o se chi chiama passa `italia`
@@ -999,7 +1086,7 @@ def notte(connetti=None, cerca_sub=None, cerca_as=None, rivaluta=None, riapri=No
                     if all(st[f"{nome}:bloccato"] for nome, _fn in fonti):
                         st["fermata_blocco"] = 1          # 403/429 su tutte le fonti: basta per stanotte
                         break
-                    prov = set(zone.get(g["zona"]) or zone["milano"])
+                    prov = province_notte(g["zona"], zone)     # 9/12: lontane e Roma, la loro zona
                     trovati, letta = [], False
                     for nome, fn in fonti:
                         if st[f"{nome}:bloccato"]:
@@ -1029,9 +1116,12 @@ def notte(connetti=None, cerca_sub=None, cerca_as=None, rivaluta=None, riapri=No
                 ids_italia: set = set()
                 try:
                     from . import stima_allargata as SA
-                    if fa_italia and righe and (SA.OMBRA or SA.MODO_REALE):
+                    # 9/12: la ricerca in tutta Italia resta sulle auto di prima (province delle zone del sito)
+                    in_piu = set(VB.PROPRIA) - set(VB.province_sito())
+                    righe_it = [r for r in righe if str(r.get("province") or "").strip().upper() not in in_piu]
+                    if fa_italia and righe_it and (SA.OMBRA or SA.MODO_REALE):
                         ids_italia = set((italia or cerca_italia)(
-                            conn, righe, fonti, st,
+                            conn, righe_it, fonti, st,
                             lambda: orologio() - t0 > minuti * 60 or scaduta() or st["pagine"] >= pagine_max))
                 except Exception as e:
                     st["italia_errore"] += 1

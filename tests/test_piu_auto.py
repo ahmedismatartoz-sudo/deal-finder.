@@ -1043,7 +1043,9 @@ def test_pg_riga_in_attesa_sostituita_nel_database():
                                           "prova", "mediana", 36, tolti_protetti, giudicata,
                                           # 18/11: categorie del sito per l'uscita col calcolo nuovo (valore_base)
                                           ["candidato", "opportunita"], ["candidato", "opportunita"],
-                                          ["laghi", "lombardia_est", "lombardia_sud", "piemonte_nord"])).fetchall()
+                                          ["laghi", "lombardia_est", "lombardia_sud", "piemonte_nord"],
+                                          # 9/12 (L2): entrata_nel_sito spenta qui (guardia di sempre)
+                                          False, ["candidato", "opportunita"], ["candidato", "opportunita"])).fetchall()
     scrivi(1, {"categoria": "dati_insufficienti", "giudice_mancante": True}, 8)
     scrivi(2, {"categoria": "opportunita"}, 8)
     assert scrivi(1, {"categoria": "opportunita", "ai_confronti": {"tolti": 0}}, 6)          # meno confronti: scritta

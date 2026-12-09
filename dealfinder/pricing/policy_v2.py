@@ -765,6 +765,94 @@ def seleziona(t: dict, mercato: list[dict], cfg: PolicyConfig, now=None) -> dict
 
 # ---------------------------------------------------------------- costi
 
+# 9/12 (E4, rapporto "sotto soglia"): lo STESSO danno non si toglie due volte dal margine. I ricambi (parts_agent, sui
+# danni letti da testo e foto) e i difetti letti dall'AI (ai/difetti.py, sullo stesso testo) possono descrivere lo
+# stesso danno ("paraurti graffiato e specchietto rotto": pezzi prezzati E "DIFETTO 400 paraurti e specchietto").
+# Se il motivo dei difetti parla SOLO di pezzi già prezzati nei ricambi, si toglie il maggiore dei due (non la somma).
+# Prudenza ("mai togliere un danno vero"): basta una parola del motivo che non sia un pezzo prezzato o una parola di
+# contorno (lato, "rotto", "da sostituire"...) e si sommano come prima. Interruttore VB_UN_DANNO_UN_COSTO=0.
+_MOTIVO_PEZZI = {
+    "paraurti": {"paraurti_anteriore", "paraurti_posteriore"},
+    **{w: {"specchietto"} for w in ("specchietto", "specchietti", "specchio", "specchi", "retrovisore", "retrovisori")},
+    **{w: {"faro_anteriore"} for w in ("faro", "fari", "proiettore", "proiettori")},
+    **{w: {"fanale_posteriore"} for w in ("fanale", "fanali", "fanalino", "fanalini")},
+    "fendinebbia": {"fendinebbia"}, "parabrezza": {"parabrezza"}, "lunotto": {"lunotto"},
+    **{w: {"vetro_laterale"} for w in ("vetro", "vetri", "finestrino", "finestrini")},
+    **{w: {"cerchio"} for w in ("cerchio", "cerchi", "cerchione", "cerchioni")},
+    **{w: {"minigonna"} for w in ("minigonna", "minigonne", "sottoporta")},
+    **{w: {"modanatura"} for w in ("modanatura", "modanature")},
+    "cofano": {"cofano"},
+    **{w: {"portellone"} for w in ("portellone", "bagagliaio", "baule")},
+    **{w: {"parafango_anteriore"} for w in ("parafango", "parafanghi")},
+    **{w: {"portiera_anteriore", "portiera_posteriore"} for w in ("portiera", "portiere", "sportello", "sportelli")},
+    **{w: {"griglia_radiatore"} for w in ("griglia", "calandra", "mascherina")},
+    "frizione": {"frizione"}, "volano": {"frizione"}, "bimassa": {"frizione"},
+    **{w: {"distribuzione"} for w in ("distribuzione", "cinghia")},
+    **{w: {"turbina"} for w in ("turbina", "turbo", "turbocompressore")},
+    **{w: {"fap_egr"} for w in ("fap", "dpf", "egr", "antiparticolato")},
+    **{w: {"iniettori"} for w in ("iniettore", "iniettori")},
+    "batteria": {"batteria"},
+    **{w: {"freni"} for w in ("freni", "dischi", "pastiglie")},
+    **{w: {"ammortizzatori"} for w in ("ammortizzatore", "ammortizzatori")},
+    **{w: {"clima"} for w in ("clima", "climatizzatore", "compressore")},
+    "alternatore": {"alternatore"}, "motorino": {"motorino_avviamento"}, "radiatore": {"radiatore"},
+    "pompa": {"pompa_alta_pressione", "distribuzione"}, "airbag": {"airbag"},
+}
+# parole di contorno: articoli, lato, stato del pezzo (aggettivi), lavoro da fare. NON i nomi di danni generici
+# (graffi, ammaccature, crepe, bolli, carrozzeria, spia, cambio, motore...): con quelli i due costi restano sommati
+_MOTIVO_CONTORNO = frozenset((
+    "e ed il lo la i gli le l un uno una di del della dello dei degli delle da dal dalla a al alla ai con su sul "
+    "sulla sui in nel nella nei per o anche entrambi entrambe tutti due "
+    "anteriore anteriori posteriore posteriori ant post destro destra destri destre sinistro sinistra sinistri "
+    "sinistre dx sx lato lati guida passeggero lega alta pressione acqua "
+    "rotto rotta rotti rotte graffiato graffiata graffiati graffiate ammaccato ammaccata ammaccati ammaccate "
+    "danneggiato danneggiata danneggiati danneggiate crepato crepata crepati incrinato incrinata scheggiato "
+    "scheggiata rigato rigata rigati segnato segnata piegato piegata staccato staccata rovinato rovinata rovinati "
+    "usurato usurata usurati usurate consumato consumata consumati consumate rumoroso rumorosa scarico scarica "
+    "esaurito esaurita sostituire sostituzione sostituito riparare riparazione sistemare fare rifare cambiare "
+    "nuovo nuova nuovi").split())
+
+
+def un_danno_un_costo_attivo() -> bool:
+    """9/12 (E4): interruttore di emergenza VB_UN_DANNO_UN_COSTO (acceso di default; "0" = somma come prima)."""
+    import os
+    return os.environ.get("VB_UN_DANNO_UN_COSTO", "1") != "0"
+
+
+def pezzi_prezzati(damage_items) -> set:
+    """Pezzi che hanno un prezzo nei ricambi (parts_agent.estimate_parts): carrozzeria "da sostituire" e guasti."""
+    from ..ai.damage import FAULTS, PARTS
+    if isinstance(damage_items, str):
+        try:
+            import json
+            damage_items = json.loads(damage_items)
+        except Exception:
+            return set()
+    out = set()
+    for it in damage_items or []:
+        if not isinstance(it, dict):
+            continue
+        p = it.get("part")
+        if p in FAULTS or (p in PARTS and it.get("action") == "sostituire"):
+            out.add(p)
+    return out
+
+
+def stesso_danno(motivo, prezzati: set) -> bool:
+    """True se il motivo dei difetti AI parla SOLO di pezzi già prezzati nei ricambi (_MOTIVO_PEZZI). In dubbio False:
+    almeno un pezzo riconosciuto e prezzato, e nessuna parola che non sia un pezzo prezzato o di contorno."""
+    parole = re.findall(r"[a-zàèéìòù]+", str(motivo or "").lower())
+    trovati = 0
+    for w in parole:
+        if w in _MOTIVO_CONTORNO:
+            continue
+        pezzi = _MOTIVO_PEZZI.get(w)
+        if not pezzi or not (pezzi & set(prezzati or ())):
+            return False                    # danno non coperto dai ricambi (o parola sconosciuta): si somma
+        trovati += 1
+    return trovati > 0
+
+
 def costi(t: dict, R: int, cfg: PolicyConfig) -> dict:
     """Costi VERI per voce: ricambi (stima dei pezzi), difetti letti dall'AI (ai_difetti, non gravi), e le voci fisse
     del commerciante che insieme non superano mai cfg.costi_fissi_max (200 €). Nessuna riserva, IVA o garanzia
@@ -793,6 +881,17 @@ def costi(t: dict, R: int, cfg: PolicyConfig) -> dict:
     if cd:
         voci["difetti"] = {"euro": cd, "origine": "ai_difetti",
                            "nota": f"riparazione dei difetti scritti nell'annuncio (lettura AI): {t.get('difetti_motivo') or ''}"[:160]}
+        gia = voci["ricambi"]["euro"] + mo
+        if gia > 0 and un_danno_un_costo_attivo() and stesso_danno(t.get("difetti_motivo"),
+                                                                   pezzi_prezzati(t.get("damage_items"))):
+            # 9/12 (E4): stesso danno nei ricambi e nei difetti AI: si toglie il maggiore dei due, non la somma. La voce
+            # resta (anche a 0 €) così il sito sa che il difetto è già tolto (costo_difetti_incluso)
+            voci["difetti"] = {"euro": max(0, cd - gia), "origine": "ai_difetti", "stesso_danno_dei_ricambi": True,
+                               "costo_letto": cd,
+                               "nota": (f"stesso danno dei ricambi ({t.get('difetti_motivo') or ''}): tolto una volta "
+                                        f"sola, il maggiore tra ricambi {gia} € e difetti {cd} €")[:160]}
+            ipotesi.append(f"difetti letti dall'AI ({cd} €) e ricambi ({gia} €) descrivono lo stesso danno: tolto il "
+                           "maggiore dei due, non la somma")
     fissi = cfg.passaggio + cfg.pulizia + cfg.trasporto + cfg.diagnosi_revisione + cfg.vendita + (
         cfg.costo_fisso_alto if int(t["price_eur"]) > cfg.costo_alto_da else cfg.costo_fisso)
     fissi = max(0, min(int(fissi), int(cfg.costi_fissi_max)))        # cliente 3/11 23:23: mai oltre 200 € in tutto
@@ -800,7 +899,8 @@ def costi(t: dict, R: int, cfg: PolicyConfig) -> dict:
                                   "nota": f"costi fissi del commerciante (al massimo {cfg.costi_fissi_max} € in tutto)"}
     ripristino = voci["ricambi"]["euro"] + voci.get("manodopera", {}).get("euro", 0) + voci.get("difetti", {}).get("euro", 0)
     alto = danno == "alto_rischio" or bool(t.get("rischio_strutturale"))
-    voci = {k: v for k, v in voci.items() if v["euro"] or k == "ricambi"}     # voci a zero non si mostrano
+    # voci a zero non si mostrano (9/12: tranne i difetti già coperti dai ricambi, per costo_difetti_incluso)
+    voci = {k: v for k, v in voci.items() if v["euro"] or k == "ricambi" or v.get("stesso_danno_dei_ricambi")}
     totale = sum(v["euro"] for v in voci.values())
     return {"voci": voci, "ripristino": ripristino, "totale_costi": totale, "fissi": fissi,
             "mancanti": mancanti, "ipotesi": ipotesi, "blocco": blocco, "danneggiata": danneggiata, "alto_rischio": alto}
