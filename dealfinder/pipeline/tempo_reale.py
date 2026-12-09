@@ -125,23 +125,53 @@ def _client_as_limitato():
 # rilegge (prima si segnava prima di salvarlo e, se il giro falliva, restava perso fino alla lettura completa).
 _VISTI: dict = {"autoscout24": set(), "subito": set()}
 _VISTI_MAX = 60000
+# 9/12 (B1, analisi 2_subito_lombardia): accanto all'id la memoria ricorda anche il PREZZO LETTO (quello della
+# ricerca, non quello del database già corretto per IVA o testo). Prima bastava "id già visto" e un ribasso o un
+# annuncio ricomparso restava saltato dal giro veloce per ore (fino alla rilettura delle 24 ore o alla lettura completa).
+_VISTI_PREZZO: dict = {"autoscout24": {}, "subito": {}}
 
 
 def _visti(fonte: str) -> set:
     s = _VISTI.setdefault(fonte, set())
     if len(s) > _VISTI_MAX:
         s.clear()
+        _VISTI_PREZZO.setdefault(fonte, {}).clear()
     return s
+
+
+def _visti_prezzo_attivo() -> bool:
+    """9/12 (B1): interruttore della memoria id + prezzo nel giro veloce (TR_VISTI_PREZZO=0 torna a "solo id")."""
+    return os.environ.get("TR_VISTI_PREZZO", "1") != "0"
+
+
+def _ricorda_prezzo(fonte: str, sid: str, prezzo) -> None:
+    d = _VISTI_PREZZO.setdefault(fonte, {})
+    if len(d) > _VISTI_MAX:
+        d.clear()
+    d[str(sid)] = int(prezzo) if prezzo else None
+
+
+def _visto_stesso_prezzo(fonte: str, sid: str, prezzo) -> bool:
+    """9/12 (B1): l'annuncio è nella memoria del processo E (se la memoria del prezzo è accesa) con lo stesso prezzo
+    letto l'ultima volta. Senza un prezzo ricordato (o letto) vale "visto", come prima."""
+    sid = str(sid)
+    if sid not in _visti(fonte):
+        return False
+    if not _visti_prezzo_attivo():
+        return True
+    ricordato = _VISTI_PREZZO.get(fonte, {}).get(sid)
+    return ricordato is None or not prezzo or int(prezzo) == ricordato
 
 
 def _segna_visti(letti: list) -> int:
     """Dopo _salva: segna come visti gli annunci trattati davvero (salvati o scartati per sempre), non quelli finiti
-    in errore di salvataggio (si rileggono al giro dopo)."""
+    in errore di salvataggio (si rileggono al giro dopo). 9/12 (B1): con il prezzo letto."""
     n = 0
     for l in letti:
         ev = getattr(l, "_tr_ev", None)
         if ev and ev != "errore" and getattr(l, "source", None) in _VISTI:
             _visti(l.source).add(str(l.source_id))
+            _ricorda_prezzo(l.source, l.source_id, getattr(l, "price_eur", None))
             n += 1
     return n
 
@@ -757,7 +787,8 @@ def giro_verifica(conn, ids: list[int]) -> Counter:
 # che l'annuncio è vivo (pagina con i dati dell'annuncio); senza prova (errore, pagina non riconosciuta) niente.
 # Le auto vendute escono con la stessa prova della verifica (404, rimando, "scaduto/rimosso").
 
-FRESCHEZZA_ORE = int(os.environ.get("FRESCHEZZA_ORE", "48"))     # la stessa di scovo.LIST_SQL: NON si cambia qui
+# 9/12 (P6/P8): default di riserva 120 come scovo.LIST_SQL e il valore in uso sul sito (prima 48 nel cron senza variabile)
+FRESCHEZZA_ORE = int(os.environ.get("FRESCHEZZA_ORE", "120"))    # la stessa di scovo.LIST_SQL: NON si cambia qui
 _rinfresco_tentati: dict[int, float] = {}       # id -> ultimo tentativo senza esito (errore): si riprova più tardi
 _rinfresco_tot: Counter = Counter()             # totali da avvio (riga FRESCHEZZA dei log)
 _freschezza_contata = {"t": 0.0, "ultimo": None}
@@ -1212,6 +1243,7 @@ def subito_completo(conn, minuti: float | None = None, col=None, basta=None) -> 
         if pacco:
             try:
                 _salva(conn, pacco, st)
+                coda_dopo_lettura(conn, pacco, "subito_completo", st)   # 9/12 (B2): privati da valutare in coda
                 conn.commit()
             except Exception as e:
                 conn.rollback()
@@ -1642,9 +1674,22 @@ def _subito_nuovi_leggero(conn, col=None, pagine: int | None = None, secondi: fl
                 if not ids:
                     break
                 # 16/11 revisione: "noto" solo se ATTIVO (un annuncio riapparso torna entro un giro)
-                prezzi = {str(x["source_id"]): x.get("price_eur") for x in conn.execute(
-                    "SELECT source_id, price_eur, status FROM listings WHERE source='subito' AND source_id = ANY(%s)",
-                    (ids,)).fetchall() if (x.get("status") or "attivo") == "attivo"}
+                # 9/12 (B1): anche quanti secondi fa è sparito chi non è attivo: con la memoria id + prezzo accesa un
+                # annuncio sparito da più di TR_RIAPPARSO_MIN minuti (30) e di nuovo nei risultati NON è noto nemmeno
+                # se è nella memoria del processo (prima "sid in visti" lo saltava per ore). Sotto i 30 minuti resta
+                # noto: la ricerca di Subito può essere in ritardo sulla rimozione (niente altalena sparito/riapparso).
+                righe_db = conn.execute(
+                    "SELECT source_id, price_eur, status, EXTRACT(EPOCH FROM now() - disappeared_at) AS sparito_s "
+                    "FROM listings WHERE source='subito' AND source_id = ANY(%s)", (ids,)).fetchall()
+                prezzi = {str(x["source_id"]): x.get("price_eur") for x in righe_db
+                          if (x.get("status") or "attivo") == "attivo"}
+                riapparsi = set()
+                if _visti_prezzo_attivo():
+                    soglia_s = _intenv("TR_RIAPPARSO_MIN", 30) * 60
+                    for x in righe_db:
+                        if (x.get("status") or "attivo") != "attivo" and \
+                                (x.get("sparito_s") is None or float(x["sparito_s"]) >= soglia_s):
+                            riapparsi.add(str(x["source_id"]))
                 note = 0
                 for a in ads:
                     l = parse_item(a) if isinstance(a, dict) else None
@@ -1652,11 +1697,13 @@ def _subito_nuovi_leggero(conn, col=None, pagine: int | None = None, secondi: fl
                         note += 1                      # illeggibile: non si salverebbe comunque
                         continue
                     sid = str(l.source_id)
-                    if (sid in prezzi and (prezzi[sid] in (None, l.price_eur) or not l.price_eur)) or sid in visti:
+                    if (sid in prezzi and (prezzi[sid] in (None, l.price_eur) or not l.price_eur)) or \
+                            (sid not in riapparsi and _visto_stesso_prezzo("subito", sid, l.price_eur)):
                         note += 1
                         continue
                     if l.province and l.province.upper() not in voluti:
                         visti.add(sid)                 # fuori dalle province: mai nel database, si ricorda qui
+                        _ricorda_prezzo("subito", sid, l.price_eur)
                         note += 1
                         continue
                     out.append(l)
@@ -2103,7 +2150,9 @@ def _salva(conn, listings: list, stats: Counter, coda: bool = False) -> list[int
     """Salva gli annunci letti; ritorna gli id da valutare (privati nuovi o con prezzo cambiato, nelle regole).
     16/11: ogni annuncio riceve l'esito in l._tr_ev ('nuovo'|'prezzo'|'riapparso'|'invariato'|'scartato'|'errore');
     gli invariati si scrivono a blocchi (TR_INVARIATI_VELOCE); con coda=True gli id da valutare entrano nella coda
-    persistente (tabella tr_coda) NELLA STESSA transazione dell'annuncio: un riavvio non li perde."""
+    persistente (tabella tr_coda) NELLA STESSA transazione dell'annuncio: un riavvio non li perde.
+    9/12 (B2): ogni annuncio salvato riceve anche l._tr_lid (id nel database) e l._tr_valutare (True se da valutare):
+    le letture senza coda li passano a coda_dopo_lettura (prima la lista "da valutare" si buttava)."""
     from ..core.normalize import normalize_fields
     from ..db import upsert_listing_con_scheda as upsert_listing      # 12/11: anche la scheda tecnica (dati_auto)
     from ..zone import MILANO, PROVINCE_200KM, RAVENNA, ROMA, ROMA_SITO, TORINO
@@ -2120,6 +2169,7 @@ def _salva(conn, listings: list, stats: Counter, coda: bool = False) -> list[int
     tel_si: list = []
     for l in listings:
         l._tr_ev = "scartato"
+        l._tr_valutare = False                     # 9/12 (B2): lo mette a True solo un annuncio da valutare
         tel = (l.raw or {}).get("_telefono") if l.source == "autoscout24" else None
         tel_sub = telefono_subito(l.raw) if l.source == "subito" else False
         if l.source == "subito" and _diag_sub["n"] < 12 and isinstance(l.raw, dict):
@@ -2221,11 +2271,94 @@ def _salva(conn, listings: list, stats: Counter, coda: bool = False) -> list[int
             and (l.year or 0) >= anno_min and not (l.mileage_km and l.mileage_km > km_max) and (l.price_eur or 0) >= 300
         if valutare and coda:
             _coda_metti(conn, lid, l, ev, stats)
+        l._tr_lid, l._tr_valutare = lid, valutare        # 9/12 (B2): per coda_dopo_lettura
         conn.commit()
         if valutare:
             da_valutare.append(lid)
     _scrivi_invariati(conn, invariati, tel_si, stats)
     return da_valutare
+
+
+def coda_dopo_lettura(conn, listings: list, giro: str, stats: Counter | None = None) -> int:
+    """9/12 (B2): dopo _salva di una lettura SENZA coda (lettura completa, lettura della zona, 200 km, Subito completo,
+    giro della zona) i PRIVATI da valutare (nuovi, ribassi, ricomparsi: l._tr_valutare) vanno nella coda del tempo
+    reale con il tetto per ora di coda_letture. Prima la lista "da valutare" di _salva si buttava e l'auto aspettava il
+    giro della zona (3 ore, fino a 15.000 euro) o le utilitarie (un giorno)."""
+    voci = [(l._tr_lid, l._tr_ev) for l in listings
+            if getattr(l, "_tr_valutare", False) and getattr(l, "_tr_lid", None) is not None
+            and getattr(l, "seller_type", None) == "privato"]
+    if not voci:
+        return 0
+    try:
+        return coda_letture(conn, voci, giro, stats)
+    except Exception as e:                       # mai fermare la lettura per la coda
+        log.warning("TR coda dopo lettura %s: %s", giro, str(e)[:150])
+        return 0
+
+
+CODA_LETTURE_ORA = 300      # 9/12 (B2): al massimo 300 annunci all'ora messi in coda dalle letture lunghe
+
+
+def _coda_letture_attiva() -> bool:
+    """9/12 (B2): interruttore (TR_CODA_LETTURE=0 torna a prima: le letture lunghe non mettono in coda)."""
+    return os.environ.get("TR_CODA_LETTURE", "1") != "0"
+
+
+def coda_letture(conn, voci: list, giro: str, stats: Counter | None = None) -> int:
+    """9/12 (B2, analisi 2_subito_lombardia L1 e 5_perse_prima P3): i PRIVATI nuovi, con ribasso o ricomparsi trovati
+    da una lettura senza coda (lettura completa, lettura della zona, 200 km, Subito completo, giro della zona, cron)
+    entrano nella coda del tempo reale con preso_at NULL: li prende il primo giro del worker (~2 minuti) invece di
+    aspettare il giro della zona (3 ore, fino a 15.000 euro) o le utilitarie (un giorno).
+    - voci: [(listing_id, evento)]; evento in coda 'lettura:<evento>' (si contano per il tetto).
+    - Tetto per ora TR_CODA_LETTURE_ORA (300), contato su tr_coda (vale per tutti i processi: worker e cron). Prima i
+      ribassi e i ricomparsi, poi i nuovi. Chi resta fuori lo prende il giro della zona come prima.
+    - Solo privati, attivi, in stadio 'nuovo' e nelle regole di _salva (anno, km, prezzo >= 300) e mai le auto con
+      danni (decisione del cliente: le incidentate restano fuori). Un annuncio già in attesa in coda resta com'è.
+    Stessa valutazione e stesse regole del tempo reale: cambia solo QUANDO si valuta. Ritorna quanti messi in coda."""
+    st = stats if stats is not None else Counter()
+    if not voci or not _coda_letture_attiva() or not coda_attiva(conn):
+        return 0
+    km_max, anno_min = int(os.environ.get("KM_MASSIMO", "180000")), int(os.environ.get("ANNO_MINIMO", "2007"))
+    tetto = _intenv("TR_CODA_LETTURE_ORA", CODA_LETTURE_ORA)
+    messi = 0
+    try:
+        r = conn.execute("SELECT count(*) AS n FROM tr_coda WHERE evento LIKE 'lettura:%' "
+                         "AND letto_at > now() - interval '1 hour'").fetchone()
+        posto = max(0, tetto - int((r or {}).get("n") or 0))
+        unici: dict = {}
+        for lid, ev in voci:
+            unici.setdefault(int(lid), ev)
+        ordine = sorted(unici.items(), key=lambda x: 0 if x[1] in ("prezzo", "riapparso", "ribasso") else 1)
+        for lid, ev in ordine:
+            if messi >= posto:
+                st["coda_letture:oltre_tetto"] += 1
+                continue
+            cur = conn.execute(
+                "INSERT INTO tr_coda (listing_id, fonte, evento, annuncio_at, letto_at, preso_at, tentativi) "
+                "SELECT l.id, l.source, %s, now(), now(), NULL, 0 FROM listings l WHERE l.id=%s "
+                "AND l.seller_type='privato' AND COALESCE(l.status,'attivo')='attivo' AND l.stage='nuovo' "
+                "AND COALESCE(l.year,0) >= %s AND COALESCE(l.mileage_km,0) <= %s AND COALESCE(l.price_eur,0) >= 300 "
+                "AND COALESCE(l.damage_class,'sconosciuto') IN ('nessuno','sconosciuto') "
+                "ON CONFLICT (listing_id) DO UPDATE SET evento=EXCLUDED.evento, letto_at=now(), preso_at=NULL, "
+                "tentativi=0, valutato_at=NULL, esito=NULL, pubblicato_at=NULL, sito_at=NULL "
+                "WHERE tr_coda.valutato_at IS NOT NULL",
+                (f"lettura:{ev}", lid, anno_min, km_max))
+            n = max(0, int(getattr(cur, "rowcount", 0) or 0))
+            messi += n
+            st["coda_letture:messi" if n else "coda_letture:non_messi"] += 1
+        conn.commit()
+    except Exception as e:
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+        st["coda_letture:errore"] += 1
+        log.warning("TR coda letture (%s): %s", giro, str(e)[:150])
+        return messi
+    if messi or st.get("coda_letture:oltre_tetto"):
+        log.info("TR coda letture %s: %d in coda, %d oltre il tetto di %d/ora", giro, messi,
+                 st.get("coda_letture:oltre_tetto", 0), tetto)
+    return messi
 
 
 def valuta_e_pubblica(conn, ids: list[int], stats: Counter, fonte: str = "tempo-reale",

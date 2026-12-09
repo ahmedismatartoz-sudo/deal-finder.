@@ -549,18 +549,71 @@ def senza_invariate(conn, ids: list, var: str = "UTIL_INVARIATE_ORE") -> tuple[l
     return [i for i in ids if i not in via], len(via)
 
 
-def utilitarie(conn, pubblica: bool = False) -> dict:
-    """Un solo calcolo completo alla volta nello stesso processo (memoria: 512 MB su Render)."""
+# 9/12 (P5/B4, analisi 5_perse_prima): le utilitarie (tutti i privati sani della zona da 500 a 50.000 €) giravano in
+# UN blocco al giorno dentro il turno "ricalcolo": se il turno non entrava nel tempo libero del giro (2 h 45 min meno
+# zona e Torino) la rete generale saltava del tutto. Ora anche A FETTE: la fetta k prende i privati con id % n = k,
+# una fetta per giro del cron (ogni 3 ore, turno "utilitarie_fetta"), la fetta fatta da più tempo per prima: in 24 ore
+# (8 fette) si coprono tutti. Stesse auto, stessa valutazione, stessa promozione: cambia solo QUANDO.
+# UTIL_FETTE=0 (o 1) spegne: tutto in un blocco come prima.
+UTIL_FETTE = 8
+UTIL_FETTE_FRESCHE_ORE = 26     # tutte le fette fatte entro 26 ore: il ricalcolo del giorno non rifà il blocco intero
+
+
+def fette_utilitarie() -> int:
+    """9/12 (P5): numero di fette (UTIL_FETTE, default 8); 0 = spento."""
+    try:
+        n = int(os.environ.get("UTIL_FETTE") or UTIL_FETTE)
+    except ValueError:
+        n = UTIL_FETTE
+    return n if n > 1 else 0
+
+
+def nome_fetta(k: int, n: int) -> str:
+    return f"utilitarie:fetta{int(k)}di{int(n)}"
+
+
+def prossima_fetta(ore_fn, n: int | None = None) -> int | None:
+    """9/12 (P5): la fetta fatta da più tempo (mai fatta = prima di tutte). ore_fn(nome) = ore dall'ultima volta o
+    None (turni.ore_dall_ultimo). None se le fette sono spente."""
+    n = fette_utilitarie() if n is None else n
+    if not n:
+        return None
+    eta = []
+    for k in range(n):
+        h = ore_fn(nome_fetta(k, n))
+        eta.append((float("inf") if h is None else float(h), -k))
+    return -max(eta)[1]
+
+
+def fette_tutte_fresche(ore_fn, n: int | None = None) -> bool:
+    """9/12 (P5): tutte le fette fatte nelle ultime UTIL_FETTE_FRESCHE_ORE ore: il blocco intero del giorno non serve."""
+    n = fette_utilitarie() if n is None else n
+    if not n:
+        return False
+    try:
+        lim = float(os.environ.get("UTIL_FETTE_FRESCHE_ORE") or UTIL_FETTE_FRESCHE_ORE)
+    except ValueError:
+        lim = UTIL_FETTE_FRESCHE_ORE
+    for k in range(n):
+        h = ore_fn(nome_fetta(k, n))
+        if h is None or float(h) > lim:
+            return False
+    return True
+
+
+def utilitarie(conn, pubblica: bool = False, fetta: int | None = None, fette: int | None = None) -> dict:
+    """Un solo calcolo completo alla volta nello stesso processo (memoria: 512 MB su Render).
+    9/12 (P5): con `fetta` solo i privati con id % fette = fetta (fette: default fette_utilitarie())."""
     if not _UTIL_LOCK.acquire(blocking=False):
         log.warning("UTILITARIE già in corso: salto")
         return {}
     try:
-        return _utilitarie(conn, pubblica)
+        return _utilitarie(conn, pubblica, fetta=fetta, fette=fette)
     finally:
         _UTIL_LOCK.release()
 
 
-def _utilitarie(conn, pubblica: bool = False) -> dict:
+def _utilitarie(conn, pubblica: bool = False, fetta: int | None = None, fette: int | None = None) -> dict:
     """Tutti i privati sani della zona da 500 a 50.000 €, valutati con valutazione.valuta_e_scrivi (fonte
     'cron-utilitarie': si scrivono TUTTE le valutazioni, anche escluse e non convenienti, così non resta una riga
     vecchia "candidato"). Con pubblica=True quelle sopra il margine minimo del cliente vanno sul sito
@@ -579,6 +632,10 @@ def _utilitarie(conn, pubblica: bool = False) -> dict:
     log.warning("DAL_TESTO %s", json.dumps(completa_db(conn)))          # anno, km, alimentazione mancanti: dal testo
     ids = [r["id"] for r in conn.execute(UTIL_SQL, {"lo": 500, "hi": 50000, "anno": a.anno_min, "km": a.km_max,
                                                     "prov": zona_val}).fetchall()]
+    n_fette = (fette or fette_utilitarie()) if fetta is not None else 0
+    if n_fette:                                  # 9/12 (P5): solo la fetta k (id % n = k)
+        ids = [i for i in ids if int(i) % n_fette == int(fetta) % n_fette]
+    ids_fetta = list(ids)
     lette = len(ids)
     ids, saltate = senza_invariate(conn, ids)
     es = valuta_e_scrivi(conn, ids, "cron-utilitarie")
@@ -586,10 +643,16 @@ def _utilitarie(conn, pubblica: bool = False) -> dict:
     per_fascia = Counter(next(f"<{lim}" for lim in (5000, 10000, 15000, 20000, 30000, 10**9) if int(v["acquisto"]) < lim)
                          for _, v in pass_)
     out = {"lette": lette, "saltate_invariate": saltate, "valutate": len(es.valutazioni), "stats": dict(es.stats),
+           **({"fetta": f"{int(fetta) % n_fette}/{n_fette}"} if n_fette else {}),
            "pubblicabili_per_fascia": dict(per_fascia), "secondi": round(time.time() - t0)}
     log.warning("UTILITARIE_SIM %s", json.dumps(out, ensure_ascii=False))
     if pubblica:
-        conn.execute("DELETE FROM top_auto")
+        if n_fette:
+            # 9/12 (P5): una fetta rinnova in top_auto solo le SUE auto (le altre fette restano come le ha lasciate il
+            # loro giro); il blocco intero, come prima, svuota tutto
+            conn.execute("DELETE FROM top_auto WHERE listing_id = ANY(%s)", (ids_fetta,))
+        else:
+            conn.execute("DELETE FROM top_auto")
         ordine = sorted(pass_, key=lambda x: -x[1]["margine"] / scovo.soglia(int(x[1]["acquisto"])))
         for pos, (lid, v) in enumerate(ordine):
             conn.execute("INSERT INTO top_auto (listing_id, posizione, margine) VALUES (%s,%s,%s) ON CONFLICT DO NOTHING",

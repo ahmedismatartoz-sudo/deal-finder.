@@ -138,9 +138,10 @@ def test_sql_ordine_e_data_come_elenco_del_sito():
 
 def test_freschezza_come_scovo(monkeypatch):
     monkeypatch.delenv("FRESCHEZZA_ORE", raising=False)
-    assert CM.freschezza_ore() == 48 and "FRESCHEZZA_ORE" in open(scovo.__file__, encoding="utf-8").read()
+    # 9/12 (P6/P8): default di riserva 120 come il sito
+    assert CM.freschezza_ore() == 120 and "FRESCHEZZA_ORE" in open(scovo.__file__, encoding="utf-8").read()
     monkeypatch.setenv("FRESCHEZZA_ORE", "x")
-    assert CM.freschezza_ore() == 48
+    assert CM.freschezza_ore() == 120
 
 
 # ------------------------------------------------------------------ gruppi: ordine e rotazione

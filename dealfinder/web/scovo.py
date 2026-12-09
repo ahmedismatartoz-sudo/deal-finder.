@@ -460,8 +460,10 @@ FROM listings l
 JOIN LATERAL (SELECT * FROM valuations WHERE listing_id=l.id ORDER BY created_at DESC LIMIT 1) v ON true
 WHERE l.stage='approfondito' AND l.status='attivo'
   AND """ + motivo_stadio_sql("l.stage_reason") + """ IN ('opportunita','affidabile','da_verificare','incidentata')
-  AND GREATEST(l.last_checked_at, l.last_seen_at) > now() - interval '""" + str(int(os.environ.get("FRESCHEZZA_ORE", "48"))) + """ hours'
+  AND GREATEST(l.last_checked_at, l.last_seen_at) > now() - interval '""" + str(int(os.environ.get("FRESCHEZZA_ORE", "120"))) + """ hours'
 """
+# 9/12 (P6/P8): default di riserva 120 ore come il valore in uso sul sito (FRESCHEZZA_ORE=120 su Render): il cron, che
+# non ha la variabile, usava 48 e contava un elenco diverso da quello del sito. FRESCHEZZA_ORE=48 torna a prima.
 
 # Sezione "Sotto 1.000 €": tutte le auto di privati dal 2010 sotto i 1.000 €, senza soglia di guadagno
 # (mercato dalla valutazione se c'è, altrimenti dalla stima del modello dei prezzi).

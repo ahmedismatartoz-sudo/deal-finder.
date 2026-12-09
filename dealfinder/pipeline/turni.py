@@ -43,6 +43,7 @@ STIME_MIN = {
     "supercar_raccolta": 95,
     "supercar_valuta": 70,
     "ricalcolo": 45,
+    "utilitarie_fetta": 20,     # 9/12 (P5): una fetta delle utilitarie (1/8 del blocco intero)
     "torino_completo": 70,
     "zona_completo": 285,
     "prima": 45,

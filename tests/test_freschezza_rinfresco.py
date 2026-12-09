@@ -30,10 +30,30 @@ def test_zona_del_rinfresco_e_quella_del_sito():
     assert {"MI", "BG", "TO", "RA", "RE", "VR", "GE"} <= z and "PD" not in z and "RM" not in z
 
 
+def _fresc48(fn):
+    """9/12 (P6/P8): il default di riserva di FRESCHEZZA_ORE è 120 (come sul sito); questi scenari sono scritti con la
+    finestra di 48 ore: la si mette per il test e poi si rimette com'era."""
+    import functools
+
+    @functools.wraps(fn)
+    def avvolto(*a, **k):
+        prima = tr.FRESCHEZZA_ORE
+        tr.FRESCHEZZA_ORE = 48
+        try:
+            return fn(*a, **k)
+        finally:
+            tr.FRESCHEZZA_ORE = prima
+    return avvolto
+
+
 def test_la_regola_delle_48_ore_non_cambia():
+    # 9/12 (P6/P8): il default di riserva è 120 ore, il valore in uso sul sito (FRESCHEZZA_ORE=120 su Render); la
+    # variabile resta quella di scovo.LIST_SQL e del rinfresco
+    import os as _os
     from dealfinder.web import scovo
-    assert tr.FRESCHEZZA_ORE == 48
-    assert "GREATEST(l.last_checked_at, l.last_seen_at) > now() - interval '48 hours'" in scovo.LIST_SQL
+    if "FRESCHEZZA_ORE" not in _os.environ:
+        assert tr.FRESCHEZZA_ORE == 120
+        assert "GREATEST(l.last_checked_at, l.last_seen_at) > now() - interval '120 hours'" in scovo.LIST_SQL
     # la base del rinfresco è quella dell'elenco, senza la freschezza: frammenti comuni (non la stringa esatta, che
     # con notte-09 diventa btrim(split_part(...)) IN (... 'affidabile' ...))
     import re as _re
@@ -131,6 +151,7 @@ def _giro(righe, esiti, sul_sito=()):
     return st, segnati, lenient
 
 
+@_fresc48
 def test_giro_rinfresca_tiene_fresche_riporta_e_toglie_solo_con_prova():
     righe = [_riga(1, 40), _riga(2, 60, source="autoscout24"), _riga(3, 45), _riga(4, 50), _riga(5, 47, cat="non_conveniente")]
     esiti = {1: ("attivo", None), 2: ("attivo", None), 3: ("scomparso", "404"), 4: ("errore", None)}
@@ -266,6 +287,7 @@ def test_telefoni_candidate_autoscout_letta_vale_prova_di_vita():
 
 
 # ------------------------------------------------------------------ query vere su un Postgres temporaneo (se c'è)
+@_fresc48
 def test_query_vere_rinfresco_e_conteggi():
     from tests import pg_vero
     c = pg_vero.nuovo_db("freschezza_rinfresco")
