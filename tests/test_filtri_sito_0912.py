@@ -314,8 +314,8 @@ def test_fuori_freschezza_sql_stesse_condizioni_di_list_sql():
     sql = scovo.FUORI_FRESCHEZZA_SQL
     assert "l.stage='approfondito' AND l.status='attivo'" in sql
     assert "IN ('opportunita','affidabile','da_verificare','incidentata')" in sql
-    assert "<= now() - interval '48 hours'" in sql                   # FRESCHEZZA_ORE non cambia
-    assert "> now() - interval '48 hours'" in scovo.LIST_SQL
+    assert "<= now() - interval '120 hours'" in sql                  # stesso default dell'elenco
+    assert "> now() - interval '120 hours'" in scovo.LIST_SQL
 
 
 def test_fuori_freschezza_sql_vera():
@@ -332,9 +332,9 @@ def test_fuori_freschezza_sql_vera():
                 "CREATE TABLE top_auto (listing_id BIGINT PRIMARY KEY)",
                 "CREATE TABLE valuations (id BIGSERIAL PRIMARY KEY, listing_id BIGINT)"):
         c.execute(sql)
-    # ore dall'ultimo controllo: 10 (fresca: è nell'elenco), 60 (fuori per freschezza), 200 (oltre 7 giorni)
-    for i, ore, extra in ((1, 10, ""), (2, 60, ""), (3, 200, ""), (4, 60, "scomparso"), (5, 60, "senza_val"),
-                          (6, 60, "scartata")):
+    # ore dall'ultimo controllo: 10 (fresca: è nell'elenco), 130 (fuori per freschezza, default 120), 200 (oltre 7 giorni)
+    for i, ore, extra in ((1, 10, ""), (2, 130, ""), (3, 200, ""), (4, 130, "scomparso"), (5, 130, "senza_val"),
+                          (6, 130, "scartata")):
         c.execute("INSERT INTO listings VALUES (%s, 5000, true, 'privato', 'mi', 'approfondito', %s, %s, NULL, "
                   "now() - make_interval(hours => %s))",
                   (i, "scomparso" if extra == "scomparso" else "attivo",

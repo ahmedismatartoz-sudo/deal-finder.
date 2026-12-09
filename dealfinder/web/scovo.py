@@ -479,7 +479,7 @@ LEFT JOIN LATERAL (SELECT vp.categoria, vp.margine FROM valutazioni_policy vp WH
 WHERE l.stage='approfondito' AND l.status='attivo'
   AND """ + motivo_stadio_sql("l.stage_reason") + """ IN ('opportunita','affidabile','da_verificare','incidentata')
   AND EXISTS (SELECT 1 FROM valuations v WHERE v.listing_id=l.id)
-  AND GREATEST(l.last_checked_at, l.last_seen_at) <= now() - interval '""" + str(int(os.environ.get("FRESCHEZZA_ORE", "48"))) + """ hours'
+  AND GREATEST(l.last_checked_at, l.last_seen_at) <= now() - interval '""" + str(int(os.environ.get("FRESCHEZZA_ORE", "120"))) + """ hours'
   AND GREATEST(l.last_checked_at, l.last_seen_at) > now() - %(giorni)s * interval '1 day'
 """
 
