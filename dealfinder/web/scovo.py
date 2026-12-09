@@ -463,6 +463,50 @@ WHERE l.stage='approfondito' AND l.status='attivo'
   AND GREATEST(l.last_checked_at, l.last_seen_at) > now() - interval '""" + str(int(os.environ.get("FRESCHEZZA_ORE", "48"))) + """ hours'
 """
 
+# 9/12 (imbuto T1/A1, contatore "passo_0" del SITO_FUNNEL): le auto che LIST_SQL lascia fuori SOLO per la freschezza
+# (stesse condizioni, ma non ricontrollate da più di FRESCHEZZA_ORE ore e da meno di %(giorni)s giorni). Prima
+# sparivano in silenzio; ora si contano e le buone (categoria del sito o top, col numero non escluso) passano in testa
+# al rinfresco (tempo_reale.giro_rinfresca, prioritari): tornano sul sito SOLO se l'annuncio risulta vivo e poi passano
+# tutte le regole come sempre. Colonne leggere, niente pv intero.
+FUORI_FRESCHEZZA_SQL = """
+SELECT l.id, l.telefono_ok, l.seller_type, upper(coalesce(l.province, '')) AS prov, l.price_eur,
+       c.categoria, c.margine, EXISTS (SELECT 1 FROM top_auto ta WHERE ta.listing_id=l.id) AS top
+FROM listings l
+LEFT JOIN LATERAL (SELECT vp.categoria, vp.margine FROM valutazioni_policy vp WHERE vp.listing_id=l.id
+                   ORDER BY vp.computed_at DESC LIMIT 1) c ON true
+WHERE l.stage='approfondito' AND l.status='attivo'
+  AND """ + motivo_stadio_sql("l.stage_reason") + """ IN ('opportunita','affidabile','da_verificare','incidentata')
+  AND EXISTS (SELECT 1 FROM valuations v WHERE v.listing_id=l.id)
+  AND GREATEST(l.last_checked_at, l.last_seen_at) <= now() - interval '""" + str(int(os.environ.get("FRESCHEZZA_ORE", "48"))) + """ hours'
+  AND GREATEST(l.last_checked_at, l.last_seen_at) > now() - %(giorni)s * interval '1 day'
+"""
+
+
+def prioritari_rinfresco(righe: list[dict], categorie, zona) -> tuple[list[int], dict]:
+    """9/12 (imbuto T1): dalle righe di FUORI_FRESCHEZZA_SQL, gli id da mettere in testa al rinfresco e i conteggi del
+    passo_0. Prioritarie = buone (categoria del sito o top), della zona del sito, col numero non escluso
+    (telefono_ok non False); prima i privati col numero e margine sopra la soglia, poi per margine. Solo ordine e
+    conteggi: nessuna regola del sito cambia."""
+    cat = set(categorie or ())
+    conti = {"fuori_freschezza": len(righe), "fuori_freschezza_buone": 0, "fuori_freschezza_prioritarie": 0,
+             "fuori_freschezza_privati_sopra_soglia": 0}
+    scelte = []
+    for r in righe:
+        buona = (r.get("categoria") in cat) or bool(r.get("top"))
+        if not buona:
+            continue
+        conti["fuori_freschezza_buone"] += 1
+        if r.get("telefono_ok") is False or (zona and r.get("prov") not in zona):
+            continue
+        p, m = int(r.get("price_eur") or 0), float(r.get("margine") or 0)
+        sopra = bool(p and m >= soglia(p))
+        privato_ok = r.get("seller_type") == "privato" and r.get("telefono_ok") is True and sopra
+        conti["fuori_freschezza_prioritarie"] += 1
+        conti["fuori_freschezza_privati_sopra_soglia"] += 1 if privato_ok else 0
+        scelte.append(((0 if privato_ok else 1 if sopra else 2, -m), int(r["id"])))
+    scelte.sort(key=lambda x: x[0])
+    return [i for _k, i in scelte], conti
+
 # Sezione "Sotto 1.000 €": tutte le auto di privati dal 2010 sotto i 1.000 €, senza soglia di guadagno
 # (mercato dalla valutazione se c'è, altrimenti dalla stima del modello dei prezzi).
 ECO_MAX = int(os.environ.get("ECONOMICHE_MAX", "1000"))
@@ -670,9 +714,35 @@ def visible(r: dict, max_opens: int) -> bool:
     return bool(r["opened_by_me"]) or (r["opens"] or 0) < max_opens
 
 
+def _scheda_da_pv_on() -> bool:
+    return os.environ.get("VB_SCHEDA_DA_PV", "1") != "0"
+
+
+def motivo_senza_scheda(r: dict) -> str | None:
+    """9/12 (imbuto T1/A3, contatore "passo_0" del SITO_FUNNEL): perché item(r) non fa la scheda. None = la fa.
+    'senza_mercato' (vecchia riga valuations senza mediana E nessuna valutazione nuova pv.M), 'senza_prezzo',
+    'danni_senza_stima' (auto con danni senza stima dei pezzi: zona grigia G3, resta fuori come prima)."""
+    mercato = r.get("private_median") or r.get("resale_median_private") or r.get("resale_median")
+    if not mercato and _scheda_da_pv_on():
+        mercato = (_pv(r) or {}).get("M")
+    if not r.get("price_eur"):
+        return "senza_prezzo"
+    if not mercato:
+        return "senza_mercato"
+    damaged = (r.get("damage_class") or "sconosciuto") not in ("nessuno", "sconosciuto")
+    if r.get("parts_cost_high") is None and damaged:
+        return "danni_senza_stima"
+    return None
+
+
 def item(r: dict) -> dict | None:
     mercato = r.get("private_median") or r.get("resale_median_private") or r.get("resale_median")
     price = r.get("price_eur")
+    if not mercato and price and _scheda_da_pv_on():
+        # 9/12 (imbuto T1/A3): la vecchia riga valuations senza mediana non scarta più un'auto con la valutazione nuova
+        # (pv.M): la scheda usa già pv.M come mercato (sotto) e le regole del sito leggono solo pv. Senza pv.M = come
+        # prima (nessuna scheda). Interruttore: VB_SCHEDA_DA_PV=0 = come prima.
+        mercato = (_pv(r) or {}).get("M")
     if not mercato or not price:
         return None
     damaged = (r.get("damage_class") or "sconosciuto") not in ("nessuno", "sconosciuto")

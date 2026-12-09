@@ -405,6 +405,7 @@ async function loadCars(force){
     const d = await api("/api/affari");
     S.cars = d.items || []; S.sclTot = d.supercar_lombardia != null ? d.supercar_lombardia : null; S.vetrinaTitolo = d.vetrina_titolo || null; S.loadedAt = Date.now(); S.ordT = S.loadedAt; S.policy = d.policy || null;
     if (d.soglie) S.soglie = d.soglie;
+    S.oltreOn = d.oltre_raggio !== false;   // 9/12 (durata A): interruttore VB_MOSTRA_OLTRE_RAGGIO del server
     if (d.costi_fissi) S.costs = Object.values(d.costi_fissi).reduce((a,b) => a + b, 0);
     const known = new Set(S.cars.map(c => c.marca)); S.brands = S.brands.filter(b => known.has(b));
   } catch (e) { S.loadErr = e.message; }
@@ -468,13 +469,24 @@ function carCard(c, i, hero){
       </div>
     </button>`;
 }
-function riassunto(list){
+/* 9/12 (durata A, cliente: la distanza di base resta 100 km): quante auto ci sono in tutto con gli stessi filtri ma
+   senza il raggio, per il conteggio doppio in testa ("N entro 100 km · M in totale") e il pulsante in fondo
+   "Mostra anche le altre N auto oltre 100 km". null = niente da mostrare (raggio spento, supercar, interruttore spento). */
+function oltreRaggio(list){
+  if (S.oltreOn === false || !S.raggio || S.route === "supercar") return null;
+  const tot = filtered({raggio: 0}).length;
+  return tot > list.length ? {tot, oltre: tot - list.length} : null;
+}
+function oltreBtn(o){
+  return o ? `<div class="oltre-box"><button class="btn btn-dark oltre-btn" data-act="raggio" data-v="0">Mostra anche le altre ${num(o.oltre)} auto oltre ${S.raggio} km</button></div>` : "";
+}
+function riassunto(list, o){
   // sottotitolo dell'elenco: numeri calcolati dalle auto caricate
   const g = list.map(c => c.gain).filter(x => x > -1e5 && isFinite(x));
   const media = g.length ? g.reduce((a, b) => a + b, 0) / g.length : null;
   const daCont = list.filter(c => !c.aperta).length;
   const rg = S.raggio && !["supercar"].includes(S.route) ? ` entro ${S.raggio} km` : "";
-  return [`${list.length} auto${rg}`, list.length ? `${daCont} da contattare` : "", media != null && list.length > 1 ? `<span class="only-wide">margine medio</span><span class="only-narrow">media</span> <b class="good">${eur(media)}</b>` : ""].filter(Boolean).join(" · ");
+  return [o ? `${list.length}${rg} · ${num(o.tot)} in totale` : `${list.length} auto${rg}`, list.length ? `${daCont} da contattare` : "", media != null && list.length > 1 ? `<span class="only-wide">margine medio</span><span class="only-narrow">media</span> <b class="good">${eur(media)}</b>` : ""].filter(Boolean).join(" · ");
 }
 function topOggi(list){
   // le 5 con il margine più alto tra quelle in elenco (stessi dati, nessun conto nuovo)
@@ -490,7 +502,7 @@ function viewList(){
       ? `<div class="empty"><strong style="font:700 19px var(--disp)">${esc(S.loadErr)}</strong><button class="btn" data-act="reload">Riprova</button></div>`
       : sk + sk + sk}</main>`;
   }
-  const list = filtered(), bid = bandId(), nf = nFiltri(), avail = brandCounts();
+  const list = filtered(), bid = bandId(), nf = nFiltri(), avail = brandCounts(), oltre = oltreRaggio(list);   // 9/12: oltre il raggio
   const brandChips = brandsAll().filter(b => avail[b] || S.brands.includes(b)).map(b => `<button class="chip" data-act="brand" data-v="${esc(b)}" aria-pressed="${S.brands.includes(b)}">${esc(b)}</button>`).join("");
   const priceChips = BANDS.map(b => `<button class="chip" data-act="band" data-v="${b.id}" aria-pressed="${bid === b.id}">${b.label}</button>`).join("");
   const vOn = vetrinaOn(S) && list.some(c => c.vetrina != null);
@@ -523,10 +535,10 @@ function viewList(){
     ${!scV ? rsBarra() : ""}`;
   const nome1 = S.user && S.user.name ? esc(String(S.user.name).trim().split(/\s+/)[0]) : "";
   const mini = `<div class="minibar" id="minibar"><span class="mb-t">${trV ? "Da trattare" : scV ? "Supercar" : incV ? "Incidentate" : ecoV ? "Sotto 3.000" : "Affari"}<small>${list.length} auto</small></span><button class="mb-b" data-act="filters" aria-label="Filtri${nf ? ", " + nf + " attivi" : ""}">${ICON.sliders}${nf ? `<span class="count-pill">${nf}</span>` : ""}</button></div>`;
-  return header(trV ? "Da trattare" : scV ? "Supercar Europa" : incV ? "Incidentate" : ecoV ? "Sotto 3.000" : nome1 ? "Ciao, " + nome1 : "Le auto di oggi", trV ? `${list.length} auto sotto 10.000 € e 100.000 km · con uno sconto piccolo diventano un affare` : scV ? `${list.length} supercar di privati in tutta Europa · prima i prezzi migliori sul mercato` : incV ? `${list.length} auto incidentate da riparare · ${S.policy ? "rivendita prudente" : "rivendita −" + S.sconto + "%"}` : ecoV ? `${list.length} auto con il numero, sotto i 3.000 €` : riassunto(list), right, trV || scV || incV || ecoV ? "Scovo" : oggi()) + `${mini}
+  return header(trV ? "Da trattare" : scV ? "Supercar Europa" : incV ? "Incidentate" : ecoV ? "Sotto 3.000" : nome1 ? "Ciao, " + nome1 : "Le auto di oggi", trV ? `${list.length} auto sotto 10.000 € e 100.000 km · con uno sconto piccolo diventano un affare` : scV ? `${list.length} supercar di privati in tutta Europa · prima i prezzi migliori sul mercato` : incV ? `${list.length} auto incidentate da riparare · ${S.policy ? "rivendita prudente" : "rivendita −" + S.sconto + "%"}` : ecoV ? `${list.length} auto con il numero, sotto i 3.000 €` : riassunto(list, oltre), right, trV || scV || incV || ecoV ? "Scovo" : oggi()) + `${mini}
     ${fbar}
   </header>
-  <main class="list" aria-live="polite">${S.route === "affari" ? sclBanner() : ""}${cmNovita()}${!scV && !incV && !ecoV && !trV ? venduteBanner() : ""}${trV ? `<div class="tip inc-tip"><span class="eur" aria-hidden="true">€</span><span><b>Auto della fascia più richiesta</b> (sotto 10.000 €, meno di 100.000 km, benzina, ibride, GPL e diesel recenti), annunci degli ultimi 10 giorni, con il margine appena sotto il minimo. Su ogni auto c'è lo sconto da chiedere, al massimo 500 € fino a 7.000 € e 700 € sopra: se il venditore accetta, il guadagno arriva al minimo.</span></div>` : ""}${scV ? `<div class="tip inc-tip"><span class="eur" aria-hidden="true">★</span><span><b>Supercar e auto di lusso di privati in 8 paesi europei.</b> Ferrari, Lamborghini, Porsche, Aston Martin, McLaren, Bentley, Rolls-Royce e altre, confrontate con le auto uguali in Europa. Solo auto con un margine calcolato di almeno 10.000 € e del 15% del prezzo, già tolti i costi di import, e controllate dall'AI (foto vere, davvero in vendita). Niente leasing né rate.</span></div>` : ""}${ecoV ? `<div class="tip inc-tip"><span class="eur" aria-hidden="true">!</span><span><b>Auto di privati sotto i 3.000 €, tutte con il numero.</b> Solo quelle con un guadagno calcolato di almeno ${eur(S.soglie && S.soglie[0] ? S.soglie[0][1] : 1500)}. Non le abbiamo ancora controllate una per una: mercato e guadagno sono stime, guarda foto e auto dal vivo.</span></div>` : ""}${incV ? `<div class="tip inc-tip"><span class="eur" aria-hidden="true">!</span><span><b>Per carrozzieri e commercianti di incidentate.</b> Danni anche pesanti: il guadagno è già calcolato con i pezzi da cambiare (solo pezzi, manodopera esclusa). Guarda sempre l'auto dal vivo.</span></div>` : ""}${S.bot ? botBanner(list.length) : ""}${guest() && !S.bot ? `<div class="tip" style="font:600 16px/1.3 var(--body)"><span class="eur" aria-hidden="true">i</span><span>Sito aperto: puoi contattare i venditori anche senza account. <a href="#/entra" style="color:inherit;font-weight:800">Entra</a> per salvare le tue auto.</span></div>` : ""}${S.offline ? `<div class="banner">Sei senza connessione: vedi le auto dell'ultimo aggiornamento.</div>` : ""}${S.loadErr ? `<div class="banner">${esc(S.loadErr)}</div>` : ""}${list.length ? cards : empty}</main>`;
+  <main class="list" aria-live="polite">${S.route === "affari" ? sclBanner() : ""}${cmNovita()}${!scV && !incV && !ecoV && !trV ? venduteBanner() : ""}${trV ? `<div class="tip inc-tip"><span class="eur" aria-hidden="true">€</span><span><b>Auto della fascia più richiesta</b> (sotto 10.000 €, meno di 100.000 km, benzina, ibride, GPL e diesel recenti), annunci degli ultimi 10 giorni, con il margine appena sotto il minimo. Su ogni auto c'è lo sconto da chiedere, al massimo 500 € fino a 7.000 € e 700 € sopra: se il venditore accetta, il guadagno arriva al minimo.</span></div>` : ""}${scV ? `<div class="tip inc-tip"><span class="eur" aria-hidden="true">★</span><span><b>Supercar e auto di lusso di privati in 8 paesi europei.</b> Ferrari, Lamborghini, Porsche, Aston Martin, McLaren, Bentley, Rolls-Royce e altre, confrontate con le auto uguali in Europa. Solo auto con un margine calcolato di almeno 10.000 € e del 15% del prezzo, già tolti i costi di import, e controllate dall'AI (foto vere, davvero in vendita). Niente leasing né rate.</span></div>` : ""}${ecoV ? `<div class="tip inc-tip"><span class="eur" aria-hidden="true">!</span><span><b>Auto di privati sotto i 3.000 €, tutte con il numero.</b> Solo quelle con un guadagno calcolato di almeno ${eur(S.soglie && S.soglie[0] ? S.soglie[0][1] : 1500)}. Non le abbiamo ancora controllate una per una: mercato e guadagno sono stime, guarda foto e auto dal vivo.</span></div>` : ""}${incV ? `<div class="tip inc-tip"><span class="eur" aria-hidden="true">!</span><span><b>Per carrozzieri e commercianti di incidentate.</b> Danni anche pesanti: il guadagno è già calcolato con i pezzi da cambiare (solo pezzi, manodopera esclusa). Guarda sempre l'auto dal vivo.</span></div>` : ""}${S.bot ? botBanner(list.length) : ""}${guest() && !S.bot ? `<div class="tip" style="font:600 16px/1.3 var(--body)"><span class="eur" aria-hidden="true">i</span><span>Sito aperto: puoi contattare i venditori anche senza account. <a href="#/entra" style="color:inherit;font-weight:800">Entra</a> per salvare le tue auto.</span></div>` : ""}${S.offline ? `<div class="banner">Sei senza connessione: vedi le auto dell'ultimo aggiornamento.</div>` : ""}${S.loadErr ? `<div class="banner">${esc(S.loadErr)}</div>` : ""}${list.length ? cards + oltreBtn(oltre) : empty}</main>`;
 }
 
 /* ---------- 31/10: "Già vendute" — affari passati da Skovo e spariti dagli annunci negli ultimi 7 giorni ---------- */

@@ -1513,6 +1513,36 @@ _SEGNI_COMMERCIANTE = re.compile(
     r"(?i)(\bs\.?\s?r\.?\s?l\.?s?\b|\bs\.?p\.?a\.?\b|concessionaria\s+(ufficiale|autorizzata)|la\s+nostra\s+concessionaria|"
     r"autosalone|siamo\s+(un\s+)?rivenditor|rivenditore\s+autorizzato|garanzia\s+(di\s+)?12\s+mesi|iva\s+esposta|"
     r"esposta\s+iva|iva\s+deducibile|finanziamenti\s+in\s+sede|nostro\s+(parco|salone))")
+# 9/12 (imbuto T4 / controlli P5): "concessionaria ufficiale/autorizzata" e "autosalone" NON sono segni da rivenditore
+# quando raccontano la STORIA dell'auto ("tagliandi in concessionaria ufficiale", "acquistata presso autosalone",
+# "sempre tagliandata in concessionaria autorizzata"): frasi tipiche dei privati (36 auto il 7/12). Restano segni le
+# frasi sul VENDITORE ("la nostra concessionaria", "presso il nostro autosalone", "siamo rivenditori", "IVA esposta",
+# "garanzia 12 mesi"...). Si guarda solo la stessa frase, poco prima della parola. Il venditore resta comunque quello
+# segnato dal portale (privato): nessun commerciante in più. Interruttore: VB_SEGNI_RIVENDITORE_STORIA=0 = come prima.
+_SEGNO_STORIA_RE = re.compile(r"(?i)^(concessionari[ao]\s+(ufficiale|autorizzata)|autosalone)")
+_STORIA_PRIMA_RE = re.compile(
+    r"(?i)\b(tagliand\w*|acquistat\w*|comprat\w*|pres[ao]|presso|manutenzion\w*|revisionat\w*|servic\w*|"
+    r"curat[ao]|seguit[ao]|controllat[ao]|immatricolat\w*|ritirat[ao]|nuov[ao]\s+da|garanzia\s+ufficiale)\b")
+_VENDITORE_PRIMA_RE = re.compile(r"(?i)\b(nostr\w*|ns\.?|siamo|vostr\w*|vieni|venite|visibile|visionabile|"
+                                 r"disponibile|trovarci|ci\s+trovi|da\s+noi|presso\s+di\s+noi)\b")
+
+
+def segni_commerciante(t: str | None) -> bool:
+    """9/12: True se il testo ha un segno da rivenditore (_SEGNI_COMMERCIANTE), senza contare la storia dell'auto."""
+    t = t or ""
+    if os.environ.get("VB_SEGNI_RIVENDITORE_STORIA", "1") == "0":
+        return bool(_SEGNI_COMMERCIANTE.search(t))
+    for m in _SEGNI_COMMERCIANTE.finditer(t):
+        if not _SEGNO_STORIA_RE.match(m.group(0)):
+            return True
+        prima = t[max(0, m.start() - 60):m.start()]
+        prima = re.split(r"[.!?;:\n]", prima)[-1]            # solo la stessa frase
+        if _STORIA_PRIMA_RE.search(prima) and not _VENDITORE_PRIMA_RE.search(prima):
+            continue                                         # storia dell'auto, non il venditore
+        return True
+    return False
+
+
 # il testo di RE_PROMO_COMMERCIANTE è scritto per Postgres (\m \M = inizio/fine parola)
 _PROMO_RE = re.compile(RE_PROMO_COMMERCIANTE.replace(r"\m", r"\b").replace(r"\M", r"\b"), re.I)
 _SOLO_FIN_RE = re.compile(scovo.FIN_SOLO_RE, re.I)
@@ -1548,7 +1578,7 @@ def _dal_testo(t: str, nomi, nomi_comm=None) -> dict:
     from . import sito_regole as SR
     return {"tel_testo": bool(scovo.RE_MOBILE.search(t) or scovo.RE_LANDLINE.search(t)),
             "tel_estero": SR.tel_estero(t), "testo_truffa": SR.testo_truffa(t),
-            "segni_commerciante": bool(_SEGNI_COMMERCIANTE.search(t)), "promo_testo": bool(_PROMO_RE.search(t)),
+            "segni_commerciante": segni_commerciante(t), "promo_testo": bool(_PROMO_RE.search(t)),
             "solo_fin": bool(_SOLO_FIN_RE.search(t)), "loconte_testo": bool(nomi and nomi.search(t)),
             "loconte_comm_testo": bool(nomi_comm and nomi_comm.search(t))}
 
@@ -1750,7 +1780,10 @@ def _leggi_elenco(conn, stats) -> tuple[list, dict, dict, int]:
             it = scovo.item(r)
             if not it:
                 stats["lista_senza_scheda"] += 1
+                stats["p0_senza_scheda_" + (scovo.motivo_senza_scheda(r) or "altro")] += 1   # 9/12 (imbuto T1)
                 continue
+            if not (r.get("private_median") or r.get("resale_median_private") or r.get("resale_median")):
+                stats["p0_scheda_da_pv"] += 1      # 9/12 (imbuto T1/A3): prima scartata per la vecchia riga valuations
             items.append(it)
             opens[it["id"]] = int(r["opens"] or 0)
             pv_at[it["id"]] = r.get("pv_at")
@@ -1775,6 +1808,45 @@ def _leggi_elenco(conn, stats) -> tuple[list, dict, dict, int]:
             "basso letto %s, rimaste fuori %s): le auto più vecchie restano fuori", motivo, stats["lista"], limite,
             rss or _rss_mb(), tetto_mb, ultimo, "?" if fuori is None else fuori)
     return items, opens, pv_at, con_pv
+
+
+# 9/12 (imbuto T1/A1): auto buone uscite dall'elenco SOLO per la freschezza (FRESCHEZZA_ORE), da rimettere in testa al
+# rinfresco (tempo_reale.giro_rinfresca, prioritari). Si rilegge al massimo ogni PASSO_0_MIN minuti (10).
+_passo_0: dict = {"t": 0.0, "ids": [], "conti": {}}
+
+
+def _passo_0_on() -> bool:
+    return os.environ.get("VB_PASSO_0", "1") != "0"
+
+
+def _conta_passo_0(stats) -> None:
+    """9/12 (imbuto T1): contatore "passo_0" del SITO_FUNNEL (auto fuori dall'elenco per freschezza scaduta; le schede
+    saltate per motivo le conta _leggi_elenco) e coda dei prioritari del rinfresco. Solo lettura e conteggi, mai un
+    errore. Interruttore: VB_PASSO_0=0 = come prima (niente conteggio, niente prioritari)."""
+    if not _passo_0_on():
+        return
+    if time.time() - _passo_0["t"] >= float(os.environ.get("PASSO_0_MIN", "10")) * 60:
+        try:
+            from ..pipeline import tempo_reale as _tr
+            giorni = float(os.environ.get("RINFRESCA_FINO_GIORNI", "7"))
+            with connect() as conn:
+                conn.execute("SET LOCAL statement_timeout = '20s'")
+                righe = [dict(r) for r in conn.execute(scovo.FUORI_FRESCHEZZA_SQL, {"giorni": giorni}).fetchall()]
+            ids, conti = scovo.prioritari_rinfresco(righe, _tr._categorie_sito(), _tr._zona())
+            _passo_0.update(t=time.time(), ids=ids[:int(os.environ.get("PASSO_0_PRIORITARI_MAX", "2000"))], conti=conti)
+        except Exception as e:
+            _passo_0["t"] = time.time()            # niente raffica di tentativi: si riprova al prossimo turno
+            logging.getLogger("scovo").warning("PASSO_0 non contato: %s", str(e)[:200])
+    for k, v in (_passo_0.get("conti") or {}).items():
+        stats["p0_" + k] = v
+    stats["p0_in_coda_rinfresco"] = len(_passo_0.get("ids") or [])
+
+
+def _prioritari_rinfresco() -> list:
+    """9/12 (imbuto T1): id da mettere in testa al rinfresco. Interruttore VB_RINFRESCO_PRIORITARI=0 = nessuno."""
+    if not _passo_0_on() or os.environ.get("VB_RINFRESCO_PRIORITARI", "1") == "0":
+        return []
+    return list(_passo_0.get("ids") or [])
 
 
 def _righe_rimaste(conn, ultimo) -> int | None:
@@ -1814,6 +1886,7 @@ def _carica_candidati() -> tuple[list[dict], dict, dict]:
         # 12/11 (memoria): le righe si trasformano una alla volta in schede compatte, senza tenere in memoria la
         # lista di ~8.000 righe grezze (con i JSON della valutazione) insieme alle schede
         items, opens, pv_at, con_pv = _leggi_elenco(conn, stats)
+    _conta_passo_0(stats)                         # 9/12 (imbuto T1): auto fuori prima dell'imbuto, con contatore
     scovo.POLICY_PRONTA["ok"] = con_pv >= max(1, stats["lista"] // 2)
     gia = {it["id"] for it in items}
     # sezione economiche (regola di sempre: auto di privati dal 2010 fino a ECONOMICHE_MAX, valutate dalla policy con
@@ -1922,6 +1995,31 @@ def _tetto_chat_subito(g) -> int:
         return 0      # 20/11 revisore 1: su errore corsia spenta, non tetto pieno
 
 
+def _tieni_elenco_completo(n_nuovo: int) -> bool:
+    """9/12 (durata C): l'elenco appena calcolato è stato TAGLIATO per memoria (_leggi_elenco, ELENCO_TAGLIATO
+    motivo=memoria: le righe con l'id più vecchio non lette, fino a ~120 auto in meno solo per quel calcolo). Se sul
+    sito c'è un elenco completo recente (calcolato non tagliato, o la copia del database, da meno di
+    ELENCO_TAGLIATO_TIENI_MIN minuti, 30) con più auto, resta quello (le auto sparite le tolgono comunque verifica e
+    rinfresco direttamente dall'elenco) e si riprova tra ELENCO_TAGLIATO_RIPROVA_S secondi (60). True = tenuto.
+    Nessuna regola cambia: si evita solo di mostrare un elenco a metà. Interruttore: VB_ELENCO_TAGLIATO_TIENI=0."""
+    if os.environ.get("VB_ELENCO_TAGLIATO_TIENI", "1") == "0":
+        return False
+    with _elenco_agg_lock:
+        prima = _elenco.get("items") or []
+        if not prima or _elenco.get("tagliato") or n_nuovo >= len(prima):
+            return False
+        completo_t = _elenco.get("completo_t") if _elenco.get("fonte") == "calcolato" else _elenco.get("copia_t")
+        eta = time.time() - float(completo_t or 0)
+        if not completo_t or eta > float(os.environ.get("ELENCO_TAGLIATO_TIENI_MIN", "30")) * 60:
+            return False
+        riprova = float(os.environ.get("ELENCO_TAGLIATO_RIPROVA_S", "60"))
+        _elenco["t"] = time.time() - ELENCO_SECONDI + riprova     # il prossimo calcolo parte tra ~riprova secondi
+    logging.getLogger("scovo").warning(
+        "ELENCO_TAGLIATO_TENUTO elenco tagliato per memoria (%d auto) NON sostituisce quello completo di %.0f minuti "
+        "fa (%d auto): si riprova tra %.0f s", n_nuovo, eta / 60, len(prima), riprova)
+    return True
+
+
 def _calcola_elenco() -> None:
     from . import sito_regole as SR
     t0 = time.time()
@@ -1987,6 +2085,8 @@ def _calcola_elenco() -> None:
         it.pop("diesel_extra", None)          # 13/11 sera: dato interno, non va al telefono
         it.pop("perizia_verifica", None)
         it.pop("_perizia_attesa", None)
+    if stats.get("lista_tagliata_memoria") and _tieni_elenco_completo(len(out)):
+        return                                    # 9/12 (durata C): l'elenco completo di prima resta sul sito
     from . import impostazioni as _imp, elenco_salvato as _es
     imp_v = _imp.versione()
     out = _imp.togli_scartate(out)                # 12/11: auto tolte dal pannello (anche se l'annuncio non è cambiato)
@@ -1995,6 +2095,10 @@ def _calcola_elenco() -> None:
     with _elenco_agg_lock:
         prima_ids = {it.get("id") for it in (_elenco.get("items") or [])}
         _elenco.update(t=time.time(), items=out, opens=opens, pronto=True, fonte="calcolato", imp_v=imp_v, copia_t=None)
+        # 9/12 (durata C): quando è stato calcolato l'ultimo elenco COMPLETO (non tagliato per memoria)
+        _elenco["tagliato"] = bool(stats.get("lista_tagliata_memoria"))
+        if not _elenco["tagliato"]:
+            _elenco["completo_t"] = _elenco["t"]
     _ritardo_sul_sito(prima_ids, out, t0, _elenco.get("motivo"))      # 16/11: misura annuncio → sito
     _es.salva_elenco(out, opens)                  # 12/11: copia per il prossimo avvio (sito mai vuoto)
     try:      # 31/10: storico delle auto mostrate, per la sezione "Già vendute" (prezzo vero dell'annuncio)
@@ -2323,6 +2427,9 @@ def affari(request: Request):
                     "costi_fissi": {"tagliando_pulizia": int(os.environ.get("COSTI_FISSI_MAX", "200"))},
                     "margine_minimo": scovo.SOGLIE_PV[0][1],
                     "soglie": [[l if l < 10**9 else None, m] for l, m in scovo.SOGLIE_PV],
+                    # 9/12 (durata A): pulsante "Mostra anche le altre N auto oltre 100 km" e conteggio doppio in
+                    # testa. Il raggio di base resta 100 km. Interruttore: VB_MOSTRA_OLTRE_RAGGIO=0 = pagina come prima
+                    "oltre_raggio": os.environ.get("VB_MOSTRA_OLTRE_RAGGIO", "1") != "0",
                     "aggiornato": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())})
 
 
@@ -3969,7 +4076,9 @@ def _tempo_reale():
                 for i in [i for i, t in _sul_sito_recenti.items() if adesso - t > 7 * 86400]:
                     _sul_sito_recenti.pop(i, None)
                 try:
-                    rf = tr.con_lucchetto("rinfresca", tr.giro_rinfresca, list(_sul_sito_recenti))
+                    # 9/12 (imbuto T1): in testa anche le buone uscite dall'elenco solo per la freschezza (passo_0)
+                    rf = tr.con_lucchetto("rinfresca", tr.giro_rinfresca, list(_sul_sito_recenti),
+                                          _prioritari_rinfresco())
                 except Exception as e:
                     rf = None
                     lg.warning("TR RINFRESCO non riuscito: %s", str(e)[:300])
