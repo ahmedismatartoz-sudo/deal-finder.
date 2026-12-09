@@ -210,7 +210,7 @@ def test_turni_dovuti_ricalcolo_una_volta_al_giorno(monkeypatch):
     monkeypatch.setattr(turni, "ore_dall_ultimo", lambda job, connetti=None, prefisso=False: ore.get(job))
     monkeypatch.setattr(turni, "stima", lambda nome, default_min=None, connetti=None: 45.0)
     with env(COLLECT_PRIMA="ricalcolo@6", SUPERCAR_EU_CRON=None, CONFRONTI_EXTRA=None, ZONA_CRON=None,
-             RICALCOLO_SUBITO=None):
+             RICALCOLO_SUBITO=None, UTIL_FETTE="0"):                      # 9/12: senza le fette delle utilitarie (P5)
         assert collect.turni_dovuti(time.time()) == []                    # 7 ore fa (anche dal cron mercato): no
         with env(RICALCOLO_SUBITO="1"):                                   # tanti confronti nuovi: subito
             assert [t.nome for t in collect.turni_dovuti(time.time())] == ["prima:ricalcolo@6"]

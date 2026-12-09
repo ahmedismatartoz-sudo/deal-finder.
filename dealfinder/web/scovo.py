@@ -460,8 +460,10 @@ FROM listings l
 JOIN LATERAL (SELECT * FROM valuations WHERE listing_id=l.id ORDER BY created_at DESC LIMIT 1) v ON true
 WHERE l.stage='approfondito' AND l.status='attivo'
   AND """ + motivo_stadio_sql("l.stage_reason") + """ IN ('opportunita','affidabile','da_verificare','incidentata')
-  AND GREATEST(l.last_checked_at, l.last_seen_at) > now() - interval '""" + str(int(os.environ.get("FRESCHEZZA_ORE", "48"))) + """ hours'
+  AND GREATEST(l.last_checked_at, l.last_seen_at) > now() - interval '""" + str(int(os.environ.get("FRESCHEZZA_ORE", "120"))) + """ hours'
 """
+# 9/12 (P6/P8): default di riserva 120 ore come il valore in uso sul sito (FRESCHEZZA_ORE=120 su Render): il cron, che
+# non ha la variabile, usava 48 e contava un elenco diverso da quello del sito. FRESCHEZZA_ORE=48 torna a prima.
 
 # 9/12 (imbuto T1/A1, contatore "passo_0" del SITO_FUNNEL): le auto che LIST_SQL lascia fuori SOLO per la freschezza
 # (stesse condizioni, ma non ricontrollate da più di FRESCHEZZA_ORE ore e da meno di %(giorni)s giorni). Prima

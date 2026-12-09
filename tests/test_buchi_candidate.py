@@ -141,10 +141,10 @@ def test_candidate_sql_su_postgres_vero():
     c.execute("UPDATE listings SET description = 'testo nuovo' WHERE id = %s", (ids["c"],))
     c.execute("UPDATE listings SET last_seen_at = now() WHERE id = %s", (ids["a"],))         # rilettura: non conta
     assert c.execute("SELECT contenuto_at FROM listings WHERE id = %s", (ids["a"],)).fetchone()["contenuto_at"] is None
-    sql = B.CANDIDATI_SQL.format(invariate=SC.condizione_invariate(c))
+    sql = B.CANDIDATI_SQL.format(invariate=SC.condizione_invariate(c), soglia=B._soglia_sql())   # 9/12: + soglia (P4)
     par = {**SC.parametri_invariate(), "km_obblig": True, "prov": ["MI"], "soglia": 0.92, "lim": 100, "pmin": 1000,
            "pmax": 70000, "solo_privati": True, "gmax": 400000, "util": 1000000, "tutti_carb": True, "kmmax": 150000,
-           "solo_nuove": False}
+           "solo_nuove": False, **B.parametri_posti(["MI"], 100), **B.parametri_ordine()}
     presi = {r["id"] for r in c.execute(sql, par).fetchall()}
     assert presi == {ids["b"], ids["c"], ids["d"], ids["e"], ids["h"]}, presi
     par["inv_ore"] = 0                                         # spento: torna anche "a"

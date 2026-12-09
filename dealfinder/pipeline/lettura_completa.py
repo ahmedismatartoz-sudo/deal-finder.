@@ -517,6 +517,7 @@ def giro(conn, minuti: float | None = None, forza: bool = False, fonti=FONTI, le
         c: Counter = Counter()
         try:
             tr._salva(conn, listings, c)
+            tr.coda_dopo_lettura(conn, listings, "lettura_completa", c)   # 9/12 (B2): privati da valutare in coda
             conn.commit()
         except Exception as e:
             conn.rollback()
@@ -675,6 +676,7 @@ def lavoro_zona(spec: str = "", dormi=time.sleep) -> dict:
             c: Counter = Counter()
             try:
                 tr._salva(conn, listings, c)
+                tr.coda_dopo_lettura(conn, listings, "lettura_zona", c)   # 9/12 (B2): privati da valutare in coda
                 conn.commit()
             except Exception as e:
                 conn.rollback()
@@ -790,6 +792,7 @@ def lavoro_200km(spec: str = "", dormi=time.sleep) -> dict:
             c: Counter = Counter()
             try:
                 tr._salva(conn, listings, c)
+                tr.coda_dopo_lettura(conn, listings, "lettura_200km", c)   # 9/12 (B2): privati da valutare in coda
                 conn.commit()
             except Exception as e:
                 conn.rollback()
@@ -933,6 +936,7 @@ def lavoro_subito_200km(spec: str = "", dormi=time.sleep, col=None) -> dict:
             c: Counter = Counter()
             try:
                 tr._salva(conn, listings, c)
+                tr.coda_dopo_lettura(conn, listings, "subito_200km", c)   # 9/12 (B2): privati da valutare in coda
                 conn.commit()
             except Exception as e:
                 conn.rollback()

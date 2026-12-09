@@ -73,11 +73,12 @@ LIMIT 3000"""
 
 
 def freschezza_ore() -> int:
-    """Le ore di scovo.LIST_SQL (FRESCHEZZA_ORE, 48): solo lette, la regola resta lì."""
+    """Le ore di scovo.LIST_SQL (FRESCHEZZA_ORE, 120): solo lette, la regola resta lì.
+    9/12 (P6/P8): default di riserva 120 come il valore in uso sul sito (prima 48 nel cron senza la variabile)."""
     try:
-        return int(os.environ.get("FRESCHEZZA_ORE", "48"))
+        return int(os.environ.get("FRESCHEZZA_ORE", "120"))
     except ValueError:
-        return 48
+        return 120
 
 
 def _parametri(a) -> dict:

@@ -844,6 +844,14 @@ def run(mode: str) -> Counter:
                         conn.commit()
                         from .tempo_reale import coda_rivaluta    # 9/12: subito nella coda (prima fino a ~24 ore)
                         coda_rivaluta(conn, lid, event)
+                    elif event == "nuovo" and listing.seller_type == "privato" and not solo_confronto \
+                            and mode not in ("incidentate", "modena_inc"):
+                        # 9/12 (B2/P3): anche i NUOVI privati del cron nella coda del tempo reale (prima aspettavano
+                        # il giro della zona o le utilitarie). Tetto per ora e controlli (stadio 'nuovo', anno, km,
+                        # niente danni) in coda_letture; TR_CODA_LETTURE=0 spegne. Mai le incidentate.
+                        conn.commit()
+                        from .tempo_reale import coda_letture
+                        coda_letture(conn, [(lid, "nuovo")], f"cron:{mode}", stats)
                     stats[f"{collector.source}:{event}"] += 1
                     if listing.source == "autoscout24" and event == "nuovo" and listing.seller_type == "privato" \
                             and doppione_altro_sito(conn, listing, lid):
@@ -1189,6 +1197,10 @@ def giro_zona(completo: bool | None = None) -> bool:
                 from ..zone import TORINO
                 pv = [p for p in os.environ["BENZ_PROVINCE"].split(",") if p.strip()]
                 os.environ["BENZ_PROVINCE"] = ",".join(pv + [p for p in TORINO if p not in pv])
+                # 9/12 (P4): le province aggiunte per Torino hanno posti SEPARATI tra le candidate (benzina_mi.
+                # parametri_posti, BENZ_POSTI_SECONDE, default 10% del tetto): prima prendevano i posti della Lombardia
+                # nello stesso LIMIT, pur avendo il loro giro (giro_torino, 1.500 posti). La lettura resta uguale.
+                os.environ["BENZ_PROVINCE_SECONDE"] = ",".join(p for p in TORINO if p not in pv)
                 extra = os.environ.get("BENZ_CAP_EXTRA", "")
                 if "10121:" not in extra:
                     os.environ["BENZ_CAP_EXTRA"] = ",".join(x for x in (extra, os.environ.get("ZC_TORINO_CAP", "10121:100")) if x)
@@ -1202,6 +1214,7 @@ def giro_zona(completo: bool | None = None) -> bool:
             finally:
                 os.environ.pop("BENZ_INCREMENTALE", None)
                 os.environ.pop("BENZ_INCR_NOME", None)
+                os.environ.pop("BENZ_PROVINCE_SECONDE", None)   # 9/12 (P4): solo per il giro della zona
             # 15/11: lettura finita senza blocchi (letture con errori: il giro di Torino rilegge da sé)
             _zona_letta = not esito.get("lettura_errori") and bool(esito.get("letti_subito") or esito.get("letti_autoscout"))
             if _completo:
@@ -1271,7 +1284,15 @@ def esegui_voce(voce: str, _t0_loop: float) -> dict | None:
         with connect() as conn:
             pol = ricalcolo.esegui(conn)
         with connect() as conn:
-            ricalcolo.utilitarie(conn, pubblica=os.environ.get("UTIL_PUBBLICA", "1") == "1")
+            # 9/12 (P5/B4): con le utilitarie a fette (turno utilitarie_fetta, UTIL_FETTE) tutte fatte nelle ultime
+            # ore il blocco intero non si rifà (il turno del ricalcolo diventa corto e ci sta nel giro). Se una fetta
+            # manca o è vecchia, il blocco intero come prima.
+            from . import turni as _tu
+            if ricalcolo.fette_tutte_fresche(_tu.ore_dall_ultimo):
+                log.warning("UTILITARIE blocco intero saltato: tutte le %d fette fatte nelle ultime ore",
+                            ricalcolo.fette_utilitarie())
+            else:
+                ricalcolo.utilitarie(conn, pubblica=os.environ.get("UTIL_PUBBLICA", "1") == "1")
         try:
             from . import tempo_reale as tr
             tr.con_lucchetto("telefoni", tr.controlla_telefoni)
@@ -1460,6 +1481,11 @@ def turni_dovuti(_t0_loop: float, fatti: set | None = None) -> list:
             metti(nome, rit, (lambda v=voce: _voce_e_registra(v, _t0_loop)), priorita=1)
         else:
             metti(nome, turni.ritardo(voce, ore_voce(voce)), (lambda v=voce: _voce_e_registra(v, _t0_loop)))
+    _rit_f = ritardo_utilitarie_fetta()
+    if _rit_f is not None:
+        # 9/12 (P5/B4): una fetta delle utilitarie a ogni giro (corta: ~1/8 del blocco), così la rete generale gira
+        # davvero anche quando il ricalcolo del giorno non entra nel tempo libero del giro
+        metti("utilitarie_fetta", _rit_f, utilitarie_fetta, priorita=1)
     if os.environ.get("ZONA_CRON") == "1" and os.environ.get("TORINO_GIRO", "1") == "1" and turni.giro_leggero():
         # Torino completo (50-72 min) a turno nei giri, una volta al giorno (prima ogni TORINO_COMPLETO_ORE ore)
         ore_tc = float(os.environ.get("TORINO_COMPLETO_TURNO_ORE") or 24)
@@ -1471,6 +1497,40 @@ def turni_dovuti(_t0_loop: float, fatti: set | None = None) -> list:
             return {"fatto": True}
         metti("torino_completo", rit, _torino_completo)
     return out
+
+
+def ritardo_utilitarie_fetta() -> float | None:
+    """9/12 (P5/B4): ritardo del turno 'utilitarie_fetta' (None = non dovuto o spento). Solo se il ricalcolo è tra le
+    voci del cron (le utilitarie girano lì) e UTIL_FETTE > 1. Cadenza 24/n ore × 0,8 (il giro dopo, 3 ore più tardi,
+    la trova sempre dovuta)."""
+    from ..pricing.ricalcolo import fette_utilitarie
+    from . import turni
+    n = fette_utilitarie()
+    if not n or not any(v.startswith("ricalcolo") for v in voci_prima()):
+        return None
+    return turni.ritardo("turno:utilitarie_fetta", 24.0 / n * 0.8)
+
+
+def utilitarie_fetta() -> dict:
+    """9/12 (P5/B4): la fetta delle utilitarie fatta da più tempo (ricalcolo.prossima_fetta), con la sua riga in
+    job_runs ('utilitarie:fettaKdiN') che dice quando è stata fatta. Stessa funzione e stessa pubblicazione del
+    blocco intero."""
+    from ..db import connect as _cn, log_job as _lj
+    from ..pricing import ricalcolo as RC
+    from . import turni
+    n = RC.fette_utilitarie()
+    k = RC.prossima_fetta(turni.ore_dall_ultimo, n)
+    if k is None:
+        return {"spento": True}
+    with _cn() as c:
+        fin = _lj(c, RC.nome_fetta(k, n))
+        out: dict = {}
+        try:
+            with _cn() as conn:
+                out = RC.utilitarie(conn, pubblica=os.environ.get("UTIL_PUBBLICA", "1") == "1", fetta=k, fette=n) or {}
+        finally:
+            fin(bool(out), {kk: v for kk, v in out.items() if isinstance(v, (int, float, str))})
+    return {"fetta": k, "fette": n, **{kk: v for kk, v in out.items() if isinstance(v, (int, float, str))}}
 
 
 AFFAMATO_ORE = 24          # un lavoro in ritardo di oltre un giorno parte anche se la stima supera di poco il tempo
@@ -1822,6 +1882,7 @@ def giro_torino(torino_ora: bool = False, novara_ora: bool = False, solo_subito:
         if torino_ora or completo or _due("torino_cron", int(os.environ.get("TORINO_ORE", "6"))):
             from ..zone import TORINO
             vecchie = {k: os.environ.get(k) for k in list(os.environ) if k.startswith("BENZ_")}
+            os.environ.pop("BENZ_PROVINCE_SECONDE", None)   # 9/12 (P4): i posti separati valgono solo per la zona
             prov = TORINO + [p for p in os.environ.get("TORINO_PROVINCE_EXTRA", "AL,NO").split(",") if p.strip()]
             cap, raggio = "10121", os.environ.get("TORINO_RAGGIO_KM", "100")
             if novara_ora:

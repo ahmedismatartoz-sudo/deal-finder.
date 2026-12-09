@@ -40,8 +40,23 @@ WITH g AS (                     -- prezzo mediano per marca, modello, alimentazi
   FROM listings
   WHERE price_eur BETWEEN 800 AND %(gmax)s AND year >= 2005 AND make IS NOT NULL AND model IS NOT NULL
   GROUP BY make, model, fuel, year
-)
-SELECT t.id, t.source, t.url, t.price_eur, t.telefono_ok, t.make, t.model, g.n, g.med
+), c AS (
+SELECT t.id, t.source, t.url, t.price_eur, t.telefono_ok, t.make, t.model, g.n, g.med, upper(t.province) AS provincia,
+       (upper(t.province) = ANY(%(seconde)s::text[])) AS seconda,
+       -- 9/12 (P4): posti SEPARATI per le province "seconde" (Torino e dintorni, che hanno il loro giro): prima le
+       -- auto di Torino prendevano i posti della Lombardia nello stesso LIMIT
+       ROW_NUMBER() OVER (PARTITION BY (upper(t.province) = ANY(%(seconde)s::text[])) ORDER BY
+         (t.price_eur > %(util)s) ASC,   -- 22/10: utilitarie per prime (BENZ_UTIL_PRIMA)
+         -- 9/12 (P4, BENZ_ORDINE_MARGINE): le "esche" sotto il 55%% della mediana in fondo (non escluse), poi le auto
+         -- viste nelle ultime 24 ore, poi il margine possibile piu' alto (mediana x 0,94 - prezzo - soglia del sito).
+         -- Prima: prezzo/mediana dal piu' basso, cioe' le "troppo belle" (truffe, esche, danni) per prime e le auto
+         -- vere tra l'80 e il 92%% della mediana per ultime (le prime tagliate)
+         CASE WHEN %(ordine_nuovo)s THEN (t.price_eur < g.med * %(esca)s)::int ELSE 0 END ASC,
+         CASE WHEN %(ordine_nuovo)s THEN (GREATEST(t.last_seen_at, t.last_checked_at) > now() - interval '24 hours')::int
+              ELSE 0 END DESC,
+         CASE WHEN %(ordine_nuovo)s THEN -(g.med * 0.94 - t.price_eur - ({soglia}))
+              ELSE t.price_eur / g.med END ASC,
+         t.id DESC) AS rn
 FROM listings t
 JOIN g ON g.make=t.make AND g.model=t.model AND g.fuel IS NOT DISTINCT FROM t.fuel AND g.year=t.year
 WHERE t.status='attivo' AND upper(t.province) = ANY(%(prov)s)
@@ -54,11 +69,83 @@ WHERE t.status='attivo' AND upper(t.province) = ANY(%(prov)s)
   AND COALESCE(t.stage_reason, '') NOT IN ('doppione', 'truffa', 'prezzo_finto', 'dati_incoerenti')  -- 17/11
   AND COALESCE(t.stage_reason, '') NOT LIKE 'analisi_manuale%%'
   AND g.n >= 5 AND t.price_eur < g.med * %(soglia)s
+  -- 9/12 (P4, BENZ_FRESCHE): solo auto viste o controllate nella finestra dell'elenco del sito (FRESCHEZZA_ORE):
+  -- un annuncio non visto da giorni non puo' entrare nell'elenco e prendeva il posto di uno vivo
+  AND (NOT %(fresche)s OR GREATEST(t.last_seen_at, t.last_checked_at) > now() - make_interval(hours => %(fresc_ore)s))
   AND (NOT %(solo_nuove)s OR NOT EXISTS (SELECT 1 FROM valutazioni_policy vp WHERE vp.listing_id = t.id
                                           AND vp.computed_at > now() - interval '3 days'))   -- 2/11: solo mai valutate di recente
   AND NOT {invariate}   -- 12/11: valutate da poco e invariate: il posto va alla prossima (scelta_candidate)
-ORDER BY (t.price_eur > %(util)s) ASC, t.price_eur / g.med ASC   -- 22/10: utilitarie per prime (BENZ_UTIL_PRIMA)
+)
+SELECT * FROM c WHERE rn <= CASE WHEN seconda THEN %(lim_seconde)s ELSE %(lim_prime)s END
+ORDER BY seconda ASC, rn ASC
 LIMIT %(lim)s"""
+
+
+def _soglia_sql(col: str = "t.price_eur") -> str:
+    """9/12 (P4): la soglia del sito (scovo.soglia, tabella SOGLIE_PV) come CASE SQL, solo per l'ORDINE delle candidate
+    (margine possibile). Le regole non cambiano: la soglia vera la applica la valutazione come sempre."""
+    from ..web import scovo
+    if getattr(scovo, "POLICY_SITO", "pv2") == "pv2":
+        fasce, op = scovo.SOGLIE_PV, "<"
+    else:
+        fasce, op = scovo.SOGLIE, "<="
+    pezzi = [f"WHEN {col} {op} {int(lim)} THEN {int(m)}" for lim, m in fasce if lim < 10**9]
+    ultimo = int(fasce[-1][1]) if fasce else 1500
+    return ("CASE " + " ".join(pezzi) + f" ELSE {ultimo} END") if pezzi else str(ultimo)
+
+
+def posti_separati_attivi() -> bool:
+    """9/12 (P4): interruttore dei posti separati per le province "seconde" (BENZ_POSTI_SEPARATI=0 = un solo LIMIT)."""
+    return os.environ.get("BENZ_POSTI_SEPARATI", "1") != "0"
+
+
+def ordine_margine_attivo() -> bool:
+    """9/12 (P4): interruttore dell'ordine per margine possibile (BENZ_ORDINE_MARGINE=0 = prezzo/mediana come prima)."""
+    return os.environ.get("BENZ_ORDINE_MARGINE", "1") != "0"
+
+
+def fresche_attive() -> bool:
+    """9/12 (P4): interruttore del filtro di freschezza delle candidate (BENZ_FRESCHE=0 = come prima)."""
+    return os.environ.get("BENZ_FRESCHE", "1") != "0"
+
+
+def freschezza_ore() -> int:
+    """Le ore della finestra dell'elenco del sito (scovo.LIST_SQL, FRESCHEZZA_ORE): solo lette."""
+    try:
+        return max(1, int(os.environ.get("FRESCHEZZA_ORE", "120")))
+    except ValueError:
+        return 120
+
+
+def parametri_posti(province: list, tetto: int, sovra: float = 1.0) -> dict:
+    """9/12 (P4): parametri SQL dei posti. Province "seconde" = BENZ_PROVINCE_SECONDE (le mette il giro della zona:
+    Torino e dintorni, aggiunte con ZONA_TORINO) che sono tra le province del giro. Le seconde hanno al massimo
+    BENZ_POSTI_SECONDE posti (default il 10% del tetto), le altre (la Lombardia) il resto: prima un solo LIMIT
+    condiviso. Spento (o senza seconde): un solo gruppo con tutto il tetto, come prima."""
+    lim = int(tetto * sovra)
+    pv = {p.upper() for p in province}
+    seconde = [p.strip().upper() for p in os.environ.get("BENZ_PROVINCE_SECONDE", "").split(",")
+               if p.strip() and p.strip().upper() in pv] if posti_separati_attivi() else []
+    if not seconde:
+        return {"seconde": [], "lim_prime": lim, "lim_seconde": 0, "lim": lim, "tetto_prime": tetto, "tetto_seconde": 0}
+    try:
+        t_sec = int(os.environ.get("BENZ_POSTI_SECONDE") or round(tetto * 0.10))
+    except ValueError:
+        t_sec = round(tetto * 0.10)
+    t_sec = max(0, min(tetto, t_sec))
+    t_pri = tetto - t_sec
+    return {"seconde": seconde, "lim_prime": int(t_pri * sovra), "lim_seconde": int(t_sec * sovra), "lim": lim,
+            "tetto_prime": t_pri, "tetto_seconde": t_sec}
+
+
+def parametri_ordine() -> dict:
+    """9/12 (P4): parametri SQL di ordine e freschezza delle candidate."""
+    try:
+        esca = float(os.environ.get("BENZ_ESCA", "0.55"))
+    except ValueError:
+        esca = 0.55
+    return {"ordine_nuovo": ordine_margine_attivo(), "esca": esca, "fresche": fresche_attive(),
+            "fresc_ore": freschezza_ore()}
 
 
 # 15/11 (ramo piu-auto, punto 1): COMMERCIANTI della fascia richiesta (sito_regole.tipo_venditore -> "comm_fascia",
@@ -254,6 +341,7 @@ def giro() -> dict:
             if pacco and (forza or len(pacco) >= 150):
                 INC.conta_ribassi(conn, pacco, st)           # 12/11: ribassi trovati da questo giro (riga INCREMENTALE)
                 tr._salva(conn, pacco, st)
+                tr.coda_dopo_lettura(conn, pacco, "zona", st)   # 9/12 (B2): privati da valutare in coda
                 conn.commit()
                 pacco.clear()
 
@@ -469,17 +557,29 @@ def giro() -> dict:
         # 12/11 (buchi della raccolta §3.1): scarti sicuri e auto invariate fuori PRIMA del tetto (scelta_candidate)
         from . import scelta_candidate as SC
         tetto = int(os.environ.get("BENZ_MAX", "500"))
-        cand = conn.execute(CANDIDATI_SQL.format(invariate=SC.condizione_invariate(conn)), {
+        posti = parametri_posti(PROVINCE_100, tetto, SC.sovra())        # 9/12 (P4): posti separati per Torino
+        cand = conn.execute(CANDIDATI_SQL.format(invariate=SC.condizione_invariate(conn), soglia=_soglia_sql()), {
                                             **SC.parametri_invariate(), "km_obblig": SC.km_obbligatori(),
+                                            **{k: v for k, v in posti.items() if not k.startswith("tetto_")},
+                                            **parametri_ordine(),
                                             "prov": PROVINCE_100, "soglia": float(os.environ.get("BENZ_SOGLIA", "0.85")),
-                                            "lim": int(tetto * SC.sovra()), "pmin": PMIN, "pmax": PMAX, "solo_privati": SOLO_P,
+                                            "pmin": PMIN, "pmax": PMAX, "solo_privati": SOLO_P,
                                             "gmax": int(os.environ.get("BENZ_G_MAX", "60000")),
                                             "util": int(os.environ.get("BENZ_UTIL_PRIMA", "1000000")),
                                             "tutti_carb": os.environ.get("BENZ_TUTTI_CARB", "1") == "1",
                                             "kmmax": km_max_scelta(),
                                             "solo_nuove": os.environ.get("BENZ_SOLO_NUOVE") == "1"}).fetchall()
         st["candidate_lette"] = len(cand)
-        cand = SC.filtra_sicuri(conn, cand, tetto, st)
+        if posti["seconde"]:
+            # 9/12 (P4): scarti sicuri e tetto separati: la Lombardia tiene i suoi posti anche se Torino ne ha di piu'
+            prime = [r for r in cand if not r.get("seconda")]
+            sec = [r for r in cand if r.get("seconda")]
+            st["candidate_lette_seconde"] = len(sec)
+            cand = SC.filtra_sicuri(conn, prime, posti["tetto_prime"], st) + \
+                SC.filtra_sicuri(conn, sec, posti["tetto_seconde"], st)
+            st["candidate_seconde"] = sum(1 for r in cand if r.get("seconda"))
+        else:
+            cand = SC.filtra_sicuri(conn, cand, tetto, st)
         # 15/11 (punto 1): commercianti della fascia richiesta nelle province del sito, quota separata (vedi sopra)
         if SOLO_P and not solo_valuta and comm_fascia_attiva():
             try:
