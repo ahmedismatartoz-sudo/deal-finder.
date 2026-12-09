@@ -57,7 +57,12 @@ UPSERT_SQL = """INSERT INTO valutazioni_policy (listing_id, policy_version, cate
       OR (EXCLUDED.dati->'mercato_zona'->>'zona' = ANY(%s)
           AND COALESCE(valutazioni_policy.dati->'mercato_zona'->>'zona', 'milano')
               <> EXCLUDED.dati->'mercato_zona'->>'zona')
+      OR (%s AND EXCLUDED.categoria = ANY(%s) AND COALESCE(valutazioni_policy.categoria, '') <> ALL(%s))
    RETURNING listing_id"""
+# 9/12 (L2, "entrata_nel_sito", gemella di "uscita_dal_sito"): ultimi tre parametri = la nuova valutazione è valida per
+# entrare (entra_nel_sito: valore prudente da commercianti o vendute, stessi minimi di confronti, margine alla soglia),
+# categorie del sito, categorie del sito. Un'auto che DIVENTA buona si scrive subito anche con un confronto in meno
+# (prima restava fuori fino a 36 ore, mentre un peggioramento passava subito). Interruttore VB_ENTRATA_NEL_SITO=0.
 # 6/12 (cliente: "fai le prime due cose", auto delle zone lontane): ultimo parametro = mercati locali (valore_base.LOCALI).
 # Una valutazione fatta col mercato locale della provincia (laghi, Lombardia est/sud, Piemonte nord) sostituisce SUBITO
 # quella salvata con un'altra zona (di solito Milano): prima la guardia dei "meno confronti" la rifiutava, perché il
@@ -278,10 +283,47 @@ def _zone_locali() -> list:
     return sorted(VB.LOCALI)
 
 
+def entrata_attiva() -> bool:
+    """9/12 (L2): interruttore di emergenza VB_ENTRATA_NEL_SITO (acceso di default; "0" = come prima del 9/12)."""
+    import os
+    return os.environ.get("VB_ENTRATA_NEL_SITO", "1") != "0"
+
+
+def entra_nel_sito(v: dict | None, rg: RG.Regole | None = None) -> bool:
+    """9/12 (L2, rapporto Milano/Torino §3.2): la nuova valutazione può sostituire SUBITO una salvata non buona anche
+    con meno confronti, perché porta l'auto sul sito con le regole di sempre:
+    - calcolo nuovo (base_vendute) con VALORE PRUDENTE (commercianti o vendute: mai ripiego né stima allargata);
+    - categoria del sito, margine almeno alla soglia (non "da trattare"), niente attesa del giudice o controllo AI;
+    - almeno i minimi di confronti del cliente: n_min, n_min_livello2 al livello 2, n_min_fragile per le auto fragili
+      (gli stessi di stima_prudente, ricontrollati qui: mai abbassati)."""
+    if not entrata_attiva() or not isinstance(v, dict):
+        return False
+    if v.get("metodo") != METODO_BASE or v.get("categoria") not in _cat_sito():
+        return False
+    if v.get("giudice_mancante") or v.get("serve_controllo_ai") or v.get("da_trattare"):
+        return False
+    from . import valore_base as VB
+    if not VB.ha_valore_prudente(v):
+        return False
+    try:
+        margine, soglia = int(v.get("margine")), int(v.get("soglia"))
+    except (TypeError, ValueError):
+        return False
+    if margine < soglia:
+        return False
+    vb = (rg or RG.regole()).valore_base
+    minimo = int(vb.n_min)
+    if int(v.get("livello") or 1) >= 2:
+        minimo = max(minimo, int(vb.n_min_livello2))
+    if (v.get("prudenza") or {}).get("fragile"):
+        minimo = max(minimo, int(vb.n_min_fragile))
+    return int(v.get("n") or 0) >= minimo
+
+
 def deve_scrivere(esistente: dict | None, n_nuovo: int, imp_auto: str, imp_regole: str, now=None,
                   ore: int | None = None, giudicata_nuova: bool = False,
                   metodo_nuovo: str | None = None, categoria_nuova: str | None = None,
-                  zona_nuova: str | None = None) -> tuple[bool, str]:
+                  zona_nuova: str | None = None, entrata: bool = False) -> tuple[bool, str]:
     """Stessa regola della condizione SQL di UPSERT_SQL (qui per i contatori e per i test).
     12/11 sera (regole.Scrittura.giudice_vince): una valutazione passata dal giudice AI con confronti tolti si scrive
     sempre (prima restava rifiutata fino a 36 ore perché il giudice riduce n)."""
@@ -300,6 +342,10 @@ def deve_scrivere(esistente: dict | None, n_nuovo: int, imp_auto: str, imp_regol
             and categoria_nuova not in _cat_sito():
         # 18/11 (giudice): col calcolo nuovo un'auto che non è più buona esce subito, anche con meno confronti
         return True, "uscita_dal_sito"
+    if entrata and categoria_nuova in _cat_sito() and esistente.get("categoria") not in _cat_sito():
+        # 9/12 (L2): gemella di uscita_dal_sito. La nuova è valida per entrare (entra_nel_sito: valore prudente, stessi
+        # minimi di confronti, margine alla soglia): si scrive subito anche con un confronto in meno
+        return True, "entrata_nel_sito"
     if zona_nuova in _zone_locali() and "zona" in esistente and (esistente.get("zona") or "milano") != zona_nuova:
         # 6/12: prima valutazione col mercato locale della provincia: si scrive anche con meno confronti di Milano
         return True, "zona_locale"
@@ -491,12 +537,13 @@ def valuta_e_scrivi(conn, ids: list, fonte: str, extra: dict | None = None, tien
                     v.update(extra[lid])
                 imp_a = impronta_auto(t)
                 giu = giudicata(v) and rg.scrittura.giudice_vince
+                entra = entra_nel_sito(v, rg)            # 9/12 (L2): auto che diventa buona, scritta subito
                 # 17/11: l'ora di ADESSO per ogni auto (un giro lungo dura più di un'ora: con l'ora d'inizio la riga
                 # salvata risultava meno "vecchia" di quanto la vede la condizione SQL, che usa now() alla scrittura)
                 ok, perche = deve_scrivere(prima.get(lid), v.get("n") or 0, imp_a, imp_r,
                                            datetime.now(timezone.utc), ore, giu, metodo_nuovo=v.get("metodo"),
                                            categoria_nuova=v.get("categoria"),
-                                           zona_nuova=(v.get("mercato_zona") or {}).get("zona"))
+                                           zona_nuova=(v.get("mercato_zona") or {}).get("zona"), entrata=entra)
                 if perche == "vecchia":
                     # 17/11 (giudice): il motivo ORIGINALE si salva prima di "giudice_mancante": una riga salvata più
                     # vecchia di ore_validita resta nel database (tieni_precedente) ma NON si pubblica (margine su un
@@ -512,7 +559,7 @@ def valuta_e_scrivi(conn, ids: list, fonte: str, extra: dict | None = None, tien
                     es.stats["scrittura:meno_confronti_buona_non_scritta"] += 1
                 if ok:
                     pr = v.pop("prima", None)
-                    scritta = _scrivi(conn, lid, v, pr, imp_a, imp_r, fonte, ore, giu)
+                    scritta = _scrivi(conn, lid, v, pr, imp_a, imp_r, fonte, ore, giu, entrata=entra)
                     if not scritta:
                         es.stats["scrittura:rifiutata_dal_database"] += 1
                         ok = False
@@ -755,7 +802,8 @@ def _salvate(conn, ids: list) -> dict:
     return {r["listing_id"]: dict(r) for r in righe}
 
 
-def _scrivi(conn, lid, v: dict, pr, imp_a: str, imp_r: str, fonte: str, ore: int, giudicata_nuova: bool = False) -> bool:
+def _scrivi(conn, lid, v: dict, pr, imp_a: str, imp_r: str, fonte: str, ore: int, giudicata_nuova: bool = False,
+            entrata: bool = False) -> bool:
     """Upsert con la guardia anche nel database (vale se due processi scrivono insieme). True se scritta."""
     riass = json.dumps(P.riassunto(v), default=str)
     dati = json.dumps(v, default=str)
@@ -765,7 +813,8 @@ def _scrivi(conn, lid, v: dict, pr, imp_a: str, imp_r: str, fonte: str, ore: int
             cur = conn.execute(UPSERT_SQL, (lid, P.POLICY_VERSION, v["categoria"], v.get("margine"), riass, dati, prj,
                                             int(v.get("n") or 0), imp_a, imp_r, fonte, v.get("metodo"), ore,
                                             bool(RG.regole().scrittura.giudice_vince), bool(giudicata_nuova),
-                                            sorted(_cat_sito()), sorted(_cat_sito()), _zone_locali()))
+                                            sorted(_cat_sito()), sorted(_cat_sito()), _zone_locali(),
+                                            bool(entrata), sorted(_cat_sito()), sorted(_cat_sito())))
             _SCHEMA["nuovo"] = True
             return cur.fetchone() is not None if hasattr(cur, "fetchone") else True
         except Exception as e:
