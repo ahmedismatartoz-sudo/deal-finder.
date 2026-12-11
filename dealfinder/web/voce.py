@@ -14,6 +14,9 @@ Variabili facoltative:
   ELEVENLABS_MODEL    modello ElevenLabs (predefinito eleven_flash_v2_5, il più veloce)
 
 Senza chiavi il sito usa la voce e il riconoscimento del telefono, come prima.
+
+12/12 (Skovo Studio): CARTESIA_API_KEY (voce sonic-3.5, voce scelta in VOCE_ID; trascrizione ink-whisper). La usa solo
+Studio (provider_studio), il sito resta com'era.
 """
 from __future__ import annotations
 
@@ -40,6 +43,19 @@ def provider(kind: str = "tts") -> str | None:
     return have[0] if have else None
 
 
+def provider_studio() -> str | None:
+    """Studio: Cartesia se c'è la chiave (STUDIO_VOCE per scegliere), altrimenti come il sito."""
+    want = (os.environ.get("STUDIO_VOCE") or "").strip().lower()
+    chiavi = {"cartesia": "CARTESIA_API_KEY", "openai": "OPENAI_API_KEY", "elevenlabs": "ELEVENLABS_API_KEY"}
+    if want in chiavi and os.environ.get(chiavi[want]):
+        return want
+    return "cartesia" if os.environ.get("CARTESIA_API_KEY") else provider()
+
+
+CARTESIA_VOCE = "79693aee-1207-4771-a01e-20c393c89e6f"
+CARTESIA_H = lambda: {"Authorization": "Bearer " + os.environ["CARTESIA_API_KEY"], "Cartesia-Version": "2026-03-01"}
+
+
 def info() -> dict:
     p = provider()
     return {"tts": bool(p), "stt": bool(p), "provider": p}
@@ -57,20 +73,26 @@ def clean(text: str) -> str:
     return t[:MAX_TESTO]
 
 
-def tts(text: str) -> bytes:
+def tts(text: str, prov: str | None = None, voce: str | None = None) -> bytes:
     """Audio MP3 della frase. Solleva un'eccezione se il servizio non risponde."""
     text = clean(text)
     if not text:
         raise ValueError("testo vuoto")
-    p = provider()
+    p = prov or provider()
     if not p:
         raise RuntimeError("nessun servizio di voce configurato")
-    key = hashlib.sha256(f"{p}|{os.environ.get('VOCE_OPENAI', '')}|{os.environ.get('ELEVENLABS_VOICE_ID', '')}|{text}".encode()).hexdigest()
+    key = hashlib.sha256(f"{p}|{os.environ.get('VOCE_OPENAI', '')}|{os.environ.get('ELEVENLABS_VOICE_ID', '')}|{voce or ''}|{text}".encode()).hexdigest()
     if key in _cache:
         _cache.move_to_end(key)
         return _cache[key]
     with _http() as http:
-        if p == "openai":
+        if p == "cartesia":
+            r = http.post("https://api.cartesia.ai/tts/bytes", headers=CARTESIA_H(),
+                          json={"model_id": os.environ.get("CARTESIA_MODEL", "sonic-3.5"), "transcript": text,
+                                "voice": {"mode": "id", "id": voce or os.environ.get("VOCE_ID") or CARTESIA_VOCE},
+                                "language": "it",
+                                "output_format": {"container": "mp3", "sample_rate": 44100, "bit_rate": 128000}})
+        elif p == "openai":
             r = http.post("https://api.openai.com/v1/audio/speech",
                           headers={"Authorization": "Bearer " + os.environ["OPENAI_API_KEY"]},
                           json={"model": os.environ.get("VOCE_OPENAI_MODEL", "gpt-4o-mini-tts"),
@@ -102,19 +124,23 @@ def ext_for(mime: str) -> str:
     return "webm"
 
 
-def stt(audio: bytes, mime: str) -> str:
+def stt(audio: bytes, mime: str, prov: str | None = None) -> str:
     """Testo detto nella registrazione."""
     if not audio:
         return ""
     if len(audio) > MAX_AUDIO:
         raise ValueError("registrazione troppo lunga")
-    p = provider("stt")
+    p = prov or provider("stt")
     if not p:
         raise RuntimeError("nessun servizio di voce configurato")
     name = "voce." + ext_for(mime)
     ctype = (mime or "audio/webm").split(";")[0]
     with _http() as http:
-        if p == "openai":
+        if p == "cartesia":
+            r = http.post("https://api.cartesia.ai/stt", headers=CARTESIA_H(),
+                          data={"model": os.environ.get("CARTESIA_STT_MODEL", "ink-whisper"), "language": "it"},
+                          files={"file": (name, audio, ctype)})
+        elif p == "openai":
             r = http.post("https://api.openai.com/v1/audio/transcriptions",
                           headers={"Authorization": "Bearer " + os.environ["OPENAI_API_KEY"]},
                           data={"model": os.environ.get("VOCE_STT_MODEL", "gpt-4o-mini-transcribe"), "language": "it",

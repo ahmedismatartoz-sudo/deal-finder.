@@ -68,7 +68,7 @@ def current_user(request: Request, admin: bool = False) -> dict:
     return _utente_del_token(read_token(auth[7:] if auth.lower().startswith("bearer ") else None), admin)
 
 
-PERMESSI = ("auto", "incentivi", "appuntamenti")   # appuntamenti: abbonati da 200 €
+PERMESSI = ("auto", "incentivi", "appuntamenti", "studio")   # appuntamenti: abbonati da 200 €; studio: Skovo Studio (12/12)
 
 
 def _province_zona(data: dict) -> list[str]:
@@ -3730,6 +3730,7 @@ from .vetrina import api_vetrina, foto_vetrina
 from . import admin_sito as _admin_sito  # noqa: E402
 from . import ricerche_salvate as _ricerche_salvate  # noqa: E402
 from . import gestionale as _gestionale  # noqa: E402
+from . import studio_api as _studio  # noqa: E402  12/12: Skovo Studio (assistente a voce + officina)
 from . import gestionale_canali as _gestionale_canali  # noqa: E402
 
 routes = [
@@ -3783,6 +3784,7 @@ routes = [
     Route("/mi/{token}/si", sms_mi_si, methods=["POST"]),
     Route("/mi/{token}", sms_mi_interessa),
     *_gestionale_canali.ROTTE,            # 28/11: canali (estensione Chrome dei portali) e "togli ovunque"
+    *_studio.ROTTE,                       # 12/12: Skovo Studio (/studio, /api/studio/*)
     *_gestionale.ROTTE,                   # 26/11: gestionale dei commercianti (stock, feed Google, mini-sito /salone/<slug>)
     *_admin_sito.ROTTE,                   # 12/11: pannello → Sito (ribassi, in cima, auto tolte) senza deploy
     *_ricerche_salvate.ROTTE,             # 28/11: ricerche salvate con avviso via email
@@ -8021,6 +8023,10 @@ async def _lifespan(app):
                                                 "(POLICY_RICALCOLO_SITO=1 per rifarlo nel sito)")
     if os.environ.get("DATABASE_URL") and os.environ.get("TEMPO_REALE", "1") == "1":
         _tempo_reale()
+    try:                                      # 12/12: Skovo Studio, avvisi proattivi (agenda, officina, cacce)
+        _studio.avvia_sottofondo()
+    except Exception as e:
+        logging.getLogger("studio").warning("studio non avviato: %s", str(e)[:200])
     if os.environ.get("DATABASE_URL"):
         try:
             _lavoro_subito()

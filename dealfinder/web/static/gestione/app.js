@@ -368,7 +368,7 @@ async function viewAdmin() {
       <div style="overflow-x:auto;margin:0 -16px;padding:0 16px">${table(d.items, [["name", "Nome"], ["phone", "Telefono"], ["email", "Email"], ["role", "Ruolo"], ["methods", "Entra con"], ["sessions", "Dispositivi"], ["opens", "Annunci aperti"], ["bought", "Comprate"],
         ["provinces", "Zona", (v, r) => r.role === "admin" ? "Tutte" : `<select data-zona="${r.id}">${[["milano", "Milano e dintorni"], ["ravenna", "Ravenna e dintorni"], ["tutte", "Tutte"]].map(([k, l]) =>
           `<option value="${k}" ${zonaDi(v) === k ? "selected" : ""}>${l}</option>`).join("")}</select>`],
-        ["permessi", "Accesso a", (v, r) => r.role === "admin" ? "Tutto" : [["auto", "Auto"], ["incentivi", "Incentivi"], ["appuntamenti", "Appuntamenti (200 €)"]].map(([k, l]) =>
+        ["permessi", "Accesso a", (v, r) => r.role === "admin" ? "Tutto" : [["auto", "Auto"], ["incentivi", "Incentivi"], ["appuntamenti", "Appuntamenti (200 €)"], ["studio", "Studio (Jarvis + officina)"]].map(([k, l]) =>
           `<label style="margin-right:.6rem;white-space:nowrap"><input type="checkbox" data-perm="${r.id}" data-k="${k}" ${(v || []).includes(k) ? "checked" : ""}> ${l}</label>` +
           (k === "appuntamenti" && r.appuntamenti_auto ? ` <small class="note">automatico: Max pagato</small>` : "")).join("")],
         ["paga_carta", "Pagamento", (v, r) => r.role === "admin" ? "" : `<label style="white-space:nowrap"><input type="checkbox" data-paga="${r.id}" ${v ? "checked" : ""}> Deve pagare con carta</label>${v ? ` <small class="note">${["active", "trialing"].includes(r.abbonamento_stato) ? "pagato" : "non ancora pagato"}</small>` : ""}`],

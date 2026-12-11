@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Skovo Studio</title>
+<meta name="robots" content="noindex,nofollow">
+<meta name="color-scheme" content="light dark">
+<meta name="format-detection" content="telephone=no">
+<meta name="theme-color" content="#16181b">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="icon" href="/static/scovo/favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="/static/scovo/manifest.webmanifest">
+<link rel="stylesheet" href="/static/scovo/app.css?v=__V__">
+<link rel="stylesheet" href="/static/scovo/studio.css?v=__V__">
+<script src="/static/scovo/studio.js?v=__V__" defer></script>
+</head>
+<body class="st-body">
+<div id="st" class="st">
+  <header class="st-top">
+    <div class="st-brand"><span class="st-dot" aria-hidden="true"></span><div><b>Studio</b><small id="st-salone"></small></div></div>
+    <nav class="st-tabs" id="st-tabs" aria-label="Sezioni"></nav>
+    <div class="st-top-r"><button class="st-ico" id="st-avvisi-btn" aria-label="Avvisi"><span>🔔</span><i id="st-avvisi-n" hidden></i></button></div>
+  </header>
+  <main class="st-main">
+    <section class="st-jarvis" id="st-jarvis" aria-label="Assistente">
+      <button class="st-ico st-jarvis-chiudi" id="st-jarvis-chiudi" aria-label="Chiudi l'assistente">✕</button>
+      <div class="st-orb-wrap">
+        <button class="st-orb" id="st-orb" aria-label="Parla con l'assistente"><span class="st-orb-core"></span><span class="st-orb-ring"></span></button>
+        <p class="st-stato" id="st-stato" role="status">Tocca e parla</p>
+        <label class="st-libere"><input type="checkbox" id="st-libere"> Mani libere</label>
+        <label class="st-libere"><input type="checkbox" id="st-parola"> Solo se dico «Jarvis»</label>
+      </div>
+      <div class="st-chat" id="st-chat" aria-live="polite"></div>
+      <div class="st-sugg" id="st-sugg"></div>
+      <form class="st-scrivi" id="st-scrivi" autocomplete="off">
+        <input id="st-testo" placeholder="Scrivi o tocca il cerchio e parla…" aria-label="Domanda all'assistente">
+        <button class="st-btn" type="submit">Invia</button>
+      </form>
+    </section>
+    <section class="st-pannello" id="st-pannello" aria-live="polite"><p class="st-wait">Carico…</p></section>
+  </main>
+</div>
+<button class="st-fab" id="st-fab" aria-label="Parla con l'assistente"><span class="st-orb-core"></span></button>
+<dialog id="st-dlg" class="st-dlg"></dialog>
+<div id="st-toast" class="st-toast" role="status" hidden></div>
+<noscript><p style="padding:16px">Per usare Studio attiva JavaScript nel browser.</p></noscript>
+</body>
+</html>

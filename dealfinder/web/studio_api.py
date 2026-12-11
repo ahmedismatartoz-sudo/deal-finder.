@@ -1,0 +1,441 @@
+"""Skovo Studio: pagina /studio e API /api/studio/* (assistente a voce + officina + agenda + magazzino + stock + Germania).
+
+Accesso: utente con il permesso "studio" (dato dal pannello; gli amministratori hanno tutto). Ogni chiamata lavora solo
+sui dati del salone dell'utente. Le azioni fatte dai tasti della pagina sono già "confermate" (il titolare ha premuto);
+quelle chieste a voce passano dalla conferma (studio_cervello).
+"""
+from __future__ import annotations
+
+import base64
+import hashlib
+import logging
+import os
+import re
+import threading
+import time
+
+from starlette.requests import Request
+from starlette.responses import HTMLResponse, Response
+from starlette.routing import Route
+
+from . import studio_cervello as C
+from . import studio_dati as D
+from . import studio_germania as G
+
+log = logging.getLogger("studio")
+PERMESSO = "studio"
+STUDIO_LIMITE_GIORNO = int(os.environ.get("STUDIO_LIMITE_GIORNO", "400"))
+FOTO_MAX = 8 * 1024 * 1024
+
+
+def _app():
+    from . import app
+    return app
+
+
+def _utente(request: Request) -> dict:
+    return _app().richiede(request, PERMESSO)
+
+
+async def _corpo(request: Request) -> dict:
+    if request.method in ("GET", "DELETE"):
+        return dict(request.query_params)
+    try:
+        d = await request.json()
+    except Exception:
+        d = {}
+    return d if isinstance(d, dict) else {}
+
+
+def _json(data, status=200):
+    return _app().jsonify(data, status)
+
+
+def api(fn, chiavi_path=()):
+    """Rotta: autentica, legge parametri (query o JSON) + parametri del percorso, esegue fn(conn, dealer_id, a) in un
+    thread con la connessione, trasforma D.Errore in 400 con la frase per l'utente."""
+    from starlette.concurrency import run_in_threadpool
+
+    async def rotta(request: Request):
+        u = _utente(request)
+        a = await _corpo(request)
+        for k in chiavi_path:
+            a[k] = request.path_params[k]
+
+        def lavoro():
+            with _app().connect() as conn:
+                try:
+                    return fn(conn, u["id"], a), 200
+                except D.Errore as e:
+                    conn.rollback()
+                    return {"errore": str(e), "error": str(e)}, 400
+        out, st = await run_in_threadpool(lavoro)
+        return _json(out, st)
+    return rotta
+
+
+# ------------------------------------------------------------------ pagina
+_cache: dict = {}
+
+
+def pagina(request: Request):
+    cartella = _app().SITE
+    files = [cartella / "studio.html", cartella / "studio.js", cartella / "studio.css", cartella / "app.css"]
+    chiave = tuple(f.stat().st_mtime_ns for f in files)
+    if _cache.get("chiave") != chiave:
+        ver = hashlib.sha256(b"".join(f.read_bytes() for f in files[1:])).hexdigest()[:10]
+        _cache.update(chiave=chiave, html=files[0].read_text().replace("__V__", ver))
+    return HTMLResponse(_cache["html"], headers={"Cache-Control": "no-cache", "X-Robots-Tag": "noindex, nofollow"})
+
+
+# ------------------------------------------------------------------ assistente
+async def chiedi(request: Request):
+    from starlette.concurrency import run_in_threadpool
+    u = _utente(request)
+    a = await _corpo(request)
+    testo = str(a.get("testo") or "").strip()
+    if not testo:
+        _app().err(400, "Dimmi qualcosa")
+
+    def lavoro():
+        with _app().connect() as conn:
+            n = conn.execute("SELECT count(*) AS n FROM service_usage WHERE dealer_id=%s AND service='studio' "
+                             "AND at > date_trunc('day', now())", (u["id"],)).fetchone()["n"]
+            if n >= STUDIO_LIMITE_GIORNO:
+                _app().err(429, "Hai fatto moltissime richieste oggi: riprova domani")
+            try:
+                from . import assistente
+                assistente.ELENCO = _app()._elenco_per
+            except Exception:
+                pass
+            out = C.chiedi(conn, u, testo, _app()._service_gate, _app()._service_log)
+            _app()._service_log(conn, u, "studio", not out.get("errore"))
+            return out
+    return _json(await run_in_threadpool(lavoro))
+
+
+async def decidi(request: Request):
+    from starlette.concurrency import run_in_threadpool
+    u = _utente(request)
+    aid = int(request.path_params["id"])
+    si = request.url.path.endswith("/conferma")
+
+    def lavoro():
+        with _app().connect() as conn:
+            return C.decidi(conn, u, aid, si, _app()._service_gate, _app()._service_log)
+    return _json(await run_in_threadpool(lavoro))
+
+
+def _briefing(conn, did, a):
+    return C.briefing(conn, did)
+
+
+def _avvisi(conn, did, a):
+    if a.get("letti"):
+        D.segna_letti(conn, did, a["letti"] if isinstance(a["letti"], list) else str(a["letti"]).split(","))
+    att = C.azione_in_attesa(conn, did)
+    return {"avvisi": D.avvisi_nuovi(conn, did), "azione": {"id": att["id"], "riassunto": att["riassunto"]} if att else None}
+
+
+def _dimentica(conn, did, a):
+    C.dimentica(conn, did)
+    return {"ok": True}
+
+
+# ------------------------------------------------------------------ voce (Cartesia; ripiego sulla voce del telefono)
+_voce_uso: dict = {}
+
+
+def _tetto_voce(uid: int, kind: str) -> None:
+    lim = int(os.environ.get("STUDIO_VOCE_GIORNO", "600"))
+    oggi = time.strftime("%Y%m%d")
+    k = (uid, kind, oggi)
+    _voce_uso[k] = _voce_uso.get(k, 0) + 1
+    if _voce_uso[k] > lim:
+        _app().err(429, "Voce: limite di oggi raggiunto")
+
+
+async def voce(request: Request):
+    from starlette.concurrency import run_in_threadpool
+    from . import voce as V
+    u = _utente(request)
+    a = await _corpo(request)
+    prov = V.provider_studio()
+    if not prov:
+        _app().err(503, "Voce non configurata: uso quella del telefono")
+    _tetto_voce(u["id"], "tts")
+    imp = await run_in_threadpool(lambda: _con(lambda conn: D.impostazioni(conn, u["id"])))
+    try:
+        audio = await run_in_threadpool(V.tts, str(a.get("testo") or ""), prov, imp.get("voce"))
+    except Exception as e:
+        log.warning("STUDIO voce: %s", str(e)[:160])
+        _app().err(502, "La voce non risponde: uso quella del telefono")
+    return Response(audio, media_type="audio/mpeg", headers={"Cache-Control": "no-store"})
+
+
+async def trascrivi(request: Request):
+    from starlette.concurrency import run_in_threadpool
+    from . import voce as V
+    u = _utente(request)
+    prov = V.provider_studio()
+    if not prov:
+        _app().err(503, "Trascrizione non configurata")
+    _tetto_voce(u["id"], "stt")
+    audio = await request.body()
+    if len(audio) > V.MAX_AUDIO:
+        _app().err(413, "Registrazione troppo lunga")
+    try:
+        testo = await run_in_threadpool(V.stt, audio, request.headers.get("content-type", "audio/webm"), prov)
+    except Exception as e:
+        log.warning("STUDIO trascrizione: %s", str(e)[:160])
+        _app().err(502, "Non ho capito: riprova")
+    return _json({"testo": testo})
+
+
+def _con(fn):
+    with _app().connect() as conn:
+        return fn(conn)
+
+
+def _info(conn, did, a):
+    from . import voce as V
+    sal = conn.execute("SELECT name FROM dealers WHERE id=%s", (did,)).fetchone()
+    return {"salone": (sal or {}).get("name"), "voce": bool(V.provider_studio()), "ai": bool(os.environ.get("ANTHROPIC_API_KEY")),
+            "impostazioni": D.impostazioni(conn, did)}
+
+
+# ------------------------------------------------------------------ libretto / foto -> dati (accettazione senza scrivere)
+LIBRETTO_SYSTEM = """Leggi la foto di un documento di un veicolo italiano (carta di circolazione/libretto, oppure una foto della targa o del cruscotto).
+Rispondi SOLO con un JSON: {"targa": "AB123CD"|null, "telaio": "..."|null, "marca": ""|null, "modello": ""|null, "versione": ""|null,
+"anno": 2018|null, "immatricolazione": "AAAA-MM-GG"|null, "kw": 0|null, "cilindrata": 0|null, "carburante": "benzina|diesel|gpl|metano|ibrida|elettrica"|null,
+"km": 0|null (solo se si legge il contachilometri), "intestatario": "Nome Cognome"|null, "codice_fiscale": ""|null, "indirizzo": ""|null,
+"comune": ""|null, "provincia": "XX"|null, "cap": ""|null, "revisione": "AAAA-MM-GG"|null}.
+Campi: A targa, B prima immatricolazione, C.2.1/C.2.2 intestatario, D.1 marca, D.3 modello, E telaio, P.1 cilindrata, P.2 kW, P.3 alimentazione.
+Non inventare: se un campo non si legge, null."""
+
+
+def _libretto(conn, did, a):
+    from ..ai import client as ai
+    m = re.match(r"^data:image/(jpeg|png|webp);base64,([A-Za-z0-9+/=\s]+)$", str(a.get("foto") or ""))
+    if not m:
+        raise D.Errore("foto non valida (JPEG, PNG o WebP)")
+    raw = base64.b64decode(m.group(2))
+    if len(raw) > FOTO_MAX:
+        raise D.Errore("foto troppo grande")
+    from .gestionale import riduci
+    jpg = riduci(raw) or raw
+    blocco = {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg",
+                                          "data": base64.b64encode(jpg).decode()}}
+    r = ai.ask_json("studio_libretto", ai.MODEL_DEEP, LIBRETTO_SYSTEM, [blocco, {"type": "text", "text": "Leggi i dati."}],
+                    max_tokens=700, usage_sink=ai.db_usage_sink(conn))
+    conn.commit()
+    d = r.data if isinstance(r.data, dict) else {}
+    if d.get("targa"):
+        d["targa"] = D.targa_pulita(d["targa"])
+    log.info("STUDIO libretto letto: commerciante %s, campi %d", did, sum(1 for v in d.values() if v))
+    # il veicolo è già noto? (stessa targa)
+    if d.get("targa"):
+        v = conn.execute("SELECT v.id, c.nome FROM studio_veicoli v LEFT JOIN studio_clienti c ON c.id=v.cliente_id "
+                         "WHERE v.dealer_id=%s AND upper(v.targa)=%s", (did, d["targa"])).fetchone()
+        if v:
+            d["gia_cliente"] = v["nome"]
+    return {"dati": d}
+
+
+def _accetta(conn, did, a):
+    """Accettazione da libretto letto + lavoro: cliente (con dati fiscali), veicolo, scheda e, se dato, appuntamento."""
+    d = a.get("dati") or {}
+    nome = a.get("cliente") or d.get("intestatario")
+    c = D.cliente(conn, did, nome, a.get("telefono"), codice_fiscale=d.get("codice_fiscale"), indirizzo=d.get("indirizzo"),
+                  comune=d.get("comune"), provincia=d.get("provincia"), cap=d.get("cap"), email=a.get("email"))
+    v = D.veicolo(conn, did, d.get("targa"), c["id"] if c else None, marca=d.get("marca"), modello=d.get("modello"),
+                  versione=d.get("versione"), anno=d.get("anno"), km=a.get("km") or d.get("km"), telaio=d.get("telaio"),
+                  carburante=d.get("carburante"), dati={k: d[k] for k in ("kw", "cilindrata", "immatricolazione") if d.get(k)})
+    if v and d.get("revisione"):
+        conn.execute("UPDATE studio_veicoli SET revisione_entro=%s WHERE id=%s", (d["revisione"], v["id"]))
+    conn.commit()
+    out = {"cliente": c and c["nome"], "veicolo": D.nome_veicolo(v)}
+    if a.get("descrizione"):
+        out["lavoro"] = D.apri_lavoro(conn, did, {"descrizione": a["descrizione"], "cliente": c and c["nome"],
+                                                  "telefono": a.get("telefono"), "targa": d.get("targa"), "km": a.get("km")})
+    if a.get("quando"):
+        out["appuntamento"] = D.crea_appuntamento(conn, did, {"quando": a["quando"], "tipo": "officina",
+                                                              "titolo": a.get("descrizione") or "Officina",
+                                                              "cliente": c and c["nome"], "targa": d.get("targa"),
+                                                              "_lavoro": (out.get("lavoro") or {}).get("id")})
+    return out
+
+
+# ------------------------------------------------------------------ adattatori REST
+def _lavoro_get(conn, did, a):
+    return D.lavoro(conn, did, {"_id": a["id"]})
+
+
+def _con_lavoro(f):
+    return lambda conn, did, a: f(conn, did, {**{k: v for k, v in a.items() if k not in ("id", "lavoro_id", "targa", "cliente")},
+                                              "_id": a["id"]})
+
+
+def _ordine(f):
+    return lambda conn, did, a: f(conn, did, {**a, "ordine_id": a["id"]})
+
+
+def _agenda_post(conn, did, a):
+    if a.get("id"):
+        return D.sposta_appuntamento(conn, did, a)
+    return D.crea_appuntamento(conn, did, a)
+
+
+def _cacce(conn, did, a):
+    if a.get("marca"):
+        return G.salva_caccia(conn, did, a)
+    return G.cacce(conn, did, a)
+
+
+def fattura_xml(request: Request):
+    u = _utente(request)
+    with _app().connect() as conn:
+        x = D.fattura_xml(conn, u["id"], int(request.path_params["id"]))
+    if not x:
+        _app().err(404, "Fattura non trovata")
+    xml, nome = x
+    return Response(xml.encode("utf-8"), media_type="application/xml",
+                    headers={"Content-Disposition": f'attachment; filename="{nome}"'})
+
+
+ROTTE = [
+    Route("/studio", pagina),
+    Route("/api/studio/info", api(_info)),
+    Route("/api/studio/chiedi", chiedi, methods=["POST"]),
+    Route("/api/studio/azioni/{id:int}/conferma", decidi, methods=["POST"]),
+    Route("/api/studio/azioni/{id:int}/annulla", decidi, methods=["POST"]),
+    Route("/api/studio/briefing", api(_briefing)),
+    Route("/api/studio/avvisi", api(_avvisi), methods=["GET", "POST"]),
+    Route("/api/studio/dimentica", api(_dimentica), methods=["POST"]),
+    Route("/api/studio/voce", voce, methods=["POST"]),
+    Route("/api/studio/trascrivi", trascrivi, methods=["POST"]),
+    Route("/api/studio/riepilogo", api(D.riepilogo)),
+    Route("/api/studio/libretto", api(_libretto), methods=["POST"]),
+    Route("/api/studio/accetta", api(_accetta), methods=["POST"]),
+    # officina
+    Route("/api/studio/lavori", api(D.lavori)),
+    Route("/api/studio/lavori", api(D.apri_lavoro), methods=["POST"]),
+    Route("/api/studio/lavori/{id:int}", api(_lavoro_get, ("id",))),
+    Route("/api/studio/lavori/{id:int}/righe", api(_con_lavoro(D.aggiungi_riga), ("id",)), methods=["POST"]),
+    Route("/api/studio/righe/{riga_id:int}", api(D.togli_riga, ("riga_id",)), methods=["DELETE"]),
+    Route("/api/studio/lavori/{id:int}/stato", api(_con_lavoro(D.cambia_stato_lavoro), ("id",)), methods=["POST"]),
+    Route("/api/studio/lavori/{id:int}/ore/inizia", api(_con_lavoro(D.ore_inizia), ("id",)), methods=["POST"]),
+    Route("/api/studio/lavori/{id:int}/ore/ferma", api(_con_lavoro(D.ore_ferma), ("id",)), methods=["POST"]),
+    Route("/api/studio/lavori/{id:int}/fattura", api(_con_lavoro(D.fattura_lavoro), ("id",)), methods=["POST"]),
+    Route("/api/studio/lavori/{id:int}/fattura.xml", fattura_xml),
+    Route("/api/studio/lavori/{id:int}/messaggio", api(_con_lavoro(D.messaggio_cliente), ("id",)), methods=["POST"]),
+    # agenda e clienti
+    Route("/api/studio/agenda", api(D.agenda)),
+    Route("/api/studio/agenda", api(_agenda_post), methods=["POST"]),
+    Route("/api/studio/clienti", api(D.cerca_clienti)),
+    Route("/api/studio/clienti", api(D.salva_cliente), methods=["POST"]),
+    Route("/api/studio/messaggio", api(D.messaggio_cliente), methods=["POST"]),
+    # magazzino e ordini
+    Route("/api/studio/magazzino", api(D.magazzino)),
+    Route("/api/studio/magazzino", api(D.carica_ricambio), methods=["POST"]),
+    Route("/api/studio/ordini", api(D.ordini)),
+    Route("/api/studio/ordini", api(D.prepara_ordine), methods=["POST"]),
+    Route("/api/studio/ordini/{id:int}/invia", api(_ordine(D.invia_ordine), ("id",)), methods=["POST"]),
+    Route("/api/studio/ordini/{id:int}/arrivato", api(_ordine(D.ordine_arrivato), ("id",)), methods=["POST"]),
+    # stock, conti, Germania
+    Route("/api/studio/stock", api(D.stock)),
+    Route("/api/studio/conti", api(D.conti)),
+    Route("/api/studio/germania", api(G.cerca), methods=["GET", "POST"]),
+    Route("/api/studio/cacce", api(_cacce), methods=["GET", "POST"]),
+    Route("/api/studio/impostazioni", api(lambda conn, did, a: D.impostazioni(conn, did))),
+    Route("/api/studio/impostazioni", api(D.salva_impostazioni), methods=["POST"]),
+]
+
+
+# ------------------------------------------------------------------ automazioni in sottofondo (avvisi proattivi)
+SOTTOFONDO_S = int(os.environ.get("STUDIO_SOTTOFONDO_S", "300"))
+
+
+def automazioni(conn, did: int) -> int:
+    """Un giro di controlli per un salone: crea avvisi (una volta per cosa). Ritorna quanti avvisi nuovi."""
+    n = 0
+    adesso = D.ora()
+    # appuntamenti tra meno di 2 ore: promemoria al titolare + messaggio pronto per il cliente
+    for g in conn.execute("SELECT g.id, g.titolo, g.inizio, c.nome, c.telefono FROM studio_agenda g "
+                          "LEFT JOIN studio_clienti c ON c.id=g.cliente_id WHERE g.dealer_id=%s AND g.stato='fissato' "
+                          "AND g.inizio BETWEEN now() AND now() + interval '2 hours'", (did,)).fetchall():
+        ini = D.dt(g["inizio"])
+        dati = {"whatsapp": D.link_whatsapp(g["telefono"], D.testo_promemoria(g["titolo"], ini))} if g["telefono"] else {}
+        n += D.avviso(conn, did, "agenda", f"agenda:{g['id']}:{ini.isoformat()}",
+                      f"Alle {ini.astimezone(D.ROMA).strftime('%H:%M')}: {g['titolo']}",
+                      (f"con {g['nome']}" if g["nome"] else ""), dati=dati, urgente=True)
+    # appuntamenti di domani: promemoria ai clienti da mandare (un avviso unico la sera prima, dalle 17)
+    if adesso.hour >= 17:
+        domani = conn.execute("SELECT count(*) AS n FROM studio_agenda g JOIN studio_clienti c ON c.id=g.cliente_id "
+                              "WHERE g.dealer_id=%s AND g.stato='fissato' AND g.promemoria_il IS NULL AND c.telefono IS NOT NULL "
+                              "AND g.inizio::date = (now() AT TIME ZONE 'Europe/Rome')::date + 1", (did,)).fetchone()["n"]
+        if domani:
+            n += D.avviso(conn, did, "agenda", f"domani:{adesso.date().isoformat()}",
+                          f"Domani hai {domani} clienti in agenda: i promemoria sono pronti da mandare", "")
+    # lavori pronti da più di 2 ore e cliente non ancora avvisato
+    for l in conn.execute("SELECT id, numero FROM studio_lavori WHERE dealer_id=%s AND stato='pronto' "
+                          "AND pronto_il < now() - interval '2 hours'", (did,)).fetchall():
+        n += D.avviso(conn, did, "lavoro", f"pronto:{l['id']}", f"La scheda {l['numero']} è pronta: avvisiamo il cliente?",
+                      "", dati={"_id": l["id"]})
+    # ore rimaste aperte (dimenticate) da più di 10 ore
+    for o in conn.execute("SELECT o.id, l.numero, o.operatore FROM studio_ore o JOIN studio_lavori l ON l.id=o.lavoro_id "
+                          "WHERE o.dealer_id=%s AND o.fine IS NULL AND o.inizio < now() - interval '10 hours'", (did,)).fetchall():
+        n += D.avviso(conn, did, "lavoro", f"ore:{o['id']}", f"Le ore della scheda {o['numero']} corrono da più di 10 ore",
+                      "Forse qualcuno ha dimenticato di fermarle.", urgente=True)
+    # ricambi sotto scorta (un avviso al giorno)
+    s = conn.execute("SELECT count(*) AS n FROM studio_ricambi WHERE dealer_id=%s AND quantita <= scorta_min AND scorta_min > 0",
+                     (did,)).fetchone()["n"]
+    if s:
+        n += D.avviso(conn, did, "ricambi", f"scorta:{adesso.date().isoformat()}", f"{s} ricambi sotto scorta",
+                      "Dimmi \"prepara l'ordine\" e lo faccio io.")
+    # ordini inviati da più di 3 giorni e non arrivati
+    for o in conn.execute("SELECT id, fornitore FROM studio_ordini WHERE dealer_id=%s AND stato='inviato' "
+                          "AND inviato_il < now() - interval '3 days'", (did,)).fetchall():
+        n += D.avviso(conn, did, "ricambi", f"ordine:{o['id']}", f"L'ordine {o['id']} a {o['fornitore'] or 'fornitore'} non è ancora arrivato", "")
+    # auto ferme da 60 giorni (una volta per auto)
+    for g in conn.execute("SELECT id, marca, modello, prezzo FROM gestionale_auto WHERE dealer_id=%s AND stato='in_vendita' "
+                          "AND in_stock_dal < CURRENT_DATE - 60", (did,)).fetchall():
+        n += D.avviso(conn, did, "ferma", f"ferma60:{g['id']}", f"La {g['marca']} {g['modello']} è ferma da più di 60 giorni",
+                      "Vuoi che ti proponga un prezzo nuovo?", dati={"auto_id": g["id"]})
+    # revisioni dei clienti in scadenza entro 30 giorni
+    for v in conn.execute("SELECT v.id, v.targa, v.marca, v.modello, c.nome FROM studio_veicoli v "
+                          "JOIN studio_clienti c ON c.id=v.cliente_id WHERE v.dealer_id=%s "
+                          "AND v.revisione_entro BETWEEN CURRENT_DATE AND CURRENT_DATE + 30", (did,)).fetchall():
+        n += D.avviso(conn, did, "revisione", f"revisione:{v['id']}:{adesso.year}",
+                      f"Revisione in scadenza: {v['marca'] or ''} {v['modello'] or ''} di {v['nome']}".replace("  ", " "),
+                      "Vuoi che prepari il messaggio per fissarla?")
+    conn.commit()
+    try:
+        n += G.giro_cacce(conn, did)
+    except Exception as e:
+        conn.rollback()
+        log.warning("STUDIO cacce %s: %s", did, str(e)[:160])
+    return n
+
+
+def _ciclo():
+    time.sleep(60)
+    while True:
+        try:
+            with _app().connect() as conn:
+                saloni = conn.execute("SELECT id FROM dealers WHERE 'studio' = ANY(COALESCE(permessi, '{}'))").fetchall()
+                for s in saloni:
+                    try:
+                        automazioni(conn, s["id"])
+                    except Exception as e:
+                        conn.rollback()
+                        log.warning("STUDIO automazioni %s: %s", s["id"], str(e)[:200])
+        except Exception as e:
+            log.warning("STUDIO ciclo: %s", str(e)[:200])
+        time.sleep(SOTTOFONDO_S)
+
+
+def avvia_sottofondo() -> None:
+    if os.environ.get("STUDIO_SOTTOFONDO", "1") != "1" or not os.environ.get("DATABASE_URL"):
+        return
+    threading.Thread(target=_ciclo, daemon=True, name="studio-automazioni").start()
