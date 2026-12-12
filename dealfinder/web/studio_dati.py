@@ -1877,7 +1877,8 @@ def cambia_prezzo(conn, did: int, a: dict) -> dict:
                  (p, g["id"], did))
     conn.commit()
     out = {"ok": True, "auto": f"{g['marca']} {g['modello']}", "prima": g["prezzo"], "adesso": p,
-           "nota": "i portali con l'estensione si aggiornano al prossimo giro; Subito e AutoScout24 vanno ripubblicati dal gestionale"}
+           "nota": "mini-sito e feed Google hanno già il prezzo nuovo; sui portali (Subito, AutoScout24, ...) il prezzo va "
+                   "aggiornato dall'annuncio: l'estensione non cambia i prezzi, nel gestionale sono segnati 'da aggiornare'"}
     costo = costo_lavori(conn, did, g["id"])
     if g.get("comprata_a") and p < g["comprata_a"] + costo:
         out["attenzione"] = f"sotto quanto ti è costata ({int(g['comprata_a'] + costo):,} € con i lavori)".replace(",", ".")
