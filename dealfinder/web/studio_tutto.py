@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import base64
 import contextvars
+import io
 import json
 import logging
 import re
@@ -193,17 +194,65 @@ def _fornitore_foto():
 
 
 def prepara_migliora_foto(conn, did: int, a: dict) -> tuple[dict, str]:
+    """Una foto (foto = numero, predefinita la copertina) o tutte (tutte=true: le prime FOTO_AI_MAX_PER_AUTO).
+    12/12: con Nano Banana ogni foto passa dai controllori (foto_controllori): quella bocciata resta originale."""
     g = _auto(conn, did, a)
     ids = _foto_ids(conn, did, g["id"])
-    n = _n_foto(a.get("foto") or 1, len(ids))
     p, GI, FA = _fornitore_foto()
     if p is None:
         raise D.Errore("il miglioramento delle foto con l'AI non è attivo sul tuo account")
-    if not GI._puo(conn, did, "foto_ai"):
+    tutte = D._si(a.get("tutte"))
+    if tutte:
+        if not ids:
+            raise D.Errore("l'auto non ha foto")
+        scelte = list(range(1, min(len(ids), FA.FOTO_AI_MAX_PER_AUTO) + 1))
+    else:
+        scelte = [_n_foto(a.get("foto") or 1, len(ids))]
+    if not GI._puo(conn, did, "foto_ai", len(scelte)):
         raise D.Errore("oggi hai già migliorato molte foto: riprova domani")
     sfondo = a.get("sfondo") if a.get("sfondo") in FA.SFONDI else FA.SFONDO_PREDEFINITO
-    return ({"id": g["id"], "foto_id": ids[n - 1], "n": n, "sfondo": sfondo},
-            f"miglioro con l'AI la foto {n} della {_nome(g)} (sfondo e luce, l'auto resta com'è)")
+    controllate = " e ogni foto la controllo: se l'auto cambia, resta l'originale" if getattr(p, "ridisegna", False) else ""
+    cosa = (f"le {len(scelte)} foto" if len(scelte) > 1 else f"la foto {scelte[0]}")
+    return ({"id": g["id"], "foto_id": ids[scelte[0] - 1], "foto_ids": [ids[n - 1] for n in scelte], "numeri": scelte,
+             "n": scelte[0], "sfondo": sfondo},
+            f"miglioro con l'AI {cosa} della {_nome(g)} (sfondo e luce, l'auto resta com'è{controllate})")
+
+
+FOTO_PARALLELE = 4            # foto lavorate insieme (Nano Banana impiega 10-40 s a foto)
+
+
+def _miniatura(b: bytes | None, lato: int = 360) -> str | None:
+    """Anteprima piccola (data URL) per il prima/dopo in chat: niente indirizzi in più da firmare."""
+    if not b:
+        return None
+    try:
+        from PIL import Image
+        im = Image.open(io.BytesIO(b)).convert("RGB")
+        im.thumbnail((lato, lato))
+        out = io.BytesIO()
+        im.save(out, "JPEG", quality=72)
+        return "data:image/jpeg;base64," + base64.b64encode(out.getvalue()).decode()
+    except Exception:
+        return None
+
+
+def _lavora_una(p, FA, orig: bytes, sfondo: str, copertina: bool, lato: int, cache_conn=None) -> dict:
+    """Una foto: con Nano Banana la catena dei controllori, con gli altri fornitori come prima. Mai un'eccezione."""
+    if getattr(p, "ridisegna", False):
+        from ..integrazioni import foto_controllori as FC
+        r = FC.migliora_controllata(orig, p, FA.SFONDI.get(sfondo) or FA.SFONDI[FA.SFONDO_PREDEFINITO],
+                                    copertina=copertina, lato_finale=lato,
+                                    cache=FA.CacheDB(cache_conn) if cache_conn is not None else None)
+        return {"jpeg": r.get("jpeg"), "esito": r["esito"], "motivo": r.get("motivo"), "controllo": r.get("controllo"),
+                "costo_usd": r.get("costo_usd")}
+    try:
+        out = FA.migliora_foto(orig, sfondo, p, lato_finale=lato)
+        return {"jpeg": out, "esito": "migliorata", "motivo": None, "costo_usd": None,
+                "controllo": {"ok": True, "testo": "Solo sfondo e luce: l'auto non viene ridisegnata"}}
+    except Exception as e:
+        motivo = getattr(e, "motivo", None) or "il servizio foto non ha risposto"
+        return {"jpeg": None, "esito": "originale", "motivo": f"foto non migliorata: {motivo}",
+                "controllo": {"ok": False, "testo": f"Tenuta l'originale: {motivo}"}, "costo_usd": None}
 
 
 def migliora_foto(conn, user: dict, a: dict) -> dict:
@@ -212,30 +261,78 @@ def migliora_foto(conn, user: dict, a: dict) -> dict:
         a, _t = prepara_migliora_foto(conn, did, a)
     g = _auto(conn, did, {"id": a["id"]})
     G = _G()
-    r = conn.execute("SELECT f.id, f.auto_id, f.posizione, f.origine_url, f.contenuto, true AS da_provare FROM gestionale_foto f "
-                     "WHERE f.id=%s AND f.auto_id=%s", (int(a["foto_id"]), g["id"])).fetchone()
-    if not r:
-        return {"ok": False, "motivo": "quella foto non c'è più"}
-    orig = G._contenuto_foto(conn, dict(r))
-    if not orig:
-        return {"ok": False, "motivo": "non riesco a leggere la foto originale"}
     p, GI, FA = _fornitore_foto()
-    try:
-        out = FA.migliora_foto(orig, a.get("sfondo") or FA.SFONDO_PREDEFINITO, p, lato_finale=G.FOTO_LATO)
-    except Exception as e:
-        motivo = getattr(e, "motivo", None) or "il servizio foto non ha risposto"
-        return {"ok": False, "motivo": f"foto non migliorata: {motivo}"}
-    jpg = G.riduci(out) or out
-    # foto nuova al posto della vecchia (indirizzo nuovo: le foto pubbliche restano in cache per 30 giorni)
-    nuova = conn.execute("INSERT INTO gestionale_foto (auto_id, posizione, contenuto, provata) VALUES (%s,%s,%s,now()) RETURNING id",
-                         (g["id"], r["posizione"], jpg)).fetchone()["id"]
-    prima = _foto_ids(conn, did, g["id"])
-    conn.commit()
-    G.elimina_foto(conn, did, r["id"])
-    G.ordina_foto(conn, did, g["id"], [nuova if f == r["id"] else f for f in prima if f != nuova])
-    GI._usa(conn, did, "foto_ai")
-    return {"ok": True, "auto_id": g["id"], "auto": _nome(g), "foto": a.get("n"),
-            "_annulla": {"tipo": "foto_migliorata", "auto_id": g["id"], "nuova": nuova, "vecchia_b64": base64.b64encode(orig).decode()}}
+    foto_ids = [int(x) for x in (a.get("foto_ids") or [a["foto_id"]])]
+    numeri = a.get("numeri") or [a.get("n")] * len(foto_ids)
+    originali = []
+    for fid, n in zip(foto_ids, numeri):
+        r = conn.execute("SELECT f.id, f.auto_id, f.posizione, f.origine_url, f.contenuto, true AS da_provare FROM "
+                         "gestionale_foto f WHERE f.id=%s AND f.auto_id=%s", (fid, g["id"])).fetchone()
+        b = G._contenuto_foto(conn, dict(r)) if r else None
+        originali.append((fid, n, dict(r) if r else None, b))
+    if len(foto_ids) == 1 and not originali[0][2]:
+        return {"ok": False, "motivo": "quella foto non c'è più"}
+    if len(foto_ids) == 1 and not originali[0][3]:
+        return {"ok": False, "motivo": "non riesco a leggere la foto originale"}
+    da_fare = [(fid, n, r, b) for fid, n, r, b in originali if r and b]
+    copertina = foto_ids[0] if foto_ids else None
+    sfondo = a.get("sfondo") or FA.SFONDO_PREDEFINITO
+
+    def una(x):
+        fid, n, r, b = x
+        return _lavora_una(p, FA, b, sfondo, n == 1 or (fid == copertina and len(foto_ids) == 1), G.FOTO_LATO)
+    if len(da_fare) > 1:
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=FOTO_PARALLELE) as ex:
+            risultati = list(ex.map(una, da_fare))
+    else:
+        risultati = [una(x) for x in da_fare]
+    esiti, annulla, riquadri_foto, pagate = [], [], [], 0
+    for (fid, n, r, b), ris in zip(da_fare, risultati):
+        voce = {"n": n, "esito": ris["esito"], "motivo": ris.get("motivo"), "controllo": ris.get("controllo")}
+        nuova = None
+        if ris.get("jpeg"):
+            jpg = G.riduci(ris["jpeg"]) or ris["jpeg"]
+            # foto nuova al posto della vecchia (indirizzo nuovo: le foto pubbliche restano in cache per 30 giorni)
+            nuova = conn.execute("INSERT INTO gestionale_foto (auto_id, posizione, contenuto, provata) VALUES "
+                                 "(%s,%s,%s,now()) RETURNING id", (g["id"], r["posizione"], jpg)).fetchone()["id"]
+            prima = _foto_ids(conn, did, g["id"])
+            conn.commit()
+            G.elimina_foto(conn, did, fid)
+            G.ordina_foto(conn, did, g["id"], [nuova if f == fid else f for f in prima if f != nuova])
+            annulla.append({"nuova": nuova, "vecchia_b64": base64.b64encode(b).decode()})
+            pagate += 1
+        if ris.get("costo_usd") or ris.get("jpeg"):
+            GI._usa(conn, did, "foto_ai")
+        esiti.append(voce)
+        riquadri_foto.append({"n": n, "prima": _miniatura(b), "dopo": _miniatura(ris.get("jpeg")),
+                              "ok": bool(ris.get("jpeg")), "testo": (ris.get("controllo") or {}).get("testo") or
+                              (ris.get("motivo") or "")})
+    fatte = [e for e in esiti if e["esito"] in ("migliorata", "ripiego")]
+    from ..integrazioni import foto_controllori as FC
+    out = {"ok": bool(fatte), "auto_id": g["id"], "auto": _nome(g), "foto": a.get("n"), "numeri": numeri,
+           "migliorate": len(fatte), "originali": len(esiti) - len(fatte), "riassunto": FC.riassunto(esiti),
+           "esiti": [{k: v for k, v in e.items() if k != "controllo"} | {"controllata": bool((e.get("controllo") or {}).get("ok"))}
+                     for e in esiti],
+           "schermo": {"tipo": "foto_controllate", "titolo": f"Foto della {_nome(g)}", "sotto": FC.riassunto(esiti),
+                       "foto": riquadri_foto}}
+    if not fatte:
+        out["motivo"] = (esiti[0].get("motivo") if len(esiti) == 1 else FC.riassunto(esiti)) or "foto non migliorata"
+        return out
+    if len(annulla) == 1 and len(foto_ids) == 1:
+        out["_annulla"] = {"tipo": "foto_migliorata", "auto_id": g["id"], **annulla[0]}
+    else:
+        out["_annulla"] = {"tipo": "foto_migliorate", "auto_id": g["id"], "foto": annulla}
+    return out
+
+
+def esito_migliora_foto(out: dict) -> str:
+    """"Fatto: 8 foto migliorate, 1 tenuta originale perché cambiava il cerchio." (una sola: come prima)."""
+    if len(out.get("esiti") or []) <= 1 and out.get("migliorate") == 1:
+        e = (out.get("esiti") or [{}])[0]
+        extra = " e controllata: l'auto è identica" if e.get("controllata") and e.get("esito") == "migliorata" else ""
+        return f"Fatto: foto {out.get('foto')} della {out.get('auto')} migliorata{extra}."
+    return f"Fatto sulla {out.get('auto')}: {out.get('riassunto')}."
 
 
 # ------------------------------------------------------------------ dati dell'annuncio
@@ -658,6 +755,13 @@ def _annulla_uno(conn, did: int, x: dict) -> str:
         for f in x.get("ids") or []:
             G.elimina_foto(conn, did, f)
         return "foto aggiunte tolte"
+    if tipo == "foto_migliorate":                  # 12/12: più foto migliorate insieme, al contrario
+        for x_ in reversed(x.get("foto") or []):
+            ids = _foto_ids(conn, did, aid)
+            nuova = G.aggiungi_foto(conn, did, aid, base64.b64decode(x_["vecchia_b64"]))
+            G.ordina_foto(conn, did, aid, [nuova if f == x_["nuova"] else f for f in ids if f != nuova])
+            G.elimina_foto(conn, did, x_["nuova"])
+        return "foto originali rimesse"
     if tipo in ("foto", "foto_migliorata"):
         mappa = {}
         if tipo == "foto_migliorata":
@@ -1010,8 +1114,12 @@ STRUMENTI = [
       "togli": {"type": _S, "description": "numeri delle foto da togliere ('3' o '3,5')"},
       "ordine": {"type": "array", "items": {"type": _I}, "description": "numeri nel nuovo ordine"},
       "sposta_da": {"type": _I}, "sposta_a": {"type": _I}}, [], True),
-    ("migliora_foto", "Migliora con l'AI una foto dell'auto (sfondo e luce, l'auto resta com'è). AZIONE IMPORTANTE: chiede conferma.",
+    ("migliora_foto", "Migliora con l'AI una foto dell'auto (sfondo e luce, l'auto resta com'è; ogni foto è controllata e "
+                      "quella in cui l'auto cambia resta originale). \"Migliora le foto della Golf\" = tutte=true. "
+                      "Dopo, di' com'è andata con il riassunto (es. \"8 foto migliorate, 1 tenuta originale perché "
+                      "cambiava il cerchio\"). AZIONE IMPORTANTE: chiede conferma.",
      {**_AUTO, "foto": {"type": _I, "description": "numero della foto (predefinito 1, la copertina)"},
+      "tutte": {"type": _B, "description": "true per tutte le foto dell'auto (fino a 8)"},
       "sfondo": {"type": _S, "description": "salone (predefinito), bianco, grigio..."}}, [], True),
     ("modifica_auto", "Cambia i dati dell'annuncio di un'auto (NON il prezzo: per quello cambia_prezzo): descrizione, km, "
                       "anno, colore, versione, cambio, carburante, potenza_kw, optional da aggiungere o togliere, titolo e "
@@ -1054,7 +1162,7 @@ GESTORI = {"foto_auto": foto_auto, "aggiungi_foto": aggiungi_foto, "cambia_foto"
 PREPARA = {"cambia_foto": prepara_cambia_foto, "migliora_foto": prepara_migliora_foto, "modifica_auto": prepara_modifica,
            "in_vetrina": prepara_vetrina}
 ESITO = {"cambia_foto": esito_cambia_foto, "modifica_auto": esito_modifica, "in_vetrina": esito_vetrina,
-         "migliora_foto": lambda out: f"Fatto: foto {out.get('foto')} della {out.get('auto')} migliorata.",
+         "migliora_foto": esito_migliora_foto,
          "annulla_ultima_azione": esito_annulla}
 if not _con_portali():
     STRUMENTI.append(("metti_online", "Mette online un'auto: in vendita sul mini-sito e su Google subito, e prepara i portali "

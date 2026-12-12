@@ -240,6 +240,10 @@ class HeyGen(Servizio):
 
 
 SERVIZI: dict[str, Servizio] = {s.nome: s for s in (Creatomate(), Submagic(), HeyGen())}
+# Connettori Google (scene Nano Banana e clip): spenti finché non c'è VIDEO_GOOGLE_ATTIVO=1 con la chiave Gemini
+from .studio_video_google import SERVIZI_GOOGLE  # noqa: E402
+
+SERVIZI.update(SERVIZI_GOOGLE)
 
 
 def schede() -> list[dict]:

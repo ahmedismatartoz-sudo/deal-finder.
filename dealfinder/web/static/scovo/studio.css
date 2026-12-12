@@ -753,3 +753,21 @@ body.st-altro-su .st-fab{visibility:hidden}               /* il microfono non co
   .st-lav-barra #st-op{min-height:48px}
 }
 /* fine comodo-manuale */
+
+/* comodo-foto-nano-banana: foto migliorate e controllate in chat (prima/dopo affiancati, ✓ o il motivo) */
+.nb-schermo{display:flex;flex-direction:column;gap:8px;min-width:0;white-space:normal}
+.st-msg:has(.nb-schermo){max-width:100%;box-sizing:border-box}
+.nb-tit{font:var(--t-head)}
+.nb-sotto{color:var(--muted);font:var(--t-foot)}
+.nb-foto{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
+.nb-foto li{border-radius:12px;padding:8px;background:var(--fill)}
+.nb-foto li.ok{box-shadow:inset 3px 0 0 var(--good)}
+.nb-foto li.no{box-shadow:inset 3px 0 0 var(--bad)}
+.nb-pd{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.nb-pd figure{margin:0;position:relative;min-width:0}
+.nb-pd img{display:block;width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:8px;background:var(--card)}
+.nb-pd img.nb-tenuta{filter:saturate(.85)}
+.nb-pd figcaption{position:absolute;left:6px;top:6px;padding:1px 8px;border-radius:999px;background:rgba(0,0,0,.55);color:#fff;font:600 12px/18px var(--body)}
+.nb-esito{margin:6px 2px 0;font:var(--t-foot);color:var(--ink)}
+.nb-foto li.ok .nb-esito{color:var(--good)}
+.nb-foto li.no .nb-esito{color:var(--bad)}
