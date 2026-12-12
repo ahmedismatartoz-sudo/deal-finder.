@@ -128,6 +128,7 @@ PUBBLICHE = {
     "/api/studio/posta/bird": "webhook di Bird firmato con BIRD_WEBHOOK_SECRET",
     "/api/studio/posta/in/{chiave}": "inoltro della posta: vale la chiave segreta del salone",
     "/api/studio/posta/gmail/ritorno": "ritorno da Google: vale lo state legato al cookie del browser",
+    "/api/studio/social/{fornitore}/ritorno": "ritorno da Meta/TikTok/Google: vale lo state legato al cookie del browser",
 }
 # corpo grezzo (file), non JSON: si provano a parte con il database
 GREZZI = {"/api/studio/crm/fatture/xml", "/api/studio/video/carica"}

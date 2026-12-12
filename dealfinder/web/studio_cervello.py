@@ -398,10 +398,13 @@ def riassunto_azione(conn, did: int, nome: str, a: dict) -> str:
 
 def prepara_azione(conn, did: int, nome: str, a: dict) -> dict:
     from . import studio_moduli as M
+    mostra = None
     try:
         f = M.prepara().get(nome)
         if f:
-            a, testo = f(conn, did, dict(a or {}))
+            res = f(conn, did, dict(a or {}))
+            a, testo = res[0], res[1]
+            mostra = res[2] if len(res) > 2 else None           # 12/12 social: anteprima da mostrare col "Confermi?"
         else:
             a = _prepara_argomenti(conn, did, nome, a)
             testo = riassunto_azione(conn, did, nome, a)
@@ -416,7 +419,10 @@ def prepara_azione(conn, did: int, nome: str, a: dict) -> dict:
     aid = conn.execute("INSERT INTO studio_azioni (dealer_id, strumento, argomenti, riassunto) VALUES (%s, %s, %s, %s) RETURNING id",
                        (did, nome, D.J(a), testo)).fetchone()["id"]
     conn.commit()
-    return {"in_attesa_conferma": True, "azione_id": aid, "riassunto": testo, "argomenti": a}
+    out = {"in_attesa_conferma": True, "azione_id": aid, "riassunto": testo, "argomenti": a}
+    if mostra:
+        out["mostra"] = mostra
+    return out
 
 
 def azione_in_attesa(conn, did: int) -> dict | None:
@@ -1189,6 +1195,8 @@ def chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None) -> 
                     out = prepara_azione(conn, did, b.name, a)
                     if out.get("in_attesa_conferma"):
                         azione = {"id": out["azione_id"], "riassunto": out["riassunto"]}
+                        if out.get("mostra"):
+                            azione["mostra"] = out["mostra"]
                         aggiorna_contesto(conn, did, ctx, b.name, out.get("argomenti") or a, {"ok": True}, turno)
                     elif b.name == "fattura_lavoro":
                         _scheda_da_argomenti(conn, did, ctx, a, turno)    # mancano dati: il cliente resta in memoria

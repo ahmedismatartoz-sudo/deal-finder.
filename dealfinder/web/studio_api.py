@@ -34,7 +34,8 @@ FOTO_MAX = 8 * 1024 * 1024
 TESTO_MAX = 5000                       # un campo di testo (la foto del libretto ha il suo limite)
 NUMERO_MAX = 10 ** 15
 # campi che non sono un valore semplice: il loro tipo (il contenuto lo controlla studio_dati)
-STRUTTURATI = {"dati": dict, "letti": (list, str), "operatori": list, "orari": dict, "fornitori": list, "germania": dict}
+STRUTTURATI = {"dati": dict, "letti": (list, str), "operatori": list, "orari": dict, "fornitori": list, "germania": dict,
+               "clip": list, "reti": (list, str)}      # 12/12 video-social: video da montare (id), social dove pubblicare
 
 
 def _app():

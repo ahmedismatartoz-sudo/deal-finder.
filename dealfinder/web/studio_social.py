@@ -1,0 +1,1434 @@
+"""Skovo Studio, modulo "social" (12/12): i video del salone su Instagram, Facebook, TikTok e YouTube, comandati da
+Jarvis e dalla scheda Social. Parte dal modulo video (studio_video.py): i video si fanno lì (motore ffmpeg nostro o
+servizi IA esterni di studio_video_servizi.py), qui si pubblicano.
+
+Regole (dette dal titolare):
+  - PUBBLICARE È UN'AZIONE IMPORTANTE: prima anteprima del video + didascalia + dove + quando, poi il "sì" esplicito,
+    OGNI volta (strumento pubblica_social con conferma, la pagina passa dallo stesso giro: /api/studio/azioni/<id>/conferma).
+    Senza sì nessun post parte: il worker pubblica solo i post con confermato_il.
+  - Programmazione: "stasera alle 19", "domani alle 9", una data. Mai tra le 22 e le 8 (ora italiana) salvo richiesta
+    esplicita (notte=true, detto nel riassunto da confermare).
+  - Didascalie scritte dall'IA SOLO con i dati veri dell'auto (marca, modello, anno, km, prezzo, dotazioni del
+    gestionale): se nel testo dell'IA c'è un numero che non viene dai dati, il testo dell'IA si butta e resta quello
+    fatto con le regole. Prezzo, link al sito del salone e hashtag locali (#autousate #<comune> ...) li mettiamo noi.
+  - Musica: solo quella nostra (generata) o caricata dal salone con i diritti, o le librerie con licenza dei servizi;
+    mai brani protetti (niente "metti la canzone di ...").
+
+Collegamenti UFFICIALI (mai password: OAuth delle piattaforme; i token si salvano cifrati con POSTA_CHIAVE, come la
+posta). Si attivano solo con le variabili dell'app sul server:
+  - Meta (Instagram + Pagina Facebook): META_APP_ID, META_APP_SECRET (Facebook Login for Business; account Instagram
+    professionale collegato a una Pagina). Permessi: instagram_basic, instagram_content_publish, instagram_manage_insights,
+    pages_show_list, pages_read_engagement, pages_manage_posts, read_insights, business_management (revisione dell'app e
+    verifica dell'azienda da parte di Meta per l'accesso avanzato).
+  - TikTok: TIKTOK_CLIENT_KEY, TIKTOK_CLIENT_SECRET (Content Posting API, scope video.publish + video.list +
+    user.info.basic). Finché TikTok non approva l'app (audit) i video escono solo come privati: TIKTOK_APPROVATA=1 dopo.
+  - YouTube: YOUTUBE_CLIENT_ID/YOUTUBE_CLIENT_SECRET (o quelli di Gmail, GOOGLE_CLIENT_ID/SECRET), scope youtube.upload
+    + youtube.readonly. Progetto non verificato da Google: video privati finché non passa l'audit (YOUTUBE_APPROVATA=1).
+  PUBLIC_URL = indirizzo pubblico del sito (ritorni OAuth, video letti da Meta con link firmati che scadono).
+
+Punti di aggancio per i test (niente rete): HTTP(metodo, url, headers, dati) -> (stato, corpo, headers); DORMI(s); IA.
+"""
+from __future__ import annotations
+
+import hmac
+import json
+import logging
+import os
+import re
+import secrets
+import unicodedata
+import urllib.error
+import urllib.parse
+import urllib.request
+from datetime import datetime, timedelta, timezone
+
+from starlette.requests import Request
+from starlette.responses import JSONResponse, RedirectResponse
+from starlette.routing import Route
+
+from . import studio_dati as D
+
+log = logging.getLogger("studio")
+
+RETI = ("instagram", "facebook", "tiktok", "youtube")
+NOMI = {"instagram": "Instagram", "facebook": "Facebook", "tiktok": "TikTok", "youtube": "YouTube"}
+FORNITORE = {"instagram": "meta", "facebook": "meta", "tiktok": "tiktok", "youtube": "google"}
+STATI = ("bozza", "programmato", "in_pubblicazione", "pubblicato", "errore", "annullato")
+FRASI_STATO = {"bozza": "bozza", "programmato": "programmato", "in_pubblicazione": "in pubblicazione",
+               "pubblicato": "pubblicato", "errore": "non riuscito", "annullato": "annullato"}
+OAUTH_MIN = 15
+COOKIE = "scovo_social_oauth"
+DIDASCALIA_MAX = 2200                      # Instagram e TikTok
+FB_REEL_MAX_S = 90
+GRAFO = "https://graph.facebook.com"
+RUPLOAD = "https://rupload.facebook.com/video-upload"
+TIKTOK = "https://open.tiktokapis.com"
+GOOGLE_TOKEN = "https://oauth2.googleapis.com/token"
+YT = "https://www.googleapis.com/youtube/v3"
+YT_UPLOAD = "https://www.googleapis.com/upload/youtube/v3/videos"
+META_SCOPE = ("instagram_basic,instagram_content_publish,instagram_manage_insights,pages_show_list,pages_read_engagement,"
+              "pages_manage_posts,read_insights,business_management")
+TIKTOK_SCOPE = "user.info.basic,video.publish,video.list"
+YT_SCOPE = "https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly"
+GRAZIA_MIN = 30                            # un post delle 21:50 partito alle 22:05 (worker occupato) va bene lo stesso
+
+
+def _ver() -> str:
+    return os.environ.get("META_GRAPH_VERSION", "v24.0")
+
+
+def _http(metodo: str, url: str, headers: dict | None = None, dati: bytes | None = None, timeout: int = 60):
+    req = urllib.request.Request(url, data=dati, method=metodo, headers=headers or {})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:                  # noqa: S310 (solo https delle piattaforme)
+            return r.status, r.read(2 * 1024 * 1024), dict(r.headers)
+    except urllib.error.HTTPError as e:
+        return e.code, e.read(65536) if e.fp else b"", dict(e.headers or {})
+    except (urllib.error.URLError, TimeoutError, OSError):
+        return 0, b"", {}
+
+
+HTTP = _http
+IA = None                                  # None: il modello vero se c'è la chiave; False: solo le regole; f(system, testo)
+
+
+def DORMI(s: float) -> None:
+    import time
+    time.sleep(s)
+
+
+def _j(b) -> dict:
+    try:
+        x = json.loads(b or b"{}")
+        return x if isinstance(x, dict) else {"_lista": x}
+    except (ValueError, UnicodeDecodeError):
+        return {}
+
+
+def _base_url() -> str:
+    return (os.environ.get("PUBLIC_URL") or "https://scovo.onrender.com").rstrip("/")
+
+
+def _ritorno(fornitore: str) -> str:
+    return f"{_base_url()}/api/studio/social/{fornitore}/ritorno"
+
+
+def _cifra():
+    from .studio_posta import Cifra
+    return Cifra
+
+
+def _app():
+    from . import app
+    return app
+
+
+# ================================================================== app configurate sul server
+def _google_id() -> tuple[str, str]:
+    return (os.environ.get("YOUTUBE_CLIENT_ID") or os.environ.get("GOOGLE_CLIENT_ID") or "",
+            os.environ.get("YOUTUBE_CLIENT_SECRET") or os.environ.get("GOOGLE_CLIENT_SECRET") or "")
+
+
+def disponibile(fornitore: str) -> bool:
+    if fornitore == "meta":
+        return bool(os.environ.get("META_APP_ID") and os.environ.get("META_APP_SECRET"))
+    if fornitore == "tiktok":
+        return bool(os.environ.get("TIKTOK_CLIENT_KEY") and os.environ.get("TIKTOK_CLIENT_SECRET"))
+    if fornitore == "google":
+        return all(_google_id())
+    return False
+
+
+def approvata(rete: str) -> bool:
+    """TikTok e YouTube: finché la piattaforma non ha approvato l'app i video escono privati."""
+    if rete == "tiktok":
+        return D.vero(os.environ.get("TIKTOK_APPROVATA"))
+    if rete == "youtube":
+        return D.vero(os.environ.get("YOUTUBE_APPROVATA"))
+    return True
+
+
+# ================================================================== account collegati
+def account(conn, did: int, rete: str) -> dict | None:
+    r = conn.execute("SELECT * FROM studio_social_account WHERE dealer_id=%s AND rete=%s", (did, rete)).fetchone()
+    return dict(r) if r else None
+
+
+def collegati(conn, did: int) -> dict:
+    out = {}
+    for r in conn.execute("SELECT rete, nome, stato, errore, aggiornato FROM studio_social_account WHERE dealer_id=%s",
+                          (did,)).fetchall():
+        out[r["rete"]] = {"nome": r["nome"], "stato": r["stato"], "errore": r["errore"]}
+    return out
+
+
+def _salva_account(conn, did: int, rete: str, account_id: str, nome: str | None, token: dict, scade=None) -> None:
+    conn.execute("INSERT INTO studio_social_account (dealer_id, rete, account_id, nome, token, scade) VALUES (%s,%s,%s,%s,%s,%s) "
+                 "ON CONFLICT (dealer_id, rete) DO UPDATE SET account_id=EXCLUDED.account_id, nome=EXCLUDED.nome, "
+                 "token=EXCLUDED.token, scade=EXCLUDED.scade, stato='attivo', errore=NULL, aggiornato=now()",
+                 (did, rete, str(account_id)[:100], (nome or "")[:120] or None, _cifra().metti(token), scade))
+
+
+def _segna_errore(conn, acc: dict, msg: str) -> None:
+    conn.execute("UPDATE studio_social_account SET stato='errore', errore=%s, aggiornato=now() WHERE id=%s", (msg[:200], acc["id"]))
+    conn.commit()
+
+
+def link_collega(conn, did: int, fornitore: str) -> tuple[str, str]:
+    """-> (URL di consenso della piattaforma, nonce dello state). Vale 15 minuti, una volta sola."""
+    if fornitore not in ("meta", "tiktok", "google"):
+        raise D.Errore("piattaforma sconosciuta")
+    if not disponibile(fornitore):
+        raise D.Errore(f"il collegamento con {dict(meta='Instagram e Facebook', tiktok='TikTok', google='YouTube')[fornitore]} "
+                       "non è ancora attivo (manca l'app sul server): chiedi all'assistenza")
+    _cifra()._f()                                    # senza chiave di cifratura non si salvano token
+    nonce = secrets.token_urlsafe(32)
+    conn.execute("DELETE FROM studio_social_oauth WHERE creato < now() - interval '1 day'")
+    conn.execute("INSERT INTO studio_social_oauth (nonce, dealer_id, fornitore) VALUES (%s,%s,%s)", (nonce, did, fornitore))
+    conn.commit()
+    if fornitore == "meta":
+        q = {"client_id": os.environ["META_APP_ID"], "redirect_uri": _ritorno("meta"), "state": nonce, "response_type": "code",
+             "scope": META_SCOPE}
+        return f"https://www.facebook.com/{_ver()}/dialog/oauth?" + urllib.parse.urlencode(q), nonce
+    if fornitore == "tiktok":
+        q = {"client_key": os.environ["TIKTOK_CLIENT_KEY"], "redirect_uri": _ritorno("tiktok"), "state": nonce,
+             "response_type": "code", "scope": TIKTOK_SCOPE}
+        return "https://www.tiktok.com/v2/auth/authorize/?" + urllib.parse.urlencode(q), nonce
+    q = {"client_id": _google_id()[0], "redirect_uri": _ritorno("google"), "response_type": "code", "scope": YT_SCOPE,
+         "access_type": "offline", "prompt": "consent", "include_granted_scopes": "true", "state": nonce}
+    return "https://accounts.google.com/o/oauth2/v2/auth?" + urllib.parse.urlencode(q), nonce
+
+
+def _usa_nonce(conn, nonce: str, fornitore: str) -> int:
+    r = conn.execute("UPDATE studio_social_oauth SET usato_il=now() WHERE nonce=%s AND fornitore=%s AND usato_il IS NULL "
+                     "AND creato > now() - make_interval(mins => %s) RETURNING dealer_id", (nonce, fornitore, OAUTH_MIN)).fetchone()
+    conn.commit()
+    if not r:
+        raise D.Errore("il collegamento è scaduto: riprova da Studio")
+    return int(r["dealer_id"])
+
+
+def _get(url: str, q: dict | None = None, token: str | None = None) -> tuple[int, dict]:
+    h = {"Accept": "application/json"}
+    if token:
+        h["Authorization"] = f"Bearer {token}"
+    st, b, _h = HTTP("GET", url + ("?" + urllib.parse.urlencode(q) if q else ""), h)
+    return st, _j(b)
+
+
+def _post_form(url: str, campi: dict, headers: dict | None = None) -> tuple[int, dict]:
+    st, b, _h = HTTP("POST", url, {"Content-Type": "application/x-www-form-urlencoded", **(headers or {})},
+                     urllib.parse.urlencode(campi).encode())
+    return st, _j(b)
+
+
+def _post_json(url: str, corpo: dict, token: str) -> tuple[int, dict]:
+    st, b, _h = HTTP("POST", url, {"Authorization": f"Bearer {token}", "Content-Type": "application/json; charset=UTF-8"},
+                     json.dumps(corpo).encode())
+    return st, _j(b)
+
+
+def ritorno(conn, fornitore: str, nonce: str, code: str) -> int:
+    """Callback OAuth: state valido e non usato -> token cifrati e account salvati. Ritorna il dealer_id."""
+    did = _usa_nonce(conn, nonce, fornitore)
+    if fornitore == "meta":
+        _ritorno_meta(conn, did, code)
+    elif fornitore == "tiktok":
+        _ritorno_tiktok(conn, did, code)
+    else:
+        _ritorno_google(conn, did, code)
+    conn.commit()
+    log.info("SOCIAL %s collegato salone=%s", fornitore, did)
+    return did
+
+
+def _ritorno_meta(conn, did: int, code: str) -> None:
+    g = f"{GRAFO}/{_ver()}"
+    cid, seg = os.environ.get("META_APP_ID", ""), os.environ.get("META_APP_SECRET", "")
+    st, j = _get(f"{g}/oauth/access_token", {"client_id": cid, "redirect_uri": _ritorno("meta"), "client_secret": seg, "code": code})
+    if st != 200 or not j.get("access_token"):
+        raise D.Errore("Meta ha rifiutato l'accesso")
+    st, ll = _get(f"{g}/oauth/access_token", {"grant_type": "fb_exchange_token", "client_id": cid, "client_secret": seg,
+                                              "fb_exchange_token": j["access_token"]})
+    utente = ll.get("access_token") or j["access_token"]
+    st, pag = _get(f"{g}/me/accounts", {"fields": "id,name,access_token,instagram_business_account{id,username}",
+                                        "access_token": utente})
+    pagine = [p for p in (pag.get("data") or []) if isinstance(p, dict) and p.get("id") and p.get("access_token")]
+    if st != 200 or not pagine:
+        raise D.Errore("il tuo profilo non gestisce nessuna Pagina Facebook: Instagram va collegato a una Pagina")
+    p = next((x for x in pagine if x.get("instagram_business_account")), pagine[0])
+    _salva_account(conn, did, "facebook", p["id"], p.get("name"), {"page_token": p["access_token"]})
+    ig = p.get("instagram_business_account") or {}
+    if ig.get("id"):
+        _salva_account(conn, did, "instagram", ig["id"], "@" + str(ig.get("username") or "").lstrip("@"),
+                       {"page_token": p["access_token"]})
+
+
+def _scade(sec) -> datetime:
+    try:
+        s = int(sec or 3600)
+    except (TypeError, ValueError):
+        s = 3600
+    return datetime.now(timezone.utc) + timedelta(seconds=max(60, s - 60))
+
+
+def _ritorno_tiktok(conn, did: int, code: str) -> None:
+    st, j = _post_form(f"{TIKTOK}/v2/oauth/token/", {"client_key": os.environ.get("TIKTOK_CLIENT_KEY", ""),
+                                                      "client_secret": os.environ.get("TIKTOK_CLIENT_SECRET", ""), "code": code,
+                                                      "grant_type": "authorization_code", "redirect_uri": _ritorno("tiktok")})
+    if st != 200 or not j.get("access_token"):
+        raise D.Errore("TikTok ha rifiutato l'accesso")
+    if "video.publish" not in str(j.get("scope") or "video.publish"):
+        raise D.Errore("serve il permesso di pubblicare video su TikTok")
+    _st, u = _get(f"{TIKTOK}/v2/user/info/", {"fields": "open_id,display_name"}, j["access_token"])
+    nome = ((u.get("data") or {}).get("user") or {}).get("display_name")
+    _salva_account(conn, did, "tiktok", j.get("open_id") or "", nome,
+                   {"access_token": j["access_token"], "refresh_token": j.get("refresh_token")}, _scade(j.get("expires_in")))
+
+
+def _ritorno_google(conn, did: int, code: str) -> None:
+    cid, seg = _google_id()
+    st, j = _post_form(GOOGLE_TOKEN, {"code": code, "client_id": cid, "client_secret": seg, "redirect_uri": _ritorno("google"),
+                                      "grant_type": "authorization_code"})
+    if st != 200 or not j.get("access_token"):
+        raise D.Errore("Google ha rifiutato l'accesso")
+    _st, c = _get(f"{YT}/channels", {"part": "snippet", "mine": "true"}, j["access_token"])
+    it = (c.get("items") or [{}])[0]
+    if not it.get("id"):
+        raise D.Errore("questo account Google non ha un canale YouTube")
+    _salva_account(conn, did, "youtube", it["id"], (it.get("snippet") or {}).get("title"),
+                   {"access_token": j["access_token"], "refresh_token": j.get("refresh_token")}, _scade(j.get("expires_in")))
+
+
+def token_di(conn, acc: dict) -> str:
+    """Token valido per la rete (TikTok/YouTube: rinnovato col refresh token se scade). Rifiutato: account in errore."""
+    tok = _cifra().togli(acc.get("token")) or {}
+    if acc["rete"] in ("instagram", "facebook"):
+        if not tok.get("page_token"):
+            raise D.Errore(f"{NOMI[acc['rete']]} va ricollegato")
+        return tok["page_token"]
+    scade = D.dt(acc.get("scade"))
+    if tok.get("access_token") and scade and scade > datetime.now(timezone.utc) + timedelta(seconds=30):
+        return tok["access_token"]
+    if not tok.get("refresh_token"):
+        raise D.Errore(f"{NOMI[acc['rete']]} va ricollegato")
+    if acc["rete"] == "tiktok":
+        st, j = _post_form(f"{TIKTOK}/v2/oauth/token/", {"client_key": os.environ.get("TIKTOK_CLIENT_KEY", ""),
+                                                          "client_secret": os.environ.get("TIKTOK_CLIENT_SECRET", ""),
+                                                          "grant_type": "refresh_token", "refresh_token": tok["refresh_token"]})
+    else:
+        cid, seg = _google_id()
+        st, j = _post_form(GOOGLE_TOKEN, {"grant_type": "refresh_token", "refresh_token": tok["refresh_token"],
+                                          "client_id": cid, "client_secret": seg})
+    if st != 200 or not j.get("access_token"):
+        _segna_errore(conn, acc, f"{NOMI[acc['rete']]} va ricollegato (accesso revocato o scaduto)")
+        raise D.Errore(f"{NOMI[acc['rete']]} va ricollegato")
+    tok["access_token"] = j["access_token"]
+    if j.get("refresh_token"):
+        tok["refresh_token"] = j["refresh_token"]
+    conn.execute("UPDATE studio_social_account SET token=%s, scade=%s, aggiornato=now() WHERE id=%s",
+                 (_cifra().metti(tok), _scade(j.get("expires_in")), acc["id"]))
+    conn.commit()
+    return tok["access_token"]
+
+
+def scollega(conn, did: int, a: dict) -> dict:
+    """Scollega una piattaforma (meta = Instagram e Facebook insieme). Revoca il token dove la piattaforma lo permette."""
+    f = D.testo(a.get("fornitore") or a.get("rete"), 20) or ""
+    f = FORNITORE.get(f, f)
+    if f not in ("meta", "tiktok", "google"):
+        raise D.Errore("dimmi cosa scollegare: Instagram/Facebook, TikTok o YouTube")
+    reti = [r for r, x in FORNITORE.items() if x == f]
+    revocato = None
+    for r in reti:
+        acc = account(conn, did, r)
+        if not acc:
+            continue
+        try:
+            tok = _cifra().togli(acc.get("token")) or {}
+            if f == "google" and (tok.get("refresh_token") or tok.get("access_token")):
+                st, _b, _h = HTTP("POST", "https://oauth2.googleapis.com/revoke", {"Content-Type": "application/x-www-form-urlencoded"},
+                                  urllib.parse.urlencode({"token": tok.get("refresh_token") or tok["access_token"]}).encode())
+                revocato = st == 200
+            elif f == "tiktok" and tok.get("access_token"):
+                st, _j2 = _post_form(f"{TIKTOK}/v2/oauth/revoke/", {"client_key": os.environ.get("TIKTOK_CLIENT_KEY", ""),
+                                                                    "client_secret": os.environ.get("TIKTOK_CLIENT_SECRET", ""),
+                                                                    "token": tok["access_token"]})
+                revocato = st == 200
+        except Exception:
+            revocato = False
+    conn.execute("DELETE FROM studio_social_account WHERE dealer_id=%s AND rete = ANY(%s)", (did, reti))
+    conn.execute("DELETE FROM studio_social_oauth WHERE dealer_id=%s AND fornitore=%s", (did, f))
+    conn.commit()
+    return {"ok": True, "scollegate": [NOMI[r] for r in reti], "revocato": revocato}
+
+
+# ================================================================== quando (ora italiana) e regola della notte
+_GIORNI = {"lunedi": 0, "lunedì": 0, "martedi": 1, "martedì": 1, "mercoledi": 2, "mercoledì": 2, "giovedi": 3, "giovedì": 3,
+           "venerdi": 4, "venerdì": 4, "sabato": 5, "domenica": 6}
+_PAROLE_ORE = {"mezzogiorno": (12, 0), "mezzanotte": (0, 0)}
+_MESI = {"gennaio": 1, "febbraio": 2, "marzo": 3, "aprile": 4, "maggio": 5, "giugno": 6, "luglio": 7, "agosto": 8,
+         "settembre": 9, "ottobre": 10, "novembre": 11, "dicembre": 12}
+
+
+def capisci_quando(v, adesso: datetime | None = None) -> datetime | None:
+    """'stasera alle 19', 'domani alle 9:30', 'lunedì alle 10', 'alle 18', '2026-12-14 19:00' -> datetime di Roma.
+    None = subito. D.Errore se non si capisce."""
+    adesso = (adesso or D.ora()).astimezone(D.ROMA)
+    if isinstance(v, datetime):
+        return v if v.tzinfo else v.replace(tzinfo=D.ROMA)
+    t = str(v or "").strip().lower()
+    if t in ("", "subito", "adesso", "ora", "appena pronto", "ora subito", "now"):
+        return None
+    try:
+        d = datetime.fromisoformat(t.replace("z", "+00:00").replace(" ", "T", 1) if re.match(r"\d{4}-\d\d-\d\d", t) else "x")
+        return d.astimezone(D.ROMA) if d.tzinfo else d.replace(tzinfo=D.ROMA)
+    except ValueError:
+        pass
+    # la data detta ("il 20 dicembre", "20/12") si toglie prima di cercare l'ora
+    giorno, data_detta = adesso.date(), False
+    md = re.search(r"\b(\d{1,2})\s*(?:/|-|\s)\s*(\d{1,2}|" + "|".join(_MESI) + r")\b(?:\s*(?:/|-)?\s*(\d{4}))?", t)
+    if md and (md.group(2) in _MESI or "/" in md.group(0) or "-" in md.group(0)):
+        try:
+            mese = _MESI.get(md.group(2)) or int(md.group(2))
+            anno = int(md.group(3)) if md.group(3) else adesso.year
+            giorno = datetime(anno, mese, int(md.group(1))).date()
+            if not md.group(3) and giorno < adesso.date():
+                giorno = giorno.replace(year=anno + 1)
+            data_detta = True
+            t = t.replace(md.group(0), " ")
+        except ValueError:
+            raise D.Errore("quella data non esiste: ridimmela")
+    m = (re.search(r"(?:alle|ore|h)\s*(\d{1,2})(?:[:.](\d{2}))?\b", t) or re.search(r"\b(\d{1,2})[:.](\d{2})\b", t)
+         or re.search(r"\b(\d{1,2})\b", t))
+    h, mi = (int(m.group(1)), int(m.group(2) or 0)) if m else (None, 0)
+    for parola, (hh, mm) in _PAROLE_ORE.items():
+        if parola in t:
+            h, mi = hh, mm
+    if data_detta:
+        pass
+    elif "dopodomani" in t:
+        giorno += timedelta(days=2)
+    elif "domani" in t:
+        giorno += timedelta(days=1)
+    else:
+        for nome, wd in _GIORNI.items():
+            if re.search(rf"\b{nome}\b", t):
+                giorno += timedelta(days=(wd - adesso.weekday()) % 7 or 7)
+                break
+    if h is None:
+        if "stasera" in t or "sera" in t:
+            h = 19
+        elif "pomeriggio" in t:
+            h = 15
+        elif "mattin" in t:
+            h = 9
+        elif "pranzo" in t:
+            h = 12
+        else:
+            raise D.Errore("non ho capito quando: dimmi per esempio «stasera alle 19» o «domani alle 9»")
+    if ("stasera" in t or "sera" in t or "pomeriggio" in t) and h < 12:
+        h += 12                                                  # "stasera alle 7" = 19
+    if not (0 <= h <= 23 and 0 <= mi <= 59):
+        raise D.Errore("quell'ora non esiste: ridimmela")
+    out = datetime(giorno.year, giorno.month, giorno.day, h, mi, tzinfo=D.ROMA)
+    if out < adesso - timedelta(minutes=2) and not data_detta and not any(x in t for x in ("oggi", "stasera", "domani", "dopodomani")) and \
+            not any(re.search(rf"\b{n}\b", t) for n in _GIORNI):
+        out += timedelta(days=1)                                 # "alle 9" detto alle 15: domani alle 9
+    return out
+
+
+def frase_quando(q: datetime | None, adesso: datetime | None = None) -> str:
+    if q is None:
+        return "subito"
+    adesso = (adesso or D.ora()).astimezone(D.ROMA)
+    q = q.astimezone(D.ROMA)
+    ora = q.strftime("%H:%M")
+    if q.date() == adesso.date():
+        return ("stasera" if q.hour >= 18 else "oggi") + f" alle {ora}"
+    if q.date() == adesso.date() + timedelta(days=1):
+        return f"domani alle {ora}"
+    giorni = ["lunedì", "martedì", "mercoledì", "giovedì", "venerdì", "sabato", "domenica"]
+    return f"{giorni[q.weekday()]} {q.day}/{q.month} alle {ora}"
+
+
+def controlla_quando(q: datetime | None, notte: bool, adesso: datetime | None = None) -> None:
+    adesso = (adesso or D.ora()).astimezone(D.ROMA)
+    if q is not None and q < adesso - timedelta(minutes=2):
+        raise D.Errore("quell'ora è già passata: dimmene un'altra")
+    if q is not None and q > adesso + timedelta(days=60):
+        raise D.Errore("si può programmare al massimo due mesi avanti")
+    if not notte and D.in_silenzio(q or adesso):
+        prima = D.fine_silenzio(q or adesso)
+        raise D.Errore(f"tra le 22 e le 8 non pubblico: va bene {frase_quando(prima, adesso)}? "
+                       "Se lo vuoi proprio di notte dimmelo chiaramente")
+
+
+# ================================================================== didascalia (solo dati veri)
+def _slug(s) -> str:
+    s = unicodedata.normalize("NFKD", str(s or "")).encode("ascii", "ignore").decode().lower()
+    return re.sub(r"[^a-z0-9]", "", s)
+
+
+def hashtag(salone: dict, auto: dict | None = None) -> list[str]:
+    """Hashtag locali e del modello: #autousate #sestosangiovanni #autousatesestosangiovanni #volkswagen #golf ..."""
+    com = _slug(salone.get("comune"))
+    tags = ["autousate", com, f"autousate{com}" if com else "", f"auto{com}" if com else ""]
+    if auto:
+        tags += [_slug(auto.get("marca")), _slug(f"{auto.get('marca') or ''}{auto.get('modello') or ''}"), _slug(auto.get("modello"))]
+    tags += [_slug(salone.get("nome")), "usato", "concessionaria"]
+    out = []
+    for t in tags:
+        if t and len(t) >= 3 and f"#{t}" not in out:
+            out.append(f"#{t}")
+    return out[:10]
+
+
+def _info_salone(conn, did: int) -> dict:
+    out = {}
+    try:
+        r = conn.execute("SELECT slug, nome, telefono, indirizzo, comune, sito_attivo FROM gestionale_saloni WHERE dealer_id=%s",
+                         (did,)).fetchone()
+        out = dict(r) if r else {}
+    except Exception:
+        conn.rollback()
+    if not out.get("nome"):
+        d = conn.execute("SELECT name FROM dealers WHERE id=%s", (did,)).fetchone()
+        out["nome"] = (d or {}).get("name") or ""
+    return out
+
+
+def link_sito(sal: dict, auto_id: int | None = None) -> str | None:
+    if not sal.get("slug") or sal.get("sito_attivo") is False:
+        return None
+    return f"{_base_url()}/salone/{sal['slug']}" + (f"/auto/{int(auto_id)}" if auto_id else "")
+
+
+def _numeri_ammessi(auto_list: list, sal: dict) -> set:
+    from . import studio_video_motore as M
+    ok = set()
+    for a in auto_list:
+        for k in ("anno", "km", "prezzo", "potenza_kw"):
+            v = a.get(k)
+            if v:
+                v = int(v)
+                ok |= {str(v), f"{v:,}".replace(",", "."), str(round(v / 1000)), str(v // 1000)}
+                if k == "prezzo":
+                    ok.add(M.euro(v).replace(" €", ""))
+                if k == "potenza_kw":
+                    ok.add(str(round(v * 1.36)))
+        for t in (a.get("modello"), a.get("versione"), a.get("marca")):
+            ok |= set(re.findall(r"\d+(?:[.,]\d+)?", str(t or "")))
+    ok |= set(re.findall(r"\d+", str(sal.get("telefono") or "")))
+    ok |= set(re.findall(r"\d+", str(sal.get("indirizzo") or "")))
+    return ok
+
+
+def solo_dati_veri(testo: str, auto_list: list, sal: dict) -> bool:
+    """Vero se ogni numero del testo viene dai dati (anno, km, prezzo, potenza, nome del modello, telefono)."""
+    ammessi = _numeri_ammessi(auto_list, sal)
+    for n in re.findall(r"\d[\d.,]*\d|\d", str(testo or "")):
+        n = n.rstrip(".,")
+        if n not in ammessi and n.replace(".", "") not in ammessi:
+            return False
+    return True
+
+
+SYSTEM_DIDASCALIA = """Scrivi l'attacco di una didascalia Instagram/TikTok per il video di un salone di auto usate italiano.
+REGOLE: usa SOLO i dati che ti do (marca, modello, versione, anno, km, carburante, cambio, dotazioni, prezzo). Non inventare
+niente: niente garanzie, finanziamenti, tagliandi, "unico proprietario", sconti o numeri che non ci sono. Italiano semplice,
+caldo, 1 o 2 frasi, al massimo 220 caratteri, al massimo 2 emoji. Niente hashtag e niente link (li aggiungo io).
+Rispondi SOLO con JSON: {"testo": "..."}"""
+
+
+def _ia_vera(conn):
+    from ..ai import client as ai
+    if not os.environ.get("ANTHROPIC_API_KEY") or not ai.available():
+        return None
+
+    def f(system: str, testo: str):
+        r = ai.ask_json("studio_social_didascalia", os.environ.get("STUDIO_VIDEO_MODEL", ai.MODEL_FAST), system,
+                        [{"type": "text", "text": testo}], max_tokens=400, usage_sink=ai.db_usage_sink(conn))
+        conn.commit()
+        return r.data
+    return f
+
+
+def _riga_auto(a: dict) -> str:
+    from . import studio_video_motore as M
+    pezzi = [" ".join(x for x in (a.get("marca"), a.get("modello"), a.get("versione")) if x)]
+    if a.get("anno"):
+        pezzi.append(str(a["anno"]))
+    if a.get("km"):
+        pezzi.append(M.km_testo(a["km"]))
+    if a.get("carburante"):
+        pezzi.append(str(a["carburante"]).capitalize())
+    if a.get("prezzo"):
+        pezzi.append(M.euro(a["prezzo"]))
+    return " · ".join(pezzi)
+
+
+def didascalia(conn, did: int, auto_list: list | None = None, titolo: str | None = None, ia=None) -> str:
+    """Didascalia pronta: attacco (IA controllata o regole) + dati veri + prezzo + contatti + link al sito + hashtag."""
+    from . import studio_video_motore as M
+    sal = _info_salone(conn, did)
+    auto_list = [a for a in (auto_list or []) if a]
+    righe: list[str] = []
+    attacco = None
+    ia = IA if ia is None else ia
+    if ia is None:
+        ia = _ia_vera(conn)
+    if ia and auto_list:
+        try:
+            dati = json.dumps([{k: a.get(k) for k in ("marca", "modello", "versione", "anno", "km", "carburante", "cambio",
+                                                      "prezzo", "dotazioni")} for a in auto_list], ensure_ascii=False, default=str)
+            r = ia(SYSTEM_DIDASCALIA, f"Salone: {sal.get('nome')} ({sal.get('comune') or ''})\nAuto: {dati}")
+            t = M.pulisci_testo((r or {}).get("testo") if isinstance(r, dict) else None, 240)
+            if t and solo_dati_veri(t, auto_list, sal) and "#" not in t and "http" not in t:
+                attacco = t
+        except Exception as e:
+            log.info("SOCIAL didascalia IA non riuscita: %s", type(e).__name__)
+    if len(auto_list) == 1:
+        a = auto_list[0]
+        righe.append(attacco or f"🚗 {a['marca']} {a['modello']}" + (f" del {a['anno']}" if a.get("anno") else "") + ": vieni a vederla!")
+        righe.append(_riga_auto(a))
+        punti = [p for p in M.punti_auto(a) if p != "Garanzia e tagliando fatti"]
+        if punti:
+            righe.append("✔ " + " · ".join(punti))
+    elif auto_list:
+        righe.append(attacco or (titolo or f"Le novità da {sal.get('nome') or 'noi'}") + ":")
+        righe += [f"• {_riga_auto(a)}" for a in auto_list]
+    else:
+        righe.append(titolo or f"Novità da {sal.get('nome') or 'noi'}")
+    contatti = " · ".join(x for x in (sal.get("nome"), ", ".join(y for y in (sal.get("indirizzo"), sal.get("comune")) if y),
+                                      f"📞 {sal['telefono']}" if sal.get("telefono") else "") if x)
+    if contatti:
+        righe += ["", contatti]
+    link = link_sito(sal, auto_list[0]["id"] if len(auto_list) == 1 and auto_list[0].get("id") else None)
+    if link:
+        righe.append(f"👉 {link}")
+    righe += ["", " ".join(hashtag(sal, auto_list[0] if len(auto_list) == 1 else None))]
+    return "\n".join(righe)[:DIDASCALIA_MAX]
+
+
+# ================================================================== i post
+def _rete(x) -> str | None:
+    t = _slug(x)
+    return {"instagram": "instagram", "insta": "instagram", "ig": "instagram", "reel": "instagram", "reels": "instagram",
+            "facebook": "facebook", "fb": "facebook", "pagina": "facebook", "tiktok": "tiktok", "tik": "tiktok",
+            "youtube": "youtube", "yt": "youtube", "shorts": "youtube", "youtubeshorts": "youtube"}.get(t)
+
+
+def reti_da(v) -> list[str]:
+    if isinstance(v, str):
+        v = re.split(r"[,;/+]|\be\b", v)
+    out = []
+    for x in v if isinstance(v, list) else []:
+        r = _rete(x)
+        if not r and str(x).strip():
+            raise D.Errore(f"non conosco «{D.testo(x, 30)}»: posso pubblicare su Instagram, Facebook, TikTok e YouTube")
+        if r and r not in out:
+            out.append(r)
+    return out
+
+
+def _video(conn, did: int, a: dict) -> tuple[dict, dict]:
+    """(lavoro pronto, uscita da pubblicare: il 9:16 se c'è). Senza id: l'ultimo video pronto."""
+    from . import studio_video as SV
+    from . import studio_video_motore as M
+    lid = M._id(a.get("lavoro_id"))
+    if lid:
+        r = conn.execute("SELECT * FROM studio_video_lavori WHERE id=%s AND dealer_id=%s", (lid, did)).fetchone()
+        if not r:
+            raise D.Errore("quel video non c'è (o non è tuo)")
+        if r["stato"] != "pronto":
+            raise D.Errore(f"il video {r['titolo'] or ''} non è ancora pronto ({SV.FRASI_STATO.get(r['stato'], r['stato'])})".replace("  ", " "))
+    else:
+        r = conn.execute("SELECT * FROM studio_video_lavori WHERE dealer_id=%s AND stato='pronto' ORDER BY finito DESC NULLS LAST, id DESC "
+                         "LIMIT 1", (did,)).fetchone()
+        if not r:
+            raise D.Errore("non hai ancora un video pronto: prima chiedimi di farlo (per esempio «fammi un reel della Golf»)")
+    us = conn.execute("SELECT id, formato, durata_s, byte, nome FROM studio_video_file WHERE dealer_id=%s AND lavoro_id=%s "
+                      "AND tipo='uscita' AND completo ORDER BY (formato='9:16') DESC, id", (did, r["id"])).fetchall()
+    if not us:
+        raise D.Errore("il video non c'è più (si cancellano dopo 30 giorni): rifallo")
+    return dict(r), dict(us[0])
+
+
+def _auto_del_lavoro(conn, did: int, lav: dict) -> list:
+    from . import studio_video as SV
+    s = SV.scelte_di(lav)
+    ids = s.get("vetrina") or ([lav["auto_id"]] if lav.get("auto_id") else [])
+    out = []
+    for i in ids:
+        x = SV.auto_del_salone(conn, did, i)
+        if x:
+            out.append(x)
+    return out
+
+
+def _post(conn, did: int, pid) -> dict:
+    from . import studio_video_motore as M
+    i = M._id(pid)
+    r = conn.execute("SELECT * FROM studio_social_post WHERE id=%s AND dealer_id=%s", (i, did)).fetchone() if i else None
+    if not r:
+        raise D.Errore("post non trovato")
+    return dict(r)
+
+
+def _esiti(p: dict) -> dict:
+    e = p.get("esiti") or {}
+    if isinstance(e, str):
+        try:
+            e = json.loads(e)
+        except ValueError:
+            e = {}
+    return e if isinstance(e, dict) else {}
+
+
+def _reti_post(p: dict) -> list:
+    r = p.get("reti") or []
+    if isinstance(r, str):                                  # array di Postgres letto come testo (test)
+        r = [x for x in r.strip("{}").split(",") if x]
+    return list(r)
+
+
+def vista_post(conn, p: dict) -> dict:
+    from . import studio_video as SV
+    x = {k: p.get(k) for k in ("id", "lavoro_id", "file_id", "auto_id", "titolo", "didascalia", "stato", "notte")}
+    x["reti"] = _reti_post(p)
+    q = D.dt(p.get("quando"))
+    x["quando"] = q.astimezone(D.ROMA).isoformat(timespec="minutes") if q else None
+    x["quando_frase"] = frase_quando(q) if q else ("appena confermato" if p.get("stato") == "bozza" else "subito")
+    x["stato_frase"] = FRASI_STATO.get(p.get("stato"), p.get("stato"))
+    x["esiti"] = {NOMI.get(k, k): v for k, v in _esiti(p).items()}
+    st = p.get("statistiche") or {}
+    if isinstance(st, str):
+        try:
+            st = json.loads(st)
+        except ValueError:
+            st = {}
+    x["statistiche"] = st
+    if p.get("file_id"):
+        x["video"] = SV.url_file(p["file_id"])
+        an = conn.execute("SELECT id FROM studio_video_file WHERE lavoro_id=%s AND tipo='anteprima' AND completo LIMIT 1",
+                          (p.get("lavoro_id"),)).fetchone() if p.get("lavoro_id") else None
+        if an:
+            x["anteprima"] = SV.url_file(an["id"])
+    return x
+
+
+def prepara_post(conn, did: int, a: dict, adesso: datetime | None = None) -> tuple[dict, str, dict]:
+    """Controlla tutto PRIMA del sì e salva il post come bozza. -> (argomenti da confermare, riassunto, cosa mostrare)."""
+    from . import studio_video as SV
+    from . import studio_video_motore as M
+    adesso = (adesso or D.ora()).astimezone(D.ROMA)
+    if a.get("brano") or a.get("canzone"):
+        raise D.Errore("le canzoni famose sono protette: uso solo musica con licenza (la nostra o quella che hai caricato tu)")
+    p = _post(conn, did, a["post_id"]) if a.get("post_id") else None
+    if p and p["stato"] not in ("bozza", "errore"):
+        raise D.Errore(f"quel post è già {FRASI_STATO.get(p['stato'], p['stato'])}")
+    if p and p.get("lavoro_id") and not a.get("lavoro_id"):
+        a = {**a, "lavoro_id": p["lavoro_id"]}
+    lav, us = _video(conn, did, a)
+    # reti: quelle dette, o tutte quelle collegate
+    con = {r: v for r, v in collegati(conn, did).items() if v["stato"] == "attivo"}
+    reti = reti_da(a.get("reti")) if a.get("reti") not in (None, "", []) else (_reti_post(p) if p else [])
+    if not reti:
+        reti = [r for r in RETI if r in con]
+    if not reti:
+        raise D.Errore("non hai ancora collegato nessun profilo social: aprili dalla sezione Social (Collega Instagram, "
+                       "TikTok, YouTube)")
+    manca = [NOMI[r] for r in reti if r not in con]
+    if manca:
+        raise D.Errore(f"{' e '.join(manca)} non {'è collegato' if len(manca) == 1 else 'sono collegati'}: collegalo dalla sezione Social")
+    if "facebook" in reti and us.get("durata_s") and float(us["durata_s"]) > FB_REEL_MAX_S:
+        raise D.Errore(f"su Facebook i reel durano al massimo {FB_REEL_MAX_S} secondi: accorcia il video")
+    notte = D.vero(a.get("notte")) if a.get("notte") not in (None, "") else bool(p and p.get("notte"))
+    if a.get("quando") not in (None, ""):
+        q = capisci_quando(a.get("quando"), adesso)
+    else:
+        q = D.dt(p.get("quando")) if p else None
+        if q is not None and q < adesso:
+            q = None
+    controlla_quando(q, notte, adesso)
+    did_testo = M.pulisci_testo(a.get("didascalia"), DIDASCALIA_MAX) if a.get("didascalia") else None
+    testo = did_testo or (p or {}).get("didascalia") or didascalia(conn, did, _auto_del_lavoro(conn, did, lav), lav.get("titolo"))
+    testo = str(testo)[:DIDASCALIA_MAX]
+    if not testo.strip():
+        raise D.Errore("la didascalia è vuota")
+    if p:
+        conn.execute("UPDATE studio_social_post SET lavoro_id=%s, file_id=%s, auto_id=%s, titolo=%s, didascalia=%s, reti=%s, "
+                     "quando=%s, notte=%s, stato='bozza', aggiornato=now() WHERE id=%s AND dealer_id=%s",
+                     (lav["id"], us["id"], lav.get("auto_id"), lav.get("titolo"), testo, reti, q, notte, p["id"], did))
+        pid = p["id"]
+    else:
+        pid = conn.execute("INSERT INTO studio_social_post (dealer_id, lavoro_id, file_id, auto_id, titolo, didascalia, reti, quando, "
+                           "notte) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id",
+                           (did, lav["id"], us["id"], lav.get("auto_id"), lav.get("titolo"), testo, reti, q, notte)).fetchone()["id"]
+    conn.commit()
+    nomi = [NOMI[r] for r in reti]
+    dove = nomi[0] if len(nomi) == 1 else ", ".join(nomi[:-1]) + " e " + nomi[-1]
+    quando = frase_quando(q, adesso)
+    note = []
+    if notte and D.in_silenzio(q or adesso):
+        note.append("di notte, come hai chiesto")
+    for r in reti:
+        if not approvata(r):
+            note.append(f"su {NOMI[r]} esce come privato finché {NOMI[r]} non approva l'app")
+    if "tiktok" in reti:
+        note.append("pubblicando su TikTok accetti le regole sulla musica di TikTok")
+    riass = (f"pubblico il video «{lav.get('titolo') or 'video'}» su {dove} {quando}" + (f" ({'; '.join(note)})" if note else "")
+             + f" con la didascalia: «{testo.splitlines()[0][:90]}…»")
+    an = conn.execute("SELECT id FROM studio_video_file WHERE lavoro_id=%s AND tipo='anteprima' AND completo LIMIT 1",
+                      (lav["id"],)).fetchone()
+    mostra = {"tipo": "social", "post_id": pid, "titolo": lav.get("titolo"), "video": SV.url_file(us["id"]),
+              "anteprima": SV.url_file(an["id"]) if an else None, "didascalia": testo, "reti": nomi, "quando": quando,
+              "note": note}
+    args = {"post_id": pid, "lavoro_id": lav["id"], "reti": reti, "quando": q.isoformat() if q else None, "notte": notte,
+            "didascalia": testo}
+    return args, riass, mostra
+
+
+def conferma_post(conn, did: int, a: dict, adesso: datetime | None = None) -> dict:
+    """Dopo il sì: il post diventa "programmato" con ESATTAMENTE didascalia, reti e ora confermate. Il worker lo pubblica."""
+    adesso = (adesso or D.ora()).astimezone(D.ROMA)
+    p = _post(conn, did, a.get("post_id"))
+    if p["stato"] not in ("bozza", "errore"):
+        raise D.Errore(f"quel post è già {FRASI_STATO.get(p['stato'], p['stato'])}")
+    reti = reti_da(a.get("reti") or [])
+    if not reti:
+        raise D.Errore("mancano i social dove pubblicare")
+    q = capisci_quando(a.get("quando"), adesso) if a.get("quando") else None
+    notte = D.vero(a.get("notte"))
+    if q is not None and q < adesso:
+        q = None                                       # l'ora è arrivata mentre si confermava: subito
+    controlla_quando(q, notte, adesso)
+    testo = str(a.get("didascalia") or p.get("didascalia") or "")[:DIDASCALIA_MAX]
+    r = conn.execute("UPDATE studio_social_post SET stato='programmato', reti=%s, didascalia=%s, quando=COALESCE(%s, now()), notte=%s, "
+                     "confermato_il=now(), azione_id=%s, tentativi=0, avvisato=false, aggiornato=now() "
+                     "WHERE id=%s AND dealer_id=%s AND stato IN ('bozza','errore') "
+                     "RETURNING id", (reti, testo, q, notte, D._intero(a.get("azione_id")), p["id"], did)).fetchone()
+    conn.commit()
+    if not r:
+        raise D.Errore("quel post è già stato confermato")
+    nomi = [NOMI[x] for x in reti]
+    return {"ok": True, "post_id": p["id"], "quando": frase_quando(q, adesso), "reti": nomi,
+            "reti_frase": nomi[0] if len(nomi) == 1 else ", ".join(nomi[:-1]) + " e " + nomi[-1]}
+
+
+def annulla_post(conn, did: int, a: dict) -> dict:
+    p = _post(conn, did, a.get("post_id") or a.get("id"))
+    if p["stato"] in ("pubblicato", "in_pubblicazione"):
+        raise D.Errore("è già online (o sta uscendo): per toglierlo cancellalo dall'app del social")
+    conn.execute("UPDATE studio_social_post SET stato='annullato', aggiornato=now() WHERE id=%s AND dealer_id=%s", (p["id"], did))
+    conn.commit()
+    return {"ok": True, "annullato": p["id"]}
+
+
+def elimina_post(conn, did: int, a: dict) -> dict:
+    p = _post(conn, did, a.get("id"))
+    if p["stato"] in ("programmato", "in_pubblicazione"):
+        raise D.Errore("prima annullalo")
+    conn.execute("DELETE FROM studio_social_post WHERE id=%s AND dealer_id=%s", (p["id"], did))
+    conn.commit()
+    return {"ok": True, "eliminato": p["id"]}
+
+
+def calendario(conn, did: int, a: dict | None = None) -> dict:
+    righe = conn.execute("SELECT * FROM studio_social_post WHERE dealer_id=%s AND stato <> 'annullato' AND "
+                         "(COALESCE(quando, creato) > now() - interval '45 days' OR stato IN ('bozza','programmato')) "
+                         "ORDER BY COALESCE(quando, creato) DESC, id DESC LIMIT 60", (did,)).fetchall()
+    return {"post": [vista_post(conn, dict(r)) for r in righe]}
+
+
+# ================================================================== pubblicazione (nel worker)
+def _meta_err(j: dict, cosa: str) -> D.Errore:
+    e = (j.get("error") or {}) if isinstance(j.get("error"), dict) else {}
+    msg = str(e.get("error_user_msg") or e.get("message") or "")[:160]
+    return D.Errore(f"{cosa}: {msg}" if msg else cosa)
+
+
+def pubblica_instagram(conn, acc: dict, p: dict, video: dict) -> dict:
+    tok = token_di(conn, acc)
+    g = f"{GRAFO}/{_ver()}"
+    st, j = _post_form(f"{g}/{acc['account_id']}/media", {"media_type": "REELS", "video_url": video["url"],
+                                                          "caption": p["didascalia"][:DIDASCALIA_MAX], "share_to_feed": "true",
+                                                          "access_token": tok})
+    if st != 200 or not j.get("id"):
+        raise _meta_err(j, "Instagram non ha accettato il video")
+    cid = j["id"]
+    for _ in range(40):                                          # Meta: controllare per qualche minuto
+        _st, s = _get(f"{g}/{cid}", {"fields": "status_code,status", "access_token": tok})
+        sc = str(s.get("status_code") or "")
+        if sc == "FINISHED":
+            break
+        if sc in ("ERROR", "EXPIRED"):
+            raise D.Errore(f"Instagram non è riuscito a leggere il video ({str(s.get('status') or sc)[:80]})")
+        DORMI(15)
+    else:
+        raise D.Errore("Instagram ci mette troppo a preparare il video: riprova")
+    st, j = _post_form(f"{g}/{acc['account_id']}/media_publish", {"creation_id": cid, "access_token": tok})
+    if st != 200 or not j.get("id"):
+        raise _meta_err(j, "Instagram non ha pubblicato il video")
+    _st, m = _get(f"{g}/{j['id']}", {"fields": "permalink", "access_token": tok})
+    return {"id": j["id"], "url": m.get("permalink")}
+
+
+def pubblica_facebook(conn, acc: dict, p: dict, video: dict) -> dict:
+    tok = token_di(conn, acc)
+    g = f"{GRAFO}/{_ver()}"
+    st, j = _post_form(f"{g}/{acc['account_id']}/video_reels", {"upload_phase": "start", "access_token": tok})
+    if st != 200 or not j.get("video_id"):
+        raise _meta_err(j, "Facebook non ha accettato il video")
+    vid = j["video_id"]
+    st, b, _h = HTTP("POST", f"{RUPLOAD}/{_ver()}/{vid}", {"Authorization": f"OAuth {tok}", "file_url": video["url"]}, b"")
+    if st != 200 or not _j(b).get("success"):
+        raise D.Errore("Facebook non è riuscito a caricare il video")
+    st, j = _post_form(f"{g}/{acc['account_id']}/video_reels", {"upload_phase": "finish", "video_id": vid, "video_state": "PUBLISHED",
+                                                                "description": p["didascalia"][:DIDASCALIA_MAX], "access_token": tok})
+    if st != 200 or not j.get("success", True):
+        raise _meta_err(j, "Facebook non ha pubblicato il video")
+    return {"id": vid, "url": f"https://www.facebook.com/reel/{vid}"}
+
+
+def pubblica_tiktok(conn, acc: dict, p: dict, video: dict) -> dict:
+    tok = token_di(conn, acc)
+    st, ci = _post_json(f"{TIKTOK}/v2/post/publish/creator_info/query/", {}, tok)
+    opzioni = (ci.get("data") or {}).get("privacy_level_options") or []
+    if st != 200 or not opzioni:
+        raise D.Errore("TikTok non risponde: riprova più tardi")
+    privacy = "PUBLIC_TO_EVERYONE" if approvata("tiktok") and "PUBLIC_TO_EVERYONE" in opzioni else (
+        "SELF_ONLY" if "SELF_ONLY" in opzioni else opzioni[0])
+    dati = video["byte"]()
+    n = len(dati)
+    pezzo = n if n <= 64 * 1024 * 1024 else 10 * 1024 * 1024
+    quanti = max(1, n // pezzo)
+    st, j = _post_json(f"{TIKTOK}/v2/post/publish/video/init/", {
+        "post_info": {"title": p["didascalia"][:DIDASCALIA_MAX], "privacy_level": privacy, "disable_comment": False,
+                      "disable_duet": False, "disable_stitch": False, "is_aigc": False},
+        "source_info": {"source": "FILE_UPLOAD", "video_size": n, "chunk_size": pezzo, "total_chunk_count": quanti}}, tok)
+    d = j.get("data") or {}
+    if st != 200 or not d.get("upload_url"):
+        codice = str((j.get("error") or {}).get("code") or st)
+        if "spam_risk" in codice:
+            raise D.Errore("TikTok dice che oggi hai già pubblicato troppo: riprova domani")
+        raise D.Errore(f"TikTok non ha accettato il video ({codice[:60]})")
+    for k in range(quanti):
+        a = k * pezzo
+        b = n if k == quanti - 1 else a + pezzo
+        st, _b, _h = HTTP("PUT", d["upload_url"], {"Content-Type": "video/mp4", "Content-Length": str(b - a),
+                                                    "Content-Range": f"bytes {a}-{b - 1}/{n}"}, dati[a:b])
+        if st not in (200, 201, 206):
+            raise D.Errore("TikTok non ha ricevuto il video")
+    pid = d.get("publish_id")
+    for _ in range(40):
+        _st, s = _post_json(f"{TIKTOK}/v2/post/publish/status/fetch/", {"publish_id": pid}, tok)
+        sd = s.get("data") or {}
+        if sd.get("status") == "PUBLISH_COMPLETE":
+            ids = sd.get("publicaly_available_post_id") or sd.get("publicly_available_post_id") or []
+            vid = str(ids[0]) if ids else None
+            nome = str(acc.get("nome") or "").lstrip("@")
+            return {"id": vid, "publish_id": pid, "privato": privacy != "PUBLIC_TO_EVERYONE",
+                    "url": f"https://www.tiktok.com/@{nome}/video/{vid}" if vid and nome else None}
+        if sd.get("status") == "FAILED":
+            raise D.Errore(f"TikTok non ha pubblicato il video ({str(sd.get('fail_reason') or '')[:60]})")
+        DORMI(10)
+    return {"id": None, "publish_id": pid, "privato": privacy != "PUBLIC_TO_EVERYONE", "in_lavorazione": True}
+
+
+def pubblica_youtube(conn, acc: dict, p: dict, video: dict) -> dict:
+    tok = token_di(conn, acc)
+    dati = video["byte"]()
+    prima = (p["didascalia"].splitlines() or [""])[0]
+    titolo = re.sub(r"[<>]", "", (p.get("titolo") or prima or "Video"))[:88].strip() + " #Shorts"
+    meta = {"snippet": {"title": titolo[:100], "description": re.sub(r"[<>]", "", p["didascalia"])[:5000], "categoryId": "2",
+                        "defaultLanguage": "it"},
+            "status": {"privacyStatus": "public" if approvata("youtube") else "private", "selfDeclaredMadeForKids": False}}
+    st, b, h = HTTP("POST", f"{YT_UPLOAD}?uploadType=resumable&part=snippet,status",
+                    {"Authorization": f"Bearer {tok}", "Content-Type": "application/json; charset=UTF-8",
+                     "X-Upload-Content-Type": "video/mp4", "X-Upload-Content-Length": str(len(dati))}, json.dumps(meta).encode())
+    dove = {k.lower(): v for k, v in (h or {}).items()}.get("location")
+    if st != 200 or not dove or not str(dove).startswith("https://"):
+        if st == 403 and b"quota" in (b or b"").lower():
+            raise D.Errore("YouTube: limite di caricamenti di oggi raggiunto, riprova domani")
+        raise D.Errore("YouTube non ha accettato il video")
+    st, b, _h = HTTP("PUT", dove, {"Authorization": f"Bearer {tok}", "Content-Type": "video/mp4", "Content-Length": str(len(dati))}, dati)
+    j = _j(b)
+    if st not in (200, 201) or not j.get("id"):
+        raise D.Errore("YouTube non ha ricevuto il video")
+    return {"id": j["id"], "url": f"https://www.youtube.com/shorts/{j['id']}", "privato": not approvata("youtube")}
+
+
+PUBBLICA = {"instagram": pubblica_instagram, "facebook": pubblica_facebook, "tiktok": pubblica_tiktok, "youtube": pubblica_youtube}
+
+PRENDI_SQL = ("UPDATE studio_social_post SET stato='in_pubblicazione', tentativi=tentativi+1, aggiornato=now() WHERE id IN ("
+              "SELECT id FROM studio_social_post WHERE confermato_il IS NOT NULL AND tentativi < 3 AND ("
+              "(stato='programmato' AND quando <= now()) OR (stato='in_pubblicazione' AND aggiornato < now() - interval '30 minutes')) "
+              "ORDER BY quando, id LIMIT %s FOR UPDATE SKIP LOCKED) RETURNING *")
+
+
+def pubblica_post(connetti, p: dict, adesso: datetime | None = None) -> dict:
+    """Pubblica un post già confermato su ogni rete non ancora fatta. Gli esiti si salvano rete per rete (un riavvio non
+    ripubblica due volte)."""
+    from . import studio_video as SV
+    adesso = (adesso or D.ora()).astimezone(D.ROMA)
+    did, pid = p["dealer_id"], p["id"]
+    q = D.dt(p.get("quando"))
+    if not p.get("confermato_il"):                         # mai senza il sì (difesa in più: la query lo esclude già)
+        with connetti() as conn:
+            conn.execute("UPDATE studio_social_post SET stato='bozza' WHERE id=%s", (pid,))
+            conn.commit()
+        return {"ok": False, "motivo": "non confermato"}
+    if not p.get("notte") and D.in_silenzio(adesso) and (q is None or adesso - q > timedelta(minutes=GRAZIA_MIN) or D.in_silenzio(q)):
+        nuovo = D.fine_silenzio(adesso)                     # il worker era fermo: niente post di notte, si va alle 8
+        with connetti() as conn:
+            conn.execute("UPDATE studio_social_post SET stato='programmato', quando=%s, tentativi=GREATEST(tentativi-1,0) WHERE id=%s",
+                         (nuovo, pid))
+            conn.commit()
+        return {"ok": False, "rimandato": nuovo.isoformat()}
+    esiti = _esiti(p)
+    with connetti() as conn:
+        f = SV.file_del_salone(conn, did, p.get("file_id"), ("uscita",)) if p.get("file_id") else None
+    if not f:
+        esiti = {r: {"stato": "errore", "errore": "il video non c'è più"} for r in _reti_post(p)}
+    for rete in _reti_post(p):
+        if (esiti.get(rete) or {}).get("stato") == "pubblicato" or not f:
+            continue
+        with connetti() as conn:
+            acc = account(conn, did, rete)
+            try:
+                if not acc or acc["stato"] != "attivo":
+                    raise D.Errore(f"{NOMI[rete]} non è collegato")
+                fid = f["id"]
+                video = {"url": _base_url() + SV.url_file(fid),
+                         "byte": (lambda c=conn, i=fid: SV.leggi_file(c, i)), "nome": f["nome"]}
+                res = PUBBLICA[rete](conn, acc, p, video)
+                esiti[rete] = {"stato": "pubblicato", **{k: v for k, v in res.items() if v is not None},
+                               "il": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+            except D.Errore as e:
+                conn.rollback()
+                esiti[rete] = {"stato": "errore", "errore": str(e)[:200]}
+            except Exception as e:
+                conn.rollback()
+                log.warning("SOCIAL pubblica %s post %s: %s %s", rete, pid, type(e).__name__, str(e)[:200])
+                esiti[rete] = {"stato": "errore", "errore": "problema tecnico: riprova"}
+            conn.execute("UPDATE studio_social_post SET esiti=%s, aggiornato=now() WHERE id=%s", (D.J(esiti), pid))
+            conn.commit()
+    tutti = all((esiti.get(r) or {}).get("stato") == "pubblicato" for r in _reti_post(p))
+    with connetti() as conn:
+        conn.execute("UPDATE studio_social_post SET stato=%s, esiti=%s, avvisato=false, aggiornato=now() WHERE id=%s",
+                     ("pubblicato" if tutti else "errore", D.J(esiti), pid))
+        conn.commit()
+    log.warning("SOCIAL post %s salone %s: %s", pid, did, "pubblicato" if tutti else "errore")
+    return {"ok": tutti, "esiti": esiti}
+
+
+def giro_pubblicazioni(connetti, adesso: datetime | None = None, limite: int = 3) -> dict:
+    """Un giro del worker: i post confermati arrivati all'ora, poi qualche statistica da aggiornare."""
+    with connetti() as conn:
+        righe = [dict(r) for r in conn.execute(PRENDI_SQL, (limite,)).fetchall()]
+        conn.commit()
+    fatti = [pubblica_post(connetti, r, adesso) for r in righe]
+    agg = 0
+    try:
+        with connetti() as conn:
+            vecchi = conn.execute("SELECT * FROM studio_social_post WHERE stato='pubblicato' AND aggiornato > now() - interval '30 days' "
+                                  "AND (stat_il IS NULL OR stat_il < now() - interval '6 hours') ORDER BY stat_il NULLS FIRST LIMIT 2"
+                                  ).fetchall()
+            for r in vecchi:
+                aggiorna_statistiche(conn, dict(r))
+                agg += 1
+    except Exception as e:
+        log.info("SOCIAL statistiche: %s", type(e).__name__)
+    return {"presi": len(fatti), "pubblicati": sum(1 for x in fatti if x.get("ok")), "statistiche": agg}
+
+
+# ================================================================== statistiche
+def _num(v) -> int | None:
+    try:
+        return int(v)
+    except (TypeError, ValueError):
+        return None
+
+
+def stat_instagram(conn, acc, es) -> dict:
+    tok = token_di(conn, acc)
+    st, j = _get(f"{GRAFO}/{_ver()}/{es['id']}/insights", {"metric": "views,reach,likes,comments,shares,saved", "access_token": tok})
+    out = {}
+    for m in j.get("data") or []:
+        v = (m.get("values") or [{}])[0].get("value") if m.get("values") else (m.get("total_value") or {}).get("value")
+        out[m.get("name")] = _num(v)
+    return {"visualizzazioni": out.get("views"), "persone": out.get("reach"), "mi_piace": out.get("likes"),
+            "commenti": out.get("comments"), "condivisioni": out.get("shares"), "salvati": out.get("saved")}
+
+
+def stat_facebook(conn, acc, es) -> dict:
+    tok = token_di(conn, acc)
+    _st, j = _get(f"{GRAFO}/{_ver()}/{es['id']}/video_insights", {"access_token": tok})
+    out = {}
+    for m in j.get("data") or []:
+        v = (m.get("values") or [{}])[0].get("value")
+        out[m.get("name")] = v
+    reaz = out.get("post_video_likes_by_reaction_type")
+    return {"visualizzazioni": _num(out.get("blue_reels_play_count")), "persone": _num(out.get("post_impressions_unique")),
+            "mi_piace": sum(_num(x) or 0 for x in reaz.values()) if isinstance(reaz, dict) else _num(reaz)}
+
+
+def stat_tiktok(conn, acc, es) -> dict:
+    if not es.get("id"):
+        return {}
+    tok = token_di(conn, acc)
+    _st, j = _post_json(f"{TIKTOK}/v2/video/query/?fields=id,view_count,like_count,comment_count,share_count",
+                        {"filters": {"video_ids": [es["id"]]}}, tok)
+    v = ((j.get("data") or {}).get("videos") or [{}])[0]
+    return {"visualizzazioni": _num(v.get("view_count")), "mi_piace": _num(v.get("like_count")),
+            "commenti": _num(v.get("comment_count")), "condivisioni": _num(v.get("share_count"))}
+
+
+def stat_youtube(conn, acc, es) -> dict:
+    tok = token_di(conn, acc)
+    _st, j = _get(f"{YT}/videos", {"part": "statistics", "id": es["id"]}, tok)
+    s = ((j.get("items") or [{}])[0]).get("statistics") or {}
+    return {"visualizzazioni": _num(s.get("viewCount")), "mi_piace": _num(s.get("likeCount")), "commenti": _num(s.get("commentCount"))}
+
+
+STATISTICHE = {"instagram": stat_instagram, "facebook": stat_facebook, "tiktok": stat_tiktok, "youtube": stat_youtube}
+
+
+def aggiorna_statistiche(conn, p: dict) -> dict:
+    did = p["dealer_id"]
+    out = {}
+    for rete, es in _esiti(p).items():
+        if es.get("stato") != "pubblicato" or not es.get("id") or rete not in STATISTICHE:
+            continue
+        acc = account(conn, did, rete)
+        if not acc:
+            continue
+        try:
+            out[rete] = {k: v for k, v in STATISTICHE[rete](conn, acc, es).items() if v is not None}
+        except D.Errore:
+            conn.rollback()
+        except Exception as e:
+            conn.rollback()
+            log.info("SOCIAL statistiche %s: %s", rete, type(e).__name__)
+    vecchie = p.get("statistiche") or {}
+    if isinstance(vecchie, str):
+        try:
+            vecchie = json.loads(vecchie)
+        except ValueError:
+            vecchie = {}
+    tutte = {**(vecchie if isinstance(vecchie, dict) else {}), **out}
+    conn.execute("UPDATE studio_social_post SET statistiche=%s, stat_il=now() WHERE id=%s AND dealer_id=%s", (D.J(tutte), p["id"], did))
+    conn.commit()
+    return tutte
+
+
+def _n_it(n) -> str:
+    return f"{int(n):,}".replace(",", ".")
+
+
+def frase_statistiche(titolo: str, stat: dict) -> str:
+    parti = []
+    for rete in RETI:
+        s = stat.get(rete) or {}
+        pezzi = []
+        for k, uno, tanti in (("visualizzazioni", "visualizzazione", "visualizzazioni"), ("mi_piace", "mi piace", "mi piace"),
+                              ("commenti", "commento", "commenti"), ("condivisioni", "condivisione", "condivisioni"),
+                              ("salvati", "salvataggio", "salvataggi")):
+            if s.get(k) is not None:
+                pezzi.append(f"{_n_it(s[k])} {uno if s[k] == 1 else tanti}")
+        if pezzi:
+            parti.append(f"su {NOMI[rete]} " + ", ".join(pezzi))
+    if not parti:
+        return f"Del video «{titolo}» le piattaforme non danno ancora i numeri: riprova tra qualche ora."
+    return f"Il video «{titolo}»: " + "; ".join(parti) + "."
+
+
+def statistiche(conn, did: int, a: dict) -> dict:
+    """Com'è andato un post (predefinito: l'ultimo pubblicato). Numeri presi adesso dalle piattaforme se si può."""
+    if a.get("post_id"):
+        p = _post(conn, did, a["post_id"])
+    else:
+        r = conn.execute("SELECT * FROM studio_social_post p WHERE dealer_id=%s AND stato IN ('pubblicato','errore') AND EXISTS "
+                         "(SELECT 1 FROM jsonb_each(p.esiti) e WHERE e.value->>'stato'='pubblicato') "
+                         "ORDER BY aggiornato DESC, id DESC LIMIT 1", (did,)).fetchone()
+        if not r:
+            return {"ok": False, "motivo": "non hai ancora pubblicato video dai social collegati"}
+        p = dict(r)
+    stat = aggiorna_statistiche(conn, p)
+    titolo = p.get("titolo") or "video"
+    return {"ok": True, "post_id": p["id"], "titolo": titolo, "statistiche": {NOMI[k]: v for k, v in stat.items() if k in NOMI},
+            "link": [v.get("url") for v in _esiti(p).values() if isinstance(v, dict) and v.get("url")],
+            "frase": frase_statistiche(titolo, stat)}
+
+
+# ================================================================== pagina
+def pagina(conn, did: int, a: dict) -> dict:
+    from . import studio_video_servizi as SVS
+    from . import studio_video as SV
+    pronti = [x for x in SV.lavori(conn, did, {"limite": 20})["lavori"] if x["stato"] == "pronto" and x["uscite"]]
+    con = collegati(conn, did)
+    reti = []
+    for r in RETI:
+        f = FORNITORE[r]
+        reti.append({"rete": r, "nome": NOMI[r], "fornitore": f, "collegato": con.get(r), "disponibile": disponibile(f),
+                     "approvata": approvata(r)})
+    return {"reti": reti, "servizi": SVS.schede(), "video": pronti[:12], **calendario(conn, did),
+            "regole": {"notte_da": D.SILENZIO_DA, "notte_a": D.SILENZIO_A}}
+
+
+def _prepara_pagina(conn, did: int, a: dict) -> dict:
+    """Tasto "Controlla e pubblica" della pagina: stesso giro dell'assistente (azione in attesa del sì)."""
+    from . import studio_cervello as C
+    out = C.prepara_azione(conn, did, "pubblica_social", a)
+    if out.get("errore"):
+        raise D.Errore(out["errore"])
+    out.pop("argomenti", None)
+    return {"ok": True, "azione": {"id": out["azione_id"], "riassunto": out["riassunto"], "mostra": out.get("mostra")}}
+
+
+def _didascalia_api(conn, did: int, a: dict) -> dict:
+    lav, _us = _video(conn, did, a)
+    return {"didascalia": didascalia(conn, did, _auto_del_lavoro(conn, did, lav), lav.get("titolo"))}
+
+
+def _statistiche_api(conn, did: int, a: dict) -> dict:
+    return statistiche(conn, did, {"post_id": a.get("id")})
+
+
+# ================================================================== assistente
+_S, _I, _B = "string", "integer", "boolean"
+_RETI_ENUM = {"type": "array", "items": {"type": _S, "enum": list(RETI)}, "description": "dove pubblicare (vuoto: tutti i collegati)"}
+STRUMENTI = [
+    ("video_vetrina", "Video di più auto dello stock insieme (es. 'le 5 auto nuove della settimana'): 2 foto per auto con "
+     "marca, modello, anno e prezzo veri, musica nostra, voce e sottotitoli se chiesti. Va in coda nella sezione Video.",
+     {"quante": {"type": _I, "description": "quante auto (2-6), predefinito 5"},
+      "giorni": {"type": _I, "description": "auto arrivate negli ultimi N giorni (predefinito 7)"},
+      "auto_ids": {"type": "array", "items": {"type": _I}, "description": "auto scelte dal titolare (se le nomina)"},
+      "musica": {"type": _B}, "sottotitoli": {"type": _B}, "voce": {"type": _B}, "titolo": {"type": _S}}, [], False),
+    ("sottotitoli_video", "Mette i sottotitoli automatici (italiano) a un video: l'ultimo caricato se non dice quale. Usa "
+     "Submagic se il salone l'ha attivato, altrimenti il nostro motore.",
+     {"file_id": {"type": _I, "description": "id del video caricato o fatto"}, "lavoro_id": {"type": _I}}, [], False),
+    ("video_presentatore", "Video con un presentatore virtuale (avatar HeyGen) che descrive un'auto dello stock leggendo "
+     "SOLO i suoi dati veri. Serve l'abbonamento HeyGen attivo.",
+     {"auto_id": {"type": _I}, "testo": {"type": _S, "description": "marca/modello/targa se non sai l'id"},
+      "testo_presentatore": {"type": _S, "description": "solo se il titolare detta lui le parole"}}, [], False),
+    ("pubblica_social", "Pubblica (o programma) un video pronto su Instagram, Facebook, TikTok, YouTube. AZIONE IMPORTANTE: "
+     "mostra anteprima, didascalia, dove e quando e chiede conferma ogni volta. Mai tra le 22 e le 8 salvo richiesta esplicita.",
+     {"lavoro_id": {"type": _I, "description": "id del video (vuoto: l'ultimo pronto)"}, "post_id": {"type": _I},
+      "reti": _RETI_ENUM, "quando": {"type": _S, "description": "come lo dice il titolare: 'subito', 'stasera alle 19', 'domani alle 9'"},
+      "didascalia": {"type": _S, "description": "solo se il titolare la detta o la cambia"},
+      "notte": {"type": _B, "description": "true SOLO se chiede esplicitamente di pubblicare tra le 22 e le 8"}}, [], True),
+    ("calendario_social", "I post: bozze, programmati (con ora), pubblicati, non riusciti.", {}, [], False),
+    ("statistiche_social", "Com'è andato un post pubblicato (visualizzazioni, mi piace, commenti): l'ultimo se non dice quale.",
+     {"post_id": {"type": _I}}, [], False),
+    ("annulla_post", "Annulla un post programmato (non ancora uscito).", {"post_id": {"type": _I}}, ["post_id"], False),
+    ("collega_social", "Dice quali social sono collegati e come collegare gli altri (dalla sezione Social, accesso ufficiale "
+     "della piattaforma, mai password).", {}, [], False),
+]
+
+
+def _g_vetrina(conn, user, a):
+    from . import studio_video as SV
+    did = user["id"]
+    ids = [D._intero(x) for x in (a.get("auto_ids") or []) if D._intero(x)]
+    if not ids:
+        n = max(2, min(D._intero(a.get("quante")) or 5, SV.VETRINA_MAX))
+        g = max(1, min(D._intero(a.get("giorni")) or 7, 90))
+        righe = conn.execute("SELECT a.id FROM gestionale_auto a WHERE a.dealer_id=%s AND a.stato='in_vendita' AND EXISTS "
+                             "(SELECT 1 FROM gestionale_foto f WHERE f.auto_id=a.id) AND (a.creato > now() - make_interval(days => %s) "
+                             "OR a.in_stock_dal > current_date - %s) ORDER BY a.in_stock_dal DESC, a.creato DESC, a.id DESC LIMIT %s",
+                             (did, g, g, n)).fetchall()
+        ids = [r["id"] for r in righe]
+        if len(ids) < 2:
+            raise D.Errore(f"negli ultimi {g} giorni sono arrivate {len(ids)} auto con le foto: per questo video ne servono almeno 2")
+    out = SV.crea_lavoro(conn, did, {"tipo": "auto", "vetrina": ids, "musica": a.get("musica", True), "voce": a.get("voce"),
+                                     "sottotitoli": a.get("sottotitoli"), "titolo": a.get("titolo") or "Le novità della settimana",
+                                     "formati": "9:16"})
+    return {**out, "auto": len(ids)}
+
+
+def _g_sottotitoli(conn, user, a):
+    from . import studio_video as SV
+    from . import studio_video_servizi as SVS
+    did = user["id"]
+    fid = D._intero(a.get("file_id"))
+    if not fid and a.get("lavoro_id"):
+        r = conn.execute("SELECT id FROM studio_video_file WHERE dealer_id=%s AND lavoro_id=%s AND tipo='uscita' AND completo "
+                         "ORDER BY (formato='9:16') DESC, id LIMIT 1", (did, D._intero(a["lavoro_id"]))).fetchone()
+        fid = r["id"] if r else None
+    if not fid:
+        cl = SV.recenti_clip(conn, did)
+        fid = cl[-1]["id"] if cl else None
+    if not fid:
+        raise D.Errore("carica prima il video nella sezione Video (o dimmi quale)")
+    serv = SVS.per("sottotitoli")
+    f = SV.file_del_salone(conn, did, fid, ("clip", "uscita"))
+    if not f:
+        raise D.Errore("quel video non c'è più (o non è tuo)")
+    if serv:
+        return SV.crea_lavoro(conn, did, {"tipo": "clip", "servizio": serv.nome, "file_id": fid, "sottotitoli": True})
+    if f["tipo"] != "clip":
+        raise D.Errore("i sottotitoli automatici sui video già fatti servono Submagic (non attivo): ai video delle auto li "
+                       "metto con la voce fuori campo, rifacendo il video con «voce e sottotitoli»")
+    return SV.crea_lavoro(conn, did, {"tipo": "clip", "clip": [fid], "sottotitoli": True, "richiesta": "metti i sottotitoli"})
+
+
+def _g_presentatore(conn, user, a):
+    from . import studio_video as SV
+    return SV.crea_lavoro(conn, user["id"], {"tipo": "avatar", "auto_id": a.get("auto_id"), "testo": a.get("testo"),
+                                             "testo_presentatore": a.get("testo_presentatore")})
+
+
+def _g_calendario(conn, user, a):
+    el = calendario(conn, user["id"])["post"]
+    return {"post": [{k: x.get(k) for k in ("id", "titolo", "stato_frase", "quando_frase", "reti")} |
+                     {"errori": {r: e.get("errore") for r, e in x["esiti"].items() if e.get("errore")}} for x in el[:15]]}
+
+
+def _g_collega(conn, user, a):
+    con = collegati(conn, user["id"])
+    out = {"collegati": {NOMI[r]: v.get("nome") for r, v in con.items() if v["stato"] == "attivo"},
+           "da_ricollegare": [NOMI[r] for r, v in con.items() if v["stato"] != "attivo"],
+           "non_attivi_sul_server": [n for f, n in (("meta", "Instagram e Facebook"), ("tiktok", "TikTok"), ("google", "YouTube"))
+                                     if not disponibile(f)],
+           "link": "/studio#social", "istruzioni": "apri la sezione Social e tocca Collega: si entra con l'accesso ufficiale "
+                                                   "della piattaforma, io non vedo mai la password"}
+    return out
+
+
+def _g_pubblica(conn, user, a):
+    return conferma_post(conn, user["id"], a)
+
+
+GESTORI = {
+    "video_vetrina": _g_vetrina, "sottotitoli_video": _g_sottotitoli, "video_presentatore": _g_presentatore,
+    "pubblica_social": _g_pubblica, "calendario_social": _g_calendario,
+    "statistiche_social": lambda conn, user, a: statistiche(conn, user["id"], a),
+    "annulla_post": lambda conn, user, a: annulla_post(conn, user["id"], a), "collega_social": _g_collega,
+}
+
+
+def _prepara(conn, did, a):
+    args, riass, mostra = prepara_post(conn, did, a)
+    return args, riass, mostra
+
+
+PREPARA = {"pubblica_social": _prepara}
+ESITO = {"pubblica_social": lambda out: (f"Fatto: lo pubblico {out.get('quando') or 'subito'} su {out.get('reti_frase') or 'i social'}. "
+                                         "Ti avviso quando è online.")}
+SEZIONE = {k: "social" for k in GESTORI} | {"video_vetrina": "video", "sottotitoli_video": "video", "video_presentatore": "video"}
+PROMPT = ("Social (sezione Social): i video pronti si pubblicano su Instagram, Facebook, TikTok e YouTube con pubblica_social, "
+          "che mostra anteprima, didascalia, dove e quando e chiede SEMPRE il sì: non dire mai che è pubblicato prima del sì e "
+          "dell'avviso. 'quando' con le parole del titolare ('stasera alle 19'); tra le 22 e le 8 non si pubblica: notte=true solo "
+          "se lo chiede esplicitamente. La didascalia la scrivo io dai dati veri (prezzo, link al sito, hashtag locali): passala "
+          "solo se la detta lui. video_vetrina fa il video di più auto ('le 5 auto nuove della settimana'), sottotitoli_video mette "
+          "i sottotitoli, video_presentatore fa parlare un presentatore virtuale, statistiche_social dice com'è andato un post, "
+          "calendario_social elenca i post. Musica solo con licenza (la nostra o caricata dal salone): mai canzoni famose. "
+          "Per collegare i profili: collega_social (accesso ufficiale, mai password).")
+JS = "studio_social.js"
+
+
+def _controllo_social(conn, did: int, adesso) -> int:
+    """Avviso una volta per post pubblicato o non riuscito; pulizia dei collegamenti lasciati a metà."""
+    conn.execute("DELETE FROM studio_social_oauth WHERE dealer_id=%s AND creato < now() - interval '1 day'", (did,))
+    n = 0
+    for r in conn.execute("SELECT id, titolo, stato, esiti, reti FROM studio_social_post WHERE dealer_id=%s AND NOT avvisato "
+                          "AND stato IN ('pubblicato','errore') ORDER BY id LIMIT 20", (did,)).fetchall():
+        r = dict(r)
+        t = r["titolo"] or "video"
+        es = _esiti(r)
+        if r["stato"] == "pubblicato":
+            dove = ", ".join(NOMI.get(k, k) for k in es)
+            ok = D.avviso(conn, did, "social", f"social:{r['id']}", f"Il video {t} è online", f"Pubblicato su {dove}.",
+                          dati={"link": "/studio#social"}, quando_=adesso)
+        else:
+            err = "; ".join(f"{NOMI.get(k, k)}: {v.get('errore')}" for k, v in es.items() if v.get("stato") == "errore")
+            ok = D.avviso(conn, did, "social", f"social_err:{r['id']}", f"Il video {t} non è uscito dappertutto", err[:300],
+                          dati={"link": "/studio#social"}, urgente=True, quando_=adesso)
+        conn.execute("UPDATE studio_social_post SET avvisato=true WHERE id=%s AND dealer_id=%s", (r["id"], did))
+        n += int(bool(ok))
+    return n
+
+
+CONTROLLI = [("social", _controllo_social)]
+
+
+# ================================================================== rotte
+def _api(fn, chiavi=()):
+    async def rotta(request: Request):
+        from . import studio_api as SA
+        return await SA.api(fn, chiavi)(request)
+    return rotta
+
+
+async def collega(request: Request):
+    """Con l'accesso del titolare: URL della piattaforma + cookie che lega lo state a questo browser."""
+    from starlette.concurrency import run_in_threadpool
+    from . import studio_api as SA
+    u = SA._utente(request)
+    fornitore = str(request.path_params.get("fornitore") or "")
+
+    def lavoro():
+        with _app().connect() as conn:
+            try:
+                return link_collega(conn, u["id"], fornitore), 200
+            except D.Errore as e:
+                conn.rollback()
+                return str(e), 400
+    out, st = await run_in_threadpool(lavoro)
+    if st != 200:
+        return JSONResponse({"ok": False, "error": out, "errore": out}, status_code=st)
+    url, nonce = out
+    r = JSONResponse({"ok": True, "url": url})
+    r.set_cookie(COOKIE, nonce, max_age=OAUTH_MIN * 60, httponly=True, secure=_base_url().startswith("https"), samesite="lax",
+                 path="/api/studio/social")
+    return r
+
+
+async def ritorno_rotta(request: Request):
+    from starlette.concurrency import run_in_threadpool
+    q = request.query_params
+    fornitore = str(request.path_params.get("fornitore") or "")
+    nonce, code = q.get("state") or "", q.get("code") or ""
+    cookie = request.cookies.get(COOKIE) or ""
+
+    def esito(v):
+        r = RedirectResponse(f"/studio#social-{v}", status_code=303)
+        r.delete_cookie(COOKIE, path="/api/studio/social")
+        return r
+    if fornitore not in ("meta", "tiktok", "google") or q.get("error") or not code or not nonce:
+        return esito("annullato")
+    if not cookie or not hmac.compare_digest(cookie.encode(), nonce.encode()):
+        return esito("errore")
+
+    def lavoro():
+        with _app().connect() as conn:
+            try:
+                ritorno(conn, fornitore, nonce, code)
+                return "ok"
+            except D.Errore as e:
+                conn.rollback()
+                log.info("SOCIAL ritorno %s: %s", fornitore, str(e)[:120])
+                return "errore"
+    return esito(await run_in_threadpool(lavoro))
+
+
+def _nuova_bozza(conn, did, a):
+    args, riass, mostra = prepara_post(conn, did, a)
+    return {"ok": True, "post": vista_post(conn, _post(conn, did, args["post_id"])), "riassunto": riass}
+
+
+ROTTE = [
+    Route("/api/studio/social", _api(pagina)),
+    Route("/api/studio/social/post", _api(_nuova_bozza), methods=["POST"]),
+    Route("/api/studio/social/prepara", _api(_prepara_pagina), methods=["POST"]),
+    Route("/api/studio/social/didascalia", _api(_didascalia_api), methods=["POST"]),
+    Route("/api/studio/social/scollega", _api(scollega), methods=["POST"]),
+    Route("/api/studio/social/post/{id:int}/annulla", _api(lambda c, d, a: annulla_post(c, d, a), ("id",)), methods=["POST"]),
+    Route("/api/studio/social/post/{id:int}/statistiche", _api(_statistiche_api, ("id",))),
+    Route("/api/studio/social/post/{id:int}", _api(elimina_post, ("id",)), methods=["DELETE"]),
+    Route("/api/studio/social/{fornitore}/collega", collega),
+    Route("/api/studio/social/{fornitore}/ritorno", ritorno_rotta),
+]

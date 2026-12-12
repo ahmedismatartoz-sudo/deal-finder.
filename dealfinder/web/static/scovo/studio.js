@@ -127,7 +127,12 @@ function mostraAzione(az) {
   const box = document.createElement("div");
   box.className = "st-azione"; box.dataset.azione = az.id;
   /* comodo-voce: tasti grandi (mani sporche) e si può rispondere a voce: il "sì/no" detto va al server come sempre */
-  box.innerHTML = `<p>Confermi? ${esc(az.riassunto)}</p><div class="st-sino"><button class="st-btn ok" data-conferma="${esc(az.id)}">✓ Sì, fallo</button>
+  /* comodo-video-social: per pubblicare si vede prima il video, la didascalia intera, dove e quando */
+  const m = az.mostra && az.mostra.tipo === "social" ? az.mostra : null;
+  const prima = m ? `<div class="ss-prima"><video controls playsinline preload="metadata" src="${sicuro(m.video)}" ${m.anteprima ? `poster="${sicuro(m.anteprima)}"` : ""}></video>
+    <div><p><b>${esc(L(m.reti).join(" · "))}</b><br>${esc(m.quando || "")}</p><p class="ss-testo">${esc(m.didascalia || "")}</p>
+    ${L(m.note).length ? `<small>${L(m.note).map(esc).join(" · ")}</small>` : ""}</div></div>` : "";
+  box.innerHTML = `${prima}<p>Confermi? ${esc(az.riassunto)}</p><div class="st-sino"><button class="st-btn ok" data-conferma="${esc(az.id)}">${m ? "✓ Sì, pubblica" : "✓ Sì, fallo"}</button>
     <button class="st-btn leggero" data-annulla="${esc(az.id)}">✕ No, lascia stare</button></div><small class="st-sino-voce">Puoi anche dirlo: «sì» o «no».</small>`;
   inChat(box); vibra([60, 80, 60]);
 }
