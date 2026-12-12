@@ -13,6 +13,9 @@ espone, tutti facoltativi:
   AVVIO       lista di f() chiamate una volta all'avvio del processo (thread in sottofondo; mai nei test)
   SCHERMI     {nome_strumento: f(out) -> dict|None}: cosa mostrare a schermo nella chat (titolo, numero grande, barre,
               tabella) dopo lo strumento, anche di un altro modulo (12/12 conti: "chi mi deve soldi" con lo strumento fatture)
+  CORREGGI    {nome_strumento: f(conn, user, nome, out) -> out} ritocca l'uscita di uno strumento per QUEL salone
+              (12/12 su misura: stime di rivendita con la prudenza del salone)
+  NOTA        lista di f(conn, dealer_id) -> testo per le istruzioni dell'assistente (scelte del salone)
   JS          nome del file in static/scovo (es. "studio_crm.js") caricato dalla pagina; registra le sue schede con
               window.StudioEstensioni.push({tab: "crm", etichetta: "Clienti", render: async () => html})
 Ogni nome di strumento esiste una volta sola, tra quelli di base e quelli dei moduli (12/12: "promemoria" è solo del
@@ -27,7 +30,7 @@ import logging
 log = logging.getLogger("studio")
 
 MODULI: list[str] = ["prezzi", "posta", "notifiche", "crm", "video", "officina", "passaggi", "auto", "portali", "browser",
-                     "conti"]  # dealfinder/web/studio_<nome>.py
+                     "conti", "su_misura"]  # dealfinder/web/studio_<nome>.py
 
 _cache: list | None = None
 
@@ -93,6 +96,46 @@ def controlli() -> list:
 
 def avvii() -> list:
     return _unisci("AVVIO", [])
+
+
+def correttori() -> dict:
+    out: dict = {}
+    for m in moduli():
+        for k, f in (getattr(m, "CORREGGI", None) or {}).items():
+            out.setdefault(k, []).append(f)
+    return out
+
+
+def correggi(conn, user: dict, nome: str, out):
+    """L'uscita di uno strumento ritoccata dai moduli per quel salone; un correttivo che sbaglia non ferma niente."""
+    for f in correttori().get(nome, ()):
+        try:
+            out = f(conn, user, nome, out)
+        except Exception as e:
+            try:
+                conn.rollback()
+            except Exception:
+                pass
+            log.warning("STUDIO correttivo %s: %s %s", nome, type(e).__name__, str(e)[:200])
+    return out
+
+
+def note(conn, did: int) -> str:
+    righe = []
+    for m in moduli():
+        for f in getattr(m, "NOTA", None) or []:
+            try:
+                t = f(conn, did)
+            except Exception as e:
+                try:
+                    conn.rollback()
+                except Exception:
+                    pass
+                log.warning("STUDIO nota di %s: %s", m.__name__, type(e).__name__)
+                t = ""
+            if t:
+                righe.append(t)
+    return "\n".join(righe)
 
 
 def prompt() -> str:

@@ -330,11 +330,13 @@ def _stock(conn, did: int, oggi=None, testo: str | None = None) -> list:
         "(SELECT count(*) FROM gestionale_foto f WHERE f.auto_id = g.id) AS foto "
         f"FROM gestionale_auto g WHERE g.dealer_id=%s AND g.stato='in_vendita'{filtro} "
         "ORDER BY g.in_stock_dal, g.id LIMIT %s", [_oggi(oggi), did] + par + [MAX_AUTO]).fetchall()
+    from . import studio_su_misura as SM
+    prudenza = SM.parametri(conn, did).get("prudenza_stime_pct") if righe else None   # 12/12 su misura: solo questo salone
     out = []
     for r in righe:
         x = dict(r)
         x["mercato_json"] = _json(x.pop("mercato"), None)
-        x["mercato"] = D.prezzo_giusto(x["mercato_json"])
+        x["mercato"] = SM.stima(D.prezzo_giusto(x["mercato_json"]), prudenza)
         x["costo_lavori"] = float(x.get("costo_lavori") or 0)
         x["titolo"] = _titolo(x)
         out.append(x)

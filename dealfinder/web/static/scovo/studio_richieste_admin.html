@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Richieste dei saloni</title>
+<style>
+:root{--bg:#f6f6f4;--card:#fff;--ink:#1d1f22;--muted:#666;--line:#ddd;--acc:#3b6fb0}
+@media (prefers-color-scheme:dark){:root{--bg:#141517;--card:#1e2023;--ink:#eee;--muted:#aaa;--line:#333;--acc:#6aa0d8}}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,sans-serif}
+main{max-width:900px;margin:0 auto;padding:16px}
+h1{font-size:22px;margin:8px 0 4px}
+p.sotto{color:var(--muted);margin:0 0 16px}
+.filtri{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
+button,select{font:inherit;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:8px 12px;cursor:pointer;min-height:40px}
+button.pieno{background:var(--acc);color:#fff;border-color:var(--acc)}
+button[aria-pressed="true"]{background:var(--acc);color:#fff}
+article{background:var(--card);border-radius:16px;padding:14px 16px;margin-bottom:12px;box-shadow:0 1px 3px rgba(0,0,0,.08)}
+article h2{font-size:17px;margin:0 0 4px}
+.meta{color:var(--muted);font-size:13px}
+.testo{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0}
+.tasti{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:8px}
+textarea{width:100%;box-sizing:border-box;font:inherit;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:8px}
+.tag{display:inline-block;border-radius:999px;padding:2px 10px;background:var(--bg);font-size:13px}
+#msg{position:fixed;left:16px;right:16px;bottom:16px;max-width:600px;margin:0 auto;background:var(--ink);color:var(--bg);padding:10px 14px;border-radius:12px}
+</style>
+</head>
+<body>
+<main>
+<h1>Richieste di modifica dei saloni</h1>
+<p class="sotto">Le mandano i saloni da Studio, a voce o scritte. Niente si pubblica da solo: con GitHub collegato l'agente prepara una pull request, e la unisci tu dopo averla provata.</p>
+<div class="filtri" id="filtri"></div>
+<div id="lista"><p>Carico…</p></div>
+</main>
+<div id="msg" hidden role="status"></div>
+<script>
+"use strict";
+(function () {
+  const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+  let token = null; try { token = JSON.parse(localStorage.getItem("scovo.token") || "null"); } catch (e) {}
+  const msg = t => { const m = document.getElementById("msg"); m.textContent = t; m.hidden = false; setTimeout(() => m.hidden = true, 4000); };
+  let filtro = "", dati = {richieste: [], stati: {}, github: false};
+  async function api(path, body) {
+    const r = await fetch(path, {method: body ? "POST" : "GET", headers: {"Content-Type": "application/json", Authorization: "Bearer " + token},
+                                 body: body ? JSON.stringify(body) : undefined});
+    let d = null; try { d = await r.json(); } catch (e) {}
+    if (!r.ok) throw new Error((d && (d.error || d.errore)) || ("Errore " + r.status));
+    return d;
+  }
+  async function carica() {
+    if (!token) { document.getElementById("lista").innerHTML = '<p>Entra dal sito come amministratore e riapri questa pagina.</p>'; return; }
+    try { dati = await api("/api/studio/admin/richieste" + (filtro ? "?stato=" + encodeURIComponent(filtro) : "")); }
+    catch (e) { document.getElementById("lista").innerHTML = `<p>${esc(e.message)}</p>`; return; }
+    disegna();
+  }
+  function disegna() {
+    const st = dati.stati || {};
+    document.getElementById("filtri").innerHTML = [["", "Tutte"], ...Object.entries(st)].map(([k, v]) =>
+      `<button data-filtro="${esc(k)}" aria-pressed="${filtro === k}">${esc(v)}</button>`).join("");
+    const l = dati.richieste || [];
+    document.getElementById("lista").innerHTML = l.length ? l.map(r => `<article data-id="${r.id}">
+      <h2>#${r.id} · ${esc(r.titolo)}</h2>
+      <div class="meta">${esc(r.salone || "salone " + r.dealer_id)} · ${esc(r.quando)} · <span class="tag">${esc(r.stato_testo)}</span>
+        ${r.github_url ? ` · <a href="${esc(r.github_url)}" target="_blank" rel="noopener">GitHub #${esc(r.github_numero)}</a>` : ""}${r.github_esito ? " · " + esc(r.github_esito) : ""}</div>
+      <div class="testo">${esc(r.cosa)}${r.perche ? "\n\nPerché: " + esc(r.perche) : ""}${r.esempio ? "\nEsempio: " + esc(r.esempio) : ""}${r.dove ? "\nDove: " + esc(r.dove) : ""}</div>
+      <textarea rows="2" placeholder="Nota per il salone (facoltativa)">${esc(r.nota || "")}</textarea>
+      <div class="tasti"><select aria-label="Stato">${Object.entries(st).map(([k, v]) => `<option value="${esc(k)}" ${k === r.stato ? "selected" : ""}>${esc(v)}</option>`).join("")}</select>
+        <button class="pieno" data-salva>Salva e avvisa il salone</button>
+        ${dati.github ? `<button data-github>${r.github_numero ? "Fai preparare all'agente" : "Apri su GitHub"}</button>` : '<span class="meta">GitHub non collegato</span>'}</div>
+    </article>`).join("") : "<p>Nessuna richiesta.</p>";
+  }
+  document.addEventListener("click", async e => {
+    const f = e.target.closest("[data-filtro]");
+    if (f) { filtro = f.dataset.filtro; return carica(); }
+    const a = e.target.closest("article"); if (!a) return;
+    const id = a.dataset.id;
+    try {
+      if (e.target.closest("[data-salva]")) {
+        await api(`/api/studio/admin/richieste/${id}`, {stato: a.querySelector("select").value, nota: a.querySelector("textarea").value});
+        msg("Salvata: il salone lo vede in Studio"); return carica();
+      }
+      if (e.target.closest("[data-github]")) {
+        const r = (dati.richieste || []).find(x => String(x.id) === id) || {};
+        const o = await api(`/api/studio/admin/richieste/${id}`, r.github_numero ? {agente: true} : {github: true});
+        msg(o.github && o.github.ok ? "GitHub: " + o.github.esito : (o.github && o.github.motivo) || "Fatto"); return carica();
+      }
+    } catch (err) { msg(err.message); }
+  });
+  carica();
+})();
+</script>
+</body>
+</html>

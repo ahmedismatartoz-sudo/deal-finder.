@@ -325,12 +325,30 @@ def cerca(conn, user: dict, a: dict) -> dict:
     if ore:
         limite = (datetime.now(timezone.utc) - timedelta(hours=max(1, min(ore, 24 * 14)))).isoformat()
         schede = [s for s in schede if (s.get("entrata") or "") >= limite]
+    schede, tolte, pct = _su_misura(conn, user["id"], schede)
     schede = _ordina(schede, ordina)
     if D._si(a.get("che_mi_piacciono")):
         schede = ordina_per_gusti(conn, user["id"], schede)
-    return {"totale": len(schede), "filtri": f, "nome": RS.nome_ricerca(f) if not ids else "Auto scelte",
-            "ordina": ordina, "auto": schede[:ELENCO_MAX], "altre": max(0, len(schede) - ELENCO_MAX),
-            "aggiornato": datetime.now(timezone.utc).isoformat(), "silenzio": D.in_silenzio()}
+    out = {"totale": len(schede), "filtri": f, "nome": RS.nome_ricerca(f) if not ids else "Auto scelte",
+           "ordina": ordina, "auto": schede[:ELENCO_MAX], "altre": max(0, len(schede) - ELENCO_MAX),
+           "aggiornato": datetime.now(timezone.utc).isoformat(), "silenzio": D.in_silenzio()}
+    if pct:
+        out["stime_del_salone"] = pct
+    if tolte:
+        out["nascoste_dalle_tue_scelte"] = tolte
+    return out
+
+
+def _su_misura(conn, did: int, schede: list) -> tuple[list, int, int]:
+    """Unione 12/12: prudenza sulle stime e filtri scelti dal salone in «Su misura» (se il modulo c'è). Vale per le
+    schede della pagina e per quello che sente Jarvis: stessi numeri nei due posti."""
+    try:
+        from . import studio_su_misura as SM
+        return SM.correggi_schede(conn, did, schede)
+    except Exception as e:
+        conn.rollback()
+        log.warning("STUDIO auto: scelte su misura non applicate (%s)", type(e).__name__)
+        return schede, 0, 0
 
 
 # ------------------------------------------------------------------ scheda completa (le stesse funzioni di /api/affari/<id>)
@@ -502,7 +520,12 @@ def _compatta(s: dict) -> dict:
 def t_cerca(conn, user: dict, a: dict) -> dict:
     r = cerca(conn, user, a)
     _ultima[user["id"]] = r["filtri"]
-    return {"totale": r["totale"], "ricerca": r["nome"], "ordina": r["ordina"], "filtri": r["filtri"],
+    extra = {}
+    if r.get("stime_del_salone"):
+        extra["stime_del_salone"] = f"stime di rivendita {r['stime_del_salone']}% più basse, come ha chiesto il salone (già applicate)"
+    if r.get("nascoste_dalle_tue_scelte"):
+        extra["nascoste_dalle_tue_scelte"] = r["nascoste_dalle_tue_scelte"]
+    return {"totale": r["totale"], "ricerca": r["nome"], "ordina": r["ordina"], "filtri": r["filtri"], **extra,
             "auto": [_compatta(s) for s in r["auto"][:10]],
             "_schermo": {"auto": {"filtri": r["filtri"], "ordina": r["ordina"], "titolo": r["nome"],
                                   "nuove_ore": _n(a.get("nuove_ore")), "totale": r["totale"],

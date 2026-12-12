@@ -469,6 +469,10 @@ def cerca(conn, did: int, a: dict, leggi=None) -> dict:
             x["guadagno"] = int(giusto - l.price_eur - costi["totale"])
             x["confronti_italia"] = pr.get("n") or pr.get("confronti")
         out.append(x)
+    from . import studio_su_misura as SM                  # 12/12 su misura: prudenza e filtri di QUESTO salone
+    out, tolte = SM.correggi_germania(conn, did, out)
+    if tolte:
+        scartate["scelte_del_salone"] = tolte
     gmin = _n(a.get("guadagno_min"))
     if gmin is not None:
         prima = len(out)
