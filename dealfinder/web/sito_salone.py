@@ -63,6 +63,7 @@ DOMINIO_RE = re.compile(r"(?=.{4,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+
 VERIFICA_RE = re.compile(r"[A-Za-z0-9_\-]{8,120}")
 INDEXNOW_API = "https://api.indexnow.org/indexnow"
 INDEXNOW_PAUSA_MIN = 10
+DOPPIONE_MIN = 10                  # stesso modulo, stesso telefono e stesso messaggio entro 10 minuti = già ricevuto
 GIORNI = {"1": "Lunedì", "2": "Martedì", "3": "Mercoledì", "4": "Giovedì", "5": "Venerdì", "6": "Sabato", "7": "Domenica"}
 GIORNI_SCHEMA = {"1": "Monday", "2": "Tuesday", "3": "Wednesday", "4": "Thursday", "5": "Friday", "6": "Saturday",
                  "7": "Sunday"}
@@ -285,7 +286,11 @@ def pulisci_orari(v) -> dict:
             if not a or not c or a >= c:
                 raise ValueError("fascia oraria non valida (apre prima di chiudere)")
             pul.append([a, c])
-        out[g] = sorted(pul)
+        pul.sort()
+        for x, y in zip(pul, pul[1:]):           # ondata 3: "9-13, 12-15" passava e Google leggeva due orari sovrapposti
+            if y[0] < x[1]:
+                raise ValueError(f"le fasce {x[0]}–{x[1]} e {y[0]}–{y[1]} si sovrappongono: correggile")
+        out[g] = pul
     return out
 
 
@@ -336,6 +341,8 @@ def leggi_orari_a_voce(giorni: str, fasce: str | None, chiuso: bool = False) -> 
     """'lun-ven' / 'sabato' / 'tutti i giorni' + '9-12:30, 15-19' -> {"1": [[...]], ...} solo per quei giorni."""
     nomi = {"lun": "1", "mar": "2", "mer": "3", "gio": "4", "ven": "5", "sab": "6", "dom": "7"}
     t = str(giorni or "").lower()
+    # ondata 3: "fine settimana"/"weekend" diventavano "fine lun-ven" (non capito); prima di "settimana" = lun-ven
+    t = re.sub(r"\b(?:il\s+|nel\s+)?(?:fine\s*settimana|weekend|week-end)\b", "sab-dom", t)
     t = (t.replace("tutti i giorni", "lun-dom").replace("feriali", "lun-sab").replace("settimana", "lun-ven")
          .replace(" al ", "-").replace(" a ", "-").replace("dal ", "").replace(" e ", ","))
     scelti: list[str] = []
@@ -348,7 +355,8 @@ def leggi_orari_a_voce(giorni: str, fasce: str | None, chiuso: bool = False) -> 
             a, b = nomi.get(m.group(1)[:3]), nomi.get(m.group(2)[:3])
             if not a or not b:
                 raise ValueError(f"giorni non capiti: {pezzo}")
-            scelti += [str(i) for i in range(int(a), int(b) + 1)] if a <= b else []
+            ia, ib = int(a), int(b)                   # "dal venerdì al lunedì": si gira dalla domenica (prima: niente)
+            scelti += [str(i) for i in (range(ia, ib + 1) if ia <= ib else list(range(ia, 8)) + list(range(1, ib + 1)))]
         elif nomi.get(pezzo[:3]):
             scelti.append(nomi[pezzo[:3]])
         else:
@@ -605,6 +613,11 @@ def ld_auto(s: Sito, a: dict) -> dict:
                        "availability": "https://schema.org/SoldOut" if a.get("venduta") else "https://schema.org/InStock",
                        "itemCondition": "https://schema.org/UsedCondition",
                        "seller": {"@type": "AutoDealer", "@id": s.assoluto("/") + "#salone", "name": s.nome}}
+    # ondata 3: marca o modello mancanti davano "brand": {"name": null} e "model": null (Google li segna come errori)
+    if not a.get("marca"):
+        d.pop("brand", None)
+    if not a.get("modello"):
+        d.pop("model", None)
     return d
 
 
@@ -890,7 +903,8 @@ def pagina_gruppo(s: Sito, auto: list, marca: str, modello: str | None, percorso
     if not modello:
         c: dict = {}
         for a in vendita:
-            c[str(a.get("modello"))] = c.get(str(a.get("modello")), 0) + 1
+            if a.get("modello"):                   # ondata 3: senza modello compariva il chip "Fiat None"
+                c[str(a.get("modello"))] = c.get(str(a.get("modello")), 0) + 1
         modelli = sorted(c.items(), key=lambda x: (-x[1], x[0]))
     chips = ('<ul class="chips" style="margin:0 0 18px">' + "".join(
         f'<li><a href="{esc(s.link(percorso_marca(marca, m)))}">{esc(marca)} {esc(m)} ({n})</a></li>' for m, n in modelli)
@@ -1003,10 +1017,16 @@ def pagina_auto(s: Sito, a: dict, simili: list, query=None) -> str:
              + f'<p class="rif">Rif. {a["id"]} · {esc(dove(sal))}</p></section></div></div>'
              + (f'<h2>Potrebbero interessarti anche</h2>{griglia(s, sim)}' if sim else "") + "</div></main>")
     titolo = f"{tit} usata" + (f" a {s.comune}" if s.comune else "") + f" · {euro(a.get('prezzo'))} · {s.nome}"
+    # ondata 3 (SEO): due auto uguali (stesso modello, anno e prezzo) avevano titolo identico: si aggiungono i km
+    # (o il riferimento) per tenerle distinte su Google
+    gemelle = [x for x in simili if x.get("id") != a.get("id") and U.titolo(x) == tit and x.get("prezzo") == a.get("prezzo")]
+    if gemelle:
+        km_ = f"{U.migliaia(a['km'])} km" if a.get("km") is not None and all(x.get("km") != a.get("km") for x in gemelle) else f"Rif. {a['id']}"
+        titolo = f"{tit} usata · {km_} · {euro(a.get('prezzo'))} · {s.nome}"
     descr = (f"{tit}: " + ", ".join(x for x in (str(a.get("anno") or ""), f"{U.migliaia(a['km'])} km" if a.get("km") is not None else "",
                                                  _carb(a) or "", str(a.get("cambio") or "")) if x)
              + f". {euro(a.get('prezzo'))}. " + ("Venduta. " if a.get("venduta") else "")
-             + f"In vendita da {s.nome}" + (f" a {s.comune}" if s.comune else "") + ". Foto, dati e contatto WhatsApp.")
+             + f"In vendita da {s.nome}" + (f" a {s.comune}" if s.comune else "") + f". Foto, dati e contatto WhatsApp. Rif. {a['id']}.")
     html = pagina(s, titolo=titolo, descr=descr, percorso=p, corpo=corpo, ld=[ld_bc, ld_auto(s, a)], sezione="auto",
                   og_img=_origine(s) + url_miniatura(ids[0], 800) if ids else None, og_tipo="product")
     if not a.get("venduta"):
@@ -1619,6 +1639,8 @@ async def modulo(request: Request):
         data = dict(await request.form()) if "json" not in (request.headers.get("content-type") or "") else await A.body(request)
     except Exception:
         data = {}
+    if not isinstance(data, dict):                     # ondata 3: un JSON lista/numero dava errore 500
+        data = {}
     slug = request.path_params["slug"]
     ip, adesso = A.client_ip(request), time.time()
 
@@ -1631,6 +1653,9 @@ async def modulo(request: Request):
             if not sito_nuovo(cfg, s):                              # opt-in: il mini-sito di prima non ha questi moduli
                 return None, 404, "Pagina non trovata"
             if tipo == "tagliando" and not cfg.get("officina_attiva", True):
+                return s, 404, "Pagina non trovata"
+            # ondata 3: pagina tolta dal salone (officina / permuta) = il suo modulo non riceve più niente
+            if {"tagliando": "officina", "permuta": "permuta"}.get(tipo) and not pagina_accesa(s, {"tagliando": "officina", "permuta": "permuta"}[tipo]):
                 return s, 404, "Pagina non trovata"
             if data.get("sito"):                                   # campo nascosto: lo compilano solo i robot
                 return s, 201, "Richiesta inviata: ti ricontattiamo presto."
@@ -1647,6 +1672,14 @@ async def modulo(request: Request):
                 log.warning("SITO richieste: tetto del giorno, salone %s", sal["dealer_id"])
                 return s, 429, "Oggi abbiamo ricevuto troppe richieste: chiamaci"
             GR._ip_richieste[ip].append(adesso)
+            # ondata 3: lo stesso modulo mandato due volte (doppio tocco, "indietro" e reinvia) = una richiesta sola
+            gia = conn.execute("SELECT id FROM gestionale_richieste WHERE dealer_id=%s AND tipo=%s AND telefono=%s "
+                               "AND coalesce(messaggio, '')=%s AND coalesce(giorno::text, '')=%s AND coalesce(ora, '')=%s "
+                               "AND creato > now() - make_interval(mins => %s) LIMIT 1",
+                               (sal["dealer_id"], tipo, r["telefono"], r["messaggio"] or "", r["giorno"] or "", r["ora"] or "",
+                                DOPPIONE_MIN)).fetchone()
+            if gia:
+                return s, 201, "Richiesta già ricevuta: ti ricontattiamo presto."
             col_dati = cfg.get("_ha")
             riga = conn.execute(
                 "INSERT INTO gestionale_richieste (dealer_id, auto_id, auto_titolo, tipo, nome, telefono, email, giorno, ora, "

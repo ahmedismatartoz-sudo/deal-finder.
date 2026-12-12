@@ -163,6 +163,14 @@ def collegati(conn, did: int) -> dict:
 
 
 def _salva_account(conn, did: int, rete: str, account_id: str, nome: str | None, token: dict, scade=None) -> None:
+    if "refresh_token" in token and not token.get("refresh_token"):
+        # ondata 3: ricollegando, Google (e a volte TikTok) non ridà il refresh token: si teneva None e dopo un'ora
+        # l'account andava "da ricollegare". Si tiene quello di prima (stesso account).
+        vecchio = account(conn, did, rete)
+        if vecchio and str(vecchio.get("account_id") or "") == str(account_id or ""):
+            prima = _cifra().togli(vecchio.get("token")) or {}
+            if prima.get("refresh_token"):
+                token = {**token, "refresh_token": prima["refresh_token"]}
     conn.execute("INSERT INTO studio_social_account (dealer_id, rete, account_id, nome, token, scade) VALUES (%s,%s,%s,%s,%s,%s) "
                  "ON CONFLICT (dealer_id, rete) DO UPDATE SET account_id=EXCLUDED.account_id, nome=EXCLUDED.nome, "
                  "token=EXCLUDED.token, scade=EXCLUDED.scade, stato='attivo', errore=NULL, aggiornato=now()",
@@ -512,7 +520,11 @@ def _numeri_ammessi(auto_list: list, sal: dict) -> set:
             v = a.get(k)
             if v:
                 v = int(v)
-                ok |= {str(v), f"{v:,}".replace(",", "."), str(round(v / 1000)), str(v // 1000)}
+                ok |= {str(v), f"{v:,}".replace(",", ".")}
+                # "85 mila km", "15 mila euro": le migliaia solo per km e prezzo e solo da 1.000 in su (ondata 3: con l'anno
+                # 2019 passava "2" e con 85 kW passava "0": "2 anni di garanzia", "tasso 0" sembravano dati veri)
+                if k in ("km", "prezzo") and v >= 1000:
+                    ok |= {str(round(v / 1000)), str(v // 1000)}
                 if k == "prezzo":
                     ok.add(M.euro(v).replace(" €", ""))
                 if k == "potenza_kw":
@@ -718,6 +730,36 @@ def vista_post(conn, p: dict) -> dict:
     return x
 
 
+def gia_sui_social(conn, did: int, file_id, lavoro_id, reti: list, escludi=None) -> dict:
+    """{rete: stato} delle reti dove lo STESSO video è già programmato, in pubblicazione o pubblicato (altri post).
+    Ondata 3: «pubblicalo» detto due volte creava due bozze; confermate tutte e due, lo stesso reel usciva due volte."""
+    righe = conn.execute("SELECT id, reti, stato, esiti FROM studio_social_post WHERE dealer_id=%s AND id <> %s AND "
+                         "(file_id = %s OR lavoro_id = %s) AND stato IN ('programmato','in_pubblicazione','pubblicato','errore')",
+                         (did, int(escludi or 0), int(file_id or 0), int(lavoro_id or 0))).fetchall()
+    out = {}
+    for r in righe:
+        r = dict(r)
+        es = _esiti(r)
+        for rete in _reti_post(r):
+            if rete not in reti:
+                continue
+            e = es.get(rete) or {}
+            if e.get("stato") == "pubblicato" and e.get("privato"):
+                continue                               # uscito come privato (app non approvata): ripubblicarlo è giusto
+            if r["stato"] in ("errore", "pubblicato"):  # conta solo dove è uscito davvero
+                if e.get("stato") == "pubblicato":
+                    out[rete] = "pubblicato"
+            else:
+                out.setdefault(rete, r["stato"])
+    return out
+
+
+def _frase_gia(gia: dict) -> str:
+    pezzi = [f"{FRASI_STATO.get(st, st)} su {NOMI[r]}" for r, st in gia.items()]
+    return "questo video è già " + ", ".join(pezzi) + ": per non farlo uscire due volte non lo ripeto. Se lo vuoi proprio " \
+        "di nuovo dimmelo chiaramente («pubblicalo di nuovo»)"
+
+
 def prepara_post(conn, did: int, a: dict, adesso: datetime | None = None) -> tuple[dict, str, dict]:
     """Controlla tutto PRIMA del sì e salva il post come bozza. -> (argomenti da confermare, riassunto, cosa mostrare)."""
     from . import studio_video as SV
@@ -742,6 +784,10 @@ def prepara_post(conn, did: int, a: dict, adesso: datetime | None = None) -> tup
     manca = [NOMI[r] for r in reti if r not in con]
     if manca:
         raise D.Errore(f"{' e '.join(manca)} non {'è collegato' if len(manca) == 1 else 'sono collegati'}: collegalo dalla sezione Social")
+    di_nuovo = D.vero(a.get("di_nuovo"))
+    gia = gia_sui_social(conn, did, us["id"], lav["id"], reti, p["id"] if p else None)
+    if gia and not di_nuovo:
+        raise D.Errore(_frase_gia(gia))
     if "facebook" in reti and us.get("durata_s") and float(us["durata_s"]) > FB_REEL_MAX_S:
         raise D.Errore(f"su Facebook i reel durano al massimo {FB_REEL_MAX_S} secondi: accorcia il video")
     notte = D.vero(a.get("notte")) if a.get("notte") not in (None, "") else bool(p and p.get("notte"))
@@ -757,6 +803,14 @@ def prepara_post(conn, did: int, a: dict, adesso: datetime | None = None) -> tup
     testo = str(testo)[:DIDASCALIA_MAX]
     if not testo.strip():
         raise D.Errore("la didascalia è vuota")
+    strani = []
+    if did_testo:                                  # ondata 3: la didascalia passata dall'assistente non era controllata
+        auto_l = _auto_del_lavoro(conn, did, lav)
+        corpo_ = re.sub(r"https?://\S+|#\w+", " ", did_testo)
+        if auto_l and not solo_dati_veri(corpo_, auto_l, _info_salone(conn, did)):
+            am = _numeri_ammessi(auto_l, _info_salone(conn, did))
+            strani = [n.rstrip(".,") for n in re.findall(r"\d[\d.,]*\d|\d", corpo_)
+                      if n.rstrip(".,") not in am and n.rstrip(".,").replace(".", "") not in am][:4]
     if p:
         conn.execute("UPDATE studio_social_post SET lavoro_id=%s, file_id=%s, auto_id=%s, titolo=%s, didascalia=%s, reti=%s, "
                      "quando=%s, notte=%s, stato='bozza', aggiornato=now() WHERE id=%s AND dealer_id=%s",
@@ -778,6 +832,11 @@ def prepara_post(conn, did: int, a: dict, adesso: datetime | None = None) -> tup
             note.append(f"su {NOMI[r]} esce come privato finché {NOMI[r]} non approva l'app")
     if "tiktok" in reti:
         note.append("pubblicando su TikTok accetti le regole sulla musica di TikTok")
+    if strani:
+        note.append("ATTENZIONE: nella didascalia ci sono numeri che non trovo nei dati dell'auto (" + ", ".join(strani)
+                    + "): controllali prima del sì")
+    if gia:
+        note.append("lo hai chiesto di nuovo: è già " + ", ".join(f"{FRASI_STATO.get(st, st)} su {NOMI[r]}" for r, st in gia.items()))
     riass = (f"pubblico il video «{lav.get('titolo') or 'video'}» su {dove} {quando}" + (f" ({'; '.join(note)})" if note else "")
              + f" con la didascalia: «{testo.splitlines()[0][:90]}…»")
     an = conn.execute("SELECT id FROM studio_video_file WHERE lavoro_id=%s AND tipo='anteprima' AND completo LIMIT 1",
@@ -786,7 +845,7 @@ def prepara_post(conn, did: int, a: dict, adesso: datetime | None = None) -> tup
               "anteprima": SV.url_file(an["id"]) if an else None, "didascalia": testo, "reti": nomi, "quando": quando,
               "note": note}
     args = {"post_id": pid, "lavoro_id": lav["id"], "reti": reti, "quando": q.isoformat() if q else None, "notte": notte,
-            "didascalia": testo}
+            "didascalia": testo, "di_nuovo": di_nuovo}
     return args, riass, mostra
 
 
@@ -805,6 +864,9 @@ def conferma_post(conn, did: int, a: dict, adesso: datetime | None = None) -> di
         q = None                                       # l'ora è arrivata mentre si confermava: subito
     controlla_quando(q, notte, adesso)
     testo = str(a.get("didascalia") or p.get("didascalia") or "")[:DIDASCALIA_MAX]
+    gia = gia_sui_social(conn, did, p.get("file_id"), p.get("lavoro_id"), reti, p["id"])
+    if gia and not D.vero(a.get("di_nuovo")):          # ondata 3: due bozze dello stesso video confermate una dopo l'altra
+        raise D.Errore(_frase_gia(gia))
     r = conn.execute("UPDATE studio_social_post SET stato='programmato', reti=%s, didascalia=%s, quando=COALESCE(%s, now()), notte=%s, "
                      "confermato_il=now(), azione_id=%s, tentativi=0, avvisato=false, aggiornato=now() "
                      "WHERE id=%s AND dealer_id=%s AND stato IN ('bozza','errore') "
@@ -998,8 +1060,10 @@ def pubblica_post(connetti, p: dict, adesso: datetime | None = None) -> dict:
         with connetti() as conn:
             acc = account(conn, did, rete)
             try:
-                if not acc or acc["stato"] != "attivo":
+                if not acc:
                     raise D.Errore(f"{NOMI[rete]} non è collegato")
+                if acc["stato"] != "attivo":            # ondata 3: token scaduto/revocato diceva "non è collegato"
+                    raise D.Errore(f"{NOMI[rete]} va ricollegato (accesso scaduto o revocato): apri la sezione Social")
                 fid = f["id"]
                 video = {"url": _base_url() + SV.url_file(fid),
                          "byte": (lambda c=conn, i=fid: SV.leggi_file(c, i)), "nome": f["nome"]}
@@ -1219,7 +1283,8 @@ STRUMENTI = [
      {"lavoro_id": {"type": _I, "description": "id del video (vuoto: l'ultimo pronto)"}, "post_id": {"type": _I},
       "reti": _RETI_ENUM, "quando": {"type": _S, "description": "come lo dice il titolare: 'subito', 'stasera alle 19', 'domani alle 9'"},
       "didascalia": {"type": _S, "description": "solo se il titolare la detta o la cambia"},
-      "notte": {"type": _B, "description": "true SOLO se chiede esplicitamente di pubblicare tra le 22 e le 8"}}, [], True),
+      "notte": {"type": _B, "description": "true SOLO se chiede esplicitamente di pubblicare tra le 22 e le 8"},
+      "di_nuovo": {"type": _B, "description": "true SOLO se chiede esplicitamente di ripubblicare un video già uscito o programmato"}}, [], True),
     ("calendario_social", "I post: bozze, programmati (con ora), pubblicati, non riusciti.", {}, [], False),
     ("statistiche_social", "Com'è andato un post pubblicato (visualizzazioni, mi piace, commenti): l'ultimo se non dice quale.",
      {"post_id": {"type": _I}}, [], False),

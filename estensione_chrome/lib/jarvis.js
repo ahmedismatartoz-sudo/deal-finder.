@@ -17,7 +17,9 @@
 "use strict";
 var SkovoJarvis = (function () {
   const ATTESA_MS = 2000, NAV_MAX_MS = 30000, LARGHEZZA = 1280, ALTEZZA = 900, MINI_LATO = 360, REGISTRO_MAX = 30;
-  const BLOCCATI = /(^|[.-])(banca|banche|bank|banking|banco|bancoposta|poste|postepay|paypal|nexi|satispay|stripe|klarna|scalapay|intesasanpaolo|isybank|unicredit|bnl|fineco|mediolanum|bper|credem|hype|n26|revolut|widiba|webank|chebanca|mps|bancobpm|bpm|creval|carige|sella|credit-agricole|creditagricole|deutsche-bank|bancaditalia|amex|americanexpress|mastercard|visa|spid|agenziaentrate|inps|pagopa|hbank|homebanking|ibanking)([.-]|$)|^ing\.[a-z]{2,3}$/i;
+  const BLOCCATI = /(^|[.-])(banca|banche|bank|banking|banco|bancoposta|poste|postepay|paypal|nexi|satispay|stripe|klarna|scalapay|intesasanpaolo|isybank|unicredit|bnl|fineco|mediolanum|bper|credem|hype|n26|revolut|widiba|webank|chebanca|mps|bancobpm|bpm|creval|carige|sella|credit-agricole|creditagricole|deutsche-bank|bancaditalia|amex|americanexpress|mastercard|visa|spid|agenziaentrate|inps|pagopa|hbank|homebanking|ibanking|wise|pay|nexipay|ubibanca|bancaetica|bancagenerali|bancamediolanum|bancasella|bancaintesa|finecobank|posteitaliane|ilmiobanco|inbank)([.-]|$)|^ing\.[a-z]{2,3}$|(^|[.-])[a-z0-9]*(?:banca|bank|banking|postepay|paypal|homebank)[a-z0-9]*([.-]|$)/i;
+  /* ondata 3 (come studio_browser.PERCORSI_ACQUISTO): indirizzi che comprano da soli, mai aperti */
+  const ACQUISTO_URL = /(?:^|[/?&=._-])(?:buy-?now|buynow|1-?click|one-?click|place-?order|placeorder|acquista-?ora|compra-?ora|paga-?ora|pay-?now|submit-?order|confirm-?(?:order|payment)|conferma-?(?:pagamento|acquisto)|gp\/buy)(?:$|[/?&=._-])/i;
   const PAGINA = new Set(["read_page", "find", "get_page_text", "left_click", "double_click", "triple_click", "hover", "type", "key",
                           "scroll", "scroll_to", "form_input"]);
   const J = {lavoro: null, fermo: false, attendo: false, ultimaAttesa: ""};
@@ -75,6 +77,7 @@ var SkovoJarvis = (function () {
       lavora(ripresa.c, ripresa.origine, ripresa).catch(() => {});
       return {ok: true, ripreso: true};
     }
+    if (ripresa) await scriviL({jarvis_lavoro: null});   /* ondata 3: un lavoro vecchio restava in memoria per sempre */
     J.attendo = true;
     try {
       const r = await chiama(`${ch.origine}/api/studio/browser/attendi?k=${encodeURIComponent(ch.k)}&v=${encodeURIComponent(SKOVO.versione)}&t=${subito ? 8 : 20}`);
@@ -174,9 +177,11 @@ var SkovoJarvis = (function () {
       else if (u === "forward") await chrome.tabs.goForward(id).catch(() => {});
       else if (u === "reload") await chrome.tabs.reload(id);
       else if (!ammesso(u, L.c.siti)) r = {sito_vietato: true, url: u};
+      else if (ACQUISTO_URL.test((() => { try { const x = new URL(u); return x.pathname + "?" + x.search; } catch (e) { return u; } })()))
+        r = {acquisto_vietato: {elemento: u.slice(0, 120)}};
       else if (cmd.delicato && !cmd.confermato) r = {serve_conferma: {elemento: u}};
       else await chrome.tabs.update(id, {url: u});
-      if (!r.sito_vietato && !r.serve_conferma) { await caricata(id); r.testo = "Pagina aperta."; }
+      if (!r.sito_vietato && !r.serve_conferma && !r.acquisto_vietato) { await caricata(id); r.testo = "Pagina aperta."; }
     } else if (a === "new_tab") {
       const t = await chrome.tabs.create({windowId: L.finestra, url: chrome.runtime.getURL("jarvis.html"), active: true});
       const k = "tab-" + (L.prossimo++); L.schede[k] = t.id; L.attiva = k; r.testo = `Scheda nuova ${k}.`;
@@ -295,6 +300,6 @@ var SkovoJarvis = (function () {
     return {ok: true};
   }
 
-  return {attendi, ferma, ammesso, host, stato: () => ({lavoro: J.lavoro ? {id: J.lavoro.c.id, obiettivo: J.lavoro.c.obiettivo} : null}),
+  return {attendi, ferma, ammesso, host, ACQUISTO_URL, stato: () => ({lavoro: J.lavoro ? {id: J.lavoro.c.id, obiettivo: J.lavoro.c.obiettivo} : null}),
           _J: J, _esegui: esegui, _lavora: lavora};
 })();

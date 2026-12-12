@@ -37,7 +37,9 @@
     "pagamento", "checkout", "vai\\s+alla\\s+cassa", "proceed\\s+to\\s+(?:checkout|payment)",
     "procedi\\s+(?:all['’]\\s*ordine|al\\s+pagamento|al\\s+checkout|all['’]\\s*acquisto|con\\s+(?:il\\s+|l['’]\\s*)?(?:pagamento|ordine|acquisto))",
     "place\\s+(?:your\\s+)?order", "completa\\s+(?:l['’]\\s*)?(?:ordine|acquisto)",
-    "conferma\\s+(?:e\\s+paga|(?:l['’]\\s*)?(?:acquisto|pagamento))"].join("|") + ")\\b", "i");
+    "conferma\\s+(?:e\\s+paga|(?:l['’]\\s*)?(?:acquisto|pagamento))",
+    /* ondata 3: «Effettua l'ordine» e «Complete purchase» (tasti finali di tanti negozi) passavano con il solo sì */
+    "effettua\\s+(?:l['’]\\s*)?(?:ordine|acquisto|pagamento)", "ordina\\s+e\\s+paga", "complete\\s+(?:your\\s+|the\\s+)?(?:order|purchase)"].join("|") + ")\\b", "i");
   const PROTETTO = /pass(?:word|wd|phrase)?\b|pwd|\bpin\b|otp|one[- ]?time|codice\s+(?:di\s+)?(?:sicurezza|verifica|accesso|conferma|otp|sms)|verification\s+code|security\s+code|cvv|cvc|cv2|\biban\b|numero\s+(?:della\s+)?carta|card\s*number|cc-?(?:number|csc|exp)|scadenza\s+(?:della\s+)?carta|expir/i;
   const AUTOCOMPLETE_PROTETTO = /password|one-time-code|cc-/i;
   const CLICCABILI = "a[href],button,input,select,textarea,summary,[role=button],[role=link],[role=checkbox],[role=radio],[role=tab],[role=menuitem],[role=option],[role=switch],[role=combobox],[role=textbox],[contenteditable=''],[contenteditable=true],[onclick],[tabindex]:not([tabindex='-1'])";
@@ -68,6 +70,7 @@
     const a = el.getAttribute("aria-label") || etichettaDi(el);
     if (a) return taglia(a, 100);
     if (tag === "input" && ["submit", "button", "reset"].includes((el.type || "").toLowerCase())) return taglia(el.value || el.type, 100);
+    if (tag === "input" && (el.type || "").toLowerCase() === "image") return taglia(el.alt || el.title || el.value || "", 100);  /* ondata 3 */
     if (tag === "input" || tag === "textarea" || tag === "select") return taglia(el.getAttribute("placeholder") || el.getAttribute("title") || el.name || "", 100);
     if (tag === "img") return taglia(el.alt || el.title || "", 100);
     return taglia(el.innerText || el.textContent || el.getAttribute("title") || el.getAttribute("alt") || el.value || "", 100);
@@ -138,13 +141,15 @@
       return el.checked === false && /accett|termini|condizioni|terms|agree|consent/i.test(nome(el) + " " + contesto(el).slice(0, 120));
     }
     if (modificabile(el) || tag === "select" || tag === "label") return false;     // un campo si tocca per scriverci: non invia niente
-    const testo = [nome(el), el.getAttribute("value"), el.getAttribute("title"), el.getAttribute("aria-label"),
-                   tag === "a" ? (el.getAttribute("href") || "").replace(/^https?:\/\/[^/]+/, "").replace(/[-_/]/g, " ") : ""].filter(Boolean).join(" ");
-    return PERICOLO.test(testo);
+    return PERICOLO.test(testoTasto(el));         /* ondata 3: anche le icone (alt/aria-label) contano */
   }
   function testoTasto(el) {
     const tag = el.tagName.toLowerCase();
-    return [nome(el), el.getAttribute("value"), el.getAttribute("title"), el.getAttribute("aria-label"),
+    /* ondata 3: un pulsante fatto solo di icona (<button><img alt="Acquista ora"></button>, <svg aria-label="Paga">)
+       aveva il nome vuoto e passava i controlli */
+    const icone = el.querySelectorAll && !nome(el) ? [...el.querySelectorAll("img[alt],svg[aria-label],[aria-label],[title]")].slice(0, 6)
+      .map(x => x.getAttribute("alt") || x.getAttribute("aria-label") || x.getAttribute("title") || "") : [];
+    return [nome(el), el.getAttribute("value"), el.getAttribute("title"), el.getAttribute("aria-label"), el.getAttribute("alt"), ...icone,
             tag === "a" ? (el.getAttribute("href") || "").replace(/^https?:\/\/[^/]+/, "").replace(/[-_/]/g, " ") : ""].filter(Boolean).join(" ");
   }
   /* compra o paga: mai, nemmeno con il sì (il carrello sì) */
@@ -373,7 +378,8 @@
     let r = {testo: ""};
     for (let n = 0; n < volte; n++) for (const k of seq) {
       r = unTasto(k, cmd);
-      if (r.serve_conferma || r.campo_protetto || r.errore) return r;
+      /* ondata 3: acquisto_vietato si perdeva (Invio su «Acquista ora» rispondeva "Premuto Enter") */
+      if (r.serve_conferma || r.acquisto_vietato || r.campo_protetto || r.errore) return r;
     }
     return {testo: `Premuto ${cmd.text}${volte > 1 ? " ×" + volte : ""}.`};
   }

@@ -109,6 +109,41 @@ def data(v, nome: str = "data") -> str:
     return d.isoformat()
 
 
+def _euro(v) -> int:
+    """Prezzo detto o scritto -> euro interi: 99, 99.9, "99,90", "1.200", "1.200,50 €", "€ 129". ValueError se non è un
+    numero. Ondata 3: prima i punti si toglievano sempre, così 99.9 (numero dal modello) diventava 999 €."""
+    if isinstance(v, bool):
+        raise ValueError("prezzo")
+    if isinstance(v, (int, float)):
+        f = float(v)
+    else:
+        t = re.sub(r"[€\s]|eur(?:o)?", "", str(v or "").lower())
+        if not re.fullmatch(r"\d[\d.,]*", t):
+            raise ValueError("prezzo")
+        if "," in t:                                   # italiano: 1.200,50
+            t = t.replace(".", "").replace(",", ".")
+        elif re.fullmatch(r"\d{1,3}(?:\.\d{3})+", t):   # 1.200 / 12.500: punto delle migliaia
+            t = t.replace(".", "")
+        f = float(t)
+    if f != f or f in (float("inf"), float("-inf")):
+        raise ValueError("prezzo")
+    return int(round(f))
+
+
+def _quale(lista: list, q: str, chiavi, cosa: str, nome) -> dict:
+    """L'elemento da togliere: uguale a q, altrimenti l'UNICO che contiene q. Più d'uno: si chiede quale (prima si
+    toglievano tutti quelli che contenevano la parola)."""
+    uguali = [x for x in lista if q in chiavi(x)]
+    if uguali:
+        return uguali[0]
+    simili = [x for x in lista if any(q in k for k in chiavi(x))]
+    if not simili:
+        raise NonValido(f"{cosa} non trovat{'a' if cosa in ('promozione', 'domanda') else 'o'}")
+    if len(simili) > 1:
+        raise NonValido(f"ce n'è più d'una con «{q}»: " + "; ".join(f"«{str(nome(x))[:50]}»" for x in simili[:5]) + ". Dimmi quale")
+    return simili[0]
+
+
 def link_interno(v) -> str | None:
     s = str(v or "").strip()
     if not s:
@@ -315,9 +350,15 @@ def applica(c: dict, op: str, a: dict, oggi: datetime.date | None = None) -> tup
         c["promo"] = promo
         return c, f"promozione «{t}» fino al {datetime.date.fromisoformat(fino).strftime('%d/%m/%Y')}"
     if op == "promo_togli":
-        q = str(a.get("testo") or a.get("id") or "").lower()
+        q = str(a.get("testo") or a.get("id") or "").lower().strip()
         prima = c.get("promo") or []
-        c["promo"] = [p for p in prima if not (q and (q == p.get("id") or q in str(p.get("testo")).lower()))] if q else []
+        if q:
+            # ondata 3: "togli la promo tagliando" con due promozioni che lo contengono toglieva tutte e due
+            via = _quale(prima, q, lambda p: [str(p.get("id") or "").lower(), str(p.get("testo") or "").lower()],
+                         "promozione", lambda p: p.get("testo"))
+            c["promo"] = [p for p in prima if p is not via]
+        else:
+            c["promo"] = []
         if len(c["promo"]) == len(prima):
             raise NonValido("promozione non trovata")
         return c, "promozione tolta" if q else "tutte le promozioni tolte"
@@ -337,9 +378,10 @@ def applica(c: dict, op: str, a: dict, oggi: datetime.date | None = None) -> tup
     if op == "articolo_togli":
         q = _slug(a.get("titolo"))
         prima = c.get("articoli") or []
-        c["articoli"] = [x for x in prima if not (q and (x.get("slug") == q or q in x.get("slug", "")))]
-        if len(c["articoli"]) == len(prima):
-            raise NonValido("articolo non trovato")
+        if not q:
+            raise NonValido("quale articolo tolgo? dimmi il titolo")
+        via = _quale(prima, q, lambda x: [str(x.get("slug") or "")], "articolo", lambda x: x.get("titolo"))
+        c["articoli"] = [x for x in prima if x is not via]
         return c, "articolo tolto"
     if op == "faq_aggiungi":
         d, r = _t(a.get("domanda"), 200, "domanda"), _t(a.get("risposta"), 1200, "risposta")
@@ -352,14 +394,15 @@ def applica(c: dict, op: str, a: dict, oggi: datetime.date | None = None) -> tup
     if op == "faq_togli":
         q = str(a.get("domanda") or "").lower().strip()
         prima = c.get("faq") or []
-        c["faq"] = [x for x in prima if not (q and q in x.get("d", "").lower())]
-        if len(c["faq"]) == len(prima):
-            raise NonValido("domanda non trovata")
+        if not q:
+            raise NonValido("quale domanda tolgo?")
+        via = _quale(prima, q, lambda x: [str(x.get("d") or "").lower()], "domanda", lambda x: x.get("d"))
+        c["faq"] = [x for x in prima if x is not via]
         return c, "domanda frequente tolta"
     if op == "prezzo_officina":
         nome = _t(a.get("nome") or a.get("servizio"), 80, "servizio")
         try:
-            da = int(round(float(str(a.get("prezzo") or a.get("da") or "").replace("€", "").replace(".", "").replace(",", ".").strip())))
+            da = _euro(a.get("prezzo") if a.get("prezzo") not in (None, "") else a.get("da"))
         except ValueError:
             raise NonValido("prezzo non valido") from None
         if not 1 <= da <= 20000:
@@ -373,9 +416,10 @@ def applica(c: dict, op: str, a: dict, oggi: datetime.date | None = None) -> tup
     if op == "prezzo_officina_togli":
         q = str(a.get("nome") or a.get("servizio") or "").lower().strip()
         prima = c.get("prezzi_officina") or []
-        c["prezzi_officina"] = [x for x in prima if not (q and q in x.get("nome", "").lower())]
-        if len(c["prezzi_officina"]) == len(prima):
-            raise NonValido("prezzo non trovato")
+        if not q:
+            raise NonValido("quale prezzo tolgo? dimmi il servizio")
+        via = _quale(prima, q, lambda x: [str(x.get("nome") or "").lower()], "prezzo", lambda x: x.get("nome"))
+        c["prezzi_officina"] = [x for x in prima if x is not via]
         return c, "prezzo indicativo tolto"
     if op == "seo":
         pag = _slug(a.get("pagina") or "home") or "home"
@@ -386,6 +430,12 @@ def applica(c: dict, op: str, a: dict, oggi: datetime.date | None = None) -> tup
         if not tit and not des:
             c.setdefault("seo", {}).pop(pag, None)
             return c, f"titolo e descrizione di {pag}: tornano quelli automatici"
+        for altra, v in (c.get("seo") or {}).items():    # ondata 3: titoli e descrizioni uguali su due pagine = doppioni per Google
+            if altra != pag and isinstance(v, dict):
+                if tit and str(v.get("titolo") or "").strip().lower() == tit.lower():
+                    raise NonValido(f"questo titolo c'è già sulla pagina {altra}: per Google ogni pagina vuole il suo")
+                if des and str(v.get("descrizione") or "").strip().lower() == des.lower():
+                    raise NonValido(f"questa descrizione c'è già sulla pagina {altra}: scrivine una diversa")
         c.setdefault("seo", {})[pag] = {k: v for k, v in {"titolo": tit, "descrizione": des}.items() if v}
         return c, f"titolo per Google di {pag}" + (f": «{tit}»" if tit else "")
     if op == "citta_aggiungi":
