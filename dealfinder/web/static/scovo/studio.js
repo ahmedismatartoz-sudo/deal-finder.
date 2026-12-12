@@ -60,13 +60,18 @@ async function api(path, opts = {}) {
   return data;
 }
 let toastT;
-function toast(msg) { const el = $("st-toast"); el.textContent = msg; el.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => el.hidden = true, 4500); }
+/* comodo-aspetto: tipo "errore" (rosso, con ✕) o "ok" (verde, con ✓): si capisce anche senza leggere; si chiude toccandolo */
+function toast(msg, tipo) {
+  const el = $("st-toast"); el.textContent = msg; el.dataset.tipo = tipo || ""; el.hidden = false;
+  el.setAttribute("role", tipo === "errore" ? "alert" : "status");
+  clearTimeout(toastT); toastT = setTimeout(() => el.hidden = true, tipo === "errore" ? 6500 : 4500);
+}
 async function scarica(path, nome) {
   try {
     const blob = await api(path, {blob: true});
     const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = nome;
     document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
-  } catch (e) { toast(e.message); }
+  } catch (e) { toast(e.message, "errore"); }
 }
 
 function mostraLogin() {
@@ -337,7 +342,7 @@ async function leggiAvvisi(primo) {
       if (a.urgente && !out.silenzio && (S.libere || document.visibilityState === "visible") && !S.occupato && !S.audio) parla(a.titolo);
     }
     if (out.azione && !S.azione) mostraAzione(out.azione);
-    if (S.tab === "oggi" && nuovi.length) rendiTab();
+    if (primo !== "avvio" && S.tab === "oggi" && (nuovi.length || S.avvisi.length !== vecchi.size)) rendiTab();   /* comodo-aspetto */
   } catch (e) {}
 }
 async function segnaLetti(ids) { try { await api("/api/studio/avvisi", {body: {letti: ids}}); } catch (e) {} leggiAvvisi(true); }
@@ -357,34 +362,53 @@ async function prendi(chiave, path) {
   return S.dati[chiave];
 }
 let giroTab = 0;
+/* comodo-aspetto: mentre arriva una sezione nuova si vede subito la sua "sagoma" (scheletro), mai una pagina vuota o
+   quella di prima ferma; se si aggiorna la stessa sezione resta il contenuto, appena velato (aria-busy) */
+const scheletro = () => `<div class="st-card st-scheletro st-wait" aria-hidden="true"><i class="h"></i><div class="st-num"><i></i><i></i><i></i></div>
+  <i></i><i></i><i class="c"></i></div><div class="st-card st-scheletro st-wait" aria-hidden="true"><i class="h"></i><i></i><i class="c"></i></div>`;
 async function rendiTab() {
   S.tab = tabValida(S.tab);
   rendiTabs();
-  if (!$("st-pannello")) return;
+  const p0 = $("st-pannello");
+  if (!p0) return;
   const mio = ++giroTab;                                               /* tocchi veloci: vince l'ultima sezione scelta */
+  const nuova = p0.dataset.tab !== S.tab;
+  p0.setAttribute("aria-busy", "true");
+  if (nuova && p0.dataset.tab && window.scrollY > 80) window.scrollTo({top: 0});
+  const sagoma = nuova ? setTimeout(() => { if (mio === giroTab) p0.innerHTML = scheletro(); }, 180) : 0;
   let html;
   try {
     const base = {oggi: tabOggi, officina: tabOfficina, agenda: tabAgenda, magazzino: tabMagazzino, stock: tabStock, germania: tabGermania, conti: tabConti};
     html = await (base[S.tab] || EXTRA[S.tab] || tabOggi)();
-  } catch (e) { html = `<div class="st-card"><p>${esc(e.message)}</p></div>`; }
+  } catch (e) { html = `<div class="st-card st-errore" role="alert"><p>${esc(e.message)}</p><button class="st-btn leggero" data-tab="${esc(S.tab)}">Riprova</button></div>`; }
+  clearTimeout(sagoma);
   const p = $("st-pannello");
-  if (p && mio === giroTab) p.innerHTML = html;
+  if (p && mio === giroTab) { p.innerHTML = html; p.dataset.tab = S.tab; p.removeAttribute("aria-busy"); }
 }
 function rigaLavoro(l) {
   return `<div class="st-riga st-click" data-lavoro="${esc(l.id)}"><div class="t"><b>#${esc(l.numero)} · ${esc([l.marca, l.modello].filter(Boolean).join(" ") || "Veicolo")} ${esc(l.targa || "")}</b>
     <small>${esc([l.cliente, l.descrizione].filter(Boolean).join(" · "))}</small></div>
-    <div class="n"><span class="st-tag ${esc(l.stato)}">${esc(STATI[l.stato] || l.stato || "")}</span>${l.ore_in_corso ? ' <span class="st-tag urg">⏱</span>' : ""}<br><small>${eur2(l.totale)}</small></div></div>`;
+    <div class="n"><span class="st-tag ${esc(l.stato)}">${esc(STATI[l.stato] || l.stato || "")}</span>${l.ore_in_corso ? ' <span class="st-tag urg" title="Ore in corso">⏱ ore</span>' : ""}<br><small>${eur2(l.totale)}</small></div></div>`;
 }
+/* comodo-aspetto: i numeri di "Oggi" sono tasti che portano alla sezione; quelli che chiedono di fare qualcosa
+   (pronti, sotto scorta, ferme) quando non sono zero hanno il bordo e "!" (si vedono anche senza colori) */
+function tessera(n, testo, tab, attenzione) {
+  const v = Number(n) || 0;
+  return `<button type="button" class="${v ? (attenzione ? "att" : "") : "zero"}" data-tab="${tab}"><b>${num(v)}</b><small>${testo}</small></button>`;
+}
+const datoOk = x => { if (x instanceof Error) throw x; return x || {}; };
 async function tabOggi() {
-  const [r, ag] = (await Promise.all([api("/api/studio/riepilogo"), api("/api/studio/agenda?giorno=oggi")])).map(x => x || {});
+  const pre = S.pre; S.pre = null;                                     /* comodo-aspetto: all'avvio i dati partono insieme a /info */
+  const [r, ag] = (await Promise.all(pre ? [pre.r, pre.ag] : [api("/api/studio/riepilogo"), api("/api/studio/agenda?giorno=oggi")])).map(datoOk);
+  if (S.avvisiPronti) { const a = S.avvisiPronti; S.avvisiPronti = null; await a; }
   const av = S.avvisi, app = L(ag.appuntamenti);
-  return `<div class="st-card"><h2>Oggi${r.data ? ", " + esc(r.data) : ""}</h2><div class="st-num">
-      <div><b>${L(r.appuntamenti_oggi).length}</b><small>appuntamenti</small></div>
-      <div><b>${num(r.lavori_aperti)}</b><small>lavori aperti</small></div>
-      <div><b>${L(r.lavori_pronti_da_avvisare).length}</b><small>pronti da consegnare</small></div>
-      <div><b>${num(r.ricambi_sotto_scorta)}</b><small>ricambi sotto scorta</small></div>
-      <div><b>${num(r.auto_in_vendita)}</b><small>auto in vendita</small></div>
-      <div><b>${num(r.auto_ferme_oltre_60)}</b><small>ferme da 60+ giorni</small></div></div>
+  return `<div class="st-card"><h2>Oggi${r.data ? ", " + esc(r.data) : ""}</h2><div class="st-num st-num-oggi">
+      ${tessera(L(r.appuntamenti_oggi).length, "appuntamenti", "agenda")}
+      ${tessera(r.lavori_aperti, "lavori aperti", "officina")}
+      ${tessera(L(r.lavori_pronti_da_avvisare).length, "pronti da consegnare", "officina", true)}
+      ${tessera(r.ricambi_sotto_scorta, "ricambi sotto scorta", "magazzino", true)}
+      ${tessera(r.auto_in_vendita, "auto in vendita", "stock")}
+      ${tessera(r.auto_ferme_oltre_60, "ferme da 60+ giorni", "stock", true)}</div>
       <div class="st-azioni"><button class="st-btn" data-az="briefing">🔊 Riepilogo a voce</button><button class="st-btn leggero" data-az="accetta">+ Accettazione</button></div></div>
     <div class="st-card"><h2>Agenda di oggi</h2>${app.length ? app.map(rigaApp).join("") : '<p class="st-vuoto">Niente in agenda oggi.</p>'}</div>
     <div class="st-card"><h2>Avvisi</h2>${av.length ? av.map(a => { const x = a.dati || {}; return `<div class="st-riga"><div class="t"><b>${esc(a.titolo)}</b><small>${esc(a.testo || "")}</small></div>
@@ -420,8 +444,9 @@ async function tabMagazzino() {
       <div class="st-azioni"><button class="st-btn" data-az="carica">+ Carica ricambi</button><button class="st-btn leggero" data-az="ordine-scorta">Ordina quelli sotto scorta</button>
       <button class="st-btn leggero" data-az="ordine-schede">Ordina i ricambi delle schede</button></div>
       ${ric.length ? `<table class="st-tab"><tr><th>Ricambio</th><th class="n">Q.tà</th><th class="n">Costo</th><th class="n">Prezzo</th></tr>
-      ${ric.map(r => `<tr><td>${esc(r.descrizione)}<br><small>${esc([r.codice, r.fornitore, r.ubicazione].filter(Boolean).join(" · "))}</small></td>
-        <td class="n">${num(r.quantita)}${r.quantita <= r.scorta_min && r.scorta_min > 0 ? ' <span class="st-tag urg">!</span>' : ""}</td><td class="n">${eur2(r.costo)}</td><td class="n">${eur2(r.prezzo)}</td></tr>`).join("")}</table>`
+      ${ric.map(r => { const poco = r.quantita <= r.scorta_min && r.scorta_min > 0;      /* comodo-aspetto: "sotto scorta" sotto il nome */
+        return `<tr${poco ? ' class="st-poco"' : ""}><td>${esc(r.descrizione)}${poco ? ' <span class="st-tag urg">sotto scorta</span>' : ""}<br><small>${esc([r.codice, r.fornitore, r.ubicazione].filter(Boolean).join(" · "))}</small></td>
+        <td class="n">${num(r.quantita)}</td><td class="n">${eur2(r.costo)}</td><td class="n">${eur2(r.prezzo)}</td></tr>`; }).join("")}</table>`
         : '<p class="st-vuoto">Nessun ricambio in magazzino.</p>'}</div>
     <div class="st-card"><h2>Ordini</h2>${ord.length ? ord.map(x => `<div class="st-riga"><div class="t"><b>Ordine ${esc(x.id)} · ${esc(x.fornitore || "fornitore da scegliere")}</b>
       <small>${L(x.righe).map(r => `${num(r.quantita)}× ${esc(r.descrizione)}`).join(", ")}</small></div>
@@ -443,7 +468,7 @@ async function tabStock() {
       <div><b>${eur(d.valore_vendita)}</b><small>valore a listino</small></div><div><b>${num(d.ferme_oltre_60)}</b><small>ferme da 60+ giorni</small></div></div>
     ${auto.length ? `<table class="st-tab"><tr><th>Auto</th><th class="n">Giorni</th><th class="n">Prezzo</th><th class="n">Margine</th></tr>
     ${auto.map(a => `<tr><td>${esc(a.marca)} ${esc(a.modello)} <small>${esc(a.anno || "")} · ${num(a.km)} km</small>${portaliPrezzo(a.portali)}</td>
-      <td class="n">${a.giorni > 60 ? `<span class="st-tag urg">${num(a.giorni)}</span>` : num(a.giorni)}</td><td class="n">${eur(a.prezzo)}</td>
+      <td class="n">${a.giorni > 60 ? `<span class="st-tag urg" title="Ferma da più di 60 giorni">${num(a.giorni)} gg</span>` : num(a.giorni)}</td><td class="n">${eur(a.prezzo)}</td>
       <td class="n">${eur(a.margine_previsto)}</td></tr>`).join("")}</table>` : '<p class="st-vuoto">Nessuna auto in vendita.</p>'}
     <p class="st-vuoto">Per cambiare un prezzo o segnare venduta un'auto, dillo all'assistente (ti chiede conferma) o usa il <a href="/gestionale">gestionale</a>.</p></div>`;
 }
@@ -508,7 +533,7 @@ async function apriLavoro(id) {
         <td class="n">${dec(r.quantita)}</td><td class="n">${eur2(r.prezzo_unit)}</td><td class="n">${r.id && l.stato !== "fatturato" ? `<button class="st-btn pic leggero" data-riga-via="${esc(r.id)}" data-lav="${lid}" aria-label="Togli la riga">✕</button>` : ""}</td></tr>`).join("")}
       <tr><td colspan="2"><b>Imponibile</b></td><td class="n">${eur2(d.imponibile)}</td><td></td></tr>
       <tr><td colspan="2">IVA ${num(d.aliquota_iva)}%</td><td class="n">${eur2(d.iva)}</td><td></td></tr>
-      <tr><td colspan="2"><b>Totale</b></td><td class="n"><b>${eur2(d.totale)}</b></td><td></td></tr></table>
+      <tr class="st-totale"><td colspan="2"><b>Totale</b></td><td class="n"><b>${eur2(d.totale)}</b></td><td></td></tr></table>
     ${l.stato !== "fatturato" ? `<form class="st-form" id="st-riga-form" data-lav="${lid}">
       <label class="st-campo">Tipo<select name="tipo"><option value="ricambio">Ricambio</option><option value="manodopera">Manodopera (ore)</option><option value="altro">Altro</option></select></label>
       ${campo("descrizione", "Descrizione")}${campo("codice", "Codice")}${campo("quantita", "Quantità", 1, "number")}${campo("prezzo", "Prezzo € (IVA escl.)", "", "number")}
@@ -585,9 +610,9 @@ document.addEventListener("click", async e => {
   if (!t) return;
   /* un tasto alla volta: con i guanti o le mani sporche il doppio tocco è facile (due fatture, due ordini…) */
   const blocca = t.tagName === "BUTTON" && !(t.type === "submit" && t.form) && !t.dataset.tab && !("chiudi" in t.dataset);
-  if (blocca) t.disabled = true;
-  try { await clic(t); } catch (err) { toast(err.message); }
-  finally { if (blocca) t.disabled = false; }
+  if (blocca) { t.disabled = true; t.setAttribute("aria-busy", "true"); }   /* comodo-aspetto: il tasto mostra subito che lavora */
+  try { await clic(t); } catch (err) { toast(err.message, "errore"); }
+  finally { if (blocca) { t.disabled = false; t.removeAttribute("aria-busy"); } }
 });
 async function clic(t) {
   const ds = t.dataset;
@@ -612,7 +637,7 @@ async function clic(t) {
     toast(o.ok === false ? (o.motivo || "Già arrivato") : sb.length ? `Arrivato: sbloccate le schede ${sb.join(", ")}` : "Arrivato e caricato"); S.dati = {}; return rendiTab(); }
   if (ds.rigaVia) { await api("/api/studio/righe/" + id(ds.rigaVia), {method: "DELETE"}); delete S.dati.officina; return apriLavoro(ds.lav); }
   if (ds.ore) { const op = ($("st-op") || {}).value || ""; const o = (await api(`/api/studio/lavori/${id(ds.lav)}/ore/${ds.ore}`, {body: {operatore: op}})) || {};
-    toast(ds.ore === "inizia" ? "Ore partite" : (o.ok ? `Fermate: ${dec(o.ore)} h` : "Nessun lavoro in corso")); delete S.dati.officina; return apriLavoro(ds.lav); }
+    toast(ds.ore === "inizia" ? "Ore partite" : (o.ok ? `Fermate: ${dec(o.ore)} h` : "Nessun lavoro in corso"), ds.ore === "inizia" || o.ok ? "ok" : ""); delete S.dati.officina; return apriLavoro(ds.lav); }
   if (ds.stato) { const o = (await api(`/api/studio/lavori/${id(ds.lav)}/stato`, {body: {stato: ds.stato}})) || {}; delete S.dati.officina; await apriLavoro(ds.lav);
     if (o.messaggio_cliente) mostraLinks($("st-lav-out"), o.messaggio_cliente); rendiTab(); return; }
   if (ds.msg) { const o = await api(`/api/studio/lavori/${id(ds.msg)}/messaggio`, {body: {}}); return mostraLinks($("st-lav-out"), o); }
@@ -625,7 +650,7 @@ async function clic(t) {
     try { o = (await api(`/api/studio/lavori/${id(ds.fatturaSi)}/fattura`, {body: {}})) || {}; }
     catch (err) { if (box) box.innerHTML = `<p>${esc(err.message)}</p>`; throw err; }
     if (!o.ok) { if (box) box.innerHTML = `<p>${esc(o.motivo || "Fattura non emessa")}</p>`; return; }
-    toast(`Fattura ${o.numero || ""} emessa`); delete S.dati.officina; return apriLavoro(ds.fatturaSi);
+    toast(`Fattura ${o.numero || ""} emessa`, "ok"); delete S.dati.officina; return apriLavoro(ds.fatturaSi);
   }
   if (ds.az === "briefing") return briefing(true);
   if (ds.az === "accetta" || ds.az === "nuovo-lavoro") return finestraAccetta();
@@ -633,10 +658,10 @@ async function clic(t) {
   if (ds.az === "carica") return finestraCarica();
   if (ds.az === "ordine-scorta" || ds.az === "ordine-schede") {
     const o = (await api("/api/studio/ordini", {body: ds.az === "ordine-scorta" ? {sotto_scorta: true} : {}})) || {};
-    toast(o.ok ? `Bozza d'ordine ${o.ordine_id} pronta` : (o.motivo || "Ordine non preparato")); delete S.dati.magazzino; return rendiTab();
+    toast(o.ok ? `Bozza d'ordine ${o.ordine_id} pronta` : (o.motivo || "Ordine non preparato"), o.ok ? "ok" : ""); delete S.dati.magazzino; return rendiTab();
   }
   if (ds.az === "caccia-de") { const f = datiForm($("st-de-form")); if (!f.marca) return toast("Scrivi almeno la marca");
-    const o = (await api("/api/studio/cacce", {body: {...f, paese: "DE"}})) || {}; return toast(o.ok ? "Ti avviso quando esce" : (o.errore || "Non salvata")); }
+    const o = (await api("/api/studio/cacce", {body: {...f, paese: "DE"}})) || {}; return toast(o.ok ? "Ti avviso quando esce" : (o.errore || "Non salvata"), o.ok ? "ok" : "errore"); }
   if (t.id === "st-avvisi-btn") { S.tab = "oggi"; mem.set("studio.tab", S.tab); return rendiTab(); }
 }
 document.addEventListener("submit", async e => {
@@ -647,9 +672,9 @@ document.addEventListener("submit", async e => {
   }
   if (f.dataset.invio) return;                                        /* già in viaggio: niente doppioni */
   const tasti = [...f.querySelectorAll("button[type=submit]")];
-  f.dataset.invio = "1"; tasti.forEach(b => b.disabled = true);
-  try { await invia(f); } catch (err) { toast(err.message); }
-  finally { delete f.dataset.invio; tasti.forEach(b => b.disabled = false); }
+  f.dataset.invio = "1"; tasti.forEach(b => { b.disabled = true; b.setAttribute("aria-busy", "true"); });
+  try { await invia(f); } catch (err) { toast(err.message, "errore"); }
+  finally { delete f.dataset.invio; tasti.forEach(b => { b.disabled = false; b.removeAttribute("aria-busy"); }); }
 });
 async function invia(f) {
   if (f.id === "st-de-form") {
@@ -667,11 +692,11 @@ async function invia(f) {
                                                          quando: a.quando ? a.quando.replace("T", " ") : undefined}})) || {};
     S.libretto = null; S.dati = {};
     if (o.lavoro && o.lavoro.id != null) { await apriLavoro(o.lavoro.id); if (o.appuntamento) mostraLinks($("st-lav-out"), o.appuntamento); } else chiudi();
-    toast(o.lavoro ? "Scheda aperta" : "Cliente e veicolo salvati"); return rendiTab();
+    toast(o.lavoro ? "Scheda aperta" : "Cliente e veicolo salvati", "ok"); return rendiTab();
   }
   if (f.id === "st-app-form") { const a = datiForm(f); if (a.quando) a.quando = a.quando.replace("T", " ");
-    const o = (await api("/api/studio/agenda", {body: a})) || {}; mostraLinks($("st-app-out"), o); delete S.dati.agenda; rendiTab(); return toast("Appuntamento fissato"); }
-  if (f.id === "st-car-form") { await api("/api/studio/magazzino", {body: datiForm(f)}); chiudi(); delete S.dati.magazzino; toast("Caricato"); return rendiTab(); }
+    const o = (await api("/api/studio/agenda", {body: a})) || {}; mostraLinks($("st-app-out"), o); delete S.dati.agenda; rendiTab(); return toast("Appuntamento fissato", "ok"); }
+  if (f.id === "st-car-form") { await api("/api/studio/magazzino", {body: datiForm(f)}); chiudi(); delete S.dati.magazzino; toast("Caricato", "ok"); return rendiTab(); }
 }
 document.addEventListener("change", e => {
   if (e.target.id === "st-libretto" && e.target.files[0]) { leggiLibretto(e.target.files[0]); e.target.value = ""; }
@@ -687,6 +712,13 @@ async function avvio() {
   $("st-jarvis-chiudi").addEventListener("click", () => $("st-jarvis").classList.remove("aperto"));
   $("st-sugg").innerHTML = SUGG.map(s => `<button class="st-chip" data-sugg="${esc(s)}">${esc(s)}</button>`).join("");
   $("st-parola").checked = S.parola;
+  $("st-toast").addEventListener("click", () => { $("st-toast").hidden = true; });
+  /* comodo-aspetto: le sezioni si vedono subito (niente salto quando arrivano) e i dati di "Oggi" e gli avvisi partono
+     insieme a /info: un solo giro di attesa invece di due, e "Oggi" si disegna una volta sola */
+  const salvata = mem.get("studio.tab");
+  S.tab = typeof salvata === "string" && salvata ? salvata : "oggi"; rendiTabs();
+  if (S.tab === "oggi") S.pre = {r: api("/api/studio/riepilogo").catch(e => e), ag: api("/api/studio/agenda?giorno=oggi").catch(e => e)};
+  S.avvisiPronti = leggiAvvisi("avvio");
   try { S.info = (await api("/api/studio/info")) || {}; }
   catch (e) {
     if (S.fuori) return;
@@ -698,8 +730,9 @@ async function avvio() {
   S.tab = tabValida(mem.get("studio.tab"));                            /* ora ci sono anche le schede dei moduli */
   S.voceServer = !!S.info.voce;
   if (!S.info.ai) bolla("L'assistente non è ancora attivo: le sezioni funzionano già.", "lui");
+  if (S.tab !== "oggi") S.pre = null;
   rendiTab();
-  await leggiAvvisi(true);
+  await S.avvisiPronti;
   const oggi = new Date().toISOString().slice(0, 10);
   if (mem.get("studio.briefing") !== oggi && new Date().getHours() >= 7) { mem.set("studio.briefing", oggi); briefing(false); }
   S.giro = setInterval(() => leggiAvvisi(false), 60000);

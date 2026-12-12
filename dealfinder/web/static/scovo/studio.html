@@ -40,7 +40,10 @@
         <button class="st-btn" type="submit">Invia</button>
       </form>
     </section>
-    <section class="st-pannello" id="st-pannello" aria-live="polite"><p class="st-wait">Carico…</p></section>
+    <section class="st-pannello" id="st-pannello" aria-live="polite" aria-busy="true">
+      <div class="st-card st-scheletro st-wait"><span class="st-sr">Carico…</span><i class="h"></i><div class="st-num"><i></i><i></i><i></i></div><i></i><i></i><i class="c"></i></div>
+      <div class="st-card st-scheletro st-wait" aria-hidden="true"><i class="h"></i><i></i><i class="c"></i></div>
+    </section>
   </main>
 </div>
 <button class="st-fab" id="st-fab" aria-label="Parla con l'assistente"><span class="st-orb-core"></span></button>

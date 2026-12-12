@@ -134,3 +134,95 @@ p.st-tag,small.st-tag{white-space:normal;overflow-wrap:anywhere;border-radius:12
 }
 .st-portali{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
 .st-portali a.st-tag{text-decoration:none}
+
+/* comodo-aspetto: leggibilità, stati riconoscibili anche senza colore, feedback immediato, caricamenti con sagoma.
+   Solo token di Studio in :root (i colori del marchio restano quelli di app.css). */
+:root{--st-bordo:rgba(36,39,44,.16);--st-sk-a:var(--fill);--st-sk-b:var(--soft);--st-ok-bg:var(--good);--st-ok-ink:var(--on-good);
+  --st-err-bg:var(--bad-fill);--st-err-ink:#fff;--st-att-bg:var(--warn-soft);--st-att-ink:var(--warn);--st-num-fs:24px}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--st-bordo:rgba(255,255,255,.16)}}
+:root[data-theme="dark"]{--st-bordo:rgba(255,255,255,.16)}
+@media (min-width:980px){:root{--st-num-fs:26px}}
+/* app.css ha già una classe .st (riquadro di vetro arrotondato): qui è la pagina intera, niente bordi né riquadro */
+.st-body .st{padding:0;border-radius:0;background:none;box-shadow:none;gap:0;min-height:100vh}
+/* sezioni: lo spazio è tenuto da subito (niente salto quando arrivano) e quella scelta si vede bene anche al buio */
+.st-tabs{min-height:40px}
+.st-tabs button[aria-current="true"]{background:var(--cta);color:var(--cta-ink)}
+/* tocco: ogni tasto risponde subito */
+.st-btn,.st-chip,.st-tabs button,.st-ico,.st-num-oggi button{transition:transform var(--t-fast) var(--ease),background-color var(--t-fast) var(--ease)}
+.st-btn:active,.st-chip:active,.st-tabs button:active,.st-ico:active,.st-num-oggi button:active{transform:scale(.96)}
+.st-btn:focus-visible,.st-chip:focus-visible,.st-tabs button:focus-visible,.st-ico:focus-visible,.st-num-oggi button:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+.st-click:active{background:var(--fill)}
+/* tasto al lavoro: la rotellina al posto del testo (dopo un attimo, così i tocchi veloci non lampeggiano), stessa misura */
+.st-btn{--st-spin:var(--cta-ink)}
+.st-btn.leggero{--st-spin:var(--ink)}
+.st-btn.ok{--st-spin:var(--on-good)}
+.st-btn.wa{--st-spin:#fff}
+.st-btn[aria-busy="true"]{position:relative;cursor:progress;color:transparent;transition:color 0s linear .12s}
+.st-btn[aria-busy="true"]:disabled{opacity:1}
+.st-btn[aria-busy="true"]::after{content:"";position:absolute;left:50%;top:50%;width:18px;height:18px;margin:-9px 0 0 -9px;border-radius:50%;
+  border:2.5px solid var(--st-spin);border-right-color:transparent;box-sizing:border-box;opacity:0;animation:st-gira .7s linear infinite,st-appari 0s linear .12s forwards}
+.st-chip[aria-busy="true"]{opacity:.6;cursor:progress}
+@keyframes st-appari{to{opacity:1}}
+/* campi: un bordo leggero li separa dai tasti grigi; il fuoco si vede */
+.st-scrivi input,.st-campo input,.st-campo select,.st-campo textarea{box-shadow:inset 0 0 0 1px var(--st-bordo)}
+.st-scrivi input:focus,.st-campo input:focus,.st-campo select:focus,.st-campo textarea:focus{outline:none;box-shadow:inset 0 0 0 2px var(--focus)}
+/* numeri: grandi, allineati, due per riga sul telefono */
+.st-num{grid-template-columns:repeat(auto-fill,minmax(min(150px,calc(50% - 5px)),1fr))}
+.st-num b{font:700 var(--st-num-fs)/1.2 var(--disp);font-variant-numeric:tabular-nums;letter-spacing:-.01em;overflow-wrap:anywhere}
+.st-num small{display:block;margin-top:2px}
+.st-num-oggi button{border:0;margin:0;text-align:left;font:inherit;color:var(--ink);cursor:pointer;background:var(--soft);border-radius:16px;padding:12px 14px;min-height:78px;
+  -webkit-tap-highlight-color:transparent;touch-action:manipulation}
+.st-num-oggi button:hover{background:var(--fill)}
+.st-num-oggi .zero b{color:var(--muted)}
+.st-num-oggi .att{background:var(--st-att-bg);box-shadow:inset 4px 0 0 var(--st-att-ink)}
+.st-num-oggi .att b{color:var(--st-att-ink)}
+.st-num-oggi .att b::after{content:" !";font-size:.8em}
+.st-num-oggi .att small{color:var(--ink-2);font-weight:600}
+.st-riga .n{font-variant-numeric:tabular-nums}
+.st-riga .n small:not(.st-tag){display:block;margin-top:4px;font:600 15px/20px var(--body);color:var(--ink-2)}
+/* stati: oltre al colore un segno (📋 aperto, 🔧 in lavorazione, ⏳ attesa ricambi, ✅ pronto) e un bordo per gli urgenti */
+.st-tag.aperto::before{content:"📋 ";content:"📋 " / ""}
+.st-tag.in_lavorazione::before{content:"🔧 ";content:"🔧 " / ""}
+.st-tag.attesa_ricambi::before{content:"⏳ ";content:"⏳ " / ""}
+.st-tag.pronto::before{content:"✅ ";content:"✅ " / ""}
+.st-tag.urg{box-shadow:inset 0 0 0 1.5px currentColor;font-weight:700}
+/* tabelle: codici e note sotto, piccoli e grigi; parole spezzate solo se proprio serve */
+.st-tab td{hyphens:auto;-webkit-hyphens:auto}
+.st-tab small{display:block;font:var(--t-foot);color:var(--muted)}
+.st-tab tr.st-totale td{font:700 20px/26px var(--disp);padding-top:12px;border-top:2px solid var(--line)}
+@media (max-width:520px){.st-tab{font-size:14px}.st-tab td,.st-tab th{padding:8px 4px}}
+/* telefono: tasti delle azioni larghi quanto la riga (più facili da prendere), finestre come foglio dal basso */
+@media (max-width:600px){
+  .st-azioni .st-btn{flex:1 1 auto;justify-content:center}
+  .st-dlg{width:100%;max-width:100%;margin:auto 0 0;border-radius:var(--r-card) var(--r-card) 0 0;max-height:92vh;max-height:92dvh}
+  .st-dlg .in{max-height:92vh;max-height:92dvh}
+  .st-dlg .body{padding-bottom:max(18px,env(safe-area-inset-bottom))}
+}
+/* caricamento: la sagoma della sezione invece di una pagina vuota */
+.st-scheletro{display:flex;flex-direction:column;gap:12px}
+.st-scheletro i{display:block;height:14px;border-radius:8px;background:linear-gradient(90deg,var(--st-sk-a) 30%,var(--st-sk-b) 50%,var(--st-sk-a) 70%);background-size:300% 100%;animation:st-luccica 1.3s ease-in-out infinite}
+.st-scheletro i.h{height:24px;width:42%}
+.st-scheletro i.c{width:62%}
+.st-scheletro .st-num i{height:78px;border-radius:16px}
+@keyframes st-luccica{from{background-position:100% 0}to{background-position:0 0}}
+.st-pannello[aria-busy="true"]>.st-card:not(.st-scheletro){opacity:.55;transition:opacity .15s linear .25s}
+.st-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.st-errore{display:flex;flex-direction:column;align-items:flex-start;gap:10px}
+.st-errore p{margin:0;font:var(--t-head)}
+@media (prefers-reduced-motion:reduce){.st-scheletro i,.st-btn[aria-busy="true"]::after{animation:none;opacity:1}.st-btn:active,.st-chip:active{transform:none}}
+/* avvisi a comparsa: verde con ✓ se è andata, rosso con ✕ se no; sul telefono in alto (non copre il cerchio né la tastiera) */
+.st-toast{display:flex;align-items:center;gap:10px;cursor:pointer;animation:st-toast-in .22s var(--ease)}
+.st-toast[hidden]{display:none}
+.st-toast[data-tipo="ok"]{background:var(--st-ok-bg);color:var(--st-ok-ink)}
+.st-toast[data-tipo="errore"]{background:var(--st-err-bg);color:var(--st-err-ink)}
+.st-toast[data-tipo="ok"]::before,.st-toast[data-tipo="errore"]::before{flex:none;display:grid;place-items:center;width:24px;height:24px;border-radius:50%;
+  background:rgba(255,255,255,.22);font:800 14px/1 var(--body)}
+.st-toast[data-tipo="ok"]::before{content:"✓";content:"✓" / ""}
+.st-toast[data-tipo="errore"]::before{content:"✕";content:"✕" / ""}
+@keyframes st-toast-in{from{opacity:0;transform:translate(-50%,8px)}to{opacity:1;transform:translate(-50%,0)}}
+@media (max-width:979px){.st-toast{top:max(10px,env(safe-area-inset-top));bottom:auto}
+  @keyframes st-toast-in{from{opacity:0;transform:translate(-50%,-8px)}to{opacity:1;transform:translate(-50%,0)}}}
+@media (prefers-reduced-motion:reduce){.st-toast{animation:none}}
+.st-num-oggi button{display:flex;flex-direction:column;justify-content:flex-start;align-items:flex-start}
+.st-tab tr.st-poco td:nth-child(2){color:var(--st-att-ink);font-weight:700}
+.st-brand small{min-height:18px}
