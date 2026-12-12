@@ -138,14 +138,23 @@ def importi(documento: dict) -> dict:
     """Totali del documento: righe (PrezzoUnitario), imponibile, imposta, totale, aliquota, natura."""
     margine = documento.get("regime", "margine") == "margine"
     aliquota = Decimal("0") if margine else _d(documento.get("aliquota") or ALIQUOTA_ORDINARIA)
+    # 12/12 (Studio): con "importi_netti" gli importi delle righe sono IVA esclusa e l'imposta si calcola una volta
+    # sul totale (come i totali della scheda di officina): niente scorporo riga per riga che, su tante righe, sposta
+    # l'imposta di più di un centesimo (scarto 00421).
+    netti = bool(documento.get("importi_netti")) and not margine
     righe = []
     for r in documento["righe"]:
         lordo = _d(r["importo"])
-        netto = lordo if margine else scorpora(lordo, aliquota)[0]
+        netto = lordo if (margine or netti) else scorpora(lordo, aliquota)[0]
         righe.append({"descrizione": r["descrizione"], "prezzo": netto, "lordo": lordo})
     lordo = sum((r["lordo"] for r in righe), Decimal("0"))
     imponibile = sum((r["prezzo"] for r in righe), Decimal("0"))
-    imposta = Decimal("0.00") if margine else (lordo - imponibile).quantize(Decimal("0.01"))
+    if margine:
+        imposta = Decimal("0.00")
+    elif netti:
+        imposta = (imponibile * aliquota / 100).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    else:
+        imposta = (lordo - imponibile).quantize(Decimal("0.01"))
     return {"margine": margine, "aliquota": aliquota, "natura": "N5" if margine else None, "righe": righe,
             "imponibile": imponibile, "imposta": imposta, "totale": imponibile + imposta}
 

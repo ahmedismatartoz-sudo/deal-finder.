@@ -19,7 +19,7 @@ import re
 import urllib.parse
 import zlib
 from datetime import date, datetime, timedelta, timezone
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from zoneinfo import ZoneInfo
 
 log = logging.getLogger("studio")
@@ -69,7 +69,13 @@ def num(v) -> float | None:
     if isinstance(v, Decimal):
         v = float(v)
     try:
-        x = float(v) if isinstance(v, (int, float)) else float(str(v).replace("€", "").replace(" ", "").replace(",", "."))
+        if isinstance(v, (int, float)):
+            x = float(v)
+        else:
+            s = str(v).replace("€", "").replace(" ", "").replace("\u00a0", "")
+            if "," in s and "." in s:              # "1.250,50": punto delle migliaia, virgola dei decimali
+                s = s.replace(".", "")
+            x = float(s.replace(",", "."))
     except (ValueError, TypeError, OverflowError):
         return None
     return x if math.isfinite(x) else None
@@ -113,6 +119,27 @@ def vero(v) -> bool:
     if isinstance(v, str):
         return v.strip().lower() in ("1", "true", "si", "sì", "yes", "on")
     return bool(v)
+
+
+def _km(v) -> int | None:
+    """Chilometri detti o scritti all'italiana: 85000, "85.000", "85 000 km", "85mila" -> 85000 (None se non è un numero)."""
+    if v is None or isinstance(v, bool):
+        return None
+    if isinstance(v, (int, float, Decimal)):
+        k = int(v)
+    else:
+        s = str(v).strip().lower()
+        if s.startswith("-"):
+            return None
+        m = re.fullmatch(r"(\d+(?:[.,]\d+)?)\s*mila\s*(?:km)?", s)
+        if m:
+            k = int(float(m.group(1).replace(",", ".")) * 1000)
+        else:
+            cifre = re.sub(r"\D", "", re.sub(r"(?i)\s*km\s*$", "", s))
+            if not cifre or re.search(r"[a-z]", re.sub(r"(?i)km", "", s)):
+                return None
+            k = int(cifre)
+    return k if 0 < k < 2_000_000 else None
 
 
 def euro(v) -> float:
@@ -253,8 +280,9 @@ def giorno(v) -> date:
         return ora().date()
     if _ISO_FUSO_RE.fullmatch(s):
         return quando(s).date()
-    d, _ = _data_a_voce(s, ora().date())
-    if d is None:
+    d, resto = _data_a_voce(s, ora().date())
+    # dopo il giorno al massimo un'ora in cifre ('2026-12-14 15:30'): 'domani alle tre' non è un giorno (q7)
+    if d is None or (resto.strip() and not re.fullmatch(r"\s*(?:alle\s+|ore\s+)?\d{1,2}(?:[:.]\d{2}){0,2}\s*", resto)):
         raise Errore(f"giorno non valido: {s}")
     return d
 
@@ -488,6 +516,7 @@ def cliente(conn, did: int, nome: str | None, telefono: str | None = None, crea:
 
 
 def salva_cliente(conn, did: int, a: dict) -> dict:
+    # None (null dal JSON) resta vuoto: str(None) salvava "None" come codice fiscale e la fattura era scartata
     campi = {k: _spazi(testo(a[k], 300)) for k in CAMPI_CLIENTE if k in a}
     if "telefono" in campi:
         campi["telefono"] = _telefono(campi["telefono"])
@@ -869,7 +898,13 @@ def _lavoro_riga(conn, did: int, lid, per_id: bool = False) -> dict:
     try:
         lid = intero(lid, "scheda", 1, ID_MAX if per_id else INT_MAX)
     except Errore:
-        raise Errore("numero di scheda non valido")
+        n = re.findall(r"\d+", str(lid or "")) if isinstance(lid, str) else []   # "scheda 12", "n. 12" (detto a voce)
+        if len(n) != 1:
+            raise Errore("numero di scheda non valido")
+        try:
+            lid = intero(n[0], "scheda", 1, ID_MAX if per_id else INT_MAX)
+        except Errore:
+            raise Errore("numero di scheda non valido")
     if lid is None:
         raise Errore("numero di scheda non valido")
     r = conn.execute(f"SELECT * FROM studio_lavori WHERE dealer_id=%s AND {'id' if per_id else 'numero'}=%s", (did, lid)).fetchone()
@@ -906,8 +941,15 @@ def apri_lavoro(conn, did: int, a: dict) -> dict:
     if not desc:
         raise Errore("dimmi che lavoro c'è da fare")
     auto_id = intero(a.get("auto_salone_id"), "auto del salone")
-    km = intero(a.get("km"), "km", 0, 3_000_000)
+    km = _km(a.get("km"))                              # '85.000', '85 mila'; 'non lo so' = km sconosciuti
+    if km is None and a.get("km") not in (None, "", 0) and re.search(r"\d", str(a.get("km"))) \
+            and num(a.get("km")) != 0:
+        raise Errore("km non validi")                  # negativi o assurdi (10^12): Errore chiaro, non 'sconosciuti'
     if auto_id:
+        try:
+            auto_id = int(auto_id)
+        except (TypeError, ValueError):
+            raise Errore("auto del salone non trovata")
         g = conn.execute("SELECT id, marca, modello, targa, km, anno FROM gestionale_auto WHERE id=%s AND dealer_id=%s",
                          (auto_id, did)).fetchone()
         if not g:
@@ -978,13 +1020,23 @@ def totali(conn, did: int, lid: int) -> dict:
     if not ha_mano and ore > 0:
         righe.append({"id": None, "tipo": "manodopera", "descrizione": f"Manodopera ({ore:.2f} h)".replace(".", ","),
                       "quantita": round(ore, 2), "prezzo_unit": tariffa, "costo_unit": None, "stato": "ok", "da_ore": True})
-    imponibile = round(sum(float(r["quantita"]) * float(r["prezzo_unit"]) for r in righe), 2)
+    # in Decimal con arrotondamento commerciale, come la fattura elettronica: lo stesso totale a voce, a schermo e nell'XML
+    imponibile = _cent(sum((_dec(r["quantita"]) * _dec(r["prezzo_unit"]) for r in righe), Decimal("0")))
     aliquota = float(imp["aliquota_iva"])
-    iva = round(imponibile * aliquota / 100, 2)
-    costo_ricambi = round(sum(float(r["quantita"]) * float(r["costo_unit"] or 0) for r in righe if r["tipo"] == "ricambio"), 2)
-    return {"righe": righe, "ore": ore, "tariffa_oraria": tariffa, "imponibile": imponibile, "aliquota_iva": aliquota,
-            "iva": iva, "totale": round(imponibile + iva, 2), "costo_ricambi": costo_ricambi,
-            "margine_officina": round(imponibile - costo_ricambi, 2)}
+    iva = _cent(imponibile * _dec(aliquota) / 100)
+    costo_ricambi = _cent(sum((_dec(r["quantita"]) * _dec(r["costo_unit"]) for r in righe if r["tipo"] == "ricambio"),
+                              Decimal("0")))
+    return {"righe": righe, "ore": ore, "tariffa_oraria": tariffa, "imponibile": float(imponibile), "aliquota_iva": aliquota,
+            "iva": float(iva), "totale": float(imponibile + iva), "costo_ricambi": float(costo_ricambi),
+            "margine_officina": float(imponibile - costo_ricambi)}
+
+
+def _dec(v) -> Decimal:
+    return Decimal(str(v if v not in (None, "") else 0))
+
+
+def _cent(v: Decimal) -> Decimal:
+    return v.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
 
 def lavoro(conn, did: int, a: dict) -> dict:
@@ -1003,16 +1055,21 @@ def aggiungi_riga(conn, did: int, a: dict) -> dict:
         raise Errore("la scheda è già chiusa")
     imp = impostazioni(conn, did)
     tipo = a.get("tipo") if a.get("tipo") in ("ricambio", "manodopera", "altro") else "ricambio"
-    qta = importo(a.get("quantita"), "quantità", 0, 100_000) or 1      # prima: quantità negative ricaricavano il magazzino
+    qta = importo(a.get("quantita"), "quantità", -100_000, 100_000)
+    qta = 1 if qta is None else qta
+    if qta <= 0:                                       # 0 o negativo rimetterebbe pezzi in magazzino senza reso
+        raise Errore("quantità non valida")
     desc = testo(a.get("descrizione"), 300) or ""
     rid, costo, prezzo, codice, stato = None, importo(a.get("costo"), "costo"), importo(a.get("prezzo"), "prezzo"), \
         testo(a.get("codice"), 80), "ok"
     if tipo == "ricambio":
         m = None
         if codice or desc:
-            m = conn.execute("SELECT * FROM studio_ricambi WHERE dealer_id=%s AND (upper(codice)=upper(%s) OR lower(descrizione) LIKE %s) "
+            # con un codice detto, per descrizione si prendono solo i ricambi senza codice: mai scalare un pezzo diverso
+            m = conn.execute("SELECT * FROM studio_ricambi WHERE dealer_id=%s AND (upper(codice)=upper(%s) OR "
+                             "(lower(descrizione) LIKE %s AND (%s = '' OR codice IS NULL))) "
                              "ORDER BY (upper(codice)=upper(%s)) DESC, quantita DESC LIMIT 1",
-                             (did, codice or "", "%" + desc.lower() + "%" if desc else "", codice or "")).fetchone()
+                             (did, codice or "", "%" + desc.lower() + "%" if desc else "", codice or "", codice or "")).fetchone()
         if m:
             rid, codice = m["id"], m["codice"] or codice
             desc = desc or m["descrizione"]
@@ -1024,6 +1081,7 @@ def aggiungi_riga(conn, did: int, a: dict) -> dict:
                 stato = "da_ordinare"
         else:
             stato = "da_ordinare" if a.get("da_ordinare", True) else "ok"
+            desc = desc or (codice and f"Ricambio cod. {codice}") or ""   # detto solo il codice: si ordina lo stesso
         if prezzo is None and costo is not None:
             prezzo = round(costo * (1 + float(imp["ricarico_pct"]) / 100), 2)
     elif tipo == "manodopera":
@@ -1047,21 +1105,37 @@ def aggiungi_riga(conn, did: int, a: dict) -> dict:
 
 
 def togli_riga(conn, did: int, a: dict) -> dict:
-    r = conn.execute("SELECT * FROM studio_righe WHERE id=%s AND dealer_id=%s", (intero(a.get("riga_id"), "riga"), did)).fetchone()
+    try:
+        rid = intero(a.get("riga_id") or a.get("id"), "riga")
+    except Errore:
+        rid = None
+    if rid is None:
+        raise Errore("riga non trovata")
+    r = conn.execute("SELECT r.*, l.stato AS stato_lavoro FROM studio_righe r JOIN studio_lavori l ON l.id=r.lavoro_id "
+                     "WHERE r.id=%s AND r.dealer_id=%s", (rid, did)).fetchone()
     if not r:
         raise Errore("riga non trovata")
+    if r["stato_lavoro"] in ("fatturato", "annullato"):       # la fattura emessa non cambia più
+        raise Errore("la scheda è già chiusa")
     if r["ricambio_id"] and r["stato"] == "ok":
-        conn.execute("UPDATE studio_ricambi SET quantita=quantita+%s WHERE id=%s", (r["quantita"], r["ricambio_id"]))
-    conn.execute("DELETE FROM studio_righe WHERE id=%s", (r["id"],))
+        conn.execute("UPDATE studio_ricambi SET quantita=quantita+%s, aggiornato=now() WHERE id=%s AND dealer_id=%s",
+                     (r["quantita"], r["ricambio_id"], did))
+    conn.execute("DELETE FROM studio_righe WHERE id=%s AND dealer_id=%s", (r["id"], did))
+    if r["stato_lavoro"] == "attesa_ricambi":                  # tolto l'ultimo pezzo mancante: la scheda riparte
+        conn.execute("UPDATE studio_lavori SET stato='in_lavorazione' WHERE id=%s AND stato='attesa_ricambi' AND NOT EXISTS "
+                     "(SELECT 1 FROM studio_righe x WHERE x.lavoro_id=%s AND x.stato IN ('da_ordinare','ordinato'))",
+                     (r["lavoro_id"], r["lavoro_id"]))
     conn.commit()
     return {"ok": True}
 
 
 def ore_inizia(conn, did: int, a: dict) -> dict:
     l = trova_lavoro(conn, did, a)
+    if l["stato"] in ("fatturato", "annullato"):
+        raise Errore("la scheda è già chiusa")
     op = testo(a.get("operatore"), 80)
     aperte = conn.execute("SELECT o.id, l.numero FROM studio_ore o JOIN studio_lavori l ON l.id=o.lavoro_id "
-                          "WHERE o.dealer_id=%s AND o.fine IS NULL AND coalesce(o.operatore,'')=coalesce(%s,'')",
+                          "WHERE o.dealer_id=%s AND o.fine IS NULL AND lower(coalesce(o.operatore,''))=lower(coalesce(%s,''))",
                           (did, op)).fetchall()
     for o in aperte:                                   # un meccanico lavora su una scheda alla volta
         conn.execute("UPDATE studio_ore SET fine=now() WHERE id=%s", (o["id"],))
@@ -1076,11 +1150,11 @@ def ore_inizia(conn, did: int, a: dict) -> dict:
 def ore_ferma(conn, did: int, a: dict) -> dict:
     op = testo(a.get("operatore"), 80)
     par, filtro = [did], "o.dealer_id=%s AND o.fine IS NULL"
-    if a.get("lavoro_id") or a.get("targa") or a.get("_id"):
+    if any(a.get(k) for k in ("lavoro_id", "numero", "targa", "cliente", "_id")):   # mai fermare tutti per sbaglio
         filtro += " AND o.lavoro_id=%s"
         par.append(trova_lavoro(conn, did, a)["id"])
     if op:
-        filtro += " AND coalesce(o.operatore,'')=%s"
+        filtro += " AND lower(coalesce(o.operatore,''))=lower(%s)"
         par.append(op)
     righe = conn.execute(f"UPDATE studio_ore o SET fine=now() WHERE {filtro} RETURNING o.lavoro_id, "
                          "EXTRACT(EPOCH FROM (now() - o.inizio))/3600.0 AS h", par).fetchall()
@@ -1090,11 +1164,33 @@ def ore_ferma(conn, did: int, a: dict) -> dict:
     return {"ok": True, "fermati": len(righe), "ore": round(sum(float(r["h"]) for r in righe), 2)}
 
 
+def _si_no(v) -> bool | None:
+    """Vero/falso anche da testo ("no", "false", "0" sono falsi: bool("no") sarebbe vero)."""
+    if v is None or v == "":
+        return None
+    if isinstance(v, str):
+        t = v.strip().lower()
+        if t in ("no", "false", "falso", "0", "non pagato", "n"):
+            return False
+        if t in ("si", "sì", "true", "vero", "1", "pagato", "s", "yes"):
+            return True
+        return None
+    return bool(v)
+
+
 def cambia_stato_lavoro(conn, did: int, a: dict) -> dict:
     l = trova_lavoro(conn, did, a)
     st = a.get("stato")
+    st = re.sub(r"[\s-]+", "_", str(st).strip().lower()) if st not in (None, "") else None
+    pagato = _si_no(a.get("pagato"))
+    if st is None and pagato is not None:              # "segna pagata la scheda 3": solo il pagamento
+        conn.execute("UPDATE studio_lavori SET pagato=%s WHERE id=%s AND dealer_id=%s", (pagato, l["id"], did))
+        conn.commit()
+        return {"ok": True, "scheda": l["numero"], "stato": NOMI_STATO.get(l["stato"], l["stato"]), "pagato": pagato}
     if st not in STATI_LAVORO or st == "fatturato":
         raise Errore("stato non valido")
+    if l.get("fattura_numero") and st != "consegnato":   # fatturata: si può solo consegnare (mai riaprire e rifatturare)
+        raise Errore(f"la scheda {l['numero']} è già fatturata: si può solo segnare consegnata")
     extra = ""
     if st == "pronto":
         extra = ", pronto_il=now()"
@@ -1102,8 +1198,8 @@ def cambia_stato_lavoro(conn, did: int, a: dict) -> dict:
     elif st == "consegnato":
         extra = ", consegnato_il=now()"
     conn.execute(f"UPDATE studio_lavori SET stato=%s{extra} WHERE id=%s", (st, l["id"]))
-    if a.get("pagato") is not None:
-        conn.execute("UPDATE studio_lavori SET pagato=%s WHERE id=%s", (vero(a["pagato"]), l["id"]))
+    if pagato is not None:
+        conn.execute("UPDATE studio_lavori SET pagato=%s WHERE id=%s", (pagato, l["id"]))
     conn.commit()
     out = {"ok": True, "scheda": l["numero"], "stato": NOMI_STATO[st]}
     if st == "pronto" and l.get("cliente_id"):
@@ -1280,39 +1376,75 @@ def fattura_lavoro(conn, did: int, a: dict) -> dict:
     from ..integrazioni import fattura_sdi as F
     from . import gestionale_pratica as P
     l = trova_lavoro(conn, did, a)
-    if l["stato"] == "fatturato":
+    if l.get("fattura_numero"):                        # anche se poi è stata segnata consegnata: mai due fatture
         return {"ok": False, "motivo": f"la scheda {l['numero']} è già fatturata ({l['fattura_numero']}/{l['fattura_anno']})"}
+    if l["stato"] == "annullato":
+        return {"ok": False, "motivo": f"la scheda {l['numero']} è annullata"}
     c = trova_cliente(conn, did, cliente_id=l["cliente_id"]) if l.get("cliente_id") else None
     manca = dati_fattura_mancanti(c)
     if manca:
         return {"ok": False, "motivo": "per la fattura mancano: " + ", ".join(manca), "cliente_id": (c or {}).get("id")}
+    # dati sbagliati: meglio dirlo prima che lo SDI la scarti (e senza consumare un numero di fattura)
+    azienda = bool(c.get("piva"))
+    sbagliati = []
+    if azienda and not F.partita_iva_valida(c["piva"]):
+        sbagliati.append("partita IVA")
+    if not azienda and not F.codice_fiscale_valido(c.get("codice_fiscale")):
+        sbagliati.append("codice fiscale")
+    if len(re.sub(r"\D", "", str(c.get("cap") or ""))) != 5:
+        sbagliati.append("CAP")
+    if sbagliati:
+        return {"ok": False, "motivo": "per la fattura non sono validi: " + ", ".join(sbagliati), "cliente_id": c["id"]}
     ced = P.salone_fiscale(conn, did) if hasattr(P, "salone_fiscale") else None
     if not ced or not (ced.get("piva") and ced.get("ragione_sociale")):
         return {"ok": False, "motivo": "mancano i dati fiscali del salone (Gestionale → Contratto e documenti → Dati del salone)"}
+    # le ore che corrono si fermano adesso: la fattura e la scheda devono dire le stesse ore
+    conn.execute("UPDATE studio_ore SET fine=now() WHERE lavoro_id=%s AND dealer_id=%s AND fine IS NULL", (l["id"], did))
     t = totali(conn, did, l["id"])
     if t["imponibile"] <= 0:
         return {"ok": False, "motivo": "la scheda non ha righe da fatturare"}
+    aliquota = t["aliquota_iva"]
+    if aliquota <= 0:
+        return {"ok": False, "motivo": "con aliquota IVA 0 la fattura va fatta dal programma del commercialista (serve la natura)"}
     oggi = ora().date()
     numero = P.prossimo_numero(conn, did, "fattura", oggi.year)
-    aliquota = t["aliquota_iva"]
+
+    def restituisci_numero():
+        # il numero non usato torna libero (solo se nel frattempo non ne è uscito un altro): niente buchi in numerazione
+        conn.execute("UPDATE gestionale_pratica_numeri SET ultimo=ultimo-1 WHERE dealer_id=%s AND cosa='fattura' AND anno=%s "
+                     "AND ultimo=%s", (did, oggi.year, numero))
+        conn.commit()
+    # righe IVA esclusa, imposta sul totale: l'XML dice esattamente imponibile, IVA e totale della scheda
     righe = [{"descrizione": f"{r['descrizione']}" + (f" x{float(r['quantita']):g}" if float(r["quantita"]) != 1 else ""),
-              "importo": round(float(r["quantita"]) * float(r["prezzo_unit"]) * (1 + aliquota / 100), 2)} for r in t["righe"]]
+              "importo": float(_cent(_dec(r["quantita"]) * _dec(r["prezzo_unit"])))} for r in t["righe"]]
     cedente = {"denominazione": ced["ragione_sociale"], "piva": ced["piva"], "codice_fiscale": ced.get("codice_fiscale"),
                "regime_fiscale": ced.get("regime_fiscale") or "RF01", "indirizzo": ced.get("indirizzo"), "civico": ced.get("civico"),
                "cap": ced.get("cap"), "comune": ced.get("comune"), "provincia": ced.get("provincia")}
-    azienda = bool(c.get("piva"))
     parti = (c["nome"] or "").split()
+    cod_dest = re.sub(r"[^A-Z0-9]", "", str(c.get("codice_destinatario") or "").upper())
+    if cod_dest == "0000000":                          # "0000000" detto dal cliente = niente codice: vale la PEC
+        cod_dest = None
     cess = {"tipo": "azienda" if azienda else "privato", "denominazione": c["nome"], "nome": parti[0] if parti else c["nome"],
             "cognome": " ".join(parti[1:]) or parti[0] if parti else c["nome"], "codice_fiscale": c.get("codice_fiscale"),
             "piva": c.get("piva"), "indirizzo": c.get("indirizzo"), "cap": c.get("cap"), "comune": c.get("comune"),
-            "provincia": c.get("provincia"), "codice_destinatario": c.get("codice_destinatario"), "pec": c.get("pec")}
+            "provincia": c.get("provincia"), "codice_destinatario": cod_dest, "pec": (c.get("pec") or "").strip() or None}
+    pagamento = re.sub(r"\s+", "_", str(a.get("pagamento") or "contanti").strip().lower())
     doc = {"numero": str(numero), "data": oggi.isoformat(), "anno": oggi.year, "regime": "ordinaria", "aliquota": aliquota,
-           "righe": righe, "causale": [f"Lavori di officina, scheda n. {l['numero']}"], "pagamento": a.get("pagamento") or "contanti"}
+           "importi_netti": True, "righe": righe, "causale": [f"Lavori di officina, scheda n. {l['numero']}"],
+           "pagamento": pagamento if pagamento in F.MODALITA else "contanti"}
     xml, nome = F.genera_xml(cedente, cess, doc)
     errori = F.valida_struttura(xml)
     if errori:
+        restituisci_numero()
         log.warning("STUDIO fattura scheda %s: XML non valido (%d errori)", l["id"], len(errori))
         return {"ok": False, "motivo": "la fattura non è valida: " + "; ".join(errori[:3])}
+    # la scheda si prende il numero prima dell'invio: due conferme insieme non fanno due fatture
+    presa = conn.execute("UPDATE studio_lavori SET stato='fatturato', fattura_anno=%s, fattura_numero=%s, fattura_data=%s "
+                         "WHERE id=%s AND dealer_id=%s AND fattura_numero IS NULL RETURNING id",
+                         (oggi.year, numero, oggi, l["id"], did)).fetchone()
+    if not presa:
+        restituisci_numero()
+        return {"ok": False, "motivo": f"la scheda {l['numero']} è già fatturata"}
     esito = {"provider": None, "id": None, "stato": None}
     if F.provider_attivo():
         try:
@@ -1320,9 +1452,8 @@ def fattura_lavoro(conn, did: int, a: dict) -> dict:
         except Exception as e:
             log.warning("STUDIO fattura scheda %s: invio SDI non riuscito %s", l["id"], str(e)[:160])
             esito = {"provider": F.provider_attivo(), "id": None, "stato": "errore_invio"}
-    conn.execute("UPDATE studio_lavori SET stato='fatturato', fattura_anno=%s, fattura_numero=%s, fattura_data=%s, "
-                 "sdi_provider=%s, sdi_id=%s, sdi_stato=%s WHERE id=%s",
-                 (oggi.year, numero, oggi, esito.get("provider"), esito.get("id"), esito.get("stato"), l["id"]))
+    conn.execute("UPDATE studio_lavori SET sdi_provider=%s, sdi_id=%s, sdi_stato=%s WHERE id=%s",
+                 (esito.get("provider"), esito.get("id"), esito.get("stato"), l["id"]))
     conn.execute("INSERT INTO studio_avvisi (dealer_id, tipo, chiave, titolo, dati) VALUES (%s, 'fattura', %s, %s, %s) "
                  "ON CONFLICT (dealer_id, chiave) DO NOTHING",
                  (did, f"fattura:{l['id']}", f"Fattura {numero}/{oggi.year} pronta", _json({"xml": xml, "nome": nome})))

@@ -403,13 +403,28 @@ def _ordine(f):
     return lambda conn, did, a: f(conn, did, {**a, "ordine_id": a["id"]})
 
 
+def _apri_lavoro(conn, did, a):
+    # dalla pagina i km sono un campo: testo che non è un numero ('tanti') è un 400 chiaro; a voce (assistente)
+    # D.apri_lavoro tiene 'non lo so' come km sconosciuti
+    D.intero_voce(a.get("km"), "km", 0, 3_000_000)
+    return D.apri_lavoro(conn, did, a)
+
+
 def _agenda_post(conn, did, a):
     if a.get("id"):
         return D.sposta_appuntamento(conn, did, a)
     return D.crea_appuntamento(conn, did, a)
 
 
+def _togli_valido(a):
+    # dalla pagina 'togli' è l'id di una ricerca: 'abc' o 30 cifre = 400 chiaro (G.cacce, a voce, lo ignora)
+    if a.get("togli") not in (None, ""):
+        v = G._n(a.get("togli"))
+        D.intero(v if v is not None else a.get("togli"), "ricerca")
+
+
 def _cacce(conn, did, a):
+    _togli_valido(a)
     return G.cacce(conn, did, a)
 
 
@@ -417,6 +432,7 @@ def _cacce_post(conn, did, a):
     """Nuova ricerca continua (solo POST: prima anche un GET con ?marca= la creava) o "togli"."""
     if a.get("marca"):
         return G.salva_caccia(conn, did, a)
+    _togli_valido(a)
     return G.cacce(conn, did, a)
 
 
@@ -457,7 +473,7 @@ ROTTE = [
     Route("/api/studio/accetta", api(_accetta), methods=["POST"]),
     # officina
     Route("/api/studio/lavori", api(D.lavori)),
-    Route("/api/studio/lavori", api(D.apri_lavoro), methods=["POST"]),
+    Route("/api/studio/lavori", api(_apri_lavoro), methods=["POST"]),
     Route("/api/studio/lavori/{id:int}", api(_lavoro_get, ("id",))),
     Route("/api/studio/lavori/{id:int}/righe", api(_con_lavoro(D.aggiungi_riga), ("id",)), methods=["POST"]),
     Route("/api/studio/righe/{riga_id:int}", api(D.togli_riga, ("riga_id",)), methods=["DELETE"]),
