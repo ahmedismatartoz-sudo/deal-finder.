@@ -11,7 +11,7 @@
   obbligatori; link_template e store_code obbligatori per le auto in salone; VIN, trim, engine, vehicle_option,
   additional_image_link (al massimo 10), description, title facoltativi.
 - testo_modello(): titolo e descrizione senza AI (quando l'AI non c'è o non risponde).
-- pagina_salone() / pagina_auto(): il mini-sito pubblico /salone/<slug> (noindex salvo scelta del commerciante).
+- pagina_salone() / pagina_auto(): la versione compatta di una pagina del mini-sito (12/12: il sito pubblico /salone/<slug> ora è sito_salone.py, costruito dallo stock e da Studio).
 
 Qui dentro non entrano MAI targa, email o telefoni del commerciante, tranne il telefono che il salone ha scritto
 apposta per i clienti (solo nelle pagine del mini-sito).

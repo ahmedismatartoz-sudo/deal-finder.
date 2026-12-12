@@ -652,3 +652,28 @@ div.pg-form-box{background:var(--warn-soft);border-radius:12px;padding:10px;marg
 /* unione 12/12: mentre una conferma (o un piano con un solo sì) aspetta, le frasi d'esempio lasciano il posto alla chat:
    così su PC l'elenco del piano e i tasti Sì/No si vedono insieme */
 .st-chat:has(.st-azione) ~ .st-sugg{display:none}
+
+/* comodo-sito-salone: scheda "Il tuo sito" (studio_sito.js). Unione 12/12: prefisso sw- (era ss-, lo stesso del
+   modulo Social: data-ss-si/no/pubblica/annulla avrebbero fatto scattare i clic di tutti e due) */
+.sw-frasi{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 4px}
+.sw-frasi .st-chip{text-align:left}
+.sw-note{margin:4px 0 10px;padding-left:20px}
+.sw-note li{margin:2px 0}
+.sw-tasti{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end;white-space:normal}
+.sw-fatta{opacity:.6}
+.sw-cornice{margin:12px auto 0;border-radius:18px;overflow:hidden;box-shadow:var(--sh-1);background:#fff;border:6px solid var(--ink)}
+.sw-cornice.telefono{max-width:390px}
+.sw-cornice.pc{max-width:100%}
+.sw-cornice iframe{display:block;width:100%;height:640px;border:0;background:#fff}
+.sw-tocco{background:var(--fill);border-radius:var(--r-card);padding:12px;margin-top:10px}
+.sw-tocco p{margin:0 0 6px;grid-column:1/-1}
+.sw-g{border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin:6px 0 12px;max-width:620px}
+.sw-g small{display:block;color:var(--muted);overflow-wrap:anywhere}
+.sw-g b{display:block;color:#1a0dab;font-size:18px;line-height:1.3;margin:2px 0}
+.sw-g p{margin:0;color:var(--ink-2);font-size:14px}
+.sw-or input{max-width:100%}
+.st-form h3.largo{grid-column:1/-1;margin:10px 0 0}
+@media (max-width:600px){.sw-cornice iframe{height:560px}.sw-cornice{border-width:4px}}
+.sw-riga{flex-wrap:wrap}
+.sw-riga .t{flex:1 1 240px}
+@media (max-width:600px){.sw-riga .sw-tasti{flex-basis:100%;justify-content:flex-start}.sw-or{min-width:0}}

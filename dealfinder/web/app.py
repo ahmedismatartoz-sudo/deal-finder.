@@ -3440,7 +3440,8 @@ def robots(request: Request):
     from . import seo
     return Response("User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /gestione\nDisallow: /auth/\n"
                     "Disallow: /incentivi/\n"
-                    f"Sitemap: {seo.BASE}/sitemap.xml\nSitemap: {seo.BASE}/vetrina/marconi1/sitemap.xml\nSitemap: {seo.BASE}/vetrina/astro/sitemap.xml\n", media_type="text/plain")
+                    f"Sitemap: {seo.BASE}/sitemap.xml\nSitemap: {seo.BASE}/vetrina/marconi1/sitemap.xml\nSitemap: {seo.BASE}/vetrina/astro/sitemap.xml\n"
+                    + _sito_salone.righe_robots(), media_type="text/plain")   # 12/12: sitemap dei siti dei saloni
 
 
 def sitemap(request: Request):
@@ -3767,6 +3768,7 @@ from .vetrina import api_vetrina, foto_vetrina
 from . import admin_sito as _admin_sito  # noqa: E402
 from . import ricerche_salvate as _ricerche_salvate  # noqa: E402
 from . import gestionale as _gestionale  # noqa: E402
+from . import sito_salone as _sito_salone  # noqa: E402  (12/12: sito del salone, anche sul suo dominio)
 from . import studio_api as _studio  # noqa: E402  12/12: Skovo Studio (assistente a voce + officina)
 from . import gestionale_canali as _gestionale_canali  # noqa: E402
 
@@ -8076,5 +8078,6 @@ async def _lifespan(app):
 
 
 app = Starlette(routes=routes, lifespan=_lifespan,
-                middleware=[Middleware(SecurityMiddleware), Middleware(GZipMiddleware, minimum_size=800)],
+                middleware=[Middleware(SecurityMiddleware), Middleware(_sito_salone.HostSalone),   # 12/12: dominio del salone
+                            Middleware(GZipMiddleware, minimum_size=800)],
                 exception_handlers={HTTPError: http_error, 500: server_error})

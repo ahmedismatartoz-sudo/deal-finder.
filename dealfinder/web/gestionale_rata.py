@@ -233,13 +233,13 @@ def _consenso(nome_salone: str) -> str:
     return CONSENSO.format(salone=nome_salone or "il salone")
 
 
-def _campi_contatto(nome_salone: str, pre: str) -> str:
+def _campi_contatto(nome_salone: str, pre: str, privacy: str = "/privacy") -> str:
     return (f'<label>Nome e cognome<input name="nome" required maxlength="80" autocomplete="name"></label>'
             f'<label>Telefono<input name="telefono" type="tel" required maxlength="25" autocomplete="tel"></label>'
             f'<label class="w2">Email (facoltativa)<input name="email" type="email" maxlength="120" autocomplete="email"></label>'
             f'<span class="rt-hp" aria-hidden="true"><label>Sito<input name="sito" tabindex="-1" autocomplete="off"></label></span>'
             f'<label class="ck w2"><input type="checkbox" name="consenso" value="1" required id="{pre}-consenso">'
-            f'<span>{esc(_consenso(nome_salone))} <a href="/privacy" target="_blank" rel="noopener">Informativa</a></span></label>')
+            f'<span>{esc(_consenso(nome_salone))} <a href="{esc(privacy)}" target="_blank" rel="noopener">Informativa</a></span></label>')
 
 
 def blocco_scheda(sal: dict, a: dict, query=None) -> str:
@@ -267,7 +267,7 @@ def blocco_scheda(sal: dict, a: dict, query=None) -> str:
             f'<div class="rt-r" aria-live="polite">{_risultato_html(e)}</div>'
             f'<form class="rt-c" method="post" action="{azione}" data-json="1">'
             f'<input type="hidden" name="tipo" value="finanziamento"><input type="hidden" name="anticipo" value="{anticipo}">'
-            f'<input type="hidden" name="durata" value="{durata}">{_campi_contatto(nome_salone, "fin")}'
+            f'<input type="hidden" name="durata" value="{durata}">{_campi_contatto(nome_salone, "fin", f"/salone/{esc(slug)}/privacy")}'
             f'<p class="rt-err w2" role="alert" hidden></p>'
             f'<button type="submit">Chiedi informazioni al salone sul finanziamento</button></form>'
             f'<p style="margin:10px 0 0">Il salone ti ricontatta per spiegarti il finanziamento. Da qui non parte nessuna '
@@ -285,7 +285,7 @@ def blocco_scheda(sal: dict, a: dict, query=None) -> str:
             f'max="{(oggi + datetime.timedelta(days=GIORNI_PRENOTA)).isoformat()}"></label>'
             f'<label>Ora<select name="ora">{orari}</select></label>'
             f'<label>Messaggio (facoltativo)<input name="messaggio" maxlength="300"></label>'
-            f'{_campi_contatto(nome_salone, "pre")}<p class="rt-err w2" role="alert" hidden></p>'
+            f'{_campi_contatto(nome_salone, "pre", f"/salone/{esc(slug)}/privacy")}<p class="rt-err w2" role="alert" hidden></p>'
             f'<button type="submit">Prenota una visita / prova</button></form></section>')
     if not parti:
         return ""
@@ -512,6 +512,8 @@ async def richiesta(request: Request):
                                                            (sal["dealer_id"],)).fetchone() or {}).get("email")
             conn.commit()
             log.info("GESTIONALE_RICHIESTA %s: salone %s, auto %s, richiesta %s", r["tipo"], sal["dealer_id"], aid, riga["id"])
+            from . import sito_salone as SS          # 12/12: la richiesta entra anche in Studio (CRM e avviso, da confermare)
+            SS.registra_in_studio(conn, sal["dealer_id"], riga["id"], r, aid, titolo_auto)
             if dest:
                 ogg, html, testo = testo_email(sal, r, titolo_auto, f"{G._base()}/salone/{sal['slug']}/auto/{aid}")
                 _in_sottofondo(_manda_avviso, riga["id"], sal["dealer_id"], dest, ogg, html, testo)
