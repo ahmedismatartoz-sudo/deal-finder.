@@ -10,13 +10,19 @@ const mem = {
 };
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
-const num = n => n == null || isNaN(n) ? "–" : String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
-const eur = n => n == null ? "–" : num(n) + " €";
-const eur2 = n => n == null ? "–" : Number(n).toFixed(2).replace(".", ",") + " €";
-const S = {token: mem.get("token"), tab: mem.get("studio.tab") || "oggi", info: null, avvisi: [], azione: null, occupato: false,
-           voceServer: true, libere: false, parola: !!mem.get("studio.parola"), audio: null, dati: {}};
+const num = n => n == null || n === "" || isNaN(n) ? "–" : String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+const eur = n => n == null || n === "" || isNaN(n) ? "–" : num(n) + " €";
+const eur2 = n => n == null || n === "" || isNaN(n) ? "–" : Number(n).toFixed(2).replace(".", ",") + " €";
+const dec = n => n == null || n === "" || isNaN(n) ? "–" : String(Number(n)).replace(".", ",");
+const L = x => Array.isArray(x) ? x : [];
+/* solo link web, email, telefono o del sito: mai "javascript:" o simili da dati esterni */
+const sicuro = u => /^(https?:|mailto:|tel:|\/(?!\/))/i.test(String(u ?? "").trim());
 const TABS = [["oggi", "Oggi"], ["officina", "Officina"], ["agenda", "Agenda"], ["magazzino", "Magazzino"], ["stock", "Stock"],
               ["germania", "Germania"], ["conti", "Conti"]];
+const tabValida = t => TABS.some(([k]) => k === t) ? t : "oggi";
+const S = {token: mem.get("token"), tab: tabValida(mem.get("studio.tab")), info: null, avvisi: [], azione: null, occupato: false,
+           voceServer: true, libere: false, parola: !!mem.get("studio.parola"), audio: null, dati: {}, fuori: false};
+const attesa = () => S.libere ? "Ti ascolto…" : "Tocca e parla";
 const STATI = {aperto: "Aperto", in_lavorazione: "In lavorazione", attesa_ricambi: "Attesa ricambi", pronto: "Pronto",
                consegnato: "Consegnato", fatturato: "Fatturato", annullato: "Annullato"};
 const SUGG = ["Cosa ho oggi?", "Lavori aperti", "Cerca Golf diesel in Germania sotto 18.000", "Auto ferme da più di 60 giorni",
@@ -37,12 +43,16 @@ async function api(path, opts = {}) {
   if (opts.blob && res.ok) return res.blob();
   let data = null;
   try { data = await res.json(); } catch (e) {}
-  if (res.status === 401) { S.token = null; mostraLogin(); throw new Error("Accesso scaduto: entra di nuovo"); }
-  if (!res.ok) { const e = new Error((data && (data.error || data.errore)) || "Errore " + res.status); e.status = res.status; throw e; }
+  if (res.status === 401) { mostraLogin(); const e = new Error("Accesso scaduto: entra di nuovo"); e.status = 401; throw e; }
+  if (!res.ok) {
+    const msg = (data && (data.error || data.errore)) || {403: "Non hai il permesso per usare Studio", 413: "File troppo grande",
+      429: "Troppe richieste: aspetta un momento e riprova"}[res.status] || (res.status >= 500 ? "Il server ha avuto un problema: riprova tra poco" : "Errore " + res.status);
+    const e = new Error(msg); e.status = res.status; throw e;
+  }
   return data;
 }
 let toastT;
-function toast(msg) { const el = $("st-toast"); el.textContent = msg; el.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => el.hidden = true, 3500); }
+function toast(msg) { const el = $("st-toast"); el.textContent = msg; el.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => el.hidden = true, 4500); }
 async function scarica(path, nome) {
   try {
     const blob = await api(path, {blob: true});
@@ -52,46 +62,52 @@ async function scarica(path, nome) {
 }
 
 function mostraLogin() {
-  document.querySelector(".st-main").innerHTML = `<div class="st-card st-login"><h2>Entra in Studio</h2>
+  S.token = null; S.fuori = true;
+  clearInterval(S.giro); clearInterval(V.timer); fermaParlato(); chiudi();
+  if ($("st-fab")) $("st-fab").hidden = true;
+  const m = document.querySelector(".st-main");
+  if (m) m.innerHTML = `<div class="st-card st-login"><h2>Entra in Studio</h2>
     <p>Accedi dal sito con il tuo account e poi torna qui.</p><a class="st-btn" href="/">Vai al sito</a></div>`;
 }
 
 /* ---------- chat ---------- */
+function inChat(el) { const c = $("st-chat"); if (c) { c.appendChild(el); c.scrollTop = c.scrollHeight; } return el; }
 function bolla(testo, chi) {
   const d = document.createElement("div");
-  d.className = "st-msg " + chi; d.textContent = testo;
-  $("st-chat").appendChild(d); $("st-chat").scrollTop = $("st-chat").scrollHeight;
-  return d;
+  d.className = "st-msg " + chi; d.textContent = testo ?? "";
+  return inChat(d);
 }
 function linkHtml(links) {
-  if (!links || !links.length) return "";
+  links = L(links).filter(l => l && sicuro(l.url));
+  if (!links.length) return "";
   return `<div class="st-links">${links.map(l => l.tipo === "scarica"
     ? `<button class="st-btn pic leggero" data-scarica="${esc(l.url)}">Scarica fattura</button>`
     : `<a class="st-btn pic ${l.tipo === "whatsapp" ? "wa" : "leggero"}" href="${esc(l.url)}" target="_blank" rel="noopener">${l.tipo === "whatsapp" ? "Manda su WhatsApp" : "Manda email"}</a>`).join("")}</div>`;
 }
 function mostraRisposta(out) {
+  out = out || {};
   const d = bolla(out.risposta || "", "lui");
-  if (out.link && out.link.length) d.insertAdjacentHTML("beforeend", linkHtml(out.link));
+  if (L(out.link).length) d.insertAdjacentHTML("beforeend", linkHtml(out.link));
   if (out.azione) mostraAzione(out.azione);
-  if (out.germania && out.germania.length) { S.dati.germania = {auto: out.germania}; if (S.tab === "germania") rendiTab(); else toast("Auto tedesche nella sezione Germania"); }
-  if (out.auto && out.auto.length) mostraAutoItalia(out.auto);
-  (out.aggiorna || []).forEach(s => { delete S.dati[s]; });
-  if ((out.aggiorna || []).includes(S.tab) || S.tab === "oggi") rendiTab();
+  if (L(out.germania).length) { S.dati.germania = {auto: out.germania}; if (S.tab === "germania") rendiTab(); else toast("Auto tedesche nella sezione Germania"); }
+  if (L(out.auto).length) mostraAutoItalia(out.auto);
+  L(out.aggiorna).forEach(s => { delete S.dati[s]; });
+  if (L(out.aggiorna).includes(S.tab) || S.tab === "oggi") rendiTab();
 }
 function mostraAzione(az) {
-  S.azione = az; $("st-jarvis").classList.add("aperto");
+  S.azione = az; if ($("st-jarvis")) $("st-jarvis").classList.add("aperto");
   const box = document.createElement("div");
   box.className = "st-azione"; box.dataset.azione = az.id;
-  box.innerHTML = `<p>Confermi? ${esc(az.riassunto)}</p><div><button class="st-btn ok" data-conferma="${az.id}">Sì, fallo</button>
-    <button class="st-btn leggero" data-annulla="${az.id}">No</button></div>`;
-  $("st-chat").appendChild(box); $("st-chat").scrollTop = $("st-chat").scrollHeight;
+  box.innerHTML = `<p>Confermi? ${esc(az.riassunto)}</p><div><button class="st-btn ok" data-conferma="${esc(az.id)}">Sì, fallo</button>
+    <button class="st-btn leggero" data-annulla="${esc(az.id)}">No</button></div>`;
+  inChat(box);
 }
 async function decidi(id, si) {
-  document.querySelectorAll(`[data-azione="${id}"]`).forEach(x => x.remove());
+  document.querySelectorAll(`[data-azione="${CSS.escape(id)}"]`).forEach(x => x.remove());
   S.azione = null;
   try {
-    const out = await api(`/api/studio/azioni/${id}/${si ? "conferma" : "annulla"}`, {method: "POST"});
-    mostraRisposta(out); parla(out.risposta);
+    const out = await api(`/api/studio/azioni/${encodeURIComponent(id)}/${si ? "conferma" : "annulla"}`, {method: "POST"});
+    mostraRisposta(out); parla(out && out.risposta);
   } catch (e) { toast(e.message); }
 }
 function mostraAutoItalia(auto) {
@@ -99,54 +115,71 @@ function mostraAutoItalia(auto) {
     <div class="n">${eur(a.prezzo)}<br><small class="st-tag verde">+${num(a.guadagno_da)} €</small></div></div>`).join("");
   const d = document.createElement("div");
   d.className = "st-msg lui"; d.innerHTML = html + `<a class="st-btn pic leggero" href="/" target="_blank" rel="noopener">Apri sul sito</a>`;
-  $("st-chat").appendChild(d); $("st-chat").scrollTop = $("st-chat").scrollHeight;
+  inChat(d);
 }
 
+/* la domanda: mentre aspetta il server non ne parte un'altra; mentre parla sì (la nuova interrompe la voce) */
 async function chiedi(testo) {
   testo = String(testo || "").trim();
-  if (!testo || S.occupato) return;
+  if (!testo || S.occupato || S.fuori) return;
+  fermaParlato();
   bolla(testo, "io");
   S.occupato = true; statoVoce("penso", "Ci penso…");
-  try {
-    const out = await api("/api/studio/chiedi", {body: {testo}});
-    mostraRisposta(out);
-    await parla(out.risposta);
-  } catch (e) { bolla(e.message, "lui"); statoVoce("", "Tocca e parla"); }
-  finally { S.occupato = false; if (!S.audio) statoVoce("", S.libere ? "Ti ascolto…" : "Tocca e parla"); }
+  let out;
+  try { out = (await api("/api/studio/chiedi", {body: {testo}})) || {}; }
+  catch (e) { bolla(e.message, "lui"); statoVoce("", attesa()); return; }
+  finally { S.occupato = false; }
+  mostraRisposta(out);
+  if (out.risposta) await parla(out.risposta); else statoVoce("", attesa());
 }
 
 /* ---------- voce: parlare ---------- */
-function statoVoce(stato, testo) { $("st").dataset.voce = stato || ""; if (testo != null) $("st-stato").textContent = testo; }
+function statoVoce(stato, testo) { if ($("st")) $("st").dataset.voce = stato || ""; if (testo != null && $("st-stato")) $("st-stato").textContent = testo; }
+let turnoVoce = 0;
 async function parla(testo) {
-  if (!testo) return;
+  if (!testo || S.fuori) return;
   fermaParlato();
+  const mio = ++turnoVoce;
+  const fine = () => { if (mio === turnoVoce) { S.audio = null; statoVoce("", attesa()); } };
   statoVoce("parlo", "Parlo… (tocca per interrompere)");
   if (S.voceServer) {
+    S.audio = {pause() {}};                                     /* si può interrompere anche mentre arriva l'audio */
     try {
       const blob = await api("/api/studio/voce", {body: {testo}, blob: true});
+      if (mio !== turnoVoce) return;
       const url = URL.createObjectURL(blob);
       const au = new Audio(url); S.audio = au;
-      await new Promise(res => { au.onended = au.onerror = res; au.play().catch(res); });
+      await new Promise(res => { au.onended = au.onerror = au.onpause = res; au.play().catch(res); });
       URL.revokeObjectURL(url);
-      if (S.audio === au) S.audio = null;
-      statoVoce("", S.libere ? "Ti ascolto…" : "Tocca e parla");
-      return;
-    } catch (e) { if (e.status === 503) S.voceServer = false; }
+      return fine();
+    } catch (e) {
+      if (mio !== turnoVoce) return;
+      if (e.status === 503) S.voceServer = false;
+    }
   }
-  if ("speechSynthesis" in window) {
+  const sy = window.speechSynthesis;
+  if (sy && window.SpeechSynthesisUtterance) {
     await new Promise(res => {
       const u = new SpeechSynthesisUtterance(testo); u.lang = "it-IT"; u.rate = 1.05;
-      const it = speechSynthesis.getVoices().find(v => v.lang && v.lang.startsWith("it")); if (it) u.voice = it;
-      u.onend = u.onerror = res; S.audio = {pause: () => speechSynthesis.cancel()}; speechSynthesis.speak(u);
+      const it = (sy.getVoices() || []).find(v => v.lang && v.lang.startsWith("it")); if (it) try { u.voice = it; } catch (e) {}
+      u.onend = u.onerror = res;
+      S.audio = {pause() { sy.cancel(); res(); }};
+      setTimeout(res, 5000 + testo.length * 120);                /* certi telefoni non avvisano mai la fine */
+      try { sy.speak(u); } catch (e) { res(); }
     });
-    S.audio = null;
   }
-  statoVoce("", S.libere ? "Ti ascolto…" : "Tocca e parla");
+  fine();
 }
-function fermaParlato() { if (S.audio) { try { S.audio.pause(); } catch (e) {} S.audio = null; } if ("speechSynthesis" in window) speechSynthesis.cancel(); }
+function fermaParlato() {
+  turnoVoce++;                                                  /* la voce interrotta non tocca più lo stato */
+  if (S.audio) { const a = S.audio; S.audio = null; try { a.pause(); } catch (e) {} }
+  try { if (window.speechSynthesis) window.speechSynthesis.cancel(); } catch (e) {}
+}
 
 /* ---------- voce: ascoltare ---------- */
 const V = {stream: null, ctx: null, an: null, rec: null, pezzi: [], parlando: false, silenzioDa: 0, inizio: 0, sopra: 0, timer: null};
+/* si può registrare qui? (microfono + registratore del browser) */
+const puoRegistrare = () => !!(window.MediaRecorder && navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
 async function microfono() {
   if (V.stream) return true;
   try {
@@ -155,7 +188,11 @@ async function microfono() {
     const src = V.ctx.createMediaStreamSource(V.stream);
     V.an = V.ctx.createAnalyser(); V.an.fftSize = 1024; src.connect(V.an);
     return true;
-  } catch (e) { toast("Serve il permesso del microfono"); return false; }
+  } catch (e) {
+    V.stream = null; statoVoce("", attesa());
+    toast(e && e.name === "NotAllowedError" ? "Serve il permesso del microfono" : "Microfono non disponibile: scrivi la domanda");
+    return false;
+  }
 }
 function livello() {
   const buf = new Float32Array(V.an.fftSize); V.an.getFloatTimeDomainData(buf);
@@ -195,9 +232,11 @@ function filtraParola(t) {
 
 /* tocca e parla: tocco = inizia, si ferma da solo al silenzio (o con un altro tocco) */
 async function tocco() {
-  if (S.audio) { fermaParlato(); statoVoce("", "Tocca e parla"); if (!S.libere) return; }
+  if (S.fuori) return;
+  if (S.audio) { fermaParlato(); statoVoce("", attesa()); if (!S.libere) return; }
   if (S.occupato) return;
-  if (!S.voceServer && riconoscitore()) return ascoltaTelefono();
+  if ((!S.voceServer || !puoRegistrare()) && riconoscitore()) return ascoltaTelefono();
+  if (!S.voceServer || !puoRegistrare()) return toast("Qui il telefono non registra la voce: scrivi la domanda");
   if (!await microfono()) return;
   if (V.parlando) { clearInterval(V.timer); const b = await fineRegistrazione(); const t = await trascrivi(b); statoVoce("", "Tocca e parla"); if (t) chiedi(t); return; }
   if (V.ctx.state === "suspended") await V.ctx.resume();
@@ -222,9 +261,14 @@ function calibra() { return Math.max(0.018, rumore * 2.6); }
 async function maniLibere(on) {
   S.libere = on; mem.set("studio.libere", on);
   clearInterval(V.timer);
-  if (!on) { if (V.parlando) await fineRegistrazione(); statoVoce("", "Tocca e parla"); return; }
-  if (!S.voceServer && riconoscitore()) return ascoltaTelefono(true);
-  if (!await microfono()) { $("st-libere").checked = false; S.libere = false; return; }
+  if (!on) {
+    if (V.riconosce) { const r = V.riconosce; V.riconosce = null; try { r.stop(); } catch (e) {} }
+    if (V.parlando) await fineRegistrazione(); statoVoce("", "Tocca e parla"); return;
+  }
+  if ((!S.voceServer || !puoRegistrare()) && riconoscitore()) return ascoltaTelefono(true);
+  const spegni = () => { $("st-libere").checked = false; S.libere = false; statoVoce("", attesa()); };
+  if (!S.voceServer || !puoRegistrare()) { spegni(); return toast("Qui il telefono non registra la voce: scrivi la domanda"); }
+  if (!await microfono()) return spegni();
   if (V.ctx.state === "suspended") await V.ctx.resume();
   statoVoce("", "Ti ascolto…");
   let campioni = [];
@@ -258,23 +302,26 @@ function riconoscitore() { return window.SpeechRecognition || window.webkitSpeec
 function ascoltaTelefono(continuo) {
   const R = riconoscitore(); if (!R) { toast("Il riconoscimento vocale non è disponibile qui: scrivi"); return; }
   const r = new R(); r.lang = "it-IT"; r.interimResults = false; r.continuous = !!continuo;
+  if (continuo) V.riconosce = r;
   statoVoce("ascolto", "Ti ascolto…");
   r.onresult = e => { const t = filtraParola(e.results[e.results.length - 1][0].transcript); if (t) chiedi(t); };
-  r.onend = () => { if (S.libere && continuo) setTimeout(() => { try { r.start(); } catch (e) {} }, 400); else statoVoce("", "Tocca e parla"); };
-  r.onerror = () => statoVoce("", "Tocca e parla");
+  r.onend = () => { if (S.libere && continuo && V.riconosce === r) setTimeout(() => { try { r.start(); } catch (e) {} }, 400);
+                    else if (!S.occupato && !S.audio) statoVoce("", attesa()); };
+  r.onerror = () => { if (!S.occupato && !S.audio) statoVoce("", attesa()); };
   try { r.start(); } catch (e) {}
 }
 
 /* ---------- avvisi proattivi ---------- */
 async function leggiAvvisi(primo) {
+  if (S.fuori) return;
   try {
-    const out = await api("/api/studio/avvisi");
+    const out = (await api("/api/studio/avvisi")) || {};
     const vecchi = new Set(S.avvisi.map(a => a.id));
-    S.avvisi = out.avvisi || [];
+    S.avvisi = L(out.avvisi).filter(a => a && typeof a === "object");
     $("st-avvisi-n").hidden = !S.avvisi.length; $("st-avvisi-n").textContent = S.avvisi.length;
     const nuovi = S.avvisi.filter(a => !vecchi.has(a.id));
     if (!primo) for (const a of nuovi.slice(0, 3)) {
-      const d = bolla("🔔 " + a.titolo + (a.testo ? " — " + a.testo : ""), "avviso");
+      const d = bolla("🔔 " + (a.titolo || "") + (a.testo ? " — " + a.testo : ""), "avviso");
       if (a.dati && a.dati.whatsapp) d.insertAdjacentHTML("beforeend", linkHtml([{tipo: "whatsapp", url: a.dati.whatsapp}]));
       if (a.urgente && (S.libere || document.visibilityState === "visible") && !S.occupato && !S.audio) parla(a.titolo);
     }
@@ -284,122 +331,138 @@ async function leggiAvvisi(primo) {
 }
 async function segnaLetti(ids) { try { await api("/api/studio/avvisi", {body: {letti: ids}}); } catch (e) {} leggiAvvisi(true); }
 async function briefing(voce) {
-  try { const out = await api("/api/studio/briefing"); bolla(out.risposta, "lui"); if (voce) await parla(out.risposta); } catch (e) { toast(e.message); }
+  try { const out = (await api("/api/studio/briefing")) || {}; bolla(out.risposta, "lui"); if (voce) await parla(out.risposta); } catch (e) { toast(e.message); }
 }
 
 /* ---------- pannelli ---------- */
 function rendiTabs() {
-  $("st-tabs").innerHTML = TABS.map(([k, l]) => `<button data-tab="${k}" aria-current="${S.tab === k}">${l}</button>`).join("");
+  const n = $("st-tabs"); if (!n) return;
+  n.innerHTML = TABS.map(([k, l]) => `<button data-tab="${k}" aria-current="${S.tab === k}">${l}</button>`).join("");
+  const b = n.querySelector('[aria-current="true"]');                  /* sul telefono la sezione scelta resta in vista */
+  if (b) { const rn = n.getBoundingClientRect(), rb = b.getBoundingClientRect(); if (rb.right > rn.right || rb.left < rn.left) n.scrollLeft += rb.left - rn.left - 16; }
 }
 async function prendi(chiave, path) {
-  if (!S.dati[chiave]) S.dati[chiave] = await api(path);
+  if (!S.dati[chiave]) S.dati[chiave] = (await api(path)) || {};
   return S.dati[chiave];
 }
+let giroTab = 0;
 async function rendiTab() {
+  S.tab = tabValida(S.tab);
   rendiTabs();
-  const p = $("st-pannello");
+  if (!$("st-pannello")) return;
+  const mio = ++giroTab;                                               /* tocchi veloci: vince l'ultima sezione scelta */
+  let html;
   try {
-    const f = {oggi: tabOggi, officina: tabOfficina, agenda: tabAgenda, magazzino: tabMagazzino, stock: tabStock, germania: tabGermania, conti: tabConti}[S.tab];
-    p.innerHTML = await f();
-  } catch (e) { p.innerHTML = `<div class="st-card"><p>${esc(e.message)}</p></div>`; }
+    html = await {oggi: tabOggi, officina: tabOfficina, agenda: tabAgenda, magazzino: tabMagazzino, stock: tabStock, germania: tabGermania, conti: tabConti}[S.tab]();
+  } catch (e) { html = `<div class="st-card"><p>${esc(e.message)}</p></div>`; }
+  const p = $("st-pannello");
+  if (p && mio === giroTab) p.innerHTML = html;
 }
 function rigaLavoro(l) {
-  return `<div class="st-riga st-click" data-lavoro="${l.id}"><div class="t"><b>#${l.numero} · ${esc([l.marca, l.modello].filter(Boolean).join(" ") || "Veicolo")} ${esc(l.targa || "")}</b>
-    <small>${esc(l.cliente || "")} · ${esc(l.descrizione || "")}</small></div>
-    <div class="n"><span class="st-tag ${l.stato}">${STATI[l.stato] || l.stato}</span>${l.ore_in_corso ? ' <span class="st-tag urg">⏱</span>' : ""}<br><small>${eur2(l.totale)}</small></div></div>`;
+  return `<div class="st-riga st-click" data-lavoro="${esc(l.id)}"><div class="t"><b>#${esc(l.numero)} · ${esc([l.marca, l.modello].filter(Boolean).join(" ") || "Veicolo")} ${esc(l.targa || "")}</b>
+    <small>${esc([l.cliente, l.descrizione].filter(Boolean).join(" · "))}</small></div>
+    <div class="n"><span class="st-tag ${esc(l.stato)}">${esc(STATI[l.stato] || l.stato || "")}</span>${l.ore_in_corso ? ' <span class="st-tag urg">⏱</span>' : ""}<br><small>${eur2(l.totale)}</small></div></div>`;
 }
 async function tabOggi() {
-  const [r, ag] = await Promise.all([api("/api/studio/riepilogo"), api("/api/studio/agenda?giorno=oggi")]);
-  const av = S.avvisi;
-  return `<div class="st-card"><h2>Oggi, ${esc(r.data)}</h2><div class="st-num">
-      <div><b>${r.appuntamenti_oggi.length}</b><small>appuntamenti</small></div>
-      <div><b>${r.lavori_aperti}</b><small>lavori aperti</small></div>
-      <div><b>${r.lavori_pronti_da_avvisare.length}</b><small>pronti da consegnare</small></div>
-      <div><b>${r.ricambi_sotto_scorta}</b><small>ricambi sotto scorta</small></div>
-      <div><b>${r.auto_in_vendita}</b><small>auto in vendita</small></div>
-      <div><b>${r.auto_ferme_oltre_60}</b><small>ferme da 60+ giorni</small></div></div>
+  const [r, ag] = (await Promise.all([api("/api/studio/riepilogo"), api("/api/studio/agenda?giorno=oggi")])).map(x => x || {});
+  const av = S.avvisi, app = L(ag.appuntamenti);
+  return `<div class="st-card"><h2>Oggi${r.data ? ", " + esc(r.data) : ""}</h2><div class="st-num">
+      <div><b>${L(r.appuntamenti_oggi).length}</b><small>appuntamenti</small></div>
+      <div><b>${num(r.lavori_aperti)}</b><small>lavori aperti</small></div>
+      <div><b>${L(r.lavori_pronti_da_avvisare).length}</b><small>pronti da consegnare</small></div>
+      <div><b>${num(r.ricambi_sotto_scorta)}</b><small>ricambi sotto scorta</small></div>
+      <div><b>${num(r.auto_in_vendita)}</b><small>auto in vendita</small></div>
+      <div><b>${num(r.auto_ferme_oltre_60)}</b><small>ferme da 60+ giorni</small></div></div>
       <div class="st-azioni"><button class="st-btn" data-az="briefing">🔊 Riepilogo a voce</button><button class="st-btn leggero" data-az="accetta">+ Accettazione</button></div></div>
-    <div class="st-card"><h2>Agenda di oggi</h2>${ag.appuntamenti.length ? ag.appuntamenti.map(rigaApp).join("") : '<p class="st-vuoto">Niente in agenda oggi.</p>'}</div>
-    <div class="st-card"><h2>Avvisi</h2>${av.length ? av.map(a => `<div class="st-riga"><div class="t"><b>${esc(a.titolo)}</b><small>${esc(a.testo || "")}</small></div>
-      <div class="n">${a.dati && a.dati.whatsapp ? `<a class="st-btn pic wa" href="${esc(a.dati.whatsapp)}" target="_blank" rel="noopener">WhatsApp</a>` : ""}
-      ${a.dati && a.dati.link ? `<a class="st-btn pic leggero" href="${esc(a.dati.link)}" target="_blank" rel="noopener">Apri</a>` : ""}
-      <button class="st-btn pic leggero" data-letto="${a.id}">Visto</button></div></div>`).join("") : '<p class="st-vuoto">Nessun avviso nuovo.</p>'}</div>`;
+    <div class="st-card"><h2>Agenda di oggi</h2>${app.length ? app.map(rigaApp).join("") : '<p class="st-vuoto">Niente in agenda oggi.</p>'}</div>
+    <div class="st-card"><h2>Avvisi</h2>${av.length ? av.map(a => { const x = a.dati || {}; return `<div class="st-riga"><div class="t"><b>${esc(a.titolo)}</b><small>${esc(a.testo || "")}</small></div>
+      <div class="n">${sicuro(x.whatsapp) ? `<a class="st-btn pic wa" href="${esc(x.whatsapp)}" target="_blank" rel="noopener">WhatsApp</a>` : ""}
+      ${sicuro(x.link) ? `<a class="st-btn pic leggero" href="${esc(x.link)}" target="_blank" rel="noopener">Apri</a>` : ""}
+      <button class="st-btn pic leggero" data-letto="${esc(a.id)}">Visto</button></div></div>`; }).join("") : '<p class="st-vuoto">Nessun avviso nuovo.</p>'}</div>`;
 }
 function rigaApp(a) {
   const ora = String(a.inizio || "").slice(11, 16);
-  return `<div class="st-riga"><div class="t"><b>${esc(ora)} · ${esc(a.titolo)}</b><small>${esc([a.cliente, [a.marca, a.modello, a.targa].filter(Boolean).join(" ")].filter(Boolean).join(" · "))}</small></div>
-    <div class="n"><span class="st-tag">${esc(a.tipo)}</span>${a.fonte === "studio" ? ` <button class="st-btn pic leggero" data-app-fatto="${a.id}">Fatto</button>` : ""}</div></div>`;
+  return `<div class="st-riga"><div class="t"><b>${ora ? esc(ora) + " · " : ""}${esc(a.titolo)}</b><small>${esc([a.cliente, [a.marca, a.modello, a.targa].filter(Boolean).join(" ")].filter(Boolean).join(" · "))}</small></div>
+    <div class="n">${a.tipo ? `<span class="st-tag">${esc(a.tipo)}</span>` : ""}${a.fonte === "studio" ? ` <button class="st-btn pic leggero" data-app-fatto="${esc(a.id)}">Fatto</button>` : ""}</div></div>`;
 }
 async function tabOfficina() {
-  const d = await prendi("officina", "/api/studio/lavori");
+  const lav = L((await prendi("officina", "/api/studio/lavori")).lavori);
   return `<div class="st-card"><h2>Officina</h2><div class="st-azioni"><button class="st-btn" data-az="accetta">📷 Accettazione da libretto</button>
       <button class="st-btn leggero" data-az="nuovo-lavoro">+ Scheda</button></div>
-      ${d.lavori.length ? d.lavori.map(rigaLavoro).join("") : '<p class="st-vuoto">Nessun lavoro aperto.</p>'}</div>`;
+      ${lav.length ? lav.map(rigaLavoro).join("") : '<p class="st-vuoto">Nessun lavoro aperto.</p>'}</div>`;
 }
 async function tabAgenda() {
   const d = await prendi("agenda", "/api/studio/agenda?giorno=oggi&giorni=7");
   const gruppi = {};
-  d.appuntamenti.forEach(a => (gruppi[String(a.inizio).slice(0, 10)] ||= []).push(a));
+  L(d.appuntamenti).forEach(a => (gruppi[a.inizio ? String(a.inizio).slice(0, 10) : ""] ||= []).push(a));
   const giorni = Object.keys(gruppi).sort();
+  const nome = g => { const x = new Date(g + "T12:00"); return isNaN(x) ? "Senza data" : x.toLocaleDateString("it-IT", {weekday: "long", day: "numeric", month: "long"}); };
   return `<div class="st-card"><h2>Prossimi 7 giorni</h2><div class="st-azioni"><button class="st-btn" data-az="nuovo-app">+ Appuntamento</button></div>
-    ${giorni.length ? giorni.map(g => `<h3>${new Date(g + "T12:00").toLocaleDateString("it-IT", {weekday: "long", day: "numeric", month: "long"})}</h3>${gruppi[g].map(rigaApp).join("")}`).join("")
+    ${giorni.length ? giorni.map(g => `<h3>${esc(nome(g))}</h3>${gruppi[g].map(rigaApp).join("")}`).join("")
       : '<p class="st-vuoto">Agenda libera.</p>'}</div>`;
 }
 async function tabMagazzino() {
-  const [m, o] = await Promise.all([prendi("magazzino", "/api/studio/magazzino"), api("/api/studio/ordini")]);
-  return `<div class="st-card"><h2>Magazzino</h2><p class="st-vuoto">Valore a costo ${eur(m.valore)} · ${m.sotto_scorta} sotto scorta</p>
+  const [m, o] = await Promise.all([prendi("magazzino", "/api/studio/magazzino"), api("/api/studio/ordini").then(x => x || {})]);
+  const ric = L(m.ricambi), ord = L(o.ordini);
+  return `<div class="st-card"><h2>Magazzino</h2><p class="st-vuoto">Valore a costo ${eur(m.valore)} · ${num(m.sotto_scorta)} sotto scorta</p>
       <div class="st-azioni"><button class="st-btn" data-az="carica">+ Carica ricambi</button><button class="st-btn leggero" data-az="ordine-scorta">Ordina quelli sotto scorta</button>
       <button class="st-btn leggero" data-az="ordine-schede">Ordina i ricambi delle schede</button></div>
-      <table class="st-tab"><tr><th>Ricambio</th><th class="n">Q.tà</th><th class="n">Costo</th><th class="n">Prezzo</th></tr>
-      ${m.ricambi.map(r => `<tr><td>${esc(r.descrizione)}<br><small>${esc([r.codice, r.fornitore, r.ubicazione].filter(Boolean).join(" · "))}</small></td>
-        <td class="n">${num(r.quantita)}${r.quantita <= r.scorta_min && r.scorta_min > 0 ? ' <span class="st-tag urg">!</span>' : ""}</td><td class="n">${eur2(r.costo)}</td><td class="n">${eur2(r.prezzo)}</td></tr>`).join("")}</table></div>
-    <div class="st-card"><h2>Ordini</h2>${o.ordini.length ? o.ordini.map(x => `<div class="st-riga"><div class="t"><b>Ordine ${x.id} · ${esc(x.fornitore || "fornitore da scegliere")}</b>
-      <small>${(x.righe || []).map(r => `${num(r.quantita)}× ${esc(r.descrizione)}`).join(", ")}</small></div>
-      <div class="n"><span class="st-tag">${esc(x.stato)}</span> ${x.stato === "bozza" ? `<button class="st-btn pic" data-ord-invia="${x.id}">Invia</button>` : ""}
-      ${x.stato === "inviato" ? `<button class="st-btn pic ok" data-ord-arr="${x.id}">Arrivato</button>` : ""}</div></div>`).join("") : '<p class="st-vuoto">Nessun ordine.</p>'}</div>`;
+      ${ric.length ? `<table class="st-tab"><tr><th>Ricambio</th><th class="n">Q.tà</th><th class="n">Costo</th><th class="n">Prezzo</th></tr>
+      ${ric.map(r => `<tr><td>${esc(r.descrizione)}<br><small>${esc([r.codice, r.fornitore, r.ubicazione].filter(Boolean).join(" · "))}</small></td>
+        <td class="n">${num(r.quantita)}${r.quantita <= r.scorta_min && r.scorta_min > 0 ? ' <span class="st-tag urg">!</span>' : ""}</td><td class="n">${eur2(r.costo)}</td><td class="n">${eur2(r.prezzo)}</td></tr>`).join("")}</table>`
+        : '<p class="st-vuoto">Nessun ricambio in magazzino.</p>'}</div>
+    <div class="st-card"><h2>Ordini</h2>${ord.length ? ord.map(x => `<div class="st-riga"><div class="t"><b>Ordine ${esc(x.id)} · ${esc(x.fornitore || "fornitore da scegliere")}</b>
+      <small>${L(x.righe).map(r => `${num(r.quantita)}× ${esc(r.descrizione)}`).join(", ")}</small></div>
+      <div class="n"><span class="st-tag">${esc(x.stato)}</span> ${x.stato === "bozza" ? `<button class="st-btn pic" data-ord-invia="${esc(x.id)}">Invia</button>` : ""}
+      ${x.stato === "inviato" ? `<button class="st-btn pic ok" data-ord-arr="${esc(x.id)}">Arrivato</button>` : ""}</div></div>`).join("") : '<p class="st-vuoto">Nessun ordine.</p>'}</div>`;
 }
 async function tabStock() {
   const d = await prendi("stock", "/api/studio/stock");
-  return `<div class="st-card"><h2>Stock</h2><div class="st-num"><div><b>${d.totale}</b><small>auto in vendita</small></div>
-      <div><b>${eur(d.valore_vendita)}</b><small>valore a listino</small></div><div><b>${d.ferme_oltre_60}</b><small>ferme da 60+ giorni</small></div></div>
-    <table class="st-tab"><tr><th>Auto</th><th class="n">Giorni</th><th class="n">Prezzo</th><th class="n">Margine</th></tr>
-    ${d.auto.map(a => `<tr><td>${esc(a.marca)} ${esc(a.modello)} <small>${esc(a.anno || "")} · ${num(a.km)} km</small></td>
-      <td class="n">${a.giorni > 60 ? `<span class="st-tag urg">${a.giorni}</span>` : a.giorni}</td><td class="n">${eur(a.prezzo)}</td>
-      <td class="n">${a.margine_previsto != null ? eur(a.margine_previsto) : "–"}</td></tr>`).join("")}</table>
+  const auto = L(d.auto);
+  return `<div class="st-card"><h2>Stock</h2><div class="st-num"><div><b>${num(d.totale ?? auto.length)}</b><small>auto in vendita</small></div>
+      <div><b>${eur(d.valore_vendita)}</b><small>valore a listino</small></div><div><b>${num(d.ferme_oltre_60)}</b><small>ferme da 60+ giorni</small></div></div>
+    ${auto.length ? `<table class="st-tab"><tr><th>Auto</th><th class="n">Giorni</th><th class="n">Prezzo</th><th class="n">Margine</th></tr>
+    ${auto.map(a => `<tr><td>${esc(a.marca)} ${esc(a.modello)} <small>${esc(a.anno || "")} · ${num(a.km)} km</small></td>
+      <td class="n">${a.giorni > 60 ? `<span class="st-tag urg">${num(a.giorni)}</span>` : num(a.giorni)}</td><td class="n">${eur(a.prezzo)}</td>
+      <td class="n">${eur(a.margine_previsto)}</td></tr>`).join("")}</table>` : '<p class="st-vuoto">Nessuna auto in vendita.</p>'}
     <p class="st-vuoto">Per cambiare un prezzo o segnare venduta un'auto, dillo all'assistente (ti chiede conferma) o usa il <a href="/gestionale">gestionale</a>.</p></div>`;
 }
 async function tabGermania() {
-  const d = S.dati.germania || {auto: []};
+  const d = S.dati.germania || {};
+  const auto = L(d.auto);
   const f = mem.get("studio.de") || {};
+  const sel = (nome, et, ops) => `<label class="st-campo">${et}<select name="${nome}"><option value="">tutti</option>${ops.map(([v, t]) =>
+    `<option value="${v}" ${f[nome] === v ? "selected" : ""}>${t}</option>`).join("")}</select></label>`;
   return `<div class="st-card"><h2>Germania</h2><form class="st-form" id="st-de-form">
       ${campo("marca", "Marca", f.marca)}${campo("modello", "Modello", f.modello)}${campo("anno_min", "Anno da", f.anno_min, "number")}
       ${campo("km_max", "Km max", f.km_max, "number")}${campo("prezzo_max", "Prezzo max €", f.prezzo_max, "number")}
-      <label class="st-campo">Carburante<select name="carburante"><option value="">tutti</option>${["benzina", "diesel", "ibrida", "elettrica", "gpl", "metano"].map(c => `<option ${f.carburante === c ? "selected" : ""}>${c}</option>`).join("")}</select></label>
-      <label class="st-campo">Cambio<select name="cambio"><option value="">tutti</option><option ${f.cambio === "manuale" ? "selected" : ""}>manuale</option><option ${f.cambio === "automatico" ? "selected" : ""}>automatico</option></select></label>
-      <label class="st-campo">Venditori<select name="venditori"><option value="">tutti</option><option value="P">privati</option><option value="D">commercianti</option></select></label>
-      <div class="st-campo largo" style="flex-direction:row;gap:8px"><button class="st-btn" type="submit">Cerca in Germania</button><button class="st-btn leggero" type="button" data-az="caccia-de">Avvisami quando esce</button></div></form></div>
-    <div class="st-de">${d.auto.map(a => `<article>${a.foto ? `<img src="${esc(a.foto)}" alt="" loading="lazy">` : ""}<div class="c">
-      <b>${esc(a.titolo)}</b><small>${esc(a.anno || "")} · ${num(a.km)} km · ${esc(a.citta || "")} · ${esc(a.venditore)}</small>
-      <span>In Germania <b>${eur(a.prezzo_germania)}</b> + import ${eur(a.costi_import.totale)}</span>
+      ${sel("carburante", "Carburante", ["benzina", "diesel", "ibrida", "elettrica", "gpl", "metano"].map(c => [c, c]))}
+      ${sel("cambio", "Cambio", [["manuale", "manuale"], ["automatico", "automatico"]])}
+      ${sel("venditori", "Venditori", [["P", "privati"], ["D", "commercianti"]])}
+      <div class="st-campo largo st-tasti"><button class="st-btn" type="submit">Cerca in Germania</button><button class="st-btn leggero" type="button" data-az="caccia-de">Avvisami quando esce</button></div></form>
+      ${d.errore ? `<p class="st-tag urg">${esc(d.errore)}</p>` : ""}</div>
+    <div class="st-de">${auto.map(a => `<article>${a.foto && sicuro(a.foto) ? `<img src="${esc(a.foto)}" alt="" loading="lazy">` : ""}<div class="c">
+      <b>${esc(a.titolo)}</b><small>${esc([a.anno, a.km != null ? num(a.km) + " km" : "", a.citta, a.venditore].filter(Boolean).join(" · "))}</small>
+      <span>In Germania <b>${eur(a.prezzo_germania)}</b> + import ${eur((a.costi_import || {}).totale)}</span>
       <span>In Italia vale ${eur(a.prezzo_italia)}</span>
       ${a.guadagno != null ? `<span class="g ${a.guadagno < 0 ? "neg" : ""}">${a.guadagno >= 0 ? "+" : ""}${eur(a.guadagno)}</span>` : "<small>Valore in Italia non calcolabile</small>"}
       ${a.iva_esposta ? '<small class="st-tag">IVA esposta: per un salone si compra netto</small>' : ""}
-      <a class="st-btn pic leggero" href="${esc(a.link)}" target="_blank" rel="noopener">Apri l'annuncio</a></div></article>`).join("") || '<p class="st-vuoto">Cerca un modello: ti faccio il conto dell\'import.</p>'}</div>`;
+      ${sicuro(a.link) ? `<a class="st-btn pic leggero" href="${esc(a.link)}" target="_blank" rel="noopener">Apri l'annuncio</a>` : ""}</div></article>`).join("") || '<p class="st-vuoto">Cerca un modello: ti faccio il conto dell\'import.</p>'}</div>`;
 }
 function campo(nome, et, val, tipo = "text", largo) {
-  return `<label class="st-campo ${largo ? "largo" : ""}">${et}<input name="${nome}" type="${tipo}" value="${esc(val ?? "")}" ${tipo === "number" ? 'inputmode="numeric"' : ""}></label>`;
+  return `<label class="st-campo ${largo ? "largo" : ""}">${et}<input name="${nome}" type="${tipo}" value="${esc(val ?? "")}" ${tipo === "number" ? 'inputmode="decimal" step="any"' : ""}></label>`;
 }
 async function tabConti() {
   const per = mem.get("studio.periodo") || "mese";
-  const c = await api("/api/studio/conti?periodo=" + per);
-  return `<div class="st-card"><h2>Conti ${esc(c.periodo)}</h2><div class="st-azioni">${[["oggi", "Oggi"], ["settimana", "Settimana"], ["mese", "Mese"], ["mese_scorso", "Mese scorso"], ["anno", "Anno"]]
-      .map(([k, l]) => `<button class="st-chip" data-periodo="${k}" ${k === per ? 'style="background:var(--cta);color:var(--cta-ink)"' : ""}>${l}</button>`).join("")}</div>
-    <h3>Auto</h3><div class="st-num"><div><b>${c.auto_vendute}</b><small>vendute</small></div><div><b>${eur(c.incasso_auto)}</b><small>incasso</small></div>
-      <div><b>${eur(c.margine_auto)}</b><small>margine${c.auto_senza_prezzo_acquisto ? ` (${c.auto_senza_prezzo_acquisto} senza prezzo d'acquisto)` : ""}</small></div>
-      <div><b>${c.stock_in_vendita}</b><small>in stock · ${eur(c.valore_stock)}</small></div></div>
-    <h3>Officina</h3><div class="st-num"><div><b>${c.officina_lavori_chiusi}</b><small>lavori chiusi</small></div><div><b>${eur(c.officina_imponibile)}</b><small>fatturato (IVA escl.)</small></div>
+  const c = (await api("/api/studio/conti?periodo=" + encodeURIComponent(per))) || {};
+  return `<div class="st-card"><h2>Conti ${esc(c.periodo || "")}</h2><div class="st-azioni">${[["oggi", "Oggi"], ["settimana", "Settimana"], ["mese", "Mese"], ["mese_scorso", "Mese scorso"], ["anno", "Anno"]]
+      .map(([k, l]) => `<button class="st-chip" data-periodo="${k}" aria-pressed="${k === per}">${l}</button>`).join("")}</div>
+    <h3>Auto</h3><div class="st-num"><div><b>${num(c.auto_vendute)}</b><small>vendute</small></div><div><b>${eur(c.incasso_auto)}</b><small>incasso</small></div>
+      <div><b>${eur(c.margine_auto)}</b><small>margine${c.auto_senza_prezzo_acquisto ? ` (${num(c.auto_senza_prezzo_acquisto)} senza prezzo d'acquisto)` : ""}</small></div>
+      <div><b>${num(c.stock_in_vendita)}</b><small>in stock · ${eur(c.valore_stock)}</small></div></div>
+    <h3>Officina</h3><div class="st-num"><div><b>${num(c.officina_lavori_chiusi)}</b><small>lavori chiusi</small></div><div><b>${eur(c.officina_imponibile)}</b><small>fatturato (IVA escl.)</small></div>
       <div><b>${eur(c.officina_margine)}</b><small>margine su ricambi</small></div><div><b>${num(c.ore_lavorate)} h</b><small>ore lavorate</small></div>
-      <div><b>${c.lavori_aperti}</b><small>aperti · ${eur(c.valore_lavori_aperti)}</small></div></div></div>`;
+      <div><b>${num(c.lavori_aperti)}</b><small>aperti · ${eur(c.valore_lavori_aperti)}</small></div></div></div>`;
 }
 
 /* ---------- finestre ---------- */
@@ -415,29 +478,29 @@ function datiForm(form) {
   const o = {}; new FormData(form).forEach((v, k) => { if (String(v).trim() !== "") o[k] = String(v).trim(); }); return o;
 }
 async function apriLavoro(id) {
-  const d = await api("/api/studio/lavori/" + id);
-  const l = d.lavoro, v = d.veicolo || {}, c = d.cliente || {};
-  const ops = (S.info && S.info.impostazioni.operatori) || [];
-  const corpo = `<p><b>${esc([v.marca, v.modello].filter(Boolean).join(" "))} ${esc(v.targa || "")}</b> · ${esc(c.nome || "")} ${c.telefono ? "· ✆" : ""}<br>
-      ${esc(l.descrizione)}<br><span class="st-tag ${l.stato}">${STATI[l.stato]}</span> · ore ${String(d.ore).replace(".", ",")}</p>
+  const d = (await api("/api/studio/lavori/" + encodeURIComponent(id))) || {};
+  const l = d.lavoro || {}, v = d.veicolo || {}, c = d.cliente || {}, lid = esc(l.id ?? id);
+  const ops = L(((S.info || {}).impostazioni || {}).operatori).map(o => typeof o === "string" ? o : (o && o.nome) || "").filter(Boolean);
+  const corpo = `<p><b>${esc([v.marca, v.modello, v.targa].filter(Boolean).join(" ") || "Veicolo")}</b>${c.nome ? " · " + esc(c.nome) : ""} ${c.telefono ? "· ✆" : ""}<br>
+      ${esc(l.descrizione || "")}<br><span class="st-tag ${esc(l.stato)}">${esc(STATI[l.stato] || l.stato || "")}</span> · ore ${dec(d.ore ?? 0)}</p>
     <table class="st-tab"><tr><th>Riga</th><th class="n">Q.tà</th><th class="n">Prezzo</th><th></th></tr>
-      ${d.righe.map(r => `<tr><td>${esc(r.descrizione)}${r.stato !== "ok" ? ` <span class="st-tag urg">${esc(r.stato.replace("_", " "))}</span>` : ""}</td>
-        <td class="n">${String(r.quantita).replace(".", ",")}</td><td class="n">${eur2(r.prezzo_unit)}</td><td class="n">${r.id && l.stato !== "fatturato" ? `<button class="st-btn pic leggero" data-riga-via="${r.id}" data-lav="${l.id}">✕</button>` : ""}</td></tr>`).join("")}
+      ${L(d.righe).map(r => `<tr><td>${esc(r.descrizione)}${r.stato && r.stato !== "ok" ? ` <span class="st-tag urg">${esc(String(r.stato).replace("_", " "))}</span>` : ""}</td>
+        <td class="n">${dec(r.quantita)}</td><td class="n">${eur2(r.prezzo_unit)}</td><td class="n">${r.id && l.stato !== "fatturato" ? `<button class="st-btn pic leggero" data-riga-via="${esc(r.id)}" data-lav="${lid}" aria-label="Togli la riga">✕</button>` : ""}</td></tr>`).join("")}
       <tr><td colspan="2"><b>Imponibile</b></td><td class="n">${eur2(d.imponibile)}</td><td></td></tr>
       <tr><td colspan="2">IVA ${num(d.aliquota_iva)}%</td><td class="n">${eur2(d.iva)}</td><td></td></tr>
       <tr><td colspan="2"><b>Totale</b></td><td class="n"><b>${eur2(d.totale)}</b></td><td></td></tr></table>
-    ${l.stato !== "fatturato" ? `<form class="st-form" id="st-riga-form" data-lav="${l.id}">
+    ${l.stato !== "fatturato" ? `<form class="st-form" id="st-riga-form" data-lav="${lid}">
       <label class="st-campo">Tipo<select name="tipo"><option value="ricambio">Ricambio</option><option value="manodopera">Manodopera (ore)</option><option value="altro">Altro</option></select></label>
       ${campo("descrizione", "Descrizione")}${campo("codice", "Codice")}${campo("quantita", "Quantità", 1, "number")}${campo("prezzo", "Prezzo € (IVA escl.)", "", "number")}
       ${campo("costo", "Costo €", "", "number")}<div class="st-campo"><span>&nbsp;</span><button class="st-btn" type="submit">Aggiungi</button></div></form>` : ""}
     <div class="st-azioni">
-      ${l.stato !== "fatturato" ? `<select id="st-op" class="st-chip">${["", ...ops.map(o => o.nome || o)].map(o => `<option value="${esc(o)}">${o ? esc(o) : "Operatore"}</option>`).join("")}</select>
-      <button class="st-btn leggero" data-ore="inizia" data-lav="${l.id}">▶ Inizia ore</button><button class="st-btn leggero" data-ore="ferma" data-lav="${l.id}">■ Ferma ore</button>` : ""}
-      ${["in_lavorazione", "attesa_ricambi", "pronto", "consegnato"].filter(s => s !== l.stato && l.stato !== "fatturato").map(s => `<button class="st-btn leggero" data-stato="${s}" data-lav="${l.id}">${STATI[s]}</button>`).join("")}
-      <button class="st-btn leggero" data-msg="${l.id}">Messaggio al cliente</button>
-      ${l.stato === "fatturato" ? `<button class="st-btn" data-scarica="/api/studio/lavori/${l.id}/fattura.xml">Scarica fattura ${esc(l.fattura_numero)}/${esc(l.fattura_anno)}</button>`
-        : `<button class="st-btn" data-fattura="${l.id}">Fattura</button>`}</div><div id="st-lav-out"></div>`;
-  finestra(`Scheda #${l.numero}`, corpo);
+      ${l.stato !== "fatturato" ? `<select id="st-op" class="st-chip" aria-label="Operatore">${["", ...ops].map(o => `<option value="${esc(o)}">${o ? esc(o) : "Operatore"}</option>`).join("")}</select>
+      <button class="st-btn leggero" data-ore="inizia" data-lav="${lid}">▶ Inizia ore</button><button class="st-btn leggero" data-ore="ferma" data-lav="${lid}">■ Ferma ore</button>` : ""}
+      ${["in_lavorazione", "attesa_ricambi", "pronto", "consegnato"].filter(s => s !== l.stato && l.stato !== "fatturato").map(s => `<button class="st-btn leggero" data-stato="${s}" data-lav="${lid}">${STATI[s]}</button>`).join("")}
+      <button class="st-btn leggero" data-msg="${lid}">Messaggio al cliente</button>
+      ${l.stato === "fatturato" ? `<button class="st-btn" data-scarica="/api/studio/lavori/${encodeURIComponent(l.id)}/fattura.xml">Scarica fattura ${esc(l.fattura_numero)}/${esc(l.fattura_anno)}</button>`
+        : `<button class="st-btn" data-fattura="${lid}">Fattura</button>`}</div><div id="st-lav-out" role="status"></div>`;
+  finestra(`Scheda #${l.numero ?? ""}`, corpo);
 }
 function finestraAccetta() {
   finestra("Accettazione", `<p>Fai una foto al libretto (o alla targa): leggo io i dati.</p>
@@ -447,14 +510,27 @@ function finestraAccetta() {
       ${campo("descrizione", "Lavoro da fare", "", "text", true)}${campo("quando", "Appuntamento (facoltativo)", "", "datetime-local")}
       <div class="st-campo largo"><button class="st-btn" type="submit">Apri la scheda</button></div></form><div id="st-acc-out"></div>`);
 }
-async function leggiLibretto(file) {
-  const out = $("st-acc-out"); out.textContent = "Leggo il libretto…";
-  const dataUrl = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(file); });
+/* foto del telefono (anche 10 MB) -> JPEG di 1600 px: parte in fretta anche con poco campo */
+async function fotoLeggera(file) {
   try {
-    const d = (await api("/api/studio/libretto", {body: {foto: dataUrl}})).dati || {};
+    const img = await createImageBitmap(file);
+    const k = Math.min(1, 1600 / Math.max(img.width, img.height));
+    const c = document.createElement("canvas"); c.width = Math.max(1, Math.round(img.width * k)); c.height = Math.max(1, Math.round(img.height * k));
+    c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+    const u = c.toDataURL("image/jpeg", 0.85);
+    if (u.startsWith("data:image/jpeg")) return u;
+  } catch (e) {}
+  return new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(file); });
+}
+async function leggiLibretto(file) {
+  const out = $("st-acc-out"); if (!out) return;
+  out.textContent = "Leggo il libretto…";
+  try {
+    const dataUrl = await fotoLeggera(file);
+    const d = ((await api("/api/studio/libretto", {body: {foto: dataUrl}})) || {}).dati || {};
     S.libretto = d;
     const f = $("st-acc-form");
-    for (const k of ["targa", "marca", "modello", "anno", "intestatario", "km"]) if (d[k] && f.elements[k]) f.elements[k].value = d[k];
+    if (f) for (const k of ["targa", "marca", "modello", "anno", "intestatario", "km"]) if (d[k] != null && d[k] !== "" && f.elements[k]) f.elements[k].value = d[k];
     out.textContent = d.gia_cliente ? `Veicolo già in rubrica: ${d.gia_cliente}.` : "Dati letti: controlla e completa.";
   } catch (e) { out.textContent = e.message; }
 }
@@ -469,87 +545,115 @@ function finestraCarica() {
     ${campo("costo", "Costo €", "", "number")}${campo("prezzo", "Prezzo € (vuoto = ricarico)", "", "number")}${campo("fornitore", "Fornitore")}${campo("scorta_min", "Scorta minima", "", "number")}${campo("ubicazione", "Ubicazione")}
     <div class="st-campo largo"><button class="st-btn" type="submit">Carica</button></div></form>`);
 }
+/* link pronti per il cliente o il fornitore; "messaggio_cliente" può essere già il link WhatsApp (appuntamenti) */
 function mostraLinks(el, out) {
-  const links = [];
+  if (!el || !out) return;
+  const links = [], avvisi = [];
   (function visita(x) { if (x && typeof x === "object") for (const [k, v] of Object.entries(x)) {
-    if ((k === "whatsapp" || k === "email") && typeof v === "string" && v) links.push({tipo: k, url: v}); else visita(v); } })(out);
-  el.innerHTML = (out.attenzione ? `<p class="st-tag urg">${esc(out.attenzione)}</p>` : "") + (out.motivo ? `<p>${esc(out.motivo)}</p>` : "") + linkHtml(links);
+    if ((k === "whatsapp" || k === "email" || k === "messaggio_cliente") && typeof v === "string" && v)
+      links.push({tipo: k === "email" || /^mailto:/i.test(v) ? "email" : "whatsapp", url: v});
+    else if (k === "manca" && typeof v === "string" && v) avvisi.push(v);
+    else visita(v); } })(out);
+  el.innerHTML = (out.attenzione ? `<p class="st-tag urg">${esc(out.attenzione)}</p>` : "") + (out.motivo ? `<p>${esc(out.motivo)}</p>` : "")
+    + avvisi.map(m => `<p class="st-vuoto">${esc(m.charAt(0).toUpperCase() + m.slice(1))}.</p>`).join("") + linkHtml(links);
 }
 
 /* ---------- eventi ---------- */
 document.addEventListener("click", async e => {
+  if (e.target.id === "st-dlg") return chiudi();                      /* tocco fuori dalla finestra */
   const t = e.target.closest("button, [data-lavoro], [data-tab]");
   if (!t) return;
-  const ds = t.dataset;
-  try {
-    if (ds.tab) { S.tab = ds.tab; mem.set("studio.tab", S.tab); return rendiTab(); }
-    if ("chiudi" in ds) return chiudi();
-    if (ds.conferma) return decidi(ds.conferma, true);
-    if (ds.annulla) return decidi(ds.annulla, false);
-    if (ds.scarica) return scarica(ds.scarica, "fattura.xml");
-    if (ds.sugg) return chiedi(ds.sugg);
-    if (ds.lavoro) return apriLavoro(ds.lavoro);
-    if (ds.letto) return segnaLetti([Number(ds.letto)]);
-    if (ds.periodo) { mem.set("studio.periodo", ds.periodo); return rendiTab(); }
-    if (ds.appFatto) { await api("/api/studio/agenda", {body: {id: Number(ds.appFatto), fatto: true}}); delete S.dati.agenda; return rendiTab(); }
-    if (ds.ordInvia) { const o = await api(`/api/studio/ordini/${ds.ordInvia}/invia`, {method: "POST", body: {}});
-      finestra("Ordine pronto", `<p style="white-space:pre-wrap">${esc(o.testo)}</p>${o.whatsapp || o.email ? linkHtml([o.whatsapp && {tipo: "whatsapp", url: o.whatsapp}, o.email && {tipo: "email", url: o.email}].filter(Boolean))
-        : "<p>Il fornitore non ha telefono o email nelle impostazioni: copia il testo.</p>"}`); delete S.dati.magazzino; return rendiTab(); }
-    if (ds.ordArr) { const o = await api(`/api/studio/ordini/${ds.ordArr}/arrivato`, {method: "POST", body: {}});
-      toast(o.schede_sbloccate.length ? `Arrivato: sbloccate le schede ${o.schede_sbloccate.join(", ")}` : "Arrivato e caricato"); S.dati = {}; return rendiTab(); }
-    if (ds.rigaVia) { await api("/api/studio/righe/" + ds.rigaVia, {method: "DELETE"}); return apriLavoro(ds.lav); }
-    if (ds.ore) { const op = ($("st-op") || {}).value || ""; const o = await api(`/api/studio/lavori/${ds.lav}/ore/${ds.ore}`, {body: {operatore: op}});
-      toast(ds.ore === "inizia" ? "Ore partite" : (o.ok ? `Fermate: ${String(o.ore).replace(".", ",")} h` : "Nessun lavoro in corso")); delete S.dati.officina; return apriLavoro(ds.lav); }
-    if (ds.stato) { const o = await api(`/api/studio/lavori/${ds.lav}/stato`, {body: {stato: ds.stato}}); delete S.dati.officina; await apriLavoro(ds.lav);
-      if (o.messaggio_cliente) mostraLinks($("st-lav-out"), o.messaggio_cliente); rendiTab(); return; }
-    if (ds.msg) { const o = await api(`/api/studio/lavori/${ds.msg}/messaggio`, {body: {}}); return mostraLinks($("st-lav-out"), o); }
-    if (ds.fattura) {
-      const box = $("st-lav-out");
-      if (!box.dataset.chiesto) { box.dataset.chiesto = "1"; box.innerHTML = `<p>Emetto la fattura elettronica? <button class="st-btn ok pic" data-fattura="${ds.fattura}">Sì, emetti</button></p>`; return; }
-      const o = await api(`/api/studio/lavori/${ds.fattura}/fattura`, {body: {}});
-      if (!o.ok) { box.innerHTML = `<p>${esc(o.motivo)}</p>`; return; }
-      toast(`Fattura ${o.numero} emessa`); delete S.dati.officina; return apriLavoro(ds.fattura);
-    }
-    if (ds.az === "briefing") return briefing(true);
-    if (ds.az === "accetta") return finestraAccetta();
-    if (ds.az === "nuovo-lavoro") return finestraAccetta();
-    if (ds.az === "nuovo-app") return finestraAppuntamento();
-    if (ds.az === "carica") return finestraCarica();
-    if (ds.az === "ordine-scorta" || ds.az === "ordine-schede") {
-      const o = await api("/api/studio/ordini", {body: ds.az === "ordine-scorta" ? {sotto_scorta: true} : {}});
-      toast(o.ok ? `Bozza d'ordine ${o.ordine_id} pronta` : o.motivo); delete S.dati.magazzino; return rendiTab();
-    }
-    if (ds.az === "caccia-de") { const f = datiForm($("st-de-form")); if (!f.marca) return toast("Scrivi almeno la marca");
-      const o = await api("/api/studio/cacce", {body: {...f, paese: "DE"}}); return toast(o.ok ? "Ti avviso quando esce" : (o.errore || "Non salvata")); }
-    if (t.id === "st-avvisi-btn") { S.tab = "oggi"; return rendiTab(); }
-  } catch (err) { toast(err.message); }
+  /* un tasto alla volta: con i guanti o le mani sporche il doppio tocco è facile (due fatture, due ordini…) */
+  const blocca = t.tagName === "BUTTON" && !(t.type === "submit" && t.form) && !t.dataset.tab && !("chiudi" in t.dataset);
+  if (blocca) t.disabled = true;
+  try { await clic(t); } catch (err) { toast(err.message); }
+  finally { if (blocca) t.disabled = false; }
 });
+async function clic(t) {
+  const ds = t.dataset;
+  if (ds.tab) { S.tab = ds.tab; mem.set("studio.tab", S.tab); return rendiTab(); }
+  if ("chiudi" in ds) return chiudi();
+  if (ds.conferma) return decidi(ds.conferma, true);
+  if (ds.annulla) return decidi(ds.annulla, false);
+  if (ds.scarica) return scarica(ds.scarica, "fattura.xml");
+  if (ds.sugg) return chiedi(ds.sugg);
+  if (ds.lavoro) return apriLavoro(ds.lavoro);
+  if (ds.letto) return segnaLetti([Number(ds.letto)]);
+  if (ds.periodo) { mem.set("studio.periodo", ds.periodo); return rendiTab(); }
+  const id = x => encodeURIComponent(x);
+  if (ds.appFatto) { await api("/api/studio/agenda", {body: {id: Number(ds.appFatto), fatto: true}}); delete S.dati.agenda; return rendiTab(); }
+  if (ds.ordInvia) { const o = (await api(`/api/studio/ordini/${id(ds.ordInvia)}/invia`, {method: "POST", body: {}})) || {};
+    const ln = linkHtml([{tipo: "whatsapp", url: o.whatsapp}, {tipo: "email", url: o.email}]);
+    finestra("Ordine pronto", `<p style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(o.testo)}</p>${ln || "<p>Il fornitore non ha telefono o email nelle impostazioni: copia il testo.</p>"}`);
+    delete S.dati.magazzino; return rendiTab(); }
+  if (ds.ordArr) { const o = (await api(`/api/studio/ordini/${id(ds.ordArr)}/arrivato`, {method: "POST", body: {}})) || {};
+    const sb = L(o.schede_sbloccate);
+    toast(sb.length ? `Arrivato: sbloccate le schede ${sb.join(", ")}` : "Arrivato e caricato"); S.dati = {}; return rendiTab(); }
+  if (ds.rigaVia) { await api("/api/studio/righe/" + id(ds.rigaVia), {method: "DELETE"}); delete S.dati.officina; return apriLavoro(ds.lav); }
+  if (ds.ore) { const op = ($("st-op") || {}).value || ""; const o = (await api(`/api/studio/lavori/${id(ds.lav)}/ore/${ds.ore}`, {body: {operatore: op}})) || {};
+    toast(ds.ore === "inizia" ? "Ore partite" : (o.ok ? `Fermate: ${dec(o.ore)} h` : "Nessun lavoro in corso")); delete S.dati.officina; return apriLavoro(ds.lav); }
+  if (ds.stato) { const o = (await api(`/api/studio/lavori/${id(ds.lav)}/stato`, {body: {stato: ds.stato}})) || {}; delete S.dati.officina; await apriLavoro(ds.lav);
+    if (o.messaggio_cliente) mostraLinks($("st-lav-out"), o.messaggio_cliente); rendiTab(); return; }
+  if (ds.msg) { const o = await api(`/api/studio/lavori/${id(ds.msg)}/messaggio`, {body: {}}); return mostraLinks($("st-lav-out"), o); }
+  /* fattura: il tasto chiede e basta; emette solo "Sì, emetti" (un doppio tocco non fattura per sbaglio) */
+  if (ds.fattura) { const box = $("st-lav-out");
+    if (box) box.innerHTML = `<p>Emetto la fattura elettronica? <button class="st-btn ok pic" data-fattura-si="${esc(ds.fattura)}">Sì, emetti</button></p>`; return; }
+  if (ds.fatturaSi) {
+    const box = $("st-lav-out");
+    let o;
+    try { o = (await api(`/api/studio/lavori/${id(ds.fatturaSi)}/fattura`, {body: {}})) || {}; }
+    catch (err) { if (box) box.innerHTML = `<p>${esc(err.message)}</p>`; throw err; }
+    if (!o.ok) { if (box) box.innerHTML = `<p>${esc(o.motivo || "Fattura non emessa")}</p>`; return; }
+    toast(`Fattura ${o.numero || ""} emessa`); delete S.dati.officina; return apriLavoro(ds.fatturaSi);
+  }
+  if (ds.az === "briefing") return briefing(true);
+  if (ds.az === "accetta" || ds.az === "nuovo-lavoro") return finestraAccetta();
+  if (ds.az === "nuovo-app") return finestraAppuntamento();
+  if (ds.az === "carica") return finestraCarica();
+  if (ds.az === "ordine-scorta" || ds.az === "ordine-schede") {
+    const o = (await api("/api/studio/ordini", {body: ds.az === "ordine-scorta" ? {sotto_scorta: true} : {}})) || {};
+    toast(o.ok ? `Bozza d'ordine ${o.ordine_id} pronta` : (o.motivo || "Ordine non preparato")); delete S.dati.magazzino; return rendiTab();
+  }
+  if (ds.az === "caccia-de") { const f = datiForm($("st-de-form")); if (!f.marca) return toast("Scrivi almeno la marca");
+    const o = (await api("/api/studio/cacce", {body: {...f, paese: "DE"}})) || {}; return toast(o.ok ? "Ti avviso quando esce" : (o.errore || "Non salvata")); }
+  if (t.id === "st-avvisi-btn") { S.tab = "oggi"; mem.set("studio.tab", S.tab); return rendiTab(); }
+}
 document.addEventListener("submit", async e => {
   const f = e.target; e.preventDefault();
-  try {
-    if (f.id === "st-scrivi") { const v = $("st-testo").value; $("st-testo").value = ""; return chiedi(v); }
-    if (f.id === "st-de-form") {
-      const a = datiForm(f); mem.set("studio.de", a);
-      if (a.venditori === "") delete a.venditori;
-      $("st-pannello").querySelector(".st-de").innerHTML = '<p class="st-vuoto">Cerco in Germania e faccio i conti…</p>';
-      S.dati.germania = await api("/api/studio/germania", {body: {...a, limite: 24}}); return rendiTab();
-    }
-    if (f.id === "st-riga-form") { await api(`/api/studio/lavori/${f.dataset.lav}/righe`, {body: datiForm(f)}); delete S.dati.officina; return apriLavoro(f.dataset.lav); }
-    if (f.id === "st-acc-form") {
-      const a = datiForm(f); const d = {...(S.libretto || {}), ...a};
-      const o = await api("/api/studio/accetta", {body: {dati: d, cliente: a.intestatario, telefono: a.telefono, km: a.km, descrizione: a.descrizione,
-                                                           quando: a.quando ? a.quando.replace("T", " ") : undefined}});
-      S.libretto = null; S.dati = {};
-      if (o.lavoro) { await apriLavoro(o.lavoro.id); if (o.appuntamento) mostraLinks($("st-lav-out"), o.appuntamento); } else chiudi();
-      toast("Scheda aperta"); return rendiTab();
-    }
-    if (f.id === "st-app-form") { const a = datiForm(f); if (a.quando) a.quando = a.quando.replace("T", " ");
-      const o = await api("/api/studio/agenda", {body: a}); mostraLinks($("st-app-out"), o); delete S.dati.agenda; rendiTab(); return toast("Appuntamento fissato"); }
-    if (f.id === "st-car-form") { await api("/api/studio/magazzino", {body: datiForm(f)}); chiudi(); delete S.dati.magazzino; toast("Caricato"); return rendiTab(); }
-  } catch (err) { toast(err.message); }
+  if (f.id === "st-scrivi") {
+    if (S.occupato) return toast("Aspetta la risposta di prima");
+    const v = $("st-testo").value; $("st-testo").value = ""; return chiedi(v);
+  }
+  if (f.dataset.invio) return;                                        /* già in viaggio: niente doppioni */
+  const tasti = [...f.querySelectorAll("button[type=submit]")];
+  f.dataset.invio = "1"; tasti.forEach(b => b.disabled = true);
+  try { await invia(f); } catch (err) { toast(err.message); }
+  finally { delete f.dataset.invio; tasti.forEach(b => b.disabled = false); }
 });
+async function invia(f) {
+  if (f.id === "st-de-form") {
+    const a = datiForm(f); mem.set("studio.de", a);
+    const box = $("st-pannello") && $("st-pannello").querySelector(".st-de");
+    if (box) box.innerHTML = '<p class="st-vuoto">Cerco in Germania e faccio i conti…</p>';
+    try { S.dati.germania = (await api("/api/studio/germania", {body: {...a, limite: 24}})) || {}; }
+    catch (err) { S.dati.germania = {errore: err.message}; }
+    return rendiTab();
+  }
+  if (f.id === "st-riga-form") { await api(`/api/studio/lavori/${encodeURIComponent(f.dataset.lav)}/righe`, {body: datiForm(f)}); delete S.dati.officina; return apriLavoro(f.dataset.lav); }
+  if (f.id === "st-acc-form") {
+    const a = datiForm(f); const d = {...(S.libretto || {}), ...a};
+    const o = (await api("/api/studio/accetta", {body: {dati: d, cliente: a.intestatario, telefono: a.telefono, km: a.km, descrizione: a.descrizione,
+                                                         quando: a.quando ? a.quando.replace("T", " ") : undefined}})) || {};
+    S.libretto = null; S.dati = {};
+    if (o.lavoro && o.lavoro.id != null) { await apriLavoro(o.lavoro.id); if (o.appuntamento) mostraLinks($("st-lav-out"), o.appuntamento); } else chiudi();
+    toast(o.lavoro ? "Scheda aperta" : "Cliente e veicolo salvati"); return rendiTab();
+  }
+  if (f.id === "st-app-form") { const a = datiForm(f); if (a.quando) a.quando = a.quando.replace("T", " ");
+    const o = (await api("/api/studio/agenda", {body: a})) || {}; mostraLinks($("st-app-out"), o); delete S.dati.agenda; rendiTab(); return toast("Appuntamento fissato"); }
+  if (f.id === "st-car-form") { await api("/api/studio/magazzino", {body: datiForm(f)}); chiudi(); delete S.dati.magazzino; toast("Caricato"); return rendiTab(); }
+}
 document.addEventListener("change", e => {
-  if (e.target.id === "st-libretto" && e.target.files[0]) leggiLibretto(e.target.files[0]);
+  if (e.target.id === "st-libretto" && e.target.files[0]) { leggiLibretto(e.target.files[0]); e.target.value = ""; }
   if (e.target.id === "st-libere") maniLibere(e.target.checked);
   if (e.target.id === "st-parola") { S.parola = e.target.checked; mem.set("studio.parola", S.parola); }
 });
@@ -558,23 +662,25 @@ document.addEventListener("change", e => {
 async function avvio() {
   if (!S.token) return mostraLogin();
   $("st-orb").addEventListener("click", tocco);
-  $("st-fab").addEventListener("click", () => { $("st-jarvis").classList.add("aperto"); tocco(); });
+  $("st-fab").addEventListener("click", () => { if ($("st-jarvis")) $("st-jarvis").classList.add("aperto"); tocco(); });
   $("st-jarvis-chiudi").addEventListener("click", () => $("st-jarvis").classList.remove("aperto"));
   $("st-sugg").innerHTML = SUGG.map(s => `<button class="st-chip" data-sugg="${esc(s)}">${esc(s)}</button>`).join("");
   $("st-parola").checked = S.parola;
-  try { S.info = await api("/api/studio/info"); }
+  try { S.info = (await api("/api/studio/info")) || {}; }
   catch (e) {
-    document.querySelector(".st-main").innerHTML = `<div class="st-card st-login"><h2>Studio</h2><p>${esc(e.message)}</p><a class="st-btn" href="/">Torna al sito</a></div>`;
+    if (S.fuori) return;
+    const m = document.querySelector(".st-main"); if ($("st-fab")) $("st-fab").hidden = true;
+    if (m) m.innerHTML = `<div class="st-card st-login"><h2>Studio</h2><p>${esc(e.message)}</p><a class="st-btn" href="/">Torna al sito</a></div>`;
     return;
   }
   $("st-salone").textContent = S.info.salone || "";
-  S.voceServer = S.info.voce;
+  S.voceServer = !!S.info.voce;
   if (!S.info.ai) bolla("L'assistente non è ancora attivo: le sezioni funzionano già.", "lui");
   rendiTab();
   await leggiAvvisi(true);
   const oggi = new Date().toISOString().slice(0, 10);
   if (mem.get("studio.briefing") !== oggi && new Date().getHours() >= 7) { mem.set("studio.briefing", oggi); briefing(false); }
-  setInterval(() => leggiAvvisi(false), 60000);
+  S.giro = setInterval(() => leggiAvvisi(false), 60000);
   document.addEventListener("keydown", e => { if (e.code === "Space" && e.target === document.body) { e.preventDefault(); tocco(); } });
 }
 avvio();
