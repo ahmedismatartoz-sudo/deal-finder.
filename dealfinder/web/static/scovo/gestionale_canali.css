@@ -37,3 +37,5 @@
 @media (max-width:640px){.gsc-tab{table-layout:fixed}.gsc-tab th,.gsc-tab td{padding:10px 4px;overflow-wrap:anywhere}
   .gsc-tab thead th:first-child{width:40%}.gsc-tab .gs-tag{white-space:normal}}
 .gs-tag.bad{background:var(--bad-soft);color:var(--bad)}
+.gsc-prezzo{display:block;font:var(--t-sub);color:var(--ink-2);margin-top:2px}
+.gsc-prezzo.bad{color:var(--bad)}

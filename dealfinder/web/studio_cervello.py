@@ -423,7 +423,9 @@ def frase_esito(nome: str, out: dict) -> str:
         n = out.get("annunci_da_togliere")
         return s + (f". La tolgo da {n} portal{'e' if n == 1 else 'i'}." if n else ".")
     if nome == "cambia_prezzo":
-        return f"Fatto: {out['auto']} adesso a {_eur(out['adesso'])}."
+        from . import estensione_prezzi as EP
+        f = EP.frase_portali(out.get("portali") or [])
+        return f"Fatto: {out['auto']} adesso a {_eur(out['adesso'])}." + (f" {f}" if f else "")
     if nome == "fattura_lavoro":
         return (f"Fattura {out['numero']} emessa" + (" e inviata allo SDI." if out.get("inviata_sdi") else
                                                       ": il file è pronto da scaricare sullo schermo."))
@@ -463,6 +465,8 @@ def link_da(out) -> list:
             for k, v in x.items():
                 if k in ("whatsapp", "email", "scarica") and isinstance(v, str) and v:
                     metti(k, v, x.get("testo") or x.get("cliente") or x.get("fornitore"))
+                elif k == "apri" and isinstance(v, str) and v.startswith("https://"):
+                    metti("apri", v, x.get("nome") or "annuncio")         # 12/12: annuncio da aggiornare a mano
                 elif k == "messaggio_cliente" and isinstance(v, str) and v.startswith("https://wa.me/"):
                     metti("whatsapp", v, "Promemoria al cliente")
                 else:

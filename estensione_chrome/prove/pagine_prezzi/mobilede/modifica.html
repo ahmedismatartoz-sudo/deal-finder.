@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="de"><head><meta charset="utf-8"><title>Inserat bearbeiten - mobile.de</title>
+<style>body{font-family:Arial,sans-serif;margin:0}header{background:#f60;color:#fff;padding:10px 20px}.u-margin-bottom-18{margin:18px 20px}label{display:block;font-weight:700}</style>
+<script src="/finto/_finto.js"></script></head>
+<body>
+<header>mobile.de · Händlerbereich · <a style="color:#fff" href="#">Abmelden</a></header>
+<form id="f" style="padding:10px">
+  <h1 class="u-margin-bottom-18">Inserat bearbeiten</h1>
+  <div class="u-margin-bottom-18"><label for="mileage">Kilometerstand (km)</label><input id="mileage" name="mileage" value="80000"></div>
+  <div class="u-margin-bottom-18"><label for="price">Preis (€)</label><input id="price" name="price" inputmode="numeric"></div>
+  <div class="u-margin-bottom-18"><label><input type="checkbox" name="vatable"> MwSt. ausweisbar</label></div>
+  <div class="u-margin-bottom-18"><button type="button">Abbrechen</button> <button type="submit">Änderungen speichern</button></div>
+</form>
+<script>
+  const F = FINTO, p = document.getElementById("price");
+  p.value = String(F.prezzo());
+  const st = F.traccia(p);
+  document.getElementById("f").addEventListener("submit", async e => {
+    e.preventDefault();
+    await F.dopo(400);
+    F.salva(F.numero(st.valore));
+    location.href = "/finto/mobilede/meine-inserate?gespeichert=1";
+  });
+</script>
+</body></html>

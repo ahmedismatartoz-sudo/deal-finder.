@@ -24,6 +24,13 @@
     await chrome.storage.local.set({url_inserimento: nuovi});
     document.getElementById("ok").textContent = "Salvato";
   });
+  /* aggiorna prezzo sui portali (12/12): acceso di default */
+  const pa = document.getElementById("prezzi-auto");
+  pa.checked = (await chrome.storage.local.get("prezzi_auto")).prezzi_auto !== false;
+  pa.addEventListener("change", async () => {
+    await chrome.storage.local.set({prezzi_auto: pa.checked});
+    document.getElementById("prezzi-ok").textContent = pa.checked ? "Acceso: i prezzi si aggiornano da soli" : "Spento: i prezzi li aggiorni tu (link nel gestionale)";
+  });
   const lista = document.getElementById("imparati");
   const disegna = () => {
     const righe = Object.entries(imp).flatMap(([p, campi]) => Object.entries(campi).map(([k, sel]) => ({p, k, sel})));

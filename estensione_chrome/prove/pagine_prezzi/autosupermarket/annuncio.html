@@ -1,0 +1,11 @@
+<!doctype html>
+<html lang="it"><head><meta charset="utf-8"><title>Volkswagen Golf - Autosupermarket.it</title><script src="/finto/_finto.js"></script></head>
+<body style="font-family:Arial">
+<div style="padding:10px 20px">autosupermarket.it · <a href="#">Area riservata</a> · <a href="#">Esci</a></div>
+<div style="padding:20px"><h1>Volkswagen Golf 2.0 TDI</h1><p class="scheda-prezzo"><span itemprop="price" content="" id="prezzo"></span></p>
+<a href="/finto/autosupermarket/area-riservata/modifica?id=123" class="btn">Modifica annuncio</a></div>
+<script>
+  const el = document.getElementById("prezzo");
+  el.textContent = FINTO.euro(FINTO.prezzo()) + " €"; el.setAttribute("content", String(FINTO.prezzo()));
+</script>
+</body></html>

@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="it"><head><meta charset="utf-8"><title>Volkswagen Golf 2.0 TDI - Auto In vendita a Monza</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>body{font-family:"Lato",Arial,sans-serif;margin:0;background:#fff}.index-module_header__Hd1{display:flex;justify-content:space-between;padding:12px 24px;border-bottom:1px solid #e0e0e0}
+.AdInfo_ad-info__price__tGg9h{font-size:26px;color:#f9423a;font-weight:700}.OwnerBar_bar__x2{background:#f6f6f6;padding:12px 24px;display:flex;gap:12px}
+.button-module_button__1Hx{border:1px solid #3c4858;border-radius:20px;padding:6px 14px;background:#fff}</style>
+<script src="/finto/_finto.js"></script></head>
+<body>
+<div class="index-module_header__Hd1"><span>subito</span><nav><a href="#">I miei annunci</a> · <a href="#">Il mio profilo</a> · <a href="#">Esci</a></nav></div>
+<div class="OwnerBar_bar__x2" data-testid="owner-bar"><span>Il tuo annuncio è online da 12 giorni</span>
+  <button class="button-module_button__1Hx" id="sb-modifica" type="button">Modifica</button>
+  <button class="button-module_button__1Hx" data-vietato="1" type="button">Promuovi</button>
+  <button class="button-module_button__1Hx" data-vietato="1" type="button">Elimina</button></div>
+<main style="padding:24px">
+  <h1 class="AdInfo_ad-info__title__7jXnY">Volkswagen Golf 2.0 TDI Business</h1>
+  <p class="index-module_price__N7M2x AdInfo_ad-info__price__tGg9h" id="prezzo"></p>
+  <p>Monza (MB) · Oggi alle 10:12</p>
+  <ul><li>Km: 80000</li><li>Immatricolazione: 03/2019</li></ul>
+</main>
+<script>
+  const F = FINTO;
+  document.getElementById("prezzo").textContent = F.euro(F.prezzo()) + " €";
+  document.getElementById("sb-modifica").addEventListener("click", () => {
+    location.href = F.variante === "login" ? "/finto/subito/login?redirect=%2Fgestione" : "/finto/subito/gestione/modifica/123";
+  });
+</script>
+</body></html>

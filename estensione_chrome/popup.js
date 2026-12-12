@@ -15,14 +15,15 @@
     const t = !a ? `<span class="tag">da verificare</span>` : a.loggato ? `<span class="tag good">entrato</span>` : `<span class="tag warn">non entrato</span>`;
     return `<li>${esc(p.nome)} ${t}${a ? `<small>visto ${fa(a.quando)}</small>` : ""}</li>`;
   }).join("") + `<li>Google <span class="tag good">automatico</span><small>feed del gestionale</small></li>`;
-  const STATI = {aperto: ["aperto", ""], compilato: ["compilato: premi tu Pubblica", "warn"], pubblicato: ["pubblicato", "good"], tolto: ["tolto", "good"], da_togliere: ["da togliere a mano", "warn"]};
+  const STATI = {aperto: ["aperto", ""], compilato: ["compilato: premi tu Pubblica", "warn"], pubblicato: ["pubblicato", "good"], tolto: ["tolto", "good"], da_togliere: ["da togliere a mano", "warn"],
+    prezzo_aggiornato: ["prezzo aggiornato", "good"], prezzo_a_mano: ["prezzo: serve il tuo intervento", "warn"], prezzo_errore: ["prezzo: riprovo più tardi", "warn"]};
   const st = d.storico || [];
   if (st.length) {
     document.getElementById("storico").innerHTML = st.slice(0, 8).map(x => {
       const [t, cls] = STATI[x.stato] || [x.stato, ""];
       const p = (SKOVO.portali[x.portale] || {}).nome || x.portale;
       return `<li><b>${esc(x.titolo || "Auto")}</b> · ${esc(p)} <span class="tag ${cls}">${esc(t)}</span>
-        <small>${x.totale ? `${x.compilati} campi su ${x.totale} compilati · ` : ""}${fa(x.quando)}${x.mancanti && x.mancanti.length ? ` · da fare a mano: ${esc(x.mancanti.slice(0, 4).join(", "))}` : ""}</small></li>`;
+        <small>${x.totale ? `${x.compilati} campi su ${x.totale} compilati · ` : ""}${fa(x.quando)}${x.mancanti && x.mancanti.length ? ` · da fare a mano: ${esc(x.mancanti.slice(0, 4).join(", "))}` : ""}${x.motivo ? ` · ${esc(x.motivo)}` : ""}</small></li>`;
     }).join("");
   }
 })();

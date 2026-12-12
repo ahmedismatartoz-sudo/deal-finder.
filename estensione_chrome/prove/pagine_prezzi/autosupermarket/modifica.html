@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="it"><head><meta charset="utf-8"><title>Modifica annuncio - Autosupermarket.it</title><script src="/finto/_finto.js"></script></head>
+<body style="font-family:Arial">
+<div style="padding:10px 20px">autosupermarket.it · Area riservata · <a href="#">Esci</a></div>
+<div id="msg"></div>
+<form id="f" style="padding:20px">
+  <div><span class="lbl">Prezzo richiesto</span><div><input name="prezzo" id="prezzo"> €</div></div>
+  <div><span class="lbl">Note</span><div><textarea name="note"></textarea></div></div>
+  <p><button type="submit">Aggiorna annuncio</button></p>
+</form>
+<script>
+  const F = FINTO, p = document.getElementById("prezzo");
+  p.value = F.euro(F.prezzo());
+  const st = F.traccia(p);
+  document.getElementById("f").addEventListener("submit", async e => {
+    e.preventDefault(); await F.dopo(300); F.salva(F.numero(st.valore));
+    document.getElementById("msg").innerHTML = '<div class="alert alert-success">Annuncio aggiornato correttamente.</div>';
+  });
+</script>
+</body></html>

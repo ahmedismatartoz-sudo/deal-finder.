@@ -7,6 +7,9 @@
      portale, una dopo l'altra, e COMPILA il modulo: il clic su "Pubblica" lo fa sempre il commerciante. Poi
      l'estensione riconosce la pagina di conferma e salva qui il link (stato "Pubblicato").
    - Prezzo cambiato = "Da aggiornare", venduta = "Da togliere", con il link dell'annuncio a un clic.
+   - 12/12: prezzo cambiato: l'estensione apre la pagina di modifica dell'annuncio, mette il prezzo nuovo e salva
+     (un annuncio alla volta, mai dalle 22 alle 8, tetto al giorno per portale). Per ogni portale: "aggiornato da solo",
+     "si aggiorna da solo" oppure "da fare a mano" con il link (captcha, accesso, pagina diversa) e "Riprova".
    - "Venduta / Togli ovunque": l'estensione apre ogni annuncio e lo toglie (unica eccezione alla regola "mai clic",
      solo per togliere annunci del commerciante su sua richiesta); avanzamento per portale.
    - Annuncio sparito da un portale: "Venduta?" e coda "togli dagli altri" dopo 10 minuti ("Non era venduta").
@@ -67,6 +70,24 @@ const GSC = (() => {
     setTimeout(giro, 3000);
   }
 
+  /* ---------- prezzo sui portali (12/12) ---------- */
+  /* da fare a mano: il portale ha chiesto un intervento (captcha, accesso...) o qui non c'è l'estensione */
+  const PREZZI_DA = [1, 1, 0];          // versione dell'estensione che aggiorna i prezzi da sola
+  const extPrezzi = () => {
+    if (!E.ext) return false;
+    const v = E.ext.versione.split(".").map(Number);
+    for (let i = 0; i < 3; i++) { if ((v[i] || 0) !== PREZZI_DA[i]) return (v[i] || 0) > PREZZI_DA[i]; }
+    return true;
+  };
+  const manoPrezzo = c => !!c && c.stato === "da_aggiornare" && (!extPrezzi() || ((c.prezzo || {}).stato === "a_mano"));
+  function testoPrezzo(c) {
+    const pr = c && c.prezzo;
+    if (!pr) return "";
+    if (c.stato === "da_aggiornare" && !E.ext) return "Da fare a mano: estensione non installata in questo browser";
+    if (c.stato === "da_aggiornare" && !extPrezzi()) return "Da fare a mano: aggiorna l'estensione Skovo (versione 1.1) per farlo da solo";
+    return pr.testo || "";
+  }
+
   /* ---------- riga dell'auto ---------- */
   const assoluto = u => new URL(u, location.origin).href;
   function chip(p, c) {
@@ -91,7 +112,11 @@ const GSC = (() => {
     const link = daTogliere.length ? `<div class="gsc-avv bad">Da togliere: ${daTogliere.map(p => `<a href="${esc(can[p.id].url || "#")}" target="_blank" rel="noopener">${esc(p.nome)}</a>`).join(" · ")}
         <button class="gs-btn small danger" data-act="gsc-togli" data-id="${a.id}">Togli ovunque</button></div>` : "";
     const agg = PORTALI.filter(p => (can[p.id] || {}).stato === "da_aggiornare");
-    const aggiorna = agg.length ? `<div class="gsc-avv warn">Prezzo cambiato, da aggiornare: ${agg.map(p => `<a href="${esc(can[p.id].url || "#")}" target="_blank" rel="noopener">${esc(p.nome)}</a>`).join(" · ")}</div>` : "";
+    const aMano = agg.filter(p => manoPrezzo(can[p.id]));
+    const daSolo = agg.filter(p => !manoPrezzo(can[p.id]));
+    const aggiorna = agg.length ? `<div class="gsc-avv warn" data-gsc="prezzo">Prezzo cambiato.${daSolo.length ? ` Si aggiorna da solo su ${daSolo.map(p => esc(p.nome)).join(", ")}.` : ""}
+        ${aMano.length ? ` Da fare a mano: ${aMano.map(p => `<a href="${esc(can[p.id].url || "#")}" target="_blank" rel="noopener" title="${esc(((can[p.id] || {}).prezzo || {}).testo || "")}">${esc(p.nome)}</a>`).join(" · ")}
+        ${extPrezzi() ? `<button class="gs-btn small" data-act="gsc-riprova" data-id="${a.id}">Riprova</button>` : ""}` : ""}</div>` : "";
     const pubblicati = PORTALI.some(p => ["pubblicato", "da_aggiornare"].includes((can[p.id] || {}).stato));
     const bottoni = a.stato === "in_vendita"
       ? `<button class="gs-btn small main" data-act="gsc-pubblica" data-id="${a.id}">Pubblica</button>${pubblicati ? `<button class="gs-btn small" data-act="gsc-togli" data-id="${a.id}">Venduta / Togli ovunque</button>` : ""}` : "";
@@ -110,6 +135,8 @@ const GSC = (() => {
       const azioni = [];
       if (st.url) azioni.push(`<a class="gs-btn small" href="${esc(st.url)}" target="_blank" rel="noopener">Apri annuncio</a>`);
       if (st.stato === "da_aggiornare") azioni.push(`<button type="button" class="gs-btn small" data-act="gsc-stato" data-id="${a.id}" data-p="${c.id}" data-v="aggiornato">Fatto: aggiornato</button>`);
+      if (st.stato === "da_aggiornare" && (st.prezzo || {}).stato === "a_mano" && extPrezzi()) azioni.push(`<button type="button" class="gs-btn small" data-act="gsc-riprova" data-id="${a.id}" data-p="${c.id}">Riprova da solo</button>`);
+      const prezzo = testoPrezzo(st);
       if (st.stato === "da_togliere") azioni.push(`<button type="button" class="gs-btn small" data-act="gsc-stato" data-id="${a.id}" data-p="${c.id}" data-v="tolto">Fatto: tolto</button>`);
       if (st.stato === "compilato") azioni.push(`<button type="button" class="gs-btn small" data-act="gsc-link" data-id="${a.id}" data-p="${c.id}">Pubblicato? Incolla il link</button>`);
       const manca = c.automatico ? (a.google_manca || []).filter(x => !x.startsWith("codice negozio")) : (a.mancanti_canali || {})[c.id] || [];
@@ -118,7 +145,7 @@ const GSC = (() => {
       return `<li class="gsc-c" data-canale="${c.id}"><label>${casella}<span><b>${esc(c.nome)}</b>${c.nota ? `<small>${esc(c.nota)}</small>` : ""}
           ${manca.length && !c.automatico ? `<small class="gsc-manca">manca: ${esc(manca.join(", "))}</small>` : ""}
           ${c.automatico && st.stato !== "automatico" && manca.length ? `<small class="gsc-manca">per il feed manca: ${esc(manca.join(", "))}</small>` : ""}</span></label>
-        <span class="gs-tag ${cls}">${esc(t)}</span><span class="gsc-az">${azioni.join("")}</span></li>`;
+        <span class="gs-tag ${cls}">${esc(t)}</span>${prezzo ? `<small class="gsc-prezzo ${manoPrezzo(st) ? "bad" : ""}" data-gsc="prezzo-${c.id}">${esc(prezzo)}</small>` : ""}<span class="gsc-az">${azioni.join("")}</span></li>`;
     }).join("");
     $dlg.innerHTML = `<form id="gsc-f" data-id="${a.id}">
       <header><h2 id="gs-dlg-t">Pubblica: ${esc(a.titolo)}</h2><button type="button" class="gs-x" data-act="chiudi" aria-label="Chiudi">✕</button></header>
@@ -260,6 +287,15 @@ const GSC = (() => {
       try {
         const r = await api(`/api/gestionale/auto/${el.dataset.id}/canali`, {method: "POST", body: {portale: el.dataset.p, stato: el.dataset.v}});
         const a = auto(el.dataset.id); a.canali = r.canali; apriPubblica(a, selezionati()); carica(true);
+      } catch (e) { toast(e.message); }
+    },
+    async "gsc-riprova"(el) {
+      try {
+        const r = await api(`/api/gestionale/auto/${el.dataset.id}/prezzo_riprova`, {method: "POST", body: el.dataset.p ? {portale: el.dataset.p} : {}});
+        const a = auto(el.dataset.id); a.canali = r.canali;
+        toast("Va bene: l'estensione ci riprova al prossimo giro (dalle 8 alle 22)");
+        if ($dlg.open) apriPubblica(a, selezionati());
+        carica(true);
       } catch (e) { toast(e.message); }
     },
     async "gsc-link"(el) {
