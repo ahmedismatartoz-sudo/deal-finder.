@@ -530,3 +530,20 @@ div.pg-form-box{background:var(--warn-soft);border-radius:12px;padding:10px;marg
 .stp-sotto{color:var(--muted);margin-top:0}
 .stp-auto .t{min-width:0}
 /* fine comodo-portali */
+/* comodo-vendi-commercianti: scheda "Commercianti" (studio_b2b.js) */
+.b2b-email{border:1px solid var(--line);border-radius:12px;padding:12px 14px;background:var(--fill);margin:6px 0 12px}
+.b2b-ogg{font-weight:700;margin-bottom:8px}
+.b2b-testo{white-space:pre-wrap;line-height:1.45;overflow-wrap:anywhere}
+.b2b-piede{color:var(--muted);font-size:13px;margin-top:10px}
+.b2b-foto{display:flex;gap:6px;overflow-x:auto;margin-bottom:8px}
+.b2b-foto img{height:84px;border-radius:8px;flex:none}
+.b2b-su{color:var(--good)}
+.b2b-giu{color:var(--bad)}
+.b2b-tolto{opacity:.5}
+.b2b-tolto .t b{text-decoration:line-through}
+.b2b-dest .t{min-width:0}
+.b2b-dest .n{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.b2b-risp{padding:8px 0;border-top:1px solid var(--line)}
+.b2b-risp:first-of-type{border-top:0}
+.b2b-conti{display:block;color:var(--muted)}
+/* fine comodo-vendi-commercianti */

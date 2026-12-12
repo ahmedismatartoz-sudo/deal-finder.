@@ -1302,6 +1302,13 @@ def briefing(conn, did: int) -> dict:
     fe = r["auto_ferme_oltre_60"]
     if fe:
         frasi.append(f"Hai {_n(fe, 'auto ferma', 'auto ferme')} da più di due mesi: ti propongo un prezzo nuovo?")
+    try:                                   # 12/12 modulo b2b: l'auto più ferma proposta ai commercianti in zona
+        from . import studio_b2b as B2B
+        fb = B2B.frase_buongiorno(conn, did)
+        if fb:
+            frasi.append(fb)
+    except Exception:
+        conn.rollback()
     affari = [x for x in r["avvisi"] if x["tipo"] in ("affare_de", "affare_it")]
     if affari:
         frasi.append(f"Ho trovato {_n(len(affari), 'auto interessante', 'auto interessanti')}: "

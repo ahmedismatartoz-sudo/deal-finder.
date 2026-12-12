@@ -24,7 +24,7 @@ import logging
 
 log = logging.getLogger("studio")
 
-MODULI: list[str] = ["prezzi", "posta", "notifiche", "crm", "video", "officina", "passaggi", "auto", "portali", "browser"]  # dealfinder/web/studio_<nome>.py
+MODULI: list[str] = ["prezzi", "posta", "notifiche", "crm", "video", "officina", "passaggi", "auto", "portali", "browser", "b2b"]  # dealfinder/web/studio_<nome>.py
 
 _cache: list | None = None
 

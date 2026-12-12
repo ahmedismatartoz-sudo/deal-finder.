@@ -124,6 +124,8 @@ PUBBLICHE = {
     "/studio-sw.js": "service worker delle notifiche (file statico)",
     "/studio.webmanifest": "manifest per installare Studio sul telefono (file statico)",
     "/studio/preventivo/{token}": "il cliente approva il preventivo: vale il link firmato",
+    "/studio/b2b/{token}": "scheda riservata ai commercianti (Mi interessa / offerta): vale il link firmato",
+    "/studio/b2b/{token}/stop": "disiscrizione del commerciante (anche one-click dal programma di posta): link firmato",
     "/api/studio/notifiche/rinnova": "il service worker rinnova l'iscrizione: vale quella vecchia",
     "/api/studio/posta/bird": "webhook di Bird firmato con BIRD_WEBHOOK_SECRET",
     "/api/studio/posta/in/{chiave}": "inoltro della posta: vale la chiave segreta del salone",
