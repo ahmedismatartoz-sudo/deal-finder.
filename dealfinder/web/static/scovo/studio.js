@@ -118,7 +118,8 @@ function mostraRisposta(out) {
   L(out.azioni_chiuse).forEach(id => { document.querySelectorAll(`[data-azione="${id}"]`).forEach(x => x.remove()); if (S.azione && S.azione.id === id) S.azione = null; });
   if (out.azione) { document.querySelectorAll(".st-azione").forEach(x => x.remove()); mostraAzione(out.azione); }
   if (L(out.germania).length) { S.dati.germania = {auto: out.germania}; if (S.tab === "germania") rendiTab(); else toast("Auto tedesche nella sezione Germania"); }
-  if (L(out.auto).length) mostraAutoItalia(out.auto);
+  if (out.schermo && window.StudioAuto) window.StudioAuto.schermo(out.schermo);       /* auto del deal finder: nel pannello */
+  if (L(out.auto).length && !(window.StudioAuto && window.StudioAuto.mostra(out))) mostraAutoItalia(out.auto);
   L(out.aggiorna).forEach(s => { delete S.dati[s]; });
   if (L(out.aggiorna).includes(S.tab) || S.tab === "oggi") rendiTab();
 }

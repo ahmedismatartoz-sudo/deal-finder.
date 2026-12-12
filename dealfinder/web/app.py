@@ -2927,14 +2927,21 @@ async def appuntamento(request: Request):
     user = richiede(request, "auto")
     lid = int(request.path_params["id"])
     data = await body(request)
+    out, stato = richiedi_appuntamento(user, lid, data)
+    return jsonify(out, stato)
+
+
+def richiedi_appuntamento(user: dict, lid: int, data: dict) -> tuple[dict, int]:
+    """La richiesta di appuntamento col privato (stesse regole per il sito e per Skovo Studio, a voce dopo il sì).
+    Ritorna (risposta, codice HTTP); gli errori di accesso o disponibilità alzano HTTPError come prima."""
     grezze = data.get("proposte")
     if not isinstance(grezze, list):          # versione di prima: un giorno e una fascia
         grezze = [{"giorno": data.get("giorno"), "ora": data.get("ora") or {"mattina": "10:00", "pranzo": "12:30",
                    "pomeriggio": "15:00", "sera": "18:30"}.get(str(data.get("fascia") or ""), "")}]
     proposte, scartate = _proposte_valide(grezze, _ora_roma())
     if not proposte:
-        return jsonify({"errore": "Scegli almeno un giorno e un orario ancora libero (da adesso alle prossime "
-                                  "2 settimane)", "scartate": scartate}, 400)
+        return {"errore": "Scegli almeno un giorno e un orario ancora libero (da adesso alle prossime "
+                          "2 settimane)", "scartate": scartate}, 400
     giorno, ora = proposte[0]
     fascia = _fascia_di(ora)
     nota = str(data.get("nota") or "").strip()[:500] or None
@@ -2943,7 +2950,7 @@ async def appuntamento(request: Request):
         # 11/11 (cliente): "Fissa l'appuntamento" aperto a tutti gli account, non solo al Max
         az = _azienda_norm((conn.execute("SELECT dati FROM aziende_abbonati WHERE dealer_id=%s", (user["id"],)).fetchone() or {}).get("dati"))
         if not _azienda_ok(az):
-            return jsonify({"serve_azienda": True, "errore": "Prima inserisci i dati della tua azienda"}, 409)
+            return {"serve_azienda": True, "errore": "Prima inserisci i dati della tua azienda"}, 409
         car = conn.execute("SELECT id, url, title, make, model, year, mileage_km, price_eur, city, province, description, "
                            "(SELECT count(*) FROM listing_opens o WHERE o.listing_id=listings.id) AS opens, "
                            "EXISTS (SELECT 1 FROM listing_opens o WHERE o.listing_id=listings.id AND o.dealer_id=%s) AS mine "
@@ -2968,7 +2975,7 @@ async def appuntamento(request: Request):
                            (user["id"], lid, impronta, APP_DOPPIA_ORE)).fetchone()
         if gia:
             conn.commit()
-            return jsonify({"ok": True, "id": gia["id"], "gia_inviata": True, "scartate": scartate})
+            return {"ok": True, "id": gia["id"], "gia_inviata": True, "scartate": scartate}, 200
         if user.get("role") != "admin":
             n = conn.execute("SELECT count(*) AS n FROM appuntamenti WHERE dealer_id=%s "
                              "AND created_at > now() - interval '24 hours'", (user["id"],)).fetchone()["n"]
@@ -2997,7 +3004,7 @@ async def appuntamento(request: Request):
     threading.Thread(target=_avvisa_appuntamento, args=(testo, f"Appuntamento ({len(proposte)} date) - {az.get('nome_azienda')} - {car.get('title') or ''}"[:150], aid),
                      daemon=True).start()
     logging.getLogger("scovo").warning("APPUNTAMENTO %s richiesto: commerciante %s, auto %s, %s %s", aid, user["id"], lid, giorno, fascia)
-    return jsonify({"ok": True, "id": aid, "scartate": scartate})
+    return {"ok": True, "id": aid, "scartate": scartate}, 200
 
 
 async def admin_appuntamento_stato(request: Request):
