@@ -1,0 +1,933 @@
+"""Skovo Studio, modulo "portali" (12/12, WRC Auto): "metti la Golf su AutoScout e Subito", "togli la Panda dai portali",
+"dove è pubblicata la 500?", "i portali sono collegati?". Sezione "Portali" di Studio: per ogni portale collegato o no,
+COME (automatico, feed, estensione Chrome, chiave ufficiale), stato dell'estensione (ultimo contatto), cosa è pubblicato
+dove, errori, e i tasti "Collega" con 2-3 passi semplici.
+
+REGOLE FERME (cliente, 12/12): nessuna password dei portali, nessun account creato, nessun accesso al posto del salone.
+Si collega solo con
+  (a) chiavi ufficiali che il salone chiede lui al portale (mobile.de Seller-API: utente e password SOLO per l'API,
+      rilasciati da mobile.de), salvate cifrate come la posta (studio_posta.Cifra, POSTA_CHIAVE);
+  (b) l'estensione Chrome (estensione_chrome/) che lavora nella sessione già aperta dal salone nel SUO Chrome: compila
+      il modulo, il clic su "Pubblica" resta del commerciante (gestionale_canali); per togliere usa la coda "togli";
+  (c) i feed: mini-sito e Google/Meta (gestionale_annunci) e il "feed dello stock" privato (link con token) da dare a
+      chi importa lo stock (fornitori dati di AutoScout24, multipubblicatori), fatto con gestionale_uscite.esporta_*.
+
+Ricerca del 12/12/2026 (vedi il rapporto del commit): AutoScout24 dà l'API di inserimento SOLO ai fornitori dati
+("Datendienstleister", gratuita per loro: autoscout24.de/haendlerportal/api); Subito, Automobile.it e Autosupermarket
+non hanno un'API pubblica per i saloni (importano da gestionali partner); mobile.de ha la Seller-API per i "self
+uploading dealers" (services.mobile.de/docs/seller-api.html, Basic auth, attivata dal servizio clienti); Facebook
+Marketplace per le auto dei saloni non si apre ai saloni in Italia (catalogo Veicoli = feed Meta); Google vehicle ads
+= feed Merchant Center (già nel gestionale).
+
+Pubblicare e togliere NON rifanno la logica dei canali: righe di gestionale_canali come il gestionale. Due stati in
+più (nessuna migrazione: la colonna stato è testo):
+  richiesto  "metti su Subito" detto a Jarvis: l'estensione lo prende dalla coda (/api/studio/portali/coda) appena il
+             Chrome del salone è acceso, compila il modulo con gestionale_canali.scheda_firmata e lo segna lei
+             compilato / pubblicato con la ricevuta firmata (canali_salva). Nel gestionale si vede "da pubblicare".
+  togliere   "togli da AutoScout" (NON venduta: per la vendita c'è vendi_auto): la coda "togli" dell'estensione preme
+             Elimina e segna "tolto" con la ricevuta (canali_salva); nel gestionale si vede "da togliere".
+Una riga data all'estensione non si ridà prima di RIPROVA_MIN minuti (controllato_il, come il giro del server).
+Con la chiave mobile.de collegata si pubblica e si toglie subito con l'API (adattatore MobileDe, HTTP sostituibile
+nei test).
+
+Collegamenti: righe di studio_posta_collegamenti con tipo "portale:<id>" (chiave = token del feed per "portale:feed";
+segreto = chiave API cifrata; ultimo_giro = ultima volta che l'estensione ha detto "sei entrato"; errore).
+
+Strumenti di Jarvis (i "proprietari" della pubblicazione sui portali: altri moduli chiamano pubblica() e togli()):
+pubblica_auto e togli_auto (azioni importanti: un sì per frase), stato_portali, dove_e_pubblicata.
+"""
+from __future__ import annotations
+
+import base64
+import json
+import logging
+import re
+import secrets
+import urllib.parse
+
+from starlette.requests import Request
+from starlette.responses import Response
+from starlette.routing import Route
+
+from . import studio_dati as D
+
+log = logging.getLogger("studio")
+
+PREFISSO = "portale:"
+ACCESA_MIN = 12                     # l'estensione legge le code ogni 5 minuti: oltre i 12 è "spenta"
+RIPROVA_MIN = 30                    # una richiesta già data all'estensione si ridà dopo mezz'ora (se non è andata)
+VECCHIA_ORE = 72                    # richiesta di pubblicazione ferma da 3 giorni: lo si dice
+TOGLI_A_MANO_ORE = 24               # annuncio da togliere ancora lì dopo un giorno: link per farlo a mano
+ACCESSO_VALIDO_ORE = 72             # "sei entrato in Subito" visto dall'estensione vale 3 giorni
+PER_GIRO = 3                        # auto per lettura della coda (l'estensione le apre una dopo l'altra)
+AUTOMATICI = ("sito", "google", "meta")
+CON_ESTENSIONE = ("subito", "autoscout24", "facebook", "automobile", "autosupermarket", "mobilede")
+ORDINE = AUTOMATICI + CON_ESTENSIONE
+NOMI = {"sito": "mini-sito", "google": "Google", "meta": "Facebook e Instagram (pubblicità)", "subito": "Subito",
+        "autoscout24": "AutoScout24", "facebook": "Facebook Marketplace", "automobile": "Automobile.it",
+        "autosupermarket": "Autosupermarket", "mobilede": "mobile.de"}
+# parole dette a voce -> portale
+SINONIMI = {"sito": "sito", "minisito": "sito", "mini-sito": "sito", "vetrina": "sito", "google": "google",
+            "meta": "meta", "instagram": "meta", "catalogo": "meta", "subito": "subito", "subito.it": "subito",
+            "autoscout": "autoscout24", "autoscout24": "autoscout24", "scout": "autoscout24", "facebook": "facebook",
+            "marketplace": "facebook", "fb": "facebook", "automobile": "automobile", "automobile.it": "automobile",
+            "autosupermarket": "autosupermarket", "supermarket": "autosupermarket", "mobile": "mobilede",
+            "mobile.de": "mobilede", "mobilede": "mobilede"}
+STATI_TESTO = {"pubblicato": "pubblicata", "da_aggiornare": "pubblicata (prezzo da aggiornare)", "compilato":
+               "modulo compilato, manca il tuo Pubblica", "richiesto": "in coda per l'estensione",
+               "da_togliere": "in uscita", "tolto": "tolta", "da_pubblicare": "non pubblicata"}
+
+
+def _G():
+    from . import gestionale as G
+    return G
+
+
+def _GC():
+    from . import gestionale_canali as GC
+    return GC
+
+
+def _EP():
+    from . import estensione_prezzi as EP
+    return EP
+
+
+def _GA():
+    from . import gestionale_annunci as GA
+    return GA
+
+
+def _U():
+    from . import gestionale_uscite as U
+    return U
+
+
+def _cifra():
+    from .studio_posta import Cifra
+    return Cifra
+
+
+def _annulla(conn):
+    try:
+        conn.rollback()
+    except Exception:
+        pass
+
+
+def _http(metodo: str, url: str, headers: dict | None = None, dati: bytes | None = None, timeout: int = 25):
+    from .studio_posta import _http as h
+    return h(metodo, url, headers, dati, timeout)
+
+
+HTTP = _http                         # i test mettono qui un'API finta
+
+
+# ------------------------------------------------------------------ parole e tempi
+def durata(minuti) -> str:
+    """12 -> '12 minuti', 130 -> '2 ore', 3000 -> '2 giorni'."""
+    m = int(minuti or 0)
+    if m < 2:
+        return "un minuto"
+    if m < 60:
+        return f"{m} minuti"
+    if m < 120:
+        return "un'ora"
+    if m < 48 * 60:
+        return f"{m // 60} ore"
+    return f"{m // 1440} giorni"
+
+
+def elenco(nomi: list) -> str:
+    nomi = [n for n in nomi if n]
+    return nomi[0] if len(nomi) == 1 else ", ".join(nomi[:-1]) + " e " + nomi[-1] if nomi else ""
+
+
+def portali_detti(v) -> list[str]:
+    """["AutoScout", "subito"] o "autoscout e subito" -> ["autoscout24", "subito"]. Parola sconosciuta = errore."""
+    if v in (None, "", []):
+        return []
+    parole = v if isinstance(v, list) else re.split(r"[,;/]|\s+e\s+", str(v))
+    out = []
+    for p in parole:
+        k = re.sub(r"\s+", "", str(p or "").strip().lower())
+        if not k or k in ("tutti", "tutto", "ovunque"):
+            continue
+        k = SINONIMI.get(k) or SINONIMI.get(k.replace(".it", "")) or (k if k in NOMI else None)
+        if not k:
+            raise D.Errore(f"non conosco il portale \"{str(p).strip()[:30]}\": posso usare " + elenco(list(NOMI.values())))
+        if k not in out:
+            out.append(k)
+    return out
+
+
+# ------------------------------------------------------------------ collegamenti (studio_posta_collegamenti)
+def collegamenti(conn, did: int) -> dict:
+    """{portale: riga} dei portali collegati (più "feed" ed "estensione")."""
+    try:
+        righe = conn.execute(
+            "SELECT tipo, chiave, indirizzo, segreto, stato, errore, ultimo_giro, aggiornato, "
+            "(EXTRACT(EPOCH FROM now() - ultimo_giro) / 60)::int AS giro_min "
+            "FROM studio_posta_collegamenti WHERE dealer_id=%s AND tipo LIKE %s", (did, PREFISSO + "%")).fetchall()
+    except Exception:
+        _annulla(conn)
+        return {}
+    return {r["tipo"][len(PREFISSO):]: dict(r) for r in righe}
+
+
+def _metti(conn, did: int, portale: str, **campi) -> None:
+    col = ["dealer_id", "tipo"] + list(campi)
+    val = [did, PREFISSO + portale] + list(campi.values())
+    agg = ", ".join(f"{k}=EXCLUDED.{k}" for k in campi) or "stato=studio_posta_collegamenti.stato"
+    conn.execute(f"INSERT INTO studio_posta_collegamenti ({', '.join(col)}) VALUES ({', '.join(['%s'] * len(col))}) "
+                 f"ON CONFLICT (dealer_id, tipo) DO UPDATE SET {agg}, aggiornato=now()", val)
+
+
+def estensione(conn, did: int, coll: dict | None = None) -> dict:
+    """Stato dell'estensione: accesa (ha letto le code da poco), spenta da quanto, mai vista; versione."""
+    try:
+        r = conn.execute("SELECT versione, (EXTRACT(EPOCH FROM now() - prezzi_visto_il) / 60)::int AS min "
+                         "FROM gestionale_estensione WHERE dealer_id=%s", (did,)).fetchone()
+    except Exception:
+        _annulla(conn)
+        r = None
+    coll = coll if coll is not None else collegamenti(conn, did)
+    m = r["min"] if r and r.get("min") is not None else None
+    portali_min = (coll.get("estensione") or {}).get("giro_min")
+    if m is None:
+        stato, testo = "mai", "Non l'ho mai vista: installala sul computer del salone"
+    elif m <= ACCESA_MIN:
+        stato, testo = "accesa", "Accesa" + (f" (sentita {durata(m)} fa)" if m >= 2 else " adesso")
+    else:
+        stato, testo = "spenta", f"Spenta da {durata(m)}: accendi il computer con Chrome"
+    vecchia = stato == "accesa" and (portali_min is None or portali_min > ACCESA_MIN)
+    if vecchia:
+        testo += " · è una versione vecchia: aggiornala per pubblicare a voce"
+    notte = not _EP().ora_ammessa()
+    if notte and stato == "accesa":
+        testo += " · di notte (22-8) non tocca i portali"
+    return {"stato": stato, "accesa": stato == "accesa", "min": m, "versione": (r or {}).get("versione"), "testo": testo,
+            "vecchia": vecchia, "notte": notte, "scarica": "/gestionale/estensione.zip"}
+
+
+def _frase_spenta(est: dict) -> str:
+    if est["stato"] == "accesa":
+        return ""
+    if est["stato"] == "mai":
+        return "non ho ancora visto l'estensione sul tuo Chrome"
+    return f"ora è spento da {durata(est['min'])}"
+
+
+# ------------------------------------------------------------------ passi "Collega" (2-3 passi, parole semplici)
+def passi(portale: str, sal: dict | None = None) -> dict:
+    n = NOMI[portale]
+    est = [f"Sul computer apri Chrome con l'estensione Skovo (non ce l'hai? tocca «Scarica l'estensione»).",
+           f"Apri {n} ed entra nel tuo account come fai sempre: la password la metti solo tu, sul sito di {n}.",
+           f"Fatto: me ne accorgo da solo. Quando mi dici «metti la Golf su {n}» preparo l'annuncio e tu premi Pubblica."]
+    if portale == "sito":
+        acceso = bool((sal or {}).get("sito_attivo"))
+        return {"modo": "automatico", "passi": ["È già acceso: ogni auto in vendita ci va da sola."] if acceso else
+                ["Apri il gestionale, scheda Salone.", "Accendi «Mini-sito»: le auto in vendita ci vanno da sole."]}
+    if portale == "google":
+        return {"modo": "feed", "passi": ["Apri Google Merchant Center e scegli «Annunci di veicoli».",
+                                          "Aggiungi un feed «da link» e incolla il link «Google» qui sotto.",
+                                          "Nella scheda Salone metti il codice negozio del tuo Profilo Google."]}
+    if portale == "meta":
+        return {"modo": "feed", "passi": ["Apri Meta Commerce Manager e crea un catalogo «Veicoli».",
+                                          "Aggiungi un feed programmato (ogni giorno) con il link «Facebook e Instagram» qui sotto.",
+                                          "Fatto: le pubblicità usano sempre lo stock aggiornato."]}
+    out = {"modo": "estensione", "passi": est}
+    if portale == "mobilede":
+        out["ufficiale"] = ["Scrivi a mobile.de (service@team.mobile.de) con il tuo numero cliente e chiedi di attivare la «Seller-API».",
+                            "Ti mandano un utente e una password SOLO per l'API (non quelli con cui entri nel sito).",
+                            "Incollali qui: li tengo cifrati e da lì pubblico e tolgo da solo, anche col computer spento."]
+    if portale == "autoscout24":
+        out["ufficiale"] = ["AutoScout24 apre l'inserimento automatico solo ai suoi fornitori dati: chiedi al tuo commerciale "
+                            "AutoScout24 (o a daten@autoscout24.com) se importa il tuo stock da un link.",
+                            "Se dice sì, dagli il link «Feed dello stock» qui sotto.",
+                            "Intanto pubblichiamo con l'estensione: funziona già."]
+    return out
+
+
+# ------------------------------------------------------------------ mobile.de Seller-API (chiave ufficiale)
+class MobileDe:
+    """Seller-API di mobile.de (services.mobile.de/docs/seller-api.html): Basic auth con utente e password dell'API
+    (rilasciati da mobile.de al salone), JSON vnd.de.mobile.api+json. Inserisce l'annuncio, carica le foto, lo toglie."""
+    BASE = "https://services.mobile.de"
+    TIPO = "application/vnd.de.mobile.api+json"
+    CARBURANTE = {"benzina": "PETROL", "diesel": "DIESEL", "gpl": "LPG", "metano": "CNG", "ibrida": "HYBRID",
+                  "elettrica": "ELECTRICITY"}
+    CAMBIO = {"manuale": "MANUAL_GEAR", "automatico": "AUTOMATIC_GEAR"}
+    CATEGORIA = {"citycar": "SmallCar", "berlina": "Limousine", "station wagon": "EstateCar", "suv": "OffRoad",
+                 "monovolume": "Van", "coupe": "SportsCar", "cabrio": "Cabrio", "pick-up": "OffRoad", "furgone": "Van"}
+
+    def __init__(self, utente: str, password: str, venditore: str, http=None):
+        self.venditore = re.sub(r"\D", "", str(venditore or ""))
+        tok = base64.b64encode(f"{utente}:{password}".encode()).decode()
+        self.h = {"Authorization": "Basic " + tok, "Accept": self.TIPO}
+        self.http = http or HTTP
+
+    def _url(self, percorso: str) -> str:
+        return f"{self.BASE}/seller-api/sellers/{self.venditore}{percorso}"
+
+    @staticmethod
+    def _errore(st: int, corpo: bytes) -> str:
+        if st == 0:
+            return "mobile.de non risponde"
+        if st in (401, 403):
+            return "mobile.de non accetta la chiave: controlla utente e password dell'API"
+        try:
+            e = json.loads(corpo or b"{}").get("errors") or []
+            if e:
+                return "mobile.de: " + str(e[0].get("message") or e[0].get("key") or "")[:160]
+        except (ValueError, AttributeError):
+            pass
+        return f"mobile.de ha risposto {st}"
+
+    def prova(self) -> str | None:
+        """None = la chiave funziona; altrimenti il motivo."""
+        if not self.venditore:
+            return "manca il numero cliente mobile.de"
+        st, b, _h = self.http("GET", self._url("/ads?limit=1"), self.h)
+        return None if 200 <= st < 300 else self._errore(st, b)
+
+    def annuncio(self, s: dict) -> dict:
+        lingue = s.get("lingue") or {}
+        testo = (lingue.get("de") or {}).get("descrizione") or s.get("descrizione") or ""
+        ad = {"vehicleClass": "Car", "category": self.CATEGORIA.get(str(s.get("carrozzeria") or ""), "Limousine"),
+              "make": str(s.get("marca") or "").upper(), "model": str(s.get("modello") or ""),
+              "modelDescription": " ".join(x for x in (s.get("modello"), s.get("versione")) if x)[:48],
+              "condition": "USED", "mileage": int(s.get("km") or 0),
+              "price": {"consumerPriceGross": str(int(s.get("prezzo") or 0)), "type": "FIXED", "currency": "EUR"},
+              "description": testo[:5000]}
+        if s.get("anno"):
+            ad["firstRegistration"] = f"{int(s['anno']):04d}{int(s.get('mese') or 1):02d}"
+        if s.get("potenza_kw"):
+            ad["power"] = int(s["potenza_kw"])
+        if self.CARBURANTE.get(str(s.get("carburante") or "")):
+            ad["fuel"] = self.CARBURANTE[str(s["carburante"])]
+        if self.CAMBIO.get(str(s.get("cambio") or "")):
+            ad["gearbox"] = self.CAMBIO[str(s["cambio"])]
+        return ad
+
+    def pubblica(self, scheda: dict, foto: list[bytes]) -> tuple[str, str]:
+        """-> (id dell'annuncio, link pubblico). D.Errore se non va."""
+        st, b, h = self.http("POST", self._url("/ads"), {**self.h, "Content-Type": self.TIPO},
+                             json.dumps(self.annuncio(scheda)).encode())
+        if not 200 <= st < 300:
+            raise D.Errore(self._errore(st, b))
+        loc = {k.lower(): v for k, v in (h or {}).items()}.get("location") or ""
+        m = re.search(r"/ads/(\d+)", loc) or re.search(r'"mobileAdId"\s*:\s*"?(\d+)', (b or b"").decode("utf-8", "replace"))
+        if not m:
+            raise D.Errore("mobile.de non ha dato il numero dell'annuncio")
+        ad = m.group(1)
+        for f in foto[:15]:
+            self.http("POST", self._url(f"/ads/{ad}/images"), {**self.h, "Content-Type": "image/jpeg"}, f)
+        return ad, f"https://suchen.mobile.de/fahrzeuge/details.html?id={ad}"
+
+    def togli(self, ad: str) -> None:
+        st, b, _h = self.http("DELETE", self._url(f"/ads/{re.sub(r'[^0-9]', '', str(ad))}"), self.h)
+        if not (200 <= st < 300 or st == 404):            # 404: già tolto
+            raise D.Errore(self._errore(st, b))
+
+
+def _api(coll: dict, portale: str):
+    """Adattatore dell'API ufficiale se la chiave c'è (oggi solo mobile.de), altrimenti None."""
+    r = coll.get(portale)
+    if portale != "mobilede" or not r or not r.get("segreto"):
+        return None
+    k = _cifra().togli(r["segreto"]) or {}
+    if not k.get("utente") or not k.get("password"):
+        return None
+    return MobileDe(k["utente"], k["password"], r.get("indirizzo") or "")
+
+
+def modo(coll: dict, portale: str) -> str:
+    if portale == "sito":
+        return "automatico"
+    if portale in ("google", "meta"):
+        return "feed"
+    r = coll.get(portale) or {}
+    return "api" if r.get("segreto") else "estensione"
+
+
+# ------------------------------------------------------------------ auto e canali
+def _auto(conn, did: int, a: dict, anche_vendute: bool = False) -> dict:
+    g = D._auto_salone(conn, did, a)
+    G = _G()
+    r = conn.execute(f"SELECT {G.COLONNE} FROM gestionale_auto WHERE id=%s AND dealer_id=%s", (G.PREZZO_ORE, g["id"], did)).fetchone()
+    if not r:
+        raise D.Errore("auto non trovata nel tuo stock")
+    r = dict(r)
+    if r["stato"] == "venduta" and not anche_vendute:
+        raise D.Errore(f"la {r['marca']} {r['modello']} è venduta: se non lo è, rimettila in vendita dal gestionale")
+    return r
+
+
+def _titolo(r: dict) -> str:
+    return " ".join(str(x) for x in (r.get("marca"), r.get("modello"), r.get("anno")) if x)
+
+
+def _righe_canali(conn, did: int, aid: int) -> dict:
+    return {c["portale"]: dict(c) for c in conn.execute(
+        "SELECT *, (EXTRACT(EPOCH FROM now() - aggiornato_il) / 3600)::int AS ore FROM gestionale_canali "
+        "WHERE dealer_id=%s AND auto_id=%s", (did, aid)).fetchall()}
+
+
+def _automatici(conn, did: int, r: dict, foto: list, sal: dict | None) -> dict:
+    """{sito|google|meta: (dentro, motivo)} per un'auto: mini-sito e feed la prendono da soli se è in vendita."""
+    G, GA = _G(), _GA()
+    pub = G._piatta(G._pubblica(r), foto)
+    in_vendita = r.get("stato") == "in_vendita"
+    sito = bool((sal or {}).get("sito_attivo"))
+    mg = GA.motivi_google(pub) + GA.problemi_salone_google(sal)
+    mm = GA.motivi_meta(pub) + GA.problemi_salone_meta(sal)
+    return {"sito": (in_vendita and sito, None if sito else "mini-sito spento"),
+            "google": (in_vendita and not mg, ", ".join(mg[:3]) or None),
+            "meta": (in_vendita and not mm, ", ".join(mm[:3]) or None)}
+
+
+def dove_auto(conn, did: int, r: dict, coll: dict | None = None, pre: dict | None = None) -> list[dict]:
+    """Per ogni canale: stato in parole, link dell'annuncio, come (automatico/feed/estensione/api).
+    pre = dati già letti per tutto lo stock (foto, salone, canali) quando si fa l'elenco intero."""
+    G, GC = _G(), _GC()
+    coll = coll if coll is not None else collegamenti(conn, did)
+    if pre is not None:
+        foto, sal, righe = pre["foto"].get(r["id"], []), pre["salone"], pre["canali"].get(r["id"], {})
+    else:
+        foto = G._foto_di(conn, did, r["id"]).get(r["id"], [])
+        sal = G._salone(conn, did)
+        righe = _righe_canali(conn, did, r["id"])
+    st = GC.stato_canali(r, righe, False)
+    out = []
+    for p, (dentro, perche) in _automatici(conn, did, r, foto, sal).items():
+        out.append({"portale": p, "nome": NOMI[p], "come": modo(coll, p), "stato": "pubblicato" if dentro else "fuori",
+                    "testo": "pubblicata (da sola)" if dentro else ("non è in vendita" if r.get("stato") != "in_vendita"
+                                                                      else "fuori: manca " + (perche or "qualcosa"))})
+    for p in CON_ESTENSIONE:
+        c = righe.get(p)
+        s = "richiesto" if c and c["stato"] == "richiesto" else st[p]["stato"]
+        if s == "da_pubblicare" and not c:
+            continue
+        v = {"portale": p, "nome": NOMI[p], "come": modo(coll, p), "stato": s, "testo": STATI_TESTO.get(s, s)}
+        if st[p].get("url"):
+            v["url"] = st[p]["url"]
+        if s == "da_togliere" and c and (c.get("ore") or 0) >= TOGLI_A_MANO_ORE and v.get("url"):
+            v["testo"] = "ancora lì: toglila a mano"
+            v["apri"] = v["url"]
+        out.append(v)
+    return out
+
+
+# ------------------------------------------------------------------ azioni: pubblica e togli (i "proprietari")
+def _scegli(coll: dict, a: dict, per_togliere: bool = False) -> tuple[list, bool]:
+    """Portali detti, oppure "tutti": i canali automatici + quelli collegati. -> (portali, tutti)."""
+    detti = portali_detti(a.get("portali") if a.get("portali") not in (None, "") else a.get("portale"))
+    if detti and not a.get("tutti"):
+        return detti, False
+    collegati = [p for p in CON_ESTENSIONE if p in coll]
+    return (list(AUTOMATICI) if not per_togliere else []) + collegati, True
+
+
+def _foto_bytes(conn, did: int, aid: int) -> list[bytes]:
+    G = _G()
+    out = []
+    for f in G._foto_di(conn, did, aid).get(aid, [])[:15]:
+        riga = conn.execute(G._FOTO_SQL + "WHERE f.id=%s", (G.FOTO_RIPROVA_ORE, f["id"])).fetchone()
+        c = G._contenuto_foto(conn, riga) if riga else None
+        if c:
+            out.append(c)
+    return out
+
+
+def prepara_pubblica(conn, did: int, a: dict) -> tuple[dict, str]:
+    coll = collegamenti(conn, did)
+    r = _auto(conn, did, a)
+    portali, tutti = _scegli(coll, a)
+    nomi = elenco([NOMI[p] for p in portali])
+    t = f"Metto la {_titolo(r)} su {nomi}"
+    if r["stato"] == "bozza":
+        t += " (adesso è in bozza: la metto in vendita)"
+    return {"id": r["id"], "portali": portali, "tutti": tutti}, t + "?"
+
+
+def pubblica(conn, did: int, a: dict) -> dict:
+    """Pubblica un'auto: mini-sito e feed da soli (è in vendita), API ufficiale dove c'è la chiave, coda
+    dell'estensione per gli altri portali. Funzione da chiamare anche dagli altri moduli (es. studio_tutto)."""
+    G, GC = _G(), _GC()
+    coll = collegamenti(conn, did)
+    r = _auto(conn, did, a)
+    portali = a.get("portali") if isinstance(a.get("portali"), list) and a.get("id") and "tutti" in a else None
+    if portali is None:
+        portali, _t = _scegli(coll, a)
+    portali = [p for p in portali if p in NOMI]
+    if r["stato"] == "bozza":
+        conn.execute("UPDATE gestionale_auto SET stato='in_vendita', aggiornato=now() WHERE id=%s AND dealer_id=%s", (r["id"], did))
+        r["stato"] = "in_vendita"
+    foto = G._foto_di(conn, did, r["id"]).get(r["id"], [])
+    sal = G._salone(conn, did)
+    auto_ok = _automatici(conn, did, r, foto, sal)
+    righe = _righe_canali(conn, did, r["id"])
+    out = {"ok": True, "auto": _titolo(r), "auto_id": r["id"], "fatto": [], "api": [], "in_coda": [], "gia": [],
+           "mancano": {}, "errori": {}, "fuori": {}}
+    for p in portali:
+        if p in AUTOMATICI:
+            dentro, perche = auto_ok[p]
+            (out["fatto"].append(NOMI[p]) if dentro else out["fuori"].__setitem__(NOMI[p], perche or "non entra"))
+            continue
+        c = righe.get(p)
+        if c and c["stato"] == "pubblicato":
+            out["gia"].append(NOMI[p])
+            continue
+        manca = GC.mancanti_canale(r, foto, sal, p)
+        if manca:
+            out["mancano"][NOMI[p]] = manca
+            continue
+        api = _api(coll, p)
+        if api:
+            try:
+                scheda = GC.scheda_firmata(conn, did, r, foto, sal, [p])
+                ad, url = api.pubblica(scheda, _foto_bytes(conn, did, r["id"]))
+            except D.Errore as e:
+                out["errori"][NOMI[p]] = str(e)
+                conn.execute("UPDATE studio_posta_collegamenti SET stato='errore', errore=%s, aggiornato=now() "
+                             "WHERE dealer_id=%s AND tipo=%s", (str(e)[:300], did, PREFISSO + p))
+                continue
+            conn.execute(
+                "INSERT INTO gestionale_canali (auto_id, dealer_id, portale, stato, url, prezzo) VALUES (%s,%s,%s,'pubblicato',%s,%s) "
+                "ON CONFLICT (auto_id, portale) DO UPDATE SET stato='pubblicato', url=EXCLUDED.url, prezzo=EXCLUDED.prezzo, "
+                "aggiornato_il=now(), sospetto_il=NULL", (r["id"], did, p, url, r.get("prezzo")))
+            conn.execute("UPDATE studio_posta_collegamenti SET stato='attivo', errore=NULL, ultimo_giro=now(), aggiornato=now() "
+                         "WHERE dealer_id=%s AND tipo=%s", (did, PREFISSO + p))
+            out["api"].append(NOMI[p])
+            continue
+        # con l'estensione: richiesta in coda (resta "compilato" se il modulo è già pronto da premere)
+        conn.execute(
+            "INSERT INTO gestionale_canali (auto_id, dealer_id, portale, stato) VALUES (%s,%s,%s,'richiesto') "
+            "ON CONFLICT (auto_id, portale) DO UPDATE SET stato='richiesto', controllato_il=NULL, aggiornato_il=now(), "
+            "sospetto_il=NULL WHERE gestionale_canali.stato <> 'pubblicato'", (r["id"], did, p))
+        if p not in coll:
+            _metti(conn, did, p, stato="attivo")            # detto a voce = lo usa: compare tra i collegati
+        out["in_coda"].append(NOMI[p])
+    conn.commit()
+    out["estensione"] = estensione(conn, did)
+    out["frase"] = frase_pubblica(out)
+    log.info("STUDIO portali pubblica: salone %s, auto %s, api %s, coda %s", did, r["id"], out["api"], out["in_coda"])
+    return out
+
+
+def frase_pubblica(out: dict) -> str:
+    parti = []
+    fatti = out.get("fatto", []) + out.get("api", [])
+    if fatti:
+        parti.append("Fatto su " + elenco(fatti))
+    coda = out.get("in_coda") or []
+    est = out.get("estensione") or {}
+    if coda:
+        if est.get("notte"):
+            parti.append(f"su {elenco(coda)} lo preparo domattina dalle 8 nel tuo Chrome con l'estensione: lì premi tu Pubblica")
+        elif est.get("accesa") and not est.get("vecchia"):
+            parti.append(f"su {elenco(coda)} lo preparo adesso nel tuo Chrome: lì premi tu Pubblica")
+        else:
+            perche = _frase_spenta(est) if not est.get("vecchia") else "l'estensione va aggiornata"
+            parti.append(f"su {elenco(coda)} parte appena il tuo Chrome con l'estensione è acceso"
+                         + (f" ({perche})" if perche else "") + ": lì premi tu Pubblica")
+    if out.get("gia"):
+        parti.append(f"su {elenco(out['gia'])} c'era già")
+    for n, m in (out.get("mancano") or {}).items():
+        parti.append(f"su {n} manca {elenco(m[:4])}")
+    for n, e in (out.get("errori") or {}).items():
+        parti.append(f"su {n} non è andata ({e})")
+    for n, m in (out.get("fuori") or {}).items():
+        parti.append(f"su {n} non entra: {m}")
+    if not parti:
+        return f"Non c'era niente da fare per la {out.get('auto') or 'auto'}."
+    f = "; ".join(parti)
+    return f[0].upper() + f[1:] + "."
+
+
+def prepara_togli(conn, did: int, a: dict) -> tuple[dict, str]:
+    coll = collegamenti(conn, did)
+    r = _auto(conn, did, a, anche_vendute=True)
+    portali, tutti = _scegli(coll, a, per_togliere=True)
+    righe = _righe_canali(conn, did, r["id"])
+    if tutti:
+        portali = [p for p in CON_ESTENSIONE if p in righe and righe[p]["stato"] in ("pubblicato", "compilato", "richiesto")]
+        if not portali:
+            raise D.Errore(f"la {_titolo(r)} non è su nessun portale")
+    t = f"Tolgo la {_titolo(r)} da {elenco([NOMI[p] for p in portali])}"
+    if r["stato"] == "in_vendita":
+        t += " (resta in vendita: se l'hai venduta dimmi «venduta»)"
+    return {"id": r["id"], "portali": portali, "tutti": tutti}, t + "?"
+
+
+def togli(conn, did: int, a: dict) -> dict:
+    """Toglie un'auto da alcuni portali o da tutti SENZA segnarla venduta (per la vendita: vendi_auto)."""
+    coll = collegamenti(conn, did)
+    r = _auto(conn, did, a, anche_vendute=True)
+    if isinstance(a.get("portali"), list) and "tutti" in a:
+        portali = [p for p in a["portali"] if p in NOMI]
+    else:
+        portali, tutti = _scegli(coll, a, per_togliere=True)
+        if tutti:
+            portali = list(CON_ESTENSIONE)
+    righe = _righe_canali(conn, did, r["id"])
+    out = {"ok": True, "auto": _titolo(r), "auto_id": r["id"], "tolta": [], "in_coda": [], "annullata": [], "non_cera": [],
+           "automatici": [], "errori": {}}
+    for p in portali:
+        if p in AUTOMATICI:
+            out["automatici"].append(NOMI[p])
+            continue
+        c = righe.get(p)
+        if not c or c["stato"] in ("tolto", "sparito"):
+            out["non_cera"].append(NOMI[p])
+            continue
+        if c["stato"] in ("richiesto", "compilato") or not c.get("url"):
+            conn.execute("DELETE FROM gestionale_canali WHERE auto_id=%s AND portale=%s AND dealer_id=%s", (r["id"], p, did))
+            out["annullata"].append(NOMI[p])
+            continue
+        api = _api(coll, p)
+        if api:
+            m = re.search(r"[?&]id=(\d+)", c["url"] or "")
+            try:
+                if not m:
+                    raise D.Errore("non trovo il numero dell'annuncio")
+                api.togli(m.group(1))
+            except D.Errore as e:
+                out["errori"][NOMI[p]] = str(e)
+                continue
+            conn.execute("UPDATE gestionale_canali SET stato='tolto', aggiornato_il=now() WHERE auto_id=%s AND portale=%s",
+                         (r["id"], p))
+            out["tolta"].append(NOMI[p])
+            continue
+        conn.execute("UPDATE gestionale_canali SET stato='togliere', controllato_il=NULL, aggiornato_il=now() "
+                     "WHERE auto_id=%s AND portale=%s AND dealer_id=%s", (r["id"], p, did))
+        out["in_coda"].append(NOMI[p])
+    conn.commit()
+    out["estensione"] = estensione(conn, did, coll)
+    out["frase"] = frase_togli(out)
+    log.info("STUDIO portali togli: salone %s, auto %s, api %s, coda %s", did, r["id"], out["tolta"], out["in_coda"])
+    return out
+
+
+def frase_togli(out: dict) -> str:
+    parti = []
+    if out.get("tolta"):
+        parti.append("Tolta da " + elenco(out["tolta"]))
+    if out.get("annullata"):
+        parti.append("annullata la pubblicazione su " + elenco(out["annullata"]))
+    coda = out.get("in_coda") or []
+    est = out.get("estensione") or {}
+    if coda:
+        if est.get("notte"):
+            parti.append(f"da {elenco(coda)} la toglie domattina dalle 8 l'estensione nel tuo Chrome")
+        elif est.get("accesa") and not est.get("vecchia"):
+            parti.append(f"da {elenco(coda)} la toglie adesso l'estensione nel tuo Chrome")
+        else:
+            perche = _frase_spenta(est) if not est.get("vecchia") else "l'estensione va aggiornata"
+            parti.append(f"da {elenco(coda)} esce appena il tuo Chrome con l'estensione è acceso" + (f" ({perche})" if perche else ""))
+    if out.get("non_cera"):
+        parti.append(f"su {elenco(out['non_cera'])} non c'era")
+    for n, e in (out.get("errori") or {}).items():
+        parti.append(f"da {n} non è uscita ({e})")
+    if out.get("automatici"):
+        parti.append(f"da {elenco(out['automatici'])} esce quando la segni venduta")
+    if not parti:
+        return "Non c'era niente da togliere."
+    f = "; ".join(parti)
+    return f[0].upper() + f[1:] + "."
+
+
+# ------------------------------------------------------------------ stato (pagina e Jarvis)
+def stato(conn, did: int, a: dict | None = None) -> dict:
+    """Tutto per la sezione "Portali": estensione, ogni portale (collegato, come, quante auto, errori), feed, stock."""
+    G = _G()
+    coll = collegamenti(conn, did)
+    est = estensione(conn, did, coll)
+    sal = G._salone(conn, did)
+    conti: dict = {}
+    for c in conn.execute("SELECT c.portale, c.stato, count(*) AS n, "
+                          "count(*) FILTER (WHERE c.aggiornato_il < now() - make_interval(hours => %s)) AS vecchie "
+                          "FROM gestionale_canali c JOIN gestionale_auto a ON a.id = c.auto_id "
+                          "WHERE c.dealer_id=%s AND (a.stato <> 'venduta' OR c.stato IN ('pubblicato', 'togliere')) "
+                          "GROUP BY 1, 2", (VECCHIA_ORE, did)).fetchall():
+        conti.setdefault(c["portale"], {})[c["stato"]] = (int(c["n"]), int(c["vecchie"]))
+    auto = G._per_uscite(conn, did, ("in_vendita",), pubblica=True)
+    GA = _GA()
+    n_google = sum(1 for x in auto if GA.nel_feed(x, sal))
+    n_meta = 0 if GA.problemi_salone_meta(sal) else sum(1 for x in auto if not GA.motivi_meta(x))
+    portali = []
+    for p in ORDINE:
+        r = coll.get(p) or {}
+        m = modo(coll, p)
+        v = {"id": p, "nome": NOMI[p], "modo": m, **passi(p, sal)}
+        v["modo"] = m
+        if p == "sito":
+            v.update(collegato=bool((sal or {}).get("sito_attivo")), pubblicate=len(auto) if (sal or {}).get("sito_attivo") else 0)
+            v["testo"] = "ogni auto in vendita c'è già" if v["collegato"] else "spento (scheda Salone del gestionale)"
+        elif p in ("google", "meta"):
+            n = n_google if p == "google" else n_meta
+            v.update(collegato=n > 0, pubblicate=n)
+            v["testo"] = (f"{n} auto su {len(auto)}" if auto else "nessuna auto in vendita")
+        else:
+            cc = conti.get(p, {})
+            pub = cc.get("pubblicato", (0, 0))[0]
+            rich, rich_vecchie = cc.get("richiesto", (0, 0))
+            togl = cc.get("togliere", (0, 0))[0]
+            v.update(collegato=bool(r), pubblicate=pub, in_coda=rich, in_uscita=togl)
+            if m == "api":
+                v["testo"] = "pubblico e tolgo da solo" if r.get("stato") != "errore" else "chiave da controllare"
+            elif r:
+                gm = r.get("giro_min")
+                if r.get("errore"):
+                    v["testo"] = r["errore"]
+                elif gm is not None and gm <= ACCESSO_VALIDO_ORE * 60:
+                    v["testo"] = f"sei entrato (visto {durata(gm)} fa)"
+                else:
+                    v["testo"] = "aprilo una volta in Chrome per farmelo vedere"
+            else:
+                v["testo"] = "da collegare"
+            if r.get("errore") and m == "api":
+                v["errore"] = r["errore"]
+            if rich_vecchie:
+                v["avviso"] = (f"{rich_vecchie} auto in attesa da più di {VECCHIA_ORE // 24} giorni: "
+                               "accendi il computer con Chrome e l'estensione")
+        portali.append(v)
+    feed = (coll.get("feed") or {}).get("chiave")
+    base = G._base()
+    link = {"stock_xml": f"{base}/api/studio/portali/feed/{feed}.xml" if feed else None,
+            "stock_csv": f"{base}/api/studio/portali/feed/{feed}.csv" if feed else None}
+    if sal:
+        link.update(google=f"{base}/feed/google/{sal['slug']}.xml", meta=f"{base}/feed/meta/{sal['slug']}.xml",
+                    sito=f"{base}/salone/{sal['slug']}")
+    righe_auto = []
+    pre = {"foto": G._foto_di(conn, did), "salone": sal, "canali": {}}
+    for c in conn.execute("SELECT *, (EXTRACT(EPOCH FROM now() - aggiornato_il) / 3600)::int AS ore FROM gestionale_canali "
+                          "WHERE dealer_id=%s", (did,)).fetchall():
+        pre["canali"].setdefault(c["auto_id"], {})[c["portale"]] = dict(c)
+    for x in [y for y in G._elenco(conn, did) if y["stato"] == "in_vendita"][:120]:
+        d = dove_auto(conn, did, dict(x), coll, pre)
+        righe_auto.append({"id": x["id"], "titolo": _titolo(x), "prezzo": x.get("prezzo"),
+                           "dove": [{k: y.get(k) for k in ("portale", "nome", "stato", "testo", "url", "apri")} for y in d]})
+    return {"estensione": est, "chiave": _GC().chiave_estensione(did), "portali": portali, "link": link,
+            "auto": righe_auto, "salone": bool(sal)}
+
+
+def stato_portali(conn, did: int, a: dict) -> dict:
+    """Per Jarvis: in poche parole."""
+    s = stato(conn, did, a)
+    coll = [p["nome"] for p in s["portali"] if p["collegato"] and p["id"] in CON_ESTENSIONE]
+    non = [p["nome"] for p in s["portali"] if not p["collegato"] and p["id"] in CON_ESTENSIONE]
+    att = sum(int(p.get("in_coda") or 0) for p in s["portali"])
+    t = s["estensione"]["testo"]
+    frase = f"Estensione: {t[:1].lower() + t[1:]}. "
+    frase += ("Collegati: " + elenco(coll) + ". ") if coll else "Nessun portale collegato ancora. "
+    if non:
+        frase += "Non collegati: " + elenco(non) + " (in Portali tocca Collega). "
+    if att:
+        frase += f"{att} pubblicazion{'e' if att == 1 else 'i'} in attesa dell'estensione."
+    return {"estensione": s["estensione"], "portali": [{k: p.get(k) for k in ("nome", "modo", "collegato", "testo",
+            "pubblicate", "in_coda", "in_uscita", "errore", "avviso")} for p in s["portali"]], "frase": frase.strip()}
+
+
+def dove_e_pubblicata(conn, did: int, a: dict) -> dict:
+    r = _auto(conn, did, a, anche_vendute=True)
+    d = dove_auto(conn, did, r)
+    su = [x["nome"] for x in d if x["stato"] in ("pubblicato", "da_aggiornare")]
+    attesa = [x["nome"] for x in d if x["stato"] in ("richiesto", "compilato")]
+    frase = f"La {_titolo(r)} è " + (("su " + elenco(su)) if su else "su nessun portale")
+    if attesa:
+        frase += f"; in attesa su {elenco(attesa)}"
+    return {"auto": _titolo(r), "dove": d, "frase": frase + "."}
+
+
+# ------------------------------------------------------------------ collega / scollega / feed (pagina)
+def usa(conn, did: int, a: dict) -> dict:
+    p = str(a.get("portale") or "").lower()
+    if p not in CON_ESTENSIONE:
+        raise D.Errore("portale non previsto")
+    if a.get("si", True) in (False, "0", "no"):
+        conn.execute("DELETE FROM studio_posta_collegamenti WHERE dealer_id=%s AND tipo=%s", (did, PREFISSO + p))
+    else:
+        _metti(conn, did, p, stato="attivo")
+    conn.commit()
+    return {"ok": True}
+
+
+def salva_chiave(conn, did: int, a: dict) -> dict:
+    """Chiave ufficiale (oggi mobile.de Seller-API): si prova SUBITO; se funziona si salva cifrata, se no niente."""
+    p = str(a.get("portale") or "").lower()
+    if p != "mobilede":
+        raise D.Errore("per questo portale non c'è una chiave ufficiale da incollare: si collega con l'estensione")
+    ut, pw = D.testo(a.get("utente"), 120), str(a.get("password") or "")[:200]
+    cliente = re.sub(r"\D", "", str(a.get("cliente") or ""))[:20]
+    if not ut or not pw or not cliente:
+        raise D.Errore("servono utente e password dell'API e il numero cliente mobile.de")
+    perche = MobileDe(ut, pw, cliente).prova()
+    if perche:
+        raise D.Errore(perche)
+    _metti(conn, did, p, indirizzo=cliente, segreto=_cifra().metti({"utente": ut, "password": pw}), stato="attivo",
+           errore=None)
+    conn.commit()
+    log.info("STUDIO portali: chiave mobile.de collegata (salone %s)", did)
+    return {"ok": True, "frase": "Collegato: da adesso su mobile.de pubblico e tolgo da solo."}
+
+
+def scollega(conn, did: int, a: dict) -> dict:
+    p = str(a.get("portale") or "").lower()
+    if p not in CON_ESTENSIONE:
+        raise D.Errore("portale non previsto")
+    conn.execute("DELETE FROM studio_posta_collegamenti WHERE dealer_id=%s AND tipo=%s", (did, PREFISSO + p))
+    conn.commit()
+    return {"ok": True}
+
+
+def crea_feed(conn, did: int, a: dict) -> dict:
+    """Link privato del feed dello stock (nuovo token: il vecchio smette di funzionare)."""
+    tok = secrets.token_urlsafe(24)
+    _metti(conn, did, "feed", chiave=tok, stato="attivo")
+    conn.commit()
+    base = _G()._base()
+    return {"ok": True, "stock_xml": f"{base}/api/studio/portali/feed/{tok}.xml",
+            "stock_csv": f"{base}/api/studio/portali/feed/{tok}.csv"}
+
+
+def feed_stock(request: Request):
+    """GET /api/studio/portali/feed/<token>.xml|.csv: stock in vendita (senza targa né telaio) per chi lo importa."""
+    tok, fmt = request.path_params["token"], request.path_params["formato"]
+    if fmt not in ("xml", "csv") or not re.fullmatch(r"[A-Za-z0-9_-]{20,64}", tok or ""):
+        return Response("Feed non trovato", status_code=404)
+    G, U = _G(), _U()
+    with G._app().connect() as conn:
+        r = conn.execute("SELECT dealer_id FROM studio_posta_collegamenti WHERE tipo=%s AND chiave=%s",
+                         (PREFISSO + "feed", tok)).fetchone()
+        if not r:
+            return Response("Feed non trovato", status_code=404)
+        sal = G._salone(conn, r["dealer_id"]) or {}
+        auto = G._per_uscite(conn, r["dealer_id"], ("in_vendita",), pubblica=True)
+    if fmt == "csv":
+        corpo, tipo = U.esporta_csv(auto, G._base(), sal.get("slug")), "text/csv; charset=utf-8"
+    else:
+        import time
+        corpo = U.esporta_xml(auto, sal, G._base(), False, time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
+        tipo = "application/xml; charset=utf-8"
+    return Response(corpo.encode("utf-8"), media_type=tipo,
+                    headers={"Cache-Control": "private, max-age=600", "X-Robots-Tag": "noindex, nofollow"})
+
+
+# ------------------------------------------------------------------ coda per l'estensione
+def _lista(v) -> list[str]:
+    return [p for p in (x.strip().lower() for x in str(v or "").split(",")) if p in CON_ESTENSIONE][:10]
+
+
+def coda(request: Request):
+    """GET /api/studio/portali/coda?k=<chiave>&v=&entrato=subito,..&fuori=..: per l'estensione (ogni 5 minuti e quando
+    si apre Skovo). Dà le auto da compilare (scheda firmata, max PER_GIRO) e gli annunci da togliere; registra
+    l'ultimo contatto e in quali portali il salone è entrato (sì/no: nessun dato dell'account)."""
+    G, GC, EP = _G(), _GC(), _EP()
+    did = GC.dealer_della_chiave(request.query_params.get("k"))
+    if not did:
+        G._err(401, "Chiave dell'estensione non valida: apri Skovo una volta")
+    versione = re.sub(r"[^0-9.]", "", str(request.query_params.get("v") or ""))[:20] or None
+    entrato, fuori = _lista(request.query_params.get("entrato")), _lista(request.query_params.get("fuori"))
+    out = {"pubblica": [], "togli": [], "pausa": None}
+    with G._app().connect() as conn:
+        EP._visto(conn, did, versione)
+        _metti(conn, did, "estensione", stato="attivo", ultimo_giro=_ora_sql())
+        for p in entrato:                                   # entrato nel portale = collegato con l'estensione
+            _metti(conn, did, p, stato="attivo", errore=None, ultimo_giro=_ora_sql())
+        for p in fuori:
+            conn.execute("UPDATE studio_posta_collegamenti SET errore=%s, aggiornato=now() WHERE dealer_id=%s AND tipo=%s "
+                         "AND segreto IS NULL", (f"non sei entrato: apri {NOMI[p]} in Chrome", did, PREFISSO + p))
+        conn.commit()
+        if not EP.ora_ammessa():
+            out["pausa"] = "notte"
+        else:
+            righe = conn.execute(
+                "SELECT c.id, c.auto_id, c.portale, c.stato, c.url FROM gestionale_canali c JOIN gestionale_auto a ON a.id = c.auto_id "
+                "WHERE c.dealer_id=%s AND a.dealer_id=%s AND c.stato IN ('richiesto', 'togliere') "
+                "AND (c.controllato_il IS NULL OR c.controllato_il < now() - make_interval(mins => %s)) "
+                "AND (c.stato = 'togliere' OR a.stato = 'in_vendita') ORDER BY c.aggiornato_il, c.id LIMIT 40",
+                (did, did, RIPROVA_MIN)).fetchall()
+            sal = G._salone(conn, did)
+            per_auto: dict = {}
+            for c in righe:
+                if c["stato"] == "richiesto":
+                    per_auto.setdefault(c["auto_id"], []).append(c)
+            dati = []
+            for aid, cc in list(per_auto.items())[:PER_GIRO]:
+                r = conn.execute(f"SELECT {G.COLONNE} FROM gestionale_auto WHERE id=%s", (G.PREZZO_ORE, aid)).fetchone()
+                foto = G._foto_di(conn, did, aid).get(aid, [])
+                portali = [c["portale"] for c in cc]
+                out["pubblica"].append({"scheda": GC.scheda_firmata(conn, did, dict(r), foto, sal, portali), "portali": portali})
+                dati += [c["id"] for c in cc]
+            togliere = [c for c in righe if c["stato"] == "togliere" and c["url"]][:10]
+            for c in togliere:
+                f = GC._firme_togli(did, c["auto_id"], [c["portale"]])
+                a = conn.execute("SELECT marca, modello, anno FROM gestionale_auto WHERE id=%s", (c["auto_id"],)).fetchone()
+                out["togli"].append({"auto_id": c["auto_id"], "portale": c["portale"], "url": c["url"], "titolo": _titolo(a or {}),
+                                     "firma": f["firme"][c["portale"]], "scade": f["scade"],
+                                     "ritorno": f"/api/gestionale/auto/{c['auto_id']}/canali"})
+                dati.append(c["id"])
+            if dati:
+                conn.execute("UPDATE gestionale_canali SET controllato_il=now() WHERE id = ANY(%s)", (dati,))
+            conn.commit()
+    resp = G._app().jsonify(out)
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+def _ora_sql():
+    from datetime import datetime, timezone
+    return datetime.now(timezone.utc)
+
+
+# ------------------------------------------------------------------ registro di studio_moduli
+def _g(fn):
+    return lambda conn, user, a: fn(conn, user["id"], a)
+
+
+def _rotta(fn):
+    async def rotta(request):
+        from . import studio_api as SA          # qui: studio_api importa i moduli
+        return await SA.api(fn)(request)
+    return rotta
+
+
+_S = "string"
+_AUTO = {"id": {"type": "integer", "description": "id dell'auto dello stock"},
+         "testo": {"type": _S, "description": "marca/modello/colore/targa detti (es. 'golf bianca')"}}
+_PORTALI = {"portali": {"type": "array", "items": {"type": _S, "enum": list(ORDINE)},
+                        "description": "portali detti; vuoto = tutti quelli collegati"},
+            "tutti": {"type": "boolean", "description": "true = tutti"}}
+STRUMENTI = [
+    ("pubblica_auto", "Mette un'auto dello stock sui portali (AutoScout24, Subito, Facebook Marketplace, Automobile.it, "
+                      "Autosupermarket, mobile.de) e su mini-sito/Google/Facebook-Instagram: tutti o quelli detti. Dice "
+                      "onestamente cosa è fatto subito e cosa parte con l'estensione. AZIONE IMPORTANTE: chiede conferma.",
+     {**_AUTO, **_PORTALI}, [], True),
+    ("togli_auto", "Toglie un'auto da alcuni portali o da tutti SENZA segnarla venduta (se è venduta usa vendi_auto). "
+                   "AZIONE IMPORTANTE: chiede conferma.", {**_AUTO, **_PORTALI}, [], True),
+    ("stato_portali", "Portali collegati o no, come (estensione, chiave ufficiale, feed), estensione accesa o spenta, "
+                      "pubblicazioni in attesa ed errori.", {}, [], False),
+    ("dove_e_pubblicata", "Dove è pubblicata un'auto (mini-sito, Google, portali) con i link degli annunci.", _AUTO, [], False),
+]
+GESTORI = {"pubblica_auto": _g(pubblica), "togli_auto": _g(togli), "stato_portali": _g(stato_portali),
+           "dove_e_pubblicata": _g(dove_e_pubblicata)}
+PREPARA = {"pubblica_auto": prepara_pubblica, "togli_auto": prepara_togli}
+ESITO = {"pubblica_auto": lambda out: out.get("frase") or "Fatto.", "togli_auto": lambda out: out.get("frase") or "Fatto."}
+SEZIONE = {k: "portali" for k in GESTORI}
+PROMPT = ("Portali: \"metti/pubblica la Golf su AutoScout e Subito\" = pubblica_auto (senza portali = tutti quelli "
+          "collegati); \"togli la Panda da Subito\" = togli_auto (NON venduta; se dice che l'ha venduta usa vendi_auto); "
+          "\"dove è la 500?\" = dove_e_pubblicata; \"i portali sono collegati?\" = stato_portali. Dopo il sì ripeti la "
+          "frase dello strumento così com'è: è onesta su cosa è fatto e cosa parte con l'estensione. Non chiedere mai "
+          "password dei portali: si collega dalla sezione Portali.")
+ROTTE = [
+    Route("/api/studio/portali", _rotta(stato)),
+    Route("/api/studio/portali/usa", _rotta(usa), methods=["POST"]),
+    Route("/api/studio/portali/chiave", _rotta(salva_chiave), methods=["POST"]),
+    Route("/api/studio/portali/scollega", _rotta(scollega), methods=["POST"]),
+    Route("/api/studio/portali/feed", _rotta(crea_feed), methods=["POST"]),
+    Route("/api/studio/portali/feed/{token}.{formato}", feed_stock),
+    Route("/api/studio/portali/coda", coda),
+]
+JS = "studio_portali.js"

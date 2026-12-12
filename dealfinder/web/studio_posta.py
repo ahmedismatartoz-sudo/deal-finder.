@@ -1013,8 +1013,9 @@ def collegamenti(conn, did: int, a: dict | None = None) -> dict:
     out = {"gmail": None, "whatsapp": None, "inoltro": None,
            "gmail_disponibile": bool(os.environ.get("GOOGLE_CLIENT_ID") and os.environ.get("GOOGLE_CLIENT_SECRET")),
            "bird": bool(os.environ.get("BIRD_WEBHOOK_SECRET"))}
-    for r in conn.execute("SELECT tipo, chiave, indirizzo, stato, errore, ultimo_giro FROM studio_posta_collegamenti WHERE dealer_id=%s",
-                          (did,)).fetchall():
+    # 12/12: le righe "portale:<id>" sono di Studio "Portali" (studio_portali), non della posta
+    for r in conn.execute("SELECT tipo, chiave, indirizzo, stato, errore, ultimo_giro FROM studio_posta_collegamenti WHERE dealer_id=%s "
+                          "AND tipo NOT LIKE 'portale:%%'", (did,)).fetchall():
         x = D._riga(r)
         v = {"indirizzo": x.get("indirizzo"), "stato": x["stato"], "errore": x.get("errore"), "ultimo_giro": x.get("ultimo_giro")}
         if x["tipo"] == "inoltro":

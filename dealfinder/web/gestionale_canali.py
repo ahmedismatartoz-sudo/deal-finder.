@@ -266,6 +266,8 @@ def stato_canali(r: dict, righe: dict | None, nel_feed: bool) -> dict:
             st = "compilato"
         elif c["stato"] == "sparito":
             st = "tolto"                               # tolto dal commerciante sul portale (visto da noi)
+        elif c["stato"] == "togliere":
+            st = "da_togliere"                         # 12/12 Studio "Portali": togli a voce (non venduta), in coda
         else:
             st = "tolto" if venduta else "da_pubblicare"
         out[p] = {"stato": st, "url": (c or {}).get("url"),
@@ -355,6 +357,26 @@ def scheda_portale(r: dict, foto: list, salone: dict | None) -> dict:
     }
 
 
+def scheda_firmata(conn, dealer_id: int, r: dict, foto: list, sal: dict | None, portali: list) -> dict:
+    """Scheda per l'estensione con le ricevute firmate (compilato/pubblicato e tolto) per i portali chiesti.
+    La usano scheda_portale_api (dal gestionale) e la coda di Studio "Portali" (studio_portali: pubblica a voce)."""
+    aid = r["id"]
+    scheda = scheda_portale(r, foto, sal)
+    if "mobilede" in portali:
+        lingue = _testi_esteri(conn, r, dealer_id)
+        scheda["lingue"] = {lg: {"titolo": _senza_targa(t.get("titolo"), r.get("targa"))[:120],
+                                 "descrizione": _senza_targa(t.get("descrizione"), r.get("targa"))[:5000]}
+                            for lg, t in lingue.items()}
+    scade = int(time.time()) + FIRMA_ORE * 3600
+    scheda["portali"] = portali
+    togli = _firme_togli(dealer_id, aid, portali)
+    scheda["ritorno"] = {"url": f"/api/gestionale/auto/{aid}/canali", "scade": scade,
+                         "firme": {p: firma_canali(dealer_id, aid, p, scade) for p in portali},
+                         "scade_togli": togli["scade"], "firme_togli": togli["firme"]}
+    scheda["mancanti"] = {p: mancanti_canale(r, foto, sal, p) for p in portali}
+    return scheda
+
+
 def _portali_chiesti(request: Request) -> list[str]:
     v = str(request.query_params.get("portali") or request.query_params.get("portale") or "")
     chiesti = [p for p in (x.strip().lower() for x in v.split(",")) if p]
@@ -376,19 +398,7 @@ def scheda_portale_api(request: Request):
         sal = G._salone(conn, u["id"])
         if r["stato"] == "venduta":
             G._err(409, "L'auto è segnata come venduta: rimettila in vendita prima di pubblicarla")
-        scheda = scheda_portale(r, foto, sal)
-        if "mobilede" in portali:
-            lingue = _testi_esteri(conn, r, u["id"])
-            scheda["lingue"] = {lg: {"titolo": _senza_targa(t.get("titolo"), r.get("targa"))[:120],
-                                     "descrizione": _senza_targa(t.get("descrizione"), r.get("targa"))[:5000]}
-                                for lg, t in lingue.items()}
-    scade = int(time.time()) + FIRMA_ORE * 3600
-    scheda["portali"] = portali
-    togli = _firme_togli(u["id"], aid, portali)
-    scheda["ritorno"] = {"url": f"/api/gestionale/auto/{aid}/canali", "scade": scade,
-                         "firme": {p: firma_canali(u["id"], aid, p, scade) for p in portali},
-                         "scade_togli": togli["scade"], "firme_togli": togli["firme"]}
-    scheda["mancanti"] = {p: mancanti_canale(r, foto, sal, p) for p in portali}
+        scheda = scheda_firmata(conn, u["id"], r, foto, sal, portali)
     log.info("GESTIONALE scheda portale: commerciante %s, auto %s, %s", u["id"], aid, ",".join(portali) or "-")
     resp = G._app().jsonify({"scheda": scheda})
     resp.headers["Cache-Control"] = "no-store"
@@ -506,7 +516,7 @@ def _togli_finito(conn, auto_id: int) -> None:
 
 def _da_togliere(conn, dealer_id: int, auto_id: int, salvo: str | None = None) -> list:
     righe = conn.execute("SELECT portale, url FROM gestionale_canali WHERE auto_id=%s AND dealer_id=%s AND "
-                         "stato='pubblicato' AND url IS NOT NULL ORDER BY portale", (auto_id, dealer_id)).fetchall()
+                         "stato IN ('pubblicato', 'togliere') AND url IS NOT NULL ORDER BY portale", (auto_id, dealer_id)).fetchall()
     righe = [r for r in righe if r["portale"] != salvo and r["portale"] in PORTALI]
     f = _firme_togli(dealer_id, auto_id, [r["portale"] for r in righe])
     return [{"auto_id": auto_id, "portale": r["portale"], "url": r["url"], "firma": f["firme"][r["portale"]],

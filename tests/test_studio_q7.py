@@ -128,6 +128,8 @@ PUBBLICHE = {
     "/api/studio/posta/bird": "webhook di Bird firmato con BIRD_WEBHOOK_SECRET",
     "/api/studio/posta/in/{chiave}": "inoltro della posta: vale la chiave segreta del salone",
     "/api/studio/posta/gmail/ritorno": "ritorno da Google: vale lo state legato al cookie del browser",
+    "/api/studio/portali/feed/{token}.{formato}": "feed privato dello stock: vale il token del link (senza targa né telaio)",
+    "/api/studio/portali/coda": "coda dell'estensione Chrome: vale la chiave firmata dell'estensione (401 senza)",
 }
 # corpo grezzo (file), non JSON: si provano a parte con il database
 GREZZI = {"/api/studio/crm/fatture/xml", "/api/studio/video/carica"}
