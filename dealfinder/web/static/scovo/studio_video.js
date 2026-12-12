@@ -25,7 +25,7 @@
     pianificaGiro();
     const sceltaAuto = auto.length ? `<label class="st-campo largo">Auto<select id="sv-auto">${auto.map(a =>
         `<option value="${esc(a.id)}" ${a.id === V.auto ? "selected" : ""} ${a.foto ? "" : "disabled"}>${esc(a.marca)} ${esc(a.modello)} ${esc(a.anno || "")} · ${a.prezzo ? esc(ST().eur(a.prezzo)) : "senza prezzo"} · ${esc(a.foto)} foto</option>`).join("")}</select></label>`
-      : '<p class="st-vuoto">Nessuna auto in vendita nel gestionale.</p>';
+      : '<p class="st-vuoto">Nessuna auto in vendita: carica un\'auto con le foto nel <a href="/gestionale" target="_blank" rel="noopener">gestionale</a> e qui ne faccio un video. Oppure tocca «I miei video» e carica i tuoi filmati.</p>';
     const sceltaClip = `<div class="st-azioni"><label class="st-btn">🎬 Carica video<input type="file" accept="video/*" multiple id="sv-file-clip" hidden></label></div>
       <div id="sv-progresso"></div>
       ${clip.length ? clip.map(c => `<label class="st-riga sv-clip"><span class="t"><b><input type="checkbox" data-sv-clip="${esc(c.id)}" ${V.clip.has(c.id) ? "checked" : ""}> ${esc(c.nome)}</b>

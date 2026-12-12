@@ -60,7 +60,7 @@
     return `<div class="st-card"><h2>Posta${d && d.da_gestire ? ` · ${esc(d.da_gestire)} da gestire` : ""}</h2>
       <p class="st-vuoto">Email, Gmail e WhatsApp li leggo io: quello che vedi è già sistemato. Le risposte sono pronte, le mandi tu.</p>
       <div class="st-azioni">${f("da_gestire", "Da gestire")}${f("tutti", "Tutti")}${f("spam", "Spam")}</div>
-      ${m.length ? m.map(riga).join("") : '<p class="st-vuoto">Nessun messaggio.</p>'}</div>${collegamenti(c)}`;
+      ${m.length ? m.map(riga).join("") : `<p class="st-vuoto">${c && (c.gmail || c.whatsapp || c.inoltro) ? "Nessun messaggio da gestire: quando arriva qualcosa lo trovi qui, già letto." : "Ancora nessun messaggio: collega Gmail o WhatsApp qui sotto e da lì in poi li leggo io."}</p>`}</div>${collegamenti(c)}`;
   }
   St.registraTab("posta", "Posta", render);
 

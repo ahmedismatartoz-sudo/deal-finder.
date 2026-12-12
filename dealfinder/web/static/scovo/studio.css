@@ -134,3 +134,50 @@ p.st-tag,small.st-tag{white-space:normal;overflow-wrap:anywhere;border-radius:12
 }
 .st-portali{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
 .st-portali a.st-tag{text-decoration:none}
+
+/* comodo-primo-uso: prima volta (benvenuto, frasi d'esempio, da dove parto), guida di 3 passi, lista «Da completare», stati vuoti */
+.st-vuoto-box{display:flex;flex-direction:column;gap:2px;padding:6px 0 2px}
+.st-vuoto-box .st-vuoto{margin:0;max-width:60ch}
+.st-vuoto-box .st-azioni{margin-top:8px}
+.st-de>.st-vuoto-box,.st-de>.st-vuoto{grid-column:1/-1}
+.st-benv{background:linear-gradient(160deg,var(--tip),var(--card) 70%)}
+.st-benv h2{font:var(--t-title2);margin-bottom:6px}
+.st-benv p{margin:0 0 8px;font:var(--t-body);max-width:60ch}
+.st-benv .st-benv-sotto{margin:10px 0 8px;font:var(--t-foot);color:var(--muted)}
+.st-esempi{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:8px}
+.st-esempio{display:flex;align-items:center;gap:10px;text-align:left;border:0;cursor:pointer;background:var(--card);color:var(--ink);
+  border-radius:16px;padding:12px 14px;min-height:52px;font:600 15px/20px var(--body);box-shadow:var(--sh-1);-webkit-tap-highlight-color:transparent}
+.st-esempio span{font-size:20px;flex:none}
+.st-esempio:active{transform:scale(.98)}
+.st-esempio:focus-visible,.st-inizio:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+.st-inizia{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px}
+.st-inizio{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;border:0;cursor:pointer;background:var(--soft);color:var(--ink);
+  border-radius:18px;padding:14px 16px;min-height:88px;-webkit-tap-highlight-color:transparent}
+.st-inizio span{font-size:26px;line-height:32px}
+.st-inizio b{font:600 16px/22px var(--body)}
+.st-inizio small{font:var(--t-foot);color:var(--muted)}
+.st-inizio:active{transform:scale(.98)}
+.st-guida{display:flex;gap:14px;align-items:flex-start;border:2px solid var(--st-acc)}
+.st-guida-ic{font-size:34px;line-height:40px;flex:none}
+.st-guida-t{min-width:0;flex:1}
+.st-guida-t small{font:var(--t-foot);color:var(--muted)}
+.st-guida-t h2{margin:2px 0 4px}
+.st-guida-t p{margin:0;max-width:60ch}
+.st-guida .st-azioni{align-items:center}
+.st-punti{display:inline-flex;gap:6px;margin-left:auto}
+.st-punti i{width:8px;height:8px;border-radius:50%;background:var(--line)}
+.st-punti i.si{background:var(--st-acc)}
+.st-lista h2 small{font:var(--t-foot);color:var(--muted);margin-left:6px}
+.st-lista .st-riga{justify-content:flex-start}
+.st-lista .st-riga .n{flex:none}
+.st-lista-ic{width:36px;height:36px;flex:none;border-radius:50%;background:var(--soft);display:grid;place-items:center;font-size:18px}
+.st-lista .fatto .st-lista-ic{background:var(--good-soft);color:var(--good);font-weight:700}
+.st-lista .fatto .t b{color:var(--muted)}
+/* passo 1 della guida: il cerchio dell'assistente si fa notare */
+.st-guida-orb .st-fab::after,.st-guida-orb .st-orb::after{content:"";position:absolute;inset:-6px;border-radius:50%;border:3px solid var(--st-acc);animation:st-guida-pulse 1.4s ease-out infinite;pointer-events:none}
+@keyframes st-guida-pulse{from{transform:scale(.96);opacity:1}to{transform:scale(1.12);opacity:0}}
+@media (prefers-reduced-motion:reduce){.st-guida-orb .st-fab::after,.st-guida-orb .st-orb::after{animation:none}}
+@media (max-width:600px){.st-guida{flex-direction:column;gap:6px}.st-guida-ic{font-size:28px}.st-esempi,.st-inizia{grid-template-columns:minmax(0,1fr)}
+  .st-inizio{flex-direction:row;align-items:center;flex-wrap:wrap;column-gap:12px;min-height:64px}.st-inizio small{flex-basis:100%;padding-left:38px;margin-top:-4px}
+  .st-lista .st-riga{flex-wrap:wrap}.st-lista .st-riga .t{flex:1 1 200px}.st-lista .st-riga .n{margin-left:46px;text-align:left}}
+/* fine comodo-primo-uso */
