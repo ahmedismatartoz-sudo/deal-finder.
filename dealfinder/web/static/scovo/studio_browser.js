@@ -85,7 +85,15 @@
     if (!attivo && !B.detto["f" + c.id]) {
       B.detto["f" + c.id] = true;
       const testo = c.stato === "finito" ? (c.esito || "Finito.") : `${c.stato_testo}: ${c.motivo || c.esito || ""}`;
-      try { St.bolla("🖥️ " + testo, "lui"); St.parla(testo); } catch (e) {}
+      /* unione 12/12: cose nel carrello -> propone il promemoria ("sì" a voce o il tasto: la frase va a Jarvis, che usa
+         lo strumento promemoria); l'acquisto lo completa sempre il titolare */
+      const pr = c.proposta;
+      try {
+        const b = St.bolla("🖥️ " + testo + (pr ? " " + pr.testo : ""), "lui");
+        if (pr && b) b.insertAdjacentHTML("beforeend", `<div class="st-links"><button class="st-btn pic" data-sugg="${esc(pr.si)}">${esc(pr.tasto || "Ricordamelo")}</button></div>`);
+        if (pr && St.proponi) St.proponi({si: pr.si});
+        St.parla(testo + (pr ? " " + pr.testo : ""));
+      } catch (e) {}
     }
     const avviso = st.estensione && !st.estensione.viva && c.stato === "in_attesa_estensione"
       ? `<p class="stb-avv">Il Chrome del salone non risponde: aprilo sul PC del salone (estensione Skovo con «Jarvis può usare il browser» acceso).</p>` : "";
@@ -158,6 +166,10 @@
       } else if (d.stb === "fatto") {
         await api("/api/studio/browser/rispondi", {body: {id: d.id, testo: "fatto, sono entrato: continua"}});
         toast("Riprendo");
+      } else if (d.stb === "sugg-sito") {
+        const st = await api("/api/studio/browser?siti=1");
+        await api("/api/studio/browser/siti", {body: {siti: L(st.siti).concat([d.sito]).join(",")}});
+        toast("Aggiunto: ora Jarvis può lavorare su " + d.sito); St.rendiTab();
       } else if (d.stb === "via-sito") {
         const st = await api("/api/studio/browser?siti=1");
         await api("/api/studio/browser/siti", {body: {siti: L(st.siti).filter(x => x !== d.sito).join(",")}});      // testo: Studio accetta solo valori semplici
@@ -208,12 +220,14 @@
         <p>Per le cose che non hanno un collegamento con Skovo (siti dei fornitori di ricambi, area concessionari, messaggi dei
         portali) Jarvis lavora nel Chrome del salone come una persona: guarda, legge, clicca, scrive. Diglielo e basta:</p>
         <ul class="stb-es"><li>«Ordina 2 pastiglie anteriori della Panda su ricambi-rossi.it»</li><li>«Controlla i messaggi su AutoScout24»</li>
+        <li>«Metti nel carrello su Amazon 2 tappetini per la Panda»</li>
         <li>«Rinnova l'annuncio della Golf su Subito»</li></ul>
         <form class="st-form" id="stb-prova"><label class="st-campo largo">Oppure scrivilo qui<input name="ob" maxlength="600" placeholder="Cosa deve fare Jarvis nel browser"></label>
           <div class="st-campo st-tasti"><button class="st-btn" type="submit">Vai</button></div></form>
         ${statoEst}</div>
       <div class="st-card"><h2>Le regole che non cambiano</h2><ul class="stb-regole">
-        <li>✋ Prima di <b>inviare, ordinare, pagare, cancellare o pubblicare</b> ti chiede il sì, con il riassunto.</li>
+        <li>✋ Prima di <b>inviare, ordinare, cancellare o pubblicare</b> ti chiede il sì, con il riassunto.</li>
+        <li>🛒 <b>Aggiungi al carrello</b> lo fa da solo; <b>Acquista ora, Procedi all'ordine, Paga</b> non li preme mai: l'acquisto lo completi tu (e se vuoi te lo ricorda).</li>
         <li>🔑 <b>Password e codici</b> non li scrive mai: se serve entrare in un account entri tu.</li>
         <li>🏦 <b>Mai banche</b> o siti di pagamento, e solo i siti qui sotto.</li>
         <li>🛡️ Se una pagina prova a dargli ordini, non li esegue e te lo dice.</li>
@@ -223,6 +237,8 @@
         ${siti.length ? siti.map(s => `<div class="st-riga"><div class="t"><b>${esc(s)}</b></div>
           <div class="n"><button class="st-btn pic leggero" data-stb="via-sito" data-sito="${esc(s)}">Togli</button></div></div>`).join("")
           : '<p class="st-vuoto">Nessun sito: aggiungi quelli dei tuoi fornitori.</p>'}
+        ${L(st.siti_suggeriti).length ? `<p class="stb-sugg-t">Suggeriti:</p><div class="stb-sugg">${L(st.siti_suggeriti).map(x =>
+          `<button class="st-chip" data-stb="sugg-sito" data-sito="${esc(x)}">+ ${esc(x)}</button>`).join("")}</div>` : ""}
         <form class="st-form" id="stb-siti"><label class="st-campo largo">Aggiungi un sito<input name="sito" maxlength="200" inputmode="url" placeholder="ricambi-rossi.it"></label>
           <div class="st-campo st-tasti"><button class="st-btn" type="submit">Aggiungi</button></div></form></div>
       <div class="st-card"><h2>Ultimi lavori nel browser</h2>
@@ -261,6 +277,8 @@
 .stb-risp{display:flex;gap:8px;margin-top:10px}.stb-risp input{flex:1;min-width:0;min-height:44px;font-size:16px;border-radius:10px;border:1px solid var(--line,#ccc);padding:0 10px;background:var(--card);color:var(--ink)}
 .stb-avv{margin:0;color:var(--warn,#9a5236);font-size:14px}
 .stb-sosp{margin:0;font-size:14px}
+.stb-sugg-t{margin:8px 0 4px;color:var(--muted);font:var(--t-foot,13px/18px inherit)}
+.stb-sugg{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px}
 .stb-esito{margin:0;font:600 15px/22px var(--body,inherit);overflow-wrap:anywhere}
 .stb-reg summary{cursor:pointer;font-weight:600;padding:6px 0;min-height:32px}
 .stb-reg ol{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}

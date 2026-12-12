@@ -673,7 +673,13 @@ def test_pagina_conti_nel_browser(db):
             ctx.add_init_script("localStorage.setItem('scovo.token', JSON.stringify('x'));"
                                 "localStorage.setItem('scovo.studio.tab', JSON.stringify('conti'));"
                                 "localStorage.setItem('scovo.studio.periodo', JSON.stringify('anno'));"
-                                "localStorage.setItem('scovo.studio.briefing', JSON.stringify(new Date().toISOString().slice(0,10)));")
+                                "localStorage.setItem('scovo.studio.briefing', JSON.stringify(new Date().toISOString().slice(0,10)));"
+                                # unione 12/12 (jarvis-presente): il riepilogo del mattino è ora la giornata detta e
+                                # mostrata, con «Tocca ovunque per iniziare» e l'ascolto sempre acceso; qui si prova
+                                # la scheda Conti: giornata già vista oggi e premi-e-parla (la riserva)
+                                "localStorage.setItem('scovo.studio.ascolto', JSON.stringify('tocco'));"
+                                "(d => localStorage.setItem('scovo.studio.giornata', JSON.stringify(d.getFullYear() + '-' + "
+                                "String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'))))(new Date());")
             pg = ctx.new_page()
             pg.on("pageerror", lambda e: errori.append(str(e)))
             pg.goto(f"http://127.0.0.1:{porta}/studio")

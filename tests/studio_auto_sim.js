@@ -119,7 +119,7 @@ const TIPI = {".js": "application/javascript", ".css": "text/css", ".svg": "imag
 function init(cfg) {
   window.__sa = {detto: []};
   try {
-    localStorage.setItem("scovo.token", JSON.stringify("tok-prova"));
+    localStorage.setItem("scovo.token", JSON.stringify("tok-prova")); localStorage.setItem("scovo.studio.ascolto", JSON.stringify("tocco")); localStorage.setItem("scovo.studio.giornata", JSON.stringify((d => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"))(new Date())));  /* unione 12/12: niente «Tocca ovunque» né giornata (jarvis-presente) in questo scenario */
     localStorage.setItem("scovo.studio.tab", JSON.stringify(cfg.tab || "oggi"));
     localStorage.setItem("scovo.studio.briefing", JSON.stringify(new Date().toISOString().slice(0, 10)));
     localStorage.setItem("scovo.user", JSON.stringify({name: "Mario Rossi", email: "m@example.it", role: "commerciante", permessi: ["auto", "studio"]}));

@@ -20,7 +20,10 @@ const ok = (c, m) => { if (!c) throw new Error("controllo: " + m); };
     await ctx.route(/wa\.me/, r => r.abort());
     await ctx.addInitScript(() => { localStorage.setItem("scovo.token", JSON.stringify("x")); localStorage.setItem("scovo.studio.tab", JSON.stringify("oggi"));
       localStorage.setItem("scovo.studio.briefing", JSON.stringify(new Date().toISOString().slice(0, 10)));
-      localStorage.setItem("scovo.studio.benvenuto", "1"); });
+      localStorage.setItem("scovo.studio.benvenuto", "1");
+      /* unione 12/12 (jarvis-presente): giornata già vista oggi e premi-e-parla, così niente «Tocca ovunque» sopra la pagina */
+      const d = new Date(); localStorage.setItem("scovo.studio.ascolto", JSON.stringify("tocco"));
+      localStorage.setItem("scovo.studio.giornata", JSON.stringify(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`)); });
     const p = await ctx.newPage();
     p.on("pageerror", e => errori.push(String(e)));
     p.on("console", m => { if (m.type() === "error" && !/Failed to load resource/.test(m.text())) errori.push("console: " + m.text()); });

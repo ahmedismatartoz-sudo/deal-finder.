@@ -235,7 +235,7 @@ def _avvisi(conn, did, a):
     az = {"id": att["id"], "riassunto": att["riassunto"]} if att else None
     if att and att["strumento"] == "piano":                 # 12/12 "tutto": il piano si rilegge come elenco
         arg = att["argomenti"] if isinstance(att["argomenti"], dict) else {}
-        az["passi"] = [p.get("riassunto") for p in arg.get("passi") or []]
+        az["passi"] = [C._passo_testo(p.get("riassunto")) for p in arg.get("passi") or []]
     return {"avvisi": D.avvisi_nuovi(conn, did), "azione": az,
             "silenzio": D.in_silenzio()}
 

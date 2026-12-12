@@ -203,7 +203,7 @@ var SkovoJarvis = (function () {
       } else {
         r = await nellaPagina(id, cmd);
         if (r.larghezza) L.vista = {w: r.larghezza, h: r.altezza};
-        if (["left_click", "double_click", "triple_click", "key", "type", "form_input"].includes(a) && !r.serve_conferma && !r.campo_protetto) {
+        if (["left_click", "double_click", "triple_click", "key", "type", "form_input"].includes(a) && !r.serve_conferma && !r.acquisto_vietato && !r.campo_protetto) {
           await dormi(500);
           const t2 = await chrome.tabs.get(id);
           if (t2.status === "loading") await caricata(id);

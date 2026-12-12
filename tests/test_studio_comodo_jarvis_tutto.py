@@ -340,6 +340,8 @@ def _tre_cose(golf_testo="golf"):
         _usa(("foto_auto", {"testo": golf_testo})),
         _usa(("cambia_foto", {"testo": golf_testo, "copertina": 3}), ("cambia_prezzo", {"testo": golf_testo, "prezzo": "15.900"}),
              ("metti_online", {"testo": golf_testo, "portali": "tutti"}) if "metti_online" in C.conferme() else
+             # unione 12/12: con il modulo portali "mettila online" è pubblica_auto, dentro lo stesso piano a un solo sì
+             ("pubblica_auto", {"testo": golf_testo}) if "pubblica_auto" in C.conferme() else
              ("in_vetrina", {"testo": golf_testo, "si": False})),
         _testo("Faccio tre cose sulla Golf: confermi?"))
 
@@ -508,21 +510,28 @@ def test_gusti_dal_salone_e_auto_per_me(monkeypatch):
     out = C.esegui(db, U1, "gusti", {"ricalcola": True})
     assert "Volkswagen Golf" in out["in_breve"] and out["piu_vendute"][0]["n"] == 4
     assert C.esegui(db, U1, "cambia_gusti", {"campo": "marca", "valore": "Citroën", "piace": False, "testo": "le Citroën no"})["ok"]
-    from dealfinder.web import assistente
+    # unione 12/12: con il modulo "auto" le auto che gli piacciono sono TUTTE quelle di Occasioni (studio_auto.cerca, schede
+    # Skovo) ordinate da studio_gusti, non le 10 di assistente.cerca_affari: qui si finge solo l'elenco del deal finder
+    from dealfinder.web import studio_auto as SAU
     visti = {}
 
     def finto(conn, user, a):
         visti.update(a)
-        return {"totale": 3, "auto": [{"id": 7, "nome": "Citroen C3", "marca": "Citroen", "prezzo": 9000},
-                                      {"id": 8, "nome": "Fiat Tipo", "marca": "Fiat", "prezzo": 12000},
-                                      {"id": 9, "nome": "Volkswagen Golf 1.6 TDI", "marca": "Volkswagen", "prezzo": 15000,
-                                       "carb": "Diesel", "km": 90000, "guadagno_da": 2000}]}
-    monkeypatch.setattr(assistente, "cerca_affari", finto)
+        schede = [{"id": 7, "nome": "Citroen C3", "marca": "Citroen", "prezzo": 9000, "gain": 900},
+                  {"id": 8, "nome": "Fiat Tipo", "marca": "Fiat", "prezzo": 12000, "gain": 1500},
+                  {"id": 9, "nome": "Volkswagen Golf 1.6 TDI", "marca": "Volkswagen", "prezzo": 15000,
+                   "carb": "Diesel", "km": 90000, "gain": 2000}]
+        if a.get("che_mi_piacciono"):
+            schede = SAU.ordina_per_gusti(conn, user["id"], schede)       # il punto unico, con studio_gusti vero
+        return {"totale": len(schede), "filtri": {"max": a.get("prezzo_max")}, "nome": "Auto", "ordina": "margine",
+                "auto": schede}
+    monkeypatch.setattr(SAU, "cerca", finto)
     m = _copione(_usa(("auto_per_me", {"prezzo_max": 20000})), _testo("Te ne propongo una."))
     r = C.chiedi(db, U1, "dimmi che auto ci sono oggi sotto i 20k che mi piacciono", crea=m)
-    assert visti["prezzo_max"] == 20000 and [x["id"] for x in r["auto"]] == [9, 8]
+    assert visti["prezzo_max"] == 20000 and visti["che_mi_piacciono"] and [x["id"] for x in r["auto"]] == [9, 8]
+    assert r["schermo"]["auto"]["che_mi_piacciono"] and r["schermo"]["auto"]["totale"] == 2       # Occasioni, tutte
     res = __import__("json").loads(m.viste[-1]["messages"][-1]["content"][0]["content"])
-    assert res["escluse_per_i_tuoi_gusti"] == 1 and res["auto"][0]["perche"].startswith("ne hai vendute 4 simili")
+    assert "_schermo" not in res and res["auto"][0]["perche"].startswith("ne hai vendute 4 simili")
     assert "non vuole: citroen" in C._parti_system(db, 1)[1]
     # "togli": il gusto non vale più
     C.esegui(db, U1, "cambia_gusti", {"valore": "citroen", "togli": True})
@@ -555,3 +564,21 @@ def test_controllo_occasioni_di_notte_niente():
     _pulisci(db)
     from datetime import datetime
     assert T.controllo_occasioni(db, 1, datetime(2026, 12, 12, 23, 0, tzinfo=D.ROMA)) == 0
+
+
+# ================================================================== unione 12/12: "mettila online" = pubblica_auto
+def test_mettila_online_e_pubblica_auto_del_modulo_portali(monkeypatch):
+    """Con il modulo portali lo strumento metti_online di studio_tutto non c'è; "mettila online" è pubblica_auto (azione
+    del piano a un solo sì, sull'auto di cui si parlava) e studio_tutto.pubblica() chiama studio_portali.pubblica()."""
+    from dealfinder.web import studio_portali as SP
+    assert "portali" in M.MODULI
+    nomi = [s[0] for s in M.strumenti()]
+    assert "metti_online" not in nomi and "metti_online" not in C.conferme() and "pubblica_auto" in C.conferme()
+    assert {"pubblica_auto", "togli_auto"} <= M.usa_auto()             # piano: si salta se il prezzo prima non va
+    assert "pubblica_auto" in T.PROMPT and "metti_online" not in T.PROMPT
+    chiamate = []
+    monkeypatch.setattr(SP, "pubblica", lambda conn, did, a: chiamate.append(a) or {"ok": True, "auto_id": a["id"], "frase": "Fatto."})
+    out = T.pubblica(None, 1, 5, ["subito"])
+    assert chiamate == [{"id": 5, "portali": ["subito"]}] and out["vai"]["url"] == "/gestionale#auto=5"
+    T.pubblica(None, 1, 6)
+    assert chiamate[-1] == {"id": 6}                                    # senza portali: quelli collegati (regola di portali)

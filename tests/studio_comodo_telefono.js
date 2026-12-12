@@ -36,7 +36,7 @@ const VP = {
   const errori = [];
   for (const [vk, vp] of Object.entries(VP)) {
     const ctx = await browser.newContext({...vp, locale: "it-IT"});
-    await ctx.addInitScript(() => { try { localStorage.setItem("scovo.token", JSON.stringify("t")); } catch (e) {} });
+    await ctx.addInitScript(() => { try { localStorage.setItem("scovo.token", JSON.stringify("t")); } catch (e) {} try { localStorage.setItem("scovo.studio.ascolto", JSON.stringify("tocco")); localStorage.setItem("scovo.studio.giornata", JSON.stringify((d => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"))(new Date()))); } catch (e) {}  /* unione 12/12: niente «Tocca ovunque» né giornata (jarvis-presente) */ });
     await ctx.route("**/*", route => {
       const u = new URL(route.request().url());
       if (u.pathname === "/studio") return route.fulfill({status: 200, contentType: "text/html", body: fs.readFileSync(path.join(STATICO, "studio.html"), "utf8").replace(/__V__/g, "t")});

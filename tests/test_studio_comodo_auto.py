@@ -387,16 +387,18 @@ def test_rotta_comprata_del_sito_invariata(db, monkeypatch):
     assert c.post("/api/gestionale/da_sito/555", json={}).status_code == 404
 
 
-def test_che_mi_piacciono_segnaposto(client, monkeypatch):
-    """Senza il modulo dei gusti l'elenco resta com'è; con il modulo, l'ordine lo decide lui (punto unico)."""
+def test_che_mi_piacciono_con_i_gusti(client, monkeypatch):
+    """Unione 12/12: il segnaposto (che cercava ordina_per_gusti in studio_tutto) è superato: "che mi piacciono" usa
+    studio_gusti.ordina_per_gusti(lista, studio_gusti.profilo(conn, did)) su TUTTE le schede di Occasioni.
+    Profilo vuoto = l'ordine resta com'è; un profilo che ama le BMW e non vuole le Citroën le riordina e le toglie."""
+    from dealfinder.web import studio_gusti as GU
+    monkeypatch.setattr(GU, "profilo", lambda conn, did, nuovo=False: {})
     base = [x["id"] for x in client.get("/api/studio/auto", params={"ordina": "prezzo"}).json()["auto"]]
     assert [x["id"] for x in client.get("/api/studio/auto", params={"ordina": "prezzo", "che_mi_piacciono": 1}).json()["auto"]] == base
-    import sys
-    finto = types.ModuleType("dealfinder.web.studio_tutto")
-    finto.ordina_per_gusti = lambda lista, **k: sorted(lista, key=lambda s: s["marca"] != "BMW")
-    monkeypatch.setitem(sys.modules, "dealfinder.web.studio_tutto", finto)
-    ids = [x["id"] for x in client.get("/api/studio/auto", params={"ordina": "prezzo", "che_mi_piacciono": "true"}).json()["auto"]]
-    assert ids[0] == 106 and sorted(ids) == sorted(base)
+    monkeypatch.setattr(GU, "profilo", lambda conn, did, nuovo=False: {"marche": {"bmw": 5}, "modelli": {}, "no": {}})
+    r = client.get("/api/studio/auto", params={"ordina": "prezzo", "che_mi_piacciono": "true"}).json()["auto"]
+    ids = [x["id"] for x in r]
+    assert ids[0] == 106 and sorted(ids) == sorted(base) and r[0]["gusti"]["punti"] > r[-1]["gusti"]["punti"]
 
 
 def test_casella_unica_modello_come_marca():

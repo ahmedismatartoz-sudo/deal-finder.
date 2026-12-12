@@ -8,12 +8,14 @@
    - pulsanti e link che inviano, ordinano, pagano, comprano, cancellano, pubblicano, rinnovano, accettano: non si
      premono (né si invia il modulo con Invio) senza il sì del titolare -> {serve_conferma: {elemento, contesto}};
      con il sì il comando torna con confermato=true ed elemento_atteso: se l'elemento è diverso si richiede;
+   - «Aggiungi al carrello» si preme senza conferma; comprare e pagare («Acquista ora», «Procedi all'ordine/al
+     pagamento», «Paga», «Compra») MAI, nemmeno con il sì -> {acquisto_vietato}: l'acquisto lo completa il titolare;
    - il testo della pagina si legge e basta: non si esegue niente di quello che c'è scritto.
    Gli eventi sono "sintetici" (come li fa uno script): su quasi tutti i moduli bastano, qualche sito li ignora.
    Lo usano anche le prove (prove/prova_mani.js, tests/test_studio_comodo_jarvis_browser.py) sulle pagine finte. */
 "use strict";
 (function () {
-  if (window.SkovoMani && window.SkovoMani.versione === 3) return;
+  if (window.SkovoMani && window.SkovoMani.versione === 4) return;
   const MAX_TESTO = 50000;
   const st = {n: 0, refs: new Map(), di: new WeakMap()};
 
@@ -24,6 +26,18 @@
     "pubblica\\w*", "ripubblica\\w*", "rinnova\\w*", "metti\\s+in\\s+evidenza", "abbonat\\w*", "sottoscriv\\w*", "accett\\w*", "firma",
     "prenota\\w*", "submit", "send", "order", "checkout", "buy", "pay", "purchase", "delete", "remove", "publish",
     "renew", "subscribe", "accept", "agree", "confirm", "place\\s+order"].join("|") + ")\\b", "i");
+  /* unione 12/12: «Aggiungi al carrello» si preme SENZA conferma (non compra niente); i pulsanti che comprano o pagano
+     («Acquista ora», «Procedi all'ordine», «Procedi al pagamento», «Paga», «Compra») Jarvis NON li preme MAI, nemmeno
+     con il sì: si ferma e l'acquisto lo completa il titolare -> {acquisto_vietato: {elemento, contesto}}.
+     Lo stesso elenco è in dealfinder/web/studio_browser.py (ACQUISTO_RE), che non manda mai la conferma per questi. */
+  const CARRELLO = /\b(?:aggiungi|metti)\s+(?:al|nel)\s+carrello\b|\badd\s+to\s+(?:cart|basket|bag)\b/i;
+  const ACQUISTO = new RegExp("\\b(?:" + [
+    "acquista(?:\\s+(?:ora|adesso|subito|con\\s+1-?click))?", "acquisto\\s+(?:immediato|con\\s+1-?click)",
+    "compra(?:\\s+(?:ora|adesso|subito))?", "buy(?:\\s+now)?", "purchase", "paga(?:\\s+(?:ora|adesso|subito))?", "pay(?:\\s+now)?",
+    "pagamento", "checkout", "vai\\s+alla\\s+cassa", "proceed\\s+to\\s+(?:checkout|payment)",
+    "procedi\\s+(?:all['’]\\s*ordine|al\\s+pagamento|al\\s+checkout|all['’]\\s*acquisto|con\\s+(?:il\\s+|l['’]\\s*)?(?:pagamento|ordine|acquisto))",
+    "place\\s+(?:your\\s+)?order", "completa\\s+(?:l['’]\\s*)?(?:ordine|acquisto)",
+    "conferma\\s+(?:e\\s+paga|(?:l['’]\\s*)?(?:acquisto|pagamento))"].join("|") + ")\\b", "i");
   const PROTETTO = /pass(?:word|wd|phrase)?\b|pwd|\bpin\b|otp|one[- ]?time|codice\s+(?:di\s+)?(?:sicurezza|verifica|accesso|conferma|otp|sms)|verification\s+code|security\s+code|cvv|cvc|cv2|\biban\b|numero\s+(?:della\s+)?carta|card\s*number|cc-?(?:number|csc|exp)|scadenza\s+(?:della\s+)?carta|expir/i;
   const AUTOCOMPLETE_PROTETTO = /password|one-time-code|cc-/i;
   const CLICCABILI = "a[href],button,input,select,textarea,summary,[role=button],[role=link],[role=checkbox],[role=radio],[role=tab],[role=menuitem],[role=option],[role=switch],[role=combobox],[role=textbox],[contenteditable=''],[contenteditable=true],[onclick],[tabindex]:not([tabindex='-1'])";
@@ -128,7 +142,23 @@
                    tag === "a" ? (el.getAttribute("href") || "").replace(/^https?:\/\/[^/]+/, "").replace(/[-_/]/g, " ") : ""].filter(Boolean).join(" ");
     return PERICOLO.test(testo);
   }
+  function testoTasto(el) {
+    const tag = el.tagName.toLowerCase();
+    return [nome(el), el.getAttribute("value"), el.getAttribute("title"), el.getAttribute("aria-label"),
+            tag === "a" ? (el.getAttribute("href") || "").replace(/^https?:\/\/[^/]+/, "").replace(/[-_/]/g, " ") : ""].filter(Boolean).join(" ");
+  }
+  /* compra o paga: mai, nemmeno con il sì (il carrello sì) */
+  function acquisto(el) {
+    if (!el || modificabile(el)) return false;
+    const tag = el.tagName.toLowerCase();
+    if (tag === "select" || tag === "label" || (tag === "input" && ["checkbox", "radio"].includes((el.type || "").toLowerCase()))) return false;
+    return ACQUISTO.test(testoTasto(el));
+  }
+  function carrello(el) {
+    return !!el && CARRELLO.test(testoTasto(el)) && !ACQUISTO.test(testoTasto(el));
+  }
   function pericolosoRiferito(el, cmd) {
+    if (carrello(el)) return false;                          // «Aggiungi al carrello»: senza conferma
     if (!pericoloso(el)) return false;
     if (cmd && cmd.confermato && cmd.elemento_atteso && pulisci(cmd.elemento_atteso) === nome(el)) return false;
     return true;
@@ -235,6 +265,7 @@
     if (b.errore) return b;
     const el = b.el;
     if (!visibile(el)) return {errore: `${descrivi(el)} non è visibile: scorri o rileggi la pagina.`};
+    if (cmd.azione !== "hover" && acquisto(el)) return {acquisto_vietato: {elemento: nome(el) || descrivi(el), contesto: contesto(el)}};
     if (cmd.azione !== "hover" && pericolosoRiferito(el, cmd)) return {serve_conferma: {elemento: nome(el) || descrivi(el), contesto: contesto(el)}};
     if (!inVista(el)) el.scrollIntoView({block: "center"});
     if (cmd.azione === "hover") { evento(el, "pointerover"); evento(el, "mouseover"); evento(el, "mouseenter"); return {testo: `Sopra ${descrivi(el)}.`}; }
@@ -280,7 +311,7 @@
       }
       if (i < parti.length - 1) {
         const r = tasto({text: "Enter", azione: "key", confermato: cmd.confermato, elemento_atteso: cmd.elemento_atteso});
-        if (r.serve_conferma || r.campo_protetto || r.errore) return r;
+        if (r.serve_conferma || r.acquisto_vietato || r.campo_protetto || r.errore) return r;
       }
     }
     return {testo: `Scritto nel campo ${descrivi(el)}.`};
@@ -304,6 +335,8 @@
       if (form && tag !== "textarea") {
         if ([...form.querySelectorAll("input")].some(protetto)) return {campo_protetto: true, descrizione: "il modulo di accesso (password): il login lo fa il titolare"};
         const inv = inviatore(form);
+        if (inv && acquisto(inv)) return {acquisto_vietato: {elemento: nome(inv) || descrivi(inv), contesto: contesto(inv)}};
+        if (!inv && ACQUISTO.test((form.getAttribute("action") || "") + " " + (form.id || ""))) return {acquisto_vietato: {elemento: "Invio del modulo d'acquisto", contesto: contesto(form)}};
         if (inv && pericolosoRiferito(inv, cmd)) return {serve_conferma: {elemento: nome(inv) || descrivi(inv), contesto: contesto(inv)}};
         if (!inv && PERICOLO.test((form.getAttribute("action") || "") + " " + (form.id || "") + " " + (form.className || "")) &&
             !(cmd.confermato && cmd.elemento_atteso)) return {serve_conferma: {elemento: "Invio del modulo", contesto: contesto(form)}};
@@ -415,5 +448,5 @@
     }
     return {...stato(), ...r};
   }
-  window.SkovoMani = {versione: 3, esegui, protetto, pericoloso, nome};
+  window.SkovoMani = {versione: 4, esegui, protetto, pericoloso, acquisto, carrello, nome};
 })();

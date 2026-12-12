@@ -100,7 +100,7 @@ VUOTO = {
 }
 
 
-def _apri(b, vp, init="", over=None, moduli=()):
+def _apri(b, vp, init="", over=None, moduli=(), tocca=True):
     ctx = b.new_context(viewport=vp, locale="it-IT", is_mobile=vp["width"] < 500, has_touch=vp["width"] < 500)
     ctx.add_init_script("try { localStorage.setItem('scovo.token', JSON.stringify('t')); } catch (e) {}" + init)
     dati = {**VUOTO, **(over or {})}
@@ -132,10 +132,31 @@ def _apri(b, vp, init="", over=None, moduli=()):
     pg.on("pageerror", lambda e: err.append(str(e)))
     pg.goto("http://studio.test/studio")
     pg.wait_for_timeout(700)
+    # unione 12/12 (jarvis-presente): alla prima apertura c'è «Tocca ovunque per iniziare» (audio e microfono vogliono
+    # un tocco): si tocca come farebbe il titolare; sotto restano benvenuto e guida (il primo giorno niente giornata)
+    if tocca and pg.locator("#st-porta").is_visible():
+        pg.locator("#st-porta").click()
+        pg.wait_for_timeout(400)
     return ctx, pg, err, chieste
 
 
 TEL, PC = {"width": 390, "height": 844}, {"width": 1366, "height": 800}
+
+
+def test_tocca_ovunque_poi_benvenuto_e_guida(browser):
+    """Unione 12/12: la schermata «Tocca ovunque» convive con il primo uso: dopo il tocco sparisce, sotto ci sono il
+    benvenuto e la guida, la giornata non parte da sola il primo giorno e la barra in basso resta libera."""
+    ctx, pg, err, _ = _apri(browser, TEL, tocca=False)
+    pg.wait_for_timeout(300)
+    porta = pg.locator("#st-porta")
+    if porta.is_visible():                                    # dipende dal permesso del microfono del browser di prova
+        assert "Tocca ovunque" in porta.inner_text() and "Ti dico cosa c'è oggi" not in porta.inner_text()
+        porta.click()
+        pg.wait_for_timeout(500)
+    assert not porta.is_visible() and pg.locator("#st-gio").is_hidden()
+    assert pg.locator(".st-benv").is_visible() and pg.locator(".st-guida").is_visible()
+    assert pg.locator("#st-tabs").is_visible() and not err, err
+    ctx.close()
 
 
 @pytest.fixture(scope="module")

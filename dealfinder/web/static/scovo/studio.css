@@ -648,3 +648,7 @@ div.pg-form-box{background:var(--warn-soft);border-radius:12px;padding:10px;marg
 .st-piano li { margin: 2px 0; }
 .st-foto-chat { display: block; max-width: 180px; max-height: 180px; border-radius: 10px; margin-top: 6px; object-fit: cover; }
 .st-allega { flex: 0 0 auto; min-width: 44px; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+
+/* unione 12/12: mentre una conferma (o un piano con un solo sì) aspetta, le frasi d'esempio lasciano il posto alla chat:
+   così su PC l'elenco del piano e i tasti Sì/No si vedono insieme */
+.st-chat:has(.st-azione) ~ .st-sugg{display:none}

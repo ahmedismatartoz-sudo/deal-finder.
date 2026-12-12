@@ -206,8 +206,10 @@ def test_prudenza_solo_per_quel_salone_e_mai_sul_sito(monkeypatch):
     par = {1: {"prudenza_stime_pct": 5, "marche_escluse": ["fiat"]}}
     monkeypatch.setattr(SM, "parametri", lambda conn, did: par.get(did, {}))
     monkeypatch.setattr(assistente, "cerca_affari", lambda conn, user, a: json.loads(json.dumps(AFFARI)))
-    uno = C.esegui(None, {"id": 1}, "cerca_affari", {})
-    due = C.esegui(None, {"id": 2}, "cerca_affari", {})
+    # unione 12/12: "cerca_affari" di Studio ora è lo strumento del modulo auto (schede Skovo, serve il database); il
+    # correttivo resta lo stesso aggancio di esegui() (M.correggi) e si prova sull'uscita di Skovo come prima
+    uno = M.correggi(None, {"id": 1}, "cerca_affari", assistente.cerca_affari(None, {"id": 1}, {}))
+    due = M.correggi(None, {"id": 2}, "cerca_affari", assistente.cerca_affari(None, {"id": 2}, {}))
     sito = assistente.cerca_affari(None, {"id": 1}, {})
     assert due == AFFARI and sito == AFFARI                         # altri saloni e sito: come prima
     golf = next(x for x in uno["auto"] if x["id"] == 1)
@@ -221,10 +223,29 @@ def test_prudenza_solo_per_quel_salone_e_mai_sul_sito(monkeypatch):
     assert (pm1["giusto"], pm1["veloce"], pm1["alto"]) == (15_000, 13_300, 16_100) and pm2["giusto"] == 15_800
 
 
+def test_prudenza_anche_sulle_schede_di_occasioni(monkeypatch):
+    """Unione 12/12: le schede di Occasioni (studio_auto.cerca, le stesse che sente Jarvis e che usa auto_per_me) hanno
+    la prudenza e i filtri del salone: rivendita più bassa, guadagno rifatto (numero e testo), marche escluse."""
+    monkeypatch.setattr(SM, "parametri", lambda conn, did: {"prudenza_stime_pct": 5, "marche_escluse": ["fiat"]} if did == 1 else {})
+    schede = [{"id": 1, "nome": "Volkswagen Golf", "prezzo": 12000, "riv": 15800, "gain": 3600, "gainMax": 3600, "guadagno": "+3.600 €"},
+              {"id": 2, "nome": "Fiat Panda", "prezzo": 6000, "riv": 8000, "gain": 1800, "gainMax": 1800, "guadagno": "+1.800 €"},
+              {"id": 3, "nome": "Audi A3", "prezzo": 14000, "riv": 18000, "gain": 3800, "gainMax": 4000, "guadagno": "+3.800–4.000 €",
+               "pv": {"margine": 3800}}]
+    out, tolte, pct = SM.correggi_schede(None, 1, json.loads(json.dumps(schede)))
+    assert pct == 5 and tolte == 1 and [x["id"] for x in out] == [1, 3]
+    assert out[0]["riv"] == 15_000 and out[0]["gain"] == 2_800 and out[0]["guadagno"] == "+2.800 €"
+    assert out[1]["riv"] == 17_100 and out[1]["guadagno"] == "+2.900–3.100 €" and out[1]["pv"]["margine"] == 2_900
+    assert SM.correggi_schede(None, 2, json.loads(json.dumps(schede))) == (schede, 0, 0)
+    # dettaglio di Occasioni (margine + testo) con la stessa prudenza
+    d = SM.correggi_uscita(None, {"id": 1}, "dettaglio_auto", {"rivendita": 15800, "margine": 3600, "guadagno": "+3.600 €"})
+    assert d["rivendita"] == 15_000 and d["margine"] == 2_800 and d["guadagno"] == "+2.800 €"
+
+
 def test_correttivo_che_sbaglia_non_ferma_lo_strumento(monkeypatch):
     monkeypatch.setattr(SM, "parametri", lambda conn, did: (_ for _ in ()).throw(RuntimeError("giù")))
     monkeypatch.setattr(assistente, "cerca_affari", lambda conn, user, a: {"totale": 0, "auto": []})
-    assert C.esegui(None, {"id": 1}, "cerca_affari", {}) == {"totale": 0, "auto": []}
+    # unione 12/12: stesso aggancio di esegui() (cerca_affari di Studio ora è del modulo auto e vuole il database)
+    assert M.correggi(None, {"id": 1}, "cerca_affari", {"totale": 0, "auto": []}) == {"totale": 0, "auto": []}
 
 
 def test_germania_con_prudenza_e_filtri(monkeypatch):

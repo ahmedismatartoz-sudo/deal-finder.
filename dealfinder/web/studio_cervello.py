@@ -514,10 +514,17 @@ def metti_nel_piano(conn, did: int, nome: str, a: dict, piano: list) -> dict:
             "nota": "messa nel piano: alla fine chiedi UN solo sì per tutto"}
 
 
+def _passo_testo(t: str) -> str:
+    """Un passo dentro l'elenco del piano: minuscolo all'inizio e senza la domanda finale (unione 12/12: pubblica_auto
+    dei portali riassume con "Metto la Golf su ...?", pensato per quando è da solo)."""
+    t = str(t or "").strip().rstrip("?").strip()
+    return t[:1].lower() + t[1:] if t[:2] != t[:2].upper() else t
+
+
 def riassunto_piano(piano: list) -> str:
     if len(piano) == 1:
         return piano[0]["riassunto"]
-    return "faccio: " + "; ".join(f"{i}) {p['riassunto']}" for i, p in enumerate(piano, 1))
+    return "faccio: " + "; ".join(f"{i}) {_passo_testo(p['riassunto'])}" for i, p in enumerate(piano, 1))
 
 
 def salva_piano(conn, did: int, piano: list) -> dict:
@@ -528,7 +535,7 @@ def salva_piano(conn, did: int, piano: list) -> dict:
         return {"id": aid, "riassunto": p["riassunto"]}
     testo = riassunto_piano(piano)
     aid = _salva_azione(conn, did, "piano", {"passi": piano}, testo)
-    return {"id": aid, "riassunto": testo, "passi": [p["riassunto"] for p in piano]}
+    return {"id": aid, "riassunto": testo, "passi": [_passo_testo(p["riassunto"]) for p in piano]}
 
 
 def _togli_fatto(f: str) -> str:

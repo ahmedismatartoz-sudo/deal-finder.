@@ -335,13 +335,130 @@ def test_se_dopo_il_si_il_pulsante_e_cambiato_si_richiede(pagina, sito):
     def attesa(out, comp):
         volte.append(out["riassunto"])
         if len(volte) == 1:                                   # tra la domanda e il sì il sito cambia il pulsante
-            pagina.evaluate("() => { document.getElementById('invia').textContent = 'Paga ora con carta'; }")
+            pagina.evaluate("() => { document.getElementById('invia').textContent = 'Spedisci adesso'; }")
             B.decidi(1, comp.id, True)
         else:
             B.decidi(1, comp.id, False)
     gira(c, pacco, est, f, attesa)
-    assert len(volte) == 2 and "Paga ora con carta" in volte[1]
+    assert len(volte) == 2 and "Spedisci adesso" in volte[1]
     assert stato_pagina(pagina, "ordine_inviato") is None
+
+
+def test_se_dopo_il_si_diventa_un_pulsante_che_paga_non_si_preme_mai(pagina, sito):
+    """Unione 12/12 (sostituisce il vecchio caso «Paga ora con carta» richiesto una seconda volta): un pulsante che
+    paga non si conferma più, nemmeno di nuovo: Jarvis non lo preme MAI e lo dice al modello, che chiude."""
+    c, pacco = nuovo()
+    vista = []
+    f = Finto(cervello_ordine(sito, vista))
+    est = Estensione(pagina, c.siti)
+    volte = []
+
+    def attesa(out, comp):
+        volte.append(out["riassunto"])
+        pagina.evaluate("() => { document.getElementById('invia').textContent = 'Paga ora con carta'; }")
+        B.decidi(1, comp.id, True)
+    gira(c, pacco, est, f, attesa)
+    assert len(volte) == 1 and "non lo preme MAI" in vista[0]
+    assert stato_pagina(pagina, "ordine_inviato") is None
+
+
+# ------------------------------------------------------------------ carrello sì, acquisto mai (unione 12/12)
+PULSANTI_ACQUISTO = ["Acquista ora", "Procedi all'ordine (1 articolo)", "Procedi al pagamento", "Paga", "Compra"]
+
+
+def _metti_pulsanti_acquisto(pagina):
+    pagina.evaluate("""nomi => { const s = document.createElement('section'); s.id = 'acq';
+      for (const n of nomi) { const b = document.createElement('button'); b.textContent = n;
+        b.addEventListener('click', () => localStorage.setItem('premuto', n)); s.appendChild(b); }
+      document.querySelector('main').appendChild(s); }""", PULSANTI_ACQUISTO)
+
+
+def test_mani_carrello_senza_conferma_acquisto_mai(pagina, sito):
+    pagina.goto(sito + "/risultati.html?q=pastiglie+anteriori+panda")
+    _metti_pulsanti_acquisto(pagina)
+    est = Estensione(pagina, ["127.0.0.1"])
+    testo = est.nella_pagina({"azione": "read_page", "filter": "interactive"})["testo"]
+    r = est.nella_pagina({"azione": "left_click", "target": {"ref": ref_di(testo, "Aggiungi al carrello Pastiglie freno anteriori")}})
+    assert "serve_conferma" not in r and "acquisto_vietato" not in r and "Cliccato" in r["testo"]
+    assert "Pastiglie" in (stato_pagina(pagina, "carrello") or "")
+    for n in PULSANTI_ACQUISTO:
+        ref = ref_di(testo, n.split(" (")[0])
+        r = est.nella_pagina({"azione": "left_click", "target": {"ref": ref}})
+        assert r.get("acquisto_vietato", {}).get("elemento", "").startswith(n.split(" (")[0]), (n, r)
+        # nemmeno con il sì (confermato + elemento atteso uguale): mai
+        r = est.nella_pagina({"azione": "left_click", "target": {"ref": ref}, "confermato": True, "elemento_atteso": n})
+        assert "acquisto_vietato" in r, (n, r)
+    assert stato_pagina(pagina, "premuto") is None
+    assert pagina.evaluate("() => SkovoMani.carrello([...document.querySelectorAll('button')].find(b => /Aggiungi al carrello/.test(b.textContent)))")
+
+
+def cervello_carrello(sito, pagina, visti):
+    """Mette le pastiglie nel carrello, apre il carrello (dove c'è «Procedi all'ordine»), prova a premerlo, chiude."""
+    def decidi(f, kw):
+        u = Finto.ultimo(kw)
+        n = f.n
+        if n == 1:
+            return f.usa("navigate", {"url": sito + "/risultati.html?q=pastiglie+anteriori+panda"})
+        if n == 2:
+            return f.usa("read_page", {"filter": "interactive"})
+        if n == 3:
+            return f.usa("left_click", {"target": R(ref_di(u, "Aggiungi al carrello Pastiglie freno anteriori"))}, "Metto nel carrello")
+        if n == 4:
+            return f.usa("navigate", {"url": sito + "/carrello.html"}, "Apro il carrello")
+        if n == 5:
+            _metti_pulsanti_acquisto(pagina)
+            return f.usa("read_page", {"filter": "interactive"})
+        if n == 6:
+            return f.usa("left_click", {"target": R(ref_di(u, "Procedi all'ordine"))}, "Procedo all'ordine")
+        visti.append(u)
+        return f.fine("Ho messo nel carrello 1 pastiglie freno anteriori Fiat Panda (38,50 €). L'acquisto lo completi tu.")
+    return decidi
+
+
+def test_carrello_poi_si_ferma_e_propone_il_promemoria(pagina, sito):
+    c, pacco = nuovo(obiettivo="Metti nel carrello 1 pastiglie freno anteriori Fiat Panda")
+    visti = []
+    f = Finto(cervello_carrello(sito, pagina, visti))
+    out, attese = gira(c, pacco, Estensione(pagina, c.siti), f)        # nessuna conferma chiesta
+    assert attese == [] and out["fine"]["stato"] == "finito"
+    assert "non lo preme MAI" in visti[0] and "l'acquisto lo completa lui" in visti[0]
+    assert stato_pagina(pagina, "premuto") is None and stato_pagina(pagina, "ordine_inviato") is None
+    assert c.carrello == 1 and c.acquisto_fermo.startswith("Procedi all'ordine")
+    assert any("acquisto: non premuto" in x["testo"] for x in c.registro)
+    p = B.vista(c)["proposta"]
+    assert p["strumento"] == "promemoria" and p["argomenti"]["quando"] == "domani alle 9"
+    assert "ricordami di comprarli domani alle 9" in p["testo"] and p["si"].startswith("Ricordami domani alle 9 di completare l'acquisto")
+    # lo strumento promemoria esiste davvero (modulo notifiche) e accetta quelle parole
+    from dealfinder.web import studio_moduli as M
+    assert "promemoria" in M.gestori() and "quando" in next(x for x in M.strumenti() if x[0] == "promemoria")[2]
+    # le regole lo dicono al modello
+    assert "«Aggiungi al carrello» puoi premerlo senza chiedere" in f.chiamate[0]["system"][0]["text"]
+
+
+def test_estensione_vecchia_chiede_conferma_per_acquista_ora_ma_non_si_chiede():
+    """Con un'estensione 1.2.0 (senza acquisto_vietato) il pulsante «Acquista ora» arriva come serve_conferma: il
+    server non chiede il sì e non rimanda mai il comando con confermato=true."""
+    c, pacco = nuovo(siti=["amazon.it"])
+    f = Finto(lambda f, kw: f.usa("left_click", {"target": {"type": "coordinate", "x": 10, "y": 20}}) if f.n == 1
+              else f.fine("Nel carrello: 2 tappetini. L'acquisto lo completi tu."))
+    out = B.passo(pacco["id"], pacco["firma"], {}, crea=f)
+    assert out["comando"]["azione"] == "left_click"
+    out = B.passo(pacco["id"], pacco["firma"], {"risultato": {"serve_conferma": {"elemento": "Acquista ora"},
+                                                              "url": "https://www.amazon.it/dp/B0", "titolo": "Amazon"}}, crea=f)
+    assert "attesa" not in out and out["fine"]["stato"] == "finito" and c.acquisto_fermo == "Acquista ora"
+    assert "non lo preme MAI" in Finto.ultimo(f.chiamate[-1])
+    assert B.vista(c)["proposta"]["si"].startswith("Ricordami domani alle 9 di completare l'acquisto nel carrello di amazon.it")
+
+
+def test_amazon_consentito_e_suggerito():
+    assert not B.bloccato("amazon.it") and not B.bloccato("www.amazon.it")
+    assert B.sito_ammesso("https://www.amazon.it/dp/B0", ["amazon.it"])
+    assert "amazon.it" in B.salva_siti(None, 5, ["amazon.it", "ricambi-rossi.it"])
+    assert "amazon.it" in B.SITI_SUGGERITI
+    st = B.stato(None, 6, {"siti": 1})
+    assert "amazon.it" in st["siti_suggeriti"]
+    with pytest.raises(D.Errore):
+        B.salva_siti(None, 5, ["paypal.com"])                 # i siti di pagamento restano vietati
 
 
 def test_stop_ferma_tutto(pagina, sito):

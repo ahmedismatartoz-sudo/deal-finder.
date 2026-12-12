@@ -12,7 +12,7 @@ const ok = (c, m) => { if (!c) throw new Error("controllo: " + m); };
   const br = await chromium.launch();
   const ctx = await br.newContext({viewport: {width: 390, height: 844}, isMobile: true, hasTouch: true, deviceScaleFactor: 1});
   await ctx.route(/wa\.me/, r => r.abort());
-  await ctx.addInitScript(() => { localStorage.setItem("scovo.token", JSON.stringify("x")); localStorage.setItem("scovo.studio.tab", JSON.stringify("oggi"));
+  await ctx.addInitScript(() => { localStorage.setItem("scovo.token", JSON.stringify("x")); localStorage.setItem("scovo.studio.ascolto", JSON.stringify("tocco")); localStorage.setItem("scovo.studio.giornata", JSON.stringify((d => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"))(new Date())));  /* unione 12/12: niente «Tocca ovunque» né giornata (jarvis-presente) in questo scenario */ localStorage.setItem("scovo.studio.tab", JSON.stringify("oggi"));
     localStorage.setItem("scovo.studio.briefing", JSON.stringify(new Date().toISOString().slice(0, 10))); });
   const p = await ctx.newPage();
   p.on("pageerror", e => errori.push(String(e)));

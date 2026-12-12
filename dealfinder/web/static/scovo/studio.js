@@ -203,8 +203,8 @@ async function chiedi(testo, daVoce) {
 /* ---------- voce: parlare ---------- */
 function statoVoce(stato, testo) { if ($("st")) $("st").dataset.voce = stato || ""; if (testo != null && $("st-stato")) $("st-stato").textContent = testo; }
 /* comodo-voce: vibrazione (dove c'è), testo capito, risposte lunghe riassunte a voce */
-/* vibra solo dopo un tocco vero: prima Chrome blocca la chiamata e scrive un avviso in console */
-const vibra = p => { try { const ua = navigator.userActivation; if (navigator.vibrate && (!ua || ua.hasBeenActive)) navigator.vibrate(p); } catch (e) {} };
+/* vibra solo dopo un tocco vero: prima Chrome blocca la chiamata e scrive un avviso in console (comodo-jarvis-presente) */
+const vibra = p => { try { if (navigator.userActivation && !navigator.userActivation.hasBeenActive) return; if (navigator.vibrate) navigator.vibrate(p); } catch (e) {} };
 function sentito(testo, parziale) {
   const e = $("st-sentito"); if (!e) return;
   e.hidden = !testo; e.textContent = testo ? "«" + testo + "»" : ""; e.classList.toggle("parziale", !!parziale);
@@ -759,7 +759,7 @@ async function giornata(opz = {}) {
   statoVoce(S.audio ? "parlo" : "", S.audio ? null : attesa());
   return true;
 }
-const giornataDovuta = () => !S.silenzio && mem.get("studio.giornata") !== oggiQui();
+const giornataDovuta = () => !S.silenzio && mem.get("studio.giornata") !== oggiQui() && !primoUso();
 
 /* ---------- comodo-jarvis-presente: apertura. Se l'audio e il microfono sono già permessi parte da solo; se no una
    schermata "Tocca ovunque per iniziare" (una volta per sessione) sblocca audio e microfono con un tocco. ---------- */
@@ -810,7 +810,7 @@ function mostraPorta(mic) {
 }
 const haAscolto = () => !!(riconoscitore() || (S.voceServer && puoRegistrare()));
 async function presenza() {
-  const [audioOk, mic] = await Promise.all([provaAudio(), statoMic()]);
+  const [audioOk, mic] = await Promise.all([provaAudio(), statoMic(), Promise.resolve(S.primoGiro).catch(() => {})]);
   if (S.fuori) return;
   J.audioOk = audioOk;
   if (S.libere && mic === "denied") { S.libere = false; J.attivo = false; if ($("st-libere")) $("st-libere").checked = false; senzaVoce("negato", true); }
@@ -818,9 +818,13 @@ async function presenza() {
   if (serveTocco && !sessione.get("porta") && mostraPorta(mic)) return;
   avviaPresenza(false);
 }
-function avviaPresenza(daTocco) {
+/* unione 12/12: il primo giorno (Oggi vuoto, guida del primo uso non ancora vista) la presentazione la fanno il
+   benvenuto e la guida: la giornata non parte da sola (la si chiede con «buongiorno»); l'ascolto sì */
+const primoUso = () => !!S.oggiVuoto && guidaAttiva();
+async function avviaPresenza(daTocco) {
   if (S.libere) maniLibere(true);
-  if (!giornataDovuta()) { if (S.libere) statoVoce("", attesa()); return; }
+  try { await S.primoGiro; } catch (e) {}
+  if (!giornataDovuta() || primoUso()) { if (S.libere) statoVoce("", attesa()); return; }
   if (daTocco || J.audioOk) giornata({auto: true});
   else J.giornataAlTocco = true;                                 /* la farà al primo tocco (o al primo «buongiorno») */
 }
@@ -891,6 +895,7 @@ async function tabOggi() {
   const av = S.avvisi, app = L(ag.appuntamenti);
   /* comodo-primo-uso: tutto vuoto (primo giorno) = niente sei "0", ma cosa si può fare e da dove partire */
   const vuoto = !Number(r.lavori_aperti) && !Number(r.auto_in_vendita) && !L(r.appuntamenti_oggi).length && !app.length && !av.length;
+  S.oggiVuoto = vuoto;
   const lista = await daCompletare();
   const testa = guidaHtml();
   if (vuoto) return testa + benvenutoHtml(r) + lista;
@@ -1327,7 +1332,7 @@ async function avvio() {
   S.voceServer = !!S.info.voce;
   if (!S.info.ai) bolla("L'assistente non è ancora attivo: le sezioni funzionano già.", "lui");
   if (S.tab !== "oggi") S.pre = null;
-  rendiTab();
+  S.primoGiro = rendiTab();                                          /* unione 12/12: la presenza aspetta la prima Oggi */
   await S.avvisiPronti;
   /* comodo-jarvis-presente: il riepilogo del mattino ora è la giornata detta e mostrata (presenza, più sotto) */
   S.giro = setInterval(() => leggiAvvisi(false), 60000);
@@ -1350,6 +1355,9 @@ async function avvio() {
 }
 window.Studio = {api, esc, eur, eur2, num, toast, finestra, chiudi, bolla, parla, chiedi, rendiTab, registraTab, linkHtml, mem, S, $, mostraRisposta, statoVoce};
 Object.assign(window.Studio, {finestraAccetta, apriLavoro});      /* comodo-passaggi: scorciatoie e ricerca unica */
+/* unione 12/12: un modulo propone una cosa ("Vuoi che ti ricordi di comprarli?"): il «sì» detto (o toccato) manda p.si a
+   Jarvis, il «no» la lascia cadere. Stesso meccanismo delle proposte della giornata (rispostaProposta). */
+window.Studio.proponi = p => { if (p && p.si) { J.proposta = {si: String(p.si)}; if (S.libere) apriFinestra(45000); } };
 avvio();
 
 /* comodo-telefono: tastiera giusta per ogni campo (anche nei moduli), finestre sopra la tastiera, scheda scelta in vista */

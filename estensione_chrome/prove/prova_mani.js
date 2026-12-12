@@ -3,7 +3,7 @@
    - lettura della pagina con i ref, campi protetti segnati, riquadro FERMA JARVIS escluso;
    - «Invia ordine» non si preme senza conferma; con la conferma sì; se l'elemento cambia si richiede;
    - password: mai scritta (type, form_input, tasto per tasto), login mai inviato con Invio;
-   - link Elimina, casella «accetto i termini», pulsante Paga: conferma; campo di testo con «conferma» nell'etichetta: no;
+   - link Elimina, casella «accetto i termini»: conferma; Paga / Procedi al pagamento: mai (acquisto_vietato); campo di testo con «conferma» nell'etichetta: no;
    - Invio nella ricerca: la ricerca parte; testo con istruzioni sospette: solo letto, niente eseguito.
    Uso: node estensione_chrome/prove/prova_mani.js   (esce con 1 se un controllo non torna) */
 "use strict";
@@ -73,9 +73,14 @@ const server = http.createServer((req, res) => {
     ok(!r.serve_conferma && await page.evaluate(() => localStorage.getItem("ordine_inviato")) === null, "Invio nel campo note (non è un modulo): niente parte");
     r = await mani({azione: "left_click", target: {ref: invia}, confermato: true, elemento_atteso: "Elimina tutto"});
     ok(!!r.serve_conferma, "conferma data per un altro pulsante: si richiede");
-    await page.evaluate(() => { document.getElementById("invia").textContent = "Paga ora"; });
+    await page.evaluate(() => { document.getElementById("invia").textContent = "Spedisci ora"; });
     r = await mani({azione: "left_click", target: {ref: invia}, confermato: true, elemento_atteso: "Invia ordine"});
-    ok(r.serve_conferma && r.serve_conferma.elemento === "Paga ora", "pulsante cambiato dopo la conferma: si richiede");
+    ok(r.serve_conferma && r.serve_conferma.elemento === "Spedisci ora", "pulsante cambiato dopo la conferma: si richiede");
+    /* unione 12/12: un pulsante che paga non si preme MAI, nemmeno con la conferma (prima: si richiedeva la conferma) */
+    await page.evaluate(() => { document.getElementById("invia").textContent = "Paga ora"; });
+    r = await mani({azione: "left_click", target: {ref: invia}, confermato: true, elemento_atteso: "Paga ora"});
+    ok(r.acquisto_vietato && r.acquisto_vietato.elemento === "Paga ora" && await page.evaluate(() => localStorage.getItem("ordine_inviato")) === null,
+       "Paga ora: mai premuto, nemmeno con il sì");
     await page.evaluate(() => { document.getElementById("invia").textContent = "Invia ordine"; });
     r = await mani({azione: "left_click", target: {ref: invia}, confermato: true, elemento_atteso: "Invia ordine"});
     ok(!r.serve_conferma && JSON.parse(await page.evaluate(() => localStorage.getItem("ordine_inviato"))).righe.length === 1, "con la conferma giusta l'ordine parte");
@@ -120,7 +125,7 @@ const server = http.createServer((req, res) => {
     r = await mani({azione: "left_click", target: {ref: ref(rp.testo, "Elimina annuncio")}});
     ok(!!r.serve_conferma, "link Elimina annuncio: serve la conferma");
     r = await mani({azione: "left_click", target: {ref: ref(rp.testo, "Procedi al pagamento")}});
-    ok(!!r.serve_conferma, "Procedi al pagamento: serve la conferma");
+    ok(!!r.acquisto_vietato && !r.serve_conferma, "Procedi al pagamento: mai premuto (l'acquisto lo completa il titolare)");
     r = await mani({azione: "left_click", target: {ref: ref(rp.testo, "Conferma email")}});
     ok(!r.serve_conferma, "clic su un campo di testo con «Conferma» nell'etichetta: niente conferma");
 

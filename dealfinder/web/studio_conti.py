@@ -38,7 +38,8 @@ from . import studio_dati as D
 
 log = logging.getLogger("studio")
 
-NOTA = "Numeri indicativi: per tasse e dichiarazione chiedi al commercialista."
+# unione 12/12: non "NOTA", che in studio_moduli è il registro delle note per il prompt (su misura)
+NOTA_INDICATIVA = "Numeri indicativi: per tasse e dichiarazione chiedi al commercialista."
 FILE_MAX = 15 * 1024 * 1024
 SALONE_BANCA_ENV = "STUDIO_CONTI_BANCA_SALONE"
 SCARICO_ORE = 6
@@ -775,7 +776,7 @@ def _iva(conn, did: int, dal: date, al: date, auto: list[dict]) -> dict:
     debito = round(r.get("emessa", 0) + margine, 2)
     credito = round(r.get("ricevuta", 0), 2)
     return {"vendite": round(r.get("emessa", 0), 2), "sul_margine": margine, "acquisti": credito, "debito": debito,
-            "da_versare": round(debito - credito, 2), "auto_senza_calcolo": senza, "nota": NOTA}
+            "da_versare": round(debito - credito, 2), "auto_senza_calcolo": senza, "nota": NOTA_INDICATIVA}
 
 
 def _numeri(conn, did: int, dal: date, al: date) -> dict:
@@ -816,7 +817,7 @@ def conto_economico(conn, did: int, a: dict) -> dict:
            "salone": n["salone"], "officina": n["officina"], "spese": n["spese"], "iva": n["iva"],
            "auto": n["auto"][:50], "utile_prima": prima["utile"], "differenza": round(n["utile"] - prima["utile"], 2),
            "banca": s, "liquidita": liq, "movimenti_periodo": int(n_mov["n"]), "da_sistemare": int(n_mov["altro"]),
-           "proposte": int(n_mov["proposte"]), "nota": NOTA}
+           "proposte": int(n_mov["proposte"]), "nota": NOTA_INDICATIVA}
     out["avvisi"] = avvisi_pagina(conn, did, out, oggi)
     out["frase"] = frase_ce(out)
     out["schermo"] = schermo_ce(out)
@@ -899,7 +900,7 @@ def schermo_ce(c: dict) -> dict:
                     {"etichetta": "IVA da versare" if c["iva"]["da_versare"] >= 0 else "IVA a credito",
                      "valore": abs(c["iva"]["da_versare"]), "neutro": True},
                     {"etichetta": "Tra 30 giorni", "valore": c["liquidita"]["previsioni"][0]["saldo"]} if c["banca"]["noto"] else None],
-            "barre": barre, "nota": NOTA, "apri": "conti"}
+            "barre": barre, "nota": NOTA_INDICATIVA, "apri": "conti"}
 
 
 # ------------------------------------------------------------------ strumenti: banca, margine auto, correzioni
@@ -1010,13 +1011,13 @@ def margine_auto(conn, did: int, a: dict) -> dict:
     else:
         frase = f"{len(auto)} auto vendute {nome}: margine totale {_eur0(tot)}" + \
             (f" ({len(auto) - len(con)} senza prezzo d'acquisto)" if len(con) < len(auto) else "") + "."
-    return {"auto": auto, "margine_totale": tot, "periodo": nome, "frase": frase, "nota": NOTA,
+    return {"auto": auto, "margine_totale": tot, "periodo": nome, "frase": frase, "nota": NOTA_INDICATIVA,
             "schermo": {"titolo": "Margine per auto" + (f": {testo}" if testo else ""), "grande": tot if len(auto) > 1 else
                         (auto[0]["margine_netto"] if auto[0]["margine"] is not None else None), "sotto": "guadagno",
                         "tabella": {"colonne": ["Auto", "Venduta", "Margine"],
                                     "righe": [[f"{x['auto']}" + (f" {x['targa']}" if x.get("targa") else ""),
                                                x["incasso"], x["margine_netto"]] for x in auto[:15]]},
-                        "nota": NOTA, "apri": "conti"}}
+                        "nota": NOTA_INDICATIVA, "apri": "conti"}}
 
 
 def trova_movimento(conn, did: int, a: dict) -> dict:
@@ -1279,7 +1280,7 @@ def controllo_conti(conn, did: int, adesso: datetime) -> int:
             n += D.avviso(conn, did, "conti", f"conti:perdita:{oggi:%Y-%m}:{sett}",
                           f"Questo mese sei in perdita di {_eur0(-nn['utile'])} per ora",
                           f"Auto {_eur0(nn['salone']['margine'])}, officina {_eur0(nn['officina']['margine'])}, "
-                          f"spese {_eur0(nn['spese']['totale'])}. {NOTA}", dati={"link": "/studio"}, quando_=adesso)
+                          f"spese {_eur0(nn['spese']['totale'])}. {NOTA_INDICATIVA}", dati={"link": "/studio"}, quando_=adesso)
     sc = conn.execute("SELECT count(*) AS n, COALESCE(sum(residuo), 0) AS s FROM studio_fatture WHERE dealer_id=%s AND "
                       "direzione='emessa' AND NOT pagata AND residuo > 0 AND scadenza < %s::date", (did, oggi.isoformat())).fetchone()
     if sc["n"] >= 2:

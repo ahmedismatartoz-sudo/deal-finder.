@@ -219,6 +219,9 @@ sc("varianti-del-saluto", {vp: "pc", giaFatta: true, msLettera: 2}, async h => {
     const prima = nGio(h);
     await vero2(async () => (await J(h)).attivo && await dici(h, f), async () => "non ascolta prima di: " + f);
     await vero2(async () => nGio(h) === prima + 1, async () => `«${f}» non fa partire la giornata`);
+    /* unione 12/12: la richiesta è partita ma la risposta può non essere ancora arrivata: senza aspettare che il palco
+       si apra, finita() vedeva la domanda del giro prima e la frase dopo arrivava mentre parlava (prova instabile) */
+    await vero2(async () => palcoAperto(h), async () => `«${f}»: la giornata non si apre`);
     await finita(h);
     await h.page.evaluate(() => chiudiPalco());
   }
