@@ -251,7 +251,7 @@ def app_skovo():
         raise SystemExit("Postgres non disponibile per le prove")
     db.execute("CREATE TABLE dealers (id BIGSERIAL PRIMARY KEY, name TEXT NOT NULL, email TEXT)")
     db.execute("INSERT INTO dealers (name, email) VALUES ('Rossi', 'rossi@example.it'), ('Bianchi', 'b@example.it')")
-    pg_vero.migra(db, "066_gestionale.sql", "067_gestionale_canali.sql")
+    pg_vero.migra_studio(db)                          # gestionale 066-073 + Studio/estensione 074-08x (tutte, idempotenti)
     A.connect = lambda: db
     A.current_user = lambda r, admin=False: {"id": 1, "role": "commerciante"}
     GC.scrivi_estero = lambda r: {lg: GC.testo_modello_estero(r, lg) for lg in GC.LINGUE_ESTERE}   # niente AI nelle prove
@@ -264,7 +264,8 @@ def app_skovo():
                                                               Mount("/static/scovo", StaticFiles(directory=str(A.SITE)))],
                     exception_handlers={A.HTTPError: A.http_error})
     c = TestClient(app)
-    c.put("/api/gestionale/salone", json={"nome": "Rossi Auto", "comune": "Monza", "provincia": "MB", "cap": "20900"})
+    c.put("/api/gestionale/salone", json={"nome": "Rossi Auto", "comune": "Monza", "provincia": "MB", "cap": "20900",
+                                         "codice_negozio": "rossi-monza"})        # Google: codice negozio obbligatorio
     from PIL import Image, ImageDraw
 
     def foto(i, colore):
@@ -278,7 +279,7 @@ def app_skovo():
     auto = [
         {"marca": "Volkswagen", "modello": "Golf", "versione": "1.6 TDI 115 CV Business", "anno": 2019, "mese": 3, "km": 80000,
          "carburante": "diesel", "cambio": "manuale", "potenza_kw": 85, "prezzo": 14900, "colore": "Grigio", "carrozzeria": "berlina",
-         "porte": 5, "posti": 5, "targa": "FZ123AB", "dotazioni": ["Clima automatico", "Cruise control", "Sensori di parcheggio"],
+         "porte": 5, "posti": 5, "targa": "FZ123AB", "telaio": "WVWZZZAUZKW123456", "dotazioni": ["Clima automatico", "Cruise control", "Sensori di parcheggio"],
          "descrizione": "Unico proprietario, tagliandi in sede. Targa FZ123AB."},
         {"marca": "Fiat", "modello": "Panda", "versione": "1.2 Easy", "anno": 2018, "km": 61000, "carburante": "benzina",
          "cambio": "manuale", "potenza_kw": 51, "prezzo": 7900, "colore": "Bianco"},

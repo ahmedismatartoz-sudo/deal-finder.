@@ -207,7 +207,9 @@ def test_estensione_chrome_compila_e_non_pubblica():
     radice = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "estensione_chrome")
     man = json.load(open(os.path.join(radice, "manifest.json"), encoding="utf-8"))
     assert man["manifest_version"] == 3
-    tutti = json.dumps(man)
+    # 1.2.0 (Jarvis nel browser): <all_urls> è ammesso SOLO come permesso facoltativo, chiesto quando si accende Jarvis
+    assert man.get("optional_host_permissions", ["<all_urls>"]) == ["<all_urls>"]
+    tutti = json.dumps({k: v for k, v in man.items() if k != "optional_host_permissions"})
     assert "<all_urls>" not in tutti and "*://*/*" not in tutti
     assert [h for h in man["host_permissions"] if "facebook" in h] == ["https://www.facebook.com/marketplace/*"]
     assert "https://scovo.onrender.com/*" in man["externally_connectable"]["matches"]
@@ -225,10 +227,16 @@ def test_estensione_chrome_compila_e_non_pubblica():
                          r"www\.facebook\.com|chromewebstore\.google\.com)$")
     assert all(ammessi.match(d) for d in domini), sorted(d for d in domini if not ammessi.match(d))
     js_est = "".join(open(os.path.join(c, n), encoding="utf-8").read() for c, _, nn in os.walk(radice)
-                     if "prove" not in c.split(os.sep) for n in nn if n.endswith(".js"))
+                     if "prove" not in c.split(os.sep) for n in nn if n.endswith(".js")
+                     and os.path.join(c, n) != os.path.join(radice, "lib", "mani.js"))
     for vietato in ("eval(", "new Function", "XMLHttpRequest", "google-analytics", "gtag(", "password", "document.cookie",
                     "input[type=password]"):
         assert vietato not in js_est, vietato          # nel codice: mai campi password, cookie, codice remoto
+    # 1.2.0: le "mani" di Jarvis (lib/mani.js) nominano la password solo per RIFIUTARE i campi protetti e i login
+    mani = open(os.path.join(radice, "lib", "mani.js"), encoding="utf-8").read()
+    for vietato in ("eval(", "new Function", "XMLHttpRequest", "google-analytics", "gtag(", "document.cookie"):
+        assert vietato not in mani, vietato
+    assert "campo_protetto" in mani and "il login lo fa il titolare" in mani
     assert "PULSANTI_VIETATI" in codice and "isTrusted" in codice          # blocco dei clic sintetici su Pubblica
     js = open(os.path.join(os.path.dirname(radice), "dealfinder", "web", "static", "scovo", "gestionale_canali.js"),
               encoding="utf-8").read()
