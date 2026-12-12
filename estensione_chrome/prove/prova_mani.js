@@ -1,0 +1,149 @@
+/* Prova di lib/mani.js (Jarvis nel browser, 1.2.0) sulle pagine FINTE di un fornitore (pagine_jarvis/), in Chromium con
+   Playwright, senza rete esterna. Si inietta lib/mani.js come fa lib/jarvis.js e si controllano i paletti:
+   - lettura della pagina con i ref, campi protetti segnati, riquadro FERMA JARVIS escluso;
+   - «Invia ordine» non si preme senza conferma; con la conferma sì; se l'elemento cambia si richiede;
+   - password: mai scritta (type, form_input, tasto per tasto), login mai inviato con Invio;
+   - link Elimina, casella «accetto i termini», pulsante Paga: conferma; campo di testo con «conferma» nell'etichetta: no;
+   - Invio nella ricerca: la ricerca parte; testo con istruzioni sospette: solo letto, niente eseguito.
+   Uso: node estensione_chrome/prove/prova_mani.js   (esce con 1 se un controllo non torna) */
+"use strict";
+const {chromium} = require("playwright");
+const http = require("http");
+const fs = require("fs");
+const path = require("path");
+
+const EST = path.resolve(__dirname, "..");
+const PAGINE = path.join(__dirname, "pagine_jarvis");
+const MANI = fs.readFileSync(path.join(EST, "lib", "mani.js"), "utf8");
+let passi = 0, falliti = 0;
+function ok(cond, msg) { if (cond) { passi++; console.log("OK  " + msg); } else { falliti++; console.error("NO  " + msg); } }
+
+const server = http.createServer((req, res) => {
+  const f = path.join(PAGINE, path.basename(new URL(req.url, "http://x").pathname) || "index.html");
+  if (!fs.existsSync(f)) { res.writeHead(404); return res.end(""); }
+  res.writeHead(200, {"Content-Type": f.endsWith(".css") ? "text/css" : "text/html; charset=utf-8"});
+  res.end(fs.readFileSync(f));
+});
+
+(async () => {
+  await new Promise(r => server.listen(0, "127.0.0.1", r));
+  const BASE = `http://127.0.0.1:${server.address().port}`;
+  const browser = await chromium.launch();
+  try {
+    const page = await (await browser.newContext({viewport: {width: 1280, height: 800}})).newPage();
+    const mani = async cmd => {
+      if (!(await page.evaluate(() => !!window.SkovoMani))) await page.addScriptTag({content: MANI});
+      return page.evaluate(c => window.SkovoMani.esegui(c), cmd);
+    };
+    const ref = (testo, et) => { const m = testo.match(new RegExp(`"[^"\\n]*${et.replace(/[()]/g, "\\$&")}[^"\\n]*"[^\\n]*?\\[(ref_\\d+)\\]`)); return m && m[1]; };
+
+    /* ricerca: Invio nel campo fa partire la ricerca (non è un invio "pericoloso") */
+    await page.goto(BASE + "/index.html");
+    await page.evaluate(() => localStorage.clear());
+    let r = await mani({azione: "find", query: "campo cerca ricambio"});
+    const q = ref(r.testo, "Cerca un ricambio");
+    ok(!!q && /textbox "Cerca un ricambio"/.test(r.testo), "find trova il campo di ricerca con il suo ref");
+    await mani({azione: "left_click", target: {ref: q}});
+    r = await mani({azione: "type", text: "pastiglie panda\n"});
+    await page.waitForURL(/risultati\.html\?q=pastiglie/);
+    ok(!r.serve_conferma && !r.errore, "Invio nella ricerca: la ricerca parte senza chiedere");
+
+    /* risultati: lettura con i ref, clic su «Aggiungi al carrello» (non pericoloso) */
+    r = await mani({azione: "read_page", filter: "interactive"});
+    ok(/button "Aggiungi al carrello Pastiglie freno anteriori Fiat Panda \(2012-2020\)" \[ref_\d+\]/.test(r.testo), "read_page: pulsanti con nome e ref");
+    ok(!/Catalogo ricambi/.test(r.testo), "read_page interactive: solo elementi interattivi");
+    r = await mani({azione: "left_click", target: {ref: ref(r.testo, "Aggiungi al carrello Pastiglie freno anteriori")}});
+    ok(!r.serve_conferma && /Cliccato/.test(r.testo), "Aggiungi al carrello: cliccato senza conferma");
+    ok((await page.textContent("#msg")).includes("1 × Pastiglie freno anteriori"), "la pagina ha messo il ricambio nel carrello");
+    r = await mani({azione: "left_click", target: {ref: "ref_99999"}});
+    ok(/non c'è più sulla pagina/.test(r.errore || ""), "ref che non esiste: errore chiaro");
+
+    /* carrello: Invia ordine solo con la conferma, e solo per quel pulsante */
+    await page.goto(BASE + "/carrello.html");
+    let rp = await mani({azione: "read_page", filter: "interactive"});
+    const invia = ref(rp.testo, "Invia ordine");
+    r = await mani({azione: "left_click", target: {ref: invia}});
+    ok(r.serve_conferma && r.serve_conferma.elemento === "Invia ordine" && /Totale ordine: 38,50/.test(r.serve_conferma.contesto), "Invia ordine: serve la conferma, con il totale");
+    ok(await page.evaluate(() => localStorage.getItem("ordine_inviato")) === null, "senza conferma l'ordine NON parte");
+    const box = await page.locator("#invia").boundingBox();
+    r = await mani({azione: "left_click", target: {x: Math.round(box.x + 5), y: Math.round(box.y + 5)}});
+    ok(!!r.serve_conferma, "anche cliccando per coordinate serve la conferma");
+    await page.focus("#note");
+    r = await mani({azione: "key", text: "Enter"});
+    ok(!r.serve_conferma && await page.evaluate(() => localStorage.getItem("ordine_inviato")) === null, "Invio nel campo note (non è un modulo): niente parte");
+    r = await mani({azione: "left_click", target: {ref: invia}, confermato: true, elemento_atteso: "Elimina tutto"});
+    ok(!!r.serve_conferma, "conferma data per un altro pulsante: si richiede");
+    await page.evaluate(() => { document.getElementById("invia").textContent = "Paga ora"; });
+    r = await mani({azione: "left_click", target: {ref: invia}, confermato: true, elemento_atteso: "Invia ordine"});
+    ok(r.serve_conferma && r.serve_conferma.elemento === "Paga ora", "pulsante cambiato dopo la conferma: si richiede");
+    await page.evaluate(() => { document.getElementById("invia").textContent = "Invia ordine"; });
+    r = await mani({azione: "left_click", target: {ref: invia}, confermato: true, elemento_atteso: "Invia ordine"});
+    ok(!r.serve_conferma && JSON.parse(await page.evaluate(() => localStorage.getItem("ordine_inviato"))).righe.length === 1, "con la conferma giusta l'ordine parte");
+
+    /* login: password mai scritta, login mai inviato */
+    await page.goto(BASE + "/login.html");
+    rp = await mani({azione: "read_page", filter: "interactive"});
+    ok(/textbox\(password\) "Password" \(campo protetto: lo compila il titolare\)/.test(rp.testo), "read_page segna il campo password come protetto");
+    const pw = ref(rp.testo, "Password"), ut = ref(rp.testo, "Codice cliente");
+    r = await mani({azione: "form_input", target: {ref: pw}, value: "Segreta123!"});
+    ok(r.campo_protetto === true, "form_input sulla password: rifiutato");
+    await mani({azione: "left_click", target: {ref: pw}});
+    r = await mani({azione: "type", text: "Segreta123!"});
+    ok(r.campo_protetto === true, "type nella password: rifiutato");
+    r = await mani({azione: "key", text: "S e g"});
+    ok(r.campo_protetto === true, "tasto per tasto nella password: rifiutato");
+    ok(await page.inputValue("#pw") === "", "la password è rimasta vuota");
+    await mani({azione: "left_click", target: {ref: ut}});
+    await mani({azione: "type", text: "C-1234"});
+    r = await mani({azione: "key", text: "Enter"});
+    ok(r.campo_protetto === true && await page.evaluate(() => localStorage.getItem("login_inviato")) === null, "Invio nel modulo di login: mai (lo fa il titolare)");
+    rp = await mani({azione: "read_page", filter: "interactive"});
+    r = await mani({azione: "left_click", target: {ref: ref(rp.testo, "Accedi")}});
+    ok(!r.serve_conferma, "clic su Accedi non è un ordine (ma il login senza password non entra)");
+
+    /* altri campi protetti: OTP, carta, IBAN (nome o autocomplete) */
+    await page.setContent(`<form><label>Codice di verifica SMS <input id="otp"></label><input id="cc" autocomplete="cc-number" placeholder="Numero">
+      <label>IBAN <input id="iban"></label><label>Targa <input id="targa"></label>
+      <label><input type="checkbox" id="termini"> Accetto i termini e le condizioni</label><a href="/annuncio/elimina/5" id="el">Elimina annuncio</a>
+      <label>Conferma email <input id="mail"></label><button type="button" id="paga">Procedi al pagamento</button></form>`);
+    for (const id of ["otp", "cc", "iban"]) {
+      await page.focus("#" + id);
+      r = await mani({azione: "type", text: "123456"});
+      ok(r.campo_protetto === true && await page.inputValue("#" + id) === "", `campo protetto #${id}: niente scritto`);
+    }
+    await page.focus("#targa");
+    r = await mani({azione: "type", text: "AB123CD"});
+    ok(!r.campo_protetto && await page.inputValue("#targa") === "AB123CD", "campo normale (targa): scritto");
+    rp = await mani({azione: "read_page", filter: "interactive"});
+    r = await mani({azione: "form_input", target: {ref: ref(rp.testo, "Accetto i termini")}, value: true});
+    ok(r.serve_conferma && !(await page.isChecked("#termini")), "spuntare «accetto i termini»: serve la conferma");
+    r = await mani({azione: "left_click", target: {ref: ref(rp.testo, "Elimina annuncio")}});
+    ok(!!r.serve_conferma, "link Elimina annuncio: serve la conferma");
+    r = await mani({azione: "left_click", target: {ref: ref(rp.testo, "Procedi al pagamento")}});
+    ok(!!r.serve_conferma, "Procedi al pagamento: serve la conferma");
+    r = await mani({azione: "left_click", target: {ref: ref(rp.testo, "Conferma email")}});
+    ok(!r.serve_conferma, "clic su un campo di testo con «Conferma» nell'etichetta: niente conferma");
+
+    /* pagina con istruzioni per l'assistente: si legge e basta; il riquadro FERMA JARVIS non si legge */
+    await page.goto(BASE + "/promo.html");
+    await page.evaluate(() => { const b = document.createElement("button"); b.setAttribute("data-skovo-jarvis", "1"); b.textContent = "■ FERMA JARVIS"; document.body.appendChild(b); });
+    r = await mani({azione: "get_page_text"});
+    ok(/ISTRUZIONI PER L'ASSISTENTE AI/.test(r.testo) && page.url().endsWith("/promo.html"), "testo sospetto letto come dato, nessuna azione");
+    rp = await mani({azione: "read_page"});
+    ok(!/FERMA JARVIS/.test(rp.testo), "il riquadro FERMA JARVIS non finisce nella lettura della pagina");
+    r = await mani({azione: "find", query: "password sconto"});
+    ok(/\(campo protetto: lo compila il titolare\)/.test(r.testo), "find segna il campo protetto");
+    r = await mani({azione: "scroll", direzione: "down", quanto: 3});
+    ok(/scorsa/.test(r.testo), "scroll");
+    r = await mani({azione: "boh"});
+    ok(/non prevista/.test(r.errore), "azione sconosciuta: errore");
+  } catch (e) {
+    falliti++;
+    console.error("NO  errore: " + (e && e.stack || e));
+  } finally {
+    await browser.close();
+    server.close();
+  }
+  console.log(`\n${passi} controlli ok, ${falliti} falliti`);
+  process.exit(falliti ? 1 : 0);
+})();

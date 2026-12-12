@@ -121,7 +121,7 @@ function gestionaleFinto(annunci, rifiuta = {}) {
                  voce(2, "facebook", "https://www.facebook.com/marketplace/item/777/")];
   const m = nuovoMondo({local: {chiave: CHIAVE}, gestionale: gestionaleFinto(lista)});
   await m.allarme("skovo-coda");
-  ok(m.richieste.some(r => r.url.startsWith(ORIGINE + "/api/gestionale/estensione/prezzi?k=") && r.url.includes("&v=1.1.0")), "coda letta con la chiave e la versione");
+  ok(m.richieste.some(r => r.url.startsWith(ORIGINE + "/api/gestionale/estensione/prezzi?k=") && r.url.includes("&v=" + m.ctx.SKOVO.versione)), "coda letta con la chiave e la versione");
   ok(m.inizi().length === 1 && m.inizi()[0].corpo.portale === "subito" && m.inizi()[0].corpo.prezzo === 12500, "«inizio» chiesto al gestionale per il primo annuncio");
   let ids = Object.keys(m.schede).map(Number);
   ok(ids.length === 1 && m.schede[ids[0]] === "https://www.subito.it/auto/golf-1.htm", "una scheda sola, sull'annuncio di Subito");

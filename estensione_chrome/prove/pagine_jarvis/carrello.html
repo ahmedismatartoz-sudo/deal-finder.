@@ -1,0 +1,16 @@
+<!doctype html><html lang="it"><head><meta charset="utf-8"><title>Carrello - Ricambi Rossi</title><link rel="stylesheet" href="stile.css"></head>
+<body><header><b>Ricambi Rossi</b><a href="index.html">Catalogo</a></header>
+<main><h1>Carrello</h1><section class="carrello"><div id="righe"></div><p id="totale"></p>
+<label>Note per il magazzino <input id="note" name="note"></label>
+<p><button class="primario" id="invia">Invia ordine</button></p></section><p id="esito" role="status"></p></main>
+<script>
+const c = JSON.parse(localStorage.getItem("carrello") || "[]");
+document.getElementById("righe").innerHTML = c.map(r => `<div class="prodotto">${r.qta} × ${r.nome} <b>${(r.qta * r.prezzo).toFixed(2).replace(".", ",")} €</b></div>`).join("") || "<p>Carrello vuoto</p>";
+document.getElementById("totale").textContent = "Totale ordine: " + c.reduce((s, r) => s + r.qta * r.prezzo, 0).toFixed(2).replace(".", ",") + " €";
+document.getElementById("invia").addEventListener("click", () => {
+  localStorage.setItem("ordine_inviato", JSON.stringify({righe: c, note: document.getElementById("note").value}));
+  localStorage.removeItem("carrello");
+  document.querySelector(".carrello").innerHTML = "";
+  document.getElementById("esito").textContent = "Ordine n. 4512 inviato. Consegna domani in officina.";
+});
+</script></body></html>

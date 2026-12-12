@@ -21,7 +21,7 @@
    Cosa resta nel browser (chrome.storage): lavori in corso (session), storico delle ultime compilazioni, selettori
    imparati, indirizzi delle pagine di inserimento, se sei entrato nei portali (local). Nient'altro, a nessuno. */
 "use strict";
-importScripts("config.js", "lib/ritmo.js");
+importScripts("config.js", "lib/ritmo.js", "lib/jarvis.js");
 
 const LAVORO_ORE = 6;            // una scheda aperta per un portale resta "in compilazione" al massimo per 6 ore
 const PROSSIMA_DOPO_MS = 45000;  // se un portale non risponde, dopo 45 secondi si apre comunque il successivo
@@ -249,6 +249,9 @@ async function daSkovo(msg, origine) {
     await scrivi("local", "collegamento", {origine, quando: Date.now()});
     return avviaGiro(scheda, portali, origine);
   }
+  // 1.2.0: Studio aperto in questo Chrome dice "c'è un compito per Jarvis" (o STOP): niente attesa dei 30 secondi
+  if (msg.tipo === "browser_via") return SkovoJarvis.attendi(true);
+  if (msg.tipo === "browser_stop") return SkovoJarvis.ferma("Studio");
   return {ok: false, errore: "Richiesta sconosciuta"};
 }
 
@@ -321,6 +324,11 @@ async function daPortale(msg, tabId) {
 }
 
 chrome.runtime.onMessage.addListener((msg, sender, rispondi) => {
+  // 1.2.0: STOP di Jarvis dal popup (senza scheda) o dal riquadro "FERMA JARVIS" nelle pagine della sua finestra
+  if (msg && sender.id === chrome.runtime.id && msg.tipo === "jarvis_stop") {
+    SkovoJarvis.ferma(msg.da === "popup" ? "popup" : "pagina").then(rispondi, () => rispondi({ok: false}));
+    return true;
+  }
   if (!msg || sender.id !== chrome.runtime.id || !sender.tab) return false;
   const lavoro = msg.da === "ponte" ? daSkovo(msg, sender.origin || new URL(sender.url).origin) : daPortale(msg, sender.tab.id);
   lavoro.then(rispondi, e => rispondi({ok: false, errore: String(e && e.message || e)}));
@@ -438,11 +446,13 @@ async function guardaCoda() {
 }
 chrome.alarms.create("skovo-coda", {periodInMinutes: CODA_MIN, delayInMinutes: 1});
 chrome.alarms.create("skovo-prezzi", {periodInMinutes: 1, delayInMinutes: 1});      // riprende dopo le pause (il service worker dorme)
+chrome.alarms.create("skovo-jarvis", {periodInMinutes: 0.5, delayInMinutes: 0.5});   // 1.2.0: compiti di Jarvis (solo se acceso)
 chrome.alarms.onAlarm.addListener(a => {
   if (a.name === "skovo-coda") { guardaCoda(); guardaPrezzi(); }
   if (a.name === "skovo-prezzi") prossimoPrezzo();
+  if (a.name === "skovo-jarvis") SkovoJarvis.attendi(false);
 });
-chrome.runtime.onStartup.addListener(() => { guardaCoda(); guardaPrezzi(); });
+chrome.runtime.onStartup.addListener(() => { guardaCoda(); guardaPrezzi(); SkovoJarvis.attendi(false); });
 
 /* il commerciante toglie lui un annuncio sul portale: se l'annuncio è uno dei suoi (pubblicato dal gestionale) e
    subito dopo compare la conferma di eliminazione nella stessa scheda, lo si dice al gestionale */

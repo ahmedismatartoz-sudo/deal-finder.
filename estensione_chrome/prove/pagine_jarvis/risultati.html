@@ -1,0 +1,21 @@
+<!doctype html><html lang="it"><head><meta charset="utf-8"><title>Risultati - Ricambi Rossi</title><link rel="stylesheet" href="stile.css"></head>
+<body><header><b>Ricambi Rossi</b><a href="index.html">Catalogo</a><a href="carrello.html">Carrello</a></header>
+<main><h1>Risultati</h1><div id="lista"></div><p id="msg" role="status"></p></main>
+<script>
+const P = [{id: "PF-881", nome: "Pastiglie freno anteriori Fiat Panda (2012-2020)", prezzo: 38.5},
+           {id: "PF-882", nome: "Pastiglie freno posteriori Fiat Panda (2012-2020)", prezzo: 29.9},
+           {id: "FO-12", nome: "Filtro olio Fiat Panda 1.2", prezzo: 7.2}];
+const q = (new URLSearchParams(location.search).get("q") || "").toLowerCase();
+const trovati = P.filter(p => !q || q.split(/\s+/).every(w => p.nome.toLowerCase().includes(w)));
+document.getElementById("lista").innerHTML = trovati.map(p => `<div class="prodotto"><span><b>${p.nome}</b><br>Codice ${p.id} · ${p.prezzo.toFixed(2).replace(".", ",")} €</span>
+  <span><label>Quantità <input type="number" min="1" value="1" id="qta-${p.id}" aria-label="Quantità ${p.nome}" style="width:60px"></label>
+  <button class="primario" data-id="${p.id}" aria-label="Aggiungi al carrello ${p.nome}">Aggiungi al carrello</button></span></div>`).join("") || "<p>Nessun ricambio trovato.</p>";
+document.addEventListener("click", e => {
+  const b = e.target.closest("button[data-id]"); if (!b) return;
+  const p = P.find(x => x.id === b.dataset.id);
+  const qta = Number(document.getElementById("qta-" + p.id).value) || 1;
+  const c = JSON.parse(localStorage.getItem("carrello") || "[]"); c.push({...p, qta});
+  localStorage.setItem("carrello", JSON.stringify(c));
+  document.getElementById("msg").textContent = `Aggiunto al carrello: ${qta} × ${p.nome}`;
+});
+</script></body></html>

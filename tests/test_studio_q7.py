@@ -128,6 +128,9 @@ PUBBLICHE = {
     "/api/studio/posta/bird": "webhook di Bird firmato con BIRD_WEBHOOK_SECRET",
     "/api/studio/posta/in/{chiave}": "inoltro della posta: vale la chiave segreta del salone",
     "/api/studio/posta/gmail/ritorno": "ritorno da Google: vale lo state legato al cookie del browser",
+    "/api/studio/browser/attendi": "estensione Chrome (Jarvis nel browser): vale la chiave dell'estensione del salone",
+    "/api/studio/browser/passo": "estensione Chrome (Jarvis nel browser): vale la ricevuta firmata del compito",
+    "/api/studio/browser/stop": "estensione Chrome (STOP di Jarvis): chiave dell'estensione o ricevuta del compito",
 }
 # corpo grezzo (file), non JSON: si provano a parte con il database
 GREZZI = {"/api/studio/crm/fatture/xml", "/api/studio/video/carica"}
