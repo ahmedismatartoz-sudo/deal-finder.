@@ -1,4 +1,4 @@
-/* Prova di lib/mani.js (Jarvis nel browser, 1.2.0) sulle pagine FINTE di un fornitore (pagine_jarvis/), in Chromium con
+/* Prova di lib/mani.js (Jarvis nel browser, 1.2.0; 1.3.0: comprare e pagare mai) sulle pagine FINTE di un fornitore (pagine_jarvis/), in Chromium con
    Playwright, senza rete esterna. Si inietta lib/mani.js come fa lib/jarvis.js e si controllano i paletti:
    - lettura della pagina con i ref, campi protetti segnati, riquadro FERMA JARVIS escluso;
    - «Invia ordine» non si preme senza conferma; con la conferma sì; se l'elemento cambia si richiede;

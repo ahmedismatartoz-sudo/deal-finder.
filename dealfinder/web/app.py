@@ -3351,6 +3351,26 @@ async def admin_request_done(request: Request):
 
 SITE = STATIC / "scovo"
 NO_CACHE = {"Cache-Control": "no-cache"}
+# ondata 3 manuale: i file statici chiesti con ?v=<versione> (sito, gestionale, Studio) si tengono un anno nel telefono
+# (immutable: niente richieste di controllo a ogni apertura). Solo se la versione è quella che QUESTO processo ha messo
+# nelle sue pagine (impronta del contenuto dei file): durante un rilascio un processo vecchio non marchia per un anno
+# il file vecchio con la versione nuova.
+VERSIONI_STATICHE: set[str] = set()
+CACHE_IMMUTABILE = b"public, max-age=31536000, immutable"
+
+
+def versione_statica(ver: str) -> None:
+    if ver and len(VERSIONI_STATICHE) < 200:
+        VERSIONI_STATICHE.add(str(ver))
+
+
+def _versione_chiesta(scope) -> str | None:
+    if not scope.get("path", "").startswith("/static/"):
+        return None
+    for pezzo in (scope.get("query_string") or b"").decode("latin-1").split("&"):
+        if pezzo.startswith("v="):
+            return pezzo[2:]
+    return None
 
 
 usa_pool()                        # il sito riusa le connessioni al database
@@ -3370,6 +3390,7 @@ def index(request: Request):
         testa = (f'<link rel="canonical" href="{seo.BASE}/">'
                  + (f'<meta name="google-site-verification" content="{verif}">' if verif else "") + seo.jsonld_home())
         _index_cache.update(key=key, html=files[0].read_text().replace("__V__", ver).replace("<!--SEO-->", testa))
+        versione_statica(ver)
     return HTMLResponse(_index_cache["html"], headers=NO_CACHE)
 
 
@@ -3536,6 +3557,8 @@ class SecurityMiddleware:
                     h.append((b"strict-transport-security", b"max-age=31536000; includeSubDomains"))
                 if scope["path"].startswith("/api/") and not scope["path"].startswith("/api/foto/"):
                     h.append((b"cache-control", b"no-store"))
+                elif message.get("status") in (200, 304) and _versione_chiesta(scope) in VERSIONI_STATICHE:
+                    h = [x for x in h if x[0].lower() != b"cache-control"] + [(b"cache-control", CACHE_IMMUTABILE)]
                 if message.get("status", 500) < 400:      # 12/11: token rinnovato con l'uso (90 giorni)
                     try:
                         t = sicurezza_http.token_rinnovato(scope)

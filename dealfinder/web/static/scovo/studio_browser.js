@@ -214,7 +214,7 @@
     const qui = B.est ? `In questo Chrome c'è l'estensione ${esc(B.est)}.` : "";
     const statoEst = est.viva ? `<p class="st-ok">✓ Il browser del salone è pronto${est.versione ? ` (estensione ${esc(est.versione)})` : ""}.</p>`
       : `<p>Il browser del salone non si è fatto sentire negli ultimi minuti. Sul PC del salone: Chrome aperto, estensione Skovo
-         <b>1.2.0</b>, e nelle sue Impostazioni «Jarvis può usare il browser» acceso. ${qui}</p>`;
+         <b>1.3.0</b>, e nelle sue Impostazioni «Jarvis può usare il browser» acceso. ${qui}</p>`;
     const siti = L(st.siti);
     return `<div class="st-card"><h2>Jarvis nel browser del salone</h2>
         <p>Per le cose che non hanno un collegamento con Skovo (siti dei fornitori di ricambi, area concessionari, messaggi dei

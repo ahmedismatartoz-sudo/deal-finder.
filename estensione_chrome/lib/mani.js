@@ -1,4 +1,4 @@
-/* Le "mani" di Jarvis nella pagina (1.2.0): iniettato da lib/jarvis.js (service worker) SOLO nelle schede della
+/* Le "mani" di Jarvis nella pagina (1.2.0; dalla 1.3.0 anche acquisto_vietato): iniettato da lib/jarvis.js (service worker) SOLO nelle schede della
    finestra di Jarvis e SOLO su siti consentiti dal salone. Esegue un comando alla volta e risponde con un oggetto:
      read_page / find / get_page_text   testo della pagina con i riferimenti [ref_N] agli elementi
      left_click / double_click / triple_click / hover / scroll / scroll_to / type / key / form_input
@@ -15,7 +15,7 @@
    Lo usano anche le prove (prove/prova_mani.js, tests/test_studio_comodo_jarvis_browser.py) sulle pagine finte. */
 "use strict";
 (function () {
-  if (window.SkovoMani && window.SkovoMani.versione === 4) return;
+  if (window.SkovoMani && window.SkovoMani.versione === 5) return;   // 5 = 1.3.0
   const MAX_TESTO = 50000;
   const st = {n: 0, refs: new Map(), di: new WeakMap()};
 
@@ -373,7 +373,8 @@
     let r = {testo: ""};
     for (let n = 0; n < volte; n++) for (const k of seq) {
       r = unTasto(k, cmd);
-      if (r.serve_conferma || r.campo_protetto || r.errore) return r;
+      /* ondata 3 (1.3.0): anche l'acquisto vietato torna com'è (prima diventava "Premuto Enter." e Jarvis credeva fatto) */
+      if (r.serve_conferma || r.acquisto_vietato || r.campo_protetto || r.errore) return r;
     }
     return {testo: `Premuto ${cmd.text}${volte > 1 ? " ×" + volte : ""}.`};
   }
@@ -448,5 +449,5 @@
     }
     return {...stato(), ...r};
   }
-  window.SkovoMani = {versione: 4, esegui, protetto, pericoloso, acquisto, carrello, nome};
+  window.SkovoMani = {versione: 5, esegui, protetto, pericoloso, acquisto, carrello, nome};
 })();

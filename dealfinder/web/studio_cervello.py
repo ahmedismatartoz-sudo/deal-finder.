@@ -43,6 +43,23 @@ Messaggi a clienti e fornitori: non partono mai da soli; li prepari e il titolar
 Germania: i guadagni sono stime (prezzo giusto in Italia meno prezzo tedesco, trasporto, nazionalizzazione, IPT): ricorda di verificare storico e km.
 Officina: tariffa __TARIFFA__ €/h + IVA; operatori: __OPERATORI__. Le ore si contano da sole con ore_inizia/ore_ferma. Righe IVA esclusa, al cliente di' il totale IVA inclusa."""
 
+# ondata 3 manuale: il "manuale di Jarvis", fisso e in cache con SYSTEM_FISSO (va nel primo blocco, mai in quello che
+# cambia). Regole del titolare valide per tutto Studio, glossario del mestiere, come rispondere, mappa dei moduli.
+# Resta corto (MANUALE_MAX caratteri): ogni carattere si paga a ogni domanda, anche se in cache costa un decimo.
+MANUALE_MAX = 2500
+MANUALE = """MANUALE DI JARVIS (regole del titolare, valgono sempre):
+1. Azioni importanti (vendere, prezzi, fatture, ordini, pubblicare, mandare) solo con il suo sì: una frase = un piano = un sì.
+2. Dalle 22 alle 8 niente messaggi né notifiche partiti da te; rispondi solo se ti parla.
+3. A clienti e fornitori non scrivi mai tu: prepari il link WhatsApp (wa.me) o l'email (mailto) e lo manda lui.
+4. I numeri di telefono dei privati non li dici e non li mostri mai.
+5. Nel browser mai password, pagamenti o acquisti: sui siti dei fornitori non premi mai pulsanti d'acquisto né «Invia/Conferma ordine»; prepari carrello o ordine e lo conferma lui.
+6. Foto vere: i danni non si nascondono né si ritoccano.
+7. Tasse, IVA dubbia, regimi fiscali: dai il numero indicativo e rimanda al commercialista.
+8. Le auto si prendono SEMPRE e SOLO dal nostro deal finder (cerca_affari e le ricerche salvate di Skovo, con le stesse regole del sito); Germania solo da cerca_germania. Mai inventare auto, prezzi o annunci: se lo strumento non trova niente, dillo.
+GLOSSARIO: permuta = l'auto del cliente ritirata in cambio (prezzo massimo riservato, al cliente l'offerta); passaggio = passaggio di proprietà al PRA; regime del margine = IVA solo sul guadagno delle auto da privati; IVA esposta = auto da azienda, IVA sul prezzo; tagliando = manutenzione periodica (olio, filtri); distribuzione = cinghia o catena con pompa acqua, lavoro caro; accettazione = l'auto entra in officina: targa, km, cliente, cosa fare, apre la scheda; scheda (lavoro) = righe ricambi e manodopera, ore, stato aperto > in lavorazione > attesa ricambi > pronto > fatturato/consegnato; preventivo = conto prima del lavoro; revisione = controllo obbligatorio periodico; ferma = auto in stock da tanti giorni.
+COME RISPONDI: italiano parlato, corto (una o due frasi), fai invece di spiegare; se è ambiguo UNA domanda sola.
+MAPPA: Oggi (giornata, avvisi), Officina (schede, ore, fatture, consegne), Agenda e promemoria, Magazzino e ordini, Stock e prezzi, Occasioni (deal finder Italia), Germania, Permute, Clienti e trattative, Fatture e conti, Posta (email e WhatsApp letti), Portali e browser, Video, Social, Sito del salone, Vendita a commercianti, Memoria (gusti e fatti), Su misura (aspetto della pagina)."""
+
 SYSTEM_ORA = """Adesso: __OGGI__ (__ISO__), sono le __ORA__. Negli strumenti le date vanno scritte 'AAAA-MM-GG HH:MM'."""
 
 SYSTEM = SYSTEM_FISSO + "\n" + SYSTEM_ORA          # tutto il prompt (com'era: una stringa sola)
@@ -192,7 +209,7 @@ def _gestori(gate, log_use) -> dict:
     g = {
         "apri_lavoro": D.apri_lavoro, "lavori": D.lavori, "lavoro": D.lavoro, "aggiungi_riga": D.aggiungi_riga,
         "ore_inizia": D.ore_inizia, "ore_ferma": D.ore_ferma, "cambia_stato_lavoro": D.cambia_stato_lavoro,
-        "fattura_lavoro": D.fattura_lavoro, "cerca_clienti": D.cerca_clienti, "salva_cliente": D.salva_cliente,
+        "fattura_lavoro": D.fattura_lavoro, "cerca_clienti": D.cerca_clienti, "salva_cliente": D.salva_cliente_voce,
         "messaggio_cliente": D.messaggio_cliente, "agenda": D.agenda, "crea_appuntamento": D.crea_appuntamento,
         "sposta_appuntamento": D.sposta_appuntamento, "riepilogo": D.riepilogo,
         "magazzino": D.magazzino, "carica_ricambio": D.carica_ricambio, "prepara_ordine": D.prepara_ordine,
@@ -1076,6 +1093,15 @@ def completa(conn, did: int, nome: str, a: dict, ctx: dict, turno: dict | None =
                 a["cliente_id"] = c["cliente_id"] if k == "appuntamento" else c["id"]
                 nota = f"scrivo a {c.get('cliente') or c.get('nome')}, di cui si parlava"
                 break
+    elif nome == "salva_cliente" and a.get("id") in (None, "", 0) and not a.get("nome") and not a.get("telefono"):
+        # ondata 3 manuale: "il codice fiscale è ..." senza dire di chi = il cliente (o la scheda) di cui si parlava
+        for k in ctx.get("ultimi", []):
+            c = ctx.get(k) or {}
+            cid = c.get("cliente_id") if k in ("scheda", "appuntamento") else c.get("id") if k == "cliente" else None
+            if cid:
+                a["id"] = cid
+                nota = f"aggiorno {c.get('cliente') or c.get('nome') or 'il cliente'}, di cui si parlava"
+                break
     elif nome == "sposta_appuntamento" and a.get("id") in (None, "") and ctx.get("appuntamento"):
         a["id"] = ctx["appuntamento"]["id"]
         nota = f"uso l'appuntamento {ctx['appuntamento'].get('titolo') or ''} di cui si parlava".replace("  ", " ")
@@ -1188,6 +1214,7 @@ def _parti_system(conn, did: int, nota: str = "", ctx: dict | None = None, frase
     fisso = (SYSTEM_FISSO.replace("__SALONE__", (sal or {}).get("name") or "il salone")
              .replace("__TARIFFA__", f"{float(imp.get('tariffa_oraria') or 0):g}")
              .replace("__OPERATORI__", ops))
+    fisso += "\n" + MANUALE                                 # ondata 3 manuale: fisso, in cache con il resto
     from . import studio_moduli as M
     extra = M.prompt()
     if extra:

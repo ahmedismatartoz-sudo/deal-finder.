@@ -16,6 +16,19 @@
   const FONTI = {mano: "scritto da te", voce: "detto a voce", libretto: "dal libretto", targa: "dalla targa", foto: "dalla foto", ai: "stimato dalla foto"};
   const STATI = {bozza: "Da valutare", valutata: "Valutata", ritirata: "Ritirata", rifiutata: "Non fatta"};
   const SCATTI = ["Davanti", "Dietro", "Lati", "Interni", "Cruscotto (km)", "Libretto"];
+  /* ondata 3 manuale: date all'italiana ("oggi 14:30", "ieri", "11/12/2026"), mai "2026-12-11T14:30+01:00". Il server
+     le manda già nell'ora di Roma: si leggono i numeri così come sono (niente fuso del telefono). */
+  function dataIt(v, conOra) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?/.exec(String(v || ""));
+    if (!m) return "";
+    const [, a, me, g, h, mi] = m, ora = conOra && h ? ` ${h}:${mi}` : "";
+    const oggi = new Date(), d0 = new Date(+a, +me - 1, +g), o0 = new Date(oggi.getFullYear(), oggi.getMonth(), oggi.getDate());
+    const giorni = Math.round((o0 - d0) / 864e5);
+    if (giorni === 0) return "oggi" + ora;
+    if (giorni === 1) return "ieri" + ora;
+    return `${g}/${me}/${a}${ora}`;
+  }
+  window.StudioPermuta = Object.assign(window.StudioPermuta || {}, {dataIt});
 
   /* ---------- stile (qui e non in studio.css: altri lavorano su quel file) ---------- */
   if (!document.getElementById("pm-stile")) {
@@ -76,7 +89,7 @@
         <button type="button" class="pm-grande" data-pm-nuova><span aria-hidden="true">🚘</span><span><b>Valuta una permuta</b><small>Foto all'auto e dimmi cosa ha: ti dico a quanto ritirarla</small></span></button>
         <p class="st-vuoto">Il prezzo massimo di ritiro resta qui, solo per voi. Al cliente si dice l'offerta di partenza.</p></div>
       <div class="st-card"><h2>Valutate</h2>${righe.length ? righe.map(x => `<div class="st-riga st-click" data-pm-apri="${esc(x.id)}" role="button" tabindex="0">
-          <div class="t"><b>${esc(x.titolo)}${x.km ? ` · ${num(x.km)} km` : ""}</b><small>${esc([x.cliente, x.targa, STATI[x.stato] || x.stato, x.aggiornato ? String(x.aggiornato).slice(0, 10) : ""].filter(Boolean).join(" · "))}</small></div>
+          <div class="t"><b>${esc(x.titolo)}${x.km ? ` · ${num(x.km)} km` : ""}</b><small>${esc([x.cliente, x.targa, STATI[x.stato] || x.stato, dataIt(x.aggiornato)].filter(Boolean).join(" · "))}</small></div>
           <div class="n">${x.stato === "ritirata" ? `${eur(x.ritirata_a)}<br><small class="st-tag verde">in stock</small>` : x.prezzo_max != null ? `max ${eur(x.prezzo_max)}<br><small>offerta ${eur(x.offerta)}</small>` : '<span class="st-tag">da valutare</span>'}</div></div>`).join("")
         : '<p class="st-vuoto">Nessuna permuta ancora. Tocca «Valuta una permuta», fai le foto e dimmi cosa ha l\'auto.</p>'}</div>
       <div class="st-card"><details class="pm-regole"><summary>Regole del salone per le permute</summary>
@@ -157,7 +170,7 @@
       <h3>Cliente</h3>${s.cliente ? `<p>${esc(s.cliente.nome)}${s.trattativa_id ? " · collegata alla sua trattativa" : ""}</p>` : ""}
       ${!s.cliente && !fatta ? `<form class="st-form" id="pm-cliente"><label class="st-campo">Nome<input name="cliente" autocomplete="off"></label>
         <label class="st-campo">Telefono<input name="telefono" type="tel" inputmode="tel"></label><div class="st-campo st-tasti"><button class="st-btn leggero" type="submit">Collega</button></div></form>` : ""}
-      ${L(s.storico).length > 1 ? `<h3>Storico</h3>${L(s.storico).map(x => `<div class="st-riga"><div class="t"><b>max ${eur(x.prezzo_max)} · offerta ${eur(x.offerta)}</b><small>${esc(String(x.creato || "").slice(0, 16).replace("T", " "))} · ${esc(x.motivo || "")}</small></div></div>`).join("")}` : ""}
+      ${L(s.storico).length > 1 ? `<h3>Storico</h3>${L(s.storico).map(x => `<div class="st-riga"><div class="t"><b>max ${eur(x.prezzo_max)} · offerta ${eur(x.offerta)}</b><small>${esc(dataIt(x.creato, true))} · ${esc(x.motivo || "")}</small></div></div>`).join("")}` : ""}
       </div>`;
   }
   function mostra(s) {

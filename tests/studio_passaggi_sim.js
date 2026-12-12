@@ -49,7 +49,8 @@ const ok = (c, m) => { if (!c) throw new Error("controllo: " + m); };
     ok(await p.locator("[data-pg-fattura-si]").count() === 1, "chiede il sì");
     ok(await p.evaluate(() => "pgFatturaSi" in document.activeElement.dataset), "il sì ha il fuoco");
     await tap("[data-pg-fattura-si]");
-    await asp(() => /Fattura .* emessa/.test(document.getElementById("st-toast").textContent) || document.querySelector(".pg-riga-t small"));
+    await asp(() => /Fattura .* emessa/.test(document.getElementById("st-toast").textContent) || document.querySelector(".pg-riga-t small")
+      || document.querySelector("#st-dlg[open] #st-fisc-form"));   /* ondata 3: dati del cliente mancanti -> mini-modulo */
   });
   await compito("scheda da targa nota", 3, async () => {
     await tap(".pg-subito [data-az=accetta]"); await fill("#st-acc-form [name=targa]", "AB123CD");

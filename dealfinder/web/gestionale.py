@@ -984,6 +984,7 @@ def pagina(request: Request):
     if _pagina_cache.get("chiave") != chiave:
         ver = hashlib.sha256(b"".join(f.read_bytes() for f in files[1:])).hexdigest()[:10]
         _pagina_cache.update(chiave=chiave, html=files[0].read_text().replace("__V__", ver))
+        _app().versione_statica(ver)                   # ondata 3 manuale: ?v= con cache lunga
     return HTMLResponse(_pagina_cache["html"], headers={"Cache-Control": "no-cache", "X-Robots-Tag": "noindex, nofollow"})
 
 

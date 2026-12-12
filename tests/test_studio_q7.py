@@ -255,7 +255,9 @@ def test_pagina_versione_e_cache(c, monkeypatch, tmp_path):
     v1 = re.search(r"studio\.js\?v=(\w+)", r.text).group(1)
     assert c.get("/studio").text == r.text                         # dalla memoria
     from dealfinder.web import studio_moduli as M
-    for f in ("studio.html", "studio.js", "studio.css", "app.css", *M.script()):     # anche gli script dei moduli
+    from dealfinder.web import studio_stile as SS
+    # ondata 3 manuale: la versione copre anche studio_base.css e tutti i file di Studio da cui si ricava
+    for f in {"studio.html", "studio.js", "studio.css", "app.css", SS.FILE, *M.script(), *(x.name for x in SS.file_studio(A.SITE))}:
         (tmp_path / f).write_bytes((A.SITE / f).read_bytes())
     monkeypatch.setattr(A, "SITE", tmp_path)
     assert re.search(r"studio\.js\?v=(\w+)", c.get("/studio").text).group(1) == v1

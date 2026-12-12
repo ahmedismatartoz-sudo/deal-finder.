@@ -1161,30 +1161,143 @@ const chiudi = () => { const d = $("st-dlg"); if (d.open) d.close(); };
 function datiForm(form) {
   const o = {}; new FormData(form).forEach((v, k) => { if (String(v).trim() !== "") o[k] = String(v).trim(); }); return o;
 }
+/* ondata 3 manuale: nella scheda UNA azione principale, fissa in basso a portata di pollice, secondo lo stato
+   (Inizia, Pronta, Fattura, Consegna); le altre stanno in «Altro» (sul telefono si apre con un tocco, sul PC sono in fila).
+   Fatturata = stato "fatturato" O numero di fattura (consegnata dopo la fattura): mai più righe, stati o un'altra fattura. */
+const fatturataL = l => l.stato === "fatturato" || !!l.fattura_numero;
+function azionePrimaria(l, lid) {
+  if (l.stato === "annullato") return null;
+  if (fatturataL(l)) return l.stato === "consegnato"
+    ? {k: "scarica", html: `<button class="st-btn st-lav-primo" data-scarica="/api/studio/lavori/${encodeURIComponent(l.id)}/fattura.xml">⬇ Scarica fattura ${esc(l.fattura_numero)}/${esc(l.fattura_anno)}</button>`}
+    : {k: "consegna", html: `<button class="st-btn st-lav-primo" data-stato="consegnato" data-lav="${lid}">✓ Consegna</button>`};
+  if (l.stato === "aperto") return {k: "inizia", html: `<button class="st-btn st-lav-primo" data-ore="inizia" data-lav="${lid}">▶ Inizia</button>`};
+  if (l.stato === "in_lavorazione" || l.stato === "attesa_ricambi") return {k: "pronto", html: `<button class="st-btn st-lav-primo" data-stato="pronto" data-lav="${lid}">✓ Pronta</button>`};
+  return {k: "fattura", html: `<button class="st-btn st-lav-primo" data-fattura="${lid}">€ Fattura</button>`};
+}
 async function apriLavoro(id) {
   const d = (await api("/api/studio/lavori/" + encodeURIComponent(id))) || {};
   const l = d.lavoro || {}, v = d.veicolo || {}, c = d.cliente || {}, lid = esc(l.id ?? id);
+  const fatt = fatturataL(l);
   const ops = L(((S.info || {}).impostazioni || {}).operatori).map(o => typeof o === "string" ? o : (o && o.nome) || "").filter(Boolean);
   const corpo = `<p><b>${esc([v.marca, v.modello, v.targa].filter(Boolean).join(" ") || "Veicolo")}</b>${c.nome ? " · " + esc(c.nome) : ""} ${c.telefono ? "· ✆" : ""}<br>
       ${esc(l.descrizione || "")}<br><span class="st-tag ${esc(l.stato)}">${esc(STATI[l.stato] || l.stato || "")}</span> · ore ${dec(d.ore ?? 0)}</p>
     <table class="st-tab"><tr><th>Riga</th><th class="n">Q.tà</th><th class="n">Prezzo</th><th></th></tr>
       ${L(d.righe).map(r => `<tr><td>${esc(r.descrizione)}${r.stato && r.stato !== "ok" ? ` <span class="st-tag urg">${esc(String(r.stato).replace("_", " "))}</span>` : ""}</td>
-        <td class="n">${dec(r.quantita)}</td><td class="n">${eur2(r.prezzo_unit)}</td><td class="n">${r.id && l.stato !== "fatturato" ? `<button class="st-btn pic leggero" data-riga-via="${esc(r.id)}" data-lav="${lid}" aria-label="Togli la riga">✕</button>` : ""}</td></tr>`).join("")}
+        <td class="n">${dec(r.quantita)}</td><td class="n">${eur2(r.prezzo_unit)}</td><td class="n">${r.id && !fatt ? `<button class="st-btn pic leggero" data-riga-via="${esc(r.id)}" data-lav="${lid}" aria-label="Togli la riga">✕</button>` : ""}</td></tr>`).join("")}
       <tr><td colspan="2"><b>Imponibile</b></td><td class="n">${eur2(d.imponibile)}</td><td></td></tr>
       <tr><td colspan="2">IVA ${num(d.aliquota_iva)}%</td><td class="n">${eur2(d.iva)}</td><td></td></tr>
       <tr class="st-totale"><td colspan="2"><b>Totale</b></td><td class="n"><b>${eur2(d.totale)}</b></td><td></td></tr></table>
-    ${l.stato !== "fatturato" ? `<form class="st-form" id="st-riga-form" data-lav="${lid}">
+    ${!fatt && l.stato !== "annullato" ? `<form class="st-form" id="st-riga-form" data-lav="${lid}">
       <label class="st-campo">Tipo<select name="tipo"><option value="ricambio">Ricambio</option><option value="manodopera">Manodopera (ore)</option><option value="altro">Altro</option></select></label>
       ${campo("descrizione", "Descrizione")}${campo("codice", "Codice")}${campo("quantita", "Quantità", 1, "number")}${campo("prezzo", "Prezzo € (IVA escl.)", "", "number")}
-      ${campo("costo", "Costo €", "", "number")}<div class="st-campo"><span>&nbsp;</span><button class="st-btn" type="submit">Aggiungi</button></div></form>` : ""}
-    <div class="st-azioni">
-      ${l.stato !== "fatturato" ? `<select id="st-op" class="st-chip" aria-label="Operatore">${["", ...ops].map(o => `<option value="${esc(o)}">${o ? esc(o) : "Operatore"}</option>`).join("")}</select>
-      <button class="st-btn leggero" data-ore="inizia" data-lav="${lid}">▶ Inizia ore</button><button class="st-btn leggero" data-ore="ferma" data-lav="${lid}">■ Ferma ore</button>` : ""}
-      ${["in_lavorazione", "attesa_ricambi", "pronto", "consegnato"].filter(s => s !== l.stato && l.stato !== "fatturato").map(s => `<button class="st-btn leggero" data-stato="${s}" data-lav="${lid}">${STATI[s]}</button>`).join("")}
-      <button class="st-btn leggero" data-msg="${lid}">Messaggio al cliente</button>
-      ${l.stato === "fatturato" ? `<button class="st-btn" data-scarica="/api/studio/lavori/${encodeURIComponent(l.id)}/fattura.xml">Scarica fattura ${esc(l.fattura_numero)}/${esc(l.fattura_anno)}</button>`
-        : `<button class="st-btn" data-fattura="${lid}">Fattura</button>`}</div><div id="st-lav-out" role="status"></div>`;
-  finestra(`Scheda #${l.numero ?? ""}`, corpo);
+      ${campo("costo", "Costo €", "", "number")}<div class="st-campo"><span>&nbsp;</span><button class="st-btn" type="submit">Aggiungi</button></div></form>` : ""}`;
+  const primo = azionePrimaria(l, lid);
+  const k = primo ? primo.k : "";
+  const sel = !fatt && l.stato !== "annullato" ? `<select id="st-op" class="st-chip" aria-label="Operatore">${["", ...ops].map(o => `<option value="${esc(o)}">${o ? esc(o) : "Operatore"}</option>`).join("")}</select>` : "";
+  const altro = [
+    k !== "inizia" ? sel : "",
+    !fatt && l.stato !== "annullato" ? (k !== "inizia" ? `<button class="st-btn leggero" data-ore="inizia" data-lav="${lid}">▶ Inizia ore</button>` : "")
+      + `<button class="st-btn leggero" data-ore="ferma" data-lav="${lid}">■ Ferma ore</button>` : "",
+    ...(fatt ? [] : ["in_lavorazione", "attesa_ricambi", "pronto", "consegnato"].filter(s => s !== l.stato && !(k === "pronto" && s === "pronto"))
+      .map(s => `<button class="st-btn leggero" data-stato="${s}" data-lav="${lid}">${STATI[s]}</button>`)),
+    `<button class="st-btn leggero" data-msg="${lid}">Messaggio al cliente</button>`,
+    fatt ? (k !== "scarica" ? `<button class="st-btn leggero" data-scarica="/api/studio/lavori/${encodeURIComponent(l.id)}/fattura.xml">Scarica fattura ${esc(l.fattura_numero)}/${esc(l.fattura_anno)}</button>` : "")
+      : (k !== "fattura" && l.stato !== "annullato" ? `<button class="st-btn leggero" data-fattura="${lid}">€ Fattura</button>` : "")].filter(Boolean).join("");
+  const piede = `<div id="st-lav-out" class="st-lav-out" role="status"></div>
+    <div class="st-lav-altro" id="st-lav-altro" role="group" aria-label="Altre azioni">${altro}</div>
+    <div class="st-lav-barra">${k === "inizia" ? sel : ""}${primo ? primo.html : ""}
+      <button type="button" class="st-btn leggero st-lav-altro-b" data-lav-altro aria-expanded="false" aria-controls="st-lav-altro">Altro ▾</button></div>`;
+  const dlg = finestra(`Scheda #${l.numero ?? ""}`, corpo, piede);
+  dlg.classList.add("st-dlg-lav"); dlg.dataset.stato = l.stato || "";
+  return dlg;
+}
+/* ondata 3 manuale: fattura bloccata per i dati del cliente -> subito un mini-modulo con SOLO i campi che mancano
+   (controllo del codice fiscale e della partita IVA come lo SDI); salvati i dati, la fattura riparte da sola
+   (il «Sì, emetti» è già stato detto). */
+const CF_DISP = Object.fromEntries([..."0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"].map((ch, i) =>
+  [ch, [1, 0, 5, 7, 9, 13, 15, 17, 19, 21, 1, 0, 5, 7, 9, 13, 15, 17, 19, 21, 2, 4, 18, 20, 11, 3, 6, 8, 12, 14, 16, 10, 22, 25, 24, 23][i]]));
+function pivaOk(p) {
+  p = String(p || "").replace(/[\s.-]/g, "").toUpperCase().replace(/^IT(?=\d{11}$)/, "");
+  if (!/^\d{11}$/.test(p) || p === "00000000000") return false;
+  let s = 0; for (let i = 0; i < 10; i++) { let n = +p[i]; if (i % 2) { n *= 2; if (n > 9) n -= 9; } s += n; }
+  return (10 - s % 10) % 10 === +p[10];
+}
+function cfOk(c) {
+  c = String(c || "").replace(/[\s.-]/g, "").toUpperCase();
+  if (/^\d{11}$/.test(c)) return pivaOk(c);
+  if (!/^[A-Z]{6}[0-9LMNPQRSTUV]{2}[A-EHLMPRST][0-9LMNPQRSTUV]{2}[A-Z][0-9LMNPQRSTUV]{3}[A-Z]$/.test(c)) return false;
+  let s = 0; for (let i = 0; i < 15; i++) { const ch = c[i]; s += i % 2 === 0 ? CF_DISP[ch] : (/\d/.test(ch) ? +ch : ch.charCodeAt(0) - 65); }
+  return String.fromCharCode(65 + s % 26) === c[15];
+}
+/* il campo "codice fiscale o partita IVA": 16 caratteri = persona, 11 cifre (anche con IT davanti) = azienda */
+function erroreFiscale(nome, v) {
+  v = String(v || "").trim();
+  if (!v) return "scrivilo qui";
+  const x = v.replace(/[\s.-]/g, "").toUpperCase();
+  if (nome === "cf_piva" || nome === "codice_fiscale" || nome === "piva") {
+    if (/^(IT)?\d+$/.test(x)) return pivaOk(x) ? "" : (x.replace(/^IT/, "").length !== 11 ? "la partita IVA ha 11 cifre" : "la partita IVA non torna: ricontrolla le cifre");
+    if (nome === "piva") return "la partita IVA ha 11 cifre";
+    return x.length !== 16 ? "il codice fiscale ha 16 caratteri" : (cfOk(x) ? "" : "il codice fiscale non torna: ricontrolla una lettera");
+  }
+  if (nome === "cap") return /^\d{5}$/.test(x) ? "" : "il CAP ha 5 cifre";
+  if (nome === "provincia") return /^[A-Za-zÀ-ú' -]{2,}$/.test(v) ? "" : "la sigla, per esempio MI";
+  return "";
+}
+const ETI_FISC = {codice_fiscale: ["Codice fiscale o partita IVA", "cf_piva", 'autocapitalize="characters" autocomplete="off" spellcheck="false" maxlength="20"'],
+  piva: ["Partita IVA", "cf_piva", 'inputmode="numeric" autocomplete="off" maxlength="16"'],
+  indirizzo: ["Via e numero", "indirizzo", 'autocomplete="street-address" maxlength="200"'],
+  cap: ["CAP", "cap", 'inputmode="numeric" autocomplete="postal-code" maxlength="5"'],
+  comune: ["Comune", "comune", 'autocomplete="address-level2" maxlength="120"'],
+  provincia: ["Provincia (sigla)", "provincia", 'autocapitalize="characters" autocomplete="address-level1" maxlength="30"']};
+function moduloFiscale(lid, o) {
+  const box = $("st-lav-out");
+  const campi = L(o.campi).filter(k => ETI_FISC[k]);
+  if (!box || !campi.length || o.cliente_id == null) return false;
+  const visti = new Set();
+  const righe = campi.map(k => ETI_FISC[k]).filter(([, n]) => !visti.has(n) && visti.add(n)).map(([et, n, extra]) =>
+    `<label class="st-campo${n === "indirizzo" || n === "cf_piva" ? " largo" : ""}">${esc(et)}<input name="${n}" ${extra} aria-describedby="st-fisc-e-${n}"><small class="st-fisc-err" id="st-fisc-e-${n}" aria-live="polite"></small></label>`).join("");
+  box.innerHTML = `<form class="st-form st-fisc" id="st-fisc-form" data-cliente="${esc(o.cliente_id)}" data-lav="${esc(lid)}" novalidate>
+    <p class="st-campo largo st-fisc-t">${o.sbagliati ? "Questi dati" : "Mi mancano questi dati"} di <b>${esc(o.cliente || "questo cliente")}</b>${o.sbagliati ? " non tornano" : ""}: li scrivi qui e faccio la fattura.</p>
+    ${righe}<div class="st-campo largo"><button class="st-btn ok" type="submit">Salva e fai la fattura</button></div></form>`;
+  const f = $("st-fisc-form"); const primo = f && f.querySelector("input");
+  if (primo) try { primo.focus({preventScroll: true}); } catch (e) {}
+  return true;
+}
+async function emettiFattura(lid) {
+  const box = $("st-lav-out");
+  let o;
+  try { o = (await api(`/api/studio/lavori/${encodeURIComponent(lid)}/fattura`, {body: {}})) || {}; }
+  catch (err) { if (box) box.innerHTML = `<p>${esc(err.message)}</p>`; throw err; }
+  if (!o.ok) {
+    if (moduloFiscale(lid, o)) return;
+    if (box) box.innerHTML = `<p>${esc(o.motivo || "Fattura non emessa")}</p>`; return;
+  }
+  toast(`Fattura ${o.numero || ""} emessa`, "ok"); delete S.dati.officina; return apriLavoro(lid);
+}
+async function salvaFiscali(f) {
+  const dati = {}; let errati = 0;
+  for (const el of f.querySelectorAll("input[name]")) {
+    const e = erroreFiscale(el.name, el.value);
+    const out = $("st-fisc-e-" + el.name); if (out) out.textContent = e;
+    el.setAttribute("aria-invalid", e ? "true" : "false");
+    if (e) { if (!errati) try { el.focus(); } catch (x) {} errati++; continue; }
+    const v = el.value.trim();
+    if (el.name === "cf_piva") dati[/^(IT)?\d{11}$/i.test(v.replace(/[\s.-]/g, "")) ? "piva" : "codice_fiscale"] = v;
+    else dati[el.name] = v;
+  }
+  if (errati) return;
+  const o = (await api(`/api/studio/clienti/${encodeURIComponent(f.dataset.cliente)}/fiscali`, {body: dati})) || {};
+  if (!o.ok) {
+    for (const [k, msg] of Object.entries(o.errori || {})) {
+      const n = k === "codice_fiscale" || k === "piva" ? "cf_piva" : k;
+      const out = $("st-fisc-e-" + n); if (out) out.textContent = msg;
+      const el = f.elements[n]; if (el) el.setAttribute("aria-invalid", "true");
+    }
+    if (!o.errori) toast(o.motivo || "Dati non salvati", "errore");
+    return;
+  }
+  toast("Dati salvati: faccio la fattura", "ok");
+  return emettiFattura(f.dataset.lav);
 }
 function finestraAccetta() {
   finestra("Accettazione", `<p>Fai una foto al libretto (o alla targa): leggo io i dati.</p>
@@ -1295,16 +1408,12 @@ async function clic(t) {
     if (o.messaggio_cliente) mostraLinks($("st-lav-out"), o.messaggio_cliente); rendiTab(); return; }
   if (ds.msg) { const o = await api(`/api/studio/lavori/${id(ds.msg)}/messaggio`, {body: {}}); return mostraLinks($("st-lav-out"), o); }
   /* fattura: il tasto chiede e basta; emette solo "Sì, emetti" (un doppio tocco non fattura per sbaglio) */
-  if (ds.fattura) { const box = $("st-lav-out");
+  if ("lavAltro" in ds) { const g = $("st-lav-altro"), on = !(g && g.classList.contains("aperto"));   /* ondata 3 manuale */
+    if (g) g.classList.toggle("aperto", on); t.setAttribute("aria-expanded", on ? "true" : "false"); t.textContent = on ? "Chiudi ▴" : "Altro ▾"; return; }
+  if (ds.fattura) { const box = $("st-lav-out"), g = $("st-lav-altro");
+    if (g && g.classList.contains("aperto")) { g.classList.remove("aperto"); const b = document.querySelector("[data-lav-altro]"); if (b) { b.setAttribute("aria-expanded", "false"); b.textContent = "Altro ▾"; } }
     if (box) box.innerHTML = `<p>Emetto la fattura elettronica? <button class="st-btn ok pic" data-fattura-si="${esc(ds.fattura)}">Sì, emetti</button></p>`; return; }
-  if (ds.fatturaSi) {
-    const box = $("st-lav-out");
-    let o;
-    try { o = (await api(`/api/studio/lavori/${id(ds.fatturaSi)}/fattura`, {body: {}})) || {}; }
-    catch (err) { if (box) box.innerHTML = `<p>${esc(err.message)}</p>`; throw err; }
-    if (!o.ok) { if (box) box.innerHTML = `<p>${esc(o.motivo || "Fattura non emessa")}</p>`; return; }
-    toast(`Fattura ${o.numero || ""} emessa`, "ok"); delete S.dati.officina; return apriLavoro(ds.fatturaSi);
-  }
+  if (ds.fatturaSi) return emettiFattura(ds.fatturaSi);
   if (ds.az === "briefing") return giornata({});
   if (ds.az === "accetta" || ds.az === "nuovo-lavoro") return finestraAccetta();
   if (ds.az === "nuovo-app") return finestraAppuntamento();
@@ -1317,6 +1426,12 @@ async function clic(t) {
     const o = (await api("/api/studio/cacce", {body: {...f, paese: "DE"}})) || {}; return toast(o.ok ? "Ti avviso quando esce" : (o.errore || "Non salvata"), o.ok ? "ok" : "errore"); }
   if (t.id === "st-avvisi-btn") { S.tab = "oggi"; mem.set("studio.tab", S.tab); return rendiTab(); }
 }
+/* ondata 3 manuale: il mini-modulo dei dati fiscali dice subito se un campo non torna (all'uscita dal campo) */
+document.addEventListener("focusout", e => {
+  const el = e.target; if (!el || !el.closest || !el.closest("#st-fisc-form") || !el.name || !el.value.trim()) return;
+  const m = erroreFiscale(el.name, el.value), out = $("st-fisc-e-" + el.name);
+  if (out) out.textContent = m; el.setAttribute("aria-invalid", m ? "true" : "false");
+});
 document.addEventListener("submit", async e => {
   const f = e.target; e.preventDefault();
   if (f.id === "st-scrivi") {
@@ -1330,6 +1445,7 @@ document.addEventListener("submit", async e => {
   finally { delete f.dataset.invio; tasti.forEach(b => { b.disabled = false; b.removeAttribute("aria-busy"); }); }
 });
 async function invia(f) {
+  if (f.id === "st-fisc-form") return salvaFiscali(f);                /* ondata 3 manuale */
   if (f.id === "st-de-form") {
     const a = datiForm(f); mem.set("studio.de", a);
     const box = $("st-pannello") && $("st-pannello").querySelector(".st-de");
@@ -1405,7 +1521,9 @@ async function avvio() {
     if (P.tieni) rilascia(); else if (P.t) { clearTimeout(P.t); P.t = null; tocco(); } } });
 }
 window.Studio = {api, esc, eur, eur2, num, toast, finestra, chiudi, bolla, parla, chiedi, rendiTab, registraTab, linkHtml, mem, S, $, mostraRisposta, statoVoce};
-Object.assign(window.Studio, {finestraAccetta, apriLavoro});      /* comodo-passaggi: scorciatoie e ricerca unica */
+Object.assign(window.Studio, {finestraAccetta, apriLavoro});
+/* ondata 3 manuale: la fattura bloccata dalla lista (Passaggi) apre la scheda con il mini-modulo dei dati che mancano */
+Object.assign(window.Studio, {cfOk, pivaOk, erroreFiscale, fatturaBloccata: async (lid, o) => { await apriLavoro(lid); if (!moduloFiscale(lid, o || {})) { const b = $("st-lav-out"); if (b) b.textContent = (o && o.motivo) || "Fattura non emessa"; } }});      /* comodo-passaggi: scorciatoie e ricerca unica */
 /* unione 12/12: un modulo propone una cosa ("Vuoi che ti ricordi di comprarli?"): il «sì» detto (o toccato) manda p.si a
    Jarvis, il «no» la lascia cadere. Stesso meccanismo delle proposte della giornata (rispostaProposta). */
 window.Studio.proponi = p => { if (p && p.si) { J.proposta = {si: String(p.si)}; if (S.libere) apriFinestra(45000); } };

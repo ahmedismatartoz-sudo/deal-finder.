@@ -219,7 +219,8 @@ async function apri(browser, opt) {
     const u = new URL(req.url());
     if (u.host !== "studio.test") return route.fulfill({status: 204, body: ""});
     if (u.pathname === "/studio") {
-      const html = fs.readFileSync(path.join(STATICO, "studio.html"), "utf8").replace(/__V__/g, "q8");
+      let html = fs.readFileSync(path.join(STATICO, "studio.html"), "utf8").replace(/__V__/g, "q8");
+      if (opt.html) html = opt.html(html);                 /* ondata 3 manuale: varianti della pagina (stile, moduli) */
       return route.fulfill({status: 200, contentType: "text/html; charset=utf-8", body: html});
     }
     if (u.pathname.startsWith("/static/scovo/")) {
@@ -270,6 +271,11 @@ async function vero2(cond, msg, ms = 6000) {
 
 async function tocca(h, sel, opz = {}) {
   const loc = typeof sel === "string" ? h.page.locator(sel).first() : sel;
+  /* ondata 3 manuale: nella scheda di lavoro sul telefono le azioni non principali stanno in «Altro» */
+  if (await loc.count() && !(await loc.isVisible()) && await h.page.locator("#st-dlg [data-lav-altro]").isVisible().catch(() => false)
+      && await loc.evaluate(e => !!e.closest("#st-lav-altro")).catch(() => false)) {
+    await h.page.locator("#st-dlg [data-lav-altro]").tap(); await h.page.waitForTimeout(80);
+  }
   await loc.waitFor({state: "visible", timeout: 10000});
   if (h.phone && !opz.click) await loc.tap({timeout: 10000}); else await loc.click({timeout: 10000});
   await h.page.waitForTimeout(opz.dopo ?? 120);
@@ -396,6 +402,7 @@ sc("scheda-togli-riga", {vp: "tel"}, async h => {
 });
 sc("scheda-ore-inizia-ferma", {vp: "tel"}, async h => {
   await tab(h, "officina"); await tocca(h, '[data-lavoro="1"]', {dopo: 250});
+  if (await h.page.locator("#st-dlg [data-lav-altro]").isVisible()) await tocca(h, "#st-dlg [data-lav-altro]");   /* ondata 3: «Altro» */
   await h.page.selectOption("#st-op", "Marco");
   await tocca(h, '#st-dlg [data-ore="inizia"]', {dopo: 300});
   await vero2(async () => (/Ore partite/.test(await testoToast(h))), async () => "toast ore partite");
@@ -913,6 +920,9 @@ sc("voce-spazio-tastiera", {vp: "pc"}, async h => {
 });
 
 /* ---------------------------------------------------------------- esecuzione */
+/* ondata 3 manuale: richiesto da un'altra simulazione, dà il suo motore e non fa girare i suoi scenari */
+if (require.main !== module) module.exports = {apri, calma, tocca, tab, controlliFinali, reqs, prima, vero, vero2, dialogAperto, testoToast, VP, STATICO, BASE};
+else {
 if (process.argv[2] === "--elenco") { process.stdout.write(JSON.stringify(SC.map(s => s.nome))); process.exit(0); }
 /* sotto carico (memoria scarsa) Chromium può cadere: si rilancia e lo scenario si ripete una volta */
 process.on("uncaughtException", e => process.stderr.write("eccezione playwright: " + String(e && e.message || e).split("\n")[0] + "\n"));
@@ -950,3 +960,4 @@ process.on("uncaughtException", e => process.stderr.write("eccezione playwright:
   const ko = risultati.filter(r => !r.ok);
   process.stderr.write(`scenari ${risultati.length}, falliti ${ko.length}\n` + ko.map(r => ` - ${r.nome}: ${r.errori.join(" ; ")}`).join("\n") + "\n");
 })().catch(e => { process.stderr.write("ERRORE " + (e.stack || e) + "\n"); process.exit(2); });
+}

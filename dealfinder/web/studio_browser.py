@@ -55,7 +55,7 @@ log = logging.getLogger("studio")
 ROMA = ZoneInfo("Europe/Rome")
 ORA_INIZIO, ORA_FINE = 8, 22
 TOOLSET = "browser_toolset_20260801"
-VERSIONE_MIN_ESTENSIONE = "1.2.0"
+VERSIONE_MIN_ESTENSIONE = "1.3.0"     # ondata 3: la 1.3.0 non preme mai «Acquista/Paga» (acquisto_vietato)
 ATTESA_LUNGA_S = 20                     # /attendi: l'estensione aspetta un compito fino a 20 secondi
 ESTENSIONE_VIVA_S = 180                 # l'estensione ha chiesto un compito da poco = è accesa
 PRESA_MAX_S = 180                       # compito non preso dall'estensione entro 3 minuti: fermo con spiegazione
@@ -1348,7 +1348,7 @@ def usa_browser(conn, user: dict, a: dict) -> dict:
         frase += (" Però adesso il browser del salone non risponde: apri Chrome sul PC del salone (con l'estensione "
                   "Skovo e «Jarvis può usare il browser» acceso) e parto da solo.")
     elif est["da_aggiornare"]:
-        frase += " L'estensione Skovo è vecchia: aggiornala alla 1.2.0."
+        frase += " L'estensione Skovo è vecchia: aggiornala alla " + VERSIONE_MIN_ESTENSIONE + "."
     return {"ok": True, "compito": c.id, "frase": frase, "browser_acceso": est["viva"]}
 
 

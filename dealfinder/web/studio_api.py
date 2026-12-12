@@ -157,13 +157,21 @@ def pagina(request: Request):
     cartella = _app().SITE
     from . import studio_moduli as M
     extra = [cartella / n for n in M.script() if (cartella / n).exists()]
+    from . import studio_stile as SS
     files = [cartella / "studio.html", cartella / "studio.js", cartella / "studio.css", cartella / "app.css", *extra]
-    chiave = tuple(f.stat().st_mtime_ns for f in files)
+    # ondata 3 manuale: la versione copre anche studio_base.css e tutti i file da cui si ricava (cache lunga sicura)
+    tutti = list(dict.fromkeys([*files, cartella / SS.FILE, *SS.file_studio(cartella)]))
+    tutti = [f for f in tutti if f.exists()]
+    chiave = tuple(f.stat().st_mtime_ns for f in tutti)
     if _cache.get("chiave") != chiave:
-        ver = hashlib.sha256(b"".join(f.read_bytes() for f in files[1:])).hexdigest()[:10]
+        ver = hashlib.sha256(b"".join(f.read_bytes() for f in tutti[1:])).hexdigest()[:10]
         tag = "".join(f'<script src="/static/scovo/{f.name}?v={ver}" defer></script>' for f in extra)
         html = files[0].read_text().replace("__V__", ver).replace("</head>", tag + "</head>", 1)
-        _cache.update(chiave=chiave, html=html)
+        if not SS.aggiornato(cartella):         # studio_base.css non rigenerato dopo un cambio: app.css intero (giusto)
+            log.warning("STUDIO %s non aggiornato: carico app.css intero (python -m dealfinder.web.studio_stile)", SS.FILE)
+            html = html.replace(f"/static/scovo/{SS.FILE}?v=", "/static/scovo/app.css?v=")
+        _cache.update(chiave=chiave, html=html, ver=ver)
+        _app().versione_statica(ver)
     return HTMLResponse(_cache["html"], headers={"Cache-Control": "no-cache", "X-Robots-Tag": "noindex, nofollow"})
 
 
@@ -531,6 +539,8 @@ ROTTE = [
     Route("/api/studio/agenda", api(_agenda_post), methods=["POST"]),
     Route("/api/studio/clienti", api(D.cerca_clienti)),
     Route("/api/studio/clienti", api(D.salva_cliente), methods=["POST"]),
+    # ondata 3 manuale: il mini-modulo della fattura bloccata (solo i dati fiscali che mancano, controllati)
+    Route("/api/studio/clienti/{id:int}/fiscali", api(D.salva_fiscali, ("id",)), methods=["POST"]),
     Route("/api/studio/messaggio", api(D.messaggio_cliente), methods=["POST"]),
     # magazzino e ordini
     Route("/api/studio/magazzino", api(D.magazzino)),
