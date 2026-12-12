@@ -380,6 +380,42 @@ _CAMPO_RE = {
 }
 
 
+_NEGA_RE = re.compile(r"(?i)^\s*(?:niente|no|non\s+(?:mi\s+piacciono|voglio|prendo|comprare)|mai|basta(?:\s+con)?|odio|"
+                      r"evita|lascia\s+stare)\b[\s:,]*(?:le|i|gli|la|il|lo|l')?\s*")
+
+
+def _valore_limite(campo: str, v) -> str | None:
+    """Il numero di un limite detto come capita: "15.500,00", "12,5 mila", "150mila km", "centocinquantamila", "dal 2015"."""
+    from . import studio_dati as D
+    s = str(v or "").strip()
+    if campo == "anno_min":
+        m = re.search(r"\b(19[5-9]\d|20[0-4]\d)\b", s)
+        return m[1] if m else None
+    if campo == "km_max":
+        n = D._km(re.sub(r"(?i)\b(?:sotto|sopra|i|al|massimo|max|di|niente|oltre|più)\b", " ", s).strip())
+    else:
+        pulito = re.sub(r"(?i)\b(?:sotto|sopra|i|gli|al|massimo|max|minimo|min|da|di|niente|oltre|più|almeno|fino|a)\b", " ", s)
+        n = D.importo_auto(re.sub(r"\s+", " ", pulito).strip())
+    return str(int(n)) if n and n > 0 else None
+
+
+def _limite_detto(t: str) -> tuple[str, str] | None:
+    """(campo, numero) se la frase è un limite: km, prezzo massimo/minimo, anno minimo."""
+    s = str(t or "").lower()
+    if re.search(r"\bkm\b|chilometri", s):
+        v = _valore_limite("km_max", re.sub(r"(?i)\bkm\b|chilometri", " ", s))
+        return ("km_max", v) if v else None
+    m = re.search(r"\b(?:dal|dopo il|non prima del|più nuove del|più recenti del)\s+(19[5-9]\d|20[0-4]\d)\b", s)
+    if m:
+        return "anno_min", m[1]
+    if re.search(r"€|\beuro\b|\bmila\b|\d\s*k\b|\bprezzo\b|\bsotto\s+i\b|\bsopra\s+i\b|\bfino\s+a\b", s) and re.search(r"\d|mila", s):
+        campo = "prezzo_min" if re.search(r"\b(?:almeno|minimo|da)\b", s) and not re.search(r"\bsotto|fino|massimo|niente sopra\b", s) \
+            else "prezzo_max"
+        v = _valore_limite(campo, re.sub(r"(?i)€|\beuro\b|\bprezzo\b", " ", s))
+        return (campo, v) if v else None
+    return None
+
+
 def leggi_gusto(a: dict) -> dict:
     """{"campo", "valore", "verso"} dagli argomenti dello strumento (campo e valore già scelti dal modello, oppure
     dedotti da un testo come "niente Citroën" se manca il campo). Errore = ValueError con la frase."""
@@ -388,20 +424,30 @@ def leggi_gusto(a: dict) -> dict:
     verso = -1 if str(a.get("verso")).strip() in ("-1", "no", "non_mi_piace", "false") or a.get("piace") is False else 1
     if campo not in CAMPI:
         t = valore or str(a.get("testo") or "")
-        for c, rx in _CAMPO_RE.items():
-            m = rx.search(t)
-            if m:
-                campo, valore = c, m.group(1)
-                break
+        # ondata3-jarvis: senza campo, "niente sopra i 150.000 km" diventava la MARCA "niente sopra i 150.000 km" (che
+        # piace!) e "niente Citroën" la marca "niente citroen": ora si capisce il limite e il "no"
+        lim = _limite_detto(t)
+        if lim:
+            campo, valore = lim
         else:
-            campo = "marca"
+            for c, rx in _CAMPO_RE.items():
+                m = rx.search(t)
+                if m:
+                    campo, valore = c, m.group(1)
+                    break
+            else:
+                campo = "marca"
+                m = _NEGA_RE.match(t)
+                if m:
+                    valore, verso = t[m.end():].strip(" .,!"), -1
+            if _NEGA_RE.match(t):
+                verso = -1
     if not valore:
         raise ValueError("dimmi cosa ti piace o non ti piace (marca, modello, alimentazione, prezzo massimo...)")
     if campo in LIMITI:
-        n = _num(re.sub(r"(?i)\s*(mila|k)\b", "000", valore.replace(".", "")))
-        if not n:
+        valore = _valore_limite(campo, valore)
+        if valore is None:
             raise ValueError("il limite non è un numero")
-        valore = str(int(n))
         verso = 1
     elif campo == "carburante":
         valore = carburante(valore)

@@ -17,6 +17,7 @@ import json
 import logging
 import os
 import re
+from contextvars import ContextVar
 from datetime import timedelta
 
 from . import studio_dati as D
@@ -317,7 +318,8 @@ def _importo(v) -> float | None:
     try:
         return float(s) * molt
     except ValueError:
-        return None
+        n = D.numero_parlato(str(v), prezzo=True)          # ondata3-jarvis: "quindicimilanove" = 15.900
+        return float(n) if n is not None else None
 
 
 def _prepara_argomenti(conn, did: int, nome: str, a: dict) -> dict:
@@ -500,6 +502,19 @@ def _auto_del_passo(nome: str, a: dict):
     return None
 
 
+_CHIAVI_BERSAGLIO = ("lavoro_id", "ordine_id", "cliente_id", "id", "permuta_id", "auto_id", "punto", "azione")
+
+
+def _bersaglio(nome: str, a: dict, auto_id) -> str:
+    """Su cosa lavora un passo del piano: l'auto se c'è, altrimenti la scheda/l'ordine/... detti negli argomenti;
+    senza nessuno di questi lo strumento stesso (come prima: "prudenza 5%... anzi 8%" sostituisce)."""
+    if auto_id is not None:
+        return f"auto:{auto_id}"
+    a = a if isinstance(a, dict) else {}
+    chiavi = {k: a.get(k) for k in _CHIAVI_BERSAGLIO if a.get(k) not in (None, "")}
+    return json.dumps(chiavi, sort_keys=True, default=str) if chiavi else nome
+
+
 def metti_nel_piano(conn, did: int, nome: str, a: dict, piano: list) -> dict:
     """Prepara un'azione importante e la mette nel piano della frase (senza chiedere ancora il sì). La stessa azione
     sulla stessa auto detta due volte ("abbassala a 15.900... anzi 15.500") sostituisce quella di prima."""
@@ -516,8 +531,11 @@ def metti_nel_piano(conn, did: int, nome: str, a: dict, piano: list) -> dict:
              "auto_id": _auto_del_passo(nome, a)}
     if mostra:                                    # unione 12/12: anteprima del passo (video social, destinatari b2b)
         passo["mostra"] = json.loads(json.dumps(mostra, default=str))
+    # ondata3-jarvis: si sostituisce solo la stessa azione sulla STESSA cosa (auto, scheda, ordine...). Prima due azioni
+    # senza auto (fattura della scheda 5 e della 7, due ordini) avevano tutte e due auto_id None: la seconda cancellava la prima
+    passo["_bersaglio"] = _bersaglio(nome, passo["argomenti"], passo["auto_id"])
     for i, x in enumerate(piano):
-        if x["strumento"] == nome and x.get("auto_id") == passo["auto_id"]:
+        if x["strumento"] == nome and x.get("_bersaglio", _bersaglio(nome, x["argomenti"], x.get("auto_id"))) == passo["_bersaglio"]:
             piano[i] = passo
             break
     else:
@@ -550,7 +568,8 @@ def salva_piano(conn, did: int, piano: list) -> dict:
         out = {"id": aid, "riassunto": p["riassunto"]}
     else:
         testo = riassunto_piano(piano)
-        aid = _salva_azione(conn, did, "piano", {"passi": [{k: v for k, v in p.items() if k != "mostra"} for p in piano]}, testo)
+        aid = _salva_azione(conn, did, "piano", {"passi": [{k: v for k, v in p.items() if k not in ("mostra", "_bersaglio")}
+                                                           for p in piano]}, testo)
         out = {"id": aid, "riassunto": testo, "passi": [_passo_testo(p["riassunto"]) for p in piano]}
     if mostra:
         # unione 12/12: i riquadri speciali (video del post, destinatari b2b) restano anche dentro un piano a un solo sì:
@@ -766,10 +785,14 @@ def link_da(out) -> list:
 # Sì e no detti a voce: valgono solo se la frase è SOLO un sì (o solo un no), con al massimo parole di contorno.
 # "si è rotta la frizione", "simone ha chiamato", "sì ma a 12.000", "ok ma prima..." NON sono un sì: vanno al modello.
 _CONTORNO = r"(?:grazie(?:\s+mille)?|pure|dai|allora|bene|ottimo|jarvis|capo|subito|adesso|ora|così|cosi|tutto|perfetto|ok)"
-_SI_FORTE = (r"(?:s[iì]+|ok+(?:ay|ei)?|va\s+bene|vai|fai\s+pure|fallo|falla|procedi|conferm[oa]|confermato|confermata|certo(?:\s+che\s+s[iì])?|"
-             r"certamente|esatto|giusto|perfetto|d'?\s?accordo|sicuro|assolutamente(?:\s+s[iì])?|yes|andiamo|vai\s+pure|manda|mandalo|emettila)")
-_NO_FORTE = (r"(?:no+|annulla|annullala|annullalo|lascia\s+(?:stare|perdere)|lascia|fermo|ferma|fermati|aspetta|non\s+farlo|non\s+confermo|"
-             r"niente|stop|meglio\s+di\s+no|per\s+niente|scordatelo|non\s+mandarlo|non\s+vendere)")
+# ondata3-jarvis: anche "sí"/"si'" (tastiere e trascrizioni), "vabbè", "sì, mandala", "vai avanti", "nono", "non lo fare"
+_SI_FORTE = (r"(?:s[iìí]+'?|ok+(?:ay|ei)?|va\s*bene|vabb?[eèé]'?(?:ne)?|va\s+b[eè]'?|vai|fai\s+pure|fai\s+tutto|fallo|falla|falli|"
+             r"procedi|conferm[oa]|confermato|confermata|certo(?:\s+che\s+s[iìí])?|certamente|esatto|giusto|perfetto|"
+             r"d'?\s?accordo|sicuro|assolutamente(?:\s+s[iìí])?|yes|andiamo|vai\s+pure|vai\s+avanti|avanti|manda|"
+             r"mandal[aoie]|manda\s+pure|emettila)")          # mai "vendila"/"abbassala": sì a un'azione diversa da quella chiesta
+_NO_FORTE = (r"(?:no+|no\s+no|nono|annulla|annullala|annullalo|lascia\s+(?:stare|perdere)|lascia|fermo|ferma|fermati|aspetta|"
+             r"non\s+farlo|non\s+farla|non\s+lo\s+fare|non\s+la\s+fare|non\s+ancora|non\s+confermo|niente|stop|meglio\s+di\s+no|"
+             r"per\s+niente|scordatelo|non\s+mandarlo|non\s+mandarla|non\s+vendere|assolutamente\s+no|neanche\s+per\s+sogno)")
 _SEP = r"[\s,.!;:]+"
 
 
@@ -780,6 +803,13 @@ def _solo(forte: str) -> re.Pattern:
 SI_RE = _solo(_SI_FORTE)
 NO_RE = _solo(_NO_FORTE)
 NO_E_ALTRO_RE = re.compile(r"^\s*no+\b[\s,.!;:]+(?=\S)", re.I)       # "no, mettila a 11.500": annulla e poi si ascolta il resto
+# ondata3-jarvis: "sì, e poi mandagli il messaggio": il sì vale per l'azione in attesa, il resto è una frase nuova.
+# "sì ma a 12.000", "sì però..." NON sono qui: cambiano l'azione e vanno al modello come prima.
+SI_E_ALTRO_RE = re.compile(r"^\s*(?:s[iìí]+'?|ok+|okay|va\s+bene|certo|confermo|perfetto|esatto|vai)(?:[\s,.!]+(?:s[iìí]+'?|grazie|dai|vai))*"
+                           r"[\s,.!;:]+(?:e\s+poi|e\s+anche|e\s+intanto|e|poi|dopo|intanto)[\s,]+(?=\S)", re.I)
+# ondata3-jarvis: "annulla" detto da solo (senza niente in attesa) = torna indietro sull'ultima azione, entro 10 minuti
+ANNULLA_RE = re.compile(r"^\s*(?:jarvis[\s,]+)?(?:annulla|annullala|annullalo|annulla\s+tutto|annulla\s+l'ultima(?:\s+cosa)?|"
+                        r"torna\s+indietro|rimetti(?:la|lo)?\s+come\s+(?:prima|era)|ho\s+sbagliato[\s,]+annulla)[\s,.!]*$", re.I)
 
 
 # ------------------------------------------------------------------ memoria della conversazione
@@ -1331,9 +1361,77 @@ def _registra_uso(conn, model: str, resp) -> None:
         conn.rollback()
 
 
+def _si_confermato(conn, user: dict, att: dict, testo: str, gate=None, log_use=None) -> dict:
+    """Il "sì" all'azione (o al piano) in attesa: la fa, aggiorna la memoria di lavoro e salva lo scambio."""
+    did = user["id"]
+    out = decidi(conn, user, att["id"], True, gate, log_use)
+    ctx = contesto(conn, did)
+    arg = att["argomenti"] if isinstance(att["argomenti"], dict) else json.loads(att["argomenti"] or "{}")
+    if att["strumento"] == "piano":
+        # ondata3-jarvis: dopo un piano "lei", "quella" sono l'auto/la scheda dell'ultimo passo riuscito (prima niente)
+        esiti = {e.get("passo"): e for e in ((out.get("esito") or {}).get("passi") or [])}
+        for i, p in enumerate(arg.get("passi") or [], 1):
+            if (esiti.get(i) or {}).get("ok"):
+                aggiorna_contesto(conn, did, ctx, p.get("strumento"), p.get("argomenti") or {}, {"ok": True})
+    else:
+        aggiorna_contesto(conn, did, ctx, att["strumento"], arg, out.get("esito"))
+    ctx.pop("proposta", None)
+    _salva_scambio(conn, did, testo, out["risposta"], ctx=ctx)
+    return out
+
+
+def _ultima_si_annulla(conn, did: int) -> bool:
+    """L'ultima cosa fatta (negli ultimi 10 minuti) si può annullare da qui? Se l'ultima è un'altra (un cambio "su misura",
+    un messaggio...) decide il modello: mai annullare per sbaglio una cosa più vecchia al posto di quella appena fatta."""
+    if not any(t[0] == "annulla_ultima_azione" for t in tutti_strumenti()):
+        return False
+    try:
+        r = conn.execute("SELECT annulla IS NOT NULL AS si FROM studio_registro WHERE dealer_id=%s AND esito='fatto' "
+                         "AND annullato_il IS NULL AND strumento <> 'annulla_ultima_azione' AND creato > now() - interval '10 minutes' "
+                         "ORDER BY id DESC LIMIT 1", (did,)).fetchone()
+    except Exception:
+        conn.rollback()
+        return False
+    return bool(r and r["si"])
+
+
+def _unisci_risposte(vuoto: dict, primo: dict, dopo: dict) -> dict:
+    """Due risposte della stessa frase ("sì, e poi ..."): una dopo l'altra, link e sezioni insieme."""
+    out = {**vuoto, **dopo}
+    out["risposta"] = (str(primo.get("risposta") or "").strip() + " " + str(dopo.get("risposta") or "").strip()).strip()
+    links = list(primo.get("link") or [])
+    for l in dopo.get("link") or []:
+        if l.get("url") not in {x.get("url") for x in links}:
+            links.append(l)
+    out["link"] = links[:6]
+    out["aggiorna"] = sorted(set(primo.get("aggiorna") or []) | set(dopo.get("aggiorna") or []))
+    out["azioni_chiuse"] = list(dict.fromkeys(list(primo.get("azioni_chiuse") or []) + list(dopo.get("azioni_chiuse") or [])))
+    if primo.get("schermo") or dopo.get("schermo"):
+        from . import studio_moduli as M
+        sch: dict = {}
+        M.unisci_schermo(sch, primo.get("schermo"))
+        M.unisci_schermo(sch, dopo.get("schermo"))
+        out["schermo"] = sch
+    out["ok"] = bool(primo.get("ok"))
+    return out
+
+
+# ondata3-jarvis: chi sta parlando, per i controlli fatti PRIMA del "Confermi?" (su misura: i parametri di lavoro li
+# cambia solo il titolare; meglio dirlo subito che chiedere un sì che poi non può riuscire)
+UTENTE: ContextVar = ContextVar("studio_utente", default=None)
+
+
 def chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None, allegati=None) -> dict:
     """Una frase del titolare -> risposta parlata + cosa mostrare (auto, auto tedesche, link, azione da confermare).
     allegati: foto mandate in chat con la frase (JPEG già ridotti), per aggiungi_foto."""
+    tok_u = UTENTE.set(user)
+    try:
+        return _chiedi(conn, user, testo, gate, log_use, crea, allegati)
+    finally:
+        UTENTE.reset(tok_u)
+
+
+def _chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None, allegati=None) -> dict:
     from . import studio_moduli as M
     if allegati:
         try:
@@ -1354,12 +1452,7 @@ def chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None, all
     att = azione_in_attesa(conn, did)
     if SI_RE.match(testo):
         if att:
-            out = decidi(conn, user, att["id"], True, gate, log_use)
-            ctx = contesto(conn, did)
-            arg = att["argomenti"] if isinstance(att["argomenti"], dict) else json.loads(att["argomenti"] or "{}")
-            aggiorna_contesto(conn, did, ctx, att["strumento"], arg, out.get("esito"))
-            ctx.pop("proposta", None)
-            _salva_scambio(conn, did, testo, out["risposta"], ctx=ctx)
+            out = _si_confermato(conn, user, att, testo, gate, log_use)
             return {**vuoto, **out}
         vecchia = _attesa_scaduta(conn, did)
         if vecchia:
@@ -1371,6 +1464,25 @@ def chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None, all
         out = decidi(conn, user, att["id"], False)
         _salva_scambio(conn, did, testo, out["risposta"])
         return {**vuoto, **out}
+    # ondata3-jarvis: "sì, e poi mandagli il messaggio": prima l'azione confermata, poi il resto come frase nuova
+    m = SI_E_ALTRO_RE.match(testo) if att else None
+    if m and testo[m.end():].strip():
+        primo = _si_confermato(conn, user, att, testo[:m.end()].strip(" ,"), gate, log_use)
+        dopo = _chiedi(conn, user, testo[m.end():].strip(), gate, log_use, crea)
+        return _unisci_risposte(vuoto, primo, dopo)
+    # ondata3-jarvis: "annulla" da solo, senza niente in attesa: torna indietro sull'ultima azione (entro 10 minuti),
+    # anche senza il modello; se non c'è niente qui (magari era un cambio "su misura") decide il modello
+    if not att and ANNULLA_RE.match(testo) and _ultima_si_annulla(conn, did):
+        out = esegui(conn, user, "annulla_ultima_azione", {}, gate, log_use)
+        if out.get("ok"):
+            out, sch = M.estrai_schermo("annulla_ultima_azione", out)
+            risposta = frase_esito("annulla_ultima_azione", out)
+            _salva_scambio(conn, did, testo, risposta)
+            res = {**vuoto, "risposta": risposta, "ok": True, "passi": ["annulla_ultima_azione"],
+                   "aggiorna": sorted({"stock", "officina"} | {sezione("annulla_ultima_azione")})}
+            if sch:
+                res["schermo"] = sch
+            return res
 
     # qualsiasi altra frase: l'azione in attesa non si conferma più con un "sì" detto dopo (potrebbe rispondere a
     # un'altra domanda): la chiudo e lo dico al modello, che la ripropone se il titolare la vuole ancora
@@ -1379,6 +1491,10 @@ def chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None, all
         chiuse = _chiudi_attesa(conn, did, "annullata" if NO_E_ALTRO_RE.match(testo) else "scaduta")
         nota = (f"Nota: c'era da confermare \"{att['riassunto']}\", ma il titolare ha detto altro e quindi NON è stata fatta. "
                 "Se dalla frase capisci che la vuole ancora (anche con una cifra diversa), preparala di nuovo con lo strumento.")
+    elif _attesa_scaduta(conn, did):
+        # ondata3-jarvis: una conferma rimasta appesa oltre i 15 minuti si chiude alla frase dopo; prima restava lì e il
+        # "sì" detto più tardi a una proposta nuova rispondeva "è passato troppo tempo" su quella vecchia
+        chiuse = _chiudi_attesa(conn, did)
 
     from ..ai import client as ai
     if crea is None:
@@ -1444,6 +1560,8 @@ def chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None, all
                 out = esegui(conn, user, b.name, a, gate, log_use)
                 sezioni.add(sezione(b.name))
                 aggiorna_contesto(conn, did, ctx, b.name, a, out, turno)
+                if isinstance(out, dict) and not out.get("errore"):
+                    turno["riusciti"] = turno.get("riusciti", 0) + 1
             else:
                 out = {"errore": f"lo strumento {b.name} non esiste: usa solo quelli dell'elenco"}
             if isinstance(out, dict) and out.get("errore") and firma not in turno["errori"]:
@@ -1469,7 +1587,12 @@ def chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None, all
         risposta = ("Mi sono interrotto a metà: guarda sullo schermo cosa ho già fatto e ridimmi il resto." if passi else
                     "Adesso non riesco a pensare, riprova tra un attimo.")
     elif risposta is None:
-        risposta = "Ci ho girato troppo intorno: chiedimelo in modo più semplice."
+        # ondata3-jarvis: finiti i giri (MAX_PASSI). Se intanto qualcosa è stato fatto o preparato non si dice
+        # "chiedimelo più semplice" (sembrava che non avesse fatto niente, e poi chiedeva "confermi?")
+        if azione or turno.get("riusciti"):
+            risposta = "Ci ho girato troppo intorno: mi sono fermato qui, sullo schermo vedi cosa ho fatto; ridimmi il resto."
+        else:
+            risposta = "Ci ho girato troppo intorno: chiedimelo in modo più semplice."
     if azione:
         # mai "fatto" su un'azione che aspetta il sì: se il modello non l'ha chiesto, la domanda la aggiungo io
         if "?" not in risposta:
@@ -1601,6 +1724,9 @@ def briefing(conn, did: int) -> dict:
 MESI = ("gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno", "luglio", "agosto", "settembre", "ottobre",
         "novembre", "dicembre")
 _NOME_RE = re.compile(r"(?i:\b(?:mi chiamo|il mio nome (?:è|e')|il titolare si chiama))\s+([A-Za-zÀ-ÿ']{2,20})\b")
+_CHIAMAMI_RE = re.compile(r"(?i:\b(?:chiamami|chiamatemi|chiamarmi|chiamalo|mi chiamano|chiamami pure)\s+(?:pure\s+)?)([A-Za-zÀ-ÿ']{2,20})\b")
+_NON_NOMI = {"alle", "domani", "dopo", "quando", "stasera", "presto", "tu", "lei", "pure", "sempre", "così", "cosi", "per", "a", "il",
+             "signor", "signore"}
 
 
 class _Frase:
@@ -1654,22 +1780,29 @@ def _q(v) -> str:
 def nome_titolare(conn, did: int) -> str | None:
     """Il nome con cui salutarlo, se l'ha detto ("ricordati che mi chiamo Marco"): dai fatti ricordati."""
     try:
-        for r in conn.execute("SELECT testo FROM studio_memoria WHERE dealer_id=%s AND attivo ORDER BY id DESC LIMIT 200",
+        for r in conn.execute("SELECT testo, soggetto FROM studio_memoria WHERE dealer_id=%s AND attivo ORDER BY id DESC LIMIT 200",
                               (did,)).fetchall():
             m = _NOME_RE.search(str(r["testo"] or ""))
-            if m:
+            if not m and str(r.get("soggetto") or "") == "nome":
+                # ondata3-jarvis: "chiamami Marco" (ricorda_preferenza tipo come_chiamarmi) non era riconosciuto
+                m = _CHIAMAMI_RE.search(str(r["testo"] or ""))
+            if m and m[1].lower() not in _NON_NOMI:
                 return m[1][:1].upper() + m[1][1:].lower()
     except Exception:
         conn.rollback()
     return None
 
 
-def _pezzo(conn, nome: str, fn):
+def _pezzo(conn, nome: str, fn, falliti: list | None = None):
     try:
         return fn()
+    except ImportError:                                    # modulo non installato: non è un guasto, quel pezzo non c'è
+        return None
     except Exception as e:
         conn.rollback()
         log.info("STUDIO giornata %s: %s %s", nome, type(e).__name__, str(e)[:160])
+        if falliti is not None:
+            falliti.append(nome)
         return None
 
 
@@ -1680,6 +1813,7 @@ def giornata(conn, did: int, a: dict | None = None) -> dict:
     nome = nome_titolare(conn, did)
     passi: list[dict] = []
     domande: list[tuple[int, dict]] = []                    # (priorità, domanda): vince la più bassa
+    falliti: list[str] = []                                 # ondata3-jarvis: pezzi che non si sono potuti leggere
 
     # 1. appuntamenti di oggi (quelli ancora da fare)
     def _appuntamenti():
@@ -1935,13 +2069,13 @@ def giornata(conn, did: int, a: dict | None = None) -> dict:
     for nome_, fn in (("agenda", _appuntamenti), ("pronte", _pronte), ("rischio", _rischio), ("arrivati", _arrivati),
                       ("ferme", _ferme), ("fatture", _fatture), ("posta", _posta), ("occasioni", _occasioni),
                       ("promemoria", _promemoria), ("scorta", _scorta)):
-        p = _pezzo(conn, nome_, fn)
+        p = _pezzo(conn, nome_, fn, falliti)
         if p and p.get("frase"):
             passi.append(p)
     # unione 12/12: i passi dei moduli (vendita a commercianti, richieste dal sito, permute aperte), ognuno a sé
     from . import studio_moduli as M
     for fn in M.giornata():
-        p = _pezzo(conn, getattr(fn, "__module__", "modulo"), lambda fn=fn: fn(conn, did, adesso))
+        p = _pezzo(conn, getattr(fn, "__module__", "modulo"), lambda fn=fn: fn(conn, did, adesso), falliti)
         if not (isinstance(p, dict) and p.get("frase")):
             continue
         dom = p.pop("domanda", None)
@@ -1949,6 +2083,10 @@ def giornata(conn, did: int, a: dict | None = None) -> dict:
             domande.append((float(dom[0]), {"tasti": [], **dom[1]}))
         dopo = p.pop("dopo", None)
         p.setdefault("elementi", [])
+        # ondata3-jarvis: un passo di modulo senza "chiave" (o con elementi non in lista) faceva cadere tutta la giornata
+        p["chiave"] = str(p.get("chiave") or getattr(fn, "__module__", "modulo").rsplit(".", 1)[-1].replace("studio_", ""))
+        if not isinstance(p["elementi"], list):
+            p["elementi"] = []
         i = next((k + 1 for k, x in enumerate(passi) if x["chiave"] == dopo), None) if dopo else None
         if i is None:
             passi.append(p)
@@ -1959,13 +2097,29 @@ def giornata(conn, did: int, a: dict | None = None) -> dict:
     for x in passi:
         x.pop("_modulo", None)
     vuota = all(p["chiave"] == "agenda" and not p["elementi"] for p in passi)
+    # ondata3-jarvis: se un pezzo non si è potuto leggere (agenda, officina, posta...) non si dice "tutto tranquillo":
+    # si dice cosa manca, in parole semplici, e il resto della giornata arriva lo stesso
+    if falliti:
+        vuota = False
     apertura = f"{saluto}{' ' + nome if nome else ''}!" + (" Oggi è tutto tranquillo." if vuota and not passi else
                                                           " Ecco la tua giornata." if not vuota else "")
     passi.insert(0, {"chiave": "saluto", "frase": apertura, "elementi": []})
+    if falliti:
+        cosa = _elenco_voce([_NOMI_PEZZI.get(f, "una parte") for f in dict.fromkeys(falliti)][:3])
+        passi.insert(1, {"chiave": "incompleta", "frase": "Adesso non riesco a vedere " + "".join(cosa)
+                         + ": ci riprovo tra poco.", "elementi": []})
     domanda = min(domande, key=lambda x: x[0])[1] if domande else {"frase": "Ti serve altro?" if not vuota else "Se ti serve qualcosa, chiamami.",
                                                                    "si": None, "tasti": []}
     passi.append({"chiave": "domanda", "frase": domanda["frase"], "elementi": []})
     giorno_txt = f"{GIORNI[adesso.weekday()]} {adesso.day} {MESI[adesso.month - 1]}"
-    return {"saluto": saluto, "nome": nome, "giorno": adesso.date().isoformat(), "data": giorno_txt,
-            "silenzio": D.in_silenzio(adesso), "passi": passi, "domanda": domanda,
-            "risposta": " ".join(p["frase"] for p in passi)}
+    out = {"saluto": saluto, "nome": nome, "giorno": adesso.date().isoformat(), "data": giorno_txt,
+           "silenzio": D.in_silenzio(adesso), "passi": passi, "domanda": domanda,
+           "risposta": " ".join(p["frase"] for p in passi)}
+    if falliti:
+        out["incompleta"] = list(dict.fromkeys(falliti))
+    return out
+
+
+_NOMI_PEZZI = {"agenda": "l'agenda", "pronte": "le auto pronte", "rischio": "le consegne", "arrivati": "i ricambi arrivati",
+               "ferme": "lo stock", "fatture": "le fatture", "posta": "la posta", "occasioni": "le occasioni",
+               "promemoria": "i promemoria", "scorta": "il magazzino"}

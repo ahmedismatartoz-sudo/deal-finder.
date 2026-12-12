@@ -540,9 +540,34 @@ def ricorda_preferenza(conn, user: dict, a: dict) -> dict:
         raise D.Errore("cosa mi devo ricordare?")
     sog = tipo
     if tipo == "soprannome":
-        chi = str(a.get("soprannome") or "").strip()
+        chi = re.sub(r"\s+", " ", str(a.get("soprannome") or "").strip().lower())
         sog = f"soprannome {chi}".strip()
-    return D.ricorda_fatto(conn, user["id"], {"testo": t, "soggetto": sog})
+    # ondata3-jarvis: una preferenza nuova SOSTITUISCE quella che la contraddice (prima restavano tutte e due nel prompt:
+    # "dammi del lei; dammi del tu", "la nera è la Golf; la nera è l'Audi"): stesso soprannome, il nome, tu/lei, corto/lungo
+    did = user["id"]
+    vecchie = []
+    if tipo == "soprannome" and sog != "soprannome":
+        vecchie = [x for x in _preferenze(conn, did) if str(x.get("soggetto") or "").strip().lower() == sog]
+    elif tipo in ("nome", "orari"):
+        vecchie = [x for x in _preferenze(conn, did) if x.get("soggetto") == tipo]
+    elif tipo == "stile":
+        for rx in _STILE_CATEGORIE:
+            if rx.search(t):
+                vecchie += [x for x in _preferenze(conn, did) if x.get("soggetto") == "stile" and rx.search(str(x["testo"] or ""))]
+    vecchie = [x for x in vecchie if str(x["testo"]).strip().lower() != t.lower()]
+    if vecchie:
+        conn.execute("UPDATE studio_memoria SET attivo=false WHERE dealer_id=%s AND id = ANY(%s::bigint[])",
+                     (did, [x["id"] for x in vecchie]))
+        conn.commit()
+    out = D.ricorda_fatto(conn, did, {"testo": t, "soggetto": sog})
+    if vecchie:
+        out["al_posto_di"] = [x["testo"] for x in vecchie]
+    return out
+
+
+_STILE_CATEGORIE = (re.compile(r"(?i)\bdel\s+(?:tu|lei|voi)\b|\bdarmi\s+del\b|\bdammi\s+del\b"),
+                    re.compile(r"(?i)\b(?:cort[eoi]|cortissim\w*|brev[ei]|breviss\w*|lung[hoa]\w*|dettagliat\w*|sintetic\w*|"
+                               r"poche\s+parole|più\s+parole)\b"))
 
 
 def _preferenze(conn, did: int) -> list[dict]:
