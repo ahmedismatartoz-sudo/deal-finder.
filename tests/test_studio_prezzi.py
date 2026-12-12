@@ -37,8 +37,8 @@ def _db():
             db.execute("CREATE TABLE ai_usage (task TEXT, model TEXT, input_tokens INT, output_tokens INT, web_searches INT, listing_id BIGINT)")
             pg_vero.migra(db, "066_gestionale.sql", "067_gestionale_canali.sql", "068_gestionale_inserimento.sql",
                           "070_gestionale_comprata.sql", "071_gestionale_annunci_rata.sql", "072_gestionale_pratica.sql",
-                          "073_foto_risparmio.sql", "074_studio.sql", "075_studio_venduta_a.sql", "077_studio_prezzi.sql")
-            pg_vero.migra(db, "077_studio_prezzi.sql")               # idempotente
+                          "073_foto_risparmio.sql", "074_studio.sql", "075_studio_venduta_a.sql", "083_studio_prezzi.sql")
+            pg_vero.migra(db, "083_studio_prezzi.sql")               # idempotente
         _PG["db"] = db
     return _PG["db"]
 
