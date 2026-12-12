@@ -305,7 +305,16 @@ def _info(conn, did, a):
     from . import voce as V
     sal = conn.execute("SELECT name FROM dealers WHERE id=%s", (did,)).fetchone()
     return {"salone": (sal or {}).get("name"), "voce": bool(V.provider_studio()), "ai": bool(os.environ.get("ANTHROPIC_API_KEY")),
-            "impostazioni": D.impostazioni(conn, did)}
+            "impostazioni": D.impostazioni(conn, did), "estensione": _estensione(conn, did)}
+
+
+def _estensione(conn, did) -> bool:
+    """comodo-primo-uso: l'estensione Chrome si è fatta viva di recente? (lista «Da completare» della prima volta)"""
+    try:
+        from . import estensione_prezzi as EP
+        return bool(EP.estensione_attiva(conn, did))
+    except Exception:
+        return False
 
 
 # ------------------------------------------------------------------ libretto / foto -> dati (accettazione senza scrivere)

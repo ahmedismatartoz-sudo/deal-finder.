@@ -60,14 +60,15 @@
     const d = (await api(`/api/studio/crm/trattative?stato=${id(f)}${testo ? "&testo=" + id(testo) : ""}`)) || {};
     const c = d.conteggi || {}, tt = L(d.trattative);
     const aperte = (c.nuovo || 0) + (c.in_corso || 0) + (c.preventivo || 0);
-    return `<div class="st-card"><h2>Clienti e trattative</h2><div class="st-num">
+    const nessuno = !aperte && !c.vinto && !c.perso && !testo;               /* comodo-primo-uso: niente quattro "0" il primo giorno */
+    return `<div class="st-card"><h2>Clienti e trattative</h2>${nessuno ? "" : `<div class="st-num">
         <div><b>${esc(aperte)}</b><small>aperte</small></div><div><b>${esc(c.nuovo || 0)}</b><small>nuove</small></div>
-        <div><b>${esc(c.preventivo || 0)}</b><small>preventivi</small></div><div><b>${esc(c.vinto || 0)}</b><small>vinte</small></div></div>
+        <div><b>${esc(c.preventivo || 0)}</b><small>preventivi</small></div><div><b>${esc(c.vinto || 0)}</b><small>vinte</small></div></div>`}
       <div class="st-azioni"><button class="st-btn" data-crm-az="nuovo">+ È arrivato un cliente</button></div>
       <div class="st-azioni">${FILTRI_T.map(([k, l]) => chip("crm-filtro", k, l, f)).join("")}</div>
       <form class="st-form" id="crm-cerca" autocomplete="off">${campo("testo", "Cerca cliente o auto", testo)}
         <div class="st-campo"><span>&nbsp;</span><button class="st-btn leggero" type="submit">Cerca</button></div></form>
-      ${tt.length ? tt.map(rigaTrattativa).join("") : '<p class="st-vuoto">Nessuna trattativa qui.</p>'}</div>`;
+      ${tt.length ? tt.map(rigaTrattativa).join("") : `<p class="st-vuoto">${aperte || c.vinto || testo ? "Nessuna trattativa qui." : "Nessun cliente ancora. Quando entra qualcuno in salone o ti chiama, tocca «+ È arrivato un cliente» o di' «È passato Marco Bianchi, cerca una Golf diesel»."}</p>`}</div>`;
   }
   function finestraContatto() {
     finestra("È arrivato un cliente", `<form class="st-form" id="crm-contatto" autocomplete="off">

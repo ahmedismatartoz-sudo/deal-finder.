@@ -61,7 +61,8 @@ def test_stati_con_segno_e_avvisi_ok_errore():
     assert ".st-toast[hidden]{display:none}" in b                 # display:flex non deve far vedere l'avviso nascosto
     js = (STATICO / "studio.js").read_text()
     assert "function toast(msg, tipo)" in js
-    assert 'toast(err.message, "errore")' in js
+    # dopo l'unione con comodo-primo-uso il messaggio passa da umano() (niente testi tecnici): resta il tipo "errore"
+    assert 'toast(umano(err), "errore")' in js
     assert 't.setAttribute("aria-busy", "true")' in js
 
 

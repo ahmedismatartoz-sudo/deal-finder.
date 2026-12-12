@@ -33,8 +33,11 @@ const S = {token: mem.get("token"), tab: tabValida(mem.get("studio.tab")), info:
 const attesa = () => S.libere ? "Ti ascolto…" : "Tocca o tieni premuto e parla";
 const STATI = {aperto: "Aperto", in_lavorazione: "In lavorazione", attesa_ricambi: "Attesa ricambi", pronto: "Pronto",
                consegnato: "Consegnato", fatturato: "Fatturato", annullato: "Annullato"};
-const SUGG = ["Cosa ho oggi?", "Lavori aperti", "Cerca Golf diesel in Germania sotto 18.000", "Auto ferme da più di 60 giorni",
-              "Com'è andato il mese?", "Ricambi sotto scorta"];
+const SUGG = ["Cosa ho oggi?", "Lavori aperti", "Ricordami alle 17 l'appuntamento", "Mi sono arrivati i ricambi della Panda",
+              "Abbassa le auto ferme da 60 giorni", "Cercami una Golf in Germania sotto 15.000", "Com'è andato il mese?"];
+/* comodo-primo-uso: le frasi d'esempio della prima volta (si toccano e partono, l'assistente chiede conferma se serve) */
+const ESEMPI = [["⏰", "Ricordami alle 17 l'appuntamento"], ["📦", "Mi sono arrivati i ricambi della Panda"],
+                ["🏷️", "Abbassa le auto ferme da 60 giorni"], ["🇩🇪", "Cercami una Golf in Germania sotto 15.000"]];
 
 /* ---------- rete ---------- */
 async function api(path, opts = {}) {
@@ -45,20 +48,30 @@ async function api(path, opts = {}) {
   try {
     res = await fetch(path, {method: opts.method || (opts.body ? "POST" : "GET"), headers,
                              body: opts.raw ? opts.raw : (opts.body ? JSON.stringify(opts.body) : undefined)});
-  } catch (e) { throw new Error(navigator.onLine ? "Il server non risponde, riprova" : "Sei senza connessione"); }
+  } catch (e) { const x = new Error(navigator.onLine ? "Il server non risponde, riprova" : "Sei senza connessione"); x.umano = true; throw x; }
   const nuovo = res.headers.get("X-Scovo-Token");
   if (nuovo && S.token) { S.token = nuovo; mem.set("token", nuovo); }
   if (opts.blob && res.ok) return res.blob();
   let data = null;
   try { data = await res.json(); } catch (e) {}
-  if (res.status === 401) { mostraLogin(); const e = new Error("Accesso scaduto: entra di nuovo"); e.status = 401; throw e; }
+  if (res.status === 401) { mostraLogin(); const e = new Error("Accesso scaduto: entra di nuovo"); e.status = 401; e.umano = true; throw e; }
   if (!res.ok) {
-    const msg = (data && (data.error || data.errore)) || {403: "Non hai il permesso per usare Studio", 413: "File troppo grande",
-      429: "Troppe richieste: aspetta un momento e riprova"}[res.status] || (res.status >= 500 ? "Il server ha avuto un problema: riprova tra poco" : "Errore " + res.status);
-    const e = new Error(msg); e.status = res.status; throw e;
+    const e = new Error(msgErrore(res.status, data && (data.error || data.errore))); e.status = res.status; e.umano = true; throw e;
   }
   return data;
 }
+/* comodo-primo-uso: mai "Errore 500" o testi da programmatori; il messaggio del server solo se è una frase normale */
+const TECNICO = /traceback|exception|errno|internal server|gateway|not found|undefined|null|\b(errore|error|http|status|codice)\s*[1-5]\d\d\b|[{}<>_]|^\s*$/i;
+function msgErrore(stato, dalServer) {
+  const s = typeof dalServer === "string" ? dalServer.trim() : "";
+  if (s && s.length <= 200 && !TECNICO.test(s)) return s;
+  return {400: "Manca qualcosa o c'è un dato da correggere: controlla e riprova", 403: "Non hai il permesso per usare Studio",
+    404: "Non l'ho trovato: forse è già stato tolto", 408: "Ci sta mettendo troppo: riprova", 409: "Qualcuno l'ha appena cambiato: riprova",
+    413: "File troppo grande", 429: "Troppe richieste: aspetta un momento e riprova"}[stato]
+    || (stato >= 500 ? "Il server ha avuto un problema: riprova tra poco" : "Qualcosa non ha funzionato: riprova");
+}
+/* un errore del codice (non della rete o del server) non si mostra com'è: frase semplice */
+const umano = err => err && err.umano ? err.message : "Qualcosa non ha funzionato: riprova";
 let toastT;
 /* comodo-aspetto: tipo "errore" (rosso, con ✕) o "ok" (verde, con ✓): si capisce anche senza leggere; si chiude toccandolo */
 function toast(msg, tipo) {
@@ -71,7 +84,7 @@ async function scarica(path, nome) {
     const blob = await api(path, {blob: true});
     const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = nome;
     document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
-  } catch (e) { toast(e.message, "errore"); }
+  } catch (e) { toast(umano(e), "errore"); }
 }
 
 function mostraLogin() {
@@ -509,6 +522,7 @@ const scheletro = () => `<div class="st-card st-scheletro st-wait" aria-hidden="
 async function rendiTab() {
   S.tab = tabValida(S.tab);
   rendiTabs();
+  document.body.classList.remove("st-guida-orb");
   const p0 = $("st-pannello");
   if (!p0) return;
   const mio = ++giroTab;                                               /* tocchi veloci: vince l'ultima sezione scelta */
@@ -520,7 +534,9 @@ async function rendiTab() {
   try {
     const base = {oggi: tabOggi, officina: tabOfficina, agenda: tabAgenda, magazzino: tabMagazzino, stock: tabStock, germania: tabGermania, conti: tabConti};
     html = await (base[S.tab] || EXTRA[S.tab] || tabOggi)();
-  } catch (e) { html = `<div class="st-card st-errore" role="alert"><p>${esc(e.message)}</p><button class="st-btn leggero" data-tab="${esc(S.tab)}">Riprova</button></div>`; }
+  } catch (e) {    /* comodo-aspetto + comodo-primo-uso: riquadro d'errore riconoscibile, frase semplice, un tasto Riprova */
+    html = `<div class="st-card st-errore st-vuoto-box" role="alert"><p>${esc(umano(e))}</p><div class="st-azioni"><button class="st-btn" data-riprova data-tab="${esc(S.tab)}">Riprova</button></div></div>`;
+  }
   clearTimeout(sagoma);
   const p = $("st-pannello");
   if (p && mio === giroTab) { p.innerHTML = html; p.dataset.tab = S.tab; p.removeAttribute("aria-busy"); }
@@ -542,7 +558,13 @@ async function tabOggi() {
   const [r, ag] = (await Promise.all(pre ? [pre.r, pre.ag] : [api("/api/studio/riepilogo"), api("/api/studio/agenda?giorno=oggi")])).map(datoOk);
   if (S.avvisiPronti) { const a = S.avvisiPronti; S.avvisiPronti = null; await a; }
   const av = S.avvisi, app = L(ag.appuntamenti);
-  return `<div class="st-card"><h2>Oggi${r.data ? ", " + esc(r.data) : ""}</h2><div class="st-num st-num-oggi">
+  /* comodo-primo-uso: tutto vuoto (primo giorno) = niente sei "0", ma cosa si può fare e da dove partire */
+  const vuoto = !Number(r.lavori_aperti) && !Number(r.auto_in_vendita) && !L(r.appuntamenti_oggi).length && !app.length && !av.length;
+  const lista = await daCompletare();
+  const testa = guidaHtml();
+  if (vuoto) return testa + benvenutoHtml(r) + lista;
+  /* comodo-aspetto: con dei dati i numeri sono riquadri cliccabili che portano alla sezione */
+  return testa + `<div class="st-card"><h2>Oggi${r.data ? ", " + esc(r.data) : ""}</h2><div class="st-num st-num-oggi">
       ${tessera(L(r.appuntamenti_oggi).length, "appuntamenti", "agenda")}
       ${tessera(r.lavori_aperti, "lavori aperti", "officina")}
       ${tessera(L(r.lavori_pronti_da_avvisare).length, "pronti da consegnare", "officina", true)}
@@ -550,11 +572,90 @@ async function tabOggi() {
       ${tessera(r.auto_in_vendita, "auto in vendita", "stock")}
       ${tessera(r.auto_ferme_oltre_60, "ferme da 60+ giorni", "stock", true)}</div>
       <div class="st-azioni"><button class="st-btn" data-az="briefing">🔊 Riepilogo a voce</button><button class="st-btn leggero" data-az="accetta">+ Accettazione</button></div></div>
-    <div class="st-card"><h2>Agenda di oggi</h2>${app.length ? app.map(rigaApp).join("") : '<p class="st-vuoto">Niente in agenda oggi.</p>'}</div>
+    <div class="st-card"><h2>Agenda di oggi</h2>${app.length ? app.map(rigaApp).join("")
+      : vuotoBox("Niente in agenda oggi. Per fissare un appuntamento di' «Tagliando per Rossi domani alle 9», oppure:",
+                 '<button class="st-btn leggero" data-az="nuovo-app">+ Appuntamento</button>')}</div>
     <div class="st-card"><h2>Avvisi</h2>${av.length ? av.map(a => { const x = a.dati || {}; return `<div class="st-riga"><div class="t"><b>${esc(a.titolo)}</b><small>${esc(a.testo || "")}</small></div>
       <div class="n">${linkOk(x.whatsapp) ? `<a class="st-btn pic wa" href="${sicuro(x.whatsapp)}" target="_blank" rel="noopener">WhatsApp</a>` : ""}
       ${linkOk(x.link) ? `<a class="st-btn pic leggero" href="${sicuro(x.link)}" target="_blank" rel="noopener">Apri</a>` : ""}
-      <button class="st-btn pic leggero" data-letto="${esc(a.id)}">Visto</button></div></div>`; }).join("") : '<p class="st-vuoto">Nessun avviso nuovo.</p>'}</div>`;
+      <button class="st-btn pic leggero" data-letto="${esc(a.id)}">Visto</button></div></div>`; }).join("")
+      : vuotoBox("Nessun avviso nuovo. Qui ti segnalo io promemoria, ricambi arrivati, clienti da richiamare e auto da guardare.")}</div>` + lista;
+}
+
+/* ---------- comodo-primo-uso: prima volta, guida breve, cose da collegare ---------- */
+const telefono = () => !!(window.matchMedia && matchMedia("(max-width: 979px)").matches);
+function vuotoBox(testo, bottoni) {
+  return `<div class="st-vuoto-box"><p class="st-vuoto">${esc(testo)}</p>${bottoni ? `<div class="st-azioni">${bottoni}</div>` : ""}</div>`;
+}
+function benvenutoHtml(r) {
+  const dove = telefono() ? "il cerchio in basso a destra" : "il cerchio qui a sinistra";
+  return `<div class="st-card st-benv"><h2>Ciao${S.info && S.info.salone ? ", " + esc(S.info.salone) : ""}! Sono il tuo assistente</h2>
+      <p>Parlami come a un collega: tocca ${dove} e di' cosa ti serve, oppure scrivilo. Prima di fare cose importanti ti chiedo sempre «Confermi?».</p>
+      <p class="st-benv-sotto">Prova a toccare una frase:</p>
+      <div class="st-esempi">${ESEMPI.map(([ic, f]) => `<button class="st-esempio" data-sugg="${esc(f)}"><span aria-hidden="true">${ic}</span>«${esc(f)}»</button>`).join("")}</div></div>
+    <div class="st-card"><h2>Da dove parto?</h2>
+      <div class="st-inizia">
+        <button class="st-inizio" data-az="accetta"><span aria-hidden="true">📷</span><b>Arriva un'auto in officina</b><small>Foto al libretto: la scheda la compilo io</small></button>
+        <button class="st-inizio" data-az="nuovo-app"><span aria-hidden="true">📅</span><b>Fisso un appuntamento</b><small>Ti ricordo io l'ora e scrivo al cliente</small></button>
+        <button class="st-inizio" data-az="carica"><span aria-hidden="true">📦</span><b>Carico un ricambio</b><small>Ti avviso quando sta per finire</small></button>
+      </div>${r && r.data ? `<p class="st-vuoto">Oggi è ${esc(r.data)}: niente in agenda e nessun avviso.</p>` : ""}</div>`;
+}
+/* guida: al massimo 3 passi, si salta, non torna più (memoria del browser; se non si può salvare, vale per questa visita) */
+const GUIDA = [
+  ["🎙️", "Parla o scrivi", () => `Tocca ${telefono() ? "il cerchio in basso a destra" : "il cerchio a sinistra"} e parla come con un collega. Se hai le mani sporche, attiva «Mani libere».`],
+  ["🗂️", "Le sezioni", () => `In alto trovi Officina, Agenda, Magazzino, Stock e le altre${telefono() ? ": scorri col dito per vederle tutte" : ""}. Ogni sezione ti dice cosa fare quando è vuota.`],
+  ["🔗", "Collega i tuoi strumenti", () => "WhatsApp, Gmail e le notifiche: li trovi qui sotto in «Da completare». Bastano pochi minuti, una volta sola."],
+];
+function guidaAttiva() { return !S.guidaVista && !mem.get("studio.benvenuto"); }
+function guidaHtml() {
+  document.body.classList.toggle("st-guida-orb", guidaAttiva() && !(S.guida > 0));
+  if (!guidaAttiva()) return "";
+  const i = Math.min(S.guida || 0, GUIDA.length - 1), [ic, tit, testo] = GUIDA[i], ultimo = i === GUIDA.length - 1;
+  return `<div class="st-card st-guida" role="region" aria-label="Guida"><div class="st-guida-ic" aria-hidden="true">${ic}</div>
+      <div class="st-guida-t"><small>Benvenuto in Studio · ${num(i + 1)} di ${num(GUIDA.length)}</small><h2>${esc(tit)}</h2><p>${esc(testo())}</p>
+      <div class="st-azioni"><button class="st-btn" data-guida="${ultimo ? "fine" : "avanti"}">${ultimo ? "Ho capito" : "Avanti"}</button>
+        ${ultimo ? "" : '<button class="st-btn leggero" data-guida="fine">Salta la guida</button>'}
+        <span class="st-punti" aria-hidden="true">${GUIDA.map((_, k) => `<i class="${k === i ? "si" : ""}"></i>`).join("")}</span></div></div></div>`;
+}
+function passoGuida(cosa) {
+  if (cosa === "avanti" && (S.guida || 0) < GUIDA.length - 1) S.guida = (S.guida || 0) + 1;
+  else { S.guidaVista = true; mem.set("studio.benvenuto", 1); }
+  const g = document.querySelector(".st-guida");                      /* subito, senza ricaricare la sezione */
+  if (g) g.outerHTML = guidaHtml(); else return rendiTab();
+  const nuovo = document.querySelector(".st-guida [data-guida]"); if (nuovo) nuovo.focus();
+}
+/* da completare: WhatsApp, Gmail, notifiche, estensione; stato preso dai moduli (se un modulo manca, la riga non c'è) */
+async function daCompletare() {
+  if (S.checklistVia || mem.get("studio.checklist_via")) return "";
+  const c = S.collegamenti && Date.now() - S.collegamenti.t < 60000 ? S.collegamenti : null;
+  const [posta, notif] = c ? [c.posta, c.notif] : await Promise.all([
+    TABS.some(([k]) => k === "posta") ? api("/api/studio/posta/collegamenti").catch(() => null) : null,
+    TABS.some(([k]) => k === "notifiche") ? api("/api/studio/notifiche").catch(() => null) : null]);
+  if (!c) S.collegamenti = {t: Date.now(), posta, notif};
+  const righe = [];
+  if (posta) {
+    righe.push({ic: "💬", nome: "WhatsApp aziendale", cosa: "I messaggi dei clienti arrivano qui, già letti e con la risposta pronta.",
+                fatto: !!posta.whatsapp, tasto: '<button class="st-btn pic" data-vai="posta">Collega</button>'});
+    if (posta.gmail_disponibile || posta.gmail)
+      righe.push({ic: "✉️", nome: "Gmail", cosa: "Leggo io le email: preventivi, ricambi, appuntamenti.",
+                  fatto: !!posta.gmail && posta.gmail.stato !== "errore", nota: posta.gmail && posta.gmail.stato === "errore" ? "Da ricollegare" : "",
+                  tasto: `<button class="st-btn pic" data-posta-gmail>${posta.gmail ? "Ricollega" : "Collega"}</button>`});
+  }
+  if (notif && notif.configurate) {
+    const qui = typeof Notification !== "undefined" && Notification.permission === "granted";
+    righe.push({ic: "🔔", nome: "Notifiche sul telefono", cosa: "Promemoria e avvisi all'ora giusta, anche a schermo spento.",
+                fatto: qui && L(notif.telefoni).length > 0, tasto: '<button class="st-btn pic" data-vai="notifiche">Attiva</button>'});
+  }
+  if (S.info && typeof S.info.estensione === "boolean")
+    righe.push({ic: "🧩", nome: "Estensione per Chrome (sul computer)", cosa: "Aggiorna da sola i prezzi sui portali quando li cambi.",
+                fatto: S.info.estensione, tasto: '<a class="st-btn pic" href="/gestionale" target="_blank" rel="noopener">Come si installa</a>'});
+  if (!righe.length || righe.every(x => x.fatto)) return "";
+  const fatti = righe.filter(x => x.fatto).length;
+  return `<div class="st-card st-lista"><h2>Da completare <small>${num(fatti)} di ${num(righe.length)} fatti</small></h2>
+    ${righe.map(x => `<div class="st-riga${x.fatto ? " fatto" : ""}"><span class="st-lista-ic" aria-hidden="true">${x.fatto ? "✓" : x.ic}</span>
+      <div class="t"><b>${esc(x.nome)}</b><small>${esc(x.cosa)}</small></div>
+      <div class="n">${x.fatto ? '<span class="st-tag verde">Fatto</span>' : (x.nota ? `<span class="st-tag urg">${esc(x.nota)}</span> ` : "") + x.tasto}</div></div>`).join("")}
+    <div class="st-azioni"><button class="st-btn pic leggero" data-checklist-via>Lo faccio dopo: nascondi</button></div></div>`;
 }
 function rigaApp(a) {
   const ora = String(a.inizio || "").slice(11, 16);
@@ -565,7 +666,7 @@ async function tabOfficina() {
   const lav = L((await prendi("officina", "/api/studio/lavori")).lavori);
   return `<div class="st-card"><h2>Officina</h2><div class="st-azioni"><button class="st-btn" data-az="accetta">📷 Accettazione da libretto</button>
       <button class="st-btn leggero" data-az="nuovo-lavoro">+ Scheda</button></div>
-      ${lav.length ? lav.map(rigaLavoro).join("") : '<p class="st-vuoto">Nessun lavoro aperto.</p>'}</div>`;
+      ${lav.length ? lav.map(rigaLavoro).join("") : vuotoBox("Nessun lavoro aperto. Quando arriva un'auto, tocca «Accettazione da libretto» e fai una foto al libretto: la scheda la compilo io. Oppure di' «Apri una scheda per la Panda di Rossi: tagliando».")}</div>`;
 }
 async function tabAgenda() {
   const d = await prendi("agenda", "/api/studio/agenda?giorno=oggi&giorni=7");
@@ -575,23 +676,24 @@ async function tabAgenda() {
   const nome = g => { const x = new Date(g + "T12:00"); return isNaN(x) ? "Senza data" : x.toLocaleDateString("it-IT", {weekday: "long", day: "numeric", month: "long"}); };
   return `<div class="st-card"><h2>Prossimi 7 giorni</h2><div class="st-azioni"><button class="st-btn" data-az="nuovo-app">+ Appuntamento</button></div>
     ${giorni.length ? giorni.map(g => `<h3>${esc(nome(g))}</h3>${gruppi[g].map(rigaApp).join("")}`).join("")
-      : '<p class="st-vuoto">Agenda libera.</p>'}</div>`;
+      : vuotoBox("Agenda libera per 7 giorni. Tocca «+ Appuntamento» o di' «Fissa il tagliando di Rossi giovedì alle 9»: ti ricordo io l'ora e preparo il messaggio per il cliente.")}</div>`;
 }
 async function tabMagazzino() {
   const [m, o] = await Promise.all([prendi("magazzino", "/api/studio/magazzino"), api("/api/studio/ordini").then(x => x || {})]);
   const ric = L(m.ricambi), ord = L(o.ordini);
-  return `<div class="st-card"><h2>Magazzino</h2><p class="st-vuoto">Valore a costo ${eur(m.valore)} · ${num(m.sotto_scorta)} sotto scorta</p>
-      <div class="st-azioni"><button class="st-btn" data-az="carica">+ Carica ricambi</button><button class="st-btn leggero" data-az="ordine-scorta">Ordina quelli sotto scorta</button>
+  return `<div class="st-card"><h2>Magazzino</h2>${ric.length ? `<p class="st-vuoto">Valore a costo ${eur(m.valore)} · ${num(m.sotto_scorta)} sotto scorta</p>` : ""}
+      <div class="st-azioni"><button class="st-btn" data-az="carica">+ Carica ricambi</button>${ric.length ? `<button class="st-btn leggero" data-az="ordine-scorta">Ordina quelli sotto scorta</button>` : ""}
       <button class="st-btn leggero" data-az="ordine-schede">Ordina i ricambi delle schede</button></div>
       ${ric.length ? `<table class="st-tab"><tr><th>Ricambio</th><th class="n">Q.tà</th><th class="n">Costo</th><th class="n">Prezzo</th></tr>
       ${ric.map(r => { const poco = r.quantita <= r.scorta_min && r.scorta_min > 0;      /* comodo-aspetto: "sotto scorta" sotto il nome */
         return `<tr${poco ? ' class="st-poco"' : ""}><td>${esc(r.descrizione)}${poco ? ' <span class="st-tag urg">sotto scorta</span>' : ""}<br><small>${esc([r.codice, r.fornitore, r.ubicazione].filter(Boolean).join(" · "))}</small></td>
         <td class="n">${num(r.quantita)}</td><td class="n">${eur2(r.costo)}</td><td class="n">${eur2(r.prezzo)}</td></tr>`; }).join("")}</table>`
-        : '<p class="st-vuoto">Nessun ricambio in magazzino.</p>'}</div>
+        : vuotoBox("Nessun ricambio in magazzino. Tocca «+ Carica ricambi», oppure quando arrivano di' «Mi sono arrivati 4 filtri olio». Se metti la scorta minima, ti avviso io quando stanno per finire.")}</div>
     <div class="st-card"><h2>Ordini</h2>${ord.length ? ord.map(x => `<div class="st-riga"><div class="t"><b>Ordine ${esc(x.id)} · ${esc(x.fornitore || "fornitore da scegliere")}</b>
       <small>${L(x.righe).map(r => `${num(r.quantita)}× ${esc(r.descrizione)}`).join(", ")}</small></div>
       <div class="n"><span class="st-tag">${esc(x.stato)}</span> ${x.stato === "bozza" ? `<button class="st-btn pic" data-ord-invia="${esc(x.id)}">Invia</button>` : ""}
-      ${x.stato === "inviato" ? `<button class="st-btn pic ok" data-ord-arr="${esc(x.id)}">Arrivato</button>` : ""}</div></div>`).join("") : '<p class="st-vuoto">Nessun ordine.</p>'}</div>`;
+      ${x.stato === "inviato" ? `<button class="st-btn pic ok" data-ord-arr="${esc(x.id)}">Arrivato</button>` : ""}</div></div>`).join("")
+      : vuotoBox("Nessun ordine. Quando un ricambio sta per finire o serve a una scheda, preparo io l'ordine: tu lo mandi al fornitore con un tocco su WhatsApp o email.")}</div>`;
 }
 /* 12/12: prezzo sui portali dopo un cambio: "aggiornato da solo" / "si aggiorna da solo" / "da fare a mano" con il link */
 function portaliPrezzo(lista) {
@@ -604,6 +706,8 @@ function portaliPrezzo(lista) {
 async function tabStock() {
   const d = await prendi("stock", "/api/studio/stock");
   const auto = L(d.auto);
+  if (!auto.length && !Number(d.totale)) return `<div class="st-card"><h2>Stock</h2>${vuotoBox("Nessuna auto in vendita. Le auto si caricano dal gestionale (foto, prezzo, annunci sui portali): qui poi le vedi con i giorni in stock e il margine, e puoi dire «Abbassa le auto ferme da 60 giorni».",
+      '<a class="st-btn" href="/gestionale" target="_blank" rel="noopener">+ Carica un\'auto nel gestionale</a>')}</div>`;
   return `<div class="st-card"><h2>Stock</h2><div class="st-num"><div><b>${num(d.totale ?? auto.length)}</b><small>auto in vendita</small></div>
       <div><b>${eur(d.valore_vendita)}</b><small>valore a listino</small></div><div><b>${num(d.ferme_oltre_60)}</b><small>ferme da 60+ giorni</small></div></div>
     ${auto.length ? `<table class="st-tab"><tr><th>Auto</th><th class="n">Giorni</th><th class="n">Prezzo</th><th class="n">Margine</th></tr>
@@ -632,7 +736,9 @@ async function tabGermania() {
       <span>In Italia vale ${eur(a.prezzo_italia)}</span>
       ${a.guadagno != null ? `<span class="g ${a.guadagno < 0 ? "neg" : ""}">${a.guadagno >= 0 ? "+" : ""}${eur(a.guadagno)}</span>` : "<small>Valore in Italia non calcolabile</small>"}
       ${a.iva_esposta ? '<small class="st-tag">IVA esposta: per un salone si compra netto</small>' : ""}
-      ${linkOk(a.link) ? `<a class="st-btn pic leggero" href="${sicuro(a.link)}" target="_blank" rel="noopener">Apri l'annuncio</a>` : ""}</div></article>`).join("") || '<p class="st-vuoto">Cerca un modello: ti faccio il conto dell\'import.</p>'}</div>`;
+      ${linkOk(a.link) ? `<a class="st-btn pic leggero" href="${sicuro(a.link)}" target="_blank" rel="noopener">Apri l'annuncio</a>` : ""}</div></article>`).join("")
+      || (d.trovate === 0 ? vuotoBox("Nessuna auto trovata con questi filtri: prova ad alzare il prezzo o i km, o togli il modello.")
+        : vuotoBox("Scrivi marca e modello e tocca «Cerca in Germania»: per ogni auto ti faccio il conto dell'import e di quanto ci guadagni in Italia. Oppure di' «Cercami una Golf in Germania sotto 15.000»."))}</div>`;
 }
 function campo(nome, et, val, tipo = "text", largo) {
   return `<label class="st-campo ${largo ? "largo" : ""}">${et}<input name="${nome}" type="${tipo}" value="${esc(val ?? "")}" ${tipo === "number" ? 'inputmode="decimal" step="any"' : ""}></label>`;
@@ -640,8 +746,13 @@ function campo(nome, et, val, tipo = "text", largo) {
 async function tabConti() {
   const per = mem.get("studio.periodo") || "mese";
   const c = (await api("/api/studio/conti?periodo=" + encodeURIComponent(per))) || {};
-  return `<div class="st-card"><h2>Conti ${esc(c.periodo || "")}</h2><div class="st-azioni">${[["oggi", "Oggi"], ["settimana", "Settimana"], ["mese", "Mese"], ["mese_scorso", "Mese scorso"], ["anno", "Anno"]]
-      .map(([k, l]) => `<button class="st-chip" data-periodo="${k}" aria-pressed="${k === per}">${l}</button>`).join("")}</div>
+  const chip = `<div class="st-azioni">${[["oggi", "Oggi"], ["settimana", "Settimana"], ["mese", "Mese"], ["mese_scorso", "Mese scorso"], ["anno", "Anno"]]
+      .map(([k, l]) => `<button class="st-chip" data-periodo="${k}" aria-pressed="${k === per}">${l}</button>`).join("")}</div>`;
+  /* comodo-primo-uso: niente da contare = una frase che spiega, non dieci "0 €" */
+  if (!Number(c.auto_vendute) && !Number(c.officina_lavori_chiusi) && !Number(c.lavori_aperti) && !Number(c.stock_in_vendita)
+      && !Number(c.incasso_auto) && !Number(c.officina_imponibile) && !Number(c.ore_lavorate))
+    return `<div class="st-card"><h2>Conti ${esc(c.periodo || "")}</h2>${chip}${vuotoBox("Ancora niente da contare in questo periodo. I conti si fanno da soli: quando vendi un'auto o chiudi un lavoro in officina, li trovi qui. Puoi anche chiedere «Com'è andato il mese?».")}</div>`;
+  return `<div class="st-card"><h2>Conti ${esc(c.periodo || "")}</h2>${chip}
     <h3>Auto</h3><div class="st-num"><div><b>${num(c.auto_vendute)}</b><small>vendute</small></div><div><b>${eur(c.incasso_auto)}</b><small>incasso</small></div>
       <div><b>${eur(c.margine_auto)}</b><small>margine${c.auto_senza_prezzo_acquisto ? ` (${num(c.auto_senza_prezzo_acquisto)} senza prezzo d'acquisto)` : ""}</small></div>
       <div><b>${num(c.stock_in_vendita)}</b><small>in stock · ${eur(c.valore_stock)}</small></div></div>
@@ -754,7 +865,7 @@ document.addEventListener("click", async e => {
   /* un tasto alla volta: con i guanti o le mani sporche il doppio tocco è facile (due fatture, due ordini…) */
   const blocca = t.tagName === "BUTTON" && !(t.type === "submit" && t.form) && !t.dataset.tab && !("chiudi" in t.dataset);
   if (blocca) { t.disabled = true; t.setAttribute("aria-busy", "true"); }   /* comodo-aspetto: il tasto mostra subito che lavora */
-  try { await clic(t); } catch (err) { toast(err.message, "errore"); }
+  try { await clic(t); } catch (err) { toast(umano(err), "errore"); }      /* comodo-primo-uso: in parole semplici */
   finally { if (blocca) { t.disabled = false; t.removeAttribute("aria-busy"); } }
 });
 async function clic(t) {
@@ -764,9 +875,13 @@ async function clic(t) {
   if (ds.conferma) return decidi(ds.conferma, true);
   if (ds.annulla) return decidi(ds.annulla, false);
   if (ds.scarica) return scarica(ds.scarica, "fattura.xml");
-  if (ds.sugg) return chiedi(ds.sugg);
+  if (ds.sugg) { if ($("st-jarvis")) $("st-jarvis").classList.add("aperto"); return chiedi(ds.sugg); }
   if (ds.voceAz === "zitto") { fermaParlato(); statoVoce("", attesa()); return; }
   if (ds.voceAz === "ripeti") { if (S.ultimaVoce) parla(S.ultimaVoce); return; }
+  if ("riprova" in ds) return rendiTab();
+  if (ds.guida) return passoGuida(ds.guida);
+  if (ds.vai) { S.tab = tabValida(ds.vai); mem.set("studio.tab", S.tab); window.scrollTo(0, 0); return rendiTab(); }
+  if ("checklistVia" in ds) { mem.set("studio.checklist_via", 1); S.checklistVia = true; return rendiTab(); }
   if (ds.lavoro) return apriLavoro(ds.lavoro);
   if (ds.letto) return segnaLetti([Number(ds.letto)]);
   if (ds.periodo) { mem.set("studio.periodo", ds.periodo); return rendiTab(); }
@@ -818,7 +933,7 @@ document.addEventListener("submit", async e => {
   if (f.dataset.invio) return;                                        /* già in viaggio: niente doppioni */
   const tasti = [...f.querySelectorAll("button[type=submit]")];
   f.dataset.invio = "1"; tasti.forEach(b => { b.disabled = true; b.setAttribute("aria-busy", "true"); });
-  try { await invia(f); } catch (err) { toast(err.message, "errore"); }
+  try { await invia(f); } catch (err) { toast(umano(err), "errore"); }
   finally { delete f.dataset.invio; tasti.forEach(b => { b.disabled = false; b.removeAttribute("aria-busy"); }); }
 });
 async function invia(f) {
