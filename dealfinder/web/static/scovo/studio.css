@@ -134,3 +134,52 @@ p.st-tag,small.st-tag{white-space:normal;overflow-wrap:anywhere;border-radius:12
 }
 .st-portali{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
 .st-portali a.st-tag{text-decoration:none}
+
+/* comodo-passaggi: ricerca unica, "Fai subito", tasti rapidi sulle righe, valori già proposti (studio_passaggi.js) */
+.pg-cerca{position:relative;flex:0 1 260px;min-width:0;margin:0}
+.pg-cerca input{width:100%;box-sizing:border-box;border:0;background:var(--fill);color:var(--ink);border-radius:var(--r-btn);padding:9px 34px 9px 14px;font:var(--t-sub);min-height:40px}
+.pg-cerca input:focus-visible{outline:3px solid var(--focus);outline-offset:1px}
+.pg-kbd{position:absolute;right:10px;top:50%;transform:translateY(-50%);font:600 12px/16px var(--body);color:var(--muted);border:1px solid var(--line);border-radius:6px;padding:0 6px;pointer-events:none}
+@media (pointer:coarse){.pg-kbd{display:none}.pg-cerca input{padding-right:14px;min-height:44px}}
+@media (max-width:979px){.pg-cerca{flex:1 1 0;order:2}.st-top-r{order:2;margin-left:0}.st-brand small{max-width:24vw}}
+@media (max-width:420px){.st-brand b{font-size:15px}.st-brand small{display:none}}
+.pg-esiti{position:fixed;left:50%;transform:translateX(-50%);width:min(560px,calc(100vw - 24px));max-height:min(70vh,560px);overflow-y:auto;z-index:40;background:var(--card);color:var(--ink);border-radius:var(--r-card);box-shadow:var(--sh-3);padding:8px;box-sizing:border-box}
+.pg-esiti h3{margin:10px 10px 4px;font:var(--t-cap);color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+.pg-esiti .st-vuoto{padding:8px 10px}
+.pg-es{display:flex;width:100%;box-sizing:border-box;align-items:center;justify-content:space-between;gap:10px;border:0;background:transparent;color:inherit;text-align:left;padding:10px;border-radius:12px;cursor:pointer;font:inherit;min-height:48px}
+.pg-es:hover,.pg-es:focus-visible{background:var(--soft);outline:none}
+.pg-es:focus-visible{box-shadow:0 0 0 3px var(--focus)}
+.pg-es>span:first-child{min-width:0;flex:1}
+.pg-es b{display:block;font:600 15px/20px var(--body);overflow-wrap:anywhere}
+.pg-es small{display:block;font:var(--t-foot);color:var(--muted);overflow-wrap:anywhere}
+.pg-auto-r{cursor:default;flex-wrap:wrap}
+.pg-r{display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end;font:600 15px/20px var(--body)}
+.pg-tasti{display:inline-flex;gap:6px;flex-wrap:wrap;align-items:center}
+.pg-con-tasti td{padding-bottom:2px}
+.pg-tasti-tr td{border-top:0;padding-top:0}
+.pg-riga-t{display:flex;justify-content:flex-end;margin-top:6px}
+.pg-chiedi{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;white-space:normal;font:600 13px/18px var(--body)}
+.pg-form-box td{background:var(--warn-soft);border-radius:12px}
+div.pg-form-box{background:var(--warn-soft);border-radius:12px;padding:10px;margin:4px 0}
+.pg-form{display:flex;flex-direction:column;gap:8px;padding:4px 2px}
+.pg-form .st-campo input{font:600 18px/24px var(--body)}
+.pg-diff,.pg-out{margin:0;font:600 14px/20px var(--body);color:var(--ink-2)}
+.pg-out:empty,.pg-diff:empty{display:none}
+.pg-subito h2{margin-bottom:8px}
+.pg-griglia{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px}
+.pg-g{display:flex;flex-direction:column;align-items:flex-start;gap:4px;border:0;background:var(--soft);color:var(--ink);border-radius:16px;padding:12px 14px;min-height:72px;cursor:pointer;text-align:left;text-decoration:none;font:inherit;-webkit-tap-highlight-color:transparent}
+.pg-g span{font-size:22px;line-height:26px}
+.pg-g b{font:600 15px/20px var(--body)}
+.pg-g:active{transform:scale(.98)}
+.pg-g:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+@media (max-width:420px){.pg-griglia{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.pg-chips{flex-direction:row!important;flex-wrap:wrap;gap:6px}
+.pg-nota{margin:0;color:var(--good);font:600 14px/20px var(--body)}
+.pg-nota:empty{display:none}
+.pg-tutti-r{margin:-4px 0 4px}
+.pg-stock-r{align-items:center}
+.pg-filtro{flex:1 1 220px;display:flex}
+.pg-filtro input{flex:1;min-width:0;border:0;background:var(--fill);color:var(--ink);border-radius:var(--r-ctl);padding:11px 14px;font:var(--t-sub);min-height:44px}
+.pg-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.pg-aiuto kbd,.pg-esiti kbd{font:600 12px/16px var(--body);border:1px solid var(--line);border-radius:6px;padding:1px 6px}
+:is([data-conferma],[data-prz-si],[data-fattura-si],[data-crm-pagata-si],[data-pg-fattura-si]):focus-visible{outline:3px solid var(--focus);outline-offset:2px}
