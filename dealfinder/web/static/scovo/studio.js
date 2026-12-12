@@ -276,7 +276,8 @@ async function leggiAvvisi(primo) {
     if (!primo) for (const a of nuovi.slice(0, 3)) {
       const d = bolla("🔔 " + a.titolo + (a.testo ? " — " + a.testo : ""), "avviso");
       if (a.dati && a.dati.whatsapp) d.insertAdjacentHTML("beforeend", linkHtml([{tipo: "whatsapp", url: a.dati.whatsapp}]));
-      if (a.urgente && (S.libere || document.visibilityState === "visible") && !S.occupato && !S.audio) parla(a.titolo);
+      /* q9: dalle 22 alle 8 (regola del cliente) la voce non legge gli avvisi da sola: il server dice "silenzio" */
+      if (a.urgente && !out.silenzio && (S.libere || document.visibilityState === "visible") && !S.occupato && !S.audio) parla(a.titolo);
     }
     if (out.azione && !S.azione) mostraAzione(out.azione);
     if (S.tab === "oggi" && nuovi.length) rendiTab();

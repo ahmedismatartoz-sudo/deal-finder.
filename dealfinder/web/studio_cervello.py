@@ -420,10 +420,16 @@ def briefing(conn, did: int) -> dict:
     saluto = "Buongiorno" if adesso.hour < 13 else ("Buon pomeriggio" if adesso.hour < 18 else "Buonasera")
     frasi = [f"{saluto}!"]
     app = r["appuntamenti_oggi"]
+    da_fare = r.get("appuntamenti_da_fare", app)
     if app:
-        primo = app[0]
-        frasi.append(f"Oggi hai {len(app)} appuntament{'o' if len(app) == 1 else 'i'}, il primo alle {primo['ora']}"
-                     + (f" con {primo['cliente']}" if primo.get("cliente") else f": {primo['titolo']}") + ".")
+        # q9: di pomeriggio non si annuncia "il primo alle 9" già passato: si dice il prossimo (o che sono finiti)
+        if not da_fare:
+            frasi.append(f"Oggi avevi {len(app)} appuntament{'o' if len(app) == 1 else 'i'}: per oggi sono finiti.")
+        else:
+            primo = da_fare[0]
+            quale = "il primo" if len(da_fare) == len(app) else "il prossimo"
+            frasi.append(f"Oggi hai {len(app)} appuntament{'o' if len(app) == 1 else 'i'}, {quale} alle {primo['ora']}"
+                         + (f" con {primo['cliente']}" if primo.get("cliente") else f": {primo['titolo']}") + ".")
     else:
         frasi.append("Oggi l'agenda è libera.")
     if r["lavori_aperti"]:

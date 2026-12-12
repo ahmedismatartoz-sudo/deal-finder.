@@ -13,6 +13,7 @@ import os
 import re
 import threading
 import time
+from datetime import timedelta
 
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, Response
@@ -134,7 +135,9 @@ def _avvisi(conn, did, a):
     if a.get("letti"):
         D.segna_letti(conn, did, a["letti"] if isinstance(a["letti"], list) else str(a["letti"]).split(","))
     att = C.azione_in_attesa(conn, did)
-    return {"avvisi": D.avvisi_nuovi(conn, did), "azione": {"id": att["id"], "riassunto": att["riassunto"]} if att else None}
+    # q9: "silenzio" = dalle 22 alle 8 la pagina non legge ad alta voce gli avvisi (regola del cliente)
+    return {"avvisi": D.avvisi_nuovi(conn, did), "azione": {"id": att["id"], "riassunto": att["riassunto"]} if att else None,
+            "silenzio": D.in_silenzio()}
 
 
 def _dimentica(conn, did, a):
@@ -356,66 +359,159 @@ ROTTE = [
 SOTTOFONDO_S = int(os.environ.get("STUDIO_SOTTOFONDO_S", "300"))
 
 
-def automazioni(conn, did: int) -> int:
-    """Un giro di controlli per un salone: crea avvisi (una volta per cosa). Ritorna quanti avvisi nuovi."""
-    n = 0
-    adesso = D.ora()
-    # appuntamenti tra meno di 2 ore: promemoria al titolare + messaggio pronto per il cliente
-    for g in conn.execute("SELECT g.id, g.titolo, g.inizio, c.nome, c.telefono FROM studio_agenda g "
-                          "LEFT JOIN studio_clienti c ON c.id=g.cliente_id WHERE g.dealer_id=%s AND g.stato='fissato' "
-                          "AND g.inizio BETWEEN now() AND now() + interval '2 hours'", (did,)).fetchall():
-        ini = D.dt(g["inizio"])
-        dati = {"whatsapp": D.link_whatsapp(g["telefono"], D.testo_promemoria(g["titolo"], ini))} if g["telefono"] else {}
-        n += D.avviso(conn, did, "agenda", f"agenda:{g['id']}:{ini.isoformat()}",
-                      f"Alle {ini.astimezone(D.ROMA).strftime('%H:%M')}: {g['titolo']}",
-                      (f"con {g['nome']}" if g["nome"] else ""), dati=dati, urgente=True)
-    # appuntamenti di domani: promemoria ai clienti da mandare (un avviso unico la sera prima, dalle 17)
-    if adesso.hour >= 17:
+def _controlli(conn, did: int, adesso):
+    """I controlli di un giro, uno per tipo di avviso: (nome, funzione che ritorna quanti avvisi nuovi).
+    q9: tutti usano lo stesso orologio `adesso` (anche nelle query, al posto di now()/CURRENT_DATE del server, che
+    di solito è in UTC) e chiavi stabili, così lo stesso fatto non dà mai due avvisi."""
+    oggi = adesso.date()
+
+    def nuove(righe, chiave):
+        """Solo le righe il cui avviso non c'è ancora: UNA query per controllo invece di un INSERT per oggetto a ogni giro."""
+        righe = [(chiave(r), r) for r in righe]
+        if not righe:
+            return []
+        gia = {x["chiave"] for x in conn.execute("SELECT chiave FROM studio_avvisi WHERE dealer_id=%s AND chiave = ANY(%s::text[])",
+                                                  (did, [k for k, _ in righe])).fetchall()}
+        return [(k, r) for k, r in righe if k not in gia]
+
+    def agenda_2_ore():
+        n = 0
+        righe = conn.execute("SELECT g.id, g.titolo, g.inizio, c.nome, c.telefono FROM studio_agenda g "
+                             "LEFT JOIN studio_clienti c ON c.id=g.cliente_id WHERE g.dealer_id=%s AND g.stato='fissato' "
+                             "AND g.inizio > %s AND g.inizio <= %s ORDER BY g.inizio",
+                             (did, adesso, adesso + timedelta(hours=2))).fetchall()
+        # chiave sull'istante (secondi UTC): uguale con qualunque fuso del server; appuntamento spostato = avviso nuovo
+        for k, g in nuove(righe, lambda g: f"agenda:{g['id']}:{int(D.dt(g['inizio']).timestamp())}"):
+            ini = D.dt(g["inizio"])
+            dati = {"whatsapp": D.link_whatsapp(g["telefono"], D.testo_promemoria(g["titolo"], ini))} if g["telefono"] else {}
+            n += D.avviso(conn, did, "agenda", k,
+                          f"Alle {ini.astimezone(D.ROMA).strftime('%H:%M')}: {g['titolo']}",
+                          (f"con {g['nome']}" if g["nome"] else ""), dati=dati, urgente=True, quando_=adesso)
+        return n
+
+    def sera_prima():
+        # promemoria ai clienti di domani: un avviso unico la sera prima, dalle 17 (alle 22 comincia il silenzio).
+        # "Domani" è il giorno di calendario di Roma: un appuntamento alle 00:30 non scivola sul giorno prima (UTC).
+        if adesso.hour < 17:
+            return 0
         domani = conn.execute("SELECT count(*) AS n FROM studio_agenda g JOIN studio_clienti c ON c.id=g.cliente_id "
                               "WHERE g.dealer_id=%s AND g.stato='fissato' AND g.promemoria_il IS NULL AND c.telefono IS NOT NULL "
-                              "AND g.inizio::date = (now() AT TIME ZONE 'Europe/Rome')::date + 1", (did,)).fetchone()["n"]
-        if domani:
-            n += D.avviso(conn, did, "agenda", f"domani:{adesso.date().isoformat()}",
-                          f"Domani hai {domani} clienti in agenda: i promemoria sono pronti da mandare", "")
-    # lavori pronti da più di 2 ore e cliente non ancora avvisato
-    for l in conn.execute("SELECT id, numero FROM studio_lavori WHERE dealer_id=%s AND stato='pronto' "
-                          "AND pronto_il < now() - interval '2 hours'", (did,)).fetchall():
-        n += D.avviso(conn, did, "lavoro", f"pronto:{l['id']}", f"La scheda {l['numero']} è pronta: avvisiamo il cliente?",
-                      "", dati={"_id": l["id"]})
-    # ore rimaste aperte (dimenticate) da più di 10 ore
-    for o in conn.execute("SELECT o.id, l.numero, o.operatore FROM studio_ore o JOIN studio_lavori l ON l.id=o.lavoro_id "
-                          "WHERE o.dealer_id=%s AND o.fine IS NULL AND o.inizio < now() - interval '10 hours'", (did,)).fetchall():
-        n += D.avviso(conn, did, "lavoro", f"ore:{o['id']}", f"Le ore della scheda {o['numero']} corrono da più di 10 ore",
-                      "Forse qualcuno ha dimenticato di fermarle.", urgente=True)
-    # ricambi sotto scorta (un avviso al giorno)
-    s = conn.execute("SELECT count(*) AS n FROM studio_ricambi WHERE dealer_id=%s AND quantita <= scorta_min AND scorta_min > 0",
-                     (did,)).fetchone()["n"]
-    if s:
-        n += D.avviso(conn, did, "ricambi", f"scorta:{adesso.date().isoformat()}", f"{s} ricambi sotto scorta",
-                      "Dimmi \"prepara l'ordine\" e lo faccio io.")
-    # ordini inviati da più di 3 giorni e non arrivati
-    for o in conn.execute("SELECT id, fornitore FROM studio_ordini WHERE dealer_id=%s AND stato='inviato' "
-                          "AND inviato_il < now() - interval '3 days'", (did,)).fetchall():
-        n += D.avviso(conn, did, "ricambi", f"ordine:{o['id']}", f"L'ordine {o['id']} a {o['fornitore'] or 'fornitore'} non è ancora arrivato", "")
-    # auto ferme da 60 giorni (una volta per auto)
-    for g in conn.execute("SELECT id, marca, modello, prezzo FROM gestionale_auto WHERE dealer_id=%s AND stato='in_vendita' "
-                          "AND in_stock_dal < CURRENT_DATE - 60", (did,)).fetchall():
-        n += D.avviso(conn, did, "ferma", f"ferma60:{g['id']}", f"La {g['marca']} {g['modello']} è ferma da più di 60 giorni",
-                      "Vuoi che ti proponga un prezzo nuovo?", dati={"auto_id": g["id"]})
-    # revisioni dei clienti in scadenza entro 30 giorni
-    for v in conn.execute("SELECT v.id, v.targa, v.marca, v.modello, c.nome FROM studio_veicoli v "
-                          "JOIN studio_clienti c ON c.id=v.cliente_id WHERE v.dealer_id=%s "
-                          "AND v.revisione_entro BETWEEN CURRENT_DATE AND CURRENT_DATE + 30", (did,)).fetchall():
-        n += D.avviso(conn, did, "revisione", f"revisione:{v['id']}:{adesso.year}",
-                      f"Revisione in scadenza: {v['marca'] or ''} {v['modello'] or ''} di {v['nome']}".replace("  ", " "),
-                      "Vuoi che prepari il messaggio per fissarla?")
-    conn.commit()
-    try:
-        n += G.giro_cacce(conn, did)
-    except Exception as e:
-        conn.rollback()
-        log.warning("STUDIO cacce %s: %s", did, str(e)[:160])
+                              "AND (g.inizio AT TIME ZONE 'Europe/Rome')::date = %s::date", (did, oggi + timedelta(days=1))).fetchone()["n"]
+        if not domani:
+            return 0
+        return D.avviso(conn, did, "agenda", f"domani:{oggi.isoformat()}",
+                        f"Domani hai {domani} client{'e' if domani == 1 else 'i'} in agenda: i promemoria sono pronti da mandare", "",
+                        quando_=adesso)
+
+    def pronti():
+        # lavori pronti da più di 2 ore: solo con un cliente da avvisare (le auto del salone non hanno nessuno da chiamare)
+        n = 0
+        righe = conn.execute("SELECT id, numero FROM studio_lavori WHERE dealer_id=%s AND stato='pronto' AND cliente_id IS NOT NULL "
+                             "AND pronto_il < %s", (did, adesso - timedelta(hours=2))).fetchall()
+        for k, l in nuove(righe, lambda l: f"pronto:{l['id']}"):
+            n += D.avviso(conn, did, "lavoro", k, f"La scheda {l['numero']} è pronta: avvisiamo il cliente?",
+                          "", dati={"_id": l["id"]}, quando_=adesso)
+        return n
+
+    def ore_dimenticate():
+        n = 0
+        righe = conn.execute("SELECT o.id, l.numero, o.operatore FROM studio_ore o JOIN studio_lavori l ON l.id=o.lavoro_id "
+                             "WHERE o.dealer_id=%s AND o.fine IS NULL AND o.inizio < %s",
+                             (did, adesso - timedelta(hours=10))).fetchall()
+        for k, o in nuove(righe, lambda o: f"ore:{o['id']}"):
+            n += D.avviso(conn, did, "lavoro", k, f"Le ore della scheda {o['numero']} corrono da più di 10 ore",
+                          "Forse qualcuno ha dimenticato di fermarle.", urgente=True, quando_=adesso)
+        return n
+
+    def scorta():
+        s = conn.execute("SELECT count(*) AS n FROM studio_ricambi WHERE dealer_id=%s AND quantita <= scorta_min AND scorta_min > 0",
+                         (did,)).fetchone()["n"]
+        if not s:
+            return 0
+        return D.avviso(conn, did, "ricambi", f"scorta:{oggi.isoformat()}", f"{s} ricambi sotto scorta",
+                        "Dimmi \"prepara l'ordine\" e lo faccio io.", quando_=adesso)
+
+    def ordini_in_ritardo():
+        n = 0
+        righe = conn.execute("SELECT id, fornitore FROM studio_ordini WHERE dealer_id=%s AND stato='inviato' AND inviato_il < %s",
+                             (did, adesso - timedelta(days=3))).fetchall()
+        for k, o in nuove(righe, lambda o: f"ordine:{o['id']}"):
+            n += D.avviso(conn, did, "ricambi", k,
+                          f"L'ordine {o['id']} a {o['fornitore'] or 'fornitore'} non è ancora arrivato", "", quando_=adesso)
+        return n
+
+    def ferme():
+        n = 0
+        righe = conn.execute("SELECT id, marca, modello, prezzo FROM gestionale_auto WHERE dealer_id=%s AND stato='in_vendita' "
+                             "AND in_stock_dal < %s::date", (did, oggi - timedelta(days=60))).fetchall()
+        for k, g in nuove(righe, lambda g: f"ferma60:{g['id']}"):
+            n += D.avviso(conn, did, "ferma", k, f"La {g['marca']} {g['modello']} è ferma da più di 60 giorni",
+                          "Vuoi che ti proponga un prezzo nuovo?", dati={"auto_id": g["id"]}, quando_=adesso)
+        return n
+
+    def revisioni():
+        # chiave sulla data della revisione (non sull'anno di oggi: a capodanno la stessa scadenza tornava come nuova)
+        n = 0
+        righe = conn.execute("SELECT v.id, v.targa, v.marca, v.modello, v.revisione_entro, c.nome FROM studio_veicoli v "
+                             "JOIN studio_clienti c ON c.id=v.cliente_id WHERE v.dealer_id=%s "
+                             "AND v.revisione_entro BETWEEN %s::date AND %s::date",
+                             (did, oggi, oggi + timedelta(days=30))).fetchall()
+        for k, v in nuove(righe, lambda v: f"revisione:{v['id']}:{str(v['revisione_entro'])[:10]}"):
+            n += D.avviso(conn, did, "revisione", k,
+                          " ".join(f"Revisione in scadenza: {v['marca'] or ''} {v['modello'] or ''} di {v['nome']}".split()),
+                          "Vuoi che prepari il messaggio per fissarla?", quando_=adesso)
+        return n
+
+    return [("agenda", agenda_2_ore), ("domani", sera_prima), ("pronti", pronti), ("ore", ore_dimenticate),
+            ("scorta", scorta), ("ordini", ordini_in_ritardo), ("ferme", ferme), ("revisioni", revisioni)]
+
+
+def automazioni(conn, did: int, adesso=None, cacce: bool = True) -> int:
+    """Un giro di controlli per un salone: crea avvisi (una volta per cosa). Ritorna quanti avvisi nuovi.
+
+    q9: dalle 22:00 alle 08:00 (ora di Roma) non crea niente: quello che è ancora vero alle 8 si avvisa alle 8 (niente
+    avvisi vecchi accumulati nella notte, niente doppioni a mezzanotte). Ogni controllo è a sé: se uno sbaglia, gli altri
+    vanno avanti."""
+    adesso = (adesso or D.ora()).astimezone(D.ROMA)
+    if D.in_silenzio(adesso):
+        return 0
+    n = 0
+    for nome, f in _controlli(conn, did, adesso):
+        try:
+            n += f()
+            conn.commit()
+        except Exception as e:
+            conn.rollback()
+            log.warning("STUDIO automazioni %s %s: %s", did, nome, str(e)[:160])
+    if cacce:
+        try:
+            n += G.giro_cacce(conn, did)
+        except Exception as e:
+            conn.rollback()
+            log.warning("STUDIO cacce %s: %s", did, str(e)[:160])
     return n
+
+
+# dealers.permessi è TEXT[] (017_permessi.sql); gli amministratori hanno tutti i permessi (app.permessi_di)
+SALONI_SQL = ("SELECT id FROM dealers WHERE active AND (role = 'admin' OR 'studio' = ANY(COALESCE(permessi, '{}'::text[]))) "
+              "ORDER BY id")
+
+
+def giro(conn, adesso=None, fai=None) -> dict:
+    """Un giro su tutti i saloni con Studio. L'errore di un salone non ferma gli altri."""
+    adesso = (adesso or D.ora()).astimezone(D.ROMA)
+    out = {"saloni": 0, "avvisi": 0, "errori": []}
+    if D.in_silenzio(adesso):
+        return out
+    for s in conn.execute(SALONI_SQL).fetchall():
+        out["saloni"] += 1
+        try:
+            out["avvisi"] += (fai or automazioni)(conn, s["id"], adesso)
+        except Exception as e:
+            conn.rollback()
+            out["errori"].append(s["id"])
+            log.warning("STUDIO automazioni %s: %s", s["id"], str(e)[:200])
+    return out
 
 
 def _ciclo():
@@ -423,13 +519,7 @@ def _ciclo():
     while True:
         try:
             with _app().connect() as conn:
-                saloni = conn.execute("SELECT id FROM dealers WHERE 'studio' = ANY(COALESCE(permessi, '{}'))").fetchall()
-                for s in saloni:
-                    try:
-                        automazioni(conn, s["id"])
-                    except Exception as e:
-                        conn.rollback()
-                        log.warning("STUDIO automazioni %s: %s", s["id"], str(e)[:200])
+                giro(conn)
         except Exception as e:
             log.warning("STUDIO ciclo: %s", str(e)[:200])
         time.sleep(SOTTOFONDO_S)
