@@ -17,6 +17,7 @@ simbolici fuori, prezzo sotto il 55% del prezzo giusto in Italia fuori (troppo b
 from __future__ import annotations
 
 import logging
+import os
 import re
 import time
 import unicodedata
@@ -178,6 +179,10 @@ _CACHE: dict = {}
 
 
 def _leggi_autoscout(url: str) -> list[dict]:
+    if os.environ.get("PYTEST_CURRENT_TEST") and not os.environ.get("STUDIO_RETE_NEI_TEST"):
+        # sotto pytest mai rete vera (automazioni/giro_cacce/assistente chiamati senza leggi= finto): nessun annuncio.
+        # In produzione PYTEST_CURRENT_TEST non c'è e la lettura resta quella di sempre.
+        return []
     from ..collectors.autoscout import AutoScoutCollector
     c = AutoScoutCollector()
     c.min_delay_s, c.max_delay_s = 0.2, 0.5
@@ -399,8 +404,11 @@ def cerca(conn, did: int, a: dict, leggi=None) -> dict:
     venditori (P privati | D commercianti | entrambi), guadagno_min, limite."""
     if not a.get("marca"):
         return {"errore": "dimmi almeno la marca"}
-    leggi = leggi or _leggi_con_cache
     from . import studio_dati as D
+    for k in _NUMERICHE:                               # q7: 'anno_min: nuova' = Errore chiaro (400), non ignorato
+        if a.get(k) not in (None, "") and _n(a.get(k)) is None:
+            raise D.Errore(f"{k.replace('_', ' ')} non valido")
+    leggi = leggi or _leggi_con_cache
     from ..collectors.autoscout import parse_item
     imp = D.impostazioni(conn, did).get("germania") or {}
     items, modello_nel_percorso = [], True
@@ -564,6 +572,8 @@ def _uguali(f1: dict, f2: dict) -> bool:
 
 def cacce(conn, did: int, a: dict) -> dict:
     togli = _n(a.get("togli"))
+    if togli and not 0 < togli < 2 ** 63:              # 30 cifre: mai al database (le API danno 400, vedi studio_api)
+        togli = None
     if togli:
         conn.execute("UPDATE studio_cacce SET attiva=false WHERE id=%s AND dealer_id=%s", (togli, did))
         conn.commit()

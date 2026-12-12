@@ -1120,8 +1120,13 @@ def test_senza_foto_in_eccesso_non_tolgono_il_posto_ai_rinnovi():
     def chiama(testo, foto):
         fatti.append(1)
         return dict(_OK_CTRL), 800, 80, "claude-haiku-5-5"
-    with env(CONTROLLO_PARALLELI="1", CONTROLLO_FOTO_MODO="base64", CONTROLLO_SENZA_FOTO_PER_GIRO=None):
-        res = CA.giro(ConnFinta(cand, auto_), chiama=chiama)
+    blocco = CA.AI.image_block                    # 12/12: foto finte senza rete (prima scaricava davvero https://x/N.jpg)
+    CA.AI.image_block = lambda *a, **k: {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": "x"}}
+    try:
+        with env(CONTROLLO_PARALLELI="1", CONTROLLO_FOTO_MODO="base64", CONTROLLO_SENZA_FOTO_PER_GIRO=None):
+            res = CA.giro(ConnFinta(cand, auto_), chiama=chiama)
+    finally:
+        CA.AI.image_block = blocco
     assert res["senza_foto_in_giro"] == 10 and res["senza_foto_rimandate"] == 90
     assert len(fatti) == 15                                               # 10 senza foto + i 5 rinnovi
 

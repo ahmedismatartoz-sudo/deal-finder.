@@ -10,6 +10,7 @@ from __future__ import annotations
 import logging
 import os
 import re
+import sys
 import threading
 import time
 
@@ -203,6 +204,8 @@ async def api_vetrina(request):
 def _preriscalda():
     """30/10: legge subito all'avvio le vetrine in VETRINA_PRERISCALDA (così la cache è pronta e i log mostrano le foto)."""
     time.sleep(20)
+    if _sotto_pytest():
+        return
     for slug in [s.strip() for s in (os.environ.get("VETRINA_PRERISCALDA") or "").split(",") if s.strip()] + ["astro-srl-milano-mi"]:
         try:
             _cache[slug] = {"t": time.time(), "auto": _leggi_uno(slug)}
@@ -212,7 +215,14 @@ def _preriscalda():
             log.warning("VETRINA preriscaldo %s: %s", slug, str(e)[:200])
 
 
-threading.Thread(target=_preriscalda, daemon=True, name="vetrina_preriscalda").start()
+def _sotto_pytest() -> bool:
+    """12/12: nei test (app importata da pytest) niente lettura vera di AutoScout24 dopo 20 secondi: il preriscaldo
+    partiva in ogni test lungo che importa l'app. In produzione pytest non è caricato e non cambia nulla."""
+    return "pytest" in sys.modules or bool(os.environ.get("PYTEST_CURRENT_TEST"))
+
+
+if not _sotto_pytest():
+    threading.Thread(target=_preriscalda, daemon=True, name="vetrina_preriscalda").start()
 
 
 _foto_cache: dict = {}
