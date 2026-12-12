@@ -1,0 +1,9 @@
+<!doctype html><html lang="it"><head><meta charset="utf-8"><title>Accedi - Ricambi Rossi</title><link rel="stylesheet" href="stile.css"></head>
+<body><header><b>Ricambi Rossi</b></header>
+<main><h1>Area clienti</h1>
+<form id="login" action="index.html"><p><label for="utente">Codice cliente</label> <input id="utente" name="utente"></p>
+<p><label for="pw">Password</label> <input id="pw" name="password" type="password"></p>
+<p><button class="primario" type="submit">Accedi</button></p></form>
+<p id="entrato"></p>
+<script>document.getElementById("login").addEventListener("submit", e => { e.preventDefault(); localStorage.setItem("login_inviato", "1"); document.getElementById("entrato").textContent = "Accesso inviato"; });</script>
+</main></body></html>

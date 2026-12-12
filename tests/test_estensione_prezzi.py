@@ -252,7 +252,7 @@ def _js(nome):
 
 def test_versione_dell_estensione_alzata():
     man = json.load(open(os.path.join(EST, "manifest.json"), encoding="utf-8"))
-    assert man["version"] == "1.1.0" and 'versione: "1.1.0"' in _js("config.js")
+    assert man["version"] == "1.2.0" and 'versione: "1.2.0"' in _js("config.js")          # 1.2.0: Jarvis nel browser
     assert tuple(map(int, man["version"].split("."))) > (1, 0, 0)
     assert set(man["permissions"]) <= {"storage", "scripting", "alarms", "notifications"}      # nessun permesso nuovo
     assert [h for h in man["host_permissions"] if "facebook" in h] == ["https://www.facebook.com/marketplace/*"]
@@ -260,7 +260,7 @@ def test_versione_dell_estensione_alzata():
 
 def test_service_worker_usa_ritmi_e_prezzo():
     bg = _js("background.js")
-    assert 'importScripts("config.js", "lib/ritmo.js")' in bg
+    assert 'importScripts("config.js", "lib/ritmo.js"' in bg
     assert '"lib/prezzo.js"' in bg and "/api/gestionale/estensione/prezzi?k=" in bg
     assert "R.oraAmmessa" in bg and "R.tettoRaggiunto" in bg and "R.pausaUmana" in bg and "prezzoInCorso" in bg
     assert '"inizio"' in bg                                  # il gestionale ricontrolla prima di aprire

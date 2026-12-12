@@ -26,3 +26,11 @@ input[type=url]{width:100%;box-sizing:border-box;min-height:38px;border-radius:1
 .passi li{counter-increment:p;display:grid;grid-template-columns:40px 1fr;gap:12px;padding:14px 0}
 .passi li::before{content:counter(p);width:32px;height:32px;border-radius:50%;background:var(--cta);color:var(--cta-ink);display:flex;align-items:center;justify-content:center;font-weight:700}
 .passi img{max-width:100%;border-radius:10px;border:1px solid var(--line);margin-top:8px}
+/* 1.2.0 Jarvis nel browser */
+.btn.stop{background:#b3261e;color:#fff;min-height:48px;font-size:16px;padding:0 22px}
+.btn.big{min-height:44px}
+.jarvis li{border:0;padding:4px 0}
+.j-box{border:2px solid var(--line)}
+.j-box.on{border-color:#b3261e}
+.j-reg li{font-size:12px}
+.j-reg small{display:inline;margin-right:6px}

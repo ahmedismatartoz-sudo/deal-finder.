@@ -1,0 +1,419 @@
+/* Le "mani" di Jarvis nella pagina (1.2.0): iniettato da lib/jarvis.js (service worker) SOLO nelle schede della
+   finestra di Jarvis e SOLO su siti consentiti dal salone. Esegue un comando alla volta e risponde con un oggetto:
+     read_page / find / get_page_text   testo della pagina con i riferimenti [ref_N] agli elementi
+     left_click / double_click / triple_click / hover / scroll / scroll_to / type / key / form_input
+   PALETTI (qui, nella pagina vera, qualunque cosa chieda il modello):
+   - campi protetti (password, PIN, codici OTP, carte, CVV, IBAN): mai scritti -> {campo_protetto};
+     Invio in un modulo con una password (login): mai -> il login lo fa il titolare;
+   - pulsanti e link che inviano, ordinano, pagano, comprano, cancellano, pubblicano, rinnovano, accettano: non si
+     premono (né si invia il modulo con Invio) senza il sì del titolare -> {serve_conferma: {elemento, contesto}};
+     con il sì il comando torna con confermato=true ed elemento_atteso: se l'elemento è diverso si richiede;
+   - il testo della pagina si legge e basta: non si esegue niente di quello che c'è scritto.
+   Gli eventi sono "sintetici" (come li fa uno script): su quasi tutti i moduli bastano, qualche sito li ignora.
+   Lo usano anche le prove (prove/prova_mani.js, tests/test_studio_comodo_jarvis_browser.py) sulle pagine finte. */
+"use strict";
+(function () {
+  if (window.SkovoMani && window.SkovoMani.versione === 3) return;
+  const MAX_TESTO = 50000;
+  const st = {n: 0, refs: new Map(), di: new WeakMap()};
+
+  /* ---------------------------------------------------------------- parole */
+  const PERICOLO = new RegExp("\\b(" + [
+    "invia\\w*", "inoltra\\w*", "manda", "spedisci", "ordina\\w*", "conferma\\w*", "procedi\\s+(?:al|con\\s+(?:il|l['’]?))\\s*(?:pagamento|checkout|ordine|acquisto)",
+    "acquist\\w*", "compra\\w*", "paga\\w*", "pagamento", "checkout", "elimina\\w*", "cancella\\w*", "rimuovi", "disattiva\\w*",
+    "pubblica\\w*", "ripubblica\\w*", "rinnova\\w*", "metti\\s+in\\s+evidenza", "abbonat\\w*", "sottoscriv\\w*", "accett\\w*", "firma",
+    "prenota\\w*", "submit", "send", "order", "checkout", "buy", "pay", "purchase", "delete", "remove", "publish",
+    "renew", "subscribe", "accept", "agree", "confirm", "place\\s+order"].join("|") + ")\\b", "i");
+  const PROTETTO = /pass(?:word|wd|phrase)?\b|pwd|\bpin\b|otp|one[- ]?time|codice\s+(?:di\s+)?(?:sicurezza|verifica|accesso|conferma|otp|sms)|verification\s+code|security\s+code|cvv|cvc|cv2|\biban\b|numero\s+(?:della\s+)?carta|card\s*number|cc-?(?:number|csc|exp)|scadenza\s+(?:della\s+)?carta|expir/i;
+  const AUTOCOMPLETE_PROTETTO = /password|one-time-code|cc-/i;
+  const CLICCABILI = "a[href],button,input,select,textarea,summary,[role=button],[role=link],[role=checkbox],[role=radio],[role=tab],[role=menuitem],[role=option],[role=switch],[role=combobox],[role=textbox],[contenteditable=''],[contenteditable=true],[onclick],[tabindex]:not([tabindex='-1'])";
+
+  const pulisci = s => String(s == null ? "" : s).replace(/\s+/g, " ").trim();
+  const taglia = (s, n) => { s = pulisci(s); return s.length > n ? s.slice(0, n - 1) + "…" : s; };
+
+  /* ---------------------------------------------------------------- elementi */
+  function visibile(el) {
+    if (!el || !el.getBoundingClientRect) return false;
+    const r = el.getBoundingClientRect();
+    if (r.width < 1 || r.height < 1) return false;
+    const s = getComputedStyle(el);
+    return s.visibility !== "hidden" && s.display !== "none" && Number(s.opacity) > 0.05;
+  }
+  function inVista(el) {
+    const r = el.getBoundingClientRect();
+    return r.bottom > 0 && r.right > 0 && r.top < innerHeight && r.left < innerWidth;
+  }
+  function etichettaDi(el) {
+    if (el.labels && el.labels.length) return pulisci([...el.labels].map(l => l.innerText).join(" "));
+    const id = el.getAttribute("aria-labelledby");
+    if (id) return pulisci(id.split(/\s+/).map(x => (document.getElementById(x) || {}).innerText || "").join(" "));
+    return "";
+  }
+  function nome(el) {
+    const tag = el.tagName.toLowerCase();
+    const a = el.getAttribute("aria-label") || etichettaDi(el);
+    if (a) return taglia(a, 100);
+    if (tag === "input" && ["submit", "button", "reset"].includes((el.type || "").toLowerCase())) return taglia(el.value || el.type, 100);
+    if (tag === "input" || tag === "textarea" || tag === "select") return taglia(el.getAttribute("placeholder") || el.getAttribute("title") || el.name || "", 100);
+    if (tag === "img") return taglia(el.alt || el.title || "", 100);
+    return taglia(el.innerText || el.textContent || el.getAttribute("title") || el.getAttribute("alt") || el.value || "", 100);
+  }
+  function ruolo(el) {
+    const r = el.getAttribute("role");
+    if (r) return r;
+    const tag = el.tagName.toLowerCase();
+    if (tag === "a") return "link";
+    if (tag === "button" || tag === "summary") return "button";
+    if (tag === "select") return "combobox";
+    if (tag === "textarea") return "textbox";
+    if (/^h[1-6]$/.test(tag)) return "heading";
+    if (tag === "img") return "img";
+    if (tag === "input") {
+      const t = (el.type || "text").toLowerCase();
+      return {submit: "button", button: "button", reset: "button", image: "button", checkbox: "checkbox", radio: "radio",
+              range: "slider", file: "file"}[t] || (t === "password" ? "textbox(password)" : "textbox");
+    }
+    if (el.isContentEditable) return "textbox";
+    return "generic";
+  }
+  function ref(el) {
+    let r = st.di.get(el);
+    if (!r || st.refs.get(r) !== el) {
+      r = "ref_" + (++st.n);
+      st.di.set(el, r);
+      st.refs.set(r, el);
+    }
+    return r;
+  }
+  function daRef(r) {
+    const el = st.refs.get(String(r || ""));
+    return el && el.isConnected ? el : null;
+  }
+  function protetto(el) {
+    if (!el || !el.tagName) return false;
+    const tag = el.tagName.toLowerCase();
+    if (tag === "input" && (el.type || "").toLowerCase() === "password") return true;
+    if (AUTOCOMPLETE_PROTETTO.test(el.getAttribute("autocomplete") || "")) return true;
+    if (!["input", "textarea"].includes(tag) && !el.isContentEditable) return false;
+    const testi = [el.name, el.id, el.getAttribute("placeholder"), el.getAttribute("aria-label"), etichettaDi(el),
+                   el.getAttribute("data-testid"), el.getAttribute("inputmode") === "numeric" && el.getAttribute("maxlength") === "6" ? "otp" : ""];
+    return testi.some(t => t && PROTETTO.test(String(t)));
+  }
+  function descrivi(el) {
+    return `${ruolo(el)} "${nome(el)}"`;
+  }
+  /* testo vicino a un pulsante "pericoloso": serve al titolare per capire cosa conferma (totale, quantità...) */
+  function contesto(el) {
+    const box = el.closest("form,[role=dialog],section,article,main,.carrello,.cart,.riepilogo") || el.parentElement;
+    if (!box) return "";
+    const t = pulisci(box.innerText || "");
+    const tot = t.match(/(totale|total|importo|subtotale)[^€\d]{0,30}[€]?\s?[\d.,]+\s?€?/i);
+    return taglia((tot ? tot[0] + " · " : "") + t, 260);
+  }
+  function cliccabile(el) {
+    let x = el;
+    for (let i = 0; x && i < 6; i++, x = x.parentElement) if (x.matches && x.matches(CLICCABILI)) return x;
+    return el;
+  }
+  function pericoloso(el) {
+    if (!el) return false;
+    const tag = el.tagName.toLowerCase();
+    const tipo = (el.type || "").toLowerCase();
+    if (tag === "input" && ["checkbox", "radio"].includes(tipo)) {
+      // spuntare "accetto i termini / le condizioni" è accettare
+      return el.checked === false && /accett|termini|condizioni|terms|agree|consent/i.test(nome(el) + " " + contesto(el).slice(0, 120));
+    }
+    if (modificabile(el) || tag === "select" || tag === "label") return false;     // un campo si tocca per scriverci: non invia niente
+    const testo = [nome(el), el.getAttribute("value"), el.getAttribute("title"), el.getAttribute("aria-label"),
+                   tag === "a" ? (el.getAttribute("href") || "").replace(/^https?:\/\/[^/]+/, "").replace(/[-_/]/g, " ") : ""].filter(Boolean).join(" ");
+    return PERICOLO.test(testo);
+  }
+  function pericolosoRiferito(el, cmd) {
+    if (!pericoloso(el)) return false;
+    if (cmd && cmd.confermato && cmd.elemento_atteso && pulisci(cmd.elemento_atteso) === nome(el)) return false;
+    return true;
+  }
+  function moduloDi(el) {
+    return el && (el.form || (el.closest && el.closest("form"))) || null;
+  }
+  function inviatore(form) {
+    return form.querySelector("button[type=submit],input[type=submit],button:not([type])") || null;
+  }
+
+  /* ---------------------------------------------------------------- lettura */
+  function leggi(cmd) {
+    const radice = cmd.ref ? daRef(cmd.ref) : document.body;
+    if (!radice) return {errore: `${cmd.ref} non c'è più sulla pagina: rileggi la pagina per avere ref nuovi.`};
+    const soloInterattivi = cmd.filter === "interactive";
+    const tutti = cmd.filter === "all";
+    const prof = Math.max(1, Math.min(40, Number(cmd.depth) || 15));
+    const righe = [];
+    let car = 0;
+    (function giro(el, livello, d) {
+      if (car > MAX_TESTO || d > prof + 25) return;
+      for (const f of el.children) {
+        if (["SCRIPT", "STYLE", "NOSCRIPT", "TEMPLATE", "SVG"].includes(f.tagName) || f.hasAttribute("data-skovo-jarvis")) continue;
+        if (!visibile(f)) { if (f.tagName !== "DETAILS") continue; }
+        if (!tutti && !inVista(f) && !f.contains(document.activeElement) && f.getBoundingClientRect().top > innerHeight * 3) continue;
+        const r = ruolo(f);
+        const interattivo = f.matches(CLICCABILI);
+        let riga = null;
+        if (interattivo) {
+          let extra = "";
+          const tag = f.tagName.toLowerCase();
+          if (["input", "textarea"].includes(tag) && !["submit", "button", "checkbox", "radio"].includes((f.type || "").toLowerCase()))
+            extra = protetto(f) ? " (campo protetto: lo compila il titolare)" : (f.value ? ` value="${taglia(f.value, 80)}"` : "");
+          if (tag === "select") extra = ` value="${taglia(f.options[f.selectedIndex] ? f.options[f.selectedIndex].text : "", 60)}" opzioni: ${[...f.options].slice(0, 15).map(o => taglia(o.text, 30)).join(" | ")}`;
+          if (["checkbox", "radio"].includes((f.type || "").toLowerCase())) extra = f.checked ? " (spuntato)" : " (non spuntato)";
+          if (tag === "a" && f.getAttribute("href")) extra += ` href="${taglia(f.getAttribute("href"), 120)}"`;
+          if (f.disabled) extra += " (disattivato)";
+          riga = `${r} "${nome(f)}"${extra} [${ref(f)}]`;
+        } else if (!soloInterattivi) {
+          if (r === "heading" || r === "img") riga = `${r} "${nome(f)}" [${ref(f)}]`;
+          else {
+            const proprio = [...f.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join(" ");
+            if (pulisci(proprio).length > 1) riga = `text "${taglia(proprio, 300)}"`;
+          }
+        }
+        let prossimo = livello;
+        if (riga && livello <= prof) {
+          righe.push("  ".repeat(Math.min(livello, 12)) + riga);
+          car += riga.length;
+          prossimo = livello + 1;
+        }
+        if (!interattivo || f.tagName === "FORM" || f.getAttribute("role") === "dialog") giro(f, prossimo, d + 1);
+        else if (f.tagName === "LABEL" || f.tagName === "SUMMARY") giro(f, prossimo, d + 1);
+      }
+    })(radice, 0, 0);
+    let testo = righe.join("\n");
+    if (testo.length > MAX_TESTO) testo = testo.slice(0, MAX_TESTO) + "\n[pagina tagliata a 50.000 caratteri]";
+    return {testo: testo || "(nessun elemento visibile)"};
+  }
+  function trova(cmd) {
+    const parole = pulisci(cmd.query).toLowerCase().split(/\s+/).filter(p => p.length > 1 && !["il", "la", "lo", "le", "di", "del", "della", "un", "una", "the", "a", "per", "con"].includes(p));
+    const vocabolario = {pulsante: "button", bottone: "button", tasto: "button", link: "link", campo: "textbox", casella: "textbox", ricerca: "search", cerca: "search"};
+    const candidati = [...document.querySelectorAll(CLICCABILI + ",h1,h2,h3,label,img[alt]")].filter(x => visibile(x) && !x.hasAttribute("data-skovo-jarvis"));
+    const punti = candidati.map(el => {
+      const testo = (descrivi(el) + " " + (el.name || "") + " " + (el.id || "") + " " + (el.getAttribute("placeholder") || "") + " " + (el.type || "")).toLowerCase();
+      let p = 0;
+      for (const w of parole) { if (testo.includes(w)) p += 2; else if (vocabolario[w] && testo.includes(vocabolario[w])) p += 1; }
+      return {el, p};
+    }).filter(x => x.p > 0).sort((a, b) => b.p - a.p).slice(0, 20);
+    if (!punti.length) return {testo: "Nessun elemento trovato: prova read_page."};
+    return {testo: punti.map(x => `${descrivi(x.el)}${protetto(x.el) ? " (campo protetto: lo compila il titolare)" : ""} [${ref(x.el)}]`).join("\n")};
+  }
+  function testoPagina() {
+    const base = document.querySelector("main,article,[role=main]") || document.body;
+    let t = (base.innerText || "").replace(/\n{3,}/g, "\n\n").trim();
+    if (base !== document.body && t.length < 200) t = (document.body.innerText || "").trim();
+    if (t.length > MAX_TESTO) t = t.slice(0, MAX_TESTO) + "\n[testo tagliato]";
+    return {testo: `${document.title}\n\n${t}`};
+  }
+
+  /* ---------------------------------------------------------------- azioni */
+  function bersaglio(cmd) {
+    if (cmd._el) return {el: cmd._el};
+    const t = cmd.target || {};
+    if (t.ref) {
+      const el = daRef(t.ref);
+      return el ? {el} : {errore: `${t.ref} non c'è più sulla pagina: rileggi la pagina (read_page) per avere ref nuovi.`};
+    }
+    if (Number.isFinite(t.x) && Number.isFinite(t.y)) {
+      const el = document.elementFromPoint(t.x, t.y);
+      return el ? {el: cliccabile(el)} : {errore: `Nel punto ${t.x},${t.y} non c'è niente.`};
+    }
+    return {errore: "Manca l'elemento."};
+  }
+  function evento(el, tipo, extra) {
+    const r = el.getBoundingClientRect();
+    const o = {bubbles: true, cancelable: true, composed: true, view: window, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, button: 0, ...(extra || {})};
+    const C = tipo.startsWith("pointer") && window.PointerEvent ? PointerEvent : MouseEvent;
+    el.dispatchEvent(new C(tipo, o));
+  }
+  function clic(cmd) {
+    const b = bersaglio(cmd);
+    if (b.errore) return b;
+    const el = b.el;
+    if (!visibile(el)) return {errore: `${descrivi(el)} non è visibile: scorri o rileggi la pagina.`};
+    if (cmd.azione !== "hover" && pericolosoRiferito(el, cmd)) return {serve_conferma: {elemento: nome(el) || descrivi(el), contesto: contesto(el)}};
+    if (!inVista(el)) el.scrollIntoView({block: "center"});
+    if (cmd.azione === "hover") { evento(el, "pointerover"); evento(el, "mouseover"); evento(el, "mouseenter"); return {testo: `Sopra ${descrivi(el)}.`}; }
+    const volte = cmd.azione === "double_click" ? 2 : cmd.azione === "triple_click" ? 3 : 1;
+    for (let i = 1; i <= volte; i++) {
+      evento(el, "pointerdown", {detail: i}); evento(el, "mousedown", {detail: i});
+      if (typeof el.focus === "function") el.focus({preventScroll: true});
+      evento(el, "pointerup", {detail: i}); evento(el, "mouseup", {detail: i});
+      if (i === 1) el.click(); else evento(el, "click", {detail: i});
+    }
+    if (volte === 2) evento(el, "dblclick", {detail: 2});
+    if (volte === 3 && typeof el.select === "function") el.select();
+    return {testo: `Cliccato ${descrivi(el)}.`};
+  }
+  function modificabile(el) {
+    if (!el) return false;
+    const tag = el.tagName.toLowerCase();
+    if (tag === "textarea") return !el.readOnly && !el.disabled;
+    if (tag === "input") return !["checkbox", "radio", "submit", "button", "file", "image", "reset", "range", "color"].includes((el.type || "text").toLowerCase()) && !el.readOnly && !el.disabled;
+    return !!el.isContentEditable;
+  }
+  function metti(el, valore) {
+    const proto = el.tagName === "TEXTAREA" ? HTMLTextAreaElement.prototype : el.tagName === "SELECT" ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
+    const set = Object.getOwnPropertyDescriptor(proto, "value").set;
+    set.call(el, valore);                                   // come una persona: anche le pagine fatte con React lo vedono
+    el.dispatchEvent(new Event("input", {bubbles: true}));
+    el.dispatchEvent(new Event("change", {bubbles: true}));
+  }
+  function scrivi(cmd) {
+    const el = document.activeElement;
+    if (!modificabile(el)) return {errore: "Nessun campo selezionato: clicca prima sul campo dove scrivere."};
+    if (protetto(el)) return {campo_protetto: true, descrizione: descrivi(el)};
+    const parti = String(cmd.text).split("\n");
+    for (let i = 0; i < parti.length; i++) {
+      const p = parti[i];
+      if (p) {
+        if (el.isContentEditable) document.execCommand("insertText", false, p);
+        else {
+          const v = el.value || "", a = el.selectionStart ?? v.length, b = el.selectionEnd ?? v.length;
+          metti(el, v.slice(0, a) + p + v.slice(b));
+          try { el.setSelectionRange(a + p.length, a + p.length); } catch (e) {}
+        }
+      }
+      if (i < parti.length - 1) {
+        const r = tasto({text: "Enter", azione: "key", confermato: cmd.confermato, elemento_atteso: cmd.elemento_atteso});
+        if (r.serve_conferma || r.campo_protetto || r.errore) return r;
+      }
+    }
+    return {testo: `Scritto nel campo ${descrivi(el)}.`};
+  }
+  const TASTI = {enter: "Enter", return: "Enter", tab: "Tab", escape: "Escape", esc: "Escape", backspace: "Backspace", delete: "Delete",
+                 arrowup: "ArrowUp", arrowdown: "ArrowDown", arrowleft: "ArrowLeft", arrowright: "ArrowRight", up: "ArrowUp", down: "ArrowDown",
+                 left: "ArrowLeft", right: "ArrowRight", pagedown: "PageDown", page_down: "PageDown", pageup: "PageUp", page_up: "PageUp",
+                 home: "Home", end: "End", space: " "};
+  function unTasto(combo, cmd) {
+    const pezzi = combo.split("+").map(x => x.trim()).filter(Boolean);
+    const k = pezzi.pop() || "";
+    const mod = new Set(pezzi.map(x => x.toLowerCase()));
+    const key = TASTI[k.toLowerCase()] || (k.length === 1 ? k : k);
+    const el = document.activeElement || document.body;
+    const o = {key, bubbles: true, cancelable: true, ctrlKey: mod.has("ctrl") || mod.has("control"), metaKey: mod.has("cmd") || mod.has("meta"),
+               shiftKey: mod.has("shift"), altKey: mod.has("alt")};
+    if (key === "Enter") {
+      const form = moduloDi(el);
+      const tag = el.tagName.toLowerCase();
+      if (["a", "button"].includes(tag) || el.getAttribute("role") === "button") return clic({...cmd, azione: "left_click", target: null, _el: el});
+      if (form && tag !== "textarea") {
+        if ([...form.querySelectorAll("input")].some(protetto)) return {campo_protetto: true, descrizione: "il modulo di accesso (password): il login lo fa il titolare"};
+        const inv = inviatore(form);
+        if (inv && pericolosoRiferito(inv, cmd)) return {serve_conferma: {elemento: nome(inv) || descrivi(inv), contesto: contesto(inv)}};
+        if (!inv && PERICOLO.test((form.getAttribute("action") || "") + " " + (form.id || "") + " " + (form.className || "")) &&
+            !(cmd.confermato && cmd.elemento_atteso)) return {serve_conferma: {elemento: "Invio del modulo", contesto: contesto(form)}};
+        const ok = el.dispatchEvent(new KeyboardEvent("keydown", o));
+        if (ok) { if (typeof form.requestSubmit === "function") form.requestSubmit(inv || undefined); else form.submit(); }
+        el.dispatchEvent(new KeyboardEvent("keyup", o));
+        return {testo: "Premuto Invio: modulo inviato."};
+      }
+    }
+    el.dispatchEvent(new KeyboardEvent("keydown", o));
+    if (key === "Tab") {
+      const fuoco = [...document.querySelectorAll(CLICCABILI)].filter(x => visibile(x) && !x.disabled);
+      const i = fuoco.indexOf(el);
+      const dopo = fuoco[(i + (o.shiftKey ? -1 : 1) + fuoco.length) % fuoco.length];
+      if (dopo) dopo.focus();
+    } else if (key === "Backspace" && modificabile(el) && !el.isContentEditable) {
+      const v = el.value || "", a = el.selectionStart ?? v.length, b = el.selectionEnd ?? v.length;
+      metti(el, a === b ? v.slice(0, Math.max(0, a - 1)) + v.slice(b) : v.slice(0, a) + v.slice(b));
+    } else if (key === "a" && (o.ctrlKey || o.metaKey) && typeof el.select === "function") {
+      el.select();
+    } else if (["PageDown", "PageUp", "Home", "End", "ArrowDown", "ArrowUp", " "].includes(key) && !modificabile(el)) {
+      const dy = {PageDown: innerHeight * 0.8, PageUp: -innerHeight * 0.8, Home: -1e7, End: 1e7, ArrowDown: 60, ArrowUp: -60, " ": innerHeight * 0.8}[key];
+      scrollBy(0, dy);
+    } else if (key.length === 1 && !o.ctrlKey && !o.metaKey && modificabile(el)) {
+      if (protetto(el)) return {campo_protetto: true, descrizione: descrivi(el)};
+      metti(el, (el.value || "") + key);
+    }
+    el.dispatchEvent(new KeyboardEvent("keyup", o));
+    return {testo: `Premuto ${combo}.`};
+  }
+  function tasto(cmd) {
+    const seq = String(cmd.text || "").trim().split(/\s+/);
+    const volte = Math.max(1, Math.min(20, Number(cmd.repeat) || 1));
+    let r = {testo: ""};
+    for (let n = 0; n < volte; n++) for (const k of seq) {
+      r = unTasto(k, cmd);
+      if (r.serve_conferma || r.campo_protetto || r.errore) return r;
+    }
+    return {testo: `Premuto ${cmd.text}${volte > 1 ? " ×" + volte : ""}.`};
+  }
+  function scorri(cmd) {
+    const passo = (Number(cmd.quanto) || 3) * 120;
+    const dx = cmd.direzione === "left" ? -passo : cmd.direzione === "right" ? passo : 0;
+    const dy = cmd.direzione === "up" ? -passo : cmd.direzione === "down" ? passo : 0;
+    let el = null;
+    if (cmd.target && Number.isFinite(cmd.target.x)) {
+      el = document.elementFromPoint(cmd.target.x, cmd.target.y);
+      while (el && el !== document.body && !(el.scrollHeight > el.clientHeight + 4 && /(auto|scroll)/.test(getComputedStyle(el).overflowY))) el = el.parentElement;
+    }
+    if (el && el !== document.body) el.scrollBy(dx, dy); else scrollBy(dx, dy);
+    return {testo: `Pagina scorsa (${Math.round(scrollY)} px dall'alto).`};
+  }
+  function vaiA(cmd) {
+    const b = bersaglio(cmd);
+    if (b.errore) return b;
+    b.el.scrollIntoView({block: "center"});
+    return {testo: `In vista: ${descrivi(b.el)}.`};
+  }
+  function compila(cmd) {
+    const b = bersaglio(cmd);
+    if (b.errore) return b;
+    const el = b.el, tag = el.tagName.toLowerCase(), tipo = (el.type || "").toLowerCase();
+    if (protetto(el)) return {campo_protetto: true, descrizione: descrivi(el)};
+    if (tag === "select") {
+      const v = String(cmd.value);
+      const o = [...el.options].find(x => x.value === v) || [...el.options].find(x => pulisci(x.text).toLowerCase() === pulisci(v).toLowerCase()) ||
+                [...el.options].find(x => pulisci(x.text).toLowerCase().includes(pulisci(v).toLowerCase()));
+      if (!o) return {errore: `Opzione "${taglia(v, 60)}" non trovata in ${descrivi(el)}.`};
+      metti(el, o.value);
+      return {testo: `Scelto "${taglia(o.text, 60)}" in ${descrivi(el)}.`};
+    }
+    if (["checkbox", "radio"].includes(tipo)) {
+      const vuole = cmd.value === true || /^(true|si|sì|1|on|yes)$/i.test(String(cmd.value));
+      if (vuole && !el.checked && pericolosoRiferito(el, cmd)) return {serve_conferma: {elemento: nome(el) || descrivi(el), contesto: contesto(el)}};
+      if (el.checked !== vuole) el.click();
+      return {testo: `${descrivi(el)} ${el.checked ? "spuntato" : "non spuntato"}.`};
+    }
+    if (!modificabile(el)) return {errore: `${descrivi(el)} non si può compilare.`};
+    if (el.isContentEditable) { el.focus(); document.execCommand("selectAll"); document.execCommand("insertText", false, String(cmd.value)); }
+    else { el.focus(); metti(el, String(cmd.value)); }
+    return {testo: `Compilato ${descrivi(el)}.`};
+  }
+
+  /* ---------------------------------------------------------------- ingresso */
+  function stato() {
+    const campiProtetti = [...document.querySelectorAll("input")].filter(x => visibile(x) && protetto(x)).length;
+    return {url: location.href, titolo: document.title, protetti: campiProtetti,
+            larghezza: innerWidth, altezza: innerHeight};
+  }
+  function esegui(cmd) {
+    cmd = cmd || {};
+    let r;
+    try {
+      switch (cmd.azione) {
+        case "read_page": r = leggi(cmd); break;
+        case "find": r = trova(cmd); break;
+        case "get_page_text": r = testoPagina(); break;
+        case "left_click": case "double_click": case "triple_click": case "hover": r = clic(cmd); break;
+        case "type": r = scrivi(cmd); break;
+        case "key": r = tasto(cmd); break;
+        case "scroll": r = scorri(cmd); break;
+        case "scroll_to": r = vaiA(cmd); break;
+        case "form_input": r = compila(cmd); break;
+        case "stato": r = {testo: ""}; break;
+        default: r = {errore: `Azione ${cmd.azione} non prevista nella pagina.`};
+      }
+    } catch (e) {
+      r = {errore: "Errore nella pagina: " + taglia(e && e.message || e, 200)};
+    }
+    return {...stato(), ...r};
+  }
+  window.SkovoMani = {versione: 3, esegui, protetto, pericoloso, nome};
+})();

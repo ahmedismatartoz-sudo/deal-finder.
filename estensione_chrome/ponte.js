@@ -19,6 +19,10 @@
     if (e.source !== window || e.origin !== location.origin || !e.data || e.data.skovo !== DA_PAGINA) return;
     const m = e.data;
     if (m.tipo === "ciao") return pronta(m);
+    if (m.tipo === "browser_via" || m.tipo === "browser_stop") {     // 1.2.0: Studio -> Jarvis nel browser (compito nuovo / STOP)
+      const r = await chiedi({tipo: m.tipo});
+      return manda({tipo: "browser", richiesta: String(m.richiesta || ""), ok: !!(r && r.ok), errore: r && r.errore, preso: !!(r && r.preso)});
+    }
     if (m.tipo === "compila" || m.tipo === "togli") {
       const r = await chiedi(m.tipo === "compila" ? {tipo: "compila", portali: m.portali, scheda: m.scheda} : {tipo: "togli", annunci: m.annunci});
       manda({tipo: "esito", richiesta: String(m.richiesta || ""), ok: !!(r && r.ok), errore: r && r.errore, portali: r && r.portali});

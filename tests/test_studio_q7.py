@@ -130,6 +130,9 @@ PUBBLICHE = {
     "/api/studio/posta/gmail/ritorno": "ritorno da Google: vale lo state legato al cookie del browser",
     "/api/studio/portali/feed/{token}.{formato}": "feed privato dello stock: vale il token del link (senza targa né telaio)",
     "/api/studio/portali/coda": "coda dell'estensione Chrome: vale la chiave firmata dell'estensione (401 senza)",
+    "/api/studio/browser/attendi": "estensione Chrome (Jarvis nel browser): vale la chiave dell'estensione del salone",
+    "/api/studio/browser/passo": "estensione Chrome (Jarvis nel browser): vale la ricevuta firmata del compito",
+    "/api/studio/browser/stop": "estensione Chrome (STOP di Jarvis): chiave dell'estensione o ricevuta del compito",
 }
 # corpo grezzo (file), non JSON: si provano a parte con il database
 GREZZI = {"/api/studio/crm/fatture/xml", "/api/studio/video/carica"}

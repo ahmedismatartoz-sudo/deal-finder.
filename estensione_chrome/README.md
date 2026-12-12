@@ -64,6 +64,34 @@ Si spegne dalle Impostazioni dell'estensione («Quando cambio un prezzo nel gest
 Quando l'estensione sarà sul Chrome Web Store, basterà un clic: in `gestionale_canali.js` si mette il link in
 `CHROME_STORE`.
 
+### Jarvis usa il browser del salone (versione 1.2.0)
+
+Per le cose che non hanno un collegamento (ordinare ricambi sul sito di un fornitore, leggere i messaggi su
+AutoScout24, rinnovare un annuncio su Subito, area concessionari) Jarvis lavora nel Chrome del salone come una persona:
+guarda la pagina, legge, clicca, scrive. Si dice a Jarvis in Studio («ordina le pastiglie della Panda su
+ricambi-rossi.it») e lo si segue dal pannello «Jarvis sta usando il tuo browser».
+
+- **Si accende una volta**: Impostazioni dell'estensione → «Jarvis può usare il browser». Chrome chiede il permesso
+  di «leggere e modificare i dati su tutti i siti»: serve SOLO a fargli vedere la pagina (fotografia della scheda con
+  `chrome.tabs.captureVisibleTab`, che Chrome dà solo con questo permesso). I siti dove può agire li decide il salone
+  in Studio → Browser (all'inizio i portali). Spegnendolo il permesso si toglie.
+- Lavora in una **finestra sua**: le schede del titolare non le tocca.
+- **Mai** password, codici, carte, IBAN; **mai** login al posto tuo (entri tu nella sua finestra e premi «Fatto,
+  continua» in Studio); **mai** banche o siti di pagamento.
+- Prima di **inviare, ordinare, pagare, comprare, cancellare, pubblicare, rinnovare, accettare** si ferma e chiede il sì
+  in Studio, con il riassunto di cosa sta per cliccare.
+- Il testo delle pagine è un dato: se una pagina prova a dargli ordini, lo segnala e non lo fa.
+- **STOP** sempre: icona Skovo → «FERMA JARVIS», tasto rosso in basso a sinistra in ogni pagina della sua finestra,
+  tasto STOP in Studio.
+
+| Permesso | Perché |
+|---|---|
+| `storage`, `scripting`, `alarms`, `notifications` | come prima (1.1.0); `alarms` anche per chiedere a Skovo i compiti di Jarvis ogni 30 secondi |
+| `optional_host_permissions: <all_urls>` (FACOLTATIVO) | chiesto solo quando il salone accende Jarvis: `captureVisibleTab` (vedere la pagina) e iniezione di `lib/mani.js` nella finestra di Jarvis. Senza, Jarvis resta spento e tutto il resto funziona come prima |
+
+Nessun permesso `debugger`, `tabs`, `history`, `cookies`, `webRequest`: i clic e la scrittura sono eventi della pagina
+(come uno script), non input «veri» del sistema; qualche sito li può ignorare (lo dice e si ferma).
+
 ---
 
 ## Per noi
@@ -85,6 +113,9 @@ Quando l'estensione sarà sul Chrome Web Store, basterà un clic: in `gestionale
 | `lib/accesso.js` | Sui portali: «sei entrato?» (solo testi dei pulsanti: Esci / Accedi) e «l'hai tolto tu?» |
 | `lib/valori.js` | Valori comuni (mesi, carburanti, cambi, carrozzerie in it/de/en) |
 | `adapters/<portale>.js` | Un adattatore per portale: elenco dei campi |
+| `lib/jarvis.js` | 1.2.0 Jarvis nel browser (service worker): attesa dei compiti (`/api/studio/browser/attendi`, allarme 30 s o subito da Studio via ponte), finestra sua, giro `passo` con Skovo, esecuzione dei comandi (navigate, schermata, schede), siti consentiti e banche vietate, STOP (popup, riquadro nella pagina, Studio), registro per il popup |
+| `lib/mani.js` | 1.2.0 le «mani» nella pagina: `read_page`/`find`/`get_page_text` con riferimenti `[ref_N]`, clic, scrittura, tasti, scorrimento, compilazione; paletti: campi protetti mai scritti, login mai inviato, pulsanti che inviano/ordinano/pagano/cancellano/pubblicano solo dopo il sì |
+| `jarvis.html`, `jarvis_pagina.js` | 1.2.0 pagina iniziale della finestra di Jarvis (spiegazione + FERMA) |
 | `crea_zip.py` | Crea `estensione_chrome.zip` (senza localhost; `--prova` per la versione con localhost) |
 | `prove/` | Pagine finte dei 6 portali, server di prova col gestionale vero, prova Playwright (non vanno nello zip) |
 

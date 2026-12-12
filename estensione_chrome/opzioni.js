@@ -31,6 +31,25 @@
     await chrome.storage.local.set({prezzi_auto: pa.checked});
     document.getElementById("prezzi-ok").textContent = pa.checked ? "Acceso: i prezzi si aggiornano da soli" : "Spento: i prezzi li aggiorni tu (link nel gestionale)";
   });
+  /* 1.2.0: Jarvis nel browser, spento finché il salone non lo accende (il permesso <all_urls> si chiede qui, con il clic) */
+  const ja = document.getElementById("jarvis-acceso"), jok = document.getElementById("jarvis-ok");
+  let permesso = false;
+  try { permesso = await chrome.permissions.contains({origins: ["<all_urls>"]}); } catch (e) {}
+  ja.checked = (await chrome.storage.local.get("jarvis_acceso")).jarvis_acceso === true && permesso;
+  ja.addEventListener("change", async () => {
+    if (ja.checked) {
+      let ok = false;
+      try { ok = await chrome.permissions.request({origins: ["<all_urls>"]}); } catch (e) {}
+      ja.checked = ok;
+      await chrome.storage.local.set({jarvis_acceso: ok});
+      jok.textContent = ok ? "Acceso: Jarvis prende i compiti da Studio" : "Serve il permesso di Chrome per accenderlo";
+    } else {
+      await chrome.storage.local.set({jarvis_acceso: false});
+      try { await chrome.runtime.sendMessage({tipo: "jarvis_stop", da: "popup"}); } catch (e) {}
+      try { await chrome.permissions.remove({origins: ["<all_urls>"]}); } catch (e) {}
+      jok.textContent = "Spento";
+    }
+  });
   const lista = document.getElementById("imparati");
   const disegna = () => {
     const righe = Object.entries(imp).flatMap(([p, campi]) => Object.entries(campi).map(([k, sel]) => ({p, k, sel})));

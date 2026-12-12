@@ -23,7 +23,7 @@
 "use strict";
 
 var SKOVO = {
-  versione: "1.1.0",
+  versione: "1.2.0",
   // siti di Skovo (produzione). In prova anche http://localhost: vedi manifest.json.
   origini: ["https://scovo.onrender.com", "https://skovo.app", "https://www.skovo.app", "https://scovo.it", "https://www.scovo.it"],
   origini_prova: ["localhost", "127.0.0.1"],

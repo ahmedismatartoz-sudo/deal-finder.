@@ -4,6 +4,25 @@
 (async function () {
   const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
   const fa = t => { const m = Math.max(0, Math.round((Date.now() - t) / 60000)); return m < 1 ? "adesso" : m < 60 ? `${m} min fa` : m < 1440 ? `${Math.round(m / 60)} h fa` : `${Math.round(m / 1440)} g fa`; };
+  /* 1.2.0: Jarvis nel browser: cosa sta facendo, STOP grande, ultime azioni */
+  async function jarvis() {
+    const j = await chrome.storage.local.get(["jarvis_acceso", "jarvis_stato", "jarvis_registro"]);
+    let perm = false;
+    try { perm = await chrome.permissions.contains({origins: ["<all_urls>"]}); } catch (e) {}
+    const box = document.getElementById("jarvis");
+    const st = j.jarvis_stato, reg = (j.jarvis_registro || []).slice(0, 5);
+    const acceso = j.jarvis_acceso === true && perm;
+    box.classList.toggle("on", !!st);
+    box.innerHTML = (st ? `<div class="st"><span class="dot no"></span>Sta lavorando</div><p><b>${esc(st.obiettivo)}</b><small class="n">${esc(st.adesso || "")}</small></p>
+        <div class="links"><button class="btn stop" id="j-ferma" type="button">■ FERMA JARVIS</button></div>`
+      : `<div class="st"><span class="dot ${acceso ? "si" : ""}"></span>${acceso ? "Acceso: aspetta i compiti da Studio" : "Spento"}</div>
+         ${acceso ? "" : `<small class="n">Per accenderlo: Impostazioni → «Jarvis può usare il browser».</small>`}`) +
+      (reg.length ? `<ul class="j-reg">${reg.map(x => `<li><small>${fa(x.t)}</small>${esc(x.testo)}</li>`).join("")}</ul>` : "");
+    const f = document.getElementById("j-ferma");
+    if (f) f.addEventListener("click", async () => { f.textContent = "Fermo…"; try { await chrome.runtime.sendMessage({tipo: "jarvis_stop", da: "popup"}); } catch (e) {} jarvis(); });
+  }
+  jarvis();
+  setInterval(jarvis, 1500);
   const d = await chrome.storage.local.get(["collegamento", "storico", "accessi"]);
   const c = d.collegamento;
   const coll = c && Date.now() - c.quando < 30 * 86400e3;
