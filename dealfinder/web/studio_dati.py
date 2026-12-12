@@ -503,7 +503,10 @@ def apri_lavoro(conn, did: int, a: dict) -> dict:
     r = conn.execute(
         "INSERT INTO studio_lavori (dealer_id, numero, cliente_id, veicolo_id, gestionale_auto_id, descrizione, km_ingresso) "
         "VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING id, numero",
-        (did, n, c["id"] if c else None, v["id"] if v else None, int(auto_id) if auto_id else (v or {}).get("gestionale_auto_id"),
+        # auto del salone: per id, o per targa SENZA cliente (con un cliente è un lavoro suo, anche se l'auto era nostra:
+        # si incassa in officina e non pesa sul margine dell'auto)
+        (did, n, c["id"] if c else None, v["id"] if v else None,
+         int(auto_id) if auto_id else (None if c else (v or {}).get("gestionale_auto_id")),
          desc[:1000], num(a.get("km")) and int(num(a["km"])))).fetchone()
     conn.commit()
     log.info("STUDIO scheda aperta: commerciante %s, scheda %s", did, r["id"])
@@ -913,7 +916,91 @@ def fattura_xml(conn, did: int, lid: int) -> tuple[str, str] | None:
 
 
 # ------------------------------------------------------------------ stock del salone
+PREZZO_MIN, PREZZO_MAX = 300, 2_000_000            # prezzo di un'auto (vendita o listino): fuori di qui è un errore
+
+# Costo dei lavori di officina su un'auto del salone (preparazione): ricambi e "altro" (carrozziere, gommista...)
+# al costo, o al prezzo se il costo non c'è (mai un margine gonfiato); la manodopera interna no. Le schede annullate no.
+# Stessa formula per stock, vendita e conti (una sola fonte).
+_COSTO_LAVORI = ("(SELECT COALESCE(sum(r.quantita * COALESCE(r.costo_unit, r.prezzo_unit, 0)), 0) FROM studio_righe r "
+                 "JOIN studio_lavori l ON l.id=r.lavoro_id WHERE l.gestionale_auto_id=g.id AND l.dealer_id=g.dealer_id "
+                 "AND l.stato <> 'annullato' AND r.tipo IN ('ricambio', 'altro'))")
+
+
+def importo_auto(v) -> float | None:
+    """Prezzo di un'auto detto o scritto all'italiana: 13500, "13.500", "13 500 €", "13.500,00", "13,5 mila", "13k".
+    num() legge "13.500" come 13,5 (va bene per i ricambi, non per le auto)."""
+    if v is None or isinstance(v, bool):
+        return None
+    if isinstance(v, (int, float, Decimal)):
+        return float(v)
+    s = str(v).strip().lower().replace("€", "").replace("euro", "").strip()
+    molt = 1
+    m = re.fullmatch(r"(.+?)\s*(mila|k)", s)
+    if m:
+        s, molt = m.group(1).strip(), 1000
+    s = s.replace(" ", "").replace(" ", "").replace("'", "")
+    if re.fullmatch(r"-?\d{1,3}(\.\d{3})+(,\d{1,2})?", s):         # 13.500 / 1.234.567 / 13.500,00
+        s = s.replace(".", "").replace(",", ".")
+    elif re.fullmatch(r"-?\d{1,3}(,\d{3})+", s) and molt == 1:     # 13,500 (all'inglese)
+        s = s.replace(",", "")
+    else:
+        s = s.replace(",", ".")
+    try:
+        return float(s) * molt
+    except ValueError:
+        return None
+
+
+def prezzo_auto_valido(v, cosa: str = "prezzo") -> int:
+    p = importo_auto(v)
+    if p is None or p < PREZZO_MIN or p > PREZZO_MAX:
+        raise Errore(f"{cosa} non valido")
+    return int(round(p))
+
+
+def prezzo_giusto(m) -> int | None:
+    """Prezzo di mercato dal JSON salvato dal gestionale (gestionale_uscite.prezzo_giusto: chiave "mercato";
+    "giusto"/"prezzo_giusto" per i dati vecchi). None se non c'è o se il mercato non ha dato un prezzo."""
+    if isinstance(m, str):
+        try:
+            import json
+            m = json.loads(m)
+        except ValueError:
+            return None
+    if not isinstance(m, dict):
+        return None
+    for k in ("mercato", "giusto", "prezzo_giusto"):
+        v = num(m.get(k)) if not isinstance(m.get(k), (dict, list, bool)) else None
+        if v:
+            return int(v)
+    return None
+
+
+def _filtro_testo(t: str) -> tuple[str, list]:
+    """Ogni parola deve esserci (in qualunque ordine, come inizio di parola: "1" trova "Serie 1" ma non "2017") in marca,
+    modello, versione, anno o colore; o in targa (da 4 caratteri). La targa intera si confronta senza spazi né trattini
+    ("ab 123 cd" = "AB123CD")."""
+    sql, par = [], []
+    for w in re.findall(r"[^\W_]+", t.lower()):
+        pezzo = ("(g.marca || ' ' || g.modello || ' ' || coalesce(g.versione,'') || ' ' || coalesce(g.anno::text,'') "
+                 "|| ' ' || coalesce(g.colore,'')) ~* %s")
+        par.append("\\m" + w)
+        if len(w) >= 4:
+            pezzo = f"({pezzo} OR upper(coalesce(g.targa,'')) LIKE %s)"
+            par.append("%" + w.upper() + "%")
+        sql.append(pezzo)
+    if not sql:
+        return "FALSE", []
+    out = "(" + " AND ".join(sql) + ")"
+    tg = targa_pulita(t)
+    if tg and len(tg) >= 5:                                     # targa detta con spazi: "AB 123 CD"
+        out = f"({out} OR upper(coalesce(g.targa,''))=%s)"
+        par.append(tg)
+    return out, par
+
+
 def stock(conn, did: int, a: dict) -> dict:
+    from . import gestionale_uscite as U
     st = a.get("stato") or "in_vendita"
     filtro, par = "g.dealer_id=%s", [did]
     if st != "tutte":
@@ -921,83 +1008,129 @@ def stock(conn, did: int, a: dict) -> dict:
         par.append(st)
     t = str(a.get("testo") or "").strip().lower()
     if t:
-        filtro += " AND lower(g.marca || ' ' || g.modello || ' ' || coalesce(g.versione,'')) LIKE %s"
-        par.append("%" + t + "%")
-    giorni_min = int(a.get("ferme_da_giorni") or 0)
+        f, p = _filtro_testo(t)
+        filtro += " AND " + f
+        par += p
+    giorni_min = int(num(a.get("ferme_da_giorni")) or 0)
+    # giorni in stock come nel gestionale: per le vendute fino al giorno della vendita
     righe = conn.execute(
         "SELECT g.id, g.stato, g.marca, g.modello, g.versione, g.anno, g.km, g.carburante, g.prezzo, g.comprata_a, g.venduta_a, "
-        "g.in_stock_dal, g.venduta_il, g.mercato, (CURRENT_DATE - g.in_stock_dal) AS giorni, "
-        "(SELECT COALESCE(sum(r.quantita * COALESCE(r.costo_unit, 0)), 0) FROM studio_righe r JOIN studio_lavori l ON l.id=r.lavoro_id "
-        " WHERE l.gestionale_auto_id=g.id AND r.tipo='ricambio') AS costo_lavori "
+        "g.in_stock_dal, g.venduta_il, g.mercato, g.targa, "
+        "(CASE WHEN g.stato='venduta' THEN COALESCE(g.venduta_il::date, CURRENT_DATE) ELSE CURRENT_DATE END - g.in_stock_dal) AS giorni, "
+        f"{_COSTO_LAVORI} AS costo_lavori "
         f"FROM gestionale_auto g WHERE {filtro} ORDER BY g.in_stock_dal, g.id LIMIT 300", par).fetchall()
     out = []
     for r in righe:
         x = _riga(r)
-        m = x.pop("mercato") or {}
-        x["prezzo_giusto"] = m.get("giusto") or m.get("prezzo_giusto") if isinstance(m, dict) else None
-        if x["giorni"] < giorni_min:
+        x["prezzo_giusto"] = prezzo_giusto(x.pop("mercato"))
+        x["costo_lavori"] = euro(x.get("costo_lavori"))
+        if (x["giorni"] or 0) < giorni_min:
             continue
-        if x.get("comprata_a"):
-            x["margine_previsto"] = int((x.get("venduta_a") or x.get("prezzo") or 0) - x["comprata_a"] - (x.get("costo_lavori") or 0))
+        incasso = x.get("venduta_a") or x.get("prezzo")
+        x["margine_previsto"] = int(incasso - x["comprata_a"] - x["costo_lavori"]) if x.get("comprata_a") and incasso else None
         out.append(x)
     return {"auto": out, "totale": len(out),
             "valore_vendita": sum(int(x.get("prezzo") or 0) for x in out if x["stato"] == "in_vendita"),
-            "ferme_oltre_60": sum(1 for x in out if x["stato"] == "in_vendita" and x["giorni"] > 60)}
+            "ferme_oltre_60": sum(1 for x in out if x["stato"] == "in_vendita" and (x["giorni"] or 0) >= U.FERMA_GIORNI[1])}
 
 
 def _auto_salone(conn, did: int, a: dict) -> dict:
-    if a.get("id"):
-        r = conn.execute("SELECT * FROM gestionale_auto WHERE id=%s AND dealer_id=%s", (int(a["id"]), did)).fetchone()
+    """Auto dello stock per id (anche venduta) o per testo (marca, modello, anno, colore, targa; mai le vendute).
+    Più auto per lo stesso testo: errore con l'elenco, così il titolare sceglie."""
+    if a.get("id") not in (None, ""):
+        try:
+            aid = int(a["id"])
+        except (TypeError, ValueError):
+            raise Errore("auto non trovata nel tuo stock")
+        r = conn.execute("SELECT * FROM gestionale_auto WHERE id=%s AND dealer_id=%s", (aid, did)).fetchone()
     else:
         t = str(a.get("testo") or a.get("auto") or "").strip().lower()
-        r = conn.execute("SELECT * FROM gestionale_auto WHERE dealer_id=%s AND stato<>'venduta' "
-                         "AND lower(marca || ' ' || modello || ' ' || coalesce(versione,'') || ' ' || coalesce(targa,'')) LIKE %s "
-                         "ORDER BY id DESC LIMIT 2", (did, "%" + t + "%")).fetchall() if t else []
-        if len(r) > 1:
-            raise Errore("ci sono più auto con questo nome: dimmi quale (anno, colore o targa)")
-        r = r[0] if r else None
+        r = None
+        if t:
+            tg = targa_pulita(t)
+            esatta = conn.execute("SELECT * FROM gestionale_auto WHERE dealer_id=%s AND stato<>'venduta' AND upper(targa)=%s "
+                                  "ORDER BY id DESC LIMIT 1", (did, tg)).fetchone() if tg and len(tg) >= 5 else None
+            if esatta:
+                r = esatta
+            else:
+                f, p = _filtro_testo(t)
+                righe = conn.execute(f"SELECT * FROM gestionale_auto g WHERE g.dealer_id=%s AND g.stato<>'venduta' AND {f} "
+                                     "ORDER BY g.id DESC LIMIT 6", [did] + p).fetchall()
+                if len(righe) > 1:
+                    quali = "; ".join(" ".join(str(x) for x in (g["marca"], g["modello"], g.get("anno"), g.get("colore"),
+                                                                g.get("targa")) if x) for g in righe[:5])
+                    raise Errore(f"ci sono più auto con questo nome ({quali}): dimmi quale (anno, colore o targa)")
+                r = righe[0] if righe else None
     if not r:
         raise Errore("auto non trovata nel tuo stock")
     return dict(r)
 
 
-def cambia_prezzo(conn, did: int, a: dict) -> dict:
+def prepara_cambio_prezzo(conn, did: int, a: dict) -> tuple[dict, int]:
+    """Controlli di cambia_prezzo (anche prima della conferma, per il riassunto)."""
     g = _auto_salone(conn, did, a)
-    p = num(a.get("prezzo"))
-    if not p or p < 300 or p > 2_000_000:
-        raise Errore("prezzo non valido")
+    p = prezzo_auto_valido(a.get("prezzo"))
+    if g["stato"] == "venduta":
+        raise Errore(f"la {g['marca']} {g['modello']} è già venduta: il prezzo di vendita si corregge con vendi_auto")
+    return g, p
+
+
+def cambia_prezzo(conn, did: int, a: dict) -> dict:
+    g, p = prepara_cambio_prezzo(conn, did, a)
+    # come il gestionale: cambiando il prezzo il mercato salvato non vale più (si rifà al prossimo giro)
     conn.execute("UPDATE gestionale_auto SET prezzo=%s, mercato=NULL, mercato_at=NULL, aggiornato=now() WHERE id=%s AND dealer_id=%s",
-                 (int(p), g["id"], did))
+                 (p, g["id"], did))
     conn.commit()
-    return {"ok": True, "auto": f"{g['marca']} {g['modello']}", "prima": g["prezzo"], "adesso": int(p),
-            "nota": "i portali con l'estensione si aggiornano al prossimo giro; Subito e AutoScout24 vanno ripubblicati dal gestionale"}
+    out = {"ok": True, "auto": f"{g['marca']} {g['modello']}", "prima": g["prezzo"], "adesso": p,
+           "nota": "i portali con l'estensione si aggiornano al prossimo giro; Subito e AutoScout24 vanno ripubblicati dal gestionale"}
+    costo = costo_lavori(conn, did, g["id"])
+    if g.get("comprata_a") and p < g["comprata_a"] + costo:
+        out["attenzione"] = f"sotto quanto ti è costata ({int(g['comprata_a'] + costo):,} € con i lavori)".replace(",", ".")
+    return out
+
+
+def costo_lavori(conn, did: int, auto_id: int) -> float:
+    r = conn.execute(f"SELECT {_COSTO_LAVORI} AS c FROM gestionale_auto g WHERE g.id=%s AND g.dealer_id=%s",
+                     (auto_id, did)).fetchone()
+    return euro(r["c"]) if r else 0.0
+
+
+def prepara_vendita(conn, did: int, a: dict) -> tuple[dict, int | None]:
+    g = _auto_salone(conn, did, a)
+    p = a.get("prezzo_vendita")
+    return g, (prezzo_auto_valido(p, "prezzo di vendita") if p not in (None, "", 0) else None)
 
 
 def vendi_auto(conn, did: int, a: dict) -> dict:
-    """Auto venduta: esce da mini-sito e feed e parte il "togli ovunque" (estensione dei portali), con il prezzo vero."""
+    """Auto venduta: come "Venduta / Togli ovunque" del gestionale (gestionale_canali.togli_ovunque): esce da mini-sito
+    e feed, la proposta alla rete si ritira e parte la coda "togli ovunque" dell'estensione; in più il prezzo vero.
+    Già venduta: la data di vendita resta, il prezzo si corregge solo se detto."""
     from . import gestionale_canali as GC
-    g = _auto_salone(conn, did, a)
-    p = num(a.get("prezzo_vendita"))
+    g, p = prepara_vendita(conn, did, a)
+    gia = g["stato"] == "venduta"
     lista = GC._da_togliere(conn, did, g["id"])
-    conn.execute("UPDATE gestionale_auto SET stato='venduta', venduta_il=COALESCE(venduta_il, now()), venduta_a=COALESCE(%s, venduta_a), "
-                 "togli_ovunque_dal=" + ("now() - make_interval(mins => %s)" if lista else "NULL") +
+    # nuova vendita: il prezzo è quello detto (mai quello di una vendita vecchia annullata); già venduta: si corregge
+    prezzo_sql = "COALESCE(%s, venduta_a)" if gia else "%s"
+    conn.execute("UPDATE gestionale_auto SET stato='venduta', venduta_il=COALESCE(venduta_il, now()), venduta_a=" + prezzo_sql +
+                 ", togli_ovunque_dal=" + ("now() - make_interval(mins => %s)" if lista else "NULL") +
                  ", aggiornato=now() WHERE id=%s AND dealer_id=%s",
-                 ((int(p) if p else None, GC.ANNULLA_MIN + 1, g["id"], did) if lista else (int(p) if p else None, g["id"], did)))
-    conn.execute("UPDATE gestionale_proposte SET stato='ritirata' WHERE auto_id=%s AND stato='nuova'", (g["id"],))
+                 ((p, GC.ANNULLA_MIN + 1, g["id"], did) if lista else (p, g["id"], did)))
+    conn.execute("UPDATE gestionale_proposte SET stato='ritirata' WHERE auto_id=%s AND dealer_id=%s AND stato='nuova'",
+                 (g["id"], did))
     conn.commit()
-    out = {"ok": True, "auto": f"{g['marca']} {g['modello']}", "venduta_a": int(p) if p else None, "annunci_da_togliere": len(lista)}
-    if p and g.get("comprata_a"):
-        lav = conn.execute("SELECT COALESCE(sum(r.quantita * COALESCE(r.costo_unit, 0)), 0) AS c FROM studio_righe r "
-                           "JOIN studio_lavori l ON l.id=r.lavoro_id WHERE l.gestionale_auto_id=%s AND r.tipo='ricambio'",
-                           (g["id"],)).fetchone()["c"]
-        out["margine"] = int(p - g["comprata_a"] - float(lav or 0))
+    venduta_a = p if p else (g.get("venduta_a") if gia else None)
+    out = {"ok": True, "auto": f"{g['marca']} {g['modello']}", "venduta_a": venduta_a, "annunci_da_togliere": len(lista)}
+    if gia:
+        out["gia_venduta"] = True
+    if venduta_a and g.get("comprata_a"):
+        out["margine"] = int(venduta_a - g["comprata_a"] - costo_lavori(conn, did, g["id"]))
     return out
 
 
 # ------------------------------------------------------------------ conti
 def _periodo(a: dict) -> tuple[date, date, str]:
     oggi = ora().date()
-    p = (a.get("periodo") or "mese").lower()
+    p = re.sub(r"[\s-]+", "_", str(a.get("periodo") or "mese").strip().lower())      # "mese scorso" a voce = mese_scorso
     if p == "oggi":
         return oggi, oggi, "oggi"
     if p == "settimana":
@@ -1016,8 +1149,7 @@ def conti(conn, did: int, a: dict) -> dict:
     fin = datetime.combine(a_ + timedelta(days=1), datetime.min.time(), ROMA)
     vend = conn.execute(
         "SELECT g.id, g.marca, g.modello, COALESCE(g.venduta_a, g.prezzo) AS incasso, g.comprata_a, "
-        "(SELECT COALESCE(sum(r.quantita * COALESCE(r.costo_unit, 0)), 0) FROM studio_righe r JOIN studio_lavori l ON l.id=r.lavoro_id "
-        " WHERE l.gestionale_auto_id=g.id AND r.tipo='ricambio') AS lavori "
+        f"{_COSTO_LAVORI} AS lavori "
         "FROM gestionale_auto g WHERE g.dealer_id=%s AND g.stato='venduta' AND g.venduta_il >= %s AND g.venduta_il < %s",
         (did, ini, fin)).fetchall()
     incasso_auto = sum(int(v["incasso"] or 0) for v in vend)
@@ -1037,7 +1169,9 @@ def conti(conn, did: int, a: dict) -> dict:
             "officina_lavori_chiusi": len(off), "officina_imponibile": round(sum(t["imponibile"] for t in off), 2),
             "officina_margine": round(sum(t["margine_officina"] for t in off), 2),
             "ore_lavorate": round(float(ore or 0), 1),
-            "lavori_aperti": len(aperti), "valore_lavori_aperti": round(sum(x["totale"] for x in aperti), 2),
+            # le schede sulle auto del salone non sono incassi dei clienti (il loro costo è già nel margine delle auto)
+            "lavori_aperti": len(aperti),
+            "valore_lavori_aperti": round(sum(x["totale"] for x in aperti if not x.get("gestionale_auto_id")), 2),
             "stock_in_vendita": st["totale"], "valore_stock": st["valore_vendita"], "ferme_oltre_60": st["ferme_oltre_60"]}
 
 

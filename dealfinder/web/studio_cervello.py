@@ -178,13 +178,13 @@ def esegui(conn, user: dict, nome: str, a: dict, gate=None, log_use=None) -> dic
 # ------------------------------------------------------------------ azioni con conferma
 def riassunto_azione(conn, did: int, nome: str, a: dict) -> str:
     try:
-        if nome == "vendi_auto":
-            g = D._auto_salone(conn, did, a)
-            return f"segno venduta la {g['marca']} {g['modello']}" + (f" a {int(a['prezzo_vendita']):,} €".replace(",", ".")
-                                                                       if a.get("prezzo_vendita") else "") + " e la tolgo da tutti i portali"
+        if nome == "vendi_auto":                       # stessi controlli dell'esecuzione: l'errore si dice subito
+            g, p = D.prepara_vendita(conn, did, a)
+            return f"segno venduta la {g['marca']} {g['modello']}" + (f" a {p:,} €".replace(",", ".")
+                                                                       if p else "") + " e la tolgo da tutti i portali"
         if nome == "cambia_prezzo":
-            g = D._auto_salone(conn, did, a)
-            return f"cambio il prezzo della {g['marca']} {g['modello']} da {g['prezzo'] or 0:,} a {int(a['prezzo']):,} €".replace(",", ".")
+            g, p = D.prepara_cambio_prezzo(conn, did, a)
+            return f"cambio il prezzo della {g['marca']} {g['modello']} da {g['prezzo'] or 0:,} a {p:,} €".replace(",", ".")
         if nome == "fattura_lavoro":
             l = D.trova_lavoro(conn, did, a)
             t = D.totali(conn, did, l["id"])

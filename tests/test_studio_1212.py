@@ -275,7 +275,7 @@ def test_assistente_usa_gli_strumenti_e_chiede_conferma():
     # memoria: la conversazione continua
     assert len(C.memoria(db, 1)) >= 4
     # un'azione di un salone non si conferma dall'altro
-    a = C.prepara_azione(db, 1, "cambia_prezzo", {"id": g, "prezzo": 100000})
+    a = C.prepara_azione(db, 1, "vendi_auto", {"id": g, "prezzo_vendita": 12600})   # (il prezzo di una venduta non si cambia)
     assert C.decidi(db, {"id": 2}, a["azione_id"], True)["ok"] is False
 
 
