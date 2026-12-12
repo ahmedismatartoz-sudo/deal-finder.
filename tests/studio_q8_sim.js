@@ -159,6 +159,8 @@ const TIPI = {".js": "application/javascript", ".css": "text/css", ".svg": "imag
 function initVoce(cfg) {
   window.__q8 = {detto: [], riconosci: cfg.riconosci || "Lavori aperti", rec: 0, cfg};
   try { localStorage.setItem("scovo.token", JSON.stringify("tok-prova")); } catch (e) {}
+  /* comodo-jarvis-presente: di base ascolta sempre; questi scenari provano il tocca/tieni premuto (la riserva) */
+  if (!("studio.ascolto" in (cfg.mem || {}))) try { localStorage.setItem("scovo.studio.ascolto", JSON.stringify("tocco")); } catch (e) {}
   for (const [k, v] of Object.entries(cfg.mem || {})) try { localStorage.setItem("scovo." + k, JSON.stringify(v)); } catch (e) {}
   const play = HTMLMediaElement.prototype.play;
   HTMLMediaElement.prototype.play = function () {
