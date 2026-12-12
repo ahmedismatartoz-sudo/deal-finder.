@@ -179,3 +179,22 @@ def migra(conn: Conn, *nomi: str) -> None:
     base = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "db", "migrations")
     for n in nomi:
         psql(conn.d, conn.db, open(os.path.join(base, n)).read())
+
+
+# 12/12: i moduli di Studio si richiamano tra loro (nuovo_contatto apre una trattativa del crm, cambia_prezzo guarda i
+# portali dell'estensione, i promemoria passano dalle notifiche...): i test di Studio applicano tutte le migrazioni del
+# gestionale e di Studio, non solo quelle del proprio modulo.
+MIGRAZIONI_GESTIONALE = ("066_gestionale.sql", "067_gestionale_canali.sql", "068_gestionale_inserimento.sql",
+                         "070_gestionale_comprata.sql", "071_gestionale_annunci_rata.sql", "072_gestionale_pratica.sql",
+                         "073_foto_risparmio.sql")
+
+
+def migrazioni_studio() -> list[str]:
+    """Le migrazioni di Studio (074-084 e quelle che verranno), in ordine."""
+    base = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "db", "migrations")
+    return sorted(n for n in os.listdir(base) if re.fullmatch(r"(07[4-9]|08\d)_\w+\.sql", n))
+
+
+def migra_studio(conn: Conn, gestionale: bool = True) -> None:
+    """Tutte le migrazioni che servono a Studio e ai suoi moduli (gestionale 066-073 + Studio 074-084), idempotenti."""
+    migra(conn, *((MIGRAZIONI_GESTIONALE if gestionale else ()) + tuple(migrazioni_studio())))

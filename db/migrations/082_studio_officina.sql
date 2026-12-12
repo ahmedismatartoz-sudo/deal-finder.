@@ -95,7 +95,8 @@ BEGIN
         RETURN NEW;
     END IF;
     IF OLD.tipo = 'ricambio' AND OLD.stato IN ('ok', 'arrivato') THEN
-        UPDATE studio_movimenti SET tipo = 'rientro', lavoro_id = OLD.lavoro_id
+        -- lavoro_id solo se la scheda c'è ancora: cancellando la scheda (ON DELETE CASCADE delle righe) non esiste più
+        UPDATE studio_movimenti SET tipo = 'rientro', lavoro_id = (SELECT l.id FROM studio_lavori l WHERE l.id = OLD.lavoro_id)
          WHERE id = (SELECT max(id) FROM studio_movimenti WHERE dealer_id = OLD.dealer_id AND tipo = 'carico'
                      AND lavoro_id IS NULL AND quantita = OLD.quantita AND quando > now() - interval '2 minutes'
                      AND ((OLD.ricambio_id IS NOT NULL AND ricambio_id = OLD.ricambio_id)

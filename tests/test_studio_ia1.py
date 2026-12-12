@@ -33,7 +33,7 @@ U2 = {"id": 2, "role": "commerciante"}
 # ================================================================== senza database
 NOMI = [t["name"] for t in C.tools()]
 NUOVI = ["togli_riga", "correggi_riga", "dettaglio_germania", "nuovo_contatto", "ricambi_in_arrivo", "ricambi_arrivati",
-         "prossime_consegne", "fatture", "cosa_mi_sono_perso", "ricorda_fatto", "dimentica_fatto", "fatti"]
+         "consegne", "fatture", "cosa_mi_sono_perso", "ricorda_fatto", "dimentica_fatto", "fatti"]
 
 
 @pytest.mark.parametrize("nome", NUOVI)
@@ -198,10 +198,7 @@ def _db():
             db.execute("INSERT INTO dealers (name, email) VALUES ('WRC Auto', 'wrc@example.it'), ('Altro', 'a@example.it')")
             db.execute("CREATE TABLE service_usage (dealer_id BIGINT, service TEXT, ok BOOLEAN, at TIMESTAMPTZ DEFAULT now())")
             db.execute("CREATE TABLE ai_usage (task TEXT, model TEXT, input_tokens INT, output_tokens INT, web_searches INT, listing_id BIGINT)")
-            pg_vero.migra(db, "066_gestionale.sql", "067_gestionale_canali.sql", "068_gestionale_inserimento.sql",
-                          "070_gestionale_comprata.sql", "071_gestionale_annunci_rata.sql", "072_gestionale_pratica.sql",
-                          "073_foto_risparmio.sql", "074_studio.sql", "075_studio_venduta_a.sql", "076_studio_indici.sql",
-                          "077_studio_memoria.sql")
+            pg_vero.migra_studio(db)                 # 12/12: tutte le migrazioni di gestionale e Studio (074-084)
             pg_vero.migra(db, "077_studio_memoria.sql")              # idempotente
         _PG["db"] = db
     return _PG["db"]
@@ -863,8 +860,8 @@ def test_conv_che_ricambi_devono_arrivare_e_poi_arriva(g, db):
     r = g.r()
     assert [(x["descrizione"], x["scheda"], x["fornitore"], x["ordine_id"]) for x in r["in_arrivo"]] == [("Pastiglie", 1, "Ricambi Nord", oid)]
     assert r["in_arrivo"][0]["giorni"] == 0 and r["in_arrivo"][0]["cliente"] == "Mario Rossi"
-    assert [(x["descrizione"], x["scheda"]) for x in r["da_ordinare"]] == [("Kit frizione", 2)]
-    assert out["aggiorna"] == ["magazzino"]
+    assert [(x["descrizione"], x["scheda"]) for x in r["da_ordinare_elenco"]] == [("Kit frizione", 2)]
+    assert r["da_ordinare"] == 1 and out["aggiorna"] == ["consegne"]          # 12/12: lo strumento è del modulo officina
     g.di("ordine 1, quello di Ricambi Nord: è arrivato", [("ordine_arrivato", dict(ordine_id=oid))], "Caricato, la Panda riparte.")
     assert g.r()["schede_sbloccate"] == [1] and g.ctx["ordine"]["stato"] == "arrivato"
     g.di("cosa è arrivato oggi?", [("ricambi_arrivati", {"periodo": "oggi"})], "Le pastiglie della Panda.")
@@ -901,7 +898,7 @@ def test_conv_prossime_consegne(g, db):
     D.crea_appuntamento(db, 1, {"quando": domani("17:00"), "titolo": "Consegna Golf", "cliente": "Luca Bianchi"})
     D.crea_appuntamento(db, 1, {"quando": domani("09:00"), "titolo": "Freni Panda", "lavoro_id": l1["numero"]})
     D.crea_appuntamento(db, 1, {"quando": domani("11:00"), "titolo": "Caffè col commercialista", "tipo": "altro"})
-    g.di("che consegne ho?", [("prossime_consegne", {})], "La Yaris di Verdi è pronta; domani la Panda e la Golf.")
+    g.di("che consegne ho?", [("consegne", {})], "La Yaris di Verdi è pronta; domani la Panda e la Golf.")
     r = g.r()
     assert [(x["scheda"], x["cliente"], x["totale"]) for x in r["pronte"]] == [(3, "Anna Verdi", 61.0)] and r["pronte"][0]["ha_telefono"]
     assert [x["titolo"] for x in r["in_agenda"]] == ["Freni Panda", "Consegna Golf"] and r["in_agenda"][0]["scheda"] == 1

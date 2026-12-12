@@ -47,9 +47,7 @@ def _db():
                        "('Senza Studio', 's@example.it', '{auto,appuntamenti}')")
             db.execute("CREATE TABLE service_usage (dealer_id BIGINT, service TEXT, ok BOOLEAN, at TIMESTAMPTZ DEFAULT now())")
             db.execute("CREATE TABLE ai_usage (task TEXT, model TEXT, input_tokens INT, output_tokens INT, web_searches INT, listing_id BIGINT)")
-            pg_vero.migra(db, "066_gestionale.sql", "067_gestionale_canali.sql", "068_gestionale_inserimento.sql",
-                          "070_gestionale_comprata.sql", "071_gestionale_annunci_rata.sql", "072_gestionale_pratica.sql",
-                          "073_foto_risparmio.sql", "074_studio.sql")
+            pg_vero.migra_studio(db)                 # 12/12: tutte le migrazioni di gestionale e Studio (074-084)
         _PG["db"] = db
     return _PG["db"]
 
@@ -121,17 +119,38 @@ def _concreto(path: str) -> str:
     return re.sub(r"\{\w+:int\}", "1", path)
 
 
+# 12/12 (secondo gruppo di moduli): rotte pubbliche per scelta, ognuna con la sua protezione (non l'accesso di Studio)
+PUBBLICHE = {
+    "/studio-sw.js": "service worker delle notifiche (file statico)",
+    "/studio.webmanifest": "manifest per installare Studio sul telefono (file statico)",
+    "/studio/preventivo/{token}": "il cliente approva il preventivo: vale il link firmato",
+    "/api/studio/notifiche/rinnova": "il service worker rinnova l'iscrizione: vale quella vecchia",
+    "/api/studio/posta/bird": "webhook di Bird firmato con BIRD_WEBHOOK_SECRET",
+    "/api/studio/posta/in/{chiave}": "inoltro della posta: vale la chiave segreta del salone",
+    "/api/studio/posta/gmail/ritorno": "ritorno da Google: vale lo state legato al cookie del browser",
+}
+# corpo grezzo (file), non JSON: si provano a parte con il database
+GREZZI = {"/api/studio/crm/fatture/xml", "/api/studio/video/carica"}
 ENDPOINT = sorted({(r.path, m) for r in SA.ROTTE for m in (r.methods or {"GET"}) if m != "HEAD"})
 PERCORSI = sorted({p for p, _m in ENDPOINT})
 CONSENTITI = {p: {m for q, m in ENDPOINT if q == p} for p in PERCORSI}
-API = [(p, m) for p, m in ENDPOINT if p.startswith("/api/")]
-POST_JSON = [(p, m) for p, m in API if m == "POST" and "/azioni/" not in p and not p.endswith("/trascrivi")]
+API = [(p, m) for p, m in ENDPOINT if p.startswith("/api/") and p not in PUBBLICHE]
+POST_JSON = [(p, m) for p, m in API if m == "POST" and "/azioni/" not in p and not p.endswith("/trascrivi") and p not in GREZZI]
 SBAGLIATI = [(p, m) for p in PERCORSI for m in ("GET", "POST", "PUT", "PATCH", "DELETE") if m not in CONSENTITI[p]]
 
 
 def test_rotte_tutte_note():
     assert len(ENDPOINT) >= 40 and ("/studio", "GET") in ENDPOINT
-    assert all(p == "/studio" or p.startswith("/api/studio/") for p in PERCORSI)
+    assert all(p == "/studio" or p.startswith("/api/studio/") or p in PUBBLICHE for p in PERCORSI)
+    assert set(PUBBLICHE) <= set(PERCORSI)                          # l'elenco delle pubbliche non resta vecchio
+
+
+@pytest.mark.parametrize("path", sorted(GREZZI))
+def test_file_grezzo_rovinato_400(cdb, path):
+    """Le rotte che ricevono un file (fattura XML, clip video) con dentro spazzatura: 400 chiaro, mai 500."""
+    r = cdb.post(path, headers={**H(1), "content-type": "application/octet-stream"}, content=b"{rotto\xff\xfe\x00")
+    assert r.status_code == 400, (path, r.status_code, r.text)
+    assert cdb.post(path, content=b"x").status_code == 401 and cdb.post(path, headers=H("nega"), content=b"x").status_code == 403
 
 
 # ------------------------------------------------------------------ 1. metodi sbagliati -> 405 (senza database)
@@ -226,7 +245,8 @@ def test_pagina_versione_e_cache(c, monkeypatch, tmp_path):
     assert r.headers["cache-control"] == "no-cache" and "noindex" in r.headers["x-robots-tag"]
     v1 = re.search(r"studio\.js\?v=(\w+)", r.text).group(1)
     assert c.get("/studio").text == r.text                         # dalla memoria
-    for f in ("studio.html", "studio.js", "studio.css", "app.css"):
+    from dealfinder.web import studio_moduli as M
+    for f in ("studio.html", "studio.js", "studio.css", "app.css", *M.script()):     # anche gli script dei moduli
         (tmp_path / f).write_bytes((A.SITE / f).read_bytes())
     monkeypatch.setattr(A, "SITE", tmp_path)
     assert re.search(r"studio\.js\?v=(\w+)", c.get("/studio").text).group(1) == v1
@@ -256,7 +276,10 @@ def test_sottofondo_una_volta_fuori_dai_test(monkeypatch):
     monkeypatch.setattr(SA, "_avviato", {})
     monkeypatch.setenv("DATABASE_URL", "postgres://finto")
     monkeypatch.delenv("PYTEST_CURRENT_TEST")
-    assert SA.avvia_sottofondo() is True and SA.avvia_sottofondo() is False and len(partiti) == 1
+    from dealfinder.web import studio_moduli as M
+    # un giro delle automazioni + uno per ogni modulo con AVVIO (12/12: notifiche), una volta sola
+    assert SA.avvia_sottofondo() is True and SA.avvia_sottofondo() is False and len(partiti) == 1 + len(M.avvii())
+    assert partiti[0]["name"] == "studio-automazioni"
 
 
 # ------------------------------------------------------------------ 8. permesso "studio": app, pannello, richiede vero
@@ -952,3 +975,12 @@ def test_simulazione_due_saloni_insieme(db, monkeypatch, n):
         conti = c.get("/api/studio/conti?periodo=mese", headers=H(did)).json()
         assert conti["officina_lavori_chiusi"] == 1 and conti["lavori_aperti"] == 0
         assert db.execute("SELECT count(*) AS n FROM studio_veicoli WHERE dealer_id=%s", (did,)).fetchone()["n"] == 1
+
+
+@pytest.mark.parametrize("path,metodo", [(p, m) for p, m in ENDPOINT if p in PUBBLICHE and p.startswith("/api/")])
+def test_pubbliche_senza_credenziali_niente(cdb, path, metodo):
+    """Le rotte pubbliche (webhook, ritorno da Google, rinnovo del service worker) senza firma, chiave o state: mai 500
+    e mai un "fatto"."""
+    r = cdb.request(metodo, _concreto(path).replace("{chiave}", "chiave-finta"), content=b"{rotto", follow_redirects=False)
+    assert r.status_code != 500 and not (metodo == "POST" and r.status_code == 200 and '"ok":true' in r.text.replace(" ", "")), \
+        (path, r.status_code, r.text[:200])

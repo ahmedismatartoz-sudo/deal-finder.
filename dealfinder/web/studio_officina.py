@@ -768,8 +768,17 @@ def consegne(conn, did: int, a: dict) -> dict:
         else:
             per_giorno.setdefault(g, []).append(x)
     cal = [{"giorno": g.isoformat(), "nome": _giorno_txt(g), "consegne": per_giorno[g]} for g in sorted(per_giorno)]
-    return {"da": da.isoformat(), "giorni": giorni, "calendario": cal, "in_ritardo": ritardo,
-            "a_rischio": sum(1 for x in lista if x["rischio"] == "alto"), "totale": len(lista)}
+    out = {"da": da.isoformat(), "giorni": giorni, "calendario": cal, "in_ritardo": ritardo,
+           "a_rischio": sum(1 for x in lista if x["rischio"] == "alto"), "totale": len(lista)}
+    # 12/12 (un solo strumento per le consegne, era anche "prossime_consegne" dell'assistente): le schede pronte da
+    # ritirare e le consegne o i lavori fissati in agenda nei prossimi giorni (studio_dati.prossime_consegne)
+    try:
+        p = D.prossime_consegne(conn, did, {"giorni": min(giorni, 31)})
+        out.update({"pronte": p["pronte"], "in_agenda": p["in_agenda"]})
+    except Exception as e:
+        conn.rollback()
+        log.info("STUDIO officina consegne, pronte e agenda: %s %s", type(e).__name__, str(e)[:160])
+    return out
 
 
 def _valuta(conn, did: int, schede: list[dict], adesso: datetime, O: dict, elenco: list[str]) -> list[dict]:
@@ -946,6 +955,17 @@ def ricambi_in_arrivo(conn, did: int, a: dict) -> dict:
         k = "in_ritardo" if quale == "ritardo" else quale
         out = {k: gruppi[k], "arrivati_oggi": out["arrivati_oggi"]}
     out["da_arrivare"] = sum(len(v) for v in gruppi.values())
+    # 12/12 (un solo strumento ricambi_in_arrivo): anche la vista dell'assistente, riga per riga con il cliente e da
+    # quanti giorni è stato ordinato, e i ricambi che le schede aspettano ma nessuno ha ordinato (studio_dati)
+    if quale in gruppi or quale == "ritardo":
+        return out                                  # solo il gruppo chiesto
+    try:
+        ia = D.ricambi_in_arrivo(conn, did, a)
+        out.update({"in_arrivo": ia["in_arrivo"], "ordini_in_giro": ia["ordini_in_giro"],
+                    "piu_vecchio_giorni": ia["piu_vecchio_giorni"], "da_ordinare_elenco": ia["da_ordinare"]})
+    except Exception as e:
+        conn.rollback()
+        log.info("STUDIO officina ricambi_in_arrivo, vista dell'assistente: %s %s", type(e).__name__, str(e)[:160])
     return out
 
 
@@ -1999,15 +2019,17 @@ _S, _I, _N, _B = "string", "integer", "number", "boolean"
 _SCHEDA = {"type": _I, "description": "numero della scheda"}
 
 STRUMENTI = [
-    ("consegne", "Calendario delle consegne promesse ai clienti (da oggi per N giorni) e quelle a rischio, con i motivi "
-                 "(ricambi che non arrivano in tempo, ore che non bastano, preventivo senza risposta).",
+    ("consegne", "Auto da riconsegnare: calendario delle consegne promesse ai clienti (da oggi per N giorni) e quelle a "
+                 "rischio, con i motivi (ricambi che non arrivano in tempo, ore che non bastano, preventivo senza risposta); "
+                 "le schede pronte da ritirare e le consegne o i lavori fissati in agenda.",
      {"giorni": {"type": _I}, "da": {"type": _S, "description": "AAAA-MM-GG"}}, [], False),
     ("imposta_consegna", "Data e ora di consegna promessa per una scheda (e/o ore stimate e meccanico). Se la data cambia "
                          "il messaggio al cliente è pronto sullo schermo.",
      {"lavoro_id": _SCHEDA, "quando": {"type": _S, "description": "AAAA-MM-GG HH:MM"}, "ore_stimate": {"type": _N},
       "meccanico": {"type": _S}}, ["lavoro_id"], False),
-    ("ricambi_in_arrivo", "Ricambi che devono arrivare (in ritardo, oggi, domani, più avanti, senza data) e quelli arrivati "
-                          "oggi con le schede che si sbloccano.",
+    ("ricambi_in_arrivo", "Ricambi ordinati che devono arrivare (in ritardo, oggi, domani, più avanti, senza data; fornitore, "
+                          "da quanti giorni, per quale scheda e cliente), quelli arrivati oggi con le schede che si sbloccano "
+                          "e quelli che le schede aspettano ma nessuno ha ancora ordinato.",
      {"quando": {"type": _S, "enum": ["tutti", "oggi", "domani", "ritardo", "prossimi", "senza_data"]}}, [], False),
     ("data_arrivo_ricambi", "Quando arrivano i ricambi: data prevista di un ordine, di una riga o di tutti i ricambi di una scheda.",
      {"ordine_id": {"type": _I}, "lavoro_id": _SCHEDA, "riga_id": {"type": _I}, "data": {"type": _S, "description": "AAAA-MM-GG"}},

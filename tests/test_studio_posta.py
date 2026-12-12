@@ -76,9 +76,7 @@ def _db():
             db.execute("INSERT INTO dealers (name, email) VALUES ('WRC Auto', 'wrc@example.it'), ('Altro Salone', 'a@example.it')")
             db.execute("CREATE TABLE service_usage (dealer_id BIGINT, service TEXT, ok BOOLEAN, at TIMESTAMPTZ DEFAULT now())")
             db.execute("CREATE TABLE ai_usage (task TEXT, model TEXT, input_tokens INT, output_tokens INT, web_searches INT, listing_id BIGINT)")
-            pg_vero.migra(db, "066_gestionale.sql", "067_gestionale_canali.sql", "068_gestionale_inserimento.sql",
-                          "070_gestionale_comprata.sql", "071_gestionale_annunci_rata.sql", "072_gestionale_pratica.sql",
-                          "073_foto_risparmio.sql", "074_studio.sql", "076_studio_indici.sql", "080_studio_posta.sql")
+            pg_vero.migra_studio(db)                 # 12/12: tutte le migrazioni di gestionale e Studio (074-084)
             pg_vero.migra(db, "080_studio_posta.sql")                  # idempotente
         _PG["db"] = db
     return _PG["db"]
@@ -890,8 +888,14 @@ def test_fattura_xml_al_crm_se_c_e(monkeypatch):
 
 
 def test_fattura_xml_senza_crm_non_rompe(monkeypatch):
+    """Il modulo crm adesso c'è (ed è già importato dal registro dei moduli): se ne simula l'assenza togliendolo sia da
+    sys.modules sia dal pacchetto, così "from . import studio_crm" fallisce davvero."""
+    import dealfinder.web as pacchetto
     db = _con_db()
     monkeypatch.setitem(sys.modules, "dealfinder.web.studio_crm", None)          # import fallisce
+    monkeypatch.delattr(pacchetto, "studio_crm", raising=False)
+    with pytest.raises(ImportError):
+        from dealfinder.web import studio_crm  # noqa: F401
     out = P.ricevi(db, 1, _msg("Fattura", mittente="f@ricambirossi.it",
                                allegati=[{"nome": "f.xml", "tipo": "application/xml", "dati": FATTURA_XML}]), adesso=_giorno(10))
     assert out["ok"] and not any(a["tipo"] == "fattura_crm" for a in out["azioni"])

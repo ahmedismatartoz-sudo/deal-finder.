@@ -301,9 +301,7 @@ def _base():
                        "('Terzo', 't@example.it')")
             db.execute("CREATE TABLE service_usage (dealer_id BIGINT, service TEXT, ok BOOLEAN, at TIMESTAMPTZ DEFAULT now())")
             db.execute("CREATE TABLE ai_usage (task TEXT, model TEXT, input_tokens INT, output_tokens INT, web_searches INT, listing_id BIGINT)")
-            pg_vero.migra(db, "066_gestionale.sql", "067_gestionale_canali.sql", "068_gestionale_inserimento.sql",
-                          "070_gestionale_comprata.sql", "071_gestionale_annunci_rata.sql", "072_gestionale_pratica.sql",
-                          "073_foto_risparmio.sql", "074_studio.sql")
+            pg_vero.migra_studio(db)                 # 12/12: tutte le migrazioni di gestionale e Studio (074-084)
             # il minimo delle tabelle del sito per le visite ai privati (appuntamenti + listings)
             db.execute("CREATE TABLE listings (id BIGSERIAL PRIMARY KEY, title TEXT, price_eur INTEGER, city TEXT)")
             db.execute("CREATE TABLE appuntamenti (id BIGSERIAL PRIMARY KEY, dealer_id BIGINT NOT NULL, listing_id BIGINT NOT NULL, "
@@ -317,7 +315,7 @@ def _pulisci(db):
     # una sola istruzione (ogni execute di pg_vero è un psql a sé: 15 DELETE costavano secondi a ogni test)
     db.execute("TRUNCATE studio_ore, studio_righe, studio_ordini, studio_agenda, studio_lavori, studio_veicoli, "
                "studio_clienti, studio_ricambi, studio_avvisi, studio_azioni, studio_conversazioni, studio_cacce, "
-               "studio_impostazioni, appuntamenti, listings")
+               "studio_impostazioni, appuntamenti, listings CASCADE")        # 12/12: anche le tabelle dei moduli che le citano
     _PG.pop("rubrica", None)
 
 

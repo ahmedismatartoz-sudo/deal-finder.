@@ -30,7 +30,6 @@ from starlette.requests import Request
 from starlette.routing import Route
 
 from . import gestionale as G
-from . import gestionale_canali as GC
 from .auth import _secret
 
 log = logging.getLogger("gestionale")
@@ -445,3 +444,7 @@ ROTTE = [
     Route("/api/gestionale/estensione/prezzo", esito_prezzo, methods=["POST"]),
     Route("/api/gestionale/auto/{id:int}/prezzo_riprova", riprova_prezzo, methods=["POST"]),
 ]
+
+# in fondo (12/12): gestionale_canali aggiunge le ROTTE di qui alle sue mentre si carica; con l'import in cima, chi
+# importava prima questo modulo (Studio: stock, cambia_prezzo) trovava ROTTE non ancora definite (import circolare)
+from . import gestionale_canali as GC  # noqa: E402

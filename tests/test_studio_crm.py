@@ -698,9 +698,6 @@ def test_ricevute_finto(monkeypatch):
 
 # ================================================================== parte 2: Postgres vero
 _PG: dict = {}
-MIGRAZIONI = ("066_gestionale.sql", "067_gestionale_canali.sql", "068_gestionale_inserimento.sql", "070_gestionale_comprata.sql",
-              "071_gestionale_annunci_rata.sql", "072_gestionale_pratica.sql", "073_foto_risparmio.sql", "074_studio.sql",
-              "076_studio_indici.sql", "079_studio_crm.sql")
 
 
 def _db():
@@ -713,7 +710,7 @@ def _db():
             db.execute("INSERT INTO dealers (name, email) VALUES ('WRC Auto', 'wrc@example.it'), ('Altro Salone', 'a@example.it')")
             db.execute("CREATE TABLE service_usage (dealer_id BIGINT, service TEXT, ok BOOLEAN, at TIMESTAMPTZ DEFAULT now())")
             db.execute("CREATE TABLE ai_usage (task TEXT, model TEXT, input_tokens INT, output_tokens INT, web_searches INT, listing_id BIGINT)")
-            pg_vero.migra(db, *MIGRAZIONI)
+            pg_vero.migra_studio(db)                 # 12/12: tutte le migrazioni di gestionale e Studio (074-084)
             pg_vero.migra(db, "079_studio_crm.sql")                    # idempotente
         _PG["db"] = db
     return _PG["db"]
@@ -1408,3 +1405,38 @@ def test_pagina_carica_lo_script_del_modulo(db):
         assert r.status_code == 200 and "/static/scovo/studio_crm.js?v=" in r.text
     finally:
         A.connect, A.richiede = prima
+
+
+# ================================================================== 12/12: moduli tolleranti (database senza 079/081)
+def test_strumenti_uniti_senza_tabelle_dei_moduli():
+    """nuovo_contatto (crm) e promemoria (notifiche) sono gli unici strumenti con quei nomi: su un database con solo
+    le tabelle di base di Studio (074) fanno comunque la parte di base (rubrica, nota, benvenuto; avviso nella pagina)."""
+    from tests import pg_vero
+    from dealfinder.web import studio_notifiche as N
+    db = pg_vero.nuovo_db("studio_crm_senza_moduli")
+    if db is None:
+        pytest.skip("Postgres non disponibile")
+    db.execute("CREATE TABLE dealers (id BIGSERIAL PRIMARY KEY, name TEXT NOT NULL, email TEXT, role TEXT, active BOOLEAN DEFAULT true, "
+               "permessi TEXT[] DEFAULT '{studio}')")
+    db.execute("INSERT INTO dealers (name, email) VALUES ('WRC Auto', 'wrc@example.it')")
+    pg_vero.migra(db, *pg_vero.MIGRAZIONI_GESTIONALE, "074_studio.sql")
+    o = CRM.nuovo_contatto(db, 1, {"nome": "Mario Rossi", "telefono": "333 1234567", "interesse": "una Golf"})
+    assert o["ok"] and o["trattativa_id"] is None and o["nuovo"] is True and "grazie%20per%20essere%20passato" in o["whatsapp"]
+    nota = db.execute("SELECT note FROM studio_clienti").fetchone()["note"]
+    assert "passato in salone: cerca una Golf" in nota
+    p = N.crea_promemoria(db, 1, {"testo": "chiamare il carrozziere", "quando": "2020-01-01 08:00"})
+    assert p["ok"] and "pagina" in p["notifica"]
+    assert db.execute("SELECT count(*) AS n FROM studio_avvisi WHERE tipo='promemoria'").fetchone()["n"] == 1
+
+
+def test_contatto_unito_nota_datata_e_doppione(db):
+    """Il nuovo_contatto unico fa anche quello che faceva l'assistente: nota datata sulla scheda del cliente (in coda
+    alle note che c'erano), "nuovo" falso per un cliente già in rubrica, benvenuto con cosa cerca."""
+    D.salva_cliente(db, 1, {"nome": "Marco Bianchi", "telefono": "333 4445566", "note": "vecchio cliente"})
+    o = CRM.nuovo_contatto(db, 1, {"nome": "Marco Bianchi", "telefono": "333 4445566", "interesse": "la Golf"})
+    assert o["nuovo"] is False and o["trattativa_id"] and "intanto cerchiamo per lei la Golf" in o["testo"]
+    note = db.execute("SELECT note FROM studio_clienti WHERE id=%s", (o["cliente_id"],)).fetchone()["note"]
+    assert note.startswith("vecchio cliente\n") and "passato in salone: cerca la Golf" in note
+    o = CRM.nuovo_contatto(db, 1, {"nome": "Anna Neri", "telefono": "3471112233", "fonte": "whatsapp"})
+    assert o["nuovo"] is True
+    assert "contatto da WhatsApp" in db.execute("SELECT note FROM studio_clienti WHERE id=%s", (o["cliente_id"],)).fetchone()["note"]

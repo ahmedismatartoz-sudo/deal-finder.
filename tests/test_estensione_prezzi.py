@@ -345,10 +345,7 @@ def _db():
             db.execute("INSERT INTO dealers (name, email) VALUES ('Rossi', 'rossi@example.it'), ('Bianchi', 'b@example.it')")
             db.execute("CREATE TABLE service_usage (dealer_id BIGINT, service TEXT, ok BOOLEAN, at TIMESTAMPTZ DEFAULT now())")
             db.execute("CREATE TABLE ai_usage (task TEXT, model TEXT, input_tokens INT, output_tokens INT, web_searches INT, listing_id BIGINT)")
-            pg_vero.migra(db, "066_gestionale.sql", "067_gestionale_canali.sql", "068_gestionale_inserimento.sql",
-                          "070_gestionale_comprata.sql", "071_gestionale_annunci_rata.sql", "072_gestionale_pratica.sql",
-                          "073_foto_risparmio.sql", "074_studio.sql", "075_studio_venduta_a.sql", "076_studio_indici.sql",
-                          "084_estensione_prezzi.sql")
+            pg_vero.migra_studio(db)                 # 12/12: tutte le migrazioni di gestionale e Studio (074-084)
             pg_vero.migra(db, "084_estensione_prezzi.sql")             # idempotente
         _PG["db"] = db
     return _PG["db"]
@@ -758,3 +755,18 @@ def test_migrazione_idempotente_e_colonne(pg):
     cols = {r["column_name"] for r in db.execute("SELECT column_name FROM information_schema.columns "
                                                  "WHERE table_name='gestionale_canali'").fetchall()}
     assert {"prezzo_stato", "prezzo_chiesto", "prezzo_tentativi", "prezzo_motivo", "prezzo_il"} <= cols
+
+
+def test_import_senza_giro_circolare():
+    """Studio (stock, cambia_prezzo) importa estensione_prezzi prima di gestionale_canali: deve funzionare in tutti e due
+    gli ordini e le rotte dei prezzi devono stare una volta sola tra quelle dei canali."""
+    import subprocess
+    import sys as _sys
+    for primo, secondo in (("estensione_prezzi", "gestionale_canali"), ("gestionale_canali", "estensione_prezzi")):
+        r = subprocess.run([_sys.executable, "-c",
+                            f"from dealfinder.web import {primo}, {secondo}\n"
+                            "from dealfinder.web import gestionale_canali as GC\n"
+                            "p = [getattr(x, 'path', '') for x in GC.ROTTE]\n"
+                            "assert p.count('/api/gestionale/estensione/prezzi') == 1, p\n"],
+                           capture_output=True, text=True, timeout=120)
+        assert r.returncode == 0, (primo, r.stderr[-800:])

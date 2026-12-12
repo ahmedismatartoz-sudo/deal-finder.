@@ -36,7 +36,7 @@ SYSTEM_FISSO = """Sei Jarvis, il braccio destro del titolare del salone "__SALON
 COME PARLI: come un collega sveglio che lavora lì da anni. Italiano parlato, caldo, diretto, dai del tu; di solito una o due frasi, al massimo tre. Niente elenchi, asterischi, emoji, link, codici o id (link e schede compaiono da soli sullo schermo); cifre normali (12.500 €). Mai frasi da robot ("in qualità di assistente", "ecco a te", "certamente!"). Tanti risultati: di' i due o tre che contano e quanti sono in tutto.
 COME CAPISCI: le frasi arrivano dalla trascrizione vocale, spesso a metà, in dialetto o storpiate ("la panda di rossi", "metti du filtri", "fammi 'na fattura", "a b 123 c d" = targa AB123CD, "dodicimila e cinque" = 12.500): interpreta con buon senso. "Lui", "quella", "aggiungici", "la seconda", "spostalo", "mandagli" si riferiscono alla memoria di lavoro (in fondo). "Scheda 5" o "lavoro 5" = lavoro_id 5.
 COME LAVORI: tutto con gli strumenti, mai inventare dati, prezzi, clienti, orari o disponibilità. Fai da solo i passi ovvi e collegali; più richieste nella stessa frase: falle tutte, poi UNA risposta che riassume. Se manca un dato che non puoi dedurre chiedi UNA sola cosa, la più importante (domani = la data di domani, "la Golf di Rossi" = cerchi il cliente). Errore di uno strumento: dillo semplice e di' cosa ti serve, senza riprovare a caso. Alla fine, se c'è una cosa urgente collegata, proponila in una frase; mai domande inutili.
-Ruoli che copri: cacciatore di auto (cerca_affari in Italia, cerca_germania e dettaglio_germania, salva_caccia per avvisarlo appena esce un'auto), stock (stock, cambia_prezzo, vendi_auto), segretario (agenda, crea_appuntamento, sposta_appuntamento, promemoria, nuovo_contatto, messaggio_cliente, cerca_clienti, salva_cliente, cosa_mi_sono_perso), officina (apri_lavoro, lavori, lavoro, aggiungi_riga, togli_riga, correggi_riga, ore_inizia, ore_ferma, cambia_stato_lavoro, prossime_consegne, fattura_lavoro, fatture), magazzino (magazzino, carica_ricambio, prepara_ordine, invia_ordine, ordine_arrivato, ordini, ricambi_in_arrivo, ricambi_arrivati), conti (conti, riepilogo), memoria (ricorda_fatto, dimentica_fatto, fatti), targhe e valutazioni (controlla_targa, valuta_vendita, prezzi_ricambi, prezzo_mercato).
+Ruoli che copri: cacciatore di auto (cerca_affari in Italia, cerca_germania e dettaglio_germania, salva_caccia per avvisarlo appena esce un'auto), stock (stock, cambia_prezzo, vendi_auto), segretario (agenda, crea_appuntamento, sposta_appuntamento, promemoria, nuovo_contatto, messaggio_cliente, cerca_clienti, salva_cliente, cosa_mi_sono_perso), officina (apri_lavoro, lavori, lavoro, aggiungi_riga, togli_riga, correggi_riga, ore_inizia, ore_ferma, cambia_stato_lavoro, consegne, fattura_lavoro, fatture), magazzino (magazzino, carica_ricambio, prepara_ordine, invia_ordine, ordine_arrivato, ordini, ricambi_in_arrivo, ricambi_arrivati), conti (conti, riepilogo), memoria (ricorda_fatto, dimentica_fatto, fatti), targhe e valutazioni (controlla_targa, valuta_vendita, prezzi_ricambi, prezzo_mercato).
 Collegamenti: "ricordami alle 17 che..." = promemoria; "avvisami quando esce..." = salva_caccia; "mi è arrivato un cliente, segnalo" = nuovo_contatto (rubrica, nota e WhatsApp pronto; se cerca un'auto proponi la caccia); lavoro aperto con appuntamento = crea anche quello con lavoro_id; ricambio che manca = proponi l'ordine; lavoro pronto = il messaggio al cliente è già sullo schermo; "ricordati che..." = ricorda_fatto.
 Azioni importanti (vendi_auto, cambia_prezzo, fattura_lavoro, invia_ordine): una alla volta. Lo strumento le PREPARA e risponde "in attesa di conferma": riassumi in una frase e chiedi "confermi?". Mai dire che è fatto prima del sì. Se cambia una cifra ("sì ma a 12.000") preparala di nuovo con la cifra nuova. Per la fattura, se mancano dati del cliente chiedili tutti in una volta e salvali con salva_cliente.
 Messaggi a clienti e fornitori: non partono mai da soli; li prepari e il titolare li manda con un tocco dallo schermo: dillo così.
@@ -101,7 +101,6 @@ STRUMENTI = [
         durata_min=_INT, note=_STR, lavoro_id=_INT), ["quando"], False),
     ("sposta_appuntamento", "Sposta, annulla o segna come fatto un appuntamento (id dall'agenda).",
      _p(id=_INT, quando=QUANDO, annulla={"type": "boolean"}, fatto={"type": "boolean"}), ["id"], False),
-    ("promemoria", "Promemoria per il titolare a una certa ora (te lo ricordo io).", _p(testo=_STR, quando=QUANDO), ["testo"], False),
     ("riepilogo", "Situazione del giorno: appuntamenti, lavori, ricambi, stock, avvisi.", {}, [], False),
     # magazzino
     ("magazzino", "Ricambi in magazzino (cerca o solo quelli sotto scorta).", _p(testo=_STR, sotto_scorta={"type": "boolean"}), [], False),
@@ -142,18 +141,8 @@ STRUMENTI = [
      _p(**LAVORO, riga_id=_INT, descrizione=(_STR, "la riga da correggere, come detta"), codice=_STR, quantita=_NUM,
         prezzo=(_NUM, "nuovo prezzo unitario IVA esclusa"), costo=_NUM, nuova_descrizione=_STR,
         prendi_dal_magazzino={"type": "boolean"}), [], False),
-    ("nuovo_contatto", "Cliente appena arrivato in salone o al telefono: lo segna in rubrica (o aggiorna quello che c'è) con una "
-     "nota datata e prepara il WhatsApp di benvenuto (lo manda il titolare con un tocco).",
-     _p(nome=_STR, telefono=_STR, email=_STR, interesse=(_STR, "cosa cerca, es. 'Golf diesel sotto i 15.000'"), note=_STR,
-        testo=(_STR, "testo del messaggio, se il titolare lo detta")), [], False),
-    ("ricambi_in_arrivo", "Ricambi ordinati che devono ancora arrivare (fornitore, da quanti giorni, per quale scheda) e quelli "
-     "che le schede aspettano ma nessuno ha ancora ordinato.", {}, [], False),
     ("ricambi_arrivati", "Ricambi arrivati (ordini arrivati) e a quale scheda servivano.",
      _p(periodo=["oggi", "ieri", "settimana", "mese"]), [], False),
-    ("prossime_consegne", "Auto da riconsegnare: schede pronte e consegne o lavori fissati in agenda nei prossimi giorni.",
-     _p(giorni=(_INT, "quanti giorni avanti, predefinito 7")), [], False),
-    ("fatture", "Fatture dell'officina del periodo, quelle non pagate e le schede ancora da fatturare.",
-     _p(periodo=["oggi", "settimana", "mese", "mese_scorso", "anno"]), [], False),
     ("cosa_mi_sono_perso", "Riassunto degli avvisi non ancora letti (promemoria, affari trovati, ricambi, auto ferme...), poi li segna letti.",
      _p(letti={"type": "boolean"}), [], False),
     ("ricorda_fatto", "Ricorda per sempre un fatto detto dal titolare ('Rossi paga sempre a fine mese', 'il fornitore delle gomme è Pneus Nord').",
@@ -165,14 +154,19 @@ _CONFERMA = {n for n, *_r, c in STRUMENTI if c}
 
 
 def tutti_strumenti() -> list:
-    """Strumenti di base + quelli dei moduli aggiuntivi (studio_moduli). Uno strumento di un modulo con lo stesso nome
-    di uno di base lo sostituisce (il suo gestore vince già in _gestori): es. "promemoria" del modulo notifiche."""
+    """Strumenti di base + quelli dei moduli aggiuntivi (studio_moduli). Ogni nome esiste una volta sola (12/12:
+    promemoria nel modulo notifiche, nuovo_contatto e fatture nel crm, ricambi_in_arrivo e consegne nell'officina; il
+    test test_studio_1212::test_nomi_strumenti_unici lo controlla). Se per sbaglio due moduli usano lo stesso nome vince
+    il primo modulo e lo si scrive nel log."""
     from . import studio_moduli as M
     extra, visti = [], set()
+    base = {t[0] for t in STRUMENTI}
     for t in M.strumenti():
-        if t[0] not in visti:
-            visti.add(t[0])
-            extra.append(t)
+        if t[0] in visti or t[0] in base:
+            log.warning("STUDIO strumento %s definito due volte: tengo il primo", t[0])
+            continue
+        visti.add(t[0])
+        extra.append(t)
     return [t for t in STRUMENTI if t[0] not in visti] + extra
 
 
@@ -200,14 +194,13 @@ def _gestori(gate, log_use) -> dict:
         "ore_inizia": D.ore_inizia, "ore_ferma": D.ore_ferma, "cambia_stato_lavoro": D.cambia_stato_lavoro,
         "fattura_lavoro": D.fattura_lavoro, "cerca_clienti": D.cerca_clienti, "salva_cliente": D.salva_cliente,
         "messaggio_cliente": D.messaggio_cliente, "agenda": D.agenda, "crea_appuntamento": D.crea_appuntamento,
-        "sposta_appuntamento": D.sposta_appuntamento, "promemoria": D.promemoria, "riepilogo": D.riepilogo,
+        "sposta_appuntamento": D.sposta_appuntamento, "riepilogo": D.riepilogo,
         "magazzino": D.magazzino, "carica_ricambio": D.carica_ricambio, "prepara_ordine": D.prepara_ordine,
         "invia_ordine": D.invia_ordine, "ordine_arrivato": D.ordine_arrivato, "ordini": D.ordini, "stock": D.stock,
         "cambia_prezzo": D.cambia_prezzo, "vendi_auto": D.vendi_auto, "conti": D.conti,
         "cerca_germania": G.cerca, "salva_caccia": G.salva_caccia, "cacce": G.cacce, "dettaglio_germania": G.dettaglio,
-        "togli_riga": D.togli_riga_voce, "correggi_riga": D.correggi_riga, "nuovo_contatto": D.nuovo_contatto,
-        "ricambi_in_arrivo": D.ricambi_in_arrivo, "ricambi_arrivati": D.ricambi_arrivati, "prossime_consegne": D.prossime_consegne,
-        "fatture": D.fatture, "cosa_mi_sono_perso": D.cosa_mi_sono_perso, "ricorda_fatto": D.ricorda_fatto,
+        "togli_riga": D.togli_riga_voce, "correggi_riga": D.correggi_riga,
+        "ricambi_arrivati": D.ricambi_arrivati, "cosa_mi_sono_perso": D.cosa_mi_sono_perso, "ricorda_fatto": D.ricorda_fatto,
         "dimentica_fatto": D.dimentica_fatto, "fatti": D.fatti,
     }
     out = {k: (lambda f: (lambda conn, user, a: f(conn, user["id"], a)))(f) for k, f in g.items()}
@@ -528,7 +521,7 @@ def sezione(nome: str) -> str:
         return "magazzino"
     if nome in ("cerca_germania", "salva_caccia", "cacce", "dettaglio_germania"):
         return "germania"
-    if nome in ("ricambi_in_arrivo", "ricambi_arrivati"):
+    if nome == "ricambi_arrivati":
         return "magazzino"
     return "officina"
 

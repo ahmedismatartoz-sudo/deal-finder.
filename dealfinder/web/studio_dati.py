@@ -1881,14 +1881,14 @@ def cambia_prezzo(conn, did: int, a: dict) -> dict:
                  (p, g["id"], did))
     conn.commit()
     out = {"ok": True, "auto": f"{g['marca']} {g['modello']}", "prima": g["prezzo"], "adesso": p,
-           "nota": "mini-sito e feed Google hanno già il prezzo nuovo; nel gestionale i portali sono segnati 'da aggiornare'"}
+           "automatici": "mini-sito e feed Google hanno già il prezzo nuovo"}
     # 12/12: aggiorna prezzo sui portali. Per ogni portale dove è pubblicata: "si aggiorna da solo" (estensione attiva)
     # o "da fare a mano" con il link dell'annuncio (estensione_prezzi.portali_auto)
     from . import estensione_prezzi as EP
     portali = EP.portali_auto(conn, did, g["id"])
     if portali:
         out["portali"] = portali
-        out["nota"] = "mini-sito e feed Google hanno già il prezzo nuovo. " + EP.frase_portali(portali)
+        out["nota"] = EP.frase_portali(portali)
     costo = costo_lavori(conn, did, g["id"])
     if g.get("comprata_a") and p < g["comprata_a"] + costo:
         out["attenzione"] = f"sotto quanto ti è costata ({int(g['comprata_a'] + costo):,} € con i lavori)".replace(",", ".")
@@ -2198,36 +2198,8 @@ def correggi_riga(conn, did: int, a: dict) -> dict:
     return out
 
 
-def _nome_salone(conn, did: int) -> str:
-    r = conn.execute("SELECT name FROM dealers WHERE id=%s", (did,)).fetchone()
-    return (r or {}).get("name") or "il nostro salone"
-
-
-def nuovo_contatto(conn, did: int, a: dict) -> dict:
-    """Cliente appena arrivato (in salone o al telefono): in rubrica (nuovo o aggiornato, mai un doppione), una nota
-    datata con cosa cerca e il messaggio WhatsApp di benvenuto pronto (lo manda il titolare con un tocco)."""
-    nome = _spazi(testo(a.get("nome") or a.get("cliente"), 200))
-    tel = _telefono(a.get("telefono"))
-    if not (nome or tel):
-        raise Errore("dimmi almeno il nome o il telefono del cliente")
-    gia = trova_cliente(conn, did, nome, a.get("telefono"), errore_se_ambiguo=True)
-    c = cliente(conn, did, nome, a.get("telefono"), email=a.get("email"))
-    interesse = _spazi(testo(a.get("interesse"), 300))
-    nota = "; ".join(x for x in (f"cerca {interesse}" if interesse else None, _spazi(testo(a.get("note"), 500))) if x)
-    riga_nota = f"{ora().strftime('%d/%m')} passato in salone" + (f": {nota}" if nota else "")
-    conn.execute("UPDATE studio_clienti SET note = CASE WHEN coalesce(note, '') = '' THEN %s ELSE note || E'\\n' || %s END "
-                 "WHERE id=%s AND dealer_id=%s", (riga_nota, riga_nota, c["id"], did))
-    conn.commit()
-    c = trova_cliente(conn, did, cliente_id=c["id"])
-    msg = testo(a.get("testo"), 2000)
-    if not msg:
-        saluto = _saluto(c.get("nome"))
-        msg = (f"Buongiorno{' ' + saluto if saluto else ''}, grazie per essere passato da {_nome_salone(conn, did)}! "
-               "Questo è il nostro numero WhatsApp: ci scriva quando vuole"
-               + (f", intanto cerchiamo per lei {interesse}" if interesse else "") + ". A presto!")
-    wa, em = link_whatsapp(c.get("telefono"), msg), link_email(c.get("email"), "Grazie della visita", msg)
-    return {"ok": True, "cliente": c["nome"], "cliente_id": c["id"], "nuovo": gia is None, "testo": msg, "whatsapp": wa,
-            "email": em, "manca": None if (wa or em) else "manca il telefono: dimmelo e preparo il messaggio"}
+# nuovo_contatto: un solo strumento, nel modulo CRM (studio_crm.nuovo_contatto: rubrica, nota datata, trattativa e
+# benvenuto), che resta tollerante anche senza le tabelle del CRM.
 
 
 def _schede_info(conn, did: int, ids) -> dict:

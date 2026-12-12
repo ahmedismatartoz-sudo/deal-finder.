@@ -631,10 +631,7 @@ def _db():
                        "permessi TEXT[] DEFAULT '{auto}', active BOOLEAN DEFAULT true, role TEXT)")
             db.execute("CREATE TABLE service_usage (dealer_id BIGINT, service TEXT, ok BOOLEAN, at TIMESTAMPTZ DEFAULT now())")
             db.execute("CREATE TABLE ai_usage (task TEXT, model TEXT, input_tokens INT, output_tokens INT, web_searches INT, listing_id BIGINT)")
-            pg_vero.migra(db, "066_gestionale.sql", "067_gestionale_canali.sql", "068_gestionale_inserimento.sql",
-                          "070_gestionale_comprata.sql", "071_gestionale_annunci_rata.sql", "072_gestionale_pratica.sql",
-                          "073_foto_risparmio.sql", "074_studio.sql", "075_studio_venduta_a.sql", "076_studio_indici.sql",
-                          "082_studio_officina.sql")
+            pg_vero.migra_studio(db)                 # 12/12: tutte le migrazioni di gestionale e Studio (074-084)
             pg_vero.migra(db, "082_studio_officina.sql")                   # idempotente: la seconda volta non cambia nulla
         _PG["db"] = db
     return _PG["db"]

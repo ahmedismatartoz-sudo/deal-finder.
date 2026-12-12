@@ -280,13 +280,30 @@ def _benvenuto(salone: str, nome: str | None, g: dict | None, interesse: str | N
     cosa = f" per la {_nome_auto(g)}" if g else (f" per la ricerca di {interesse}" if interesse else "")
     if fonte_ == "salone":
         return (f"{inizio} grazie per essere passato da {salone}! Questo è il nostro numero WhatsApp: per qualsiasi "
-                f"domanda{(' sulla ' + _nome_auto(g)) if g else ''} ci scriva pure qui. A presto!")
+                f"domanda{(' sulla ' + _nome_auto(g)) if g else ''} ci scriva pure qui"
+                + (f", intanto cerchiamo per lei {interesse}" if interesse and not g else "") + ". A presto!")
     return (f"{inizio} sono di {salone}: grazie per averci contattato{cosa}! Le scrivo qui per darle tutte le "
             "informazioni e, se vuole, fissare un appuntamento per vederla. A presto!")
 
 
+_MANCA_RECAPITO = ("manca il telefono: il cliente non ha telefono né email, il benvenuto non si può mandare "
+                   "(dimmelo e preparo il messaggio)")
+
+
+def _ha_tabella(conn, nome: str) -> bool:
+    """La tabella c'è? (un database senza la migrazione 079 non deve far cadere il contatto: solo rubrica e benvenuto)."""
+    try:
+        r = conn.execute("SELECT to_regclass(%s) IS NOT NULL AS c", (nome,)).fetchone()
+        return bool(r and r["c"])
+    except Exception:
+        conn.rollback()
+        return False
+
+
 def nuovo_contatto(conn, did: int, a: dict) -> dict:
-    """Contatto in entrata in un colpo solo: cliente (trovato o nuovo), trattativa e messaggio di benvenuto pronto."""
+    """Contatto in entrata in un colpo solo (unico strumento "nuovo_contatto": CRM + assistente): cliente in rubrica
+    (trovato o nuovo, mai un doppione), una nota datata sulla sua scheda con cosa cerca, la trattativa e il messaggio
+    di benvenuto pronto (lo manda il titolare con un tocco). Senza le tabelle del CRM: solo rubrica, nota e benvenuto."""
     nome = D.testo(a.get("nome") or a.get("cliente"), 200)
     tel = a.get("telefono")
     email = D.testo(a.get("email"), 200)
@@ -303,10 +320,27 @@ def nuovo_contatto(conn, did: int, a: dict) -> dict:
     valore = _valore(a.get("valore"))
     quando = D.quando(a["quando"]) if a.get("quando") else None
     passo = D.testo(a.get("prossimo_passo"), 300) or (("Richiamare" if f != "salone" else "Sentire di nuovo") if quando else None)
+    gia_cliente = D.trova_cliente(conn, did, nome, tel, errore_se_ambiguo=True)
     c = D.cliente(conn, did, nome, tel, email=email)
     if not c:
         raise D.Errore("dimmi almeno il nome o il telefono del cliente")
     note = D.testo(a.get("note"), 2000)
+    # nota datata sulla scheda del cliente (come la segnava l'assistente): "12/12 passato in salone: cerca una Golf"
+    cerca = interesse or (_nome_auto(g) if g else None)
+    nota_c = "; ".join(x for x in (f"cerca {cerca}" if cerca else None, D._spazi(D.testo(note, 500))) if x)
+    riga_nota = (f"{D.ora().strftime('%d/%m')} " + ("passato in salone" if f == "salone" else f"contatto da {det or NOMI_FONTE[f]}")
+                 + (f": {nota_c}" if nota_c else ""))
+    conn.execute("UPDATE studio_clienti SET note = CASE WHEN coalesce(note, '') = '' THEN %s ELSE note || E'\\n' || %s END "
+                 "WHERE id=%s AND dealer_id=%s", (riga_nota, riga_nota, c["id"], did))
+    conn.commit()
+    if not (_ha_tabella(conn, "studio_trattative") and _ha_tabella(conn, "studio_crm_eventi")):
+        msg = D.testo(a.get("testo"), 2000) or _benvenuto(_salone(conn, did), c.get("nome"), g, interesse, f)
+        wa = D.link_whatsapp(c.get("telefono"), msg)
+        em = D.link_email(c.get("email"), f"{_salone(conn, did)}", msg)
+        log.info("STUDIO crm contatto: salone %s senza tabelle del CRM, solo rubrica", did)
+        return {"ok": True, "trattativa_id": None, "cliente_id": c["id"], "cliente": c["nome"], "nuovo": gia_cliente is None,
+                "fonte": f, "auto": _nome_auto(g) or None, "interesse": interesse, "testo": msg, "whatsapp": wa, "email": em,
+                "manca": None if (wa or em) else _MANCA_RECAPITO}
     # stesso cliente, stessa auto, trattativa ancora aperta: niente doppioni (si aggiorna quella)
     gia = conn.execute("SELECT id FROM studio_trattative WHERE dealer_id=%s AND cliente_id=%s AND stato IN ('nuovo','in_corso','preventivo') "
                        "AND gestionale_auto_id IS NOT DISTINCT FROM %s::bigint AND creato > now() - interval '30 days' ORDER BY id DESC LIMIT 1",
@@ -336,9 +370,9 @@ def nuovo_contatto(conn, did: int, a: dict) -> dict:
     _evento(conn, did, c["id"], "messaggio", msg, {"tipo": "benvenuto", "whatsapp": bool(wa)}, trattativa_id=tid)
     conn.commit()
     log.info("STUDIO crm contatto: salone %s, trattativa %s, fonte %s", did, tid, f)
-    out = {"ok": True, "trattativa_id": tid, "cliente_id": c["id"], "cliente": c["nome"], "fonte": f,
+    out = {"ok": True, "trattativa_id": tid, "cliente_id": c["id"], "cliente": c["nome"], "nuovo": gia_cliente is None, "fonte": f,
            "auto": _nome_auto(g) or None, "interesse": interesse, "testo": msg, "whatsapp": wa, "email": em,
-           "manca": None if (wa or em) else "il cliente non ha telefono né email: il benvenuto non si può mandare"}
+           "manca": None if (wa or em) else _MANCA_RECAPITO}
     if gia:
         out["gia_in_corso"] = True
     if nota:
@@ -789,12 +823,15 @@ def fatture(conn, did: int, a: dict) -> dict:
         for w in parole[:5]:
             sql += " AND (translate(lower(coalesce(controparte,'')), 'àáèéìíòóùú', 'aaeeiioouu') LIKE %s OR lower(numero) LIKE %s)"
             par += ["%" + w.replace("%", "") + "%", "%" + w.replace("%", "") + "%"]
-    if a.get("dal"):
+    dal, al = a.get("dal"), a.get("al")
+    if a.get("periodo") and not (dal or al):        # "le fatture di questo mese" (come diceva l'assistente)
+        dal, al, _nome = D._periodo(a)
+    if dal:
         sql += " AND data >= %s::date"
-        par.append(D.giorno(a["dal"]))
-    if a.get("al"):
+        par.append(D.giorno(dal))
+    if al:
         sql += " AND data <= %s::date"
-        par.append(D.giorno(a["al"]))
+        par.append(D.giorno(al))
     righe = conn.execute(f"SELECT * FROM studio_fatture {sql} ORDER BY (CASE WHEN pagata THEN 1 ELSE 0 END), "
                          "scadenza NULLS LAST, data DESC, id DESC LIMIT 200", par).fetchall()
     out = [_riga_fattura(r, oggi) for r in righe]
@@ -804,10 +841,19 @@ def fatture(conn, did: int, a: dict) -> dict:
         "GROUP BY direzione", (oggi, oggi, did)).fetchall()
     t = {r["direzione"]: r for r in tot}
     g = lambda d, k: round(float((t.get(d) or {}).get(k) or 0), 2)
-    return {"fatture": out, "filtro": filtro, "trovate": len(out),
-            "da_pagare": g("ricevuta", "residuo"), "da_pagare_scaduto": g("ricevuta", "scaduto"),
-            "da_incassare": g("emessa", "residuo"), "da_incassare_scaduto": g("emessa", "scaduto"),
-            "scadute_da_pagare": int(g("ricevuta", "n_scadute")), "scadute_da_incassare": int(g("emessa", "n_scadute"))}
+    ris = {"fatture": out, "filtro": filtro, "trovate": len(out),
+           "da_pagare": g("ricevuta", "residuo"), "da_pagare_scaduto": g("ricevuta", "scaduto"),
+           "da_incassare": g("emessa", "residuo"), "da_incassare_scaduto": g("emessa", "scaduto"),
+           "scadute_da_pagare": int(g("ricevuta", "n_scadute")), "scadute_da_incassare": int(g("emessa", "n_scadute"))}
+    # 12/12 (un solo strumento "fatture", era anche dell'assistente): l'officina del periodo, le sue fatture non pagate
+    # e le schede pronte o consegnate ancora da fatturare (studio_dati.fatture)
+    try:
+        off = D.fatture(conn, did, {"periodo": a.get("periodo") or "mese"})
+        ris.update({k: off[k] for k in ("periodo", "emesse", "totale_emesse", "non_pagate", "da_fatturare")})
+    except Exception as e:
+        conn.rollback()
+        log.info("STUDIO crm fatture, parte dell'officina: %s %s", type(e).__name__, str(e)[:160])
+    return ris
 
 
 def trova_fattura(conn, did: int, a: dict) -> dict:
@@ -1459,12 +1505,14 @@ _QUANDO = (_STR, "data e ora 'AAAA-MM-GG HH:MM' (ora italiana)")
 _CHI = dict(trattativa_id=(_INT, "id della trattativa"), cliente=(_STR, "nome del cliente"), telefono=_STR)
 STRUMENTI = [
     ("nuovo_contatto", "Nuovo cliente in entrata (\"mi è appena arrivato un cliente\", ha chiamato, ha scritto su WhatsApp, "
-                       "dal portale...): crea cliente e trattativa e prepara il WhatsApp di benvenuto (lo manda il titolare).",
+                       "dal portale...): lo segna in rubrica (o aggiorna quello che c'è, mai un doppione) con una nota datata, "
+                       "apre la trattativa e prepara il WhatsApp di benvenuto (lo manda il titolare con un tocco).",
      _p(nome=(_STR, "nome del cliente"), telefono=_STR, email=_STR,
         fonte=["telefono", "whatsapp", "email", "portale", "salone", "sito", "altro"],
         auto=(_STR, "auto dello stock che gli interessa (marca, modello, targa)"), auto_id=(_INT, "id dell'auto dello stock"),
         interesse=(_STR, "cosa cerca, se non è un'auto dello stock"), tipo=["acquisto", "vendita", "officina", "altro"],
-        valore=_NUM, prossimo_passo=_STR, quando=_QUANDO, note=_STR), [], False),
+        valore=_NUM, prossimo_passo=_STR, quando=_QUANDO, note=_STR,
+        testo=(_STR, "testo del messaggio di benvenuto, se il titolare lo detta")), [], False),
     ("trattative", "Elenco delle trattative con i clienti (predefinito: aperte; da_richiamare; scadute = passi in ritardo).",
      _p(stato=["aperte", "da_richiamare", "scadute", "nuovo", "in_corso", "preventivo", "vinto", "perso", "tutte"],
         testo=(_STR, "nome del cliente o auto")), [], False),
@@ -1474,9 +1522,11 @@ STRUMENTI = [
         fatto={"type": "boolean"}), [], False),
     ("scheda_cliente", "Tutto di un cliente: dati, trattative, lavori, appuntamenti, fatture, messaggi, auto comprate e vendute, storico.",
      _p(cliente=_STR, telefono=_STR, cliente_id=_INT), [], False),
-    ("fatture", "Fatture emesse e ricevute: da pagare, da incassare, scadute, pagate, di un fornitore o cliente, con differenze dagli ordini.",
+    ("fatture", "Fatture emesse e ricevute: da pagare, da incassare, scadute, pagate, di un fornitore o cliente, con differenze "
+                "dagli ordini; in più le fatture dell'officina del periodo, quelle non pagate e le schede ancora da fatturare.",
      _p(filtro=["tutte", "da_pagare", "da_incassare", "scadute", "pagate", "emesse", "ricevute", "differenze"],
-        fornitore=(_STR, "nome del fornitore o del cliente"), dal=_STR, al=_STR), [], False),
+        fornitore=(_STR, "nome del fornitore o del cliente"), dal=_STR, al=_STR,
+        periodo=["oggi", "settimana", "mese", "mese_scorso", "anno"]), [], False),
     ("scadenze", "Scadenzario: quanto devo pagare e quanto devo incassare (oggi, settimana, mese) e quanto è già scaduto.",
      _p(periodo=["oggi", "settimana", "mese", "30_giorni"]), [], False),
     ("segna_pagata", "Segna pagata (fornitore) o incassata (cliente) una fattura o una sua rata. AZIONE IMPORTANTE: chiede conferma.",

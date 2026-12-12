@@ -818,13 +818,32 @@ def _chiave_avviso(q: datetime, testo: str) -> str:
     return f"prom:{int(q.timestamp())}:{zlib.crc32(testo.encode()) % 10**8}"
 
 
+def _tabella_promemoria(conn) -> bool:
+    try:
+        r = conn.execute("SELECT to_regclass('studio_promemoria') IS NOT NULL AS c").fetchone()
+        return bool(r and r["c"])
+    except Exception:
+        conn.rollback()
+        return True
+
+
 def crea_promemoria(conn, did: int, a: dict, adesso: datetime | None = None) -> dict:
     adesso = (adesso or D.ora()).astimezone(D.ROMA)
     testo = D._spazi(str(a.get("testo") or ""))
     if not testo:
         raise D.Errore("cosa ti devo ricordare?")
     testo = testo[:500]
-    w = interpreta(a.get("quando"), a.get("ripeti"), adesso)
+    # 12/12: un solo strumento "promemoria" (era anche dell'assistente). Senza "quando": subito, come prima; senza le
+    # tabelle delle notifiche (migrazione 081): solo l'avviso nella pagina (studio_dati.promemoria)
+    if not _tabella_promemoria(conn):
+        out = D.promemoria(conn, did, {"testo": testo, "quando": a.get("quando")})
+        out["notifica"] = "arriva qui nella pagina"
+        return out
+    if str(a.get("quando") or "").strip() or a.get("ripeti"):
+        w = interpreta(a.get("quando") or adesso, a.get("ripeti"), adesso)
+    else:
+        w = {"quando": adesso.replace(second=0, microsecond=0), "ripeti": None, "ora_locale": None, "giorno": None,
+             "esplicita": True}
     q = w["quando"]
     gia = conn.execute("SELECT id FROM studio_promemoria WHERE dealer_id=%s AND stato='attivo' AND testo=%s AND quando=%s "
                        "AND ripeti IS NOT DISTINCT FROM %s", (did, testo, q, w["ripeti"])).fetchone()
@@ -1208,9 +1227,9 @@ STRUMENTI = [
                    "'ogni lunedì alle 8', 'tutti i giorni alle 7', 'dal lunedì al venerdì alle 8:30', 'ogni mese il 5', "
                    "oppure 'AAAA-MM-GG HH:MM'.",
      {"testo": {"type": _S, "description": "cosa ricordare"},
-      "quando": {"type": _S, "description": "quando, a parole o 'AAAA-MM-GG HH:MM' (ora italiana)"},
+      "quando": {"type": _S, "description": "quando, a parole o 'AAAA-MM-GG HH:MM' (ora italiana); senza = subito"},
       "ripeti": {"type": "string", "enum": list(RIPETI), "description": "solo se si ripete e non è già detto in quando"}},
-     ["testo", "quando"], False),
+     ["testo"], False),
     ("promemoria_elenco", "I promemoria in programma (con id, ora e ripetizione).", {}, [], False),
     ("promemoria_togli", "Toglie un promemoria: id dall'elenco, oppure parole del testo; tutti=true per toglierli tutti.",
      {"id": {"type": _I}, "testo": {"type": _S}, "tutti": _B}, [], False),

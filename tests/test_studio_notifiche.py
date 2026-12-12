@@ -583,7 +583,9 @@ def test_strumenti_del_modulo():
     nomi = [t["name"] for t in C.tools()]
     assert len(nomi) == len(set(nomi))                                  # "promemoria" una volta sola: quello del modulo
     p = tools["promemoria"]
-    assert p["input_schema"]["required"] == ["testo", "quando"] and "ogni lunedì" in p["description"]
+    # 12/12: un solo "promemoria" (anche quello dell'assistente): senza quando = subito
+    assert p["input_schema"]["required"] == ["testo"] and "ogni lunedì" in p["description"]
+    assert "promemoria" not in {t[0] for t in C.STRUMENTI}
     assert p["input_schema"]["properties"]["ripeti"]["enum"] == list(N.RIPETI)
     assert {"promemoria_elenco", "promemoria_togli", "notifiche_stato"} <= set(tools)
     for t in C.tools():
@@ -669,9 +671,6 @@ class FintaRete:
 _PG: dict = {}
 DEALERS_SQL = ("CREATE TABLE dealers (id BIGSERIAL PRIMARY KEY, name TEXT NOT NULL, email TEXT, role TEXT NOT NULL DEFAULT 'commerciante', "
                "active BOOLEAN NOT NULL DEFAULT true, permessi TEXT[] NOT NULL DEFAULT '{auto}')")
-MIGRAZIONI = ("066_gestionale.sql", "067_gestionale_canali.sql", "068_gestionale_inserimento.sql", "070_gestionale_comprata.sql",
-              "071_gestionale_annunci_rata.sql", "072_gestionale_pratica.sql", "073_foto_risparmio.sql", "074_studio.sql",
-              "075_studio_venduta_a.sql", "076_studio_indici.sql", "081_studio_notifiche.sql")
 
 
 def _db():
@@ -682,7 +681,7 @@ def _db():
             db.execute(DEALERS_SQL)
             db.execute("CREATE TABLE service_usage (dealer_id BIGINT, service TEXT, ok BOOLEAN, at TIMESTAMPTZ DEFAULT now())")
             db.execute("CREATE TABLE ai_usage (task TEXT, model TEXT, input_tokens INT, output_tokens INT, web_searches INT, listing_id BIGINT)")
-            pg_vero.migra(db, *MIGRAZIONI)
+            pg_vero.migra_studio(db)                 # 12/12: tutte le migrazioni di gestionale e Studio (074-084)
             pg_vero.migra(db, "081_studio_notifiche.sql", "081_studio_notifiche.sql")              # idempotente
             pg_vero.psql(db.d, db.db, "INSERT INTO dealers (name, email, permessi) VALUES ('WRC Auto', 'wrc@esempio.it', '{auto,studio}'), "
                                       "('Altro Salone', 'altro@esempio.it', '{studio}')")
@@ -910,7 +909,7 @@ def test_crea_promemoria_dice_dove_arriva(pg):
 
 
 @pytest.mark.parametrize("a, errore", [({"testo": "", "quando": "alle 17"}, "cosa ti devo ricordare?"),
-                                        ({"testo": "x"}, "quando te lo ricordo"),
+                                        ({"testo": "   "}, "cosa ti devo ricordare?"),
                                         ({"testo": "x", "quando": "boh"}, "non ho capito")])
 def test_crea_promemoria_errori(pg, a, errore):
     with pytest.raises(D.Errore) as e:
@@ -1414,3 +1413,11 @@ def test_api_rinnova_senza_accesso(client, pg):
     assert r.json()["ok"] is False
     assert client.post("/api/studio/notifiche/rinnova", json={"vecchio": "x", "endpoint": "https://evil.example/y",
                                                               "p256dh": p, "auth": a}).status_code == 400
+
+
+def test_promemoria_senza_quando_subito(pg):
+    """12/12: come faceva lo strumento dell'assistente, senza "quando" il promemoria è per adesso (pagina e notifica)."""
+    out = N.crea_promemoria(pg, 1, {"testo": "chiamare il gommista"}, ADESSO)
+    r = uno(pg, "SELECT quando, ripeti FROM studio_promemoria WHERE id=%s", out["id"])
+    assert D.dt(r["quando"]) == ADESSO.replace(second=0, microsecond=0) and r["ripeti"] is None
+    assert uno(pg, "SELECT count(*) AS n FROM studio_avvisi WHERE tipo='promemoria' AND testo='chiamare il gommista'")["n"] == 1

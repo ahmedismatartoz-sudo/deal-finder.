@@ -24,19 +24,19 @@ _PG: dict = {}
 
 DEALERS_SQL = ("CREATE TABLE dealers (id BIGSERIAL PRIMARY KEY, name TEXT NOT NULL, email TEXT, role TEXT NOT NULL DEFAULT 'commerciante', "
                "active BOOLEAN NOT NULL DEFAULT true, permessi TEXT[] NOT NULL DEFAULT '{auto}')")
-MIGRAZIONI = ("066_gestionale.sql", "067_gestionale_canali.sql", "068_gestionale_inserimento.sql", "070_gestionale_comprata.sql",
-              "071_gestionale_annunci_rata.sql", "072_gestionale_pratica.sql", "073_foto_risparmio.sql", "074_studio.sql",
-              "075_studio_venduta_a.sql")                                  # q4: colonna venduta_a
 
 
-def _base(nome):
+def _base(nome, solo_studio_base=False):
     db = pg_vero.nuovo_db(nome)
     if db is None:
         return None
     db.execute(DEALERS_SQL)
     db.execute("CREATE TABLE service_usage (dealer_id BIGINT, service TEXT, ok BOOLEAN, at TIMESTAMPTZ DEFAULT now())")
     db.execute("CREATE TABLE ai_usage (task TEXT, model TEXT, input_tokens INT, output_tokens INT, web_searches INT, listing_id BIGINT)")
-    pg_vero.migra(db, *MIGRAZIONI)
+    if solo_studio_base:                     # un database "di prima" (074-075): per provare 076 su dati vecchi
+        pg_vero.migra(db, *pg_vero.MIGRAZIONI_GESTIONALE, "074_studio.sql", "075_studio_venduta_a.sql")
+    else:
+        pg_vero.migra_studio(db)             # 12/12: tutte le migrazioni di gestionale e Studio (074-084)
     return db
 
 
@@ -724,7 +724,7 @@ def test_cancellare_un_salone_cancella_tutto_il_suo(db):
 
 def test_075_su_dati_vecchi_non_validi_non_si_blocca():
     """I vincoli sono NOT VALID: una riga vecchia fuori regola non ferma la migrazione all'avvio (e si rilancia)."""
-    db = _base("studio_q9_vecchio")
+    db = _base("studio_q9_vecchio", solo_studio_base=True)
     if db is None:
         pytest.skip("Postgres vero non disponibile")
     db.execute("INSERT INTO dealers (name, email) VALUES ('A', 'a@esempio.it')")
@@ -875,8 +875,11 @@ def test_giornata_7_tanti_saloni(pg):
         assert len(_av(pg, did)) == n, did
 
 
-def test_giornata_8_settanta_giorni_di_stock_e_ordini(pg):
-    """Alle 9 e alle 12 nei primi giorni e attorno al 60°: l'auto ferma avvisa il 61° giorno, l'ordine dopo 3 giorni, una volta."""
+def test_giornata_8_settanta_giorni_di_stock_e_ordini(pg, monkeypatch):
+    """Alle 9 e alle 12 nei primi giorni e attorno al 60°: l'auto ferma avvisa il 61° giorno, l'ordine dopo 3 giorni, una volta.
+    Solo i controlli di base: quelli dei moduli (12/12: prezzi, "stock da sistemare" ogni mattina) hanno i loro test."""
+    from dealfinder.web import studio_moduli as M
+    monkeypatch.setattr(M, "controlli", lambda: [])
     inizio = date(2026, 9, 1)
     _gauto(pg, inizio)
     _ord(pg, "inviato", T(10, 0, inizio))

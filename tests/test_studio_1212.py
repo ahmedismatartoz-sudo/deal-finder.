@@ -27,9 +27,7 @@ def _db():
             db.execute("INSERT INTO dealers (name, email) VALUES ('WRC Auto', 'wrc@example.it'), ('Altro', 'a@example.it')")
             db.execute("CREATE TABLE service_usage (dealer_id BIGINT, service TEXT, ok BOOLEAN, at TIMESTAMPTZ DEFAULT now())")
             db.execute("CREATE TABLE ai_usage (task TEXT, model TEXT, input_tokens INT, output_tokens INT, web_searches INT, listing_id BIGINT)")
-            pg_vero.migra(db, "066_gestionale.sql", "067_gestionale_canali.sql", "068_gestionale_inserimento.sql",
-                          "070_gestionale_comprata.sql", "071_gestionale_annunci_rata.sql", "072_gestionale_pratica.sql",
-                          "073_foto_risparmio.sql", "074_studio.sql")
+            pg_vero.migra_studio(db)                 # 12/12: tutte le migrazioni di gestionale e Studio (074-084)
             pg_vero.migra(db, "074_studio.sql")                       # idempotente
         _PG["db"] = db
     return _PG["db"]
@@ -329,3 +327,44 @@ def test_rotte_registrate_nel_sito():
     paths = {getattr(r, "path", None) for r in A.routes}
     assert {"/studio", "/api/studio/chiedi", "/api/studio/lavori", "/api/studio/germania", "/api/studio/voce"} <= paths
     assert "studio" in A.PERMESSI
+
+
+# ------------------------------------------------------------------ 12/12: unione del secondo gruppo di moduli
+def test_nomi_strumenti_unici():
+    """Ogni strumento esiste una volta sola tra quelli di base e quelli dei moduli (niente doppioni tra cervello,
+    crm, notifiche, officina, ...): un nome = una definizione = un gestore."""
+    from dealfinder.web import studio_moduli as M
+    assert len(M.moduli()) == len(M.MODULI)                              # tutti i moduli si importano
+    dove: dict = {}
+    for n, *_r in C.STRUMENTI:
+        dove.setdefault(n, []).append("base")
+    for m in M.moduli():
+        for n, *_r in (getattr(m, "STRUMENTI", None) or []):
+            dove.setdefault(n, []).append(m.__name__.rsplit(".", 1)[-1])
+    doppi = {n: v for n, v in dove.items() if len(v) > 1}
+    assert doppi == {}, doppi
+    # chi tiene gli strumenti che erano doppi
+    assert dove["promemoria"] == ["studio_notifiche"] and dove["nuovo_contatto"] == ["studio_crm"]
+    assert dove["fatture"] == ["studio_crm"] and dove["ricambi_in_arrivo"] == ["studio_officina"]
+    assert dove["consegne"] == ["studio_officina"] and "prossime_consegne" not in dove
+    # ogni gestore di un modulo ha il suo strumento, e nessun gestore di un modulo copre uno strumento di base
+    for m in M.moduli():
+        for n in (getattr(m, "GESTORI", None) or {}):
+            assert dove.get(n) == [m.__name__.rsplit(".", 1)[-1]], (m.__name__, n)
+    nomi = [t["name"] for t in C.tools()]
+    assert len(nomi) == len(set(nomi)) and set(dove) <= set(nomi)
+    g = C._gestori(lambda *x: None, lambda *x: None)
+    assert set(dove) <= set(g)
+
+
+def test_pagina_studio_carica_gli_script_dei_moduli():
+    """La pagina /studio mette uno <script> per ogni modulo che ha un JS (e il file c'è davvero)."""
+    from dealfinder.web import studio_moduli as M
+    js = M.script()
+    assert {"studio_crm.js", "studio_notifiche.js", "studio_officina.js"} <= set(js)
+    for n in js:
+        assert (A.SITE / n).exists(), n
+    html = SA.pagina(None).body.decode()
+    for n in js:
+        assert f'<script src="/static/scovo/{n}?v=' in html, n
+    assert html.index(js[-1]) < html.index("</head>")

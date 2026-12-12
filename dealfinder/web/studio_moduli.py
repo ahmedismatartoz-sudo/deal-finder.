@@ -13,8 +13,9 @@ espone, tutti facoltativi:
   AVVIO       lista di f() chiamate una volta all'avvio del processo (thread in sottofondo; mai nei test)
   JS          nome del file in static/scovo (es. "studio_crm.js") caricato dalla pagina; registra le sue schede con
               window.StudioEstensioni.push({tab: "crm", etichetta: "Clienti", render: async () => html})
-Uno strumento di un modulo con lo stesso nome di uno di base lo sostituisce (es. notifiche: "promemoria" all'ora
-esatta con le ripetizioni). Per aggiungere un modulo basta il suo nome in MODULI. Un modulo che non si importa non ferma Studio (lo si scrive nel log).
+Ogni nome di strumento esiste una volta sola, tra quelli di base e quelli dei moduli (12/12: "promemoria" è solo del
+modulo notifiche, "nuovo_contatto" e "fatture" solo del crm, "ricambi_in_arrivo" e "consegne" solo dell'officina; dove
+serve, il modulo usa le funzioni di studio_dati). Per aggiungere un modulo basta il suo nome in MODULI. Un modulo che non si importa non ferma Studio (lo si scrive nel log).
 """
 from __future__ import annotations
 
