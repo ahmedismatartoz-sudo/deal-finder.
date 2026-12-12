@@ -71,7 +71,7 @@ def _intero(v, lo: int = 0, hi: int = 10_000_000) -> int | None:
         return None
     try:
         n = int(float(v))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):     # 12/12 (audit q10): 1e999 (inf) dava 500
         return None
     return n if lo <= n <= hi else None
 
