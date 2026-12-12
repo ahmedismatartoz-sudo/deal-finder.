@@ -42,7 +42,10 @@
         <button class="st-btn" type="submit">Invia</button>
       </form>
     </section>
-    <section class="st-pannello" id="st-pannello" aria-live="polite"><p class="st-wait">Carico…</p></section>
+    <section class="st-pannello" id="st-pannello" aria-live="polite" aria-busy="true">
+      <div class="st-card st-scheletro st-wait"><span class="st-sr">Carico…</span><i class="h"></i><div class="st-num"><i></i><i></i><i></i></div><i></i><i></i><i class="c"></i></div>
+      <div class="st-card st-scheletro st-wait" aria-hidden="true"><i class="h"></i><i></i><i class="c"></i></div>
+    </section>
   </main>
 </div>
 <button class="st-fab" id="st-fab" aria-label="Parla con l'assistente: tocca, oppure tieni premuto mentre parli"><span class="st-orb-core"></span><svg class="st-mic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z"/></svg><span class="st-stop" aria-hidden="true"></span></button>

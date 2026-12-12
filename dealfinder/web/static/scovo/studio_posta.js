@@ -19,7 +19,7 @@
     const ric = L(cap.ricambi).map(r => `${r.quantita || 1}× ${r.descrizione}${r.codice ? " (" + r.codice + ")" : ""}`);
     const fatto = L(m.fatto);
     return `<div class="st-riga st-posta" data-posta-id="${esc(m.id)}"><div class="t">
-        <b>${m.importante && m.stato === "nuovo" ? '<span class="st-tag urg">!</span> ' : ""}${esc(m.riassunto || m.oggetto || "Messaggio")}</b>
+        <b>${m.importante && m.stato === "nuovo" ? '<span class="st-tag urg">importante</span> ' : ""}${esc(m.riassunto || m.oggetto || "Messaggio")}</b>
         <small>${esc(CANALE[m.canale] || m.canale)} · ${esc(m.mittente_nome || m.mittente || "")} · ${esc(quando(m.ricevuto))} · ${esc(m.etichetta || "")}</small>
         ${dati.length ? `<small>Ho capito: ${esc(dati.join(" · "))}</small>` : ""}
         ${ric.length ? `<small>Ricambi: ${esc(ric.join(", "))}</small>` : ""}
