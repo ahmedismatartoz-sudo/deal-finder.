@@ -165,10 +165,15 @@ _CONFERMA = {n for n, *_r, c in STRUMENTI if c}
 
 
 def tutti_strumenti() -> list:
-    """Strumenti di base + quelli dei moduli aggiuntivi (studio_moduli)."""
+    """Strumenti di base + quelli dei moduli aggiuntivi (studio_moduli). Uno strumento di un modulo con lo stesso nome
+    di uno di base lo sostituisce (il suo gestore vince già in _gestori): es. "promemoria" del modulo notifiche."""
     from . import studio_moduli as M
-    nostri = {n for n, *_r in STRUMENTI}
-    return STRUMENTI + [t for t in M.strumenti() if t[0] not in nostri]
+    extra, visti = [], set()
+    for t in M.strumenti():
+        if t[0] not in visti:
+            visti.add(t[0])
+            extra.append(t)
+    return [t for t in STRUMENTI if t[0] not in visti] + extra
 
 
 def conferme() -> set:

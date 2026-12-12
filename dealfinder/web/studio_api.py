@@ -706,4 +706,10 @@ def avvia_sottofondo() -> bool:
         return False
     _avviato["thread"] = threading.Thread(target=_ciclo, daemon=True, name="studio-automazioni")
     _avviato["thread"].start()
+    from . import studio_moduli as M
+    for f in M.avvii():                 # moduli con un giro proprio (es. notifiche: promemoria ogni 30 s)
+        try:
+            f()
+        except Exception as e:
+            log.warning("STUDIO avvio modulo: %s", str(e)[:200])
     return True
