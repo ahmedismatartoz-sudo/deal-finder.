@@ -14,6 +14,7 @@ Tabelle: db/migrations/074_studio.sql.
 from __future__ import annotations
 
 import logging
+import math
 import re
 import urllib.parse
 from datetime import date, datetime, timedelta
@@ -60,14 +61,57 @@ def dt(v) -> datetime | None:
 
 
 def num(v) -> float | None:
-    if v is None or v == "":
+    """Numero da testo o numero; None se non lo è. 12/12 q7: mai NaN né infinito ("nan", "inf", "1e999" passavano e
+    finivano nella tariffa oraria: totali NaN e JSON non valido)."""
+    if v is None or v == "" or isinstance(v, bool):
         return None
     if isinstance(v, Decimal):
-        return float(v)
+        v = float(v)
     try:
-        return float(str(v).replace("€", "").replace(" ", "").replace(",", "."))
-    except ValueError:
+        x = float(v) if isinstance(v, (int, float)) else float(str(v).replace("€", "").replace(" ", "").replace(",", "."))
+    except (ValueError, TypeError, OverflowError):
         return None
+    return x if math.isfinite(x) else None
+
+
+ID_MAX = 2 ** 63 - 1          # BIGINT
+INT_MAX = 2 ** 31 - 1         # INTEGER
+IMPORTO_MAX = 10_000_000      # NUMERIC(10,2): oltre, il database rifiuta (prima: errore 500)
+
+
+def intero(v, nome: str, minimo: int = 1, massimo: int = ID_MAX) -> int | None:
+    """Intero dentro i limiti (id, km, anno, minuti...): None se manca, Errore chiaro se non è valido."""
+    if v is None or v == "":
+        return None
+    x = num(v)
+    if x is None or x != int(x) or not (minimo <= int(x) <= massimo):
+        raise Errore(f"{nome} non valido")
+    return int(x)
+
+
+def importo(v, nome: str, minimo: float = -IMPORTO_MAX, massimo: float = IMPORTO_MAX) -> float | None:
+    """Importo o quantità dentro i limiti delle colonne NUMERIC(10,2): None se manca, Errore se non valido."""
+    if v is None or v == "":
+        return None
+    x = num(v)
+    if x is None or not (minimo <= x <= massimo):
+        raise Errore(f"{nome} non valido")
+    return x
+
+
+def testo(v, massimo: int = 1000) -> str | None:
+    """Testo pulito (anche se arriva un numero) o None."""
+    if v is None or isinstance(v, (dict, list, tuple, set)):
+        return None
+    t = str(v).strip()
+    return t[:massimo] or None
+
+
+def vero(v) -> bool:
+    """Sì/no da JSON o da testo: "false", "0", "no" sono no (prima "false" valeva sì)."""
+    if isinstance(v, str):
+        return v.strip().lower() in ("1", "true", "si", "sì", "yes", "on")
+    return bool(v)
 
 
 def euro(v) -> float:
@@ -158,7 +202,7 @@ def salva_impostazioni(conn, did: int, a: dict) -> dict:
     for k in ("operatori", "orari", "fornitori", "germania"):
         if a.get(k) is not None:
             sets.append(f"{k}=%s")
-            vals.append(J(a[k]))
+            vals.append(J(_impostazione(k, a[k])))
     if a.get("voce") is not None:
         sets.append("voce=%s")
         vals.append(str(a["voce"])[:80] or None)
@@ -167,6 +211,45 @@ def salva_impostazioni(conn, did: int, a: dict) -> dict:
                      vals + [did])
         conn.commit()
     return impostazioni(conn, did)
+
+
+def _impostazione(k: str, v):
+    """12/12 q7: forma giusta dei campi JSON delle impostazioni (prima si salvava qualsiasi cosa: "fornitori": "x"
+    rompeva poi l'invio degli ordini con un errore 500)."""
+    def corto(x, n=120):
+        return str(x).strip()[:n] if isinstance(x, (str, int, float)) and not isinstance(x, bool) else ""
+    if k == "operatori":
+        if not isinstance(v, list) or len(v) > 50:
+            raise Errore("operatori non validi")
+        out = []
+        for o in v:
+            n = corto(o.get("nome")) if isinstance(o, dict) else corto(o)
+            if n:
+                out.append({"nome": n} if isinstance(o, dict) else n)
+        return out
+    if k == "fornitori":
+        if not isinstance(v, list) or len(v) > 100:
+            raise Errore("fornitori non validi")
+        out = []
+        for f in v:
+            if not isinstance(f, dict) or not corto(f.get("nome")):
+                raise Errore("ogni fornitore ha bisogno del nome")
+            out.append({c: corto(f.get(c), 200) for c in ("nome", "email", "telefono") if corto(f.get(c), 200)})
+        return out
+    if k == "germania":
+        if not isinstance(v, dict):
+            raise Errore("costi Germania non validi")
+        out = {}
+        for c, x in v.items():
+            if c in ("trasporto", "nazionalizzazione"):
+                n = num(x)
+                if n is None or not (0 <= n <= 100_000):
+                    raise Errore(f"costo {c} non valido")
+                out[c] = n
+        return out
+    if not isinstance(v, dict):                  # orari
+        raise Errore("orari non validi")
+    return v
 
 
 # ------------------------------------------------------------------ clienti e veicoli
@@ -187,8 +270,10 @@ def _telefono(t) -> str | None:
 
 def trova_cliente(conn, did: int, nome: str | None = None, telefono: str | None = None, cliente_id=None) -> dict | None:
     if cliente_id:
-        r = conn.execute("SELECT * FROM studio_clienti WHERE id=%s AND dealer_id=%s", (int(cliente_id), did)).fetchone()
+        r = conn.execute("SELECT * FROM studio_clienti WHERE id=%s AND dealer_id=%s",
+                         (intero(cliente_id, "cliente"), did)).fetchone()
         return dict(r) if r else None
+    nome = testo(nome, 200)
     tel = _telefono(telefono)
     if tel:
         r = conn.execute("SELECT * FROM studio_clienti WHERE dealer_id=%s AND telefono=%s ORDER BY id LIMIT 1",
@@ -209,6 +294,8 @@ def trova_cliente(conn, did: int, nome: str | None = None, telefono: str | None 
 
 def cliente(conn, did: int, nome: str | None, telefono: str | None = None, crea: bool = True, **extra) -> dict | None:
     """Cliente esistente (per telefono o nome) o nuovo."""
+    nome = testo(nome, 200)
+    extra = {k: testo(v, 300) for k, v in extra.items()}
     c = trova_cliente(conn, did, nome, telefono)
     tel = _telefono(telefono)
     if c:
@@ -228,16 +315,18 @@ def cliente(conn, did: int, nome: str | None, telefono: str | None = None, crea:
 
 
 def salva_cliente(conn, did: int, a: dict) -> dict:
-    campi = {k: (str(a[k]).strip() or None) for k in CAMPI_CLIENTE if k in a}
+    campi = {k: testo(a[k], 300) for k in CAMPI_CLIENTE if k in a}
     if "telefono" in campi:
         campi["telefono"] = _telefono(campi["telefono"])
     if a.get("id"):
-        if not trova_cliente(conn, did, cliente_id=a["id"]):
+        cid = intero(a["id"], "cliente")
+        if not trova_cliente(conn, did, cliente_id=cid):
             raise Errore("cliente non trovato")
+        if campi.get("nome") is None:
+            campi.pop("nome", None)                 # il nome non si svuota (colonna NOT NULL: prima errore 500)
         if campi:
             conn.execute(f"UPDATE studio_clienti SET {', '.join(k + '=%s' for k in campi)} WHERE id=%s AND dealer_id=%s",
-                         list(campi.values()) + [int(a["id"]), did])
-        cid = int(a["id"])
+                         list(campi.values()) + [cid, did])
     else:
         if not campi.get("nome"):
             raise Errore("manca il nome del cliente")
@@ -265,6 +354,16 @@ def cerca_clienti(conn, did: int, a: dict) -> dict:
 
 def veicolo(conn, did: int, targa=None, cliente_id=None, crea: bool = True, **dati) -> dict | None:
     tg = targa_pulita(targa)
+    if tg and len(tg) > 12:
+        raise Errore("targa non valida")
+    dati = dict(dati)
+    if "km" in dati:
+        dati["km"] = intero(dati["km"], "km", 0, 3_000_000)
+    if "anno" in dati:
+        dati["anno"] = intero(dati["anno"], "anno", 1900, 2100)
+    for k in ("marca", "modello", "versione", "telaio", "carburante"):
+        if k in dati:
+            dati[k] = testo(dati[k], 120)
     r = None
     if tg:
         r = conn.execute("SELECT * FROM studio_veicoli WHERE dealer_id=%s AND upper(targa)=%s", (did, tg)).fetchone()
@@ -274,7 +373,7 @@ def veicolo(conn, did: int, targa=None, cliente_id=None, crea: bool = True, **da
                                                              "carburante", "gestionale_auto_id") and not r.get(k)}
         if cliente_id and not r.get("cliente_id"):
             upd["cliente_id"] = cliente_id
-        if dati.get("km") and (r.get("km") or 0) < int(dati["km"]):
+        if dati.get("km") and (r.get("km") or 0) < dati["km"]:
             upd["km"] = int(dati["km"])
         if upd:
             conn.execute(f"UPDATE studio_veicoli SET {', '.join(k + '=%s' for k in upd)} WHERE id=%s",
@@ -306,7 +405,9 @@ def nome_veicolo(v: dict | None) -> str:
 def agenda(conn, did: int, a: dict) -> dict:
     """Agenda unica: officina e appuntamenti di Studio + visite ai privati fissate dal sito Skovo."""
     da = giorno(a.get("da") or a.get("giorno") or "oggi")
-    a_ = giorno(a.get("a")) if a.get("a") else da + timedelta(days=max(0, min(int(a.get("giorni") or 1), 31)) - 1)
+    a_ = giorno(a.get("a")) if a.get("a") else da + timedelta(days=min(intero(a.get("giorni"), "giorni", 1, 100_000) or 1, 31) - 1)
+    if a_ < da or (a_ - da).days > 366:
+        raise Errore("periodo dell'agenda non valido")
     inizio = datetime.combine(da, datetime.min.time(), ROMA)
     fine = datetime.combine(a_ + timedelta(days=1), datetime.min.time(), ROMA)
     righe = conn.execute(
@@ -341,7 +442,7 @@ def crea_appuntamento(conn, did: int, a: dict) -> dict:
         if a.get("targa") else None
     titolo = str(a.get("titolo") or a.get("lavoro") or "").strip() or (
         "Officina" if tipo == "officina" else "Appuntamento")
-    durata = max(10, min(int(a.get("durata_min") or 60), 600))
+    durata = max(10, min(intero(a.get("durata_min"), "durata", 0, 100_000) or 60, 600))
     lavoro_int = trova_lavoro(conn, did, {"lavoro_id": a["lavoro_id"]})["id"] if a.get("lavoro_id") else a.get("_lavoro")
     sovrapposti = conn.execute(
         "SELECT titolo, inizio FROM studio_agenda WHERE dealer_id=%s AND stato='fissato' AND tipo=%s "
@@ -363,23 +464,26 @@ def crea_appuntamento(conn, did: int, a: dict) -> dict:
 
 
 def sposta_appuntamento(conn, did: int, a: dict) -> dict:
-    aid = int(str(a.get("id")).lstrip("p")) if a.get("id") is not None else None
+    if str(a.get("id") or "").startswith("p"):
+        raise Errore("la visita al privato si gestisce dal sito")      # prima "p5" spostava l'appuntamento 5 di Studio
+    aid = intero(a.get("id"), "appuntamento")
     if not aid:
         raise Errore("dimmi quale appuntamento")
     r = conn.execute("SELECT * FROM studio_agenda WHERE id=%s AND dealer_id=%s", (aid, did)).fetchone()
     if not r:
         raise Errore("appuntamento non trovato")
-    if a.get("annulla"):
+    if vero(a.get("annulla")):
         conn.execute("UPDATE studio_agenda SET stato='annullato' WHERE id=%s", (aid,))
         conn.commit()
         return {"ok": True, "annullato": r["titolo"]}
-    if a.get("fatto"):
+    if vero(a.get("fatto")):
         conn.execute("UPDATE studio_agenda SET stato='fatto' WHERE id=%s", (aid,))
         conn.commit()
         return {"ok": True, "fatto": r["titolo"]}
     ini = quando(a.get("quando"))
+    durata = intero(a.get("durata_min"), "durata", 0, 100_000)
     conn.execute("UPDATE studio_agenda SET inizio=%s, promemoria_il=NULL, durata_min=COALESCE(%s, durata_min) WHERE id=%s",
-                 (ini, a.get("durata_min"), aid))
+                 (ini, max(10, min(durata, 600)) if durata is not None else None, aid))
     conn.commit()
     return {"ok": True, "titolo": r["titolo"], "nuovo_orario": fmt_ora(ini)}
 
@@ -422,25 +526,25 @@ def messaggio_cliente(conn, did: int, a: dict) -> dict:
         lav = trova_lavoro(conn, did, a)
         c = trova_cliente(conn, did, cliente_id=lav.get("cliente_id")) if lav.get("cliente_id") else None
     else:
-        c = trova_cliente(conn, did, a.get("cliente"), a.get("telefono"), a.get("cliente_id"))
+        c = trova_cliente(conn, did, testo(a.get("cliente"), 200), a.get("telefono"), a.get("cliente_id"))
     if not c:
         raise Errore("non trovo il cliente: dimmi il nome o il telefono")
     v = None
     if lav and lav.get("veicolo_id"):
         v = conn.execute("SELECT * FROM studio_veicoli WHERE id=%s", (lav["veicolo_id"],)).fetchone()
-    testo = str(a.get("testo") or "").strip()
-    if not testo:
-        modello = MODELLI_MESSAGGIO.get(a.get("modello") or ("pronta" if lav and lav["stato"] == "pronto" else ""))
+    msg = testo(a.get("testo"), 2000) or ""
+    if not msg:
+        modello = MODELLI_MESSAGGIO.get(testo(a.get("modello"), 40) or ("pronta" if lav and lav["stato"] == "pronto" else ""))
         if not modello:
             raise Errore("dimmi cosa scrivere al cliente")
         t = totali(conn, did, lav["id"]) if lav else {}
         lavori = ", ".join(r["descrizione"] for r in (t.get("righe") or [])[:4]) if lav else ""
-        testo = modello.format(nome=(c["nome"] or "").split()[0], auto=(f"{v['marca']} {v['modello']}" if v and v.get("marca") else "auto"),
+        msg = modello.format(nome=(c["nome"] or "").split()[0], auto=(f"{v['marca']} {v['modello']}" if v and v.get("marca") else "auto"),
                                totale=(f" (totale {t['totale']:.2f} € IVA inclusa)" if t.get("totale") else ""),
                                totale_eur=f"{t.get('totale', 0):.2f} €", lavori=lavori)
-    return {"cliente": c["nome"], "testo": testo,
-            "whatsapp": link_whatsapp(c.get("telefono"), testo),
-            "email": link_email(c.get("email"), "Officina", testo),
+    return {"cliente": c["nome"], "testo": msg,
+            "whatsapp": link_whatsapp(c.get("telefono"), msg),
+            "email": link_email(c.get("email"), "Officina", msg),
             "manca": None if (c.get("telefono") or c.get("email")) else "il cliente non ha telefono né email"}
 
 
@@ -448,8 +552,10 @@ def messaggio_cliente(conn, did: int, a: dict) -> dict:
 def _lavoro_riga(conn, did: int, lid, per_id: bool = False) -> dict:
     """Scheda per numero (quello che dice il titolare) o, con per_id, per id interno (pagine)."""
     try:
-        lid = int(lid)
-    except (TypeError, ValueError):
+        lid = intero(lid, "scheda", 1, ID_MAX if per_id else INT_MAX)
+    except Errore:
+        raise Errore("numero di scheda non valido")
+    if lid is None:
         raise Errore("numero di scheda non valido")
     r = conn.execute(f"SELECT * FROM studio_lavori WHERE dealer_id=%s AND {'id' if per_id else 'numero'}=%s", (did, lid)).fetchone()
     if not r:
@@ -464,14 +570,14 @@ def trova_lavoro(conn, did: int, a: dict) -> dict:
         return _lavoro_riga(conn, did, a["_id"], per_id=True)
     if a.get("lavoro_id") or a.get("numero"):
         return _lavoro_riga(conn, did, a.get("lavoro_id") or a.get("numero"))
-    tg = targa_pulita(a.get("targa"))
+    tg = targa_pulita(testo(a.get("targa"), 40))
     if tg:
         r = conn.execute("SELECT l.* FROM studio_lavori l JOIN studio_veicoli v ON v.id=l.veicolo_id WHERE l.dealer_id=%s "
                          "AND upper(v.targa)=%s ORDER BY (l.stato IN ('consegnato','fatturato','annullato')), l.id DESC LIMIT 1",
                          (did, tg)).fetchone()
         if r:
             return dict(r)
-    if a.get("cliente"):
+    if testo(a.get("cliente")):
         r = conn.execute("SELECT l.* FROM studio_lavori l JOIN studio_clienti c ON c.id=l.cliente_id WHERE l.dealer_id=%s "
                          "AND lower(c.nome) LIKE %s AND l.stato NOT IN ('consegnato','fatturato','annullato') ORDER BY l.id DESC LIMIT 1",
                          (did, "%" + str(a["cliente"]).lower() + "%")).fetchone()
@@ -481,13 +587,14 @@ def trova_lavoro(conn, did: int, a: dict) -> dict:
 
 
 def apri_lavoro(conn, did: int, a: dict) -> dict:
-    desc = str(a.get("descrizione") or a.get("lavoro") or "").strip()
+    desc = testo(a.get("descrizione") or a.get("lavoro"), 1000) or ""
     if not desc:
         raise Errore("dimmi che lavoro c'è da fare")
-    auto_id = a.get("auto_salone_id")
+    auto_id = intero(a.get("auto_salone_id"), "auto del salone")
+    km = intero(a.get("km"), "km", 0, 3_000_000)
     if auto_id:
         g = conn.execute("SELECT id, marca, modello, targa, km, anno FROM gestionale_auto WHERE id=%s AND dealer_id=%s",
-                         (int(auto_id), did)).fetchone()
+                         (auto_id, did)).fetchone()
         if not g:
             raise Errore("auto del salone non trovata")
         c = None
@@ -496,7 +603,7 @@ def apri_lavoro(conn, did: int, a: dict) -> dict:
     else:
         c = cliente(conn, did, a.get("cliente"), a.get("telefono"))
         v = veicolo(conn, did, a.get("targa"), c["id"] if c else None, marca=a.get("marca"), modello=a.get("modello"),
-                    km=a.get("km"), anno=a.get("anno"))
+                    km=km, anno=a.get("anno"))
         if not (c or v):
             raise Errore("dimmi la targa o il nome del cliente")
     n = conn.execute("SELECT COALESCE(max(numero), 0) + 1 AS n FROM studio_lavori WHERE dealer_id=%s", (did,)).fetchone()["n"]
@@ -504,7 +611,7 @@ def apri_lavoro(conn, did: int, a: dict) -> dict:
         "INSERT INTO studio_lavori (dealer_id, numero, cliente_id, veicolo_id, gestionale_auto_id, descrizione, km_ingresso) "
         "VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING id, numero",
         (did, n, c["id"] if c else None, v["id"] if v else None, int(auto_id) if auto_id else (v or {}).get("gestionale_auto_id"),
-         desc[:1000], num(a.get("km")) and int(num(a["km"])))).fetchone()
+         desc[:1000], km)).fetchone()
     conn.commit()
     log.info("STUDIO scheda aperta: commerciante %s, scheda %s", did, r["id"])
     return {"ok": True, "id": r["id"], "numero": r["numero"], "veicolo": nome_veicolo(v),
@@ -512,14 +619,14 @@ def apri_lavoro(conn, did: int, a: dict) -> dict:
 
 
 def lavori(conn, did: int, a: dict) -> dict:
-    stati = a.get("stato")
+    stati = testo(a.get("stato"), 40)
     if stati in (None, "", "aperti"):
         filtro, par = "l.stato NOT IN ('consegnato','fatturato','annullato')", []
     elif stati == "tutti":
         filtro, par = "TRUE", []
     else:
         filtro, par = "l.stato = %s", [stati]
-    t = str(a.get("testo") or "").strip().lower()
+    t = (testo(a.get("testo"), 200) or "").lower()
     if t:
         filtro += " AND (lower(l.descrizione) LIKE %s OR lower(coalesce(c.nome,'')) LIKE %s OR upper(coalesce(v.targa,'')) = %s)"
         par += ["%" + t + "%", "%" + t + "%", targa_pulita(t) or ""]
@@ -530,7 +637,7 @@ def lavori(conn, did: int, a: dict) -> dict:
         "(SELECT count(*) FROM studio_righe r WHERE r.lavoro_id=l.id AND r.stato IN ('da_ordinare','ordinato')) AS ricambi_mancanti "
         f"FROM studio_lavori l LEFT JOIN studio_clienti c ON c.id=l.cliente_id LEFT JOIN studio_veicoli v ON v.id=l.veicolo_id "
         f"WHERE l.dealer_id=%s AND {filtro} ORDER BY l.id DESC LIMIT %s",
-        [did] + par + [max(1, min(int(a.get("limite") or 50), 200))]).fetchall()
+        [did] + par + [max(1, min(intero(a.get("limite"), "limite", 0, ID_MAX) or 50, 200))]).fetchall()
     out = []
     for r in righe:
         x = _riga(r)
@@ -581,9 +688,10 @@ def aggiungi_riga(conn, did: int, a: dict) -> dict:
         raise Errore("la scheda è già chiusa")
     imp = impostazioni(conn, did)
     tipo = a.get("tipo") if a.get("tipo") in ("ricambio", "manodopera", "altro") else "ricambio"
-    qta = num(a.get("quantita")) or 1
-    desc = str(a.get("descrizione") or "").strip()
-    rid, costo, prezzo, codice, stato = None, num(a.get("costo")), num(a.get("prezzo")), a.get("codice"), "ok"
+    qta = importo(a.get("quantita"), "quantità", 0, 100_000) or 1      # prima: quantità negative ricaricavano il magazzino
+    desc = testo(a.get("descrizione"), 300) or ""
+    rid, costo, prezzo, codice, stato = None, importo(a.get("costo"), "costo"), importo(a.get("prezzo"), "prezzo"), \
+        testo(a.get("codice"), 80), "ok"
     if tipo == "ricambio":
         m = None
         if codice or desc:
@@ -624,7 +732,7 @@ def aggiungi_riga(conn, did: int, a: dict) -> dict:
 
 
 def togli_riga(conn, did: int, a: dict) -> dict:
-    r = conn.execute("SELECT * FROM studio_righe WHERE id=%s AND dealer_id=%s", (int(a["riga_id"]), did)).fetchone()
+    r = conn.execute("SELECT * FROM studio_righe WHERE id=%s AND dealer_id=%s", (intero(a.get("riga_id"), "riga"), did)).fetchone()
     if not r:
         raise Errore("riga non trovata")
     if r["ricambio_id"] and r["stato"] == "ok":
@@ -636,7 +744,7 @@ def togli_riga(conn, did: int, a: dict) -> dict:
 
 def ore_inizia(conn, did: int, a: dict) -> dict:
     l = trova_lavoro(conn, did, a)
-    op = str(a.get("operatore") or "").strip() or None
+    op = testo(a.get("operatore"), 80)
     aperte = conn.execute("SELECT o.id, l.numero FROM studio_ore o JOIN studio_lavori l ON l.id=o.lavoro_id "
                           "WHERE o.dealer_id=%s AND o.fine IS NULL AND coalesce(o.operatore,'')=coalesce(%s,'')",
                           (did, op)).fetchall()
@@ -651,7 +759,7 @@ def ore_inizia(conn, did: int, a: dict) -> dict:
 
 
 def ore_ferma(conn, did: int, a: dict) -> dict:
-    op = str(a.get("operatore") or "").strip() or None
+    op = testo(a.get("operatore"), 80)
     par, filtro = [did], "o.dealer_id=%s AND o.fine IS NULL"
     if a.get("lavoro_id") or a.get("targa") or a.get("_id"):
         filtro += " AND o.lavoro_id=%s"
@@ -680,7 +788,7 @@ def cambia_stato_lavoro(conn, did: int, a: dict) -> dict:
         extra = ", consegnato_il=now()"
     conn.execute(f"UPDATE studio_lavori SET stato=%s{extra} WHERE id=%s", (st, l["id"]))
     if a.get("pagato") is not None:
-        conn.execute("UPDATE studio_lavori SET pagato=%s WHERE id=%s", (bool(a["pagato"]), l["id"]))
+        conn.execute("UPDATE studio_lavori SET pagato=%s WHERE id=%s", (vero(a["pagato"]), l["id"]))
     conn.commit()
     out = {"ok": True, "scheda": l["numero"], "stato": NOMI_STATO[st]}
     if st == "pronto" and l.get("cliente_id"):
@@ -693,12 +801,12 @@ def cambia_stato_lavoro(conn, did: int, a: dict) -> dict:
 
 # ------------------------------------------------------------------ magazzino e ordini
 def magazzino(conn, did: int, a: dict) -> dict:
-    t = str(a.get("testo") or "").strip().lower()
+    t = (testo(a.get("testo"), 200) or "").lower()
     filtro, par = "dealer_id=%s", [did]
     if t:
         filtro += " AND (lower(descrizione) LIKE %s OR upper(coalesce(codice,'')) LIKE upper(%s) OR lower(coalesce(marca,'')) LIKE %s)"
         par += ["%" + t + "%", "%" + t + "%", "%" + t + "%"]
-    if a.get("sotto_scorta"):
+    if vero(a.get("sotto_scorta")):
         filtro += " AND quantita <= scorta_min"
     righe = conn.execute(f"SELECT * FROM studio_ricambi WHERE {filtro} ORDER BY descrizione LIMIT 200", par).fetchall()
     out = [_riga(r) for r in righe]
@@ -707,10 +815,12 @@ def magazzino(conn, did: int, a: dict) -> dict:
 
 
 def carica_ricambio(conn, did: int, a: dict) -> dict:
-    desc = str(a.get("descrizione") or "").strip()
-    codice = str(a.get("codice") or "").strip() or None
-    qta = num(a.get("quantita"))
+    desc = testo(a.get("descrizione"), 300) or ""
+    codice = testo(a.get("codice"), 80)
+    qta = importo(a.get("quantita"), "quantità", -100_000, 100_000)
     qta = 1 if qta is None else qta
+    a = {**a, **{k: testo(a.get(k), 120) for k in ("marca", "fornitore", "ubicazione")},
+         "scorta_min": importo(a.get("scorta_min"), "scorta minima", 0, 100_000)}
     if not (desc or codice):
         raise Errore("dimmi il ricambio")
     m = None
@@ -719,7 +829,7 @@ def carica_ricambio(conn, did: int, a: dict) -> dict:
     if not m and desc:
         m = conn.execute("SELECT * FROM studio_ricambi WHERE dealer_id=%s AND lower(descrizione)=lower(%s) AND codice IS NOT DISTINCT FROM %s",
                          (did, desc, codice)).fetchone()
-    costo, prezzo = num(a.get("costo")), num(a.get("prezzo"))
+    costo, prezzo = importo(a.get("costo"), "costo", 0), importo(a.get("prezzo"), "prezzo", 0)
     if prezzo is None and costo is not None:
         prezzo = round(costo * (1 + float(impostazioni(conn, did)["ricarico_pct"]) / 100), 2)
     if m:
@@ -743,7 +853,7 @@ def prepara_ordine(conn, did: int, a: dict) -> dict:
     """Bozza d'ordine: i ricambi "da ordinare" di una scheda (o di tutte), oppure quelli sotto scorta."""
     righe = []
     lid = None
-    if a.get("sotto_scorta"):
+    if vero(a.get("sotto_scorta")):
         for r in conn.execute("SELECT * FROM studio_ricambi WHERE dealer_id=%s AND quantita <= scorta_min", (did,)).fetchall():
             q = max(1.0, float(r["scorta_min"]) * 2 - float(r["quantita"]))
             righe.append({"descrizione": r["descrizione"], "codice": r["codice"], "quantita": q, "costo": num(r["costo"]),
@@ -760,7 +870,7 @@ def prepara_ordine(conn, did: int, a: dict) -> dict:
                           "costo": num(r["costo_unit"]), "riga_id": r["id"], "scheda": r["numero"]})
     if not righe:
         return {"ok": False, "motivo": "non c'è niente da ordinare"}
-    forn = a.get("fornitore") or next((r.get("fornitore") for r in righe if r.get("fornitore")), None)
+    forn = testo(a.get("fornitore"), 120) or next((r.get("fornitore") for r in righe if r.get("fornitore")), None)
     totale = round(sum((r["costo"] or 0) * r["quantita"] for r in righe), 2)
     oid = conn.execute("INSERT INTO studio_ordini (dealer_id, fornitore, righe, totale, lavoro_id) VALUES (%s, %s, %s, %s, %s) "
                        "RETURNING id", (did, forn, J(righe), totale or None, lid)).fetchone()["id"]
@@ -775,29 +885,36 @@ def _testo_ordine(o: dict, salone: str) -> str:
 
 
 def invia_ordine(conn, did: int, a: dict) -> dict:
-    o = conn.execute("SELECT * FROM studio_ordini WHERE id=%s AND dealer_id=%s", (int(a.get("ordine_id") or a.get("id")), did)).fetchone()
+    o = conn.execute("SELECT * FROM studio_ordini WHERE id=%s AND dealer_id=%s",
+                     (intero(a.get("ordine_id") or a.get("id"), "ordine"), did)).fetchone()
     if not o:
         raise Errore("ordine non trovato")
     o = dict(o)
-    if a.get("fornitore"):
-        o["fornitore"] = a["fornitore"]
+    if o["stato"] == "arrivato":            # 12/12 q7: un ordine arrivato non torna "inviato" (né riapre le righe)
+        return {"ok": False, "motivo": "l'ordine è già arrivato", "ordine_id": o["id"]}
+    if testo(a.get("fornitore"), 120):
+        o["fornitore"] = testo(a["fornitore"], 120)
     imp = impostazioni(conn, did)
-    forn = next((f for f in (imp.get("fornitori") or []) if str(f.get("nome", "")).lower() == str(o["fornitore"] or "").lower()), {})
+    elenco = imp.get("fornitori") if isinstance(imp.get("fornitori"), list) else []
+    forn = next((f for f in elenco if isinstance(f, dict) and str(f.get("nome", "")).lower() == str(o["fornitore"] or "").lower()), {})
     sal = conn.execute("SELECT name FROM dealers WHERE id=%s", (did,)).fetchone()
-    testo = _testo_ordine(o, (sal or {}).get("name") or "il nostro salone")
+    txt = _testo_ordine(o, (sal or {}).get("name") or "il nostro salone")
     conn.execute("UPDATE studio_ordini SET stato='inviato', inviato_il=now(), fornitore=%s WHERE id=%s", (o["fornitore"], o["id"]))
     for r in o["righe"]:
         if r.get("riga_id"):
             conn.execute("UPDATE studio_righe SET stato='ordinato' WHERE id=%s AND dealer_id=%s", (r["riga_id"], did))
     conn.commit()
-    return {"ok": True, "ordine_id": o["id"], "fornitore": o["fornitore"], "testo": testo,
-            "whatsapp": link_whatsapp(forn.get("telefono"), testo), "email": link_email(forn.get("email"), "Ordine ricambi", testo)}
+    return {"ok": True, "ordine_id": o["id"], "fornitore": o["fornitore"], "testo": txt,
+            "whatsapp": link_whatsapp(forn.get("telefono"), txt), "email": link_email(forn.get("email"), "Ordine ricambi", txt)}
 
 
 def ordine_arrivato(conn, did: int, a: dict) -> dict:
-    o = conn.execute("SELECT * FROM studio_ordini WHERE id=%s AND dealer_id=%s", (int(a.get("ordine_id") or a.get("id")), did)).fetchone()
+    o = conn.execute("SELECT * FROM studio_ordini WHERE id=%s AND dealer_id=%s",
+                     (intero(a.get("ordine_id") or a.get("id"), "ordine"), did)).fetchone()
     if not o:
         raise Errore("ordine non trovato")
+    if o["stato"] == "arrivato":
+        return {"ok": False, "motivo": "l'ordine è già arrivato", "ordine_id": o["id"], "schede_sbloccate": []}
     pronte = set()
     for r in o["righe"]:
         if r.get("riga_id"):
@@ -823,7 +940,7 @@ def ordine_arrivato(conn, did: int, a: dict) -> dict:
 
 
 def ordini(conn, did: int, a: dict) -> dict:
-    st = a.get("stato")
+    st = testo(a.get("stato"), 40)
     righe = conn.execute("SELECT * FROM studio_ordini WHERE dealer_id=%s AND (%s::text IS NULL OR stato=%s) "
                          "ORDER BY id DESC LIMIT 50", (did, st, st)).fetchall()
     return {"ordini": [_riga(r) for r in righe]}
@@ -906,7 +1023,7 @@ _json = J
 
 def fattura_xml(conn, did: int, lid: int) -> tuple[str, str] | None:
     r = conn.execute("SELECT a.dati FROM studio_avvisi a JOIN studio_lavori l ON l.dealer_id=a.dealer_id AND a.chiave = 'fattura:' || l.id "
-                     "WHERE a.dealer_id=%s AND l.id=%s", (did, int(lid))).fetchone()
+                     "WHERE a.dealer_id=%s AND l.id=%s", (did, intero(lid, "scheda"))).fetchone()
     if not r:
         return None
     return r["dati"]["xml"], r["dati"]["nome"]
@@ -914,16 +1031,16 @@ def fattura_xml(conn, did: int, lid: int) -> tuple[str, str] | None:
 
 # ------------------------------------------------------------------ stock del salone
 def stock(conn, did: int, a: dict) -> dict:
-    st = a.get("stato") or "in_vendita"
+    st = testo(a.get("stato"), 40) or "in_vendita"
     filtro, par = "g.dealer_id=%s", [did]
     if st != "tutte":
         filtro += " AND g.stato=%s"
         par.append(st)
-    t = str(a.get("testo") or "").strip().lower()
+    t = (testo(a.get("testo"), 200) or "").lower()
     if t:
         filtro += " AND lower(g.marca || ' ' || g.modello || ' ' || coalesce(g.versione,'')) LIKE %s"
         par.append("%" + t + "%")
-    giorni_min = int(a.get("ferme_da_giorni") or 0)
+    giorni_min = intero(a.get("ferme_da_giorni"), "giorni", 0, 100_000) or 0
     righe = conn.execute(
         "SELECT g.id, g.stato, g.marca, g.modello, g.versione, g.anno, g.km, g.carburante, g.prezzo, g.comprata_a, g.venduta_a, "
         "g.in_stock_dal, g.venduta_il, g.mercato, (CURRENT_DATE - g.in_stock_dal) AS giorni, "
@@ -947,7 +1064,7 @@ def stock(conn, did: int, a: dict) -> dict:
 
 def _auto_salone(conn, did: int, a: dict) -> dict:
     if a.get("id"):
-        r = conn.execute("SELECT * FROM gestionale_auto WHERE id=%s AND dealer_id=%s", (int(a["id"]), did)).fetchone()
+        r = conn.execute("SELECT * FROM gestionale_auto WHERE id=%s AND dealer_id=%s", (intero(a["id"], "auto"), did)).fetchone()
     else:
         t = str(a.get("testo") or a.get("auto") or "").strip().lower()
         r = conn.execute("SELECT * FROM gestionale_auto WHERE dealer_id=%s AND stato<>'venduta' "
@@ -997,7 +1114,7 @@ def vendi_auto(conn, did: int, a: dict) -> dict:
 # ------------------------------------------------------------------ conti
 def _periodo(a: dict) -> tuple[date, date, str]:
     oggi = ora().date()
-    p = (a.get("periodo") or "mese").lower()
+    p = (testo(a.get("periodo"), 40) or "mese").lower()
     if p == "oggi":
         return oggi, oggi, "oggi"
     if p == "settimana":
@@ -1071,7 +1188,7 @@ def avvisi_nuovi(conn, did: int, limite: int = 30) -> list:
 
 
 def segna_letti(conn, did: int, ids: list) -> None:
-    ids = [int(i) for i in ids if str(i).isdigit()][:200]
+    ids = [int(i) for i in ids if re.fullmatch(r"[0-9]{1,18}", str(i))][:200]    # prima: "²" o 30 cifre -> errore 500
     if ids:
         conn.execute("UPDATE studio_avvisi SET letto_il=now() WHERE dealer_id=%s AND id = ANY(%s)", (did, ids))
         conn.commit()

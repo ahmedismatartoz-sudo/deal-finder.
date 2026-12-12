@@ -10,6 +10,8 @@ const mem = {
 };
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+/* 12/12 q7: solo link http(s), mailto, wa.me o del sito (mai "javascript:" da un annuncio esterno o da un avviso) */
+const sicuro = u => { const t = String(u ?? "").trim(); return /^(https?:\/\/|mailto:|\/(?!\/))/i.test(t) ? esc(t) : "#"; };
 const num = n => n == null || isNaN(n) ? "–" : String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
 const eur = n => n == null ? "–" : num(n) + " €";
 const eur2 = n => n == null ? "–" : Number(n).toFixed(2).replace(".", ",") + " €";
@@ -66,8 +68,8 @@ function bolla(testo, chi) {
 function linkHtml(links) {
   if (!links || !links.length) return "";
   return `<div class="st-links">${links.map(l => l.tipo === "scarica"
-    ? `<button class="st-btn pic leggero" data-scarica="${esc(l.url)}">Scarica fattura</button>`
-    : `<a class="st-btn pic ${l.tipo === "whatsapp" ? "wa" : "leggero"}" href="${esc(l.url)}" target="_blank" rel="noopener">${l.tipo === "whatsapp" ? "Manda su WhatsApp" : "Manda email"}</a>`).join("")}</div>`;
+    ? `<button class="st-btn pic leggero" data-scarica="${sicuro(l.url)}">Scarica fattura</button>`
+    : `<a class="st-btn pic ${l.tipo === "whatsapp" ? "wa" : "leggero"}" href="${sicuro(l.url)}" target="_blank" rel="noopener">${l.tipo === "whatsapp" ? "Manda su WhatsApp" : "Manda email"}</a>`).join("")}</div>`;
 }
 function mostraRisposta(out) {
   const d = bolla(out.risposta || "", "lui");
@@ -82,8 +84,8 @@ function mostraAzione(az) {
   S.azione = az; $("st-jarvis").classList.add("aperto");
   const box = document.createElement("div");
   box.className = "st-azione"; box.dataset.azione = az.id;
-  box.innerHTML = `<p>Confermi? ${esc(az.riassunto)}</p><div><button class="st-btn ok" data-conferma="${az.id}">Sì, fallo</button>
-    <button class="st-btn leggero" data-annulla="${az.id}">No</button></div>`;
+  box.innerHTML = `<p>Confermi? ${esc(az.riassunto)}</p><div><button class="st-btn ok" data-conferma="${esc(az.id)}">Sì, fallo</button>
+    <button class="st-btn leggero" data-annulla="${esc(az.id)}">No</button></div>`;
   $("st-chat").appendChild(box); $("st-chat").scrollTop = $("st-chat").scrollHeight;
 }
 async function decidi(id, si) {
@@ -304,31 +306,31 @@ async function rendiTab() {
   } catch (e) { p.innerHTML = `<div class="st-card"><p>${esc(e.message)}</p></div>`; }
 }
 function rigaLavoro(l) {
-  return `<div class="st-riga st-click" data-lavoro="${l.id}"><div class="t"><b>#${l.numero} · ${esc([l.marca, l.modello].filter(Boolean).join(" ") || "Veicolo")} ${esc(l.targa || "")}</b>
+  return `<div class="st-riga st-click" data-lavoro="${esc(l.id)}"><div class="t"><b>#${esc(l.numero)} · ${esc([l.marca, l.modello].filter(Boolean).join(" ") || "Veicolo")} ${esc(l.targa || "")}</b>
     <small>${esc(l.cliente || "")} · ${esc(l.descrizione || "")}</small></div>
-    <div class="n"><span class="st-tag ${l.stato}">${STATI[l.stato] || l.stato}</span>${l.ore_in_corso ? ' <span class="st-tag urg">⏱</span>' : ""}<br><small>${eur2(l.totale)}</small></div></div>`;
+    <div class="n"><span class="st-tag ${esc(l.stato)}">${esc(STATI[l.stato] || l.stato)}</span>${l.ore_in_corso ? ' <span class="st-tag urg">⏱</span>' : ""}<br><small>${eur2(l.totale)}</small></div></div>`;
 }
 async function tabOggi() {
   const [r, ag] = await Promise.all([api("/api/studio/riepilogo"), api("/api/studio/agenda?giorno=oggi")]);
   const av = S.avvisi;
   return `<div class="st-card"><h2>Oggi, ${esc(r.data)}</h2><div class="st-num">
-      <div><b>${r.appuntamenti_oggi.length}</b><small>appuntamenti</small></div>
-      <div><b>${r.lavori_aperti}</b><small>lavori aperti</small></div>
-      <div><b>${r.lavori_pronti_da_avvisare.length}</b><small>pronti da consegnare</small></div>
-      <div><b>${r.ricambi_sotto_scorta}</b><small>ricambi sotto scorta</small></div>
-      <div><b>${r.auto_in_vendita}</b><small>auto in vendita</small></div>
-      <div><b>${r.auto_ferme_oltre_60}</b><small>ferme da 60+ giorni</small></div></div>
+      <div><b>${num(r.appuntamenti_oggi.length)}</b><small>appuntamenti</small></div>
+      <div><b>${num(r.lavori_aperti)}</b><small>lavori aperti</small></div>
+      <div><b>${num(r.lavori_pronti_da_avvisare.length)}</b><small>pronti da consegnare</small></div>
+      <div><b>${num(r.ricambi_sotto_scorta)}</b><small>ricambi sotto scorta</small></div>
+      <div><b>${num(r.auto_in_vendita)}</b><small>auto in vendita</small></div>
+      <div><b>${num(r.auto_ferme_oltre_60)}</b><small>ferme da 60+ giorni</small></div></div>
       <div class="st-azioni"><button class="st-btn" data-az="briefing">🔊 Riepilogo a voce</button><button class="st-btn leggero" data-az="accetta">+ Accettazione</button></div></div>
     <div class="st-card"><h2>Agenda di oggi</h2>${ag.appuntamenti.length ? ag.appuntamenti.map(rigaApp).join("") : '<p class="st-vuoto">Niente in agenda oggi.</p>'}</div>
     <div class="st-card"><h2>Avvisi</h2>${av.length ? av.map(a => `<div class="st-riga"><div class="t"><b>${esc(a.titolo)}</b><small>${esc(a.testo || "")}</small></div>
-      <div class="n">${a.dati && a.dati.whatsapp ? `<a class="st-btn pic wa" href="${esc(a.dati.whatsapp)}" target="_blank" rel="noopener">WhatsApp</a>` : ""}
-      ${a.dati && a.dati.link ? `<a class="st-btn pic leggero" href="${esc(a.dati.link)}" target="_blank" rel="noopener">Apri</a>` : ""}
-      <button class="st-btn pic leggero" data-letto="${a.id}">Visto</button></div></div>`).join("") : '<p class="st-vuoto">Nessun avviso nuovo.</p>'}</div>`;
+      <div class="n">${a.dati && a.dati.whatsapp ? `<a class="st-btn pic wa" href="${sicuro(a.dati.whatsapp)}" target="_blank" rel="noopener">WhatsApp</a>` : ""}
+      ${a.dati && a.dati.link ? `<a class="st-btn pic leggero" href="${sicuro(a.dati.link)}" target="_blank" rel="noopener">Apri</a>` : ""}
+      <button class="st-btn pic leggero" data-letto="${esc(a.id)}">Visto</button></div></div>`).join("") : '<p class="st-vuoto">Nessun avviso nuovo.</p>'}</div>`;
 }
 function rigaApp(a) {
   const ora = String(a.inizio || "").slice(11, 16);
   return `<div class="st-riga"><div class="t"><b>${esc(ora)} · ${esc(a.titolo)}</b><small>${esc([a.cliente, [a.marca, a.modello, a.targa].filter(Boolean).join(" ")].filter(Boolean).join(" · "))}</small></div>
-    <div class="n"><span class="st-tag">${esc(a.tipo)}</span>${a.fonte === "studio" ? ` <button class="st-btn pic leggero" data-app-fatto="${a.id}">Fatto</button>` : ""}</div></div>`;
+    <div class="n"><span class="st-tag">${esc(a.tipo)}</span>${a.fonte === "studio" ? ` <button class="st-btn pic leggero" data-app-fatto="${esc(a.id)}">Fatto</button>` : ""}</div></div>`;
 }
 async function tabOfficina() {
   const d = await prendi("officina", "/api/studio/lavori");
@@ -347,24 +349,24 @@ async function tabAgenda() {
 }
 async function tabMagazzino() {
   const [m, o] = await Promise.all([prendi("magazzino", "/api/studio/magazzino"), api("/api/studio/ordini")]);
-  return `<div class="st-card"><h2>Magazzino</h2><p class="st-vuoto">Valore a costo ${eur(m.valore)} · ${m.sotto_scorta} sotto scorta</p>
+  return `<div class="st-card"><h2>Magazzino</h2><p class="st-vuoto">Valore a costo ${eur(m.valore)} · ${num(m.sotto_scorta)} sotto scorta</p>
       <div class="st-azioni"><button class="st-btn" data-az="carica">+ Carica ricambi</button><button class="st-btn leggero" data-az="ordine-scorta">Ordina quelli sotto scorta</button>
       <button class="st-btn leggero" data-az="ordine-schede">Ordina i ricambi delle schede</button></div>
       <table class="st-tab"><tr><th>Ricambio</th><th class="n">Q.tà</th><th class="n">Costo</th><th class="n">Prezzo</th></tr>
       ${m.ricambi.map(r => `<tr><td>${esc(r.descrizione)}<br><small>${esc([r.codice, r.fornitore, r.ubicazione].filter(Boolean).join(" · "))}</small></td>
         <td class="n">${num(r.quantita)}${r.quantita <= r.scorta_min && r.scorta_min > 0 ? ' <span class="st-tag urg">!</span>' : ""}</td><td class="n">${eur2(r.costo)}</td><td class="n">${eur2(r.prezzo)}</td></tr>`).join("")}</table></div>
-    <div class="st-card"><h2>Ordini</h2>${o.ordini.length ? o.ordini.map(x => `<div class="st-riga"><div class="t"><b>Ordine ${x.id} · ${esc(x.fornitore || "fornitore da scegliere")}</b>
+    <div class="st-card"><h2>Ordini</h2>${o.ordini.length ? o.ordini.map(x => `<div class="st-riga"><div class="t"><b>Ordine ${esc(x.id)} · ${esc(x.fornitore || "fornitore da scegliere")}</b>
       <small>${(x.righe || []).map(r => `${num(r.quantita)}× ${esc(r.descrizione)}`).join(", ")}</small></div>
-      <div class="n"><span class="st-tag">${esc(x.stato)}</span> ${x.stato === "bozza" ? `<button class="st-btn pic" data-ord-invia="${x.id}">Invia</button>` : ""}
-      ${x.stato === "inviato" ? `<button class="st-btn pic ok" data-ord-arr="${x.id}">Arrivato</button>` : ""}</div></div>`).join("") : '<p class="st-vuoto">Nessun ordine.</p>'}</div>`;
+      <div class="n"><span class="st-tag">${esc(x.stato)}</span> ${x.stato === "bozza" ? `<button class="st-btn pic" data-ord-invia="${esc(x.id)}">Invia</button>` : ""}
+      ${x.stato === "inviato" ? `<button class="st-btn pic ok" data-ord-arr="${esc(x.id)}">Arrivato</button>` : ""}</div></div>`).join("") : '<p class="st-vuoto">Nessun ordine.</p>'}</div>`;
 }
 async function tabStock() {
   const d = await prendi("stock", "/api/studio/stock");
-  return `<div class="st-card"><h2>Stock</h2><div class="st-num"><div><b>${d.totale}</b><small>auto in vendita</small></div>
-      <div><b>${eur(d.valore_vendita)}</b><small>valore a listino</small></div><div><b>${d.ferme_oltre_60}</b><small>ferme da 60+ giorni</small></div></div>
+  return `<div class="st-card"><h2>Stock</h2><div class="st-num"><div><b>${num(d.totale)}</b><small>auto in vendita</small></div>
+      <div><b>${eur(d.valore_vendita)}</b><small>valore a listino</small></div><div><b>${num(d.ferme_oltre_60)}</b><small>ferme da 60+ giorni</small></div></div>
     <table class="st-tab"><tr><th>Auto</th><th class="n">Giorni</th><th class="n">Prezzo</th><th class="n">Margine</th></tr>
     ${d.auto.map(a => `<tr><td>${esc(a.marca)} ${esc(a.modello)} <small>${esc(a.anno || "")} · ${num(a.km)} km</small></td>
-      <td class="n">${a.giorni > 60 ? `<span class="st-tag urg">${a.giorni}</span>` : a.giorni}</td><td class="n">${eur(a.prezzo)}</td>
+      <td class="n">${a.giorni > 60 ? `<span class="st-tag urg">${num(a.giorni)}</span>` : num(a.giorni)}</td><td class="n">${eur(a.prezzo)}</td>
       <td class="n">${a.margine_previsto != null ? eur(a.margine_previsto) : "–"}</td></tr>`).join("")}</table>
     <p class="st-vuoto">Per cambiare un prezzo o segnare venduta un'auto, dillo all'assistente (ti chiede conferma) o usa il <a href="/gestionale">gestionale</a>.</p></div>`;
 }
@@ -378,13 +380,13 @@ async function tabGermania() {
       <label class="st-campo">Cambio<select name="cambio"><option value="">tutti</option><option ${f.cambio === "manuale" ? "selected" : ""}>manuale</option><option ${f.cambio === "automatico" ? "selected" : ""}>automatico</option></select></label>
       <label class="st-campo">Venditori<select name="venditori"><option value="">tutti</option><option value="P">privati</option><option value="D">commercianti</option></select></label>
       <div class="st-campo largo" style="flex-direction:row;gap:8px"><button class="st-btn" type="submit">Cerca in Germania</button><button class="st-btn leggero" type="button" data-az="caccia-de">Avvisami quando esce</button></div></form></div>
-    <div class="st-de">${d.auto.map(a => `<article>${a.foto ? `<img src="${esc(a.foto)}" alt="" loading="lazy">` : ""}<div class="c">
+    <div class="st-de">${d.auto.map(a => `<article>${a.foto ? `<img src="${sicuro(a.foto)}" alt="" loading="lazy">` : ""}<div class="c">
       <b>${esc(a.titolo)}</b><small>${esc(a.anno || "")} · ${num(a.km)} km · ${esc(a.citta || "")} · ${esc(a.venditore)}</small>
       <span>In Germania <b>${eur(a.prezzo_germania)}</b> + import ${eur(a.costi_import.totale)}</span>
       <span>In Italia vale ${eur(a.prezzo_italia)}</span>
       ${a.guadagno != null ? `<span class="g ${a.guadagno < 0 ? "neg" : ""}">${a.guadagno >= 0 ? "+" : ""}${eur(a.guadagno)}</span>` : "<small>Valore in Italia non calcolabile</small>"}
       ${a.iva_esposta ? '<small class="st-tag">IVA esposta: per un salone si compra netto</small>' : ""}
-      <a class="st-btn pic leggero" href="${esc(a.link)}" target="_blank" rel="noopener">Apri l'annuncio</a></div></article>`).join("") || '<p class="st-vuoto">Cerca un modello: ti faccio il conto dell\'import.</p>'}</div>`;
+      <a class="st-btn pic leggero" href="${sicuro(a.link)}" target="_blank" rel="noopener">Apri l'annuncio</a></div></article>`).join("") || '<p class="st-vuoto">Cerca un modello: ti faccio il conto dell\'import.</p>'}</div>`;
 }
 function campo(nome, et, val, tipo = "text", largo) {
   return `<label class="st-campo ${largo ? "largo" : ""}">${et}<input name="${nome}" type="${tipo}" value="${esc(val ?? "")}" ${tipo === "number" ? 'inputmode="numeric"' : ""}></label>`;
@@ -394,12 +396,12 @@ async function tabConti() {
   const c = await api("/api/studio/conti?periodo=" + per);
   return `<div class="st-card"><h2>Conti ${esc(c.periodo)}</h2><div class="st-azioni">${[["oggi", "Oggi"], ["settimana", "Settimana"], ["mese", "Mese"], ["mese_scorso", "Mese scorso"], ["anno", "Anno"]]
       .map(([k, l]) => `<button class="st-chip" data-periodo="${k}" ${k === per ? 'style="background:var(--cta);color:var(--cta-ink)"' : ""}>${l}</button>`).join("")}</div>
-    <h3>Auto</h3><div class="st-num"><div><b>${c.auto_vendute}</b><small>vendute</small></div><div><b>${eur(c.incasso_auto)}</b><small>incasso</small></div>
-      <div><b>${eur(c.margine_auto)}</b><small>margine${c.auto_senza_prezzo_acquisto ? ` (${c.auto_senza_prezzo_acquisto} senza prezzo d'acquisto)` : ""}</small></div>
-      <div><b>${c.stock_in_vendita}</b><small>in stock · ${eur(c.valore_stock)}</small></div></div>
-    <h3>Officina</h3><div class="st-num"><div><b>${c.officina_lavori_chiusi}</b><small>lavori chiusi</small></div><div><b>${eur(c.officina_imponibile)}</b><small>fatturato (IVA escl.)</small></div>
+    <h3>Auto</h3><div class="st-num"><div><b>${num(c.auto_vendute)}</b><small>vendute</small></div><div><b>${eur(c.incasso_auto)}</b><small>incasso</small></div>
+      <div><b>${eur(c.margine_auto)}</b><small>margine${c.auto_senza_prezzo_acquisto ? ` (${num(c.auto_senza_prezzo_acquisto)} senza prezzo d'acquisto)` : ""}</small></div>
+      <div><b>${num(c.stock_in_vendita)}</b><small>in stock · ${eur(c.valore_stock)}</small></div></div>
+    <h3>Officina</h3><div class="st-num"><div><b>${num(c.officina_lavori_chiusi)}</b><small>lavori chiusi</small></div><div><b>${eur(c.officina_imponibile)}</b><small>fatturato (IVA escl.)</small></div>
       <div><b>${eur(c.officina_margine)}</b><small>margine su ricambi</small></div><div><b>${num(c.ore_lavorate)} h</b><small>ore lavorate</small></div>
-      <div><b>${c.lavori_aperti}</b><small>aperti · ${eur(c.valore_lavori_aperti)}</small></div></div></div>`;
+      <div><b>${num(c.lavori_aperti)}</b><small>aperti · ${eur(c.valore_lavori_aperti)}</small></div></div></div>`;
 }
 
 /* ---------- finestre ---------- */
@@ -419,25 +421,25 @@ async function apriLavoro(id) {
   const l = d.lavoro, v = d.veicolo || {}, c = d.cliente || {};
   const ops = (S.info && S.info.impostazioni.operatori) || [];
   const corpo = `<p><b>${esc([v.marca, v.modello].filter(Boolean).join(" "))} ${esc(v.targa || "")}</b> · ${esc(c.nome || "")} ${c.telefono ? "· ✆" : ""}<br>
-      ${esc(l.descrizione)}<br><span class="st-tag ${l.stato}">${STATI[l.stato]}</span> · ore ${String(d.ore).replace(".", ",")}</p>
+      ${esc(l.descrizione)}<br><span class="st-tag ${esc(l.stato)}">${esc(STATI[l.stato] || l.stato)}</span> · ore ${esc(String(d.ore).replace(".", ","))}</p>
     <table class="st-tab"><tr><th>Riga</th><th class="n">Q.tà</th><th class="n">Prezzo</th><th></th></tr>
       ${d.righe.map(r => `<tr><td>${esc(r.descrizione)}${r.stato !== "ok" ? ` <span class="st-tag urg">${esc(r.stato.replace("_", " "))}</span>` : ""}</td>
-        <td class="n">${String(r.quantita).replace(".", ",")}</td><td class="n">${eur2(r.prezzo_unit)}</td><td class="n">${r.id && l.stato !== "fatturato" ? `<button class="st-btn pic leggero" data-riga-via="${r.id}" data-lav="${l.id}">✕</button>` : ""}</td></tr>`).join("")}
+        <td class="n">${esc(String(r.quantita).replace(".", ","))}</td><td class="n">${eur2(r.prezzo_unit)}</td><td class="n">${r.id && l.stato !== "fatturato" ? `<button class="st-btn pic leggero" data-riga-via="${esc(r.id)}" data-lav="${esc(l.id)}">✕</button>` : ""}</td></tr>`).join("")}
       <tr><td colspan="2"><b>Imponibile</b></td><td class="n">${eur2(d.imponibile)}</td><td></td></tr>
       <tr><td colspan="2">IVA ${num(d.aliquota_iva)}%</td><td class="n">${eur2(d.iva)}</td><td></td></tr>
       <tr><td colspan="2"><b>Totale</b></td><td class="n"><b>${eur2(d.totale)}</b></td><td></td></tr></table>
-    ${l.stato !== "fatturato" ? `<form class="st-form" id="st-riga-form" data-lav="${l.id}">
+    ${l.stato !== "fatturato" ? `<form class="st-form" id="st-riga-form" data-lav="${esc(l.id)}">
       <label class="st-campo">Tipo<select name="tipo"><option value="ricambio">Ricambio</option><option value="manodopera">Manodopera (ore)</option><option value="altro">Altro</option></select></label>
       ${campo("descrizione", "Descrizione")}${campo("codice", "Codice")}${campo("quantita", "Quantità", 1, "number")}${campo("prezzo", "Prezzo € (IVA escl.)", "", "number")}
       ${campo("costo", "Costo €", "", "number")}<div class="st-campo"><span>&nbsp;</span><button class="st-btn" type="submit">Aggiungi</button></div></form>` : ""}
     <div class="st-azioni">
       ${l.stato !== "fatturato" ? `<select id="st-op" class="st-chip">${["", ...ops.map(o => o.nome || o)].map(o => `<option value="${esc(o)}">${o ? esc(o) : "Operatore"}</option>`).join("")}</select>
-      <button class="st-btn leggero" data-ore="inizia" data-lav="${l.id}">▶ Inizia ore</button><button class="st-btn leggero" data-ore="ferma" data-lav="${l.id}">■ Ferma ore</button>` : ""}
-      ${["in_lavorazione", "attesa_ricambi", "pronto", "consegnato"].filter(s => s !== l.stato && l.stato !== "fatturato").map(s => `<button class="st-btn leggero" data-stato="${s}" data-lav="${l.id}">${STATI[s]}</button>`).join("")}
-      <button class="st-btn leggero" data-msg="${l.id}">Messaggio al cliente</button>
-      ${l.stato === "fatturato" ? `<button class="st-btn" data-scarica="/api/studio/lavori/${l.id}/fattura.xml">Scarica fattura ${esc(l.fattura_numero)}/${esc(l.fattura_anno)}</button>`
-        : `<button class="st-btn" data-fattura="${l.id}">Fattura</button>`}</div><div id="st-lav-out"></div>`;
-  finestra(`Scheda #${l.numero}`, corpo);
+      <button class="st-btn leggero" data-ore="inizia" data-lav="${esc(l.id)}">▶ Inizia ore</button><button class="st-btn leggero" data-ore="ferma" data-lav="${esc(l.id)}">■ Ferma ore</button>` : ""}
+      ${["in_lavorazione", "attesa_ricambi", "pronto", "consegnato"].filter(s => s !== l.stato && l.stato !== "fatturato").map(s => `<button class="st-btn leggero" data-stato="${s}" data-lav="${esc(l.id)}">${STATI[s]}</button>`).join("")}
+      <button class="st-btn leggero" data-msg="${esc(l.id)}">Messaggio al cliente</button>
+      ${l.stato === "fatturato" ? `<button class="st-btn" data-scarica="/api/studio/lavori/${esc(l.id)}/fattura.xml">Scarica fattura ${esc(l.fattura_numero)}/${esc(l.fattura_anno)}</button>`
+        : `<button class="st-btn" data-fattura="${esc(l.id)}">Fattura</button>`}</div><div id="st-lav-out"></div>`;
+  finestra(`Scheda #${l.numero}`, corpo);   /* finestra() fa esc del titolo */
 }
 function finestraAccetta() {
   finestra("Accettazione", `<p>Fai una foto al libretto (o alla targa): leggo io i dati.</p>
@@ -492,11 +494,12 @@ document.addEventListener("click", async e => {
     if (ds.letto) return segnaLetti([Number(ds.letto)]);
     if (ds.periodo) { mem.set("studio.periodo", ds.periodo); return rendiTab(); }
     if (ds.appFatto) { await api("/api/studio/agenda", {body: {id: Number(ds.appFatto), fatto: true}}); delete S.dati.agenda; return rendiTab(); }
-    if (ds.ordInvia) { const o = await api(`/api/studio/ordini/${ds.ordInvia}/invia`, {method: "POST", body: {}});
+    if (ds.ordInvia) { const o = await api(`/api/studio/ordini/${encodeURIComponent(ds.ordInvia)}/invia`, {method: "POST", body: {}});
+      if (o.ok === false) { toast(o.motivo || "Ordine non inviato"); delete S.dati.magazzino; return rendiTab(); }
       finestra("Ordine pronto", `<p style="white-space:pre-wrap">${esc(o.testo)}</p>${o.whatsapp || o.email ? linkHtml([o.whatsapp && {tipo: "whatsapp", url: o.whatsapp}, o.email && {tipo: "email", url: o.email}].filter(Boolean))
         : "<p>Il fornitore non ha telefono o email nelle impostazioni: copia il testo.</p>"}`); delete S.dati.magazzino; return rendiTab(); }
-    if (ds.ordArr) { const o = await api(`/api/studio/ordini/${ds.ordArr}/arrivato`, {method: "POST", body: {}});
-      toast(o.schede_sbloccate.length ? `Arrivato: sbloccate le schede ${o.schede_sbloccate.join(", ")}` : "Arrivato e caricato"); S.dati = {}; return rendiTab(); }
+    if (ds.ordArr) { const o = await api(`/api/studio/ordini/${encodeURIComponent(ds.ordArr)}/arrivato`, {method: "POST", body: {}});
+      toast(o.ok === false ? (o.motivo || "Già arrivato") : (o.schede_sbloccate || []).length ? `Arrivato: sbloccate le schede ${o.schede_sbloccate.join(", ")}` : "Arrivato e caricato"); S.dati = {}; return rendiTab(); }
     if (ds.rigaVia) { await api("/api/studio/righe/" + ds.rigaVia, {method: "DELETE"}); return apriLavoro(ds.lav); }
     if (ds.ore) { const op = ($("st-op") || {}).value || ""; const o = await api(`/api/studio/lavori/${ds.lav}/ore/${ds.ore}`, {body: {operatore: op}});
       toast(ds.ore === "inizia" ? "Ore partite" : (o.ok ? `Fermate: ${String(o.ore).replace(".", ",")} h` : "Nessun lavoro in corso")); delete S.dati.officina; return apriLavoro(ds.lav); }
@@ -505,7 +508,7 @@ document.addEventListener("click", async e => {
     if (ds.msg) { const o = await api(`/api/studio/lavori/${ds.msg}/messaggio`, {body: {}}); return mostraLinks($("st-lav-out"), o); }
     if (ds.fattura) {
       const box = $("st-lav-out");
-      if (!box.dataset.chiesto) { box.dataset.chiesto = "1"; box.innerHTML = `<p>Emetto la fattura elettronica? <button class="st-btn ok pic" data-fattura="${ds.fattura}">Sì, emetti</button></p>`; return; }
+      if (!box.dataset.chiesto) { box.dataset.chiesto = "1"; box.innerHTML = `<p>Emetto la fattura elettronica? <button class="st-btn ok pic" data-fattura="${esc(ds.fattura)}">Sì, emetti</button></p>`; return; }
       const o = await api(`/api/studio/lavori/${ds.fattura}/fattura`, {body: {}});
       if (!o.ok) { box.innerHTML = `<p>${esc(o.motivo)}</p>`; return; }
       toast(`Fattura ${o.numero} emessa`); delete S.dati.officina; return apriLavoro(ds.fattura);

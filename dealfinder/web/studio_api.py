@@ -7,8 +7,10 @@ quelle chieste a voce passano dalla conferma (studio_cervello).
 from __future__ import annotations
 
 import base64
+import binascii
 import hashlib
 import logging
+import math
 import os
 import re
 import threading
@@ -25,7 +27,13 @@ from . import studio_germania as G
 log = logging.getLogger("studio")
 PERMESSO = "studio"
 STUDIO_LIMITE_GIORNO = int(os.environ.get("STUDIO_LIMITE_GIORNO", "400"))
+STUDIO_LIBRETTO_GIORNO = int(os.environ.get("STUDIO_LIBRETTO_GIORNO", "80"))      # letture del libretto con l'AI
+STUDIO_GERMANIA_GIORNO = int(os.environ.get("STUDIO_GERMANIA_GIORNO", "120"))     # ricerche su AutoScout24.de
 FOTO_MAX = 8 * 1024 * 1024
+TESTO_MAX = 5000                       # un campo di testo (la foto del libretto ha il suo limite)
+NUMERO_MAX = 10 ** 15
+# campi che non sono un valore semplice: il loro tipo (il contenuto lo controlla studio_dati)
+STRUTTURATI = {"dati": dict, "letti": (list, str), "operatori": list, "orari": dict, "fornitori": list, "germania": dict}
 
 
 def _app():
@@ -38,13 +46,72 @@ def _utente(request: Request) -> dict:
 
 
 async def _corpo(request: Request) -> dict:
-    if request.method in ("GET", "DELETE"):
+    """Parametri: dalla query (GET, DELETE) o dal JSON. 12/12 q7: JSON non valido o non oggetto -> 400 chiaro (prima
+    diventava {} in silenzio: la richiesta partiva senza i dati); corpo vuoto = nessun parametro."""
+    if request.method in ("GET", "HEAD", "DELETE"):
         return dict(request.query_params)
+    raw = await request.body()
+    if not raw.strip():
+        return {}
     try:
-        d = await request.json()
-    except Exception:
-        d = {}
-    return d if isinstance(d, dict) else {}
+        import json
+        d = json.loads(raw)
+    except (ValueError, UnicodeDecodeError, RecursionError):
+        _app().err(400, "Richiesta non valida: JSON non leggibile")
+    if not isinstance(d, dict):
+        _app().err(400, "Richiesta non valida: serve un oggetto JSON")
+    return d
+
+
+def _semplice(k: str, v) -> bool:
+    if v is None or isinstance(v, bool):
+        return True
+    if isinstance(v, int):
+        return abs(v) <= NUMERO_MAX
+    if isinstance(v, float):
+        return math.isfinite(v) and abs(v) <= NUMERO_MAX
+    if isinstance(v, str):
+        return len(v) <= (16 * 1024 * 1024 if k == "foto" else TESTO_MAX)      # la foto: limite preciso in _libretto
+    return False
+
+
+def _valida(a: dict) -> dict:
+    """12/12 q7: ogni campo è un valore semplice (testo, numero, sì/no) tranne quelli strutturati noti; le chiavi che
+    iniziano con "_" sono interne (_id, _lavoro: prima "_lavoro" dall'esterno legava un appuntamento alla scheda di un
+    altro salone) e non si accettano dall'esterno."""
+    out = {}
+    for k, v in a.items():
+        k = str(k)
+        if k.startswith("_"):
+            continue
+        tipo = STRUTTURATI.get(k)
+        if tipo is not None:
+            if v is not None and not isinstance(v, tipo):
+                _app().err(400, f"Campo non valido: {k[:40]}")
+            if isinstance(v, dict) and (len(v) > 100 or not all(_semplice(str(x), y) for x, y in v.items())
+                                        and k != "orari"):
+                _app().err(400, f"Campo non valido: {k[:40]}")
+            if isinstance(v, list) and len(v) > 200:
+                _app().err(400, f"Campo non valido: {k[:40]}")
+        elif not _semplice(k, v):
+            _app().err(400, f"Campo non valido: {k[:40]}")
+        out[k] = v
+    return out
+
+
+def _id_percorso(v: int) -> int:
+    """Id dal percorso ({id:int}): oltre il BIGINT il database darebbe errore (500); qui è "non trovato"."""
+    if not (0 < v <= D.ID_MAX):
+        _app().err(404, "Non trovato")
+    return v
+
+
+try:                                   # errori del database dovuti ai dati (numero fuori misura, testo non numerico)
+    from psycopg.errors import DataError as _DataError
+except Exception:                      # pragma: no cover - senza psycopg (test)
+    class _DataError(Exception):
+        pass
+ERRORI_DATI = (ValueError, TypeError, OverflowError, _DataError)
 
 
 def _json(data, status=200):
@@ -57,10 +124,10 @@ def api(fn, chiavi_path=()):
     from starlette.concurrency import run_in_threadpool
 
     async def rotta(request: Request):
-        u = _utente(request)
-        a = await _corpo(request)
+        u = _utente(request)                    # prima l'accesso: chi non ha il permesso non sa nulla dei parametri
+        a = _valida(await _corpo(request))
         for k in chiavi_path:
-            a[k] = request.path_params[k]
+            a[k] = _id_percorso(request.path_params[k])
 
         def lavoro():
             with _app().connect() as conn:
@@ -69,6 +136,11 @@ def api(fn, chiavi_path=()):
                 except D.Errore as e:
                     conn.rollback()
                     return {"errore": str(e), "error": str(e)}, 400
+                except ERRORI_DATI as e:       # 12/12 q7: dati di tipo sbagliato -> 400 chiaro, non 500
+                    conn.rollback()
+                    log.warning("STUDIO %s %s: dati non validi (%s)", request.method, request.url.path,
+                                type(e).__name__)
+                    return {"errore": "dati non validi", "error": "Dati non validi"}, 400
         out, st = await run_in_threadpool(lavoro)
         return _json(out, st)
     return rotta
@@ -92,7 +164,7 @@ def pagina(request: Request):
 async def chiedi(request: Request):
     from starlette.concurrency import run_in_threadpool
     u = _utente(request)
-    a = await _corpo(request)
+    a = _valida(await _corpo(request))
     testo = str(a.get("testo") or "").strip()
     if not testo:
         _app().err(400, "Dimmi qualcosa")
@@ -117,7 +189,7 @@ async def chiedi(request: Request):
 async def decidi(request: Request):
     from starlette.concurrency import run_in_threadpool
     u = _utente(request)
-    aid = int(request.path_params["id"])
+    aid = _id_percorso(int(request.path_params["id"]))
     si = request.url.path.endswith("/conferma")
 
     def lavoro():
@@ -132,7 +204,7 @@ def _briefing(conn, did, a):
 
 def _avvisi(conn, did, a):
     if a.get("letti"):
-        D.segna_letti(conn, did, a["letti"] if isinstance(a["letti"], list) else str(a["letti"]).split(","))
+        D.segna_letti(conn, did, a["letti"] if isinstance(a["letti"], list) else str(a["letti"]).split(",")[:200])
     att = C.azione_in_attesa(conn, did)
     return {"avvisi": D.avvisi_nuovi(conn, did), "azione": {"id": att["id"], "riassunto": att["riassunto"]} if att else None}
 
@@ -146,23 +218,36 @@ def _dimentica(conn, did, a):
 _voce_uso: dict = {}
 
 
-def _tetto_voce(uid: int, kind: str) -> None:
-    lim = int(os.environ.get("STUDIO_VOCE_GIORNO", "600"))
+_tetti_lock = threading.Lock()
+
+
+def _tetto(uid: int, kind: str, lim: int, msg: str) -> None:
+    """Tetto giornaliero per salone (in memoria): voce, libretto, Germania costano o leggono siti esterni."""
     oggi = time.strftime("%Y%m%d")
     k = (uid, kind, oggi)
-    _voce_uso[k] = _voce_uso.get(k, 0) + 1
-    if _voce_uso[k] > lim:
-        _app().err(429, "Voce: limite di oggi raggiunto")
+    with _tetti_lock:
+        for vecchia in [x for x in _voce_uso if x[2] != oggi]:     # 12/12 q7: i giorni passati non restano in memoria
+            del _voce_uso[vecchia]
+        _voce_uso[k] = _voce_uso.get(k, 0) + 1
+        n = _voce_uso[k]
+    if n > lim:
+        _app().err(429, msg)
+
+
+def _tetto_voce(uid: int, kind: str) -> None:
+    _tetto(uid, kind, int(os.environ.get("STUDIO_VOCE_GIORNO", "600")), "Voce: limite di oggi raggiunto")
 
 
 async def voce(request: Request):
     from starlette.concurrency import run_in_threadpool
     from . import voce as V
     u = _utente(request)
-    a = await _corpo(request)
+    a = _valida(await _corpo(request))
     prov = V.provider_studio()
     if not prov:
         _app().err(503, "Voce non configurata: uso quella del telefono")
+    if not V.clean(a.get("testo") or ""):
+        _app().err(400, "Niente da leggere")             # prima: 502 "la voce non risponde" (e un uso del tetto)
     _tetto_voce(u["id"], "tts")
     imp = await run_in_threadpool(lambda: _con(lambda conn: D.impostazioni(conn, u["id"])))
     try:
@@ -180,10 +265,21 @@ async def trascrivi(request: Request):
     prov = V.provider_studio()
     if not prov:
         _app().err(503, "Trascrizione non configurata")
-    _tetto_voce(u["id"], "stt")
-    audio = await request.body()
-    if len(audio) > V.MAX_AUDIO:
+    try:
+        dichiarato = int(request.headers.get("content-length") or 0)
+    except ValueError:
+        dichiarato = 0
+    if dichiarato > V.MAX_AUDIO:
         _app().err(413, "Registrazione troppo lunga")
+    audio = bytearray()
+    async for pezzo in request.stream():                 # 12/12 q7: si legge al massimo MAX_AUDIO (+1), non tutto
+        audio += pezzo
+        if len(audio) > V.MAX_AUDIO:
+            _app().err(413, "Registrazione troppo lunga")
+    audio = bytes(audio)
+    if not audio:
+        _app().err(400, "Registrazione vuota")
+    _tetto_voce(u["id"], "stt")
     try:
         testo = await run_in_threadpool(V.stt, audio, request.headers.get("content-type", "audio/webm"), prov)
     except Exception as e:
@@ -216,20 +312,39 @@ Non inventare: se un campo non si legge, null."""
 
 def _libretto(conn, did, a):
     from ..ai import client as ai
-    m = re.match(r"^data:image/(jpeg|png|webp);base64,([A-Za-z0-9+/=\s]+)$", str(a.get("foto") or ""))
+    foto = a.get("foto")
+    if not isinstance(foto, str) or len(foto) > FOTO_MAX * 4 // 3 + 200:
+        raise D.Errore("foto non valida (JPEG, PNG o WebP)" if not isinstance(foto, str) else "foto troppo grande")
+    m = re.fullmatch(r"data:image/(jpeg|png|webp);base64,([A-Za-z0-9+/=\s]+)", foto)
     if not m:
         raise D.Errore("foto non valida (JPEG, PNG o WebP)")
-    raw = base64.b64decode(m.group(2))
+    try:
+        raw = base64.b64decode(re.sub(r"\s+", "", m.group(2)), validate=True)
+    except (binascii.Error, ValueError):
+        raise D.Errore("foto non valida (JPEG, PNG o WebP)")
     if len(raw) > FOTO_MAX:
         raise D.Errore("foto troppo grande")
     from .gestionale import riduci
-    jpg = riduci(raw) or raw
+    jpg = riduci(raw)
+    if not jpg:                                          # 12/12 q7: non un'immagine -> niente chiamata all'AI
+        raise D.Errore("la foto non si apre: rifalla")
+    _tetto(did, "libretto", STUDIO_LIBRETTO_GIORNO, "Hai letto moltissimi libretti oggi: riprova domani")
     blocco = {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg",
                                           "data": base64.b64encode(jpg).decode()}}
-    r = ai.ask_json("studio_libretto", ai.MODEL_DEEP, LIBRETTO_SYSTEM, [blocco, {"type": "text", "text": "Leggi i dati."}],
-                    max_tokens=700, usage_sink=ai.db_usage_sink(conn))
+    try:
+        r = ai.ask_json("studio_libretto", ai.MODEL_DEEP, LIBRETTO_SYSTEM, [blocco, {"type": "text", "text": "Leggi i dati."}],
+                        max_tokens=700, usage_sink=ai.db_usage_sink(conn))
+    except Exception as e:                               # prima: errore 500 se l'AI non risponde
+        conn.rollback()
+        log.warning("STUDIO libretto: lettura non riuscita (%s)", type(e).__name__)
+        raise D.Errore("non riesco a leggere la foto adesso: scrivi i dati a mano")
     conn.commit()
     d = r.data if isinstance(r.data, dict) else {}
+    d = {k: v for k, v in d.items() if isinstance(k, str) and _semplice(k, v)}     # solo valori semplici
+    for k in ("targa", "telaio", "marca", "modello", "versione", "intestatario", "codice_fiscale", "indirizzo", "comune",
+              "provincia", "cap", "carburante"):
+        if d.get(k) is not None:
+            d[k] = D.testo(d[k], 200)
     if d.get("targa"):
         d["targa"] = D.targa_pulita(d["targa"])
     log.info("STUDIO libretto letto: commerciante %s, campi %d", did, sum(1 for v in d.values() if v))
@@ -245,14 +360,22 @@ def _libretto(conn, did, a):
 def _accetta(conn, did, a):
     """Accettazione da libretto letto + lavoro: cliente (con dati fiscali), veicolo, scheda e, se dato, appuntamento."""
     d = a.get("dati") or {}
-    nome = a.get("cliente") or d.get("intestatario")
+    if not isinstance(d, dict):
+        raise D.Errore("dati del libretto non validi")
+    d = {k: v for k, v in d.items() if not str(k).startswith("_")}
+    nome = D.testo(a.get("cliente"), 200) or D.testo(d.get("intestatario"), 200)
     c = D.cliente(conn, did, nome, a.get("telefono"), codice_fiscale=d.get("codice_fiscale"), indirizzo=d.get("indirizzo"),
                   comune=d.get("comune"), provincia=d.get("provincia"), cap=d.get("cap"), email=a.get("email"))
     v = D.veicolo(conn, did, d.get("targa"), c["id"] if c else None, marca=d.get("marca"), modello=d.get("modello"),
                   versione=d.get("versione"), anno=d.get("anno"), km=a.get("km") or d.get("km"), telaio=d.get("telaio"),
                   carburante=d.get("carburante"), dati={k: d[k] for k in ("kw", "cilindrata", "immatricolazione") if d.get(k)})
     if v and d.get("revisione"):
-        conn.execute("UPDATE studio_veicoli SET revisione_entro=%s WHERE id=%s", (d["revisione"], v["id"]))
+        try:                                             # data letta male dal libretto: si ignora (prima: errore 500)
+            rev = D.quando(d["revisione"]).date()
+        except D.Errore:
+            rev = None
+        if rev:
+            conn.execute("UPDATE studio_veicoli SET revisione_entro=%s WHERE id=%s AND dealer_id=%s", (rev, v["id"], did))
     conn.commit()
     out = {"cliente": c and c["nome"], "veicolo": D.nome_veicolo(v)}
     if a.get("descrizione"):
@@ -287,20 +410,35 @@ def _agenda_post(conn, did, a):
 
 
 def _cacce(conn, did, a):
+    return G.cacce(conn, did, a)
+
+
+def _cacce_post(conn, did, a):
+    """Nuova ricerca continua (solo POST: prima anche un GET con ?marca= la creava) o "togli"."""
     if a.get("marca"):
         return G.salva_caccia(conn, did, a)
     return G.cacce(conn, did, a)
 
 
+def _germania(conn, did, a):
+    if not a.get("marca"):
+        return G.cerca(conn, did, a)
+    _tetto(did, "germania", STUDIO_GERMANIA_GIORNO, "Hai fatto moltissime ricerche in Germania oggi: riprova domani")
+    return G.cerca(conn, did, a)
+
+
 def fattura_xml(request: Request):
     u = _utente(request)
+    lid = _id_percorso(int(request.path_params["id"]))
     with _app().connect() as conn:
-        x = D.fattura_xml(conn, u["id"], int(request.path_params["id"]))
+        x = D.fattura_xml(conn, u["id"], lid)
     if not x:
         _app().err(404, "Fattura non trovata")
     xml, nome = x
+    nome = re.sub(r"[^A-Za-z0-9_.-]", "_", str(nome or "fattura.xml"))[:100]
     return Response(xml.encode("utf-8"), media_type="application/xml",
-                    headers={"Content-Disposition": f'attachment; filename="{nome}"'})
+                    headers={"Content-Disposition": f'attachment; filename="{nome}"', "Cache-Control": "no-store",
+                             "X-Content-Type-Options": "nosniff"})
 
 
 ROTTE = [
@@ -345,8 +483,9 @@ ROTTE = [
     # stock, conti, Germania
     Route("/api/studio/stock", api(D.stock)),
     Route("/api/studio/conti", api(D.conti)),
-    Route("/api/studio/germania", api(G.cerca), methods=["GET", "POST"]),
-    Route("/api/studio/cacce", api(_cacce), methods=["GET", "POST"]),
+    Route("/api/studio/germania", api(_germania), methods=["GET", "POST"]),
+    Route("/api/studio/cacce", api(_cacce)),
+    Route("/api/studio/cacce", api(_cacce_post), methods=["POST"]),
     Route("/api/studio/impostazioni", api(lambda conn, did, a: D.impostazioni(conn, did))),
     Route("/api/studio/impostazioni", api(D.salva_impostazioni), methods=["POST"]),
 ]
@@ -435,7 +574,15 @@ def _ciclo():
         time.sleep(SOTTOFONDO_S)
 
 
-def avvia_sottofondo() -> None:
+_avviato: dict = {}
+
+
+def avvia_sottofondo() -> bool:
+    """Il giro degli avvisi: solo con il database vero, mai nei test (pytest), una volta sola per processo."""
     if os.environ.get("STUDIO_SOTTOFONDO", "1") != "1" or not os.environ.get("DATABASE_URL"):
-        return
-    threading.Thread(target=_ciclo, daemon=True, name="studio-automazioni").start()
+        return False
+    if os.environ.get("PYTEST_CURRENT_TEST") or _avviato.get("thread"):
+        return False
+    _avviato["thread"] = threading.Thread(target=_ciclo, daemon=True, name="studio-automazioni")
+    _avviato["thread"].start()
+    return True

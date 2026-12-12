@@ -190,7 +190,8 @@ def salva_caccia(conn, did: int, a: dict) -> dict:
 
 def cacce(conn, did: int, a: dict) -> dict:
     if a.get("togli"):
-        conn.execute("UPDATE studio_cacce SET attiva=false WHERE id=%s AND dealer_id=%s", (int(a["togli"]), did))
+        from . import studio_dati as D
+        conn.execute("UPDATE studio_cacce SET attiva=false WHERE id=%s AND dealer_id=%s", (D.intero(a["togli"], "ricerca"), did))
         conn.commit()
     righe = conn.execute("SELECT id, paese, nome, filtri, ultimo_giro FROM studio_cacce WHERE dealer_id=%s AND attiva "
                          "ORDER BY id", (did,)).fetchall()
