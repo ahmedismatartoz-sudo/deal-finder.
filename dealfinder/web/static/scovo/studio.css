@@ -248,9 +248,7 @@ p.st-tag,small.st-tag{white-space:normal;overflow-wrap:anywhere;border-radius:12
 /* telefono: tasti delle azioni larghi quanto la riga (più facili da prendere), finestre come foglio dal basso */
 @media (max-width:600px){
   .st-azioni .st-btn{flex:1 1 auto;justify-content:center}
-  .st-dlg{width:100%;max-width:100%;margin:auto 0 0;border-radius:var(--r-card) var(--r-card) 0 0;max-height:92vh;max-height:92dvh}
-  .st-dlg .in{max-height:92vh;max-height:92dvh}
-  .st-dlg .body{padding-bottom:max(18px,env(safe-area-inset-bottom))}
+  /* finestre come foglio dal basso: le regole sono una sola volta, nel blocco comodo-telefono (vale fino a 979 px) */
 }
 /* caricamento: la sagoma della sezione invece di una pagina vuota */
 .st-scheletro{display:flex;flex-direction:column;gap:12px}
@@ -280,3 +278,75 @@ p.st-tag,small.st-tag{white-space:normal;overflow-wrap:anywhere;border-radius:12
 .st-num-oggi button{display:flex;flex-direction:column;justify-content:flex-start;align-items:flex-start}
 .st-tab tr.st-poco td:nth-child(2){color:var(--st-att-ink);font-weight:700}
 .st-brand small{min-height:18px}
+
+/* comodo-telefono: Studio col pollice. Sezioni in basso (barra che scorre), tasti da 44-48 px, niente zoom di iOS nei campi,
+   finestre che salgono dal basso sopra la tastiera, numeri due per riga, tabelle larghe che scorrono invece di spezzare le parole. */
+:root{--st-kb:0px;--st-barra:60px}
+/* app.css ha già una classe .st (scheda di stato): qui il contenitore di Studio non deve avere cornice, sfondo né margini */
+body.st-body > .st{padding:0;gap:0;border-radius:0;background:none;box-shadow:none}
+.st-card div[style*="overflow-x"]{-webkit-overflow-scrolling:touch}
+.st-card div[style*="overflow-x"] .st-tab td,.st-card div[style*="overflow-x"] .st-tab th{white-space:nowrap;overflow-wrap:normal}
+@media (max-width:979px),(pointer:coarse){
+  /* iOS ingrandisce la pagina se il campo ha il testo sotto i 16 px */
+  body.st-body input:not([type=checkbox]):not([type=radio]):not([type=range]),body.st-body select,body.st-body textarea{font-size:16px}
+  .st-btn,.st-btn.pic,.st-chip,.st-tabs button,select.st-chip{min-height:44px}
+  .st-btn.pic{padding:8px 14px;font-size:15px}
+  .st-ico{width:44px;height:44px}
+  .st-libere{min-height:44px}
+  .st-libere input{width:22px;height:22px}
+  .st-card summary{min-height:44px;display:flex;align-items:center;cursor:pointer}
+  .st-sugg,.st-azioni,.st-azione div,.st-links,.st-dlg footer{gap:8px}
+  .st-pannello p a:not(.st-btn),.st-pannello small a:not(.st-btn){display:inline-block;padding:12px 2px;margin:-12px 0}
+  .st-tab td .st-btn.pic{min-width:44px;justify-content:center}
+  /* un tasto lungo in uno spazio stretto va a capo invece di uscire dal bordo */
+  .st-btn{max-width:100%;white-space:normal;text-align:center;justify-content:center}
+  .st-form .st-campo > .st-btn{align-self:stretch;margin-top:auto}
+}
+@media (max-width:979px){
+  /* intestazione bassa: solo nome e campanella; la barra delle sezioni va giù, dove arriva il pollice */
+  .st-top{backdrop-filter:none;-webkit-backdrop-filter:none;background:var(--bg);padding-top:max(8px,env(safe-area-inset-top));padding-bottom:8px;
+    padding-left:max(16px,env(safe-area-inset-left));padding-right:max(16px,env(safe-area-inset-right))}
+  .st-tabs{position:fixed;left:0;right:0;bottom:0;z-index:15;order:0;flex-basis:auto;gap:6px;align-items:center;
+    padding:8px max(10px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(10px,env(safe-area-inset-left));
+    background:var(--bar);backdrop-filter:saturate(1.4) blur(16px);-webkit-backdrop-filter:saturate(1.4) blur(16px);
+    box-shadow:0 -1px 0 var(--line);scroll-snap-type:x proximity;overscroll-behavior-x:contain;
+    -webkit-mask-image:linear-gradient(90deg,transparent 0,#000 14px,#000 calc(100% - 22px),transparent);mask-image:linear-gradient(90deg,transparent 0,#000 14px,#000 calc(100% - 22px),transparent)}
+  .st-tabs button{min-height:44px;padding:10px 14px;scroll-snap-align:center;flex:0 0 auto}
+  .st-tabs button[aria-current="true"]{background:var(--cta);color:var(--cta-ink)}
+  .st-main{padding-left:max(16px,env(safe-area-inset-left));padding-right:max(16px,env(safe-area-inset-right))}
+  /* microfono da 80 px (comodo-voce) sopra la barra delle sezioni, a destra; il pannello lascia spazio a entrambi */
+  .st-pannello{padding-bottom:calc(var(--st-barra) + 110px + env(safe-area-inset-bottom))}
+  .st-fab{bottom:calc(var(--st-barra) + 14px + env(safe-area-inset-bottom));right:max(16px,env(safe-area-inset-right))}
+  /* avvisi: restano in alto (blocco comodo-aspetto), così non coprono né la barra in basso né il microfono */
+  .st-jarvis{max-height:calc(100dvh - 48px - var(--st-kb));bottom:var(--st-kb);overflow-y:auto;overscroll-behavior:contain}
+  .st-jarvis-chiudi{width:48px;height:48px}
+  /* numeri del giorno: due per riga, si vede tutto senza scorrere */
+  /* finestre: salgono dal basso, a tutta larghezza, sopra la tastiera; la X è grande */
+  .st-dlg{width:100%;max-width:100%;margin:auto 0 var(--st-kb) 0;border-radius:var(--r-card) var(--r-card) 0 0;
+    max-height:calc(100dvh - 32px - var(--st-kb))}
+  .st-dlg .in{max-height:calc(100dvh - 32px - var(--st-kb))}
+  .st-dlg header{padding:14px 16px 6px max(16px,env(safe-area-inset-left))}
+  .st-dlg header .st-ico{width:48px;height:48px;flex:0 0 auto}
+  .st-dlg .body{padding:4px max(16px,env(safe-area-inset-right)) 16px max(16px,env(safe-area-inset-left));overscroll-behavior:contain}
+  .st-dlg footer{padding:10px 16px max(12px,env(safe-area-inset-bottom))}
+  .st-dlg .body > .st-form:last-child,.st-dlg .body > :last-child{margin-bottom:env(safe-area-inset-bottom)}
+  .st-form{grid-template-columns:repeat(auto-fill,minmax(140px,1fr))}
+  /* maniglia: si capisce che si può trascinare giù per chiudere */
+  .st-dlg .in::before,.st-jarvis::before{content:"";flex:0 0 auto;align-self:center;width:40px;height:5px;border-radius:3px;background:var(--line);margin-top:8px}
+  .st-jarvis::before{margin:-8px 0 -4px}
+}
+@media (max-width:600px){
+  .st-num{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  .st-num div{padding:10px 12px}
+}
+/* telefono in orizzontale: poca altezza, l'intestazione non resta appiccicata e il foglio usa tutto lo spazio */
+@media (max-width:979px) and (max-height:500px){
+  :root{--st-barra:56px}
+  .st-top{position:static}
+  .st-tabs{padding-top:6px;padding-bottom:max(6px,env(safe-area-inset-bottom))}
+  .st-jarvis{max-height:calc(100dvh - 8px - var(--st-kb))}
+  .st-orb{width:72px;height:72px}
+  .st-chat{max-height:40vh}
+  .st-dlg{max-height:calc(100dvh - 8px - var(--st-kb))}
+  .st-dlg .in{max-height:calc(100dvh - 8px - var(--st-kb))}
+}
