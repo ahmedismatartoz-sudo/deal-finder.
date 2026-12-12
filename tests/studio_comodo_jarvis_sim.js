@@ -423,6 +423,52 @@ sc("senza-riconoscimento-rilevamento-voce", {vp: "pc", giaFatta: true, riconosci
   vero(/ascolto/i.test(await stato(h)), "stato: " + await stato(h));
 });
 
+/* 8) ondata3-jarvis: conferme a voce mentre parla, e il "sì" alla proposta fatto solo di parole da sì */
+const PIANO = {risposta: "Faccio tre cose: abbasso la Golf a 15.900, la metto in vetrina e mando l'ordine dei filtri. Confermi?",
+  azione: {id: 91, riassunto: "faccio: 1) cambio il prezzo della Volkswagen Golf da 16.500 € a 15.900 €; 2) metto la Volkswagen Golf in vetrina sul mini-sito e su Google; 3) mando l'ordine 12 (2 ricambi) a Ricambi Nord",
+           passi: ["cambio il prezzo della Volkswagen Golf da 16.500 € a 15.900 €", "metto la Volkswagen Golf in vetrina sul mini-sito e su Google",
+                   "mando l'ordine 12 (2 ricambi) a Ricambi Nord"]}, link: [], aggiorna: []};
+const conPiano = {"/api/studio/chiedi": corpo => /golf/i.test(String(corpo.testo || "")) ? {json: PIANO}
+  : {json: {risposta: "Fatto tutto. Se ci ripensi, dimmi annulla entro 10 minuti.", ok: true, link: [], aggiorna: [], azioni_chiuse: [91]}}};
+const parlaConferma = async h => {
+  await vero2(async () => (await J(h)).attivo, async () => "non ascolta");
+  await dici(h, "Jarvis, golf a quindicimilanove, in vetrina e manda l'ordine");
+  await vero2(async () => (await h.page.locator(".st-azione").count()) === 1, async () => "manca il riquadro «Confermi?»");
+  await vero2(async () => h.page.evaluate(() => !!S.audio), async () => "non sta leggendo la conferma");
+};
+sc("ondata3-si-vai-mentre-legge-la-conferma", {vp: "pc", giaFatta: true, msLettera: 40, over: conPiano}, async h => {
+  await parlaConferma(h);
+  await dici(h, "sì vai");                                             /* prima: due parole = ignorate mentre parlava */
+  await vero2(async () => reqs(h, /\/chiedi$/).some(r => r.corpo.testo === "sì vai"), async () => "«sì vai» detto mentre parla si perde");
+  await vero2(async () => (await h.page.locator(".st-azione").count()) === 0, async () => "il riquadro della conferma resta");
+});
+sc("ondata3-grazie-mentre-parla-non-chiude-la-conferma", {vp: "pc", giaFatta: true, msLettera: 40, over: conPiano}, async h => {
+  await parlaConferma(h);
+  await dici(h, "grazie");
+  await h.page.waitForTimeout(400);
+  vero(!reqs(h, /\/chiedi$/).some(r => r.corpo.testo === "grazie"), "«grazie» mentre chiede conferma va al server (e chiuderebbe la conferma)");
+  vero((await h.page.locator(".st-azione").count()) === 1, "la conferma sparisce con un grazie");
+  vero(!(await h.page.evaluate(() => !!S.audio)), "«grazie» non la ferma");
+});
+sc("ondata3-si-e-rotto-non-e-un-si-alla-proposta", {vp: "tel", giaFatta: true, msLettera: 2}, async h => {
+  await dici(h, "buongiorno"); await finita(h);
+  await dici(h, "si è rotto tutto");
+  await h.page.waitForTimeout(400);
+  vero((await h.page.locator("#st-gio-domanda .st-btn.ok.lampeggia").count()) === 0, "«si è rotto tutto» vale come sì alla proposta");
+  await vero2(async () => reqs(h, /\/chiedi$/).some(r => r.corpo.testo === "si è rotto tutto"), async () => "la frase non arriva all'assistente");
+});
+for (const vp of ["tel", "pc"]) {
+  if (!FOTO) break;
+  sc(`ondata3-foto-piano-un-solo-si-${vp}`, {vp, giaFatta: true, msLettera: 2, over: conPiano}, async h => {
+    await vero2(async () => (await J(h)).attivo, async () => "non ascolta");
+    await dici(h, "Jarvis, golf a quindicimilanove, in vetrina e manda l'ordine");
+    await vero2(async () => (await h.page.locator(".st-azione .st-piano li").count()) === 3, async () => "il piano non ha 3 passi");
+    await h.page.waitForTimeout(500);
+    await h.page.locator(".st-azione").scrollIntoViewIfNeeded();
+    await h.page.screenshot({path: path.join(FOTO, `jarvis_piano_${vp}.png`)});
+  });
+}
+
 if (process.argv[2] === "--elenco") { process.stdout.write(JSON.stringify(SC.map(s => s.nome))); process.exit(0); }
 (async () => {
   const browser = await chromium.launch();

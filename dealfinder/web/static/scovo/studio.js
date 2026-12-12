@@ -365,7 +365,10 @@ async function trascrivi(blob) {
     return out.testo || "";
   } catch (e) { if (e.status === 503) S.voceServer = false; toast(e.message); return null; }
 }
-const SINO = /^\s*(?:s[iì]|no|ok|okay|va bene|confermo|conferma|certo|esatto|fallo|annulla|lascia stare|lascia perdere)\s*[.!,]*\s*$/i;
+/* ondata3-jarvis: anche "sì sì", "sì vai", "sí", "si'", "vabbè", "no no", "no grazie": prima solo una parola, e un "sì vai"
+   detto mentre parlava si perdeva (il server decide comunque: SI_RE/NO_RE di studio_cervello) */
+const SINO_PAROLA = "(?:s[iìí]+'?|no+|nono|ok|okay|va\\s*bene|vabb?[eèé]'?|confermo|conferma|certo|esatto|fallo|falla|vai|procedi|annulla|lascia stare|lascia perdere|avanti|perfetto|non farlo|non lo fare)";
+const SINO = new RegExp(`^\\s*(?:(?:dai|pure|grazie|jarvis|allora|ok)[\\s.!,]+)*${SINO_PAROLA}(?:[\\s.!,]+(?:${SINO_PAROLA}|dai|pure|grazie|jarvis|tutto)){0,4}[\\s.!,]*$`, "i");
 function filtraParola(t) {
   if (!S.parola) return t;
   if (S.azione && SINO.test(t)) return t;                       /* il "sì/no" a una conferma non ha bisogno di «Jarvis» */
@@ -544,7 +547,10 @@ function eco(t) {
 const STOP = /^\s*(?:basta|aspetta|aspett[ao] un attimo|un attimo|un momento|stop|fermo|fermati|ferma|zitto|zitta|silenzio|ok|okay|va bene|grazie|ho capito|capito|perfetto)\b[\s,.!]*(?:grazie|così|cosi|jarvis)?[\s.!]*$/i;
 const SALUTO = /^\s*(?:(?:buon\s*giorno|buon\s*pomeriggio|buona\s*sera|buonasera|ciao|salve|eccomi|ehi|hey|hei|eccoci|sono qui|sono arrivato)(?:\s+(?:jarvis|giarvis|a tutti|ragazzi))?|jarvis|giarvis)\s*[?!.,]*\s*$/i;
 const GIORNATA = /^\s*(?:allora\s+|e\s+)?(?:(?:cosa|che|che cosa)\s+(?:c'è|c è|ce|c'e|abbiamo|ho)\s+(?:di bello\s+|di nuovo\s+|da fare\s+)?oggi|com'è\s+(?:la\s+)?giornata|com'è\s+messa\s+la\s+giornata|(?:fammi|facciamo)\s+il\s+punto|riepilogo(?:\s+di\s+oggi)?|la\s+giornata|novità(?:\s+di\s+oggi)?)\s*[?!.]*\s*$/i;
-const SI = /^\s*(?:s[iì]|certo|ok|okay|va bene|dai|vai|fallo|chiamal[ao]|chiama|volentieri|perfetto)(?![a-zà-ù])/i;
+/* ondata3-jarvis: un sì alla proposta è fatto SOLO di parole da sì ("sì", "sì dai chiamala"): prima "si è rotto" (3 parole)
+   valeva come sì e partiva la proposta */
+const SI_PAROLA = "(?:s[iìí]+'?|certo|ok|okay|va\\s*bene|vabb?[eèé]'?|vai|fallo|chiamal[aoi]|chiama|volentieri|perfetto|prepara(?:lo|la)?)";
+const SI = new RegExp(`^\\s*(?:(?:dai|pure|grazie|jarvis|allora)[\\s.!,]+)*${SI_PAROLA}(?:[\\s.!,]+(?:${SI_PAROLA}|dai|pure|grazie|jarvis)){0,5}[\\s.!,]*$`, "i");
 const NO = /^\s*(?:no|lascia|annulla|dopo|più tardi|non ora|niente)(?![a-zà-ù])/i;
 /* tutto quello che sente passa di qui (riconoscimento continuo o trascrizione): decide se è per lui */
 function gestisciSentito(t) {

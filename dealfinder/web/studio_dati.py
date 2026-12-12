@@ -159,7 +159,8 @@ def _km(v) -> int | None:
         else:
             cifre = re.sub(r"\D", "", re.sub(r"(?i)\s*km\s*$", "", s))
             if not cifre or re.search(r"[a-z]", re.sub(r"(?i)km", "", s)):
-                return None
+                k = numero_parlato(s)                     # ondata3-jarvis: "centocinquantamila km"
+                return k if k and 0 < k < 2_000_000 else None
             k = int(cifre)
     return k if 0 < k < 2_000_000 else None
 
@@ -1743,7 +1744,74 @@ def importo_auto(v) -> float | None:
     try:
         return float(s) * molt
     except ValueError:
+        return numero_parlato(str(v), prezzo=True)       # ondata3-jarvis: "quindicimilanove", "12 mila e 5"
+
+
+# ondata3-jarvis: numeri detti a voce e trascritti in lettere ("quindicimilanovecento", "dodicimila e cinque",
+# "centocinquantamila"). Con prezzo=True vale l'abitudine dei saloni: dopo "mila" una cifra sola sono centinaia
+# ("quindicimilanove" = 15.900, "dodicimila e cinque" = 12.500); il riassunto del "Confermi?" mostra sempre la cifra.
+_NUM_PAROLE = {
+    "zero": 0, "un": 1, "uno": 1, "una": 1, "due": 2, "tre": 3, "tré": 3, "quattro": 4, "cinque": 5, "sei": 6, "sette": 7,
+    "otto": 8, "nove": 9, "dieci": 10, "undici": 11, "dodici": 12, "tredici": 13, "quattordici": 14, "quindici": 15,
+    "sedici": 16, "diciassette": 17, "diciotto": 18, "diciannove": 19, "venti": 20, "vent": 20, "trenta": 30, "trent": 30,
+    "quaranta": 40, "quarant": 40, "cinquanta": 50, "cinquant": 50, "sessanta": 60, "sessant": 60, "settanta": 70,
+    "settant": 70, "ottanta": 80, "ottant": 80, "novanta": 90, "novant": 90, "cento": "C", "cent": "C",
+    "mille": "M", "mila": "M", "milione": "MM", "milioni": "MM"}
+_NUM_VOCI = sorted(_NUM_PAROLE, key=len, reverse=True)
+
+
+def numero_parlato(v, prezzo: bool = False) -> int | None:
+    """Un numero detto a voce (in lettere, o cifre + "mila"): None se non lo è (mai un numero inventato)."""
+    if v is None or isinstance(v, bool):
         return None
+    s = _senza_accenti(str(v).strip().lower()).replace("€", " ").replace("euro", " ")
+    s = re.sub(r"\b(?:km|chilometri)\b", " ", s).strip(" .,!")
+    # cifre + mila: "15mila9", "15 mila 900", "12 mila e 5", "12,5 mila"
+    m = re.fullmatch(r"(\d{1,4}(?:[.,]\d{1,3})?)\s*(?:mila|k)\s*(?:e\s*)?(\d{1,3})?", s)
+    if m:
+        base = float(m[1].replace(",", ".")) * 1000
+        resto = m[2]
+        if resto:
+            r = int(resto)
+            base += r * 100 if (prezzo and len(resto) == 1) else r
+        return int(round(base))
+    pezzi = [p for p in re.split(r"[\s\-']+", s) if p and p != "e"]
+    if not pezzi or any(re.search(r"[^a-z]", p) for p in pezzi):
+        return None
+    testo_ = "".join(pezzi)
+
+    def dividi(i: int):                                   # "centottanta" = cent + ottanta (con ritorno indietro)
+        if i == len(testo_):
+            return []
+        for w in _NUM_VOCI:
+            if testo_.startswith(w, i):
+                resto = dividi(i + len(w))
+                if resto is not None:
+                    return [_NUM_PAROLE[w]] + resto
+        return None
+    if len(testo_) > 80:
+        return None
+    gettoni = dividi(0)
+    if not gettoni:
+        return None
+    totale, corrente, dopo_mila = 0, 0, None
+    for g in gettoni:
+        if g == "C":
+            corrente = (corrente or 1) * 100
+        elif g == "M":
+            totale += (corrente or 1) * 1000
+            corrente, dopo_mila = 0, []
+        elif g == "MM":
+            totale = (totale + (corrente or 1)) * 1_000_000
+            corrente, dopo_mila = 0, None
+        else:
+            corrente += g
+            if dopo_mila is not None:
+                dopo_mila.append(g)
+    if prezzo and totale and dopo_mila is not None and len(dopo_mila) == 1 and 1 <= corrente <= 9:
+        corrente *= 100                                   # "quindicimilanove": 15.900, non 15.009
+    n = totale + corrente
+    return n if gettoni else None
 
 
 def prezzo_auto_valido(v, cosa: str = "prezzo") -> int:
@@ -1771,15 +1839,33 @@ def prezzo_giusto(m) -> int | None:
     return None
 
 
+# ondata3-jarvis: parole che si dicono ma non sono marca/modello/colore ("la golf", "quella nera", "l'auto targata ...")
+_PAROLE_AUTO_VUOTE = frozenset({"la", "il", "lo", "l", "le", "gli", "un", "una", "uno", "di", "del", "della", "dello", "dei",
+                           "delle", "da", "con", "quella", "quello", "quel", "questa", "questo", "mia", "mio", "nostra",
+                           "nostro", "auto", "macchina", "vettura", "targata", "targa", "colore", "color"})
+_COLORI_RADICE = ("ner", "bianc", "ross", "grigi", "giall", "azzurr", "celest", "marron", "viol", "dorat", "argentat")
+
+
+def targa_nel_testo(t) -> str | None:
+    """La targa italiana dentro una frase ("la golf targata ab 123 cd", "AB-123-CD", "a b 1 2 3 c d"): AB123CD o None."""
+    s = re.sub(r"[^a-z0-9]+", " ", _senza_accenti(str(t or "").lower()))
+    s = re.sub(r"(?<![a-z0-9])([a-z0-9]) (?=[a-z0-9](?![a-z0-9]))", r"\1", s)       # lettere dettate una per una
+    m = re.search(r"\b([a-z]{2}) ?(\d{3}) ?([a-z]{2})\b", s)
+    return (m[1] + m[2] + m[3]).upper() if m else None
+
+
 def _filtro_testo(t: str) -> tuple[str, list]:
     """Ogni parola deve esserci (in qualunque ordine, come inizio di parola: "1" trova "Serie 1" ma non "2017") in marca,
     modello, versione, anno o colore; o in targa (da 4 caratteri). La targa intera si confronta senza spazi né trattini
     ("ab 123 cd" = "AB123CD")."""
     sql, par = [], []
     for w in re.findall(r"[^\W_]+", t.lower()):
+        if w in _PAROLE_AUTO_VUOTE:                            # ondata3-jarvis: "la golf nera", "l'auto di Rossi"
+            continue
         pezzo = ("(g.marca || ' ' || g.modello || ' ' || coalesce(g.versione,'') || ' ' || coalesce(g.anno::text,'') "
                  "|| ' ' || coalesce(g.colore,'')) ~* %s")
-        par.append("\\m" + w)
+        radice = next((r for r in _COLORI_RADICE if re.fullmatch(r + r"[aoie]", w)), None)
+        par.append("\\m" + (radice if radice else w))         # "la nera" trova anche il colore "Nero"
         if len(w) >= 4:
             pezzo = f"({pezzo} OR upper(coalesce(g.targa,'')) LIKE %s)"
             par.append("%" + w.upper() + "%")
@@ -1851,6 +1937,11 @@ def _auto_salone(conn, did: int, a: dict) -> dict:
             tg = targa_pulita(t)
             esatta = conn.execute("SELECT * FROM gestionale_auto WHERE dealer_id=%s AND stato<>'venduta' AND upper(targa)=%s "
                                   "ORDER BY id DESC LIMIT 1", (did, tg)).fetchone() if tg and len(tg) >= 5 else None
+            tn = targa_nel_testo(t) if not esatta else None          # ondata3-jarvis: "la golf targata ab 123 cd"
+            if tn and tn != tg:
+                esatta = conn.execute("SELECT * FROM gestionale_auto WHERE dealer_id=%s AND stato<>'venduta' AND "
+                                      "upper(regexp_replace(coalesce(targa,''), '[^A-Za-z0-9]', '', 'g'))=%s "
+                                      "ORDER BY id DESC LIMIT 1", (did, tn)).fetchone()
             if esatta:
                 r = esatta
             else:

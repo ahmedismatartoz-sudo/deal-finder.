@@ -589,11 +589,25 @@ def _esempio(conn, did: int, pct_prima, pct_dopo) -> str:
     return f"{chi} passa da {eur(prima)} a {eur(dopo)}" if nome else f"{chi} {eur(prima)} diventa {eur(dopo)}"
 
 
+def _titolare_prima(conn, did: int) -> None:
+    """ondata3-jarvis: chi parla non è il titolare (c'è il codice e questo telefono non è sbloccato)? Lo si dice PRIMA del
+    "Confermi?": prima si chiedeva il sì e solo dopo si scopriva che non poteva riuscire."""
+    try:
+        from . import studio_cervello as C
+        u = C.UTENTE.get()
+    except Exception:
+        u = None
+    if u and int(u.get("id") or 0) == int(did):
+        _serve_titolare(conn, u)
+
+
 def prepara_parametri(conn, did: int, a: dict) -> tuple[dict, str]:
     par = stato(conn, did)["parametri"]
     chiavi = ("prudenza_stime_pct", "piu_prudente", "margine_min_affari", "raggio_km", "centro", "marche_escluse",
               "marche_aggiungi", "marche_togli", "prezzo_min", "prezzo_max")
     a = {k: a.get(k) for k in chiavi if a.get(k) not in (None, "")}
+    if a:
+        _titolare_prima(conn, did)
     nuovi, frasi = applica_parametri(par, a)
     testo = "Da ora " + "; ".join(frasi)
     if "prudenza_stime_pct" in a or "piu_prudente" in a:
@@ -622,6 +636,7 @@ def esito_parametri(out: dict) -> str:
 
 # ------------------------------------------------------------------ impostazioni del salone (tariffa, IVA): titolare
 def prepara_impostazione(conn, did: int, a: dict) -> tuple[dict, str]:
+    _titolare_prima(conn, did)
     k = {"tariffa": "tariffa_oraria", "tariffa_oraria": "tariffa_oraria", "iva": "aliquota_iva",
          "aliquota_iva": "aliquota_iva"}.get(str(a.get("punto") or "").strip().lower())
     if not k:
