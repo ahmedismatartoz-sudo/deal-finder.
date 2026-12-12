@@ -198,7 +198,8 @@ def test_categorie_a_regole():
     assert cat("Commissioni bonifico") == "banca" and cat("Autoricambi Rossi srl") == "ricambi"
     assert cat("Canone locazione capannone") == "affitto" and cat("Giroconto a conto deposito") == "giroconto"
     assert cat("Incasso POS Nexi", 250) == "officina" and cat("Findomestic erogazione", 12000) == "vendita_auto"
-    assert cat("Rimborso Enel", 30) is None and cat("Bonifico a Mario") is None
+    # ondata 3: il rimborso/storno di una spesa riconosciuta va nella sua categoria e la riduce; un'entrata generica no
+    assert cat("Rimborso Enel", 30) == "utenze" and cat("Accredito Enel", 30) is None and cat("Bonifico a Mario") is None
     assert K.categoria_valida("Pubblicità") == "pubblicita" and K.categoria_valida("bollette") == "utenze"
     with pytest.raises(D.Errore):
         K.categoria_valida("vacanze")

@@ -85,7 +85,7 @@ STRUMENTI = [
     ("cambia_stato_lavoro", "Cambia lo stato di una scheda. 'pronto' prepara anche il messaggio al cliente.",
      _p(**LAVORO, stato=["aperto", "in_lavorazione", "attesa_ricambi", "pronto", "consegnato", "annullato"], pagato={"type": "boolean"}), ["stato"], False),
     ("fattura_lavoro", "Emette la fattura elettronica della scheda (IVA ordinaria). AZIONE IMPORTANTE: chiede conferma.",
-     _p(**LAVORO, pagamento=["contanti", "bonifico", "carta", "assegno"]), [], True),
+     _p(**LAVORO, pagamento=["contanti", "bonifico", "carta", "assegno"], righe_a_zero={"type": "boolean"}), [], True),  # ondata 3
     # clienti e segreteria
     ("cerca_clienti", "Cerca nella rubrica clienti per nome, telefono o targa.", _p(testo=_STR), [], False),
     ("salva_cliente", "Crea o aggiorna un cliente (anche i dati per la fattura).",
@@ -355,8 +355,12 @@ def _prepara_argomenti(conn, did: int, nome: str, a: dict) -> dict:
             raise D.Errore(f"la scheda {l['numero']} è già fatturata")
         if l["stato"] == "annullato":
             raise D.Errore(f"la scheda {l['numero']} è annullata")
-        if D.totali(conn, did, l["id"])["imponibile"] <= 0:
+        tot_ = D.totali(conn, did, l["id"])
+        if tot_["imponibile"] <= 0:
             raise D.Errore(f"la scheda {l['numero']} non ha righe da fatturare")
+        zero = D.righe_senza_prezzo(tot_["righe"])          # ondata 3: un ricambio a 0 € non si regala senza dirlo
+        if zero and not D.vero(a.get("righe_a_zero")):
+            raise D.Errore(f"nella scheda {l['numero']} sono senza prezzo: {', '.join(zero[:5])}. Dimmi il prezzo o se vanno a zero")
         c = D.trova_cliente(conn, did, cliente_id=l["cliente_id"]) if l.get("cliente_id") else None
         problemi = _problemi_fattura(conn, did, c)
         if problemi:
@@ -386,6 +390,8 @@ def _problemi_fattura(conn, did: int, c: dict | None) -> str | None:
     parti = []
     if not c:
         parti.append("la scheda non ha un cliente: dimmi a chi va intestata")
+    elif D.cliente_fuori_fattura(c):                    # ondata 3: PA ed esteri, prima del sì
+        parti.append(D.cliente_fuori_fattura(c))
     else:
         manca = D.dati_fattura_mancanti(c)
         if manca:

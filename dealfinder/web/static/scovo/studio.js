@@ -1297,13 +1297,15 @@ async function clic(t) {
   /* fattura: il tasto chiede e basta; emette solo "Sì, emetti" (un doppio tocco non fattura per sbaglio) */
   if (ds.fattura) { const box = $("st-lav-out");
     if (box) box.innerHTML = `<p>Emetto la fattura elettronica? <button class="st-btn ok pic" data-fattura-si="${esc(ds.fattura)}">Sì, emetti</button></p>`; return; }
-  if (ds.fatturaSi) {
-    const box = $("st-lav-out");
+  if (ds.fatturaSi || ds.fatturaZero) {
+    const box = $("st-lav-out"), lid = ds.fatturaSi || ds.fatturaZero;
     let o;
-    try { o = (await api(`/api/studio/lavori/${id(ds.fatturaSi)}/fattura`, {body: {}})) || {}; }
+    try { o = (await api(`/api/studio/lavori/${id(lid)}/fattura`, {body: ds.fatturaZero ? {righe_a_zero: true} : {}})) || {}; }
     catch (err) { if (box) box.innerHTML = `<p>${esc(err.message)}</p>`; throw err; }
-    if (!o.ok) { if (box) box.innerHTML = `<p>${esc(o.motivo || "Fattura non emessa")}</p>`; return; }
-    toast(`Fattura ${o.numero || ""} emessa`, "ok"); delete S.dati.officina; return apriLavoro(ds.fatturaSi);
+    /* comodo-officina-conti (ondata 3): ricambi a 0 € -> si sistema il prezzo o si conferma con un tocco */
+    if (!o.ok) { if (box) box.innerHTML = `<p>${esc(o.motivo || "Fattura non emessa")}</p>` + (o.senza_prezzo && !ds.fatturaZero
+      ? `<p><button class="st-btn pic" data-fattura-zero="${esc(lid)}">Sì, vanno a 0 €: emetti</button></p>` : ""); return; }
+    toast(`Fattura ${o.numero || ""} emessa`, "ok"); delete S.dati.officina; return apriLavoro(lid);
   }
   if (ds.az === "briefing") return giornata({});
   if (ds.az === "accetta" || ds.az === "nuovo-lavoro") return finestraAccetta();

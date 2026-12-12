@@ -427,7 +427,19 @@ def leggi_fattura(dati) -> dict:
     try:
         root = ET.fromstring(xml)
     except ET.ParseError:
-        raise ErroreFattura("il file XML è rovinato o incompleto") from None
+        root = None
+        # ondata 3: XML senza dichiarazione ma scritto in Latin-1/Windows-1252 (programmi vecchi: "Caffè", "Società"):
+        # per il parser è UTF-8 rovinato. Si riprova leggendolo come Windows-1252, solo se non è UTF-8 valido.
+        try:
+            xml.decode("utf-8")
+        except UnicodeDecodeError:
+            testo = re.sub(r"^<\?xml[^>]*\?>", "", xml.decode("cp1252", "replace"))
+            try:
+                root = ET.fromstring(testo)
+            except ET.ParseError:
+                root = None
+        if root is None:
+            raise ErroreFattura("il file XML è rovinato o incompleto") from None
     _locale(root)
     if root.tag == "FatturaElettronicaSemplificata":
         raise ErroreFattura("fattura semplificata (FSM10): inseriscila a mano")
