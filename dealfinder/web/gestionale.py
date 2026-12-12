@@ -832,32 +832,18 @@ def feed_google(request: Request):
     return _ar()[0].feed_google_rotta(request)            # aggancio annunci/rata: regole 2026 (VIN, data immatricolazione)
 
 
-def sito_salone(request: Request):
-    """GET /salone/<slug>: mini-sito pubblico del salone (noindex salvo scelta del commerciante)."""
-    with _app().connect() as conn:
-        sal = _salone_pubblico(conn, request.path_params["slug"])
-        auto = _per_uscite(conn, sal["dealer_id"], ("in_vendita",), pubblica=True) if sal else []
-    if not sal:
-        return HTMLResponse("Pagina non trovata", status_code=404, headers={"X-Robots-Tag": "noindex, nofollow"})
-    return HTMLResponse(U.pagina_salone(sal, auto, _base()), headers={"Cache-Control": "public, max-age=300", **_robots(sal)})
+async def sito_salone(request: Request):
+    """GET /salone/<slug>: home del SITO del salone (12/12: sito_salone.py; prima era il mini-sito di una pagina).
+    noindex salvo scelta del commerciante, come prima."""
+    from . import sito_salone as SS
+    return await SS.home(request)
 
 
-def sito_auto(request: Request):
-    """GET /salone/<slug>/auto/<id>: scheda pubblica dell'auto (la pagina del feed Google)."""
-    aid = int(request.path_params["id"])
-    with _app().connect() as conn:
-        sal = _salone_pubblico(conn, request.path_params["slug"])
-        r = None
-        if sal:
-            r = conn.execute(f"SELECT {COLONNE} FROM gestionale_auto WHERE id=%s AND dealer_id=%s AND stato='in_vendita'",
-                             (PREZZO_ORE, aid, sal["dealer_id"])).fetchone()
-            foto = _foto_di(conn, sal["dealer_id"], aid).get(aid, []) if r else []
-    if not sal or not r:
-        return HTMLResponse("Auto non più disponibile", status_code=404, headers={"X-Robots-Tag": "noindex, nofollow"})
-    pub = _piatta(_pubblica(r), foto)
-    html = U.pagina_auto(sal, pub, _base())
-    html = _ar()[1].inserisci(html, _ar()[1].blocco_scheda(sal, pub, request.query_params))   # aggancio annunci/rata
-    return HTMLResponse(html, headers={"Cache-Control": "public, max-age=300", **_robots(sal)})
+async def sito_auto(request: Request):
+    """GET /salone/<slug>/auto/<id> (link del feed Google): 301 alla scheda con il nome (/auto/<id>-<nome>) se l'auto
+    è in vendita, 404 altrimenti (sito_salone.scheda_numerica)."""
+    from . import sito_salone as SS
+    return await SS.scheda_numerica(request)
 
 
 # ------------------------------------------------------------------ importazione dello stock
@@ -981,3 +967,5 @@ from . import gestionale_rata as _rata  # noqa: E402,F401
 from . import gestionale_pratica as _pratica  # noqa: E402,F401  aggancio pratica
 # 29/11: "L'ho comprata" dal sito degli affari (POST /api/gestionale/da_sito/<id>): aggiunge la sua rotta a ROTTE
 from . import gestionale_comprata as _comprata  # noqa: E402,F401
+# 12/12: il sito del salone (home, elenco, schede con il nome, marche, officina, permuta, sitemap...): rotte in fondo a ROTTE
+from . import sito_salone as _sito  # noqa: E402,F401
