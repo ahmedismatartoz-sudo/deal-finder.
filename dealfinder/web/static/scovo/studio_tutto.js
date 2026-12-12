@@ -75,6 +75,33 @@
       ST().rendiTab();
     } catch (err) { ST().toast(err.message); }
   }
+  /* ---------- comodo-foto-nano-banana: foto migliorate e controllate, prima/dopo affiancati nella chat ----------
+     Il server manda {tipo: "foto_controllate", titolo, sotto, foto: [{n, prima, dopo, ok, testo}]}: ✓ se la foto è
+     stata controllata e tenuta, altrimenti il motivo (resta l'originale). Gli altri riquadri vanno al disegnatore di
+     prima (Conti...): ci si aggancia in catena, anche se quello arriva dopo. */
+  function fotoControllate(s) {
+    const foto = L(s.foto);
+    return `<div class="nb-schermo"><b class="nb-tit">${esc(s.titolo || "Foto")}</b>${s.sotto ? `<small class="nb-sotto">${esc(s.sotto)}</small>` : ""}
+      <ul class="nb-foto">${foto.map(f => `<li class="${f.ok ? "ok" : "no"}">
+        <div class="nb-pd"><figure><img src="${esc(f.prima || "")}" alt="Foto ${esc(f.n)} prima" loading="lazy"><figcaption>Prima</figcaption></figure>
+          <figure>${f.dopo ? `<img src="${esc(f.dopo)}" alt="Foto ${esc(f.n)} dopo" loading="lazy"><figcaption>Dopo</figcaption>` : `<img src="${esc(f.prima || "")}" alt="Foto ${esc(f.n)}: resta l'originale" loading="lazy" class="nb-tenuta"><figcaption>Resta così</figcaption>`}</figure></div>
+        <p class="nb-esito">${f.ok ? "✓ " : "✋ "}<b>Foto ${esc(f.n)}</b> · ${esc(String(f.testo || (f.ok ? "Controllata" : "Tenuta l'originale")).replace(/^Controllata ✓\s*/, "Controllata: "))}</p></li>`).join("")}</ul></div>`;
+  }
+  function agganciaSchermo() {
+    const S = window.Studio;
+    if (!S || (S.schermo && S.schermo.__nb)) return;
+    const prima = S.schermo;
+    const f = function (s) {
+      if (s && s.tipo === "foto_controllate") return fotoControllate(s);
+      return typeof prima === "function" ? prima(s) : "";
+    };
+    f.__nb = true;
+    S.schermo = f;
+  }
+  agganciaSchermo();
+  window.addEventListener("load", agganciaSchermo);
+  setTimeout(agganciaSchermo, 2000);
+
   document.addEventListener("click", clic);
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", graffetta); else graffetta();
   if (window.Studio && window.Studio.registraTab) window.Studio.registraTab("memoria", "Memoria", tab);

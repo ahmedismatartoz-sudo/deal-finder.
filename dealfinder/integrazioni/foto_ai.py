@@ -60,6 +60,27 @@ si riprova con background.prompt + background.seed), shadow.mode=ai.soft; per ge
 trasparente, removeBackground=false, background.prompt, background.seed, outputSize=3840x2880. Da tarare con foto vere:
 le soglie di SOGLIE_CONTROLLO (la luce AI della copertina può alzare il Delta E: allora la copertina si ricompone in
 locale, che è prudente ma da controllare quanto spesso succede).
+
+NANO BANANA (12/12, cliente: "collegare il mio Nano Banana per le foto, con degli agenti che controllano: la foto deve
+riuscire identica"). Fornitore "nanobanana" = modelli immagine di Google Gemini (letto il 12/12 su ai.google.dev:
+docs/generate-content/image-generation, docs/image-generation, pricing, terms):
+    POST https://generativelanguage.googleapis.com/v1beta/models/<modello>:generateContent, header x-goog-api-key,
+    JSON {"contents": [{"role": "user", "parts": [{"text": prompt}, {"inline_data": {"mime_type": "image/jpeg",
+    "data": base64}}, ...]}], "generationConfig": {"responseModalities": ["TEXT", "IMAGE"], ...}}; risposta:
+    candidates[0].content.parts[].inlineData.data (base64). L'uscita ha di default le proporzioni della foto d'ingresso.
+    Modelli: gemini-3.1-flash-image (Nano Banana 2, 0,067 $ a 1K / 0,101 $ a 2K), gemini-3-pro-image (Nano Banana Pro,
+    0,134 $ a 1K-2K, 0,24 $ a 4K, migliore fedeltà: per la copertina), gemini-2.5-flash-image (il primo Nano Banana,
+    0,039 $, dismesso il 15/3/2027). Ogni immagine ha la filigrana invisibile SynthID. Piano a pagamento obbligatorio
+    per servire utenti nell'UE (e solo lì Google non usa foto e risposte per migliorare i prodotti).
+    Chiave: GEMINI_API_KEY (o GOOGLE_AI_KEY, o FOTO_AI_KEY="nanobanana:<chiave>"); si sceglie con
+    FOTO_AI_FORNITORE=nanobanana, oppure da solo se è l'unica chiave foto presente. Modelli cambiabili con
+    NANOBANANA_MODELLO e NANOBANANA_MODELLO_COPERTINA.
+    Nano Banana RIDISEGNA tutta la foto (anche l'auto): per questo ogni sua foto passa SEMPRE dai controllori di
+    foto_controllori.py (confronto numerico + due controllori AI indipendenti) e, se non passa, si ritenta con un prompt
+    più severo, poi si ripiega sullo scontorno (Photoroom/Claid, che non ridisegnano) o si tiene l'originale. Mai una
+    foto di Nano Banana pubblicata senza controllo: anche migliora_foto passa di lì. La targa si copre DOPO, in locale.
+    DA VERIFICARE alla prima prova vera: che "imageConfig" (imageSize "2K") sia accettato dal modello scelto (con 400 si
+    riprova senza), i tempi (10-40 s) e quante foto boccia il controllo con le soglie attuali.
 """
 from __future__ import annotations
 
@@ -98,6 +119,10 @@ SFONDI = {
     "bianco": {"nome": "Bianco", "colore": "#F7F7F5", "prompt": None},
     "grigio": {"nome": "Grigio neutro", "colore": "#CFD1D4", "prompt": None},
     "scuro": {"nome": "Antracite", "colore": "#2E3135", "prompt": None},
+    # 12/12: esterno pulito (con Nano Banana e Photoroom un ambiente vero, con gli altri un grigio chiaro)
+    "esterno": {"nome": "Esterno pulito", "colore": "#DADDE0",
+                "prompt": "clean modern outdoor setting, empty light grey paved forecourt, neutral facade far behind, "
+                          "soft overcast daylight, no other cars, no people, no text"},
 }
 SFONDO_PREDEFINITO = "salone"
 
@@ -112,6 +137,11 @@ def _chiave() -> str:
     return (os.environ.get("FOTO_AI_KEY") or "").strip()
 
 
+def _chiave_gemini() -> str:
+    """La chiave di Google AI Studio (Nano Banana): GEMINI_API_KEY o GOOGLE_AI_KEY. Il valore sta solo su Render."""
+    return (os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_AI_KEY") or "").strip()
+
+
 def provider_da_chiave(chiave: str | None) -> tuple[str | None, str]:
     """(nome del fornitore, chiave senza prefisso) dalla forma della chiave."""
     k = (chiave or "").strip()
@@ -119,7 +149,7 @@ def provider_da_chiave(chiave: str | None) -> tuple[str | None, str]:
         return None, ""
     if k == "finto":
         return "finto", ""
-    for nome in ("photoroom", "claid", "finto"):
+    for nome in ("photoroom", "claid", "finto", "nanobanana"):
         if k.lower().startswith(nome + ":"):
             return nome, k[len(nome) + 1:].strip()
     if k.startswith(("sk_pr_", "sandbox_sk_pr_")):
@@ -127,9 +157,29 @@ def provider_da_chiave(chiave: str | None) -> tuple[str | None, str]:
     return "claid", k
 
 
+def _scelta() -> str:
+    return (os.environ.get("FOTO_AI_FORNITORE") or "").strip().lower()
+
+
 def provider_attivo() -> str | None:
-    """Nome del fornitore attivo o None: senza chiave il pulsante "Migliora le foto" non compare."""
-    return provider_da_chiave(_chiave())[0]
+    """Nome del fornitore attivo o None: senza chiave il pulsante "Migliora le foto" non compare.
+    12/12: FOTO_AI_FORNITORE=nanobanana sceglie Nano Banana (serve GEMINI_API_KEY/GOOGLE_AI_KEY); senza FOTO_AI_KEY e
+    con la sola chiave di Google si usa Nano Banana da solo."""
+    nome, chiave = provider_da_chiave(_chiave())
+    if _scelta() in ("nanobanana", "nano_banana", "gemini"):
+        return "nanobanana" if (nome == "nanobanana" and chiave) or _chiave_gemini() else None
+    if nome:
+        return nome
+    return "nanobanana" if _chiave_gemini() else None
+
+
+def provider_scontorno():
+    """Il fornitore che NON ridisegna (Photoroom, Claid, finto) dalla FOTO_AI_KEY, quando quello scelto è Nano Banana:
+    serve per le maschere dei controllori e come ripiego. None se non c'è."""
+    nome, chiave = provider_da_chiave(_chiave())
+    if nome in (None, "nanobanana"):
+        return None
+    return crea_provider(nome, chiave)
 
 
 # ------------------------------------------------------------------ utilità immagine (locali)
@@ -362,9 +412,146 @@ class FintoProvider(Provider):
         return out.getvalue()
 
 
+class NanoBananaProvider(Provider):
+    """Google Gemini immagini ("Nano Banana"): foto + istruzioni -> foto nuova, RIDISEGNATA dal modello. Per questo
+    `ridisegna = True`: chi la usa passa SEMPRE da foto_controllori.migliora_controllata (mai pubblicata senza
+    controllo). Non sa scontornare: le maschere le dà il fornitore di scontorno (o la segmentazione semplice)."""
+    nome = "nanobanana"
+    ridisegna = True
+    URL = "https://generativelanguage.googleapis.com/v1beta/models/{modello}:generateContent"
+    MODELLO = "gemini-3.1-flash-image"                 # Nano Banana 2: le foto normali
+    MODELLO_COPERTINA = "gemini-3-pro-image"           # Nano Banana Pro: la copertina (più fedele, costa il doppio)
+    LATO_INGRESSO = 2048
+    # $ per foto in uscita a 2K (pricing ai.google.dev letto il 12/12) + ~0,002 $ per la foto in ingresso
+    COSTI = {"gemini-3.1-flash-image": 0.101, "gemini-3-pro-image": 0.134, "gemini-2.5-flash-image": 0.039,
+             "gemini-3.1-flash-lite-image": 0.0336, "gemini-nano-banana-2.1": 0.0504}
+    COSTO_INGRESSO = 0.002
+
+    def __init__(self, chiave: str, http=None, modello: str | None = None, modello_copertina: str | None = None):
+        self.chiave, self.http = chiave, http
+        self.modello = modello or os.environ.get("NANOBANANA_MODELLO") or self.MODELLO
+        self.modello_copertina = modello_copertina or os.environ.get("NANOBANANA_MODELLO_COPERTINA") or self.MODELLO_COPERTINA
+        self.chiamate = 0
+
+    def modello_per(self, copertina: bool = False) -> str:
+        return self.modello_copertina if copertina else self.modello
+
+    def costo(self, copertina: bool = False) -> float:
+        return round(self.COSTI.get(self.modello_per(copertina), 0.134) + self.COSTO_INGRESSO, 4)
+
+    def corpo(self, jpeg: bytes, prompt: str, riferimento: bytes | None = None, con_formato: bool = True) -> dict:
+        import base64
+        parti = [{"text": prompt}, {"inline_data": {"mime_type": "image/jpeg", "data": base64.b64encode(jpeg).decode()}}]
+        if riferimento:
+            parti.append({"inline_data": {"mime_type": "image/jpeg", "data": base64.b64encode(riferimento).decode()}})
+        gc = {"responseModalities": ["TEXT", "IMAGE"], "temperature": 0.1}
+        if con_formato:
+            gc["imageConfig"] = {"imageSize": "2K"}
+        return {"contents": [{"role": "user", "parts": parti}], "generationConfig": gc}
+
+    def _post(self, modello: str, corpo: dict):
+        import httpx
+        http = self.http or httpx.Client(timeout=TIMEOUT_S * 2)
+        try:
+            return http.post(self.URL.format(modello=modello), headers={"x-goog-api-key": self.chiave,
+                                                                         "Content-Type": "application/json"}, json=corpo)
+        except Exception as e:
+            raise Errore(f"rete: {type(e).__name__}") from None
+
+    def genera(self, jpeg: bytes, prompt: str, copertina: bool = False, riferimento: bytes | None = None) -> bytes:
+        """Una chiamata: la foto lavorata (bytes) o Errore. Con 400 si riprova una volta senza imageConfig."""
+        import base64
+        im = _apri(jpeg)
+        if max(im.size) > self.LATO_INGRESSO:
+            jpeg = _jpeg(im, self.LATO_INGRESSO, 92)
+        if riferimento:
+            riferimento = _jpeg(_apri(riferimento), 1536, 88)
+        modello = self.modello_per(copertina)
+        self.chiamate += 1
+        r = self._post(modello, self.corpo(jpeg, prompt, riferimento))
+        if r.status_code == 400 and "api key" not in (r.text or "").lower():
+            r = self._post(modello, self.corpo(jpeg, prompt, riferimento, con_formato=False))
+        if r.status_code in (401, 403) or (r.status_code == 400 and "api key" in (r.text or "").lower()):
+            raise Errore("chiave di Google (Nano Banana) non valida", r.status_code)
+        if r.status_code == 429:
+            raise Errore("Nano Banana: troppe richieste o credito finito, riprova più tardi", 429)
+        if r.status_code >= 500:
+            raise Errore(f"Nano Banana non risponde (HTTP {r.status_code})", r.status_code)
+        if r.status_code >= 400:
+            raise Errore(f"Nano Banana: HTTP {r.status_code}", r.status_code)
+        try:
+            d = r.json()
+        except Exception:
+            raise Errore("Nano Banana: risposta non leggibile") from None
+        for c in d.get("candidates") or []:
+            for p in ((c.get("content") or {}).get("parts") or []):
+                dati = (p.get("inlineData") or p.get("inline_data") or {}).get("data")
+                if dati:
+                    try:
+                        return base64.b64decode(dati)
+                    except Exception:
+                        raise Errore("Nano Banana: foto non leggibile") from None
+        blocco = (d.get("promptFeedback") or {}).get("blockReason")
+        raise Errore("Nano Banana non ha restituito la foto" + (" (bloccata dai filtri)" if blocco else ""))
+
+    def migliora(self, jpeg: bytes, sfondo: dict) -> bytes:
+        return self.genera(jpeg, prompt_nanobanana(sfondo), riferimento=sfondo.get("immagine"))
+
+
+# Cosa può fare Nano Banana (solo intorno all'auto) e il vincolo sull'auto, ripetuto in ogni richiesta.
+USI_NANOBANANA = ("sfondo", "luce", "riflessi", "oggetti")
+_NON_TOCCARE = ("DO NOT MODIFY THE CAR IN ANY WAY. The car's shape, body panels, paint colour and finish, wheels and rims "
+                "(design, spokes, size, tyres), headlights, tail lights, grille, badges, mirrors, windows, stickers, "
+                "number plate, every dent, scratch, chip, rust spot and sign of wear, the interior and the mileage shown "
+                "on the dashboard must stay EXACTLY as they are in the input photo, pixel for pixel. Do not repair, "
+                "clean, polish, retouch, sharpen, restyle or 'improve' the car. Do not move, rotate, resize or crop the "
+                "car, do not change the camera angle or the framing. Keep the same image proportions. Do not add text, "
+                "logos or watermarks. (Italiano: non modificare l'auto: forma, colore, cerchi, fari, carrozzeria, danni, "
+                "graffi, adesivi, interni, km sul cruscotto devono restare identici.)")
+
+
+def prompt_nanobanana(sfondo: dict | None = None, livello: int = 0, usi=None) -> str:
+    """Il prompt per Nano Banana. livello 0 = normale; 1 = più severo; 2 = solo lo sfondo (niente luce né riflessi).
+    Lo sfondo descrive SOLO l'ambiente (mai l'auto)."""
+    sfondo = sfondo or SFONDI["showroom"]
+    usi = [u for u in (usi or USI_NANOBANANA) if u in USI_NANOBANANA]
+    if livello >= 2:
+        usi = ["sfondo"]
+    amb = sfondo.get("prompt") or f"a clean seamless studio background, plain colour {sfondo.get('colore', '#E9E8E4')}"
+    cosa = ["This is a photo of a used car for sale. Edit ONLY what is around the car."]
+    if "sfondo" in usi:
+        if sfondo.get("immagine"):
+            cosa.append("Replace the background behind the car with the environment shown in the SECOND image "
+                        f"({amb}), keeping the car exactly where it is, with a natural soft contact shadow on the floor.")
+        else:
+            cosa.append(f"Replace the background behind the car with: {amb}. Keep the car exactly where it is, with a "
+                        "natural soft contact shadow on the floor.")
+    if "oggetti" in usi:
+        cosa.append("Remove distracting objects from the BACKGROUND only (bins, cones, people, other cars, signs, "
+                    "cables). Never remove anything that is on or part of the car.")
+    if "luce" in usi:
+        cosa.append("Correct the overall exposure and white balance of the whole photo gently, so the colours look "
+                    "true to life: the car's real paint colour must not change.")
+    if "riflessi" in usi:
+        cosa.append("Reduce distracting reflections of the old surroundings on the glass and paint only where needed, "
+                    "without changing the car's surface, colour or any defect.")
+    cosa.append(_NON_TOCCARE)
+    if livello >= 1:
+        cosa.append("STRICT MODE: a previous attempt changed the car and was rejected by an inspector. Copy the car "
+                    "region from the input image unchanged; if in doubt, change less. Any change to the car, even an "
+                    "improvement such as a removed scratch, is a failure.")
+    cosa.append("If the photo shows the interior of the car, return it unchanged.")
+    return " ".join(cosa)
+
+
 def crea_provider(nome: str | None = None, chiave: str | None = None) -> Provider | None:
     if nome is None:
-        nome, chiave = provider_da_chiave(_chiave())
+        nome = provider_attivo()
+        n2, k2 = provider_da_chiave(_chiave())
+        chiave = k2 if n2 == nome else _chiave_gemini()
+    if nome == "nanobanana":
+        k = chiave or _chiave_gemini()
+        return NanoBananaProvider(k) if k else None
     if nome == "finto":
         return FintoProvider()
     if nome == "photoroom" and chiave:
@@ -383,6 +570,13 @@ def migliora_foto(jpeg: bytes, sfondo: str = SFONDO_PREDEFINITO, provider: Provi
     if p is None:
         raise Errore("nessun servizio foto configurato")
     sf = SFONDI.get(sfondo) or SFONDI[SFONDO_PREDEFINITO]
+    if getattr(p, "ridisegna", False):                # Nano Banana: mai senza controllori (foto_controllori)
+        from . import foto_controllori as FC
+        r = FC.migliora_controllata(jpeg, p, sf, box_targa=box_targa, testo_targa=testo_targa, logo=logo,
+                                    lato_finale=lato_finale)
+        if not r.get("jpeg"):
+            raise Errore(r.get("motivo") or "foto non accettata dai controllori: resta l'originale")
+        return r["jpeg"]
     out = p.migliora(jpeg, sf)
     try:
         im = _apri(out)

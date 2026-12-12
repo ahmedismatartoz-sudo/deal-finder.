@@ -788,7 +788,8 @@ def _lavoro_json(i: dict) -> dict | None:
     if not i or not i.get("modo"):
         return {"modo_chiesto": i.get("modo_chiesto")} if i and i.get("modo_chiesto") else None
     c = i.get("controllo") or {}
-    return {"modo": i["modo"], "modo_nome": {"completa": "Copertina con AI", "scontorno": "Sfondo ricomposto"}.get(i["modo"]),
+    return {"modo": i["modo"], "modo_nome": {"completa": "Copertina con AI", "scontorno": "Sfondo ricomposto",
+                                             "nanobanana": "Nano Banana"}.get(i["modo"]),
             "costo_usd": i.get("costo_usd"), "da_cache": bool(i.get("da_cache")), "nota": i.get("nota"),
             "controllo": {"ok": c.get("ok"), "testo": c.get("testo") or ("Auto verificata identica" if c.get("ok") else
                                                                          "Controllo non disponibile"),
@@ -1099,7 +1100,26 @@ def lavora_coda(ins_id: int, dealer_id: int, connetti=None, max_foto: int = FOTO
                 try:
                     if p is None:
                         raise FA.Errore("servizio foto non configurato")
-                    if FA.sa_scontornare(p):
+                    if getattr(p, "ridisegna", False):
+                        # 12/12 Nano Banana: sempre con i controllori (foto_controllori), ripiego sullo scontorno
+                        from ..integrazioni import foto_controllori as FC
+                        if amb is None and (FA.SFONDI.get(sfondo) or {}).get("salone"):
+                            amb = FA.ambiente_salone(conn, dealer_id, FA.provider_scontorno())
+                        sf = amb if amb is not None else (FA.SFONDI.get(sfondo) or FA.SFONDI[FA.SFONDO_PREDEFINITO])
+                        ris = FC.migliora_controllata(G._bytes(f["contenuto"]), p, sf, copertina=chiesto == "completa",
+                                                      cache=FA.CacheDB(conn), box_targa=box if copri else None,
+                                                      testo_targa=sal.get("nome"), logo=logo,
+                                                      lato_finale=LATO_MIGLIORATA, ambiente=amb)
+                        out = ris.pop("jpeg")
+                        if out is None:
+                            raise FA.Errore(ris.get("motivo") or "tenuta l'originale")
+                        info = {"modo": "nanobanana" if ris["esito"] == "migliorata" else "scontorno",
+                                "modo_chiesto": chiesto, "costo_usd": ris["costo_usd"], "da_cache": ris["da_cache"],
+                                "controllo": ris["controllo"], "nota": None, "tentativi": ris["tentativi"],
+                                "esito": ris["esito"]}
+                        coperta = bool(ris.get("coperta"))
+                        pagata = bool(ris.get("costo_usd"))
+                    elif FA.sa_scontornare(p):
                         info = {}
                         if amb is None:
                             amb = (FA.ambiente_salone(conn, dealer_id, p) if (FA.SFONDI.get(sfondo) or {}).get("salone")
@@ -1134,7 +1154,8 @@ def lavora_coda(ins_id: int, dealer_id: int, connetti=None, max_foto: int = FOTO
                     except Exception:
                         pass
                     conn.execute("UPDATE gestionale_inserimento_foto SET migliora_stato='errore', migliora_errore=%s "
-                                 "WHERE id=%s", (f"Non migliorata: {motivo}"[:160], f["id"]))
+                                 "WHERE id=%s", ((motivo[:1].upper() + motivo[1:] if motivo.startswith("tenuta l'orig")
+                                                  else f"Non migliorata: {motivo}")[:160], f["id"]))
                 conn.commit()
         if fatte:
             with connetti() as conn:
@@ -1499,10 +1520,14 @@ async def migliora(request: Request):
             conn.execute("UPDATE gestionale_inserimento_foto SET migliora_stato='in_coda', migliora_errore=NULL, "
                          "migliora_info=%s::jsonb WHERE id=%s", (json.dumps({"modo_chiesto": modi[fid]}), fid))
         conn.commit()
-    risparmio = FA.sa_scontornare(FOTO or FA.crea_provider())
+    pf = FOTO or FA.crea_provider()
+    risparmio = FA.sa_scontornare(pf)
     # stima massima (senza cache): copertina = Plus + 2 maschere (originale e controllo), le altre = 1 maschera
     stima = (round(sum(FA.COSTO_USD["completa"] + 2 * FA.COSTO_USD["scontorno"] if m == "completa"
                        else FA.COSTO_USD["scontorno"] for m in modi.values()), 2) if risparmio else None)
+    if getattr(pf, "ridisegna", False) and callable(getattr(pf, "costo", None)):
+        # Nano Banana: un tentativo a foto + controlli AI (circa 0,02 $ ognuno); i ritentativi solo se bocciata
+        stima = round(sum(pf.costo(m == "completa") + (0.04 if m == "completa" else 0.02) for m in modi.values()), 2)
     _in_sottofondo(lavora_coda, ins, u["id"])
     return _app().jsonify({"ok": True, "in_coda": len(da_fare), "fuori_tetto": fuori, "copertina": copertina,
                            "stima_costo_usd": stima}, 202)
