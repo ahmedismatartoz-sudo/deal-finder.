@@ -1154,6 +1154,7 @@ def chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None) -> 
         strumenti[-1] = {**strumenti[-1], "cache_control": _CACHE}
     model = os.environ.get("STUDIO_MODEL", ai.MODEL_DEEP)
     auto, germania, links, azione, passi, sezioni = [], [], [], None, [], set()
+    schermi: list = []                                       # 12/12 conti: grafici e tabelle da mostrare nella chat
     turno: dict = {"strumenti": [], "schede": [], "clienti": [], "caricati": [], "errori": {}}
     risposta, guasto = None, False
     for _ in range(MAX_PASSI):
@@ -1208,6 +1209,13 @@ def chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None) -> 
             for l in link_da(out):
                 if l["url"] not in {x["url"] for x in links}:
                     links.append(l)
+            if b.name in gestori and b.name not in conferme():
+                from . import studio_moduli as M
+                sch = M.schermo(b.name, out)
+                if sch:
+                    schermi.append(sch)
+                if isinstance(out, dict) and "schermo" in out:
+                    out = {k: v for k, v in out.items() if k != "schermo"}
             if dedotto and isinstance(out, dict) and not out.get("errore"):
                 out = {**out, "dalla_memoria": dedotto}
             risultati.append({"type": "tool_result", "tool_use_id": b.id,
@@ -1235,6 +1243,8 @@ def chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None) -> 
         _salva_scambio(conn, did, testo, risposta, storia, ctx)
     out = {"risposta": risposta, "auto": auto, "germania": germania, "link": links[:6], "azione": azione,
            "passi": passi, "aggiorna": sorted(sezioni)}
+    if schermi:
+        out["schermo"] = schermi[-3:]
     if proposta:
         out["proposta"] = proposta["testo"]
     if chiuse:

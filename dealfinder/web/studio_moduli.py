@@ -11,6 +11,8 @@ espone, tutti facoltativi:
   ROTTE       lista di starlette Route (/api/studio/<nome>/...)
   CONTROLLI   lista di (nome, f(conn, dealer_id, adesso) -> numero di avvisi nuovi) per le automazioni
   AVVIO       lista di f() chiamate una volta all'avvio del processo (thread in sottofondo; mai nei test)
+  SCHERMI     {nome_strumento: f(out) -> dict|None}: cosa mostrare a schermo nella chat (titolo, numero grande, barre,
+              tabella) dopo lo strumento, anche di un altro modulo (12/12 conti: "chi mi deve soldi" con lo strumento fatture)
   JS          nome del file in static/scovo (es. "studio_crm.js") caricato dalla pagina; registra le sue schede con
               window.StudioEstensioni.push({tab: "crm", etichetta: "Clienti", render: async () => html})
 Ogni nome di strumento esiste una volta sola, tra quelli di base e quelli dei moduli (12/12: "promemoria" è solo del
@@ -24,7 +26,7 @@ import logging
 
 log = logging.getLogger("studio")
 
-MODULI: list[str] = ["prezzi", "posta", "notifiche", "crm", "video", "officina"]  # dealfinder/web/studio_<nome>.py
+MODULI: list[str] = ["prezzi", "posta", "notifiche", "crm", "video", "officina", "conti"]  # dealfinder/web/studio_<nome>.py
 
 _cache: list | None = None
 
@@ -98,3 +100,20 @@ def prompt() -> str:
 
 def script() -> list[str]:
     return [m.JS for m in moduli() if getattr(m, "JS", None)]
+
+
+def schermo(nome: str, out) -> dict | None:
+    """Il riquadro da mostrare nella chat dopo uno strumento: "schermo" nell'esito, o SCHERMI di un modulo. Mai un errore."""
+    if isinstance(out, dict) and isinstance(out.get("schermo"), dict):
+        return out["schermo"]
+    for m in moduli():
+        f = (getattr(m, "SCHERMI", None) or {}).get(nome)
+        if f:
+            try:
+                s = f(out)
+            except Exception as e:
+                log.info("STUDIO schermo %s: %s", nome, type(e).__name__)
+                s = None
+            if isinstance(s, dict):
+                return s
+    return None

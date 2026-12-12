@@ -101,6 +101,10 @@ function mostraRisposta(out) {
   if (out.azione) { document.querySelectorAll(".st-azione").forEach(x => x.remove()); mostraAzione(out.azione); }
   if (L(out.germania).length) { S.dati.germania = {auto: out.germania}; if (S.tab === "germania") rendiTab(); else toast("Auto tedesche nella sezione Germania"); }
   if (L(out.auto).length) mostraAutoItalia(out.auto);
+  /* 12/12: grafici e tabelle degli strumenti (conti, fatture): li disegna il modulo che li registra in Studio.schermo */
+  const sch = window.Studio && window.Studio.schermo;
+  if (typeof sch === "function") L(out.schermo).forEach(s => { const d = document.createElement("div");
+    d.className = "st-msg lui st-schermo"; try { d.innerHTML = sch(s); inChat(d); } catch (e) {} });
   L(out.aggiorna).forEach(s => { delete S.dati[s]; });
   if (L(out.aggiorna).includes(S.tab) || S.tab === "oggi") rendiTab();
 }
@@ -364,7 +368,8 @@ async function rendiTab() {
   const mio = ++giroTab;                                               /* tocchi veloci: vince l'ultima sezione scelta */
   let html;
   try {
-    const base = {oggi: tabOggi, officina: tabOfficina, agenda: tabAgenda, magazzino: tabMagazzino, stock: tabStock, germania: tabGermania, conti: tabConti};
+    const base = {oggi: tabOggi, officina: tabOfficina, agenda: tabAgenda, magazzino: tabMagazzino, stock: tabStock, germania: tabGermania,
+                  conti: EXTRA.conti || tabConti};                     /* 12/12: il modulo conti estende la scheda Conti */
     html = await (base[S.tab] || EXTRA[S.tab] || tabOggi)();
   } catch (e) { html = `<div class="st-card"><p>${esc(e.message)}</p></div>`; }
   const p = $("st-pannello");
