@@ -80,6 +80,7 @@ const LUNGA = "Hai tre lavori aperti: la Panda di Rossi è in lavorazione da ier
 for (const vp of ["tel", "pc"]) {
   sc(`tieni-premuto-registra-e-manda-${vp}`, {vp}, async h => {
     const sel = h.phone ? "#st-fab" : "#st-orb";
+    await h.page.locator(".st-brand").click();       /* un tocco vero prima: senza, Chrome non lascia vibrare (come sul telefono) */
     const b = await h.page.locator(sel).boundingBox();
     await h.page.evaluate(([s, x, y]) => document.querySelector(s).dispatchEvent(new PointerEvent("pointerdown", {bubbles: true, pointerId: 1, pointerType: "touch", isPrimary: true, clientX: x, clientY: y})), [sel, b.x + 30, b.y + 30]);
     await h.page.waitForTimeout(900);

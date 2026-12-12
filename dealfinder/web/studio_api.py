@@ -208,6 +208,11 @@ def _briefing(conn, did, a):
     return C.briefing(conn, did)
 
 
+def _giornata(conn, did, a):
+    # comodo jarvis-presente: la giornata a passi {frase, elementi} (la pagina la dice e la fa comparire insieme)
+    return C.giornata(conn, did, a)
+
+
 def _avvisi(conn, did, a):
     if a.get("letti"):
         D.segna_letti(conn, did, a["letti"] if isinstance(a["letti"], list) else str(a["letti"]).split(",")[:200])
@@ -305,7 +310,8 @@ def _info(conn, did, a):
     from . import voce as V
     sal = conn.execute("SELECT name FROM dealers WHERE id=%s", (did,)).fetchone()
     return {"salone": (sal or {}).get("name"), "voce": bool(V.provider_studio()), "ai": bool(os.environ.get("ANTHROPIC_API_KEY")),
-            "impostazioni": D.impostazioni(conn, did), "estensione": _estensione(conn, did)}
+            "impostazioni": D.impostazioni(conn, did), "estensione": _estensione(conn, did),
+            "nome": C.nome_titolare(conn, did)}
 
 
 def _estensione(conn, did) -> bool:
@@ -481,6 +487,7 @@ ROTTE = [
     Route("/api/studio/azioni/{id:int}/conferma", decidi, methods=["POST"]),
     Route("/api/studio/azioni/{id:int}/annulla", decidi, methods=["POST"]),
     Route("/api/studio/briefing", api(_briefing)),
+    Route("/api/studio/giornata", api(_giornata)),
     Route("/api/studio/avvisi", api(_avvisi), methods=["GET", "POST"]),
     Route("/api/studio/dimentica", api(_dimentica), methods=["POST"]),
     Route("/api/studio/voce", voce, methods=["POST"]),

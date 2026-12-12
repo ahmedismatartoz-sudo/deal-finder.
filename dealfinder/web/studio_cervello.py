@@ -1307,3 +1307,357 @@ def briefing(conn, did: int) -> dict:
         frasi.append(f"Ho trovato {_n(len(affari), 'auto interessante', 'auto interessanti')}: "
                      f"{'è' if len(affari) == 1 else 'la migliore è'} {affari[0]['titolo']}.")
     return {"risposta": " ".join(frasi), "dati": r}
+
+
+# ------------------------------------------------------------------ comodo jarvis-presente: la giornata detta "come una persona"
+# "Buongiorno" -> una frase corta alla volta, e mentre la dice compaiono sullo schermo le cose di cui parla. Ogni passo è
+# {"frase", "elementi": [{tipo, titolo, sotto, valore, evidenza, ancora, lavoro?, link?}]}: "ancora" è il punto della
+# frase (in caratteri) in cui l'elemento viene nominato; la pagina lo fa entrare quando la voce arriva lì. Solo letture:
+# ogni pezzo è a sé (un modulo che manca o sbaglia non ferma gli altri).
+MESI = ("gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno", "luglio", "agosto", "settembre", "ottobre",
+        "novembre", "dicembre")
+_NOME_RE = re.compile(r"(?i:\b(?:mi chiamo|il mio nome (?:è|e')|il titolare si chiama))\s+([A-Za-zÀ-ÿ']{2,20})\b")
+
+
+class _Frase:
+    """Una frase costruita a pezzi: ogni elemento si aggancia al punto in cui viene nominato."""
+
+    def __init__(self, inizio: str = ""):
+        self.t, self.el = inizio, []
+
+    def piu(self, s: str, el: dict | None = None) -> "_Frase":
+        if el is not None:
+            el["ancora"] = len(self.t) + (1 if s.startswith(" ") else 0)
+            self.el.append(el)
+        self.t += s
+        return self
+
+    def coda(self, el: dict) -> None:                      # mostrato ma non nominato: entra a fine frase
+        el["ancora"] = len(self.t)
+        self.el.append(el)
+
+    def passo(self, chiave: str) -> dict:
+        return {"chiave": chiave, "frase": self.t.strip(), "elementi": self.el}
+
+
+def _ora_voce(hhmm: str) -> str:
+    """'09:00' -> '9', '09:30' -> '9:30' (detto "alle 9", "alle 9:30")."""
+    m = re.match(r"(\d{1,2}):(\d{2})", str(hhmm or ""))
+    if not m:
+        return str(hhmm or "")
+    return str(int(m[1])) + ("" if m[2] == "00" else ":" + m[2])
+
+
+def _elenco_voce(pezzi: list[str]) -> list[str]:
+    """Separatori per dire un elenco: ['a', 'b', 'c'] -> ['a', ', b', ' e c']."""
+    return [("" if i == 0 else (" e " if i == len(pezzi) - 1 else ", ")) + p for i, p in enumerate(pezzi)]
+
+
+def _modello(r: dict) -> str:
+    return str(r.get("modello") or r.get("marca") or "auto").strip()
+
+
+def _q(v) -> str:
+    """Quantità da mostrare: 2 -> '2', 1.5 -> '1,5'."""
+    n = D.num(v)
+    return "–" if n is None else f"{n:g}".replace(".", ",")
+
+
+def nome_titolare(conn, did: int) -> str | None:
+    """Il nome con cui salutarlo, se l'ha detto ("ricordati che mi chiamo Marco"): dai fatti ricordati."""
+    try:
+        for r in conn.execute("SELECT testo FROM studio_memoria WHERE dealer_id=%s AND attivo ORDER BY id DESC LIMIT 200",
+                              (did,)).fetchall():
+            m = _NOME_RE.search(str(r["testo"] or ""))
+            if m:
+                return m[1][:1].upper() + m[1][1:].lower()
+    except Exception:
+        conn.rollback()
+    return None
+
+
+def _pezzo(conn, nome: str, fn):
+    try:
+        return fn()
+    except Exception as e:
+        conn.rollback()
+        log.info("STUDIO giornata %s: %s %s", nome, type(e).__name__, str(e)[:160])
+        return None
+
+
+def giornata(conn, did: int, a: dict | None = None) -> dict:
+    adesso = D.ora().astimezone(D.ROMA)
+    h = adesso.hour
+    saluto = "Buongiorno" if 5 <= h < 13 else ("Buon pomeriggio" if 13 <= h < 18 else "Buonasera")
+    nome = nome_titolare(conn, did)
+    passi: list[dict] = []
+    domande: list[tuple[int, dict]] = []                    # (priorità, domanda): vince la più bassa
+
+    # 1. appuntamenti di oggi (quelli ancora da fare)
+    def _appuntamenti():
+        oggi = D.agenda(conn, did, {"giorno": "oggi"})["appuntamenti"]
+        da_fare = [x for x in oggi if x.get("stato") != "fatto" and (D.dt(x.get("inizio")) or adesso) >= adesso - timedelta(minutes=30)]
+        if not oggi:
+            return _Frase("Oggi l'agenda è libera.").passo("agenda")
+        if not da_fare:
+            return _Frase(f"Gli appuntament{'o' if len(oggi) == 1 else 'i'} di oggi sono finiti.").passo("agenda")
+        n = len(da_fare)
+        f = _Frase(f"Oggi hai {'un appuntamento' if n == 1 else f'{n} appuntamenti'}:" if len(da_fare) == len(oggi)
+                   else f"Oggi ti {'resta un appuntamento' if n == 1 else f'restano {n} appuntamenti'}:")
+        detti = da_fare[:3]
+        voci = []
+        for x in detti:
+            d = D.dt(x.get("inizio"))
+            ora_ = d.astimezone(D.ROMA).strftime("%H:%M") if d else ""
+            chi = x.get("cliente") or (x.get("titolo") or "")
+            voci.append(f"alle {_ora_voce(ora_)}" + (f" con {D._saluto(chi) or chi}" if x.get("cliente") else f", {chi}"))
+        pezzi = _elenco_voce(voci) if n <= 3 else [("" if i == 0 else ", ") + v for i, v in enumerate(voci)]
+        for x, pezzo in zip(detti, pezzi):
+            f.piu(" " + pezzo if not pezzo.startswith((",", " e ")) else pezzo, _el_app(x, D.dt(x.get("inizio"))))
+        if n > 3:
+            f.piu(" e un altro più tardi" if n == 4 else f" e altri {n - 3} più tardi", _el_app(da_fare[3], D.dt(da_fare[3].get("inizio"))))
+        for x in da_fare[4:6]:
+            f.coda(_el_app(x, D.dt(x.get("inizio"))))
+        f.piu(".")
+        return f.passo("agenda")
+
+    def _el_app(x, d):
+        auto = D.nome_veicolo({"marca": x.get("marca"), "modello": x.get("modello"), "targa": x.get("targa")})
+        return {"tipo": "appuntamento", "titolo": (d.astimezone(D.ROMA).strftime("%H:%M") + " · " if d else "") + str(x.get("titolo") or ""),
+                "sotto": " · ".join(s for s in (x.get("cliente"), auto) if s), "lavoro": x.get("lavoro_id")}
+
+    # 2. auto pronte da riconsegnare
+    def _pronte():
+        righe = conn.execute(
+            "SELECT l.id, l.numero, l.pronto_il, c.nome AS cliente, c.telefono, v.marca, v.modello, v.targa FROM studio_lavori l "
+            "LEFT JOIN studio_clienti c ON c.id=l.cliente_id LEFT JOIN studio_veicoli v ON v.id=l.veicolo_id "
+            "WHERE l.dealer_id=%s AND l.stato='pronto' ORDER BY l.pronto_il NULLS LAST, l.numero LIMIT 20", (did,)).fetchall()
+        if not righe:
+            return None
+        righe = [dict(r) for r in righe]
+        tot = D.totali_molti(conn, did, [r["id"] for r in righe])
+        p = righe[0]
+        chi = D._saluto(p.get("cliente"))
+        f = _Frase()
+        f.piu(f"La {_modello(p)}" + (f" di {chi}" if chi else "") + " è pronta", _el_lav(p, tot, True))
+        if len(righe) > 1:
+            f.piu(f", e {"c'è un'altra auto pronta" if len(righe) == 2 else f'ci sono altre {len(righe) - 1} auto pronte'}")
+            for r in righe[1:5]:
+                f.coda(_el_lav(r, tot, False))
+        f.piu(" da riconsegnare.")
+        if chi:
+            tel = D._telefono(p.get("telefono")) if p.get("telefono") else None
+            tasti = []
+            if tel:
+                tasti.append({"testo": f"📞 Chiama {chi}", "link": "tel:" + re.sub(r"[^\d+]", "", tel), "principale": True})
+                wa = D.link_whatsapp(tel, f"Ciao {chi}, la {_modello(p)} è pronta: puoi passare a ritirarla quando vuoi.")
+                if wa:
+                    tasti.append({"testo": "WhatsApp", "link": wa})
+            domande.append((1, {"frase": f"Vuoi che chiamiamo {chi} per la {_modello(p)}?" if tel
+                                else f"Vuoi che prepariamo il messaggio per {chi}?",
+                                "si": f"Prepara il messaggio per {p.get('cliente')}: la {_modello(p)} della scheda {p['numero']} è pronta",
+                                "tasti": tasti, "chiama": bool(tel)}))
+        return f.passo("pronte")
+
+    def _el_lav(r, tot, ev):
+        return {"tipo": "lavoro", "titolo": " ".join(s for s in (r.get("marca"), r.get("modello")) if s) or f"Scheda {r['numero']}",
+                "sotto": " · ".join(s for s in (r.get("cliente"), r.get("targa"), f"scheda {r['numero']}") if s),
+                "valore": D.eur_it(tot[r["id"]]["totale"]) if (tot.get(r["id"]) or {}).get("totale") else None, "stato": "pronto",
+                "evidenza": ev, "lavoro": r["id"]}
+
+    # 3. consegne promesse a rischio (modulo officina)
+    def _rischio():
+        from . import studio_officina as O
+        c = O.consegne(conn, did, {"giorni": 3})
+        lista = [x for g in c.get("calendario", []) for x in g.get("consegne", [])] + list(c.get("in_ritardo") or [])
+        brutte = [x for x in lista if x.get("rischio") == "alto"]
+        if not brutte:
+            return None
+        x = brutte[0]
+        chi = D._saluto(x.get("cliente"))
+        mod = (x.get("veicolo") or "").split(" ")
+        auto = x.get("veicolo") or f"scheda {x['numero']}"
+        f = _Frase("Attenzione: ")
+        motivo = (x.get("motivi") or [""])[0]
+        if len(brutte) == 1:
+            f.piu(f"la consegna {('della ' + mod[1]) if len(mod) > 1 and mod[1] else 'della scheda ' + str(x['numero'])}"
+                  + (f" di {chi}" if chi else "") + " è a rischio" + (f": {motivo}" if motivo else ""), _el_risc(x, auto))
+        else:
+            f.piu(f"{len(brutte)} consegne sono a rischio", _el_risc(x, auto))
+            for y in brutte[1:4]:
+                f.coda(_el_risc(y, y.get("veicolo") or f"scheda {y['numero']}"))
+        f.piu(".")
+        domande.append((2, {"frase": "Vuoi che guardiamo insieme cosa manca?",
+                            "si": f"Cosa manca per consegnare la scheda {x['numero']}?", "tasti": []}))
+        return f.passo("rischio")
+
+    def _el_risc(x, auto):
+        return {"tipo": "rischio", "titolo": auto, "sotto": "; ".join((x.get("motivi") or [])[:2]) or (x.get("quando") or ""),
+                "valore": x.get("quando"), "evidenza": True, "lavoro": x.get("id")}
+
+    # 4. ricambi arrivati oggi
+    def _arrivati():
+        r = D.ricambi_arrivati(conn, did, {"periodo": "oggi"})
+        arr = r.get("arrivati") or []
+        if not arr:
+            return None
+        per_scheda = [x for x in arr if x.get("scheda")]
+        f = _Frase()
+        if per_scheda and len({x["scheda"] for x in per_scheda}) == 1:
+            x = per_scheda[0]
+            chi = D._saluto(x.get("cliente"))
+            f.piu("Sono arrivati i ricambi" + (f" per l'auto di {chi}" if chi else f" della scheda {x['scheda']}"), _el_ric(x))
+        else:
+            f.piu(f"Sono arrivat{'o un ricambio' if len(arr) == 1 else f'i {len(arr)} ricambi'}", _el_ric(arr[0]))
+        for x in arr[1:5]:
+            f.coda(_el_ric(x))
+        f.piu(".")
+        return f.passo("arrivati")
+
+    def _el_ric(x):
+        return {"tipo": "ricambio", "titolo": str(x.get("descrizione") or "Ricambio"),
+                "sotto": " · ".join(s for s in (x.get("fornitore"), f"scheda {x['scheda']}" if x.get("scheda") else "in magazzino",
+                                                x.get("cliente")) if s), "valore": f"{_q(x.get('quantita'))}×"}
+
+    # 5. auto ferme da più di 60 giorni
+    def _ferme():
+        st = D.stock(conn, did, {})
+        ferme = sorted([x for x in st.get("auto", []) if x.get("stato") == "in_vendita" and (x.get("giorni") or 0) > 60],
+                       key=lambda x: -(x.get("giorni") or 0))
+        if not ferme:
+            return None
+        n = len(ferme)
+        f = _Frase(f"Hai {"un'auto ferma" if n == 1 else f'{n} auto ferme'} da più di 60 giorni")
+        nomi = [f"la {_modello(x)}" for x in ferme[:2]]
+        if n <= 2:
+            f.piu(":")
+            for x, p in zip(ferme[:2], _elenco_voce(nomi)):
+                f.piu(" " + p if not p.startswith((",", " e ")) else p, _el_auto(x))
+        else:
+            f.piu(f", la più vecchia è la {_modello(ferme[0])}", _el_auto(ferme[0]))
+            for x in ferme[1:5]:
+                f.coda(_el_auto(x))
+        f.piu(".")
+        x = ferme[0]
+        domande.append((3, {"frase": f"Vuoi che ti proponga un prezzo nuovo per la {_modello(x)}?",
+                            "si": f"Proponimi un prezzo nuovo per la {x.get('marca') or ''} {x.get('modello') or ''} ferma da {x.get('giorni')} giorni".replace("  ", " "),
+                            "tasti": []}))
+        return f.passo("ferme")
+
+    def _el_auto(x):
+        return {"tipo": "auto", "titolo": " ".join(str(s) for s in (x.get("marca"), x.get("modello"), x.get("anno")) if s),
+                "sotto": f"{x.get('giorni')} giorni in vendita", "valore": D.eur_it(x["prezzo"]).replace(",00 €", " €") if x.get("prezzo") else None,
+                "evidenza": True}
+
+    # 6. fatture da incassare
+    def _fatture():
+        r = D.fatture(conn, did, {})
+        np = r.get("non_pagate") or []
+        if not np:
+            return None
+        tot = sum(float(x.get("totale") or 0) for x in np)
+        n = len(np)
+        f = _Frase()
+        f.piu(f"Hai {'una fattura' if n == 1 else f'{n} fatture'} da incassare, in tutto {D.eur_it(tot).replace(',00 €', ' euro')}", _el_fatt(np[0]))
+        for x in np[1:5]:
+            f.coda(_el_fatt(x))
+        f.piu(".")
+        return f.passo("fatture")
+
+    def _el_fatt(x):
+        return {"tipo": "fattura", "titolo": f"Fattura {x.get('fattura')}", "sotto": x.get("cliente") or f"scheda {x.get('scheda')}",
+                "valore": D.eur_it(x.get("totale"))}
+
+    # 7. posta nuova (modulo posta)
+    def _posta():
+        from . import studio_posta as P
+        r = P.cosa_e_arrivato(conn, did, {"ore": 16})
+        tot = r.get("totale") or 0
+        if not tot:
+            return None
+        f = _Frase()
+        dg = r.get("da_gestire") or 0
+        imp = r.get("importanti") or []
+        f.piu(f"Dalla posta: {'un messaggio nuovo' if tot == 1 else f'{tot} messaggi nuovi'}",
+              {"tipo": "posta", "titolo": f"{tot} messaggi nuovi" if tot > 1 else "1 messaggio nuovo", "sotto": "Posta"} if not imp else None)
+        if dg:
+            f.piu(f", {dg} {'aspetta' if dg == 1 else 'aspettano'} una tua risposta",
+                  {"tipo": "posta", "titolo": str(imp[0]["riassunto"] or "Messaggio"), "evidenza": True} if imp else None)
+        for x in imp[1 if dg else 0:4]:
+            f.coda({"tipo": "posta", "titolo": str(x.get("riassunto") or "Messaggio")})
+        f.piu(".")
+        return f.passo("posta")
+
+    # 8. occasioni trovate (auto sotto mercato) e 9. promemoria di oggi
+    def _occasioni():
+        av = [x for x in D.avvisi_nuovi(conn, did, 60) if x.get("tipo") in ("affare_de", "affare_it")]
+        if not av:
+            return None
+        n = len(av)
+        x = av[0]
+        f = _Frase()
+        f.piu(f"Ho trovato {"un'occasione" if n == 1 else f'{n} occasioni'} sotto mercato", _el_occ(x))
+        for y in av[1:4]:
+            f.coda(_el_occ(y))
+        f.piu(".")
+        return f.passo("occasioni")
+
+    def _el_occ(x):
+        dd = x.get("dati") or {}
+        g = D.num(dd.get("guadagno") if x.get("tipo") == "affare_de" else dd.get("guadagno_da"))
+        return {"tipo": "occasione", "titolo": str(x.get("titolo") or ""), "sotto": str(x.get("testo") or "")[:140],
+                "valore": f"+{D.eur_it(g).replace(',00 €', ' €')}" if isinstance(g, (int, float)) and g > 0 else None,
+                "link": dd.get("link") if isinstance(dd.get("link"), str) else None, "evidenza": True}
+
+    def _promemoria():
+        from . import studio_notifiche as N
+        pr = [x for x in N.elenco_promemoria(conn, did, {}, adesso)["promemoria"]
+              if str(x.get("quando_iso") or "")[:10] == adesso.date().isoformat()]
+        if not pr:
+            return None
+        f = _Frase("Ricordati")
+        voci = [f"{x['testo']}" + (f" {x['quando_frase']}" if x.get("quando_frase") else "") for x in pr[:2]]
+        f.piu(":")
+        for x, p in zip(pr[:2], _elenco_voce(voci)):
+            f.piu(" " + p if not p.startswith((",", " e ")) else p,
+                  {"tipo": "promemoria", "titolo": str(x["testo"]), "valore": str(x.get("quando_iso") or "")[11:16]})
+        for x in pr[2:5]:
+            f.coda({"tipo": "promemoria", "titolo": str(x["testo"]), "valore": str(x.get("quando_iso") or "")[11:16]})
+        f.piu(".")
+        return f.passo("promemoria")
+
+    def _scorta():
+        righe = conn.execute("SELECT descrizione, quantita, scorta_min, fornitore FROM studio_ricambi WHERE dealer_id=%s "
+                             "AND quantita <= scorta_min AND scorta_min > 0 ORDER BY quantita, descrizione LIMIT 50", (did,)).fetchall()
+        if not righe:
+            return None
+        n = len(righe)
+        f = _Frase()
+        f.piu(f"In magazzino {'un ricambio è' if n == 1 else f'{n} ricambi sono'} sotto scorta",
+              {"tipo": "scorta", "titolo": str(righe[0]["descrizione"]), "sotto": righe[0].get("fornitore") or "",
+               "valore": f"{_q(righe[0]['quantita'])} / {_q(righe[0]['scorta_min'])}"})
+        for r in righe[1:4]:
+            f.coda({"tipo": "scorta", "titolo": str(r["descrizione"]), "sotto": r.get("fornitore") or "",
+                    "valore": f"{_q(r['quantita'])} / {_q(r['scorta_min'])}"})
+        f.piu(".")
+        domande.append((4, {"frase": "Preparo l'ordine dei ricambi sotto scorta?", "si": "Prepara l'ordine dei ricambi sotto scorta",
+                            "tasti": []}))
+        return f.passo("scorta")
+
+    for nome_, fn in (("agenda", _appuntamenti), ("pronte", _pronte), ("rischio", _rischio), ("arrivati", _arrivati),
+                      ("ferme", _ferme), ("fatture", _fatture), ("posta", _posta), ("occasioni", _occasioni),
+                      ("promemoria", _promemoria), ("scorta", _scorta)):
+        p = _pezzo(conn, nome_, fn)
+        if p and p.get("frase"):
+            passi.append(p)
+    vuota = all(p["chiave"] == "agenda" and not p["elementi"] for p in passi)
+    apertura = f"{saluto}{' ' + nome if nome else ''}!" + (" Oggi è tutto tranquillo." if vuota and not passi else
+                                                          " Ecco la tua giornata." if not vuota else "")
+    passi.insert(0, {"chiave": "saluto", "frase": apertura, "elementi": []})
+    domanda = min(domande, key=lambda x: x[0])[1] if domande else {"frase": "Ti serve altro?" if not vuota else "Se ti serve qualcosa, chiamami.",
+                                                                   "si": None, "tasti": []}
+    passi.append({"chiave": "domanda", "frase": domanda["frase"], "elementi": []})
+    giorno_txt = f"{GIORNI[adesso.weekday()]} {adesso.day} {MESI[adesso.month - 1]}"
+    return {"saluto": saluto, "nome": nome, "giorno": adesso.date().isoformat(), "data": giorno_txt,
+            "silenzio": D.in_silenzio(adesso), "passi": passi, "domanda": domanda,
+            "risposta": " ".join(p["frase"] for p in passi)}
