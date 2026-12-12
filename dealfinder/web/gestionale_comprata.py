@@ -262,6 +262,52 @@ def _risposta(aid: int, gia: bool) -> dict:
     return {"auto_id": aid, "gia": gia, "link": f"/gestionale#auto={aid}"}
 
 
+def importa(conn, user: dict, lid: int, comprata_a: int | None = None) -> tuple[dict, int]:
+    """"L'ho comprata": l'auto del sito entra nel gestionale del commerciante (una volta sola). La usano la rotta
+    POST /api/gestionale/da_sito/<id> e Skovo Studio (tasto "Comprata" e, a voce, dopo il sì del titolare)."""
+    A = G._app()
+    g = _gia(conn, user["id"], lid)
+    if g:                                         # una sola volta: si riapre quella già importata
+        return _risposta(g["id"], True), 200
+    it = next((x for x in A._elenco_per(user["id"], user.get("role") == "admin") if x.get("id") == lid), None)
+    col = _riga_listing(conn, lid) if it is not None else None
+    if it is None or col is None:
+        G._err(404, "Questa auto non è più disponibile")
+    n = conn.execute("SELECT count(*) AS n FROM gestionale_auto WHERE dealer_id=%s", (user["id"],)).fetchone()["n"]
+    if n >= G.MAX_AUTO:
+        G._err(400, f"Hai già {G.MAX_AUTO} auto: elimina quelle vendute da tempo")
+    v = scheda_da_sito(it, col, comprata_a)
+    t = _testo(conn, user["id"], {**v, "dotazioni": json.loads(v["dotazioni"])})
+    v.update(titolo_annuncio=t["titolo"], testo_annuncio=t["descrizione"], testo_da=t["scritto_da"])
+    k = list(v)
+    r = conn.execute(
+        f"INSERT INTO gestionale_auto (dealer_id, {', '.join(k)}) VALUES (%s, {', '.join(['%s'] * len(k))}) "
+        "ON CONFLICT (dealer_id, origine, origine_id) WHERE origine_id IS NOT NULL DO NOTHING RETURNING id",
+        [user["id"]] + [v[x] for x in k]).fetchone()
+    if not r:                                     # due clic insieme: vince il primo
+        conn.rollback()
+        return _risposta(_gia(conn, user["id"], lid)["id"], True), 200
+    aid = r["id"]
+    da_scaricare = 0
+    for pos, c, src in _foto_del_sito(conn, lid):
+        if c:
+            conn.execute("INSERT INTO gestionale_foto (auto_id, posizione, contenuto, provata) "
+                         "VALUES (%s,%s,%s,now())", (aid, pos, c))
+        else:                  # la scarica il sottofondo (e, per Subito e AutoScout24, anche la prima richiesta)
+            conn.execute("INSERT INTO gestionale_foto (auto_id, posizione, origine_url) VALUES (%s,%s,%s)",
+                         (aid, pos, src if GI.foto_ammessa(src) else None))
+            da_scaricare += 1
+    # "comprata da te": la stessa riga di "Com'è andata? → Comprata" (resta visibile agli altri commercianti)
+    conn.execute("INSERT INTO dealer_feedback (listing_id, dealer_id, status, reason, bought_eur) "
+                 "VALUES (%s,%s,'comprata',%s,%s)", (lid, user["id"], "gestionale", v["comprata_a"]))
+    conn.commit()
+    if da_scaricare:
+        G._in_sottofondo(scarica_foto, aid, lid)
+    log.info("GESTIONALE da sito: commerciante %s, annuncio %s, auto %s, foto da scaricare %d", user["id"], lid, aid,
+         da_scaricare)
+    return _risposta(aid, False), 201
+
+
 async def da_sito(request: Request):
     """POST /api/gestionale/da_sito/<listing_id>: "L'ho comprata"."""
     A = G._app()
@@ -276,46 +322,7 @@ async def da_sito(request: Request):
 
     def lavoro():
         with A.connect() as conn:
-            g = _gia(conn, user["id"], lid)
-            if g:                                         # una sola volta: si riapre quella già importata
-                return _risposta(g["id"], True), 200
-            it = next((x for x in A._elenco_per(user["id"], user.get("role") == "admin") if x.get("id") == lid), None)
-            col = _riga_listing(conn, lid) if it is not None else None
-            if it is None or col is None:
-                G._err(404, "Questa auto non è più disponibile")
-            n = conn.execute("SELECT count(*) AS n FROM gestionale_auto WHERE dealer_id=%s", (user["id"],)).fetchone()["n"]
-            if n >= G.MAX_AUTO:
-                G._err(400, f"Hai già {G.MAX_AUTO} auto: elimina quelle vendute da tempo")
-            v = scheda_da_sito(it, col, comprata_a)
-            t = _testo(conn, user["id"], {**v, "dotazioni": json.loads(v["dotazioni"])})
-            v.update(titolo_annuncio=t["titolo"], testo_annuncio=t["descrizione"], testo_da=t["scritto_da"])
-            k = list(v)
-            r = conn.execute(
-                f"INSERT INTO gestionale_auto (dealer_id, {', '.join(k)}) VALUES (%s, {', '.join(['%s'] * len(k))}) "
-                "ON CONFLICT (dealer_id, origine, origine_id) WHERE origine_id IS NOT NULL DO NOTHING RETURNING id",
-                [user["id"]] + [v[x] for x in k]).fetchone()
-            if not r:                                     # due clic insieme: vince il primo
-                conn.rollback()
-                return _risposta(_gia(conn, user["id"], lid)["id"], True), 200
-            aid = r["id"]
-            da_scaricare = 0
-            for pos, c, src in _foto_del_sito(conn, lid):
-                if c:
-                    conn.execute("INSERT INTO gestionale_foto (auto_id, posizione, contenuto, provata) "
-                                 "VALUES (%s,%s,%s,now())", (aid, pos, c))
-                else:                  # la scarica il sottofondo (e, per Subito e AutoScout24, anche la prima richiesta)
-                    conn.execute("INSERT INTO gestionale_foto (auto_id, posizione, origine_url) VALUES (%s,%s,%s)",
-                                 (aid, pos, src if GI.foto_ammessa(src) else None))
-                    da_scaricare += 1
-            # "comprata da te": la stessa riga di "Com'è andata? → Comprata" (resta visibile agli altri commercianti)
-            conn.execute("INSERT INTO dealer_feedback (listing_id, dealer_id, status, reason, bought_eur) "
-                         "VALUES (%s,%s,'comprata',%s,%s)", (lid, user["id"], "gestionale", v["comprata_a"]))
-            conn.commit()
-        if da_scaricare:
-            G._in_sottofondo(scarica_foto, aid, lid)
-        log.info("GESTIONALE da sito: commerciante %s, annuncio %s, auto %s, foto da scaricare %d", user["id"], lid, aid,
-                 da_scaricare)
-        return _risposta(aid, False), 201
+            return importa(conn, user, lid, comprata_a)
     out, codice = await run_in_threadpool(lavoro)
     return A.jsonify(out, codice)
 
