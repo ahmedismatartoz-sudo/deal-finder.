@@ -757,12 +757,22 @@ def anteprima(conn, did: int, a: dict | None = None) -> dict:
                          "Nessuna modifica in attesa: l'anteprima è uguale al sito pubblicato.")}
 
 
+def firma_bozza(cfg: dict) -> str:
+    """Impronta della bozza: il sì vale per QUELLA bozza (ondata 3: una modifica fatta dopo il riassunto andava online
+    con il sì dato a un riassunto che non la diceva)."""
+    import hashlib
+    b = cfg.get("bozza")
+    if b is None:
+        return "nessuna"
+    return hashlib.sha256(json.dumps(b, sort_keys=True, ensure_ascii=False, default=str).encode()).hexdigest()[:16]
+
+
 def prepara_pubblica(conn, did: int, a: dict) -> tuple[dict, str]:
     cfg = _cfg(conn, did)
     _serve_salone(conn, did)
     diff = SC.differenze(cfg.get("contenuti"), cfg.get("bozza")) if cfg.get("bozza") is not None else []
     if not diff and not SS.sito_nuovo(cfg):     # opt-in: accendere il sito nuovo è già una pubblicazione
-        return {}, ("Metto online il sito nuovo al posto della pagina semplice di prima (stesso indirizzo, stesse auto"
+        return {"bozza_firma": firma_bozza(cfg)}, ("Metto online il sito nuovo al posto della pagina semplice di prima (stesso indirizzo, stesse auto"
                     + ("" if cfg.get("bozza") is None else ", con le modifiche in bozza") + "). Confermi?")
     if cfg.get("bozza") is None:
         raise Errore("non ci sono modifiche da pubblicare")
@@ -773,12 +783,14 @@ def prepara_pubblica(conn, did: int, a: dict) -> tuple[dict, str]:
     testo = "; ".join(voci)
     if len(testo) > 900:
         testo = testo[:880].rsplit(";", 1)[0] + f" e altre modifiche ({len(voci)} in tutto)"
-    return {}, "Pubblico sul sito: " + testo + ". Confermi?"
+    return {"bozza_firma": firma_bozza(cfg)}, "Pubblico sul sito: " + testo + ". Confermi?"
 
 
 def pubblica(conn, did: int, a: dict | None = None) -> dict:
     cfg = _cfg(conn, did)
     sal = _serve_salone(conn, did)
+    if (a or {}).get("bozza_firma") and a["bozza_firma"] != firma_bozza(cfg):
+        raise Errore("dopo il riassunto la bozza è cambiata: non pubblico cose che non hai visto. Dimmi di nuovo «pubblica»")
     if cfg.get("bozza") is None and not SS.sito_nuovo(cfg):
         conn.execute("UPDATE studio_sito SET nuovo_sito_dal=now(), pubblicato_il=now(), aggiornato=now() WHERE dealer_id=%s", (did,))
         conn.commit()
@@ -823,15 +835,24 @@ def prepara_annulla(conn, did: int, a: dict) -> tuple[dict, str]:
     r = conn.execute("SELECT id, nota FROM studio_sito_storico WHERE dealer_id=%s ORDER BY id DESC LIMIT 1", (did,)).fetchone()
     if not r:
         raise Errore("non c'è una modifica pubblicata da annullare")
-    return {"versione": r["id"]}, f"Annullo l'ultima modifica pubblicata ({r['nota'] or 'modifica'}) e rimetto il sito com'era prima. Confermi?"
+    cfg = _cfg(conn, did)
+    bozza = (" Attenzione: le modifiche in bozza non ancora pubblicate si buttano via."   # ondata 3: prima sparivano in silenzio
+             if cfg.get("bozza") is not None and SC.differenze(cfg.get("contenuti"), cfg.get("bozza")) else "")
+    return {"versione": r["id"]}, (f"Annullo l'ultima modifica pubblicata ({r['nota'] or 'modifica'}) e rimetto il sito com'era "
+                                   f"prima.{bozza} Confermi?")
 
 
 def annulla(conn, did: int, a: dict | None = None) -> dict:
     a = a or {}
-    r = conn.execute("SELECT * FROM studio_sito_storico WHERE dealer_id=%s" + (" AND id=%s" if a.get("versione") else "")
-                     + " ORDER BY id DESC LIMIT 1", (did, int(a["versione"])) if a.get("versione") else (did,)).fetchone()
+    ver = D.intero(a["versione"], "versione") if a.get("versione") not in (None, "") else None   # ondata 3: "abc" = errore 500
+    r = conn.execute("SELECT * FROM studio_sito_storico WHERE dealer_id=%s" + (" AND id=%s" if ver else "")
+                     + " ORDER BY id DESC LIMIT 1", (did, ver) if ver else (did,)).fetchone()
     if not r:
         raise Errore("non c'è una modifica pubblicata da annullare")
+    if ver:                                     # ondata 3: il sì valeva per QUELLA pubblicazione, non per una fatta dopo
+        ult = conn.execute("SELECT max(id) AS m FROM studio_sito_storico WHERE dealer_id=%s", (did,)).fetchone()["m"]
+        if ult and int(ult) != int(r["id"]):
+            raise Errore("dopo la conferma è stata pubblicata un'altra modifica: dimmi di nuovo «annulla l'ultima modifica»")
     conn.execute("UPDATE studio_sito SET contenuti=%s::jsonb, bozza=NULL, bozza_note='[]'::jsonb, pubblicato_il=now(), "
                  "aggiornato=now() WHERE dealer_id=%s", (json.dumps(SC.pulito(r["contenuti"]), ensure_ascii=False), did))
     conn.execute("DELETE FROM studio_sito_storico WHERE id=%s AND dealer_id=%s", (r["id"], did))

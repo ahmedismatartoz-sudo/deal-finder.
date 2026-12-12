@@ -385,7 +385,11 @@ def esegui(connetti, r: dict, tempo_max: float | None = None) -> dict | None:
         with connetti() as conn:
             SV._fase(conn, lid, "scarico il video")
         path = os.path.join(cartella, "uscita.mp4")
-        n = SCARICA(st["url"], path, SCARICA_MAX)
+        try:
+            n = SCARICA(st["url"], path, SCARICA_MAX)
+        except D.Errore as e:
+            # ondata 3: indirizzo non sicuro o file enorme dal servizio = lavoro fallito; ora si rifà col motore nostro
+            return ripiego(f"{serv.etichetta}: {e}")
         with open(path, "rb") as f:
             testa = f.read(64)
         info = SV.riconosci(testa)

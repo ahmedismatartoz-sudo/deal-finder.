@@ -479,6 +479,13 @@ def pubblica(conn, did: int, a: dict) -> dict:
         if c and c["stato"] == "pubblicato":
             out["gia"].append(NOMI[p])
             continue
+        if c and c["stato"] == "togliere" and c.get("url"):
+            # ondata 3: l'annuncio era in coda per essere tolto ma è ancora online: "rimettila" annulla la rimozione
+            # (prima tornava "richiesto" e l'estensione ne pubblicava un secondo: annuncio doppio sul portale)
+            conn.execute("UPDATE gestionale_canali SET stato='pubblicato', controllato_il=NULL, aggiornato_il=now() "
+                         "WHERE auto_id=%s AND portale=%s AND dealer_id=%s", (r["id"], p, did))
+            out["gia"].append(NOMI[p])
+            continue
         manca = GC.mancanti_canale(r, foto, sal, p)
         if manca:
             out["mancano"][NOMI[p]] = manca
@@ -596,8 +603,8 @@ def togli(conn, did: int, a: dict) -> dict:
             except D.Errore as e:
                 out["errori"][NOMI[p]] = str(e)
                 continue
-            conn.execute("UPDATE gestionale_canali SET stato='tolto', aggiornato_il=now() WHERE auto_id=%s AND portale=%s",
-                         (r["id"], p))
+            conn.execute("UPDATE gestionale_canali SET stato='tolto', aggiornato_il=now() WHERE auto_id=%s AND portale=%s "
+                         "AND dealer_id=%s", (r["id"], p, did))
             out["tolta"].append(NOMI[p])
             continue
         conn.execute("UPDATE gestionale_canali SET stato='togliere', controllato_il=NULL, aggiornato_il=now() "
@@ -746,7 +753,7 @@ def usa(conn, did: int, a: dict) -> dict:
     p = str(a.get("portale") or "").lower()
     if p not in CON_ESTENSIONE:
         raise D.Errore("portale non previsto")
-    if a.get("si", True) in (False, "0", "no"):
+    if not D.vero(True if a.get("si") in (None, "") else a.get("si")):     # ondata 3: "false" (testo) valeva sì
         conn.execute("DELETE FROM studio_posta_collegamenti WHERE dealer_id=%s AND tipo=%s", (did, PREFISSO + p))
     else:
         _metti(conn, did, p, stato="attivo")

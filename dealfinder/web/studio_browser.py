@@ -85,7 +85,9 @@ ACQUISTO_RE = re.compile(
     r"compra(?:\s+(?:ora|adesso|subito))?|buy(?:\s+now)?|purchase|paga(?:\s+(?:ora|adesso|subito))?|pay(?:\s+now)?|"
     r"pagamento|checkout|vai\s+alla\s+cassa|proceed\s+to\s+(?:checkout|payment)|"
     r"procedi\s+(?:all['’]\s*ordine|al\s+pagamento|al\s+checkout|all['’]\s*acquisto|con\s+(?:il\s+|l['’]\s*)?(?:pagamento|ordine|acquisto))|"
-    r"place\s+(?:your\s+)?order|completa\s+(?:l['’]\s*)?(?:ordine|acquisto)|conferma\s+(?:e\s+paga|(?:l['’]\s*)?(?:acquisto|pagamento)))\b",
+    r"place\s+(?:your\s+)?order|completa\s+(?:l['’]\s*)?(?:ordine|acquisto)|conferma\s+(?:e\s+paga|(?:l['’]\s*)?(?:acquisto|pagamento))|"
+    # ondata 3: «Effettua l'ordine» (il tasto finale di tanti negozi) e «Complete purchase» passavano con il solo sì
+    r"effettua\s+(?:l['’]\s*)?(?:ordine|acquisto|pagamento)|ordina\s+e\s+paga|complete\s+(?:your\s+|the\s+)?(?:order|purchase))\b",
     re.I)
 PROMEMORIA_ORA = "domani alle 9"
 
@@ -100,7 +102,17 @@ BLOCCATI = re.compile(
     r"(^|[.-])(banca|banche|bank|banking|banco|bancoposta|poste|postepay|paypal|nexi|satispay|stripe|klarna|scalapay|"
     r"intesasanpaolo|isybank|unicredit|bnl|fineco|mediolanum|bper|credem|hype|n26|revolut|widiba|webank|chebanca|"
     r"mps|bancobpm|bpm|creval|carige|sella|credit-agricole|creditagricole|deutsche-bank|bancaditalia|amex|"
-    r"americanexpress|mastercard|visa|spid|agenziaentrate|inps|pagopa|hbank|homebanking|ibanking)([.-]|$)|^ing\.[a-z]{2,3}$", re.I)
+    r"americanexpress|mastercard|visa|spid|agenziaentrate|inps|pagopa|hbank|homebanking|ibanking|wise|pay|nexipay|"
+    r"bancaditalia|ubibanca|bancaetica|bancagenerali|bancamediolanum|bancasella|bancaintesa|finecobank|"
+    r"posteitaliane|bancoposta|ilmiobanco|inbank|bancobpm)([.-]|$)|^ing\.[a-z]{2,3}$|"
+    # ondata 3: i nomi attaccati sfuggivano (bancamediolanum.it, finecobank.com, posteitaliane.it, bancasella.it):
+    # basta che un pezzo del dominio CONTENGA banca/bank/banking/postepay/paypal
+    r"(^|[.-])[a-z0-9]*(?:banca|bank|banking|postepay|paypal|homebank)[a-z0-9]*([.-]|$)", re.I)
+# indirizzi che comprano o pagano da soli (acquisto con un clic, "buy now"): mai, nemmeno con il sì (ondata 3: prima
+# "checkout" chiedeva il sì e "/buy-now" passava senza)
+PERCORSI_ACQUISTO = re.compile(r"(?:^|[/?&=._-])(?:buy-?now|buynow|1-?click|one-?click|place-?order|placeorder|"
+                               r"acquista-?ora|compra-?ora|paga-?ora|pay-?now|submit-?order|confirm-?(?:order|payment)|"
+                               r"conferma-?(?:pagamento|acquisto)|gp/buy)(?:$|[/?&=._-])", re.I)
 PERCORSI_DELICATI = re.compile(r"(logout|esci|delete|elimina|cancella|checkout|pagament|payment|/pay\b|acquista|"
                                r"conferma-?ordine|place-?order|unsubscribe|disdici|rinnova)", re.I)
 
@@ -627,6 +639,10 @@ def comando_da(c: Compito, nome: str, inp: dict) -> dict | str:
         if not sito_ammesso(u, c.siti):
             return (f"Error: {d} non è tra i siti consentiti dal salone ({', '.join(c.siti)}). Non aprirlo; se serve "
                     "davvero, chiudi con fine_compito e di' al titolare di aggiungerlo in Studio > Browser.")
+        if PERCORSI_ACQUISTO.search(urlsplit(u).path + "?" + urlsplit(u).query):
+            c.acquisto_fermo = c.acquisto_fermo or _corto(u, 120)
+            return ("Error: questo indirizzo compra o paga da solo: Jarvis non lo apre MAI, nemmeno con il sì. Chiudi con "
+                    "fine_compito dicendo cosa c'è nel carrello: l'acquisto lo completa il titolare.")
         cmd["url"] = u[:2000]
         if PERCORSI_DELICATI.search(urlsplit(u).path + "?" + urlsplit(u).query):
             cmd["delicato"] = True
@@ -778,9 +794,15 @@ def _schede(v) -> list:
     return out
 
 
+def _disarma(t: str) -> str:
+    """Una pagina non può chiudere da sola la busta dei dati (ondata 3: con «<<FINE CONTENUTO DELLA PAGINA>>» scritto
+    sulla pagina, il testo dopo sembrava fuori dalla busta, cioè parole del sistema)."""
+    return re.sub(r"<<|>>", lambda m: "‹‹" if m.group(0) == "<<" else "››", str(t or ""))
+
+
 def _testo_pagina(c: Compito, nome: str, testo: str) -> str:
     """Testo letto dalla pagina: racchiuso e marcato come dato; frasi sospette segnalate (registro e modello)."""
-    testo = str(testo or "")[:TESTO_PAGINA_MAX]
+    testo = _disarma(str(testo or "")[:TESTO_PAGINA_MAX])
     trovati = sospetti(testo)
     avviso = ""
     if trovati:
@@ -843,7 +865,12 @@ def tool_result(c: Compito, pend: dict, r: dict) -> dict:
             contenuto.append({"type": "browser_state", "tabs": schede})
     elif schede:
         contenuto.append({"type": "text", "text": "Schede: " + "; ".join(
-            f"{x['tab_id']}{' (attiva)' if x.get('active') else ''} {x['title']} {x['url']}" for x in schede)})
+            f"{x['tab_id']}{' (attiva)' if x.get('active') else ''} {_disarma(x['title'])} {x['url']}" for x in schede)})
+    for x in schede:                                     # ondata 3: anche il titolo di una scheda può contenere ordini
+        for frase in sospetti(x.get("title")):
+            if frase not in c.sospetti:
+                c.sospetti.append(frase)
+                _nota(c, f"Il titolo di una pagina prova a darmi ordini: «{_corto(frase, 140)}». Lo ignoro.", "sospetto")
     if errore:
         out["is_error"] = True
     return out
@@ -1242,6 +1269,11 @@ def decidi(did: int, cid, si: bool, conferma_id=None) -> dict:
         raise D.Errore("Non c'è niente da confermare")
     if conferma_id and str(conferma_id) != c.conferma["id"]:
         raise D.Errore("Questa conferma non vale più: guarda il pannello")
+    if si and _adesso_s() - c.conferma.get("quando", 0) > CONFERMA_MAX_S:
+        # ondata 3: con il browser fermo (nessun passo) un sì dato dopo 10 minuti valeva ancora
+        c.conferma["decisione"], c.conferma["scaduta"] = False, True
+        _nota(c, "Il sì è arrivato dopo 10 minuti: non l'ho fatto", "conferma")
+        raise D.Errore("La conferma è scaduta (10 minuti): non l'ho fatto. Se serve ancora, ridammi il compito")
     c.conferma["decisione"] = bool(si)
     _nota(c, ("Hai detto sì: " if si else "Hai detto no: non ") + c.conferma.get("cosa", ""), "conferma")
     c.adesso_fa = "Procedo…" if si else "Ok, non lo faccio"
@@ -1435,7 +1467,7 @@ def _r_ferma(conn, did, a):
 
 
 def _r_decidi(conn, did, a):
-    return decidi(did, a.get("id"), bool(a.get("si")), a.get("conferma"))
+    return decidi(did, a.get("id"), a.get("si") is True or D.vero(a.get("si")), a.get("conferma"))   # ondata 3: bool("false") era un sì
 
 
 def _r_rispondi(conn, did, a):
