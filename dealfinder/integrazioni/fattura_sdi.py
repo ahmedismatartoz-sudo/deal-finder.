@@ -78,6 +78,7 @@ RIF_MARGINE = "Regime del margine - beni usati - art. 36 DL 41/1995"           #
 ALIQUOTA_ORDINARIA = Decimal("22")
 MODALITA = {"contanti": "MP01", "assegno": "MP02", "assegno_circolare": "MP03", "bonifico": "MP05",
             "carta": "MP08", "finanziamento": "MP05", "misto": "MP05"}
+TIPI_DOCUMENTO = ("TD01", "TD04")         # fattura, nota di credito (12/12, Studio officina)
 TIMEOUT_S = 60
 BASE_FIC = "https://api-v2.fattureincloud.it"
 
@@ -231,8 +232,13 @@ def genera_xml(cedente: dict, cessionario: dict, documento: dict) -> tuple[str, 
     _sede(cc, cessionario)
 
     b = _sub(root, "FatturaElettronicaBody")
-    dg = _sub(_sub(b, "DatiGenerali"), "DatiGeneraliDocumento")
-    _sub(dg, "TipoDocumento", "TD01")
+    dgen = _sub(b, "DatiGenerali")
+    dg = _sub(dgen, "DatiGeneraliDocumento")
+    # 12/12 (Studio officina): anche la nota di credito TD04, che storna una fattura (DatiFattureCollegate)
+    tipo_doc = str(documento.get("tipo_documento") or "TD01").upper()
+    if tipo_doc not in TIPI_DOCUMENTO:
+        raise ValueError(f"tipo documento non gestito: {tipo_doc}")
+    _sub(dg, "TipoDocumento", tipo_doc)
     _sub(dg, "Divisa", "EUR")
     _sub(dg, "Data", documento["data"])
     _sub(dg, "Numero", latino(documento["numero"], 20))
@@ -243,6 +249,11 @@ def genera_xml(cedente: dict, cessionario: dict, documento: dict) -> tuple[str, 
     for c in causali:
         if latino(c):
             _sub(dg, "Causale", latino(c, 200))
+    for fc in documento.get("fatture_collegate") or []:
+        dfc = _sub(dgen, "DatiFattureCollegate")
+        _sub(dfc, "IdDocumento", latino(fc.get("numero"), 20))
+        if fc.get("data"):
+            _sub(dfc, "Data", str(fc["data"])[:10])
 
     bs = _sub(b, "DatiBeniServizi")
     for i, r in enumerate(t["righe"], 1):
@@ -295,7 +306,8 @@ _SEQ = {
     "Sede": [("Indirizzo", 1, 1), ("NumeroCivico", 0, 1), ("CAP", 1, 1), ("Comune", 1, 1), ("Provincia", 0, 1),
              ("Nazione", 1, 1)],
     "FatturaElettronicaBody": [("DatiGenerali", 1, 1), ("DatiBeniServizi", 1, 1), ("DatiPagamento", 0, 99)],
-    "DatiGenerali": [("DatiGeneraliDocumento", 1, 1)],
+    "DatiGenerali": [("DatiGeneraliDocumento", 1, 1), ("DatiFattureCollegate", 0, 99)],
+    "DatiFattureCollegate": [("IdDocumento", 1, 1), ("Data", 0, 1)],
     "DatiGeneraliDocumento": [("TipoDocumento", 1, 1), ("Divisa", 1, 1), ("Data", 1, 1), ("Numero", 1, 1),
                               ("ImportoTotaleDocumento", 0, 1), ("Causale", 0, 99)],
     "DatiBeniServizi": [("DettaglioLinee", 1, 9999), ("DatiRiepilogo", 1, 99)],
@@ -313,7 +325,7 @@ _FORMATI = {
     "IdPaese": r"[A-Z]{2}", "ProgressivoInvio": r"[A-Za-z0-9]{1,10}", "FormatoTrasmissione": r"FPR12",
     "CodiceDestinatario": r"[A-Z0-9]{7}", "CodiceFiscale": r"[A-Z0-9]{11,16}", "RegimeFiscale": r"RF(0[1-9]|1[0-9])",
     "CAP": r"[0-9]{5}", "Provincia": r"[A-Z]{2}", "Nazione": r"[A-Z]{2}", "TipoDocumento": r"TD0[1-7]|TD2[0-9]",
-    "Divisa": r"[A-Z]{3}", "Data": r"(19|20)[0-9]{2}-[0-9]{2}-[0-9]{2}", "Numero": r".{1,20}",
+    "Divisa": r"[A-Z]{3}", "IdDocumento": r".{1,20}", "Data": r"(19|20)[0-9]{2}-[0-9]{2}-[0-9]{2}", "Numero": r".{1,20}",
     "ImportoTotaleDocumento": _IMPORTO, "NumeroLinea": r"[0-9]{1,4}", "Quantita": r"[0-9]{1,12}\.[0-9]{2,8}",
     "PrezzoUnitario": r"-?[0-9]{1,11}\.[0-9]{2,8}", "PrezzoTotale": r"-?[0-9]{1,11}\.[0-9]{2,8}",
     "AliquotaIVA": r"[0-9]{1,3}\.[0-9]{2}", "Natura": r"N1|N2\.[12]|N3\.[1-6]|N4|N5|N6\.[1-9]|N7",
@@ -417,6 +429,9 @@ def valida_struttura(xml: str | bytes) -> list[str]:
         totale += imp + iva
     if per_aliquota:
         errori.append("00419: righe con aliquota/natura senza riepilogo")
+    if body.findtext("DatiGenerali/DatiGeneraliDocumento/TipoDocumento") == "TD04" \
+            and body.find("DatiGenerali/DatiFattureCollegate") is None:
+        errori.append("nota di credito TD04 senza la fattura collegata (DatiFattureCollegate)")
     itd = body.findtext("DatiGenerali/DatiGeneraliDocumento/ImportoTotaleDocumento")
     if itd is not None and abs(_d(itd) - totale) > Decimal("0.01"):
         errori.append("ImportoTotaleDocumento diverso da imponibile + imposta")
