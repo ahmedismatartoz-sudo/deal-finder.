@@ -17,7 +17,8 @@ import logging
 import math
 import re
 import urllib.parse
-from datetime import date, datetime, timedelta
+import zlib
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
@@ -123,39 +124,167 @@ def targa_pulita(t) -> str | None:
     return t or None
 
 
+GIORNI_SETTIMANA = ("lunedì", "martedì", "mercoledì", "giovedì", "venerdì", "sabato", "domenica")
+_PAROLE_GIORNO = {"oggi": 0, "stamattina": 0, "stamani": 0, "stasera": 0, "stanotte": 0, "domani": 1,
+                  "dopodomani": 2, "ieri": -1}
+_SETT_RE = r"(lunedi|martedi|mercoledi|giovedi|venerdi|sabato|domenica)"
+_ISO_FUSO_RE = re.compile(r"\d{4}-\d{2}-\d{2}[ T]\d{1,2}:\d{2}(?::\d{2}(?:\.\d+)?)?\s*(?:Z|[+-]\d{2}(?::?\d{2})?)", re.I)
+
+
+def _senza_accenti(s: str) -> str:
+    return s.translate(str.maketrans("àáèéìíòóùú", "aaeeiioouu"))
+
+
+def _data_a_voce(s: str, oggi: date) -> tuple[date | None, str]:
+    """La data all'inizio di un testo detto a voce: (data, resto del testo). Capisce 'oggi', 'domani', 'dopodomani',
+    'ieri', 'lunedì' (il prossimo, oggi compreso), '2026-12-14', '14/12/2026', '14-12-26', '14.12' (anno corrente;
+    se è passata da più di un mese, l'anno dopo)."""
+    s = _senza_accenti(s.strip().lower())
+    m = re.match(r"(\d{4})-(\d{1,2})-(\d{1,2})(?!\d)", s) or re.match(r"(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{4}|\d{2})(?!\d)", s)
+    if m:
+        try:
+            if len(m[1]) == 4:
+                return date(int(m[1]), int(m[2]), int(m[3])), s[m.end():]
+            return date(int(m[3]) + (2000 if len(m[3]) == 2 else 0), int(m[2]), int(m[1])), s[m.end():]
+        except ValueError:
+            raise Errore(f"data non valida: {s}")
+    m = re.match(r"(\d{1,2})[/.\-](\d{1,2})(?![\d:./\-])", s)
+    if m:
+        try:
+            d = date(oggi.year, int(m[2]), int(m[1]))
+            if d < oggi - timedelta(days=31):
+                d = date(oggi.year + 1, d.month, d.day)
+            return d, s[m.end():]
+        except ValueError:
+            if "/" in m[0] or "-" in m[0]:
+                raise Errore(f"data non valida: {s}")
+            # '15.30' da solo: è un'ora, non una data
+    m = re.match(r"(?:(?:per|di|il|la|questo|questa)\s+)*(dopodomani|domani|oggi|ieri|stamattina|stamani|stasera|stanotte)\b", s)
+    if m:
+        return oggi + timedelta(days=_PAROLE_GIORNO[m[1]]), s[m.end():]
+    m = re.match(r"(?:(?:per|di|il|la|questo|questa|prossimo|prossima)\s+)*" + _SETT_RE + r"(?:\s+prossim[oa])?\b", s)
+    if m:
+        quale = ("lunedi", "martedi", "mercoledi", "giovedi", "venerdi", "sabato", "domenica").index(m[1])
+        return oggi + timedelta(days=(quale - oggi.weekday()) % 7), s[m.end():]
+    return None, s
+
+
+def _ora_a_voce(resto: str, default_ora: str, contesto: str = "") -> tuple[int, int]:
+    """'15:30', '15.30', 'alle 15', 'ore 9 e mezza', 'alle 3 del pomeriggio' -> (ore, minuti). Senza ora:
+    'pomeriggio' 15:00, 'sera' 18:00, altrimenti l'ora di default."""
+    r = resto.strip().lower()
+    ctx = (contesto or resto).lower()
+    sera = re.search(r"pomeriggio|\bsera\b|stasera", ctx)
+    if re.search(r"\bmezzogiorno\b", r):
+        return 12, 0
+    m = re.search(r"(?<!\d)(\d{1,2})(?:\s*[:.h]\s*(\d{2}))?(?!\d)", r)
+    if not m:
+        if "pomeriggio" in ctx:
+            return 15, 0
+        if sera:
+            return 18, 0
+        m = re.match(r"(\d{1,2}):(\d{2})", default_ora or "09:00")
+        return int(m[1]), int(m[2])
+    h, mi = int(m[1]), int(m[2] or 0)
+    coda = r[m.end():]
+    if not m[2]:
+        if re.match(r"\s*e\s+mezz[ao]\b", coda):
+            mi = 30
+        elif re.match(r"\s*e\s+un\s+quarto\b", coda):
+            mi = 15
+        elif re.match(r"\s*e\s+(\d{1,2})\b", coda):
+            mi = int(re.match(r"\s*e\s+(\d{1,2})\b", coda)[1])
+    if 0 < h < 12 and sera:
+        h += 12
+    if not (0 <= h <= 23 and 0 <= mi <= 59):
+        raise Errore(f"orario non valido: {resto.strip()}")
+    return h, mi
+
+
 def quando(v, default_ora: str = "09:00") -> datetime:
-    """'2026-12-13 15:30', '2026-12-13T15:30', '2026-12-13' (ora di default) -> datetime con fuso di Roma."""
+    """Data e ora con il fuso di Roma (ora legale/solare giusta) da quello che arriva dalla voce o dalle pagine:
+    '2026-12-13 15:30', '2026-12-13T15:30', '2026-12-13' (ora di default), '13/12/2026 15.30', 'domani alle 15',
+    'oggi 9 e mezza', 'lunedì 10:00'. Un ISO con il fuso ('...Z', '+00:00') vale come istante e passa all'ora di Roma."""
     if isinstance(v, datetime):
         return v if v.tzinfo else v.replace(tzinfo=ROMA)
-    s = str(v or "").strip().replace("T", " ")
+    if isinstance(v, date):
+        v = v.isoformat()
+    s = re.sub(r"\s+", " ", str(v or "")).strip()
     if not s:
         raise Errore("manca la data")
-    if re.fullmatch(r"\d{4}-\d{2}-\d{2}", s):
-        s += " " + default_ora
-    for fmt in ("%Y-%m-%d %H:%M", "%Y-%m-%d %H:%M:%S"):
+    if _ISO_FUSO_RE.fullmatch(s):
         try:
-            return datetime.strptime(s[:19] if fmt.endswith("%S") else s[:16], fmt).replace(tzinfo=ROMA)
+            return datetime.fromisoformat(s.replace(" Z", "Z").replace("z", "Z").replace("Z", "+00:00")).astimezone(ROMA)
         except ValueError:
-            continue
-    try:
-        d = datetime.fromisoformat(s)
-        return d if d.tzinfo else d.replace(tzinfo=ROMA)
-    except ValueError:
-        raise Errore(f"data non valida: {s}")
+            raise Errore(f"data non valida: {s}")
+    oggi = ora().date()
+    d, resto = _data_a_voce(s.replace("T", " ") if re.match(r"\d{4}-\d{2}-\d{2}T", s) else s, oggi)
+    if d is None:
+        # solo l'ora ("alle 15"): oggi
+        if re.fullmatch(r"(?:alle|ore|per le)?\s*\d{1,2}(?:[:.]\d{2})?(?:\s*(?:del pomeriggio|di sera|di mattina))?", s.lower()):
+            d, resto = oggi, s
+        else:
+            raise Errore(f"data non valida: {s}")
+    resto = re.sub(r":\d{2}(?:\.\d+)?$", "", resto.strip()) if re.search(r"\d:\d{2}:\d{2}", resto) else resto
+    h, mi = _ora_a_voce(resto, default_ora, s)
+    # andata e ritorno da UTC: un'ora che non esiste (cambio dell'ora legale, 02:30 dell'ultima domenica di marzo)
+    # diventa quella vera (03:30)
+    return datetime(d.year, d.month, d.day, h, mi, tzinfo=ROMA).astimezone(timezone.utc).astimezone(ROMA)
+
+
+def quando_con_ora(v) -> datetime:
+    """Come quando(), ma per fissare o spostare un appuntamento l'ora va detta: 'domani' da solo non diventa le 9
+    inventate, è un Errore chiaro (l'assistente richiede l'ora)."""
+    if isinstance(v, datetime):
+        return quando(v)
+    q = quando(v)
+    if q != quando(v, default_ora="10:30"):
+        raise Errore(f"data non valida: manca l'ora ({str(v).strip()})")
+    return q
 
 
 def giorno(v) -> date:
-    if isinstance(v, date) and not isinstance(v, datetime):
+    if isinstance(v, datetime):
+        return quando(v).astimezone(ROMA).date()
+    if isinstance(v, date):
         return v
-    s = str(v or "").strip().lower()
-    oggi = ora().date()
-    if s in ("", "oggi"):
-        return oggi
-    if s == "domani":
-        return oggi + timedelta(days=1)
-    if s == "ieri":
-        return oggi - timedelta(days=1)
-    return quando(s).date()
+    s = str(v or "").strip()
+    if not s:
+        return ora().date()
+    if _ISO_FUSO_RE.fullmatch(s):
+        return quando(s).date()
+    d, _ = _data_a_voce(s, ora().date())
+    if d is None:
+        raise Errore(f"giorno non valido: {s}")
+    return d
+
+
+def _intero(v) -> int | None:
+    """Numero intero detto a voce o scritto male: '85.000 km' -> 85000, '7 giorni' -> 7; None se non c'è."""
+    if v is None or isinstance(v, bool):
+        return None
+    if isinstance(v, (int, float, Decimal)):
+        return int(v)
+    t = re.sub(r"\D", "", str(v).split(",")[0])
+    return int(t) if t else None
+
+
+def intero_voce(v, nome: str, minimo: int = 1, massimo: int = ID_MAX) -> int | None:
+    """Come intero() (Errore chiaro se non va), ma accetta anche come si dice a voce: '85.000 km', '7 giorni'.
+    Testo senza cifre ('tanti', 'boh'): Errore, non un valore inventato."""
+    if v is None or v == "":
+        return None
+    if isinstance(v, str) and not re.fullmatch(r"\s*[-+]?\d+\s*", v):
+        n = _intero(v)
+        if n is None or re.search(r"-\s*\d", v):
+            raise Errore(f"{nome} non valido")
+        v = n
+    return intero(v, nome, minimo, massimo)
+
+
+def _spazi(t: str | None) -> str | None:
+    """Spazi doppi, a capo e tab ridotti a uno solo."""
+    return (re.sub(r"\s+", " ", t).strip() or None) if t else None
 
 
 def fmt_ora(d) -> str:
@@ -258,20 +387,67 @@ CAMPI_CLIENTE = ("nome", "telefono", "email", "note", "codice_fiscale", "piva", 
 
 
 def _telefono(t) -> str | None:
-    t = re.sub(r"[^\d+]", "", str(t or ""))
-    if not t:
-        return None
+    """Telefono nel formato +39...: '348 242 5633', '+39 348...', '0039 348...', '39 348 242 5633' (detto con il
+    prefisso senza il +), fissi '02 1234567' / '06 123456', esteri '+49 ...' / '0049 ...'. Due numeri ('348... / 02...'):
+    il primo. Meno di 6 cifre: non è un telefono."""
+    t = re.split(r"[/,;]|\bo\b|\boppure\b", str(t or ""))[0]
+    t = re.sub(r"[^\d+]", "", t)
+    t = t[0] + t[1:].replace("+", "") if t else t
     if t.startswith("00"):
         t = "+" + t[2:]
-    if not t.startswith("+") and len(t) >= 9:
-        t = "+39" + t
+    if len(re.sub(r"\D", "", t)) < 6:
+        return None
+    if not t.startswith("+"):
+        if t.startswith("39") and len(t) >= 11:          # 11+ cifre con 39 davanti: il prefisso senza il +
+            t = "+" + t
+        elif t[0] in "03" or len(t) <= 10:              # cellulari (3...), fissi (0...) e numeri verdi italiani
+            t = "+39" + t
+        else:                                            # più di 10 cifre: un numero estero detto senza il +
+            t = "+" + t
     return t
 
 
-def trova_cliente(conn, did: int, nome: str | None = None, telefono: str | None = None, cliente_id=None) -> dict | None:
-    if cliente_id:
-        r = conn.execute("SELECT * FROM studio_clienti WHERE id=%s AND dealer_id=%s",
-                         (intero(cliente_id, "cliente"), did)).fetchone()
+def _parole(s) -> list[str]:
+    return re.findall(r"\w+", _senza_accenti(str(s or "").lower()))
+
+
+def clienti_per_nome(conn, did: int, nome: str | None) -> list[dict]:
+    """Clienti che si chiamano così: prima il nome uguale, poi quelli che hanno TUTTE le parole dette come parole intere
+    ('Rossi' trova 'Mario Rossi' e 'Rossi Mario', ma non 'Rossini'; 'Anna' non trova 'Giovanna')."""
+    nome = re.sub(r"\s+", " ", str(nome or "")).strip()
+    parole = _parole(nome)
+    if not parole:
+        return []
+    uguali = conn.execute("SELECT * FROM studio_clienti WHERE dealer_id=%s AND lower(nome)=lower(%s) ORDER BY id LIMIT 10",
+                          (did, nome)).fetchall()
+    if uguali:
+        return [dict(r) for r in uguali]
+    lunga = max(parole, key=len)
+    righe = conn.execute("SELECT * FROM studio_clienti WHERE dealer_id=%s AND "
+                         "translate(lower(nome), 'àáèéìíòóùú', 'aaeeiioouu') LIKE %s ORDER BY id LIMIT 200",
+                         (did, "%" + lunga.replace("\\", "").replace("%", "").replace("_", "") + "%")).fetchall()
+    return [dict(r) for r in righe if set(parole) <= set(_parole(r["nome"]))]
+
+
+def _quale_cliente(conn, did: int, nome: str, trovati: list[dict]) -> Errore:
+    nomi = []
+    for c in trovati[:5]:
+        v = conn.execute("SELECT targa, marca, modello FROM studio_veicoli WHERE dealer_id=%s AND cliente_id=%s ORDER BY id LIMIT 1",
+                         (did, c["id"])).fetchone()
+        nomi.append(c["nome"] + (f" ({nome_veicolo(dict(v))})" if v else ""))
+    return Errore(f"ho {len(trovati)} clienti che si chiamano «{nome.strip()}»: {', '.join(nomi)}. Quale?")
+
+
+def trova_cliente(conn, did: int, nome: str | None = None, telefono: str | None = None, cliente_id=None,
+                  errore_se_ambiguo: bool = False) -> dict | None:
+    """Cliente per id, per telefono o per nome. Nome che va bene per più clienti: None (o, con errore_se_ambiguo,
+    l'Errore con i nomi tra cui scegliere). Id sporco ('abc', '-1', 30 cifre): nessun cliente (mai al database);
+    chi lo chiama dà l'Errore chiaro."""
+    if cliente_id not in (None, "", 0):
+        if isinstance(cliente_id, bool) or not re.fullmatch(r"[0-9]{1,18}", str(cliente_id).strip()) \
+                or not 0 < int(str(cliente_id).strip()) <= ID_MAX:
+            return None
+        r = conn.execute("SELECT * FROM studio_clienti WHERE id=%s AND dealer_id=%s", (int(str(cliente_id).strip()), did)).fetchone()
         return dict(r) if r else None
     nome = testo(nome, 200)
     tel = _telefono(telefono)
@@ -280,34 +456,31 @@ def trova_cliente(conn, did: int, nome: str | None = None, telefono: str | None 
                          (did, tel)).fetchone()
         if r:
             return dict(r)
-    if nome and nome.strip():
-        r = conn.execute("SELECT * FROM studio_clienti WHERE dealer_id=%s AND lower(nome)=lower(%s) ORDER BY id LIMIT 1",
-                         (did, nome.strip())).fetchone()
-        if r:
-            return dict(r)
-        righe = conn.execute("SELECT * FROM studio_clienti WHERE dealer_id=%s AND lower(nome) LIKE %s ORDER BY id LIMIT 2",
-                             (did, "%" + nome.strip().lower() + "%")).fetchall()
-        if len(righe) == 1:
-            return dict(righe[0])
+    trovati = clienti_per_nome(conn, did, nome)
+    if len(trovati) == 1:
+        return trovati[0]
+    if len(trovati) > 1 and errore_se_ambiguo:
+        raise _quale_cliente(conn, did, nome, trovati)
     return None
 
 
 def cliente(conn, did: int, nome: str | None, telefono: str | None = None, crea: bool = True, **extra) -> dict | None:
-    """Cliente esistente (per telefono o nome) o nuovo."""
+    """Cliente esistente (per telefono o nome) o nuovo. Nome che va bene per più clienti e nessun telefono che li
+    distingua: Errore con i nomi (mai un doppione 'Rossi' creato al buio)."""
     nome = testo(nome, 200)
     extra = {k: testo(v, 300) for k, v in extra.items()}
-    c = trova_cliente(conn, did, nome, telefono)
+    c = trova_cliente(conn, did, nome, telefono, errore_se_ambiguo=True)
     tel = _telefono(telefono)
     if c:
-        upd = {k: v for k, v in {"telefono": tel, **extra}.items() if v and not c.get(k)}
+        upd = {k: v for k, v in {"telefono": tel, **extra}.items() if v and k in CAMPI_CLIENTE and not c.get(k)}
         if upd:
             conn.execute(f"UPDATE studio_clienti SET {', '.join(k + '=%s' for k in upd)} WHERE id=%s",
                          list(upd.values()) + [c["id"]])
             c.update(upd)
         return c
-    if not crea or not (nome or tel):
+    if not crea or not ((nome or "").strip() or tel):
         return None
-    campi = {"nome": (nome or "").strip() or "Cliente", "telefono": tel,
+    campi = {"nome": re.sub(r"\s+", " ", (nome or "")).strip()[:200] or "Cliente", "telefono": tel,
              **{k: v for k, v in extra.items() if k in CAMPI_CLIENTE and v}}
     r = conn.execute(f"INSERT INTO studio_clienti (dealer_id, {', '.join(campi)}) VALUES (%s, {', '.join(['%s'] * len(campi))}) "
                      "RETURNING *", [did] + list(campi.values())).fetchone()
@@ -315,14 +488,14 @@ def cliente(conn, did: int, nome: str | None, telefono: str | None = None, crea:
 
 
 def salva_cliente(conn, did: int, a: dict) -> dict:
-    campi = {k: testo(a[k], 300) for k in CAMPI_CLIENTE if k in a}
+    campi = {k: _spazi(testo(a[k], 300)) for k in CAMPI_CLIENTE if k in a}
     if "telefono" in campi:
         campi["telefono"] = _telefono(campi["telefono"])
     if a.get("id"):
         cid = intero(a["id"], "cliente")
         if not trova_cliente(conn, did, cliente_id=cid):
             raise Errore("cliente non trovato")
-        if campi.get("nome") is None:
+        if not campi.get("nome"):
             campi.pop("nome", None)                 # il nome non si svuota (colonna NOT NULL: prima errore 500)
         if campi:
             conn.execute(f"UPDATE studio_clienti SET {', '.join(k + '=%s' for k in campi)} WHERE id=%s AND dealer_id=%s",
@@ -330,22 +503,32 @@ def salva_cliente(conn, did: int, a: dict) -> dict:
     else:
         if not campi.get("nome"):
             raise Errore("manca il nome del cliente")
+        campi = {k: v for k, v in campi.items() if v is not None}
         cid = conn.execute(f"INSERT INTO studio_clienti (dealer_id, {', '.join(campi)}) "
                            f"VALUES (%s, {', '.join(['%s'] * len(campi))}) RETURNING id", [did] + list(campi.values())).fetchone()["id"]
     conn.commit()
-    return {"cliente": _riga(conn.execute("SELECT * FROM studio_clienti WHERE id=%s", (cid,)).fetchone())}
+    return {"cliente": _riga(conn.execute("SELECT * FROM studio_clienti WHERE id=%s AND dealer_id=%s", (cid, did)).fetchone())}
 
 
 def cerca_clienti(conn, did: int, a: dict) -> dict:
-    t = str(a.get("testo") or "").strip().lower()
-    tel = re.sub(r"\D", "", t)
+    """Per nome (anche un pezzo), per telefono (solo se il testo è un numero: almeno 4 cifre e niente lettere) o per
+    targa (intera o l'inizio)."""
+    t = re.sub(r"\s+", " ", str((a or {}).get("testo") or "")).strip().lower()
+    tel = ""
+    if t and not re.search(r"[a-z]", _senza_accenti(t)) and len(re.sub(r"\D", "", t)) >= 4:
+        tel = re.sub(r"\D", "", t)
+        tel = tel[2:] if tel.startswith("00") else tel
+        if tel.startswith("39") and len(tel) > 10:
+            tel = tel[2:]                                       # +39 / 0039 / niente: si cerca il numero nazionale
+    tg = targa_pulita(t) or ""
     if t:
         righe = conn.execute(
             "SELECT c.*, (SELECT string_agg(coalesce(v.targa,'') || ' ' || coalesce(v.marca,'') || ' ' || coalesce(v.modello,''), ', ') "
-            "FROM studio_veicoli v WHERE v.cliente_id=c.id) AS veicoli FROM studio_clienti c WHERE c.dealer_id=%s AND "
+            "FROM studio_veicoli v WHERE v.cliente_id=c.id AND v.dealer_id=c.dealer_id) AS veicoli FROM studio_clienti c WHERE c.dealer_id=%s AND "
             "(lower(c.nome) LIKE %s OR (%s <> '' AND regexp_replace(coalesce(c.telefono,''), '\\D', '', 'g') LIKE %s) "
-            " OR EXISTS (SELECT 1 FROM studio_veicoli v WHERE v.cliente_id=c.id AND upper(v.targa)=upper(%s))) "
-            "ORDER BY c.nome LIMIT 30", (did, "%" + t + "%", tel, "%" + tel + "%", targa_pulita(t) or "")).fetchall()
+            " OR (length(%s) >= 4 AND EXISTS (SELECT 1 FROM studio_veicoli v WHERE v.cliente_id=c.id AND v.dealer_id=c.dealer_id "
+            "     AND upper(v.targa) LIKE %s))) "
+            "ORDER BY c.nome LIMIT 30", (did, "%" + t + "%", tel, "%" + tel + "%", tg, tg + "%")).fetchall()
     else:
         righe = conn.execute("SELECT c.*, NULL AS veicoli FROM studio_clienti c WHERE c.dealer_id=%s "
                              "ORDER BY c.id DESC LIMIT 50", (did,)).fetchall()
@@ -357,10 +540,10 @@ def veicolo(conn, did: int, targa=None, cliente_id=None, crea: bool = True, **da
     if tg and len(tg) > 12:
         raise Errore("targa non valida")
     dati = dict(dati)
-    if "km" in dati:
-        dati["km"] = intero(dati["km"], "km", 0, 3_000_000)
+    if "km" in dati:                                           # '85.000 km' detto a voce
+        dati["km"] = intero_voce(dati["km"], "km", 0, 3_000_000)
     if "anno" in dati:
-        dati["anno"] = intero(dati["anno"], "anno", 1900, 2100)
+        dati["anno"] = intero_voce(dati["anno"], "anno", 1900, 2100)
     for k in ("marca", "modello", "versione", "telaio", "carburante"):
         if k in dati:
             dati[k] = testo(dati[k], 120)
@@ -404,10 +587,15 @@ def nome_veicolo(v: dict | None) -> str:
 # ------------------------------------------------------------------ agenda
 def agenda(conn, did: int, a: dict) -> dict:
     """Agenda unica: officina e appuntamenti di Studio + visite ai privati fissate dal sito Skovo."""
+    a = a or {}
     da = giorno(a.get("da") or a.get("giorno") or "oggi")
-    a_ = giorno(a.get("a")) if a.get("a") else da + timedelta(days=min(intero(a.get("giorni"), "giorni", 1, 100_000) or 1, 31) - 1)
-    if a_ < da or (a_ - da).days > 366:
-        raise Errore("periodo dell'agenda non valido")
+    if a.get("a"):
+        a_ = giorno(a.get("a"))
+        if a_ < da or (a_ - da).days > 366:
+            raise Errore("periodo dell'agenda non valido")
+        a_ = min(a_, da + timedelta(days=92))                   # al massimo ~3 mesi alla volta
+    else:
+        a_ = da + timedelta(days=min(intero_voce(a.get("giorni"), "giorni", 1, 100_000) or 1, 31) - 1)
     inizio = datetime.combine(da, datetime.min.time(), ROMA)
     fine = datetime.combine(a_ + timedelta(days=1), datetime.min.time(), ROMA)
     righe = conn.execute(
@@ -424,76 +612,164 @@ def agenda(conn, did: int, a: dict) -> dict:
             "LEFT JOIN listings l ON l.id=a.listing_id WHERE a.dealer_id=%s AND a.giorno BETWEEN %s AND %s "
             "AND a.stato NOT IN ('annullato', 'rifiutato') ORDER BY a.giorno", (did, da, a_)).fetchall()
         for p in priv:
+            # il sito salva l'ora come '9:00' (senza lo zero): con il fuso e due cifre, come le voci di Studio
+            m = re.match(r"\s*(\d{1,2})[:.](\d{2})", str(p.get("ora") or ""))
+            h, mi = (int(m[1]), int(m[2])) if m and int(m[1]) < 24 and int(m[2]) < 60 else (9, 0)
+            g = giorno(str(p["giorno"])[:10])
             voci.append({"id": f"p{p['id']}", "tipo": "acquisto", "fonte": "sito",
                          "titolo": f"Visita al privato: {p['title'] or 'auto'}" + (f" ({p['city']})" if p.get("city") else ""),
-                         "inizio": f"{str(p['giorno'])[:10]}T{(p.get('ora') or '09:00')[:5]}", "durata_min": 60,
-                         "stato": p["stato"], "note": p["fascia"], "prezzo": p.get("price_eur")})
+                         "inizio": datetime(g.year, g.month, g.day, h, mi, tzinfo=ROMA).isoformat(timespec="minutes"),
+                         "durata_min": 60, "stato": p["stato"], "note": p["fascia"], "prezzo": p.get("price_eur")})
     except Exception:
         conn.rollback()
-    voci.sort(key=lambda x: str(x.get("inizio")))
+    voci.sort(key=lambda x: dt(x.get("inizio")) or datetime.max.replace(tzinfo=ROMA))
     return {"da": da.isoformat(), "a": a_.isoformat(), "appuntamenti": voci}
 
 
+def _durata(v, default: int = 60) -> int:
+    """Durata in minuti: 90, '90', '90 min', '1h', '1 ora e mezza', '2 ore' (tra 10 minuti e 10 ore)."""
+    if v in (None, ""):
+        return default
+    if isinstance(v, (int, float, Decimal)) and not isinstance(v, bool):
+        m_ = int(v)
+    else:
+        t = _senza_accenti(str(v).lower())
+        h = re.search(r"(\d+(?:[.,]\d+)?)\s*(?:h|or[ae])(?![a-z])", t) or (re.search(r"\b(un)\s*'?\s*ora\b", t))
+        if h:
+            m_ = int(round((1 if h[1] == "un" else float(h[1].replace(",", "."))) * 60))
+            if re.search(r"e\s+mezz[ao]", t):
+                m_ += 30
+            mm = re.match(r"\s*(?:e\s*)?(\d{1,2})\s*(?:min|m\b|$)", t[h.end():])
+            m_ += int(mm[1]) if mm else 0
+        elif re.search(r"mezz'?\s*ora", t):
+            m_ = 30
+        else:
+            m_ = _intero(t) or default
+    return max(10, min(m_, 600))
+
+
+def durata_valida(v, default: int = 60) -> int:
+    """La durata dell'appuntamento come _durata (anche '1 ora e mezza'), ma un valore che non è una durata
+    ('abc', 10**12, negativo) è un Errore chiaro, non 60 minuti inventati."""
+    if v in (None, ""):
+        return default
+    if isinstance(v, bool) or isinstance(v, (dict, list, tuple, set)):
+        raise Errore("durata non valida")
+    x = num(v)
+    if x is not None:
+        return max(10, min(intero(x, "durata", 0, 100_000), 600))
+    t = _senza_accenti(str(v).lower())
+    if not re.search(r"\d|\bun\s*'?\s*ora\b|mezz", t):
+        raise Errore("durata non valida")
+    return _durata(v, default)
+
+
+def _sovrapposti(conn, did: int, tipo: str, ini: datetime, durata: int, escludi: int | None = None) -> str | None:
+    sov = conn.execute(
+        "SELECT titolo, inizio FROM studio_agenda WHERE dealer_id=%s AND stato='fissato' AND tipo=%s AND id <> %s "
+        "AND inizio < %s AND inizio + make_interval(mins => durata_min) > %s ORDER BY inizio",
+        (did, tipo, escludi or 0, ini + timedelta(minutes=durata), ini)).fetchall()
+    return ("si sovrappone con: " + ", ".join(f"{s['titolo']} ({fmt_ora(s['inizio'])})" for s in sov)) if sov else None
+
+
+def _avvertenze(conn, did: int, tipo: str, ini: datetime) -> list[str]:
+    """Cose da dire prima di fissare: data già passata, giorno di chiusura dell'officina."""
+    out = []
+    if ini < ora() - timedelta(minutes=5):
+        out.append(f"è nel passato ({fmt_ora(ini)})")
+    if tipo == "officina":
+        try:
+            orari = impostazioni(conn, did).get("orari") or {}
+            orari = orari if isinstance(orari, dict) else {}
+            giorni = orari.get("giorni")
+            if giorni and ini.astimezone(ROMA).isoweekday() not in [int(g) for g in giorni]:
+                out.append(f"{GIORNI_SETTIMANA[ini.astimezone(ROMA).weekday()]} l'officina è chiusa")
+        except Exception:
+            conn.rollback()
+    return out
+
+
 def crea_appuntamento(conn, did: int, a: dict) -> dict:
-    ini = quando(a.get("quando") or a.get("inizio"))
-    tipo = a.get("tipo") if a.get("tipo") in TIPI_AGENDA else "officina"
+    ini = quando_con_ora(a.get("quando") or a.get("inizio"))
+    tipo = str(a.get("tipo") or "").strip().lower()
+    tipo = tipo if tipo in TIPI_AGENDA else "officina"
     c = cliente(conn, did, a.get("cliente"), a.get("telefono")) if (a.get("cliente") or a.get("telefono")) else None
     v = veicolo(conn, did, a.get("targa"), c["id"] if c else None, marca=a.get("marca"), modello=a.get("modello")) \
-        if a.get("targa") else None
-    titolo = str(a.get("titolo") or a.get("lavoro") or "").strip() or (
+        if targa_pulita(a.get("targa")) else None
+    if v and not c and v.get("cliente_id"):                  # solo la targa: il cliente è il proprietario in rubrica
+        c = trova_cliente(conn, did, cliente_id=v["cliente_id"])
+    titolo = re.sub(r"\s+", " ", str(a.get("titolo") or a.get("lavoro") or "")).strip() or (
         "Officina" if tipo == "officina" else "Appuntamento")
-    durata = max(10, min(intero(a.get("durata_min"), "durata", 0, 100_000) or 60, 600))
+    durata = durata_valida(a.get("durata_min"))
     lavoro_int = trova_lavoro(conn, did, {"lavoro_id": a["lavoro_id"]})["id"] if a.get("lavoro_id") else a.get("_lavoro")
-    sovrapposti = conn.execute(
-        "SELECT titolo, inizio FROM studio_agenda WHERE dealer_id=%s AND stato='fissato' AND tipo=%s "
-        "AND inizio < %s AND inizio + make_interval(mins => durata_min) > %s",
-        (did, tipo, ini + timedelta(minutes=durata), ini)).fetchall()
+    attenzione = [x for x in [_sovrapposti(conn, did, tipo, ini, durata)] + _avvertenze(conn, did, tipo, ini) if x]
     r = conn.execute(
         "INSERT INTO studio_agenda (dealer_id, tipo, titolo, inizio, durata_min, cliente_id, veicolo_id, note, lavoro_id) "
         "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id",
         (did, tipo, titolo[:200], ini, durata, c["id"] if c else None, v["id"] if v else None,
          (str(a.get("note") or "").strip() or None), lavoro_int)).fetchone()
     conn.commit()
-    out = {"ok": True, "id": r["id"], "titolo": titolo, "quando": fmt_ora(ini), "cliente": c["nome"] if c else None,
+    out = {"ok": True, "id": r["id"], "titolo": titolo[:200], "quando": fmt_ora(ini), "cliente": c["nome"] if c else None,
            "veicolo": nome_veicolo(v)}
-    if sovrapposti:
-        out["attenzione"] = "si sovrappone con: " + ", ".join(f"{s['titolo']} ({fmt_ora(s['inizio'])})" for s in sovrapposti)
+    if attenzione:
+        out["attenzione"] = "; ".join(attenzione)
     if c and c.get("telefono"):
-        out["messaggio_cliente"] = link_whatsapp(c["telefono"], testo_promemoria(titolo, ini, v))
+        out["messaggio_cliente"] = link_whatsapp(c["telefono"], testo_promemoria(titolo, ini, v, tipo))
     return out
 
 
 def sposta_appuntamento(conn, did: int, a: dict) -> dict:
-    if str(a.get("id") or "").startswith("p"):
-        raise Errore("la visita al privato si gestisce dal sito")      # prima "p5" spostava l'appuntamento 5 di Studio
-    aid = intero(a.get("id"), "appuntamento")
+    grezzo = str(a.get("id") if a.get("id") is not None else "").strip()
+    if grezzo.lower().startswith("p"):
+        # 'p12' è una visita fissata dal sito (tabella appuntamenti), NON la riga 12 dell'agenda di Studio
+        raise Errore("è una visita al privato fissata dal sito: si sposta o si annulla dalla pagina dell'auto")
+    aid = intero(grezzo, "appuntamento")
     if not aid:
         raise Errore("dimmi quale appuntamento")
+    aid = int(grezzo)
     r = conn.execute("SELECT * FROM studio_agenda WHERE id=%s AND dealer_id=%s", (aid, did)).fetchone()
     if not r:
         raise Errore("appuntamento non trovato")
     if vero(a.get("annulla")):
-        conn.execute("UPDATE studio_agenda SET stato='annullato' WHERE id=%s", (aid,))
+        conn.execute("UPDATE studio_agenda SET stato='annullato' WHERE id=%s AND dealer_id=%s", (aid, did))
         conn.commit()
         return {"ok": True, "annullato": r["titolo"]}
     if vero(a.get("fatto")):
-        conn.execute("UPDATE studio_agenda SET stato='fatto' WHERE id=%s", (aid,))
+        conn.execute("UPDATE studio_agenda SET stato='fatto' WHERE id=%s AND dealer_id=%s", (aid, did))
         conn.commit()
         return {"ok": True, "fatto": r["titolo"]}
-    ini = quando(a.get("quando"))
-    durata = intero(a.get("durata_min"), "durata", 0, 100_000)
-    conn.execute("UPDATE studio_agenda SET inizio=%s, promemoria_il=NULL, durata_min=COALESCE(%s, durata_min) WHERE id=%s",
-                 (ini, max(10, min(durata, 600)) if durata is not None else None, aid))
+    ini = quando_con_ora(a.get("quando"))
+    durata = durata_valida(a.get("durata_min"), int(r["durata_min"] or 60))
+    attenzione = [x for x in [_sovrapposti(conn, did, r["tipo"], ini, durata, aid)] + _avvertenze(conn, did, r["tipo"], ini) if x]
+    # spostato = di nuovo fissato (anche se era stato annullato per sbaglio) e promemoria da rifare
+    conn.execute("UPDATE studio_agenda SET inizio=%s, promemoria_il=NULL, durata_min=%s, stato='fissato' "
+                 "WHERE id=%s AND dealer_id=%s", (ini, durata, aid, did))
     conn.commit()
-    return {"ok": True, "titolo": r["titolo"], "nuovo_orario": fmt_ora(ini)}
+    out = {"ok": True, "titolo": r["titolo"], "nuovo_orario": fmt_ora(ini)}
+    if attenzione:
+        out["attenzione"] = "; ".join(attenzione)
+    c = trova_cliente(conn, did, cliente_id=r["cliente_id"]) if r.get("cliente_id") else None
+    if c and c.get("telefono"):
+        v = conn.execute("SELECT * FROM studio_veicoli WHERE id=%s AND dealer_id=%s", (r["veicolo_id"], did)).fetchone() \
+            if r.get("veicolo_id") else None
+        out["messaggio_cliente"] = link_whatsapp(c["telefono"], testo_promemoria(r["titolo"], ini, dict(v) if v else None,
+                                                                                 r["tipo"], spostato=True))
+    return out
 
 
-def testo_promemoria(titolo: str, ini: datetime, v: dict | None = None) -> str:
-    cosa = f" per la sua {v.get('marca')} {v.get('modello')}".replace(" None", "") if v and v.get("marca") else ""
-    return (f"Buongiorno, le ricordiamo l'appuntamento{cosa} in officina "
-            f"{ini.astimezone(ROMA).strftime('%A %d/%m alle %H:%M')}. Per spostarlo risponda a questo messaggio. Grazie!") \
-        .replace("Monday", "lunedì").replace("Tuesday", "martedì").replace("Wednesday", "mercoledì") \
-        .replace("Thursday", "giovedì").replace("Friday", "venerdì").replace("Saturday", "sabato").replace("Sunday", "domenica")
+def testo_promemoria(titolo: str, ini: datetime, v: dict | None = None, tipo: str = "officina",
+                     spostato: bool = False) -> str:
+    """Il promemoria per il cliente, in italiano senza dipendere dal locale del server (giorno della settimana dalla
+    tabella, ora di Roma)."""
+    ini = quando(ini).astimezone(ROMA)
+    auto = " ".join(str(x) for x in ((v or {}).get("marca"), (v or {}).get("modello")) if x not in (None, "", "None"))
+    cosa = f" per la sua {auto}" if auto else ""
+    dove = " in officina" if (tipo or "officina") == "officina" else ""
+    quando_ = f"{GIORNI_SETTIMANA[ini.weekday()]} {ini.strftime('%d/%m')} alle {ini.strftime('%H:%M')}"
+    if spostato:
+        return f"Buongiorno, il suo appuntamento{cosa}{dove} è stato spostato a {quando_}. Se non le va bene risponda a questo messaggio. Grazie!"
+    return (f"Buongiorno, le ricordiamo l'appuntamento{cosa}{dove} {quando_}. "
+            f"Per spostarlo risponda a questo messaggio. Grazie!")
 
 
 # ------------------------------------------------------------------ messaggi
@@ -501,13 +777,23 @@ def link_whatsapp(telefono: str | None, testo: str) -> str | None:
     tel = re.sub(r"\D", "", _telefono(telefono) or "")
     if not tel:
         return None
-    return f"https://wa.me/{tel}?text={urllib.parse.quote(testo)}"
+    return f"https://wa.me/{tel}?text={urllib.parse.quote(str(testo or ''))}"
+
+
+_EMAIL_RE = re.compile(r"[A-Za-z0-9._%+'-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
 
 
 def link_email(email: str | None, oggetto: str, testo: str) -> str | None:
-    if not email:
+    """mailto: solo per un indirizzo vero (niente spazi, '?' o '&' che aggiungerebbero destinatari nascosti)."""
+    email = str(email or "").strip()
+    if not _EMAIL_RE.fullmatch(email):
         return None
-    return f"mailto:{email}?subject={urllib.parse.quote(oggetto)}&body={urllib.parse.quote(testo)}"
+    return f"mailto:{email}?subject={urllib.parse.quote(str(oggetto or ''))}&body={urllib.parse.quote(str(testo or ''))}"
+
+
+def eur_it(v) -> str:
+    """1234.5 -> '1.234,50 €' (come si scrive in Italia)."""
+    return f"{float(v or 0):,.2f}".replace(",", "X").replace(".", ",").replace("X", ".") + " €"
 
 
 MODELLI_MESSAGGIO = {
@@ -517,6 +803,19 @@ MODELLI_MESSAGGIO = {
     "ricambi": "Buongiorno {nome}, per la sua {auto} stiamo aspettando i ricambi: la avvisiamo appena è pronta.",
     "revisione": "Buongiorno {nome}, la revisione della sua {auto} scade a breve. Vuole fissare un appuntamento?",
 }
+_ALIAS_MODELLO = {"pronto": "pronta", "ritiro": "pronta", "preventivi": "preventivo", "pezzi": "ricambi",
+                  "ricambio": "ricambi", "attesa_ricambi": "ricambi", "revisioni": "revisione"}
+
+
+def _saluto(nome: str | None) -> str:
+    """Il nome per il saluto: il primo nome ('Mario Rossi' -> 'Mario'); per una ditta (srl, snc...) il nome intero."""
+    nome = re.sub(r"\s+", " ", str(nome or "")).strip()
+    if not nome or nome.lower() == "cliente":
+        return ""
+    if re.search(r"\b(s\.?r\.?l|s\.?n\.?c|s\.?a\.?s|s\.?p\.?a|ditta|officina|autotrasporti)\b", nome.lower()):
+        return nome
+    primo = nome.split()[0]
+    return nome if primo.lower().rstrip(".") in ("sig", "sig.ra", "sigra", "dott", "dr", "avv", "ing") else primo
 
 
 def messaggio_cliente(conn, did: int, a: dict) -> dict:
@@ -526,26 +825,42 @@ def messaggio_cliente(conn, did: int, a: dict) -> dict:
         lav = trova_lavoro(conn, did, a)
         c = trova_cliente(conn, did, cliente_id=lav.get("cliente_id")) if lav.get("cliente_id") else None
     else:
-        c = trova_cliente(conn, did, testo(a.get("cliente"), 200), a.get("telefono"), a.get("cliente_id"))
+        c = trova_cliente(conn, did, testo(a.get("cliente"), 200), a.get("telefono"), a.get("cliente_id"),
+                          errore_se_ambiguo=True)
     if not c:
         raise Errore("non trovo il cliente: dimmi il nome o il telefono")
     v = None
     if lav and lav.get("veicolo_id"):
-        v = conn.execute("SELECT * FROM studio_veicoli WHERE id=%s", (lav["veicolo_id"],)).fetchone()
+        v = conn.execute("SELECT * FROM studio_veicoli WHERE id=%s AND dealer_id=%s", (lav["veicolo_id"], did)).fetchone()
+    elif not lav:
+        # senza scheda: l'auto del cliente se ne ha una sola (o quella della targa detta)
+        tg = targa_pulita(a.get("targa"))
+        vv = conn.execute("SELECT * FROM studio_veicoli WHERE dealer_id=%s AND cliente_id=%s"
+                          + (" AND upper(targa)=%s" if tg else "") + " ORDER BY id LIMIT 2",
+                          (did, c["id"], tg) if tg else (did, c["id"])).fetchall()
+        v = vv[0] if len(vv) == 1 else None
     msg = testo(a.get("testo"), 2000) or ""
     if not msg:
-        modello = MODELLI_MESSAGGIO.get(testo(a.get("modello"), 40) or ("pronta" if lav and lav["stato"] == "pronto" else ""))
+        chiave = (testo(a.get("modello"), 40) or "").lower()
+        chiave = _ALIAS_MODELLO.get(chiave, chiave) or ("pronta" if lav and lav["stato"] == "pronto" else "")
+        modello = MODELLI_MESSAGGIO.get(chiave)
         if not modello:
             raise Errore("dimmi cosa scrivere al cliente")
+        if chiave == "preventivo" and not lav:
+            raise Errore("per il preventivo dimmi il numero della scheda")
         t = totali(conn, did, lav["id"]) if lav else {}
         lavori = ", ".join(r["descrizione"] for r in (t.get("righe") or [])[:4]) if lav else ""
-        msg = modello.format(nome=(c["nome"] or "").split()[0], auto=(f"{v['marca']} {v['modello']}" if v and v.get("marca") else "auto"),
-                               totale=(f" (totale {t['totale']:.2f} € IVA inclusa)" if t.get("totale") else ""),
-                               totale_eur=f"{t.get('totale', 0):.2f} €", lavori=lavori)
+        auto = " ".join(str(x) for x in ((v or {}).get("marca"), (v or {}).get("modello")) if x) or "auto"
+        nome = _saluto(c.get("nome"))
+        msg = modello.format(nome=nome, auto=auto,
+                             totale=(f" (totale {eur_it(t['totale'])} IVA inclusa)" if t.get("totale") else ""),
+                             totale_eur=eur_it(t.get("totale", 0)), lavori=lavori or "come concordato")
+        msg = msg.replace("Buongiorno ,", "Buongiorno,")
     return {"cliente": c["nome"], "testo": msg,
             "whatsapp": link_whatsapp(c.get("telefono"), msg),
             "email": link_email(c.get("email"), "Officina", msg),
-            "manca": None if (c.get("telefono") or c.get("email")) else "il cliente non ha telefono né email"}
+            "manca": None if (link_whatsapp(c.get("telefono"), msg) or link_email(c.get("email"), "", ""))
+            else "il cliente non ha telefono né email"}
 
 
 # ------------------------------------------------------------------ officina: schede di lavoro
@@ -1164,7 +1479,8 @@ def promemoria(conn, did: int, a: dict) -> dict:
     if not testo:
         raise Errore("cosa ti devo ricordare?")
     q = quando(a.get("quando"), default_ora="09:00") if a.get("quando") else ora()
-    chiave = f"prom:{int(q.timestamp())}:{abs(hash(testo)) % 10**8}"
+    # chiave stabile tra processi (hash() di Python cambia a ogni avvio): lo stesso promemoria ripetuto non si doppia
+    chiave = f"prom:{int(q.timestamp())}:{zlib.crc32(testo.encode()) % 10**8}"
     conn.execute("INSERT INTO studio_avvisi (dealer_id, tipo, chiave, titolo, testo, quando, urgente) "
                  "VALUES (%s, 'promemoria', %s, %s, %s, %s, true) ON CONFLICT (dealer_id, chiave) DO NOTHING",
                  (did, chiave, "Promemoria", testo[:500], q))
@@ -1181,6 +1497,7 @@ def avviso(conn, did: int, tipo: str, chiave: str, titolo: str, testo: str = "",
 
 
 def avvisi_nuovi(conn, did: int, limite: int = 30) -> list:
+    limite = max(1, min(_intero(limite) or 30, 200))
     righe = conn.execute("SELECT id, tipo, titolo, testo, dati, urgente, quando FROM studio_avvisi WHERE dealer_id=%s AND letto_il IS NULL "
                          "AND quando <= now() AND tipo <> 'fattura' ORDER BY urgente DESC, quando DESC LIMIT %s",
                          (did, limite)).fetchall()
@@ -1188,7 +1505,8 @@ def avvisi_nuovi(conn, did: int, limite: int = 30) -> list:
 
 
 def segna_letti(conn, did: int, ids: list) -> None:
-    ids = [int(i) for i in ids if re.fullmatch(r"[0-9]{1,18}", str(i))][:200]    # prima: "²" o 30 cifre -> errore 500
+    # dalla pagina arrivano anche come testo "3, 4" (spazi): si tolgono; il resto (None, 'abc', -1, '²', 30 cifre) si ignora
+    ids = [int(str(i).strip()) for i in (ids or []) if re.fullmatch(r"[0-9]{1,18}", str(i).strip())][:200]
     if ids:
         conn.execute("UPDATE studio_avvisi SET letto_il=now() WHERE dealer_id=%s AND id = ANY(%s)", (did, ids))
         conn.commit()

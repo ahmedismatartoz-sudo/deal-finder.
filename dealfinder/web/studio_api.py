@@ -500,11 +500,11 @@ def automazioni(conn, did: int) -> int:
     n = 0
     adesso = D.ora()
     # appuntamenti tra meno di 2 ore: promemoria al titolare + messaggio pronto per il cliente
-    for g in conn.execute("SELECT g.id, g.titolo, g.inizio, c.nome, c.telefono FROM studio_agenda g "
+    for g in conn.execute("SELECT g.id, g.tipo, g.titolo, g.inizio, c.nome, c.telefono FROM studio_agenda g "
                           "LEFT JOIN studio_clienti c ON c.id=g.cliente_id WHERE g.dealer_id=%s AND g.stato='fissato' "
                           "AND g.inizio BETWEEN now() AND now() + interval '2 hours'", (did,)).fetchall():
         ini = D.dt(g["inizio"])
-        dati = {"whatsapp": D.link_whatsapp(g["telefono"], D.testo_promemoria(g["titolo"], ini))} if g["telefono"] else {}
+        dati = {"whatsapp": D.link_whatsapp(g["telefono"], D.testo_promemoria(g["titolo"], ini, None, g.get("tipo")))} if g["telefono"] else {}
         n += D.avviso(conn, did, "agenda", f"agenda:{g['id']}:{ini.isoformat()}",
                       f"Alle {ini.astimezone(D.ROMA).strftime('%H:%M')}: {g['titolo']}",
                       (f"con {g['nome']}" if g["nome"] else ""), dati=dati, urgente=True)
@@ -512,7 +512,7 @@ def automazioni(conn, did: int) -> int:
     if adesso.hour >= 17:
         domani = conn.execute("SELECT count(*) AS n FROM studio_agenda g JOIN studio_clienti c ON c.id=g.cliente_id "
                               "WHERE g.dealer_id=%s AND g.stato='fissato' AND g.promemoria_il IS NULL AND c.telefono IS NOT NULL "
-                              "AND g.inizio::date = (now() AT TIME ZONE 'Europe/Rome')::date + 1", (did,)).fetchone()["n"]
+                              "AND (g.inizio AT TIME ZONE 'Europe/Rome')::date = (now() AT TIME ZONE 'Europe/Rome')::date + 1", (did,)).fetchone()["n"]
         if domani:
             n += D.avviso(conn, did, "agenda", f"domani:{adesso.date().isoformat()}",
                           f"Domani hai {domani} clienti in agenda: i promemoria sono pronti da mandare", "")
