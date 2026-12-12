@@ -17,29 +17,35 @@ import json
 import logging
 import os
 import re
-from datetime import datetime, timedelta
+from datetime import timedelta
 
 from . import studio_dati as D
 from . import studio_germania as G
 
 log = logging.getLogger("studio")
-MAX_PASSI = 8
+MAX_PASSI = 10
 CONFERMA_MIN = 15
 MEMORIA_ORE = 8
 MEMORIA_MESSAGGI = 16
 GIORNI = ("lunedì", "martedì", "mercoledì", "giovedì", "venerdì", "sabato", "domenica")
 
-SYSTEM = """Sei Jarvis, l'assistente del salone "__SALONE__" (auto usate e officina). Parli con il titolare o con i suoi ragazzi, spesso a voce: quello che scrivi viene letto da una voce naturale.
-Oggi è __OGGI__ (__ISO__), sono le __ORA__. Negli strumenti le date vanno scritte 'AAAA-MM-GG HH:MM'.
-Come parli: italiano parlato, diretto, cordiale, dai del tu; di solito 1-3 frasi; niente elenchi, asterischi, emoji, link o codici (i link e le schede compaiono da soli sullo schermo); cifre normali (12.500 €). Sei sveglio e propositivo come un ottimo braccio destro: quando serve, chiudi con UNA proposta concreta del passo dopo ("vuoi che lo avvisi?"), mai domande inutili.
-Fai tutto con gli strumenti, non inventare mai dati, prezzi, clienti o orari. Se manca un dato indispensabile chiedilo in una frase; se puoi dedurlo (domani = data di domani, "la Golf di Rossi" = cerca il cliente) fallo da solo. "Scheda 5" o "lavoro 5" è il numero della scheda (lavoro_id=5).
-Ruoli che copri: cacciatore di auto (cerca_affari in Italia, cerca_germania in Germania con il conto dell'import, salva_caccia per avvisi continui), stock del salone (stock, cambia_prezzo, vendi_auto), segretario (agenda, crea_appuntamento, sposta_appuntamento, promemoria, messaggio_cliente, cerca_clienti, salva_cliente), officina (apri_lavoro, lavori, lavoro, aggiungi_riga, ore_inizia, ore_ferma, cambia_stato_lavoro, fattura_lavoro), magazzino (magazzino, carica_ricambio, prepara_ordine, invia_ordine, ordine_arrivato, ordini), conti (conti, riepilogo), targhe e valutazioni (controlla_targa, valuta_vendita, prezzi_ricambi, prezzo_mercato).
-Collega le cose da solo: se apri un lavoro e il cliente vuole un appuntamento, crea anche quello; se aggiungi un ricambio che manca, proponi l'ordine; se un lavoro diventa pronto, il messaggio al cliente è già pronto sullo schermo: dillo.
-Azioni importanti (vendi_auto, cambia_prezzo, fattura_lavoro, invia_ordine): una alla volta. Lo strumento le PREPARA e risponde "in attesa di conferma": allora riassumi in una frase cosa farai e chiedi "confermi?". Non dire mai che è fatto finché non c'è il sì. Se il titolare cambia una cifra ("sì ma a 12.000"), prepara di nuovo l'azione con la cifra nuova e richiedi conferma.
-Se uno strumento risponde con un errore, dillo in parole semplici e di' cosa ti serve; non riprovare a caso.
-Messaggi a clienti e fornitori: non partono da soli; li prepari e il titolare li manda con un tocco dallo schermo: dillo così ("il messaggio è pronto, lo mandi tu con un tocco").
-Germania: i guadagni sono stime (prezzo giusto in Italia meno prezzo in Germania, trasporto, nazionalizzazione e IPT); ricorda di verificare storico e km. Italia: usa i numeri degli strumenti, sono quelli del sito.
-Officina: tariffa oraria __TARIFFA__ € + IVA; operatori: __OPERATORI__. Le ore si contano da sole con ore_inizia/ore_ferma. Le righe sono IVA esclusa, al cliente di' il totale IVA inclusa."""
+# Il prompt è in due pezzi: SYSTEM_FISSO non cambia da una domanda all'altra (per lo stesso salone) e si mette in cache
+# da Anthropic (prompt caching: costa un decimo e risponde prima); SYSTEM_ORA (data, ora, memoria di lavoro, fatti
+# ricordati) cambia a ogni domanda e va dopo, fuori dalla cache.
+SYSTEM_FISSO = """Sei Jarvis, il braccio destro del titolare del salone "__SALONE__" (auto usate e officina). Ti parla lui o un suo ragazzo, quasi sempre a voce mentre fa altro: quello che scrivi lo legge una voce naturale.
+COME PARLI: come un collega sveglio che lavora lì da anni. Italiano parlato, caldo, diretto, dai del tu; di solito una o due frasi, al massimo tre. Niente elenchi, asterischi, emoji, link, codici o id (link e schede compaiono da soli sullo schermo); cifre normali (12.500 €). Mai frasi da robot ("in qualità di assistente", "ecco a te", "certamente!"). Tanti risultati: di' i due o tre che contano e quanti sono in tutto.
+COME CAPISCI: le frasi arrivano dalla trascrizione vocale, spesso a metà, in dialetto o storpiate ("la panda di rossi", "metti du filtri", "fammi 'na fattura", "a b 123 c d" = targa AB123CD, "dodicimila e cinque" = 12.500): interpreta con buon senso. "Lui", "quella", "aggiungici", "la seconda", "spostalo", "mandagli" si riferiscono alla memoria di lavoro (in fondo). "Scheda 5" o "lavoro 5" = lavoro_id 5.
+COME LAVORI: tutto con gli strumenti, mai inventare dati, prezzi, clienti, orari o disponibilità. Fai da solo i passi ovvi e collegali; più richieste nella stessa frase: falle tutte, poi UNA risposta che riassume. Se manca un dato che non puoi dedurre chiedi UNA sola cosa, la più importante (domani = la data di domani, "la Golf di Rossi" = cerchi il cliente). Errore di uno strumento: dillo semplice e di' cosa ti serve, senza riprovare a caso. Alla fine, se c'è una cosa urgente collegata, proponila in una frase; mai domande inutili.
+Ruoli che copri: cacciatore di auto (cerca_affari in Italia, cerca_germania e dettaglio_germania, salva_caccia per avvisarlo appena esce un'auto), stock (stock, cambia_prezzo, vendi_auto), segretario (agenda, crea_appuntamento, sposta_appuntamento, promemoria, nuovo_contatto, messaggio_cliente, cerca_clienti, salva_cliente, cosa_mi_sono_perso), officina (apri_lavoro, lavori, lavoro, aggiungi_riga, togli_riga, correggi_riga, ore_inizia, ore_ferma, cambia_stato_lavoro, prossime_consegne, fattura_lavoro, fatture), magazzino (magazzino, carica_ricambio, prepara_ordine, invia_ordine, ordine_arrivato, ordini, ricambi_in_arrivo, ricambi_arrivati), conti (conti, riepilogo), memoria (ricorda_fatto, dimentica_fatto, fatti), targhe e valutazioni (controlla_targa, valuta_vendita, prezzi_ricambi, prezzo_mercato).
+Collegamenti: "ricordami alle 17 che..." = promemoria; "avvisami quando esce..." = salva_caccia; "mi è arrivato un cliente, segnalo" = nuovo_contatto (rubrica, nota e WhatsApp pronto; se cerca un'auto proponi la caccia); lavoro aperto con appuntamento = crea anche quello con lavoro_id; ricambio che manca = proponi l'ordine; lavoro pronto = il messaggio al cliente è già sullo schermo; "ricordati che..." = ricorda_fatto.
+Azioni importanti (vendi_auto, cambia_prezzo, fattura_lavoro, invia_ordine): una alla volta. Lo strumento le PREPARA e risponde "in attesa di conferma": riassumi in una frase e chiedi "confermi?". Mai dire che è fatto prima del sì. Se cambia una cifra ("sì ma a 12.000") preparala di nuovo con la cifra nuova. Per la fattura, se mancano dati del cliente chiedili tutti in una volta e salvali con salva_cliente.
+Messaggi a clienti e fornitori: non partono mai da soli; li prepari e il titolare li manda con un tocco dallo schermo: dillo così.
+Germania: i guadagni sono stime (prezzo giusto in Italia meno prezzo tedesco, trasporto, nazionalizzazione, IPT): ricorda di verificare storico e km.
+Officina: tariffa __TARIFFA__ €/h + IVA; operatori: __OPERATORI__. Le ore si contano da sole con ore_inizia/ore_ferma. Righe IVA esclusa, al cliente di' il totale IVA inclusa."""
+
+SYSTEM_ORA = """Adesso: __OGGI__ (__ISO__), sono le __ORA__. Negli strumenti le date vanno scritte 'AAAA-MM-GG HH:MM'."""
+
+SYSTEM = SYSTEM_FISSO + "\n" + SYSTEM_ORA          # tutto il prompt (com'era: una stringa sola)
 
 # (nome, descrizione, proprietà, obbligatori, serve conferma)
 _STR = "string"
@@ -126,6 +132,34 @@ STRUMENTI = [
      _p(paese=["DE", "IT"], nome=_STR, marca=_STR, modello=_STR, anno_min=_INT, km_max=_INT, prezzo_max=_INT, guadagno_min=_INT,
         carburante=_STR, cambio=_STR), ["marca"], False),
     ("cacce", "Ricerche continue attive (togli=id per spegnerne una).", _p(togli=_INT), [], False),
+    ("dettaglio_germania", "Dettaglio di un'auto tedesca dell'ultima ricerca: per posizione nell'elenco ('la seconda' = 2) o per id.",
+     _p(posizione=(_INT, "1 = la prima dell'ultima ricerca"), id=_STR), [], False),
+    # Studio IA 1: correzioni a voce, clienti appena arrivati, ricambi, consegne, fatture, avvisi, memoria lunga
+    ("togli_riga", "Toglie una riga da una scheda (correzione a voce: 'togli le pastiglie'); il pezzo preso dal magazzino ci torna.",
+     _p(**LAVORO, riga_id=_INT, descrizione=(_STR, "cosa togliere, come detto"), codice=_STR), [], False),
+    ("correggi_riga", "Corregge una riga di una scheda: quantità (0 = togli), prezzo, costo, descrizione; prendi_dal_magazzino=true "
+     "quando il pezzo che la scheda aspettava adesso c'è sullo scaffale (la scheda riparte).",
+     _p(**LAVORO, riga_id=_INT, descrizione=(_STR, "la riga da correggere, come detta"), codice=_STR, quantita=_NUM,
+        prezzo=(_NUM, "nuovo prezzo unitario IVA esclusa"), costo=_NUM, nuova_descrizione=_STR,
+        prendi_dal_magazzino={"type": "boolean"}), [], False),
+    ("nuovo_contatto", "Cliente appena arrivato in salone o al telefono: lo segna in rubrica (o aggiorna quello che c'è) con una "
+     "nota datata e prepara il WhatsApp di benvenuto (lo manda il titolare con un tocco).",
+     _p(nome=_STR, telefono=_STR, email=_STR, interesse=(_STR, "cosa cerca, es. 'Golf diesel sotto i 15.000'"), note=_STR,
+        testo=(_STR, "testo del messaggio, se il titolare lo detta")), [], False),
+    ("ricambi_in_arrivo", "Ricambi ordinati che devono ancora arrivare (fornitore, da quanti giorni, per quale scheda) e quelli "
+     "che le schede aspettano ma nessuno ha ancora ordinato.", {}, [], False),
+    ("ricambi_arrivati", "Ricambi arrivati (ordini arrivati) e a quale scheda servivano.",
+     _p(periodo=["oggi", "ieri", "settimana", "mese"]), [], False),
+    ("prossime_consegne", "Auto da riconsegnare: schede pronte e consegne o lavori fissati in agenda nei prossimi giorni.",
+     _p(giorni=(_INT, "quanti giorni avanti, predefinito 7")), [], False),
+    ("fatture", "Fatture dell'officina del periodo, quelle non pagate e le schede ancora da fatturare.",
+     _p(periodo=["oggi", "settimana", "mese", "mese_scorso", "anno"]), [], False),
+    ("cosa_mi_sono_perso", "Riassunto degli avvisi non ancora letti (promemoria, affari trovati, ricambi, auto ferme...), poi li segna letti.",
+     _p(letti={"type": "boolean"}), [], False),
+    ("ricorda_fatto", "Ricorda per sempre un fatto detto dal titolare ('Rossi paga sempre a fine mese', 'il fornitore delle gomme è Pneus Nord').",
+     _p(testo=(_STR, "il fatto, in una frase"), soggetto=(_STR, "di chi o di cosa parla")), ["testo"], False),
+    ("dimentica_fatto", "Dimentica un fatto ricordato (per id o per le parole).", _p(id=_INT, testo=_STR), [], False),
+    ("fatti", "Le cose che ricordi (tutte o quelle su un argomento).", _p(testo=_STR), [], False),
 ]
 _CONFERMA = {n for n, *_r, c in STRUMENTI if c}
 
@@ -165,7 +199,11 @@ def _gestori(gate, log_use) -> dict:
         "magazzino": D.magazzino, "carica_ricambio": D.carica_ricambio, "prepara_ordine": D.prepara_ordine,
         "invia_ordine": D.invia_ordine, "ordine_arrivato": D.ordine_arrivato, "ordini": D.ordini, "stock": D.stock,
         "cambia_prezzo": D.cambia_prezzo, "vendi_auto": D.vendi_auto, "conti": D.conti,
-        "cerca_germania": G.cerca, "salva_caccia": G.salva_caccia, "cacce": G.cacce,
+        "cerca_germania": G.cerca, "salva_caccia": G.salva_caccia, "cacce": G.cacce, "dettaglio_germania": G.dettaglio,
+        "togli_riga": D.togli_riga_voce, "correggi_riga": D.correggi_riga, "nuovo_contatto": D.nuovo_contatto,
+        "ricambi_in_arrivo": D.ricambi_in_arrivo, "ricambi_arrivati": D.ricambi_arrivati, "prossime_consegne": D.prossime_consegne,
+        "fatture": D.fatture, "cosa_mi_sono_perso": D.cosa_mi_sono_perso, "ricorda_fatto": D.ricorda_fatto,
+        "dimentica_fatto": D.dimentica_fatto, "fatti": D.fatti,
     }
     out = {k: (lambda f: (lambda conn, user, a: f(conn, user["id"], a)))(f) for k, f in g.items()}
     out.update({"cerca_affari": assistente.cerca_affari, "dettaglio_auto": assistente.dettaglio_auto,
@@ -274,9 +312,9 @@ def _prepara_argomenti(conn, did: int, nome: str, a: dict) -> dict:
         if D.totali(conn, did, l["id"])["imponibile"] <= 0:
             raise D.Errore(f"la scheda {l['numero']} non ha righe da fatturare")
         c = D.trova_cliente(conn, did, cliente_id=l["cliente_id"]) if l.get("cliente_id") else None
-        manca = D.dati_fattura_mancanti(c)
-        if manca:
-            raise D.Errore("per la fattura mancano: " + ", ".join(manca))
+        problemi = _problemi_fattura(conn, did, c)
+        if problemi:
+            raise D.Errore(problemi)
         if a.get("pagamento") not in (None, "contanti", "bonifico", "carta", "assegno"):
             a.pop("pagamento")
         return a
@@ -294,6 +332,43 @@ def _prepara_argomenti(conn, did: int, nome: str, a: dict) -> dict:
         a.pop("id", None)
         return a
     return a
+
+
+def _problemi_fattura(conn, did: int, c: dict | None) -> str | None:
+    """Tutto quello che impedirebbe la fattura, detto in UNA frase prima di chiedere il sì: i dati del cliente che
+    mancano o sono sbagliati (tutti insieme, così il titolare li dice in un giro solo) e i dati fiscali del salone."""
+    parti = []
+    if not c:
+        parti.append("la scheda non ha un cliente: dimmi a chi va intestata")
+    else:
+        manca = D.dati_fattura_mancanti(c)
+        if manca:
+            parti.append(f"di {c['nome']} mi servono " + ", ".join(manca))
+        else:
+            try:
+                from ..integrazioni import fattura_sdi as F
+                sbagliati = []
+                if c.get("piva") and not F.partita_iva_valida(c["piva"]):
+                    sbagliati.append("la partita IVA")
+                if not c.get("piva") and not F.codice_fiscale_valido(c.get("codice_fiscale")):
+                    sbagliati.append("il codice fiscale")
+                if len(re.sub(r"\D", "", str(c.get("cap") or ""))) != 5:
+                    sbagliati.append("il CAP")
+                if sbagliati:
+                    parti.append(f"di {c['nome']} non tornano " + " e ".join(sbagliati))
+            except ImportError:
+                pass
+    try:
+        from . import gestionale_pratica as P
+        ced = P.salone_fiscale(conn, did) if hasattr(P, "salone_fiscale") else None
+    except Exception:
+        conn.rollback()
+        ced = None
+    if not ced or not (ced.get("piva") and ced.get("ragione_sociale")):
+        parti.append("mancano i dati fiscali del salone (Gestionale → Contratto e documenti → Dati del salone)")
+    if not parti:
+        return None
+    return "per la fattura " + "; e ".join(parti)
 
 
 def riassunto_azione(conn, did: int, nome: str, a: dict) -> str:
@@ -343,7 +418,7 @@ def prepara_azione(conn, did: int, nome: str, a: dict) -> dict:
     aid = conn.execute("INSERT INTO studio_azioni (dealer_id, strumento, argomenti, riassunto) VALUES (%s, %s, %s, %s) RETURNING id",
                        (did, nome, D.J(a), testo)).fetchone()["id"]
     conn.commit()
-    return {"in_attesa_conferma": True, "azione_id": aid, "riassunto": testo}
+    return {"in_attesa_conferma": True, "azione_id": aid, "riassunto": testo, "argomenti": a}
 
 
 def azione_in_attesa(conn, did: int) -> dict | None:
@@ -444,8 +519,10 @@ def sezione(nome: str) -> str:
         return "agenda"
     if nome in ("carica_ricambio", "prepara_ordine", "invia_ordine", "ordine_arrivato", "magazzino", "ordini"):
         return "magazzino"
-    if nome in ("cerca_germania", "salva_caccia", "cacce"):
+    if nome in ("cerca_germania", "salva_caccia", "cacce", "dettaglio_germania"):
         return "germania"
+    if nome in ("ricambi_in_arrivo", "ricambi_arrivati"):
+        return "magazzino"
     return "officina"
 
 
@@ -514,7 +591,8 @@ def _alterna(m: list) -> list:
     return out
 
 
-def memoria(conn, did: int) -> list:
+def _grezzi(conn, did: int) -> list:
+    """I messaggi salvati (con la memoria di lavoro, un elemento {"role": "contesto"}), se non sono troppo vecchi."""
     r = conn.execute("SELECT messaggi, aggiornato FROM studio_conversazioni WHERE dealer_id=%s", (did,)).fetchone()
     if not r or D.dt(r["aggiornato"]) < D.ora() - timedelta(hours=MEMORIA_ORE):
         return []
@@ -524,13 +602,33 @@ def memoria(conn, did: int) -> list:
             m = json.loads(m)
         except ValueError:
             m = []
-    return _alterna(list(m or []))
+    return list(m) if isinstance(m, list) else []
 
 
-def ricorda(conn, did: int, messaggi: list) -> None:
+def memoria(conn, did: int) -> list:
+    return _alterna(_grezzi(conn, did))
+
+
+def contesto(conn, did: int) -> dict:
+    """La memoria di lavoro: gli oggetti appena toccati (scheda, cliente, auto, ordine, appuntamento, riga, ricerche).
+    Vive con la conversazione (stesse 8 ore, si cancella con dimentica)."""
+    try:
+        for x in _grezzi(conn, did):
+            if isinstance(x, dict) and x.get("role") == "contesto" and isinstance(x.get("dati"), dict):
+                return dict(x["dati"])
+    except Exception:
+        conn.rollback()
+    return {}
+
+
+def ricorda(conn, did: int, messaggi: list, ctx: dict | None = None) -> None:
     m = _alterna(messaggi)[-MEMORIA_MESSAGGI:]
     while m and m[0]["role"] != "user":
         m = m[1:]
+    if ctx is None:
+        ctx = contesto(conn, did)
+    if ctx:
+        m = m + [{"role": "contesto", "dati": json.loads(json.dumps(ctx, default=str))}]
     conn.execute("INSERT INTO studio_conversazioni (dealer_id, messaggi, aggiornato) VALUES (%s, %s, now()) "
                  "ON CONFLICT (dealer_id) DO UPDATE SET messaggi=EXCLUDED.messaggi, aggiornato=now()", (did, D.J(m)))
     conn.commit()
@@ -541,20 +639,383 @@ def dimentica(conn, did: int) -> None:
     conn.commit()
 
 
-def system_per(conn, did: int, nota: str = "") -> str:
+# ------------------------------------------------------------------ memoria di lavoro (cose appena toccate)
+ELENCO_MAX = 8
+_CHIAVI_SCHEDA = ("lavoro_id", "numero", "targa", "cliente", "_id")
+
+
+def _metti(ctx: dict, chiave: str, valore) -> None:
+    """Mette un oggetto nella memoria di lavoro e lo segna come il più recente."""
+    if valore in (None, [], {}):
+        return
+    ctx[chiave] = valore
+    ctx["ultimi"] = [chiave] + [k for k in ctx.get("ultimi", []) if k != chiave][:10]
+
+
+def _cliente_ctx(conn, did: int, ctx: dict, turno: dict, cid=None, nome=None) -> None:
+    c = None
+    try:
+        if cid:
+            c = D.trova_cliente(conn, did, cliente_id=cid)
+        elif nome:
+            c = D.trova_cliente(conn, did, nome)              # nome ambiguo: None (meglio niente che il cliente sbagliato)
+    except D.Errore:
+        c = None
+    if c:
+        _metti(ctx, "cliente", {"id": c["id"], "nome": c["nome"], "ha_telefono": bool(c.get("telefono"))})
+        turno.setdefault("clienti", [])
+        if c["id"] not in turno["clienti"]:
+            turno["clienti"].append(c["id"])
+
+
+def _scheda_ctx(conn, did: int, ctx: dict, turno: dict, numero, aperta: bool = False) -> None:
+    s = D.scheda_breve(conn, did, numero)
+    if not s:
+        return
+    _metti(ctx, "scheda", s)
+    turno.setdefault("schede", [])
+    if s["numero"] not in turno["schede"]:
+        turno["schede"].append(s["numero"])
+    if aperta:
+        turno["aperta"] = s
+    if s.get("cliente_id"):
+        _cliente_ctx(conn, did, ctx, turno, cid=s["cliente_id"])
+        _metti(ctx, "scheda", s)                              # la scheda resta la cosa più recente
+
+
+def _scheda_da_argomenti(conn, did: int, ctx: dict, a: dict, turno: dict) -> None:
+    try:
+        _scheda_ctx(conn, did, ctx, turno, D.trova_lavoro(conn, did, a)["numero"])
+    except Exception:
+        conn.rollback()
+
+
+def _elenco(ctx: dict, tipo: str, voci: list) -> None:
+    _metti(ctx, "elenco", {"tipo": tipo, "voci": voci[:ELENCO_MAX]})
+
+
+def aggiorna_contesto(conn, did: int, ctx: dict, nome: str, a: dict, out, turno: dict | None = None) -> None:
+    """Dopo ogni strumento riuscito: cosa è stato toccato finisce nella memoria di lavoro."""
+    turno = turno if turno is not None else {}
+    if not isinstance(out, dict) or out.get("errore"):
+        return
+    a = a if isinstance(a, dict) else {}
+    try:
+        if nome == "apri_lavoro" and out.get("numero"):
+            _scheda_ctx(conn, did, ctx, turno, out["numero"], aperta=True)
+        elif nome in ("aggiungi_riga", "ore_inizia", "cambia_stato_lavoro", "togli_riga", "correggi_riga") and out.get("scheda"):
+            _scheda_ctx(conn, did, ctx, turno, out["scheda"])
+        elif nome == "lavoro" and isinstance(out.get("lavoro"), dict):
+            _scheda_ctx(conn, did, ctx, turno, out["lavoro"].get("numero"))
+        elif nome == "fattura_lavoro" and a.get("lavoro_id"):
+            _scheda_ctx(conn, did, ctx, turno, a["lavoro_id"])
+        elif nome == "ore_ferma" and a.get("lavoro_id"):
+            _scheda_ctx(conn, did, ctx, turno, a["lavoro_id"])
+        if nome in ("aggiungi_riga", "correggi_riga") and out.get("riga_id") and out.get("corretta", True):
+            _metti(ctx, "riga", {"id": out["riga_id"], "descrizione": out.get("descrizione"), "scheda": out.get("scheda")})
+        elif nome in ("togli_riga", "correggi_riga") and (ctx.get("riga") or {}).get("id") == out.get("riga_id"):
+            ctx.pop("riga", None)                             # riga tolta (anche con "quantità zero")
+            ctx["ultimi"] = [k for k in ctx.get("ultimi", []) if k != "riga"]
+        elif nome == "lavori":
+            l = out.get("lavori") or []
+            if len(l) == 1:
+                _scheda_ctx(conn, did, ctx, turno, l[0]["numero"])
+            elif l:
+                _elenco(ctx, "schede", [{"id": x["numero"], "testo": f"scheda {x['numero']} "
+                                         + " ".join(str(v) for v in (x.get("cliente"), x.get("marca"), x.get("modello"),
+                                                                     x.get("stato_testo")) if v)} for x in l])
+        elif nome == "cerca_clienti":
+            l = out.get("clienti") or []
+            if len(l) == 1:
+                _cliente_ctx(conn, did, ctx, turno, cid=l[0]["id"])
+            elif l:
+                _elenco(ctx, "clienti", [{"id": x["id"], "testo": x["nome"]} for x in l])
+        elif nome == "salva_cliente" and isinstance(out.get("cliente"), dict):
+            _cliente_ctx(conn, did, ctx, turno, cid=out["cliente"].get("id"))
+        elif nome == "nuovo_contatto":
+            _cliente_ctx(conn, did, ctx, turno, cid=out.get("cliente_id"))
+        elif nome == "messaggio_cliente":
+            if a.get("lavoro_id"):
+                _scheda_ctx(conn, did, ctx, turno, a["lavoro_id"])
+            else:
+                _cliente_ctx(conn, did, ctx, turno, cid=a.get("cliente_id"), nome=out.get("cliente"))
+        elif nome == "crea_appuntamento" and out.get("id"):
+            if a.get("lavoro_id"):
+                _scheda_ctx(conn, did, ctx, turno, a["lavoro_id"])
+            if out.get("cliente"):
+                _cliente_ctx(conn, did, ctx, turno, nome=out["cliente"])
+            cid = (ctx.get("cliente") or {}).get("id") if out.get("cliente") else None
+            _metti(ctx, "appuntamento", {"id": out["id"], "titolo": out.get("titolo"), "quando": out.get("quando"),
+                                         "cliente": out.get("cliente"), "cliente_id": cid})
+        elif nome == "sposta_appuntamento" and a.get("id"):
+            vecchio = ctx.get("appuntamento") if (ctx.get("appuntamento") or {}).get("id") == _int(a["id"]) else {}
+            _metti(ctx, "appuntamento", {**(vecchio or {}), "id": _int(a["id"]),
+                                         "titolo": out.get("titolo") or out.get("annullato") or out.get("fatto") or (vecchio or {}).get("titolo"),
+                                         "quando": out.get("nuovo_orario") or (vecchio or {}).get("quando"),
+                                         "stato": "annullato" if out.get("annullato") else ("fatto" if out.get("fatto") else "fissato")})
+        elif nome == "agenda":
+            voci = [x for x in (out.get("appuntamenti") or []) if x.get("fonte") == "studio"]
+            if len(voci) == 1:
+                x = voci[0]
+                _metti(ctx, "appuntamento", {"id": x["id"], "titolo": x.get("titolo"), "quando": D.fmt_ora(x.get("inizio")),
+                                             "cliente": x.get("cliente"), "cliente_id": x.get("cliente_id")})
+            elif voci:
+                _elenco(ctx, "appuntamenti", [{"id": x["id"], "testo": f"{D.fmt_ora(x.get('inizio'))} {x.get('titolo')}"
+                                               + (f" ({x['cliente']})" if x.get("cliente") else "")} for x in voci])
+        elif nome == "stock":
+            l = out.get("auto") or []
+            if len(l) == 1:
+                _metti(ctx, "auto", {"id": l[0]["id"], "nome": f"{l[0]['marca']} {l[0]['modello']}", "prezzo": l[0].get("prezzo")})
+            elif l:
+                _elenco(ctx, "auto del salone", [{"id": x["id"], "testo": " ".join(str(v) for v in (x["marca"], x["modello"], x.get("anno"),
+                                                                                                    x.get("targa")) if v)} for x in l])
+        elif nome in ("vendi_auto", "cambia_prezzo") and a.get("id"):
+            g = conn.execute("SELECT marca, modello, prezzo FROM gestionale_auto WHERE id=%s AND dealer_id=%s",
+                             (_int(a["id"]), did)).fetchone()
+            if g:
+                _metti(ctx, "auto", {"id": _int(a["id"]), "nome": f"{g['marca']} {g['modello']}", "prezzo": g["prezzo"]})
+        elif nome in ("prepara_ordine", "invia_ordine", "ordine_arrivato") and out.get("ordine_id"):
+            stato = {"prepara_ordine": "bozza", "invia_ordine": "inviato", "ordine_arrivato": "arrivato"}[nome]
+            if out.get("ok") is False:
+                stato = None
+            _metti(ctx, "ordine", {"id": out["ordine_id"], "fornitore": out.get("fornitore") or (ctx.get("ordine") or {}).get("fornitore"),
+                                   **({"stato": stato} if stato else {})})
+        elif nome == "ordini":
+            l = out.get("ordini") or []
+            if len(l) == 1:
+                _metti(ctx, "ordine", {"id": l[0]["id"], "fornitore": l[0].get("fornitore"), "stato": l[0].get("stato")})
+            elif l:
+                _elenco(ctx, "ordini", [{"id": x["id"], "testo": f"ordine {x['id']} {x.get('fornitore') or ''} ({x.get('stato')})"} for x in l])
+        elif nome == "cerca_germania":
+            _metti(ctx, "germania", [{"id": x["id"], "titolo": x.get("titolo") or f"{x.get('marca')} {x.get('modello')}",
+                                      "anno": x.get("anno"), "km": x.get("km"), "prezzo": x.get("prezzo_germania"),
+                                      "guadagno": x.get("guadagno")} for x in (out.get("auto") or [])[:10]])
+        elif nome == "dettaglio_germania" and a.get("id"):
+            _metti(ctx, "auto_germania", {"id": a["id"], "titolo": out.get("titolo")})
+        elif nome == "cerca_affari":
+            _metti(ctx, "italia", [{"id": x.get("id"), "titolo": x.get("nome"), "prezzo": x.get("prezzo")}
+                                   for x in (out.get("auto") or [])[:10]])
+        elif nome == "carica_ricambio" and isinstance(out.get("ricambio"), dict):
+            turno.setdefault("caricati", []).append(out["ricambio"]["id"])
+            _metti(ctx, "ricambio", {"id": out["ricambio"]["id"], "descrizione": out["ricambio"].get("descrizione")})
+    except Exception as e:                                  # la memoria non deve mai far fallire la risposta
+        conn.rollback()
+        log.info("STUDIO contesto %s: %s %s", nome, type(e).__name__, str(e)[:160])
+
+
+def _int(v):
+    try:
+        return int(str(v).strip())
+    except (TypeError, ValueError):
+        return v
+
+
+def _ha_scheda(a: dict) -> bool:
+    return any(a.get(k) not in (None, "") for k in _CHIAVI_SCHEDA)
+
+
+def _stesso_cliente(detto, nome) -> bool:
+    p = set(D._parole(detto))
+    return bool(p) and p <= set(D._parole(nome))
+
+
+def completa(conn, did: int, nome: str, a: dict, ctx: dict, turno: dict | None = None) -> tuple[dict, str | None]:
+    """Le cose sottintese ("aggiungici le pastiglie", "mandagli il messaggio", "spostalo a domani", "e la seconda?"):
+    se allo strumento manca di CHI o di COSA si parla, lo si prende dalla memoria di lavoro. Ritorna gli argomenti
+    completati e una nota per il modello (None se non è servito niente)."""
+    a = dict(a or {})
+    turno = turno if turno is not None else {}
+    sch = ctx.get("scheda") or {}
+    nota = None
+
+    def usa_scheda():
+        a["lavoro_id"] = sch["numero"]
+        return f"uso la scheda {sch['numero']} di cui si parlava"
+    if nome in ("aggiungi_riga", "lavoro", "ore_inizia", "cambia_stato_lavoro", "fattura_lavoro") and not _ha_scheda(a) and sch:
+        nota = usa_scheda()
+    elif nome == "ore_ferma" and not _ha_scheda(a) and not a.get("operatore") and sch:
+        nota = usa_scheda()                                   # mai fermare le ore di tutti per un "fermalo"
+    elif nome in ("togli_riga", "correggi_riga") and not _ha_scheda(a) and a.get("riga_id") in (None, ""):
+        if a.get("descrizione") or a.get("codice"):
+            if sch:
+                nota = usa_scheda()
+        elif ctx.get("riga"):
+            a["riga_id"] = ctx["riga"]["id"]
+            nota = f"uso la riga appena toccata ({ctx['riga'].get('descrizione')})"
+        elif sch:
+            nota = usa_scheda()                               # la scheda sì, la riga no: trova_riga chiede quale
+    elif nome == "messaggio_cliente" and not any(a.get(k) for k in ("cliente", "telefono", "lavoro_id", "cliente_id", "_id")):
+        for k in ctx.get("ultimi", []):
+            if k == "scheda" and sch.get("cliente_id"):
+                nota = usa_scheda()
+                break
+            if k in ("cliente", "appuntamento") and (ctx.get(k) or {}).get("cliente_id" if k == "appuntamento" else "id"):
+                c = ctx[k]
+                a["cliente_id"] = c["cliente_id"] if k == "appuntamento" else c["id"]
+                nota = f"scrivo a {c.get('cliente') or c.get('nome')}, di cui si parlava"
+                break
+    elif nome == "sposta_appuntamento" and a.get("id") in (None, "") and ctx.get("appuntamento"):
+        a["id"] = ctx["appuntamento"]["id"]
+        nota = f"uso l'appuntamento {ctx['appuntamento'].get('titolo') or ''} di cui si parlava".replace("  ", " ")
+    elif nome in ("invia_ordine", "ordine_arrivato") and not (a.get("ordine_id") or a.get("id")) and ctx.get("ordine"):
+        a["ordine_id"] = ctx["ordine"]["id"]
+        nota = f"uso l'ordine {ctx['ordine']['id']} di cui si parlava"
+    elif nome in ("vendi_auto", "cambia_prezzo") and a.get("id") in (None, "") and not a.get("testo") and ctx.get("auto"):
+        a["id"] = ctx["auto"]["id"]
+        nota = f"uso la {ctx['auto'].get('nome') or 'auto'} di cui si parlava"
+    elif nome == "dettaglio_germania":
+        lista = ctx.get("germania") or []
+        pos = a.get("posizione")
+        if pos in (None, "") and re.fullmatch(r"\s*\d{1,2}\s*", str(a.get("id") or "")):
+            pos = a.get("id")                                 # "la 2": una posizione, non un id di AutoScout24
+        if pos not in (None, ""):
+            try:
+                i = int(str(pos).strip()) - 1
+            except ValueError:
+                i = -1
+            if 0 <= i < len(lista):
+                a["id"] = lista[i]["id"]
+                nota = f"è la numero {i + 1} dell'ultima ricerca"
+            else:
+                a["id"] = None
+        elif not a.get("id") and ctx.get("auto_germania"):
+            a["id"] = ctx["auto_germania"]["id"]
+        a.pop("posizione", None)
+    elif nome == "crea_appuntamento" and a.get("lavoro_id") in (None, "") and turno.get("aperta"):
+        s = turno["aperta"]                                   # scheda aperta in questa stessa frase: si collegano
+        if not a.get("cliente") or (s.get("cliente") and _stesso_cliente(a["cliente"], s["cliente"])):
+            a["lavoro_id"] = s["numero"]
+            if not (a.get("cliente") or a.get("telefono") or a.get("targa")):
+                if s.get("targa"):
+                    a["targa"] = s["targa"]
+                elif s.get("cliente"):
+                    a["cliente"] = s["cliente"]
+            nota = f"collegato alla scheda {s['numero']} appena aperta"
+    elif nome == "prepara_ordine" and not _ha_scheda(a) and not D._si(a.get("sotto_scorta")) and turno.get("schede"):
+        a["lavoro_id"] = turno["schede"][-1]                  # "apri ... e ordina il filtro": l'ordine di QUELLA scheda
+        nota = f"ordine per la scheda {a['lavoro_id']}"
+    return a, nota
+
+
+def _testo_memoria(ctx: dict, proposta: dict | None = None) -> str:
+    """La memoria di lavoro detta al modello, la cosa più recente per prima."""
+    righe = []
+
+    def lista(tit, voci, fmt):
+        if voci:
+            righe.append(f"- {tit}: " + "; ".join(f"{i}) {fmt(x)}" for i, x in enumerate(voci, 1)))
+    for k in ctx.get("ultimi", []):
+        v = ctx.get(k)
+        if not v:
+            continue
+        if k == "scheda":
+            righe.append(f"- scheda {v['numero']}: {v.get('lavoro') or ''}" + (f" su {v['veicolo']}" if v.get("veicolo") else "")
+                         + (f", cliente {v['cliente']}" if v.get("cliente") else "") + f" ({D.NOMI_STATO.get(v.get('stato'), v.get('stato'))})")
+        elif k == "cliente":
+            righe.append(f"- cliente {v['nome']} (id {v['id']}" + (", ha il telefono)" if v.get("ha_telefono") else ", senza telefono)"))
+        elif k == "appuntamento":
+            righe.append(f"- appuntamento id {v['id']}: {v.get('titolo') or ''} {v.get('quando') or ''}".rstrip()
+                         + (f", con {v['cliente']}" if v.get("cliente") else "") + (f" ({v['stato']})" if v.get("stato") else ""))
+        elif k == "ordine":
+            righe.append(f"- ordine {v['id']}" + (f" a {v['fornitore']}" if v.get("fornitore") else "")
+                         + (f" ({v['stato']})" if v.get("stato") else ""))
+        elif k == "riga":
+            righe.append(f"- riga id {v['id']} della scheda {v.get('scheda')}: {v.get('descrizione')}")
+        elif k == "auto":
+            righe.append(f"- auto del salone id {v['id']}: {v.get('nome')}" + (f" a {_eur(v['prezzo'])}" if v.get("prezzo") else ""))
+        elif k == "ricambio":
+            righe.append(f"- ricambio caricato: {v.get('descrizione')}")
+        elif k == "germania":
+            lista("ultima ricerca in Germania (per 'la seconda' usa dettaglio_germania con posizione)", v,
+                  lambda x: f"{x.get('titolo')} {x.get('anno') or ''}, {_eur(x.get('prezzo') or 0)}"
+                            + (f", guadagno {_eur(x['guadagno'])}" if x.get("guadagno") is not None else ""))
+        elif k == "auto_germania":
+            righe.append(f"- auto tedesca guardata: {v.get('titolo') or v.get('id')}")
+        elif k == "italia":
+            lista("ultima ricerca in Italia", v, lambda x: f"id {x.get('id')} {x.get('titolo')}, {_eur(x.get('prezzo') or 0)}")
+        elif k == "elenco":
+            lista(f"ultimo elenco ({v.get('tipo')})", v.get("voci"), lambda x: f"{x.get('testo')} [id {x.get('id')}]")
+    if proposta:
+        righe.append(f"- gli hai appena proposto: \"{proposta.get('testo')}\"; se dice sì usa {proposta.get('strumento')} con "
+                     + json.dumps(proposta.get("argomenti") or {}, ensure_ascii=False))
+    if not righe:
+        return ""
+    return "Memoria di lavoro (cose appena toccate, la prima è la più recente):\n" + "\n".join(righe)
+
+
+def _testo_fatti(conn, did: int, frase: str) -> str:
+    try:
+        f = D.fatti_pertinenti(conn, did, frase)
+    except Exception:                                      # tabella non ancora migrata: si va avanti senza
+        conn.rollback()
+        return ""
+    if not f:
+        return ""
+    return ("Cose che il titolare ti ha chiesto di ricordare (usale quando c'entrano):\n"
+            + "\n".join(f"- {x['testo']} [id {x['id']}]" for x in f))
+
+
+def _parti_system(conn, did: int, nota: str = "", ctx: dict | None = None, frase: str = "",
+                  proposta: dict | None = None) -> tuple[str, str]:
+    """(parte fissa, parte che cambia): la fissa va in cache, la seconda no."""
     adesso = D.ora()
     sal = conn.execute("SELECT name FROM dealers WHERE id=%s", (did,)).fetchone()
     imp = D.impostazioni(conn, did)
     ops = ", ".join(str(o.get("nome") if isinstance(o, dict) else o) for o in (imp.get("operatori") or [])) or "non indicati"
-    s = (SYSTEM.replace("__SALONE__", (sal or {}).get("name") or "il salone")
-         .replace("__OGGI__", f"{GIORNI[adesso.weekday()]} {adesso.strftime('%d/%m/%Y')}")
-         .replace("__ISO__", adesso.strftime("%Y-%m-%d"))
-         .replace("__ORA__", adesso.strftime("%H:%M"))
-         .replace("__TARIFFA__", f"{float(imp.get('tariffa_oraria') or 0):g}")
-         .replace("__OPERATORI__", ops))
+    fisso = (SYSTEM_FISSO.replace("__SALONE__", (sal or {}).get("name") or "il salone")
+             .replace("__TARIFFA__", f"{float(imp.get('tariffa_oraria') or 0):g}")
+             .replace("__OPERATORI__", ops))
     from . import studio_moduli as M
     extra = M.prompt()
-    return s + ("\n" + extra if extra else "") + ("\n" + nota if nota else "")
+    if extra:
+        fisso += "\n" + extra
+    pezzi = [SYSTEM_ORA.replace("__OGGI__", f"{GIORNI[adesso.weekday()]} {adesso.strftime('%d/%m/%Y')}")
+             .replace("__ISO__", adesso.strftime("%Y-%m-%d")).replace("__ORA__", adesso.strftime("%H:%M"))]
+    if D.in_silenzio(adesso):
+        pezzi.append("È orario di riposo (dalle 22 alle 8): rispondi solo a quello che chiede, niente proposte in più.")
+    ctx = ctx or {}
+    mem = _testo_memoria(ctx, proposta)
+    if mem:
+        pezzi.append(mem)
+    nomi = " ".join(str((ctx.get(k) or {}).get(c) or "") for k, c in (("scheda", "cliente"), ("cliente", "nome"),
+                                                                       ("auto", "nome"), ("ordine", "fornitore")))
+    fa = _testo_fatti(conn, did, f"{frase} {nomi}")
+    if fa:
+        pezzi.append(fa)
+    if nota:
+        pezzi.append(nota)
+    return fisso, "\n".join(pezzi)
+
+
+def system_per(conn, did: int, nota: str = "", ctx: dict | None = None, frase: str = "") -> str:
+    fisso, ora_ = _parti_system(conn, did, nota, ctx, frase)
+    return fisso + "\n" + ora_
+
+
+def testo_system(system) -> str:
+    """Il testo del prompt, che sia una stringa o una lista di blocchi (con la cache)."""
+    if isinstance(system, list):
+        return "\n".join(b.get("text", "") for b in system if isinstance(b, dict))
+    return str(system or "")
+
+
+_CACHE = {"type": "ephemeral"}
+
+
+def _cache_attiva() -> bool:
+    return os.environ.get("STUDIO_CACHE", "on").lower() not in ("off", "0", "no", "false")
+
+
+def _messaggi_con_cache(msgs: list) -> list:
+    """Dal secondo giro in poi (risultati degli strumenti) la conversazione fin lì si rilegge dalla cache: un segno
+    sull'ultimo blocco, su una copia (mai più di 4 segni in tutto: strumenti, prompt, questo)."""
+    if not msgs or not isinstance(msgs[-1].get("content"), list) or not msgs[-1]["content"]:
+        return list(msgs)
+    ultimo = dict(msgs[-1])
+    blocchi = [dict(b) for b in ultimo["content"]]
+    blocchi[-1]["cache_control"] = _CACHE
+    ultimo["content"] = blocchi
+    return msgs[:-1] + [ultimo]
 
 
 def _blocco(b) -> dict:
@@ -568,7 +1029,74 @@ def _blocco(b) -> dict:
     return b.model_dump() if hasattr(b, "model_dump") else dict(b)
 
 
+# ------------------------------------------------------------------ proattività leggera
+def proposte(conn, did: int, ctx: dict, turno: dict) -> list[dict]:
+    """Cose urgenti COLLEGATE a quello che si è appena fatto, da proporre in una frase a fine risposta:
+    un ricambio appena caricato che una scheda ferma aspettava; ricambi ancora da ordinare sulla scheda toccata;
+    un'altra auto dello stesso cliente pronta da ritirare. Ognuna con lo strumento da usare se il titolare dice sì."""
+    out = []
+    try:
+        for rid in turno.get("caricati", []):
+            for r in D.righe_in_attesa_per(conn, did, rid)[:1]:
+                out.append({"testo": f"Tra l'altro {r['descrizione']} serve alla scheda {r['numero']}"
+                                     + (f" di {r['cliente']}" if r.get("cliente") else "")
+                                     + ", che lo aspettava: lo prendo dal magazzino e la faccio ripartire?",
+                            "strumento": "correggi_riga", "argomenti": {"riga_id": r["id"], "prendi_dal_magazzino": True}})
+        if "prepara_ordine" not in turno.get("strumenti", []):
+            in_ordine, _ = D._in_ordini_aperti(conn, did, ("bozza", "inviato"))
+            for n in reversed(turno.get("schede", [])):
+                righe = conn.execute(
+                    "SELECT r.id, r.descrizione FROM studio_righe r JOIN studio_lavori l ON l.id=r.lavoro_id WHERE r.dealer_id=%s "
+                    "AND l.numero=%s AND r.stato='da_ordinare' AND l.stato NOT IN ('consegnato','fatturato','annullato') ORDER BY r.id",
+                    (did, n)).fetchall()
+                righe = [r for r in righe if r["id"] not in in_ordine]
+                if righe:
+                    cosa = righe[0]["descrizione"] + (f" e altri {len(righe) - 1} pezzi" if len(righe) > 2 else
+                                                      (f" e {righe[1]['descrizione']}" if len(righe) == 2 else ""))
+                    out.append({"testo": f"Sulla scheda {n} manca ancora {cosa}: preparo l'ordine?",
+                                "strumento": "prepara_ordine", "argomenti": {"lavoro_id": n}})
+                    break
+        for cid in turno.get("clienti", []):
+            r = conn.execute(
+                "SELECT l.numero, c.nome, v.marca, v.modello FROM studio_lavori l JOIN studio_clienti c ON c.id=l.cliente_id "
+                "LEFT JOIN studio_veicoli v ON v.id=l.veicolo_id WHERE l.dealer_id=%s AND l.cliente_id=%s AND l.stato='pronto' "
+                "AND NOT (l.numero = ANY(%s::int[])) ORDER BY l.pronto_il LIMIT 1",
+                (did, cid, list(turno.get("schede", [])) or [0])).fetchone()
+            if r:
+                auto = " ".join(x for x in (r["marca"], r["modello"]) if x) or "auto"
+                out.append({"testo": f"Tra l'altro {D._saluto(r['nome']) or r['nome']} ha la {auto} pronta da ritirare "
+                                     f"(scheda {r['numero']}): gli preparo il messaggio?",
+                            "strumento": "messaggio_cliente", "argomenti": {"lavoro_id": r["numero"], "modello": "pronta"}})
+                break
+    except Exception as e:
+        conn.rollback()
+        log.info("STUDIO proposte: %s %s", type(e).__name__, str(e)[:160])
+    return out
+
+
 # ------------------------------------------------------------------ la domanda
+MAX_CHIAMATE = 30          # strumenti al massimo per frase (anche se il modello ne chiede tanti insieme)
+
+
+def _firma(nome: str, a: dict) -> str:
+    return nome + json.dumps(a, sort_keys=True, ensure_ascii=False, default=str)
+
+
+def _registra_uso(conn, model: str, resp) -> None:
+    from ..ai import client as ai
+    try:
+        u = resp.usage
+        scritti = int(getattr(u, "cache_creation_input_tokens", 0) or 0)
+        letti = int(getattr(u, "cache_read_input_tokens", 0) or 0)
+        # in token "normali": scrivere in cache costa 1,25 volte, rileggerla un decimo
+        inp = int(getattr(u, "input_tokens", 0) or 0) + round(scritti * 1.25) + round(letti * 0.1)
+        ai.db_usage_sink(conn)("studio", ai.AIResult(data=None, model=model, input_tokens=inp,
+                                                     output_tokens=int(getattr(u, "output_tokens", 0) or 0)), None)
+        conn.commit()
+    except Exception:
+        conn.rollback()
+
+
 def chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None) -> dict:
     """Una frase del titolare -> risposta parlata + cosa mostrare (auto, auto tedesche, link, azione da confermare)."""
     did = user["id"]
@@ -580,7 +1108,11 @@ def chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None) -> 
     if SI_RE.match(testo):
         if att:
             out = decidi(conn, user, att["id"], True, gate, log_use)
-            _salva_scambio(conn, did, testo, out["risposta"])
+            ctx = contesto(conn, did)
+            arg = att["argomenti"] if isinstance(att["argomenti"], dict) else json.loads(att["argomenti"] or "{}")
+            aggiorna_contesto(conn, did, ctx, att["strumento"], arg, out.get("esito"))
+            ctx.pop("proposta", None)
+            _salva_scambio(conn, did, testo, out["risposta"], ctx=ctx)
             return {**vuoto, **out}
         vecchia = _attesa_scaduta(conn, did)
         if vecchia:
@@ -608,24 +1140,29 @@ def chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None) -> 
         crea = ai.crea
     gestori = _gestori(gate or (lambda *x: None), log_use or (lambda *x: None))
     storia = memoria(conn, did)
+    ctx = contesto(conn, did)
+    proposta_prima = ctx.pop("proposta", None)              # vale solo per la frase subito dopo
     msgs = [{"role": m["role"], "content": str(m["content"])[:3000]} for m in storia] + [{"role": "user", "content": testo}]
-    system = system_per(conn, did, nota)
+    fisso, variabile = _parti_system(conn, did, nota, ctx, testo, proposta_prima)
+    cache = _cache_attiva()
+    system = ([{"type": "text", "text": fisso, "cache_control": _CACHE}, {"type": "text", "text": variabile}] if cache
+              else fisso + "\n" + variabile)
+    strumenti = tools()
+    if cache and strumenti:
+        strumenti[-1] = {**strumenti[-1], "cache_control": _CACHE}
     model = os.environ.get("STUDIO_MODEL", ai.MODEL_DEEP)
     auto, germania, links, azione, passi, sezioni = [], [], [], None, [], set()
+    turno: dict = {"strumenti": [], "schede": [], "clienti": [], "caricati": [], "errori": {}}
     risposta, guasto = None, False
     for _ in range(MAX_PASSI):
         try:
-            resp = crea(model=model, max_tokens=1200, system=system, tools=tools(), messages=msgs)
+            resp = crea(model=model, max_tokens=1200, system=system, tools=strumenti,
+                        messages=_messaggi_con_cache(msgs) if cache else list(msgs))
         except Exception as e:
             log.warning("STUDIO modello: %s %s", type(e).__name__, str(e)[:200])
             guasto = True
             break
-        try:
-            ai.db_usage_sink(conn)("studio", ai.AIResult(data=None, model=model, input_tokens=resp.usage.input_tokens,
-                                                         output_tokens=resp.usage.output_tokens), None)
-            conn.commit()
-        except Exception:
-            conn.rollback()
+        _registra_uso(conn, model, resp)
         contenuto = list(getattr(resp, "content", None) or [])
         chiamate = [b for b in contenuto if getattr(b, "type", "") == "tool_use"]
         if resp.stop_reason != "tool_use" or not chiamate:
@@ -636,18 +1173,32 @@ def chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None) -> 
         for b in chiamate:
             a = dict(b.input) if isinstance(getattr(b, "input", None), dict) else {}
             passi.append(b.name)
-            if b.name in conferme():
+            turno["strumenti"].append(b.name)
+            a, dedotto = completa(conn, did, b.name, a, ctx, turno)
+            firma = _firma(b.name, a)
+            if len(passi) > MAX_CHIAMATE:
+                out = {"errore": "troppi passi per una frase sola: fermati, riassumi cosa hai fatto e chiedi il resto"}
+            elif firma in turno["errori"]:
+                out = {"errore": f"l'hai già provato e non va ({turno['errori'][firma]}): non riprovare, chiedi al titolare cosa manca"}
+            elif b.name in conferme():
                 if azione:
                     out = {"errore": "c'è già un'azione importante che aspetta il sì: una alla volta, prima fatti confermare quella"}
                 else:
                     out = prepara_azione(conn, did, b.name, a)
                     if out.get("in_attesa_conferma"):
                         azione = {"id": out["azione_id"], "riassunto": out["riassunto"]}
+                        aggiorna_contesto(conn, did, ctx, b.name, out.get("argomenti") or a, {"ok": True}, turno)
+                    elif b.name == "fattura_lavoro":
+                        _scheda_da_argomenti(conn, did, ctx, a, turno)    # mancano dati: il cliente resta in memoria
+                    out.pop("argomenti", None)
             elif b.name in gestori:
                 out = esegui(conn, user, b.name, a, gate, log_use)
                 sezioni.add(sezione(b.name))
+                aggiorna_contesto(conn, did, ctx, b.name, a, out, turno)
             else:
                 out = {"errore": f"lo strumento {b.name} non esiste: usa solo quelli dell'elenco"}
+            if isinstance(out, dict) and out.get("errore") and firma not in turno["errori"]:
+                turno["errori"][firma] = str(out["errore"])[:200]
             if b.name == "cerca_affari" and isinstance(out, dict):
                 auto = out.get("auto") or auto
             if b.name == "cerca_germania" and isinstance(out, dict):
@@ -655,6 +1206,8 @@ def chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None) -> 
             for l in link_da(out):
                 if l["url"] not in {x["url"] for x in links}:
                     links.append(l)
+            if dedotto and isinstance(out, dict) and not out.get("errore"):
+                out = {**out, "dalla_memoria": dedotto}
             risultati.append({"type": "tool_result", "tool_use_id": b.id,
                               "content": json.dumps(out, ensure_ascii=False, default=str)[:14000]})
         msgs.append({"role": "user", "content": risultati})
@@ -669,10 +1222,19 @@ def chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None) -> 
             r = azione["riassunto"]
             risposta = (risposta + " " if risposta else "") + f"{r[:1].upper()}{r[1:]}: confermi?"
     risposta = risposta or "Fatto."
+    proposta = None
+    if not guasto and not azione and passi and "?" not in risposta and not D.in_silenzio():
+        p = proposte(conn, did, ctx, turno)
+        if p:
+            proposta = p[0]
+            risposta = risposta.rstrip() + " " + proposta["testo"]
+            ctx["proposta"] = proposta
     if not guasto or passi:
-        _salva_scambio(conn, did, testo, risposta, storia)
+        _salva_scambio(conn, did, testo, risposta, storia, ctx)
     out = {"risposta": risposta, "auto": auto, "germania": germania, "link": links[:6], "azione": azione,
            "passi": passi, "aggiorna": sorted(sezioni)}
+    if proposta:
+        out["proposta"] = proposta["testo"]
     if chiuse:
         out["azioni_chiuse"] = chiuse
     if guasto:
@@ -680,10 +1242,10 @@ def chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None) -> 
     return out
 
 
-def _salva_scambio(conn, did: int, domanda: str, risposta: str, storia: list | None = None) -> None:
+def _salva_scambio(conn, did: int, domanda: str, risposta: str, storia: list | None = None, ctx: dict | None = None) -> None:
     try:
         st = memoria(conn, did) if storia is None else storia
-        ricorda(conn, did, st + [{"role": "user", "content": domanda}, {"role": "assistant", "content": risposta}])
+        ricorda(conn, did, st + [{"role": "user", "content": domanda}, {"role": "assistant", "content": risposta}], ctx)
     except Exception:
         conn.rollback()
 

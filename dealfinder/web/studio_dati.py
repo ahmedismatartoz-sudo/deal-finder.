@@ -2043,3 +2043,420 @@ def riepilogo(conn, did: int, a: dict | None = None) -> dict:
             "auto_in_vendita": int(st["n"] or 0), "auto_ferme_oltre_60": int(st["ferme"] or 0),
             "ricambi_sotto_scorta": int(scorta or 0),
             "avvisi": [{"tipo": x["tipo"], "titolo": x["titolo"], "testo": x.get("testo")} for x in nuovi[:10]]}
+
+
+# ================================================================== Studio IA 1 (12/12): gli strumenti nuovi dell'assistente
+# Correzioni a voce delle righe, cliente appena arrivato, ricambi in arrivo / arrivati, prossime consegne, fatture,
+# avvisi persi, memoria lunga dei fatti (tabella studio_memoria, migrazione 077). Solo funzioni aggiunte: quelle di
+# prima non cambiano.
+_PAROLE_VUOTE = {"del", "della", "dello", "dei", "delle", "degli", "gli", "una", "uno", "che", "quella", "quello",
+                 "quelle", "quelli", "questa", "questo", "riga", "pezzo", "ricambio", "scheda", "sulla", "sulle", "per",
+                 "con", "anche", "tutto", "tutta", "togli", "leva", "cancella", "metti", "nuovo", "nuova", "sempre",
+                 "fine", "mese", "dice", "detto", "come", "quando", "dove", "sono", "alla", "alle", "nel", "nella"}
+
+
+def _radici(s) -> set[str]:
+    """Le parole che contano di una frase, ridotte alle prime 4 lettere ('filtri' e 'filtro' -> 'filt',
+    'dischi' e 'disco' -> 'disc'): per riconoscere una riga o un fatto detto a voce con parole un po' diverse."""
+    return {w[:4] for w in _parole(s) if len(w) >= 3 and w not in _PAROLE_VUOTE}
+
+
+def _riga_scheda(conn, did: int, rid: int) -> dict:
+    r = conn.execute("SELECT r.*, l.numero, l.stato AS stato_lavoro FROM studio_righe r JOIN studio_lavori l ON l.id=r.lavoro_id "
+                     "WHERE r.id=%s AND r.dealer_id=%s", (rid, did)).fetchone()
+    if not r:
+        raise Errore("riga non trovata")
+    return dict(r)
+
+
+def trova_riga(conn, did: int, a: dict) -> dict:
+    """La riga di una scheda detta a voce: per id (riga_id), per codice o per descrizione ("le pastiglie", "il filtro")
+    dentro la scheda (numero, targa o cliente). Più righe diverse che vanno bene: Errore con le descrizioni, così il
+    titolare sceglie; righe uguali: l'ultima messa."""
+    a = a or {}
+    if a.get("riga_id") not in (None, ""):
+        try:
+            rid = intero(a["riga_id"], "riga")
+        except Errore:
+            raise Errore("riga non trovata")
+        return _riga_scheda(conn, did, rid)
+    l = trova_lavoro(conn, did, a)
+    righe = [dict(x) for x in conn.execute("SELECT * FROM studio_righe WHERE lavoro_id=%s AND dealer_id=%s ORDER BY id",
+                                           (l["id"], did)).fetchall()]
+    if not righe:
+        raise Errore(f"la scheda {l['numero']} non ha righe")
+    codice = testo(a.get("codice"), 80)
+    cerca = _radici(a.get("descrizione"))
+    if codice:
+        cand = [r for r in righe if str(r.get("codice") or "").upper() == codice.upper()]
+    elif cerca:
+        cand = [r for r in righe if cerca <= _radici(f"{r['descrizione']} {r.get('codice') or ''}")]
+    elif len(righe) == 1 or _si(a.get("ultima")):
+        cand = [righe[-1]]
+    else:
+        raise Errore(f"sulla scheda {l['numero']} ci sono {len(righe)} righe: dimmi quale")
+    if not cand:
+        raise Errore(f"sulla scheda {l['numero']} non trovo «{a.get('descrizione') or codice}»")
+    if len({str(r["descrizione"]).lower() for r in cand}) > 1:
+        raise Errore(f"sulla scheda {l['numero']} ci sono più righe così: "
+                     + ", ".join(r["descrizione"] for r in cand[:5]) + ". Quale?")
+    r = cand[-1]
+    return {**r, "numero": l["numero"], "stato_lavoro": l["stato"]}
+
+
+def togli_riga_voce(conn, did: int, a: dict) -> dict:
+    """"Togli le pastiglie dalla scheda 5": come togli_riga, ma la riga si trova anche dalla descrizione."""
+    r = trova_riga(conn, did, a)
+    out = togli_riga(conn, did, {"riga_id": r["id"]})
+    return {**out, "tolta": r["descrizione"], "scheda": r["numero"], "riga_id": r["id"],
+            "totale_scheda": totali(conn, did, r["lavoro_id"])["totale"]}
+
+
+def _sblocca_scheda(conn, did: int, lid: int) -> bool:
+    """Scheda in attesa ricambi a cui non manca più niente: torna in lavorazione."""
+    if conn.execute("SELECT 1 FROM studio_righe WHERE lavoro_id=%s AND dealer_id=%s AND stato IN ('da_ordinare','ordinato') LIMIT 1",
+                    (lid, did)).fetchone():
+        return False
+    return bool(conn.execute("UPDATE studio_lavori SET stato='in_lavorazione' WHERE id=%s AND dealer_id=%s AND stato='attesa_ricambi' "
+                             "RETURNING id", (lid, did)).fetchone())
+
+
+def correggi_riga(conn, did: int, a: dict) -> dict:
+    """Correzione a voce di una riga: quantità, prezzo, costo, descrizione; prendi_dal_magazzino=true per una riga che
+    aspettava il pezzo quando il pezzo adesso c'è sullo scaffale (si scala e la scheda riparte). Quantità 0 = togli.
+    Il magazzino segue: un pezzo in più preso dallo scaffale si scala (mai sotto zero), uno in meno ci torna."""
+    r = trova_riga(conn, did, a)
+    if r["stato_lavoro"] in ("fatturato", "annullato"):
+        raise Errore("la scheda è già chiusa")
+    qta = _qta(a.get("quantita"), None) if a.get("quantita") not in (None, "") else None
+    if qta is not None and qta < 0:
+        raise Errore("la quantità non può essere negativa")
+    if qta == 0:
+        return {**togli_riga_voce(conn, did, {"riga_id": r["id"]}), "corretta": False}
+    prezzo, costo = importo(a.get("prezzo"), "prezzo", 0), importo(a.get("costo"), "costo", 0)
+    desc = testo(a.get("nuova_descrizione"), 300)
+    vecchia = float(r["quantita"])
+    nuova = vecchia if qta is None else qta
+    stato, rid, attenzione = r["stato"], r["ricambio_id"], []
+    if _si(a.get("prendi_dal_magazzino")):
+        if r["tipo"] != "ricambio" or r["stato"] not in ("da_ordinare", "ordinato"):
+            raise Errore(f"«{r['descrizione']}» non sta aspettando nessun pezzo")
+        m = None
+        if r.get("ricambio_id"):
+            m = conn.execute("SELECT * FROM studio_ricambi WHERE id=%s AND dealer_id=%s", (r["ricambio_id"], did)).fetchone()
+        if not m and r.get("codice"):
+            m = conn.execute("SELECT * FROM studio_ricambi WHERE dealer_id=%s AND upper(codice)=upper(%s)", (did, r["codice"])).fetchone()
+        if not m:
+            m = conn.execute("SELECT * FROM studio_ricambi WHERE dealer_id=%s AND lower(descrizione)=lower(%s) ORDER BY quantita DESC LIMIT 1",
+                             (did, r["descrizione"])).fetchone()
+        if not m or not conn.execute("UPDATE studio_ricambi SET quantita=quantita-%s, aggiornato=now() WHERE id=%s AND dealer_id=%s "
+                                     "AND quantita >= %s RETURNING id", (nuova, m["id"], did, nuova)).fetchone():
+            raise Errore(f"in magazzino non c'è abbastanza «{r['descrizione']}»")
+        rid, stato = m["id"], "ok"
+        if r["stato"] == "ordinato":
+            attenzione.append("era già ordinato: quando arriva l'ordine, il pezzo in più va sullo scaffale")
+        if costo is None and m.get("costo") is not None and r.get("costo_unit") is None:
+            costo = num(m["costo"])
+    elif nuova != vecchia and r["tipo"] == "ricambio" and r["stato"] == "ok" and r.get("ricambio_id"):
+        delta = round(nuova - vecchia, 2)
+        if delta > 0 and not conn.execute("UPDATE studio_ricambi SET quantita=quantita-%s, aggiornato=now() WHERE id=%s "
+                                          "AND dealer_id=%s AND quantita >= %s RETURNING id",
+                                          (delta, r["ricambio_id"], did, delta)).fetchone():
+            q = conn.execute("SELECT quantita FROM studio_ricambi WHERE id=%s", (r["ricambio_id"],)).fetchone()
+            raise Errore(f"in magazzino ne restano solo {float((q or {}).get('quantita') or 0):g}".replace(".", ","))
+        if delta < 0:
+            conn.execute("UPDATE studio_ricambi SET quantita=quantita+%s, aggiornato=now() WHERE id=%s AND dealer_id=%s",
+                         (-delta, r["ricambio_id"], did))
+    elif nuova != vecchia and r["stato"] == "ordinato":
+        attenzione.append("l'ordine è già partito con la quantità di prima: avvisa il fornitore")
+    if prezzo is None and costo is not None and r["tipo"] == "ricambio" and not float(r.get("prezzo_unit") or 0):
+        prezzo = round(costo * (1 + float(impostazioni(conn, did)["ricarico_pct"]) / 100), 2)
+    conn.execute("UPDATE studio_righe SET quantita=%s, prezzo_unit=COALESCE(%s, prezzo_unit), costo_unit=COALESCE(%s, costo_unit), "
+                 "descrizione=COALESCE(%s, descrizione), stato=%s, ricambio_id=%s WHERE id=%s AND dealer_id=%s",
+                 (nuova, prezzo, costo, desc, stato, rid, r["id"], did))
+    sbloccata = _sblocca_scheda(conn, did, r["lavoro_id"]) if stato == "ok" and r["stato"] != "ok" else False
+    conn.commit()
+    x = conn.execute("SELECT * FROM studio_righe WHERE id=%s", (r["id"],)).fetchone()
+    out = {"ok": True, "corretta": True, "riga_id": r["id"], "scheda": r["numero"], "descrizione": x["descrizione"],
+           "quantita": float(x["quantita"]), "prezzo_unit": float(x["prezzo_unit"] or 0), "stato": x["stato"],
+           "totale_scheda": totali(conn, did, r["lavoro_id"])["totale"]}
+    if sbloccata:
+        out["scheda_ripartita"] = True
+    if attenzione:
+        out["attenzione"] = "; ".join(attenzione)
+    return out
+
+
+def _nome_salone(conn, did: int) -> str:
+    r = conn.execute("SELECT name FROM dealers WHERE id=%s", (did,)).fetchone()
+    return (r or {}).get("name") or "il nostro salone"
+
+
+def nuovo_contatto(conn, did: int, a: dict) -> dict:
+    """Cliente appena arrivato (in salone o al telefono): in rubrica (nuovo o aggiornato, mai un doppione), una nota
+    datata con cosa cerca e il messaggio WhatsApp di benvenuto pronto (lo manda il titolare con un tocco)."""
+    nome = _spazi(testo(a.get("nome") or a.get("cliente"), 200))
+    tel = _telefono(a.get("telefono"))
+    if not (nome or tel):
+        raise Errore("dimmi almeno il nome o il telefono del cliente")
+    gia = trova_cliente(conn, did, nome, a.get("telefono"), errore_se_ambiguo=True)
+    c = cliente(conn, did, nome, a.get("telefono"), email=a.get("email"))
+    interesse = _spazi(testo(a.get("interesse"), 300))
+    nota = "; ".join(x for x in (f"cerca {interesse}" if interesse else None, _spazi(testo(a.get("note"), 500))) if x)
+    riga_nota = f"{ora().strftime('%d/%m')} passato in salone" + (f": {nota}" if nota else "")
+    conn.execute("UPDATE studio_clienti SET note = CASE WHEN coalesce(note, '') = '' THEN %s ELSE note || E'\\n' || %s END "
+                 "WHERE id=%s AND dealer_id=%s", (riga_nota, riga_nota, c["id"], did))
+    conn.commit()
+    c = trova_cliente(conn, did, cliente_id=c["id"])
+    msg = testo(a.get("testo"), 2000)
+    if not msg:
+        saluto = _saluto(c.get("nome"))
+        msg = (f"Buongiorno{' ' + saluto if saluto else ''}, grazie per essere passato da {_nome_salone(conn, did)}! "
+               "Questo è il nostro numero WhatsApp: ci scriva quando vuole"
+               + (f", intanto cerchiamo per lei {interesse}" if interesse else "") + ". A presto!")
+    wa, em = link_whatsapp(c.get("telefono"), msg), link_email(c.get("email"), "Grazie della visita", msg)
+    return {"ok": True, "cliente": c["nome"], "cliente_id": c["id"], "nuovo": gia is None, "testo": msg, "whatsapp": wa,
+            "email": em, "manca": None if (wa or em) else "manca il telefono: dimmelo e preparo il messaggio"}
+
+
+def _schede_info(conn, did: int, ids) -> dict:
+    """{id riga della scheda: (numero, cliente, veicolo, stato)} per tante righe insieme."""
+    ids = sorted({int(i) for i in ids if i})
+    if not ids:
+        return {}
+    righe = conn.execute(
+        "SELECT r.id, r.stato, l.numero, l.stato AS stato_lavoro, c.nome AS cliente, v.marca, v.modello, v.targa "
+        "FROM studio_righe r JOIN studio_lavori l ON l.id=r.lavoro_id LEFT JOIN studio_clienti c ON c.id=l.cliente_id "
+        "LEFT JOIN studio_veicoli v ON v.id=l.veicolo_id WHERE r.dealer_id=%s AND r.id = ANY(%s::bigint[])", (did, ids)).fetchall()
+    return {r["id"]: dict(r) for r in righe}
+
+
+def ricambi_in_arrivo(conn, did: int, a: dict | None = None) -> dict:
+    """I ricambi ordinati che devono ancora arrivare (ordini inviati: fornitore, da quanti giorni, per quale scheda) e
+    quelli che le schede aspettano ma che nessuno ha ancora ordinato."""
+    ordini_ = conn.execute("SELECT id, fornitore, righe, inviato_il FROM studio_ordini WHERE dealer_id=%s AND stato='inviato' "
+                           "ORDER BY inviato_il, id", (did,)).fetchall()
+    info = _schede_info(conn, did, [r.get("riga_id") for o in ordini_ for r in (o["righe"] or [])])
+    adesso, arrivo = ora(), []
+    for o in ordini_:
+        inviato = dt(o["inviato_il"])
+        for r in (o["righe"] or []):
+            s = info.get(int(r["riga_id"])) if r.get("riga_id") else None
+            if r.get("riga_id") and (not s or s["stato"] != "ordinato"):
+                continue                                   # tolta dalla scheda o già arrivata
+            arrivo.append({"descrizione": r.get("descrizione"), "codice": r.get("codice"), "quantita": num(r.get("quantita")),
+                           "ordine_id": o["id"], "fornitore": o["fornitore"], "ordinato_il": fmt_ora(inviato),
+                           "giorni": (adesso - inviato).days if inviato else None,
+                           "scheda": s["numero"] if s else None, "cliente": s["cliente"] if s else None,
+                           "veicolo": nome_veicolo(s) if s else None})
+    in_ordine, _ = _in_ordini_aperti(conn, did, ("bozza", "inviato"))
+    mancano = conn.execute(
+        "SELECT r.id, r.descrizione, r.codice, r.quantita, l.numero, c.nome AS cliente FROM studio_righe r "
+        "JOIN studio_lavori l ON l.id=r.lavoro_id LEFT JOIN studio_clienti c ON c.id=l.cliente_id "
+        f"WHERE r.dealer_id=%s AND r.stato='da_ordinare' AND {APERTI_SQL} ORDER BY r.id LIMIT 100", (did,)).fetchall()
+    da_ordinare = [{"descrizione": m["descrizione"], "codice": m["codice"], "quantita": num(m["quantita"]), "scheda": m["numero"],
+                    "cliente": m["cliente"], "in_bozza": in_ordine.get(m["id"])} for m in mancano]
+    return {"in_arrivo": arrivo, "ordini_in_giro": len(ordini_), "da_ordinare": da_ordinare,
+            "piu_vecchio_giorni": max([x["giorni"] for x in arrivo if x["giorni"] is not None], default=None)}
+
+
+def _da_quando(periodo) -> tuple[datetime, str]:
+    p = re.sub(r"[\s-]+", "_", (testo(periodo, 40) or "oggi").lower())
+    oggi = ora().date()
+    if p in ("ieri",):
+        d, nome = oggi - timedelta(days=1), "da ieri"
+    elif p in ("settimana", "questa_settimana", "7_giorni"):
+        d, nome = oggi - timedelta(days=oggi.weekday()), "questa settimana"
+    elif p in ("mese", "questo_mese"):
+        d, nome = date(oggi.year, oggi.month, 1), "questo mese"
+    else:
+        d, nome = oggi, "oggi"
+    return datetime.combine(d, datetime.min.time(), ROMA), nome
+
+
+def ricambi_arrivati(conn, did: int, a: dict | None = None) -> dict:
+    """I ricambi arrivati (ordini segnati arrivati) oggi, da ieri, questa settimana o questo mese, con la scheda a cui
+    servivano e come sta adesso quella scheda."""
+    da, nome = _da_quando((a or {}).get("periodo"))
+    ordini_ = conn.execute("SELECT id, fornitore, righe, arrivato_il FROM studio_ordini WHERE dealer_id=%s AND stato='arrivato' "
+                           "AND arrivato_il >= %s ORDER BY arrivato_il DESC, id DESC LIMIT 100", (did, da)).fetchall()
+    info = _schede_info(conn, did, [r.get("riga_id") for o in ordini_ for r in (o["righe"] or [])])
+    out = []
+    for o in ordini_:
+        for r in (o["righe"] or []):
+            s = info.get(int(r["riga_id"])) if r.get("riga_id") else None
+            out.append({"descrizione": r.get("descrizione"), "quantita": num(r.get("quantita")), "ordine_id": o["id"],
+                        "fornitore": o["fornitore"], "arrivato_il": fmt_ora(o["arrivato_il"]),
+                        "scheda": s["numero"] if s else None, "cliente": s["cliente"] if s else None,
+                        "stato_scheda": NOMI_STATO.get(s["stato_lavoro"]) if s else None,
+                        "dove": "sulla scheda" if s else "in magazzino"})
+    return {"periodo": nome, "arrivati": out, "ordini": len(ordini_)}
+
+
+def prossime_consegne(conn, did: int, a: dict | None = None) -> dict:
+    """Le auto da riconsegnare: schede pronte (da quando, se il cliente è avvisabile, quanto paga) e le consegne o i
+    lavori fissati in agenda nei prossimi giorni (predefinito 7)."""
+    giorni = max(1, min(intero_voce((a or {}).get("giorni"), "giorni", 1, 100_000) or 7, 31))
+    pronte = conn.execute(
+        "SELECT l.id, l.numero, l.pronto_il, l.pagato, c.nome AS cliente, c.telefono IS NOT NULL AS ha_telefono, "
+        "v.marca, v.modello, v.targa FROM studio_lavori l LEFT JOIN studio_clienti c ON c.id=l.cliente_id "
+        "LEFT JOIN studio_veicoli v ON v.id=l.veicolo_id WHERE l.dealer_id=%s AND l.stato='pronto' ORDER BY l.pronto_il, l.numero",
+        (did,)).fetchall()
+    tot = totali_molti(conn, did, [p["id"] for p in pronte])
+    adesso = ora()
+    fissate = conn.execute(
+        "SELECT g.id, g.titolo, g.inizio, g.tipo, c.nome AS cliente, l.numero, l.stato AS stato_lavoro, v.marca, v.modello, v.targa "
+        "FROM studio_agenda g LEFT JOIN studio_clienti c ON c.id=g.cliente_id LEFT JOIN studio_lavori l ON l.id=g.lavoro_id "
+        "LEFT JOIN studio_veicoli v ON v.id=g.veicolo_id WHERE g.dealer_id=%s AND g.stato='fissato' AND g.inizio >= %s "
+        "AND g.inizio < %s AND (g.lavoro_id IS NOT NULL OR g.titolo ~* '(consegn|ritir)') ORDER BY g.inizio",
+        (did, adesso - timedelta(hours=1), adesso + timedelta(days=giorni))).fetchall()
+    return {"pronte": [{"scheda": p["numero"], "cliente": p["cliente"], "veicolo": nome_veicolo(dict(p)),
+                        "pronta_dal": fmt_ora(p["pronto_il"]), "ha_telefono": p["ha_telefono"], "pagato": p["pagato"],
+                        "totale": tot[p["id"]]["totale"]} for p in pronte],
+            "in_agenda": [{"id": f["id"], "quando": fmt_ora(f["inizio"]), "titolo": f["titolo"], "cliente": f["cliente"],
+                           "scheda": f["numero"], "stato_scheda": NOMI_STATO.get(f["stato_lavoro"]) if f["stato_lavoro"] else None,
+                           "veicolo": nome_veicolo(dict(f))} for f in fissate],
+            "giorni": giorni}
+
+
+def fatture(conn, did: int, a: dict | None = None) -> dict:
+    """Fatture dell'officina del periodo (numero, cliente, totale, pagata), quelle non ancora pagate e le schede
+    pronte o consegnate ancora da fatturare (lavori per clienti, non le auto del salone)."""
+    da, a_, nome = _periodo(a or {})
+    fatt = conn.execute(
+        "SELECT l.id, l.numero, l.fattura_numero, l.fattura_anno, l.fattura_data, l.pagato, c.nome AS cliente FROM studio_lavori l "
+        "LEFT JOIN studio_clienti c ON c.id=l.cliente_id WHERE l.dealer_id=%s AND l.fattura_numero IS NOT NULL "
+        "AND l.fattura_data BETWEEN %s AND %s ORDER BY l.fattura_anno, l.fattura_numero", (did, da, a_)).fetchall()
+    da_pagare = conn.execute(
+        "SELECT l.id, l.numero, l.fattura_numero, l.fattura_anno, c.nome AS cliente FROM studio_lavori l "
+        "LEFT JOIN studio_clienti c ON c.id=l.cliente_id WHERE l.dealer_id=%s AND l.fattura_numero IS NOT NULL AND NOT l.pagato "
+        "ORDER BY l.fattura_data LIMIT 50", (did,)).fetchall()
+    da_fatt = conn.execute(
+        "SELECT l.id, l.numero, l.stato, c.nome AS cliente FROM studio_lavori l LEFT JOIN studio_clienti c ON c.id=l.cliente_id "
+        "WHERE l.dealer_id=%s AND l.stato IN ('pronto','consegnato') AND l.fattura_numero IS NULL AND l.gestionale_auto_id IS NULL "
+        "ORDER BY l.numero LIMIT 50", (did,)).fetchall()
+    tot = totali_molti(conn, did, [r["id"] for r in list(fatt) + list(da_pagare) + list(da_fatt)])
+
+    def f(r, **extra):
+        return {"scheda": r["numero"], "cliente": r.get("cliente"), "totale": tot[r["id"]]["totale"], **extra}
+    emesse = [f(r, fattura=f"{r['fattura_numero']}/{r['fattura_anno']}", pagata=bool(r["pagato"])) for r in fatt]
+    return {"periodo": nome, "emesse": emesse, "totale_emesse": round(sum(x["totale"] for x in emesse), 2),
+            "non_pagate": [f(r, fattura=f"{r['fattura_numero']}/{r['fattura_anno']}") for r in da_pagare],
+            "da_fatturare": [f(r, stato=NOMI_STATO.get(r["stato"])) for r in da_fatt]}
+
+
+def cosa_mi_sono_perso(conn, did: int, a: dict | None = None) -> dict:
+    """Gli avvisi non letti riassunti (quanti per tipo e i più importanti), poi segnati come letti (letti=false per
+    lasciarli sulla pagina)."""
+    nuovi = avvisi_nuovi(conn, did, 60)
+    per_tipo: dict = {}
+    for x in nuovi:
+        per_tipo[x["tipo"]] = per_tipo.get(x["tipo"], 0) + 1
+    principali = [{"tipo": x["tipo"], "titolo": x["titolo"], "testo": (x.get("testo") or "")[:200], "urgente": x["urgente"]}
+                  for x in nuovi[:8]]
+    if nuovi and _si((a or {}).get("letti", True)):
+        segna_letti(conn, did, [x["id"] for x in nuovi])
+    pronte = conn.execute("SELECT count(*) AS n FROM studio_lavori WHERE dealer_id=%s AND stato='pronto'", (did,)).fetchone()["n"]
+    return {"avvisi": len(nuovi), "per_tipo": per_tipo, "principali": principali, "schede_pronte_da_consegnare": int(pronte or 0)}
+
+
+# ------------------------------------------------------------------ memoria lunga (fatti detti dal titolare)
+FATTI_MAX = 300
+
+
+def fatti(conn, did: int, a: dict | None = None) -> dict:
+    """I fatti ricordati (tutti, o quelli che parlano di un testo)."""
+    t = _radici((a or {}).get("testo"))
+    righe = conn.execute("SELECT id, testo, soggetto, creato FROM studio_memoria WHERE dealer_id=%s AND attivo ORDER BY id",
+                         (did,)).fetchall()
+    out = [{"id": r["id"], "testo": r["testo"], "soggetto": r["soggetto"]} for r in righe
+           if not t or t & _radici(f"{r['testo']} {r['soggetto'] or ''}")]
+    return {"fatti": out, "totale": len(out)}
+
+
+def ricorda_fatto(conn, did: int, a: dict) -> dict:
+    """Un fatto da tenere a mente per sempre ("Rossi paga sempre a fine mese", "il fornitore delle gomme è Pneus Nord")."""
+    t = _spazi(testo((a or {}).get("testo"), 500))
+    if not t:
+        raise Errore("cosa mi devo ricordare?")
+    sog = _spazi(testo(a.get("soggetto"), 120))
+    gia = conn.execute("SELECT id FROM studio_memoria WHERE dealer_id=%s AND attivo AND lower(testo)=lower(%s)", (did, t)).fetchone()
+    if gia:
+        return {"ok": True, "id": gia["id"], "testo": t, "gia_saputo": True}
+    n = conn.execute("SELECT count(*) AS n FROM studio_memoria WHERE dealer_id=%s AND attivo", (did,)).fetchone()["n"]
+    if n >= FATTI_MAX:
+        raise Errore("ho già troppe cose da ricordare: dimmi prima cosa posso dimenticare")
+    r = conn.execute("INSERT INTO studio_memoria (dealer_id, testo, soggetto) VALUES (%s, %s, %s) RETURNING id",
+                     (did, t, sog)).fetchone()
+    conn.commit()
+    return {"ok": True, "id": r["id"], "testo": t}
+
+
+def dimentica_fatto(conn, did: int, a: dict) -> dict:
+    """Dimentica un fatto (per id o per le parole dette); più fatti che vanno bene: Errore con l'elenco."""
+    a = a or {}
+    if a.get("id") not in (None, ""):
+        try:
+            fid = intero(a["id"], "fatto")
+        except Errore:
+            fid = None
+        r = conn.execute("UPDATE studio_memoria SET attivo=false WHERE id=%s AND dealer_id=%s AND attivo RETURNING testo",
+                         (fid or 0, did)).fetchone()
+        if not r:
+            raise Errore("non trovo questa cosa tra quelle che ricordo")
+        conn.commit()
+        return {"ok": True, "dimenticato": r["testo"]}
+    cerca = _radici(a.get("testo"))
+    if not cerca:
+        raise Errore("cosa devo dimenticare?")
+    cand = [x for x in fatti(conn, did)["fatti"] if cerca <= _radici(f"{x['testo']} {x['soggetto'] or ''}")]
+    if not cand:
+        raise Errore("non trovo questa cosa tra quelle che ricordo")
+    if len(cand) > 1:
+        raise Errore("ricordo più cose così: " + "; ".join(x["testo"] for x in cand[:5]) + ". Quale?")
+    conn.execute("UPDATE studio_memoria SET attivo=false WHERE id=%s AND dealer_id=%s", (cand[0]["id"], did))
+    conn.commit()
+    return {"ok": True, "dimenticato": cand[0]["testo"]}
+
+
+def fatti_pertinenti(conn, did: int, frase: str, quanti: int = 8) -> list[dict]:
+    """I fatti da richiamare per questa frase: tutti se sono pochi, altrimenti quelli che hanno parole in comune con la
+    frase (o con le cose appena toccate), i più pertinenti per primi."""
+    tutti = fatti(conn, did)["fatti"]
+    if len(tutti) <= quanti:
+        return tutti
+    cerca = _radici(frase)
+    punti = [(len(cerca & _radici(f"{x['testo']} {x['soggetto'] or ''}")), -x["id"], x) for x in tutti]
+    return [x for p, _i, x in sorted(punti, key=lambda t: (-t[0], t[1])) if p > 0][:quanti]
+
+
+def scheda_breve(conn, did: int, numero) -> dict | None:
+    """La scheda in poche parole per la memoria di lavoro dell'assistente."""
+    try:
+        n = intero(numero, "scheda", 1, INT_MAX)
+    except Errore:
+        return None
+    r = conn.execute(
+        "SELECT l.numero, l.stato, l.descrizione, c.id AS cliente_id, c.nome AS cliente, c.telefono IS NOT NULL AS ha_telefono, "
+        "v.marca, v.modello, v.targa FROM studio_lavori l LEFT JOIN studio_clienti c ON c.id=l.cliente_id "
+        "LEFT JOIN studio_veicoli v ON v.id=l.veicolo_id WHERE l.dealer_id=%s AND l.numero=%s", (did, n)).fetchone()
+    if not r:
+        return None
+    return {"numero": r["numero"], "stato": r["stato"], "lavoro": (r["descrizione"] or "")[:80], "cliente": r["cliente"], "targa": r["targa"],
+            "cliente_id": r["cliente_id"], "ha_telefono": bool(r["ha_telefono"]), "veicolo": nome_veicolo(dict(r))}
+
+
+def righe_in_attesa_per(conn, did: int, ricambio_id: int) -> list[dict]:
+    """Righe di schede aperte che aspettano questo ricambio (stesso id, codice o descrizione): per proporre di usarlo
+    appena è stato caricato in magazzino."""
+    m = conn.execute("SELECT * FROM studio_ricambi WHERE id=%s AND dealer_id=%s", (ricambio_id, did)).fetchone()
+    if not m or float(m["quantita"] or 0) <= 0:
+        return []
+    righe = conn.execute(
+        "SELECT r.id, r.descrizione, r.quantita, r.stato, l.numero, c.nome AS cliente FROM studio_righe r "
+        "JOIN studio_lavori l ON l.id=r.lavoro_id LEFT JOIN studio_clienti c ON c.id=l.cliente_id "
+        f"WHERE r.dealer_id=%s AND r.tipo='ricambio' AND r.stato IN ('da_ordinare','ordinato') AND {APERTI_SQL} "
+        "AND (r.ricambio_id=%s OR (r.codice IS NOT NULL AND %s::text IS NOT NULL AND upper(r.codice)=upper(%s)) "
+        "     OR lower(r.descrizione)=lower(%s)) AND r.quantita <= %s ORDER BY r.id LIMIT 3",
+        (did, m["id"], m["codice"], m["codice"], m["descrizione"], m["quantita"])).fetchall()
+    return [dict(r) for r in righe]

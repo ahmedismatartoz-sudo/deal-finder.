@@ -446,7 +446,9 @@ def test_conv_apri_lavoro(db, frase, arg):
         assert l["marca"] == arg["marca"]
     mem = C.memoria(db, 1)
     assert [x["role"] for x in mem] == ["user", "assistant"] and mem[0]["content"] == frase
-    assert "WRC Auto" in m.chiamate[0]["system"] and D.ora().strftime("%Y-%m-%d") in m.chiamate[0]["system"]
+    # IA 1: il prompt arriva in blocchi (parte fissa in cache + parte che cambia): si controlla il testo intero
+    sistema = C.testo_system(m.chiamate[0]["system"])
+    assert "WRC Auto" in sistema and D.ora().strftime("%Y-%m-%d") in sistema
 
 
 APRI_E_FISSA = [
@@ -859,7 +861,7 @@ def test_conv_si_ma_a_un_altra_cifra(db):
     g = auto(db)
     parla(db, "vendi la BMW a 12.500", [("vendi_auto", dict(id=g, prezzo_vendita=12500))], "Segno venduta la BMW a 12.500 €, confermi?")
     out, m = parla(db, "sì ma a 12.000", [("vendi_auto", dict(id=g, prezzo_vendita="12.000"))], "Allora a 12.000 €: confermi?")
-    assert "NON è stata fatta" in m.chiamate[0]["system"]
+    assert "NON è stata fatta" in C.testo_system(m.chiamate[0]["system"])          # IA 1: prompt in blocchi (cache)
     assert stato_auto(db, g)["stato"] == "in_vendita"
     a = azioni(db)
     assert [x["stato"] for x in a] == ["scaduta", "attesa"] and a[1]["argomenti"]["prezzo_vendita"] == 12000
@@ -1140,6 +1142,12 @@ def test_errore_dopo_il_si_segnato(db):
     c = D.trova_cliente(db, 1, "Mario Rossi")
     D.salva_cliente(db, 1, {"id": c["id"], "codice_fiscale": "RSSMRA80A01F205X", "indirizzo": "Via Verdi 1", "cap": "20099",
                             "comune": "Sesto", "provincia": "MI"})
+    # IA 1: i dati fiscali del salone si controllano già PRIMA del sì (meglio dirlo subito che far confermare una
+    # fattura che non può partire): senza, l'azione non si prepara nemmeno
+    assert "dati fiscali del salone" in C.prepara_azione(db, 1, "fattura_lavoro", {"lavoro_id": 1})["errore"] and azioni(db) == []
+    # l'errore DOPO il sì resta segnato: i dati del salone spariscono tra la domanda e la conferma
+    db.execute("INSERT INTO gestionale_pratica_saloni (dealer_id, ragione_sociale, piva) VALUES (1, 'WRC Auto srl', '12345678903')")
     a = C.prepara_azione(db, 1, "fattura_lavoro", {"lavoro_id": 1})
+    db.execute("DELETE FROM gestionale_pratica_saloni")
     out = C.decidi(db, U1, a["azione_id"], True)                      # mancano i dati fiscali del salone
     assert out["ok"] is False and out["risposta"].startswith("Mancano i dati fiscali") and azioni(db)[0]["stato"] == "errore"

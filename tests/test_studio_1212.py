@@ -267,7 +267,7 @@ def test_assistente_usa_gli_strumenti_e_chiede_conferma():
     u = {"id": 1, "role": "commerciante"}
     out = C.chiedi(db, u, "apri un tagliando per Luigi Verdi targa EE222FF e segna venduta la BMW a 12500", crea=crea)
     assert out["azione"] and "venduta" in out["azione"]["riassunto"] and out["passi"] == ["apri_lavoro", "vendi_auto"]
-    assert "WRC Auto" in viste[0]["system"]
+    assert "WRC Auto" in C.testo_system(viste[0]["system"])           # IA 1: prompt in blocchi (parte fissa in cache)
     assert db.execute("SELECT stato FROM gestionale_auto WHERE id=%s", (g,)).fetchone()["stato"] == "in_vendita"   # non ancora
     assert D.lavori(db, 1, {})["lavori"][0]["cliente"] == "Luigi Verdi"
     # "sì" -> parte senza AI
