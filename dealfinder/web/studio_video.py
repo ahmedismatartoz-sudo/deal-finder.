@@ -372,15 +372,35 @@ def _scelte(a: dict) -> dict:
         s["clip"] = [i for i in (M._id(x) for x in clip[:M.CLIP_MAX]) if i]
     if isinstance(a.get("piano"), dict):
         s["piano"] = a["piano"]
+    # 12/12 (modulo social): servizio esterno (studio_video_servizi), vetrina di più auto, video da sottotitolare,
+    # testo del presentatore (solo dati veri: lo scrive testo_presentatore se non lo detta il titolare)
+    from . import studio_video_servizi as SVS
+    if str(a.get("servizio") or "") in SVS.SERVIZI:
+        s["servizio"] = str(a["servizio"])
+    ve = a.get("vetrina")
+    if isinstance(ve, list):
+        s["vetrina"] = [i for i in (M._id(x) for x in ve[:VETRINA_MAX]) if i]
+    if M._id(a.get("file_id")):
+        s["file_id"] = M._id(a.get("file_id"))
+    if a.get("testo_presentatore"):
+        s["testo"] = M.pulisci_testo(a.get("testo_presentatore"), 900)
     return s
+
+
+VETRINA_MAX = 6                        # auto in un video "le novità della settimana" (2 foto l'una, 20-45 secondi)
+FOTO_PER_AUTO_VETRINA = 2
 
 
 def crea_lavoro(conn, did: int, a: dict) -> dict:
     """Mette in coda un video (auto o montaggio). Controlla limiti, auto e file del salone."""
+    from . import studio_video_servizi as SVS
     lim = limiti(conn, did)
-    tipo = "clip" if (a.get("tipo") == "clip" or a.get("clip")) else "auto"
+    tipo = "clip" if (a.get("tipo") == "clip" or a.get("clip")) else ("avatar" if a.get("tipo") == "avatar" else "auto")
     richiesta = M.pulisci_testo(a.get("richiesta"), 1500)
     scelte = _scelte(a)
+    if tipo == "avatar" and not SVS.SERVIZI["heygen"].attivo():
+        raise D.Errore("il presentatore virtuale non è ancora attivo (serve l'abbonamento HeyGen: chiedi all'assistenza). "
+                       "Intanto posso farti il reel con la voce fuori campo")
     n = conn.execute("SELECT count(*) FILTER (WHERE stato IN ('in_coda','in_corso')) AS coda, "
                      "count(*) FILTER (WHERE creato > now() - interval '1 day') AS giorno "
                      "FROM studio_video_lavori WHERE dealer_id=%s", (did,)).fetchone()
@@ -391,11 +411,37 @@ def crea_lavoro(conn, did: int, a: dict) -> dict:
     if spazio_usato(conn, did) >= lim["spazio_mb"] * 1024 * 1024:
         raise D.Errore("lo spazio dei video è pieno: cancella qualche video vecchio")
     auto_id, titolo = None, None
-    if tipo == "auto":
+    if tipo == "auto" and scelte.get("vetrina"):
+        buone = []
+        for i in scelte["vetrina"]:
+            x = auto_del_salone(conn, did, i)
+            if x and x.get("stato") != "venduta" and foto_auto(conn, did, x["id"]) and x["id"] not in buone:
+                buone.append(x["id"])
+        if len(buone) < 2:
+            raise D.Errore("per il video di più auto servono almeno 2 auto in vendita con le foto")
+        scelte["vetrina"] = buone
+        auto_id = buone[0]
+        titolo = M.pulisci_testo(a.get("titolo"), 60) or f"{len(buone)} auto nuove"
+        if scelte.get("sottotitoli"):
+            scelte["voce"] = True                         # i sottotitoli di un video di foto sono quelli della voce
+    elif tipo in ("auto", "avatar"):
         x = trova_auto(conn, did, a)
         if not foto_auto(conn, did, x["id"]):
             raise D.Errore(f"la {x['marca']} {x['modello']} non ha foto: caricale nel gestionale")
         auto_id, titolo = x["id"], f"{x['marca']} {x['modello']}"
+        if tipo == "avatar":
+            scelte["servizio"] = "heygen"
+            titolo = f"Presentatore: {titolo}"
+        elif "servizio" not in scelte and not isinstance(scelte.get("piano"), dict):
+            serv = SVS.per("montaggio")                   # Creatomate se il salone l'ha attivato, sennò ffmpeg nostro
+            if serv:
+                scelte["servizio"] = serv.nome
+    elif scelte.get("servizio") and scelte.get("file_id"):
+        f = file_del_salone(conn, did, scelte["file_id"], ("clip", "uscita"))
+        if not f:
+            raise D.Errore("quel video non c'è più (o non è tuo)")
+        scelte["clip"] = [f["id"]] if f["tipo"] == "clip" else []      # un video caricato si può rifare anche da noi
+        titolo = M.pulisci_testo(a.get("titolo"), 60) or f"Sottotitoli: {f['nome']}"[:60]
     else:
         clip = scelte.get("clip") or [r["id"] for r in recenti_clip(conn, did)]
         if not clip:
@@ -415,8 +461,9 @@ def crea_lavoro(conn, did: int, a: dict) -> dict:
     sveglia()
     log.info("STUDIO video in coda: salone %s, lavoro %s, %s", did, r["id"], tipo)
     return {"ok": True, "lavoro_id": r["id"], "stato": r["stato"], "titolo": titolo, "tipo": tipo,
-            "messaggio": f"Sto preparando il video{' della ' + titolo if tipo == 'auto' else ''}: ci vogliono pochi minuti, "
-                         "ti avviso quando è pronto. Lo trovi nella sezione Video."}
+            "servizio": scelte.get("servizio"),
+            "messaggio": f"Sto preparando il video{' della ' + titolo if tipo == 'auto' and not scelte.get('vetrina') else ''}: "
+                         "ci vogliono pochi minuti, ti avviso quando è pronto. Lo trovi nella sezione Video."}
 
 
 def recenti_clip(conn, did: int, ore: int = 6) -> list[dict]:
@@ -586,6 +633,10 @@ def prepara_piano(conn, r: dict, chiedi=None) -> tuple[dict, str, list, dict, di
     sal = salone(conn, did)
     auto, ctx = None, {"tipo": r["tipo"], "musica_ids": [x["id"] for x in file_tipo(conn, did, "musica")]}
     lim = limiti(conn, did)
+    if r["tipo"] == "auto" and scelte.get("vetrina"):
+        piano, auto = piano_vetrina(conn, did, scelte, sal)
+        M.completa_voce(piano, auto, sal)
+        return piano, "tasti", list(scelte.get("note") or []), auto, sal
     if r["tipo"] == "auto":
         auto = auto_del_salone(conn, did, r.get("auto_id"))
         if not auto:
@@ -608,7 +659,73 @@ def prepara_piano(conn, r: dict, chiedi=None) -> tuple[dict, str, list, dict, di
     else:
         piano, da = M.valida_piano(base, ctx), "tasti"
     M.completa_voce(piano, auto, sal)
-    return piano, da, note, auto or {}, sal
+    return piano, da, list(scelte.get("note") or []) + list(note or []), auto or {}, sal
+
+
+def auto_vetrina(conn, did: int, ids: list) -> list[dict]:
+    """Le auto della vetrina (solo del salone, ancora in vendita), nell'ordine scelto, con le prime foto."""
+    out = []
+    for i in ids or []:
+        x = auto_del_salone(conn, did, i)
+        if not x or x.get("stato") == "venduta":
+            continue
+        foto = [f["id"] for f in foto_auto(conn, did, x["id"])][:FOTO_PER_AUTO_VETRINA]
+        if foto:
+            out.append({**x, "foto_ids": foto})
+    return out
+
+
+def testo_voce_vetrina(auto: list, salone: dict) -> str:
+    """Voce della vetrina senza IA: solo marca, modello, anno e prezzo veri."""
+    pezzi = []
+    for x in auto:
+        s = f"{x['marca']} {x['modello']}" + (f" del {x['anno']}" if x.get("anno") else "")
+        if x.get("prezzo"):
+            s += f" a {M.euro(x['prezzo']).replace(' €', '')} euro"
+        pezzi.append(s)
+    t = f"Le novità da {salone.get('nome') or 'noi'}: " + "; ".join(pezzi) + ". Ti aspettiamo!"
+    if len(t) > M.VOCE_MAX:                                  # troppe auto per la voce: solo i nomi
+        t = f"Le novità da {salone.get('nome') or 'noi'}: " + ", ".join(f"{x['marca']} {x['modello']}" for x in auto) + ". Ti aspettiamo!"
+    return M.pulisci_testo(t, M.VOCE_MAX)
+
+
+def piano_vetrina(conn, did: int, scelte: dict, sal: dict) -> tuple[dict, dict]:
+    """Piano di "le N auto nuove della settimana": 2 foto per auto, su ciascuna marca, modello, anno e prezzo veri."""
+    auto = auto_vetrina(conn, did, scelte.get("vetrina"))
+    if len(auto) < 2:
+        raise M.VideoErrore("servono almeno 2 auto in vendita con le foto")
+    foto = [i for x in auto for i in x["foto_ids"]]
+    durata = max(M.AUTO_MIN_S, min(M.AUTO_MAX_S, round(M.CHIUSURA_S + 1 + len(foto) * 2.6, 1)))
+    base = {"tipo": "auto", "formati": scelte.get("formati") or ["9:16"], "durata": durata, "foto": foto,
+            "titolo": M.pulisci_testo(scelte.get("titolo"), 48) or "Le novità della settimana", "sottotitolo": sal.get("nome") or "",
+            "prezzo": None, "punti": [], "musica": scelte.get("musica", "generata"), "transizione": "dissolvenza",
+            "adatta": "ritaglia", "auto_id": auto[0]["id"],
+            "voce": {"testo": testo_voce_vetrina(auto, sal)} if scelte.get("voce") else None,
+            "sottotitoli": bool(scelte.get("sottotitoli") and scelte.get("voce")),
+            "chiusura": {"titolo": sal.get("nome") or "", "telefono": sal.get("telefono") or "",
+                         "indirizzo": ", ".join(x for x in (sal.get("indirizzo"), sal.get("comune")) if x), "testo": "Ti aspettiamo!"}}
+    # scritta di ogni auto sulle sue foto: stessi tempi della linea del motore
+    linea = M.linea_auto({**base, "testi": []}, len(foto))
+    t, inizi = 0.0, []
+    for sc in linea["scene"]:
+        inizi.append(t)
+        t += sc["durata"] - linea["transizione"]
+    testi, k = [], 0
+    for x in auto:
+        n = len(x["foto_ids"])
+        if k >= len(linea["scene"]) - 1:
+            break
+        da = round(inizi[k] + 0.3, 2)
+        fine_k = min(k + n, len(linea["scene"]) - 1)
+        a = round(inizi[fine_k] - 0.1, 2)
+        s = " · ".join(v for v in (f"{x['marca']} {x['modello']}", str(x.get("anno") or ""),
+                                   M.euro(x["prezzo"]) if x.get("prezzo") else "") if v)
+        testi.append({"testo": s, "da": da, "a": max(a, da + 1), "posizione": "centro", "grande": True})
+        k += n
+    base["testi"] = testi[:M.TESTI_MAX]
+    ctx = {"tipo": "auto", "foto_ids": foto, "auto_id": auto[0]["id"],
+           "musica_ids": [f["id"] for f in file_tipo(conn, did, "musica")]}
+    return M.valida_piano(base, ctx), auto[0]
 
 
 def esegui_lavoro(connetti, r: dict, chiedi=None, tts=None, trascrivi=None, lato: int | None = None,
@@ -616,6 +733,12 @@ def esegui_lavoro(connetti, r: dict, chiedi=None, tts=None, trascrivi=None, lato
     """Fa il video del lavoro r (già preso con prendi). connetti() = connessione nuova (context manager).
     chiedi/tts/trascrivi: None = quelli veri (IA, voce Cartesia); i test passano funzioni finte."""
     lid, did = r["id"], r["dealer_id"]
+    if scelte_di(r).get("servizio"):
+        # 12/12: servizio esterno (Creatomate, Submagic, HeyGen). None = non c'è o non è riuscito: motore interno
+        from . import studio_video_servizi as SVS
+        fatto = SVS.esegui(connetti, r)
+        if fatto is not None:
+            return fatto
     lato = lato or _env_int("STUDIO_VIDEO_LATO", 1080)
     preset = preset or os.environ.get("STUDIO_VIDEO_PRESET", "veryfast")
     cartella = tempfile.mkdtemp(prefix="studio_video_")
@@ -681,7 +804,12 @@ def esegui_lavoro(connetti, r: dict, chiedi=None, tts=None, trascrivi=None, lato
                     except Exception as e:
                         note.append(f"voce non riuscita ({type(e).__name__}): video senza voce")
             foto = []
-            if r["tipo"] == "auto":
+            if r["tipo"] == "auto" and scelte_di(r).get("vetrina"):
+                for x in auto_vetrina(conn, did, scelte_di(r)["vetrina"]):
+                    foto += contenuti_foto(conn, did, x["id"], x["foto_ids"], FOTO_PER_AUTO_VETRINA)
+                if not foto:
+                    raise M.VideoErrore("le foto delle auto non si aprono")
+            elif r["tipo"] == "auto":
                 foto = contenuti_foto(conn, did, auto["id"], piano.get("foto"))
                 if not foto:
                     raise M.VideoErrore("le foto dell'auto non si aprono")
@@ -795,6 +923,11 @@ def filo_worker(fine=None, connetti=None) -> None:
             fatto = giro(connetti)
         except Exception as e:
             log.warning("STUDIO_VIDEO giro non riuscito: %s %s", type(e).__name__, str(e)[:200])
+        try:                                   # 12/12: post confermati e arrivati all'ora (modulo social), statistiche
+            from . import studio_social as SS
+            SS.giro_pubblicazioni(connetti)
+        except Exception as e:
+            log.warning("STUDIO_SOCIAL giro non riuscito: %s %s", type(e).__name__, str(e)[:200])
         try:
             from ..memoria import rilascia
             rilascia("studio video")

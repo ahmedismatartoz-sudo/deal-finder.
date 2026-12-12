@@ -134,6 +134,7 @@ PUBBLICHE = {
     "/api/studio/browser/passo": "estensione Chrome (Jarvis nel browser): vale la ricevuta firmata del compito",
     "/api/studio/browser/stop": "estensione Chrome (STOP di Jarvis): chiave dell'estensione o ricevuta del compito",
     "/api/studio/conti/banca/ritorno": "ritorno dal sito della banca (open banking): vale lo state casuale, una volta, un'ora",
+    "/api/studio/social/{fornitore}/ritorno": "ritorno da Meta/TikTok/Google: vale lo state legato al cookie del browser",
 }
 # corpo grezzo (file), non JSON: si provano a parte con il database
 GREZZI = {"/api/studio/crm/fatture/xml", "/api/studio/video/carica", "/api/studio/conti/estratto"}

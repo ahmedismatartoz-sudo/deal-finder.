@@ -137,11 +137,27 @@ function mostraAzione(az) {
   const box = document.createElement("div");
   box.className = "st-azione"; box.dataset.azione = az.id;
   /* comodo-voce: tasti grandi (mani sporche) e si può rispondere a voce: il "sì/no" detto va al server come sempre.
-     12/12 "tutto": un piano di più azioni (un solo sì) si legge come elenco numerato */
+     12/12 "tutto": un piano di più azioni (un solo sì) si legge come elenco numerato.
+     comodo-video-social / b2b (unione 12/12): l'anteprima speciale (il video del post, i commercianti a cui va la
+     proposta) resta sopra il "Confermi?" anche quando l'azione è un passo di un piano */
   const piano = L(az.passi).length > 1;
-  box.innerHTML = `${piano ? `<p>Confermi? Faccio:</p><ol class="st-piano">${L(az.passi).map(p => `<li>${esc(p)}</li>`).join("")}</ol>` : `<p>Confermi? ${esc(az.riassunto)}</p>`}<div class="st-sino"><button class="st-btn ok" data-conferma="${esc(az.id)}">✓ Sì, ${piano ? "fai tutto" : "fallo"}</button>
+  const mostre = L(az.mostra_tutti).length ? L(az.mostra_tutti) : (az.mostra ? [az.mostra] : []);
+  const prima = mostre.map(anteprimaAzione).join("");
+  const soloSocial = !piano && mostre.length === 1 && mostre[0].tipo === "social";
+  box.innerHTML = `${prima}${piano ? `<p>Confermi? Faccio:</p><ol class="st-piano">${L(az.passi).map(p => `<li>${esc(p)}</li>`).join("")}</ol>` : `<p>Confermi? ${esc(az.riassunto)}</p>`}<div class="st-sino"><button class="st-btn ok" data-conferma="${esc(az.id)}">✓ Sì, ${piano ? "fai tutto" : soloSocial ? "pubblica" : "fallo"}</button>
     <button class="st-btn leggero" data-annulla="${esc(az.id)}">✕ No, lascia stare</button></div><small class="st-sino-voce">Puoi anche dirlo: «sì» o «no».</small>`;
   inChat(box); vibra([60, 80, 60]);
+}
+/* anteprime accanto al "Confermi?": "social" qui (il video si vede prima di pubblicare); gli altri tipi li registrano
+   i moduli in window.StudioAnteprime[tipo] = m => html (b2b: i commercianti a cui va la proposta) */
+window.StudioAnteprime = window.StudioAnteprime || {};
+function anteprimaAzione(m) {
+  if (!m || typeof m !== "object") return "";
+  if (m.tipo === "social") return `<div class="ss-prima"><video controls playsinline preload="metadata" src="${sicuro(m.video)}" ${m.anteprima ? `poster="${sicuro(m.anteprima)}"` : ""}></video>
+    <div><p><b>${esc(L(m.reti).join(" · "))}</b><br>${esc(m.quando || "")}</p><p class="ss-testo">${esc(m.didascalia || "")}</p>
+    ${L(m.note).length ? `<small>${L(m.note).map(esc).join(" · ")}</small>` : ""}</div></div>`;
+  const f = window.StudioAnteprime[m.tipo];
+  try { return f ? String(f(m) || "") : ""; } catch (e) { return ""; }
 }
 async function decidi(id, si) {
   document.querySelectorAll(`[data-azione="${CSS.escape(id)}"]`).forEach(x => x.remove());

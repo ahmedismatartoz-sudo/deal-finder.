@@ -447,11 +447,20 @@ def riassunto_azione(conn, did: int, nome: str, a: dict) -> str:
 def prepara_passo(conn, did: int, nome: str, a: dict) -> tuple[dict, str]:
     """Controlli e riassunto di un'azione importante, SENZA salvarla (D.Errore = non si può)."""
     from . import studio_moduli as M
+    a, testo, _mostra = prepara_passo_mostra(conn, did, nome, a)
+    return a, testo
+
+
+def prepara_passo_mostra(conn, did: int, nome: str, a: dict) -> tuple[dict, str, dict | None]:
+    """Come prepara_passo, più l'anteprima da mostrare accanto al "Confermi?" (12/12 social: il video, la didascalia,
+    dove e quando; b2b: i destinatari). Un PREPARA di modulo può restituire (argomenti, riassunto[, mostra])."""
+    from . import studio_moduli as M
     f = M.prepara().get(nome)
     if f:
-        return f(conn, did, dict(a or {}))
+        res = f(conn, did, dict(a or {}))
+        return res[0], res[1], (res[2] if len(res) > 2 and isinstance(res[2], dict) else None)
     a = _prepara_argomenti(conn, did, nome, a)
-    return a, riassunto_azione(conn, did, nome, a)
+    return a, riassunto_azione(conn, did, nome, a), None
 
 
 def _salva_azione(conn, did: int, nome: str, a: dict, testo: str) -> int:
@@ -465,7 +474,7 @@ def _salva_azione(conn, did: int, nome: str, a: dict, testo: str) -> int:
 
 def prepara_azione(conn, did: int, nome: str, a: dict) -> dict:
     try:
-        a, testo = prepara_passo(conn, did, nome, a)
+        a, testo, mostra = prepara_passo_mostra(conn, did, nome, a)
     except D.Errore as e:
         conn.rollback()
         return {"errore": str(e)}
@@ -474,7 +483,10 @@ def prepara_azione(conn, did: int, nome: str, a: dict) -> dict:
         log.warning("STUDIO prepara %s: %s %s", nome, type(e).__name__, str(e)[:200])
         return {"errore": _frase_errore(nome, e)}
     aid = _salva_azione(conn, did, nome, a, testo)
-    return {"in_attesa_conferma": True, "azione_id": aid, "riassunto": testo, "argomenti": a}
+    out = {"in_attesa_conferma": True, "azione_id": aid, "riassunto": testo, "argomenti": a}
+    if mostra:
+        out["mostra"] = mostra
+    return out
 
 
 # ------------------------------------------------------------------ piano: più azioni importanti, UN solo sì (12/12)
@@ -492,7 +504,7 @@ def metti_nel_piano(conn, did: int, nome: str, a: dict, piano: list) -> dict:
     """Prepara un'azione importante e la mette nel piano della frase (senza chiedere ancora il sì). La stessa azione
     sulla stessa auto detta due volte ("abbassala a 15.900... anzi 15.500") sostituisce quella di prima."""
     try:
-        a, testo = prepara_passo(conn, did, nome, a)
+        a, testo, mostra = prepara_passo_mostra(conn, did, nome, a)
     except D.Errore as e:
         conn.rollback()
         return {"errore": str(e)}
@@ -502,6 +514,8 @@ def metti_nel_piano(conn, did: int, nome: str, a: dict, piano: list) -> dict:
         return {"errore": _frase_errore(nome, e)}
     passo = {"strumento": nome, "argomenti": json.loads(json.dumps(a, default=str)), "riassunto": testo,
              "auto_id": _auto_del_passo(nome, a)}
+    if mostra:                                    # unione 12/12: anteprima del passo (video social, destinatari b2b)
+        passo["mostra"] = json.loads(json.dumps(mostra, default=str))
     for i, x in enumerate(piano):
         if x["strumento"] == nome and x.get("auto_id") == passo["auto_id"]:
             piano[i] = passo
@@ -529,13 +543,22 @@ def riassunto_piano(piano: list) -> str:
 
 def salva_piano(conn, did: int, piano: list) -> dict:
     """Il piano della frase diventa UNA azione da confermare (una sola riga: con un passo è l'azione stessa)."""
+    mostra = [p["mostra"] for p in piano if p.get("mostra")]
     if len(piano) == 1:
         p = piano[0]
         aid = _salva_azione(conn, did, p["strumento"], p["argomenti"], p["riassunto"])
-        return {"id": aid, "riassunto": p["riassunto"]}
-    testo = riassunto_piano(piano)
-    aid = _salva_azione(conn, did, "piano", {"passi": piano}, testo)
-    return {"id": aid, "riassunto": testo, "passi": [_passo_testo(p["riassunto"]) for p in piano]}
+        out = {"id": aid, "riassunto": p["riassunto"]}
+    else:
+        testo = riassunto_piano(piano)
+        aid = _salva_azione(conn, did, "piano", {"passi": [{k: v for k, v in p.items() if k != "mostra"} for p in piano]}, testo)
+        out = {"id": aid, "riassunto": testo, "passi": [_passo_testo(p["riassunto"]) for p in piano]}
+    if mostra:
+        # unione 12/12: i riquadri speciali (video del post, destinatari b2b) restano anche dentro un piano a un solo sì:
+        # "mostra" è il primo (compatibile con le pagine che ne conoscono uno), "mostra_tutti" l'elenco
+        out["mostra"] = mostra[0]
+        if len(mostra) > 1:
+            out["mostra_tutti"] = mostra
+    return out
 
 
 def _togli_fatto(f: str) -> str:
@@ -1416,6 +1439,7 @@ def chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None, all
                 elif b.name == "fattura_lavoro":
                     _scheda_da_argomenti(conn, did, ctx, a, turno)    # mancano dati: il cliente resta in memoria
                 out.pop("argomenti", None)
+                out.pop("mostra", None)                               # l'anteprima va alla pagina, non al modello
             elif b.name in gestori:
                 out = esegui(conn, user, b.name, a, gate, log_use)
                 sezioni.add(sezione(b.name))
