@@ -134,3 +134,57 @@ p.st-tag,small.st-tag{white-space:normal;overflow-wrap:anywhere;border-radius:12
 }
 .st-portali{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
 .st-portali a.st-tag{text-decoration:none}
+
+/* comodo-voce: microfono grande e sempre a portata, premi e parla, stato con colore (ascolto rosso, penso ambra,
+   parlo verde), testo capito subito sotto il cerchio, tasti Ripeti/Basta, conferme Sì/No grandi */
+:root{--st-v-asc:#e0393e;--st-v-asc2:#ff7a6b;--st-v-pen:#d98a00;--st-v-pen2:#ffc24a;--st-v-par:#1f9d63;--st-v-par2:#5fd39b}
+.st-orb,.st-fab{touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.st-orb{width:148px;height:148px}
+.st-mic{position:absolute;left:50%;top:50%;width:46px;height:46px;transform:translate(-50%,-50%);fill:#fff;filter:drop-shadow(0 1px 2px rgba(0,0,0,.35));pointer-events:none;transition:opacity var(--t-mid)}
+.st-stop{position:absolute;left:50%;top:50%;width:30px;height:30px;margin:-15px 0 0 -15px;border-radius:7px;background:#fff;opacity:0;pointer-events:none;box-shadow:0 1px 3px rgba(0,0,0,.3);transition:opacity var(--t-mid)}
+.st[data-voce="ascolto"] .st-mic,.st[data-voce="parlo"] .st-mic,.st[data-voce="penso"] .st-mic{opacity:0}
+.st[data-voce="ascolto"] .st-stop,.st[data-voce="parlo"] .st-stop{opacity:1}
+.st[data-voce="ascolto"] .st-orb-core{background:radial-gradient(circle at 32% 30%,#ffffff55,transparent 40%),conic-gradient(from 210deg,var(--st-v-asc),var(--st-v-asc2),var(--st-v-asc));box-shadow:0 0 48px rgba(224,57,62,.55)}
+.st[data-voce="ascolto"] .st-orb-ring{border-color:var(--st-v-asc);border-width:4px}
+.st[data-voce="penso"] .st-orb-core{background:radial-gradient(circle at 32% 30%,#ffffff55,transparent 40%),conic-gradient(from 210deg,var(--st-v-pen),var(--st-v-pen2),var(--st-v-pen));box-shadow:0 0 40px rgba(217,138,0,.45)}
+.st[data-voce="parlo"] .st-orb-core{background:radial-gradient(circle at 32% 30%,#ffffff55,transparent 40%),conic-gradient(from 210deg,var(--st-v-par),var(--st-v-par2),var(--st-v-par));box-shadow:0 0 44px rgba(31,157,99,.5)}
+.st[data-voce="ascolto"] ~ .st-fab .st-orb-core{background:conic-gradient(from 210deg,var(--st-v-asc),var(--st-v-asc2),var(--st-v-asc))}
+.st[data-voce="penso"] ~ .st-fab .st-orb-core{background:conic-gradient(from 210deg,var(--st-v-pen),var(--st-v-pen2),var(--st-v-pen))}
+.st[data-voce="parlo"] ~ .st-fab .st-orb-core{background:conic-gradient(from 210deg,var(--st-v-par),var(--st-v-par2),var(--st-v-par))}
+.st[data-voce="ascolto"] ~ .st-fab .st-mic,.st[data-voce="parlo"] ~ .st-fab .st-mic,.st[data-voce="penso"] ~ .st-fab .st-mic{opacity:0}
+.st[data-voce="ascolto"] ~ .st-fab .st-stop,.st[data-voce="parlo"] ~ .st-fab .st-stop{opacity:1}
+.st[data-mic="no"] ~ .st-fab .st-orb-core,.st[data-mic="no"] .st-orb-core{filter:grayscale(.85);opacity:.7}
+.st-stato{font:600 17px/22px var(--body);color:var(--ink);padding:6px 14px;border-radius:999px;background:var(--fill);transition:background var(--t-mid),color var(--t-mid)}
+.st[data-voce="ascolto"] .st-stato{background:var(--st-v-asc);color:#fff}
+.st[data-voce="penso"] .st-stato{background:var(--st-v-pen);color:#fff}
+.st[data-voce="parlo"] .st-stato{background:var(--st-v-par);color:#fff}
+.st-sentito{margin:0;max-width:100%;font:600 18px/24px var(--body);color:var(--ink);text-align:center;overflow-wrap:anywhere;cursor:text}
+.st-sentito.parziale{color:var(--muted);font-style:italic}
+.st-voce-tasti{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
+.st-voce-tasti .st-btn{min-height:48px;font-size:16px;padding:10px 18px}
+#st-zitto{display:none;background:var(--st-v-par);color:#fff}
+.st[data-voce="parlo"] #st-zitto{display:inline-flex}
+.st[data-voce="parlo"] #st-ripeti{display:none}
+.st-opzioni{display:flex;gap:6px 16px;flex-wrap:wrap;justify-content:center}
+.st-libere{min-height:36px}
+.st-msg.io{cursor:pointer}
+.st-azione p{font:600 17px/23px var(--body)}
+.st-azione .st-sino{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.st-azione .st-sino .st-btn{min-height:60px;justify-content:center;font:700 18px/22px var(--body);white-space:normal;text-align:center;border-radius:16px}
+.st-sino-voce{font:var(--t-foot);color:var(--muted)}
+@media (max-width:979px){
+  .st-fab{width:80px;height:80px;right:16px;bottom:max(20px,env(safe-area-inset-bottom))}
+  .st-fab .st-orb-core{box-shadow:0 6px 24px rgba(0,0,0,.25),0 0 30px var(--st-glow)}
+  .st-fab .st-mic{width:38px;height:38px}
+  .st-orb{width:120px;height:120px}
+  .st-orb .st-mic{width:40px;height:40px}
+  .st-pannello{padding-bottom:110px}
+  .st-jarvis{gap:10px;padding-top:14px}
+  .st-sugg{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin:0 -18px;padding:0 18px}
+  .st-sugg::-webkit-scrollbar{display:none}
+  .st-sugg .st-chip{flex:none}
+  /* con il foglio aperto l'avviso va in alto: in basso coprirebbe il campo per scrivere */
+  body:has(.st-jarvis.aperto) .st-toast{bottom:auto;top:max(16px,env(safe-area-inset-top))}
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--st-v-asc:#e5484d;--st-v-pen:#c27c00;--st-v-par:#1d8f5a}}
+:root[data-theme="dark"]{--st-v-asc:#e5484d;--st-v-pen:#c27c00;--st-v-par:#1d8f5a}

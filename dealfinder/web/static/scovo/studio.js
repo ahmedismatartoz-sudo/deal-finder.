@@ -30,7 +30,7 @@ function registraTab(k, etichetta, render) {
 }
 const S = {token: mem.get("token"), tab: tabValida(mem.get("studio.tab")), info: null, avvisi: [], azione: null, occupato: false,
            voceServer: true, libere: false, parola: !!mem.get("studio.parola"), audio: null, dati: {}, fuori: false};
-const attesa = () => S.libere ? "Ti ascolto…" : "Tocca e parla";
+const attesa = () => S.libere ? "Ti ascolto…" : "Tocca o tieni premuto e parla";
 const STATI = {aperto: "Aperto", in_lavorazione: "In lavorazione", attesa_ricambi: "Attesa ricambi", pronto: "Pronto",
                consegnato: "Consegnato", fatturato: "Fatturato", annullato: "Annullato"};
 const SUGG = ["Cosa ho oggi?", "Lavori aperti", "Cerca Golf diesel in Germania sotto 18.000", "Auto ferme da più di 60 giorni",
@@ -108,9 +108,10 @@ function mostraAzione(az) {
   S.azione = az; if ($("st-jarvis")) $("st-jarvis").classList.add("aperto");
   const box = document.createElement("div");
   box.className = "st-azione"; box.dataset.azione = az.id;
-  box.innerHTML = `<p>Confermi? ${esc(az.riassunto)}</p><div><button class="st-btn ok" data-conferma="${esc(az.id)}">Sì, fallo</button>
-    <button class="st-btn leggero" data-annulla="${esc(az.id)}">No</button></div>`;
-  inChat(box);
+  /* comodo-voce: tasti grandi (mani sporche) e si può rispondere a voce: il "sì/no" detto va al server come sempre */
+  box.innerHTML = `<p>Confermi? ${esc(az.riassunto)}</p><div class="st-sino"><button class="st-btn ok" data-conferma="${esc(az.id)}">✓ Sì, fallo</button>
+    <button class="st-btn leggero" data-annulla="${esc(az.id)}">✕ No, lascia stare</button></div><small class="st-sino-voce">Puoi anche dirlo: «sì» o «no».</small>`;
+  inChat(box); vibra([60, 80, 60]);
 }
 async function decidi(id, si) {
   document.querySelectorAll(`[data-azione="${CSS.escape(id)}"]`).forEach(x => x.remove());
@@ -128,42 +129,75 @@ function mostraAutoItalia(auto) {
   inChat(d);
 }
 
-/* la domanda: mentre aspetta il server non ne parte un'altra; mentre parla sì (la nuova interrompe la voce) */
-async function chiedi(testo) {
+/* la domanda: mentre aspetta il server non ne parte un'altra; mentre parla sì (la nuova interrompe la voce).
+   daVoce: la domanda è arrivata dal microfono (serve per mettersi in ascolto del "sì/no" dopo una richiesta di conferma) */
+const RIPETI = /^\s*(?:ripeti|ripetilo|ripetimelo|ripetimi|ridillo|ridimmelo|puoi ripetere|come hai detto|cosa hai detto|che hai detto|non ho sentito|come)\s*[?!.]*\s*$/i;
+async function chiedi(testo, daVoce) {
   testo = String(testo || "").trim();
   if (!testo || S.occupato || S.fuori) return;
+  if (!daVoce) sentito("");
+  /* comodo-voce: "ripeti" lo fa il telefono, senza server (e senza annullare una conferma in attesa) */
+  if (RIPETI.test(testo) && S.ultimaVoce) { bolla(testo, "io"); parla(S.ultimaVoce); return; }
   fermaParlato();
   bolla(testo, "io");
   S.occupato = true; statoVoce("penso", "Ci penso…");
   let out;
   try { out = (await api("/api/studio/chiedi", {body: {testo}})) || {}; }
-  catch (e) { bolla(e.message, "lui"); statoVoce("", attesa()); return; }
+  catch (e) { bolla(e.message, "lui"); statoVoce("", attesa()); vibra(200); return; }
   finally { S.occupato = false; }
   mostraRisposta(out);
-  if (out.risposta) await parla(out.risposta); else statoVoce("", attesa());
+  const finita = out.risposta ? await parla(out.risposta) : (statoVoce("", attesa()), true);
+  /* conferma chiesta a voce: finita la domanda, ascolta una volta il "sì" o il "no" (il server decide, come sempre) */
+  const az = out.azione;
+  if (daVoce && finita && az && S.azione && S.azione.id === az.id && S.ascoltatoPer !== az.id && !S.libere && !S.audio && !S.occupato && !S.fuori) {
+    S.ascoltatoPer = az.id;
+    tocco("Ti ascolto… di' «sì» o «no»");
+  }
 }
 
 /* ---------- voce: parlare ---------- */
 function statoVoce(stato, testo) { if ($("st")) $("st").dataset.voce = stato || ""; if (testo != null && $("st-stato")) $("st-stato").textContent = testo; }
+/* comodo-voce: vibrazione (dove c'è), testo capito, risposte lunghe riassunte a voce */
+const vibra = p => { try { if (navigator.vibrate) navigator.vibrate(p); } catch (e) {} };
+function sentito(testo, parziale) {
+  const e = $("st-sentito"); if (!e) return;
+  e.hidden = !testo; e.textContent = testo ? "«" + testo + "»" : ""; e.classList.toggle("parziale", !!parziale);
+}
+/* a voce: tutta se è breve; se è lunga la prima frase (o un pezzo) + la domanda finale se c'è, il resto resta sullo schermo */
+function perVoce(testo) {
+  let t = String(testo || "").replace(/https?:\/\/\S+/g, "").replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/gu, "").replace(/\s+/g, " ").trim();
+  if (t.length <= 240) return t;
+  const frasi = (t.match(/[^.!?…]+[.!?…]+["»)]?(?=\s|$)|[^.!?…]+$/g) || [t]).map(f => f.trim()).filter(Boolean);
+  let corto = frasi[0];
+  if (corto.length > 150) {
+    const pezzo = corto.slice(0, 150); const k = Math.max(pezzo.lastIndexOf(", "), pezzo.lastIndexOf(": "), pezzo.lastIndexOf("; "));
+    corto = (k > 40 ? pezzo.slice(0, k) : pezzo.replace(/\s+\S*$/, "")) + ".";
+  } else if (frasi[1] && corto.length + frasi[1].length < 150) corto += " " + frasi[1];
+  const dom = frasi[frasi.length - 1].includes("?") && !corto.includes(frasi[frasi.length - 1]) ? " " + frasi[frasi.length - 1] : "";
+  return corto + dom + " Il resto è sullo schermo.";
+}
 let turnoVoce = 0;
-async function parla(testo) {
-  if (!testo || S.fuori) return;
+/* torna true se ha finito di parlare, false se è stata interrotta */
+async function parla(testo, opz = {}) {
+  testo = opz.intero ? String(testo || "").trim() : perVoce(testo);
+  if (!testo || S.fuori) return false;
   fermaParlato();
+  S.ultimaVoce = testo; if ($("st-ripeti")) $("st-ripeti").hidden = false;
   const mio = ++turnoVoce;
-  const fine = () => { if (mio === turnoVoce) { S.audio = null; statoVoce("", attesa()); } };
-  statoVoce("parlo", "Parlo… (tocca per interrompere)");
+  const fine = () => { if (mio !== turnoVoce) return false; S.audio = null; statoVoce("", attesa()); return true; };
+  statoVoce("parlo", "Parlo… tocca il cerchio per fermarmi");
   if (S.voceServer) {
     S.audio = {pause() {}};                                     /* si può interrompere anche mentre arriva l'audio */
     try {
       const blob = await api("/api/studio/voce", {body: {testo}, blob: true});
-      if (mio !== turnoVoce) return;
+      if (mio !== turnoVoce) return false;
       const url = URL.createObjectURL(blob);
       const au = new Audio(url); S.audio = au;
       await new Promise(res => { au.onended = au.onerror = au.onpause = res; au.play().catch(res); });
       URL.revokeObjectURL(url);
       return fine();
     } catch (e) {
-      if (mio !== turnoVoce) return;
+      if (mio !== turnoVoce) return false;
       if (e.status === 503) S.voceServer = false;
     }
   }
@@ -178,7 +212,7 @@ async function parla(testo) {
       try { sy.speak(u); } catch (e) { res(); }
     });
   }
-  fine();
+  return fine();
 }
 function fermaParlato() {
   turnoVoce++;                                                  /* la voce interrotta non tocca più lo stato */
@@ -190,6 +224,20 @@ function fermaParlato() {
 const V = {stream: null, ctx: null, an: null, rec: null, pezzi: [], parlando: false, silenzioDa: 0, inizio: 0, sopra: 0, timer: null};
 /* si può registrare qui? (microfono + registratore del browser) */
 const puoRegistrare = () => !!(window.MediaRecorder && navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+/* comodo-voce: microfono negato o assente: lo dice chiaro (una volta in chat), apre la tastiera */
+function senzaVoce(perche) {
+  toast(perche === "negato" ? "Serve il permesso del microfono" : "Qui il telefono non registra la voce: scrivi la domanda");
+  if (!S.avvisoMic) {
+    S.avvisoMic = true;
+    bolla(perche === "negato"
+      ? "Il microfono è bloccato. Per parlarmi tocca il lucchetto accanto all'indirizzo e consenti il microfono. Intanto scrivi qui sotto: ti rispondo lo stesso."
+      : "Su questo telefono non riesco a sentirti. Scrivi qui sotto: ti rispondo lo stesso.", "lui");
+  }
+  if ($("st")) $("st").dataset.mic = "no";
+  statoVoce("", "Scrivi qui sotto");
+  if ($("st-jarvis")) $("st-jarvis").classList.add("aperto");
+  const i = $("st-testo"); if (i) try { i.focus({preventScroll: true}); } catch (e) {}
+}
 async function microfono() {
   if (V.stream) return true;
   try {
@@ -197,10 +245,11 @@ async function microfono() {
     V.ctx = new (window.AudioContext || window.webkitAudioContext)();
     const src = V.ctx.createMediaStreamSource(V.stream);
     V.an = V.ctx.createAnalyser(); V.an.fftSize = 1024; src.connect(V.an);
+    if ($("st")) delete $("st").dataset.mic;
     return true;
   } catch (e) {
     V.stream = null; statoVoce("", attesa());
-    toast(e && e.name === "NotAllowedError" ? "Serve il permesso del microfono" : "Microfono non disponibile: scrivi la domanda");
+    senzaVoce(e && (e.name === "NotAllowedError" || e.name === "SecurityError") ? "negato" : "assente");
     return false;
   }
 }
@@ -212,12 +261,12 @@ function tipoAudio() {
   for (const t of ["audio/webm;codecs=opus", "audio/mp4", "audio/webm", "audio/ogg"]) if (window.MediaRecorder && MediaRecorder.isTypeSupported(t)) return t;
   return "";
 }
-function iniziaRegistrazione() {
+function iniziaRegistrazione(testo) {
   V.pezzi = []; const t = tipoAudio();
   try { V.rec = new MediaRecorder(V.stream, t ? {mimeType: t} : undefined); } catch (e) { V.rec = new MediaRecorder(V.stream); }
   V.rec.ondataavailable = e => { if (e.data && e.data.size) V.pezzi.push(e.data); };
   V.rec.start(250); V.inizio = Date.now(); V.parlando = true; V.silenzioDa = 0;
-  statoVoce("ascolto", "Ti ascolto…");
+  statoVoce("ascolto", testo || "Ti ascolto…"); sentito(""); vibra(35);
 }
 function fineRegistrazione() {
   return new Promise(res => {
@@ -226,46 +275,109 @@ function fineRegistrazione() {
     V.rec.stop(); V.parlando = false;
   });
 }
+/* "" = non ha sentito niente; null = errore (già spiegato) */
 async function trascrivi(blob) {
   if (!blob || blob.size < 2500) return "";
   statoVoce("penso", "Capisco…");
   try {
     const out = await api("/api/studio/trascrivi", {raw: blob, method: "POST"});
     return out.testo || "";
-  } catch (e) { if (e.status === 503) S.voceServer = false; toast(e.message); return ""; }
+  } catch (e) { if (e.status === 503) S.voceServer = false; toast(e.message); return null; }
 }
+const SINO = /^\s*(?:s[iì]|no|ok|okay|va bene|confermo|conferma|certo|esatto|fallo|annulla|lascia stare|lascia perdere)\s*[.!,]*\s*$/i;
 function filtraParola(t) {
   if (!S.parola) return t;
+  if (S.azione && SINO.test(t)) return t;                       /* il "sì/no" a una conferma non ha bisogno di «Jarvis» */
   const m = t.match(/^\s*(?:ehi\s+|ok\s+)?(jarvis|giarvis|jarvi)[\s,.:!]*(.*)$/i);
   return m ? m[2] : "";
 }
+/* comodo-voce: fine ascolto (tocco o dito alzato): mostra subito cosa ha capito e chiede; se non ha sentito lo dice */
+let sentitoT;
+function consegna(t) {
+  if (t == null) { statoVoce("", attesa()); return; }
+  t = String(t).trim();
+  if (!t) {
+    sentito(""); vibra([40, 60, 40]); statoVoce("", "Non ho sentito bene: riprova");
+    clearTimeout(sentitoT); sentitoT = setTimeout(() => { if (!$("st").dataset.voce && /Non ho sentito/.test($("st-stato").textContent)) statoVoce("", attesa()); }, 4000);
+    return;
+  }
+  sentito(t); statoVoce("", attesa());
+  chiedi(t, true);
+}
+async function chiudiRegistrazione() {
+  clearInterval(V.timer); V.tieni = false;
+  const b = await fineRegistrazione(); vibra(20);
+  consegna(await trascrivi(b));
+}
 
 /* tocca e parla: tocco = inizia, si ferma da solo al silenzio (o con un altro tocco) */
-async function tocco() {
+async function tocco(testoAscolto) {
   if (S.fuori) return;
+  if (typeof testoAscolto !== "string") testoAscolto = "";
   if (S.audio) { fermaParlato(); statoVoce("", attesa()); if (!S.libere) return; }
   if (S.occupato) return;
-  if ((!S.voceServer || !puoRegistrare()) && riconoscitore()) return ascoltaTelefono();
-  if (!S.voceServer || !puoRegistrare()) return toast("Qui il telefono non registra la voce: scrivi la domanda");
+  if ((!S.voceServer || !puoRegistrare()) && riconoscitore()) return ascoltaTelefono(false, false, testoAscolto);
+  if (!S.voceServer || !puoRegistrare()) return senzaVoce("assente");
   if (!await microfono()) return;
-  if (V.parlando) { clearInterval(V.timer); const b = await fineRegistrazione(); const t = await trascrivi(b); statoVoce("", "Tocca e parla"); if (t) chiedi(t); return; }
+  if (V.parlando) return chiudiRegistrazione();
   if (V.ctx.state === "suspended") await V.ctx.resume();
-  iniziaRegistrazione();
+  iniziaRegistrazione(testoAscolto || "Ti ascolto… tocca di nuovo quando hai finito");
   const soglia = calibra();
   clearInterval(V.timer);
   V.timer = setInterval(async () => {
     const l = livello(), ora = Date.now();
     if (l > soglia) V.silenzioDa = 0; else if (!V.silenzioDa) V.silenzioDa = ora;
-    if ((V.silenzioDa && ora - V.silenzioDa > 1100 && ora - V.inizio > 1200) || ora - V.inizio > 20000) {
-      clearInterval(V.timer);
-      const b = await fineRegistrazione(); const t = await trascrivi(b);
-      statoVoce("", "Tocca e parla");
-      if (t) chiedi(t);
-    }
+    if ((V.silenzioDa && ora - V.silenzioDa > 1100 && ora - V.inizio > 1200) || ora - V.inizio > 20000) chiudiRegistrazione();
   }, 80);
 }
 let rumore = 0.01;
 function calibra() { return Math.max(0.018, rumore * 2.6); }
+
+/* comodo-voce: premi e parla. Dito giù più di un attimo = ascolta finché il dito resta giù (niente stop al silenzio:
+   in officina c'è rumore); dito su = manda. Il tocco breve resta "tocca e parla". */
+const P = {t: null, tieni: false, salta: 0, avvio: null};
+function premi(e, daFab) {
+  if ((e.button || 0) > 0 || S.fuori) return;
+  try { e.currentTarget.setPointerCapture(e.pointerId); } catch (x) {}
+  clearTimeout(P.t); P.tieni = false;
+  P.t = setTimeout(() => { P.tieni = true; P.avvio = iniziaTieni(daFab); }, 380);
+}
+async function rilascia() {
+  clearTimeout(P.t);
+  if (!P.tieni) return;
+  P.tieni = false; P.salta = Date.now();
+  const modo = await P.avvio; P.avvio = null;
+  if (modo === "rec" && V.parlando && V.tieni) await chiudiRegistrazione();
+  else if (modo === "tel" && V.tienePremuto) { const r = V.tienePremuto; try { r.stop(); } catch (x) {} }
+}
+async function iniziaTieni(daFab) {
+  if (daFab && $("st-jarvis")) $("st-jarvis").classList.add("aperto");
+  if (S.audio) fermaParlato();
+  if (S.occupato || S.libere || S.fuori) return false;
+  const testo = "Ti ascolto… lascia quando hai finito";
+  if (V.parlando) { clearInterval(V.timer); V.tieni = true; statoVoce("ascolto", testo); return "rec"; }
+  const usaRec = S.voceServer && puoRegistrare();
+  if (!usaRec && riconoscitore()) { ascoltaTelefono(false, true, testo); return "tel"; }
+  if (!usaRec) { senzaVoce("assente"); return false; }
+  if (!await microfono()) return false;
+  if (V.ctx.state === "suspended") await V.ctx.resume();
+  iniziaRegistrazione(testo); V.tieni = true;
+  clearInterval(V.timer);
+  V.timer = setInterval(() => { if (Date.now() - V.inizio > 30000) chiudiRegistrazione(); }, 500);   /* al massimo 30 secondi */
+  return "rec";
+}
+function clicVoce(daFab) {
+  if (Date.now() - P.salta < 700) return;                       /* il clic che segue il dito alzato non riparte */
+  if (daFab && $("st-jarvis")) $("st-jarvis").classList.add("aperto");
+  tocco();
+}
+function legaVoce(el, daFab) {
+  if (!el) return;
+  el.addEventListener("pointerdown", e => premi(e, daFab));
+  for (const ev of ["pointerup", "pointercancel"]) el.addEventListener(ev, rilascia);
+  el.addEventListener("contextmenu", e => e.preventDefault());  /* niente menu del telefono tenendo premuto */
+  el.addEventListener("click", () => clicVoce(daFab));
+}
 
 /* mani libere: ascolto continuo con rilevamento della voce; interruzione mentre parla */
 async function maniLibere(on) {
@@ -273,11 +385,11 @@ async function maniLibere(on) {
   clearInterval(V.timer);
   if (!on) {
     if (V.riconosce) { const r = V.riconosce; V.riconosce = null; try { r.stop(); } catch (e) {} }
-    if (V.parlando) await fineRegistrazione(); statoVoce("", "Tocca e parla"); return;
+    if (V.parlando) await fineRegistrazione(); statoVoce("", attesa()); return;
   }
   if ((!S.voceServer || !puoRegistrare()) && riconoscitore()) return ascoltaTelefono(true);
-  const spegni = () => { $("st-libere").checked = false; S.libere = false; statoVoce("", attesa()); };
-  if (!S.voceServer || !puoRegistrare()) { spegni(); return toast("Qui il telefono non registra la voce: scrivi la domanda"); }
+  const spegni = () => { $("st-libere").checked = false; S.libere = false; };
+  if (!S.voceServer || !puoRegistrare()) { spegni(); return senzaVoce("assente"); }
   if (!await microfono()) return spegni();
   if (V.ctx.state === "suspended") await V.ctx.resume();
   statoVoce("", "Ti ascolto…");
@@ -299,25 +411,53 @@ async function maniLibere(on) {
         const b = await fineRegistrazione();
         if (ora - V.inizio < 700) { statoVoce("", "Ti ascolto…"); return; }
         let t = await trascrivi(b);
-        t = filtraParola(t);
+        t = filtraParola(t || "");
         statoVoce("", "Ti ascolto…");
-        if (t && t.split(/\s+/).length >= 2) chiedi(t);
+        /* una parola sola basta per il "sì/no" a una conferma o per "ripeti" */
+        if (t && (t.split(/\s+/).length >= 2 || (S.azione && SINO.test(t)) || RIPETI.test(t))) { sentito(t); chiedi(t, true); }
       }
     }
   }, 80);
 }
 
-/* ripiego: riconoscimento del telefono (Chrome/Safari) */
+/* ripiego: riconoscimento del telefono (Chrome/Safari). continuo = mani libere; tieni = premi e parla.
+   I risultati parziali si vedono subito sotto il cerchio. */
 function riconoscitore() { return window.SpeechRecognition || window.webkitSpeechRecognition; }
-function ascoltaTelefono(continuo) {
-  const R = riconoscitore(); if (!R) { toast("Il riconoscimento vocale non è disponibile qui: scrivi"); return; }
-  const r = new R(); r.lang = "it-IT"; r.interimResults = false; r.continuous = !!continuo;
+function ascoltaTelefono(continuo, tieni, testo) {
+  const R = riconoscitore(); if (!R) { senzaVoce("assente"); return; }
+  const r = new R(); r.lang = "it-IT"; r.interimResults = true; r.continuous = !!(continuo || tieni);
   if (continuo) V.riconosce = r;
-  statoVoce("ascolto", "Ti ascolto…");
-  r.onresult = e => { const t = filtraParola(e.results[e.results.length - 1][0].transcript); if (t) chiedi(t); };
-  r.onend = () => { if (S.libere && continuo && V.riconosce === r) setTimeout(() => { try { r.start(); } catch (e) {} }, 400);
-                    else if (!S.occupato && !S.audio) statoVoce("", attesa()); };
-  r.onerror = () => { if (!S.occupato && !S.audio) statoVoce("", attesa()); };
+  if (tieni) V.tienePremuto = r;
+  let finale = "", errore = false;
+  statoVoce("ascolto", testo || (continuo ? "Ti ascolto…" : "Ti ascolto… parla pure")); sentito(""); if (!continuo) vibra(35);
+  r.onresult = e => {
+    let parz = "";
+    for (let i = e.resultIndex || 0; i < e.results.length; i++) {
+      const x = e.results[i], t = String((x[0] || {}).transcript || "").trim();
+      if (!t) continue;
+      if (x.isFinal === false) parz += (parz ? " " : "") + t;
+      else if (continuo) { const f = filtraParola(t); if (f) { sentito(f); chiedi(f, true); } }
+      else finale += (finale ? " " : "") + t;
+    }
+    if (!continuo && (parz || finale)) sentito((finale + " " + parz).trim(), !!parz);
+  };
+  r.onend = () => {
+    if (V.tienePremuto === r) V.tienePremuto = null;
+    if (continuo) {
+      if (S.libere && V.riconosce === r) setTimeout(() => { try { r.start(); } catch (e) {} }, 400);
+      else if (!S.occupato && !S.audio) statoVoce("", attesa());
+      return;
+    }
+    vibra(20);
+    if (errore) return;
+    consegna(finale);
+  };
+  r.onerror = e => {
+    const tipo = e && e.error;
+    if (tipo === "not-allowed" || tipo === "service-not-allowed") { errore = true; senzaVoce("negato"); return; }
+    if (tipo === "aborted") { errore = true; }
+    if (!S.occupato && !S.audio) statoVoce("", attesa());
+  };
   try { r.start(); } catch (e) {}
 }
 
@@ -342,7 +482,7 @@ async function leggiAvvisi(primo) {
 }
 async function segnaLetti(ids) { try { await api("/api/studio/avvisi", {body: {letti: ids}}); } catch (e) {} leggiAvvisi(true); }
 async function briefing(voce) {
-  try { const out = (await api("/api/studio/briefing")) || {}; bolla(out.risposta, "lui"); if (voce) await parla(out.risposta); } catch (e) { toast(e.message); }
+  try { const out = (await api("/api/studio/briefing")) || {}; bolla(out.risposta, "lui"); if (voce) await parla(out.risposta, {intero: true}); } catch (e) { toast(e.message); }
 }
 
 /* ---------- pannelli ---------- */
@@ -581,6 +721,9 @@ function mostraLinks(el, out) {
 /* ---------- eventi ---------- */
 document.addEventListener("click", async e => {
   if (e.target.id === "st-dlg") return chiudi();                      /* tocco fuori dalla finestra */
+  /* comodo-voce: toccando la frase capita (o la mia domanda) la si corregge a mano */
+  const mia = e.target.closest && e.target.closest("#st-chat .st-msg.io, #st-sentito");
+  if (mia && $("st-testo")) { $("st-testo").value = mia.textContent.replace(/^«|»$/g, ""); try { $("st-testo").focus(); } catch (x) {} return; }
   const t = e.target.closest("button, [data-lavoro], [data-tab]");
   if (!t) return;
   /* un tasto alla volta: con i guanti o le mani sporche il doppio tocco è facile (due fatture, due ordini…) */
@@ -597,6 +740,8 @@ async function clic(t) {
   if (ds.annulla) return decidi(ds.annulla, false);
   if (ds.scarica) return scarica(ds.scarica, "fattura.xml");
   if (ds.sugg) return chiedi(ds.sugg);
+  if (ds.voceAz === "zitto") { fermaParlato(); statoVoce("", attesa()); return; }
+  if (ds.voceAz === "ripeti") { if (S.ultimaVoce) parla(S.ultimaVoce); return; }
   if (ds.lavoro) return apriLavoro(ds.lavoro);
   if (ds.letto) return segnaLetti([Number(ds.letto)]);
   if (ds.periodo) { mem.set("studio.periodo", ds.periodo); return rendiTab(); }
@@ -682,8 +827,7 @@ document.addEventListener("change", e => {
 /* ---------- avvio ---------- */
 async function avvio() {
   if (!S.token) return mostraLogin();
-  $("st-orb").addEventListener("click", tocco);
-  $("st-fab").addEventListener("click", () => { if ($("st-jarvis")) $("st-jarvis").classList.add("aperto"); tocco(); });
+  legaVoce($("st-orb"), false); legaVoce($("st-fab"), true);                 /* tocco breve o premi e parla */
   $("st-jarvis-chiudi").addEventListener("click", () => $("st-jarvis").classList.remove("aperto"));
   $("st-sugg").innerHTML = SUGG.map(s => `<button class="st-chip" data-sugg="${esc(s)}">${esc(s)}</button>`).join("");
   $("st-parola").checked = S.parola;
@@ -703,7 +847,10 @@ async function avvio() {
   const oggi = new Date().toISOString().slice(0, 10);
   if (mem.get("studio.briefing") !== oggi && new Date().getHours() >= 7) { mem.set("studio.briefing", oggi); briefing(false); }
   S.giro = setInterval(() => leggiAvvisi(false), 60000);
-  document.addEventListener("keydown", e => { if (e.code === "Space" && e.target === document.body) { e.preventDefault(); tocco(); } });
+  /* barra spaziatrice: premuta e lasciata = tocco; tenuta giù = premi e parla */
+  document.addEventListener("keydown", e => { if (e.code === "Space" && e.target === document.body) { e.preventDefault(); if (!e.repeat) premi({}); } });
+  document.addEventListener("keyup", e => { if (e.code === "Space" && e.target === document.body) { e.preventDefault();
+    if (P.tieni) rilascia(); else if (P.t) { clearTimeout(P.t); P.t = null; tocco(); } } });
 }
 window.Studio = {api, esc, eur, eur2, num, toast, finestra, chiudi, bolla, parla, chiedi, rendiTab, registraTab, linkHtml, mem, S, $};
 avvio();

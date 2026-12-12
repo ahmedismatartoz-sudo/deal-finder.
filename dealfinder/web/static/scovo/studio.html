@@ -28,10 +28,12 @@
     <section class="st-jarvis" id="st-jarvis" aria-label="Assistente">
       <button class="st-ico st-jarvis-chiudi" id="st-jarvis-chiudi" aria-label="Chiudi l'assistente">✕</button>
       <div class="st-orb-wrap">
-        <button class="st-orb" id="st-orb" aria-label="Parla con l'assistente"><span class="st-orb-core"></span><span class="st-orb-ring"></span></button>
-        <p class="st-stato" id="st-stato" role="status">Tocca e parla</p>
-        <label class="st-libere"><input type="checkbox" id="st-libere"> Mani libere</label>
-        <label class="st-libere"><input type="checkbox" id="st-parola"> Solo se dico «Jarvis»</label>
+        <button class="st-orb" id="st-orb" aria-label="Parla con l'assistente: tocca, oppure tieni premuto mentre parli"><span class="st-orb-core"></span><span class="st-orb-ring"></span><svg class="st-mic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z"/></svg><span class="st-stop" aria-hidden="true"></span></button>
+        <p class="st-stato" id="st-stato" role="status">Tocca o tieni premuto e parla</p>
+        <p class="st-sentito" id="st-sentito" title="Tocca per correggere" hidden></p>
+        <div class="st-voce-tasti"><button class="st-btn leggero" id="st-ripeti" data-voce-az="ripeti" hidden>↻ Ripeti</button><button class="st-btn" id="st-zitto" data-voce-az="zitto">■ Basta, fermati</button></div>
+        <div class="st-opzioni"><label class="st-libere"><input type="checkbox" id="st-libere"> Mani libere</label>
+        <label class="st-libere"><input type="checkbox" id="st-parola"> Solo se dico «Jarvis»</label></div>
       </div>
       <div class="st-chat" id="st-chat" aria-live="polite"></div>
       <div class="st-sugg" id="st-sugg"></div>
@@ -43,7 +45,7 @@
     <section class="st-pannello" id="st-pannello" aria-live="polite"><p class="st-wait">Carico…</p></section>
   </main>
 </div>
-<button class="st-fab" id="st-fab" aria-label="Parla con l'assistente"><span class="st-orb-core"></span></button>
+<button class="st-fab" id="st-fab" aria-label="Parla con l'assistente: tocca, oppure tieni premuto mentre parli"><span class="st-orb-core"></span><svg class="st-mic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z"/></svg><span class="st-stop" aria-hidden="true"></span></button>
 <dialog id="st-dlg" class="st-dlg"></dialog>
 <div id="st-toast" class="st-toast" role="status" hidden></div>
 <noscript><p style="padding:16px">Per usare Studio attiva JavaScript nel browser.</p></noscript>
