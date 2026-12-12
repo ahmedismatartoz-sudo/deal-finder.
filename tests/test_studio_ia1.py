@@ -1004,7 +1004,7 @@ def test_troppi_strumenti_in_una_frase(g, db):
 def test_limite_di_giri(g, db):
     m = Modello(*([[("lavori", {})]] * C.MAX_PASSI))
     out = C.chiedi(db, U1, "gira", crea=m)
-    assert len(m.chiamate) == C.MAX_PASSI == 10 and "troppo intorno" in out["risposta"]
+    assert len(m.chiamate) == C.MAX_PASSI and 10 <= C.MAX_PASSI <= 16 and "troppo intorno" in out["risposta"]   # 12/12 "tutto": 14 giri
 
 
 def test_errori_detti_semplici(g, db):

@@ -90,7 +90,7 @@ function linkHtml(links) {
   if (!links.length) return "";
   return `<div class="st-links">${links.map(l => l.tipo === "scarica"
     ? `<button class="st-btn pic leggero" data-scarica="${sicuro(l.url)}">Scarica fattura</button>`
-    : `<a class="st-btn pic ${l.tipo === "whatsapp" ? "wa" : "leggero"}" href="${sicuro(l.url)}" target="_blank" rel="noopener">${l.tipo === "whatsapp" ? "Manda su WhatsApp" : l.tipo === "apri" ? `Aggiorna a mano su ${esc(l.testo || "portale")}` : "Manda email"}</a>`).join("")}</div>`;
+    : `<a class="st-btn pic ${l.tipo === "whatsapp" ? "wa" : "leggero"}" href="${sicuro(l.url)}" target="_blank" rel="noopener">${l.tipo === "whatsapp" ? "Manda su WhatsApp" : l.tipo === "apri" ? `Aggiorna a mano su ${esc(l.testo || "portale")}` : l.tipo === "vai" ? esc(l.testo || "Apri") : "Manda email"}</a>`).join("")}</div>`;
 }
 function mostraRisposta(out) {
   out = out || {};
@@ -108,7 +108,8 @@ function mostraAzione(az) {
   S.azione = az; if ($("st-jarvis")) $("st-jarvis").classList.add("aperto");
   const box = document.createElement("div");
   box.className = "st-azione"; box.dataset.azione = az.id;
-  box.innerHTML = `<p>Confermi? ${esc(az.riassunto)}</p><div><button class="st-btn ok" data-conferma="${esc(az.id)}">Sì, fallo</button>
+  /* 12/12 "tutto": un piano di più azioni (un solo sì) si legge come elenco numerato */
+  box.innerHTML = `${L(az.passi).length > 1 ? `<p>Confermi? Faccio:</p><ol class="st-piano">${L(az.passi).map(p => `<li>${esc(p)}</li>`).join("")}</ol>` : `<p>Confermi? ${esc(az.riassunto)}</p>`}<div><button class="st-btn ok" data-conferma="${esc(az.id)}">Sì, fallo</button>
     <button class="st-btn leggero" data-annulla="${esc(az.id)}">No</button></div>`;
   inChat(box);
 }
@@ -705,5 +706,5 @@ async function avvio() {
   S.giro = setInterval(() => leggiAvvisi(false), 60000);
   document.addEventListener("keydown", e => { if (e.code === "Space" && e.target === document.body) { e.preventDefault(); tocco(); } });
 }
-window.Studio = {api, esc, eur, eur2, num, toast, finestra, chiudi, bolla, parla, chiedi, rendiTab, registraTab, linkHtml, mem, S, $};
+window.Studio = {api, esc, eur, eur2, num, toast, finestra, chiudi, bolla, parla, chiedi, rendiTab, registraTab, linkHtml, mem, S, $, mostraRisposta, statoVoce};
 avvio();

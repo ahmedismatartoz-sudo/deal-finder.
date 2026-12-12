@@ -11,6 +11,11 @@ espone, tutti facoltativi:
   ROTTE       lista di starlette Route (/api/studio/<nome>/...)
   CONTROLLI   lista di (nome, f(conn, dealer_id, adesso) -> numero di avvisi nuovi) per le automazioni
   AVVIO       lista di f() chiamate una volta all'avvio del processo (thread in sottofondo; mai nei test)
+  CONTESTO    lista di f(conn, dealer_id, frase) -> testo da aggiungere alla parte del prompt che cambia (12/12 "tutto")
+  SUGGERIMENTI lista di f(conn, dealer_id, ctx, turno) -> [{"chiave", "testo", "strumento", "argomenti"}]: cose da
+              proporre di sua iniziativa (al massimo una per risposta, mai tra le 22 e le 8)
+  USA_AUTO    nomi di strumenti che lavorano su un'auto dello stock (senza id/testo si usa l'auto di cui si parlava)
+  REGISTRA    {nome_strumento_senza_conferma: f(argomenti, out) -> frase}: finisce nel registro delle azioni
   JS          nome del file in static/scovo (es. "studio_crm.js") caricato dalla pagina; registra le sue schede con
               window.StudioEstensioni.push({tab: "crm", etichetta: "Clienti", render: async () => html})
 Ogni nome di strumento esiste una volta sola, tra quelli di base e quelli dei moduli (12/12: "promemoria" è solo del
@@ -24,7 +29,7 @@ import logging
 
 log = logging.getLogger("studio")
 
-MODULI: list[str] = ["prezzi", "posta", "notifiche", "crm", "video", "officina"]  # dealfinder/web/studio_<nome>.py
+MODULI: list[str] = ["prezzi", "posta", "notifiche", "crm", "video", "officina", "tutto"]  # dealfinder/web/studio_<nome>.py
 
 _cache: list | None = None
 
@@ -98,3 +103,22 @@ def prompt() -> str:
 
 def script() -> list[str]:
     return [m.JS for m in moduli() if getattr(m, "JS", None)]
+
+
+def contesti() -> list:
+    return _unisci("CONTESTO", [])
+
+
+def suggerimenti() -> list:
+    return _unisci("SUGGERIMENTI", [])
+
+
+def usa_auto() -> set:
+    out: set = set()
+    for m in moduli():
+        out |= set(getattr(m, "USA_AUTO", None) or ())
+    return out
+
+
+def registra() -> dict:
+    return _unisci("REGISTRA", {})

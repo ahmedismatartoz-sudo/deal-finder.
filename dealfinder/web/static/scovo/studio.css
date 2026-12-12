@@ -134,3 +134,9 @@ p.st-tag,small.st-tag{white-space:normal;overflow-wrap:anywhere;border-radius:12
 }
 .st-portali{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
 .st-portali a.st-tag{text-decoration:none}
+
+/* comodo-jarvis-tutto: piano con un solo sì (elenco), foto mandata in chat, graffetta */
+.st-piano { margin: 4px 0 8px 1.2em; padding: 0; }
+.st-piano li { margin: 2px 0; }
+.st-foto-chat { display: block; max-width: 180px; max-height: 180px; border-radius: 10px; margin-top: 6px; object-fit: cover; }
+.st-allega { flex: 0 0 auto; min-width: 44px; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
