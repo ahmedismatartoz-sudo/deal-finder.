@@ -99,8 +99,9 @@ STRUMENTI = [
     ("riepilogo", "Situazione del giorno: appuntamenti, lavori, ricambi, stock, avvisi.", {}, [], False),
     # magazzino
     ("magazzino", "Ricambi in magazzino (cerca o solo quelli sotto scorta).", _p(testo=_STR, sotto_scorta={"type": "boolean"}), [], False),
-    ("carica_ricambio", "Carica ricambi in magazzino (arrivo merce o inventario).",
-     _p(descrizione=_STR, codice=_STR, quantita=_NUM, costo=_NUM, prezzo=_NUM, fornitore=_STR, scorta_min=_NUM, marca=_STR, ubicazione=_STR), [], False),
+    ("carica_ricambio", "Carica ricambi in magazzino (arrivo merce; quantità negativa = rettifica; inventario=true = la quantità contata sostituisce quella che c'era).",
+     _p(descrizione=_STR, codice=_STR, quantita=_NUM, costo=_NUM, prezzo=_NUM, fornitore=_STR, scorta_min=_NUM, marca=_STR, ubicazione=_STR,
+        inventario={"type": "boolean"}), [], False),
     ("prepara_ordine", "Prepara una bozza d'ordine: i ricambi da ordinare di una scheda (o di tutte) o quelli sotto scorta.",
      _p(**LAVORO, sotto_scorta={"type": "boolean"}, fornitore=_STR), [], False),
     ("invia_ordine", "Manda l'ordine al fornitore (prepara il messaggio e segna i ricambi come ordinati). AZIONE IMPORTANTE: chiede conferma.",

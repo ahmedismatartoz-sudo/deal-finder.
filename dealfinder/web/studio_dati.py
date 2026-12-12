@@ -66,6 +66,8 @@ def num(v) -> float | None:
     finivano nella tariffa oraria: totali NaN e JSON non valido)."""
     if v is None or v == "" or isinstance(v, bool):
         return None
+    if isinstance(v, bool):
+        return None
     if isinstance(v, Decimal):
         v = float(v)
     try:
@@ -140,6 +142,35 @@ def _km(v) -> int | None:
                 return None
             k = int(cifre)
     return k if 0 < k < 2_000_000 else None
+
+
+def _qta(v, default: float = 1) -> float:
+    """Quantità detta o scritta ("2", "2,5", 2.5); vuota -> default; testo non numerico o enorme -> Errore (mai 1 per
+    sbaglio)."""
+    if v is None or (isinstance(v, str) and not v.strip()):
+        return default
+    q = num(v)
+    if q is None or abs(q) > 100_000:
+        raise Errore(f"quantità non valida: {v}")
+    return round(q, 2)
+
+
+def _si(v) -> bool:
+    """Vero/falso anche dai parametri della pagina ("false", "0", "no" sono falsi)."""
+    if isinstance(v, str):
+        return v.strip().lower() not in ("", "0", "false", "no", "off", "null", "none")
+    return bool(v)
+
+
+def _id_ordine(a: dict) -> int:
+    v = a.get("ordine_id") if a.get("ordine_id") not in (None, "") else a.get("id")
+    try:
+        n = intero(str(v).strip().lstrip("#") if isinstance(v, str) else v, "ordine")
+    except Errore:
+        n = None
+    if n is None:
+        raise Errore("dimmi il numero dell'ordine")
+    return n
 
 
 def euro(v) -> float:
@@ -1055,29 +1086,30 @@ def aggiungi_riga(conn, did: int, a: dict) -> dict:
         raise Errore("la scheda è già chiusa")
     imp = impostazioni(conn, did)
     tipo = a.get("tipo") if a.get("tipo") in ("ricambio", "manodopera", "altro") else "ricambio"
-    qta = importo(a.get("quantita"), "quantità", -100_000, 100_000)
-    qta = 1 if qta is None else qta
-    if qta <= 0:                                       # 0 o negativo rimetterebbe pezzi in magazzino senza reso
-        raise Errore("quantità non valida")
+    qta = _qta(a.get("quantita"))
+    if qta <= 0:                                       # q3: una riga negativa rimetteva pezzi in magazzino
+        raise Errore("la quantità deve essere maggiore di zero")
     desc = testo(a.get("descrizione"), 300) or ""
-    rid, costo, prezzo, codice, stato = None, importo(a.get("costo"), "costo"), importo(a.get("prezzo"), "prezzo"), \
-        testo(a.get("codice"), 80), "ok"
+    codice = testo(a.get("codice"), 80)
+    rid, costo, prezzo, stato = None, importo(a.get("costo"), "costo"), importo(a.get("prezzo"), "prezzo"), "ok"
     if tipo == "ricambio":
         m = None
-        if codice or desc:
-            # con un codice detto, per descrizione si prendono solo i ricambi senza codice: mai scalare un pezzo diverso
-            m = conn.execute("SELECT * FROM studio_ricambi WHERE dealer_id=%s AND (upper(codice)=upper(%s) OR "
-                             "(lower(descrizione) LIKE %s AND (%s = '' OR codice IS NULL))) "
-                             "ORDER BY (upper(codice)=upper(%s)) DESC, quantita DESC LIMIT 1",
-                             (did, codice or "", "%" + desc.lower() + "%" if desc else "", codice or "", codice or "")).fetchone()
+        if codice:
+            m = conn.execute("SELECT * FROM studio_ricambi WHERE dealer_id=%s AND upper(codice)=upper(%s)", (did, codice)).fetchone()
+        if not m and desc:
+            # q3: con un codice detto, mai un ricambio con un ALTRO codice solo perché la descrizione somiglia
+            m = conn.execute("SELECT * FROM studio_ricambi WHERE dealer_id=%s AND lower(descrizione) LIKE %s "
+                             "AND (%s::text IS NULL OR codice IS NULL) "
+                             "ORDER BY (lower(descrizione)=lower(%s)) DESC, quantita DESC, id LIMIT 1",
+                             (did, "%" + desc.lower() + "%", codice, desc)).fetchone()
         if m:
             rid, codice = m["id"], m["codice"] or codice
             desc = desc or m["descrizione"]
             costo = costo if costo is not None else num(m["costo"])
             prezzo = prezzo if prezzo is not None else num(m["prezzo"])
-            if float(m["quantita"]) >= qta:
-                conn.execute("UPDATE studio_ricambi SET quantita=quantita-%s, aggiornato=now() WHERE id=%s", (qta, m["id"]))
-            else:
+            # scarico atomico: mai sotto zero
+            if not conn.execute("UPDATE studio_ricambi SET quantita=quantita-%s, aggiornato=now() WHERE id=%s AND dealer_id=%s "
+                                "AND quantita >= %s RETURNING id", (qta, m["id"], did, qta)).fetchone():
                 stato = "da_ordinare"
         else:
             stato = "da_ordinare" if a.get("da_ordinare", True) else "ok"
@@ -1107,26 +1139,34 @@ def aggiungi_riga(conn, did: int, a: dict) -> dict:
 def togli_riga(conn, did: int, a: dict) -> dict:
     try:
         rid = intero(a.get("riga_id") or a.get("id"), "riga")
-    except Errore:
+    except (Errore, TypeError):
         rid = None
     if rid is None:
-        raise Errore("riga non trovata")
+        raise Errore("riga non trovata: dimmi quale riga togliere")
     r = conn.execute("SELECT r.*, l.stato AS stato_lavoro FROM studio_righe r JOIN studio_lavori l ON l.id=r.lavoro_id "
                      "WHERE r.id=%s AND r.dealer_id=%s", (rid, did)).fetchone()
     if not r:
         raise Errore("riga non trovata")
-    if r["stato_lavoro"] in ("fatturato", "annullato"):       # la fattura emessa non cambia più
+    if r["stato_lavoro"] in ("fatturato", "annullato"):      # q3: la fattura non cambia dopo
         raise Errore("la scheda è già chiusa")
-    if r["ricambio_id"] and r["stato"] == "ok":
-        conn.execute("UPDATE studio_ricambi SET quantita=quantita+%s, aggiornato=now() WHERE id=%s AND dealer_id=%s",
-                     (r["quantita"], r["ricambio_id"], did))
+    rientro = None
+    if r["tipo"] == "ricambio" and r["stato"] in ("ok", "arrivato"):
+        # il pezzo è in officina: torna sullo scaffale (q3: anche quello arrivato con un ordine)
+        if r["ricambio_id"] and conn.execute("UPDATE studio_ricambi SET quantita=quantita+%s, aggiornato=now() "
+                                             "WHERE id=%s AND dealer_id=%s RETURNING id",
+                                             (r["quantita"], r["ricambio_id"], did)).fetchone():
+            rientro = r["ricambio_id"]
+        elif r["stato"] == "arrivato":
+            rientro = _carica(conn, did, {"codice": r["codice"], "descrizione": r["descrizione"], "quantita": r["quantita"],
+                                          "costo": r["costo_unit"]})
     conn.execute("DELETE FROM studio_righe WHERE id=%s AND dealer_id=%s", (r["id"], did))
-    if r["stato_lavoro"] == "attesa_ricambi":                  # tolto l'ultimo pezzo mancante: la scheda riparte
-        conn.execute("UPDATE studio_lavori SET stato='in_lavorazione' WHERE id=%s AND stato='attesa_ricambi' AND NOT EXISTS "
-                     "(SELECT 1 FROM studio_righe x WHERE x.lavoro_id=%s AND x.stato IN ('da_ordinare','ordinato'))",
-                     (r["lavoro_id"], r["lavoro_id"]))
+    # q3: se mancava solo questo ricambio la scheda non resta "in attesa ricambi" per sempre
+    if r["stato_lavoro"] == "attesa_ricambi" and not conn.execute(
+            "SELECT 1 FROM studio_righe WHERE lavoro_id=%s AND stato IN ('da_ordinare','ordinato') LIMIT 1",
+            (r["lavoro_id"],)).fetchone():
+        conn.execute("UPDATE studio_lavori SET stato='in_lavorazione' WHERE id=%s AND stato='attesa_ricambi'", (r["lavoro_id"],))
     conn.commit()
-    return {"ok": True}
+    return {"ok": True, "rientrato_in_magazzino": bool(rientro)}
 
 
 def ore_inizia(conn, did: int, a: dict) -> dict:
@@ -1211,147 +1251,293 @@ def cambia_stato_lavoro(conn, did: int, a: dict) -> dict:
 
 
 # ------------------------------------------------------------------ magazzino e ordini
+SOTTO_SCORTA_SQL = "scorta_min > 0 AND quantita <= scorta_min"     # come gli avvisi: senza scorta minima non si riordina
+
+
 def magazzino(conn, did: int, a: dict) -> dict:
     t = (testo(a.get("testo"), 200) or "").lower()
     filtro, par = "dealer_id=%s", [did]
     if t:
         filtro += " AND (lower(descrizione) LIKE %s OR upper(coalesce(codice,'')) LIKE upper(%s) OR lower(coalesce(marca,'')) LIKE %s)"
         par += ["%" + t + "%", "%" + t + "%", "%" + t + "%"]
-    if vero(a.get("sotto_scorta")):
-        filtro += " AND quantita <= scorta_min"
-    righe = conn.execute(f"SELECT * FROM studio_ricambi WHERE {filtro} ORDER BY descrizione LIMIT 200", par).fetchall()
-    out = [_riga(r) for r in righe]
-    return {"ricambi": out, "valore": round(sum((x["quantita"] or 0) * (x["costo"] or 0) for x in out), 2),
-            "sotto_scorta": sum(1 for x in out if x["quantita"] <= x["scorta_min"])}
+    if _si(a.get("sotto_scorta")):                     # q3: "false" dalla pagina non è vero
+        filtro += " AND " + SOTTO_SCORTA_SQL
+    righe = conn.execute(f"SELECT * FROM studio_ricambi WHERE {filtro} ORDER BY descrizione, id LIMIT 200", par).fetchall()
+    # q3: valore e conteggio su TUTTI i ricambi, non solo sui primi 200 mostrati
+    tot = conn.execute(f"SELECT COALESCE(sum(quantita * COALESCE(costo, 0)), 0) AS valore, "
+                       f"count(*) FILTER (WHERE {SOTTO_SCORTA_SQL}) AS sotto, count(*) AS n FROM studio_ricambi WHERE {filtro}",
+                       par).fetchone()
+    return {"ricambi": [_riga(r) for r in righe], "valore": round(float(tot["valore"] or 0), 2),
+            "sotto_scorta": int(tot["sotto"] or 0), "totale_ricambi": int(tot["n"] or 0)}
 
 
-def carica_ricambio(conn, did: int, a: dict) -> dict:
+def _importo(v, nome: str) -> float | None:
+    """Costo, prezzo, scorta: vuoto = non detto; testo non numerico o negativo = Errore."""
+    if v is None or (isinstance(v, str) and not v.strip()):
+        return None
+    x = num(v)
+    if x is None or x < 0 or x > IMPORTO_MAX:
+        raise Errore(f"{nome} non valido: {v}")
+    return round(x, 2)
+
+
+def _carica(conn, did: int, a: dict) -> int:
+    """Carico (o inventario) di un ricambio senza commit; ritorna l'id. Il codice vince sulla descrizione."""
     desc = testo(a.get("descrizione"), 300) or ""
     codice = testo(a.get("codice"), 80)
-    qta = importo(a.get("quantita"), "quantità", -100_000, 100_000)
-    qta = 1 if qta is None else qta
-    a = {**a, **{k: testo(a.get(k), 120) for k in ("marca", "fornitore", "ubicazione")},
-         "scorta_min": importo(a.get("scorta_min"), "scorta minima", 0, 100_000)}
+    qta = _qta(a.get("quantita"))
+    inventario = _si(a.get("inventario"))
     if not (desc or codice):
         raise Errore("dimmi il ricambio")
+    if inventario and qta < 0:
+        raise Errore("all'inventario la quantità non può essere negativa")
+    costo, prezzo = _importo(a.get("costo"), "costo"), _importo(a.get("prezzo"), "prezzo")
+    scorta = _importo(a.get("scorta_min"), "scorta minima")
     m = None
     if codice:
         m = conn.execute("SELECT * FROM studio_ricambi WHERE dealer_id=%s AND upper(codice)=upper(%s)", (did, codice)).fetchone()
     if not m and desc:
-        m = conn.execute("SELECT * FROM studio_ricambi WHERE dealer_id=%s AND lower(descrizione)=lower(%s) AND codice IS NOT DISTINCT FROM %s",
-                         (did, desc, codice)).fetchone()
-    costo, prezzo = importo(a.get("costo"), "costo", 0), importo(a.get("prezzo"), "prezzo", 0)
+        # q3: "carica 2 filtri olio" senza codice trova il ricambio che il codice ce l'ha (prima ne creava un doppione);
+        # con un codice nuovo si prende solo un ricambio che il codice non ce l'ha ancora (e glielo si dà)
+        simili = conn.execute("SELECT * FROM studio_ricambi WHERE dealer_id=%s AND lower(descrizione)=lower(%s) "
+                              "AND (%s::text IS NULL OR codice IS NULL) ORDER BY id LIMIT 2", (did, desc, codice)).fetchall()
+        if len(simili) > 1:
+            raise Errore(f"ci sono più ricambi \"{desc}\": dimmi il codice")
+        m = simili[0] if simili else None
     if prezzo is None and costo is not None:
         prezzo = round(costo * (1 + float(impostazioni(conn, did)["ricarico_pct"]) / 100), 2)
+    campo = lambda k: testo(a.get(k), 120)              # "" dalla pagina = non detto
     if m:
-        conn.execute("UPDATE studio_ricambi SET quantita=quantita+%s, costo=COALESCE(%s, costo), prezzo=COALESCE(%s, prezzo), "
-                     "fornitore=COALESCE(%s, fornitore), scorta_min=COALESCE(%s, scorta_min), ubicazione=COALESCE(%s, ubicazione), "
-                     "aggiornato=now() WHERE id=%s",
-                     (qta, costo, prezzo, a.get("fornitore"), num(a.get("scorta_min")), a.get("ubicazione"), m["id"]))
-        rid = m["id"]
-    else:
-        rid = conn.execute(
-            "INSERT INTO studio_ricambi (dealer_id, codice, descrizione, marca, fornitore, quantita, scorta_min, costo, prezzo, ubicazione) "
-            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id",
-            (did, codice, desc or codice, a.get("marca"), a.get("fornitore"), qta, num(a.get("scorta_min")) or 0, costo, prezzo,
-             a.get("ubicazione"))).fetchone()["id"]
+        if inventario:
+            nuova, guardia = "%s", ""
+            par = [qta]
+        else:
+            nuova, guardia = "quantita+%s", " AND quantita + %s >= 0"           # q3: mai sotto zero
+            par = [qta]
+        x = conn.execute(
+            f"UPDATE studio_ricambi SET quantita={nuova}, codice=COALESCE(codice, %s), costo=COALESCE(%s, costo), "
+            "prezzo=COALESCE(%s, prezzo), fornitore=COALESCE(%s, fornitore), scorta_min=COALESCE(%s, scorta_min), "
+            "ubicazione=COALESCE(%s, ubicazione), marca=COALESCE(marca, %s), aggiornato=now() "
+            f"WHERE id=%s AND dealer_id=%s{guardia} RETURNING id",
+            par + [codice, costo, prezzo, campo("fornitore"), scorta, campo("ubicazione"), campo("marca"), m["id"], did]
+            + ([qta] if guardia else [])).fetchone()
+        if not x:
+            raise Errore(f"in magazzino ci sono solo {float(m['quantita']):g} pezzi di {m['descrizione']}".replace(".", ","))
+        return m["id"]
+    if qta < 0:
+        raise Errore("non posso scaricare un ricambio che non è in magazzino")
+    return conn.execute(
+        "INSERT INTO studio_ricambi (dealer_id, codice, descrizione, marca, fornitore, quantita, scorta_min, costo, prezzo, ubicazione) "
+        "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id",
+        (did, codice, desc or codice, campo("marca"), campo("fornitore"), qta, scorta or 0, costo, prezzo,
+         campo("ubicazione"))).fetchone()["id"]
+
+
+def carica_ricambio(conn, did: int, a: dict) -> dict:
+    """Arrivo merce (quantità in più), rettifica (quantità negativa) o inventario (inventario=true: la quantità contata)."""
+    rid = _carica(conn, did, a)
     conn.commit()
-    r = conn.execute("SELECT * FROM studio_ricambi WHERE id=%s", (rid,)).fetchone()
+    r = conn.execute("SELECT * FROM studio_ricambi WHERE id=%s AND dealer_id=%s", (rid, did)).fetchone()
     return {"ok": True, "ricambio": _riga(r)}
 
 
+def _fornitori(imp: dict) -> list[dict]:
+    f = imp.get("fornitori") or []
+    if isinstance(f, str):
+        import json
+        try:
+            f = json.loads(f)
+        except ValueError:
+            f = []
+    return [x for x in f if isinstance(x, dict) and str(x.get("nome") or "").strip()]
+
+
+def _fornitore(imp: dict, nome) -> dict:
+    """Il fornitore delle impostazioni con quel nome (senza badare a maiuscole e spazi); senza nome, l'unico configurato."""
+    elenco = _fornitori(imp)
+    n = str(nome or "").strip().lower()
+    if not n:
+        return elenco[0] if len(elenco) == 1 else {}
+    return next((f for f in elenco if str(f["nome"]).strip().lower() == n), {})
+
+
+def _in_ordini_aperti(conn, did: int, stati: tuple) -> tuple[dict, dict]:
+    """riga_id e ricambio_id già in un ordine di questo salone (bozza/inviato) -> id dell'ordine."""
+    righe, ricambi = {}, {}
+    for o in conn.execute("SELECT id, righe FROM studio_ordini WHERE dealer_id=%s AND stato = ANY(%s)", (did, list(stati))).fetchall():
+        for r in (o["righe"] or []):
+            if r.get("riga_id"):
+                righe[int(r["riga_id"])] = o["id"]
+            if r.get("ricambio_id") and not r.get("riga_id"):
+                ricambi[int(r["ricambio_id"])] = o["id"]
+    return righe, ricambi
+
+
 def prepara_ordine(conn, did: int, a: dict) -> dict:
-    """Bozza d'ordine: i ricambi "da ordinare" di una scheda (o di tutte), oppure quelli sotto scorta."""
-    righe = []
+    """Bozza d'ordine: i ricambi "da ordinare" di una scheda (o di tutte), oppure quelli sotto scorta.
+    Un ordine per fornitore; quello che è già in un altro ordine aperto non si ordina due volte."""
+    imp = impostazioni(conn, did)
+    forn_detto = str(a.get("fornitore") or "").strip() or None
+    righe, gia = [], set()
     lid = None
-    if vero(a.get("sotto_scorta")):
-        for r in conn.execute("SELECT * FROM studio_ricambi WHERE dealer_id=%s AND quantita <= scorta_min", (did,)).fetchall():
-            q = max(1.0, float(r["scorta_min"]) * 2 - float(r["quantita"]))
+    if _si(a.get("sotto_scorta")):
+        _, in_ordine = _in_ordini_aperti(conn, did, ("bozza", "inviato"))
+        for r in conn.execute(f"SELECT * FROM studio_ricambi WHERE dealer_id=%s AND {SOTTO_SCORTA_SQL} ORDER BY descrizione, id",
+                              (did,)).fetchall():
+            if r["id"] in in_ordine:
+                gia.add(in_ordine[r["id"]])
+                continue
+            if forn_detto and r["fornitore"] and str(r["fornitore"]).strip().lower() != forn_detto.lower():
+                continue                               # q3: "ordina da Rossi" non manda a Rossi i pezzi di un altro
+            q = round(max(1.0, float(r["scorta_min"]) * 2 - max(0.0, float(r["quantita"]))), 2)
             righe.append({"descrizione": r["descrizione"], "codice": r["codice"], "quantita": q, "costo": num(r["costo"]),
                           "ricambio_id": r["id"], "fornitore": r["fornitore"]})
     else:
-        filtro, par = "r.dealer_id=%s AND r.stato='da_ordinare'", [did]
-        if a.get("lavoro_id") or a.get("targa") or a.get("_id"):
+        filtro, par = "r.dealer_id=%s AND r.stato='da_ordinare' AND l.stato <> 'annullato'", [did]
+        if a.get("lavoro_id") or a.get("targa") or a.get("_id") or a.get("numero"):
             lid = trova_lavoro(conn, did, a)["id"]
             filtro += " AND r.lavoro_id=%s"
             par.append(lid)
-        for r in conn.execute(f"SELECT r.*, l.numero FROM studio_righe r JOIN studio_lavori l ON l.id=r.lavoro_id WHERE {filtro}",
-                              par).fetchall():
+        in_ordine, _ = _in_ordini_aperti(conn, did, ("bozza",))
+        for r in conn.execute(f"SELECT r.*, l.numero FROM studio_righe r JOIN studio_lavori l ON l.id=r.lavoro_id WHERE {filtro} "
+                              "ORDER BY r.id", par).fetchall():
+            if r["id"] in in_ordine:                    # q3: già in una bozza: due bozze = pezzo ordinato due volte
+                gia.add(in_ordine[r["id"]])
+                continue
             righe.append({"descrizione": r["descrizione"], "codice": r["codice"], "quantita": float(r["quantita"]),
-                          "costo": num(r["costo_unit"]), "riga_id": r["id"], "scheda": r["numero"]})
+                          "costo": num(r["costo_unit"]), "riga_id": r["id"], "scheda": r["numero"],
+                          "ricambio_id": r["ricambio_id"]})
     if not righe:
-        return {"ok": False, "motivo": "non c'è niente da ordinare"}
-    forn = testo(a.get("fornitore"), 120) or next((r.get("fornitore") for r in righe if r.get("fornitore")), None)
-    totale = round(sum((r["costo"] or 0) * r["quantita"] for r in righe), 2)
-    oid = conn.execute("INSERT INTO studio_ordini (dealer_id, fornitore, righe, totale, lavoro_id) VALUES (%s, %s, %s, %s, %s) "
-                       "RETURNING id", (did, forn, J(righe), totale or None, lid)).fetchone()["id"]
+        motivo = "non c'è niente da ordinare"
+        if gia:
+            motivo += " di nuovo: è già nell'ordine " + ", ".join(str(x) for x in sorted(gia))
+        return {"ok": False, "motivo": motivo}
+    predefinito = forn_detto or _fornitore(imp, None).get("nome")
+    gruppi: dict = {}
+    for r in righe:
+        f = forn_detto or (str(r.get("fornitore")).strip() if r.get("fornitore") else None) or predefinito
+        gruppi.setdefault((f or "").lower(), (f, []))[1].append(r)
+    fatti = []
+    for f, rr in gruppi.values():
+        totale = round(sum((r["costo"] or 0) * r["quantita"] for r in rr), 2)
+        oid = conn.execute("INSERT INTO studio_ordini (dealer_id, fornitore, righe, totale, lavoro_id) VALUES (%s, %s, %s, %s, %s) "
+                           "RETURNING id", (did, f, J(rr), totale or None, lid)).fetchone()["id"]
+        fatti.append({"ordine_id": oid, "fornitore": f, "righe": rr, "totale_stimato": totale})
     conn.commit()
-    return {"ok": True, "ordine_id": oid, "fornitore": forn, "righe": righe, "totale_stimato": totale}
+    out = {"ok": True, **fatti[0]}
+    if len(fatti) > 1:
+        out["ordini"] = fatti
+    return out
 
 
 def _testo_ordine(o: dict, salone: str) -> str:
-    righe = "\n".join(f"- {r['quantita']:g} x {r['descrizione']}" + (f" (cod. {r['codice']})" if r.get("codice") else "")
-                      for r in o["righe"])
+    def q(v):
+        x = num(v)
+        return f"{x:g}".replace(".", ",") if x is not None else "1"
+    righe = "\n".join(f"- {q(r.get('quantita'))} x {r.get('descrizione') or r.get('codice') or 'ricambio'}"
+                      + (f" (cod. {r['codice']})" if r.get("codice") else "") for r in (o.get("righe") or []))
     return f"Buongiorno, da {salone} vi chiediamo:\n{righe}\nGrazie, confermate disponibilità e consegna."
 
 
-def invia_ordine(conn, did: int, a: dict) -> dict:
+def _ordine_riga(conn, did: int, a: dict) -> dict:
     o = conn.execute("SELECT * FROM studio_ordini WHERE id=%s AND dealer_id=%s",
-                     (intero(a.get("ordine_id") or a.get("id"), "ordine"), did)).fetchone()
+                     (_id_ordine(a), did)).fetchone()
     if not o:
         raise Errore("ordine non trovato")
-    o = dict(o)
-    if o["stato"] == "arrivato":            # 12/12 q7: un ordine arrivato non torna "inviato" (né riapre le righe)
-        return {"ok": False, "motivo": "l'ordine è già arrivato", "ordine_id": o["id"]}
+    return dict(o)
+
+
+def invia_ordine(conn, did: int, a: dict) -> dict:
+    o = _ordine_riga(conn, did, a)
+    if o["stato"] in ("arrivato", "annullato"):           # q3: rimandarlo lo rimetteva "inviato" (e poi arrivava due volte)
+        raise Errore(f"l'ordine {o['id']} è già {o['stato']}")
+    imp = impostazioni(conn, did)
     if testo(a.get("fornitore"), 120):
         o["fornitore"] = testo(a["fornitore"], 120)
-    imp = impostazioni(conn, did)
-    elenco = imp.get("fornitori") if isinstance(imp.get("fornitori"), list) else []
-    forn = next((f for f in elenco if isinstance(f, dict) and str(f.get("nome", "")).lower() == str(o["fornitore"] or "").lower()), {})
+    forn = _fornitore(imp, o["fornitore"])
+    if not o["fornitore"] and forn:
+        o["fornitore"] = forn["nome"]                     # l'unico fornitore delle impostazioni
+    gia_inviato = o["stato"] == "inviato"
+    tolte = []
+    if not gia_inviato:
+        # q3: solo i ricambi delle schede ancora "da ordinare" (non tolti dalla scheda, non già in un altro ordine)
+        tenute = []
+        for r in (o["righe"] or []):
+            if r.get("riga_id"):
+                x = conn.execute("SELECT stato FROM studio_righe WHERE id=%s AND dealer_id=%s", (int(r["riga_id"]), did)).fetchone()
+                if not x or x["stato"] != "da_ordinare":
+                    tolte.append(r.get("descrizione"))
+                    continue
+            tenute.append(r)
+        if not tenute:
+            conn.execute("UPDATE studio_ordini SET stato='annullato' WHERE id=%s AND dealer_id=%s", (o["id"], did))
+            conn.commit()
+            return {"ok": False, "ordine_id": o["id"], "motivo": "non c'è più niente da ordinare: l'ordine è annullato"}
+        o["righe"] = tenute
+        totale = round(sum((num(r.get("costo")) or 0) * (num(r.get("quantita")) or 0) for r in tenute), 2)
+        conn.execute("UPDATE studio_ordini SET stato='inviato', inviato_il=now(), fornitore=%s, righe=%s, totale=%s "
+                     "WHERE id=%s AND dealer_id=%s", (o["fornitore"], J(tenute), totale or None, o["id"], did))
+        for r in tenute:
+            if r.get("riga_id"):
+                conn.execute("UPDATE studio_righe SET stato='ordinato' WHERE id=%s AND dealer_id=%s AND stato='da_ordinare'",
+                             (int(r["riga_id"]), did))
+        conn.commit()
     sal = conn.execute("SELECT name FROM dealers WHERE id=%s", (did,)).fetchone()
     txt = _testo_ordine(o, (sal or {}).get("name") or "il nostro salone")
-    conn.execute("UPDATE studio_ordini SET stato='inviato', inviato_il=now(), fornitore=%s WHERE id=%s", (o["fornitore"], o["id"]))
-    for r in o["righe"]:
-        if r.get("riga_id"):
-            conn.execute("UPDATE studio_righe SET stato='ordinato' WHERE id=%s AND dealer_id=%s", (r["riga_id"], did))
-    conn.commit()
-    return {"ok": True, "ordine_id": o["id"], "fornitore": o["fornitore"], "testo": txt,
-            "whatsapp": link_whatsapp(forn.get("telefono"), txt), "email": link_email(forn.get("email"), "Ordine ricambi", txt)}
+    out = {"ok": True, "ordine_id": o["id"], "fornitore": o["fornitore"], "testo": txt,
+           "whatsapp": link_whatsapp(forn.get("telefono"), txt), "email": link_email(forn.get("email"), "Ordine ricambi", txt)}
+    if gia_inviato:
+        out["gia_inviato"] = True
+    if tolte:
+        out["tolte"] = tolte
+    if not (out["whatsapp"] or out["email"]):
+        out["attenzione"] = "il fornitore non ha telefono o email nelle impostazioni: copia il testo"
+    return out
 
 
 def ordine_arrivato(conn, did: int, a: dict) -> dict:
-    o = conn.execute("SELECT * FROM studio_ordini WHERE id=%s AND dealer_id=%s",
-                     (intero(a.get("ordine_id") or a.get("id"), "ordine"), did)).fetchone()
+    oid = _id_ordine(a)
+    # q3: segnato arrivato PRIMA di caricare, e solo se non lo era già: un doppio tocco non carica due volte
+    o = conn.execute("UPDATE studio_ordini SET stato='arrivato', arrivato_il=now() WHERE id=%s AND dealer_id=%s "
+                     "AND stato IN ('bozza', 'inviato') RETURNING *", (oid, did)).fetchone()
     if not o:
-        raise Errore("ordine non trovato")
-    if o["stato"] == "arrivato":
-        return {"ok": False, "motivo": "l'ordine è già arrivato", "ordine_id": o["id"], "schede_sbloccate": []}
-    pronte = set()
-    for r in o["righe"]:
+        x = _ordine_riga(conn, did, a)
+        return {"ok": False, "ordine_id": x["id"], "motivo": f"l'ordine {x['id']} è già {x['stato']}", "schede_sbloccate": []}
+    pronte, caricati = set(), 0
+    for r in (o["righe"] or []):
         if r.get("riga_id"):
-            x = conn.execute("UPDATE studio_righe SET stato='arrivato' WHERE id=%s AND dealer_id=%s RETURNING lavoro_id",
-                             (r["riga_id"], did)).fetchone()
+            x = conn.execute("UPDATE studio_righe SET stato='arrivato' WHERE id=%s AND dealer_id=%s "
+                             "AND stato IN ('da_ordinare', 'ordinato') RETURNING lavoro_id", (int(r["riga_id"]), did)).fetchone()
             if x:
                 pronte.add(x["lavoro_id"])
-        else:
-            carica_ricambio(conn, did, {"codice": r.get("codice"), "descrizione": r.get("descrizione"),
-                                        "quantita": r.get("quantita"), "costo": r.get("costo"), "fornitore": o["fornitore"]})
+                continue
+            # q3: riga tolta dalla scheda (o già arrivata con un altro ordine): il pezzo c'è, va sullo scaffale
+        q = _qta(r.get("quantita"))
+        if q <= 0:
+            continue
+        if not (r.get("ricambio_id") and conn.execute(
+                "UPDATE studio_ricambi SET quantita=quantita+%s, costo=COALESCE(%s, costo), aggiornato=now() "
+                "WHERE id=%s AND dealer_id=%s RETURNING id", (q, num(r.get("costo")), int(r["ricambio_id"]), did)).fetchone()):
+            _carica(conn, did, {"codice": r.get("codice"), "descrizione": r.get("descrizione"), "quantita": q,
+                                "costo": r.get("costo"), "fornitore": o["fornitore"]})
+        caricati += 1
     sbloccate = []
-    for lid in pronte:
-        n = conn.execute("SELECT count(*) AS n FROM studio_righe WHERE lavoro_id=%s AND stato IN ('da_ordinare','ordinato')",
-                         (lid,)).fetchone()["n"]
+    for lid in sorted(pronte):
+        n = conn.execute("SELECT count(*) AS n FROM studio_righe WHERE lavoro_id=%s AND dealer_id=%s "
+                         "AND stato IN ('da_ordinare','ordinato')", (lid, did)).fetchone()["n"]
         if not n:
-            x = conn.execute("UPDATE studio_lavori SET stato='in_lavorazione' WHERE id=%s AND stato='attesa_ricambi' RETURNING numero",
-                             (lid,)).fetchone()
+            x = conn.execute("UPDATE studio_lavori SET stato='in_lavorazione' WHERE id=%s AND dealer_id=%s "
+                             "AND stato='attesa_ricambi' RETURNING numero", (lid, did)).fetchone()
             if x:
                 sbloccate.append(x["numero"])
-    conn.execute("UPDATE studio_ordini SET stato='arrivato', arrivato_il=now() WHERE id=%s", (o["id"],))
     conn.commit()
-    return {"ok": True, "ordine_id": o["id"], "schede_sbloccate": sbloccate}
+    return {"ok": True, "ordine_id": o["id"], "schede_sbloccate": sbloccate, "caricati_in_magazzino": caricati}
 
 
 def ordini(conn, did: int, a: dict) -> dict:
     st = testo(a.get("stato"), 40)
+    if st == "tutti":
+        st = None
     righe = conn.execute("SELECT * FROM studio_ordini WHERE dealer_id=%s AND (%s::text IS NULL OR stato=%s) "
                          "ORDER BY id DESC LIMIT 50", (did, st, st)).fetchall()
     return {"ordini": [_riga(r) for r in righe]}

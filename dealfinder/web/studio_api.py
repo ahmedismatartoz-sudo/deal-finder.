@@ -135,7 +135,8 @@ def api(fn, chiavi_path=()):
                     return fn(conn, u["id"], a), 200
                 except D.Errore as e:
                     conn.rollback()
-                    return {"errore": str(e), "error": str(e)}, 400
+                    # "ok": false anche qui: la pagina (e i test di q7) leggono ok sia sui rifiuti sia sugli errori
+                    return {"errore": str(e), "error": str(e), "ok": False}, 400
                 except ERRORI_DATI as e:       # 12/12 q7: dati di tipo sbagliato -> 400 chiaro, non 500
                     conn.rollback()
                     log.warning("STUDIO %s %s: dati non validi (%s)", request.method, request.url.path,
