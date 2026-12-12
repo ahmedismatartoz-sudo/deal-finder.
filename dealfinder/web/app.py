@@ -141,9 +141,12 @@ def start_session(request: Request, dealer: dict, method: str) -> dict:
 
 async def body(request: Request) -> dict:
     try:
-        return await request.json()
+        data = await request.json()
     except Exception:
         err(400, "Richiesta non valida")
+    if not isinstance(data, dict):        # 12/12 (audit q10): [] o "x" davano 500 (.get su una lista) invece di 400
+        err(400, "Richiesta non valida")
+    return data
 
 
 def jsonify(data, status=200):
@@ -274,15 +277,29 @@ def api_comuni(request: Request):
     return JSONResponse({"comuni": geo.elenco_luoghi()}, headers={"cache-control": "public, max-age=86400"})
 
 
+def _numero_me(v, tipo):
+    """12/12 (audit q10): numero delle preferenze e dei costi; testo, null, NaN o infinito = 400 (prima 500)."""
+    import math
+    try:
+        n = float(v)
+        if not math.isfinite(n):
+            raise ValueError
+        return tipo(n)
+    except (TypeError, ValueError, OverflowError):
+        err(400, "Numero non valido")
+
+
 async def update_me(request: Request):
     user = current_user(request)
     data = await body(request)
     with connect() as conn:
         prefs = {}
         if "provinces" in data:
+            if not isinstance(data["provinces"], list):     # 12/12 (audit q10): una stringa o null davano 500
+                err(400, "Province non valide")
             prefs["provinces"] = [str(p).upper()[:2] for p in data["provinces"]][:20]
         if "max_purchase" in data:
-            prefs["max_purchase"] = max(500, min(int(data["max_purchase"]), 200_000))
+            prefs["max_purchase"] = max(500, min(_numero_me(data["max_purchase"], int), 200_000))
         if "accept_damage" in data:
             prefs["accept_damage"] = bool(data["accept_damage"])
         if data.get("resale_as") in ("privato", "commerciante"):
@@ -305,9 +322,9 @@ async def update_me(request: Request):
                 if k == "vat_margin_scheme":
                     clean[k] = bool(v)
                 elif k.endswith("_pct"):
-                    clean[k] = max(0.0, min(float(v), 0.5))
+                    clean[k] = max(0.0, min(_numero_me(v, float), 0.5))
                 else:
-                    clean[k] = max(0, min(int(v), 100_000))
+                    clean[k] = max(0, min(_numero_me(v, int), 100_000))
         if clean:
             conn.execute("INSERT INTO dealer_costs (dealer_id) VALUES (%s) ON CONFLICT DO NOTHING", (user["id"],))
             for k, v in clean.items():
@@ -2927,10 +2944,23 @@ async def appuntamento(request: Request):
         az = _azienda_norm((conn.execute("SELECT dati FROM aziende_abbonati WHERE dealer_id=%s", (user["id"],)).fetchone() or {}).get("dati"))
         if not _azienda_ok(az):
             return jsonify({"serve_azienda": True, "errore": "Prima inserisci i dati della tua azienda"}, 409)
-        car = conn.execute("SELECT id, url, title, make, model, year, mileage_km, price_eur, city, province, description "
-                           "FROM listings WHERE id=%s AND status='attivo'", (lid,)).fetchone()
+        car = conn.execute("SELECT id, url, title, make, model, year, mileage_km, price_eur, city, province, description, "
+                           "(SELECT count(*) FROM listing_opens o WHERE o.listing_id=listings.id) AS opens, "
+                           "EXISTS (SELECT 1 FROM listing_opens o WHERE o.listing_id=listings.id AND o.dealer_id=%s) AS mine "
+                           "FROM listings WHERE id=%s AND status='attivo'", (user["id"], lid)).fetchone()
         if not car:
             err(404, "Questa auto non è più disponibile")
+        # 12/12 (audit q10): stesse regole di "Parla col venditore" (_apri_contatto): solo auto mostrate sul sito e
+        # mai oltre il massimo di commercianti per auto. Prima l'appuntamento passava anche per un'auto già presa da
+        # max_dealer_opens commercianti (e contava come apertura in più) o per un annuncio non sul sito.
+        if user.get("role") != "admin":
+            sul_sito = {it.get("id") for it in (_elenco.get("items") or [])}
+            if sul_sito and lid not in sul_sito:
+                from . import vetrina_supercar as _vs
+                if lid in SOLO_ADMIN_IDS or _vs.in_memoria(lid) is None:
+                    err(404, "Questa auto non è più disponibile")
+            if not car.get("mine") and int(car.get("opens") or 0) >= settings.max_dealer_opens:
+                err(404, "Questa auto non è più disponibile")
         # due clic (o due schede) con la stessa richiesta: una sola riga e una sola email
         conn.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (f"appuntamento:{user['id']}:{lid}",))
         gia = conn.execute("SELECT id FROM appuntamenti WHERE dealer_id=%s AND listing_id=%s AND impronta=%s "

@@ -187,7 +187,8 @@ def prezzo_mercato(conn, user: dict, a: dict) -> dict:
     from ..pricing.train import load_active
     from ..store import load_market
     vehicle = {"make": a.get("marca"), "model": a.get("modello"), "year": a.get("anno"), "fuel": a.get("carburante")}
-    km = a.get("km") or max(10000, (2026 - int(a.get("anno") or 2015)) * 15000)
+    import datetime as _dt                     # 12/12 (audit q10): l'anno di adesso, non 2026 scritto fisso
+    km = a.get("km") or max(10000, (_dt.date.today().year - int(a.get("anno") or 2015)) * 15000)
     l = vendi.to_listing(vehicle, int(km), a.get("cambio"))
     if not (l.make and l.model):
         return {"errore": "modello non riconosciuto"}
@@ -280,7 +281,23 @@ def ask_ai(conn, user: dict, messages: list[dict], gate, log_use) -> dict:
 # Senza AI: interprete delle domande più comuni
 # ---------------------------------------------------------------------------
 RE_TARGA = re.compile(r"\b([A-Za-z]{2})\s?(\d{3})\s?([A-Za-z]{2})\b")
-RE_NUM = r"(\d{1,3}(?:[.\s]\d{3})+|\d+(?:[.,]\d+)?)\s*(mila|k|mille)?"
+# 12/12 (audit q10): "k" solo come parola ("6k"): prima "100.000 km" leggeva la "k" di km come migliaia (100 milioni)
+RE_NUM = r"(\d{1,3}(?:[.\s]\d{3})+|\d+(?:[.,]\d+)?)\s*(mila|k\b|mille)?"
+_LETTERE_TARGA = re.compile(r"[A-HJ-NPR-TV-Z]{2}")     # le targhe italiane non usano I, O, Q, U
+
+
+def _targa(text: str) -> str | None:
+    """12/12 (audit q10): la targa scritta nella domanda. Prima "meno di 100 km" era la targa DI100KM e "le 500 da
+    sistemare" LE500DA: una ricerca targa (a pagamento) al posto della ricerca delle auto. Con gli spazi ("AB 123 CD")
+    vale solo scritta in maiuscolo; attaccata ("ab123cd") in qualunque modo. Mai con I, O, Q, U."""
+    for m in RE_TARGA.finditer(text):
+        a, n, b = m.groups()
+        spazi = m.group(0) != a + n + b
+        if spazi and not (a.isupper() and b.isupper()):
+            continue
+        if _LETTERE_TARGA.fullmatch(a.upper()) and _LETTERE_TARGA.fullmatch(b.upper()):
+            return (a + n + b).upper()
+    return None
 _ALIASES = sorted(MAKES, key=len, reverse=True)
 RE_MAKE = re.compile(r"\b(" + "|".join(re.escape(a) for a in _ALIASES) + r")\b", re.I)
 
@@ -306,12 +323,19 @@ def _plausible_model(md: str) -> bool:
             or (len(w) <= 3 and w.isalpha()))
 
 
+def _usato(t: str, m) -> str:
+    """Toglie dal testo la parte già letta. 12/12 (audit q10): con soli spazi "golf del 2015 sotto 8000 euro" perdeva
+    l'anno (dopo il 2015 restava "   euro": sembrava un prezzo); ora il posto resta occupato."""
+    n = m.end() - m.start()
+    return t[:m.start()] + (" " + "_" * (n - 2) + " " if n > 2 else " " * n) + t[m.end():]
+
+
 def parse(text: str) -> dict:
     t = " " + text.lower().replace("€", " euro ") + " "
     q: dict = {}
-    m = RE_TARGA.search(text)
-    if m:
-        q["targa"] = "".join(m.groups()).upper()
+    tg = _targa(text)
+    if tg:
+        q["targa"] = tg
     mk = RE_MAKE.search(t)
     if mk:
         q["marca"] = MAKES[mk.group(1).lower()]
@@ -326,24 +350,29 @@ def parse(text: str) -> dict:
     if md:
         q["modello"] = md
         q.setdefault("marca", MAKES.get(mk2 or "", mk2) or MODEL_MAKE.get(md))
-    for pat, key in ((r"(?:margine|guadagn\w*)[^\d]{0,25}(?:sopra|oltre|più di|piu di|almeno|minimo|da)\s*" + RE_NUM, "guadagno_min"),
-                     (r"(?:sopra|oltre|più di|piu di|almeno)\s*(?:i\s*|ai\s*)?" + RE_NUM + r"[^\d]{0,15}(?:di\s+)?(?:margine|guadagn)", "guadagno_min"),
-                     (r"(?:sotto|meno di|entro|fino a|massimo|max)\s*(?:i\s*)?" + RE_NUM, "prezzo_max"),
-                     (r"(?:sopra|oltre|più di|piu di|almeno|da)\s*(?:i\s*)?" + RE_NUM + r"(?!\s*(?:di\s+)?(?:margine|guadagn|km))", "prezzo_min")):
-        m = re.search(pat, t)
-        if m and key not in q:
-            q[key] = _num(m.group(1), m.group(2))
-            t = t[:m.start()] + " " * (m.end() - m.start()) + t[m.end():]     # numero usato: non vale per altro
-    m = re.search(r"tra\s*" + RE_NUM + r"\s*e\s*" + RE_NUM, t)
-    if m:
-        q["prezzo_min"], q["prezzo_max"] = _num(m.group(1), m.group(2)), _num(m.group(3), m.group(4))
-        t = t[:m.start()] + " " * (m.end() - m.start()) + t[m.end():]
-    m = re.search(r"\b(19[89]\d|20[0-2]\d)\b(?!\s*(?:euro|km|mila))", t)
-    if m:
-        q["anno"] = int(m.group(1))
+    # 12/12 (audit q10): i km si leggono PRIMA dei prezzi e si tolgono dal testo: "sotto i 100.000 km" era un prezzo
     m = re.search(RE_NUM + r"\s*(?:km|chilometri)", t)
     if m:
         q["km"] = _num(m.group(1), m.group(2))
+        if re.search(r"(?:sotto|meno di|entro|fino a|massimo|max)\s*(?:i\s*|ai\s*)?$", t[:m.start()]):
+            q["km_max"] = q["km"]
+        t = _usato(t, m)
+    # 12/12 (audit q10): \b davanti alle parole: "panda 2012" era "da 2012" (prezzo minimo 2012 €), così "honda", "skoda"
+    for pat, key in ((r"(?:margine|guadagn\w*)[^\d]{0,25}\b(?:sopra|oltre|più di|piu di|almeno|minimo|da)\s*" + RE_NUM, "guadagno_min"),
+                     (r"\b(?:sopra|oltre|più di|piu di|almeno)\s*(?:i\s*|ai\s*)?" + RE_NUM + r"[^\d]{0,15}(?:di\s+)?(?:margine|guadagn)", "guadagno_min"),
+                     (r"\b(?:sotto|meno di|entro|fino a|massimo|max)\s*(?:i\s*)?" + RE_NUM, "prezzo_max"),
+                     (r"\b(?:sopra|oltre|più di|piu di|almeno|da)\s*(?:i\s*)?" + RE_NUM + r"(?!\s*(?:di\s+)?(?:margine|guadagn|km))", "prezzo_min")):
+        m = re.search(pat, t)
+        if m and key not in q:
+            q[key] = _num(m.group(1), m.group(2))
+            t = _usato(t, m)     # numero usato: non vale per altro
+    m = re.search(r"\btra\s*" + RE_NUM + r"\s*e\s*" + RE_NUM, t)
+    if m:
+        q["prezzo_min"], q["prezzo_max"] = _num(m.group(1), m.group(2)), _num(m.group(3), m.group(4))
+        t = _usato(t, m)
+    m = re.search(r"\b(19[89]\d|20[0-2]\d)\b(?!\s*(?:euro|km|mila))", t)
+    if m:
+        q["anno"] = int(m.group(1))
     if re.search(r"\b(sane|senza danni|non incidentat)", t):
         q["stato"] = "sane"
     elif re.search(r"\b(incidentat|con danni|da sistemare|danneggiat)", t):
@@ -442,6 +471,8 @@ def ask_simple(conn, user: dict, text: str, gate, log_use, prima: str = "") -> d
         args = {k: q[k] for k in ("marca", "modello", "prezzo_min", "prezzo_max", "guadagno_min", "stato", "fonte") if k in q}
         if q.get("anno"):
             args["anno_min"] = q["anno"]
+        if q.get("km_max"):                   # 12/12 (audit q10): "sotto i 100.000 km" = km massimi (prima un prezzo)
+            args["km_max"] = q["km_max"]
         res = cerca_affari(conn, user, {**args, "limite": 10})
     except Exception as e:
         return {"risposta": getattr(e, "message", None) or "Qualcosa non ha funzionato, riprova tra poco.", "auto": []}

@@ -234,7 +234,7 @@ def _intero(v, nome: str, lo: int, hi: int) -> int | None:
         return None
     try:
         n = int(float(str(v).replace(".", "").replace(" ", "").replace("€", "").replace(",", ".")))
-    except ValueError:
+    except (ValueError, OverflowError):        # 12/12 (audit q10): "inf" o 1e999 davano 500 (OverflowError)
         _err(400, f"{nome}: scrivi un numero")
     if not lo <= n <= hi:
         _err(400, f"{nome}: valore non credibile")
@@ -301,6 +301,11 @@ def pulisci(data: dict, parziale: bool = False) -> dict:
     if c("in_stock_dal") and data.get("in_stock_dal"):
         g = str(data["in_stock_dal"])[:10]
         if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", g) or g > time.strftime("%Y-%m-%d", time.gmtime(time.time() + 86400)):
+            _err(400, "Data di ingresso in stock non valida")
+        try:                                       # 12/12 (audit q10): 2026-02-30 passava e Postgres dava 500
+            import datetime as _dt
+            _dt.date.fromisoformat(g)
+        except ValueError:
             _err(400, "Data di ingresso in stock non valida")
         out["in_stock_dal"] = g
     out.update(_gc().pulisci_extra(data, c))          # aggancio canali
@@ -448,6 +453,9 @@ async def auto_modifica(request: Request):
             d["stato"] = data["stato"]                     # conferma di una bozza, o auto rimessa in vendita
             if data["stato"] == "in_vendita":
                 d["venduta_il"] = None
+                # 12/12 (audit q10): rimessa in vendita dopo "Togli ovunque": la coda "togli dagli altri portali" si
+                # chiude, altrimenti l'estensione toglieva comunque gli annunci e _togli_finito la rimetteva venduta
+                d.update(togli_ovunque_dal=None, sparita_il=None, togli_da=None)
         if d:
             sets = [f"{k}=%s" for k in d]
             if any(k in d and d[k] != prima.get(k) for k in CAMPI_MERCATO):

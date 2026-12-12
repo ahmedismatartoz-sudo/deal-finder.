@@ -111,10 +111,12 @@ def ipt(kw, maggiorazione_pct=IPT_MAGGIORAZIONE_TIPICA) -> dict:
     3,5119 euro per ogni kW; la provincia può maggiorare fino al 30%. Valori indicativi."""
     try:
         k = int(float(str(kw).replace(",", ".")))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):     # 12/12 (audit q10): kw=inf dava 500
         k = 0
     try:
         m = Decimal(str(maggiorazione_pct if maggiorazione_pct not in (None, "") else IPT_MAGGIORAZIONE_TIPICA))
+        if not m.is_finite():                          # 12/12 (audit q10): "nan" dava 500 nel confronto
+            raise ValueError
     except Exception:
         m = Decimal(IPT_MAGGIORAZIONE_TIPICA)
     m = max(Decimal("0"), min(Decimal(IPT_MAGGIORAZIONE_MAX), m))
