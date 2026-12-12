@@ -275,7 +275,10 @@ def test_assistente_usa_gli_strumenti_e_chiede_conferma():
     # memoria: la conversazione continua
     assert len(C.memoria(db, 1)) >= 4
     # un'azione di un salone non si conferma dall'altro
-    a = C.prepara_azione(db, 1, "cambia_prezzo", {"id": g, "prezzo": 100000})
+    # (q4: il prezzo di una venduta non si cambia; q6: una venduta non si rivende) -> un'altra auto in vendita
+    g2 = db.execute("INSERT INTO gestionale_auto (dealer_id, marca, modello, anno, km, prezzo) "
+                    "VALUES (1, 'Fiat', 'Tipo', 2019, 60000, 11000) RETURNING id").fetchone()["id"]
+    a = C.prepara_azione(db, 1, "cambia_prezzo", {"id": g2, "prezzo": 10500})
     assert C.decidi(db, {"id": 2}, a["azione_id"], True)["ok"] is False
 
 

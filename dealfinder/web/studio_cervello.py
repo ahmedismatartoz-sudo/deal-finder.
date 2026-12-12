@@ -285,13 +285,13 @@ def _prepara_argomenti(conn, did: int, nome: str, a: dict) -> dict:
 
 def riassunto_azione(conn, did: int, nome: str, a: dict) -> str:
     try:
-        if nome == "vendi_auto":
-            g = D._auto_salone(conn, did, a)
-            return f"segno venduta la {g['marca']} {g['modello']}" + (f" a {_eur(a['prezzo_vendita'])}"
-                                                                       if a.get("prezzo_vendita") else "") + " e la tolgo da tutti i portali"
+        if nome == "vendi_auto":                       # stessi controlli dell'esecuzione: l'errore si dice subito
+            g, p = D.prepara_vendita(conn, did, a)
+            return f"segno venduta la {g['marca']} {g['modello']}" + (f" a {_eur(p)}" if p else "") + \
+                " e la tolgo da tutti i portali"
         if nome == "cambia_prezzo":
-            g = D._auto_salone(conn, did, a)
-            return f"cambio il prezzo della {g['marca']} {g['modello']} da {_eur(g['prezzo'] or 0)} a {_eur(a['prezzo'])}"
+            g, p = D.prepara_cambio_prezzo(conn, did, a)
+            return f"cambio il prezzo della {g['marca']} {g['modello']} da {_eur(g['prezzo'] or 0)} a {_eur(p)}"
         if nome == "fattura_lavoro":
             l = D.trova_lavoro(conn, did, a)
             t = D.totali(conn, did, l["id"])
