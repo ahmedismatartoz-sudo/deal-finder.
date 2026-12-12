@@ -86,6 +86,10 @@
     P.esito = null; P.azione = null;
     P.piano = (await ST().api("/api/studio/prezzi/piano", {body: corpo})) || null;
     if (P.piano && !P.piano.da_cambiare) ST().toast("Nessun prezzo da cambiare");
+    /* comodo-passaggi: il piano arriva già con il "Sì" (una conferma sola, senza il passo "Applica" prima) */
+    else if (P.piano && P.piano.piano_id) {
+      try { P.azione = (await ST().api("/api/studio/prezzi/prepara", {body: {piano_id: Number(P.piano.piano_id)}})) || null; } catch (e) { P.azione = null; }
+    }
     return ST().rendiTab();
   }
   async function clic(e) {

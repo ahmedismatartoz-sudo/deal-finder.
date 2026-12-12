@@ -607,10 +607,10 @@ async function tabStock() {
   return `<div class="st-card"><h2>Stock</h2><div class="st-num"><div><b>${num(d.totale ?? auto.length)}</b><small>auto in vendita</small></div>
       <div><b>${eur(d.valore_vendita)}</b><small>valore a listino</small></div><div><b>${num(d.ferme_oltre_60)}</b><small>ferme da 60+ giorni</small></div></div>
     ${auto.length ? `<table class="st-tab"><tr><th>Auto</th><th class="n">Giorni</th><th class="n">Prezzo</th><th class="n">Margine</th></tr>
-    ${auto.map(a => `<tr><td>${esc(a.marca)} ${esc(a.modello)} <small>${esc(a.anno || "")} · ${num(a.km)} km</small>${portaliPrezzo(a.portali)}</td>
+    ${auto.map(a => `<tr data-pg-auto="${esc(a.id)}" data-pg-prezzo="${esc(a.prezzo ?? "")}" data-pg-nome="${esc([a.marca, a.modello].filter(Boolean).join(" "))}" data-pg-targa="${esc(a.targa || "")}"><td>${esc(a.marca)} ${esc(a.modello)} <small>${esc(a.anno || "")} · ${num(a.km)} km</small>${portaliPrezzo(a.portali)}</td>
       <td class="n">${a.giorni > 60 ? `<span class="st-tag urg" title="Ferma da più di 60 giorni">${num(a.giorni)} gg</span>` : num(a.giorni)}</td><td class="n">${eur(a.prezzo)}</td>
       <td class="n">${eur(a.margine_previsto)}</td></tr>`).join("")}</table>` : '<p class="st-vuoto">Nessuna auto in vendita.</p>'}
-    <p class="st-vuoto">Per cambiare un prezzo o segnare venduta un'auto, dillo all'assistente (ti chiede conferma) o usa il <a href="/gestionale">gestionale</a>.</p></div>`;
+    <p class="st-vuoto">Prezzo o venduta: tocca il tasto sotto l'auto (ti chiedo un sì), dillo all'assistente o usa il <a href="/gestionale">gestionale</a>.</p></div>`;
 }
 async function tabGermania() {
   const d = S.dati.germania || {};
@@ -886,6 +886,7 @@ async function avvio() {
     if (P.tieni) rilascia(); else if (P.t) { clearTimeout(P.t); P.t = null; tocco(); } } });
 }
 window.Studio = {api, esc, eur, eur2, num, toast, finestra, chiudi, bolla, parla, chiedi, rendiTab, registraTab, linkHtml, mem, S, $};
+Object.assign(window.Studio, {finestraAccetta, apriLavoro});      /* comodo-passaggi: scorciatoie e ricerca unica */
 avvio();
 
 /* comodo-telefono: tastiera giusta per ogni campo (anche nei moduli), finestre sopra la tastiera, scheda scelta in vista */
