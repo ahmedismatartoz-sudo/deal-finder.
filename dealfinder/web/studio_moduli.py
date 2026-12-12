@@ -11,6 +11,8 @@ espone, tutti facoltativi:
   ROTTE       lista di starlette Route (/api/studio/<nome>/...)
   CONTROLLI   lista di (nome, f(conn, dealer_id, adesso) -> numero di avvisi nuovi) per le automazioni
   AVVIO       lista di f() chiamate una volta all'avvio del processo (thread in sottofondo; mai nei test)
+  SCHERMI     {nome_strumento: f(out) -> dict|None}: cosa mostrare a schermo nella chat (titolo, numero grande, barre,
+              tabella) dopo lo strumento, anche di un altro modulo (12/12 conti: "chi mi deve soldi" con lo strumento fatture)
   JS          nome del file in static/scovo (es. "studio_crm.js") caricato dalla pagina; registra le sue schede con
               window.StudioEstensioni.push({tab: "crm", etichetta: "Clienti", render: async () => html})
 Ogni nome di strumento esiste una volta sola, tra quelli di base e quelli dei moduli (12/12: "promemoria" è solo del
@@ -24,7 +26,8 @@ import logging
 
 log = logging.getLogger("studio")
 
-MODULI: list[str] = ["prezzi", "posta", "notifiche", "crm", "video", "officina", "passaggi", "auto", "portali", "browser"]  # dealfinder/web/studio_<nome>.py
+MODULI: list[str] = ["prezzi", "posta", "notifiche", "crm", "video", "officina", "passaggi", "auto", "portali", "browser",
+                     "conti"]  # dealfinder/web/studio_<nome>.py
 
 _cache: list | None = None
 
@@ -98,3 +101,60 @@ def prompt() -> str:
 
 def script() -> list[str]:
     return [m.JS for m in moduli() if getattr(m, "JS", None)]
+
+
+# ------------------------------------------------------------------ schermo: un solo canale verso la pagina (unione 12/12)
+# Ciò che uno strumento vuole mostrare va alla pagina e MAI al modello. Un solo meccanismo, due forme d'ingresso:
+#   "_schermo": {...}  comandi per il pannello (auto-come-skovo: {"auto": {...}}, {"auto_aperta": id}, {"comprata": id}, ...)
+#   "schermo": {...} o SCHERMI[nome](out)  un riquadro per la chat (conti: titolo, numero grande, barre, tabella)
+# estrai_schermo() toglie entrambi dall'esito e li mette in un unico dict {comandi..., "riquadri": [riquadro, ...]};
+# unisci_schermo() li somma lungo il giro degli strumenti; la pagina ha una sola funzione (studio.js mostraSchermo).
+RIQUADRI_MAX = 3
+
+
+def estrai_schermo(nome: str, out) -> tuple:
+    """(esito senza nulla di quello che va solo alla pagina, dict per lo schermo o None)."""
+    if not isinstance(out, dict):
+        return out, None
+    sch: dict = {}
+    pannello = out.get("_schermo")
+    if isinstance(pannello, dict):
+        sch.update({k: v for k, v in pannello.items() if k != "riquadri"})
+        if isinstance(pannello.get("riquadri"), list):
+            sch["riquadri"] = [r for r in pannello["riquadri"] if isinstance(r, dict)]
+    r = schermo(nome, out)
+    if r:
+        sch.setdefault("riquadri", []).append(r)
+    if "_schermo" in out or "schermo" in out:
+        out = {k: v for k, v in out.items() if k not in ("_schermo", "schermo")}
+    return out, (sch or None)
+
+
+def unisci_schermo(acc: dict, sch: dict | None) -> dict:
+    """Somma un pezzo di schermo al totale del turno: i comandi dopo vincono, i riquadri si accodano (ultimi 3)."""
+    if not sch:
+        return acc
+    for k, v in sch.items():
+        if k == "riquadri":
+            acc["riquadri"] = (acc.get("riquadri") or []) + list(v)
+            acc["riquadri"] = acc["riquadri"][-RIQUADRI_MAX:]
+        else:
+            acc[k] = v
+    return acc
+
+
+def schermo(nome: str, out) -> dict | None:
+    """Il riquadro da mostrare nella chat dopo uno strumento: "schermo" nell'esito, o SCHERMI di un modulo. Mai un errore."""
+    if isinstance(out, dict) and isinstance(out.get("schermo"), dict):
+        return out["schermo"]
+    for m in moduli():
+        f = (getattr(m, "SCHERMI", None) or {}).get(nome)
+        if f:
+            try:
+                s = f(out)
+            except Exception as e:
+                log.info("STUDIO schermo %s: %s", nome, type(e).__name__)
+                s = None
+            if isinstance(s, dict):
+                return s
+    return None

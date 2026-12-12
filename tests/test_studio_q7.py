@@ -133,9 +133,10 @@ PUBBLICHE = {
     "/api/studio/browser/attendi": "estensione Chrome (Jarvis nel browser): vale la chiave dell'estensione del salone",
     "/api/studio/browser/passo": "estensione Chrome (Jarvis nel browser): vale la ricevuta firmata del compito",
     "/api/studio/browser/stop": "estensione Chrome (STOP di Jarvis): chiave dell'estensione o ricevuta del compito",
+    "/api/studio/conti/banca/ritorno": "ritorno dal sito della banca (open banking): vale lo state casuale, una volta, un'ora",
 }
 # corpo grezzo (file), non JSON: si provano a parte con il database
-GREZZI = {"/api/studio/crm/fatture/xml", "/api/studio/video/carica"}
+GREZZI = {"/api/studio/crm/fatture/xml", "/api/studio/video/carica", "/api/studio/conti/estratto"}
 ENDPOINT = sorted({(r.path, m) for r in SA.ROTTE for m in (r.methods or {"GET"}) if m != "HEAD"})
 PERCORSI = sorted({p for p, _m in ENDPOINT})
 CONSENTITI = {p: {m for q, m in ENDPOINT if q == p} for p in PERCORSI}

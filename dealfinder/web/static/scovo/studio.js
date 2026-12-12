@@ -127,7 +127,7 @@ function mostraRisposta(out) {
   L(out.azioni_chiuse).forEach(id => { document.querySelectorAll(`[data-azione="${id}"]`).forEach(x => x.remove()); if (S.azione && S.azione.id === id) S.azione = null; });
   if (out.azione) { document.querySelectorAll(".st-azione").forEach(x => x.remove()); mostraAzione(out.azione); }
   if (L(out.germania).length) { S.dati.germania = {auto: out.germania}; if (S.tab === "germania") rendiTab(); else toast("Auto tedesche nella sezione Germania"); }
-  if (out.schermo && window.StudioAuto) window.StudioAuto.schermo(out.schermo);       /* auto del deal finder: nel pannello */
+  mostraSchermo(out.schermo);                                        /* unione 12/12: un solo canale per lo schermo */
   if (L(out.auto).length && !(window.StudioAuto && window.StudioAuto.mostra(out))) mostraAutoItalia(out.auto);
   L(out.aggiorna).forEach(s => { delete S.dati[s]; });
   if (L(out.aggiorna).includes(S.tab) || S.tab === "oggi") rendiTab();
@@ -148,6 +148,17 @@ async function decidi(id, si) {
     const out = await api(`/api/studio/azioni/${encodeURIComponent(id)}/${si ? "conferma" : "annulla"}`, {method: "POST"});
     mostraRisposta(out); parla(out && out.risposta);
   } catch (e) { toast(e.message); }
+}
+/* unione 12/12: un solo canale per lo schermo. Il server manda {comandi del pannello..., riquadri: [...]}:
+   i comandi li esegue chi li conosce (Occasioni: auto, auto_aperta, comprata...), i riquadri (conti, fatture) vanno in chat
+   disegnati dal modulo che ha registrato Studio.schermo. Mai al modello: arriva solo qui. */
+function mostraSchermo(sch) {
+  if (!sch || typeof sch !== "object" || Array.isArray(sch)) return;
+  const {riquadri, ...comandi} = sch;
+  if (Object.keys(comandi).length && window.StudioAuto) { try { window.StudioAuto.schermo(comandi); } catch (e) {} }
+  const dis = window.Studio && window.Studio.schermo;
+  if (typeof dis === "function") L(riquadri).forEach(r => { const d = document.createElement("div");
+    d.className = "st-msg lui st-schermo"; try { d.innerHTML = dis(r); if (d.innerHTML) inChat(d); } catch (e) {} });
 }
 function mostraAutoItalia(auto) {
   const html = auto.slice(0, 6).map(a => `<div class="st-riga"><div class="t"><b>${esc(a.nome)}</b><small>${esc(a.anno || "")} · ${num(a.km)} km · ${esc(a.zona || "")}</small></div>
@@ -848,7 +859,8 @@ async function rendiTab() {
   const sagoma = nuova ? setTimeout(() => { if (mio === giroTab) p0.innerHTML = scheletro(); }, 180) : 0;
   let html;
   try {
-    const base = {oggi: tabOggi, officina: tabOfficina, agenda: tabAgenda, magazzino: tabMagazzino, stock: tabStock, germania: tabGermania, conti: tabConti};
+    const base = {oggi: tabOggi, officina: tabOfficina, agenda: tabAgenda, magazzino: tabMagazzino, stock: tabStock, germania: tabGermania,
+                  conti: EXTRA.conti || tabConti};                     /* 12/12: il modulo conti estende la scheda Conti */
     html = await (base[S.tab] || EXTRA[S.tab] || tabOggi)();
   } catch (e) {    /* comodo-aspetto + comodo-primo-uso: riquadro d'errore riconoscibile, frase semplice, un tasto Riprova */
     html = `<div class="st-card st-errore st-vuoto-box" role="alert"><p>${esc(umano(e))}</p><div class="st-azioni"><button class="st-btn" data-riprova data-tab="${esc(S.tab)}">Riprova</button></div></div>`;

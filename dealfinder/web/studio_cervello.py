@@ -462,7 +462,9 @@ def decidi(conn, user: dict, aid: int, si: bool, gate=None, log_use=None) -> dic
         return {"risposta": "È passato troppo tempo: ridimmi cosa vuoi fare.", "ok": False, "azioni_chiuse": [aid]}
     arg = r["argomenti"] if isinstance(r["argomenti"], dict) else json.loads(r["argomenti"] or "{}")
     out = esegui(conn, user, r["strumento"], arg, gate, log_use)
-    schermo = out.pop("_schermo", None) if isinstance(out, dict) else None
+    from . import studio_moduli as M
+    out, schermo = M.estrai_schermo(r["strumento"], out)              # unione 12/12: lo stesso canale di chiedi()
+    out = out if isinstance(out, dict) else {"ok": False}
     stato = "errore" if out.get("errore") or out.get("ok") is False else "fatta"
     conn.execute("UPDATE studio_azioni SET stato=%s, esito=%s, deciso_il=now() WHERE id=%s",
                  (stato, D.J(json.loads(json.dumps(out, default=str))), r["id"]))
@@ -1105,6 +1107,7 @@ def _registra_uso(conn, model: str, resp) -> None:
 
 def chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None) -> dict:
     """Una frase del titolare -> risposta parlata + cosa mostrare (auto, auto tedesche, link, azione da confermare)."""
+    from . import studio_moduli as M
     did = user["id"]
     testo = str(testo or "").strip()[:2000]
     vuoto = {"auto": [], "germania": [], "link": [], "azione": None, "passi": [], "aggiorna": []}
@@ -1157,7 +1160,8 @@ def chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None) -> 
     if cache and strumenti:
         strumenti[-1] = {**strumenti[-1], "cache_control": _CACHE}
     model = os.environ.get("STUDIO_MODEL", ai.MODEL_DEEP)
-    auto, germania, links, azione, passi, sezioni, schermo = [], [], [], None, [], set(), {}
+    auto, germania, links, azione, passi, sezioni = [], [], [], None, [], set()
+    schermo: dict = {}                                       # unione 12/12: tutto ciò che va alla pagina e mai al modello
     turno: dict = {"strumenti": [], "schede": [], "clienti": [], "caricati": [], "errori": {}}
     risposta, guasto = None, False
     for _ in range(MAX_PASSI):
@@ -1205,11 +1209,9 @@ def chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None) -> 
                 out = {"errore": f"lo strumento {b.name} non esiste: usa solo quelli dell'elenco"}
             if isinstance(out, dict) and out.get("errore") and firma not in turno["errori"]:
                 turno["errori"][firma] = str(out["errore"])[:200]
-            if isinstance(out, dict) and "_schermo" in out:
-                # 12/12 (auto-come-skovo): cosa mostrare sullo schermo (schede, link): va alla pagina, mai al modello
-                sch = out.pop("_schermo")
-                if isinstance(sch, dict):
-                    schermo.update(sch)
+            # unione 12/12: un solo canale per lo schermo (comandi del pannello e riquadri della chat): alla pagina, mai al modello
+            out, sch = M.estrai_schermo(b.name, out)
+            M.unisci_schermo(schermo, sch)
             if b.name == "cerca_affari" and isinstance(out, dict):
                 auto = out.get("auto") or auto
             if b.name == "cerca_germania" and isinstance(out, dict):
