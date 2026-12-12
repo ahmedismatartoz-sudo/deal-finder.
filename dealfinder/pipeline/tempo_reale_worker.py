@@ -289,6 +289,13 @@ def main(giri: int | None = None, dormi=None):
         g_lettura = Guardiano(variabile="", massimo_min=LETTURA_MAX_MIN, nome="lettura completa della zona")
         threading.Thread(target=guardiano_lettura, args=(fine, g_lettura), daemon=True, name="tr-guardiano-lettura").start()
         threading.Thread(target=_lc.filo_worker, args=(fine, g_lettura), daemon=True, name="tr-lettura").start()
+    if giri is None and os.environ.get("STUDIO_VIDEO_WORKER", "1") == "1":
+        # 12/12: video di Skovo Studio (studio_video.py): ffmpeg qui e non nel sito (REGOLE_DEPLOY.md, punto 3)
+        try:
+            from ..web import studio_video as _sv
+            threading.Thread(target=_sv.filo_worker, args=(fine,), daemon=True, name="studio-video").start()
+        except Exception as e:
+            log.warning("STUDIO_VIDEO filo non avviato: %s", type(e).__name__)
     from ..memoria import rilascia
     n = 0
     while not fine.ev.is_set() and (giri is None or n < giri):
