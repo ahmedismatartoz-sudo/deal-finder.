@@ -130,16 +130,27 @@ STRUMENTI = [
 _CONFERMA = {n for n, *_r, c in STRUMENTI if c}
 
 
+def tutti_strumenti() -> list:
+    """Strumenti di base + quelli dei moduli aggiuntivi (studio_moduli)."""
+    from . import studio_moduli as M
+    nostri = {n for n, *_r in STRUMENTI}
+    return STRUMENTI + [t for t in M.strumenti() if t[0] not in nostri]
+
+
+def conferme() -> set:
+    return {n for n, *_r, c in tutti_strumenti() if c}
+
+
 
 def tools_skovo() -> list:
     from . import assistente
-    nostri = {n for n, *_r in STRUMENTI}
+    nostri = {n for n, *_r in tutti_strumenti()}
     return [t for t in assistente.TOOLS if t["name"] not in nostri]          # mai due strumenti con lo stesso nome
 
 
 def tools() -> list:
     return [{"name": n, "description": d, "input_schema": {"type": "object", "properties": p, **({"required": r} if r else {})}}
-            for n, d, p, r, _c in STRUMENTI] + tools_skovo()
+            for n, d, p, r, _c in tutti_strumenti()] + tools_skovo()
 
 
 def _gestori(gate, log_use) -> dict:
@@ -159,6 +170,8 @@ def _gestori(gate, log_use) -> dict:
     out = {k: (lambda f: (lambda conn, user, a: f(conn, user["id"], a)))(f) for k, f in g.items()}
     out.update({"cerca_affari": assistente.cerca_affari, "dettaglio_auto": assistente.dettaglio_auto,
                 "prezzo_mercato": assistente.prezzo_mercato, **pt})
+    from . import studio_moduli as M
+    out.update(M.gestori())
     return out
 
 
@@ -311,9 +324,14 @@ def riassunto_azione(conn, did: int, nome: str, a: dict) -> str:
 
 
 def prepara_azione(conn, did: int, nome: str, a: dict) -> dict:
+    from . import studio_moduli as M
     try:
-        a = _prepara_argomenti(conn, did, nome, a)
-        testo = riassunto_azione(conn, did, nome, a)
+        f = M.prepara().get(nome)
+        if f:
+            a, testo = f(conn, did, dict(a or {}))
+        else:
+            a = _prepara_argomenti(conn, did, nome, a)
+            testo = riassunto_azione(conn, did, nome, a)
     except D.Errore as e:
         conn.rollback()
         return {"errore": str(e)}
@@ -393,6 +411,10 @@ def frase_esito(nome: str, out: dict) -> str:
         return "Non ci sono riuscito: " + str(out["errore"]).strip().rstrip(".") + "."
     if out.get("ok") is False:
         return _frase(out.get("motivo") or "non si può fare")
+    from . import studio_moduli as M
+    f = M.esiti().get(nome)
+    if f:
+        return f(out)
     if nome == "vendi_auto":
         s = f"Fatto: {out['auto']} venduta"
         m = out.get("margine")
@@ -413,6 +435,9 @@ def frase_esito(nome: str, out: dict) -> str:
 
 
 def sezione(nome: str) -> str:
+    from . import studio_moduli as M
+    if nome in M.sezioni():
+        return M.sezioni()[nome]
     if nome in ("vendi_auto", "cambia_prezzo", "stock"):
         return "stock"
     if nome in ("crea_appuntamento", "sposta_appuntamento", "agenda"):
@@ -527,7 +552,9 @@ def system_per(conn, did: int, nota: str = "") -> str:
          .replace("__ORA__", adesso.strftime("%H:%M"))
          .replace("__TARIFFA__", f"{float(imp.get('tariffa_oraria') or 0):g}")
          .replace("__OPERATORI__", ops))
-    return s + ("\n" + nota if nota else "")
+    from . import studio_moduli as M
+    extra = M.prompt()
+    return s + ("\n" + extra if extra else "") + ("\n" + nota if nota else "")
 
 
 def _blocco(b) -> dict:
@@ -609,7 +636,7 @@ def chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None) -> 
         for b in chiamate:
             a = dict(b.input) if isinstance(getattr(b, "input", None), dict) else {}
             passi.append(b.name)
-            if b.name in _CONFERMA:
+            if b.name in conferme():
                 if azione:
                     out = {"errore": "c'è già un'azione importante che aspetta il sì: una alla volta, prima fatti confermare quella"}
                 else:

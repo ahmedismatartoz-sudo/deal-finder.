@@ -154,11 +154,15 @@ _cache: dict = {}
 
 def pagina(request: Request):
     cartella = _app().SITE
-    files = [cartella / "studio.html", cartella / "studio.js", cartella / "studio.css", cartella / "app.css"]
+    from . import studio_moduli as M
+    extra = [cartella / n for n in M.script() if (cartella / n).exists()]
+    files = [cartella / "studio.html", cartella / "studio.js", cartella / "studio.css", cartella / "app.css", *extra]
     chiave = tuple(f.stat().st_mtime_ns for f in files)
     if _cache.get("chiave") != chiave:
         ver = hashlib.sha256(b"".join(f.read_bytes() for f in files[1:])).hexdigest()[:10]
-        _cache.update(chiave=chiave, html=files[0].read_text().replace("__V__", ver))
+        tag = "".join(f'<script src="/static/scovo/{f.name}?v={ver}" defer></script>' for f in extra)
+        html = files[0].read_text().replace("__V__", ver).replace("</head>", tag + "</head>", 1)
+        _cache.update(chiave=chiave, html=html)
     return HTMLResponse(_cache["html"], headers={"Cache-Control": "no-cache", "X-Robots-Tag": "noindex, nofollow"})
 
 
@@ -511,6 +515,14 @@ ROTTE = [
 ]
 
 
+def _rotte_moduli() -> list:
+    from . import studio_moduli as M
+    return M.rotte()
+
+
+ROTTE += _rotte_moduli()                # moduli aggiuntivi (studio_moduli.MODULI)
+
+
 # ------------------------------------------------------------------ automazioni in sottofondo (avvisi proattivi)
 SOTTOFONDO_S = int(os.environ.get("STUDIO_SOTTOFONDO_S", "300"))
 
@@ -618,8 +630,10 @@ def _controlli(conn, did: int, adesso):
                           "Vuoi che prepari il messaggio per fissarla?", quando_=adesso)
         return n
 
+    from . import studio_moduli as M
+    extra = [(nome, (lambda f: (lambda: f(conn, did, adesso)))(f)) for nome, f in M.controlli()]
     return [("agenda", agenda_2_ore), ("domani", sera_prima), ("pronti", pronti), ("ore", ore_dimenticate),
-            ("scorta", scorta), ("ordini", ordini_in_ritardo), ("ferme", ferme), ("revisioni", revisioni)]
+            ("scorta", scorta), ("ordini", ordini_in_ritardo), ("ferme", ferme), ("revisioni", revisioni)] + extra
 
 
 def automazioni(conn, did: int, adesso=None, cacce: bool = True) -> int:

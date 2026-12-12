@@ -22,6 +22,12 @@ const sicuro = u => { const t = String(u ?? "").trim(); return /^(https?:\/\/|ma
 const TABS = [["oggi", "Oggi"], ["officina", "Officina"], ["agenda", "Agenda"], ["magazzino", "Magazzino"], ["stock", "Stock"],
               ["germania", "Germania"], ["conti", "Conti"]];
 const tabValida = t => TABS.some(([k]) => k === t) ? t : "oggi";
+/* moduli aggiuntivi (studio_moduli.py -> JS): Studio.registraTab("crm", "Clienti", async () => html) */
+const EXTRA = {};
+function registraTab(k, etichetta, render) {
+  if (!TABS.some(([x]) => x === k)) TABS.push([k, etichetta]);
+  EXTRA[k] = render;
+}
 const S = {token: mem.get("token"), tab: tabValida(mem.get("studio.tab")), info: null, avvisi: [], azione: null, occupato: false,
            voceServer: true, libere: false, parola: !!mem.get("studio.parola"), audio: null, dati: {}, fuori: false};
 const attesa = () => S.libere ? "Ti ascolto…" : "Tocca e parla";
@@ -358,7 +364,8 @@ async function rendiTab() {
   const mio = ++giroTab;                                               /* tocchi veloci: vince l'ultima sezione scelta */
   let html;
   try {
-    html = await {oggi: tabOggi, officina: tabOfficina, agenda: tabAgenda, magazzino: tabMagazzino, stock: tabStock, germania: tabGermania, conti: tabConti}[S.tab]();
+    const base = {oggi: tabOggi, officina: tabOfficina, agenda: tabAgenda, magazzino: tabMagazzino, stock: tabStock, germania: tabGermania, conti: tabConti};
+    html = await (base[S.tab] || EXTRA[S.tab] || tabOggi)();
   } catch (e) { html = `<div class="st-card"><p>${esc(e.message)}</p></div>`; }
   const p = $("st-pannello");
   if (p && mio === giroTab) p.innerHTML = html;
@@ -680,6 +687,7 @@ async function avvio() {
     return;
   }
   $("st-salone").textContent = S.info.salone || "";
+  S.tab = tabValida(mem.get("studio.tab"));                            /* ora ci sono anche le schede dei moduli */
   S.voceServer = !!S.info.voce;
   if (!S.info.ai) bolla("L'assistente non è ancora attivo: le sezioni funzionano già.", "lui");
   rendiTab();
@@ -689,4 +697,5 @@ async function avvio() {
   S.giro = setInterval(() => leggiAvvisi(false), 60000);
   document.addEventListener("keydown", e => { if (e.code === "Space" && e.target === document.body) { e.preventDefault(); tocco(); } });
 }
+window.Studio = {api, esc, eur, eur2, num, toast, finestra, chiudi, bolla, parla, chiedi, rendiTab, registraTab, linkHtml, mem, S, $};
 avvio();
