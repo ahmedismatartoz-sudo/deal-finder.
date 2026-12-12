@@ -1055,7 +1055,7 @@ def test_assistente_chiama_gli_strumenti_della_posta():
         return copione.pop(0)
     out = C.chiedi(db, {"id": 1}, "cosa è arrivato?", crea=crea)
     assert out["passi"] == ["cosa_e_arrivato"] and "posta" in out["aggiorna"]
-    assert "Posta:" in viste[0]["system"] and any(t["name"] == "rispondi" for t in viste[0]["tools"])
+    assert "Posta:" in C.testo_system(viste[0]["system"]) and any(t["name"] == "rispondi" for t in viste[0]["tools"])
 
 
 # ================================================================== 9. API: webhook, pagine, isolamento
