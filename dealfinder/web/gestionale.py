@@ -442,30 +442,37 @@ async def auto_crea(request: Request):
     return _app().jsonify({"auto": _auto_json(riga, [], None, sal)}, 201)
 
 
+def aggiorna_auto(conn, dealer_id: int, aid: int, data: dict, testo_da: str = "mano") -> dict:
+    """Modifica dei dati di un'auto (stessi controlli e stesse regole della pagina: il mercato salvato non vale più se
+    cambiano i campi che contano, la coda "togli" si chiude se torna in vendita). Usata dal gestionale e da Studio.
+    Ritorna la riga aggiornata (404 se l'auto non è del commerciante)."""
+    d = pulisci(data, parziale=True)
+    prima = _mia(conn, dealer_id, aid)
+    if data.get("stato") in ("in_vendita", "bozza") and prima["stato"] != data["stato"]:
+        d["stato"] = data["stato"]                     # conferma di una bozza, o auto rimessa in vendita
+        if data["stato"] == "in_vendita":
+            d["venduta_il"] = None
+            # 12/12 (audit q10): rimessa in vendita dopo "Togli ovunque": la coda "togli dagli altri portali" si
+            # chiude, altrimenti l'estensione toglieva comunque gli annunci e _togli_finito la rimetteva venduta
+            d.update(togli_ovunque_dal=None, sparita_il=None, togli_da=None)
+    if d:
+        sets = [f"{k}=%s" for k in d]
+        if any(k in d and d[k] != prima.get(k) for k in CAMPI_MERCATO):
+            sets += ["mercato=NULL", "mercato_at=NULL"]
+        if "testo_annuncio" in d or "titolo_annuncio" in d:
+            sets.append("testo_da=%s")
+        conn.execute(f"UPDATE gestionale_auto SET {', '.join(sets)}, aggiornato=now() WHERE id=%s AND dealer_id=%s",
+                     list(d.values()) + ([testo_da] if "testo_da=%s" in sets else []) + [aid, dealer_id])
+        conn.commit()
+    return _mia(conn, dealer_id, aid)
+
+
 async def auto_modifica(request: Request):
     u = _utente(request)
     aid = int(request.path_params["id"])
     data = await _app().body(request)
-    d = pulisci(data, parziale=True)
     with _app().connect() as conn:
-        prima = _mia(conn, u["id"], aid)
-        if data.get("stato") in ("in_vendita", "bozza") and prima["stato"] != data["stato"]:
-            d["stato"] = data["stato"]                     # conferma di una bozza, o auto rimessa in vendita
-            if data["stato"] == "in_vendita":
-                d["venduta_il"] = None
-                # 12/12 (audit q10): rimessa in vendita dopo "Togli ovunque": la coda "togli dagli altri portali" si
-                # chiude, altrimenti l'estensione toglieva comunque gli annunci e _togli_finito la rimetteva venduta
-                d.update(togli_ovunque_dal=None, sparita_il=None, togli_da=None)
-        if d:
-            sets = [f"{k}=%s" for k in d]
-            if any(k in d and d[k] != prima.get(k) for k in CAMPI_MERCATO):
-                sets += ["mercato=NULL", "mercato_at=NULL"]
-            if "testo_annuncio" in d or "titolo_annuncio" in d:
-                sets.append("testo_da='mano'")
-            conn.execute(f"UPDATE gestionale_auto SET {', '.join(sets)}, aggiornato=now() WHERE id=%s AND dealer_id=%s",
-                         list(d.values()) + [aid, u["id"]])
-            conn.commit()
-        riga = _mia(conn, u["id"], aid)
+        riga = aggiorna_auto(conn, u["id"], aid, data)
         foto = _foto_di(conn, u["id"], aid).get(aid, [])
         prop = _proposte(conn, u["id"]).get(aid)
         sal = _salone(conn, u["id"])
@@ -517,29 +524,41 @@ async def foto_carica(request: Request):
     if not jpg:
         _err(400, "Il file non è un'immagine leggibile")
     with _app().connect() as conn:
-        _mia(conn, u["id"], aid)
-        q = conn.execute("SELECT count(*) AS n, COALESCE(max(posizione), -1) AS ultima FROM gestionale_foto "
-                         "WHERE auto_id=%s", (aid,)).fetchone()
-        if q["n"] >= MAX_FOTO:
-            _err(400, f"Al massimo {MAX_FOTO} foto per auto")
-        r = conn.execute("INSERT INTO gestionale_foto (auto_id, posizione, contenuto, provata) VALUES (%s,%s,%s,now()) "
-                         "RETURNING id", (aid, int(q["ultima"]) + 1, jpg)).fetchone()
-        conn.commit()
+        fid = aggiungi_foto(conn, u["id"], aid, jpg)
         foto = _foto_di(conn, u["id"], aid).get(aid, [])
-    return _app().jsonify({"id": r["id"], "foto": foto}, 201)
+    return _app().jsonify({"id": fid, "foto": foto}, 201)
+
+
+def aggiungi_foto(conn, dealer_id: int, aid: int, jpg: bytes) -> int:
+    """Una foto (già ridotta con riduci) in fondo all'elenco dell'auto. Usata dal gestionale e da Studio."""
+    _mia(conn, dealer_id, aid)
+    q = conn.execute("SELECT count(*) AS n, COALESCE(max(posizione), -1) AS ultima FROM gestionale_foto "
+                     "WHERE auto_id=%s", (aid,)).fetchone()
+    if q["n"] >= MAX_FOTO:
+        _err(400, f"Al massimo {MAX_FOTO} foto per auto")
+    r = conn.execute("INSERT INTO gestionale_foto (auto_id, posizione, contenuto, provata) VALUES (%s,%s,%s,now()) "
+                     "RETURNING id", (aid, int(q["ultima"]) + 1, jpg)).fetchone()
+    conn.commit()
+    return r["id"]
 
 
 def foto_elimina(request: Request):
     u = _utente(request)
     fid = int(request.path_params["id"])
     with _app().connect() as conn:
-        r = conn.execute("DELETE FROM gestionale_foto f USING gestionale_auto a WHERE f.id=%s AND a.id=f.auto_id "
-                         "AND a.dealer_id=%s RETURNING f.auto_id", (fid, u["id"])).fetchone()
-        conn.commit()
-        if not r:
+        auto_id = elimina_foto(conn, u["id"], fid)
+        if not auto_id:
             _err(404, "Foto non trovata")
-        foto = _foto_di(conn, u["id"], r["auto_id"]).get(r["auto_id"], [])
+        foto = _foto_di(conn, u["id"], auto_id).get(auto_id, [])
     return _app().jsonify({"foto": foto})
+
+
+def elimina_foto(conn, dealer_id: int, fid: int) -> int | None:
+    """Toglie una foto dell'auto del commerciante; ritorna l'id dell'auto (None se la foto non è sua)."""
+    r = conn.execute("DELETE FROM gestionale_foto f USING gestionale_auto a WHERE f.id=%s AND a.id=f.auto_id "
+                     "AND a.dealer_id=%s RETURNING f.auto_id", (fid, dealer_id)).fetchone()
+    conn.commit()
+    return r["auto_id"] if r else None
 
 
 async def foto_ordina(request: Request):
@@ -552,12 +571,17 @@ async def foto_ordina(request: Request):
     except (TypeError, ValueError):
         _err(400, "Ordine non valido")
     with _app().connect() as conn:
-        _mia(conn, u["id"], aid)
-        for pos, fid in enumerate(ordine):
-            conn.execute("UPDATE gestionale_foto SET posizione=%s WHERE id=%s AND auto_id=%s", (pos, fid, aid))
-        conn.commit()
+        ordina_foto(conn, u["id"], aid, ordine)
         foto = _foto_di(conn, u["id"], aid).get(aid, [])
     return _app().jsonify({"foto": foto})
+
+
+def ordina_foto(conn, dealer_id: int, aid: int, ordine: list) -> None:
+    """Nuovo ordine delle foto (la prima è la copertina). Usata dal gestionale e da Studio."""
+    _mia(conn, dealer_id, aid)
+    for pos, fid in enumerate(ordine):
+        conn.execute("UPDATE gestionale_foto SET posizione=%s WHERE id=%s AND auto_id=%s", (pos, fid, aid))
+    conn.commit()
 
 
 def foto_zip(request: Request):
@@ -725,18 +749,25 @@ async def annuncio(request: Request):
 
     def lavoro():
         with _app().connect() as conn:
-            a = _mia(conn, u["id"], aid)
-            oggi = conn.execute("SELECT count(*) AS n FROM gestionale_uso WHERE dealer_id=%s AND cosa='annuncio_ai' "
-                                "AND at > date_trunc('day', now())", (u["id"],)).fetchone()["n"]
-            t = (U.testo_modello(a) if oggi >= ANNUNCI_AI_GIORNO or not uso_globale_ok(conn, "annuncio_ai")
-                 else scrivi_annuncio(a))
-            if t.pop("_tentata", False) or t["scritto_da"] == "ai":
-                conn.execute("INSERT INTO gestionale_uso (dealer_id, cosa) VALUES (%s,'annuncio_ai')", (u["id"],))
-            conn.execute("UPDATE gestionale_auto SET titolo_annuncio=%s, testo_annuncio=%s, testo_da=%s, aggiornato=now() "
-                         "WHERE id=%s AND dealer_id=%s", (t["titolo"], t["descrizione"], t["scritto_da"], aid, u["id"]))
-            conn.commit()
-            return t
+            return genera_annuncio(conn, u["id"], aid)
     return _app().jsonify(await run_in_threadpool(lavoro))
+
+
+def genera_annuncio(conn, dealer_id: int, aid: int, salva: bool = True) -> dict:
+    """Titolo e descrizione dell'annuncio (AI veloce entro i tetti del giorno, altrimenti il modello fisso); con
+    salva=True finiscono sulla scheda. Usata dal gestionale e da Studio."""
+    a = _mia(conn, dealer_id, aid)
+    oggi = conn.execute("SELECT count(*) AS n FROM gestionale_uso WHERE dealer_id=%s AND cosa='annuncio_ai' "
+                        "AND at > date_trunc('day', now())", (dealer_id,)).fetchone()["n"]
+    t = (U.testo_modello(a) if oggi >= ANNUNCI_AI_GIORNO or not uso_globale_ok(conn, "annuncio_ai")
+         else scrivi_annuncio(a))
+    if t.pop("_tentata", False) or t["scritto_da"] == "ai":
+        conn.execute("INSERT INTO gestionale_uso (dealer_id, cosa) VALUES (%s,'annuncio_ai')", (dealer_id,))
+    if salva:
+        conn.execute("UPDATE gestionale_auto SET titolo_annuncio=%s, testo_annuncio=%s, testo_da=%s, aggiornato=now() "
+                     "WHERE id=%s AND dealer_id=%s", (t["titolo"], t["descrizione"], t["scritto_da"], aid, dealer_id))
+    conn.commit()
+    return t
 
 
 def _pubblica(r: dict) -> dict:

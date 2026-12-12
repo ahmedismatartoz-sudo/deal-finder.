@@ -117,7 +117,7 @@ function linkHtml(links) {
   if (!links.length) return "";
   return `<div class="st-links">${links.map(l => l.tipo === "scarica"
     ? `<button class="st-btn pic leggero" data-scarica="${sicuro(l.url)}">Scarica fattura</button>`
-    : `<a class="st-btn pic ${l.tipo === "whatsapp" ? "wa" : "leggero"}" href="${sicuro(l.url)}" target="_blank" rel="noopener">${l.tipo === "whatsapp" ? "Manda su WhatsApp" : l.tipo === "apri" ? `Aggiorna a mano su ${esc(l.testo || "portale")}` : "Manda email"}</a>`).join("")}</div>`;
+    : `<a class="st-btn pic ${l.tipo === "whatsapp" ? "wa" : "leggero"}" href="${sicuro(l.url)}" target="_blank" rel="noopener">${l.tipo === "whatsapp" ? "Manda su WhatsApp" : l.tipo === "apri" ? `Aggiorna a mano su ${esc(l.testo || "portale")}` : l.tipo === "vai" ? esc(l.testo || "Apri") : "Manda email"}</a>`).join("")}</div>`;
 }
 function mostraRisposta(out) {
   out = out || {};
@@ -136,8 +136,10 @@ function mostraAzione(az) {
   S.azione = az; if ($("st-jarvis")) $("st-jarvis").classList.add("aperto");
   const box = document.createElement("div");
   box.className = "st-azione"; box.dataset.azione = az.id;
-  /* comodo-voce: tasti grandi (mani sporche) e si può rispondere a voce: il "sì/no" detto va al server come sempre */
-  box.innerHTML = `<p>Confermi? ${esc(az.riassunto)}</p><div class="st-sino"><button class="st-btn ok" data-conferma="${esc(az.id)}">✓ Sì, fallo</button>
+  /* comodo-voce: tasti grandi (mani sporche) e si può rispondere a voce: il "sì/no" detto va al server come sempre.
+     12/12 "tutto": un piano di più azioni (un solo sì) si legge come elenco numerato */
+  const piano = L(az.passi).length > 1;
+  box.innerHTML = `${piano ? `<p>Confermi? Faccio:</p><ol class="st-piano">${L(az.passi).map(p => `<li>${esc(p)}</li>`).join("")}</ol>` : `<p>Confermi? ${esc(az.riassunto)}</p>`}<div class="st-sino"><button class="st-btn ok" data-conferma="${esc(az.id)}">✓ Sì, ${piano ? "fai tutto" : "fallo"}</button>
     <button class="st-btn leggero" data-annulla="${esc(az.id)}">✕ No, lascia stare</button></div><small class="st-sino-voce">Puoi anche dirlo: «sì» o «no».</small>`;
   inChat(box); vibra([60, 80, 60]);
 }
@@ -1346,7 +1348,7 @@ async function avvio() {
   document.addEventListener("keyup", e => { if (e.code === "Space" && e.target === document.body) { e.preventDefault();
     if (P.tieni) rilascia(); else if (P.t) { clearTimeout(P.t); P.t = null; tocco(); } } });
 }
-window.Studio = {api, esc, eur, eur2, num, toast, finestra, chiudi, bolla, parla, chiedi, rendiTab, registraTab, linkHtml, mem, S, $};
+window.Studio = {api, esc, eur, eur2, num, toast, finestra, chiudi, bolla, parla, chiedi, rendiTab, registraTab, linkHtml, mem, S, $, mostraRisposta, statoVoce};
 Object.assign(window.Studio, {finestraAccetta, apriLavoro});      /* comodo-passaggi: scorciatoie e ricerca unica */
 avvio();
 

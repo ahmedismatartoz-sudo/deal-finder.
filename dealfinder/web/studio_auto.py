@@ -264,23 +264,15 @@ def scheda(c: dict, x: dict | None, centro=None) -> dict:
 
 
 def ordina_per_gusti(conn, did: int, lista: list) -> list:
-    """Punto unico per "le auto che mi piacciono": il profilo dei gusti è del modulo studio_tutto
-    (ordina_per_gusti(lista) o gusti.punteggio(annuncio, profilo)). Se quel modulo non c'è, la lista resta com'è."""
+    """Punto unico per "le auto che mi piacciono" (unione 12/12): studio_gusti.ordina_per_gusti(lista, profilo del salone).
+    Ogni scheda prende "gusti" {punti, perche}; quelle contro un gusto detto ("niente Citroën") si tolgono. Se il modulo
+    dei gusti non c'è o non risponde, la lista resta com'è."""
     try:
-        from . import studio_tutto as ST                   # type: ignore
+        from . import studio_gusti as GU
     except Exception:
         return lista
     try:
-        f = getattr(ST, "ordina_per_gusti", None)
-        if f:
-            try:
-                return list(f(lista, conn=conn, dealer_id=did))
-            except TypeError:
-                return list(f(lista))
-        g = getattr(ST, "gusti", None)
-        if g and hasattr(g, "punteggio") and hasattr(g, "profilo"):
-            prof = g.profilo(conn, did)
-            return sorted(lista, key=lambda s: -(g.punteggio(s, prof) or 0))
+        return list(GU.ordina_per_gusti(lista, GU.profilo(conn, did)))
     except Exception as e:
         conn.rollback()
         log.warning("STUDIO auto: gusti non applicati (%s)", type(e).__name__)
@@ -514,7 +506,9 @@ def _compatta(s: dict) -> dict:
             "guadagno_da": s["gain"] if isinstance(s.get("gain"), (int, float)) and s["gain"] > -1e5 else None,
             "voto": s.get("voto"), "giorni_vendita": s.get("giorni_vendita"), "ha_numero": bool(s.get("telefono")),
             "venditore": s.get("venditore"), "nuova": s.get("nuova"), "verificare": bool(s.get("avviso_verifica")),
-            "danni": s.get("danno") if s.get("rip_hi") else None}
+            "danni": s.get("danno") if s.get("rip_hi") else None,
+            **({"quanto_ti_piace": s["gusti"].get("punti"), "perche": s["gusti"].get("perche")}
+               if isinstance(s.get("gusti"), dict) else {})}
 
 
 def t_cerca(conn, user: dict, a: dict) -> dict:

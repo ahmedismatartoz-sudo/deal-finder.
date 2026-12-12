@@ -172,6 +172,20 @@ async def chiedi(request: Request):
     u = _utente(request)
     a = _valida(await _corpo(request))
     testo = str(a.get("testo") or "").strip()
+    allegati = []
+    if a.get("foto"):                       # 12/12 "tutto": foto mandata in chat (per aggiungi_foto), ridotta come nel gestionale
+        import base64
+        import re as _re
+        from . import gestionale as G
+        m = _re.match(r"^data:image/(?:jpeg|png|webp);base64,([A-Za-z0-9+/=\s]+)$", str(a["foto"]))
+        raw = base64.b64decode(m.group(1), validate=False) if m else b""
+        if len(raw) > G.FOTO_BYTE_MAX:
+            _app().err(413, "Foto troppo grande")
+        jpg = await run_in_threadpool(G.riduci, raw) if raw else None
+        if not jpg:
+            _app().err(400, "La foto non si legge: usa un JPEG, PNG o WebP")
+        allegati.append(jpg)
+        testo = testo or "Ti ho mandato una foto"
     if not testo:
         _app().err(400, "Dimmi qualcosa")
 
@@ -186,7 +200,7 @@ async def chiedi(request: Request):
                 assistente.ELENCO = _app()._elenco_per
             except Exception:
                 pass
-            out = C.chiedi(conn, u, testo, _app()._service_gate, _app()._service_log)
+            out = C.chiedi(conn, u, testo, _app()._service_gate, _app()._service_log, allegati=allegati or None)
             _app()._service_log(conn, u, "studio", not out.get("errore"))
             return out
     return _json(await run_in_threadpool(lavoro))
@@ -218,7 +232,11 @@ def _avvisi(conn, did, a):
         D.segna_letti(conn, did, a["letti"] if isinstance(a["letti"], list) else str(a["letti"]).split(",")[:200])
     att = C.azione_in_attesa(conn, did)
     # q9: "silenzio" = dalle 22 alle 8 la pagina non legge ad alta voce gli avvisi (regola del cliente)
-    return {"avvisi": D.avvisi_nuovi(conn, did), "azione": {"id": att["id"], "riassunto": att["riassunto"]} if att else None,
+    az = {"id": att["id"], "riassunto": att["riassunto"]} if att else None
+    if att and att["strumento"] == "piano":                 # 12/12 "tutto": il piano si rilegge come elenco
+        arg = att["argomenti"] if isinstance(att["argomenti"], dict) else {}
+        az["passi"] = [p.get("riassunto") for p in arg.get("passi") or []]
+    return {"avvisi": D.avvisi_nuovi(conn, did), "azione": az,
             "silenzio": D.in_silenzio()}
 
 

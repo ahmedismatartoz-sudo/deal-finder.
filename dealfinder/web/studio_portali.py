@@ -916,6 +916,9 @@ GESTORI = {"pubblica_auto": _g(pubblica), "togli_auto": _g(togli), "stato_portal
 PREPARA = {"pubblica_auto": prepara_pubblica, "togli_auto": prepara_togli}
 ESITO = {"pubblica_auto": lambda out: out.get("frase") or "Fatto.", "togli_auto": lambda out: out.get("frase") or "Fatto."}
 SEZIONE = {k: "portali" for k in GESTORI}
+# unione 12/12 (jarvis-tutto): lavorano su un'auto dello stock: "mettila online" senza dire quale = l'auto di cui si
+# parlava, e nel piano a un solo sì il passo si salta se un passo prima sulla stessa auto (es. il prezzo) non è riuscito
+USA_AUTO = {"pubblica_auto", "togli_auto", "dove_e_pubblicata"}
 PROMPT = ("Portali: \"metti/pubblica la Golf su AutoScout e Subito\" = pubblica_auto (senza portali = tutti quelli "
           "collegati); \"togli la Panda da Subito\" = togli_auto (NON venduta; se dice che l'ha venduta usa vendi_auto); "
           "\"dove è la 500?\" = dove_e_pubblicata; \"i portali sono collegati?\" = stato_portali. Dopo il sì ripeti la "

@@ -936,8 +936,10 @@ def test_conv_due_azioni_importanti_nello_stesso_giro(db):
     g1, g2 = auto(db, "BMW", "Serie 1"), auto(db, "Audi", "A3", prezzo=15000)
     out, m = parla(db, "vendi la BMW e abbassa l'Audi a 14.000",
                    [("vendi_auto", dict(id=g1)), ("cambia_prezzo", dict(id=g2, prezzo=14000))], "Intanto la BMW: confermi?")
-    assert m.r(0)["in_attesa_conferma"] and "una alla volta" in m.r(1)["errore"]
-    assert [x["strumento"] for x in azioni(db)] == ["vendi_auto"] and out["azione"]["id"] == azioni(db)[0]["id"]
+    # 12/12 "tutto" (richiesta del cliente): più azioni importanti nella stessa frase = UN piano con UN solo sì
+    assert m.r(0)["in_attesa_conferma"] and m.r(1)["in_attesa_conferma"] and m.r(1)["nel_piano"] == 2
+    assert [x["strumento"] for x in azioni(db)] == ["piano"] and out["azione"]["id"] == azioni(db)[0]["id"]
+    assert len(out["azione"]["passi"]) == 2 and stato_auto(db, g1)["stato"] == "in_vendita"
 
 
 def test_conv_cambia_prezzo_detto_all_italiana(db):
