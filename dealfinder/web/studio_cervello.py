@@ -30,15 +30,16 @@ MEMORIA_MESSAGGI = 16
 GIORNI = ("lunedì", "martedì", "mercoledì", "giovedì", "venerdì", "sabato", "domenica")
 
 SYSTEM = """Sei Jarvis, l'assistente del salone "__SALONE__" (auto usate e officina). Parli con il titolare o con i suoi ragazzi, spesso a voce: quello che scrivi viene letto da una voce naturale.
-Oggi è __OGGI__, sono le __ORA__.
+Oggi è __OGGI__ (__ISO__), sono le __ORA__. Negli strumenti le date vanno scritte 'AAAA-MM-GG HH:MM'.
 Come parli: italiano parlato, diretto, cordiale, dai del tu; di solito 1-3 frasi; niente elenchi, asterischi, emoji, link o codici (i link e le schede compaiono da soli sullo schermo); cifre normali (12.500 €). Sei sveglio e propositivo come un ottimo braccio destro: quando serve, chiudi con UNA proposta concreta del passo dopo ("vuoi che lo avvisi?"), mai domande inutili.
-Fai tutto con gli strumenti, non inventare mai dati, prezzi, clienti o orari. Se manca un dato indispensabile chiedilo in una frase; se puoi dedurlo (domani = data di domani, "la Golf di Rossi" = cerca il cliente) fallo da solo.
+Fai tutto con gli strumenti, non inventare mai dati, prezzi, clienti o orari. Se manca un dato indispensabile chiedilo in una frase; se puoi dedurlo (domani = data di domani, "la Golf di Rossi" = cerca il cliente) fallo da solo. "Scheda 5" o "lavoro 5" è il numero della scheda (lavoro_id=5).
 Ruoli che copri: cacciatore di auto (cerca_affari in Italia, cerca_germania in Germania con il conto dell'import, salva_caccia per avvisi continui), stock del salone (stock, cambia_prezzo, vendi_auto), segretario (agenda, crea_appuntamento, sposta_appuntamento, promemoria, messaggio_cliente, cerca_clienti, salva_cliente), officina (apri_lavoro, lavori, lavoro, aggiungi_riga, ore_inizia, ore_ferma, cambia_stato_lavoro, fattura_lavoro), magazzino (magazzino, carica_ricambio, prepara_ordine, invia_ordine, ordine_arrivato, ordini), conti (conti, riepilogo), targhe e valutazioni (controlla_targa, valuta_vendita, prezzi_ricambi, prezzo_mercato).
 Collega le cose da solo: se apri un lavoro e il cliente vuole un appuntamento, crea anche quello; se aggiungi un ricambio che manca, proponi l'ordine; se un lavoro diventa pronto, il messaggio al cliente è già pronto sullo schermo: dillo.
-Azioni importanti (vendi_auto, cambia_prezzo, fattura_lavoro, invia_ordine): lo strumento le PREPARA e risponde "in attesa di conferma": allora riassumi in una frase cosa farai e chiedi "confermi?". Non dire mai che è fatto finché non c'è il sì.
+Azioni importanti (vendi_auto, cambia_prezzo, fattura_lavoro, invia_ordine): una alla volta. Lo strumento le PREPARA e risponde "in attesa di conferma": allora riassumi in una frase cosa farai e chiedi "confermi?". Non dire mai che è fatto finché non c'è il sì. Se il titolare cambia una cifra ("sì ma a 12.000"), prepara di nuovo l'azione con la cifra nuova e richiedi conferma.
+Se uno strumento risponde con un errore, dillo in parole semplici e di' cosa ti serve; non riprovare a caso.
 Messaggi a clienti e fornitori: non partono da soli; li prepari e il titolare li manda con un tocco dallo schermo: dillo così ("il messaggio è pronto, lo mandi tu con un tocco").
 Germania: i guadagni sono stime (prezzo giusto in Italia meno prezzo in Germania, trasporto, nazionalizzazione e IPT); ricorda di verificare storico e km. Italia: usa i numeri degli strumenti, sono quelli del sito.
-Officina: tariffa oraria __TARIFFA__ € + IVA; operatori: __OPERATORI__. Le ore si contano da sole con ore_inizia/ore_ferma."""
+Officina: tariffa oraria __TARIFFA__ € + IVA; operatori: __OPERATORI__. Le ore si contano da sole con ore_inizia/ore_ferma. Le righe sono IVA esclusa, al cliente di' il totale IVA inclusa."""
 
 # (nome, descrizione, proprietà, obbligatori, serve conferma)
 _STR = "string"
@@ -128,9 +129,11 @@ STRUMENTI = [
 _CONFERMA = {n for n, *_r, c in STRUMENTI if c}
 
 
+
 def tools_skovo() -> list:
     from . import assistente
-    return [t for t in assistente.TOOLS]
+    nostri = {n for n, *_r in STRUMENTI}
+    return [t for t in assistente.TOOLS if t["name"] not in nostri]          # mai due strumenti con lo stesso nome
 
 
 def tools() -> list:
@@ -158,43 +161,148 @@ def _gestori(gate, log_use) -> dict:
     return out
 
 
+def _frase_errore(nome: str, e: Exception) -> str:
+    """Un errore imprevisto detto in parole semplici (mai SQL o tracce Python verso il modello o la voce)."""
+    msg = getattr(e, "message", None) or getattr(e, "detail", None)
+    if msg and isinstance(msg, str):                    # HTTPError del sito (limiti, permessi): già una frase
+        return msg
+    if isinstance(e, KeyError):
+        return f"manca un dato ({str(e).strip(chr(39))})"
+    if isinstance(e, (ValueError, TypeError)):
+        return "un dato non è valido (un numero, una data o un id): ricontrollalo"
+    return "c'è stato un problema tecnico, riprova tra poco"
+
+
 def esegui(conn, user: dict, nome: str, a: dict, gate=None, log_use=None) -> dict:
     """Esegue uno strumento (senza conferma). Errori -> {"errore": frase}."""
     g = _gestori(gate or (lambda *x: None), log_use or (lambda *x: None))
     if nome not in g:
         return {"errore": f"strumento sconosciuto {nome}"}
     try:
-        return g[nome](conn, user, dict(a or {}))
+        out = g[nome](conn, user, dict(a) if isinstance(a, dict) else {})
     except D.Errore as e:
         conn.rollback()
         return {"errore": str(e)}
     except Exception as e:
         conn.rollback()
-        msg = getattr(e, "message", None) or getattr(e, "detail", None) or str(e)[:200]
-        log.warning("STUDIO strumento %s: %s", nome, str(msg)[:200])
-        return {"errore": str(msg)}
+        log.warning("STUDIO strumento %s: %s %s", nome, type(e).__name__, str(e)[:200])
+        return {"errore": _frase_errore(nome, e)}
+    return out if isinstance(out, dict) else {"risultato": out}
 
 
 # ------------------------------------------------------------------ azioni con conferma
+def _eur(v, decimali: bool = False) -> str:
+    """12500 -> '12.500 €'; con decimali 1234.5 -> '1.234,50 €'."""
+    if decimali:
+        return f"{float(v or 0):,.2f} €".replace(",", "_").replace(".", ",").replace("_", ".")
+    return f"{int(round(float(v or 0))):,} €".replace(",", ".")
+
+
+def _importo(v) -> float | None:
+    """Cifra detta o scritta in italiano: 12500, '12.500', '12.500 €', '12.500,50', '12,5k', '12 mila'."""
+    if v is None or isinstance(v, bool):
+        return None
+    if isinstance(v, (int, float)):
+        return float(v)
+    s = str(v).strip().lower().replace("€", "").replace("euro", "").replace(" ", "")
+    molt = 1
+    if s.endswith("mila"):
+        s, molt = s[:-4], 1000
+    elif s.endswith("k"):
+        s, molt = s[:-1], 1000
+    if re.fullmatch(r"\d{1,3}(\.\d{3})+(,\d+)?", s):            # 12.500 / 1.250.000 / 12.500,50
+        s = s.replace(".", "").replace(",", ".")
+    elif re.fullmatch(r"\d{1,3}(,\d{3})+", s):                 # 12,500: per un prezzo sono migliaia, non 12 euro e mezzo
+        s = s.replace(",", "")
+    elif re.fullmatch(r"\d+,\d+", s):                          # 12,5 (con "k" o "mila")
+        s = s.replace(",", ".")
+    try:
+        return float(s) * molt
+    except ValueError:
+        return None
+
+
+def _prepara_argomenti(conn, did: int, nome: str, a: dict) -> dict:
+    """Controlla e ripulisce gli argomenti di un'azione importante PRIMA di chiedere il sì: se poi non può riuscire,
+    meglio dirlo subito che farla confermare per niente. Errori -> D.Errore (frase per il titolare)."""
+    a = dict(a or {})
+    if nome in ("vendi_auto", "cambia_prezzo"):
+        if a.get("id") not in (None, ""):
+            try:
+                a["id"] = int(a["id"])
+            except (TypeError, ValueError):
+                raise D.Errore("non ho capito quale auto: dimmi marca e modello")
+        g = D._auto_salone(conn, did, a)
+        a["id"] = g["id"]                                       # si conferma QUELLA auto, non "la prima che somiglia"
+        if nome == "vendi_auto" and g.get("stato") == "venduta":           # mai vendere due volte
+            raise D.Errore(f"la {g['marca']} {g['modello']} risulta già venduta")
+        campo = "prezzo_vendita" if nome == "vendi_auto" else "prezzo"
+        if a.get(campo) in (None, ""):
+            if nome == "cambia_prezzo":
+                raise D.Errore("dimmi il prezzo nuovo")
+            a.pop(campo, None)
+        else:
+            p = _importo(a[campo])
+            if p is None or p < 300 or p > 2_000_000:
+                raise D.Errore(f"il prezzo {a[campo]} non mi torna: ridimmelo")
+            a[campo] = int(round(p))
+            if nome == "cambia_prezzo" and g.get("prezzo") and int(g["prezzo"]) == a[campo]:
+                raise D.Errore(f"la {g['marca']} {g['modello']} è già a {_eur(a[campo])}")
+        return a
+    if nome == "fattura_lavoro":
+        l = D.trova_lavoro(conn, did, a)
+        a = {k: v for k, v in a.items() if k not in ("targa", "cliente")}
+        a["lavoro_id"] = l["numero"]
+        if l["stato"] == "fatturato":
+            raise D.Errore(f"la scheda {l['numero']} è già fatturata")
+        if l["stato"] == "annullato":
+            raise D.Errore(f"la scheda {l['numero']} è annullata")
+        if D.totali(conn, did, l["id"])["imponibile"] <= 0:
+            raise D.Errore(f"la scheda {l['numero']} non ha righe da fatturare")
+        c = D.trova_cliente(conn, did, cliente_id=l["cliente_id"]) if l.get("cliente_id") else None
+        manca = D.dati_fattura_mancanti(c)
+        if manca:
+            raise D.Errore("per la fattura mancano: " + ", ".join(manca))
+        if a.get("pagamento") not in (None, "contanti", "bonifico", "carta", "assegno"):
+            a.pop("pagamento")
+        return a
+    if nome == "invia_ordine":
+        try:
+            oid = int(a.get("ordine_id") or a.get("id"))
+        except (TypeError, ValueError):
+            raise D.Errore("dimmi il numero dell'ordine")
+        o = conn.execute("SELECT stato FROM studio_ordini WHERE id=%s AND dealer_id=%s", (oid, did)).fetchone()
+        if not o:
+            raise D.Errore(f"l'ordine {oid} non c'è")
+        if o["stato"] != "bozza":
+            raise D.Errore(f"l'ordine {oid} è già {o['stato']}")
+        a["ordine_id"] = oid
+        a.pop("id", None)
+        return a
+    return a
+
+
 def riassunto_azione(conn, did: int, nome: str, a: dict) -> str:
     try:
         if nome == "vendi_auto":
             g = D._auto_salone(conn, did, a)
-            return f"segno venduta la {g['marca']} {g['modello']}" + (f" a {int(a['prezzo_vendita']):,} €".replace(",", ".")
+            return f"segno venduta la {g['marca']} {g['modello']}" + (f" a {_eur(a['prezzo_vendita'])}"
                                                                        if a.get("prezzo_vendita") else "") + " e la tolgo da tutti i portali"
         if nome == "cambia_prezzo":
             g = D._auto_salone(conn, did, a)
-            return f"cambio il prezzo della {g['marca']} {g['modello']} da {g['prezzo'] or 0:,} a {int(a['prezzo']):,} €".replace(",", ".")
+            return f"cambio il prezzo della {g['marca']} {g['modello']} da {_eur(g['prezzo'] or 0)} a {_eur(a['prezzo'])}"
         if nome == "fattura_lavoro":
             l = D.trova_lavoro(conn, did, a)
             t = D.totali(conn, did, l["id"])
-            return f"emetto la fattura della scheda {l['numero']} per {t['totale']:.2f} € IVA inclusa".replace(".", ",")
+            return f"emetto la fattura della scheda {l['numero']} per {_eur(t['totale'], True)} IVA inclusa"
         if nome == "invia_ordine":
             o = conn.execute("SELECT fornitore, righe FROM studio_ordini WHERE id=%s AND dealer_id=%s",
                              (int(a["ordine_id"]), did)).fetchone()
             if o:
-                return f"mando l'ordine {a['ordine_id']} ({len(o['righe'])} ricambi) a {a.get('fornitore') or o['fornitore'] or 'il fornitore'}"
-    except D.Errore as e:
+                n = len(o["righe"] or [])
+                return (f"mando l'ordine {a['ordine_id']} ({n} ricambi{'o' if n == 1 else ''}) a "
+                        f"{a.get('fornitore') or o['fornitore'] or 'il fornitore'}")
+    except D.Errore:
         raise
     except Exception:
         conn.rollback()
@@ -203,9 +311,15 @@ def riassunto_azione(conn, did: int, nome: str, a: dict) -> str:
 
 def prepara_azione(conn, did: int, nome: str, a: dict) -> dict:
     try:
+        a = _prepara_argomenti(conn, did, nome, a)
         testo = riassunto_azione(conn, did, nome, a)
     except D.Errore as e:
+        conn.rollback()
         return {"errore": str(e)}
+    except Exception as e:
+        conn.rollback()
+        log.warning("STUDIO prepara %s: %s %s", nome, type(e).__name__, str(e)[:200])
+        return {"errore": _frase_errore(nome, e)}
     conn.execute("UPDATE studio_azioni SET stato='scaduta' WHERE dealer_id=%s AND stato='attesa'", (did,))
     aid = conn.execute("INSERT INTO studio_azioni (dealer_id, strumento, argomenti, riassunto) VALUES (%s, %s, %s, %s) RETURNING id",
                        (did, nome, D.J(a), testo)).fetchone()["id"]
@@ -219,47 +333,81 @@ def azione_in_attesa(conn, did: int) -> dict | None:
     return dict(r) if r else None
 
 
+def _attesa_scaduta(conn, did: int) -> dict | None:
+    """Un'azione rimasta in attesa oltre i 15 minuti (nelle ultime ore): il "sì" arriva troppo tardi."""
+    r = conn.execute("SELECT * FROM studio_azioni WHERE dealer_id=%s AND stato='attesa' AND creato <= now() - make_interval(mins => %s) "
+                     "AND creato > now() - interval '12 hours' ORDER BY id DESC LIMIT 1", (did, CONFERMA_MIN)).fetchone()
+    return dict(r) if r else None
+
+
+def _chiudi_attesa(conn, did: int, stato: str = "scaduta") -> list:
+    r = conn.execute("UPDATE studio_azioni SET stato=%s, deciso_il=now() WHERE dealer_id=%s AND stato='attesa' RETURNING id",
+                     (stato, did)).fetchall()
+    conn.commit()
+    return [x["id"] for x in r]
+
+
 def decidi(conn, user: dict, aid: int, si: bool, gate=None, log_use=None) -> dict:
     did = user["id"]
-    r = conn.execute("SELECT * FROM studio_azioni WHERE id=%s AND dealer_id=%s", (int(aid), did)).fetchone()
-    if not r or r["stato"] != "attesa":
+    try:
+        aid = int(aid)
+    except (TypeError, ValueError):
         return {"risposta": "Non c'è niente da confermare.", "ok": False}
     if not si:
-        conn.execute("UPDATE studio_azioni SET stato='annullata', deciso_il=now() WHERE id=%s", (r["id"],))
+        r = conn.execute("UPDATE studio_azioni SET stato='annullata', deciso_il=now() WHERE id=%s AND dealer_id=%s AND stato='attesa' "
+                         "RETURNING id", (aid, did)).fetchone()
         conn.commit()
-        return {"risposta": "Va bene, lascio stare.", "ok": True}
-    if D.dt(r["creato"]) < D.ora() - timedelta(minutes=CONFERMA_MIN):
-        conn.execute("UPDATE studio_azioni SET stato='scaduta' WHERE id=%s", (r["id"],))
-        conn.commit()
-        return {"risposta": "È passato troppo tempo: ridimmi cosa vuoi fare.", "ok": False}
+        if not r:
+            return {"risposta": "Non c'è niente da confermare.", "ok": False}
+        return {"risposta": "Va bene, lascio stare.", "ok": True, "azioni_chiuse": [aid]}
+    # presa in carico atomica: due "sì" (voce e tasto insieme) non fanno partire l'azione due volte
+    r = conn.execute("UPDATE studio_azioni SET stato=CASE WHEN creato > now() - make_interval(mins => %s) THEN 'fatta' ELSE 'scaduta' END, "
+                     "deciso_il=now() WHERE id=%s AND dealer_id=%s AND stato='attesa' RETURNING *", (CONFERMA_MIN, aid, did)).fetchone()
+    conn.commit()
+    if not r:
+        return {"risposta": "Non c'è niente da confermare.", "ok": False}
+    if r["stato"] == "scaduta":
+        return {"risposta": "È passato troppo tempo: ridimmi cosa vuoi fare.", "ok": False, "azioni_chiuse": [aid]}
     arg = r["argomenti"] if isinstance(r["argomenti"], dict) else json.loads(r["argomenti"] or "{}")
     out = esegui(conn, user, r["strumento"], arg, gate, log_use)
-    stato = "errore" if out.get("errore") else "fatta"
+    stato = "errore" if out.get("errore") or out.get("ok") is False else "fatta"
     conn.execute("UPDATE studio_azioni SET stato=%s, esito=%s, deciso_il=now() WHERE id=%s",
                  (stato, D.J(json.loads(json.dumps(out, default=str))), r["id"]))
     conn.commit()
     log.info("STUDIO azione %s %s: %s", r["id"], r["strumento"], stato)
     return {"risposta": frase_esito(r["strumento"], out), "ok": stato == "fatta", "esito": out,
-            "link": link_da(out), "aggiorna": [sezione(r["strumento"])]}
+            "link": link_da(out), "aggiorna": [sezione(r["strumento"])], "azioni_chiuse": [aid]}
+
+
+def _frase(s) -> str:
+    """Prima lettera maiuscola (senza toccare il resto: "IVA", "CAP") e un solo punto in fondo."""
+    s = str(s or "").strip().rstrip(".")
+    return (s[:1].upper() + s[1:] + ".") if s else ""
 
 
 def frase_esito(nome: str, out: dict) -> str:
+    if not isinstance(out, dict):
+        return "Fatto."
     if out.get("errore"):
-        return "Non ci sono riuscito: " + str(out["errore"]) + "."
+        return "Non ci sono riuscito: " + str(out["errore"]).strip().rstrip(".") + "."
     if out.get("ok") is False:
-        return str(out.get("motivo") or "Non si può fare.").capitalize() + "."
+        return _frase(out.get("motivo") or "non si può fare")
     if nome == "vendi_auto":
         s = f"Fatto: {out['auto']} venduta"
-        if out.get("margine") is not None:
-            s += f", ci hai guadagnato circa {out['margine']:,} €".replace(",", ".")
-        return s + (f". La tolgo da {out['annunci_da_togliere']} portali." if out.get("annunci_da_togliere") else ".")
+        m = out.get("margine")
+        if m is not None:
+            s += f", ci hai guadagnato circa {_eur(m)}" if m >= 0 else f", ci hai rimesso circa {_eur(-m)}"
+        n = out.get("annunci_da_togliere")
+        return s + (f". La tolgo da {n} portal{'e' if n == 1 else 'i'}." if n else ".")
     if nome == "cambia_prezzo":
-        return f"Fatto: {out['auto']} adesso a {out['adesso']:,} €.".replace(",", ".")
+        return f"Fatto: {out['auto']} adesso a {_eur(out['adesso'])}."
     if nome == "fattura_lavoro":
         return (f"Fattura {out['numero']} emessa" + (" e inviata allo SDI." if out.get("inviata_sdi") else
                                                       ": il file è pronto da scaricare sullo schermo."))
     if nome == "invia_ordine":
-        return "Ordine pronto: lo mandi al fornitore con un tocco dallo schermo."
+        if out.get("whatsapp") or out.get("email"):
+            return "Ordine pronto: lo mandi al fornitore con un tocco dallo schermo."
+        return "Ordine segnato come inviato, ma non ho il contatto del fornitore: il testo è sullo schermo, mandalo tu."
     return "Fatto."
 
 
@@ -276,16 +424,21 @@ def sezione(nome: str) -> str:
 
 
 def link_da(out) -> list:
-    """Link pronti (WhatsApp, email, download) trovati nell'esito di uno strumento."""
-    links = []
+    """Link pronti (WhatsApp, email, download) trovati nell'esito di uno strumento (senza doppioni)."""
+    links, visti = [], set()
+
+    def metti(tipo, url, testo):
+        if url not in visti:
+            visti.add(url)
+            links.append({"tipo": tipo, "url": url, "testo": testo})
 
     def visita(x):
         if isinstance(x, dict):
             for k, v in x.items():
                 if k in ("whatsapp", "email", "scarica") and isinstance(v, str) and v:
-                    links.append({"tipo": k, "url": v, "testo": x.get("testo") or x.get("cliente") or x.get("fornitore")})
+                    metti(k, v, x.get("testo") or x.get("cliente") or x.get("fornitore"))
                 elif k == "messaggio_cliente" and isinstance(v, str) and v.startswith("https://wa.me/"):
-                    links.append({"tipo": "whatsapp", "url": v, "testo": "Promemoria al cliente"})
+                    metti("whatsapp", v, "Promemoria al cliente")
                 else:
                     visita(v)
         elif isinstance(x, list):
@@ -295,20 +448,61 @@ def link_da(out) -> list:
     return links[:6]
 
 
-SI_RE = re.compile(r"^\s*(s[iì]|ok|okay|va bene|vai|conferm[oa]|procedi|certo|fallo|esatto|giusto)\b", re.I)
-NO_RE = re.compile(r"^\s*(no|annulla|lascia stare|lascia perdere|fermo|ferma|aspetta|non farlo)\b", re.I)
+# Sì e no detti a voce: valgono solo se la frase è SOLO un sì (o solo un no), con al massimo parole di contorno.
+# "si è rotta la frizione", "simone ha chiamato", "sì ma a 12.000", "ok ma prima..." NON sono un sì: vanno al modello.
+_CONTORNO = r"(?:grazie(?:\s+mille)?|pure|dai|allora|bene|ottimo|jarvis|capo|subito|adesso|ora|così|cosi|tutto|perfetto|ok)"
+_SI_FORTE = (r"(?:s[iì]+|ok+(?:ay|ei)?|va\s+bene|vai|fai\s+pure|fallo|falla|procedi|conferm[oa]|confermato|confermata|certo(?:\s+che\s+s[iì])?|"
+             r"certamente|esatto|giusto|perfetto|d'?\s?accordo|sicuro|assolutamente(?:\s+s[iì])?|yes|andiamo|vai\s+pure|manda|mandalo|emettila)")
+_NO_FORTE = (r"(?:no+|annulla|annullala|annullalo|lascia\s+(?:stare|perdere)|lascia|fermo|ferma|fermati|aspetta|non\s+farlo|non\s+confermo|"
+             r"niente|stop|meglio\s+di\s+no|per\s+niente|scordatelo|non\s+mandarlo|non\s+vendere)")
+_SEP = r"[\s,.!;:]+"
+
+
+def _solo(forte: str) -> re.Pattern:
+    return re.compile(rf"^\s*(?:{_CONTORNO}{_SEP})*{forte}(?:{_SEP}(?:{forte}|{_CONTORNO}))*[\s,.!;:]*$", re.I)
+
+
+SI_RE = _solo(_SI_FORTE)
+NO_RE = _solo(_NO_FORTE)
+NO_E_ALTRO_RE = re.compile(r"^\s*no+\b[\s,.!;:]+(?=\S)", re.I)       # "no, mettila a 11.500": annulla e poi si ascolta il resto
 
 
 # ------------------------------------------------------------------ memoria della conversazione
+def _alterna(m: list) -> list:
+    """Storia valida per l'API: solo testo, inizia con user, ruoli alternati (due di fila si uniscono), finisce con assistant."""
+    out = []
+    for x in m:
+        if not isinstance(x, dict) or x.get("role") not in ("user", "assistant"):
+            continue
+        c = x.get("content")
+        if not isinstance(c, str) or not c.strip():
+            continue
+        if out and out[-1]["role"] == x["role"]:
+            out[-1] = {"role": x["role"], "content": out[-1]["content"] + "\n" + c}
+        else:
+            out.append({"role": x["role"], "content": c})
+    while out and out[0]["role"] != "user":
+        out = out[1:]
+    while out and out[-1]["role"] != "assistant":
+        out = out[:-1]
+    return out
+
+
 def memoria(conn, did: int) -> list:
     r = conn.execute("SELECT messaggi, aggiornato FROM studio_conversazioni WHERE dealer_id=%s", (did,)).fetchone()
     if not r or D.dt(r["aggiornato"]) < D.ora() - timedelta(hours=MEMORIA_ORE):
         return []
-    return list(r["messaggi"] or [])
+    m = r["messaggi"]
+    if isinstance(m, str):
+        try:
+            m = json.loads(m)
+        except ValueError:
+            m = []
+    return _alterna(list(m or []))
 
 
 def ricorda(conn, did: int, messaggi: list) -> None:
-    m = [x for x in messaggi if x.get("role") in ("user", "assistant") and x.get("content")][-MEMORIA_MESSAGGI:]
+    m = _alterna(messaggi)[-MEMORIA_MESSAGGI:]
     while m and m[0]["role"] != "user":
         m = m[1:]
     conn.execute("INSERT INTO studio_conversazioni (dealer_id, messaggi, aggiornato) VALUES (%s, %s, now()) "
@@ -321,16 +515,29 @@ def dimentica(conn, did: int) -> None:
     conn.commit()
 
 
-def system_per(conn, did: int) -> str:
+def system_per(conn, did: int, nota: str = "") -> str:
     adesso = D.ora()
     sal = conn.execute("SELECT name FROM dealers WHERE id=%s", (did,)).fetchone()
     imp = D.impostazioni(conn, did)
     ops = ", ".join(str(o.get("nome") if isinstance(o, dict) else o) for o in (imp.get("operatori") or [])) or "non indicati"
-    return (SYSTEM.replace("__SALONE__", (sal or {}).get("name") or "il salone")
-            .replace("__OGGI__", f"{GIORNI[adesso.weekday()]} {adesso.strftime('%d/%m/%Y')}")
-            .replace("__ORA__", adesso.strftime("%H:%M"))
-            .replace("__TARIFFA__", f"{imp['tariffa_oraria']:g}")
-            .replace("__OPERATORI__", ops))
+    s = (SYSTEM.replace("__SALONE__", (sal or {}).get("name") or "il salone")
+         .replace("__OGGI__", f"{GIORNI[adesso.weekday()]} {adesso.strftime('%d/%m/%Y')}")
+         .replace("__ISO__", adesso.strftime("%Y-%m-%d"))
+         .replace("__ORA__", adesso.strftime("%H:%M"))
+         .replace("__TARIFFA__", f"{float(imp.get('tariffa_oraria') or 0):g}")
+         .replace("__OPERATORI__", ops))
+    return s + ("\n" + nota if nota else "")
+
+
+def _blocco(b) -> dict:
+    """Blocco della risposta del modello da rimandare nella storia: solo i campi che l'API accetta."""
+    t = getattr(b, "type", None) if not isinstance(b, dict) else b.get("type")
+    g = (lambda k: b.get(k)) if isinstance(b, dict) else (lambda k: getattr(b, k, None))
+    if t == "text":
+        return {"type": "text", "text": g("text") or ""}
+    if t == "tool_use":
+        return {"type": "tool_use", "id": g("id"), "name": g("name"), "input": g("input") or {}}
+    return b.model_dump() if hasattr(b, "model_dump") else dict(b)
 
 
 # ------------------------------------------------------------------ la domanda
@@ -338,71 +545,111 @@ def chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None) -> 
     """Una frase del titolare -> risposta parlata + cosa mostrare (auto, auto tedesche, link, azione da confermare)."""
     did = user["id"]
     testo = str(testo or "").strip()[:2000]
+    vuoto = {"auto": [], "germania": [], "link": [], "azione": None, "passi": [], "aggiorna": []}
     if not testo:
-        return {"risposta": "Dimmi pure."}
+        return {**vuoto, "risposta": "Dimmi pure."}
     att = azione_in_attesa(conn, did)
-    if att and SI_RE.match(testo) and len(testo) < 40:
-        out = decidi(conn, user, att["id"], True, gate, log_use)
-        _salva_scambio(conn, did, testo, out["risposta"])
-        return out
-    if att and NO_RE.match(testo) and len(testo) < 40:
+    if SI_RE.match(testo):
+        if att:
+            out = decidi(conn, user, att["id"], True, gate, log_use)
+            _salva_scambio(conn, did, testo, out["risposta"])
+            return {**vuoto, **out}
+        vecchia = _attesa_scaduta(conn, did)
+        if vecchia:
+            chiuse = _chiudi_attesa(conn, did)
+            risposta = f"È passato troppo tempo e non l'ho fatto ({vecchia['riassunto']}): se vuoi ancora, ridimmelo."
+            _salva_scambio(conn, did, testo, risposta)
+            return {**vuoto, "risposta": risposta, "ok": False, "azioni_chiuse": chiuse}
+    if att and NO_RE.match(testo):
         out = decidi(conn, user, att["id"], False)
         _salva_scambio(conn, did, testo, out["risposta"])
-        return out
+        return {**vuoto, **out}
+
+    # qualsiasi altra frase: l'azione in attesa non si conferma più con un "sì" detto dopo (potrebbe rispondere a
+    # un'altra domanda): la chiudo e lo dico al modello, che la ripropone se il titolare la vuole ancora
+    nota, chiuse = "", []
+    if att:
+        chiuse = _chiudi_attesa(conn, did, "annullata" if NO_E_ALTRO_RE.match(testo) else "scaduta")
+        nota = (f"Nota: c'era da confermare \"{att['riassunto']}\", ma il titolare ha detto altro e quindi NON è stata fatta. "
+                "Se dalla frase capisci che la vuole ancora (anche con una cifra diversa), preparala di nuovo con lo strumento.")
 
     from ..ai import client as ai
     if crea is None:
         if not os.environ.get("ANTHROPIC_API_KEY") or ai.provider() != "anthropic":
-            return {"risposta": "L'assistente non è attivo in questo momento (manca la chiave AI).", "errore": True}
+            return {**vuoto, "risposta": "L'assistente non è attivo in questo momento (manca la chiave AI).", "errore": True}
         crea = ai.crea
     gestori = _gestori(gate or (lambda *x: None), log_use or (lambda *x: None))
     storia = memoria(conn, did)
     msgs = [{"role": m["role"], "content": str(m["content"])[:3000]} for m in storia] + [{"role": "user", "content": testo}]
-    system = system_per(conn, did)
+    system = system_per(conn, did, nota)
     model = os.environ.get("STUDIO_MODEL", ai.MODEL_DEEP)
     auto, germania, links, azione, passi, sezioni = [], [], [], None, [], set()
-    risposta = None
+    risposta, guasto = None, False
     for _ in range(MAX_PASSI):
-        resp = crea(model=model, max_tokens=1200, system=system, tools=tools(), messages=msgs)
+        try:
+            resp = crea(model=model, max_tokens=1200, system=system, tools=tools(), messages=msgs)
+        except Exception as e:
+            log.warning("STUDIO modello: %s %s", type(e).__name__, str(e)[:200])
+            guasto = True
+            break
         try:
             ai.db_usage_sink(conn)("studio", ai.AIResult(data=None, model=model, input_tokens=resp.usage.input_tokens,
                                                          output_tokens=resp.usage.output_tokens), None)
             conn.commit()
         except Exception:
             conn.rollback()
-        if resp.stop_reason != "tool_use":
-            risposta = "".join(b.text for b in resp.content if getattr(b, "type", "") == "text").strip()
+        contenuto = list(getattr(resp, "content", None) or [])
+        chiamate = [b for b in contenuto if getattr(b, "type", "") == "tool_use"]
+        if resp.stop_reason != "tool_use" or not chiamate:
+            risposta = "".join(getattr(b, "text", "") or "" for b in contenuto if getattr(b, "type", "") == "text").strip()
             break
-        msgs.append({"role": "assistant", "content": [b.model_dump() if hasattr(b, "model_dump") else b for b in resp.content]})
+        msgs.append({"role": "assistant", "content": [_blocco(b) for b in contenuto]})
         risultati = []
-        for b in resp.content:
-            if getattr(b, "type", "") != "tool_use":
-                continue
-            a = dict(b.input or {})
+        for b in chiamate:
+            a = dict(b.input) if isinstance(getattr(b, "input", None), dict) else {}
             passi.append(b.name)
             if b.name in _CONFERMA:
-                out = prepara_azione(conn, did, b.name, a)
-                if out.get("in_attesa_conferma"):
-                    azione = {"id": out["azione_id"], "riassunto": out["riassunto"]}
+                if azione:
+                    out = {"errore": "c'è già un'azione importante che aspetta il sì: una alla volta, prima fatti confermare quella"}
+                else:
+                    out = prepara_azione(conn, did, b.name, a)
+                    if out.get("in_attesa_conferma"):
+                        azione = {"id": out["azione_id"], "riassunto": out["riassunto"]}
             elif b.name in gestori:
                 out = esegui(conn, user, b.name, a, gate, log_use)
                 sezioni.add(sezione(b.name))
             else:
-                out = {"errore": "strumento sconosciuto"}
+                out = {"errore": f"lo strumento {b.name} non esiste: usa solo quelli dell'elenco"}
             if b.name == "cerca_affari" and isinstance(out, dict):
                 auto = out.get("auto") or auto
             if b.name == "cerca_germania" and isinstance(out, dict):
                 germania = out.get("auto") or germania
-            links += link_da(out)
+            for l in link_da(out):
+                if l["url"] not in {x["url"] for x in links}:
+                    links.append(l)
             risultati.append({"type": "tool_result", "tool_use_id": b.id,
                               "content": json.dumps(out, ensure_ascii=False, default=str)[:14000]})
         msgs.append({"role": "user", "content": risultati})
-    if risposta is None:
+    if guasto:
+        risposta = ("Mi sono interrotto a metà: guarda sullo schermo cosa ho già fatto e ridimmi il resto." if passi else
+                    "Adesso non riesco a pensare, riprova tra un attimo.")
+    elif risposta is None:
         risposta = "Ci ho girato troppo intorno: chiedimelo in modo più semplice."
+    if azione:
+        # mai "fatto" su un'azione che aspetta il sì: se il modello non l'ha chiesto, la domanda la aggiungo io
+        if "?" not in risposta:
+            r = azione["riassunto"]
+            risposta = (risposta + " " if risposta else "") + f"{r[:1].upper()}{r[1:]}: confermi?"
     risposta = risposta or "Fatto."
-    _salva_scambio(conn, did, testo, risposta, storia)
-    return {"risposta": risposta, "auto": auto, "germania": germania, "link": links[:6], "azione": azione,
-            "passi": passi, "aggiorna": sorted(sezioni)}
+    if not guasto or passi:
+        _salva_scambio(conn, did, testo, risposta, storia)
+    out = {"risposta": risposta, "auto": auto, "germania": germania, "link": links[:6], "azione": azione,
+           "passi": passi, "aggiorna": sorted(sezioni)}
+    if chiuse:
+        out["azioni_chiuse"] = chiuse
+    if guasto:
+        out["errore"] = True
+    return out
 
 
 def _salva_scambio(conn, did: int, domanda: str, risposta: str, storia: list | None = None) -> None:
@@ -414,6 +661,10 @@ def _salva_scambio(conn, did: int, domanda: str, risposta: str, storia: list | N
 
 
 # ------------------------------------------------------------------ briefing del mattino (detto a voce)
+def _n(n: int, uno: str, tanti: str) -> str:
+    return f"{n} {uno if n == 1 else tanti}"
+
+
 def briefing(conn, did: int) -> dict:
     r = D.riepilogo(conn, did)
     adesso = D.ora()
@@ -421,23 +672,36 @@ def briefing(conn, did: int) -> dict:
     frasi = [f"{saluto}!"]
     app = r["appuntamenti_oggi"]
     if app:
-        primo = app[0]
-        frasi.append(f"Oggi hai {len(app)} appuntament{'o' if len(app) == 1 else 'i'}, il primo alle {primo['ora']}"
-                     + (f" con {primo['cliente']}" if primo.get("cliente") else f": {primo['titolo']}") + ".")
+        ora_ = adesso.strftime("%H:%M")
+        prossimi = [x for x in app if (x.get("ora") or "") >= ora_]
+        s = f"Oggi hai {_n(len(app), 'appuntamento', 'appuntamenti')}"
+        if prossimi:
+            p = prossimi[0]
+            s += (f", il {'primo' if p is app[0] else 'prossimo'} alle {p['ora']}"
+                  + (f" con {p['cliente']}" if p.get("cliente") else f": {p['titolo']}"))
+        else:
+            s += ", già passati"
+        frasi.append(s + ".")
     else:
         frasi.append("Oggi l'agenda è libera.")
-    if r["lavori_aperti"]:
-        s = f"In officina ci sono {r['lavori_aperti']} lavori aperti"
-        if r["lavori_pronti_da_avvisare"]:
-            s += f", {len(r['lavori_pronti_da_avvisare'])} pronti da consegnare"
-        if r["lavori_in_attesa_ricambi"]:
-            s += f", {len(r['lavori_in_attesa_ricambi'])} fermi per i ricambi"
+    n = r["lavori_aperti"]
+    if n:
+        c_e = "c'è" if n == 1 else "ci sono"
+        s = f"In officina {c_e} {_n(n, 'lavoro aperto', 'lavori aperti')}"
+        pr, att = len(r["lavori_pronti_da_avvisare"]), len(r["lavori_in_attesa_ricambi"])
+        if pr:
+            s += f", {pr} {'pronto' if pr == 1 else 'pronti'} da consegnare"
+        if att:
+            s += f", {att} {'fermo' if att == 1 else 'fermi'} per i ricambi"
         frasi.append(s + ".")
-    if r["ricambi_sotto_scorta"]:
-        frasi.append(f"{r['ricambi_sotto_scorta']} ricambi sono sotto scorta: se vuoi preparo l'ordine.")
-    if r["auto_ferme_oltre_60"]:
-        frasi.append(f"Hai {r['auto_ferme_oltre_60']} auto ferme da più di due mesi: ti propongo un prezzo nuovo?")
+    rs = r["ricambi_sotto_scorta"]
+    if rs:
+        frasi.append(f"{_n(rs, 'ricambio è', 'ricambi sono')} sotto scorta: se vuoi preparo l'ordine.")
+    fe = r["auto_ferme_oltre_60"]
+    if fe:
+        frasi.append(f"Hai {_n(fe, 'auto ferma', 'auto ferme')} da più di due mesi: ti propongo un prezzo nuovo?")
     affari = [x for x in r["avvisi"] if x["tipo"] in ("affare_de", "affare_it")]
     if affari:
-        frasi.append(f"Ho trovato {len(affari)} auto interessanti: la migliore è {affari[0]['titolo']}.")
+        frasi.append(f"Ho trovato {_n(len(affari), 'auto interessante', 'auto interessanti')}: "
+                     f"{'è' if len(affari) == 1 else 'la migliore è'} {affari[0]['titolo']}.")
     return {"risposta": " ".join(frasi), "dati": r}

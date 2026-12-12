@@ -74,7 +74,9 @@ function linkHtml(links) {
 function mostraRisposta(out) {
   const d = bolla(out.risposta || "", "lui");
   if (out.link && out.link.length) d.insertAdjacentHTML("beforeend", linkHtml(out.link));
-  if (out.azione) mostraAzione(out.azione);
+  // azioni chiuse (confermate a voce, annullate o scadute): via i tasti "Sì, fallo" rimasti sullo schermo
+  (out.azioni_chiuse || []).forEach(id => { document.querySelectorAll(`[data-azione="${id}"]`).forEach(x => x.remove()); if (S.azione && S.azione.id === id) S.azione = null; });
+  if (out.azione) { document.querySelectorAll(".st-azione").forEach(x => x.remove()); mostraAzione(out.azione); }
   if (out.germania && out.germania.length) { S.dati.germania = {auto: out.germania}; if (S.tab === "germania") rendiTab(); else toast("Auto tedesche nella sezione Germania"); }
   if (out.auto && out.auto.length) mostraAutoItalia(out.auto);
   (out.aggiorna || []).forEach(s => { delete S.dati[s]; });
