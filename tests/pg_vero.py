@@ -192,7 +192,7 @@ MIGRAZIONI_GESTIONALE = ("066_gestionale.sql", "067_gestionale_canali.sql", "068
 def migrazioni_studio() -> list[str]:
     """Le migrazioni di Studio (074-084 e quelle che verranno), in ordine."""
     base = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "db", "migrations")
-    return sorted(n for n in os.listdir(base) if re.fullmatch(r"(07[4-9]|08\d)_\w+\.sql", n))
+    return sorted(n for n in os.listdir(base) if re.fullmatch(r"(07[4-9]|08\d|09\d)_\w+\.sql", n))
 
 
 def migra_studio(conn: Conn, gestionale: bool = True) -> None:

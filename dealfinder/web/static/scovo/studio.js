@@ -121,6 +121,7 @@ function mostraRisposta(out) {
   if (L(out.auto).length) mostraAutoItalia(out.auto);
   L(out.aggiorna).forEach(s => { delete S.dati[s]; });
   if (L(out.aggiorna).includes(S.tab) || S.tab === "oggi") rendiTab();
+  try { document.dispatchEvent(new CustomEvent("studio:risposta", {detail: out})); } catch (e) {}   /* comodo-permuta: i moduli sanno cosa ha fatto l'assistente */
 }
 function mostraAzione(az) {
   S.azione = az; if ($("st-jarvis")) $("st-jarvis").classList.add("aperto");
