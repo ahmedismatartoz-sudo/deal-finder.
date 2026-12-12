@@ -693,4 +693,28 @@ div.pg-form-box{background:var(--warn-soft);border-radius:12px;padding:10px;marg
 .b2b-risp{padding:8px 0;border-top:1px solid var(--line)}
 .b2b-risp:first-of-type{border-top:0}
 .b2b-conti{display:block;color:var(--muted)}
+/* unione 12/12: i commercianti a cui va la proposta, sopra il "Confermi?" della chat */
+.b2b-prima{margin-bottom:8px}.b2b-prima p{margin:0 0 6px}.b2b-prima small{color:var(--muted)}
+.b2b-prima-lista{margin:0;padding-left:20px;max-height:180px;overflow:auto}.b2b-prima-lista li{margin:2px 0;overflow-wrap:anywhere}
 /* fine comodo-vendi-commercianti */
+
+/* unione 12/12: barra del telefono con «Altro» (studio.js rendiTabs/apriAltro): Oggi, Officina, Occasioni, Stock, la
+   sezione aperta e «Altro» sempre in vista; le altre nel foglio, in griglia, sopra la barra */
+@media (max-width:979px){
+  .st-tabs.st-tabs-altro{justify-content:space-between;gap:4px}
+  .st-tabs.st-tabs-altro button{padding:10px 10px;flex:0 1 auto;min-width:0}
+  .st-tabs.st-tabs-altro .st-sec{display:none}
+  .st-tabs.st-tabs-altro .st-altro-b{order:99;max-width:36vw;overflow:hidden;text-overflow:ellipsis}
+  .st-tabs.st-tabs-altro .st-altro-b[aria-expanded="true"]{background:var(--fill);color:var(--ink)}
+  .st-tabs.st-tabs-altro .st-altro-b.qui{background:var(--cta);color:var(--cta-ink)}
+  .st-tabs.st-tabs-altro{-webkit-mask-image:none;mask-image:none}
+}
+.st-altro{position:fixed;left:0;right:0;bottom:calc(var(--st-barra,66px) + env(safe-area-inset-bottom));z-index:16;padding:0 max(10px,env(safe-area-inset-right)) 8px max(10px,env(safe-area-inset-left))}
+.st-altro[hidden]{display:none}
+.st-altro-in{background:var(--card);color:var(--ink);border-radius:22px;box-shadow:var(--sh-3);padding:14px;max-height:60vh;max-height:60dvh;overflow:auto;animation:st-entra .2s ease both}
+.st-altro-in h2{margin:0 0 10px;font:var(--t-title3,600 17px/22px var(--body))}
+.st-altro-g{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.st-altro-g button{min-height:48px;border:0;border-radius:14px;background:var(--soft);color:var(--ink);font:600 15px/20px var(--body);padding:10px 12px;text-align:left;cursor:pointer;overflow-wrap:anywhere}
+.st-altro-g button[aria-current="true"]{background:var(--cta);color:var(--cta-ink)}
+@media (min-width:980px){.st-altro{display:none}}
+body.st-altro-su .st-fab{visibility:hidden}               /* il microfono non copre le ultime sezioni del foglio */

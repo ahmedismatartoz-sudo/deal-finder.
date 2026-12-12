@@ -41,6 +41,7 @@ async function scenario(browser, nome, vp, modo, fn) {
   const errori = [], richieste = [];
   const D = dati(modo);
   await ctx.addInitScript(() => { localStorage.setItem("scovo.token", JSON.stringify("x")); localStorage.setItem("scovo.studio.tab", JSON.stringify("social"));
+    localStorage.setItem("scovo.studio.ascolto", JSON.stringify("tocco")); localStorage.setItem("scovo.studio.giornata", JSON.stringify((d => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"))(new Date())));  /* unione 12/12: niente «Tocca ovunque» né giornata (jarvis-presente) in questo scenario */
     localStorage.setItem("scovo.studio.briefing", JSON.stringify(new Date().toISOString().slice(0, 10))); });
   await ctx.route("**/*", async route => {
     const req = route.request(), u = new URL(req.url());

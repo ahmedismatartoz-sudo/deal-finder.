@@ -250,6 +250,8 @@ def blocco_scheda(sal: dict, a: dict, query=None) -> str:
     slug, aid = sal.get("slug") or "", int(a["id"])
     azione = f"/salone/{esc(slug)}/auto/{aid}/richiesta"
     nome_salone = str(sal.get("nome") or "")
+    # informativa: quella di Skovo (/privacy) come sempre; il sito nuovo del salone (sito_salone, opt-in) passa la sua
+    privacy = str(sal.get("_privacy") or "/privacy")
     parti = []
     sc = scelta(a.get("prezzo"), imp, q.get("anticipo"), q.get("durata")) if finanziamento_pronto(imp) and a.get("prezzo") else None
     if sc:
@@ -267,7 +269,7 @@ def blocco_scheda(sal: dict, a: dict, query=None) -> str:
             f'<div class="rt-r" aria-live="polite">{_risultato_html(e)}</div>'
             f'<form class="rt-c" method="post" action="{azione}" data-json="1">'
             f'<input type="hidden" name="tipo" value="finanziamento"><input type="hidden" name="anticipo" value="{anticipo}">'
-            f'<input type="hidden" name="durata" value="{durata}">{_campi_contatto(nome_salone, "fin", f"/salone/{esc(slug)}/privacy")}'
+            f'<input type="hidden" name="durata" value="{durata}">{_campi_contatto(nome_salone, "fin", privacy)}'
             f'<p class="rt-err w2" role="alert" hidden></p>'
             f'<button type="submit">Chiedi informazioni al salone sul finanziamento</button></form>'
             f'<p style="margin:10px 0 0">Il salone ti ricontatta per spiegarti il finanziamento. Da qui non parte nessuna '
@@ -285,7 +287,7 @@ def blocco_scheda(sal: dict, a: dict, query=None) -> str:
             f'max="{(oggi + datetime.timedelta(days=GIORNI_PRENOTA)).isoformat()}"></label>'
             f'<label>Ora<select name="ora">{orari}</select></label>'
             f'<label>Messaggio (facoltativo)<input name="messaggio" maxlength="300"></label>'
-            f'{_campi_contatto(nome_salone, "pre", f"/salone/{esc(slug)}/privacy")}<p class="rt-err w2" role="alert" hidden></p>'
+            f'{_campi_contatto(nome_salone, "pre", privacy)}<p class="rt-err w2" role="alert" hidden></p>'
             f'<button type="submit">Prenota una visita / prova</button></form></section>')
     if not parti:
         return ""

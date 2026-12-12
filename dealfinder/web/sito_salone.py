@@ -21,6 +21,10 @@ nel sitemap; prezzo cambiato = pagina, dati strutturati e lastmod nuovi; venduta
 giorni (fuori dal sitemap), poi 410 con il link alla sua marca. Il vecchio indirizzo numerico /auto/<id> (quello del
 feed Google) rimanda alla pagina con il nome, o 404 se l'auto non è in vendita (come prima: il feed vuole così).
 
+OPT-IN (unione 12/12): tutto questo vale solo per i saloni che hanno acceso il sito nuovo da Studio (sito_nuovo()):
+per gli altri clienti di Skovo /salone/<slug> e /salone/<slug>/auto/<id> restano il mini-sito di prima (gestionale.
+mini_sito_salone / mini_sito_auto), il feed Google non cambia, il robots.txt di Skovo non li elenca.
+
 Regole: targa e telaio MAI nelle pagine (gestionale._pubblica); solo il telefono del SALONE; niente cookie, niente
 script di terzi; le visite sono solo conteggi per giorno (studio_sito_visite), mai IP o dati di chi guarda; nei log
 solo id e conteggi.
@@ -175,6 +179,17 @@ class Sito:
 
 def dominio_verificato(cfg: dict) -> str | None:
     return cfg.get("dominio") if cfg.get("dominio") and cfg.get("dominio_ok_il") else None
+
+
+def sito_nuovo(cfg: dict, s: "Sito | None" = None) -> bool:
+    """Unione 12/12, OPT-IN: il sito nuovo risponde agli indirizzi /salone/<slug> solo per i saloni che l'hanno acceso
+    da Studio (prima pubblicazione dalla sezione "Il tuo sito", sito creato da Studio, dominio proprio verificato o
+    chiamato sul dominio stesso) e per l'anteprima con il token. Per tutti gli altri clienti di Skovo resta il mini-sito
+    di prima, identico: /salone/<slug> e /salone/<slug>/auto/<id> (il link del feed Google) rispondono 200 come sempre,
+    noindex finché non accendono "Fatti trovare su Google", e le pagine nuove (/auto, /officina, sitemap...) non esistono."""
+    if cfg.get("nuovo_sito_dal") or dominio_verificato(cfg):
+        return True
+    return bool(s is not None and (s.anteprima or s.sul_dominio))
 
 
 def nome_url(a: dict) -> str:
@@ -996,7 +1011,7 @@ def pagina_auto(s: Sito, a: dict, simili: list, query=None) -> str:
                   og_img=_origine(s) + url_miniatura(ids[0], 800) if ids else None, og_tipo="product")
     if not a.get("venduta"):
         from . import gestionale_rata as GR                    # calcolo della rata e "prenota una visita / prova"
-        html = GR.inserisci(html, GR.blocco_scheda(sal, a, query or {}))
+        html = GR.inserisci(html, GR.blocco_scheda({**sal, "_privacy": s.link("/privacy")}, a, query or {}))
     return html
 
 
@@ -1290,8 +1305,10 @@ def _al_dominio(request: Request, s: Sito) -> Response | None:
     return RedirectResponse(f"https://{dom}{resto}" + (f"?{qs}" if qs else ""), status_code=301)
 
 
-async def _con_sito(request: Request, fn):
-    """Carica salone, impostazioni e auto in un thread e chiama fn(conn, s, auto) -> Response."""
+async def _con_sito(request: Request, fn, vecchio=None):
+    """Carica salone, impostazioni e auto in un thread e chiama fn(conn, s) -> Response. Salone che non ha acceso il
+    sito nuovo (sito_nuovo): vecchio(conn, sal, request) se c'è (le due pagine del mini-sito di prima), altrimenti 404
+    come prima che queste pagine esistessero."""
     slug = request.path_params["slug"]
 
     def lavoro():
@@ -1300,6 +1317,8 @@ async def _con_sito(request: Request, fn):
             if not sal:
                 return _non_trovata()
             s = Sito(sal, cfg, request)
+            if not sito_nuovo(cfg, s):
+                return vecchio(conn, sal, request) if vecchio is not None else _non_trovata()
             r = _al_dominio(request, s)
             if r is not None:
                 return r
@@ -1312,7 +1331,7 @@ async def home(request: Request):
         auto = auto_del_sito(conn, s.sal, s.cfg)
         conta_visita(conn, s.sal, s.cfg, "home", request)
         return _risposta(pagina_home(s, auto, orari(conn, s.sal, s.cfg), orari(conn, s.sal, s.cfg, "officina")), s.sal)
-    return await _con_sito(request, fn)
+    return await _con_sito(request, fn, G.mini_sito_salone)
 
 
 async def elenco(request: Request):
@@ -1369,7 +1388,7 @@ async def scheda_numerica(request: Request):
             return HTMLResponse("Auto non più disponibile", status_code=404, headers={"X-Robots-Tag": "noindex, nofollow"})
         qs = request.url.query
         return RedirectResponse(s.link(percorso_auto(r)) + (f"?{qs}" if qs else ""), status_code=301)
-    return await _con_sito(request, fn)
+    return await _con_sito(request, fn, G.mini_sito_auto)
 
 
 async def notizia(request: Request):
@@ -1609,6 +1628,8 @@ async def modulo(request: Request):
             if not sal or tipo not in TIPI_MODULO:
                 return None, 404, "Pagina non trovata"
             s = Sito(sal, cfg, request)
+            if not sito_nuovo(cfg, s):                              # opt-in: il mini-sito di prima non ha questi moduli
+                return None, 404, "Pagina non trovata"
             if tipo == "tagliando" and not cfg.get("officina_attiva", True):
                 return s, 404, "Pagina non trovata"
             if data.get("sito"):                                   # campo nascosto: lo compilano solo i robot
@@ -1716,12 +1737,12 @@ def _carica_mappa() -> dict:
     with _app().connect() as conn:
         if not conn.execute("SELECT to_regclass('public.studio_sito') IS NOT NULL AS c").fetchone()["c"]:
             return out
-        for r in conn.execute("SELECT g.slug, lower(s.dominio) AS dominio FROM studio_sito s JOIN gestionale_saloni g "
-                              "ON g.dealer_id = s.dealer_id WHERE s.dominio IS NOT NULL AND g.sito_attivo").fetchall():
+        for r in conn.execute("SELECT g.slug, lower(s.dominio) AS dominio, s.dominio_ok_il IS NOT NULL AS ok FROM studio_sito s "
+                              "JOIN gestionale_saloni g ON g.dealer_id = s.dealer_id WHERE s.dominio IS NOT NULL AND g.sito_attivo").fetchall():
             d = r["dominio"]
-            out[d] = (r["slug"], d)
+            out[d] = (r["slug"], d, bool(r["ok"]))
             altro = d[4:] if d.startswith("www.") else "www." + d
-            out.setdefault(altro, (r["slug"], d))
+            out.setdefault(altro, (r["slug"], d, bool(r["ok"])))
     return out
 
 
@@ -1729,7 +1750,7 @@ def dimentica_mappa() -> None:
     _mappa["t"] = 0.0
 
 
-def trova_host(host: str) -> tuple[str, str] | None:
+def trova_host(host: str) -> tuple[str, str, bool] | None:
     if time.time() - _mappa["t"] > MAPPA_S:
         with _mappa_lock:
             if time.time() - _mappa["t"] > MAPPA_S:
@@ -1761,8 +1782,10 @@ class HostSalone:
         trovato = await run_in_threadpool(trova_host, host)
         if not trovato:
             return await self.app(scope, receive, send)
-        slug, canonico = trovato
+        slug, canonico, verificato = (tuple(trovato) + (True,))[:3]
         p = scope.get("path") or "/"
+        if host != canonico and not verificato:
+            canonico = host            # unione 12/12: mai un redirect verso un dominio non ancora verificato: si risponde qui
         if host != canonico:                                     # wrcauto.it -> www.wrcauto.it (un solo indirizzo)
             qs = scope.get("query_string", b"").decode("latin-1")
             return await RedirectResponse(f"https://{canonico}{p}" + (f"?{qs}" if qs else ""), status_code=301)(scope, receive, send)
@@ -1818,9 +1841,12 @@ def _righe_robots() -> str:
         from . import seo
         with _app().connect() as conn:
             ha = conn.execute("SELECT to_regclass('public.studio_sito') IS NOT NULL AS c").fetchone()["c"]
-            sql = ("SELECT g.slug FROM gestionale_saloni g " + ("LEFT JOIN studio_sito s ON s.dealer_id=g.dealer_id " if ha else "")
-                   + "WHERE g.sito_attivo AND g.indicizzabile" + (" AND (s.dominio IS NULL OR s.dominio_ok_il IS NULL)" if ha else "")
-                   + " ORDER BY g.slug LIMIT 500")
+            if not ha:
+                return ""
+            # unione 12/12: solo i saloni con il sito nuovo acceso (opt-in): gli altri non hanno /sitemap.xml
+            sql = ("SELECT g.slug FROM gestionale_saloni g JOIN studio_sito s ON s.dealer_id=g.dealer_id "
+                   "WHERE g.sito_attivo AND g.indicizzabile AND s.nuovo_sito_dal IS NOT NULL "
+                   "AND (s.dominio IS NULL OR s.dominio_ok_il IS NULL) ORDER BY g.slug LIMIT 500")
             return "".join(f"Sitemap: {seo.BASE}/salone/{r['slug']}/sitemap.xml\n" for r in conn.execute(sql).fetchall())
     except Exception:
         return ""

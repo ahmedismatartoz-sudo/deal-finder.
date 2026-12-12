@@ -51,6 +51,11 @@ ALTER TABLE studio_sito ADD COLUMN IF NOT EXISTS bozza_note       JSONB NOT NULL
 ALTER TABLE studio_sito ADD COLUMN IF NOT EXISTS anteprima_token  TEXT;
 ALTER TABLE studio_sito ADD COLUMN IF NOT EXISTS pubblicato_il    TIMESTAMPTZ;
 
+-- OPT-IN (unione 12/12): il sito nuovo risponde su /salone/<slug> solo da quando il salone l'ha acceso da Studio
+-- (prima pubblicazione, o sito creato da Studio). Senza questa data restano il mini-sito e la scheda auto di prima, per
+-- non cambiare niente ai clienti di Skovo già online (indirizzi, feed Google, noindex).
+ALTER TABLE studio_sito ADD COLUMN IF NOT EXISTS nuovo_sito_dal   TIMESTAMPTZ;
+
 CREATE TABLE IF NOT EXISTS studio_sito_storico (
     id         BIGSERIAL PRIMARY KEY,
     dealer_id  BIGINT NOT NULL REFERENCES dealers(id) ON DELETE CASCADE,

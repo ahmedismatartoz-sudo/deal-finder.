@@ -1604,7 +1604,8 @@ _NOME_RE = re.compile(r"(?i:\b(?:mi chiamo|il mio nome (?:è|e')|il titolare si 
 
 
 class _Frase:
-    """Una frase costruita a pezzi: ogni elemento si aggancia al punto in cui viene nominato."""
+    """Una frase costruita a pezzi: ogni elemento si aggancia al punto in cui viene nominato (anche per i moduli:
+    studio_cervello.Frase)."""
 
     def __init__(self, inizio: str = ""):
         self.t, self.el = inizio, []
@@ -1622,6 +1623,9 @@ class _Frase:
 
     def passo(self, chiave: str) -> dict:
         return {"chiave": chiave, "frase": self.t.strip(), "elementi": self.el}
+
+
+Frase = _Frase
 
 
 def _ora_voce(hhmm: str) -> str:
@@ -1934,6 +1938,26 @@ def giornata(conn, did: int, a: dict | None = None) -> dict:
         p = _pezzo(conn, nome_, fn)
         if p and p.get("frase"):
             passi.append(p)
+    # unione 12/12: i passi dei moduli (vendita a commercianti, richieste dal sito, permute aperte), ognuno a sé
+    from . import studio_moduli as M
+    for fn in M.giornata():
+        p = _pezzo(conn, getattr(fn, "__module__", "modulo"), lambda fn=fn: fn(conn, did, adesso))
+        if not (isinstance(p, dict) and p.get("frase")):
+            continue
+        dom = p.pop("domanda", None)
+        if isinstance(dom, (tuple, list)) and len(dom) == 2 and isinstance(dom[1], dict) and dom[1].get("frase"):
+            domande.append((float(dom[0]), {"tasti": [], **dom[1]}))
+        dopo = p.pop("dopo", None)
+        p.setdefault("elementi", [])
+        i = next((k + 1 for k, x in enumerate(passi) if x["chiave"] == dopo), None) if dopo else None
+        if i is None:
+            passi.append(p)
+        else:
+            while i < len(passi) and passi[i].get("_modulo"):        # più moduli dopo lo stesso passo: in fila
+                i += 1
+            passi.insert(i, {**p, "_modulo": True})
+    for x in passi:
+        x.pop("_modulo", None)
     vuota = all(p["chiave"] == "agenda" and not p["elementi"] for p in passi)
     apertura = f"{saluto}{' ' + nome if nome else ''}!" + (" Oggi è tutto tranquillo." if vuota and not passi else
                                                           " Ecco la tua giornata." if not vuota else "")

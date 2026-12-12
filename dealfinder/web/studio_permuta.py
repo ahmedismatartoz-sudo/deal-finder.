@@ -1352,6 +1352,7 @@ def _uscita(s: dict) -> dict:
             out["differenza"] = c["prezzo_max"] - int(s["prima"])
     if not s.get("foto") and s["stato"] == "bozza":
         out["consiglio"] = "se può, fa' fare le foto dal tasto Valuta permuta (targa, cruscotto, lati)"
+    out["_schermo"] = {"permuta": s["id"]}        # unione 12/12: la pagina apre la scheda (canale schermo unico, mai al modello)
     return out
 
 
@@ -1492,6 +1493,52 @@ def _rotta(fn, chiavi=()):
     return rotta
 
 
+# ------------------------------------------------------------------ «buongiorno» (unione 12/12)
+def passo_giornata(conn, did: int, adesso=None) -> dict | None:
+    """Le permute valutate negli ultimi 7 giorni e non ancora chiuse (né ritirate né rifiutate): il cliente aspetta una
+    risposta. Senza cifre a voce (il prezzo massimo è riservato e il «buongiorno» si sente in salone): sullo schermo
+    solo l'offerta di partenza."""
+    if not conn.execute("SELECT to_regclass('public.studio_permute') IS NOT NULL AS c").fetchone()["c"]:
+        return None
+    righe = conn.execute(
+        "SELECT p.id, p.veicolo, p.offerta, p.aggiornato, c.nome AS cliente FROM studio_permute p LEFT JOIN studio_clienti c "
+        "ON c.id=p.cliente_id AND c.dealer_id=p.dealer_id WHERE p.dealer_id=%s AND p.stato='valutata' "
+        "AND p.aggiornato > now() - interval '7 days' ORDER BY p.aggiornato DESC LIMIT 6", (did,)).fetchall()
+    if not righe:
+        return None
+    from . import studio_cervello as C
+
+    def el(r, ev=False):
+        v = valori(_json(r["veicolo"], {}))
+        return {"tipo": "permuta", "titolo": titolo(v), "permuta": r["id"],
+                "sotto": " · ".join(x for x in (r.get("cliente"), f"{U_km(v.get('km'))} km" if v.get("km") else None,
+                                                 "valutata il " + D.dt(r["aggiornato"]).astimezone(D.ROMA).strftime("%d/%m")
+                                                 if D.dt(r.get("aggiornato")) else None) if x),
+                "valore": f"offerta {eur(r['offerta'])}" if r.get("offerta") else None, "evidenza": ev}
+    r = righe[0]
+    v = valori(_json(r["veicolo"], {}))
+    chi = D._saluto(r.get("cliente")) if r.get("cliente") else None
+    f = C.Frase()
+    if len(righe) == 1:
+        f.piu(f"C'è una permuta da chiudere: la {v.get('modello') or titolo(v)}" + (f" di {chi}" if chi else ""), el(r, True))
+    else:
+        f.piu(f"Ci sono {len(righe)} permute valutate da chiudere, l'ultima è la {v.get('modello') or titolo(v)}"
+              + (f" di {chi}" if chi else ""), el(r, True))
+        for x in righe[1:5]:
+            f.coda(el(x))
+    f.piu(".")
+    return {**f.passo("permute"), "dopo": "ferme",
+            "domanda": (3.6, {"frase": f"Vuoi riaprire la permuta della {v.get('modello') or titolo(v)}?",
+                              "si": f"Riprendi la permuta numero {r['id']} (la {v.get('modello') or titolo(v)}): a che punto siamo?"})}
+
+
+def U_km(km) -> str:
+    try:
+        return f"{int(km):,}".replace(",", ".")
+    except (TypeError, ValueError):
+        return str(km)
+
+
 # ------------------------------------------------------------------ registro di studio_moduli
 _S, _I = "string", "integer"
 _DATI = {"testo": {"type": _S, "description": "TUTTO quello che ha detto dell'auto (difetti, pregi, targa, km), parola per parola"},
@@ -1544,3 +1591,4 @@ ROTTE = [
     Route("/api/studio/permuta/{id:int}/rifiuta", _rotta(_rifiuta, ("id",)), methods=["POST"]),
 ]
 JS = "studio_permuta.js"
+GIORNATA = [passo_giornata]

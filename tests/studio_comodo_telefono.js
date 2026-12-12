@@ -53,13 +53,15 @@ const VP = {
     await page.goto("http://studio.test/studio", {waitUntil: "domcontentloaded"});
     await page.waitForTimeout(700);
     for (const t of ["oggi", "officina", "agenda", "magazzino", "stock", "conti"]) {
-      await page.locator(`#st-tabs [data-tab="${t}"]`).tap();
+      // unione 12/12: sul telefono le sezioni meno usate stanno sotto «Altro» (prima erano tutte in fila nella barra)
+      if (await page.locator(`#st-tabs [data-tab="${t}"]`).isVisible()) await page.locator(`#st-tabs [data-tab="${t}"]`).tap();
+      else { await page.locator("#st-tabs [data-altro]").tap(); await page.locator(`#st-altro [data-tab="${t}"]`).tap(); }
       await page.waitForTimeout(250);
       const m = await page.evaluate(() => {
         const de = document.documentElement, H = innerHeight;
         const vis = x => x.offsetParent !== null && !x.closest(".st-jarvis:not(.aperto)");
         const bar = document.getElementById("st-tabs").getBoundingClientRect();
-        const cur = document.querySelector('#st-tabs [aria-current="true"]').getBoundingClientRect();
+        const cur = document.querySelector('#st-tabs [aria-current="true"]:not(.st-sec), #st-tabs .st-altro-b.qui').getBoundingClientRect();   /* unione 12/12: o «Altro» col nome */
         const piccoli = [...document.querySelectorAll("#st-pannello button, #st-pannello a.st-btn, #st-tabs button, #st-avvisi-btn")].filter(vis)
           .filter(b => b.getBoundingClientRect().height < 44).map(b => b.textContent.trim());
         const campi = [...document.querySelectorAll("#st-pannello input:not([type=checkbox]), #st-pannello select, #st-pannello textarea")].filter(vis)

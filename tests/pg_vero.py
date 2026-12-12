@@ -190,11 +190,12 @@ MIGRAZIONI_GESTIONALE = ("066_gestionale.sql", "067_gestionale_canali.sql", "068
 
 
 def migrazioni_studio() -> list[str]:
-    """Le migrazioni di Studio (074-088 e quelle che verranno; il vincolo studio_posta_coll_tipo_chk lo tocca solo la 087), in ordine."""
+    """Le migrazioni di Studio, in ordine: 074-092 (089 sito del salone, 090 social, 091 permuta, 092 vendita a
+    commercianti) e quelle che verranno fino a 099; il vincolo studio_posta_coll_tipo_chk lo tocca solo la 087."""
     base = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "db", "migrations")
     return sorted(n for n in os.listdir(base) if re.fullmatch(r"(07[4-9]|08\d|09\d)_\w+\.sql", n))
 
 
 def migra_studio(conn: Conn, gestionale: bool = True) -> None:
-    """Tutte le migrazioni che servono a Studio e ai suoi moduli (gestionale 066-073 + Studio 074-088), idempotenti."""
+    """Tutte le migrazioni che servono a Studio e ai suoi moduli (gestionale 066-073 + Studio 074-092), idempotenti."""
     migra(conn, *((MIGRAZIONI_GESTIONALE if gestionale else ()) + tuple(migrazioni_studio())))

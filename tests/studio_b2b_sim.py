@@ -40,6 +40,16 @@ def _jpeg(colore) -> bytes:
     return b.getvalue()
 
 
+def _apri_commercianti(pg):
+    """Unione 12/12: sul telefono la sezione sta sotto «Altro» (le sezioni sono più di 20)."""
+    tab = pg.locator('#st-tabs [data-tab="commercianti"]').first
+    if tab.is_visible():
+        tab.click()
+    else:
+        pg.locator("#st-tabs [data-altro]").click()
+        pg.locator('#st-altro [data-tab="commercianti"]').click()
+
+
 def dati(db):
     T._pulisci(db)
     db.execute("INSERT INTO gestionale_saloni (dealer_id, slug, nome, indirizzo, comune, provincia, telefono) VALUES "
@@ -96,7 +106,11 @@ def prova(cartella: str) -> dict:
         br = pw.chromium.launch()
         for nome, vp in (("pc", {"width": 1366, "height": 800}), ("telefono", {"width": 390, "height": 844})):
             ctx = br.new_context(viewport=vp, locale="it-IT", is_mobile=nome == "telefono", has_touch=nome == "telefono")
-            ctx.add_init_script("try{localStorage.setItem('scovo.token', JSON.stringify('t'))}catch(e){}")
+            ctx.add_init_script("try{localStorage.setItem('scovo.token', JSON.stringify('t'));"
+                               # unione 12/12: niente «Tocca ovunque» né giornata (jarvis-presente) in questa prova
+                               "localStorage.setItem('scovo.studio.ascolto', JSON.stringify('tocco'));"
+                               "const d = new Date(); localStorage.setItem('scovo.studio.giornata', JSON.stringify(d.getFullYear() + '-' + "
+                               "String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0')))}catch(e){}")
             pg = ctx.new_page()
             pg.on("pageerror", lambda e, n=nome: errori.append(f"{n}: errore js {e}"))
             pg.goto(f"http://127.0.0.1:{PORTA}/studio", wait_until="domcontentloaded")
@@ -105,7 +119,7 @@ def prova(cartella: str) -> dict:
             if not tab.count():
                 errori.append(f"{nome}: manca la scheda Commercianti")
                 continue
-            tab.first.click()
+            _apri_commercianti(pg)
             pg.wait_for_selector("[data-b2b-proponi]", timeout=8000)
             larg = pg.evaluate("document.documentElement.scrollWidth - innerWidth")
             if larg > 1:
@@ -150,7 +164,7 @@ def prova(cartella: str) -> dict:
                     errori.append("nessuna trattativa nel CRM dopo Mi interessa")
                 pg.reload(wait_until="domcontentloaded")
                 pg.wait_for_timeout(1000)
-                pg.locator('#st-tabs [data-tab="commercianti"]').first.click()
+                _apri_commercianti(pg)
                 pg.wait_for_selector("[data-b2b-vendi]", timeout=8000)
                 pg.locator("[data-b2b-vendi]").first.scroll_into_view_if_needed()
                 pg.screenshot(path=f"{cartella}/b2b_{nome}_6_risposte.png", full_page=False)

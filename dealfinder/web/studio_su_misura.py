@@ -56,7 +56,9 @@ SCHEDE = (("oggi", "Oggi"), ("officina", "Officina"), ("agenda", "Agenda"), ("ma
           ("germania", "Germania"), ("conti", "Conti"), ("prezzi", "Prezzi"), ("posta", "Posta"),
           ("notifiche", "Notifiche"), ("crm", "Clienti"), ("fatture", "Fatture"), ("video", "Video"),
           ("consegne", "Consegne"), ("auto", "Occasioni"), ("portali", "Portali"), ("browser", "Browser"),
-          ("su_misura", "Su misura"))     # unione 12/12: anche le sezioni dei moduli nuovi (auto, portali, browser, conti)
+          ("social", "Social"), ("sito", "Il tuo sito"), ("permuta", "Permute"), ("commercianti", "Vendita commercianti"),
+          ("su_misura", "Su misura"))     # unione 12/12: anche le sezioni dei moduli nuovi (auto, portali, browser, conti,
+#                                           social, sito, permute, vendita a commercianti: la chiave è quella di registraTab)
 GRUPPI_ORDINE = ("schede", "oggi", "subito")
 TUTTO = frozenset({"nascondi", "rinomina", "sposta"})
 
@@ -97,6 +99,8 @@ PUNTI = [
        parole=("da incassare", "incassare", "incassi")),
     _p("subito.auto_nuova", "il tasto «Auto nuova»", "subito", sel='.pg-subito a[href="/gestionale#aggiungi"]', testo="b",
        parole=("auto nuova", "aggiungi auto")),
+    _p("subito.permuta", "il tasto «Valuta permuta»", "tasti", sel=".pg-subito .pm-subito, #st-pannello .pm-subito", testo="b",
+       parole=("valuta permuta", "permuta", "tasto permuta")),       # unione 12/12: sta sopra la griglia di Fai subito
     _p("assistente.frasi", "le frasi suggerite sotto l'assistente", "assistente", sel="#st-sugg",
        parole=("frasi suggerite", "suggerimenti", "frasi")),
     _p("assistente.opzioni", "le opzioni «Mani libere» e «Solo se dico Jarvis»", "assistente", sel="#st-jarvis .st-opzioni",
@@ -713,7 +717,8 @@ def nota(conn, did: int) -> str:
     pz, it = st["parametri"], st["interfaccia"]
     pezzi = []
     if pz.get("prudenza_stime_pct"):
-        pezzi.append(f"stime di rivendita {pz['prudenza_stime_pct']}% più basse (già applicate dagli strumenti: non ricalcolarle)")
+        pezzi.append(f"stime di rivendita {pz['prudenza_stime_pct']}% più basse (già applicate dagli strumenti: non ricalcolarle; "
+                     "NON valgono per le permute, che hanno le loro regole)")
     if pz.get("margine_min_affari"):
         pezzi.append(f"affari solo con almeno {eur(pz['margine_min_affari'])} di guadagno")
     if pz.get("raggio_km"):
@@ -734,6 +739,10 @@ def nota(conn, did: int) -> str:
 
 
 # ------------------------------------------------------------------ correttivi delle stime (solo per questo salone)
+# Unione 12/12, scelta: la permuta (valuta_permuta, aggiorna_permuta) NON è qui. Ha i suoi parametri (regole del salone
+# in studio_permuta: margine, sconti, "rischio_extra_pct" = prudenza in più) e la sua rivendita in zona già prudente
+# (confronti + ripristino + rischio): togliere anche la prudenza delle stime vorrebbe dire applicarla due volte e
+# offrire troppo poco al cliente. La prudenza vale solo per le stime di Skovo qui sotto; il prompt lo dice (nota()).
 _CON_STIME = {"cerca_affari", "dettaglio_auto", "prezzo_mercato", "valuta_vendita"}
 
 

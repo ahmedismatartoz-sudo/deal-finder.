@@ -141,6 +141,13 @@
   }
   document.addEventListener("click", clic);
   document.addEventListener("submit", invia);
+  /* unione 12/12: l'anteprima dei destinatari accanto al "Confermi?" della chat (studio.js anteprimaAzione), anche
+     quando "mandala ai commercianti" è un passo di un piano a un solo sì */
+  window.StudioAnteprime = window.StudioAnteprime || {};
+  window.StudioAnteprime.b2b = m => `<div class="b2b-prima"><p><b>${esc(m.auto || "")}</b> · ${nb(eur(m.prezzo))}${m.margine == null ? "" : ` · margine ${nb(eur(m.margine))}`}<br>
+    <small>${esc(plur(m.quanti, "commerciante", "commercianti"))} entro ${esc(m.raggio_km)} km${m.oggetto ? ` · «${esc(m.oggetto)}»` : ""}</small></p>
+    <ul class="b2b-prima-lista">${L(m.destinatari).map(d => `<li>${esc(d.nome)}${d.comune ? ` · ${esc(d.comune)}` : ""}${d.km != null ? ` · ${esc(Math.round(d.km))} km` : ""}</li>`).join("")}${Number(m.quanti) > L(m.destinatari).length ? `<li>e altri ${esc(Number(m.quanti) - L(m.destinatari).length)}</li>` : ""}</ul></div>`;
+
   if (window.Studio && window.Studio.registraTab) window.Studio.registraTab("commercianti", "Commercianti", tab);
   else (window.StudioEstensioni = window.StudioEstensioni || []).push({tab: "commercianti", etichetta: "Commercianti", render: tab});
 })();

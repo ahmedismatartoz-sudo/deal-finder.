@@ -360,3 +360,32 @@ def test_pagina_della_proposta_e_rotte():
                                                             "scelto": True}).status_code == 400
     finally:
         A.connect, A.richiede = prima
+
+
+def test_unione_giornata_piano_e_anteprima_dei_destinatari():
+    """Unione 12/12: la vendita a commercianti entra nella giornata (/api/studio/giornata, passo "b2b" dopo le auto
+    ferme, con gli elementi da mostrare e la domanda), e "mandala ai commercianti" dentro un piano a un solo sì tiene
+    l'anteprima dei destinatari (mostra) per il "Confermi?" della pagina."""
+    db = _db()
+    if db is None:
+        return
+    _pulisci(db)
+    aid = _auto(db, giorni=72)
+    _commercianti(db)
+    g = C.giornata(db, 1)
+    chiavi = [p["chiave"] for p in g["passi"]]
+    assert "b2b" in chiavi and chiavi.index("b2b") == chiavi.index("ferme") + 1, chiavi
+    p = g["passi"][chiavi.index("b2b")]
+    assert "commercianti in zona" in p["frase"] and p["elementi"] and p["elementi"][0]["tipo"] == "b2b"
+    assert all(0 <= e["ancora"] <= len(p["frase"]) for e in p["elementi"])
+    out = C.esegui(db, U1, "proponi_b2b", {"auto_id": aid})
+    piano: list = []
+    a = C.metti_nel_piano(db, 1, "invia_b2b", {"proposta_id": out["proposta_id"]}, piano)
+    assert a["in_attesa_conferma"] and piano[0]["mostra"]["tipo"] == "b2b"
+    C.metti_nel_piano(db, 1, "cambia_prezzo", {"id": aid, "prezzo": 13500}, piano)
+    az = C.salva_piano(db, 1, piano)
+    assert len(az["passi"]) == 2 and az["mostra"]["tipo"] == "b2b" and az["mostra"]["quanti"] == 8
+    assert az["mostra"]["destinatari"][0]["nome"] == "Auto Rossi"
+    salvata = db.execute("SELECT argomenti FROM studio_azioni WHERE id=%s", (az["id"],)).fetchone()["argomenti"]
+    assert "destinatari" not in str(salvata)                       # l'anteprima va alla pagina, non nell'azione
+    assert not INVIATE

@@ -274,7 +274,13 @@ async function tocca(h, sel, opz = {}) {
   if (h.phone && !opz.click) await loc.tap({timeout: 10000}); else await loc.click({timeout: 10000});
   await h.page.waitForTimeout(opz.dopo ?? 120);
 }
-async function tab(h, nome) { await tocca(h, `#st-tabs [data-tab="${nome}"]`); await calma(h, 80); }
+async function tab(h, nome) {
+  /* unione 12/12: sul telefono le sezioni meno usate stanno sotto «Altro» (prima erano tutte in fila nella barra) */
+  if (h.phone && !(await h.page.locator(`#st-tabs [data-tab="${nome}"]`).first().isVisible())) {
+    await tocca(h, "#st-tabs [data-altro]"); await tocca(h, `#st-altro [data-tab="${nome}"]`);
+  } else await tocca(h, `#st-tabs [data-tab="${nome}"]`);
+  await calma(h, 80);
+}
 async function apriFoglio(h) {
   if (!h.phone) return;
   await h.page.evaluate(() => document.getElementById("st-jarvis").classList.add("aperto"));

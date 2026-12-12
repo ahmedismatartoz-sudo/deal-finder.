@@ -163,6 +163,50 @@ def richieste(conn, did: int, a: dict | None = None) -> dict:
     return {"richieste": lista, "aperte": len(aperte), "da_confermare": len(dc), "risposta": frase}
 
 
+def passo_giornata(conn, did: int, adesso=None) -> dict | None:
+    """Unione 12/12: nel «buongiorno», dopo l'agenda, le richieste arrivate dal sito e non ancora gestite (ultimi 7
+    giorni): prima quelle da confermare (tagliando, visita, prova), con il tasto per chiamare o scrivere al cliente."""
+    righe = conn.execute("SELECT * FROM gestionale_richieste WHERE dealer_id=%s AND stato='nuova' "
+                         "AND creato > now() - interval '7 days' ORDER BY creato DESC LIMIT 20", (did,)).fetchall()
+    if not righe:
+        return None
+    from . import studio_cervello as C
+    lista = [_richiesta_json(dict(r)) for r in righe]
+    lista.sort(key=lambda x: not x["da_confermare"])
+    dc = [x for x in lista if x["da_confermare"]]
+
+    def el(x, ev=False):
+        quando = " ".join(y for y in ((x["giorno"] or "")[8:10] + "/" + (x["giorno"] or "")[5:7] if x.get("giorno") else "",
+                                       x.get("ora") or "") if y)
+        return {"tipo": "sito", "titolo": f"{x['tipo_txt']} · {x['nome']}",
+                "sotto": " · ".join(y for y in (x.get("auto_titolo"), "da confermare" if x["da_confermare"] else None,
+                                                 x.get("creato")) if y),
+                "valore": quando or None, "evidenza": ev, "link": x.get("tel") or x.get("whatsapp")}
+    x = lista[0]
+    n = len(lista)
+    f = C.Frase()
+    if n == 1:
+        f.piu(f"Dal sito: {D._saluto(x['nome']) or x['nome']} ha chiesto " + {"tagliando": "un tagliando", "visita": "una visita",
+              "prova": "una prova su strada", "permuta": "una valutazione della sua auto", "finanziamento": "informazioni sul finanziamento"}
+              .get(x["tipo"], "di essere ricontattato"), el(x, True))
+    else:
+        f.piu(f"Dal sito sono arrivate {n} richieste" + (f", {len(dc)} da confermare" if dc else ""), el(x, True))
+        for y in lista[1:5]:
+            f.coda(el(y))
+    f.piu(".")
+    out = {**f.passo("sito"), "dopo": "agenda"}
+    if dc:
+        y = dc[0]
+        out["domanda"] = (1.5, {"frase": f"Confermo {'la ' if y['tipo'] in ('visita', 'prova') else 'il '}{y['tipo_txt'].lower()} "
+                                         f"di {D._saluto(y['nome']) or y['nome']}?",
+                                "si": f"Conferma la richiesta dal sito numero {y['id']} di {y['nome']}",
+                                "tasti": [t for t in ({"testo": f"📞 Chiama {D._saluto(y['nome']) or y['nome']}", "link": y["tel"],
+                                                       "principale": True} if y.get("tel") else None,
+                                                      {"testo": "WhatsApp", "link": y["whatsapp"]} if y.get("whatsapp") else None) if t],
+                                "chiama": bool(y.get("tel"))})
+    return out
+
+
 def _trova_richiesta(conn, did: int, a: dict) -> dict:
     if a.get("id") not in (None, ""):
         rid = D.intero(a["id"], "richiesta")
@@ -325,11 +369,17 @@ def stato(conn, did: int, a: dict | None = None) -> dict:
     luogo = f" a {s.comune}" if s.comune else ""
     v = visite(conn, did, {"periodo": "settimana"})
     ric = richieste(conn, did, {})
+    if not SS.sito_nuovo(cfg):
+        stato_ind_prima = ("Il sito nuovo non è ancora online: all'indirizzo c'è la pagina semplice di prima. "
+                           "Di' «fammi il sito», guarda l'anteprima e pubblica: da lì è online.")
+    else:
+        stato_ind_prima = ""
     pronto_google = bool(sal.get("indicizzabile")) and bool(cfg.get("google_verifica") or dominio_ok(cfg))
     stato_ind = ("Visibile su Google: le pagine sono nel sitemap." if sal.get("indicizzabile") else
                  "Nascosto a Google: accendi \"Fatti trovare su Google\".")
     out = {
         "sito": True, "link": s.assoluto("/"), "link_sitemap": s.assoluto("/sitemap.xml"),
+        "nuovo_sito": SS.sito_nuovo(cfg),       # opt-in: finché è falso all'indirizzo c'è ancora il mini-sito di prima
         "salone": {k: sal.get(k) for k in ("slug", "nome", "indirizzo", "comune", "provincia", "telefono", "indicizzabile", "sito_attivo")},
         "impostazioni": {k: cfg.get(k) for k in ("dominio", "google_verifica", "bing_verifica", "chi_siamo", "whatsapp",
                                                  "email_pubblica", "officina_attiva")},
@@ -341,7 +391,7 @@ def stato(conn, did: int, a: dict | None = None) -> dict:
                            "vendute_visibili": len(auto) - len(vendita), "indicizzabile": bool(sal.get("indicizzabile")),
                            "google_codice": bool(cfg.get("google_verifica")), "pronto_google": pronto_google,
                            "ultima_notifica_bing": D.fmt_ora(cfg["indexnow_il"]) if cfg.get("indexnow_il") else None,
-                           "testo": stato_ind},
+                           "testo": (stato_ind_prima + " " + stato_ind).strip()},
         "anteprima": {"titolo": f"{s.nome} · Auto usate{luogo}", "url": s.assoluto("/"),
                       "descrizione": f"{len(vendita)} auto usate in vendita{luogo} da {s.nome}. {SS.dove(sal)}."},
         "ultime_auto": [{"id": x["id"], "titolo": SS.U.titolo(x), "prezzo": x.get("prezzo"), "link": s.assoluto(SS.percorso_auto(x)),
@@ -481,6 +531,9 @@ def crea(conn, did: int, a: dict) -> dict:
                  (did, slug, nome, D.testo(a.get("indirizzo"), 120), D.testo(a.get("comune"), 60), prov, tel))
     conn.commit()
     _cfg(conn, did)
+    # salone nuovo, creato da Studio: nessun mini-sito di prima da proteggere, il sito nuovo è acceso da subito (opt-in)
+    conn.execute("UPDATE studio_sito SET nuovo_sito_dal=COALESCE(nuovo_sito_dal, now()) WHERE dealer_id=%s", (did,))
+    conn.commit()
     return {**stato(conn, did), "risposta": f"Sito creato: {nome}."}
 
 
@@ -707,9 +760,12 @@ def anteprima(conn, did: int, a: dict | None = None) -> dict:
 def prepara_pubblica(conn, did: int, a: dict) -> tuple[dict, str]:
     cfg = _cfg(conn, did)
     _serve_salone(conn, did)
+    diff = SC.differenze(cfg.get("contenuti"), cfg.get("bozza")) if cfg.get("bozza") is not None else []
+    if not diff and not SS.sito_nuovo(cfg):     # opt-in: accendere il sito nuovo è già una pubblicazione
+        return {}, ("Metto online il sito nuovo al posto della pagina semplice di prima (stesso indirizzo, stesse auto"
+                    + ("" if cfg.get("bozza") is None else ", con le modifiche in bozza") + "). Confermi?")
     if cfg.get("bozza") is None:
         raise Errore("non ci sono modifiche da pubblicare")
-    diff = SC.differenze(cfg.get("contenuti"), cfg.get("bozza"))
     note = list(cfg.get("bozza_note") or [])
     if not diff:
         raise Errore("la bozza è uguale al sito pubblicato: niente da pubblicare")
@@ -723,13 +779,20 @@ def prepara_pubblica(conn, did: int, a: dict) -> tuple[dict, str]:
 def pubblica(conn, did: int, a: dict | None = None) -> dict:
     cfg = _cfg(conn, did)
     sal = _serve_salone(conn, did)
+    if cfg.get("bozza") is None and not SS.sito_nuovo(cfg):
+        conn.execute("UPDATE studio_sito SET nuovo_sito_dal=now(), pubblicato_il=now(), aggiornato=now() WHERE dealer_id=%s", (did,))
+        conn.commit()
+        log.info("STUDIO sito: sito nuovo acceso, salone %s", did)
+        return {"ok": True, "link": SS.Sito(sal, _cfg(conn, did)).assoluto("/"),
+                "risposta": "Fatto: il sito nuovo è online." + ("" if sal.get("indicizzabile") else
+                                                               " È ancora nascosto a Google (\"fatti trovare su Google\").")}
     if cfg.get("bozza") is None:
         raise Errore("non ci sono modifiche da pubblicare")
     note = list(cfg.get("bozza_note") or [])
     conn.execute("INSERT INTO studio_sito_storico (dealer_id, contenuti, nota) VALUES (%s, %s::jsonb, %s)",
                  (did, json.dumps(SC.pulito(cfg.get("contenuti")), ensure_ascii=False), "; ".join(note)[:2000] or None))
     conn.execute("UPDATE studio_sito SET contenuti=bozza, bozza=NULL, bozza_note='[]'::jsonb, pubblicato_il=now(), "
-                 "aggiornato=now() WHERE dealer_id=%s", (did,))
+                 "nuovo_sito_dal=COALESCE(nuovo_sito_dal, now()), aggiornato=now() WHERE dealer_id=%s", (did,))
     conn.execute("DELETE FROM studio_sito_storico WHERE dealer_id=%s AND id NOT IN (SELECT id FROM studio_sito_storico "
                  "WHERE dealer_id=%s ORDER BY id DESC LIMIT 30)", (did, did))
     conn.commit()
@@ -977,3 +1040,4 @@ ROTTE = [
 ]
 CONTROLLI = [("sito", controllo)]
 JS = "studio_sito.js"
+GIORNATA = [passo_giornata]

@@ -863,16 +863,38 @@ def feed_google(request: Request):
     return _ar()[0].feed_google_rotta(request)            # aggancio annunci/rata: regole 2026 (VIN, data immatricolazione)
 
 
+def mini_sito_salone(conn, sal: dict, request: Request) -> HTMLResponse:
+    """Il mini-sito di prima (una pagina con l'elenco), identico: per i saloni che NON hanno acceso il sito nuovo da
+    Studio (sito_salone.sito_nuovo, opt-in). noindex salvo scelta del commerciante."""
+    auto = _per_uscite(conn, sal["dealer_id"], ("in_vendita",), pubblica=True)
+    return HTMLResponse(U.pagina_salone(sal, auto, _base()), headers={"Cache-Control": "public, max-age=300", **_robots(sal)})
+
+
+def mini_sito_auto(conn, sal: dict, request: Request) -> HTMLResponse:
+    """La scheda pubblica di prima /salone/<slug>/auto/<id> (la pagina del feed Google), identica, per i saloni che NON
+    hanno acceso il sito nuovo: 200 se l'auto è in vendita, 404 altrimenti."""
+    aid = int(request.path_params["id"])
+    r = conn.execute(f"SELECT {COLONNE} FROM gestionale_auto WHERE id=%s AND dealer_id=%s AND stato='in_vendita'",
+                     (PREZZO_ORE, aid, sal["dealer_id"])).fetchone()
+    if not r:
+        return HTMLResponse("Auto non più disponibile", status_code=404, headers={"X-Robots-Tag": "noindex, nofollow"})
+    foto = _foto_di(conn, sal["dealer_id"], aid).get(aid, [])
+    pub = _piatta(_pubblica(r), foto)
+    html = U.pagina_auto(sal, pub, _base())
+    html = _ar()[1].inserisci(html, _ar()[1].blocco_scheda(sal, pub, request.query_params))   # aggancio annunci/rata
+    return HTMLResponse(html, headers={"Cache-Control": "public, max-age=300", **_robots(sal)})
+
+
 async def sito_salone(request: Request):
-    """GET /salone/<slug>: home del SITO del salone (12/12: sito_salone.py; prima era il mini-sito di una pagina).
-    noindex salvo scelta del commerciante, come prima."""
+    """GET /salone/<slug>: home del SITO del salone (12/12: sito_salone.py) se il salone l'ha acceso da Studio,
+    altrimenti il mini-sito di prima (mini_sito_salone, identico). noindex salvo scelta del commerciante, come prima."""
     from . import sito_salone as SS
     return await SS.home(request)
 
 
 async def sito_auto(request: Request):
-    """GET /salone/<slug>/auto/<id> (link del feed Google): 301 alla scheda con il nome (/auto/<id>-<nome>) se l'auto
-    è in vendita, 404 altrimenti (sito_salone.scheda_numerica)."""
+    """GET /salone/<slug>/auto/<id> (link del feed Google): sito nuovo acceso -> 301 alla scheda con il nome
+    (/auto/<id>-<nome>); altrimenti la scheda di prima (mini_sito_auto, 200). 404 se l'auto non è in vendita."""
     from . import sito_salone as SS
     return await SS.scheda_numerica(request)
 

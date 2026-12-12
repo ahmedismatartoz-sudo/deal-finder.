@@ -151,7 +151,10 @@ def test_modulo_registrato_e_js():
     assert "/api/studio/permuta/{id:int}/foto" in {getattr(r, "path", None) for r in SA.ROTTE}
     js = (STATICO / "studio_permuta.js").read_text()
     assert 'registraTab("permuta"' in js and "innerHTML =" in js and "esc(o.frase)" in js and "window.open" not in js
-    assert "studio:risposta" in (STATICO / "studio.js").read_text()
+    # unione 12/12: niente evento a parte ("studio:risposta"): la scheda si apre dal canale schermo unico
+    # (_schermo {"permuta": id} -> studio.js mostraSchermo -> window.StudioSchermi.permuta)
+    assert "studio:risposta" not in (STATICO / "studio.js").read_text() and "StudioSchermi" in (STATICO / "studio.js").read_text()
+    assert "StudioSchermi.permuta" in js and "studio:risposta" not in js
     if shutil.which("node"):
         r = subprocess.run(["node", "--check", str(STATICO / "studio_permuta.js")], capture_output=True, text=True)
         assert r.returncode == 0, r.stderr
@@ -432,3 +435,39 @@ def test_browser_flusso_telefono(tmp_path):
         assert g and g["origine"] == "permuta"
     finally:
         _via_finti()
+
+
+def test_unione_prudenza_e_schede():
+    """Unione 12/12: la prudenza delle stime (su misura, CORREGGI) NON si applica alla permuta, che ha le sue regole
+    (rischio_extra_pct): applicarla anche qui la conterebbe due volte. Le sezioni nuove sono nel registro SCHEDE."""
+    from dealfinder.web import studio_su_misura as SM
+    M.ricarica()
+    corr = M.correttori()
+    assert "valuta_permuta" not in corr and "aggiorna_permuta" not in corr and "prezzo_mercato" in corr
+    schede = dict(SM.SCHEDE)
+    assert schede["permuta"] == "Permute" and schede["social"] == "Social" and schede["sito"] == "Il tuo sito"
+    assert schede["commercianti"] == "Vendita commercianti"
+    assert "subito.permuta" in {p["id"] for p in SM.PUNTI}
+    assert any(f.__module__.endswith("studio_permuta") for f in M.giornata())
+
+
+def test_unione_permuta_aperta_nella_giornata_e_canale_schermo():
+    """Unione 12/12: una permuta valutata e non chiusa entra nel «buongiorno» (passo "permute" con l'offerta, MAI il
+    prezzo massimo, né a voce né a schermo) e valuta_permuta apre la scheda dal canale schermo unico."""
+    db = _db()
+    if db is None:
+        return
+    db.execute("DELETE FROM studio_permute")
+    v = {"marca": {"v": "Volkswagen", "da": "mano"}, "modello": {"v": "Polo", "da": "mano"}, "km": {"v": 112000, "da": "mano"}}
+    pid = db.execute("INSERT INTO studio_permute (dealer_id, stato, veicolo, prezzo_max, offerta) VALUES (1,'valutata',%s,7100,6200) "
+                     "RETURNING id", (json.dumps(v),)).fetchone()["id"]
+    db.execute("INSERT INTO studio_permute (dealer_id, stato, veicolo, prezzo_max, offerta) VALUES (2,'valutata',%s,1,1)", (json.dumps(v),))
+    p = P.passo_giornata(db, 1)
+    assert p["chiave"] == "permute" and "Polo" in p["frase"] and "7.100" not in json.dumps(p, ensure_ascii=False)
+    assert p["elementi"][0]["permuta"] == pid and p["elementi"][0]["valore"] == "offerta 6.200 €" and p["dopo"] == "ferme"
+    g = C.giornata(db, 1)
+    assert "permute" in [x["chiave"] for x in g["passi"]] and "7.100" not in g["risposta"]
+    sch = M.estrai_schermo("valuta_permuta", P._uscita(P.scheda(db, 1, pid)))[1]
+    assert sch == {"permuta": pid}
+    db.execute("UPDATE studio_permute SET stato='ritirata' WHERE id=%s", (pid,))
+    assert P.passo_giornata(db, 1) is None

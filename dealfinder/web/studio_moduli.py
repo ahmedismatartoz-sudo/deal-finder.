@@ -4,7 +4,8 @@ Ogni modulo nuovo di Studio (CRM, fatture, posta, video, prezzi, ...) è un file
 espone, tutti facoltativi:
   STRUMENTI   lista di tuple (nome, descrizione, proprietà, obbligatori, serve_conferma) come studio_cervello.STRUMENTI
   GESTORI     {nome_strumento: f(conn, user, a) -> dict}
-  PREPARA     {nome_strumento_con_conferma: f(conn, dealer_id, a) -> (argomenti_puliti, riassunto)}  (D.Errore = non si può)
+  PREPARA     {nome_strumento_con_conferma: f(conn, dealer_id, a) -> (argomenti_puliti, riassunto[, mostra])}  (D.Errore =
+              non si può); mostra = anteprima per il "Confermi?" ({"tipo": "social"|"b2b"|..., ...}), anche in un piano
   ESITO       {nome_strumento: f(out) -> frase detta dopo il sì}
   SEZIONE     {nome_strumento: chiave della scheda della pagina da aggiornare}
   PROMPT      testo breve aggiunto alle istruzioni dell'assistente
@@ -19,6 +20,9 @@ espone, tutti facoltativi:
   CONTESTO    lista di f(conn, dealer_id, frase) -> testo da aggiungere alla parte del prompt che cambia (12/12 "tutto")
   SUGGERIMENTI lista di f(conn, dealer_id, ctx, turno) -> [{"chiave", "testo", "strumento", "argomenti"}]: cose da
               proporre di sua iniziativa (al massimo una per risposta, mai tra le 22 e le 8)
+  GIORNATA    lista di f(conn, dealer_id, adesso) -> passo | None per il «buongiorno» (/api/studio/giornata): passo =
+              {"chiave", "frase", "elementi": [...], "dopo"?: chiave del passo dopo cui metterlo, "domanda"?: (priorità,
+              {"frase", "si", "tasti"})}; si costruisce con studio_cervello.Frase (unione 12/12: b2b, sito, permute)
   USA_AUTO    nomi di strumenti che lavorano su un'auto dello stock (senza id/testo si usa l'auto di cui si parlava)
   REGISTRA    {nome_strumento_senza_conferma: f(argomenti, out) -> frase}: finisce nel registro delle azioni
   JS          nome del file in static/scovo (es. "studio_crm.js") caricato dalla pagina; registra le sue schede con
@@ -157,6 +161,9 @@ def script() -> list[str]:
 #   "schermo": {...} o SCHERMI[nome](out)  un riquadro per la chat (conti: titolo, numero grande, barre, tabella)
 # estrai_schermo() toglie entrambi dall'esito e li mette in un unico dict {comandi..., "riquadri": [riquadro, ...]};
 # unisci_schermo() li somma lungo il giro degli strumenti; la pagina ha una sola funzione (studio.js mostraSchermo).
+# Unione 12/12: i comandi dei moduli arrivano dallo stesso canale (permuta: "_schermo": {"permuta": id} -> la pagina
+# chiama window.StudioSchermi.permuta(id)); niente eventi o canali a parte. Le anteprime da mostrare con il "Confermi?"
+# (video del post, commercianti della proposta) sono il terzo valore di PREPARA: studio_cervello.prepara_passo_mostra.
 RIQUADRI_MAX = 3
 
 
@@ -206,6 +213,10 @@ def schermo(nome: str, out) -> dict | None:
             if isinstance(s, dict):
                 return s
     return None
+
+
+def giornata() -> list:
+    return _unisci("GIORNATA", [])
 
 
 def contesti() -> list:

@@ -769,8 +769,9 @@ def cambia_prezzo_b2b(conn, did: int, a: dict) -> dict:
 
 
 # ------------------------------------------------------------------ invio (dopo il sì)
-def prepara_invio(conn, did: int, a: dict) -> tuple[dict, str]:
-    """PREPARA di invia_b2b: la domanda del sì dice auto, prezzo, margine, quanti commercianti e chi."""
+def prepara_invio(conn, did: int, a: dict) -> tuple[dict, str, dict]:
+    """PREPARA di invia_b2b: la domanda del sì dice auto, prezzo, margine, quanti commercianti e chi; il terzo valore è
+    l'anteprima dei destinatari per la pagina (studio_cervello.prepara_passo_mostra)."""
     if a.get("proposta_id") in (None, ""):
         bozza = conn.execute("SELECT id FROM studio_b2b_proposte WHERE dealer_id=%s AND stato='bozza' ORDER BY id DESC LIMIT 1",
                              (did,)).fetchone()
@@ -789,7 +790,13 @@ def prepara_invio(conn, did: int, a: dict) -> tuple[dict, str]:
              f"{p['auto']} a {eur(p['prezzo_b2b'])}{m}")
     if not canale_email():
         testo += ". Le email automatiche non sono attive: ti preparo l'elenco e il messaggio da mandare tu"
-    return {"proposta_id": p["proposta_id"]}, testo
+    # unione 12/12: l'anteprima dei destinatari accanto al "Confermi?" della chat (anche dentro un piano a un solo sì)
+    scelti = [d for d in p["destinatari"] if d["stato"] == "scelto"]
+    mostra = {"tipo": "b2b", "proposta_id": p["proposta_id"], "auto": p["auto"], "prezzo": p["prezzo_b2b"],
+              "margine": p.get("margine"), "oggetto": p.get("oggetto"), "quanti": len(scelti), "raggio_km": p["raggio_km"],
+              "destinatari": [{"nome": d["nome"] or "commerciante", "km": d.get("km"), "comune": d.get("comune")}
+                              for d in scelti[:12]]}
+    return {"proposta_id": p["proposta_id"]}, testo, mostra
 
 
 def _oggi_inviate(conn, did: int, adesso: datetime) -> int:
@@ -1101,8 +1108,8 @@ def suggerimento(conn, did: int, oggi=None) -> dict | None:
         perche = f"è ferma da {a['giorni']} giorni" if int(a["giorni"] or 0) >= regole(conn, did)["soglia_giorni"] else \
             "ha già il prezzo al minimo"
         nome = " ".join(str(x) for x in (a.get("marca"), a.get("modello")) if x)
-        return {"auto_id": a["id"], "n": n, "prezzo_b2b": a["prezzo_b2b"], "giorni": a["giorni"],
-                "testo": f"La {nome} {perche}: vuoi che la proponga a {n} commercianti in zona a {eur(a['prezzo_b2b'])}?"}
+        return {"auto_id": a["id"], "n": n, "prezzo_b2b": a["prezzo_b2b"], "giorni": a["giorni"], "nome": nome,
+                "anno": a.get("anno"), "testo": f"La {nome} {perche}: vuoi che la proponga a {n} commercianti in zona a {eur(a['prezzo_b2b'])}?"}
     return None
 
 
@@ -1116,6 +1123,49 @@ def frase_buongiorno(conn, did: int) -> str | None:
         conn.rollback()
         log.info("STUDIO b2b buongiorno: %s", type(e).__name__)
         return None
+
+
+def passo_giornata(conn, did: int, adesso=None) -> dict | None:
+    """Unione 12/12: nel «buongiorno» (/api/studio/giornata), dopo le auto ferme: i commercianti che hanno risposto
+    (interessati nelle ultime 48 ore) e l'auto più ferma da proporre, con la domanda (si chiede il sì solo dopo)."""
+    if not _tabella(conn, "studio_b2b_proposte"):
+        return None
+    from . import studio_cervello as C
+    righe = conn.execute(
+        "SELECT d.nome, d.km, p.id AS proposta_id, g.marca, g.modello, p.prezzo_b2b, "
+        "(SELECT max(o.importo) FROM studio_b2b_offerte o WHERE o.destinatario_id=d.id AND o.dealer_id=d.dealer_id) AS offerta "
+        "FROM studio_b2b_destinatari d JOIN studio_b2b_proposte p ON p.id=d.proposta_id JOIN gestionale_auto g ON g.id=p.auto_id "
+        "WHERE d.dealer_id=%s AND p.dealer_id=%s AND d.interessato_il > now() - interval '48 hours' AND g.stato='in_vendita' "
+        "ORDER BY d.interessato_il DESC LIMIT 6", (did, did)).fetchall()
+    s = suggerimento(conn, did) if regole(conn, did)["mattina"] else None
+    if not righe and not s:
+        return None
+    f = C.Frase()
+    if righe:
+        r = righe[0]
+        auto = " ".join(str(x) for x in (r["marca"], r["modello"]) if x)
+        n = len(righe)
+        el = {"tipo": "b2b", "titolo": f"{r['nome'] or 'Commerciante'} · {auto}",
+              "sotto": "interessato" + (f" · {round(r['km'])} km" if r.get("km") is not None else ""),
+              "valore": eur(r["offerta"]) if r.get("offerta") else None, "evidenza": True}
+        f.piu(f"Dai commercianti: {r['nome'] or 'un commerciante'} è interessato alla {r['modello'] or auto}" if n == 1 else
+              f"Dai commercianti: {n} interessati alle tue auto", el)
+        for x in righe[1:4]:
+            f.coda({"tipo": "b2b", "titolo": f"{x['nome'] or 'Commerciante'} · {' '.join(str(y) for y in (x['marca'], x['modello']) if y)}",
+                    "sotto": "interessato", "valore": eur(x["offerta"]) if x.get("offerta") else None})
+        f.piu(". " if s else ".")
+    domanda = None
+    if s:
+        f.piu(f"La {s['nome']} potrei proporla a {s['n']} commercianti in zona a {eur(s['prezzo_b2b'])}",
+              {"tipo": "b2b", "titolo": " ".join(str(x) for x in (s["nome"], s.get("anno")) if x),
+               "sotto": f"{s['giorni']} giorni in vendita · {s['n']} commercianti entro {regole(conn, did)['raggio_km']} km",
+               "valore": eur(s["prezzo_b2b"]), "evidenza": not righe})
+        f.piu(".")
+        domanda = (3.5, {"frase": s["testo"], "si": f"Proponi la {s['nome']} ai commercianti a {s['prezzo_b2b']} euro"})
+    out = {**f.passo("b2b"), "dopo": "ferme"}
+    if domanda:
+        out["domanda"] = domanda
+    return out
 
 
 def controllo(conn, did: int, adesso) -> int:
@@ -1386,4 +1436,5 @@ ROTTE = [
     Route("/studio/b2b/{token}/stop", _stop, methods=["GET", "POST"]),
 ]
 CONTROLLI = [("b2b", controllo)]
+GIORNATA = [passo_giornata]
 JS = "studio_b2b.js"

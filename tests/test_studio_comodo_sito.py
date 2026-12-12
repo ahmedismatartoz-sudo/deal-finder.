@@ -12,6 +12,7 @@ import io
 import json
 import re
 import xml.etree.ElementTree as ET
+from urllib.parse import urlsplit
 
 import pytest
 from starlette.applications import Starlette
@@ -133,6 +134,12 @@ def _prepara(db):
     db.execute("INSERT INTO gestionale_saloni (dealer_id, slug, nome, indirizzo, comune, provincia, cap, telefono, indicizzabile) "
                "VALUES (1, 'wrc-auto', 'WRC Auto', 'Viale Italia 10', 'Sesto San Giovanni', 'MI', '20099', '348 123 4567', true), "
                "(2, 'altro-salone', 'Altro Salone', 'Via Roma 1', 'Monza', 'MB', '20900', '039 123456', true)")
+    # unione 12/12: il sito nuovo è OPT-IN (sito_salone.sito_nuovo): questi due saloni l'hanno acceso da Studio. Prima il
+    # ramo lo dava a tutti i saloni, cambiando le pagine dei clienti già online; il mini-sito di prima è in
+    # test_mini_sito_dei_saloni_che_non_usano_studio_non_cambia
+    for did in (1, 2):
+        db.execute("INSERT INTO studio_sito (dealer_id, indexnow_chiave, dominio_token, nuovo_sito_dal) VALUES (%s, %s, %s, now())",
+                   (did, SS.nuovo_token(), SS.nuovo_token()))
     ids = {}
     for nome, did, marca, modello, prezzo, stato, vend in (
             ("golf", 1, "Volkswagen", "Golf", 14900, "in_vendita", None), ("panda", 1, "Fiat", "Panda", 7900, "in_vendita", None),
@@ -288,9 +295,10 @@ def test_dominio_del_salone_e_isolamento():
         assert c.get("/sitemap.xml", headers=h).text.count("https://www.wrcauto.it/") > 3
         assert "Sitemap: https://www.wrcauto.it/sitemap.xml" in c.get("/robots.txt", headers=h).text
         assert c.get("/.well-known/skovo-sito.txt", headers=h).text == "abc123abc123"
-        # senza www: un solo indirizzo
+        # senza www, dominio NON ancora verificato: si risponde lì, senza redirect (unione 12/12: mai un redirect verso un
+        # dominio non verificato; prima del controllo il ramo mandava già a www.)
         r = c.get("/officina", headers={"host": "wrcauto.it"})
-        assert r.status_code == 301 and r.headers["location"] == "https://www.wrcauto.it/officina"
+        assert r.status_code == 200 and "location" not in r.headers
         # sul dominio di un salone non si vedono né gli altri saloni né il resto di Skovo
         assert c.get("/salone/altro-salone", headers=h).status_code == 404
         assert c.get("/api/studio/sito", headers=h).status_code == 404
@@ -302,9 +310,88 @@ def test_dominio_del_salone_e_isolamento():
         assert out["ok"]
         r = c.get("/salone/wrc-auto/officina")
         assert r.status_code == 301 and r.headers["location"] == "https://www.wrcauto.it/officina"
+        SS.dimentica_mappa()                                           # verificato: senza www -> www (un solo indirizzo)
+        r = c.get("/officina", headers={"host": "wrcauto.it"})
+        assert r.status_code == 301 and r.headers["location"] == "https://www.wrcauto.it/officina"
         assert not SI.controlla_dominio(db, 1, {}, leggi=lambda u: (200, "altro"))["ok"]
         with pytest.raises(SI.Errore):
             SI.salva(db, 2, {"dominio": "www.wrcauto.it"})                 # già di un altro salone
+
+
+def test_mini_sito_dei_saloni_che_non_usano_studio_non_cambia():
+    """Unione 12/12 (ATTENZIONE SITO): un salone che non ha mai usato Studio (nessuna riga in studio_sito) tiene il
+    mini-sito di prima. Gli indirizzi già online rispondono 200 con le sue auto (anche il link del feed Google, senza
+    redirect), il feed Google ha gli stessi articoli e campi con quei link, il noindex di default resta finché non accende
+    "Fatti trovare su Google", le pagine nuove non esistono (404 come prima), nessun redirect verso domini non verificati,
+    nel robots.txt di Skovo nessuna riga Sitemap per lui."""
+    if _db() is None:
+        return
+    with _Amb() as (c, db):
+        ids = _prepara(db)
+        db.execute("INSERT INTO dealers (id, name, email) VALUES (3, 'Vecchio', 'v@example.it') ON CONFLICT (id) DO NOTHING")
+        db.execute("INSERT INTO gestionale_saloni (dealer_id, slug, nome, indirizzo, comune, provincia, cap, telefono, codice_negozio) "
+                   "VALUES (3, 'vecchio-salone', 'Vecchio Salone', 'Via Po 3', 'Torino', 'TO', '10100', '011 555555', 'VS-1')")
+        v = {}
+        for nome, marca, modello, prezzo, stato in (("punto", "Fiat", "Punto", 5900, "in_vendita"),
+                                                    ("clio", "Renault", "Clio", 8400, "in_vendita"),
+                                                    ("venduta", "Ford", "Fiesta", 6100, "venduta")):
+            v[nome] = db.execute(
+                "INSERT INTO gestionale_auto (dealer_id, stato, marca, modello, versione, anno, km, carburante, cambio, prezzo, "
+                "targa, telaio, colore) VALUES (3,%s,%s,%s,'1.2',2018,90000,'benzina','manuale',%s,'AB123CD',"
+                "'ZFA19900001234567','Bianco') RETURNING id", (stato, marca, modello, prezzo)).fetchone()["id"]
+            db.execute("INSERT INTO gestionale_foto (auto_id, posizione, contenuto) VALUES (%s, 0, %s)", (v[nome], _jpeg()))
+        assert db.execute("SELECT count(*) AS n FROM studio_sito WHERE dealer_id=3").fetchone()["n"] == 0
+        # la pagina del salone: 200, le sue auto, noindex di default, nessun redirect, il mini-sito di prima identico
+        r = c.get("/salone/vecchio-salone")
+        assert r.status_code == 200 and "location" not in r.headers and r.headers["x-robots-tag"] == "noindex, nofollow"
+        assert "Punto" in r.text and "Clio" in r.text and "Fiesta" not in r.text and "AB123CD" not in r.text
+        sal = dict(db.execute("SELECT * FROM gestionale_saloni WHERE dealer_id=3").fetchone())
+        prima = G.U.pagina_salone(sal, G._per_uscite(db, 3, ("in_vendita",), pubblica=True), G._base())
+        assert r.text == prima
+        assert f'/salone/vecchio-salone/auto/{v["punto"]}' in r.text
+        # la scheda dell'auto con l'indirizzo del feed: 200 (niente 301), la pagina di prima, informativa di Skovo
+        r = c.get(f"/salone/vecchio-salone/auto/{v['punto']}")
+        assert r.status_code == 200 and "location" not in r.headers and r.headers["x-robots-tag"] == "noindex, nofollow"
+        assert "Punto" in r.text and "5.900" in r.text and "AB123CD" not in r.text and "ZFA0000" not in r.text
+        assert 'href="/privacy"' in r.text and "/salone/vecchio-salone/privacy" not in r.text
+        assert c.get(f"/salone/vecchio-salone/auto/{v['venduta']}").status_code == 404           # come prima
+        # le pagine del sito nuovo non esistono per lui (come prima della 089)
+        for p in ("/auto", f"/auto/{v['punto']}-fiat-punto-1-2-2018", "/officina", "/contatti", "/sitemap.xml",
+                  "/robots.txt", "/marca/fiat", "/privacy"):
+            assert c.get("/salone/vecchio-salone" + p).status_code == 404, p
+        assert c.post("/salone/vecchio-salone/modulo/contatto", data={"nome": "A", "telefono": "3331234567",
+                                                                       "consenso": "1"}).status_code == 404
+        # feed Google: gli stessi articoli e campi, con il link alla scheda di prima (che risponde 200)
+        x = ET.fromstring(c.get("/feed/google/vecchio-salone.xml").content)
+        items = x.findall(".//item")
+        assert len(items) == 2
+        ng = "{http://base.google.com/ns/1.0}"
+        idv = {it.findtext(ng + "id") for it in items}
+        assert idv == {str(v["punto"]), str(v["clio"])}
+        for it in items:
+            link = it.findtext(ng + "link") or it.findtext(ng + "link_template") or it.findtext("link")
+            assert link and link.endswith(f"/salone/vecchio-salone/auto/{it.findtext(ng + 'id')}"), link
+            assert c.get(urlsplit(link).path).status_code == 200
+            for campo in ("title", "price", "image_link", "brand", "model", "mileage", "condition"):
+                assert it.find(ng + campo) is not None or it.find(campo) is not None, campo
+        # "Fatti trovare su Google" (il flag del gestionale): da lì niente noindex, come prima
+        db.execute("UPDATE gestionale_saloni SET indicizzabile=true WHERE dealer_id=3")
+        assert "x-robots-tag" not in c.get("/salone/vecchio-salone").headers
+        # robots.txt di Skovo: righe Sitemap solo per i saloni con il sito nuovo acceso e visibili
+        righe = SS._righe_robots()
+        assert "/salone/wrc-auto/sitemap.xml" in righe and "vecchio-salone" not in righe
+        # nessun redirect verso un dominio non verificato
+        db.execute("UPDATE studio_sito SET dominio='www.wrcauto.it', dominio_ok_il=NULL WHERE dealer_id=1")
+        SS.dimentica_mappa()
+        r = c.get("/salone/wrc-auto")
+        assert r.status_code == 200 and "location" not in r.headers
+        assert "location" not in c.get("/", headers={"host": "wrcauto.it"}).headers
+        assert c.get("/salone/vecchio-salone", headers={"host": "www.nessuno-ha-questo.it"}).status_code == 200
+        # quando lo accende da Studio (pubblica), il sito nuovo prende il posto della pagina di prima
+        SI.pubblica(db, 3, {})
+        r = c.get(f"/salone/vecchio-salone/auto/{v['punto']}")
+        assert r.status_code == 301 and r.headers["location"].startswith(f"/salone/vecchio-salone/auto/{v['punto']}-fiat-punto")
+        assert c.get("/salone/vecchio-salone/sitemap.xml").status_code == 200
 
 
 def test_moduli_del_sito_entrano_in_studio():
@@ -512,3 +599,26 @@ def test_modulo_registrato_e_pagina_studio():
         assert '<meta name="google-site-verification" content="AbC_123-xyz987">' in c.get("/salone/wrc-auto").text
         assert c.post("/api/studio/sito/impostazioni", json={"google_verifica": "<script>"}).status_code == 400
         assert c.post("/api/studio/sito/impostazioni", json={"dominio": "https://scovo.onrender.com/x"}).status_code == 400
+
+
+def test_unione_richieste_dal_sito_nella_giornata():
+    """Unione 12/12: le richieste dal sito non gestite entrano nel «buongiorno» dopo l'agenda, prima quelle da confermare,
+    con la domanda e i tasti per chiamare/scrivere al cliente (niente parte da solo)."""
+    if _db() is None:
+        return
+    with _Amb() as (c, db):
+        _prepara(db)
+        assert SI.passo_giornata(db, 1) is None
+        dom = (OGGI + datetime.timedelta(days=1)).isoformat()
+        db.execute("INSERT INTO gestionale_richieste (dealer_id, tipo, nome, telefono, giorno, ora, consenso_il, consenso_testo) "
+                   "VALUES (1,'contatto','Sara Galli','3389876543',NULL,NULL,now(),'ok'), (1,'prova','Paolo Ferri','3471234567',%s,'10:30',now(),'ok'),"
+                   "(2,'prova','Altro Cliente','3330000000',%s,'11:00',now(),'ok')", (dom, dom))
+        p = SI.passo_giornata(db, 1)
+        assert p["chiave"] == "sito" and p["dopo"] == "agenda" and "2 richieste, 1 da confermare" in p["frase"]
+        assert p["elementi"][0]["titolo"] == "Prova su strada · Paolo Ferri" and p["elementi"][0]["link"].startswith("tel:")
+        assert "Altro Cliente" not in json.dumps(p)
+        pr, dom_ = p["domanda"]
+        assert pr < 2 and "Paolo" in dom_["frase"] and dom_["tasti"] and dom_["chiama"]
+        g = C.giornata(db, 1)
+        ch = [x["chiave"] for x in g["passi"]]
+        assert ch.index("sito") == ch.index("agenda") + 1

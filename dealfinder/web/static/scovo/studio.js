@@ -131,7 +131,6 @@ function mostraRisposta(out) {
   if (L(out.auto).length && !(window.StudioAuto && window.StudioAuto.mostra(out))) mostraAutoItalia(out.auto);
   L(out.aggiorna).forEach(s => { delete S.dati[s]; });
   if (L(out.aggiorna).includes(S.tab) || S.tab === "oggi") rendiTab();
-  try { document.dispatchEvent(new CustomEvent("studio:risposta", {detail: out})); } catch (e) {}   /* comodo-permuta: i moduli sanno cosa ha fatto l'assistente */
 }
 function mostraAzione(az) {
   S.azione = az; if ($("st-jarvis")) $("st-jarvis").classList.add("aperto");
@@ -175,6 +174,10 @@ function mostraSchermo(sch) {
   if (!sch || typeof sch !== "object" || Array.isArray(sch)) return;
   const {riquadri, ...comandi} = sch;
   if (Object.keys(comandi).length && window.StudioAuto) { try { window.StudioAuto.schermo(comandi); } catch (e) {} }
+  /* unione 12/12: gli altri moduli ricevono il loro comando dallo stesso canale: window.StudioSchermi[chiave] = valore => ...
+     (permuta: {"permuta": id} apre la scheda della permuta) */
+  const altri = window.StudioSchermi || {};
+  Object.keys(comandi).forEach(k => { if (typeof altri[k] === "function") { try { altri[k](comandi[k]); } catch (e) {} } });
   const dis = window.Studio && window.Studio.schermo;
   if (typeof dis === "function") L(riquadri).forEach(r => { const d = document.createElement("div");
     d.className = "st-msg lui st-schermo"; try { d.innerHTML = dis(r); if (d.innerHTML) inChat(d); } catch (e) {} });
@@ -682,9 +685,9 @@ const attendi = ms => new Promise(r => setTimeout(r, Math.max(0, ms)));
 const oggiQui = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 const TITOLI_GIO = {agenda: "Appuntamenti di oggi", pronte: "Pronte da riconsegnare", rischio: "Consegne a rischio", arrivati: "Ricambi arrivati",
   ferme: "Ferme da più di 60 giorni", fatture: "Da incassare", posta: "Posta", occasioni: "Occasioni sotto mercato", promemoria: "Promemoria",
-  scorta: "Sotto scorta"};
+  scorta: "Sotto scorta", sito: "Dal tuo sito", b2b: "Vendita ai commercianti", permute: "Permute da chiudere"};   /* unione 12/12: moduli */
 const ICONE_GIO = {appuntamento: "🗓️", lavoro: "🔧", rischio: "⚠️", ricambio: "📦", auto: "🚗", fattura: "💶", posta: "✉️", occasione: "🔥",
-  promemoria: "⏰", scorta: "📉"};
+  promemoria: "⏰", scorta: "📉", sito: "🌐", b2b: "🤝", permuta: "🔁"};
 function apriPalco(d) {
   const g = $("st-gio"); if (!g) return;
   $("st-gio-saluto").textContent = (d.saluto || "Ciao") + (d.nome ? " " + d.nome : "");
@@ -717,6 +720,7 @@ function elementoGio(grp, e) {
   d.className = `st-gio-el tipo-${String(e.tipo || "").replace(/[^a-z]/g, "")}${e.evidenza ? " evidenza" : ""}${e.lavoro ? " st-click" : ""}`;
   if (link) { d.href = e.link; d.target = "_blank"; d.rel = "noopener"; }
   if (e.lavoro != null && /^\d+$/.test(String(e.lavoro))) d.dataset.lavoro = e.lavoro;
+  if (e.permuta != null && /^\d+$/.test(String(e.permuta)) && !link) { d.dataset.pmApri = e.permuta; d.classList.add("st-click"); }   /* apre la permuta */
   d.innerHTML = `<span class="i" aria-hidden="true">${ICONE_GIO[e.tipo] || "•"}</span><span class="t"><b>${esc(e.titolo)}</b>${e.sotto ? `<small>${esc(e.sotto)}</small>` : ""}</span>`
     + (e.valore ? `<span class="v">${esc(e.valore)}</span>` : "");
   grp.appendChild(d);
@@ -855,11 +859,40 @@ function primoTocco(e) {
 }
 
 /* ---------- pannelli ---------- */
+/* unione 12/12: le sezioni sono più di 20. Sul telefono la barra in basso tiene Oggi, Officina, Occasioni, Stock (e la
+   sezione aperta, se è un'altra) più «Altro», che apre il foglio con tutte le altre; su PC restano tutte in fila.
+   Le sezioni tolte o rinominate «su misura» valgono anche nel foglio (si copiano i tasti della barra così come sono). */
+const PRINCIPALI = ["oggi", "officina", "auto", "stock"];
+const conAltro = () => telefono() && TABS.length > PRINCIPALI.length + 2;
 function rendiTabs() {
   const n = $("st-tabs"); if (!n) return;
-  n.innerHTML = TABS.map(([k, l]) => `<button data-tab="${k}" aria-current="${S.tab === k}">${l}</button>`).join("");
+  const altro = conAltro();
+  n.classList.toggle("st-tabs-altro", altro);
+  /* aperta una sezione del foglio: il tasto «Altro» ne porta il nome (acceso), così la barra resta di 5 tasti interi */
+  const qui = altro && !PRINCIPALI.includes(S.tab) ? (TABS.find(([k]) => k === S.tab) || [])[1] : null;
+  n.innerHTML = TABS.map(([k, l]) => {
+    const cl = !altro || PRINCIPALI.includes(k) ? "" : "st-sec";
+    return `<button data-tab="${k}" aria-current="${S.tab === k}"${cl ? ` class="${cl}"` : ""}>${l}</button>`;
+  }).join("") + (altro ? `<button type="button" class="st-altro-b${qui ? " qui" : ""}" data-altro aria-haspopup="dialog" aria-expanded="false" aria-controls="st-altro"${qui ? ` aria-label="Altro: ${esc(qui)}"` : ""}>${qui ? `${esc(qui)} ▾` : "Altro"}</button>` : "");
+  chiudiAltro();
   const b = n.querySelector('[aria-current="true"]');                  /* sul telefono la sezione scelta resta in vista */
   if (b) { const rn = n.getBoundingClientRect(), rb = b.getBoundingClientRect(); if (rb.right > rn.right || rb.left < rn.left) n.scrollLeft += rb.left - rn.left - 16; }
+}
+function apriAltro() {
+  let f = $("st-altro");
+  if (f && !f.hidden) return chiudiAltro();
+  if (!f) { f = document.createElement("div"); f.id = "st-altro"; f.className = "st-altro"; f.setAttribute("role", "dialog");
+    f.setAttribute("aria-label", "Altre sezioni"); document.body.appendChild(f); }
+  const tasti = [...document.querySelectorAll("#st-tabs button[data-tab]")]
+    .filter(b => !PRINCIPALI.includes(b.dataset.tab) && !b.classList.contains("sm-via"));
+  f.innerHTML = `<div class="st-altro-in"><h2>Altre sezioni</h2><div class="st-altro-g">${tasti.map(b =>
+    `<button type="button" data-tab="${esc(b.dataset.tab)}" aria-current="${S.tab === b.dataset.tab}">${esc(b.textContent.trim())}</button>`).join("")}</div></div>`;
+  f.hidden = false; document.body.classList.add("st-altro-su");
+  const b = document.querySelector("#st-tabs [data-altro]"); if (b) b.setAttribute("aria-expanded", "true");
+}
+function chiudiAltro() {
+  const f = $("st-altro"); if (f) f.hidden = true; document.body.classList.remove("st-altro-su");
+  const b = document.querySelector("#st-tabs [data-altro]"); if (b) b.setAttribute("aria-expanded", "false");
 }
 async function prendi(chiave, path) {
   if (!S.dati[chiave]) S.dati[chiave] = (await api(path)) || {};
@@ -1226,7 +1259,8 @@ document.addEventListener("click", async e => {
 });
 async function clic(t) {
   const ds = t.dataset;
-  if (ds.tab) { S.tab = ds.tab; mem.set("studio.tab", S.tab); return rendiTab(); }
+  if ("altro" in ds) return apriAltro();
+  if (ds.tab) { chiudiAltro(); S.tab = ds.tab; mem.set("studio.tab", S.tab); return rendiTab(); }
   if ("chiudi" in ds) return chiudi();
   if (ds.conferma) return decidi(ds.conferma, true);
   if (ds.annulla) return decidi(ds.annulla, false);
@@ -1432,6 +1466,10 @@ avvio();
     if (dy > 70 && dy > dx * 1.5) { if (giu.chi === "dlg") chiudi(); else { const j = document.getElementById("st-jarvis"); if (j) j.classList.remove("aperto"); } }
     giu = null;
   }, {passive: true});
+  /* foglio «Altro» (telefono): si chiude con Esc o toccando fuori; passando da telefono a PC (o al contrario) la barra si rifà */
+  document.addEventListener("keydown", e => { if (e.key === "Escape") chiudiAltro(); });
+  document.addEventListener("click", e => { const f = $("st-altro"); if (f && !f.hidden && e.target.closest && !e.target.closest("#st-altro, [data-altro]")) chiudiAltro(); }, true);
+  try { matchMedia("(max-width: 979px)").addEventListener("change", () => rendiTabs()); } catch (e) {}
   /* foglio dell'assistente: si chiude anche col tasto indietro / Esc */
   document.addEventListener("keydown", e => { const j = document.getElementById("st-jarvis");
     if (e.key === "Escape" && j && j.classList.contains("aperto")) j.classList.remove("aperto"); });

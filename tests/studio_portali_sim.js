@@ -123,8 +123,11 @@ async function apri(browser, opt) {
   page.on("dialog", d => d.dismiss().catch(() => {}));
   await page.goto(BASE + "/studio", {waitUntil: "domcontentloaded"});
   const t = page.locator('#st-tabs [data-tab="portali"]');
-  await t.waitFor({state: "visible", timeout: 15000});
-  if ((opt.vp || "tel") === "tel") await t.tap(); else await t.click();
+  await t.waitFor({state: "attached", timeout: 15000});
+  const tocca = async l => { if ((opt.vp || "tel") === "tel") await l.tap(); else await l.click(); };
+  /* unione 12/12: sul telefono Portali sta sotto «Altro» (le sezioni sono più di 20) */
+  if (await t.isVisible()) await tocca(t);
+  else { await tocca(page.locator("#st-tabs [data-altro]")); await tocca(page.locator('#st-altro [data-tab="portali"]')); }
   await page.waitForSelector(".stp-griglia", {timeout: 15000});
   await page.waitForTimeout(250);
   return {page, ctx, srv, errori, phone: (opt.vp || "tel") === "tel"};

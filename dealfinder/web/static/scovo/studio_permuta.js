@@ -333,16 +333,11 @@
   }
   try { const p = $("st-pannello"); if (p) new MutationObserver(ritocca).observe(p, {childList: true, subtree: true}); } catch (e) {}
 
-  /* ---------- a voce: "valutami questa permuta" apre la scheda di adesso ---------- */
-  document.addEventListener("studio:risposta", async e => {
-    const passi = L((e.detail || {}).passi);
-    if (!passi.some(x => x === "valuta_permuta" || x === "aggiorna_permuta")) return;
-    try {
-      const d = (await api("/api/studio/permuta")) || {};
-      const id = d.attuale || (L(d.permute)[0] || {}).id;
-      if (id) await apri(id);
-    } catch (err) {}
-  });
+  /* ---------- a voce: "valutami questa permuta" apre la scheda di adesso ----------
+     unione 12/12: arriva dal canale schermo unico (valuta_permuta/aggiorna_permuta -> "_schermo": {"permuta": id},
+     studio.js mostraSchermo -> window.StudioSchermi.permuta), non più da un evento a parte */
+  window.StudioSchermi = window.StudioSchermi || {};
+  window.StudioSchermi.permuta = id => { if (id) apri(id).catch(() => {}); };
 
   St.permuta = {apri, nuova, nota};
   if (St.registraTab) St.registraTab("permuta", "Permute", tab);
