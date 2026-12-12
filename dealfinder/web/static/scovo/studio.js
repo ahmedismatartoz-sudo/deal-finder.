@@ -707,3 +707,63 @@ async function avvio() {
 }
 window.Studio = {api, esc, eur, eur2, num, toast, finestra, chiudi, bolla, parla, chiedi, rendiTab, registraTab, linkHtml, mem, S, $};
 avvio();
+
+/* comodo-telefono: tastiera giusta per ogni campo (anche nei moduli), finestre sopra la tastiera, scheda scelta in vista */
+(function telefono() {
+  const NUMERI = /^(km|km_max|anno|anno_min|numero|scorta_min|durata_min|margine_min|max_ribasso_pct)$/i;
+  function tastiere(root) {
+    if (!root || !root.querySelectorAll) return;
+    root.querySelectorAll("input").forEach(i => {
+      const tipo = (i.getAttribute("type") || "text").toLowerCase(), n = i.name || "";
+      if (tipo === "number" && (!i.hasAttribute("inputmode") || NUMERI.test(n) && i.getAttribute("inputmode") === "decimal")) {
+        const st = i.getAttribute("step") || "";
+        i.setAttribute("inputmode", NUMERI.test(n) || (!st && !/prezz|costo|import|totale|ore|quantit/i.test(n)) || /^\d+$/.test(st) ? "numeric" : "decimal");
+      }
+      if (tipo === "text" && /^(telefono|cellulare|tel)$/i.test(n)) { i.type = "tel"; i.setAttribute("inputmode", "tel"); }
+      if (tipo === "text" && /^e?mail$/i.test(n)) i.type = "email";
+      if (/^targa$/i.test(n) && !i.hasAttribute("autocapitalize")) { i.setAttribute("autocapitalize", "characters"); i.setAttribute("autocorrect", "off"); i.setAttribute("spellcheck", "false"); }
+      if ((tipo === "tel" || tipo === "email") && !i.hasAttribute("autocorrect")) { i.setAttribute("autocorrect", "off"); i.setAttribute("autocapitalize", "off"); }
+    });
+  }
+  tastiere(document);
+  try {
+    new MutationObserver(ms => { for (const m of ms) for (const n of m.addedNodes) if (n.nodeType === 1) tastiere(n); })
+      .observe(document.body, {childList: true, subtree: true});
+  } catch (e) {}
+  /* tastiera aperta: la finestra sale sopra la tastiera e il campo toccato resta in vista */
+  const vv = window.visualViewport;
+  if (vv) {
+    const su = () => { const kb = Math.max(0, Math.round(innerHeight - vv.height - vv.offsetTop));
+      document.documentElement.style.setProperty("--st-kb", (kb > 80 ? kb : 0) + "px"); };
+    vv.addEventListener("resize", su); vv.addEventListener("scroll", su);
+  }
+  document.addEventListener("focusin", e => {
+    const t = e.target;
+    if (!t.matches || !t.matches("input, textarea, select") || !t.closest("#st-dlg, #st-jarvis")) return;
+    setTimeout(() => { try { t.scrollIntoView({block: "center", behavior: "smooth"}); } catch (x) {} }, 300);
+  });
+  /* la scheda scelta resta al centro della barra (sul telefono la barra è in basso e scorre) */
+  const barra = document.getElementById("st-tabs");
+  if (barra) {
+    const centra = () => { const b = barra.querySelector('[aria-current="true"]'); if (!b || barra.scrollWidth <= barra.clientWidth) return;
+      const rn = barra.getBoundingClientRect(), rb = b.getBoundingClientRect(); barra.scrollLeft += rb.left - rn.left - (rn.width - rb.width) / 2; };
+    try { new MutationObserver(centra).observe(barra, {childList: true}); } catch (e) {}
+  }
+  /* finestra e foglio dell'assistente: si chiudono anche trascinando giù dall'alto (pollice), non solo con la X */
+  let giu = null;
+  document.addEventListener("touchstart", e => {
+    const dlg = e.target.closest && e.target.closest("#st-dlg header"), j = e.target.closest && e.target.closest("#st-jarvis.aperto");
+    const t = e.touches[0];
+    if (dlg) giu = {y: t.clientY, x: t.clientX, chi: "dlg"};
+    else if (j && j.scrollTop <= 0 && !e.target.closest("input, textarea, .st-chat") && t.clientY - j.getBoundingClientRect().top < 140) giu = {y: t.clientY, x: t.clientX, chi: "j"};
+    else giu = null;
+  }, {passive: true});
+  document.addEventListener("touchend", e => {
+    if (!giu) return; const t = e.changedTouches[0], dy = t.clientY - giu.y, dx = Math.abs(t.clientX - giu.x);
+    if (dy > 70 && dy > dx * 1.5) { if (giu.chi === "dlg") chiudi(); else { const j = document.getElementById("st-jarvis"); if (j) j.classList.remove("aperto"); } }
+    giu = null;
+  }, {passive: true});
+  /* foglio dell'assistente: si chiude anche col tasto indietro / Esc */
+  document.addEventListener("keydown", e => { const j = document.getElementById("st-jarvis");
+    if (e.key === "Escape" && j && j.classList.contains("aperto")) j.classList.remove("aperto"); });
+})();
