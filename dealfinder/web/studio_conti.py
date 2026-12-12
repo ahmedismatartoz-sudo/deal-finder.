@@ -128,14 +128,20 @@ def chiave_regola(m: dict) -> str | None:
     return " ".join(p[:3])[:80] or None
 
 
+_STORNO_RE = re.compile(r"\bstorn|\brimbors|\brestituz|\bnota (?:di )?credito\b|\breso\b|\brefund|\bchargeback")
+
+
 def categoria_regola(testo: str, importo: float) -> str | None:
     t = _norm(testo)
+    storno = importo > 0 and bool(_STORNO_RE.search(t))
     for c, rx in _REGOLE_RE:
         if rx.search(t):
             if c in _SOLO_ENTRATE and importo < 0:
                 continue
-            if importo > 0 and c not in _SOLO_ENTRATE and c not in ("giroconto",):
-                continue                                   # un'entrata non è una spesa (rimborso: resta "altro")
+            if importo > 0 and c not in _SOLO_ENTRATE and c not in ("giroconto",) and not storno:
+                continue                                   # un'entrata non è una spesa (rimborso generico: resta "altro")
+            # ondata 3: lo STORNO di una spesa (SDD della luce restituito, rimborso dell'assicurazione...) va nella
+            # categoria della spesa e la riduce; prima finiva in "altro" e la spesa restava intera nel conto economico
             return c
     return None
 
@@ -353,6 +359,14 @@ def dopo_import(conn, did: int, nuovi: list[int], ia="vera") -> dict:
         except Exception as e:
             conn.rollback()
             log.info("STUDIO conti IA categorie: %s %s", type(e).__name__, str(e)[:160])
+    # ondata 3: le fatture appena emesse dall'officina (o dalle vendite) entrano nell'elenco PRIMA di cercare i bonifici:
+    # prima, caricando l'estratto conto senza aver aperto le fatture, l'incasso della fattura di ieri restava scollegato
+    from . import studio_crm as CRM
+    try:
+        CRM.allinea(conn, did)
+    except Exception as e:
+        conn.rollback()
+        log.info("STUDIO conti: allinea prima dei collegamenti %s", type(e).__name__)
     r = riconcilia(conn, did, nuovi)
     ins = segna_insolite(conn, did, nuovi)
     n_altro = conn.execute("SELECT count(*) AS n FROM studio_conti_movimenti WHERE dealer_id=%s AND id = ANY(%s) AND categoria='altro'",
@@ -428,14 +442,23 @@ def _candidati_fatture(conn, did: int, m: dict) -> list[dict]:
     imp = _f(m["importo"])
     direzione = "emessa" if imp > 0 else "ricevuta"
     d = _g(m["data"])
+    # ondata 3: anche le note di credito dell'altro verso (soldi resi a un cliente = uscita; rimborso di un fornitore =
+    # entrata): prima il rimborso al cliente restava una spesa "altro" e si contava due volte (nota + uscita)
+    altra = "ricevuta" if direzione == "emessa" else "emessa"
     righe = conn.execute("SELECT id, numero, data, controparte, residuo, netto, scadenze, tipo_documento, lavoro_id, pratica_id, "
-                         "ordine_id, origine FROM studio_fatture WHERE dealer_id=%s AND direzione=%s AND NOT pagata "
+                         "ordine_id, origine, direzione FROM studio_fatture WHERE dealer_id=%s AND (direzione=%s OR (direzione=%s AND "
+                         "tipo_documento IN ('TD04','TD08'))) AND NOT pagata "
                          "AND data <= %s::date AND data >= %s::date ORDER BY data DESC LIMIT 300",
-                         (did, direzione, (d + timedelta(days=10)).isoformat(), (d - timedelta(days=400)).isoformat())).fetchall()
+                         (did, direzione, altra, (d + timedelta(days=10)).isoformat(), (d - timedelta(days=400)).isoformat())).fetchall()
     testo = f"{m.get('descrizione') or ''} {m.get('controparte') or ''}"
     out = []
     for r in righe:
         r = dict(r)
+        # il verso deve tornare: un incasso paga una fattura emessa (residuo +) o una nota di un fornitore (residuo -),
+        # un'uscita il contrario (prima bastava l'importo: un incasso poteva "pagare" una nota di credito emessa)
+        verso = 1 if r["direzione"] == "emessa" else -1
+        if _f(r["residuo"]) and (1 if _f(r["residuo"]) > 0 else -1) * verso != (1 if imp > 0 else -1):
+            continue
         rate = r.get("scadenze") or []
         if isinstance(rate, str):
             rate = json.loads(rate)
@@ -648,7 +671,9 @@ def _rate_aperte(conn, did: int, direzione: str, fino: date) -> list[tuple[date,
         for x in aperte:
             g = _g(x.get("data")) or _g(r["data"])
             if g and g <= fino:
-                out.append((g, abs(_f(x.get("importo"))), r))
+                # ondata 3: con il segno. Una nota di credito emessa (importo negativo) sono soldi da RENDERE: prima abs()
+                # la contava come un incasso in arrivo (e una ricevuta come un pagamento da fare)
+                out.append((g, _f(x.get("importo")), r))
     return out
 
 
@@ -681,7 +706,7 @@ def liquidita(conn, did: int, oggi: date | None = None, s: dict | None = None) -
         spese = ric["al_mese"] * g / 30
         passi.append({"giorni": g, "incassi": round(inc, 2), "pagamenti": round(pag, 2), "spese_fisse": round(spese, 2),
                       "saldo": round(s["totale"] + inc - pag - spese, 2)})
-    scadute = [x for x in entrate if x[0] < oggi]
+    scadute = [x for x in entrate if x[0] < oggi and x[1] > 0]
     return {"oggi": s["totale"], "previsioni": passi, "spese_fisse_mese": ric["al_mese"],
             "incassi_scaduti": round(sum(x[1] for x in scadute), 2), "n_incassi_scaduti": len(scadute),
             "nota": "Conta le fatture da incassare e da pagare con la loro scadenza e le spese fisse medie degli ultimi 3 mesi."
@@ -725,13 +750,9 @@ def _auto_vendute(conn, did: int, dal: date, al: date, testo: str | None = None)
 def _officina(conn, did: int, dal: date, al: date) -> dict:
     ini = datetime.combine(dal, datetime.min.time(), D.ROMA)
     fin = datetime.combine(al + timedelta(days=1), datetime.min.time(), D.ROMA)
-    lav = conn.execute("SELECT id FROM studio_lavori WHERE dealer_id=%s AND stato IN ('consegnato','fatturato') "
-                       "AND gestionale_auto_id IS NULL AND COALESCE(consegnato_il, fattura_data::timestamptz, pronto_il) >= %s "
-                       "AND COALESCE(consegnato_il, fattura_data::timestamptz, pronto_il) < %s", (did, ini, fin)).fetchall()
-    tot = list(D.totali_molti(conn, did, [l["id"] for l in lav]).values())
-    imp = round(sum(t["imponibile"] for t in tot), 2)
-    marg = round(sum(t["margine_officina"] for t in tot), 2)
-    return {"lavori": len(tot), "ricavi": imp, "ricambi": round(imp - marg, 2), "margine": marg}
+    o = D.officina_periodo(conn, did, ini, fin)          # ondata 3: una sola fonte con studio_dati.conti (note di credito)
+    return {"lavori": o["lavori"], "ricavi": o["imponibile"], "ricambi": o["costo_ricambi"], "margine": o["margine"],
+            "note_credito": o["note_credito"]}
 
 
 def _spese(conn, did: int, dal: date, al: date) -> dict:
@@ -739,9 +760,12 @@ def _spese(conn, did: int, dal: date, al: date) -> dict:
     senza ricambi e auto (già nei margini). Tasse e F24 a parte."""
     per: dict = {}
     fisco: dict = {}
-    for r in conn.execute("SELECT categoria, -sum(importo) AS s FROM studio_conti_movimenti WHERE dealer_id=%s AND importo < 0 "
+    # ondata 3: anche le entrate di una categoria di spesa (storni e rimborsi) la riducono; non le entrate "altro"
+    # (un versamento sconosciuto non è una spesa in meno)
+    for r in conn.execute("SELECT categoria, -sum(importo) AS s FROM studio_conti_movimenti WHERE dealer_id=%s AND "
+                          "(importo < 0 OR categoria <> 'altro') AND categoria <> ALL(%s) "
                           "AND fattura_id IS NULL AND gestionale_auto_id IS NULL AND data >= %s::date AND data <= %s::date "
-                          "GROUP BY categoria", (did, dal.isoformat(), al.isoformat())).fetchall():
+                          "GROUP BY categoria", (did, list(_SOLO_ENTRATE) + ["giroconto"], dal.isoformat(), al.isoformat())).fetchall():
         c = r["categoria"]
         if c in GENERALI:
             per[c] = per.get(c, 0) + _f(r["s"])

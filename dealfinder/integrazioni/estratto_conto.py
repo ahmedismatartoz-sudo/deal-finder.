@@ -46,9 +46,15 @@ def importo(v) -> float | None:
     if isinstance(v, (int, float)):
         return round(float(v), 2)
     s = str(v).strip().replace(" ", "").replace(" ", "").replace("€", "").replace("EUR", "").replace("eur", "")
+    # ondata 3: il meno "tipografico" di Excel/Numbers (U+2212) e il trattino lungo, gli spazi stretti delle migliaia
+    # (U+202F, U+2009): prima il movimento spariva senza dire niente
+    s = s.replace("\u2212", "-").replace("\u2013", "-").replace("\u2014", "-").replace("\u202f", "").replace("\u2009", "")
     if not s:
         return None
     neg = False
+    m = re.fullmatch(r"(.*?\d)(CR|DR|DB)\.?", s, re.I)      # "12,50 CR" / "12,50 DR" (alcune banche e carte)
+    if m:
+        s, neg = m.group(1), m.group(2).upper() != "CR"
     if s.startswith("(") and s.endswith(")"):
         neg, s = True, s[1:-1]
     if s.endswith("-"):
@@ -57,6 +63,8 @@ def importo(v) -> float | None:
         s = s[1:]
     if s.startswith("-"):
         neg, s = not neg, s[1:]
+    if s.startswith("(") and s.endswith(")"):        # "-(12,50)" / "€(12,50)"
+        neg, s = True, s[1:-1]
     if not re.fullmatch(r"[0-9.,']+", s) or not re.search(r"\d", s):
         return None
     s = s.replace("'", "")
@@ -94,9 +102,14 @@ def data(v, giorno_prima: bool = True) -> date | None:
             return date(1899, 12, 30) + timedelta(days=int(v))
         v = str(int(v))
     s = str(v).strip()[:30]
-    m = re.match(r"^(\d{4})-(\d{1,2})-(\d{1,2})", s)
+    m = re.match(r"^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})", s)          # 2026-12-31, 2026/12/31, 2026.12.31
+    n = _MESE_NOME_RE.match(_norm(s)) if re.search(r"[A-Za-z]", s) else None
     if m:
         y, mo, d = int(m[1]), int(m[2]), int(m[3])
+    elif n:                                              # ondata 3: "12 dic 2026", "31-dic-26", "1 dicembre 2026"
+        d, mo, y = int(n[1]), _MESI_NOMI[n[2][:3]], int(n[3])
+        if y < 100:
+            y += 2000 if y < 70 else 1900
     else:
         m = re.match(r"^(\d{1,2})[/.\-'](\d{1,2})[/.\-'](\d{2,4})\b", s)
         if m:
@@ -125,6 +138,11 @@ def data(v, giorno_prima: bool = True) -> date | None:
         return None
 
 
+_MESI_NOMI = {"gen": 1, "feb": 2, "mar": 3, "apr": 4, "mag": 5, "giu": 6, "lug": 7, "ago": 8, "set": 9, "ott": 10, "nov": 11,
+              "dic": 12, "jan": 1, "may": 5, "jun": 6, "jul": 7, "aug": 8, "sep": 9, "oct": 10, "dec": 12}
+_MESE_NOME_RE = re.compile(r"^(\d{1,2})[\s/.\-']*(" + "|".join(_MESI_NOMI) + r")[a-z]*\.?[\s/.\-']*(\d{2,4})\b")
+
+
 def _mov(d, imp, descr="", controparte=None, valuta=None, causale=None, rif=None) -> dict | None:
     if d is None or imp is None or imp == 0:
         return None
@@ -140,6 +158,21 @@ def _ris(formato, movimenti, saldo=None, saldo_il=None, iban=None) -> dict:
 
 
 def _testo(b: bytes) -> str:
+    # ondata 3: "testo Unicode" di Excel e alcuni home banking salvano in UTF-16 (con o senza BOM): prima il file
+    # diventava una fila di caratteri nulli e "non trovo le colonne"
+    if b[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        try:
+            return b.decode("utf-16")
+        except UnicodeDecodeError:
+            pass
+    elif len(b) >= 4 and b[:200].count(b"\x00") * 3 >= len(b[:200]):
+        for enc in ("utf-16-le", "utf-16-be"):
+            try:
+                t = b.decode(enc)
+            except UnicodeDecodeError:
+                continue
+            if t[:200].isprintable() or "\n" in t[:2000]:
+                return t
     for enc in ("utf-8-sig", "cp1252", "latin-1"):
         try:
             return b.decode(enc)
@@ -196,9 +229,11 @@ def _tabella(righe: list[list], formato: str) -> dict:
     c_contro = _colonna(intest, _CONTRO)
     c_saldo = _colonna(intest, _SALDO)
     c_causale = _colonna(intest, ("causale abi", "codice causale", "cod. causale", "abi"))
+    c_segno = _colonna(intest, ("segno", "d/a", "dare/avere", "d/c", "c/d", "tipo movimento", "dare avere"))
     if c_data is None or (c_imp is None and c_dare is None and c_avere is None):
         raise ErroreFile("non trovo le colonne Data e Importo: scarica dalla banca l'elenco movimenti in CSV o Excel")
-    giorno_prima = _ordine_date([r[c_data] for r in righe[testa + 1:] if c_data < len(r)])
+    giorno_prima = _ordine_date([r[c_data] for r in righe[testa + 1:] if c_data < len(r)],
+                                inglese=_norm(intest[c_data]) in ("date", "booking date", "transaction date", "posting date"))
     movimenti, ultimo_saldo = [], None
     for r in righe[testa + 1:]:
         cella = lambda i: r[i] if i is not None and i < len(r) else ""
@@ -207,6 +242,14 @@ def _tabella(righe: list[list], formato: str) -> dict:
             continue
         if c_imp is not None and importo(cella(c_imp)) is not None:
             imp = importo(cella(c_imp))
+            # ondata 3: importo sempre positivo e una colonna "Segno" (D/A, C/D, +/-, Dare/Avere): prima l'affitto
+            # pagato diventava un incasso
+            sg = _norm(cella(c_segno)) if c_segno is not None else ""
+            if sg and imp is not None:
+                if sg in ("d", "-", "dare", "addebito", "uscita", "debit", "dr", "db") or sg.startswith(("dare", "addeb", "usc", "debit")):
+                    imp = -abs(imp)
+                elif sg in ("a", "c", "+", "avere", "accredito", "entrata", "credit", "cr") or sg.startswith(("avere", "accred", "entr", "credit")):
+                    imp = abs(imp)
         else:
             dare, avere = importo(cella(c_dare)), importo(cella(c_avere))
             imp = (abs(avere) if avere else 0) - (abs(dare) if dare else 0)
@@ -223,8 +266,10 @@ def _tabella(righe: list[list], formato: str) -> dict:
     return _ris(formato, movimenti, *(ultimo_saldo or (None, None)))
 
 
-def _ordine_date(valori) -> bool:
-    """True se le date sono giorno/mese (Italia), False se mese/giorno (alcuni export in inglese)."""
+def _ordine_date(valori, inglese: bool = False) -> bool:
+    """True se le date sono giorno/mese (Italia), False se mese/giorno (alcuni export in inglese). Se nessuna data
+    lo dice (tutti i giorni fino al 12), vale l'intestazione: "Date" in inglese = mese/giorno (ondata 3: un export
+    inglese di inizio mese leggeva il 12/01 come 12 gennaio invece che 1 dicembre)."""
     for v in valori:
         m = re.match(r"^\s*(\d{1,2})[/.\-](\d{1,2})[/.\-]", str(v or ""))
         if m:
@@ -232,18 +277,29 @@ def _ordine_date(valori) -> bool:
                 return True
             if int(m[2]) > 12:
                 return False
-    return True
+    return not inglese
 
 
 def leggi_csv(b: bytes) -> dict:
     t = _testo(b)
     prime = [l for l in t.splitlines()[:40] if l.strip()]
     conta = {sep: max((l.count(sep) for l in prime), default=0) for sep in (";", "\t", ",", "|")}
-    sep = max(conta, key=lambda k: (conta[k], k == ";"))
-    if conta[sep] == 0:
+    ordine = sorted((x for x in conta if conta[x]), key=lambda k: (-conta[k], k != ";"))
+    if not ordine:
         raise ErroreFile("il file non sembra un elenco di movimenti (CSV)")
-    righe = list(csv.reader(io.StringIO(t), delimiter=sep))
-    out = _tabella(righe, "csv")
+    # ondata 3: il separatore più frequente non è sempre quello giusto (una descrizione piena di virgole in un file
+    # con il ";"): si provano tutti, vince quello che legge più movimenti
+    out, errore = None, None
+    for sep in ordine:
+        try:
+            r = _tabella(list(csv.reader(io.StringIO(t), delimiter=sep)), "csv")
+        except (ErroreFile, csv.Error) as e:
+            errore = errore or e
+            continue
+        if out is None or len(r["movimenti"]) > len(out["movimenti"]):
+            out = r
+    if out is None:
+        raise errore if isinstance(errore, ErroreFile) else ErroreFile("il file non sembra un elenco di movimenti (CSV)")
     m = re.search(r"IT\d{2}[A-Z]\d{10}[0-9A-Z]{12}", re.sub(r"(?<=[0-9A-Z]) (?=[0-9A-Z])", "", t[:3000].upper()))
     if m and not out.get("iban"):
         out["iban"] = m.group(0)
@@ -350,9 +406,9 @@ def leggi_camt(b: bytes) -> dict:
             amt = importo(testo(n, "Amt"))
             if amt is None:
                 continue
+            # ISO 20022: CdtDbtInd è il verso del movimento stesso, anche per uno storno (RvslInd=true): un addebito
+            # stornato arriva come CRDT. Ondata 3: prima lo si girava, e lo storno di un SDD diventava un'altra uscita
             credito = testo(n, "CdtDbtInd") == "CRDT"
-            if testo(n, "RvslInd") == "true":
-                credito = not credito
             d = data(testo(n, "BookgDt", "Dt") or (testo(n, "BookgDt", "DtTm") or "")[:10])
             val = data(testo(n, "ValDt", "Dt") or (testo(n, "ValDt", "DtTm") or "")[:10])
             tx = [x for x in n.iter() if ln(x) == "TxDtls"]

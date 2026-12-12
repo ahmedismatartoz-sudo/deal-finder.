@@ -23,6 +23,7 @@ Tabelle: db/migrations/079_studio_crm.sql. Ogni query filtra per dealer_id; tele
 """
 from __future__ import annotations
 
+import json
 import logging
 import os
 import re
@@ -628,6 +629,12 @@ def _inserisci(conn, did: int, campi: dict) -> int | None:
     return r["id"] if r else None
 
 
+def _s(v, segno: int) -> Decimal:
+    """Importo con il segno del documento: per le note di credito sempre negativo (anche se l'XML lo dà già negativo)."""
+    d = _dec(v)
+    return -abs(d) if segno < 0 else d
+
+
 def _campi_da_documento(doc: dict, controparte: dict, direzione: str, origine: str) -> dict:
     segno = -1 if doc.get("nota_credito") else 1
     netto = _dec(doc.get("netto_a_pagare") if doc.get("netto_a_pagare") is not None else doc.get("totale"))
@@ -640,8 +647,10 @@ def _campi_da_documento(doc: dict, controparte: dict, direzione: str, origine: s
             "numero": str(doc["numero"])[:40], "data": doc["data"],
             "controparte": D.testo(controparte.get("nome"), 200), "controparte_piva": _piva(controparte.get("piva")),
             "controparte_cf": D.testo(controparte.get("codice_fiscale"), 20),
-            "imponibile": float(_dec(doc.get("imponibile")) * segno), "iva": float(_dec(doc.get("iva")) * segno),
-            "totale": float(_dec(doc.get("totale")) * segno), "ritenuta": float(_dec(doc.get("ritenuta")) * segno),
+            # ondata 3: abs prima del segno: una nota di credito scritta con gli importi già negativi (capita) diventava
+            # positiva, cioè un debito/credito in più invece che in meno
+            "imponibile": float(_s(doc.get("imponibile"), segno)), "iva": float(_s(doc.get("iva"), segno)),
+            "totale": float(_s(doc.get("totale"), segno)), "ritenuta": float(_s(doc.get("ritenuta"), segno)),
             "netto": float(abs(netto) * segno), "residuo": float(residuo), "scadenza": scad, "pagata": pagata,
             "pagata_il": max((str(r.get("pagata_il")) for r in rate if r.get("pagata_il")), default=None) if pagata else None,
             "scadenze": rate, "righe": righe, "riepilogo": doc.get("riepilogo") or [],
@@ -749,6 +758,44 @@ def allinea(conn, did: int) -> int:
         else:
             conn.execute("UPDATE studio_fatture SET pratica_id=%s, origine='vendita' WHERE dealer_id=%s AND chiave=%s "
                          "AND pratica_id IS NULL", (p["id"], did, campi["chiave"]))
+    # ondata 3: le note di credito (TD04) dell'officina entrano nell'elenco (prima no: IVA delle vendite gonfiata e la
+    # fattura stornata restava "da incassare", con i solleciti). Se la fattura non era ancora pagata, nota e fattura si
+    # compensano (tutte e due chiuse); se era pagata, la nota resta aperta: sono soldi da rendere al cliente.
+    for l in conn.execute(
+            "SELECT l.id, l.numero, l.cliente_id, l.nc_numero, l.nc_anno, l.nc_data, l.fattura_numero, l.fattura_anno, "
+            "c.nome, c.piva, c.codice_fiscale FROM studio_lavori l LEFT JOIN studio_clienti c ON c.id=l.cliente_id "
+            "WHERE l.dealer_id=%s AND l.nc_numero IS NOT NULL ORDER BY l.id LIMIT 300", (did,)).fetchall():
+        data_ = str(_giorno(l["nc_data"]) or _oggi())
+        chiave = chiave_fattura("emessa", str(l["nc_numero"]), data_, "TD04")
+        if conn.execute("SELECT 1 FROM studio_fatture WHERE dealer_id=%s AND chiave=%s", (did, chiave)).fetchone():
+            continue
+        r = conn.execute("SELECT dati->>'xml' AS xml FROM studio_avvisi WHERE dealer_id=%s AND chiave=%s",
+                         (did, f"notacredito:{l['id']}")).fetchone()
+        try:
+            doc = L.leggi_fattura(r["xml"])["documenti"][0] if r and r["xml"] else None
+        except Exception:
+            doc = None
+        if doc is None:
+            continue
+        doc = {**doc, "numero": f"{l['nc_numero']}/{l['nc_anno']}", "data": data_, "pagamenti": []}
+        campi = _campi_da_documento(doc, {"nome": l["nome"], "piva": l["piva"], "codice_fiscale": l["codice_fiscale"]},
+                                    "emessa", "officina")
+        campi.update(cliente_id=l["cliente_id"], chiave=chiave,
+                     note=f"Nota di credito: storna la fattura {l['fattura_numero']}/{l['fattura_anno']} (scheda {l['numero']})")
+        orig = conn.execute("SELECT id, pagata FROM studio_fatture WHERE dealer_id=%s AND lavoro_id=%s AND tipo_documento='TD01' "
+                            "ORDER BY id LIMIT 1", (did, l["id"])).fetchone()
+        compensa = orig is not None and not orig["pagata"]
+        if compensa:
+            campi.update(pagata=True, residuo=0, pagata_il=data_, scadenze=[{**x, "pagata": True, "pagata_il": data_}
+                                                                            for x in campi["scadenze"]])
+        if _inserisci(conn, did, campi):
+            n += 1
+            if compensa:
+                f0 = conn.execute("SELECT scadenze FROM studio_fatture WHERE id=%s", (orig["id"],)).fetchone()
+                rate = f0["scadenze"] if isinstance(f0["scadenze"], list) else json.loads(f0["scadenze"] or "[]")
+                conn.execute("UPDATE studio_fatture SET pagata=true, residuo=0, pagata_il=%s, scadenze=%s, aggiornato=now(), "
+                             "note=trim(coalesce(note, '') || ' Compensata dalla nota di credito ' || %s) WHERE id=%s AND dealer_id=%s",
+                             (data_, D.J([{**x, "pagata": True, "pagata_il": data_} for x in rate]), campi["numero"], orig["id"], did))
     # pagato in officina -> pagata qui
     conn.execute("UPDATE studio_fatture f SET pagata=true, residuo=0, pagata_il=COALESCE(f.pagata_il, %s::date), aggiornato=now() "
                  "FROM studio_lavori l WHERE f.dealer_id=%s AND l.dealer_id=f.dealer_id AND l.id=f.lavoro_id AND l.pagato "
@@ -836,8 +883,10 @@ def fatture(conn, did: int, a: dict) -> dict:
                          "scadenza NULLS LAST, data DESC, id DESC LIMIT 200", par).fetchall()
     out = [_riga_fattura(r, oggi) for r in righe]
     tot = conn.execute(
-        "SELECT direzione, COALESCE(sum(residuo), 0) AS residuo, COALESCE(sum(residuo) FILTER (WHERE scadenza < %s::date), 0) AS scaduto, "
-        "count(*) FILTER (WHERE scadenza < %s::date) AS n_scadute FROM studio_fatture WHERE dealer_id=%s AND NOT pagata "
+        # ondata 3: "scaduto" solo dei soldi da ricevere/dare davvero (residuo > 0): una nota di credito aperta (residuo
+        # negativo) non è una fattura scaduta e non abbassa lo scaduto delle altre
+        "SELECT direzione, COALESCE(sum(residuo), 0) AS residuo, COALESCE(sum(residuo) FILTER (WHERE scadenza < %s::date AND residuo > 0), 0) "
+        "AS scaduto, count(*) FILTER (WHERE scadenza < %s::date AND residuo > 0) AS n_scadute FROM studio_fatture WHERE dealer_id=%s AND NOT pagata "
         "GROUP BY direzione", (oggi, oggi, did)).fetchall()
     t = {r["direzione"]: r for r in tot}
     g = lambda d, k: round(float((t.get(d) or {}).get(k) or 0), 2)

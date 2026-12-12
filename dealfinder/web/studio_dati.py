@@ -551,6 +551,8 @@ def cliente(conn, did: int, nome: str | None, telefono: str | None = None, crea:
     extra = {k: testo(v, 300) for k, v in extra.items()}
     c = trova_cliente(conn, did, nome, telefono, errore_se_ambiguo=True)
     tel = _telefono(telefono)
+    if not c:
+        c = cliente_per_recapiti(conn, did, {**extra, "nome": nome})   # ondata 3: stessa email / P.IVA / CF = stesso cliente
     if c:
         upd = {k: v for k, v in {"telefono": tel, **extra}.items() if v and k in CAMPI_CLIENTE and not c.get(k)}
         if upd:
@@ -565,6 +567,46 @@ def cliente(conn, did: int, nome: str | None, telefono: str | None = None, crea:
     r = conn.execute(f"INSERT INTO studio_clienti (dealer_id, {', '.join(campi)}) VALUES (%s, {', '.join(['%s'] * len(campi))}) "
                      "RETURNING *", [did] + list(campi.values())).fetchone()
     return dict(r)
+
+
+def cliente_per_recapiti(conn, did: int, a: dict, escludi: int | None = None) -> dict | None:
+    """Cliente già in rubrica con la stessa partita IVA o codice fiscale (senza badare a maiuscole, spazi e "IT"), o con
+    la stessa email se il nome detto è compatibile ("giulia" o "mario.rossi" sì; "Lucia Rossi" con l'email di casa di
+    "Mario Rossi" no: è un'altra persona)."""
+    r = _per_recapiti(conn, did, a, escludi)
+    if not r:
+        return None
+    piva = re.sub(r"[^0-9]", "", re.sub(r"^\s*IT", "", str(a.get("piva") or ""), flags=re.I))
+    cf = re.sub(r"[^A-Z0-9]", "", str(a.get("codice_fiscale") or "").upper())
+    per_codice = (len(piva) == 11 and re.sub(r"[^0-9]", "", re.sub(r"^\s*IT", "", str(r.get("piva") or ""), flags=re.I)) == piva) \
+        or (cf and re.sub(r"[^A-Z0-9]", "", str(r.get("codice_fiscale") or "").upper()) == cf)
+    if per_codice or _nomi_compatibili(a.get("nome"), r["nome"]):
+        return r
+    return None
+
+
+def _nomi_compatibili(a, b) -> bool:
+    """"Rossi M." e "Mario Rossi", "giulia" e "Giulia Bianchi": le parole del nome più corto (anche le iniziali) stanno
+    tutte nell'altro. Senza nome: compatibile."""
+    pa, pb = _parole(a), _parole(b)
+    if not pa or not pb:
+        return True
+    corto, lungo = (pa, pb) if len(pa) <= len(pb) else (pb, pa)
+    return all(any(w == x or (len(w) == 1 and x.startswith(w)) or (len(x) == 1 and w.startswith(x)) for x in lungo) for w in corto)
+
+
+def _per_recapiti(conn, did: int, a: dict, escludi: int | None = None) -> dict | None:
+    email = (testo(a.get("email"), 200) or "").strip().lower()
+    piva = re.sub(r"[^0-9]", "", re.sub(r"^\s*IT", "", str(a.get("piva") or ""), flags=re.I))
+    cf = re.sub(r"[^A-Z0-9]", "", str(a.get("codice_fiscale") or "").upper())
+    if not (email or len(piva) == 11 or len(cf) in (11, 16)):
+        return None
+    r = conn.execute("SELECT * FROM studio_clienti WHERE dealer_id=%s AND id <> %s AND ("
+                     "(%s <> '' AND lower(trim(coalesce(email,'')))=%s) OR "
+                     "(length(%s)=11 AND regexp_replace(regexp_replace(upper(coalesce(piva,'')), '^IT', ''), '[^0-9]', '', 'g')=%s) OR "
+                     "(length(%s) IN (11,16) AND regexp_replace(upper(coalesce(codice_fiscale,'')), '[^A-Z0-9]', '', 'g')=%s)) "
+                     "ORDER BY id LIMIT 1", (did, escludi or 0, email, email, piva, piva, cf, cf)).fetchone()
+    return dict(r) if r else None
 
 
 def salva_cliente(conn, did: int, a: dict) -> dict:
@@ -584,6 +626,11 @@ def salva_cliente(conn, did: int, a: dict) -> dict:
     else:
         if not campi.get("nome"):
             raise Errore("manca il nome del cliente")
+        # ondata 3: niente doppioni dalla pagina "nuovo cliente" (stesso telefono, email, P.IVA o codice fiscale)
+        gia = (trova_cliente(conn, did, telefono=campi["telefono"]) if campi.get("telefono") else None) \
+            or cliente_per_recapiti(conn, did, campi)
+        if gia and not vero(a.get("doppione")):
+            raise Errore(f"c'è già {gia['nome']} con gli stessi recapiti (telefono, email, partita IVA o codice fiscale): apri e aggiorna quello")
         campi = {k: v for k, v in campi.items() if v is not None}
         cid = conn.execute(f"INSERT INTO studio_clienti (dealer_id, {', '.join(campi)}) "
                            f"VALUES (%s, {', '.join(['%s'] * len(campi))}) RETURNING id", [did] + list(campi.values())).fetchone()["id"]
@@ -1090,7 +1137,36 @@ def totali_molti(conn, did: int, ids) -> dict:
     ore = {r["lavoro_id"]: round(float(r["h"] or 0), 2) for r in conn.execute(
         f"SELECT lavoro_id, {_ORE_SQL} AS h FROM studio_ore WHERE dealer_id=%s AND lavoro_id = ANY(%s::bigint[]) GROUP BY lavoro_id",
         (did, ids)).fetchall()}
-    return {i: calcola_totali(righe[i], ore.get(i, 0.0), imp) for i in ids}
+    out = {i: calcola_totali(righe[i], ore.get(i, 0.0), imp) for i in ids}
+    # ondata 3: una scheda fatturata vale quanto dice la SUA fattura (l'XML salvato), non le impostazioni di oggi: prima,
+    # cambiando tariffa oraria o aliquota IVA, cambiavano anche i totali delle fatture già emesse (elenco fatture,
+    # conti dell'officina)
+    for r in conn.execute("SELECT l.id, a.dati->>'xml' AS xml FROM studio_lavori l JOIN studio_avvisi a ON a.dealer_id=l.dealer_id "
+                          "AND a.chiave = 'fattura:' || l.id WHERE l.dealer_id=%s AND l.id = ANY(%s::bigint[]) "
+                          "AND l.fattura_numero IS NOT NULL", (did, ids)).fetchall():
+        f = totali_fattura_xml(r["xml"])
+        if f:
+            t = out[r["id"]]
+            t.update({k: v for k, v in f.items() if v is not None}, margine_officina=float(_dec(f["imponibile"]) - _dec(t["costo_ricambi"])), da_fattura=True)
+    return out
+
+
+def totali_fattura_xml(xml) -> dict | None:
+    """Imponibile, IVA, totale e aliquota letti dall'XML di una fattura emessa (None se non si legge)."""
+    if not xml:
+        return None
+    try:
+        imp = sum((_dec(x) for x in re.findall(r"<ImponibileImporto>([-0-9.]+)</ImponibileImporto>", xml)), Decimal("0"))
+        iva = sum((_dec(x) for x in re.findall(r"<Imposta>([-0-9.]+)</Imposta>", xml)), Decimal("0"))
+        al = re.search(r"<DatiRiepilogo>\s*<AliquotaIVA>([0-9.]+)</AliquotaIVA>", xml)
+        tot = re.search(r"<ImportoTotaleDocumento>([-0-9.]+)</ImportoTotaleDocumento>", xml)
+    except (ArithmeticError, TypeError, ValueError):
+        return None
+    if not re.search(r"<ImponibileImporto>", xml):
+        return None
+    totale = _dec(tot.group(1)) if tot else imp + iva
+    return {"imponibile": float(_cent(imp)), "iva": float(_cent(iva)), "totale": float(_cent(totale)),
+            "aliquota_iva": float(_dec(al.group(1))) if al else None}
 
 
 def calcola_totali(righe: list, ore: float, imp: dict) -> dict:
@@ -1101,12 +1177,14 @@ def calcola_totali(righe: list, ore: float, imp: dict) -> dict:
     if not ha_mano and ore > 0:
         righe.append({"id": None, "tipo": "manodopera", "descrizione": f"Manodopera ({ore:.2f} h)".replace(".", ","),
                       "quantita": round(ore, 2), "prezzo_unit": tariffa, "costo_unit": None, "stato": "ok", "da_ore": True})
-    # in Decimal con arrotondamento commerciale, come la fattura elettronica: lo stesso totale a voce, a schermo e nell'XML
-    imponibile = _cent(sum((_dec(r["quantita"]) * _dec(r["prezzo_unit"]) for r in righe), Decimal("0")))
+    # in Decimal con arrotondamento commerciale, come la fattura elettronica: lo stesso totale a voce, a schermo e nell'XML.
+    # Ondata 3: ogni riga si arrotonda al centesimo PRIMA di sommare, come fa l'XML (PrezzoTotale di ogni linea): con
+    # quantità a due decimali (1,5 x 33,33 = 49,995) la scheda diceva un centesimo in meno della fattura
+    imponibile = sum((_cent(_dec(r["quantita"]) * _dec(r["prezzo_unit"])) for r in righe), Decimal("0.00"))
     aliquota = float(imp["aliquota_iva"])
     iva = _cent(imponibile * _dec(aliquota) / 100)
-    costo_ricambi = _cent(sum((_dec(r["quantita"]) * _dec(r["costo_unit"]) for r in righe if r["tipo"] == "ricambio"),
-                              Decimal("0")))
+    costo_ricambi = sum((_cent(_dec(r["quantita"]) * _dec(r["costo_unit"])) for r in righe if r["tipo"] == "ricambio"),
+                        Decimal("0.00"))
     return {"righe": righe, "ore": ore, "tariffa_oraria": tariffa, "imponibile": float(imponibile), "aliquota_iva": aliquota,
             "iva": float(iva), "totale": float(imponibile + iva), "costo_ricambi": float(costo_ricambi),
             "margine_officina": float(imponibile - costo_ricambi)}
@@ -1209,6 +1287,11 @@ def togli_riga(conn, did: int, a: dict) -> dict:
         elif r["stato"] == "arrivato":
             rientro = _carica(conn, did, {"codice": r["codice"], "descrizione": r["descrizione"], "quantita": r["quantita"],
                                           "costo": r["costo_unit"]})
+    elif r["tipo"] == "ricambio" and r["stato"] in ("da_ordinare", "ordinato") and float(r.get("quantita_arrivata") or 0) > 0:
+        # ondata 3: arrivato solo in parte (2 pezzi su 4) e poi tolto dalla scheda: i pezzi arrivati sono in officina e
+        # vanno sullo scaffale (prima sparivano dal magazzino; il resto dell'ordine ci va già da solo)
+        rientro = _carica(conn, did, {"codice": r["codice"], "descrizione": r["descrizione"],
+                                      "quantita": r["quantita_arrivata"], "costo": r["costo_unit"]})
     conn.execute("DELETE FROM studio_righe WHERE id=%s AND dealer_id=%s", (r["id"], did))
     # q3: se mancava solo questo ricambio la scheda non resta "in attesa ricambi" per sempre
     if r["stato_lavoro"] == "attesa_ricambi" and not conn.execute(
@@ -1606,6 +1689,30 @@ def dati_fattura_mancanti(c: dict | None) -> list[str]:
     return m
 
 
+def cliente_fuori_fattura(c: dict | None) -> str | None:
+    """Ondata 3: clienti per cui la fattura FPR12 di Studio sarebbe SBAGLIATA (scartata dallo SDI o, peggio, accettata
+    con i dati sbagliati): Pubblica Amministrazione (codice ufficio a 6 caratteri: serve FPA12, split payment, CIG) e
+    clienti esteri (partita IVA con un prefisso non italiano, codice destinatario XXXXXXX o provincia EE: serve
+    l'IVA per l'estero). Prima per la PA usciva una fattura "0000000" e per l'estero "partita IVA non valida"."""
+    if not c:
+        return None
+    cod = re.sub(r"[^A-Z0-9]", "", str(c.get("codice_destinatario") or "").upper())
+    if len(cod) == 6:
+        return ("il cliente è una Pubblica Amministrazione (codice ufficio a 6 caratteri): la fattura PA "
+                "(split payment, CIG) va fatta dal programma del commercialista")
+    piva = re.sub(r"\s", "", str(c.get("piva") or "")).upper()
+    if cod == "XXXXXXX" or (re.match(r"^[A-Z]{2}", piva) and not piva.startswith("IT")) \
+            or str(c.get("provincia") or "").strip().upper() == "EE":
+        return "il cliente è estero: la fattura con l'IVA per l'estero va fatta dal programma del commercialista"
+    return None
+
+
+def righe_senza_prezzo(righe: list) -> list[str]:
+    """Ricambi con prezzo 0 (dimenticato?): in fattura andrebbero regalati senza che nessuno lo decida."""
+    return [r["descrizione"] for r in righe if r.get("tipo") == "ricambio" and _dec(r.get("prezzo_unit")) == 0
+            and _dec(r.get("quantita")) > 0]
+
+
 def fattura_lavoro(conn, did: int, a: dict) -> dict:
     """Fattura elettronica della scheda (IVA ordinaria sulle righe). Con FATTURA_API_KEY parte allo SDI dal fornitore
     (Fatture in Cloud); senza, l'XML resta da scaricare e caricare nel proprio programma."""
@@ -1617,15 +1724,21 @@ def fattura_lavoro(conn, did: int, a: dict) -> dict:
     if l["stato"] == "annullato":
         return {"ok": False, "motivo": f"la scheda {l['numero']} è annullata"}
     c = trova_cliente(conn, did, cliente_id=l["cliente_id"]) if l.get("cliente_id") else None
+    fuori = cliente_fuori_fattura(c)
+    if fuori:
+        return {"ok": False, "motivo": fuori, "cliente_id": c["id"]}
     manca = dati_fattura_mancanti(c)
     if manca:
         return {"ok": False, "motivo": "per la fattura mancano: " + ", ".join(manca), "cliente_id": (c or {}).get("id")}
     # dati sbagliati: meglio dirlo prima che lo SDI la scarti (e senza consumare un numero di fattura)
-    azienda = bool(c.get("piva"))
+    # ondata 3: un ente o un'associazione con il solo codice fiscale NUMERICO (11 cifre) è un'intestazione con la
+    # denominazione, non "Nome" e "Cognome" spezzati dal nome ("Circolo Bocciofilo" -> Nome Circolo, Cognome Bocciofilo)
+    cf_num = bool(re.fullmatch(r"\d{11}", re.sub(r"\s", "", str(c.get("codice_fiscale") or ""))))
+    azienda = bool(c.get("piva")) or cf_num
     sbagliati = []
-    if azienda and not F.partita_iva_valida(c["piva"]):
+    if c.get("piva") and not F.partita_iva_valida(c["piva"]):
         sbagliati.append("partita IVA")
-    if not azienda and not F.codice_fiscale_valido(c.get("codice_fiscale")):
+    if not c.get("piva") and not F.codice_fiscale_valido(c.get("codice_fiscale")):
         sbagliati.append("codice fiscale")
     if len(re.sub(r"\D", "", str(c.get("cap") or ""))) != 5:
         sbagliati.append("CAP")
@@ -1638,7 +1751,12 @@ def fattura_lavoro(conn, did: int, a: dict) -> dict:
     conn.execute("UPDATE studio_ore SET fine=now() WHERE lavoro_id=%s AND dealer_id=%s AND fine IS NULL", (l["id"], did))
     t = totali(conn, did, l["id"])
     if t["imponibile"] <= 0:
-        return {"ok": False, "motivo": "la scheda non ha righe da fatturare"}
+        return {"ok": False, "motivo": "la scheda non ha righe da fatturare" if not any(
+            _dec(r["prezzo_unit"]) for r in t["righe"]) else "il totale della scheda è zero o negativo: controlla gli sconti"}
+    zero = righe_senza_prezzo(t["righe"])
+    if zero and not vero(a.get("righe_a_zero")):
+        return {"ok": False, "motivo": "Manca il prezzo di " + ", ".join(zero[:5]) + ": scrivilo, o conferma che va a 0 €",
+                "senza_prezzo": zero[:20]}
     aliquota = t["aliquota_iva"]
     if aliquota <= 0:
         return {"ok": False, "motivo": "con aliquota IVA 0 la fattura va fatta dal programma del commercialista (serve la natura)"}
@@ -2042,6 +2160,27 @@ def _periodo(a: dict) -> tuple[date, date, str]:
     return date(oggi.year, oggi.month, 1), oggi, "questo mese"
 
 
+def officina_periodo(conn, did: int, ini: datetime, fin: datetime) -> dict:
+    """Lavori chiusi per i clienti nel periodo [ini, fin): imponibile, costo ricambi, margine (una sola fonte per
+    studio_dati.conti e il conto economico di studio_conti). Ondata 3: una scheda fatturata e poi annullata con la
+    nota di credito conta nel periodo della fattura (prima spariva anche da lì, a posteriori) e si toglie nel periodo
+    della nota di credito (prima non si toglieva mai, se la scheda restava "fatturata")."""
+    lav = conn.execute("SELECT id FROM studio_lavori WHERE dealer_id=%s AND (stato IN ('consegnato','fatturato') OR "
+                       "fattura_numero IS NOT NULL) AND gestionale_auto_id IS NULL "
+                       "AND COALESCE(fattura_data::timestamptz, consegnato_il, pronto_il) >= %s "
+                       "AND COALESCE(fattura_data::timestamptz, consegnato_il, pronto_il) < %s", (did, ini, fin)).fetchall()
+    nc = conn.execute("SELECT id FROM studio_lavori WHERE dealer_id=%s AND nc_numero IS NOT NULL AND gestionale_auto_id IS NULL "
+                      "AND nc_data >= %s::date AND nc_data < %s::date", (did, ini.astimezone(ROMA).date(),
+                                                                         fin.astimezone(ROMA).date())).fetchall()
+    tot = totali_molti(conn, did, [l["id"] for l in lav] + [n["id"] for n in nc])     # q9: 3 query in tutto
+    ids_nc = [n["id"] for n in nc]
+    imp = sum((_dec(tot[l["id"]]["imponibile"]) for l in lav), Decimal("0")) - sum((_dec(tot[i]["imponibile"]) for i in ids_nc), Decimal("0"))
+    mar = sum((_dec(tot[l["id"]]["margine_officina"]) for l in lav), Decimal("0")) - \
+        sum((_dec(tot[i]["margine_officina"]) for i in ids_nc), Decimal("0"))
+    return {"lavori": len(lav), "note_credito": len(ids_nc), "imponibile": float(_cent(imp)), "margine": float(_cent(mar)),
+            "costo_ricambi": float(_cent(imp - mar))}
+
+
 def conti(conn, did: int, a: dict) -> dict:
     da, a_, nome = _periodo(a)
     ini = datetime.combine(da, datetime.min.time(), ROMA)
@@ -2054,10 +2193,7 @@ def conti(conn, did: int, a: dict) -> dict:
     incasso_auto = sum(int(v["incasso"] or 0) for v in vend)
     con_acquisto = [v for v in vend if v["comprata_a"]]
     margine_auto = sum(int(v["incasso"] or 0) - int(v["comprata_a"]) - float(v["lavori"] or 0) for v in con_acquisto)
-    lav = conn.execute("SELECT id FROM studio_lavori WHERE dealer_id=%s AND stato IN ('consegnato','fatturato') "
-                       "AND gestionale_auto_id IS NULL AND COALESCE(consegnato_il, fattura_data::timestamptz, pronto_il) >= %s "
-                       "AND COALESCE(consegnato_il, fattura_data::timestamptz, pronto_il) < %s", (did, ini, fin)).fetchall()
-    off = list(totali_molti(conn, did, [l["id"] for l in lav]).values())        # q9: era una chiamata (3 query) per scheda
+    off = officina_periodo(conn, did, ini, fin)
     ore = conn.execute("SELECT COALESCE(sum(EXTRACT(EPOCH FROM (COALESCE(fine, now()) - inizio))), 0)/3600.0 AS h "
                        "FROM studio_ore WHERE dealer_id=%s AND inizio >= %s AND inizio < %s", (did, ini, fin)).fetchone()["h"]
     # q9: TUTTI i lavori aperti (prima: i primi 200 dell'elenco, conteggio e valore tagliati a 200)
@@ -2069,9 +2205,10 @@ def conti(conn, did: int, a: dict) -> dict:
     st = stock(conn, did, {"stato": "in_vendita"})
     return {"periodo": nome, "dal": da.isoformat(), "al": a_.isoformat(),
             "auto_vendute": len(vend), "incasso_auto": incasso_auto,
-            "margine_auto": int(margine_auto), "auto_senza_prezzo_acquisto": len(vend) - len(con_acquisto),
-            "officina_lavori_chiusi": len(off), "officina_imponibile": round(sum(t["imponibile"] for t in off), 2),
-            "officina_margine": round(sum(t["margine_officina"] for t in off), 2),
+            "margine_auto": int(round(margine_auto)),   # ondata 3: arrotondato, non troncato (999,9 era 999)
+            "auto_senza_prezzo_acquisto": len(vend) - len(con_acquisto),
+            "officina_lavori_chiusi": off["lavori"], "officina_imponibile": off["imponibile"],
+            "officina_margine": off["margine"],
             "ore_lavorate": round(float(ore or 0), 1),
             # le schede sulle auto del salone non sono incassi dei clienti (il loro costo è già nel margine delle auto)
             "lavori_aperti": len(aperti),
@@ -2406,7 +2543,7 @@ def fatture(conn, did: int, a: dict | None = None) -> dict:
     da_pagare = conn.execute(
         "SELECT l.id, l.numero, l.fattura_numero, l.fattura_anno, c.nome AS cliente FROM studio_lavori l "
         "LEFT JOIN studio_clienti c ON c.id=l.cliente_id WHERE l.dealer_id=%s AND l.fattura_numero IS NOT NULL AND NOT l.pagato "
-        "ORDER BY l.fattura_data LIMIT 50", (did,)).fetchall()
+        "AND l.nc_numero IS NULL ORDER BY l.fattura_data LIMIT 50", (did,)).fetchall()   # ondata 3: stornata = niente da incassare
     da_fatt = conn.execute(
         "SELECT l.id, l.numero, l.stato, c.nome AS cliente FROM studio_lavori l LEFT JOIN studio_clienti c ON c.id=l.cliente_id "
         "WHERE l.dealer_id=%s AND l.stato IN ('pronto','consegnato') AND l.fattura_numero IS NULL AND l.gestionale_auto_id IS NULL "
