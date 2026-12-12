@@ -234,6 +234,7 @@ async function daSkovo(msg, origine) {
   if (msg.tipo === "ciao") {
     const r = {ok: true, ...(await ciao(origine, msg))};
     guardaPrezzi();                                  // il gestionale è aperto: si guarda subito se ci sono prezzi da cambiare
+    guardaPortali();                                 // e se Jarvis ha qualcosa da pubblicare o togliere (Studio "Portali")
     return r;
   }
   if (msg.tipo === "togli") {
@@ -439,10 +440,44 @@ async function guardaCoda() {
 chrome.alarms.create("skovo-coda", {periodInMinutes: CODA_MIN, delayInMinutes: 1});
 chrome.alarms.create("skovo-prezzi", {periodInMinutes: 1, delayInMinutes: 1});      // riprende dopo le pause (il service worker dorme)
 chrome.alarms.onAlarm.addListener(a => {
-  if (a.name === "skovo-coda") { guardaCoda(); guardaPrezzi(); }
+  if (a.name === "skovo-coda") { guardaCoda(); guardaPrezzi(); guardaPortali(); }
   if (a.name === "skovo-prezzi") prossimoPrezzo();
 });
-chrome.runtime.onStartup.addListener(() => { guardaCoda(); guardaPrezzi(); });
+chrome.runtime.onStartup.addListener(() => { guardaCoda(); guardaPrezzi(); guardaPortali(); });
+
+/* 12/12 Studio "Portali": "metti la Golf su Subito" / "togli la Panda da AutoScout" detti a Jarvis. Skovo prepara la
+   coda (/api/studio/portali/coda, stessa chiave): per pubblicare si apre il modulo del portale e si compila come dal
+   gestionale (il clic su "Pubblica" resta SEMPRE del commerciante, arriva una notifica); per togliere si usa la coda
+   "togli" di sempre. Con la lettura si dice solo in quali portali sei entrato (sì/no), nessun dato dell'account. */
+let portaliInCorso = false;
+async function guardaPortali() {
+  if (portaliInCorso) return;
+  const ch = await leggi("local", "chiave", null);
+  if (!ch || !SKOVO.origineAmmessa(ch.origine)) return;
+  portaliInCorso = true;
+  try {
+    const acc = await leggi("local", "accessi", {});
+    const quali = v => Object.keys(acc).filter(p => SKOVO.portali[p] && acc[p] && acc[p].loggato === v).join(",");
+    const res = await fetch(ch.origine + "/api/studio/portali/coda?k=" + encodeURIComponent(ch.k) + "&v=" + encodeURIComponent(SKOVO.versione) +
+                            "&entrato=" + encodeURIComponent(quali(true)) + "&fuori=" + encodeURIComponent(quali(false)), {credentials: "omit"});
+    if (!res.ok) return;
+    const d = await res.json();
+    const togli = (Array.isArray(d.togli) ? d.togli : []).map(a => annuncioPulito(a, ch.origine)).filter(Boolean);
+    if (togli.length) await accoda(togli);
+    for (const v of (Array.isArray(d.pubblica) ? d.pubblica : []).slice(0, 3)) {
+      const s = v && v.scheda;
+      if (!s || typeof s !== "object") continue;
+      // le foto arrivano con l'indirizzo relativo: si completano con il sito di Skovo che ha dato la chiave
+      s.foto = (Array.isArray(s.foto) ? s.foto : []).map(f => { try { return {...f, url: new URL(String(f.url || ""), ch.origine).href}; } catch (e) { return null; } }).filter(Boolean);
+      const scheda = schedaPulita(s, ch.origine);
+      if (!scheda) continue;
+      const r = await avviaGiro(scheda, (Array.isArray(v.portali) ? v.portali : []).map(String), ch.origine);
+      if (r && r.ok) notifica(`${scheda.titolo || "Auto"}: annuncio pronto`,
+        "Controlla e premi tu Pubblica su " + r.portali.map(p => (SKOVO.portali[p] || {}).nome || p).join(", "));
+    }
+  } catch (e) { /* Skovo non raggiungibile: si riprova al prossimo giro */ }
+  finally { portaliInCorso = false; }
+}
 
 /* il commerciante toglie lui un annuncio sul portale: se l'annuncio è uno dei suoi (pubblicato dal gestionale) e
    subito dopo compare la conferma di eliminazione nella stessa scheda, lo si dice al gestionale */
