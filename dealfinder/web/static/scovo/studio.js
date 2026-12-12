@@ -176,7 +176,8 @@ async function chiedi(testo, daVoce) {
 /* ---------- voce: parlare ---------- */
 function statoVoce(stato, testo) { if ($("st")) $("st").dataset.voce = stato || ""; if (testo != null && $("st-stato")) $("st-stato").textContent = testo; }
 /* comodo-voce: vibrazione (dove c'è), testo capito, risposte lunghe riassunte a voce */
-const vibra = p => { try { if (navigator.vibrate) navigator.vibrate(p); } catch (e) {} };
+/* vibra solo dopo un tocco vero: prima Chrome blocca la chiamata e scrive un avviso in console */
+const vibra = p => { try { const ua = navigator.userActivation; if (navigator.vibrate && (!ua || ua.hasBeenActive)) navigator.vibrate(p); } catch (e) {} };
 function sentito(testo, parziale) {
   const e = $("st-sentito"); if (!e) return;
   e.hidden = !testo; e.textContent = testo ? "«" + testo + "»" : ""; e.classList.toggle("parziale", !!parziale);

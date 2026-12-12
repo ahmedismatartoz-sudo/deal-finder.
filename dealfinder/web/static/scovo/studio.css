@@ -395,7 +395,7 @@ div.pg-form-box{background:var(--warn-soft);border-radius:12px;padding:10px;marg
 .pg-nota{margin:0;color:var(--good);font:600 14px/20px var(--body)}
 .pg-nota:empty{display:none}
 .pg-tutti-r{margin:-4px 0 4px}
-.pg-stock-r{align-items:center}
+.pg-stock-r{align-items:center;margin:0 0 12px}  /* unione: i riquadri dei numeri dello stock non si attaccano alla ricerca */
 .pg-filtro{flex:1 1 220px;display:flex}
 .pg-filtro input{flex:1;min-width:0;border:0;background:var(--fill);color:var(--ink);border-radius:var(--r-ctl);padding:11px 14px;font:var(--t-sub);min-height:44px}
 .pg-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
