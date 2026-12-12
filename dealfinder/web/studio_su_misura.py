@@ -57,7 +57,7 @@ SCHEDE = (("oggi", "Oggi"), ("officina", "Officina"), ("agenda", "Agenda"), ("ma
           ("notifiche", "Notifiche"), ("crm", "Clienti"), ("fatture", "Fatture"), ("video", "Video"),
           ("consegne", "Consegne"), ("auto", "Occasioni"), ("portali", "Portali"), ("browser", "Browser"),
           ("social", "Social"), ("sito", "Il tuo sito"), ("permuta", "Permute"), ("commercianti", "Vendita commercianti"),
-          ("su_misura", "Su misura"))     # unione 12/12: anche le sezioni dei moduli nuovi (auto, portali, browser, conti,
+          ("memoria", "Memoria"), ("su_misura", "Su misura"))   # ondata 3: anche «Memoria» (studio_tutto.js)     # unione 12/12: anche le sezioni dei moduli nuovi (auto, portali, browser, conti,
 #                                           social, sito, permute, vendita a commercianti: la chiave è quella di registraTab)
 GRUPPI_ORDINE = ("schede", "oggi", "subito")
 TUTTO = frozenset({"nascondi", "rinomina", "sposta"})

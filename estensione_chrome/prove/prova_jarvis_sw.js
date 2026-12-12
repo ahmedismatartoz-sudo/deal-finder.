@@ -132,7 +132,7 @@ function skovo(sequenza, compito) {
     const r = await m.J.attendi(true);
     await calma(3000);
     ok(r.ok && r.preso, "acceso: prende il compito");
-    ok(m.richieste[0].url.startsWith(ORIGINE + "/api/studio/browser/attendi?k=") && m.richieste[0].url.includes("&v=1.2.0"), "chiede con la chiave e la versione");
+    ok(m.richieste[0].url.startsWith(ORIGINE + "/api/studio/browser/attendi?k=") && m.richieste[0].url.includes("&v=1.3.0"), "chiede con la chiave e la versione");
     ok(m.aperte.length === 1 && m.aperte[0].url === "chrome-extension://skovo/jarvis.html" && m.aperte[0].focused === false, "apre una finestra sua (senza rubare il fuoco) con la pagina di Jarvis");
     const passiReq = m.richieste.filter(x => x.url.endsWith("/passo"));
     ok(passiReq.every(x => x.corpo.id === COMPITO.id && x.corpo.firma === COMPITO.firma), "ogni passo con la ricevuta del compito");

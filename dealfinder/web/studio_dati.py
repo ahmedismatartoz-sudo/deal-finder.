@@ -609,11 +609,145 @@ def _per_recapiti(conn, did: int, a: dict, escludi: int | None = None) -> dict |
     return dict(r) if r else None
 
 
+# ------------------------------------------------------------------ ondata 3 manuale: dati fiscali veloci
+# Sigle delle province (più le vecchie sarde ancora sui documenti ed EE = estero) e i nomi detti a voce ("Milano").
+SIGLE_PROVINCE = frozenset((
+    "AG AL AN AO AP AQ AR AT AV BA BG BI BL BN BO BR BS BT BZ CA CB CE CH CI CL CN CO CR CS CT CZ EE EN FC FE FG FI FM FR "
+    "GE GO GR IM IS KR LC LE LI LO LT LU MB MC ME MI MN MO MS MT NA NO NU OG OR OT PA PC PD PE PG PI PN PO PR PT PU PV PZ "
+    "RA RC RE RG RI RM RN RO SA SI SO SP SR SS SU SV TA TE TN TO TP TR TS TV UD VA VB VC VE VI VR VS VT VV").split())
+NOMI_PROVINCE = {
+    "agrigento": "AG", "alessandria": "AL", "ancona": "AN", "aosta": "AO", "valle d'aosta": "AO", "ascoli piceno": "AP",
+    "l'aquila": "AQ", "aquila": "AQ", "arezzo": "AR", "asti": "AT", "avellino": "AV", "bari": "BA", "bergamo": "BG",
+    "biella": "BI", "belluno": "BL", "benevento": "BN", "bologna": "BO", "brindisi": "BR", "brescia": "BS",
+    "barletta": "BT", "barletta andria trani": "BT", "bolzano": "BZ", "cagliari": "CA", "campobasso": "CB",
+    "caserta": "CE", "chieti": "CH", "caltanissetta": "CL", "cuneo": "CN", "como": "CO", "cremona": "CR",
+    "cosenza": "CS", "catania": "CT", "catanzaro": "CZ", "enna": "EN", "forli": "FC", "forli cesena": "FC",
+    "forli-cesena": "FC", "cesena": "FC", "ferrara": "FE", "foggia": "FG", "firenze": "FI", "fermo": "FM",
+    "frosinone": "FR", "genova": "GE", "gorizia": "GO", "grosseto": "GR", "imperia": "IM", "isernia": "IS",
+    "crotone": "KR", "lecco": "LC", "lecce": "LE", "livorno": "LI", "lodi": "LO", "latina": "LT", "lucca": "LU",
+    "monza": "MB", "monza e brianza": "MB", "monza brianza": "MB", "macerata": "MC", "messina": "ME", "milano": "MI",
+    "mantova": "MN", "modena": "MO", "massa": "MS", "massa carrara": "MS", "massa-carrara": "MS", "matera": "MT",
+    "napoli": "NA", "novara": "NO", "nuoro": "NU", "oristano": "OR", "palermo": "PA", "piacenza": "PC", "padova": "PD",
+    "pescara": "PE", "perugia": "PG", "pisa": "PI", "pordenone": "PN", "prato": "PO", "parma": "PR", "pistoia": "PT",
+    "pesaro": "PU", "pesaro urbino": "PU", "pesaro e urbino": "PU", "pavia": "PV", "potenza": "PZ", "ravenna": "RA",
+    "reggio calabria": "RC", "reggio emilia": "RE", "ragusa": "RG", "rieti": "RI", "roma": "RM", "rimini": "RN",
+    "rovigo": "RO", "salerno": "SA", "siena": "SI", "sondrio": "SO", "la spezia": "SP", "spezia": "SP",
+    "siracusa": "SR", "sassari": "SS", "sud sardegna": "SU", "savona": "SV", "taranto": "TA", "teramo": "TE",
+    "trento": "TN", "torino": "TO", "trapani": "TP", "terni": "TR", "trieste": "TS", "treviso": "TV", "udine": "UD",
+    "varese": "VA", "verbania": "VB", "verbano cusio ossola": "VB", "vercelli": "VC", "venezia": "VE",
+    "vicenza": "VI", "verona": "VR", "viterbo": "VT", "vibo valentia": "VV", "vibo": "VV", "estero": "EE"}
+CAMPI_FISCALI = ("codice_fiscale", "piva", "indirizzo", "cap", "comune", "provincia")
+
+
+def provincia_sigla(v) -> str | None:
+    """'mi', ' MI ', 'Milano', 'provincia di Milano', '(MI)' -> 'MI'; None se vuoto; il testo pulito se non si capisce."""
+    t = _spazi(testo(v, 80))
+    if not t:
+        return None
+    s = _senza_accenti(t.lower()).strip(" ().")
+    s = re.sub(r"^(provincia|prov\.?)\s+(di\s+)?", "", s).strip()
+    if re.fullmatch(r"[a-z]{2}", s):
+        return s.upper()
+    return NOMI_PROVINCE.get(s) or NOMI_PROVINCE.get(s.replace("-", " ")) or t
+
+
+def _cf_pulito(v) -> str | None:
+    t = testo(v, 40)
+    return re.sub(r"[\s.\-]", "", t).upper() or None if t else None
+
+
+def _piva_pulita(v) -> str | None:
+    t = testo(v, 40)
+    if not t:
+        return None
+    t = re.sub(r"[\s.\-]", "", t).upper()
+    return (t[2:] if t.startswith("IT") and len(t) == 13 else t) or None
+
+
+def _cap_pulito(v) -> str | None:
+    t = testo(v, 20)
+    if not t:
+        return None
+    cifre = re.sub(r"\D", "", t)
+    return cifre if len(cifre) == 5 and not re.search(r"[A-Za-z]", t) else _spazi(t)
+
+
+def controlla_fiscali(a: dict, azienda: bool | None = None) -> tuple[dict, dict]:
+    """Dati per la fattura scritti nel mini-modulo o detti a voce: (puliti, errori {campo: frase}). Controllo formale:
+    codice fiscale (carattere di controllo; 11 cifre = società), partita IVA (cifra di controllo), CAP di 5 cifre,
+    provincia come sigla (anche detta per nome). Solo i campi presenti in a."""
+    from ..integrazioni import fattura_sdi as F
+    a = a or {}
+    puliti, errori = {}, {}
+    if "codice_fiscale" in a:
+        cf = _cf_pulito(a["codice_fiscale"])
+        if cf and not F.codice_fiscale_valido(cf):
+            errori["codice_fiscale"] = ("il codice fiscale deve avere 16 caratteri" if len(cf) not in (11, 16)
+                                        else "il codice fiscale non torna: ricontrolla una lettera o un numero")
+        puliti["codice_fiscale"] = cf
+    if "piva" in a:
+        p = _piva_pulita(a["piva"])
+        if p and not F.partita_iva_valida(p):
+            errori["piva"] = ("la partita IVA ha 11 cifre" if not re.fullmatch(r"\d{11}", p)
+                              else "la partita IVA non torna: ricontrolla le cifre")
+        puliti["piva"] = p
+    if "cap" in a:
+        c = _cap_pulito(a["cap"])
+        if c and not re.fullmatch(r"\d{5}", c):
+            errori["cap"] = "il CAP ha 5 cifre"
+        puliti["cap"] = c
+    if "provincia" in a:
+        pr = provincia_sigla(a["provincia"])
+        if pr and pr not in SIGLE_PROVINCE:
+            errori["provincia"] = "la provincia va con la sigla (es. MI)"
+        puliti["provincia"] = pr
+    for k, n in (("indirizzo", 300), ("comune", 120)):
+        if k in a:
+            puliti[k] = _spazi(testo(a[k], n))
+    return puliti, errori
+
+
+def campi_fattura_mancanti(c: dict | None) -> list[str]:
+    """Come dati_fattura_mancanti ma con i nomi dei campi (per il mini-modulo): 'codice_fiscale' vuol dire codice
+    fiscale O partita IVA."""
+    if not c:
+        return []
+    m = [] if (c.get("codice_fiscale") or c.get("piva")) else ["codice_fiscale"]
+    return m + [k for k in ("indirizzo", "cap", "comune", "provincia") if not c.get(k)]
+
+
+def salva_fiscali(conn, did: int, a: dict) -> dict:
+    """Il mini-modulo della fattura bloccata: salva SOLO i dati fiscali del cliente, dopo il controllo formale. Con un
+    errore non salva niente e dice quale campo correggere (ok False, errori {campo: frase})."""
+    a = dict(a or {})
+    cid = intero(a.get("id") or a.get("cliente_id"), "cliente")
+    c = trova_cliente(conn, did, cliente_id=cid) if cid else None
+    if not c:
+        raise Errore("cliente non trovato")
+    dati = {k: a[k] for k in CAMPI_FISCALI if k in a}
+    if not dati:
+        raise Errore("scrivi almeno un dato")
+    puliti, errori = controlla_fiscali(dati)
+    if errori:
+        return {"ok": False, "errori": errori, "motivo": "; ".join(errori.values())}
+    puliti = {k: v for k, v in puliti.items() if v}
+    if puliti:
+        conn.execute(f"UPDATE studio_clienti SET {', '.join(k + '=%s' for k in puliti)} WHERE id=%s AND dealer_id=%s",
+                     list(puliti.values()) + [c["id"], did])
+        conn.commit()
+    nuovo = trova_cliente(conn, did, cliente_id=c["id"])
+    return {"ok": True, "cliente": _riga(nuovo), "mancano": campi_fattura_mancanti(nuovo)}
+
+
 def salva_cliente(conn, did: int, a: dict) -> dict:
     # None (null dal JSON) resta vuoto: str(None) salvava "None" come codice fiscale e la fattura era scartata
     campi = {k: _spazi(testo(a[k], 300)) for k in CAMPI_CLIENTE if k in a}
     if "telefono" in campi:
         campi["telefono"] = _telefono(campi["telefono"])
+    # ondata 3 manuale: i dati fiscali detti a voce ("r s s m r a ...", "Milano") si scrivono puliti; se non tornano
+    # si salvano lo stesso (lo dice la fattura) ma lo strumento lo fa sapere subito
+    fisc, sbagliati = controlla_fiscali({k: campi[k] for k in ("codice_fiscale", "piva", "cap", "provincia") if k in campi})
+    campi.update(fisc)
     if a.get("id"):
         cid = intero(a["id"], "cliente")
         if not trova_cliente(conn, did, cliente_id=cid):
@@ -635,7 +769,37 @@ def salva_cliente(conn, did: int, a: dict) -> dict:
         cid = conn.execute(f"INSERT INTO studio_clienti (dealer_id, {', '.join(campi)}) "
                            f"VALUES (%s, {', '.join(['%s'] * len(campi))}) RETURNING id", [did] + list(campi.values())).fetchone()["id"]
     conn.commit()
-    return {"cliente": _riga(conn.execute("SELECT * FROM studio_clienti WHERE id=%s AND dealer_id=%s", (cid, did)).fetchone())}
+    out = {"cliente": _riga(conn.execute("SELECT * FROM studio_clienti WHERE id=%s AND dealer_id=%s", (cid, did)).fetchone())}
+    if sbagliati:                                   # ondata 3 manuale: salvato, ma da ricontrollare prima della fattura
+        out["attenzione"] = "; ".join(sbagliati.values())
+    return out
+
+
+def salva_cliente_voce(conn, did: int, a: dict) -> dict:
+    """salva_cliente detto all'assistente: "il codice fiscale di Rossi è ..." AGGIORNA Mario Rossi (prima nasceva un
+    cliente nuovo "Rossi" con il codice fiscale e la fattura di Mario restava bloccata). Senza id: il cliente per
+    telefono o per nome (tutte le parole dette, come trova_cliente); più clienti con quel nome: chiede quale; nessuno:
+    un cliente nuovo, come prima. Il nome detto a metà non rinomina il cliente trovato."""
+    a = dict(a or {})
+    if a.get("id") in (None, "", 0) and (a.get("nome") or a.get("telefono")):
+        tel = _telefono(a.get("telefono"))
+        c = None
+        if tel:
+            r = conn.execute("SELECT * FROM studio_clienti WHERE dealer_id=%s AND telefono=%s ORDER BY id LIMIT 1",
+                             (did, tel)).fetchone()
+            c = dict(r) if r else None
+        if c is None and a.get("nome"):
+            trovati = clienti_per_nome(conn, did, a["nome"])
+            if len(trovati) > 1:
+                raise _quale_cliente(conn, did, str(a["nome"]), trovati)
+            c = trovati[0] if trovati else None
+        if c:
+            a["id"] = c["id"]
+            if _spazi(testo(a.get("nome"), 200)) and set(_parole(a["nome"])) <= set(_parole(c["nome"])):
+                a.pop("nome")                         # "Rossi" non diventa il nome di Mario Rossi
+            if tel and c.get("telefono") == tel:
+                a.pop("telefono", None)
+    return salva_cliente(conn, did, a)
 
 
 def cerca_clienti(conn, did: int, a: dict) -> dict:
@@ -1729,7 +1893,9 @@ def fattura_lavoro(conn, did: int, a: dict) -> dict:
         return {"ok": False, "motivo": fuori, "cliente_id": c["id"]}
     manca = dati_fattura_mancanti(c)
     if manca:
-        return {"ok": False, "motivo": "per la fattura mancano: " + ", ".join(manca), "cliente_id": (c or {}).get("id")}
+        # ondata 3 manuale: i campi da chiedere nel mini-modulo (solo quelli che mancano) e il nome del cliente
+        return {"ok": False, "motivo": "per la fattura mancano: " + ", ".join(manca), "cliente_id": (c or {}).get("id"),
+                "campi": campi_fattura_mancanti(c), "cliente": (c or {}).get("nome")}
     # dati sbagliati: meglio dirlo prima che lo SDI la scarti (e senza consumare un numero di fattura)
     # ondata 3: un ente o un'associazione con il solo codice fiscale NUMERICO (11 cifre) è un'intestazione con la
     # denominazione, non "Nome" e "Cognome" spezzati dal nome ("Circolo Bocciofilo" -> Nome Circolo, Cognome Bocciofilo)
@@ -1743,7 +1909,9 @@ def fattura_lavoro(conn, did: int, a: dict) -> dict:
     if len(re.sub(r"\D", "", str(c.get("cap") or ""))) != 5:
         sbagliati.append("CAP")
     if sbagliati:
-        return {"ok": False, "motivo": "per la fattura non sono validi: " + ", ".join(sbagliati), "cliente_id": c["id"]}
+        nomi = {"partita IVA": "piva", "codice fiscale": "codice_fiscale", "CAP": "cap"}
+        return {"ok": False, "motivo": "per la fattura non sono validi: " + ", ".join(sbagliati), "cliente_id": c["id"],
+                "campi": [nomi[x] for x in sbagliati], "cliente": c.get("nome"), "sbagliati": True}
     ced = P.salone_fiscale(conn, did) if hasattr(P, "salone_fiscale") else None
     if not ced or not (ced.get("piva") and ced.get("ragione_sociale")):
         return {"ok": False, "motivo": "mancano i dati fiscali del salone (Gestionale → Contratto e documenti → Dati del salone)"}

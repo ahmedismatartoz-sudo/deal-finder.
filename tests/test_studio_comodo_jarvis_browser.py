@@ -882,7 +882,7 @@ def test_prove_js_estensione(script):
 
 def test_manifest_1_2_0_permessi_minimi():
     man = json.loads((EST / "manifest.json").read_text(encoding="utf-8"))
-    assert man["version"] == "1.2.0" and 'versione: "1.2.0"' in (EST / "config.js").read_text(encoding="utf-8")
+    assert man["version"] == "1.3.0" and 'versione: "1.3.0"' in (EST / "config.js").read_text(encoding="utf-8")   # ondata 3
     assert set(man["permissions"]) == {"storage", "scripting", "alarms", "notifications"}           # nessuno nuovo
     assert man["optional_host_permissions"] == ["<all_urls>"]                                        # solo se acceso
     assert not {"debugger", "tabs", "cookies", "history", "webRequest"} & set(man["permissions"])

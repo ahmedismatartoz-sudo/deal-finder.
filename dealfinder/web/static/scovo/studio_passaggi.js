@@ -385,6 +385,8 @@
       }
       if (ds.pgFatturaSi) {
         const o = (await api(`/api/studio/lavori/${enc(ds.pgFatturaSi)}/fattura`, {body: {}})) || {};
+        /* ondata 3 manuale: mancano i dati del cliente -> si apre la scheda con il mini-modulo (solo i campi che mancano) */
+        if (!o.ok && Array.isArray(o.campi) && o.campi.length && o.cliente_id != null && St.fatturaBloccata) return await St.fatturaBloccata(ds.pgFatturaSi, o);
         if (!o.ok) { const box = t.closest(".pg-tasti"); if (box) box.innerHTML = `<small>${esc(o.motivo || "Fattura non emessa")}</small>`; return; }
         toast(`Fattura ${o.numero || ""} emessa`); delete S.dati.officina; return St.rendiTab();
       }

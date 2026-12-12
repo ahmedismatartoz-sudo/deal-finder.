@@ -718,3 +718,38 @@ div.pg-form-box{background:var(--warn-soft);border-radius:12px;padding:10px;marg
 .st-altro-g button[aria-current="true"]{background:var(--cta);color:var(--cta-ink)}
 @media (min-width:980px){.st-altro{display:none}}
 body.st-altro-su .st-fab{visibility:hidden}               /* il microfono non copre le ultime sezioni del foglio */
+
+/* comodo-manuale (ondata 3): scheda di lavoro con UNA azione principale fissa in basso (Inizia, Pronta, Fattura,
+   Consegna) e le altre in «Altro»; sul PC le altre sono in fila. Mini-modulo dei dati fiscali per la fattura bloccata. */
+.st-dlg-lav footer{flex-direction:column;align-items:stretch;justify-content:flex-start;gap:8px}
+.st-lav-barra{display:flex;align-items:center;gap:8px}
+.st-lav-barra .st-lav-primo{flex:1;justify-content:center;min-height:56px;font:700 18px/22px var(--body);border-radius:18px}
+.st-lav-barra #st-op{flex:0 1 auto;max-width:38%;min-height:56px;border-radius:18px;font-size:15px;padding:0 12px}
+.st-lav-altro-b{min-height:56px;border-radius:18px;padding:0 16px;flex:0 0 auto}
+.st-lav-barra .st-lav-altro-b:only-child{flex:1;justify-content:center}
+.st-lav-altro{display:none;flex-wrap:wrap;gap:8px;max-height:40vh;max-height:40dvh;overflow:auto}
+.st-lav-altro.aperto{display:flex;animation:st-entra .18s ease both}
+.st-lav-altro .st-btn,.st-lav-altro select{min-height:48px;flex:1 1 calc(50% - 8px);justify-content:center;border-radius:14px}
+.st-lav-altro select{border:0;background:var(--fill);color:var(--ink);font:500 15px/20px var(--body);padding:0 12px}
+.st-lav-out:empty{display:none}
+.st-lav-out{max-height:46vh;max-height:46dvh;overflow:auto;overscroll-behavior:contain}
+.st-lav-out > p{margin:0;display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.st-lav-out [data-fattura-si]{min-height:48px;padding:10px 20px;font-size:16px}
+.st-fisc{background:var(--soft);border-radius:18px;padding:12px}
+.st-fisc-t{display:block;margin:0;font:var(--t-sub);color:var(--ink)}
+.st-dlg-lav footer:has(#st-fisc-form) .st-lav-barra,.st-dlg-lav footer:has(#st-fisc-form) .st-lav-altro{display:none}   /* si scrive e basta */
+.st-dlg-lav footer:has(#st-fisc-form) .st-lav-out{max-height:64vh;max-height:64dvh}
+.st-fisc input{font-size:17px;letter-spacing:.02em}
+.st-fisc input[aria-invalid="true"]{box-shadow:inset 0 0 0 2px var(--bad)}
+.st-fisc-err{color:var(--bad);font:var(--t-foot);min-height:0}
+.st-fisc-err:empty{display:none}
+.st-fisc button[type=submit]{min-height:52px;justify-content:center;width:100%;font-size:17px}
+@media (min-width:980px){
+  .st-lav-altro{display:flex;max-height:none}
+  .st-lav-altro .st-btn,.st-lav-altro select{flex:0 0 auto;min-height:40px}
+  .st-lav-altro-b{display:none}
+  .st-lav-barra{justify-content:flex-end}
+  .st-lav-barra .st-lav-primo{flex:0 0 auto;min-width:200px;min-height:48px}
+  .st-lav-barra #st-op{min-height:48px}
+}
+/* fine comodo-manuale */
