@@ -124,6 +124,7 @@ function mostraRisposta(out) {
   const d = bolla(out.risposta || "", "lui");
   if (L(out.link).length) d.insertAdjacentHTML("beforeend", linkHtml(out.link));
   // azioni chiuse (confermate a voce, annullate o scadute): via i tasti "Sì, fallo" rimasti sullo schermo (q6)
+  if (out.esito && L(out.esito.passi).length) L(out.azioni_chiuse).forEach(id => { const c = st3Piano(id); if (c) c.fine(out); });   /* ondata3: «sì» detto a voce */
   L(out.azioni_chiuse).forEach(id => { document.querySelectorAll(`[data-azione="${id}"]`).forEach(x => x.remove()); if (S.azione && S.azione.id === id) S.azione = null; });
   if (out.azione) { document.querySelectorAll(".st-azione").forEach(x => x.remove()); mostraAzione(out.azione); }
   if (L(out.germania).length) { S.dati.germania = {auto: out.germania}; if (S.tab === "germania") rendiTab(); else toast("Auto tedesche nella sezione Germania"); }
@@ -160,12 +161,14 @@ function anteprimaAzione(m) {
   try { return f ? String(f(m) || "") : ""; } catch (e) { return ""; }
 }
 async function decidi(id, si) {
+  const corso = si ? st3Piano(id) : null;                       /* ondata3-animazioni: i passi del piano si spuntano uno a uno */
   document.querySelectorAll(`[data-azione="${CSS.escape(id)}"]`).forEach(x => x.remove());
   S.azione = null;
   try {
     const out = await api(`/api/studio/azioni/${encodeURIComponent(id)}/${si ? "conferma" : "annulla"}`, {method: "POST"});
+    if (corso) corso.fine(out);
     mostraRisposta(out); parla(out && out.risposta);
-  } catch (e) { toast(e.message); }
+  } catch (e) { if (corso) corso.fine(null); toast(e.message); }
 }
 /* unione 12/12: un solo canale per lo schermo. Il server manda {comandi del pannello..., riquadri: [...]}:
    i comandi li esegue chi li conosce (Occasioni: auto, auto_aperta, comprata...), i riquadri (conti, fatture) vanno in chat
@@ -924,7 +927,8 @@ async function rendiTab() {
   }
   clearTimeout(sagoma);
   const p = $("st-pannello");
-  if (p && mio === giroTab) { p.innerHTML = html; p.dataset.tab = S.tab; p.removeAttribute("aria-busy"); }
+  if (p && mio === giroTab) { const da = p.dataset.tab; p.innerHTML = html; p.dataset.tab = S.tab; p.removeAttribute("aria-busy");
+    if (nuova) st3Entra(p, da, S.tab); }                              /* ondata3-animazioni: la sezione nuova entra morbida */
 }
 function rigaLavoro(l) {
   return `<div class="st-riga st-click" data-lavoro="${esc(l.id)}"><div class="t"><b>#${esc(l.numero)} · ${esc([l.marca, l.modello].filter(Boolean).join(" ") || "Veicolo")} ${esc(l.targa || "")}</b>
@@ -1473,4 +1477,302 @@ avvio();
   /* foglio dell'assistente: si chiude anche col tasto indietro / Esc */
   document.addEventListener("keydown", e => { const j = document.getElementById("st-jarvis");
     if (e.key === "Escape" && j && j.classList.contains("aperto")) j.classList.remove("aperto"); });
+})();
+
+/* ---------- ondata3-animazioni: movimento morbido e vivo (CSS: blocco «ondata3-animazioni» in fondo a studio.css).
+   Regole: solo transform/opacity; lo stato cambia SUBITO (sezione, finestra chiusa, tasto libero) e l'animazione lo
+   accompagna, mai un'attesa finta. Ciò che si chiude (finestra, foglio «Altro», avviso, giornata) sparisce davvero
+   all'istante (tocchi e focus liberi) e una sua copia muta, intoccabile e senza id («fantasma») scivola via.
+   Con «riduci movimento»: dissolvenze brevi o niente. Vibrazione leggera e sempre uguale: tocco 10 ms, chiusura
+   trascinando 10 ms, fatto [12,40,12], errore [30,50,30] (vibra() la fa solo dopo un tocco vero). ---------- */
+const st3Riduci = () => { try { return matchMedia("(prefers-reduced-motion: reduce)").matches; } catch (e) { return false; } };
+const ST3 = {nuove: new Set(), lampi: new Set(), numeri: new Map(), visti: new WeakSet(), raf: 0, liv: 0, ultimo: -1, buf: null, tab: null,
+             gio: {t: 0, k: 0}, tEntra: 0, annunciT: 0};
+const st3Aptica = tipo => vibra({tocco: 10, chiudi: 10, ok: [12, 40, 12], errore: [30, 50, 30]}[tipo] || 10);
+/* annunci per chi usa il lettore dello schermo: una regione «polite» sempre presente (le auto nuove, i prezzi cambiati) */
+function st3Annuncia(testo) {
+  let a = $("st3-annuncio");
+  if (!a && document.body) { a = document.createElement("div"); a.id = "st3-annuncio"; a.className = "st-sr"; a.setAttribute("role", "status");
+    a.setAttribute("aria-live", "polite"); a.setAttribute("aria-atomic", "true"); document.body.appendChild(a); }
+  if (!a || !testo) return;
+  a.textContent = ""; clearTimeout(ST3.annunciT); ST3.annunciT = setTimeout(() => { a.textContent = testo; }, 40);
+}
+/* la sezione nuova entra: di lato verso dove si va nella barra, dal basso la prima volta */
+function st3Entra(p, da, a) {
+  if (!p) return;
+  const i = k => TABS.findIndex(([x]) => x === k);
+  p.dataset.st3Dir = !da ? "su" : i(a) >= i(da) ? "avanti" : "indietro";
+  p.classList.add("st3-entra");
+  clearTimeout(ST3.tEntra); ST3.tEntra = setTimeout(() => p.classList.remove("st3-entra"), 400);
+}
+/* fotografia di un elemento prima che sparisca: posizione e scorrimenti interni (per la copia che esce) */
+function st3Foto(el) {
+  const r = el.getBoundingClientRect(), sc = [];
+  [el, ...el.querySelectorAll("*")].forEach((x, k) => { if (x.scrollTop > 0) sc.push([k, x.scrollTop]); });
+  return {r, sc};
+}
+function st3Fantasma(el, foto, opz = {}) {
+  const r = foto && foto.r;
+  if (!el || !document.body || !r || r.width < 2 || r.height < 2 || r.bottom < 0 || r.top > innerHeight) return null;
+  let g;
+  if (el.tagName === "DIALOG") { g = document.createElement("div"); g.className = el.className; el.childNodes.forEach(n => g.appendChild(n.cloneNode(true))); }
+  else g = el.cloneNode(true);
+  const tutti = [g, ...g.querySelectorAll("*")];
+  for (const x of tutti) {
+    for (const at of [...x.attributes]) if (/^(id|role|tabindex|aria-live|aria-controls|aria-labelledby|aria-describedby|hidden|open|for|name|autofocus)$|^data-/.test(at.name)) x.removeAttribute(at.name);
+    if (/^(VIDEO|AUDIO|IFRAME|SOURCE)$/.test(x.tagName)) x.removeAttribute("src");
+  }
+  g.classList.add("st3-fantasma"); g.setAttribute("aria-hidden", "true"); g.inert = true;
+  const s = g.style;
+  for (const [k, v] of [["position", "fixed"], ["left", r.left + "px"], ["top", r.top + "px"], ["width", r.width + "px"], ["height", r.height + "px"],
+    ["right", "auto"], ["bottom", "auto"], ["margin", "0"], ["max-width", "none"], ["max-height", "none"], ["min-height", "0"], ["min-width", "0"],
+    ["box-sizing", "border-box"], ["pointer-events", "none"], ["z-index", String(opz.z || 75)]]) s.setProperty(k, v, "important");
+  s.transform = "none"; s.opacity = "1";
+  if (opz.velo) { const v = document.createElement("div"); v.className = "st3-fantasma st3-velo"; v.setAttribute("aria-hidden", "true"); v.style.zIndex = String((opz.z || 75) - 1);
+    document.body.appendChild(v); st3Via(v, [{opacity: 1}, {opacity: 0}], {duration: st3Riduci() ? 120 : 200, easing: "ease"}); }
+  document.body.appendChild(g);
+  (foto.sc || []).forEach(([k, top]) => { if (tutti[k]) tutti[k].scrollTop = top; });
+  st3Via(g, st3Riduci() ? [{opacity: 1}, {opacity: 0}] : opz.frames || [{opacity: 1}, {opacity: 0}],
+         {duration: st3Riduci() ? 120 : opz.durata || 180, easing: opz.easing || "cubic-bezier(.4,0,1,.6)"});
+  return g;
+}
+function st3Via(el, frames, t) {
+  const via = () => { if (el.isConnected) el.remove(); };
+  try { const a = el.animate(frames, {...t, fill: "forwards"}); a.onfinish = via; a.oncancel = via; } catch (e) { via(); return; }
+  setTimeout(via, (t.duration || 200) + 500);                     /* scheda in background: niente copie dimenticate */
+}
+/* chi si chiude col solo attributo hidden (avvisi, foglio «Altro», giornata): un attimo prima che sparisca se ne fa la
+   copia (l'elemento si rimette visibile e si rinasconde nello stesso giro, senza disegnare: niente sfarfallio) */
+function st3AlNascondere(el, uscita) {
+  if (!el || el.st3Oss) return;
+  const oss = new MutationObserver(ms => {
+    if (!ms.some(m => m.oldValue === null && el.hidden)) return;
+    el.hidden = false;
+    try { const f = st3Foto(el); el.hidden = true; uscita(el, f); } finally { el.hidden = true; oss.takeRecords(); }
+  });
+  oss.observe(el, {attributes: true, attributeFilter: ["hidden"], attributeOldValue: true});
+  el.st3Oss = oss;
+}
+/* piano con un solo sì: dopo il «sì» la sua lista resta in chat, con la rotellina finché il server lavora; poi ogni
+   passo si spunta (✓, ✕ o – se saltato) uno dopo l'altro. La risposta e le sezioni arrivano subito, non aspettano. */
+function st3Piano(id) {
+  const vecchio = [...document.querySelectorAll(".st-azione[data-azione]")].find(x => x.dataset.azione === String(id));
+  const voci = vecchio ? [...vecchio.querySelectorAll(".st-piano > li")] : [];
+  if (voci.length < 2) return null;
+  const box = document.createElement("div");
+  box.className = "st3-piano-corso"; box.setAttribute("aria-busy", "true");
+  box.innerHTML = `<p class="st3-piano-stato">Lo faccio…</p><ol class="st3-passi">${voci.map(li => `<li class="st3-passo attesa"><span class="st3-segno" aria-hidden="true"></span><span>${esc(li.textContent)}<span class="st-sr"></span></span></li>`).join("")}</ol>`;
+  vecchio.before(box);
+  return {box, fine(out) {
+    const li = [...box.querySelectorAll(".st3-passo")], stato = box.querySelector(".st3-piano-stato");
+    if (!out) {                                                   /* non è partito (rete, server): niente spunte */
+      li.forEach(x => x.classList.remove("attesa")); stato.textContent = "Non è partito: riprova"; box.removeAttribute("aria-busy"); st3Aptica("errore"); return;
+    }
+    const es = L(out.esito && out.esito.passi);
+    const esito = k => es[k] ? (es[k].saltato ? "saltato" : es[k].ok ? "ok" : "ko") : (out.ok !== false ? "ok" : "ko");
+    const passo = st3Riduci() ? 0 : 140;
+    li.forEach((x, k) => setTimeout(() => {
+      const e = esito(k); x.classList.remove("attesa"); x.classList.add(e);
+      const sr = x.querySelector(".st-sr"); if (sr) sr.textContent = e === "ok" ? " — fatto" : e === "saltato" ? " — saltato" : " — non riuscito";
+      if (k === li.length - 1) {
+        const n = li.filter((_, j) => esito(j) === "ok").length;
+        stato.textContent = n === li.length ? "Fatto tutto" : n ? `Fatto ${n} su ${li.length}` : "Non sono riuscito a farlo";
+        box.removeAttribute("aria-busy"); st3Aptica(n === li.length ? "ok" : "errore");
+      }
+    }, k * passo));
+  }};
+}
+
+(function ondata3Animazioni() {
+  const st = $("st"); if (!st) return;
+  st3Annuncia("");                                                  /* la regione degli annunci c'è da subito */
+  /* il cerchio (e quello del telefono) ha uno strato per le onde, dietro */
+  const onde = ["st-orb", "st-fab"].map(id => $(id)).filter(Boolean).map(b => {
+    let o = b.querySelector(".st3-onda"); if (!o) { b.insertAdjacentHTML("afterbegin", '<span class="st3-onda" aria-hidden="true"></span>'); o = b.querySelector(".st3-onda"); } return o; });
+  /* mentre ascolta, se c'è l'analizzatore del microfono (V.an) l'onda segue la voce; altrimenti respira (CSS) */
+  function spegni() { ST3.raf = 0; ST3.liv = 0; ST3.ultimo = -1; onde.forEach(o => { o.classList.remove("st3-vivo"); o.style.transform = ""; o.style.opacity = ""; }); }
+  function passo() {
+    if (st.dataset.voce !== "ascolto" || !V.an || st3Riduci()) return spegni();
+    try {
+      const n = V.an.fftSize || 1024; if (!ST3.buf || ST3.buf.length !== n) ST3.buf = new Float32Array(n);
+      V.an.getFloatTimeDomainData(ST3.buf);
+      let s = 0; for (let i = 0; i < n; i += 2) s += ST3.buf[i] * ST3.buf[i];
+      const x = Math.max(0, Math.min(1, (Math.sqrt(s / (n / 2)) - rumore) / 0.09));
+      ST3.liv += (x - ST3.liv) * (x > ST3.liv ? 0.45 : 0.1);
+      if (Math.abs(ST3.liv - ST3.ultimo) > 0.008) {
+        ST3.ultimo = ST3.liv;
+        const t = `scale(${(1 + ST3.liv * 0.34).toFixed(3)})`, op = (0.4 + ST3.liv * 0.6).toFixed(2);
+        onde.forEach(o => { o.style.transform = t; o.style.opacity = op; });
+      }
+    } catch (e) { return spegni(); }
+    ST3.raf = requestAnimationFrame(passo);
+  }
+  const voce = () => { if (st.dataset.voce === "ascolto" && V.an && !st3Riduci() && !ST3.raf) { onde.forEach(o => o.classList.add("st3-vivo")); ST3.raf = requestAnimationFrame(passo); } };
+  new MutationObserver(voce).observe(st, {attributes: true, attributeFilter: ["data-voce"]});
+
+  /* la sezione scelta fa un piccolo saltello nella barra (e una vibrazione leggera se l'ha toccata la mano) */
+  const barra = $("st-tabs");
+  if (barra) new MutationObserver(() => {
+    const b = barra.querySelector('[aria-current="true"]'); if (!b) return;
+    if (ST3.tab != null && ST3.tab !== b.dataset.tab) {
+      const vis = b.classList.contains("st-sec") ? barra.querySelector(".st-altro-b") : b; if (vis) vis.classList.add("st3-scelto");
+      if (navigator.userActivation && navigator.userActivation.isActive) st3Aptica("tocco");
+    }
+    ST3.tab = b.dataset.tab;
+  }).observe(barra, {childList: true});
+
+  /* pannello: numeri che scorrono, auto nuove che scendono, prezzi cambiati che lampeggiano */
+  const pannello = $("st-pannello");
+  const valore = x => Number(String(x).replace(/[^\d,-]/g, "").replace(/\./g, "").replace(",", "."));
+  function guardaPannello() {
+    const tab = pannello.dataset.tab || "";
+    pannello.querySelectorAll(".st-num b").forEach(b => {
+      if (ST3.visti.has(b)) return; ST3.visti.add(b);
+      const sm = b.nextElementSibling, k = tab + "|" + (sm ? sm.textContent.trim().slice(0, 40) : ""), v = b.textContent.trim();
+      const prima = ST3.numeri.get(k); ST3.numeri.set(k, v);
+      if (prima == null || prima === v) return;
+      b.classList.add(valore(v) >= valore(prima) || isNaN(valore(v)) ? "st3-conta-su" : "st3-conta-giu");
+    });
+    const arrivate = [], cambiati = [];
+    pannello.querySelectorAll(".sa-card[data-sa-card]").forEach(c => {
+      if (ST3.visti.has(c)) return; ST3.visti.add(c);
+      const id = c.dataset.saCard, nome = (c.querySelector(".k5-nome") || {}).textContent || "";
+      if (c.classList.contains("sa-nuova") && !ST3.nuove.has(id)) {
+        ST3.nuove.add(id);
+        if (arrivate.length < 6) { c.style.animationDelay = arrivate.length * 70 + "ms"; c.classList.add("st3-arriva"); }
+        arrivate.push(nome);
+      }
+      const pz = c.querySelector(".k5-p"), chip = c.querySelector(".sa-chip.cambio");
+      if (pz && chip) { const k = id + "|" + pz.textContent.trim(); if (!ST3.lampi.has(k)) { ST3.lampi.add(k); pz.classList.add("st3-lampo"); cambiati.push(`${nome} ora ${(pz.querySelector("b") || pz).textContent.trim()}`); } }
+    });
+    if (arrivate.length || cambiati.length)
+      st3Annuncia([arrivate.length ? (arrivate.length === 1 ? "Auto nuova: " + arrivate[0] : num(arrivate.length) + " auto nuove in cima") : "",
+                   cambiati.length ? "Prezzo cambiato: " + cambiati.slice(0, 2).join(", ") : ""].filter(Boolean).join(". "));
+  }
+  if (pannello) new MutationObserver(() => { guardaPannello(); scansaPoi(); }).observe(pannello, {childList: true, subtree: true});
+
+  /* telefono: il microfono galleggiante non copre mai un tasto (es. «Avvisami» della prima auto in Occasioni). A pagina
+     ferma, se sotto il cerchio c'è un tasto della sezione, il cerchio sale appena sopra quella riga (al massimo 220 px;
+     se non trova un posto libero resta dov'è). Solo «translate»: niente layout, niente salti. */
+  const fab = $("st-fab");
+  let scansaT = 0;
+  function scansa() {
+    if (!fab) return;
+    if (fab.hidden || !telefono() || !pannello) { fab.style.translate = ""; delete fab.dataset.st3Scansa; return; }
+    const ty = parseFloat(String(fab.style.translate || "0 0").split(" ")[1]) || 0;
+    const r0 = fab.getBoundingClientRect(); if (!r0.width) return;
+    const base = {l: r0.left + 6, r: r0.right - 6, t: r0.top - ty + 6, b: r0.bottom - ty - 6};
+    const tasti = [...pannello.querySelectorAll("button, a[href], input, select, textarea, [data-lavoro]")]
+      .map(e => e.getBoundingClientRect()).filter(x => x.width && x.height && x.height <= 90 && x.bottom > 0 && x.top < innerHeight);   /* le schede intere (tutte toccabili) no */
+    const sotto = dy => tasti.filter(x => x.left < base.r && x.right > base.l && x.top < base.b + dy && x.bottom > base.t + dy);
+    let dy = 0;
+    for (let i = 0; i < 5; i++) { const o = sotto(dy); if (!o.length) break; dy = Math.min(...o.map(x => x.top)) - 8 - base.b; }
+    if (dy < -220 || sotto(dy).length) dy = 0;
+    const nuovo = dy ? "0px " + Math.round(dy) + "px" : "";
+    if (fab.style.translate !== nuovo) fab.style.translate = nuovo;
+    if (dy) fab.dataset.st3Scansa = "1"; else delete fab.dataset.st3Scansa;
+  }
+  function scansaPoi(ms = 140) { clearTimeout(scansaT); scansaT = setTimeout(scansa, ms); }
+  addEventListener("scroll", () => scansaPoi(), {passive: true});
+  addEventListener("resize", () => scansaPoi(), {passive: true});
+  window.Studio.scansa = scansa;
+
+  /* pallino degli avvisi: saltello quando cambia il numero */
+  const pallino = $("st-avvisi-n");
+  if (pallino) { let prima = pallino.textContent;
+    new MutationObserver(() => { const v = pallino.textContent; if (v === prima || pallino.hidden) { prima = v; return; } prima = v;
+      pallino.classList.remove("st3-pop"); void pallino.offsetWidth; pallino.classList.add("st3-pop"); })
+      .observe(pallino, {childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ["hidden"]}); }
+
+  /* giornata: ciò che compare insieme (interruzione, fine frase) entra in cascata, 70 ms l'uno */
+  const lista = $("st-gio-lista");
+  if (lista) new MutationObserver(ms => {
+    const ora = performance.now();
+    for (const m of ms) for (const n of m.addedNodes) {
+      if (n.nodeType !== 1 || !n.classList.contains("st-gio-el")) continue;
+      ST3.gio.k = ora - ST3.gio.t < 90 ? ST3.gio.k + 1 : 0; ST3.gio.t = ora;
+      if (ST3.gio.k && !st3Riduci()) n.style.animationDelay = Math.min(ST3.gio.k, 8) * 70 + "ms";
+    }
+  }).observe(lista, {childList: true, subtree: true});
+
+  /* avvisi a comparsa: escono sfumando; se ne arriva un altro mentre si vede, un piccolo colpo; errore = vibrazione */
+  const avviso = $("st-toast");
+  if (avviso) {
+    st3AlNascondere(avviso, (el, f) => st3Fantasma(el, f, {z: 61, durata: 180,
+      frames: [{opacity: 1, transform: "none"}, {opacity: 0, transform: `translate3d(0,${telefono() ? -10 : 10}px,0) scale(.97)`}]}));
+    new MutationObserver(ms => {
+      if (avviso.hidden) return;
+      const appena = ms.some(m => m.type === "attributes" && m.oldValue !== null);   /* era nascosto: entra con la sua molla */
+      const nuovoTesto = ms.some(m => m.type !== "attributes");
+      if (!appena && !nuovoTesto) return;
+      if (avviso.dataset.tipo === "errore") st3Aptica("errore");
+      avviso.classList.remove("st3-di-nuovo");
+      if (!appena) { void avviso.offsetWidth; avviso.classList.add("st3-di-nuovo"); }    /* un altro mentre si vede: un colpetto */
+    }).observe(avviso, {childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ["hidden"], attributeOldValue: true});
+  }
+  /* giornata: esce sfumando */
+  const gio = $("st-gio");
+  if (gio) st3AlNascondere(gio, (el, f) => st3Fantasma(el, f, {z: 46, durata: 200,
+    frames: [{opacity: 1, transform: "none"}, {opacity: 0, transform: telefono() ? "translate3d(0,16px,0)" : "scale(.98)"}]}));
+  /* foglio «Altro»: nasce la prima volta che si apre; quando c'è, esce scendendo un poco */
+  const altroOss = () => { const f = $("st-altro"); if (f) st3AlNascondere(f, (el, foto) => st3Fantasma(el, foto, {z: 17, durata: 170,
+    frames: [{opacity: 1, transform: "none"}, {opacity: 0, transform: "translate3d(0,18px,0) scale(.98)"}]})); };
+  document.addEventListener("click", e => { if (e.target.closest && e.target.closest("[data-altro]")) { if (!$("st-altro") || $("st-altro").hidden) st3Aptica("tocco"); setTimeout(altroOss, 0); } }, true);
+  setTimeout(altroOss, 0);
+
+  /* finestre: chiuse dal codice (chiudi()), con Esc o trascinando: la finestra vera si chiude subito, la copia scende */
+  const dlg = $("st-dlg");
+  if (dlg && typeof HTMLDialogElement !== "undefined") {
+    let ultima = 0;
+    const esce = foto => {
+      if (Date.now() - ultima < 60) return; ultima = Date.now();
+      const r = foto.r, tel = telefono();
+      st3Fantasma(dlg, foto, {z: 75, velo: true, durata: tel ? 220 : 160,
+        frames: tel ? [{transform: "translate3d(0,0,0)"}, {transform: `translate3d(0,${Math.max(80, innerHeight - r.top)}px,0)`}]
+                    : [{opacity: 1, transform: "none"}, {opacity: 0, transform: "translate3d(0,8px,0) scale(.97)"}]});
+    };
+    dlg.close = function (v) { if (this.open) esce(st3Foto(this)); return HTMLDialogElement.prototype.close.call(this, v); };
+    /* Esc: il browser la chiude da sé (a volte senza «cancel»): la foto si fa sul tasto, la copia parte alla chiusura */
+    let esc = null;
+    document.addEventListener("keydown", e => { if (e.key === "Escape" && dlg.open) esc = {f: st3Foto(dlg), t: Date.now()}; }, true);
+    dlg.addEventListener("close", () => { if (esc && Date.now() - esc.t < 500) esce(esc.f); esc = null; });
+  }
+
+  /* trascinare giù: la finestra (dall'intestazione) e il foglio dell'assistente (dall'alto) seguono il dito; lasciati
+     oltre 70 px (o con uno scatto veloce) si chiudono, altrimenti tornano su con la molla. Le regole di quando si
+     chiudono restano quelle di prima (blocco comodo-telefono): qui si aggiunge il movimento e lo scatto. */
+  let tr = null;
+  const pulisci = el => { el.classList.remove("st3-trascina"); el.style.transform = ""; el.style.willChange = ""; };
+  document.addEventListener("touchstart", e => {
+    tr = null;
+    if (e.touches.length !== 1 || !e.target.closest) return;
+    const t = e.touches[0], j = e.target.closest("#st-jarvis.aperto");
+    let el = null;
+    if (e.target.closest("#st-dlg header") && dlg && dlg.open) el = dlg;
+    else if (j && j.scrollTop <= 0 && !e.target.closest("input, textarea, .st-chat") && t.clientY - j.getBoundingClientRect().top < 140) el = j;
+    if (el) tr = {el, y0: t.clientY, x0: t.clientX, y: t.clientY, t: performance.now(), v: 0, dy: 0, va: false};
+  }, {passive: true});
+  document.addEventListener("touchmove", e => {
+    if (!tr || !e.touches[0]) return;
+    const t = e.touches[0], dy = t.clientY - tr.y0, dx = Math.abs(t.clientX - tr.x0), ora = performance.now();
+    if (!tr.va) { if (dy > 6 && dy > dx * 1.2) { tr.va = true; tr.el.classList.add("st3-trascina"); tr.el.style.willChange = "transform"; } else if (dx > 12 || dy < -6) { tr = null; return; } else return; }
+    tr.v = 0.7 * ((t.clientY - tr.y) / Math.max(16, ora - tr.t)) + 0.3 * tr.v;      /* px/ms, un fotogramma come minimo */
+    tr.y = t.clientY; tr.t = ora; tr.dy = Math.max(0, dy);
+    tr.el.style.transform = "translate3d(0," + Math.round(tr.dy) + "px,0)";
+  }, {passive: true});
+  const lascia = () => {
+    const x = tr; tr = null;
+    if (!x || !x.va) return;
+    const el = x.el, aperto = () => el === dlg ? dlg.open : el.classList.contains("aperto");
+    if (performance.now() - x.t > 120) x.v = 0;                   /* fermo prima di lasciare: non è uno scatto */
+    if (aperto() && x.dy > 24 && x.v > 0.55) { if (el === dlg) chiudi(); else el.classList.remove("aperto"); }   /* scatto veloce */
+    if (!aperto()) { st3Aptica("chiudi"); pulisci(el); return; }  /* chiuso: il foglio scende da dove l'ha lasciato il dito */
+    el.classList.remove("st3-trascina");
+    if (el === dlg && !st3Riduci()) {                             /* torna su con la molla */
+      el.style.transition = "transform .3s var(--st3-molla)"; el.style.transform = "";
+      setTimeout(() => { el.style.transition = ""; el.style.willChange = ""; }, 340);
+    } else pulisci(el);
+  };
+  document.addEventListener("touchend", lascia, {passive: true});
+  document.addEventListener("touchcancel", lascia, {passive: true});
 })();

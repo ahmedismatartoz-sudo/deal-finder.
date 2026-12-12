@@ -718,3 +718,154 @@ div.pg-form-box{background:var(--warn-soft);border-radius:12px;padding:10px;marg
 .st-altro-g button[aria-current="true"]{background:var(--cta);color:var(--cta-ink)}
 @media (min-width:980px){.st-altro{display:none}}
 body.st-altro-su .st-fab{visibility:hidden}               /* il microfono non copre le ultime sezioni del foglio */
+
+/* ondata3-animazioni: movimento morbido e vivo, mai d'intralcio (studio.js, blocco «ondata3-animazioni»).
+   Solo transform e opacity (60 fps, niente salti di layout), riempimento "backwards" (finita l'animazione non resta
+   niente che blocchi il trascinamento), niente attese finte: il contenuto c'è già, l'animazione lo accompagna.
+   Molle: --st3-molla (fogli, quasi senza rimbalzo) e --st3-molla-viva (spunte, contatori, tasti). Con «riduci
+   movimento» (in fondo al blocco) restano solo dissolvenze brevi, o niente. */
+:root{--st3-molla:linear(0,.037,.126,.241,.363,.483,.592,.687,.767,.832,.884,.924,.954,.975,.99,1,1.006,1.01,1.011,1.011,1.01,1.008,1.005,1.002,1);
+  --st3-molla-viva:linear(0,.082,.271,.497,.713,.889,1.015,1.09,1.122,1.124,1.106,1.079,1.051,1.025,1.006,.993,.986,.984,.985,.988,.992,.995,.998,1,1);
+  --st3-esce:cubic-bezier(.4,0,1,.6);--st3-morbido:cubic-bezier(.2,.8,.2,1);--st3-sez:200ms;--st3-foglio:380ms;--st3-finestra:260ms;
+  --st3-riflesso:rgba(255,255,255,.6);--st3-asc:rgba(224,57,62,.55);--st3-pen:rgba(217,138,0,.55);--st3-par:rgba(31,157,99,.6)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--st3-riflesso:rgba(255,255,255,.08)}}
+:root[data-theme="dark"]{--st3-riflesso:rgba(255,255,255,.08)}
+@keyframes st3-dissolvi{from{opacity:0}}
+@keyframes st3-sez-avanti{from{opacity:0;transform:translate3d(16px,0,0)}}
+@keyframes st3-sez-indietro{from{opacity:0;transform:translate3d(-16px,0,0)}}
+@keyframes st3-sez-su{from{opacity:0;transform:translate3d(0,10px,0)}}
+@keyframes st3-foglio{from{transform:translate3d(0,100%,0)}}
+@keyframes st3-finestra-pc{from{opacity:0;transform:translate3d(0,12px,0) scale(.97)}}
+@keyframes st3-sale{from{opacity:0;transform:translate3d(0,40px,0) scale(.96)}}
+@keyframes st3-bolla{from{opacity:0;transform:translate3d(0,8px,0) scale(.97)}}
+@keyframes st3-pop{from{transform:scale(.9)}}
+@keyframes st3-pop-su{from{transform:scale(1.08)}}
+@keyframes st3-pop-grande{from{transform:scale(1.6)}}
+@keyframes st3-spunta{from{transform:scale(0) rotate(-35deg)}}
+@keyframes st3-conta-su{from{opacity:0;transform:translate3d(0,.55em,0)}}
+@keyframes st3-conta-giu{from{opacity:0;transform:translate3d(0,-.55em,0)}}
+@keyframes st3-riflesso{from{transform:translate3d(-100%,0,0)}to{transform:translate3d(100%,0,0)}}
+@keyframes st3-arriva{from{opacity:0;transform:translate3d(0,-22px,0) scale(.98)}}
+@keyframes st3-evidenzia{0%{opacity:0}12%{opacity:1}70%{opacity:.85}100%{opacity:0}}
+@keyframes st3-lampo{0%,100%{opacity:0}15%,45%{opacity:1}30%,60%{opacity:.35}}
+@keyframes st3-ascolta{0%,100%{transform:scale(1);opacity:.55}50%{transform:scale(1.14);opacity:.9}}
+@keyframes st3-pensa{from{transform:scale(.94);opacity:.35}to{transform:scale(1.1);opacity:.85}}
+@keyframes st3-onde{from{transform:scale(1);opacity:.75}to{transform:scale(1.65);opacity:0}}
+@keyframes st3-toast-giu{from{opacity:0;transform:translate3d(-50%,-14px,0) scale(.96)}to{opacity:1;transform:translate3d(-50%,0,0)}}
+@keyframes st3-toast-pop{from{transform:translate3d(-50%,0,0) scale(.94)}to{transform:translate3d(-50%,0,0)}}
+@keyframes st3-toast-su{from{opacity:0;transform:translate3d(-50%,14px,0) scale(.96)}to{opacity:1;transform:translate3d(-50%,0,0)}}
+
+/* sezioni: la nuova entra di lato (verso dove si va nella barra) o dal basso la prima volta; i riquadri in leggera
+   cascata (al massimo 50 ms): tutto finito entro 250 ms. Durante l'entrata niente scorrimento orizzontale. */
+.st-pannello.st3-entra{overflow-x:clip;overflow-clip-margin:24px}
+.st-pannello.st3-entra>*{animation:st3-sez-avanti var(--st3-sez) var(--st3-morbido) backwards}
+.st-pannello.st3-entra[data-st3-dir="indietro"]>*{animation-name:st3-sez-indietro}
+.st-pannello.st3-entra[data-st3-dir="su"]>*{animation-name:st3-sez-su}
+.st-pannello.st3-entra>:nth-child(2){animation-delay:25ms}
+.st-pannello.st3-entra>:nth-child(n+3){animation-delay:50ms}
+/* cresce e torna (mai più piccolo dei suoi 44 px: il tasto resta grande anche mentre si muove) */
+.st-tabs button.st3-scelto{animation:st3-pop-su .3s var(--st3-morbido)}
+
+/* finestre: dal basso con una molla sul telefono (si chiudono trascinando giù, seguono il dito), sul PC appaiono
+   morbide; lo sfondo si vela. L'ombra lunga sotto copre il millimetro della molla: mai un buco sotto il foglio. */
+.st-dlg[open]{animation:st3-finestra-pc .2s var(--st3-morbido) backwards}
+.st-dlg[open]::backdrop{animation:st3-dissolvi .2s ease backwards}
+@media (max-width:979px){
+  .st-dlg[open]{animation:st3-foglio var(--st3-finestra) var(--st3-molla) backwards;box-shadow:var(--sh-3),0 48px 0 0 var(--card)}
+  /* foglio dell'assistente: sale con la molla, scende veloce; trascinato segue il dito (studio.js) */
+  .st-jarvis{transition:transform .24s var(--st3-esce)}
+  .st-jarvis.aperto{transition:transform var(--st3-foglio) var(--st3-molla);box-shadow:var(--sh-3),0 48px 0 0 var(--card)}
+  .st-altro:not([hidden]) .st-altro-in{transform-origin:50% 100%;animation:st3-sale .32s var(--st3-molla) backwards}
+}
+.st3-trascina{transition:none!important}
+
+/* il cerchio è vivo: respira quando ascolta (o segue la voce: studio.js scrive la scala dal microfono), pulsa mentre
+   pensa, manda onde mentre parla. Un solo strato in più (.st3-onda) dietro il cerchio, solo transform/opacity. */
+.st3-onda{position:absolute;inset:14px;border-radius:50%;pointer-events:none;opacity:0;transform:scale(1);transition:opacity .2s ease}
+.st-fab .st3-onda{inset:0}
+.st3-onda::before,.st3-onda::after{content:"";position:absolute;inset:0;border-radius:50%;border:2px solid var(--st3-par);opacity:0}
+.st[data-voce="ascolto"] .st3-onda,.st[data-voce="ascolto"] ~ .st-fab .st3-onda{opacity:.8;box-shadow:0 0 0 4px var(--st3-asc),0 0 26px 6px var(--st3-asc);animation:st3-ascolta 1.6s ease-in-out infinite}
+.st[data-voce="ascolto"] .st3-onda.st3-vivo,.st[data-voce="ascolto"] ~ .st-fab .st3-onda.st3-vivo{animation:none;transition:none}
+.st[data-voce="penso"] .st3-onda,.st[data-voce="penso"] ~ .st-fab .st3-onda{opacity:.6;box-shadow:0 0 0 3px var(--st3-pen),0 0 22px 4px var(--st3-pen);animation:st3-pensa .9s ease-in-out infinite alternate}
+.st[data-voce="parlo"] .st3-onda,.st[data-voce="parlo"] ~ .st-fab .st3-onda{opacity:1}
+.st[data-voce="parlo"] .st3-onda::before,.st[data-voce="parlo"] ~ .st-fab .st3-onda::before{animation:st3-onde 1.5s cubic-bezier(.2,.6,.3,1) infinite}
+.st[data-voce="parlo"] .st3-onda::after,.st[data-voce="parlo"] ~ .st-fab .st3-onda::after{animation:st3-onde 1.5s cubic-bezier(.2,.6,.3,1) .75s infinite}
+
+/* chat: ogni messaggio entra dal suo lato; la conferma pure */
+.st-msg,.st-azione,.st3-piano-corso{animation:st3-bolla .22s var(--st3-morbido) backwards}
+.st-msg.io{transform-origin:100% 100%}
+.st-msg.lui,.st-msg.avviso{transform-origin:0 100%}
+/* piano con un solo sì, dopo il «sì»: i passi si spuntano uno a uno (rotellina finché il server lavora, poi ✓ / ✕) */
+.st3-piano-corso{align-self:stretch;background:var(--soft);color:var(--ink);border-radius:16px;padding:12px 14px;display:flex;flex-direction:column;gap:10px}
+.st3-piano-stato{margin:0;font:700 16px/21px var(--body)}
+.st3-passi{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.st3-passo{display:grid;grid-template-columns:24px minmax(0,1fr);gap:10px;align-items:start;font:500 15px/21px var(--body);overflow-wrap:anywhere}
+.st3-segno{position:relative;display:block;width:22px;height:22px;margin-top:-1px;border-radius:50%;box-sizing:border-box;border:2px solid var(--line)}
+.st3-passo.attesa .st3-segno{border-color:var(--st-acc);border-right-color:transparent;animation:st-gira .8s linear infinite}
+.st3-segno::after{content:"";position:absolute;inset:-2px;border-radius:50%;display:grid;place-items:center;font:800 13px/1 var(--body);color:#fff;transform:scale(0);transition:transform .42s var(--st3-molla-viva)}
+.st3-passo.ok .st3-segno,.st3-passo.ko .st3-segno,.st3-passo.saltato .st3-segno{border-color:transparent}
+.st3-passo.ok .st3-segno::after{content:"✓";content:"✓" / "";background:var(--good);color:var(--on-good);transform:scale(1)}
+.st3-passo.ko .st3-segno::after{content:"✕";content:"✕" / "";background:var(--bad-fill);transform:scale(1)}
+.st3-passo.saltato .st3-segno::after{content:"–";content:"–" / "";background:var(--muted);transform:scale(1)}
+.st3-passo.ko>span:last-child,.st3-passo.saltato>span:last-child{color:var(--ink-2)}
+
+/* tocco: il tasto si abbassa subito e torna su con una molla; righe e schede rispondono anche loro */
+.st-btn,.st-chip,.st-tabs button,.st-ico,.st-num-oggi button,.st-esempio,.st-inizio,.st-altro-g button,.st-gio-el,.sa-tasti .st-btn{
+  transition:transform .34s var(--st3-molla-viva),background-color .18s ease,box-shadow .18s ease,opacity .18s ease}
+.st-btn:active,.st-chip:active,.st-tabs button:active,.st-ico:active,.st-num-oggi button:active,.st-esempio:active,.st-inizio:active,.st-altro-g button:active{transform:scale(.95);transition-duration:.08s;transition-timing-function:ease-out}
+.st-gio-el:active,.st-riga.st-click:active{transform:scale(.985);transition-duration:.08s;transition-timing-function:ease-out}
+.st-riga.st-click{transition:transform .34s var(--st3-molla-viva),background-color .18s ease}
+.st-btn[aria-busy="true"]{transition:color 0s linear .12s}
+
+/* contatori: il numero nuovo scorre dentro (su se cresce, giù se cala); il pallino degli avvisi fa un saltello */
+.st-num b.st3-conta-su{animation:st3-conta-su .34s var(--st3-molla) backwards}
+.st-num b.st3-conta-giu{animation:st3-conta-giu .34s var(--st3-molla) backwards}
+#st-avvisi-n.st3-pop{animation:st3-pop-grande .42s var(--st3-molla-viva)}
+
+/* avvisi a comparsa: entrano con una molla, la spunta (o la ✕) si disegna; escono sfumando (copia muta, studio.js) */
+.st-toast:not([hidden]){animation:st3-toast-su .34s var(--st3-molla) backwards}
+@media (max-width:979px){.st-toast:not([hidden]){animation-name:st3-toast-giu}}
+.st-toast[data-tipo="ok"]::before,.st-toast[data-tipo="errore"]::before{animation:st3-spunta .42s var(--st3-molla-viva) .08s backwards}
+.st-toast.st3-di-nuovo{animation:st3-toast-pop .3s var(--st3-molla-viva)}
+
+/* caricamento: le sagome hanno un riflesso che scorre (transform, non lo sfondo: niente ridisegno a ogni fotogramma) */
+.st-scheletro i{position:relative;overflow:hidden;background:var(--st-sk-a);animation:none}
+.st-scheletro i::after{content:"";position:absolute;inset:0;background:linear-gradient(100deg,transparent 20%,var(--st3-riflesso) 50%,transparent 80%);transform:translate3d(-100%,0,0);animation:st3-riflesso 1.4s cubic-bezier(.4,0,.2,1) infinite}
+.st-scheletro i:nth-child(odd)::after{animation-delay:.08s}
+
+/* giornata: le cose entrano a cascata, in fila con la voce; i titoli dei gruppi sfumano dentro */
+.st-gio-gruppo h3{animation:st3-dissolvi .3s ease backwards}
+.st-gio:not([hidden]){animation:st3-dissolvi .22s ease backwards}
+
+/* Occasioni: l'auto nuova scende dall'alto e si illumina per un attimo; il prezzo cambiato lampeggia due volte */
+.sa-card.st3-arriva{position:relative;animation:st3-arriva .5s var(--st3-molla) backwards}
+.sa-card.st3-arriva::after{content:"";position:absolute;inset:-2px;border-radius:24px;pointer-events:none;box-shadow:0 0 0 3px var(--good),0 0 30px 4px var(--good);opacity:0;animation:st3-evidenzia 2.4s ease .12s backwards}
+.k5-p.st3-lampo{position:relative;isolation:isolate}
+.k5-p.st3-lampo::after{content:"";position:absolute;z-index:-1;inset:-4px -8px;border-radius:10px;background:var(--warn-soft,#fbecc9);box-shadow:inset 0 0 0 2px var(--warn,#b7791f);opacity:0;animation:st3-lampo 1.8s ease .1s}
+.k5-p.st3-lampo b{display:inline-block;animation:st3-pop .45s var(--st3-molla-viva) .1s backwards}
+
+/* niente salti: sul telefono la barra delle sezioni ha già la sua altezza prima che arrivino i tasti (prima 40 -> 60 px:
+   tutta la pagina saltava di 20 px al primo disegno su una rete lenta) */
+@media (max-width:979px){.st-tabs{min-height:calc(52px + max(8px, env(safe-area-inset-bottom)))}}
+@media (max-width:979px) and (max-height:500px){.st-tabs{min-height:calc(50px + max(6px, env(safe-area-inset-bottom)))}}
+
+/* il microfono del telefono si scansa dai tasti (studio.js scansa): scivola con la molla */
+.st-fab{transition:translate .32s var(--st3-molla)}
+
+/* copie mute delle cose che si chiudono: non si toccano, non si leggono, non si animano da sole */
+.st3-fantasma,.st3-fantasma *{animation:none!important;transition:none!important}
+.st3-fantasma{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}   /* l'uscita costa poco: niente sfocatura da ricalcolare */
+.st3-velo{position:fixed;inset:0;background:var(--scrim);pointer-events:none}
+
+@media (prefers-reduced-motion:reduce){
+  .st-pannello.st3-entra>*,.st-dlg[open],.st-dlg[open]::backdrop,.st-msg,.st-azione,.st3-piano-corso,.st-toast:not([hidden]),.st-num b.st3-conta-su,
+  .st-num b.st3-conta-giu,.sa-card.st3-arriva,.st-gio-gruppo h3,.st-gio:not([hidden]),.st-altro:not([hidden]) .st-altro-in{animation:st3-dissolvi .15s ease backwards!important}
+  .st-pannello.st3-entra>*{animation-delay:0s!important}
+  .st-tabs button.st3-scelto,#st-avvisi-n.st3-pop,.st-toast.st3-di-nuovo,.k5-p.st3-lampo b,.st-toast::before,.st3-onda,.st3-onda::before,.st3-onda::after,
+  .st-scheletro i::after,.st3-passo.attesa .st3-segno,.sa-card.st3-arriva::after{animation:none!important}
+  .st-jarvis,.st-jarvis.aperto,.st3-segno::after,.st3-onda,.st-fab{transition:none!important}
+  .st-btn:active,.st-chip:active,.st-tabs button:active,.st-ico:active,.st-num-oggi button:active,.st-esempio:active,.st-inizio:active,.st-altro-g button:active,
+  .st-gio-el:active,.st-riga.st-click:active{transform:none}
+  .st3-onda{transform:none!important}
+}
+/* fine ondata3-animazioni */
