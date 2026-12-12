@@ -1061,13 +1061,15 @@ def test_sim_dal_lavoro_pronto_al_ritiro(db):
 def test_sim_promemoria_domani_in_utc(db, monkeypatch):
     """La sera prima (dalle 17): l'avviso "domani hai N clienti" conta anche chi viene a mezzanotte e mezza.
     Prima: il giorno si calcolava nel fuso della sessione (UTC in produzione) e le 00:30 di Roma finivano il giorno prima."""
+    # unione con q9: l'avviso porta l'ora del giro (quando = adesso) e avvisi_nuovi mostra solo quelli già passati:
+    # la "sera prima" è quindi l'ultima sera delle 18 già trascorsa; "1 cliente" al singolare (q9)
     vero = datetime.now(ROMA)
-    sera = vero.replace(hour=18, minute=0) if vero.hour < 23 else vero
+    sera = vero.replace(hour=18, minute=0, second=0, microsecond=0)
+    if sera > vero:
+        sera -= timedelta(days=1)
     monkeypatch.setattr(D, "ora", lambda: sera)
-    domani = (vero.date() + timedelta(days=1)).isoformat()
+    domani = (sera.date() + timedelta(days=1)).isoformat()
     D.crea_appuntamento(db, 1, {"quando": f"{domani} 00:30", "cliente": "Notturno", "telefono": "3330000000", "tipo": "altro"})
-    if vero.hour >= 23:            # l'ultima ora del giorno: l'appuntamento può essere già "oggi" per now()
-        return
-    SA.automazioni(db, 1)
+    SA.automazioni(db, 1, sera, cacce=False)
     a = [x for x in D.avvisi_nuovi(db, 1) if x["tipo"] == "agenda" and x["titolo"].startswith("Domani")]
-    assert a and "1 clienti" in a[0]["titolo"]
+    assert a and "1 cliente " in a[0]["titolo"]

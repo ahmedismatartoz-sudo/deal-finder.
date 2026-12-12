@@ -186,10 +186,13 @@ def test_agenda_clienti_promemoria_e_conti():
     assert c["auto_vendute"] == 1 and c["incasso_auto"] == 13500 and c["margine_auto"] == 3200
     # gli avvisi in sottofondo: auto ferma (ora venduta: niente), ricambi sotto scorta, ore dimenticate
     D.carica_ricambio(db, did, {"descrizione": "Olio 5W30", "quantita": 1, "scorta_min": 4})
-    n = SA.automazioni(db, did)
+    giorno = D.ora()                                                      # q9: di notte (22-8) le automazioni tacciono:
+    if D.in_silenzio(giorno):                                             # si usa l'ultimo minuto utile (21:59) già passato
+        giorno = giorno.replace(hour=21, minute=59) - D.timedelta(days=1 if giorno.hour < 8 else 0)
+    n = SA.automazioni(db, did, giorno)
     tipi = {x["tipo"] for x in D.avvisi_nuovi(db, did)}
     assert n >= 1 and "ricambi" in tipi
-    assert SA.automazioni(db, did) == 0                                   # niente doppioni
+    assert SA.automazioni(db, did, giorno) == 0                           # niente doppioni
     r = D.riepilogo(db, did)
     assert r["ricambi_sotto_scorta"] == 1
     assert "Buon" in C.briefing(db, did)["risposta"]

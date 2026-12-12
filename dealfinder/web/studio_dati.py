@@ -40,6 +40,26 @@ def ora() -> datetime:
     return datetime.now(ROMA)
 
 
+# q9: regola del cliente, niente avvisi al titolare tra le 22:00 e le 08:00 (ora di Roma, anche col cambio dell'ora)
+SILENZIO_DA, SILENZIO_A = 22, 8
+
+
+def in_silenzio(t: datetime | None = None) -> bool:
+    """Vero dalle 22:00 alle 07:59 (ora italiana): niente avvisi nuovi e niente voce che parla da sola."""
+    t = (t or ora()).astimezone(ROMA)
+    return t.hour >= SILENZIO_DA or t.hour < SILENZIO_A
+
+
+def fine_silenzio(t: datetime | None = None) -> datetime:
+    """Il primo momento in cui si può avvisare: t stesso di giorno, altrimenti le 08:00 di Roma che seguono
+    (calcolate sull'orologio di Roma: giuste anche nei giorni del cambio dell'ora)."""
+    t = (t or ora()).astimezone(ROMA)
+    if not in_silenzio(t):
+        return t
+    g = t.date() if t.hour < SILENZIO_A else t.date() + timedelta(days=1)
+    return datetime(g.year, g.month, g.day, SILENZIO_A, 0, tzinfo=ROMA)
+
+
 def J(v):
     """Valore per una colonna JSONB (psycopg Jsonb; senza psycopg, come testo JSON: i test con Postgres vero)."""
     try:
@@ -1009,10 +1029,13 @@ def apri_lavoro(conn, did: int, a: dict) -> dict:
             "cliente": c["nome"] if c else ("auto del salone" if auto_id else None)}
 
 
+APERTI_SQL = "l.stato NOT IN ('consegnato','fatturato','annullato')"
+
+
 def lavori(conn, did: int, a: dict) -> dict:
     stati = testo(a.get("stato"), 40)
     if stati in (None, "", "aperti"):
-        filtro, par = "l.stato NOT IN ('consegnato','fatturato','annullato')", []
+        filtro, par = APERTI_SQL, []
     elif stati == "tutti":
         filtro, par = "TRUE", []
     else:
@@ -1029,26 +1052,49 @@ def lavori(conn, did: int, a: dict) -> dict:
         f"FROM studio_lavori l LEFT JOIN studio_clienti c ON c.id=l.cliente_id LEFT JOIN studio_veicoli v ON v.id=l.veicolo_id "
         f"WHERE l.dealer_id=%s AND {filtro} ORDER BY l.id DESC LIMIT %s",
         [did] + par + [max(1, min(intero(a.get("limite"), "limite", 0, ID_MAX) or 50, 200))]).fetchall()
+    # q9: i totali di tutte le schede in 3 query (prima: 3 query PER scheda, 600 per 200 schede)
+    tot = totali_molti(conn, did, [r["id"] for r in righe])
     out = []
     for r in righe:
         x = _riga(r)
         x["stato_testo"] = NOMI_STATO.get(x["stato"], x["stato"])
-        x["totale"] = totali(conn, did, r["id"])["totale"]
+        x["totale"] = tot[r["id"]]["totale"]
         out.append(x)
     return {"lavori": out}
 
 
+_ORE_SQL = "COALESCE(sum(EXTRACT(EPOCH FROM (COALESCE(fine, now()) - inizio))), 0) / 3600.0"
+
+
 def ore_lavorate(conn, lid: int) -> float:
-    r = conn.execute("SELECT COALESCE(sum(EXTRACT(EPOCH FROM (COALESCE(fine, now()) - inizio))), 0) / 3600.0 AS h "
-                     "FROM studio_ore WHERE lavoro_id=%s", (lid,)).fetchone()
+    r = conn.execute(f"SELECT {_ORE_SQL} AS h FROM studio_ore WHERE lavoro_id=%s", (lid,)).fetchone()
     return round(float(r["h"] or 0), 2)
 
 
 def totali(conn, did: int, lid: int) -> dict:
+    return totali_molti(conn, did, [lid])[int(lid)]
+
+
+def totali_molti(conn, did: int, ids) -> dict:
+    """{id scheda: totali} per tante schede insieme: impostazioni, righe e ore in 3 query in tutto, stesso conto di
+    totali() (stesso ordine delle righe, stessi arrotondamenti)."""
+    ids = sorted({int(i) for i in ids})
+    if not ids:
+        return {}
     imp = impostazioni(conn, did)
-    righe = [_riga(r) for r in conn.execute("SELECT * FROM studio_righe WHERE lavoro_id=%s AND dealer_id=%s ORDER BY id",
-                                            (lid, did)).fetchall()]
-    ore = ore_lavorate(conn, lid)
+    righe: dict = {i: [] for i in ids}
+    for r in conn.execute("SELECT * FROM studio_righe WHERE dealer_id=%s AND lavoro_id = ANY(%s::bigint[]) ORDER BY lavoro_id, id",
+                          (did, ids)).fetchall():
+        righe[r["lavoro_id"]].append(_riga(r))
+    ore = {r["lavoro_id"]: round(float(r["h"] or 0), 2) for r in conn.execute(
+        f"SELECT lavoro_id, {_ORE_SQL} AS h FROM studio_ore WHERE dealer_id=%s AND lavoro_id = ANY(%s::bigint[]) GROUP BY lavoro_id",
+        (did, ids)).fetchall()}
+    return {i: calcola_totali(righe[i], ore.get(i, 0.0), imp) for i in ids}
+
+
+def calcola_totali(righe: list, ore: float, imp: dict) -> dict:
+    """Il conto di una scheda dalle sue righe e dalle ore (senza database)."""
+    righe = list(righe)
     ha_mano = any(r["tipo"] == "manodopera" for r in righe)
     tariffa = float(imp["tariffa_oraria"])
     if not ha_mano and ore > 0:
@@ -1907,10 +1953,15 @@ def conti(conn, did: int, a: dict) -> dict:
     lav = conn.execute("SELECT id FROM studio_lavori WHERE dealer_id=%s AND stato IN ('consegnato','fatturato') "
                        "AND gestionale_auto_id IS NULL AND COALESCE(consegnato_il, fattura_data::timestamptz, pronto_il) >= %s "
                        "AND COALESCE(consegnato_il, fattura_data::timestamptz, pronto_il) < %s", (did, ini, fin)).fetchall()
-    off = [totali(conn, did, l["id"]) for l in lav]
+    off = list(totali_molti(conn, did, [l["id"] for l in lav]).values())        # q9: era una chiamata (3 query) per scheda
     ore = conn.execute("SELECT COALESCE(sum(EXTRACT(EPOCH FROM (COALESCE(fine, now()) - inizio))), 0)/3600.0 AS h "
                        "FROM studio_ore WHERE dealer_id=%s AND inizio >= %s AND inizio < %s", (did, ini, fin)).fetchone()["h"]
-    aperti = lavori(conn, did, {"stato": "aperti", "limite": 200})["lavori"]
+    # q9: TUTTI i lavori aperti (prima: i primi 200 dell'elenco, conteggio e valore tagliati a 200)
+    # q4: le schede delle auto del salone non sono valore da incassare
+    righe_aperte = conn.execute(f"SELECT id, gestionale_auto_id FROM studio_lavori l WHERE dealer_id=%s AND {APERTI_SQL}",
+                                (did,)).fetchall()
+    tot_aperti = totali_molti(conn, did, [r["id"] for r in righe_aperte])
+    aperti = [{**tot_aperti[r["id"]], "gestionale_auto_id": r["gestionale_auto_id"]} for r in righe_aperte]
     st = stock(conn, did, {"stato": "in_vendita"})
     return {"periodo": nome, "dal": da.isoformat(), "al": a_.isoformat(),
             "auto_vendute": len(vend), "incasso_auto": incasso_auto,
@@ -1965,16 +2016,30 @@ def segna_letti(conn, did: int, ids: list) -> None:
 
 # ------------------------------------------------------------------ riepilogo del mattino
 def riepilogo(conn, did: int, a: dict | None = None) -> dict:
+    """Il punto della giornata. q9: conteggi fatti dal database su TUTTO (prima: i primi 200 lavori, i primi 300 ricambi
+    e 200 auto, con i totali di ogni scheda calcolati e poi buttati) e "da fare" = appuntamenti non ancora passati."""
+    adesso = ora()
     oggi = agenda(conn, did, {"giorno": "oggi"})["appuntamenti"]
-    lav = lavori(conn, did, {"stato": "aperti", "limite": 200})["lavori"]
-    st = stock(conn, did, {"stato": "in_vendita"})
-    mag = magazzino(conn, did, {"sotto_scorta": True})
+    lav = conn.execute(f"SELECT numero, stato FROM studio_lavori l WHERE dealer_id=%s AND {APERTI_SQL} ORDER BY numero",
+                       (did,)).fetchall()
+    st = conn.execute("SELECT count(*) AS n, count(*) FILTER (WHERE in_stock_dal < %s) AS ferme FROM gestionale_auto "
+                      "WHERE dealer_id=%s AND stato='in_vendita'", (adesso.date() - timedelta(days=60), did)).fetchone()
+    scorta = conn.execute("SELECT count(*) AS n FROM studio_ricambi WHERE dealer_id=%s AND quantita <= scorta_min AND scorta_min > 0",
+                          (did,)).fetchone()["n"]
     nuovi = avvisi_nuovi(conn, did, 50)
-    return {"data": ora().strftime("%d/%m/%Y"),
-            "appuntamenti_oggi": [{"ora": str(x["inizio"])[11:16], "titolo": x["titolo"], "cliente": x.get("cliente")} for x in oggi],
+
+    def _app(x):
+        d = dt(x["inizio"])                      # q9: sempre l'ora di Roma (non il testo così com'è arriva)
+        return {"ora": d.astimezone(ROMA).strftime("%H:%M") if d else str(x["inizio"])[11:16], "titolo": x["titolo"],
+                "cliente": x.get("cliente")}
+    da_fare = [x for x in oggi if x.get("stato") != "fatto" and
+               (dt(x["inizio"]) or adesso) >= adesso - timedelta(minutes=30)]
+    return {"data": adesso.strftime("%d/%m/%Y"),
+            "appuntamenti_oggi": [_app(x) for x in oggi],
+            "appuntamenti_da_fare": [_app(x) for x in da_fare],
             "lavori_aperti": len(lav),
             "lavori_pronti_da_avvisare": [x["numero"] for x in lav if x["stato"] == "pronto"],
             "lavori_in_attesa_ricambi": [x["numero"] for x in lav if x["stato"] == "attesa_ricambi"],
-            "auto_in_vendita": st["totale"], "auto_ferme_oltre_60": st["ferme_oltre_60"],
-            "ricambi_sotto_scorta": mag["sotto_scorta"],
+            "auto_in_vendita": int(st["n"] or 0), "auto_ferme_oltre_60": int(st["ferme"] or 0),
+            "ricambi_sotto_scorta": int(scorta or 0),
             "avvisi": [{"tipo": x["tipo"], "titolo": x["titolo"], "testo": x.get("testo")} for x in nuovi[:10]]}
