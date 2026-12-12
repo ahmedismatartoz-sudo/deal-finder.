@@ -102,7 +102,8 @@ ALTRO_MIN, ALTRO_MAX, ALTRO_DEFAULT = 30, 6000, 300  # voce "altro" stimata dall
 REGOLE = {"margine_pct": 10, "margine_min": 1000, "sconto_minimo_pct": 20, "offerta_sconto_pct": 12,
           "passaggio": 180, "preparazione": 300, "garanzia_pct": 1.5, "garanzia_min": 150, "garanzia_max": 600,
           "pubblicita": 150, "trattativa_pct": 3, "iva_margine": True, "rischio_extra_pct": 0}
-LIMITI = {"margine_pct": (0, 40), "margine_min": (0, 20000), "sconto_minimo_pct": (5, 60), "offerta_sconto_pct": (0, 40),
+SCONTO_MINIMO_ASSOLUTO = 20       # ondata 3: il ritiro resta SEMPRE almeno il 20% sotto la rivendita (cliente: "molto sotto")
+LIMITI = {"margine_pct": (0, 40), "margine_min": (0, 20000), "sconto_minimo_pct": (SCONTO_MINIMO_ASSOLUTO, 60), "offerta_sconto_pct": (0, 40),
           "passaggio": (0, 3000), "preparazione": (0, 5000), "garanzia_pct": (0, 10), "garanzia_min": (0, 5000),
           "garanzia_max": (0, 10000), "pubblicita": (0, 5000), "trattativa_pct": (0, 15), "rischio_extra_pct": (0, 30)}
 NOMI_REGOLE = {"margine_pct": "Margine del salone (% della rivendita)", "margine_min": "Margine minimo (€)",
@@ -220,7 +221,14 @@ def voce_danno(codice: str, quantita=1, descrizione: str | None = None, da: str 
 
 # ------------------------------------------------------------------ voce: regole fisse (sempre) + AI (se c'è)
 _RE_TARGA = re.compile(r"(?<![A-Za-z0-9])([A-Za-z]\s?[A-Za-z])\s?-?\s?(\d\s?\d\s?\d)\s?-?\s?([A-Za-z]\s?[A-Za-z])(?![A-Za-z0-9])")
-_RE_KM = re.compile(r"(\d{1,3}(?:[.\s]\d{3})+|\d+(?:[.,]\d+)?)\s*(mila|k)?\s*(?:km|chilometri|kilometri)\b", re.I)
+# ondata 3: il numero non parte a metà di un altro ("del 2015 140.000 km" leggeva "015 140.000" = 15 milioni e
+# scartava i km); in più "km 85000" (km prima) e "ha 140 mila" (detto senza "km")
+_RE_KM = re.compile(r"(?<![\d.,])(\d{1,3}(?:[.\s]\d{3})+|\d+(?:[.,]\d+)?)\s*(mila|k)?\s*(?:km|chilometri|kilometri)\b", re.I)
+_RE_KM_PRIMA = re.compile(r"\b(?:km|chilometri|kilometri)\s*:?\s*(\d{1,3}(?:\.\d{3})+|\d+)(?:\s*(mila))?\b(?!\s*(?:euro|€))", re.I)
+_RE_KM_MILA = re.compile(r"\b(?:ha(?:\s+fatto)?|con|percors\w*|segna)\s+(\d{1,3}(?:[.,]\d+)?)\s*mila\b(?!\s*(?:euro|€))", re.I)
+_NEGA_PRIMA = re.compile(r"\b(?:non\s+ha|non\s+c'?\s*è|nessun\w*|niente|senza|zero)\s+(?:\S+\s+){0,2}$")
+_NEGA_DOPO = re.compile(r"^\s*(?:è\s+|e\s+|sono\s+)?(?:non\s+(?:è\s+|e\s+|sono\s+)?(?:da\s+(?:fare|cambiare|rifare|sistemare)|rott\w*)"
+                        r"|a\s+posto|ok\b|perfett\w*)")
 _RE_ANNO = re.compile(r"\b(?:del|anno|immatricolat\w*(?:\s+nel)?|è\s+del|nel)\s+(19[5-9]\d|20[0-4]\d)\b", re.I)
 _NUMERI = {"un": 1, "una": 1, "uno": 1, "due": 2, "tre": 3, "quattro": 4, "cinque": 5, "sei": 6}
 _BENE = r"(?:fatt[aoie]|nuov[aoie]|ok|a posto|appena (?:fatt|cambiat)\w*|sostituit\w*|cambiat\w*|perfett\w*|buon\w*)"
@@ -265,7 +273,8 @@ _PREGI = [("Un solo proprietario", r"\b(?:un solo|unico)\s+proprietari\w*|\bprim
 
 def _quanti(frase: str, codice: str) -> int:
     m = re.search(r"\b(un|una|uno|due|tre|quattro|cinque|sei|[1-6])\s+\w*\s*(?:" +
-                  {"graffio": "graff", "ammaccatura": "ammacc|bozz", "cerchi": "cerch", "carrozzeria": "pannell|portier"}
+                  {"graffio": "graff|pannell|portier", "ammaccatura": "ammacc|bozz|pannell|portier", "cerchi": "cerch",
+                   "carrozzeria": "pannell|portier"}                  # ondata 3: "graffi su tre pannelli" = 3
                   .get(codice, "x^") + ")", frase)
     if not m:
         return 1
@@ -286,16 +295,21 @@ def leggi_voce(testo: str, tabella: dict | None = None) -> dict:
         if VT.valida(cand):
             out["targa"] = cand
             break
-    m = _RE_KM.search(t)
-    if m:
-        n = D.num(m.group(1).replace(" ", "").replace(".", "")) if not m.group(2) else D.num(m.group(1).replace(",", "."))
+    for rx in (_RE_KM, _RE_KM_PRIMA, _RE_KM_MILA):
+        m = rx.search(t)
+        if not m:
+            continue
+        mila = rx is _RE_KM_MILA or bool(m.group(2))
+        n = D.num(m.group(1).replace(",", ".")) if mila else D.num(m.group(1).replace(" ", "").replace(".", ""))
         if n is not None:
-            km = int(n * 1000) if m.group(2) else int(n)
-            if 0 <= km <= 1_500_000:
+            km = int(n * 1000) if mila else int(n)
+            if 0 < km <= 1_500_000:                 # ondata 3: "0 km" non è un dato (come D._km)
                 out["km"] = km
-    m = _RE_ANNO.search(t)
-    if m:
-        out["anno"] = int(m.group(1))
+                break
+    for m in _RE_ANNO.finditer(t):
+        if _anno(m.group(1)):                       # ondata 3: "anno 2030" non vale (come _applica_campi)
+            out["anno"] = int(m.group(1))
+            break
     c = _carburante(re.sub(r"\b(?:tdi|tsi|tfsi|jtd|hdi|dci)\b", "", t, flags=re.I)) if re.search(
         r"\b(benzina|diesel|gasolio|gpl|metano|ibrida|elettrica)\b", t, re.I) else None
     if c:
@@ -312,7 +326,14 @@ def leggi_voce(testo: str, tabella: dict | None = None) -> dict:
     visti = set()
     for f in frasi:
         for codice, rx in _DIFETTI:
-            if codice in visti or not re.search(rx, f):
+            if codice in visti:
+                continue
+            m = re.search(rx, f)
+            if not m:
+                continue
+            # ondata 3: "non ha graffi", "nessuna ammaccatura", "senza ruggine", "la frizione non è da fare"
+            prima = re.split(r"\b(?:ma|però|pero|con)\b", f[:m.start()])[-1]
+            if _NEGA_PRIMA.search(prima) or _NEGA_DOPO.match(f[m.end():]):
                 continue
             if codice == "graffio" and "ammaccatura" in visti and re.search(r"ammacc|bozz", f):
                 continue
@@ -596,7 +617,9 @@ def calcola(v: dict, mercato: dict, tempi: dict | None, danni: list, pregi: list
     x = ripristino + sum(fissi.values()) + margine + rischio
     iva = int(round(x * IVA / 100)) if reg.get("iva_margine", True) else 0
     teorico = R - vendita - x - iva
-    tetto = R * (1 - float(reg["sconto_minimo_pct"]) / 100)
+    # ondata 3: mai sopra l'80% della rivendita, qualunque regola sia salvata (anche quelle di prima, da 5%)
+    sconto_min = max(SCONTO_MINIMO_ASSOLUTO, float(reg["sconto_minimo_pct"]))
+    tetto = R * (1 - sconto_min / 100)
     al_tetto = teorico > tetto
     p = min(teorico, tetto)
     prezzo_max = max(0, giu(p))
@@ -619,11 +642,11 @@ def calcola(v: dict, mercato: dict, tempi: dict | None, danni: list, pregi: list
     if iva:
         voci.append({"chiave": "iva", "nome": "IVA sul margine (22%)", "euro": -iva})
     if al_tetto:
-        voci.append({"chiave": "tetto", "nome": f"Sempre almeno {reg['sconto_minimo_pct']:g}% sotto il mercato",
+        voci.append({"chiave": "tetto", "nome": f"Sempre almeno {sconto_min:g}% sotto il mercato",
                      "euro": -int(round(teorico - tetto))})
     voci.append({"chiave": "arrotondamento", "nome": "Arrotondamento", "euro": -int(round(p - prezzo_max)) if p > 0 else 0})
     return {"rivendita": R, "confronti": int(mercato.get("confronti") or 0), "fonte": mercato.get("fonte"),
-            "zona": mercato.get("zona"), "sconto_vendita": vendita, "ripristino": ripristino, "fissi": fissi,
+            "zona": mercato.get("zona"), "prudenza_pct": mercato.get("prudenza_pct"), "sconto_vendita": vendita, "ripristino": ripristino, "fissi": fissi,
             "margine": margine, "rischio_pct": rischio_pct, "rischio": rischio, "rischi": rs, "iva": iva,
             "teorico": int(round(teorico)), "tetto": int(round(tetto)), "al_tetto": al_tetto,
             "prezzo_max": prezzo_max, "offerta": offerta, "margine_atteso": int(margine_atteso),
@@ -662,6 +685,8 @@ def frase(c: dict) -> str:
     m = motivi(c)
     pesano = f": pesano {' e '.join(m)}" if m else ""
     dove = f"{c['confronti']} auto simili" if c.get("fonte") != "stima" else "stima, pochi confronti"
+    if c.get("prudenza_pct"):                       # ondata 3: la prudenza di «Su misura» si dice
+        dove += f", già {c['prudenza_pct']:g}% più prudente come hai chiesto"
     if c.get("non_conviene"):
         return (f"Non conviene ritirarla: si rivende sui {eur(c['rivendita'])} ma tra lavori e costi non resta margine"
                 f"{pesano}.")
@@ -1077,6 +1102,41 @@ def mercato_per(conn, did: int, v: dict) -> dict | None:
     return None
 
 
+MIN_CONFRONTI = 1                  # ondata 3: senza nemmeno un'auto simile il numero sarebbe inventato
+MIN_CONFRONTI_STIMA = 3            # la stima del servizio "Vendi" (modello dei prezzi) vale solo con almeno 3 simili
+
+
+def mercato_affidabile(m) -> dict | None:
+    """Ondata 3, "nessun numero senza comparabili": la rivendita vale solo con auto simili vere (per la stima del
+    servizio "Vendi" almeno MIN_CONFRONTI_STIMA) e con un prezzo da auto (300 € - 2 milioni)."""
+    if not isinstance(m, dict):
+        return None
+    try:
+        r = int(m.get("mercato") or 0)
+        n = int(m.get("confronti") or 0)
+    except (TypeError, ValueError):
+        return None
+    if not D.PREZZO_MIN <= r <= D.PREZZO_MAX:
+        return None
+    if n < (MIN_CONFRONTI_STIMA if m.get("fonte") == "stima" else MIN_CONFRONTI):
+        return None
+    return m
+
+
+def con_prudenza(conn, did: int, m: dict) -> dict:
+    """La prudenza sulle stime di rivendita scelta dal salone in «Su misura» (-3/-5/-8%...): vale per le stime che
+    Studio mostra a quel salone, quindi anche per la rivendita della permuta (il ritiro scende, mai sale)."""
+    try:
+        from . import studio_su_misura as SM
+        pct = SM.parametri(conn, did).get("prudenza_stime_pct")
+    except Exception:
+        conn.rollback()
+        return m
+    if not pct:
+        return m
+    return {**m, "mercato": SM.stima(int(m["mercato"]), pct), "mercato_skovo": int(m["mercato"]), "prudenza_pct": pct}
+
+
 def tempi_per(v: dict) -> dict | None:
     if TEMPI is not None:
         return TEMPI(v)
@@ -1117,7 +1177,9 @@ def valuta(conn, did: int, pid, motivo: str = "valutazione", manuali: dict | Non
     prima = p.get("prezzo_max")
     c = None
     if not q:
-        m = mercato_per(conn, did, v)
+        m = mercato_affidabile(mercato_per(conn, did, v))
+        if m:                                         # ondata 3: la prudenza di «Su misura» vale anche qui
+            m = con_prudenza(conn, did, m)
         if not m or not m.get("mercato"):
             q = None
             p["calcolo"] = None
@@ -1366,6 +1428,8 @@ def valuta_permuta(conn, user: dict, a: dict) -> dict:
     p = None
     if a.get("permuta_id") not in (None, ""):
         p = _carica(conn, did, a["permuta_id"])
+        if p["stato"] == "ritirata":               # ondata 3: niente note salvate su una permuta già chiusa
+            raise D.Errore("questa permuta è già stata ritirata: il conto non cambia più")
     elif not D.vero(a.get("nuova")):
         p = attuale(conn, did)
         tg = D.targa_pulita(a.get("targa"))
@@ -1392,6 +1456,8 @@ def aggiorna_permuta(conn, user: dict, a: dict) -> dict:
     """"Aggiorna la valutazione: ha anche il parabrezza crepato": nuova nota e conto rifatto (con la differenza)."""
     did = user["id"]
     p = _da_argomenti(conn, did, a)
+    if p["stato"] == "ritirata":                   # ondata 3: prima la nota si salvava lo stesso su una scheda chiusa
+        raise D.Errore("questa permuta è già stata ritirata: il conto non cambia più")
     t = D.testo(a.get("testo"), 1500)
     motivo = t or "dati aggiornati"
     if t:
@@ -1450,6 +1516,8 @@ def _valuta_post(conn, did: int, a: dict) -> dict:
 
 def _danno(conn, did: int, a: dict) -> dict:
     p = _carica(conn, did, a["id"])
+    if p["stato"] == "ritirata":                   # ondata 3: la voce cambiava (e restava) anche a permuta chiusa
+        raise D.Errore("questa permuta è già stata ritirata: il conto non cambia più")
     i = D.intero(a.get("indice"), "voce", 0, 200)
     if i is None or i >= len(p["danni"]):
         raise D.Errore("voce non trovata")
@@ -1461,6 +1529,8 @@ def _danno(conn, did: int, a: dict) -> dict:
 
 def _cliente_post(conn, did: int, a: dict) -> dict:
     p = _carica(conn, did, a["id"])
+    if p["stato"] == "ritirata":                   # ondata 3: a permuta chiusa il cliente resta quello del ritiro
+        raise D.Errore("questa permuta è già stata ritirata")
     _cliente_e_trattativa(conn, did, p, a)
     _salva(conn, p)
     conn.commit()

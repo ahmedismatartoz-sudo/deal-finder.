@@ -365,9 +365,9 @@ def test_auto_comprata_con_conferma(db, monkeypatch):
     fb = db.execute("SELECT status, bought_eur FROM dealer_feedback").fetchall()
     assert fb == [{"status": "comprata", "bought_eur": 13800}]
     # una seconda volta: già nel gestionale (la stessa regola del sito)
+    # ondata 3: lo dice subito, senza chiedere un sì per niente
     out2, v2 = _jarvis(db, "segnala comprata", [("auto_comprata", {"id": 102})])
-    fine = C.chiedi(db, {"id": 1, "role": "commerciante"}, "sì")
-    assert "già nel tuo gestionale" in fine["risposta"]
+    assert out2["azione"] is None and "già nel tuo gestionale" in json.dumps(v2[-1][-1]["content"], ensure_ascii=False)
     # un'auto che non è sul sito: no
     _o, v = _jarvis(db, "comprata la 999", [("auto_comprata", {"id": 999})])
     assert "non è più disponibile" in json.dumps(v[-1][-1]["content"], ensure_ascii=False)

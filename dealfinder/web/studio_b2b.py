@@ -263,6 +263,8 @@ def prezzo_consigliato(a: dict, regole_prezzi: dict) -> int:
     costo = costo_auto(a)
     if costo and p < costo:
         p = int(math.ceil(costo / 100.0) * 100)
+        if pub >= costo:                # ondata 3: costo 17.451, pubblico 17.457: era 17.500, sopra il prezzo al pubblico
+            p = min(p, pub)
     return max(int(p), D.PREZZO_MIN)
 
 
@@ -662,18 +664,33 @@ def _foto(conn, aid: int) -> list:
 
 def _prezzo_valido(v, a: dict) -> int:
     p = D.importo_auto(v)
+    if p is None:
+        p = P.numero_detto(v)                       # ondata 3: "seimila novecento", "6,9 mila"
     if p is None or not D.PREZZO_MIN <= p <= D.PREZZO_MAX:
         raise D.Errore("prezzo per i commercianti non valido")
     if a.get("prezzo") and p > int(a["prezzo"]):
         raise D.Errore(f"il prezzo per i commercianti di solito è sotto quello al pubblico ({eur(a['prezzo'])})")
+    costo = costo_auto(a)
+    if costo and p < costo:                         # ondata 3: mai sotto quanto è costata (acquisto + lavori)
+        raise D.Errore(f"così è sotto quanto ti è costata ({eur(costo)} con i lavori): il minimo è {eur(math.ceil(costo / 100) * 100)}")
     return int(round(p))
+
+
+def _prezzo_per(auto: dict, a: dict, rp: dict) -> int:
+    """Il prezzo della proposta: quello detto (controllato) o il consigliato. Ondata 3: senza prezzo al pubblico né
+    costo il consigliato era 300 € (il minimo): adesso si chiede il prezzo."""
+    if a.get("prezzo_b2b") not in (None, ""):
+        return _prezzo_valido(a["prezzo_b2b"], auto)
+    if not (auto.get("prezzo") and int(auto["prezzo"]) >= D.PREZZO_MIN) and not costo_auto(auto):
+        raise D.Errore(f"la {_titolo(auto) or 'auto'} non ha il prezzo nel gestionale: dimmi tu a quanto proporla ai commercianti")
+    return prezzo_consigliato(auto, rp)
 
 
 def crea_proposta(conn, did: int, a: dict, origine: str = "assistente") -> dict:
     """Bozza: auto, prezzo riservato, email, destinatari scelti. Nessuna email parte."""
     auto = _auto(conn, did, a)
     rp = P.regole(conn, did)
-    prezzo = _prezzo_valido(a["prezzo_b2b"], auto) if a.get("prezzo_b2b") not in (None, "") else prezzo_consigliato(auto, rp)
+    prezzo = _prezzo_per(auto, a, rp)
     sal = salone(conn, did)
     cont: dict = {}
     lista = interessati(conn, did, auto, prezzo, cont)
@@ -847,9 +864,11 @@ def invia_coda(conn, did: int, adesso: datetime | None = None) -> dict:
         link, stop = f"{base_url()}/studio/b2b/{tk}", f"{base_url()}/studio/b2b/{tk}/stop"
         h, t = html_email(p["testo"], p, int(p["prezzo_b2b"]), sal, link, stop, foto)
         # prenotata prima di mandare: dopo un riavvio a metà meglio un'email in meno che una doppia
-        conn.execute("UPDATE studio_b2b_destinatari SET stato='invio' WHERE id=%s AND dealer_id=%s AND stato='scelto'",
-                     (d["id"], did))
+        preso = conn.execute("UPDATE studio_b2b_destinatari SET stato='invio' WHERE id=%s AND dealer_id=%s AND stato='scelto' "
+                             "RETURNING id", (d["id"], did)).fetchone()
         conn.commit()
+        if not preso:                   # ondata 3: due giri insieme (sì + automazioni): l'email la manda uno solo
+            continue
         ok = (INVIA or _invia_brevo)(d["email"], p["oggetto"], h, t, stop, sal.get("email"), sal.get("nome"))
         conn.execute("UPDATE studio_b2b_destinatari SET stato=%s, inviata_il=CASE WHEN %s THEN %s::timestamptz END WHERE id=%s "
                      "AND dealer_id=%s", ("inviata" if ok else "errore", ok, adesso.isoformat(), d["id"], did))
@@ -883,7 +902,7 @@ def invia_b2b(conn, user: dict, a: dict) -> dict:
     nel tetto; le altre restano in coda per il giro delle automazioni."""
     did = user["id"]
     if a.get("proposta_id") in (None, ""):
-        a, _t = prepara_invio(conn, did, a)
+        a = prepara_invio(conn, did, a)[0]          # ondata 3: prepara_invio dà 3 valori (prima: errore e niente invio)
     r = conn.execute("UPDATE studio_b2b_proposte SET stato='confermata', confermata_il=now() WHERE id=%s AND dealer_id=%s "
                      "AND stato='bozza' RETURNING id", (D.intero(a["proposta_id"], "proposta"), did)).fetchone()
     conn.commit()
@@ -898,6 +917,8 @@ def invia_b2b(conn, user: dict, a: dict) -> dict:
 
 
 def esito_invio(out: dict) -> str:
+    if out.get("ok") is False:                      # ondata 3: prima diceva "Proposta confermata." anche qui
+        return "Non ho mandato niente: " + str(out.get("motivo") or "la proposta non è più da mandare") + "."
     if out.get("manuale"):
         return ("Le email automatiche non sono attive: ti ho preparato l'elenco dei commercianti (CSV)"
                 + (" e il messaggio pronto da mandare" if out.get("mailto") else "") + ".")
@@ -987,7 +1008,7 @@ def _destinatario(conn, did: int, a: dict) -> dict:
     righe = [dict(r) for r in conn.execute(
         "SELECT d.* FROM studio_b2b_destinatari d JOIN studio_b2b_proposte p ON p.id=d.proposta_id WHERE d.dealer_id=%s "
         f"AND p.stato IN ('confermata','inviata') AND d.stato='inviata' AND d.nome ILIKE %s{filtro} ORDER BY d.id DESC LIMIT 5",
-        [did, f"%{nome}%"] + par).fetchall()]
+        [did, "%" + re.sub(r"([%_\\])", r"\\\1", nome) + "%"] + par).fetchall()]     # ondata 3: "%" non trova tutti
     if not righe:
         raise D.Errore(f"non trovo \"{nome}\" tra i commercianti a cui abbiamo mandato la proposta")
     if len({r["proposta_id"] for r in righe}) > 1 or len({r["nome"] for r in righe}) > 1:
@@ -1037,6 +1058,9 @@ def venduta_b2b(conn, user: dict, a: dict) -> dict:
     did = user["id"]
     d = _destinatario(conn, did, a)
     p = _carica(conn, did, d["proposta_id"])
+    if p["stato_auto"] != "in_vendita" or p["stato"] == "venduta":
+        # ondata 3: due sì (o due tocchi) per la stessa auto: la seconda volta non la "rivende" a un altro
+        return {"ok": False, "motivo": "l'auto è già venduta o non è più in vendita: non cambio niente"}
     out = D.vendi_auto(conn, did, {"id": p["auto_id"], "prezzo_vendita": a.get("prezzo") or p["prezzo_b2b"]})
     conn.execute("UPDATE studio_b2b_proposte SET stato='venduta', venduta_a=%s, chiusa_il=now() WHERE id=%s AND dealer_id=%s",
                  (d["id"], p["id"], did))
@@ -1055,6 +1079,8 @@ def venduta_b2b(conn, user: dict, a: dict) -> dict:
 
 
 def esito_venduta(out: dict) -> str:
+    if out.get("ok") is False:
+        return "Non ho cambiato niente: " + str(out.get("motivo") or "l'auto non è più in vendita") + "."
     s = f"Fatto: {out.get('auto')} venduta a {out.get('commerciante') or 'commerciante'}"
     if out.get("venduta_a"):
         s += f" per {eur(out['venduta_a'])}"
@@ -1083,8 +1109,7 @@ def proponi_b2b(conn, user: dict, a: dict) -> dict:
 def commercianti_interessati(conn, user: dict, a: dict) -> dict:
     did = user["id"]
     auto = _auto(conn, did, a)
-    prezzo = (_prezzo_valido(a["prezzo_b2b"], auto) if a.get("prezzo_b2b") not in (None, "")
-              else prezzo_consigliato(auto, P.regole(conn, did)))
+    prezzo = _prezzo_per(auto, a, P.regole(conn, did))
     lista = interessati(conn, did, auto, prezzo)
     return {"auto": auto["titolo"], "prezzo_b2b": prezzo, "quanti": len(lista),
             "commercianti": [{"nome": c["nome"], "perche": c["perche"], "km": round(c["km"]) if c["km"] is not None else None,
@@ -1228,6 +1253,11 @@ def pagina_scheda(conn, tk: str, esito: str | None = None) -> tuple[str, int]:
     stop = f"/studio/b2b/{_e(tk)}/stop"
     if p["stato"] in ("venduta", "chiusa") or p["stato_auto"] != "in_vendita":
         fondo = '<p class="no">Quest\'auto non è più disponibile. Grazie per l\'attenzione!</p>'
+    elif esito == "errore":
+        fondo = ('<p class="no">Offerta non valida: scrivete solo la cifra in euro (per esempio 6500).</p>'
+                 '<form method="post"><input type="hidden" name="interessa" value="1">'
+                 '<label>Offerta (€)<input name="offerta" inputmode="numeric" autocomplete="off"></label>'
+                 '<button type="submit">Manda</button></form>')
     elif esito == "ok" or (d.get("interessato_il") and esito != "offerta"):
         fondo = ('<p class="ok">Grazie! Abbiamo avvisato il salone: vi ricontattiamo a breve.</p>'
                  '<form method="post"><label>Volete fare un\'offerta? (€)<input name="offerta" inputmode="numeric" '
@@ -1294,6 +1324,7 @@ async def _pubblica(request):
                             esito = "offerta" if dati.get("offerta") else "ok"
                         except D.Errore:
                             conn.rollback()
+                            esito = "errore"            # ondata 3: prima la pagina tornava uguale, senza dire niente
             return pagina_scheda(conn, tk, esito)
     testo, st = await run_in_threadpool(lavoro)
     return HTMLResponse(testo, status_code=st, headers={"Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow",

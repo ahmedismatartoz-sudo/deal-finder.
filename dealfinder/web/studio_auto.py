@@ -87,8 +87,54 @@ def _n(v) -> int | None:
         return None
 
 
+def _euro(v) -> int | None:
+    """Ondata 3: prezzo detto o scritto ("15.000", "15k", "20 mila", "12.500 €") -> euro; prima "20 mila" spariva e la
+    ricerca usciva SENZA il limite di prezzo."""
+    if v is None or v == "" or isinstance(v, bool):
+        return None
+    x = D.importo_auto(v)
+    if x is None:
+        from . import studio_prezzi as P
+        x = P.numero_detto(v)
+    try:
+        return int(round(x)) if x is not None and abs(x) < 1e9 else None
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+
+def _kmv(v) -> int | None:
+    """Chilometri detti ("150.000 km", "150mila", 150000) -> intero (None se non è un numero)."""
+    if v is None or v == "" or isinstance(v, bool):
+        return None
+    k = D._km(v)
+    return k if k is not None else _euro(v)
+
+
 def _norm(t) -> str:
-    return re.sub(r"[^a-z0-9]", "", str(t or "").lower())
+    import unicodedata
+    t = unicodedata.normalize("NFKD", str(t or "")).encode("ascii", "ignore").decode()
+    return re.sub(r"[^a-z0-9]", "", t.lower())
+
+
+def _marca_simile(testo, items: list) -> str | None:
+    """Ondata 3: marca scritta male o a metà ("mercedes" -> Mercedes-Benz, "volksvagen", "peugot", "mercedez") tra le
+    marche delle auto in elenco. Solo se la somiglianza è alta (mai una marca a caso)."""
+    import difflib
+    t = _norm(testo)
+    if len(t) < 3:
+        return None
+    marche = {_norm(c.get("marca")): c.get("marca") for c in items if c.get("marca")}
+    pref = [n for n in marche if len(t) >= 4 and n.startswith(t)]
+    if len(pref) == 1:
+        return marche[pref[0]]
+    best, voto = None, 0.0
+    for n in marche:
+        r = difflib.SequenceMatcher(None, t, n).ratio()
+        if len(t) >= 5 and len(n) > len(t):
+            r = max(r, difflib.SequenceMatcher(None, t, n[:len(t)]).ratio() - 0.02)
+        if r > voto:
+            best, voto = n, r
+    return marche[best] if best and voto >= 0.8 else None
 
 
 def _marca(testo, items: list) -> str | None:
@@ -140,6 +186,8 @@ def filtri_da(a: dict, items: list) -> dict:
         m2, mod2 = _modello(prova, None, items)
         if m2 and mod2 and mod2 in {c.get("modello") for c in items}:
             marca, testo_mod = m2, mod2
+        else:
+            marca = _marca_simile(a.get("marca"), items) or marca      # ondata 3: "mercedes", "volksvagen"
     marca, modello = _modello(testo_mod, marca, items)
     if marca:
         marche = [marca]
@@ -153,21 +201,28 @@ def filtri_da(a: dict, items: list) -> dict:
     sez = str(a.get("sezione") or "").strip().lower()
     stato = str(a.get("stato") or "").strip().lower()
     stato = {"sana": "sane", "senza danni": "sane", "danneggiate": "danni", "con danni": "danni"}.get(stato, stato)
+    cambio = str(a.get("cambio") or "").strip().lower()
+    cambio = ("automatico" if re.match(r"(?:auto|dsg|dct|robotizz|sequenzial|tiptronic|cvt)", cambio) else
+              "manuale" if cambio.startswith("manual") else cambio)                     # ondata 3: "automatica", "dsg"
     f = {
         "sezione": SEZIONI.get(sez, "affari"),
         "marche": marche,
         "modello": modello or "",
         "versione": a.get("versione") or "",
-        "min": _n(a.get("prezzo_min", a.get("min"))), "max": _n(a.get("prezzo_max", a.get("max"))),
-        "kmMin": _n(a.get("km_min", a.get("kmMin"))), "kmMax": _n(a.get("km_max", a.get("kmMax"))),
+        "min": _euro(a.get("prezzo_min", a.get("min"))), "max": _euro(a.get("prezzo_max", a.get("max"))),
+        "kmMin": _kmv(a.get("km_min", a.get("kmMin"))), "kmMax": _kmv(a.get("km_max", a.get("kmMax"))),
         "annoMin": _n(a.get("anno_min", a.get("annoMin"))), "annoMax": _n(a.get("anno_max", a.get("annoMax"))),
         "carb": carb,
-        "cambio": str(a.get("cambio") or "").strip().lower(),
+        "cambio": cambio,
         "raggio": _n(a.get("raggio")) or 0,
         "stato": stato or "tutte",
         "zona": ZONE_DETTE.get(zona, zona) or "tutte",
-        "guadagno_min": _n(a.get("guadagno_min")),
+        "guadagno_min": _euro(a.get("guadagno_min")),
     }
+    # ondata 3: "tra 20 e 10 mila" (minimo e massimo scambiati) = zero auto; si rimettono in ordine
+    for lo, hi in (("min", "max"), ("kmMin", "kmMax"), ("annoMin", "annoMax")):
+        if f[lo] is not None and f[hi] is not None and f[lo] > f[hi]:
+            f[lo], f[hi] = f[hi], f[lo]
     return _rs().pulisci_filtri(f)
 
 
@@ -226,6 +281,15 @@ def _extra_db(conn, ids: list) -> dict:
     return pronti
 
 
+_MAI = datetime(1970, 1, 1, tzinfo=timezone.utc)
+
+
+def _quando_dt(v) -> datetime | None:
+    """Data/ora con fuso (testo ISO o datetime) per confronti e ordinamenti giusti tra fusi diversi."""
+    t = D.dt(v) if v else None
+    return t if t is None or t.tzinfo else t.replace(tzinfo=timezone.utc)
+
+
 def _iso(v) -> str | None:
     t = D.dt(v) if v else None
     return t.isoformat() if t else (str(v) if v else None)
@@ -239,21 +303,23 @@ def scheda(c: dict, x: dict | None, centro=None) -> dict:
     n = RS.numeri(c, 10, RS.costi_sito())
     pv = c.get("pv") if isinstance(c.get("pv"), dict) else None
     entrata = x.get("entrata") or None
-    nuova = False
-    try:
-        t = datetime.fromisoformat(entrata) if entrata else None
-        nuova = bool(t and t > datetime.now(timezone.utc) - timedelta(hours=NUOVA_ORE))
-    except ValueError:
-        pass
+    t = _quando_dt(entrata)
+    nuova = bool(t and t > datetime.now(timezone.utc) - timedelta(hours=NUOVA_ORE))
     d = RS.distanza(c, centro)
     out = {k: c.get(k) for k in ("id", "nome", "marca", "modello", "anno", "km", "carb", "cambio", "zona", "area", "fonte",
                                  "prezzo", "prezzo_annuncio", "mercato", "rip_lo", "rip_hi", "danno", "incidentata",
                                  "economica", "supercar", "commerciante", "chat_subito", "aperta", "avviso_verifica",
                                  "vetrina", "foto", "n_foto", "allestimento_testo", "trattare")}
+    guadagno = RS.gain_txt(c, 10, RS.costi_sito())
+    pos = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0      # noqa: E731
+    if not pv and not c.get("trattare") and (not pos(c.get("prezzo")) or not pos(c.get("mercato"))):
+        # ondata 3: senza prezzo (o senza mercato) il conto del sito dava un guadagno finto ("+13.000 €" o "+-200 €")
+        n = {**n, "gain": -1e6, "gainMax": -1e6}
+        guadagno = "Da valutare"
     out.update({
         "pv": {k: pv.get(k) for k in ("margine", "M", "R", "R_finale", "categoria", "etichetta", "sconto_pct", "soglia")} if pv else None,
         "riv": n["riv"], "gain": n["gain"], "gainMax": n["gainMax"],
-        "guadagno": RS.gain_txt(c, 10, RS.costi_sito()),
+        "guadagno": guadagno,
         "visto_dal": _iso(c.get("visto_dal")), "entrata": entrata, "nuova": nuova,
         "distanza": round(d) if d is not None else None,
         "telefono": x.get("telefono"), "venditore": x.get("venditore") or ("commerciante" if c.get("commerciante") else "privato"),
@@ -288,7 +354,7 @@ def _ordina(lista: list, ordina: str) -> list:
     if ordina == "km":
         return sorted(lista, key=lambda s: (s.get("km") or 9e9, -g(s)))
     if ordina == "nuove":
-        return sorted(lista, key=lambda s: (s.get("entrata") or s.get("visto_dal") or ""), reverse=True)
+        return sorted(lista, key=lambda s: _quando_dt(s.get("entrata")) or _quando_dt(s.get("visto_dal")) or _MAI, reverse=True)
     if ordina == "vicine":
         return sorted(lista, key=lambda s: (s["distanza"] if s.get("distanza") is not None else 1e9, -g(s)))
     return sorted(lista, key=lambda s: -g(s))
@@ -315,8 +381,9 @@ def cerca(conn, user: dict, a: dict) -> dict:
     schede = [scheda(c, extra.get(c["id"]), centro) for c in trovate]
     ore = _n(a.get("nuove_ore"))
     if ore:
-        limite = (datetime.now(timezone.utc) - timedelta(hours=max(1, min(ore, 24 * 14)))).isoformat()
-        schede = [s for s in schede if (s.get("entrata") or "") >= limite]
+        # ondata 3: confronto tra date vere (prima tra testi: "10:00+01:00" contro "09:30+00:00" sbagliava di un'ora)
+        limite = datetime.now(timezone.utc) - timedelta(hours=max(1, min(ore, 24 * 14)))
+        schede = [s for s in schede if (_quando_dt(s.get("entrata")) or _MAI) >= limite]
     schede, tolte, pct = _su_misura(conn, user["id"], schede)
     schede = _ordina(schede, ordina)
     if D._si(a.get("che_mi_piacciono")):
@@ -389,7 +456,8 @@ def _novita_ricerche(conn, user: dict, ore: float = 24, items=None, solo_nuove_d
         if solo_nuove_da:
             dal = max(dal, solo_nuove_da)
         nuove = [c for c in items if c["id"] in viste and viste[c["id"]] >= dal]
-        trovate = RS.filtra(nuove, r["filtri"], centro, RS.soglie_sito(), 10, RS.costi_sito())
+        trovate = _come_il_salone(conn, user["id"], RS.filtra(nuove, r["filtri"], centro, RS.soglie_sito(), 10, RS.costi_sito()),
+                                  centro)
         if trovate:
             out.append({"ricerca": r, "auto": trovate})
     return out
@@ -408,11 +476,33 @@ def _elenco_ricerche(conn, did: int) -> list:
     return righe
 
 
+def _guadagno(c: dict) -> str:
+    """Il guadagno come sulla scheda: quello già corretto per il salone (prudenza di «Su misura») se c'è."""
+    if c.get("guadagno"):
+        return str(c["guadagno"])
+    try:
+        return str(scheda(c, {}, None).get("guadagno") or "")
+    except Exception:
+        return ""
+
+
 def _frase_auto(c: dict) -> str:
     RS = _rs()
-    s = f"{c.get('nome') or 'auto'} a {RS._n(c.get('prezzo') or 0)} €"
-    g = RS.gain_txt(c, 10, RS.costi_sito())
+    p = c.get("prezzo")
+    # ondata 3: un'auto senza prezzo non è "a 0 €"
+    s = f"{c.get('nome') or 'auto'}" + (f" a {RS._n(p)} €" if isinstance(p, (int, float)) and p > 0 else ", prezzo da chiedere")
+    g = _guadagno(c)
     return s + (f", guadagno {g}" if g and g.startswith("+") else "")
+
+
+def _come_il_salone(conn, did: int, trovate: list, centro) -> list:
+    """Ondata 3: le auto nuove delle ricerche salvate con le scelte di «Su misura» del salone (marche escluse, fasce,
+    margine minimo, prudenza sulle stime), come le schede di Occasioni: stessi numeri nell'avviso e sulla pagina."""
+    if not trovate:
+        return trovate
+    sch, _tolte, _pct = _su_misura(conn, did, [scheda(c, {}, centro) for c in trovate])
+    per_id = {s["id"]: s for s in sch}
+    return [{**c, "guadagno": per_id[c["id"]].get("guadagno")} for c in trovate if c.get("id") in per_id]
 
 
 def controlla_ricerche(conn, did: int, adesso=None, user: dict | None = None) -> list[dict]:
@@ -614,8 +704,12 @@ def t_ricerche(conn, user: dict, a: dict) -> dict:
     if t:
         rid = _n(t) if re.fullmatch(r"\d+", t) else None
         if rid is None:
-            parole = [p for p in re.split(r"\W+", t.lower()) if len(p) > 2 and p not in ("avviso", "ricerca", "della", "quella")]
-            trovate = [r for r in righe if parole and all(p in r["nome"].lower() for p in parole)]
+            # ondata 3: "togli l'avviso dell'Audi", "cancella la ricerca salvata delle Citroën" (articoli, accenti)
+            vuote = {"avviso", "avvisi", "ricerca", "ricerche", "della", "delle", "dell", "degli", "del", "dei", "quella",
+                     "quello", "salvata", "salvate", "togli", "cancella", "elimina", "sulla", "sulle", "per", "una", "uno"}
+            parole = [_norm(p) for p in re.split(r"\W+", t.lower()) if len(p) > 2 and _norm(p) not in vuote]
+            parole = [p for p in parole if p]
+            trovate = [r for r in righe if parole and all(p in _norm(r["nome"]) for p in parole)]
             if len(trovate) > 1:
                 return {"errore": "ce ne sono più di una: " + "; ".join(f"{r['nome']} (id {r['id']})" for r in trovate[:5])}
             rid = trovate[0]["id"] if trovate else None
@@ -649,7 +743,7 @@ def t_novita(conn, user: dict, a: dict) -> dict:
     for g in gruppi:
         per.append({"ricerca": g["ricerca"]["nome"], "quante": len(g["auto"]),
                     "auto": [{"id": c["id"], "nome": c.get("nome"), "prezzo": c.get("prezzo"),
-                              "guadagno": _rs().gain_txt(c, 10, _rs().costi_sito())} for c in g["auto"][:3]]})
+                              "guadagno": _guadagno(c)} for c in g["auto"][:3]]})
         ids += [c["id"] for c in g["auto"] if c["id"] not in ids]
     out = {"ore": ore, "ricerche_con_novita": per, "auto_nuove": len(ids)}
     if not gruppi:
@@ -713,10 +807,19 @@ def prepara_comprata(conn, did: int, a: dict) -> tuple[dict, str]:
     user = _utente(conn, did)
     accesso_auto(conn, user)
     lid = _id_da(conn, did, a)
+    # ondata 3: già comprata (anche da un altro tocco o dal sito) = niente sì da chiedere per nulla
+    try:
+        from . import gestionale_comprata as GC
+        gia = GC._gia(conn, did, lid)
+    except Exception:
+        conn.rollback()
+        gia = None
+    if gia:
+        raise D.Errore("questa auto è già nel tuo gestionale: la trovi nello stock")
     c = next((x for x in _app()._items_affari(user) if x.get("id") == lid), None)
     if not c:
         raise D.Errore("questa auto non è più disponibile sul sito")
-    p = _n(a.get("prezzo"))
+    p = _euro(a.get("prezzo"))                                  # ondata 3: anche "12 mila", "12.500 €"
     if p is not None and not 100 <= p <= 5_000_000:
         raise D.Errore(f"il prezzo {a.get('prezzo')} non mi torna: ridimmelo")
     args = {"id": lid}
@@ -729,7 +832,7 @@ def prepara_comprata(conn, did: int, a: dict) -> tuple[dict, str]:
 def t_comprata(conn, user: dict, a: dict) -> dict:
     accesso_auto(conn, user)
     from . import gestionale_comprata as GC
-    out, _st = GC.importa(conn, user, int(a["id"]), _n(a.get("prezzo")))
+    out, _st = GC.importa(conn, user, int(a["id"]), _euro(a.get("prezzo")))
     return {"ok": True, "auto_gestionale": out.get("auto_id"), "gia": bool(out.get("gia")), "auto_id": int(a["id"]),
             "_schermo": {"gestionale": out.get("link"), "comprata": int(a["id"])}}
 

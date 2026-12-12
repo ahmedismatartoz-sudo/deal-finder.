@@ -56,6 +56,7 @@ SCAGLIONI = ((90, 0.10, 0.06), (60, 0.06, 0.04), (30, 0.03, 0.02), (0, 0.0, 0.0)
 MODI = ("sistema", "ferme", "mercato", "percentuale", "importo")
 FOTO_MINIME = 3                    # come i portali (gestionale_canali.FOTO_MINIME)
 MAX_AUTO = 300
+FUORI_SCALA = 3                    # ondata 3: prezzo oltre 3 volte (o sotto un terzo) il mercato = errore di battitura
 AGGIORNA_MERCATO = True            # rifà i prezzi di mercato vecchi prima del piano (False nei test: niente confronti)
 NOMI_PORTALI = {"subito": "Subito", "autoscout24": "AutoScout24", "facebook": "Facebook Marketplace",
                 "automobile": "Automobile.it", "autosupermarket": "Autosupermarket.it", "mobilede": "mobile.de"}
@@ -78,6 +79,55 @@ def commerciale(p, su: bool = False) -> int:
         return min(c for c in cand if c >= p)
     sotto = [c for c in cand if c <= p]
     return max(sotto) if sotto else int(p)
+
+
+# ondata 3 (auto): numeri detti a parole ("tre per cento", "abbassa di mille", "cinquecento euro")
+_PAROLE_NUM = sorted({
+    "zero": 0, "un": 1, "uno": 1, "una": 1, "due": 2, "tre": 3, "quattro": 4, "cinque": 5, "sei": 6, "sette": 7, "otto": 8,
+    "nove": 9, "dieci": 10, "undici": 11, "dodici": 12, "tredici": 13, "quattordici": 14, "quindici": 15, "sedici": 16,
+    "diciassette": 17, "diciotto": 18, "diciannove": 19, "venti": 20, "vent": 20, "trenta": 30, "trent": 30,
+    "quaranta": 40, "quarant": 40, "cinquanta": 50, "cinquant": 50, "sessanta": 60, "sessant": 60, "settanta": 70,
+    "settant": 70, "ottanta": 80, "ottant": 80, "novanta": 90, "novant": 90, "cento": 100, "mille": 1000, "mila": 1000,
+    "mezzo": 0.5, "e": None}.items(), key=lambda kv: -len(kv[0]))
+
+
+def numero_detto(v) -> float | None:
+    """Un numero detto a parole ("tre", "mille", "cinquecento", "duemilacinquecento", "tre e mezzo") o in cifre con
+    "per cento"/"euro"/"mila" attaccati. None se non è un numero."""
+    if v is None or isinstance(v, bool):
+        return None
+    if isinstance(v, (int, float)):
+        return float(v)
+    s = re.sub(r"\s+", " ", str(v).strip().lower().replace("€", " ").replace("%", " "))
+    s = re.sub(r"\b(?:per ?cento|percento|euro|circa|di|del|solo)\b", " ", s).strip()
+    if not s:
+        return None
+    neg = s.startswith("-") or s.startswith("meno ")
+    s = re.sub(r"^(?:-|meno )\s*", "", s)
+    x = D.importo_auto(s)
+    if x is None:
+        x = D.num(s)
+    if x is not None:
+        return -x if neg else x
+    t, tot, cur = s.replace(" ", "").replace("'", ""), 0.0, 0.0
+    while t:
+        for parola, val in _PAROLE_NUM:
+            if t.startswith(parola):
+                break
+        else:
+            return None
+        t = t[len(parola):]
+        if val is None:                     # "tre e mezzo"
+            continue
+        if val == 100:
+            cur = (cur or 1) * 100
+        elif val == 1000:
+            tot += (cur or 1) * 1000
+            cur = 0
+        else:
+            cur += val
+    r = tot + cur
+    return -r if neg else r
 
 
 def scaglione(giorni) -> tuple[int, float, float]:
@@ -109,11 +159,15 @@ def leggi_comando(a: dict) -> dict:
     out: dict = {"modo": modo}
     if modo == "percentuale":
         p = D.num(str(pct).replace("%", "") if pct is not None else None)
+        if p is None:
+            p = numero_detto(pct)                       # ondata 3: "tre per cento", "3 percento"
         if p is None or p == 0 or abs(p) > PCT_MAX:
             raise D.Errore(f"dimmi una percentuale tra 1 e {PCT_MAX}")
         out["pct"] = round(float(p), 2)
     if modo == "importo":
         e = D.importo_auto(euro)
+        if e is None:
+            e = numero_detto(euro)                      # ondata 3: "mille", "cinquecento euro"
         if e is None or e == 0 or abs(e) > 20_000:
             raise D.Errore("dimmi di quanti euro (fino a 20.000)")
         out["euro"] = int(round(e))
@@ -146,6 +200,14 @@ def consiglia(a: dict, cmd: dict, regole: dict, scaglione_fatto: int = 0) -> dic
 
     if not prima:
         return resta("senza prezzo: mettilo nel gestionale")
+    # ondata 3: prezzi assurdi (1 €, 900.000 € per una Golf, mercato di 1 €) = errori di battitura: non si toccano
+    if not D.PREZZO_MIN <= prima <= D.PREZZO_MAX:
+        return resta("prezzo da controllare nel gestionale: così non sembra giusto", da_controllare=True)
+    if mercato is not None and mercato < D.PREZZO_MIN:
+        mercato = out["mercato"] = None
+    if mercato and not mercato / FUORI_SCALA <= prima <= mercato * FUORI_SCALA:
+        return resta(f"prezzo da controllare: è lontanissimo dal mercato ({eur(mercato)}), forse c'è uno zero in più o in meno",
+                     da_controllare=True)
     target, motivo = None, ""
     if modo in ("sistema", "ferme"):
         if modo == "ferme" and giorni < int(cmd.get("giorni_min") or 30):
@@ -295,11 +357,15 @@ def salva_regole(conn, did: int, a: dict) -> dict:
     r = regole(conn, did)
     if a.get("margine_min", a.get("margine_minimo")) not in (None, ""):
         v = D.importo_auto(a.get("margine_min", a.get("margine_minimo")))
+        if v is None:
+            v = numero_detto(a.get("margine_min", a.get("margine_minimo")))      # ondata 3: "mille"
         if v is None or not (0 <= v <= 20_000):
             raise D.Errore("margine minimo non valido (da 0 a 20.000 €)")
         r["margine_min"] = int(round(v))
     if a.get("max_ribasso_pct") not in (None, ""):
         v = D.num(str(a["max_ribasso_pct"]).replace("%", ""))
+        if v is None:
+            v = numero_detto(a["max_ribasso_pct"])                               # ondata 3: "otto per cento"
         if v is None or not (1 <= v <= PCT_MAX):
             raise D.Errore(f"ribasso massimo non valido (da 1 a {PCT_MAX}%)")
         r["max_ribasso_pct"] = int(round(v))
@@ -593,8 +659,9 @@ def annulla_ultimo_piano(conn, user: dict, a: dict | None = None) -> dict:
     tornate, lasciate = [], []
     for x in _json(r["applicati"], []) or []:
         m = x.get("mercato_prima")
+        # ondata 3: un'auto venduta nel frattempo non si tocca (il suo prezzo è nello storico della vendita)
         ok = conn.execute("UPDATE gestionale_auto SET prezzo=%s, mercato=%s, aggiornato=now() WHERE id=%s AND dealer_id=%s "
-                          "AND prezzo=%s RETURNING id",
+                          "AND prezzo=%s AND stato='in_vendita' RETURNING id",
                           (int(x["prima"]), D.J(m) if m else None, x["auto_id"], did, int(x["dopo"]))).fetchone()
         (tornate if ok else lasciate).append(x)
     conn.commit()
@@ -602,13 +669,17 @@ def annulla_ultimo_piano(conn, user: dict, a: dict | None = None) -> dict:
     log.info("STUDIO prezzi: salone %s piano %s annullato, %d auto tornate", did, p["id"], len(tornate))
     return {"ok": True, "piano_id": p["id"], "tornate": len(tornate),
             "auto": [{k: x[k] for k in ("auto_id", "titolo", "prima", "dopo")} for x in tornate],
-            "lasciate": [{"titolo": x["titolo"], "perche": "il prezzo è stato cambiato di nuovo dopo il piano"} for x in lasciate],
+            "lasciate": [{"titolo": x["titolo"], "perche": "il prezzo è stato cambiato di nuovo dopo il piano o l'auto è venduta"}
+                         for x in lasciate],
             "portali_da_aggiornare": agg, "per_portale": _per_portale(agg)}
 
 
 def esito_annulla(out: dict) -> str:
     n = int(out.get("tornate") or 0)
     s = f"Annullato: {n} prezz{'o' if n == 1 else 'i'} come prima."
+    if out.get("lasciate"):                           # ondata 3: dire anche quelle che restano come sono
+        k = len(out["lasciate"])
+        s += f" {k} non l{'a' if k == 1 else 'e'} ho toccat{'a' if k == 1 else 'e'}: prezzo cambiato di nuovo o auto venduta."
     if out.get("per_portale"):
         s += " Sui portali dove avevi già aggiornato va rimesso il prezzo di prima: " + \
              ", ".join(f"{k} {v}" for k, v in out["per_portale"].items()) + "."
