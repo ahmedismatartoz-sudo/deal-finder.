@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="it"><head><meta charset="utf-8"><title>Volkswagen Golf 2.0 TDI Business 115 CV | AutoScout24</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>body{font-family:Arial,sans-serif;margin:0;background:#f4f4f4}header{background:#333;color:#fff;padding:10px 20px;display:flex;justify-content:space-between}
+header a{color:#fff;margin-left:12px}.StageArea_container__x1{background:#fff;margin:20px;padding:20px;border-radius:4px}.PriceInfo_price__XU0aF{font-size:28px;font-weight:700}
+.DealerActions_bar__k2{background:#fffbe6;border:1px solid #f5d000;padding:10px;margin:20px;display:flex;gap:10px}.toast{background:#e6f4ea;padding:10px;margin:20px}</style>
+<script src="/finto/_finto.js"></script></head>
+<body>
+<header><span class="Logo">AutoScout24</span><nav><a href="#">Cerca</a><a href="#">Vendi</a><a href="#" data-testid="my-as24">Il mio AutoScout24</a><a href="#">Esci</a></nav></header>
+<div id="toast"></div>
+<div class="DealerActions_bar__k2" data-testid="dealer-actions">
+  <span>Questo è un tuo annuncio</span>
+  <a class="Button_secondary__9x" id="as-modifica" href="#">Modifica annuncio</a>
+  <button class="Button_secondary__9x" data-vietato="1" type="button">Metti in evidenza (9,90 €)</button>
+  <button class="Button_danger__1q" data-vietato="1" type="button">Elimina annuncio</button>
+</div>
+<main class="StageArea_container__x1">
+  <h1 class="StageTitle_title__ROiR4">Volkswagen Golf <span>2.0 TDI Business 115 CV</span></h1>
+  <div class="PriceInfo_wrapper__hreB_"><span class="PriceInfo_price__XU0aF" data-testid="price-label" id="prezzo"></span>
+    <p class="PriceInfo_rating">Prezzo nella media · <span>Fattura IVA esposta: no</span></p></div>
+  <dl class="VehicleOverview_containerMoreThanFourItems__691k2"><dt>Chilometraggio</dt><dd>80.000 km</dd><dt>Anno</dt><dd>03/2019</dd><dt>Carburante</dt><dd>Diesel</dd></dl>
+  <section><h2>Altri annunci simili</h2><p>Golf 1.6 TDI <span class="SimilarCard_price">€ 13.500,-</span></p></section>
+</main>
+<script>
+  const F = FINTO;
+  document.getElementById("prezzo").textContent = "€ " + F.euro(F.prezzo()) + ",-";
+  if (new URLSearchParams(location.search).get("ok")) document.getElementById("toast").innerHTML = '<div class="toast" role="status">Le modifiche sono state salvate.</div>';
+  document.getElementById("as-modifica").href = "/finto/autoscout24/modifica?id=" + (location.pathname.match(/(\d+)$/) || [, "1"])[1];
+</script>
+</body></html>

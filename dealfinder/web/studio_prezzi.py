@@ -530,6 +530,15 @@ def applica_piano(conn, user: dict, a: dict) -> dict:
     conn.execute("UPDATE studio_prezzi_piani SET applicati=%s WHERE id=%s", (D.J(fatti), p["id"]))
     conn.commit()
     agg = _da_aggiornare(conn, did, {r["auto_id"]: {"prezzo": r["dopo"], "titolo": r["titolo"]} for r in fatti})
+    # 12/12: con l'estensione attiva il prezzo sui portali si aggiorna da solo; altrimenti (o se il portale chiede
+    # intervento) va fatto a mano dal link dell'annuncio (estensione_prezzi.portali_auto)
+    from . import estensione_prezzi as EP
+    stati: dict = {}
+    for aid in {x["auto_id"] for x in agg}:
+        for v in EP.portali_auto(conn, did, aid):
+            stati[(aid, v["portale"])] = v["stato"]
+    for x in agg:
+        x["stato"] = stati.get((x["auto_id"], x["portale"]), "a_mano")
     log.info("STUDIO prezzi: salone %s piano %s applicato, %d auto, %d saltate", did, p["id"], len(fatti), len(saltate))
     d = sum(int(r["dopo"]) - int(r["prima"]) for r in fatti)
     return {"ok": bool(fatti) or not saltate, "piano_id": p["id"], "cambiate": len(fatti), "differenza": d,
@@ -538,8 +547,8 @@ def applica_piano(conn, user: dict, a: dict) -> dict:
             "portali_da_aggiornare": agg, "per_portale": _per_portale(agg),
             "automatici": ["mini-sito del salone", "feed Google", "feed Meta"],
             "annulla_entro_min": ANNULLA_MIN,
-            "nota": ("mini-sito e feed (Google, Meta) hanno già il prezzo nuovo; sui portali il prezzo va aggiornato "
-                     "dall'annuncio (l'estensione non cambia i prezzi): nel gestionale sono segnati 'da aggiornare'"),
+            "nota": ("mini-sito e feed (Google, Meta) hanno già il prezzo nuovo; sui portali si aggiorna da solo con "
+                     "l'estensione attiva, altrimenti va aggiornato dall'annuncio: nel gestionale sono segnati 'da aggiornare'"),
             **({} if fatti or not saltate else {"motivo": "nessun prezzo cambiato: " + saltate[0]["perche"]})}
 
 
@@ -550,9 +559,15 @@ def esito_applica(out: dict) -> str:
     d = int(out.get("differenza") or 0)
     s = f"Fatto: {n} prezz{'o' if n == 1 else 'i'} cambiat{'o' if n == 1 else 'i'} ({'-' if d < 0 else '+'}{eur(abs(d))} in totale)."
     s += " Mini-sito e Google sono già aggiornati."
-    pp = out.get("per_portale") or {}
-    if pp:
-        s += " Da aggiornare sui portali: " + ", ".join(f"{k} {v}" for k, v in pp.items()) + \
+    lista = out.get("portali_da_aggiornare") or []
+    solo = _per_portale([x for x in lista if x.get("stato") == "da_solo"])
+    mano = _per_portale([x for x in lista if x.get("stato") != "da_solo"])
+    if not lista and out.get("per_portale"):
+        mano = out["per_portale"]
+    if solo:
+        s += " Sui portali si aggiorna da solo con l'estensione: " + ", ".join(f"{k} {v}" for k, v in solo.items()) + "."
+    if mano:
+        s += " Da aggiornare sui portali: " + ", ".join(f"{k} {v}" for k, v in mano.items()) + \
              " (dal link dell'annuncio, li trovi segnati nel gestionale)."
     if out.get("saltate"):
         s += f" {len(out['saltate'])} non cambiat{'a' if len(out['saltate']) == 1 else 'e'}: il prezzo era già cambiato o era sotto il minimo."
@@ -770,7 +785,8 @@ PROMPT = ("Prezzi dello stock: \"sistemami i prezzi\" = applica_piano modo siste
           "\"abbassa del 3%\" = modo percentuale 3; \"abbassa la Golf di 500\" = modo importo euro 500 testo golf; "
           "\"porta tutto al prezzo di mercato\" = modo mercato. Se vuole solo vedere, piano_prezzi. Il sì si chiede una "
           "volta sola per tutto il piano. Dopo il sì: mini-sito e Google sono già aggiornati, sui portali (AutoScout24, "
-          "Subito, ...) il prezzo va aggiornato dall'annuncio: l'estensione non cambia i prezzi, non dire il contrario. "
+          "Subito, ...) dì quello che risponde lo strumento: con l'estensione attiva si aggiorna da solo, altrimenti va "
+          "aggiornato a mano dal link dell'annuncio. "
           "\"Annulla\" subito dopo = annulla_ultimo_piano.")
 ROTTE = [
     Route("/api/studio/prezzi", _rotta(_pagina)),

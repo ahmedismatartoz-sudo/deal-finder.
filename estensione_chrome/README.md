@@ -12,6 +12,9 @@ Regole fisse (decisioni del cliente del 28/11):
   quei bottoni mentre lavora nella scheda);
 - unica eccezione (20:34): **togliere** gli annunci del commerciante, su sua richiesta («Venduta / Togli ovunque»
   o la regola «tolto da un portale = tolto da tutti»): lì l'estensione preme «Elimina» e la conferma del portale;
+- dal 12/12 (versione **1.1.0**) **aggiorna prezzo sui portali**: quando cambi il prezzo nel gestionale (o in Studio)
+  l'estensione apre la pagina di modifica dei tuoi annunci, mette il prezzo nuovo, preme «Salva» e controlla il prezzo
+  mostrato dopo; mai «Pubblica», «Elimina» o pulsanti a pagamento; captcha o accesso scaduto: si ferma e chiede a te;
 - nessun dato a terzi, nessun tracciamento, nessuna libreria esterna; su Facebook solo le pagine di Marketplace
   (permesso `https://www.facebook.com/marketplace/*`), mai lettura di dati.
 
@@ -37,6 +40,27 @@ Quando vendi: **Venduta / Togli ovunque** sull'auto. Se togli tu l'annuncio da u
 «Venduta?» e dopo 10 minuti (puoi dire «Non era venduta») l'estensione lo toglie anche dagli altri, con una
 notifica di Chrome. Si può spegnere nella scheda Canali («Quando tolgo un annuncio da un portale, toglilo da tutti»).
 
+### Prezzo cambiato: si aggiorna da solo (versione 1.1.0)
+
+**Aggiorna l'estensione**: scarica di nuovo **estensione_chrome.zip** dal gestionale (scheda Canali), estrailo sopra la
+cartella di prima e in `chrome://extensions` premi ↻ (Ricarica) sull'estensione Skovo. Nel popup/Impostazioni vedi la
+versione 1.1.0.
+
+Poi cambi il prezzo come sempre (gestionale o «cambia il prezzo della Golf a 12.500» in Studio). L'estensione, con Chrome
+aperto e senza che tu faccia niente:
+
+- apre in una scheda in secondo piano la pagina di modifica di ogni annuncio, **uno alla volta**, con pause da persona
+  (1-2 minuti tra uno e l'altro), **mai dalle 22 alle 8** e con un **massimo al giorno per portale** (Subito 15,
+  AutoScout24 20, Facebook 6, gli altri 12);
+- controlla che nel campo prezzo ci sia il prezzo di prima (così è sicura che sia l'annuncio giusto), scrive il nuovo,
+  preme «Salva» e guarda che il portale mostri il prezzo nuovo;
+- nel gestionale, per ogni portale: **«Aggiornato da solo»**, «Si aggiorna da solo (in coda)», «Non riuscito, riprovo
+  più tardi» (fino a 3 volte) oppure **«Da fare a mano»** con il link dell'annuncio;
+- se il portale chiede una verifica («non sono un robot») o di entrare, **si ferma**: la scheda resta aperta, arriva
+  una notifica; risolvi tu e premi «Riprova» nel gestionale (o «Fatto: aggiornato» se l'hai cambiato a mano).
+
+Si spegne dalle Impostazioni dell'estensione («Quando cambio un prezzo nel gestionale, aggiornalo da solo sui portali»).
+
 Quando l'estensione sarà sul Chrome Web Store, basterà un clic: in `gestionale_canali.js` si mette il link in
 `CHROME_STORE`.
 
@@ -56,6 +80,8 @@ Quando l'estensione sarà sul Chrome Web Store, basterà un clic: in `gestionale
 | `lib/avvio.js` | Compila con l'adattatore, pannello, ricompila quando il modulo cambia, riconosce la pagina di conferma e manda il link |
 | `lib/pannello.js`, `lib/impara.js` | Pannello in Shadow DOM; modalità Impara (selettore stabile in `chrome.storage.local`) |
 | `lib/togli.js` | Toglie un annuncio: comando Elimina, motivo «venduto», conferma, verifica |
+| `lib/prezzo.js` | Aggiorna il prezzo di un annuncio: captcha/accesso = stop, campo prezzo (deve mostrare il prezzo di prima), scrittura, «Salva», conferma solo in un riquadro nuovo, verifica del prezzo mostrato |
+| `lib/ritmo.js` | Ritmi senza DOM: orario 8-22 di Roma, tetto al giorno per portale, pause umane, lettura dei prezzi («€ 12.500,-»), indirizzo della pagina di modifica |
 | `lib/accesso.js` | Sui portali: «sei entrato?» (solo testi dei pulsanti: Esci / Accedi) e «l'hai tolto tu?» |
 | `lib/valori.js` | Valori comuni (mesi, carburanti, cambi, carrozzerie in it/de/en) |
 | `adapters/<portale>.js` | Un adattatore per portale: elenco dei campi |
@@ -64,6 +90,11 @@ Quando l'estensione sarà sul Chrome Web Store, basterà un clic: in `gestionale
 
 Lato server: `dealfinder/web/gestionale_canali.py` (scheda per i portali, stati, ricevute firmate, togli ovunque,
 coda, controllo periodico degli annunci su Subito e AutoScout24), migrazione `067_gestionale_canali.sql`.
+Aggiorna prezzo: `dealfinder/web/estensione_prezzi.py` (coda `GET /api/gestionale/estensione/prezzi?k=`, esiti
+`POST /api/gestionale/estensione/prezzo` con ricevuta firmata per auto + portale + prezzo: `inizio` → `aggiornato` |
+`errore` | `intervento`; `POST /api/gestionale/auto/<id>/prezzo_riprova`), migrazione `084_estensione_prezzi.sql`
+(colonne `prezzo_*` di `gestionale_canali`, storico/tetto `gestionale_prezzi_portali`, `gestionale_estensione`).
+Stati: in_coda → in_corso → aggiornato; errore → attesa (riprova dopo 60 min, max 3) → a_mano; intervento → a_mano.
 Lato gestionale: `static/scovo/gestionale_canali.js` / `.css`.
 
 ### Pacchetto
@@ -82,7 +113,10 @@ gestionale lo serve anche da `/gestionale/estensione.zip`. Prima di caricarlo su
 ```
 python3 estensione_chrome/prove/server_prova.py &                       # gestionale vero + portali finti
 NODE_PATH=$(npm root -g) node estensione_chrome/prove/prova_estensione.js /percorso/screenshot
+node estensione_chrome/prove/prova_prezzi_sw.js      # service worker dei prezzi: orario, uno alla volta, pause, tetto
+node estensione_chrome/prove/prova_prezzi.js         # lib/prezzo.js sulle pagine finte dei 6 portali (pagine_prezzi/)
 ```
+(le due prove dei prezzi le lancia anche `tests/test_estensione_prezzi.py`).
 
 ### Aggiungere un portale
 
@@ -114,4 +148,9 @@ tarati con una sessione vera, con un account di prova del salone:
 5. Togli l'annuncio di prova con «Togli ovunque»: verifica `togli.comandi`, `motivi`, `conferme`, `chiuso`; per
    alcuni portali «Elimina» è nell'area venditore e non nella pagina pubblica dell'annuncio: in quel caso aggiungere
    in `config.js` il passaggio all'area venditore.
-6. Aggiorna l'indirizzo di partenza (`url`) se il modulo è altrove, o lascialo cambiare al commerciante dalle Opzioni.
+6. Prezzo: cambia il prezzo di un'auto di prova e guarda la scheda che si apre. Annota per `prezzo` in `config.js`:
+   come si arriva alla pagina di modifica (`modifica`: indirizzo costruito dal link dell'annuncio, oppure `comandi`),
+   etichetta e `name` del campo prezzo (`etichette`, `selettori`), testo del pulsante (`salva`), messaggio dopo il
+   salvataggio (`salvato`) e dove l'annuncio mostra il prezzo (`mostrato`). Se un portale per salvare chiede
+   «Pubblica» l'estensione si ferma apposta («da fare a mano»): va deciso col cliente prima di allargare le parole.
+7. Aggiorna l'indirizzo di partenza (`url`) se il modulo è altrove, o lascialo cambiare al commerciante dalle Opzioni.

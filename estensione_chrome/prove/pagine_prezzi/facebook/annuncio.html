@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="it"><head><meta charset="utf-8"><title>Marketplace – Volkswagen Golf 2019 | Facebook</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>body{font-family:Segoe UI,Helvetica,Arial,sans-serif;margin:0;background:#f0f2f5}.x1n2onr6{background:#fff;margin:16px;padding:16px;border-radius:8px}
+.x193iq5w{font-size:20px;font-weight:600}div[role=button]{display:inline-block;background:#e4e6eb;border-radius:6px;padding:8px 12px;margin:4px;cursor:pointer}
+div[role=dialog]{position:fixed;inset:60px 25%;background:#fff;box-shadow:0 0 20px rgba(0,0,0,.3);border-radius:8px;padding:16px}
+label.x1a2a7pz{display:block;border:1px solid #ccd0d5;border-radius:6px;padding:6px 10px;margin:10px 0}label.x1a2a7pz span{display:block;font-size:12px;color:#65676b}</style>
+<script src="/finto/_finto.js"></script></head>
+<body>
+<div role="banner" style="background:#fff;padding:8px 16px;display:flex;justify-content:space-between"><span>facebook</span>
+  <span><div role="button" aria-label="Il tuo account" tabindex="0">Il tuo account</div></span></div>
+<div class="x1n2onr6" role="main">
+  <h1><span class="x193iq5w">Volkswagen Golf 2019</span></h1>
+  <div><span class="x193iq5w x1lliihq" id="prezzo"></span></div>
+  <div style="color:#65676b">Pubblicato 12 giorni fa a Monza, MB</div>
+  <div>
+    <div role="button" tabindex="0" data-vietato="1">Segna come venduto</div>
+    <div role="button" tabindex="0" id="fb-modifica">Modifica annuncio</div>
+    <div role="button" tabindex="0" data-vietato="1">Metti in evidenza l'annuncio</div>
+  </div>
+</div>
+<div id="dlg"></div>
+<script>
+  const F = FINTO;
+  const mostra = () => { document.getElementById("prezzo").textContent = F.euro(F.prezzo()) + " €"; };
+  mostra();
+  document.getElementById("fb-modifica").addEventListener("click", async () => {
+    await F.dopo(600);                       // il riquadro arriva dopo un po'
+    document.getElementById("dlg").innerHTML = `<div role="dialog" aria-label="Modifica annuncio" aria-modal="true">
+      <h2>Modifica annuncio</h2>
+      <label class="x1a2a7pz" aria-label="Anno"><span>Anno</span><input type="text" value="2019"></label>
+      <label class="x1a2a7pz" aria-label="Prezzo"><span>Prezzo</span><input type="text" dir="ltr" value="${F.euro(F.prezzo())} €" id="fbp"></label>
+      <label class="x1a2a7pz" aria-label="Descrizione"><span>Descrizione</span><textarea>Golf in ottime condizioni</textarea></label>
+      <div role="button" tabindex="0" id="fb-agg">Aggiorna</div></div>`;
+    const st = F.traccia(document.getElementById("fbp"));
+    document.getElementById("fb-agg").addEventListener("click", async () => {
+      await F.dopo(500);
+      F.salva(F.numero(st.valore));
+      document.getElementById("dlg").innerHTML = "";
+      mostra();
+    });
+  });
+</script>
+</body></html>

@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="it"><head><meta charset="utf-8"><title>Modifica annuncio - Automobile.it</title><script src="/finto/_finto.js"></script></head>
+<body style="font-family:Arial">
+<div class="Header" style="padding:10px 20px">automobile.it · <a href="#">Esci</a></div>
+<form id="f" style="padding:20px">
+  <p><label for="km">Chilometri</label> <input id="km" name="km" value="80000"></p>
+  <p><label for="prezzo">Prezzo (€)</label> <input id="prezzo" name="prezzo"></p>
+  <p><button type="submit">Salva</button></p>
+</form>
+<script>
+  const F = FINTO, p = document.getElementById("prezzo");
+  p.value = String(F.prezzo());
+  const st = F.traccia(p);
+  document.getElementById("f").addEventListener("submit", async e => {
+    e.preventDefault(); await F.dopo(300); F.salva(F.numero(st.valore));
+    location.href = "/finto/automobile/annuncio/volkswagen-golf-123";
+  });
+</script>
+</body></html>

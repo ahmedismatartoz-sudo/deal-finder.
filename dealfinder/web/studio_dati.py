@@ -1814,6 +1814,8 @@ def stock(conn, did: int, a: dict) -> dict:
         "(CASE WHEN g.stato='venduta' THEN COALESCE(g.venduta_il::date, CURRENT_DATE) ELSE CURRENT_DATE END - g.in_stock_dal) AS giorni, "
         f"{_COSTO_LAVORI} AS costo_lavori "
         f"FROM gestionale_auto g WHERE {filtro} ORDER BY g.in_stock_dal, g.id LIMIT 300", par).fetchall()
+    from . import estensione_prezzi as EP
+    prezzi_portali = EP.riepilogo_dealer(conn, did) if righe else {}
     out = []
     for r in righe:
         x = _riga(r)
@@ -1823,6 +1825,8 @@ def stock(conn, did: int, a: dict) -> dict:
             continue
         incasso = x.get("venduta_a") or x.get("prezzo")
         x["margine_previsto"] = int(incasso - x["comprata_a"] - x["costo_lavori"]) if x.get("comprata_a") and incasso else None
+        if prezzi_portali.get(x["id"]):
+            x["portali"] = prezzi_portali[x["id"]]          # 12/12: prezzo sui portali (da solo / a mano con link)
         out.append(x)
     return {"auto": out, "totale": len(out),
             "valore_vendita": sum(int(x.get("prezzo") or 0) for x in out if x["stato"] == "in_vendita"),
@@ -1877,8 +1881,14 @@ def cambia_prezzo(conn, did: int, a: dict) -> dict:
                  (p, g["id"], did))
     conn.commit()
     out = {"ok": True, "auto": f"{g['marca']} {g['modello']}", "prima": g["prezzo"], "adesso": p,
-           "nota": "mini-sito e feed Google hanno già il prezzo nuovo; sui portali (Subito, AutoScout24, ...) il prezzo va "
-                   "aggiornato dall'annuncio: l'estensione non cambia i prezzi, nel gestionale sono segnati 'da aggiornare'"}
+           "nota": "mini-sito e feed Google hanno già il prezzo nuovo; nel gestionale i portali sono segnati 'da aggiornare'"}
+    # 12/12: aggiorna prezzo sui portali. Per ogni portale dove è pubblicata: "si aggiorna da solo" (estensione attiva)
+    # o "da fare a mano" con il link dell'annuncio (estensione_prezzi.portali_auto)
+    from . import estensione_prezzi as EP
+    portali = EP.portali_auto(conn, did, g["id"])
+    if portali:
+        out["portali"] = portali
+        out["nota"] = "mini-sito e feed Google hanno già il prezzo nuovo. " + EP.frase_portali(portali)
     costo = costo_lavori(conn, did, g["id"])
     if g.get("comprata_a") and p < g["comprata_a"] + costo:
         out["attenzione"] = f"sotto quanto ti è costata ({int(g['comprata_a'] + costo):,} € con i lavori)".replace(",", ".")

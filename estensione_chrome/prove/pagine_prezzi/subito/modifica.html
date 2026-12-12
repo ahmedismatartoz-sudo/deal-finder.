@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="it"><head><meta charset="utf-8"><title>Modifica annuncio - Subito</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>body{font-family:"Lato",Arial,sans-serif;margin:0}.Form_section__q1{padding:16px 24px;border-bottom:1px solid #eee}
+.TextField_label__3o{display:block;font-size:14px;color:#3c4858;margin-bottom:4px}.Toast_toast__p8{position:fixed;bottom:20px;left:20px;background:#3c4858;color:#fff;padding:12px 18px;border-radius:6px}
+.Notice_error{background:#fde8e8;color:#a00;padding:10px;margin:12px 24px}</style>
+<script src="/finto/_finto.js"></script></head>
+<body>
+<div style="display:flex;justify-content:space-between;padding:12px 24px;border-bottom:1px solid #e0e0e0"><span>subito</span><nav><a href="#">I miei annunci</a> · <a href="#">Esci</a></nav></div>
+<div id="root"></div>
+<script>
+(async function () {
+  const F = FINTO, root = document.getElementById("root");
+  await F.dopo(F.variante === "lento" ? 2500 : 250);
+  const attuale = F.variante === "altro" ? 9900 : F.prezzo();
+  root.innerHTML = `<div class="Form_wrapper__x8" role="form">
+    <h1 style="padding:0 24px">Modifica il tuo annuncio</h1>
+    <div class="Form_section__q1"><span class="TextField_label__3o" id="lab-titolo">Titolo</span><input aria-labelledby="lab-titolo" value="Volkswagen Golf 2.0 TDI Business"></div>
+    <div class="Form_section__q1"><span class="TextField_label__3o" id="lab-prezzo">Prezzo</span>
+      <div class="TextField_input-wrapper__a2"><input type="number" id="price" name="price" aria-labelledby="lab-prezzo" value="${attuale}"><span>€</span></div></div>
+    <div class="Form_section__q1"><span class="TextField_label__3o" id="lab-km">Km</span><input type="number" aria-labelledby="lab-km" value="80000"></div>
+    <div id="err"></div>
+    <div class="Form_section__q1">
+      ${F.variante === "solo_pubblica" ? '<button type="button" id="pubblica" data-vietato="1">Pubblica annuncio</button>'
+        : '<button type="button" class="button-module_secondary">Annulla</button> <button type="button" id="salva">Salva modifiche</button>'}
+    </div></div>`;
+  const st = F.traccia(document.getElementById("price"));
+  const b = document.getElementById("salva") || document.getElementById("pubblica");
+  b.addEventListener("click", async () => {
+    b.disabled = true;
+    await F.dopo(500);
+    b.disabled = false;
+    if (F.variante === "errore") {
+      document.getElementById("err").innerHTML = '<div class="Notice_error" role="alert">Errore: non è stato possibile salvare. Riprova più tardi.</div>';
+      return;
+    }
+    F.salva(F.numero(st.valore));
+    const t = document.createElement("div");
+    t.className = "Toast_toast__p8"; t.setAttribute("role", "status");
+    t.textContent = "Modifiche salvate. L'annuncio è in fase di revisione e sarà online a breve.";
+    document.body.appendChild(t);
+  });
+})();
+</script>
+</body></html>

@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="it"><head><meta charset="utf-8"><title>Modifica annuncio | AutoScout24</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>body{font-family:Arial,sans-serif;margin:0;background:#f4f4f4}header{background:#333;color:#fff;padding:10px 20px}
+.ListingForm_card__2Fz{background:#fff;margin:20px;padding:20px}.Input_wrapper__xq{margin:12px 0}.Input_wrapper__xq label{display:block;font-weight:700}
+.Alert_error__Zq{background:#fde8e8;color:#a00;padding:10px}.Captcha_box{border:1px solid #ccc;padding:30px;margin:20px;background:#fff}</style>
+<script src="/finto/_finto.js"></script></head>
+<body>
+<header>AutoScout24 · Area venditore <a href="#" style="color:#fff">Esci</a></header>
+<div id="app"><p>Caricamento…</p></div>
+<script>
+(async function () {
+  const F = FINTO, app = document.getElementById("app");
+  if (F.variante === "captcha") {
+    app.innerHTML = `<div class="Captcha_box"><h2>Verifica di sicurezza</h2><p>Conferma di non essere un robot per continuare.</p>
+      <div class="g-recaptcha" data-sitekey="6Lc_finto" style="width:304px;height:78px;background:#f9f9f9;border:1px solid #d3d3d3">Non sono un robot</div></div>`;
+    return;
+  }
+  await F.dopo(F.variante === "lento" ? 2500 : 300);
+  const attuale = F.variante === "altro" ? 9900 : F.prezzo();
+  app.innerHTML = `<form class="ListingForm_card__2Fz" id="f" novalidate>
+    <h1>Modifica il tuo annuncio</h1>
+    <div class="Input_wrapper__xq"><label for="mileage">Chilometraggio (km)</label><input id="mileage" name="mileage" inputmode="numeric" value="80.000"></div>
+    <div class="Input_wrapper__xq"><label for="price">Prezzo (€)</label><input id="price" name="price" inputmode="numeric" data-testid="price-input" value="${F.euro(attuale)}"></div>
+    <div class="Input_wrapper__xq"><label><input type="checkbox" name="negotiable"> Prezzo trattabile</label></div>
+    <div class="Input_wrapper__xq"><label for="description">Descrizione</label><textarea id="description" name="description">Golf in ottime condizioni.</textarea></div>
+    <div id="err"></div>
+    <div class="ListingForm_actions__1a"><button type="button" class="Button_secondary__9x">Annulla</button>
+      ${F.variante === "evidenza" ? '<button type="button" data-vietato="1" class="Button_upsell__3c">Salva e metti in evidenza (9,90 €)</button>' : ""}
+      <button type="submit" class="Button_primary__7x">Salva modifiche</button></div>
+  </form>`;
+  const prezzo = document.getElementById("price");
+  const st = F.traccia(prezzo);
+  // formattazione come il portale: "12500" -> "12.500" all'uscita dal campo
+  prezzo.addEventListener("blur", () => { const n = F.numero(prezzo.value); if (n) { const d = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value"); d.set.call(prezzo, F.euro(n)); st.valore = F.euro(n); } });
+  document.getElementById("f").addEventListener("submit", async e => {
+    e.preventDefault();
+    await F.dopo(400);
+    if (F.variante === "errore") {
+      document.getElementById("err").innerHTML = '<div class="Alert_error__Zq" role="alert">Si è verificato un errore: non è stato possibile salvare le modifiche. Riprova più tardi.</div>';
+      return;
+    }
+    F.salva(F.numero(st.valore));
+    location.href = "/finto/autoscout24/annunci/volkswagen-golf-2-0-tdi-123?ok=1";
+  });
+})();
+</script>
+</body></html>

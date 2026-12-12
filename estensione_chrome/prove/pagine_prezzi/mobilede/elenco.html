@@ -1,0 +1,9 @@
+<!doctype html>
+<html lang="de"><head><meta charset="utf-8"><title>Meine Inserate - mobile.de</title><script src="/finto/_finto.js"></script></head>
+<body style="font-family:Arial">
+<header style="background:#f60;color:#fff;padding:10px 20px">mobile.de · Händlerbereich · <a style="color:#fff" href="#">Abmelden</a></header>
+<div id="ok" role="status" style="background:#e6f4ea;padding:10px;margin:20px">Ihre Änderungen wurden erfolgreich gespeichert.</div>
+<table style="margin:20px"><tr><th>Fahrzeug</th><th>Preis</th></tr>
+<tr><td>Volkswagen Golf 2.0 TDI Highline</td><td><span data-testid="price" class="price-block" id="prezzo"></span></td></tr></table>
+<script>document.getElementById("prezzo").textContent = FINTO.euro(FINTO.prezzo()) + " €";</script>
+</body></html>

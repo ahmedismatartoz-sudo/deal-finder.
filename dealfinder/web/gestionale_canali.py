@@ -17,6 +17,10 @@ inglese) e Google (automatico: è il feed /feed/google/<slug>.xml del gestionale
    lo toglie lui: subito). La coda parte dopo ANNULLA_MIN minuti ("Non era venduta").
    Togliere è l'UNICA cosa in cui l'estensione preme dei pulsanti (Elimina e la sua conferma), su richiesta del
    commerciante. Facebook non si legge mai dal server.
+4. Prezzo cambiato (12/12): "aggiorna prezzo sui portali" in estensione_prezzi.py. Coda "prezzo" per canale (colonne
+   prezzo_* di gestionale_canali, migrazione 077): l'estensione apre la pagina di modifica dell'annuncio, mette il
+   prezzo nuovo, salva, controlla e rimanda l'esito con una ricevuta firmata per auto, portale e prezzo. Nello stato
+   del canale "da_aggiornare" arriva "prezzo": aggiornato da solo / si aggiorna da solo / da fare a mano (con il link).
 
 Nessuna credenziale dei commercianti, nessuna variabile d'ambiente nuova, nessun dato a terzi.
 """
@@ -106,11 +110,16 @@ def stato_extra(dealer_id: int, sal: dict | None, auto: list) -> dict:
             annunci += [{"auto_id": a["id"], "portale": p, "url": a["canali"][p]["url"], "titolo": a["titolo"],
                          "firma": f["firme"][p], "scade": f["scade"], "ritorno": f"/api/gestionale/auto/{a['id']}/canali"}
                         for p in pub]
+    EP = _ep()
+    prezzi = {p: {k: sum(1 for a in auto if (a["canali"][p].get("prezzo") or {}).get("stato") == k) for k in EP.STATI}
+              for p in PORTALI}
     return {
         "canali": {p: {k: sum(1 for a in auto if a["canali"][p]["stato"] == k)
                        for k in ("pubblicato", "compilato", "da_aggiornare", "da_togliere", "automatico")} for p in CANALI},
         "estensione": {"chiave": chiave_estensione(dealer_id), "annulla_min": ANNULLA_MIN,
-                       "togli_ovunque": bool((sal or {}).get("togli_ovunque", True)), "annunci": annunci},
+                       "togli_ovunque": bool((sal or {}).get("togli_ovunque", True)), "annunci": annunci,
+                       # 12/12: aggiorna prezzo sui portali (stati per portale, ritmi)
+                       "prezzi": {"per_portale": prezzi, "tetto": EP.TETTO_GIORNO, "ore": [EP.ORA_INIZIO, EP.ORA_FINE]}},
     }
 
 
@@ -230,7 +239,8 @@ def _firme_togli(dealer_id: int, auto_id: int, portali) -> dict:
 def canali_di(conn, dealer_id: int, solo_auto: int | None = None) -> dict:
     """{auto_id: {portale: riga}}."""
     out: dict = {}
-    for c in conn.execute("SELECT auto_id, portale, stato, url, prezzo, aggiornato_il FROM gestionale_canali "
+    # SELECT *: con la migrazione 077 arrivano anche le colonne prezzo_* (coda "aggiorna prezzo sui portali")
+    for c in conn.execute("SELECT * FROM gestionale_canali "
                           "WHERE dealer_id=%s AND (%s::bigint IS NULL OR auto_id = %s::bigint)",
                           (dealer_id, solo_auto, solo_auto)).fetchall():
         out.setdefault(c["auto_id"], {})[c["portale"]] = c
@@ -260,7 +270,16 @@ def stato_canali(r: dict, righe: dict | None, nel_feed: bool) -> dict:
             st = "tolto" if venduta else "da_pubblicare"
         out[p] = {"stato": st, "url": (c or {}).get("url"),
                   "aggiornato_il": str(c["aggiornato_il"])[:16] if c and c.get("aggiornato_il") else None}
+        if c and st in ("pubblicato", "da_aggiornare"):
+            info = _ep().info_prezzo(c, r)            # 12/12: aggiornato da solo / si aggiorna da solo / a mano
+            if info:
+                out[p]["prezzo"] = info
     return out
+
+
+def _ep():
+    from . import estensione_prezzi as EP          # import qui: estensione_prezzi importa questo modulo
+    return EP
 
 
 def scrivi_estero(a: dict, chiedi=None, disponibile=None) -> dict:
@@ -444,6 +463,8 @@ async def canali_salva(request: Request):
                 (aid, dealer_id, portale, st, url, a.get("prezzo") if st == "pubblicato" else None))
             if st == "tolto":
                 _togli_finito(conn, aid)
+            if stato in ("pubblicato", "aggiornato"):
+                _ep().segna_canale(conn, aid, portale, stato)     # 12/12: coda prezzo azzerata / fatta a mano
         conn.commit()
         a = G._mia(conn, dealer_id, aid)
         righe = canali_di(conn, dealer_id, aid).get(aid, {})
@@ -665,3 +686,4 @@ ROTTE = [
     Route("/api/gestionale/estensione/coda", coda_estensione),
     Route("/gestionale/estensione.zip", zip_estensione),
 ]
+ROTTE += _ep().ROTTE           # 12/12: aggiorna prezzo sui portali (coda, esiti, riprova)

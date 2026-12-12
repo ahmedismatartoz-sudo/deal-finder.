@@ -12,11 +12,18 @@
 
    Eccezione esplicita (cliente, 28/11 20:34): per TOGLIERE un annuncio del commerciante, su sua richiesta ("Venduta /
    Togli ovunque", o la regola "tolto da un portale = tolto da tutti"), l'estensione preme il comando di eliminazione
-   del portale e la sua conferma (lib/togli.js, parole in "togli"). Per pubblicare resta sempre il clic suo. */
+   del portale e la sua conferma (lib/togli.js, parole in "togli"). Per pubblicare resta sempre il clic suo.
+
+   Prezzo cambiato (12/12, "aggiorna prezzo sui portali"): l'estensione apre la pagina di modifica dell'annuncio del
+   commerciante (o l'annuncio e poi il suo comando "Modifica"), controlla che il campo prezzo mostri il prezzo di prima
+   (= annuncio giusto), scrive il nuovo, preme "Salva" e verifica il prezzo mostrato dopo (lib/prezzo.js, parole in
+   "prezzo"). Mai "Pubblica", "Elimina" o pulsanti a pagamento; captcha o accesso: si ferma e chiede a lui.
+   ATTENZIONE: etichette, selettori e indirizzi di modifica qui sotto sono IPOTESI (le pagine di modifica vere non
+   erano raggiungibili): vanno tarati con un account di prova del salone (README, "Tarare un adattatore"). */
 "use strict";
 
 var SKOVO = {
-  versione: "1.0.0",
+  versione: "1.1.0",
   // siti di Skovo (produzione). In prova anche http://localhost: vedi manifest.json.
   origini: ["https://scovo.onrender.com", "https://skovo.app", "https://www.skovo.app", "https://scovo.it", "https://www.scovo.it"],
   origini_prova: ["localhost", "127.0.0.1"],
@@ -32,7 +39,14 @@ var SKOVO = {
       annuncio: [/^https:\/\/www\.subito\.it\/[a-z-]+\/[^?#]+-\d+\.htm/i],
       togli: {comandi: ["elimina annuncio", "elimina", "cancella annuncio"], motivi: ["venduto su subito", "venduto", "ho venduto"],
               conferme: ["elimina", "conferma", "si, elimina"], chiuso: [/annuncio (è stato )?(eliminato|cancellato|rimosso)/i, /annuncio non (è più )?disponibile/i]},
-      accesso: {fuori: ["accedi", "accedi o registrati"], dentro: ["esci", "il mio profilo", "i miei annunci", "area riservata"]}
+      accesso: {fuori: ["accedi", "accedi o registrati"], dentro: ["esci", "il mio profilo", "i miei annunci", "area riservata"]},
+      prezzo: {tetto: 15, modifica: [],
+               comandi: ["modifica annuncio", "modifica"],
+               etichette: ["Prezzo", "Prezzo (€)", "Prezzo in euro"], selettori: ['[name="price"]', "#price", '[data-testid="price"] input'],
+               salva: ["salva modifiche", "salva", "aggiorna annuncio", "conferma modifiche"],
+               conferme: ["conferma", "si, salva", "salva"],
+               salvato: [/modifiche (sono state )?salvate/i, /annuncio (è stato )?(aggiornato|modificato)/i, /in fase di (revisione|verifica)/i],
+               mostrato: ['[class*="price" i]', '[data-testid*="price" i]', '[itemprop="price"]']}
     },
     autoscout24: {
       nome: "AutoScout24", pronto: true,
@@ -42,7 +56,15 @@ var SKOVO = {
       annuncio: [/^https:\/\/www\.autoscout24\.(it|com)\/annunci\/[^?#]+/i],
       togli: {comandi: ["elimina annuncio", "elimina", "disattiva"], motivi: ["venduto", "auto venduta", "venduto tramite autoscout24"],
               conferme: ["elimina", "conferma", "si, elimina", "disattiva"], chiuso: [/annuncio (è stato )?(eliminato|disattivato|cancellato)/i, /non (è più )?disponibile/i]},
-      accesso: {fuori: ["accedi", "registrati"], dentro: ["esci", "il mio autoscout24", "i miei annunci"]}
+      accesso: {fuori: ["accedi", "registrati"], dentro: ["esci", "il mio autoscout24", "i miei annunci"]},
+      prezzo: {tetto: 20, modifica: [],
+               comandi: ["modifica annuncio", "modifica", "modifica veicolo"],
+               etichette: ["Prezzo (€)", "Prezzo", "Prezzo di vendita", "Prezzo di vendita (€)"],
+               selettori: ['[name="price"]', '[data-testid="price-input"]', '[data-testid="price"] input', "#price"],
+               salva: ["salva modifiche", "salva", "salva e chiudi", "aggiorna annuncio"],
+               conferme: ["conferma", "si, salva", "salva"],
+               salvato: [/modifiche (sono state )?salvate/i, /annuncio (è stato )?(aggiornato|modificato|salvato)/i, /salvato con successo/i],
+               mostrato: ['[data-testid*="price" i]', '[class*="Price" i]', '[itemprop="price"]']}
     },
     facebook: {
       nome: "Facebook Marketplace", pronto: true,
@@ -53,7 +75,15 @@ var SKOVO = {
       annuncio: [/^https:\/\/www\.facebook\.com\/marketplace\/item\/\d+/i],
       togli: {comandi: ["segna come venduto", "elimina annuncio", "elimina"], motivi: ["venduto su facebook", "venduto altrove", "venduto"],
               conferme: ["elimina", "conferma", "segna come venduto"], chiuso: [/annuncio (è stato )?eliminato/i, /segnato come venduto/i, /non (è più )?disponibile/i]},
-      accesso: {fuori: ["accedi", "log in", "crea nuovo account"], dentro: ["crea nuovo annuncio", "il tuo account", "vendi"]}
+      accesso: {fuori: ["accedi", "log in", "crea nuovo account"], dentro: ["crea nuovo annuncio", "il tuo account", "vendi"]},
+      // pagina di modifica di Marketplace dall'id dell'annuncio (forma nota, da verificare); altrimenti "Modifica annuncio"
+      prezzo: {tetto: 6, modifica: [[/^(https:\/\/www\.facebook\.com)\/marketplace\/item\/(\d+).*$/i, "$1/marketplace/edit/?listing_id=$2"]],
+               comandi: ["modifica annuncio", "modifica"],
+               etichette: ["Prezzo", "Price"], selettori: ['input[aria-label="Prezzo"]', 'label[aria-label="Prezzo"] input', 'input[aria-label="Price"]'],
+               salva: ["aggiorna", "salva", "salva modifiche", "update", "save"],
+               conferme: ["aggiorna", "conferma", "update"],
+               salvato: [/annuncio (è stato )?aggiornato/i, /modifiche salvate/i, /listing (has been )?updated/i],
+               mostrato: ['[aria-label*="prezzo" i]', '[class*="price" i]']}
     },
     automobile: {
       nome: "Automobile.it", pronto: true,
@@ -63,7 +93,14 @@ var SKOVO = {
       annuncio: [/^https:\/\/www\.automobile\.it\/[^?#]+/i],
       togli: {comandi: ["elimina annuncio", "elimina", "disattiva"], motivi: ["venduto"],
               conferme: ["elimina", "conferma", "si"], chiuso: [/annuncio (è stato )?(eliminato|disattivato|rimosso)/i, /non (è più )?disponibile/i]},
-      accesso: {fuori: ["accedi"], dentro: ["esci", "i miei annunci"]}
+      accesso: {fuori: ["accedi"], dentro: ["esci", "i miei annunci"]},
+      prezzo: {tetto: 12, modifica: [],
+               comandi: ["modifica annuncio", "modifica"],
+               etichette: ["Prezzo (€)", "Prezzo", "Prezzo di vendita"], selettori: ['[name="price"]', '[name="prezzo"]', "#prezzo", "#price"],
+               salva: ["salva modifiche", "salva", "aggiorna annuncio", "aggiorna"],
+               conferme: ["conferma", "si", "salva"],
+               salvato: [/modifiche (sono state )?salvate/i, /annuncio (è stato )?(aggiornato|modificato)/i],
+               mostrato: ['[class*="price" i]', '[class*="prezzo" i]', '[itemprop="price"]']}
     },
     autosupermarket: {
       nome: "Autosupermarket.it", pronto: true,
@@ -73,7 +110,14 @@ var SKOVO = {
       annuncio: [/^https:\/\/www\.autosupermarket\.it\/[^?#]+/i],
       togli: {comandi: ["elimina annuncio", "elimina", "disattiva"], motivi: ["venduto"],
               conferme: ["elimina", "conferma", "si"], chiuso: [/annuncio (è stato )?(eliminato|disattivato|rimosso)/i, /non (è più )?disponibile/i]},
-      accesso: {fuori: ["accedi"], dentro: ["esci", "i miei annunci", "area riservata"]}
+      accesso: {fuori: ["accedi"], dentro: ["esci", "i miei annunci", "area riservata"]},
+      prezzo: {tetto: 12, modifica: [],
+               comandi: ["modifica annuncio", "modifica"],
+               etichette: ["Prezzo (€)", "Prezzo", "Prezzo richiesto"], selettori: ['[name="prezzo"]', '[name="price"]', "#prezzo"],
+               salva: ["salva modifiche", "salva", "aggiorna annuncio", "aggiorna"],
+               conferme: ["conferma", "si", "salva"],
+               salvato: [/modifiche (sono state )?salvate/i, /annuncio (è stato )?(aggiornato|modificato)/i],
+               mostrato: ['[class*="prezzo" i]', '[class*="price" i]', '[itemprop="price"]']}
     },
     mobilede: {
       nome: "mobile.de", pronto: true,
@@ -84,8 +128,25 @@ var SKOVO = {
       annuncio: [/^https:\/\/suchen\.mobile\.de\/[^?#]*details[^#]*/i, /^https:\/\/www\.mobile\.de\/[^?#]*(details|inserat)[^#]*/i],
       togli: {comandi: ["inserat löschen", "löschen", "delete listing", "delete"], motivi: ["verkauft", "fahrzeug verkauft", "sold"],
               conferme: ["löschen", "ja, löschen", "bestätigen", "delete", "confirm"], chiuso: [/inserat (wurde )?gel[öo]scht/i, /listing (has been )?deleted/i, /nicht mehr verf[üu]gbar/i]},
-      accesso: {fuori: ["anmelden", "einloggen", "log in"], dentro: ["abmelden", "mein mobile.de", "meine inserate"]}
+      accesso: {fuori: ["anmelden", "einloggen", "log in"], dentro: ["abmelden", "mein mobile.de", "meine inserate"]},
+      prezzo: {tetto: 12, modifica: [],
+               comandi: ["inserat bearbeiten", "bearbeiten", "edit listing", "edit"],
+               etichette: ["Preis (€)", "Preis", "Verkaufspreis", "Price"], selettori: ['[name="price"]', '[data-testid="price-input"]', "#price"],
+               salva: ["änderungen speichern", "speichern", "save changes", "save"],
+               conferme: ["bestätigen", "ja", "speichern", "confirm"],
+               salvato: [/änderungen (wurden )?(erfolgreich )?gespeichert/i, /inserat (wurde )?aktualisiert/i, /changes (have been )?saved/i],
+               mostrato: ['[data-testid*="price" i]', '[class*="price" i]', '[itemprop="price"]']}
     }
+  },
+  // aggiorna prezzo: parole comuni a tutti i portali (lib/prezzo.js)
+  prezzo: {
+    // verifiche anti-robot: l'estensione si ferma e chiede al commerciante (mai aggirarle)
+    captcha: [/non sono un robot/i, /i'?m not a robot/i, /ich bin kein roboter/i, /verifica di sicurezza/i, /verifica che tu sia (un )?umano/i,
+              /verify (that )?you are (a )?human/i, /checking your browser/i, /attivit[aà] insolita/i, /unusual (traffic|activity)/i,
+              /troppe richieste/i, /too many requests/i, /sicherheits(prüfung|überprüfung)/i],
+    errori: [/errore/i, /non (è stato )?possibile salvare/i, /riprova pi[uù] tardi/i, /campo obbligatorio/i, /valore non valido/i,
+             /fehler/i, /something went wrong/i, /qualcosa è andato storto/i],
+    accesso_url: /\/(login|signin|sign-in|accedi|anmelden|auth)(\/|\?|$)/i
   },
   // Google non ha un modulo: è il feed del gestionale (/feed/google/<salone>.xml), si aggiorna da solo.
   canale_automatico: {id: "google", nome: "Google"}

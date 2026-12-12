@@ -12,17 +12,24 @@
    alla regola "mai clic": solo per togliere annunci del commerciante su sua richiesta), si verifica che risulti chiuso
    e si segna "Tolto" nel gestionale. Alla fine una notifica di Chrome.
 
+   Prezzo cambiato (12/12, "aggiorna prezzo sui portali"): coda "prezzi" letta dal gestionale con la stessa chiave
+   (chrome.alarms). Un annuncio alla volta, pausa "umana" tra uno e l'altro, tetto al giorno per portale, mai dalle 22
+   alle 8 (lib/ritmo.js): prima si chiede al gestionale "inizio" (che ricontrolla orario, tetto e prezzo), poi si apre
+   la pagina di modifica, lib/prezzo.js mette il prezzo e salva, e l'esito torna al gestionale (aggiornato / errore /
+   intervento). Se serve il commerciante (captcha, accesso) la scheda resta aperta e arriva una notifica.
+
    Cosa resta nel browser (chrome.storage): lavori in corso (session), storico delle ultime compilazioni, selettori
    imparati, indirizzi delle pagine di inserimento, se sei entrato nei portali (local). Nient'altro, a nessuno. */
 "use strict";
-importScripts("config.js");
+importScripts("config.js", "lib/ritmo.js");
 
 const LAVORO_ORE = 6;            // una scheda aperta per un portale resta "in compilazione" al massimo per 6 ore
 const PROSSIMA_DOPO_MS = 45000;  // se un portale non risponde, dopo 45 secondi si apre comunque il successivo
 const STORICO_MAX = 20;
 const FOTO_MAX_BYTE = 12 * 1024 * 1024;
 const TOGLI_MAX_MS = 70000;      // tempo massimo per togliere un annuncio
-const CODA_MIN = 5;              // ogni quanti minuti si guarda la coda "togli dagli altri portali"
+const CODA_MIN = 5;              // ogni quanti minuti si guarda la coda "togli dagli altri portali" (e quella dei prezzi)
+const PREZZO_MAX_MS = 150000;    // tempo massimo per aggiornare il prezzo di un annuncio
 
 /* ---------- memoria ---------- */
 async function leggi(area, chiave, vuoto) {
@@ -124,7 +131,7 @@ async function lavoroDi(tabId) {
   const l = await lavori();
   const lav = l[tabId];
   if (!lav) return null;
-  if (lav.tipo === "togli") return lav;
+  if (lav.tipo === "togli" || lav.tipo === "prezzo") return lav;
   if (Date.now() - lav.creato > LAVORO_ORE * 3600e3) { delete l[tabId]; await salvaLavori(l); return null; }
   const giro = await leggi("session", "giro_" + lav.giro, null);
   return giro ? {...lav, giro} : null;
@@ -196,6 +203,15 @@ function paginaAmmessa(portale, indirizzo) {
 chrome.tabs.onUpdated.addListener(async (tabId, info, tab) => {
   if (info.status !== "complete") return;
   const lav = await lavoroDi(tabId);
+  if (lav && lav.tipo === "prezzo") {
+    // pagina fuori dal portale (accesso su un altro dominio, verifica...): ci pensa il commerciante
+    if (!tab.url || !paginaAmmessa(lav.item.portale, tab.url)) {
+      finisciPrezzo(tabId, "intervento", "il portale ha aperto una pagina fuori dall'annuncio (accesso o verifica?)");
+      return;
+    }
+    try { await chrome.scripting.executeScript({target: {tabId}, files: ["config.js", "lib/ritmo.js", "lib/motore.js", "lib/prezzo.js"]}); } catch (e) {}
+    return;
+  }
   if (!lav || !tab.url || !paginaAmmessa(lav.tipo === "togli" ? lav.item.portale : lav.portale, tab.url)) return;
   if (lav.tipo === "togli") {
     try { await chrome.scripting.executeScript({target: {tabId}, files: ["config.js", "lib/motore.js", "lib/togli.js"]}); } catch (e) {}
@@ -215,7 +231,11 @@ chrome.tabs.onRemoved.addListener(async tabId => {
 /* ---------- messaggi ---------- */
 async function daSkovo(msg, origine) {
   if (!SKOVO.origineAmmessa(origine)) return {ok: false, errore: "Sito non ammesso"};
-  if (msg.tipo === "ciao") return {ok: true, ...(await ciao(origine, msg))};
+  if (msg.tipo === "ciao") {
+    const r = {ok: true, ...(await ciao(origine, msg))};
+    guardaPrezzi();                                  // il gestionale è aperto: si guarda subito se ci sono prezzi da cambiare
+    return r;
+  }
   if (msg.tipo === "togli") {
     const lista = (Array.isArray(msg.annunci) ? msg.annunci : []).map(a => annuncioPulito(a, origine)).filter(Boolean);
     if (!lista.length) return {ok: false, errore: "Nessun annuncio da togliere"};
@@ -251,6 +271,7 @@ async function daPortale(msg, tabId) {
   if (msg.tipo === "visto_annuncio" || msg.tipo === "eliminato_qui") return sentinella(msg, tabId);
   const lav = await lavoroDi(tabId);
   if (!lav) return {ok: false, nessuno: true};
+  if (lav.tipo === "prezzo") return daPaginaPrezzo(msg, tabId, lav);
   if (lav.tipo === "togli") {
     if (msg.tipo === "lavoro") return {ok: true, tipo: "togli", portale: lav.item.portale, url: lav.item.url};
     if (msg.tipo === "togli_esito") { finisciTogli(tabId, !!msg.ok, String(msg.motivo || "")); return {ok: true}; }
@@ -330,7 +351,7 @@ async function accoda(lista) {
 
 let togliInCorso = false;
 async function prossimoTogli() {
-  if (togliInCorso) return;
+  if (togliInCorso || prezzoInCorso) return;
   const coda = await leggi("session", "togli", []);
   const item = coda.find(x => x.stato === "in_coda");
   if (!item) return;
@@ -385,6 +406,7 @@ async function finisciTogli(tabId, ok, motivo) {
   }
   togliInCorso = false;
   prossimoTogli();
+  prossimoPrezzo();
 }
 
 function notifica(titolo, testo) {
@@ -415,8 +437,12 @@ async function guardaCoda() {
   } catch (e) { /* Skovo non raggiungibile: si riprova al prossimo giro */ }
 }
 chrome.alarms.create("skovo-coda", {periodInMinutes: CODA_MIN, delayInMinutes: 1});
-chrome.alarms.onAlarm.addListener(a => { if (a.name === "skovo-coda") guardaCoda(); });
-chrome.runtime.onStartup.addListener(guardaCoda);
+chrome.alarms.create("skovo-prezzi", {periodInMinutes: 1, delayInMinutes: 1});      // riprende dopo le pause (il service worker dorme)
+chrome.alarms.onAlarm.addListener(a => {
+  if (a.name === "skovo-coda") { guardaCoda(); guardaPrezzi(); }
+  if (a.name === "skovo-prezzi") prossimoPrezzo();
+});
+chrome.runtime.onStartup.addListener(() => { guardaCoda(); guardaPrezzi(); });
 
 /* il commerciante toglie lui un annuncio sul portale: se l'annuncio è uno dei suoi (pubblicato dal gestionale) e
    subito dopo compare la conferma di eliminazione nella stessa scheda, lo si dice al gestionale */
@@ -448,4 +474,156 @@ async function sentinella(msg, tabId) {
     }
   } catch (e) {}
   return {ok: false};
+}
+
+/* ================================================================== prezzo cambiato: aggiorna prezzo sui portali (12/12)
+   Coda in chrome.storage.session "prezzi" ({auto_id, portale, url, prezzo, prezzo_prima, firma, scade, ritorno, stato}).
+   Ritmi (lib/ritmo.js): un annuncio alla volta, pausa umana tra uno e l'altro ("prezzi_dopo"), tetto al giorno per
+   portale ("prezzi_oggi" in local), mai dalle 22 alle 8 (ora di Roma). Il gestionale ricontrolla tutto a "inizio". */
+const R = self.SkovoRitmo;
+let prezzoInCorso = false;
+
+function prezzoPulito(a, origine) {
+  const base = annuncioPulito(a, origine);
+  const prezzo = Number(a && a.prezzo), prima = Number(a && a.prezzo_prima);
+  if (!base || !Number.isInteger(prezzo) || prezzo < 100 || !/^[0-9a-f]{32}$/.test(base.firma)) return null;
+  return {...base, prezzo, prezzo_prima: Number.isInteger(prima) ? prima : null};
+}
+
+async function guardaPrezzi() {
+  try {
+    if ((await leggi("local", "prezzi_auto", true)) === false) return;      // spento dalle Opzioni
+    if (!R.oraAmmessa(new Date())) return;
+    const ch = await leggi("local", "chiave", null);
+    if (!ch || !SKOVO.origineAmmessa(ch.origine)) return;
+    const res = await fetch(ch.origine + "/api/gestionale/estensione/prezzi?k=" + encodeURIComponent(ch.k) + "&v=" + encodeURIComponent(SKOVO.versione),
+                            {credentials: "omit"});
+    if (!res.ok) return;
+    const lista = ((await res.json()).annunci || []).map(a => prezzoPulito(a, ch.origine)).filter(Boolean);
+    await accodaPrezzi(lista);
+  } catch (e) { /* Skovo non raggiungibile: al prossimo giro */ }
+}
+
+async function accodaPrezzi(lista) {
+  let coda = await leggi("session", "prezzi", []);
+  // le voci finite da più di un'ora escono (se il gestionale le ridà, si rifanno)
+  coda = coda.filter(x => ["in_coda", "in_corso"].includes(x.stato) || Date.now() - (x.finito || 0) < 3600e3);
+  for (const a of lista) {
+    const i = coda.findIndex(x => x.auto_id === a.auto_id && x.portale === a.portale);
+    if (i >= 0) {
+      const x = coda[i];
+      if (x.stato === "in_corso") continue;
+      if (x.prezzo === a.prezzo && x.stato !== "in_coda" && Date.now() - (x.finito || 0) < 3600e3) continue;
+      coda[i] = {...a, stato: "in_coda"};
+    } else {
+      coda.push({...a, stato: "in_coda"});
+    }
+  }
+  await scrivi("session", "prezzi", coda.slice(-100));
+  prossimoPrezzo();
+}
+
+async function inviaEsito(it, esito, extra) {
+  try {
+    const res = await fetch(it.ritorno, {method: "POST", credentials: "omit", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({auto_id: it.auto_id, portale: it.portale, prezzo: it.prezzo, firma: it.firma, scade: it.scade, esito, ...(extra || {})})});
+    let d = {};
+    try { d = await res.json(); } catch (e) {}
+    return {ok: res.ok, status: res.status, dati: d, errore: d.error || ("Errore " + res.status)};
+  } catch (e) {
+    return {ok: false, status: 0, errore: "Skovo non risponde"};
+  }
+}
+
+async function prossimoPrezzo() {
+  if (prezzoInCorso || togliInCorso) return;
+  if (!R.oraAmmessa(new Date())) return;
+  if (Date.now() < await leggi("session", "prezzi_dopo", 0)) return;
+  if ((await leggi("local", "prezzi_auto", true)) === false) return;
+  const coda = await leggi("session", "prezzi", []);
+  const conteggi = await leggi("local", "prezzi_oggi", null);
+  const item = coda.find(x => x.stato === "in_coda" && SKOVO.portali[x.portale] && SKOVO.portali[x.portale].prezzo &&
+                              !R.tettoRaggiunto(conteggi, x.portale, new Date(), SKOVO.portali[x.portale].prezzo.tetto));
+  if (!item) return;
+  prezzoInCorso = true;
+  item.stato = "in_corso";
+  await scrivi("session", "prezzi", coda);
+  const r = await inviaEsito(item, "inizio");
+  if (!r.ok) {                                    // il gestionale dice di no (orario, tetto, prezzo cambiato, già fatto...)
+    item.stato = "saltato"; item.motivo = r.errore; item.finito = Date.now();
+    if (r.status === 429) {                       // tetto del portale: per oggi basta anche qui
+      const c = R.conta(conteggi, item.portale, new Date());
+      c.n[item.portale] = Math.max(c.n[item.portale], SKOVO.portali[item.portale].prezzo.tetto);
+      await scrivi("local", "prezzi_oggi", c);
+    }
+    await scrivi("session", "prezzi", coda);
+    prezzoInCorso = false;
+    setTimeout(prossimoPrezzo, 3000);
+    return;
+  }
+  await scrivi("local", "prezzi_oggi", R.conta(conteggi, item.portale, new Date()));
+  const conf = SKOVO.portali[item.portale].prezzo;
+  const modifica = R.urlModifica(conf, item.url);
+  const url = modifica && SKOVO.portaleDi(modifica) === item.portale ? modifica : item.url;
+  const tab = await chrome.tabs.create({url, active: false});
+  const l = await lavori();
+  const prima = r.dati && Number.isInteger(r.dati.prezzo_prima) ? r.dati.prezzo_prima : item.prezzo_prima;
+  l[tab.id] = {tipo: "prezzo", item: {...item, prezzo_prima: prima}, creato: Date.now(), fase: "apri", passi: 0};
+  await salvaLavori(l);
+  setTimeout(() => finisciPrezzo(tab.id, "errore", "il portale non ha risposto in tempo"), PREZZO_MAX_MS);
+}
+
+async function daPaginaPrezzo(msg, tabId, lav) {
+  if (msg.tipo === "lavoro") {
+    const imp = await leggi("local", "imparati", {});
+    const it = lav.item;
+    return {ok: true, tipo: "prezzo", portale: it.portale, url: it.url, prezzo: it.prezzo, prezzo_prima: it.prezzo_prima,
+            fase: lav.fase, passi: lav.passi, imparato: (imp[it.portale] || {}).prezzo || null};
+  }
+  if (msg.tipo === "prezzo_passo") {
+    const l = await lavori();
+    if (!l[tabId] || l[tabId].tipo !== "prezzo") return {ok: false};
+    if (msg.fase === "modifica") l[tabId].passi = (l[tabId].passi || 0) + 1;
+    if (msg.fase === "salvato") l[tabId].fase = "salvato";
+    await salvaLavori(l);
+    return {ok: true};
+  }
+  if (msg.tipo === "prezzo_esito") {
+    const e = ["aggiornato", "errore", "intervento"].includes(msg.esito) ? msg.esito : "errore";
+    const visto = Number.isInteger(msg.visto) ? msg.visto : null;
+    finisciPrezzo(tabId, e, String(msg.motivo || "").slice(0, 200), visto);
+    return {ok: true};
+  }
+  return {ok: false};
+}
+
+async function finisciPrezzo(tabId, esito, motivo, visto) {
+  const l = await lavori();
+  const lav = l[tabId];
+  if (!lav || lav.tipo !== "prezzo") return;
+  delete l[tabId];
+  await salvaLavori(l);
+  const it = lav.item;
+  const r = await inviaEsito(it, esito, {motivo: motivo || undefined, visto: visto == null ? undefined : visto});
+  const stato = !r.ok ? "non_segnato" : esito === "aggiornato" ? "aggiornato" : esito === "intervento" ? "a_mano" : "errore";
+  const nome = (SKOVO.portali[it.portale] || {}).nome || it.portale;
+  if (esito === "intervento") {
+    // la scheda resta aperta: il commerciante risolve (captcha, accesso) e poi preme "Riprova" nel gestionale
+    notifica(`${it.titolo || "Auto"}: prezzo da aggiornare a mano su ${nome}`, motivo || "Serve il tuo intervento");
+  } else {
+    try { await chrome.tabs.remove(tabId); } catch (e) {}
+  }
+  const coda = await leggi("session", "prezzi", []);
+  const voce = coda.find(x => x.auto_id === it.auto_id && x.portale === it.portale);
+  if (voce) { voce.stato = stato; voce.motivo = motivo; voce.finito = Date.now(); }
+  await scrivi("session", "prezzi", coda);
+  await aggiungiStorico({id: "prezzo-" + it.auto_id + "-" + it.portale, portale: it.portale, titolo: it.titolo, auto_id: it.auto_id,
+                         stato: esito === "aggiornato" && r.ok ? "prezzo_aggiornato" : esito === "intervento" ? "prezzo_a_mano" : "prezzo_errore",
+                         prezzo: it.prezzo, motivo: motivo || "", url: it.url, quando: Date.now()});
+  // pausa "umana" prima del prossimo annuncio (riprende anche dall'allarme di 1 minuto se il service worker dorme)
+  const pausa = R.pausaUmana();
+  await scrivi("session", "prezzi_dopo", Date.now() + pausa);
+  prezzoInCorso = false;
+  prossimoTogli();
+  setTimeout(prossimoPrezzo, pausa + 500);
 }

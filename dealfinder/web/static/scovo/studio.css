@@ -132,3 +132,5 @@ p.st-tag,small.st-tag{white-space:normal;overflow-wrap:anywhere;border-radius:12
   .st-chat{max-height:34vh}
   .st-pannello{padding-bottom:84px}
 }
+.st-portali{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
+.st-portali a.st-tag{text-decoration:none}
