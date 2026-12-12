@@ -360,14 +360,16 @@ def _db():
             db.execute("CREATE TABLE ai_usage (task TEXT, model TEXT, input_tokens INT, output_tokens INT, web_searches INT, listing_id BIGINT)")
             pg_vero.migra(db, "066_gestionale.sql", "067_gestionale_canali.sql", "068_gestionale_inserimento.sql",
                           "070_gestionale_comprata.sql", "071_gestionale_annunci_rata.sql", "072_gestionale_pratica.sql",
-                          "073_foto_risparmio.sql", "074_studio.sql")
+                          "073_foto_risparmio.sql", "074_studio.sql",
+                          "081_studio_notifiche.sql")         # modulo notifiche: lo strumento "promemoria" scrive qui
         _PG["db"] = db
     return _PG["db"]
 
 
 TABELLE = ("studio_ore", "studio_righe", "studio_ordini", "studio_agenda", "studio_lavori", "studio_veicoli", "studio_clienti",
            "studio_ricambi", "studio_avvisi", "studio_azioni", "studio_conversazioni", "studio_cacce", "studio_impostazioni",
-           "studio_germania", "gestionale_auto", "gestionale_pratica_saloni", "gestionale_pratica_numeri", "ai_usage")
+           "studio_germania", "gestionale_auto", "gestionale_pratica_saloni", "gestionale_pratica_numeri", "ai_usage",
+           "studio_promemoria")
 
 
 @pytest.fixture

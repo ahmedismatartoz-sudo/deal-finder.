@@ -10,9 +10,11 @@ espone, tutti facoltativi:
   PROMPT      testo breve aggiunto alle istruzioni dell'assistente
   ROTTE       lista di starlette Route (/api/studio/<nome>/...)
   CONTROLLI   lista di (nome, f(conn, dealer_id, adesso) -> numero di avvisi nuovi) per le automazioni
+  AVVIO       lista di f() chiamate una volta all'avvio del processo (thread in sottofondo; mai nei test)
   JS          nome del file in static/scovo (es. "studio_crm.js") caricato dalla pagina; registra le sue schede con
               window.StudioEstensioni.push({tab: "crm", etichetta: "Clienti", render: async () => html})
-Per aggiungere un modulo basta il suo nome in MODULI. Un modulo che non si importa non ferma Studio (lo si scrive nel log).
+Uno strumento di un modulo con lo stesso nome di uno di base lo sostituisce (es. notifiche: "promemoria" all'ora
+esatta con le ripetizioni). Per aggiungere un modulo basta il suo nome in MODULI. Un modulo che non si importa non ferma Studio (lo si scrive nel log).
 """
 from __future__ import annotations
 
@@ -21,7 +23,7 @@ import logging
 
 log = logging.getLogger("studio")
 
-MODULI: list[str] = []          # es. ["crm", "posta", "video"]: dealfinder/web/studio_<nome>.py
+MODULI: list[str] = ["notifiche"]   # es. ["crm", "posta", "video"]: dealfinder/web/studio_<nome>.py
 
 _cache: list | None = None
 
@@ -83,6 +85,10 @@ def rotte() -> list:
 
 def controlli() -> list:
     return _unisci("CONTROLLI", [])
+
+
+def avvii() -> list:
+    return _unisci("AVVIO", [])
 
 
 def prompt() -> str:
