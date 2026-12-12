@@ -153,6 +153,7 @@ const RIPETI = /^\s*(?:ripeti|ripetilo|ripetimelo|ripetimi|ridillo|ridimmelo|puo
 async function chiedi(testo, daVoce) {
   testo = String(testo || "").trim();
   if (!testo || S.occupato || S.fuori) return;
+  if (window.StudioSuMisura && window.StudioSuMisura.prendi(testo, daVoce)) return;   /* su misura: frase su un tasto toccato */
   if (!daVoce) sentito("");
   /* comodo-voce: "ripeti" lo fa il telefono, senza server (e senza annullare una conferma in attesa) */
   if (RIPETI.test(testo) && S.ultimaVoce) { bolla(testo, "io"); parla(S.ultimaVoce); return; }

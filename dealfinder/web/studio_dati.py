@@ -1815,11 +1815,13 @@ def stock(conn, did: int, a: dict) -> dict:
         f"{_COSTO_LAVORI} AS costo_lavori "
         f"FROM gestionale_auto g WHERE {filtro} ORDER BY g.in_stock_dal, g.id LIMIT 300", par).fetchall()
     from . import estensione_prezzi as EP
+    from . import studio_su_misura as SM
     prezzi_portali = EP.riepilogo_dealer(conn, did) if righe else {}
+    prudenza = SM.parametri(conn, did).get("prudenza_stime_pct") if righe else None   # 12/12 su misura: solo questo salone
     out = []
     for r in righe:
         x = _riga(r)
-        x["prezzo_giusto"] = prezzo_giusto(x.pop("mercato"))
+        x["prezzo_giusto"] = SM.stima(prezzo_giusto(x.pop("mercato")), prudenza)
         x["costo_lavori"] = euro(x.get("costo_lavori"))
         if (x["giorni"] or 0) < giorni_min:
             continue

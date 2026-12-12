@@ -225,11 +225,13 @@ def _frase_errore(nome: str, e: Exception) -> str:
 
 def esegui(conn, user: dict, nome: str, a: dict, gate=None, log_use=None) -> dict:
     """Esegue uno strumento (senza conferma). Errori -> {"errore": frase}."""
+    from . import studio_moduli as M
     g = _gestori(gate or (lambda *x: None), log_use or (lambda *x: None))
     if nome not in g:
         return {"errore": f"strumento sconosciuto {nome}"}
     try:
         out = g[nome](conn, user, dict(a) if isinstance(a, dict) else {})
+        out = M.correggi(conn, user, nome, out)              # 12/12 su misura: scelte di QUESTO salone (stime)
     except D.Errore as e:
         conn.rollback()
         return {"errore": str(e)}
@@ -984,6 +986,9 @@ def _parti_system(conn, did: int, nota: str = "", ctx: dict | None = None, frase
     fa = _testo_fatti(conn, did, f"{frase} {nomi}")
     if fa:
         pezzi.append(fa)
+    sm = M.note(conn, did)                                 # 12/12 su misura: cosa ha scelto questo salone
+    if sm:
+        pezzi.append(sm)
     if nota:
         pezzi.append(nota)
     return fisso, "\n".join(pezzi)
