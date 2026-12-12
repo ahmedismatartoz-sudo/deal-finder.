@@ -4,6 +4,7 @@
     valida_struttura(xml) -> list[str]                                         errori trovati ([] = va bene)
     invia(xml, provider=None) -> {"provider", "id", "stato"}                   invio allo SDI tramite fornitore
     stato(id, provider=None) -> {"stato", "ricevuta": bytes|None, "nome_ricevuta"}
+    ricevute(dal=None, provider=None) -> list[dict]                            fatture RICEVUTE dai fornitori (12/12, CRM)
 
 Due regimi (scelti dal commerciante per ogni auto):
   "margine"   auto comprata da un privato (o da chi applicava il margine): regime del margine, art. 36 DL 41/1995.
@@ -42,6 +43,17 @@ Fatture in Cloud ricrea l'XML dai dati: per questo invia(xml) rilegge il NOSTRO 
 valori. DA VERIFICARE alla prima prova vera: che sull'account esista un'aliquota 0% con natura N5 (se manca va creata
 in Fatture in Cloud, "Regime del margine"); che il numero passato non vada in conflitto con la numerazione già usata
 sull'account; i valori esatti di ei_status.
+
+Fatture ricevute (12/12, Studio CRM fatture), stessa chiave; serve il permesso di LETTURA dei documenti ricevuti
+(scope received_documents:r) sul token:
+  GET  /c/{cid}/received_documents?type=expense|passive_credit_note&fieldset=detailed&page=N&per_page=50
+       &sort=date&q=date >= 'AAAA-MM-GG'                   → data[]: id, type, entity{name, vat_number, tax_code},
+       date, invoice_number, amount_net, amount_vat, amount_withholding_tax, amount_other_withholding_tax,
+       amount_gross, e_invoice, items_list[{code, name, qty, net_price, vat{value}}], payments_list[{amount,
+       due_date, paid_date, status}]; paginazione current_page/last_page.
+  Le fatture elettroniche che arrivano dallo SDI compaiono tra le spese ("documenti ricevuti") solo dopo che sono
+  state registrate in Fatture in Cloud (a mano o con la registrazione automatica delle fatture ricevute, da attivare
+  nelle impostazioni dell'account). DA VERIFICARE alla prima prova vera: nomi esatti dei campi e il filtro q.
 
 Dati personali (nome e codice fiscale dell'acquirente): mai nei log. Nei log solo fornitore, id, numero, esito.
 """
@@ -520,6 +532,12 @@ class FintoProvider:
     def scarta(self, fid: str) -> None:
         self.inviate[fid]["stato"] = "scartata"
 
+    ricevute_finte: list = []          # documenti ricevuti come li darebbe Fatture in Cloud (prove e test)
+
+    def ricevute(self, dal: str | None = None) -> list:
+        return [ricevuta_da_fic(d, "finto") for d in list(self.ricevute_finte)
+                if not dal or str(d.get("date") or "") >= dal]
+
     def stato(self, fid: str) -> dict:
         r = self.inviate.get(fid)
         if not r:
@@ -627,6 +645,65 @@ class FattureInCloudProvider:
                         f'<Documento>{did}</Documento><Stato>{latino(ei)}</Stato></EsitoSdI>').encode()
         return {"stato": st, "ricevuta": ricevuta, "nome_ricevuta": f"esito-sdi-{did}.xml"}
 
+    def ricevute(self, dal: str | None = None, per_pagina: int = 50, max_pagine: int = 20) -> list:
+        """Fatture (e note di credito) ricevute dai fornitori, dalla data `dal` (AAAA-MM-GG) in poi."""
+        cid = self._cid()
+        out = []
+        for tipo in ("expense", "passive_credit_note"):
+            for pagina in range(1, max_pagine + 1):
+                par = {"type": tipo, "fieldset": "detailed", "page": pagina, "per_page": per_pagina, "sort": "date"}
+                if dal and re.fullmatch(r"\d{4}-\d{2}-\d{2}", dal):
+                    par["q"] = f"date >= '{dal}'"
+                r = self._req("GET", f"/c/{cid}/received_documents", params=par)
+                for d in r.get("data") or []:
+                    if isinstance(d, dict):
+                        out.append(ricevuta_da_fic({**d, "type": d.get("type") or tipo}, f"fic:{cid}"))
+                if int(r.get("last_page") or 1) <= pagina:
+                    break
+        return out
+
+
+def _num_fic(v) -> float:
+    try:
+        x = float(v or 0)
+    except (TypeError, ValueError):
+        return 0.0
+    return round(x, 2) if x == x and abs(x) < 1e12 else 0.0
+
+
+def ricevuta_da_fic(d: dict, prefisso: str) -> dict:
+    """Documento ricevuto di Fatture in Cloud -> la stessa forma di un documento letto dall'XML (fatturapa_lettura)."""
+    ent = d.get("entity") or {}
+    nc = str(d.get("type") or "") == "passive_credit_note"
+    righe = []
+    for i, it in enumerate(d.get("items_list") or [], 1):
+        if not isinstance(it, dict):
+            continue
+        q = _num_fic(it.get("qty") or 1) or 1
+        p = _num_fic(it.get("net_price"))
+        righe.append({"numero": i, "codice": (str(it.get("code") or "").strip() or None),
+                      "codici": [{"tipo": None, "valore": str(it["code"]).strip()}] if str(it.get("code") or "").strip() else [],
+                      "descrizione": latino(it.get("name") or it.get("description") or "", 1000), "quantita": q,
+                      "prezzo_unitario": p, "prezzo_netto_unitario": p, "prezzo_totale": round(p * q, 2),
+                      "aliquota": _num_fic(((it.get("vat") or {}).get("value"))), "natura": None, "sconti": [],
+                      "spesa": p * q <= 0})
+    pag = []
+    for x in d.get("payments_list") or []:
+        if isinstance(x, dict):
+            pag.append({"scadenza": str(x.get("due_date") or d.get("date") or "")[:10] or None, "importo": _num_fic(x.get("amount")),
+                        "modalita": None, "modalita_nome": None, "iban": None,
+                        "pagata": str(x.get("status") or "") == "paid", "pagata_il": str(x.get("paid_date") or "")[:10] or None})
+    rit = _num_fic(d.get("amount_withholding_tax")) + _num_fic(d.get("amount_other_withholding_tax"))
+    totale = _num_fic(d.get("amount_gross"))
+    return {"provider_id": f"{prefisso}:{d.get('id')}", "tipo": "TD04" if nc else "TD01",
+            "tipo_nome": "Nota di credito" if nc else "Fattura", "nota_credito": nc, "segno": -1 if nc else 1,
+            "numero": latino(d.get("invoice_number") or d.get("id") or "", 20), "data": str(d.get("date") or "")[:10],
+            "cedente": {"nome": latino(ent.get("name") or "Fornitore", 200), "piva": (str(ent.get("vat_number") or "").strip() or None),
+                        "codice_fiscale": (str(ent.get("tax_code") or "").strip().upper() or None)},
+            "imponibile": _num_fic(d.get("amount_net")), "iva": _num_fic(d.get("amount_vat")), "totale": totale,
+            "ritenuta": round(rit, 2), "netto_a_pagare": round(totale - rit, 2), "righe": righe, "pagamenti": pag,
+            "riepilogo": [], "ordini": [], "ddt": [], "anomalie": [], "e_invoice": bool(d.get("e_invoice"))}
+
 
 _FINTO = FintoProvider()
 
@@ -661,6 +738,16 @@ def stato(fid: str, provider=None) -> dict:
     if p is None:
         raise Errore("Invio allo SDI non attivo", 400)
     return p.stato(fid)
+
+
+def ricevute(dal: str | None = None, provider=None) -> list:
+    """Fatture ricevute dai fornitori tramite il fornitore del servizio (stessa FATTURA_API_KEY dell'invio)."""
+    p = fornitore(provider)
+    if p is None:
+        raise Errore("Collegamento con il programma delle fatture non attivo (manca FATTURA_API_KEY)", 400)
+    out = p.ricevute(dal)
+    log.info("FATTURA ricevute lette: fornitore %s, documenti %d", p.nome, len(out))
+    return out
 
 
 def xml_base64(xml: str) -> str:
