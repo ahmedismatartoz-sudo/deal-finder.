@@ -2,30 +2,98 @@
   "manifest_version": 3,
   "name": "Skovo - compila annunci",
   "short_name": "Skovo annunci",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "Compila i moduli dei portali auto con i dati di Skovo e aggiorna i prezzi dei tuoi annunci. Il clic su Pubblica lo fai sempre tu.",
-  "icons": {"16": "icone/16.png", "48": "icone/48.png", "128": "icone/128.png"},
-  "action": {"default_popup": "popup.html", "default_title": "Skovo - compila annunci",
-             "default_icon": {"16": "icone/16.png", "48": "icone/48.png", "128": "icone/128.png"}},
-  "background": {"service_worker": "background.js"},
+  "icons": {
+    "16": "icone/16.png",
+    "48": "icone/48.png",
+    "128": "icone/128.png"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Skovo - compila annunci",
+    "default_icon": {
+      "16": "icone/16.png",
+      "48": "icone/48.png",
+      "128": "icone/128.png"
+    }
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
   "options_page": "opzioni.html",
-  "permissions": ["storage", "scripting", "alarms", "notifications"],
-  "optional_host_permissions": ["<all_urls>"],
+  "permissions": [
+    "storage",
+    "scripting",
+    "alarms",
+    "notifications",
+    "debugger"
+  ],
   "host_permissions": [
-    "https://scovo.onrender.com/*", "https://skovo.app/*", "https://*.skovo.app/*", "https://scovo.it/*", "https://*.scovo.it/*",
-    "https://*.subito.it/*", "https://*.autoscout24.it/*", "https://*.autoscout24.com/*",
+    "<all_urls>",
+    "https://scovo.onrender.com/*",
+    "https://skovo.app/*",
+    "https://*.skovo.app/*",
+    "https://scovo.it/*",
+    "https://*.scovo.it/*",
+    "https://*.subito.it/*",
+    "https://*.autoscout24.it/*",
+    "https://*.autoscout24.com/*",
     "https://www.facebook.com/marketplace/*",
-    "https://*.automobile.it/*", "https://*.autosupermarket.it/*", "https://*.mobile.de/*",
-    "http://localhost/*", "http://127.0.0.1/*"
+    "https://*.automobile.it/*",
+    "https://*.autosupermarket.it/*",
+    "https://*.mobile.de/*",
+    "http://localhost/*",
+    "http://127.0.0.1/*"
   ],
   "content_scripts": [
-    {"matches": ["https://scovo.onrender.com/*", "https://skovo.app/*", "https://*.skovo.app/*", "https://scovo.it/*", "https://*.scovo.it/*", "http://localhost/*"],
-     "js": ["ponte.js"], "run_at": "document_start"},
-    {"matches": ["https://*.subito.it/*", "https://*.autoscout24.it/*", "https://*.autoscout24.com/*",
-                 "https://www.facebook.com/marketplace/*", "https://*.automobile.it/*", "https://*.autosupermarket.it/*", "https://*.mobile.de/*", "http://127.0.0.1/finto/*"],
-     "js": ["config.js", "lib/accesso.js"], "run_at": "document_idle"}
+    {
+      "matches": [
+        "https://scovo.onrender.com/*",
+        "https://skovo.app/*",
+        "https://*.skovo.app/*",
+        "https://scovo.it/*",
+        "https://*.scovo.it/*",
+        "https://scovo.online/*",
+        "https://*.scovo.online/*",
+        "http://localhost/*",
+        "http://127.0.0.1/*"
+      ],
+      "js": [
+        "ponte.js"
+      ],
+      "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "https://*.subito.it/*",
+        "https://*.autoscout24.it/*",
+        "https://*.autoscout24.com/*",
+        "https://www.facebook.com/marketplace/*",
+        "https://*.automobile.it/*",
+        "https://*.autosupermarket.it/*",
+        "https://*.mobile.de/*",
+        "http://127.0.0.1/finto/*"
+      ],
+      "js": [
+        "config.js",
+        "lib/accesso.js"
+      ],
+      "run_at": "document_idle"
+    }
   ],
   "externally_connectable": {
-    "matches": ["https://scovo.onrender.com/*", "https://skovo.app/*", "https://*.skovo.app/*", "https://scovo.it/*", "https://*.scovo.it/*", "http://localhost/*"]
-  }
+    "matches": [
+      "https://scovo.onrender.com/*",
+      "https://skovo.app/*",
+      "https://*.skovo.app/*",
+      "https://scovo.it/*",
+      "https://*.scovo.it/*",
+      "https://scovo.online/*",
+      "https://*.scovo.online/*",
+      "http://localhost/*",
+      "http://127.0.0.1/*"
+    ]
+  },
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAt6lqHL7yXSEve+u3ZIq12JfEqG6vejRyVWyb6379ERUkZx0M6F6w1Aa4g1BHOVI7RN+yHwnx/3iEcshp4L4t6ajk3TQXa854brjGuxOKO8l8ylGObRTdw3a1YPC/p0R3j+a4HYF824BEoVA/GtZ95QZfKL4YUbPnkAHVczW9ZwmpNRf0uaTTlQ1w3lLUAOM542bZK0sYNt+33wUykbg36yAzpFC+k/28l7I1uyPVE+6r3CE0+IvzlWa0D9hWbZwrswSRCSCDskJQN63cfo/fALsKnrs9yhcFrsUqILVRXoQf6paoUf5Lsq7x561++HQPKWeLg6V5N8uTd7ZbSzip/wIDAQAB"
 }

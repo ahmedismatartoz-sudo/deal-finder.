@@ -907,16 +907,18 @@ def test_prove_js_estensione(script):
 
 def test_manifest_1_2_0_permessi_minimi():
     man = json.loads((EST / "manifest.json").read_text(encoding="utf-8"))
-    assert man["version"] == "1.3.0" and 'versione: "1.3.0"' in (EST / "config.js").read_text(encoding="utf-8")   # ondata 3
-    assert set(man["permissions"]) == {"storage", "scripting", "alarms", "notifications"}           # nessuno nuovo
-    assert man["optional_host_permissions"] == ["<all_urls>"]                                        # solo se acceso
-    assert not {"debugger", "tabs", "cookies", "history", "webRequest"} & set(man["permissions"])
+    assert man["version"] == "1.4.0" and 'versione: "1.4.0"' in (EST / "config.js").read_text(encoding="utf-8")   # zero passi
+    assert set(man["permissions"]) == {"storage", "scripting", "alarms", "notifications", "debugger"}   # 1.4.0: clic veri
+    assert "<all_urls>" in man["host_permissions"] and "optional_host_permissions" not in man      # 1.4.0: all'installazione
+    assert not {"tabs", "cookies", "history", "webRequest"} & set(man["permissions"])
     bg = (EST / "background.js").read_text(encoding="utf-8")
     assert '"lib/jarvis.js"' in bg and '"skovo-jarvis"' in bg and "jarvis_stop" in bg
     js = (EST / "lib" / "jarvis.js").read_text(encoding="utf-8")
     assert "jarvis_acceso" in js and "<all_urls>" in js and "oraAmmessa" in js
-    for vietato in ("eval(", "new Function", "document.cookie", "chrome.debugger"):
+    for vietato in ("eval(", "new Function", "document.cookie"):
         assert vietato not in js and vietato not in MANI
+    # 1.4.0: chrome.debugger solo in lib/jarvis.js (clic veri), staccato a fine compito e allo STOP; mai nelle pagine
+    assert "chrome.debugger" not in MANI and "chrome.debugger.attach" in js and js.count("await stacca()") >= 2
     readme = (EST / "README.md").read_text(encoding="utf-8")
     assert "1.2.0" in readme and "<all_urls>" in readme and "captureVisibleTab" in readme
 

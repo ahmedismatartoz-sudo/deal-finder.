@@ -20,23 +20,39 @@
   /* semplice 13/12: Studio aperto nello stesso browser dell'estensione -> lo dice al server (versione e Jarvis acceso
      sì/no), così «apri autoscout» parte subito qui, o Jarvis risponde subito «accendi Jarvis nel browser» invece di
      restare in attesa. Al massimo una volta al minuto, o quando cambia. */
-  const diQui = (jarvis) => {
-    const chiave = B.est + ":" + jarvis;
+  const diQui = (jarvis, permesso) => {
+    const chiave = B.est + ":" + jarvis + ":" + permesso;
     if (B.qui === chiave && Date.now() - (B.quiT || 0) < 60000) return;
     B.qui = chiave; B.quiT = Date.now();
-    api("/api/studio/browser/qui", {method: "POST", body: {versione: B.est, jarvis}}).catch(() => {});
+    api("/api/studio/browser/qui", {method: "POST", body: {versione: B.est, jarvis, permesso: typeof permesso === "boolean" ? permesso : null}}).catch(() => {});
   };
+  /* zero-passi (estensione 1.4.0): se Chrome ha tolto all'estensione l'accesso ai siti, il ponte non entra nelle pagine
+     di Skovo; la pagina la raggiunge lo stesso per ID (externally_connectable, ID fisso della versione a mano e quello
+     dello Store): le passa la chiave e sa cosa manca. */
+  function esterno(msg, fatto) {
+    const ids = L(((B.stato || {}).estensione || {}).ids);
+    const rt = window.chrome && window.chrome.runtime;
+    if (!rt || typeof rt.sendMessage !== "function" || !ids.length) return;
+    for (const id of ids) {
+      try { rt.sendMessage(id, msg, r => { const errore = rt.lastError; if (!errore && r && fatto) fatto(r); }); } catch (e) {}
+    }
+  }
+  function infoEstensione(r) {
+    const prima = B.est;
+    B.est = String(r.versione || B.est || "");
+    B.info = {collegata: !!r.collegata, salone: r.salone || "", permessi: r.permessi !== false, jarvis: r.jarvis !== false};
+    if (B.info.permessi === false || r.permessi === false) diQui(B.info.jarvis, false);
+    else if (!prima) allEstensione("browser_via");
+    if (S.tab === "browser") St.rendiTab();
+  }
+  /* un tasto in Studio: l'estensione apre la SUA pagina con «Consenti» (Chrome vuole il clic lì, non qui) */
+  function apriConsenti() { allEstensione("apri_consenti"); esterno({tipo: "apri_consenti"}); }
   window.addEventListener("message", e => {
     if (e.source !== window || !e.data || e.data.skovo !== "skovo-estensione") return;
-    if (e.data.tipo === "pronta") {
-      const prima = B.est;
-      B.est = String(e.data.versione || "");
-      if (!prima) allEstensione("browser_via");          // risponde "browser": dice se Jarvis è acceso in questo browser
-      if (S.tab === "browser") St.rendiTab();
-    }
+    if (e.data.tipo === "pronta") infoEstensione(e.data);   // poi "browser_via": risponde se Jarvis è acceso qui
     if (e.data.tipo === "browser" && B.est) {
       const spento = !e.data.ok && /non è acceso/i.test(String(e.data.errore || ""));
-      diQui(spento ? false : e.data.ok ? true : null);
+      diQui(spento ? false : e.data.ok ? true : null, e.data.permesso === false ? false : e.data.ok ? true : null);
     }
   });
 
@@ -45,7 +61,11 @@
     if (S.fuori || !S.token) return null;
     try { B.stato = await api("/api/studio/browser"); } catch (e) { return null; }
     const st = B.stato || {};
-    if (st.chiave && !B.inviata) { B.inviata = true; allEstensione("ciao", {chiave: st.chiave}); }
+    if (st.chiave && !B.inviata) {
+      B.inviata = true;
+      allEstensione("ciao", {chiave: st.chiave});
+      esterno({tipo: "ciao", chiave: st.chiave}, infoEstensione);        /* zero-passi: anche senza ponte */
+    }
     return st;
   }
   function prossimo(ms) { clearTimeout(B.timer); B.timer = setTimeout(giro, ms); }
@@ -114,12 +134,11 @@
       } catch (e) {}
     }
     const avviso = st.estensione && !st.estensione.viva && c.stato === "in_attesa_estensione"
-      ? `<p class="stb-avv">Il Chrome del salone non risponde: aprilo sul PC del salone (estensione Skovo con «Jarvis può usare il browser» acceso).</p>` : "";
+      ? `<p class="stb-avv">Il Chrome del salone non risponde: apri Chrome sul PC del salone.</p>` : "";
     /* semplice 13/12: dopo 20 s senza estensione il server chiude il compito: qui i tasti grandi per sistemare */
     const manca = c.estensione_manca ? `<div class="stb-manca"><p class="stb-q">Non trovo l'estensione</p>
-        <p>Il Chrome del salone non ha risposto. Se l'estensione non c'è, installala (2 minuti); se c'è, accendi «Jarvis può usare il browser».</p>
-        <div class="stb-tasti"><a class="st-btn ok stb-big" href="${esc(c.installa || "/estensione")}" target="_blank" rel="noopener">Installa l'estensione</a>
-        <a class="st-btn leggero stb-big" href="${esc((c.installa || "/estensione") + "#jarvis")}" target="_blank" rel="noopener">Accendi Jarvis nel browser</a></div></div>` : "";
+        <p>Il Chrome del salone non ha risposto. Se l'estensione non c'è, installala: poi non c'è altro da fare. Se c'è, apri Chrome sul PC del salone.</p>
+        <div class="stb-tasti"><a class="st-btn ok stb-big" href="${esc(c.installa || "/estensione")}" target="_blank" rel="noopener">Installa l'estensione</a></div></div>` : "";
     const sospetti = L(c.sospetti).length ? `<p class="stb-sosp">🛡️ Su una pagina c'era un testo che provava a darmi ordini: l'ho ignorato.</p>` : "";
     let centro = "";
     if (conf) {
@@ -175,6 +194,7 @@
     const d = t.dataset;
     try {
       if (d.stb === "apri") { B.aperto = !B.aperto; return disegna(B.stato); }
+      if (d.stb === "consenti") { apriConsenti(); toast("Sul PC del salone si apre la pagina di Skovo: tocca «Consenti»"); return; }
       if (d.stb === "chiudi") { B.finiti.add(d.id); return disegna(B.stato); }
       if (B.occupato) return;
       B.occupato = true;
@@ -193,6 +213,11 @@
         const st = await api("/api/studio/browser?siti=1");
         await api("/api/studio/browser/siti", {body: {siti: L(st.siti).concat([d.sito]).join(",")}});
         toast("Aggiunto: ora Jarvis può lavorare su " + d.sito); St.rendiTab();
+      } else if (d.stb === "tutti-siti") {                         /* zero-passi: scelta esplicita del salone */
+        const st = await api("/api/studio/browser?siti=1");
+        const ora = L(st.siti).includes("*");
+        await api("/api/studio/browser/siti", {body: {siti: (ora ? L(st.siti).filter(x => x !== "*") : L(st.siti).concat(["*"])).join(",")}});
+        toast(ora ? "Ok: solo i siti della lista" : "Ok: tutti i siti, mai banche e pagamenti, e ti chiede il sì prima delle cose importanti"); St.rendiTab();
       } else if (d.stb === "via-sito") {
         const st = await api("/api/studio/browser?siti=1");
         await api("/api/studio/browser/siti", {body: {siti: L(st.siti).filter(x => x !== d.sito).join(",")}});      // testo: Studio accetta solo valori semplici
@@ -234,11 +259,23 @@
   async function render() {
     const st = (await api("/api/studio/browser?siti=1")) || {};
     const est = st.estensione || {};
-    const qui = B.est ? `In questo Chrome c'è l'estensione ${esc(B.est)}.` : "";
-    const statoEst = est.viva ? `<p class="st-ok">✓ Il browser del salone è pronto${est.versione ? ` (estensione ${esc(est.versione)})` : ""}.</p>`
-      : `<p>Il browser del salone non si è fatto sentire negli ultimi minuti. Sul computer del salone: Chrome aperto, estensione Skovo
-         aggiornata (versione <b>1.3.0</b> o più nuova) e, nelle sue impostazioni, «Jarvis può usare il browser» acceso. ${qui}</p>
-         <div class="st-azioni"><a class="st-btn pic" href="${esc((st.installa || "/estensione") + (est.prontezza === "spenta" ? "#jarvis" : ""))}" target="_blank" rel="noopener">${est.prontezza === "spenta" ? "Accendi Jarvis nel browser" : "Installa l'estensione"}</a></div>`;   /* semplice */
+    /* zero-passi: «Estensione collegata ✓» e, se manca qualcosa, una frase sola con un tasto solo */
+    const pr = est.prontezza || "manca";
+    const ver = est.versione ? ` (estensione ${esc(est.versione)})` : "";
+    const nuova = est.nuova && est.ultima ? `<p class="stb-nuova">È uscita una versione nuova dell'estensione (${esc(est.ultima)}). Dallo Store si aggiorna da sola; se l'hai installata a mano:
+         <a class="st-btn pic" href="${esc(st.installa || "/estensione")}" target="_blank" rel="noopener">Aggiorna l'estensione</a></p>` : "";
+    const STATI = {
+      pronta: `<p class="st-ok">✓ Estensione collegata${ver}: il browser del salone è pronto. Non devi fare altro.</p>`,
+      chiuso: `<p class="st-ok">✓ Estensione collegata${ver}.</p><p>Adesso il Chrome del salone è chiuso: aprilo sul PC del salone e Jarvis riprende da solo.</p>`,
+      spenta: `<p class="st-ok">✓ Estensione collegata${ver}.</p><p>«Jarvis può usare il browser» l'avete spento: per riaccenderlo, sul PC del salone icona Skovo → Impostazioni.</p>`,
+      permesso: `<p class="st-ok">✓ Estensione collegata${ver}.</p><p><b>Chrome non le dà il permesso di vedere i siti.</b> Sul PC del salone tocca il tasto qui sotto: si apre la pagina di Skovo con «Consenti».
+         Se non si apre: <code>chrome://extensions</code> → Skovo → Dettagli → Accesso ai siti → <b>Su tutti i siti</b>.</p>
+         <div class="st-azioni"><button class="st-btn pic" data-stb="consenti">Apri l'estensione e tocca Consenti</button></div>`,
+      vecchia: `<p>L'estensione del salone è vecchia${ver}: serve la versione <b>1.3.0</b> o più nuova.</p>
+         <div class="st-azioni"><a class="st-btn pic" href="${esc(st.installa || "/estensione")}" target="_blank" rel="noopener">Aggiorna l'estensione</a></div>`,
+      manca: `<p>Estensione non ancora collegata. Installala sul computer del salone: si collega da sola, non c'è altro da fare.${B.est ? ` In questo Chrome c'è (${esc(B.est)}): si sta collegando…` : ""}</p>
+         <div class="st-azioni"><a class="st-btn pic" href="${esc(st.installa || "/estensione")}" target="_blank" rel="noopener">Installa l'estensione</a></div>`};
+    const statoEst = (STATI[pr] || STATI.manca) + (pr === "vecchia" ? "" : nuova);
     const siti = L(st.siti);
     return `<div class="st-card"><h2>Jarvis nel browser del salone</h2>
         <p>Per le cose che non hanno un collegamento con Skovo (siti dei fornitori di ricambi, area concessionari, messaggi dei
@@ -258,7 +295,9 @@
         <li>■ <b>STOP</b> sempre: qui in Studio, nell'icona Skovo e nel tasto rosso nella sua finestra.</li>
         <li>🌙 Da solo mai dalle 22 alle 8. Al massimo ${esc(soldi(st.spesa_giorno_max))} $ di AI al giorno per il browser (oggi ${esc(soldi(st.spesa_oggi))} $).</li></ul></div>
       <div class="st-card"><h2>Siti dove Jarvis può lavorare</h2>
-        ${siti.length ? siti.map(s => `<div class="st-riga"><div class="t"><b>${esc(s)}</b></div>
+        ${siti.includes("*") ? `<p class="st-ok">Jarvis può lavorare su <b>tutti i siti</b>, mai su banche e pagamenti, e ti chiede il sì prima di inviare, ordinare o pubblicare.</p>` : ""}
+        <div class="st-azioni"><button class="st-btn pic leggero" data-stb="tutti-siti">${siti.includes("*") ? "Torna solo ai siti della lista" : "Lascialo lavorare su tutti i siti (tranne banche e pagamenti)"}</button></div>
+        ${siti.filter(x => x !== "*").length ? siti.filter(x => x !== "*").map(s => `<div class="st-riga"><div class="t"><b>${esc(s)}</b></div>
           <div class="n"><button class="st-btn pic leggero" data-stb="via-sito" data-sito="${esc(s)}">Togli</button></div></div>`).join("")
           : '<p class="st-vuoto">Nessun sito: aggiungi quelli dei tuoi fornitori.</p>'}
         ${L(st.siti_suggeriti).length ? `<p class="stb-sugg-t">Suggeriti:</p><div class="stb-sugg">${L(st.siti_suggeriti).map(x =>
@@ -312,6 +351,7 @@
 .stb-tx{overflow-wrap:anywhere}
 .stb-r.sospetto .stb-tx,.stb-r.avviso .stb-tx{color:var(--warn,#9a5236)}
 .stb-mini{grid-column:3;width:160px;max-width:100%;border-radius:8px;border:1px solid var(--line,rgba(0,0,0,.1))}
+.stb-nuova{margin:10px 0 0;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .stb-es{margin:6px 0 10px;padding-left:20px}.stb-es li{margin:3px 0}
 .stb-regole{list-style:none;margin:0;padding:0}.stb-regole li{padding:6px 0;border-top:1px solid var(--line,rgba(0,0,0,.08))}.stb-regole li:first-child{border-top:0}
 @media (max-width:979px){

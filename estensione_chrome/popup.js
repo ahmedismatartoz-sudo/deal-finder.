@@ -11,23 +11,42 @@
     try { perm = await chrome.permissions.contains({origins: ["<all_urls>"]}); } catch (e) {}
     const box = document.getElementById("jarvis");
     const st = j.jarvis_stato, reg = (j.jarvis_registro || []).slice(0, 5);
-    const acceso = j.jarvis_acceso === true && perm;
+    const acceso = j.jarvis_acceso !== false && perm;          // 1.4.0: acceso di default
     box.classList.toggle("on", !!st);
     box.innerHTML = (st ? `<div class="st"><span class="dot no"></span>Sta lavorando</div><p><b>${esc(st.obiettivo)}</b><small class="n">${esc(st.adesso || "")}</small></p>
         <div class="links"><button class="btn stop" id="j-ferma" type="button">■ FERMA JARVIS</button></div>`
       : `<div class="st"><span class="dot ${acceso ? "si" : ""}"></span>${acceso ? "Acceso: aspetta i compiti da Studio" : "Spento"}</div>
-         ${acceso ? "" : `<small class="n">Per accenderlo: Impostazioni → «Jarvis può usare il browser».</small>`}`) +
+         ${acceso ? "" : perm ? `<small class="n">Spento da te: lo riaccendi da Impostazioni → «Jarvis può usare il browser».</small>` : ""}`) +
       (reg.length ? `<ul class="j-reg">${reg.map(x => `<li><small>${fa(x.t)}</small>${esc(x.testo)}</li>`).join("")}</ul>` : "");
     const f = document.getElementById("j-ferma");
     if (f) f.addEventListener("click", async () => { f.textContent = "Fermo…"; try { await chrome.runtime.sendMessage({tipo: "jarvis_stop", da: "popup"}); } catch (e) {} jarvis(); });
   }
+  /* 1.4.0: Chrome non dà il permesso (Accesso ai siti spento) -> avviso rosso con UN tasto «Consenti» (il clic qui
+     nel popup è il gesto che Chrome chiede a chrome.permissions.request) */
+  async function permesso() {
+    let perm = false;
+    try { perm = await chrome.permissions.contains({origins: SKOVO.permessi_tutti}); } catch (e) {}
+    const box = document.getElementById("permesso");
+    box.hidden = perm;
+    if (perm || box.dataset.pronto) return;
+    box.dataset.pronto = "1";
+    document.getElementById("consenti").addEventListener("click", async () => {
+      let ok = false;
+      try { ok = await chrome.permissions.request({origins: SKOVO.permessi_tutti}); } catch (e) {}
+      try { await chrome.runtime.sendMessage({tipo: "ricontrolla"}); } catch (e) {}
+      if (!ok) chrome.tabs.create({url: chrome.runtime.getURL("benvenuto.html")});
+      permesso(); jarvis();
+    });
+  }
+  permesso();
   jarvis();
   setInterval(jarvis, 1500);
-  const d = await chrome.storage.local.get(["collegamento", "storico", "accessi"]);
-  const c = d.collegamento;
-  const coll = c && Date.now() - c.quando < 30 * 86400e3;
-  document.getElementById("stato").innerHTML = `<span class="dot ${coll ? "si" : "no"}"></span>Collegata al gestionale: ${coll ? "sì" : "no"}`;
-  document.getElementById("stato-n").textContent = coll ? `${new URL(c.origine).host} · ultimo contatto ${fa(c.quando)}` : "Apri il gestionale Skovo in Chrome: si collega da solo.";
+  const d = await chrome.storage.local.get(["collegamento", "storico", "accessi", "chiave"]);
+  const c = d.collegamento, ch = d.chiave;
+  const coll = !!ch || (c && Date.now() - c.quando < 30 * 86400e3);
+  document.getElementById("stato").innerHTML = `<span class="dot ${coll ? "si" : "no"}"></span>${coll ? "Collegata a Skovo ✓" : "Non ancora collegata"}`;
+  document.getElementById("stato-n").innerHTML = coll ? esc(`${ch && ch.salone ? ch.salone + " · " : ""}${new URL((ch || c).origine).host}${c ? " · ultimo contatto " + fa(c.quando) : ""}`)
+    : `Entra in Skovo una volta in questo Chrome: si collega da sola. <a href="${esc(SKOVO.casa + "/studio")}" target="_blank" rel="noopener">Entra in Skovo</a>`;
   const acc = d.accessi || {};
   document.getElementById("portali").innerHTML = Object.entries(SKOVO.portali).map(([id, p]) => {
     const a = acc[id];

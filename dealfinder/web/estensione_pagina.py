@@ -7,7 +7,11 @@ Problema dell'utente: "non mi scarica l'estensione, mi scarica un file in locale
 - se no, 4 passi grandi illustrati (immagini fatte con Playwright: estensione_chrome/store/genera_immagini.js), il
   nome chrome://extensions con il tasto «Copia» (i siti non possono aprire chrome:// con un link), e la pagina si
   accorge da sola che l'estensione c'è («Estensione installata ✓»): ponte.js risponde «pronta» sui domini di Skovo;
-- come accendere «Jarvis può usare il browser» (#jarvis) e come installarla su Edge, Opera e Brave.
+- come installarla su Edge, Opera e Brave.
+zero-passi 13/12 (estensione 1.4.0): dopo l'installazione NON c'è altro da fare. Si collega da sola all'account del
+salone (basta essere entrati in Skovo una volta in quel Chrome), Jarvis nel browser è acceso di default e il permesso
+lo chiede Chrome all'installazione. La pagina dice «Estensione collegata ✓»; i vecchi passi «accendi Jarvis» sono spariti.
+Resta solo, se Chrome le ha tolto l'accesso ai siti, il tasto «Apri l'estensione e tocca Consenti» (#permesso).
 Pagine pubbliche (niente dati del salone). Script e stile in /static/estensione/ (la CSP del sito non ammette script
 in linea).
 """
@@ -57,10 +61,18 @@ PASSI = [
 ]
 
 
+def _ids() -> str:
+    try:
+        from . import studio_browser as SB
+        return ",".join(SB.estensione_ids())
+    except Exception:
+        return ""
+
+
 def pagina_html() -> str:
     v, store = versione(), store_url()
     out = [_testa("Installa l'estensione Skovo"),
-           f'<main class="es" data-versione="{html.escape(v)}" data-store="{"1" if store else ""}">',
+           f'<main class="es" data-versione="{html.escape(v)}" data-store="{"1" if store else ""}" data-ids="{html.escape(_ids())}">',
            '<header class="es-testa"><span class="es-logo">Skovo</span><h1>Installa l\'estensione</h1>'
            '<p>Serve sul computer del salone: compila gli annunci sui portali, aggiorna i prezzi e fa lavorare Jarvis nel '
            'browser. Il clic su «Pubblica» lo fai sempre tu.</p></header>',
@@ -68,7 +80,8 @@ def pagina_html() -> str:
     if store:
         out.append(f'<section class="es-store"><a class="es-grande" id="es-aggiungi" href="{html.escape(store)}" target="_blank" '
                    'rel="noopener noreferrer">Aggiungi a Chrome</a><p>Si apre il Chrome Web Store: premi <b>Aggiungi a Chrome</b> '
-                   'e poi <b>Aggiungi estensione</b>. Torna qui: vedrai «Estensione installata ✓».</p></section>')
+                   'e poi <b>Aggiungi estensione</b>. Fatto: si collega da sola, non c\'è altro da fare. Si aggiorna anche da '
+                   'sola.</p></section>')
     else:
         out.append('<ol class="es-passi">')
         for i, (img, tit, testo, scarica) in enumerate(PASSI, 1):
@@ -83,13 +96,18 @@ def pagina_html() -> str:
                        f'<img src="/static/estensione/{img}.png" width="720" height="420" alt="Passo {i}: {html.escape(tit)}" '
                        'loading="lazy"></li>')
         out.append('</ol><p class="es-dopo">Finito? <button type="button" class="es-btn" id="es-ricontrolla">Controlla di nuovo</button> '
-                   '(o ricarica questa pagina): deve comparire «Estensione installata ✓».</p>')
-    out.append('<section class="es-box" id="jarvis"><h2>Jarvis nel browser</h2><p>Perché Jarvis possa lavorare nel browser '
-               '(siti dei fornitori, messaggi dei portali) va acceso una volta:</p><ol class="es-due">'
-               '<li>Clicca l\'icona <b>Skovo</b> in alto a destra in Chrome (se non la vedi: il pezzo di puzzle 🧩 → Skovo) '
-               '→ <b>Impostazioni</b>.</li><li>Spunta <b>Jarvis può usare il browser</b> e premi <b>Consenti</b>.</li></ol>'
-               '<img src="/static/estensione/jarvis.png" width="720" height="420" alt="Jarvis può usare il browser, acceso" loading="lazy">'
-               '<p class="es-jarvis" id="es-jarvis" role="status"></p></section>')
+                   '(o ricarica questa pagina): deve comparire «Estensione collegata ✓». Dopo non c\'è altro da fare.</p>')
+    # zero-passi: niente più «accendi Jarvis»: è acceso di default. Resta solo il caso «Chrome ha tolto l'accesso ai siti».
+    out.append('<section class="es-box" id="jarvis"><h2>Dopo l\'installazione</h2><p><b>Non devi fare altro.</b> '
+               'L\'estensione si collega da sola al tuo account (basta essere entrati in Skovo una volta in questo Chrome) e '
+               'Jarvis può già lavorare nel browser, sui siti che scegli in Studio, mai su banche o siti di pagamento. '
+               'Se vuoi spegnerlo: icona Skovo → Impostazioni.</p>'
+               '<p class="es-jarvis" id="es-jarvis" role="status"></p>'
+               '<div class="es-permesso" id="permesso" hidden><p><b>Chrome non dà all\'estensione il permesso di vedere i siti.</b> '
+               'Tocca il tasto: si apre la pagina di Skovo con un solo tasto «Consenti».</p>'
+               '<button type="button" class="es-grande" id="es-consenti">Apri l\'estensione e tocca Consenti</button>'
+               '<p class="es-piccolo">Se non si apre: scrivi <code>chrome://extensions</code> nella barra, Skovo → <b>Dettagli</b> → '
+               '<b>Accesso ai siti</b> → <b>Su tutti i siti</b>.</p></div></section>')
     out.append('<section class="es-box" id="altri"><h2>Edge, Opera o Brave?</h2><p>L\'estensione va anche lì (sono browser '
                'come Chrome):</p><ul class="es-altri">'
                '<li><b>Microsoft Edge</b>: ' + ('apri il link dello Store da Edge, premi <b>Consenti estensioni da altri '
@@ -109,7 +127,7 @@ def pagina_html() -> str:
 
 PRIVACY = """
 <h1>Estensione Skovo: informativa sulla privacy</h1>
-<p class="es-agg">Ultimo aggiornamento: 13 dicembre 2026. Vale per l'estensione per Chrome «Skovo - compila annunci».</p>
+<p class="es-agg">Ultimo aggiornamento: 13 dicembre 2026 (versione 1.4.0). Vale per l'estensione per Chrome «Skovo - compila annunci».</p>
 <h2>In breve</h2>
 <ul>
 <li>L'estensione lavora <b>nel browser del salone</b>, sui portali dove il salone pubblica le sue auto.</li>
@@ -120,13 +138,15 @@ PRIVACY = """
 <h2>Cosa legge</h2>
 <ul>
 <li><b>Dal sito di Skovo</b> (skovo.app, scovo.onrender.com): i dati dell'auto che il salone sceglie di pubblicare
-(marca, modello, prezzo, foto, descrizione) e la chiave del salone che la collega al suo account.</li>
+(marca, modello, prezzo, foto, descrizione) e la chiave del salone che la collega al suo account. Per collegarsi da sola
+usa, solo dentro la pagina di Skovo, l'accesso che il salone ha già fatto: chiede al sito la chiave e basta; l'accesso
+non viene copiato nell'estensione.</li>
 <li><b>Sulle pagine di inserimento e modifica degli annunci</b> di Subito, AutoScout24, Facebook Marketplace, Automobile.it,
 Autosupermarket e mobile.de: i campi del modulo, per compilarli; l'indirizzo dell'annuncio pubblicato; se il salone è
 entrato nel suo account (solo sì/no, mai nome utente o password).</li>
-<li><b>Solo se il salone accende «Jarvis può usare il browser»</b> (permesso facoltativo, che si può togliere quando si
-vuole): il testo e un'immagine ridotta delle pagine dei siti che il salone ha elencato in Studio, mentre Jarvis svolge un
-compito chiesto dal salone. Mai banche, home banking o siti di pagamento: sono bloccati.</li>
+<li><b>Mentre Jarvis svolge un compito chiesto dal salone</b> («Jarvis può usare il browser», acceso di default, si spegne
+dalle Impostazioni dell'estensione): il testo e un'immagine ridotta delle pagine dei siti che il salone ha scelto in Studio,
+in una finestra di Jarvis. Mai banche, home banking o siti di pagamento: sono bloccati.</li>
 </ul>
 <h2>Cosa NON legge</h2>
 <ul>
@@ -149,8 +169,8 @@ cancellano togliendo l'estensione.</p>
 <li><b>alarms</b>: controllare ogni tanto se ci sono annunci da aggiornare o togliere.</li>
 <li><b>notifications</b>: avvisare quando serve un clic del salone.</li>
 <li><b>Siti dei portali e di Skovo</b>: solo quelli elencati sopra.</li>
-<li><b>Tutti i siti (facoltativo)</b>: chiesto solo accendendo Jarvis nel browser; Jarvis lavora comunque solo nei siti
-scelti dal salone.</li>
+<li><b>Tutti i siti</b>: chiesto da Chrome una volta all'installazione, perché Jarvis possa vedere le pagine dei siti
+scelti dal salone senza altri passaggi; Jarvis lavora comunque solo nei siti scelti dal salone, mai su banche o pagamenti.</li>
 </ul>
 <h2>Uso limitato</h2>
 <p>L'uso dei dati rispetta le norme del Chrome Web Store sui dati degli utenti, compresi i requisiti di «uso limitato»

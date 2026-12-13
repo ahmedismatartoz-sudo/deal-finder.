@@ -23,9 +23,17 @@
 "use strict";
 
 var SKOVO = {
-  versione: "1.3.0",                 // 1.3.0: acquisti mai (mani.js), portali da Studio, Jarvis nel browser
+  versione: "1.4.0",                 // 1.4.0: zero passi (si collega da sola, Jarvis acceso, permesso all'installazione)
+                                     // 1.3.0: acquisti mai (mani.js), portali da Studio, Jarvis nel browser
   // siti di Skovo (produzione). In prova anche http://localhost: vedi manifest.json.
-  origini: ["https://scovo.onrender.com", "https://skovo.app", "https://www.skovo.app", "https://scovo.it", "https://www.scovo.it"],
+  origini: ["https://scovo.onrender.com", "https://skovo.app", "https://www.skovo.app", "https://scovo.it", "https://www.scovo.it",
+            "https://scovo.online", "https://www.scovo.online"],
+  /* 1.4.0 zero passi: dove si collega da sola la prima volta (pagina «Entra in Skovo», una volta sola) e i permessi che
+     servono (Chrome li chiede all'installazione; se il salone li ha tolti da «Accesso ai siti», benvenuto.html li richiede
+     con un solo tasto «Consenti»). */
+  casa: "https://scovo.onrender.com",
+  permessi_skovo: ["https://scovo.onrender.com/*"],
+  permessi_tutti: ["<all_urls>"],
   origini_prova: ["localhost", "127.0.0.1"],
   guida: "guida.html",
   // ordine = ordine con cui si aprono le schede in "Pubblica sui selezionati"

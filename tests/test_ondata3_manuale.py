@@ -604,7 +604,8 @@ def test_versione_chiesta(qs, atteso):
 # ================================================================== 5. estensione 1.3.0
 def test_estensione_1_3_0_ovunque():
     man = json.loads((EST / "manifest.json").read_text(encoding="utf-8"))
-    assert man["version"] == "1.3.0" and 'versione: "1.3.0"' in (EST / "config.js").read_text(encoding="utf-8")
+    # 1.4.0 (zero passi) contiene tutti i paletti della 1.3.0, che resta la versione minima per Jarvis
+    assert man["version"] == "1.4.0" and 'versione: "1.4.0"' in (EST / "config.js").read_text(encoding="utf-8")
     assert SB.VERSIONE_MIN_ESTENSIONE == "1.3.0"
     assert "<b>1.3.0</b>" in (SCOVO / "studio_browser.js").read_text(encoding="utf-8")
     readme = (EST / "README.md").read_text(encoding="utf-8")

@@ -470,7 +470,7 @@ def _conta(sql: str) -> int:
         return 0
 
 
-VERSIONE_ESTENSIONE = "1.3.0"
+VERSIONE_ESTENSIONE = "1.4.0"     # zero-passi: si collega da sola, Jarvis acceso, permesso all'installazione
 
 
 # ================================================================== il catalogo (admin)
@@ -740,7 +740,7 @@ CATALOGO: list[dict] = [
                "Quando l'estensione è sul Chrome Web Store (ESTENSIONE_STORE_URL) la pagina mostra solo «Aggiungi a "
                "Chrome»: un clic e basta. Prima: «Scarica» lo zip, estrailo, chrome://extensions, «Modalità "
                "sviluppatore», «Carica estensione non pacchettizzata» (la pagina li mostra uno alla volta).",
-               f"La pagina dice da sola «Estensione installata ✓» (versione {VERSIONE_ESTENSIONE}). Va anche su Edge, "
+               f"La pagina dice da sola «Estensione collegata ✓» (versione {VERSIONE_ESTENSIONE}): dopo non c'è altro da fare. Va anche su Edge, "
                "Opera e Brave (stessi passi, la pagina spiega le differenze).",
                "Premi «Prova» qui."],
      "link": [("Pagina di installazione", "/estensione"), ("Pubblicazione sullo Store", "https://developer.chrome.com/docs/webstore/publish")],
@@ -1023,7 +1023,7 @@ SALONE: list[dict] = [
      "passi": ["Sul computer del salone apri la pagina «Installa l'estensione» (tasto qui accanto).",
                "Se c'è il tasto «Aggiungi a Chrome» premilo e conferma: fatto.",
                "Se no, segui i 4 passi grandi della pagina (scarica, estrai, chrome://extensions, carica la cartella).",
-               f"La pagina dice «Estensione installata ✓» (versione {VERSIONE_ESTENSIONE}). Lascia Chrome aperto: fa tutto lui."]},
+               f"La pagina dice «Estensione collegata ✓» (versione {VERSIONE_ESTENSIONE}). Non c'è altro da fare: lascia Chrome aperto, fa tutto lui."]},
     {"chiave": "portali", "ic": "🚗", "nome": "Portali (Subito, AutoScout24, mobile.de...)", "dove": "portali",
      "parole": ["portali", "portale", "subito", "autoscout", "mobile.de", "mobile de"],
      "cosa": "Metti e togli le auto dai portali a voce.",

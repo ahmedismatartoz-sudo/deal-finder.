@@ -277,6 +277,13 @@
     if (cmd.azione !== "hover" && acquisto(el)) return {acquisto_vietato: {elemento: nome(el) || descrivi(el), contesto: contesto(el)}};
     if (cmd.azione !== "hover" && pericolosoRiferito(el, cmd)) return {serve_conferma: {elemento: nome(el) || descrivi(el), contesto: contesto(el)}};
     if (!inVista(el)) el.scrollIntoView({block: "center"});
+    /* 1.4.0 clic veri: i controlli sopra sono passati; il clic lo fa Chrome (debugger di Chrome, isTrusted) nel centro */
+    if (cmd.solo_controllo) {
+      const r = el.getBoundingClientRect();
+      return {vero: {x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2),
+                     volte: cmd.azione === "double_click" ? 2 : cmd.azione === "triple_click" ? 3 : cmd.azione === "hover" ? 0 : 1},
+              testo: `${cmd.azione === "hover" ? "Sopra" : "Cliccato"} ${descrivi(el)}.`};
+    }
     if (cmd.azione === "hover") { evento(el, "pointerover"); evento(el, "mouseover"); evento(el, "mouseenter"); return {testo: `Sopra ${descrivi(el)}.`}; }
     const volte = cmd.azione === "double_click" ? 2 : cmd.azione === "triple_click" ? 3 : 1;
     for (let i = 1; i <= volte; i++) {
@@ -307,6 +314,8 @@
     const el = document.activeElement;
     if (!modificabile(el)) return {errore: "Nessun campo selezionato: clicca prima sul campo dove scrivere."};
     if (protetto(el)) return {campo_protetto: true, descrizione: descrivi(el)};
+    // 1.4.0: testo senza «a capo» -> lo scrive Chrome (Input.insertText); con l'Invio restano i controlli qui sotto
+    if (cmd.solo_controllo && !String(cmd.text).includes("\n")) return {vero: {testo: String(cmd.text)}, testo: `Scritto nel campo ${descrivi(el)}.`};
     const parti = String(cmd.text).split("\n");
     for (let i = 0; i < parti.length; i++) {
       const p = parti[i];
@@ -378,6 +387,14 @@
   }
   function tasto(cmd) {
     const seq = String(cmd.text || "").trim().split(/\s+/);
+    /* 1.4.0: tasti veri (debugger di Chrome) solo se non c'è Invio (l'Invio ha i controlli d'invio qui) e mai lettere in un
+       campo protetto */
+    if (cmd.solo_controllo) {
+      if (seq.some(k => /(^|\+)(enter|return)$/i.test(k))) return {simulato: true};
+      const el = document.activeElement;
+      if (el && protetto(el) && seq.some(k => k.length === 1 || /^space$/i.test(k))) return {campo_protetto: true, descrizione: descrivi(el)};
+      return {vero: {tasti: seq, volte: Math.max(1, Math.min(20, Number(cmd.repeat) || 1))}, testo: `Premuto ${cmd.text}.`};
+    }
     const volte = Math.max(1, Math.min(20, Number(cmd.repeat) || 1));
     let r = {testo: ""};
     for (let n = 0; n < volte; n++) for (const k of seq) {
@@ -395,6 +412,11 @@
     if (cmd.target && Number.isFinite(cmd.target.x)) {
       el = document.elementFromPoint(cmd.target.x, cmd.target.y);
       while (el && el !== document.body && !(el.scrollHeight > el.clientHeight + 4 && /(auto|scroll)/.test(getComputedStyle(el).overflowY))) el = el.parentElement;
+    }
+    if (cmd.solo_controllo) {
+      const x = cmd.target && Number.isFinite(cmd.target.x) ? cmd.target.x : Math.round(innerWidth / 2);
+      const y = cmd.target && Number.isFinite(cmd.target.y) ? cmd.target.y : Math.round(innerHeight / 2);
+      return {vero: {x, y, dx, dy}, testo: "Pagina scorsa."};
     }
     if (el && el !== document.body) el.scrollBy(dx, dy); else scrollBy(dx, dy);
     return {testo: `Pagina scorsa (${Math.round(scrollY)} px dall'alto).`};

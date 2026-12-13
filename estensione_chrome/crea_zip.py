@@ -9,8 +9,14 @@ sceglie la cartella) e per il Chrome Web Store (manifest.json nella radice dello
 
 semplice 13/12: verifica_store() controlla le regole del Chrome Web Store per Manifest V3 (manifest_version 3, versione,
 nome <= 75 e descrizione <= 132 caratteri, icone 16/48/128 delle misure giuste, permessi solo quelli giustificati in
-PERMESSI_GIUSTIFICATI, <all_urls> solo tra gli optional_host_permissions, niente localhost, niente codice remoto né
-eval/new Function, nessun file di prova, ogni file citato dal manifest presente nello zip).
+PERMESSI_GIUSTIFICATI, niente localhost, niente codice remoto né eval/new Function, nessun file di prova, ogni file
+citato dal manifest presente nello zip).
+
+1.4.0 «zero passi» (13/12): <all_urls> è tra gli host_permissions OBBLIGATORI (Chrome lo chiede una volta
+all'installazione, niente interruttore dopo), con la giustificazione TUTTI_GIUSTIFICAZIONE per il modulo dello Store
+(i permessi ampi allungano la revisione: developer.chrome.com/docs/webstore/review-process). Il campo "key" del
+manifest (fissa l'ID dell'estensione caricata a mano, così le pagine di Skovo la trovano con externally_connectable)
+NON va nello zip dello Store: lo Store dà il suo ID.
 
 Il gestionale la serve anche da /gestionale/estensione.zip (gestionale.zip_estensione usa crea()).
 Nello zip non vanno le prove (prove/), questo script e il README per noi.
@@ -34,13 +40,15 @@ def _senza_prova(lista: list) -> list:
     return [x for x in lista if not any(p in x for p in PROVA)]
 
 
-def manifest(negozio: bool) -> bytes:
+def manifest(negozio: bool, store: bool = False) -> bytes:
     m = json.load(open(os.path.join(QUI, "manifest.json"), encoding="utf-8"))
     if negozio:
         m["host_permissions"] = _senza_prova(m["host_permissions"])
         for cs in m.get("content_scripts", []):
             cs["matches"] = _senza_prova(cs["matches"])
         m["externally_connectable"]["matches"] = _senza_prova(m["externally_connectable"]["matches"])
+    if store:
+        m.pop("key", None)                     # lo Store non vuole "key": l'ID lo assegna lui
     return (json.dumps(m, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
 
 
@@ -55,12 +63,12 @@ def file_da_mettere() -> list[str]:
     return out
 
 
-def crea(negozio: bool = True) -> bytes:
+def crea(negozio: bool = True, store: bool = False) -> bytes:
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
         for rel in file_da_mettere():
             if rel == "manifest.json":
-                dati = manifest(negozio)
+                dati = manifest(negozio, store)
             else:
                 dati = open(os.path.join(QUI, rel), "rb").read()
                 if negozio and rel == "config.js":
@@ -78,11 +86,17 @@ PERMESSI_GIUSTIFICATI = {
     "scripting": "Inserisce i dati dell'auto nei moduli dei portali (Subito, AutoScout24, ...) aperti dal commerciante.",
     "alarms": "Controlla ogni 30 secondi se ci sono annunci da aggiornare o togliere o un compito per Jarvis.",
     "notifications": "Avvisa il commerciante quando un annuncio è compilato o quando serve un suo clic.",
+    "debugger": "Solo mentre Jarvis, l'assistente del salone, svolge un compito chiesto dal salone e solo nelle schede della SUA finestra: clic, tasti e scorrimento veri (Input.dispatchMouseEvent/dispatchKeyEvent/insertText), perché molti siti ignorano gli eventi simulati. Si stacca a fine compito e allo STOP; Chrome mostra la sua barra di avviso mentre è attivo. Prima di ogni input l'estensione controlla le regole: acquisti e pagamenti mai, password e carte mai, banche mai, conferma del salone prima di inviare/ordinare/pubblicare.",
 }
 HOST_GIUSTIFICAZIONE = ("I siti dei portali auto dove il commerciante pubblica (per compilare i moduli e aggiornare i prezzi "
                         "dei SUOI annunci) e i siti di Skovo (per ricevere i dati dell'auto). Nessun altro sito.")
-OPZIONALE_GIUSTIFICAZIONE = ("<all_urls> è FACOLTATIVO: si chiede solo se il commerciante accende «Jarvis può usare il "
-                             "browser» nelle opzioni, e Jarvis lavora solo nei siti che il commerciante elenca in Studio.")
+TUTTI_GIUSTIFICAZIONE = ("<all_urls> serve a Jarvis, l'assistente del salone, per VEDERE (chrome.tabs.captureVisibleTab) e "
+                         "usare le pagine dei siti che il salone sceglie in Studio (fornitori di ricambi, aree concessionari, "
+                         "messaggi dei portali), in una finestra sua, su richiesta del salone. Lo chiediamo all'installazione "
+                         "perché il salone non debba accendere nulla dopo. Banche e siti di pagamento sono bloccati nel codice; "
+                         "inviare, ordinare o pubblicare chiede sempre il sì del salone; acquisti e pagamenti mai. Jarvis si "
+                         "spegne dalle Impostazioni dell'estensione.")
+OPZIONALE_GIUSTIFICAZIONE = TUTTI_GIUSTIFICAZIONE          # nome di prima (1.2.0-1.3.0), per chi lo importa
 CODICE_REMOTO = re.compile(r"""\beval\s*\(|new\s+Function\s*\(|<script[^>]+src\s*=\s*["']https?:|importScripts\s*\(\s*["']https?:"""
                            r"""|import\s*\(\s*["']https?:|setTimeout\s*\(\s*["']""", re.I)
 
@@ -119,10 +133,13 @@ def verifica_store(dati: bytes) -> list[str]:
         if extra:
             probl.append("permessi senza giustificazione: " + ", ".join(sorted(extra)))
         hp = m.get("host_permissions") or []
-        if "<all_urls>" in hp or any(h.startswith("*://*/") or h in ("http://*/*", "https://*/*") for h in hp):
-            probl.append("<all_urls> o tutti i siti tra gli host_permissions obbligatori: vanno tra gli optional")
+        if any(h.startswith("*://*/") or h in ("http://*/*", "https://*/*") for h in hp):
+            probl.append("tutti i siti scritti come *://*/*: usa <all_urls> (una voce sola, giustificata)")
+        if "<all_urls>" in hp and not TUTTI_GIUSTIFICAZIONE:
+            probl.append("<all_urls> obbligatorio senza giustificazione")
         if set(m.get("optional_host_permissions") or []) - {"<all_urls>"}:
             probl.append("optional_host_permissions inattesi")
+
         testo = json.dumps(m)
         if any(p in testo for p in PROVA):
             probl.append("localhost o 127.0.0.1 nel manifest dello Store")
@@ -150,7 +167,7 @@ def main(argv: list[str]) -> int:
     uscita = os.path.join(os.path.dirname(QUI), "estensione_chrome_store.zip" if store else "estensione_chrome.zip")
     if "--uscita" in argv:
         uscita = argv[argv.index("--uscita") + 1]
-    dati = crea(negozio=not prova)
+    dati = crea(negozio=not prova, store=store)
     if store:
         if prova:
             print("--store e --prova insieme no: lo Store vuole la versione senza localhost")

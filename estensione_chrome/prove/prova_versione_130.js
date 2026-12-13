@@ -18,16 +18,17 @@ function ok(cond, msg) { if (cond) { passi++; console.log("OK  " + msg); } else 
 const man = JSON.parse(fs.readFileSync(path.join(EST, "manifest.json"), "utf8"));
 const cfg = fs.readFileSync(path.join(EST, "config.js"), "utf8");
 const readme = fs.readFileSync(path.join(EST, "README.md"), "utf8");
-ok(man.version === "1.3.0", "manifest: versione 1.3.0");
-ok(/versione:\s*"1\.3\.0"/.test(cfg), "config.js: versione 1.3.0 (è quella che l'estensione dice a Skovo)");
+/* 1.4.0 (zero passi): la versione sale, i paletti della 1.3.0 restano tutti */
+ok(man.version === "1.4.0", "manifest: versione 1.4.0");
+ok(/versione:\s*"1\.4\.0"/.test(cfg), "config.js: versione 1.4.0 (è quella che l'estensione dice a Skovo)");
 ok(/### Versione 1\.3\.0: cosa cambia per il salone/.test(readme), "README: cosa cambia per il salone con la 1.3.0");
 ok(/acquisto_vietato/.test(readme) && /carrello/.test(readme), "README: spiega acquisti mai e carrello sì");
 const citati = [man.background.service_worker, man.options_page, man.action.default_popup,
   ...Object.values(man.icons), ...man.content_scripts.flatMap(c => c.js)];
 const mancanti = citati.filter(f => !fs.existsSync(path.join(EST, f)));
 ok(!mancanti.length, "tutti i file citati dal manifest ci sono" + (mancanti.length ? ": mancano " + mancanti.join(", ") : ""));
-ok(JSON.stringify(man.permissions.slice().sort()) === JSON.stringify(["alarms", "notifications", "scripting", "storage"]), "nessun permesso nuovo");
-ok(JSON.stringify(man.optional_host_permissions) === JSON.stringify(["<all_urls>"]), "<all_urls> resta solo facoltativo");
+ok(JSON.stringify(man.permissions.slice().sort()) === JSON.stringify(["alarms", "debugger", "notifications", "scripting", "storage"]), "1.4.0: solo «debugger» in più (clic veri di Jarvis)");
+ok(man.host_permissions.includes("<all_urls>") && !man.optional_host_permissions, "1.4.0: <all_urls> obbligatorio (chiesto all'installazione, niente interruttore dopo)");
 const bg = fs.readFileSync(path.join(EST, "background.js"), "utf8");
 ok(/guardaPortali\(\)/.test(bg) && /\/api\/studio\/portali\/coda/.test(bg), "portali da Studio inclusi (guardaPortali)");
 const jv = fs.readFileSync(path.join(EST, "lib", "jarvis.js"), "utf8");
@@ -85,6 +86,27 @@ const ACQUISTI = ["Acquista ora", "Acquista", "Compra subito", "Paga ora", "Paga
     ok(!!r.acquisto_vietato && await page.evaluate(() => localStorage.getItem("inviato")) === null, "Invia ordine: mai, nemmeno con il sì (l'ordine lo manda il titolare)");
     r = await mani({azione: "left_click", target: {ref: ref("Invia richiesta")}});
     ok(!!r.serve_conferma && !r.acquisto_vietato && await page.evaluate(() => localStorage.getItem("richiesta")) === null, "Invia richiesta: chiede il sì (non è un acquisto vietato)");
+    /* 1.4.0 clic veri: mani.js controlla (solo_controllo) e NON tocca niente; il clic lo fa Chrome (CDP, come chrome.debugger) */
+    await page.evaluate(() => { localStorage.clear(); document.getElementById("carr").addEventListener("click", e => localStorage.setItem("fidato", String(e.isTrusted))); });
+    const cdp = await page.context().newCDPSession(page);
+    r = await mani({azione: "left_click", target: {ref: ref("Aggiungi al carrello")}, solo_controllo: true});
+    ok(r.vero && Number.isFinite(r.vero.x) && await page.evaluate(() => localStorage.getItem("carrello")) === null, "solo_controllo: dà il punto e non clicca");
+    for (const t of ["mousePressed", "mouseReleased"]) await cdp.send("Input.dispatchMouseEvent", {type: t, x: r.vero.x, y: r.vero.y, button: "left", clickCount: 1});
+    ok(await page.evaluate(() => localStorage.getItem("fidato")) === "true" && await page.evaluate(() => localStorage.getItem("carrello")) === "1", "clic vero: evento fidato (isTrusted) come una persona");
+    r = await mani({azione: "left_click", target: {ref: ref("Acquista ora")}, solo_controllo: true, confermato: true, elemento_atteso: "Acquista ora"});
+    ok(r.acquisto_vietato && !r.vero, "solo_controllo su «Acquista ora»: vietato, nessun punto da cliccare");
+    r = await mani({azione: "left_click", target: {ref: ref("Invia richiesta")}, solo_controllo: true});
+    ok(r.serve_conferma && !r.vero, "solo_controllo su «Invia richiesta»: prima il sì");
+    await page.focus("#note");
+    r = await mani({azione: "key", text: "Enter", solo_controllo: true, confermato: true});
+    ok(r.simulato && !r.vero, "Invio: resta ai controlli di mani.js (mai tasto vero)");
+    r = await mani({azione: "type", text: "freni", solo_controllo: true});
+    await cdp.send("Input.insertText", {text: r.vero.testo});
+    ok(await page.inputValue("#note") === "freni", "testo vero (insertText) nel campo giusto");
+    await page.evaluate(() => { const i = document.createElement("input"); i.type = "password"; i.id = "pw"; document.body.appendChild(i); });
+    await page.focus("#pw");
+    ok((await mani({azione: "type", text: "segreta", solo_controllo: true})).campo_protetto && (await mani({azione: "key", text: "a", solo_controllo: true})).campo_protetto,
+       "password: né testo né tasti veri");
     for (const et of ACQUISTI) {
       await page.evaluate(t => { document.getElementById("buy").textContent = t; }, et);
       const rp2 = await mani({azione: "read_page", filter: "interactive"});
