@@ -1845,9 +1845,18 @@ def verifica_dominio(dominio: str, token: str, leggi=None) -> bool:
         return False
     try:
         if leggi is None:
+            # ondata4-sicurezza: il dominio lo scrive il salone. Prima si seguivano i redirect senza controlli e un nome
+            # che punta alla rete interna (o un redirect verso 169.254.169.254) faceva parlare il server con sé stesso:
+            # ora solo indirizzi pubblici, a ogni redirect, e al massimo 4 KB letti
             import httpx
-            r = httpx.get(f"https://{dominio}/.well-known/skovo-sito.txt", timeout=10, follow_redirects=True)
-            testo, st = r.text, r.status_code
+            from .. import rete_sicura as RS
+            try:
+                with httpx.Client(timeout=10) as c:
+                    r = RS.segui_redirect_sicuri(c, f"https://{dominio}/.well-known/skovo-sito.txt")
+            except RS.IndirizzoNonSicuro:
+                log.info("SITO dominio verso un indirizzo non pubblico: non verificato")
+                return False
+            testo, st = r.text[:4096], r.status_code
         else:
             st, testo = leggi(f"https://{dominio}/.well-known/skovo-sito.txt")
         return st == 200 and hmac.compare_digest(testo.strip(), token)

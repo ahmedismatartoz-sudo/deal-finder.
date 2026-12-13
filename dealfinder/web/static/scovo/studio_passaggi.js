@@ -12,7 +12,7 @@
   const {api, esc, eur, eur2, toast, finestra, chiudi, mem, S, $} = St;
   const L = x => Array.isArray(x) ? x : [];
   const enc = x => encodeURIComponent(String(x ?? ""));
-  const linkOk = u => /^(https?:\/\/|mailto:|tel:|\/(?!\/))/i.test(String(u ?? "").trim());
+  const linkOk = u => /^(https?:\/\/|mailto:|tel:|\/(?![\/\\]))/i.test(String(u ?? "").trim());  /* ondata4-sicurezza: anche "/\\sito.it" (il browser lo apre come //sito.it) */
   const sicuro = u => linkOk(u) ? esc(String(u).trim()) : "#";
   const targa = s => String(s || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
   const pareTarga = s => /^[A-Z]{2}\d{3}[A-Z]{2}$/.test(targa(s));

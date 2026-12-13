@@ -579,14 +579,23 @@ def token(dest_id: int, chiave: str) -> str:
     return f"{int(dest_id)}.{base64.urlsafe_b64encode(m).decode().rstrip('=')[:32]}"
 
 
-def leggi_token(conn, tk: str) -> dict | None:
+# ondata4-sicurezza: la scheda riservata vale LINK_GIORNI dall'invio (prima per sempre: un'email inoltrata mostrava prezzo
+# per commercianti e foto anche mesi dopo). La disiscrizione vale sempre (anche con il link scaduto).
+LINK_GIORNI = int(os.environ.get("STUDIO_B2B_LINK_GIORNI", "45") or 45)
+OFFERTE_GIORNO = 5             # offerte al giorno dalla stessa scheda riservata (ondata4-sicurezza)
+
+
+def leggi_token(conn, tk: str, anche_scaduto: bool = False) -> dict | None:
     m = re.fullmatch(r"([0-9]{1,18})\.([A-Za-z0-9_-]{20,40})", str(tk or "").strip())
     if not m or not 0 < int(m[1]) <= D.ID_MAX:
         return None
-    r = conn.execute("SELECT d.*, p.chiave, p.auto_id, p.prezzo_b2b, p.stato AS stato_proposta, p.oggetto, p.testo "
+    r = conn.execute("SELECT d.*, p.chiave, p.auto_id, p.prezzo_b2b, p.stato AS stato_proposta, p.oggetto, p.testo, "
+                     "(COALESCE(p.inviata_il, p.creato) < now() - make_interval(days => %s)) AS link_scaduto "
                      "FROM studio_b2b_destinatari d JOIN studio_b2b_proposte p ON p.id = d.proposta_id "
-                     "AND p.dealer_id = d.dealer_id WHERE d.id=%s", (int(m[1]),)).fetchone()
+                     "AND p.dealer_id = d.dealer_id WHERE d.id=%s", (LINK_GIORNI, int(m[1]))).fetchone()
     if not r or not hmac.compare_digest(token(int(m[1]), r["chiave"]).split(".", 1)[1], m[2]):
+        return None
+    if r.get("link_scaduto") and not anche_scaduto:
         return None
     return dict(r)
 
@@ -960,6 +969,12 @@ def registra_interesse(conn, d: dict, importo=None, nota: str | None = None, ori
             raise D.Errore("offerta non valida")
         imp = int(round(imp))
     nota = D.testo(nota, 500)
+    if origine == "scheda" and conn.execute(
+            "SELECT count(*) AS n FROM studio_b2b_offerte WHERE dealer_id=%s AND destinatario_id=%s AND origine='scheda' "
+            "AND creato > now() - interval '1 day'", (did, d["id"])).fetchone()["n"] >= OFFERTE_GIORNO:
+        # ondata4-sicurezza: la scheda è pubblica (vale il link): un link inoltrato non riempie il CRM di offerte
+        log.warning("STUDIO b2b: troppe offerte dalla scheda (destinatario %s)", d["id"])
+        return {"ok": True, "troppe": True}
     prima = d.get("interessato_il")
     conn.execute("UPDATE studio_b2b_destinatari SET interessato_il=COALESCE(interessato_il, now()), "
                  "vista_il=COALESCE(vista_il, now()) WHERE id=%s AND dealer_id=%s", (d["id"], did))
@@ -1270,8 +1285,12 @@ def pagina_scheda(conn, tk: str, esito: str | None = None) -> tuple[str, int]:
                                             sal.get("telefono"), sal.get("email")) if x)
     stop = f"/studio/b2b/{_e(tk)}/stop"
     if p["stato"] in ("venduta", "chiusa") or p["stato_auto"] != "in_vendita":
-        fondo = '<p class="no">Quest\'auto non è più disponibile. Grazie per l\'attenzione!</p>'
-    elif esito == "errore":
+        # ondata4-sicurezza: auto non più in vendita = niente prezzo per commercianti, foto e dati (solo il titolo)
+        corpo = (f'<div class="c"><small>Proposta riservata ai commercianti</small><h1>{_e(titolo)}</h1>'
+                 '<p class="no">Quest\'auto non è più disponibile. Grazie per l\'attenzione!</p></div>'
+                 f'<p><small><a href="{stop}">Non voglio più ricevere proposte</a></small></p>')
+        return _PAGINA.format(titolo=_e(titolo), corpo=corpo), 200
+    if esito == "errore":
         fondo = ('<p class="no">Offerta non valida: scrivete solo la cifra in euro (per esempio 6500).</p>'
                  '<form method="post"><input type="hidden" name="interessa" value="1">'
                  '<label>Offerta (€)<input name="offerta" inputmode="numeric" autocomplete="off"></label>'
@@ -1297,7 +1316,7 @@ def pagina_scheda(conn, tk: str, esito: str | None = None) -> tuple[str, int]:
 
 
 def disiscrivi(conn, tk: str) -> bool:
-    d = leggi_token(conn, tk)
+    d = leggi_token(conn, tk, anche_scaduto=True)
     if not d:
         return False
     from ..marketing.invii import aggiungi_disiscritti
@@ -1309,7 +1328,7 @@ def disiscrivi(conn, tk: str) -> bool:
 
 
 def pagina_stop(conn, tk: str, fatto: bool | None = None) -> tuple[str, int]:
-    d = leggi_token(conn, tk)
+    d = leggi_token(conn, tk, anche_scaduto=True)
     if not d:
         return _PAGINA.format(titolo="Disiscrizione", corpo='<div class="c"><h1>Link non valido</h1></div>'), 404
     if fatto:
@@ -1400,6 +1419,11 @@ def _vendi_post(conn, did, a):
     return out
 
 
+def _cella_csv(v):
+    from .gestionale_uscite import _cella
+    return _cella(v)
+
+
 async def _csv(request):
     from starlette.concurrency import run_in_threadpool
     from starlette.responses import Response
@@ -1416,8 +1440,10 @@ async def _csv(request):
             w.writerow(["azienda", "email", "comune", "km", "perche"])
             for r in conn.execute("SELECT nome, email, comune, km, perche FROM studio_b2b_destinatari WHERE proposta_id=%s "
                                   "AND dealer_id=%s AND stato='scelto' ORDER BY punteggio DESC", (pid, u["id"])).fetchall():
-                w.writerow([r["nome"], r["email"], r["comune"] or "", round(float(r["km"])) if r["km"] is not None else "",
-                            r["perche"]])
+                # ondata4-sicurezza: nomi e motivi vengono da fuori (Google Maps, annunci): "=HYPERLINK(...)" in Excel
+                # diventava una formula. Come nel CSV dello stock, un apostrofo davanti a = + - @
+                w.writerow([_cella_csv(x) for x in (r["nome"], r["email"], r["comune"] or "",
+                                                    round(float(r["km"])) if r["km"] is not None else "", r["perche"])])
             return buf.getvalue()
     try:
         testo = await run_in_threadpool(lavoro)

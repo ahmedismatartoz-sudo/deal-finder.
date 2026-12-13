@@ -66,6 +66,7 @@ import re
 import secrets
 import threading
 import xml.etree.ElementTree as ET
+
 from decimal import ROUND_HALF_UP, Decimal
 
 log = logging.getLogger("gestionale.fattura")
@@ -82,6 +83,11 @@ TIPI_DOCUMENTO = ("TD01", "TD04")         # fattura, nota di credito (12/12, Stu
 TIMEOUT_S = 60
 BASE_FIC = "https://api-v2.fattureincloud.it"
 
+
+def _xml_sicuro(xml):
+    """ondata4-sicurezza: XML dall'esterno (risposte dello SDI) senza DOCTYPE/entità."""
+    from .. import xml_sicuro as XS
+    return XS.fromstring(xml)
 
 class Errore(Exception):
     def __init__(self, motivo: str, status: int | None = None):
@@ -378,7 +384,7 @@ def _visita(el, errori, percorso, padre=None):
 def valida_struttura(xml: str | bytes) -> list[str]:
     errori: list[str] = []
     try:
-        root = ET.fromstring(xml.encode() if isinstance(xml, str) else xml)
+        root = _xml_sicuro(xml)
     except ET.ParseError as e:
         return [f"XML non leggibile: {e}"]
     if root.tag != f"{{{NS}}}FatturaElettronica":
@@ -440,7 +446,7 @@ def valida_struttura(xml: str | bytes) -> list[str]:
 
 def leggi(xml: str | bytes) -> dict:
     """I valori che servono ai fornitori, riletti dall'XML (unica fonte)."""
-    root = ET.fromstring(xml.encode() if isinstance(xml, str) else xml)
+    root = _xml_sicuro(xml)
     h, b = root.find("FatturaElettronicaHeader"), root.find("FatturaElettronicaBody")
     cc = h.find("CessionarioCommittente")
     an = cc.find("DatiAnagrafici/Anagrafica")

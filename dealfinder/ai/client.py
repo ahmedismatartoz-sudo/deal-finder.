@@ -309,7 +309,8 @@ def _gemini(task, model, system, content, max_tokens, web_search, usage_sink, li
     _GEMINI_LAST = time.time()
     last = None
     for attempt in range(4):
-        r = httpx.post(GEMINI_URL.format(model=gmodel), params={"key": key}, json=body, timeout=180)
+        # ondata4-sicurezza: la chiave nell'intestazione, non nell'indirizzo (gli indirizzi finiscono nei log di httpx)
+        r = httpx.post(GEMINI_URL.format(model=gmodel), headers={"x-goog-api-key": key}, json=body, timeout=180)
         if r.status_code == 429 or r.status_code >= 500:
             last = r.status_code
             import time

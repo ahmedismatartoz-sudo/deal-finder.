@@ -9,7 +9,7 @@
   const ST = () => window.Studio;
   const esc = s => ST().esc(s);
   const L = x => Array.isArray(x) ? x : [];
-  const sicuro = u => /^\/(?!\/)/.test(String(u || "")) ? esc(u) : "#";
+  const sicuro = u => /^\/(?![\/\\])/.test(String(u || "")) ? esc(u) : "#";  /* ondata4-sicurezza: anche "/\\sito.it" (il browser lo apre come //sito.it) */
   const fuori = u => /^https:\/\//.test(String(u || "")) ? esc(u) : "#";
   const SS = {dati: null, scelto: null};
   const STATO = {bozza: ["Bozza", ""], programmato: ["Programmato", "aperto"], in_pubblicazione: ["Sta uscendo", "in_lavorazione"],

@@ -1208,14 +1208,14 @@ def banche(conn, did: int, a: dict, provider=None) -> dict:
         raise D.Errore(str(e))
 
 
-def inizia_collegamento(conn, did: int, a: dict, provider=None) -> dict:
+def inizia_collegamento(conn, did: int, a: dict, provider=None, stato: str | None = None) -> dict:
     from ..integrazioni import open_banking as OB
     if not stato_collegamento(conn, did)["attivo"]:
         raise D.Errore("il collegamento diretto alla banca non è attivo")
     nome = D.testo(a.get("banca"), 120)
     if not nome:
         raise D.Errore("scegli la banca")
-    stato = secrets.token_urlsafe(24)
+    stato = stato or secrets.token_urlsafe(24)
     conn.execute("DELETE FROM studio_conti_collegamenti WHERE creato < now() - interval '1 hour'")
     conn.execute("INSERT INTO studio_conti_collegamenti (stato, dealer_id, banca) VALUES (%s, %s, %s)", (stato, did, nome))
     conn.commit()
@@ -1458,15 +1458,53 @@ async def carica_estratto(request: Request):
     return SA._json(out, st)
 
 
+# ondata4-sicurezza: lo "state" della banca è legato al browser che ha premuto "Collega" (cookie httponly, come Gmail e
+# social). Prima valeva da solo: chi mandava a un altro il link della banca preparato sul PROPRIO salone si ritrovava i
+# conti della vittima (saldo e movimenti) collegati al suo salone appena la vittima dava il consenso.
+COOKIE_BANCA = "skovo_banca"
+
+
+async def collega_banca(request: Request):
+    """POST /api/studio/conti/banca/collega {banca}: link della banca + cookie che lega lo state a questo browser."""
+    from starlette.concurrency import run_in_threadpool
+    from . import studio_api as SA
+    u = SA._utente(request)
+    a = SA._valida(await SA._corpo(request))
+    stato = secrets.token_urlsafe(24)
+
+    def lavoro():
+        with SA._app().connect() as conn:
+            try:
+                return inizia_collegamento(conn, u["id"], a, stato=stato), 200
+            except D.Errore as e:
+                conn.rollback()
+                return {"errore": str(e), "error": str(e), "ok": False}, 400
+    out, st = await run_in_threadpool(lavoro)
+    r = SA._json(out, st)
+    if st == 200:
+        from ..integrazioni import open_banking as OB
+        r.set_cookie(COOKIE_BANCA, stato, max_age=3600, httponly=True, samesite="lax",
+                     secure=str(OB.ritorno() or "").startswith("https"), path="/api/studio/conti/banca")
+    return r
+
+
 async def ritorno_banca(request: Request):
     """GET /api/studio/conti/banca/ritorno?code=..&state=..: la banca rimanda qui il titolare dopo il consenso. Non
-    serve il token di Studio: vale lo "state" casuale creato da noi (un'ora, una volta sola)."""
+    serve il token di Studio: vale lo "state" casuale creato da noi (un'ora, una volta sola) E lo stesso browser che ha
+    chiesto il collegamento (cookie: ondata4-sicurezza)."""
+    import hmac
     from starlette.concurrency import run_in_threadpool
     from . import studio_api as SA
     stato = (request.query_params.get("state") or "")[:100]
     codice = (request.query_params.get("code") or "")[:2000]
     if request.query_params.get("error") or not stato or not codice:
         return RedirectResponse("/studio?conti=annullato", status_code=303)
+    cookie = request.cookies.get(COOKIE_BANCA) or ""
+    if not cookie or not hmac.compare_digest(cookie.encode(), stato.encode()):
+        log.warning("STUDIO conti: ritorno dalla banca da un altro browser (state non legato): rifiutato")
+        r = RedirectResponse("/studio?conti=errore", status_code=303)
+        r.delete_cookie(COOKIE_BANCA, path="/api/studio/conti/banca")
+        return r
 
     def lavoro():
         with SA._app().connect() as conn:
@@ -1478,7 +1516,9 @@ async def ritorno_banca(request: Request):
                 log.info("STUDIO conti: ritorno dalla banca non riuscito: %s", str(e)[:120])
                 return False
     ok = await run_in_threadpool(lavoro)
-    return RedirectResponse("/studio?conti=" + ("collegato" if ok else "errore"), status_code=303)
+    r = RedirectResponse("/studio?conti=" + ("collegato" if ok else "errore"), status_code=303)
+    r.delete_cookie(COOKIE_BANCA, path="/api/studio/conti/banca")
+    return r
 
 
 def _riepilogo(conn, did, a):
@@ -1513,7 +1553,7 @@ ROTTE = [
     Route("/api/studio/conti/saldo", _api(salva_saldo), methods=["POST"]),
     Route("/api/studio/conti/estratto", carica_estratto, methods=["POST"]),
     Route("/api/studio/conti/banca/banche", _api(banche)),
-    Route("/api/studio/conti/banca/collega", _api(inizia_collegamento), methods=["POST"]),
+    Route("/api/studio/conti/banca/collega", collega_banca, methods=["POST"]),         # ondata4-sicurezza: + cookie
     Route("/api/studio/conti/banca/aggiorna", _api(_aggiorna_banca), methods=["POST"]),
     Route("/api/studio/conti/banca/ritorno", ritorno_banca),
 ]

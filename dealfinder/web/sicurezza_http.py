@@ -94,3 +94,49 @@ def token_rinnovato(scope) -> bytes | None:
         return None
     nuovo = rinnovo_token(read_token(auth[7:].strip()))
     return nuovo.encode() if nuovo else None
+
+
+# ------------------------------------------------------------------ ondata4-sicurezza: niente segreti nei log di accesso
+# uvicorn scrive ogni richiesta ("GET /api/studio/portali/coda?k=<chiave> 200"): la chiave dell'estensione, i token dei
+# link (preventivo, scheda riservata, feed, inoltro della posta) e i "code"/"state" dei ritorni OAuth finivano nei log di
+# Render. Il filtro li sostituisce con *** prima che la riga sia scritta (la richiesta non cambia).
+import logging as _logging  # noqa: E402
+import re as _re  # noqa: E402
+
+_PARAMETRI_SEGRETI = ("k", "chiave", "token", "code", "state", "firma", "key", "access_token", "sig", "t_firma", "codice")
+_QUERY_RE = _re.compile(r"(?i)([?&](?:" + "|".join(_PARAMETRI_SEGRETI) + r")=)[^&#\s]*")
+_PERCORSI_RE = [
+    _re.compile(r"(/studio/preventivo/)[^/?#\s]+"),
+    _re.compile(r"(/studio/b2b/)[^/?#\s]+"),
+    _re.compile(r"(/api/studio/posta/in/)[^/?#\s]+"),
+    _re.compile(r"(/api/studio/portali/feed/)[^/?#\s.]+"),
+    _re.compile(r"(/mi/)[^/?#\s]+"),
+    _re.compile(r"(/incentivi/c/)[^/?#\s]+"),
+]
+
+
+def senza_segreti(testo: str) -> str:
+    """Un percorso o una riga di log con i segreti sostituiti da ***."""
+    t = _QUERY_RE.sub(r"\1***", str(testo))
+    for r in _PERCORSI_RE:
+        t = r.sub(r"\1***", t)
+    return t
+
+
+class FiltroSegreti(_logging.Filter):
+    def filter(self, record: _logging.LogRecord) -> bool:
+        try:
+            if isinstance(record.args, tuple) and record.args:
+                record.args = tuple(senza_segreti(a) if isinstance(a, str) else a for a in record.args)
+            elif isinstance(record.msg, str):
+                record.msg = senza_segreti(record.msg)
+        except Exception:                      # un filtro non deve mai fermare il log
+            pass
+        return True
+
+
+def installa_filtro_log() -> None:
+    for nome in ("uvicorn.access", "uvicorn.error", "httpx", "httpcore"):
+        lg = _logging.getLogger(nome)
+        if not any(isinstance(f, FiltroSegreti) for f in lg.filters):
+            lg.addFilter(FiltroSegreti())

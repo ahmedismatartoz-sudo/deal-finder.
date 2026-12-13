@@ -55,26 +55,24 @@ def _http(metodo: str, url: str, headers: dict | None = None, dati: bytes | None
 
 
 def indirizzo_sicuro(url: str) -> bool:
-    """Solo https verso indirizzi pubblici (niente localhost, reti interne, metadati del cloud)."""
-    try:
-        u = urllib.parse.urlsplit(str(url or ""))
-        if u.scheme != "https" or not u.hostname:
-            return False
-        for info in socket.getaddrinfo(u.hostname, u.port or 443, proto=socket.IPPROTO_TCP):
-            ip = ipaddress.ip_address(info[4][0])
-            if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast or ip.is_unspecified:
-                return False
-        return True
-    except (ValueError, OSError):
-        return False
+    """Solo https verso indirizzi pubblici (niente localhost, reti interne, metadati del cloud).
+    ondata4-sicurezza: un solo controllo per tutto il programma (dealfinder.rete_sicura)."""
+    from .. import rete_sicura as RS
+    return RS.url_sicuro(url)
 
 
 def _scarica(url: str, path: str, massimo: int = SCARICA_MAX) -> int:
+    """ondata4-sicurezza: prima urllib seguiva i redirect senza ricontrollarli (un servizio poteva rimandare a
+    http://169.254.169.254/...): ora ogni redirect passa dagli stessi controlli dell'indirizzo di partenza."""
+    from .. import rete_sicura as RS
     if not indirizzo_sicuro(url):
         raise D.Errore("il servizio ha dato un indirizzo non valido")
     tot = 0
-    req = urllib.request.Request(url, headers={"User-Agent": "Skovo-Studio/1"})
-    with urllib.request.urlopen(req, timeout=120) as r, open(path, "wb") as f:   # noqa: S310
+    try:
+        r = RS.apri(url, headers={"User-Agent": "Skovo-Studio/1"}, timeout=120)
+    except RS.IndirizzoNonSicuro:
+        raise D.Errore("il servizio ha dato un indirizzo non valido") from None
+    with r, open(path, "wb") as f:   # noqa: S310
         while True:
             b = r.read(1024 * 1024)
             if not b:

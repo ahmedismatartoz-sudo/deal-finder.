@@ -10,7 +10,7 @@
   const esc = s => ST().esc(s);
   const eur = n => ST().eur(n);
   const L = x => Array.isArray(x) ? x : [];
-  const linkOk = u => /^(https:\/\/|tel:|mailto:|\/(?!\/))/i.test(String(u ?? "").trim());
+  const linkOk = u => /^(https:\/\/|tel:|mailto:|\/(?![\/\\]))/i.test(String(u ?? "").trim());  /* ondata4-sicurezza: anche "/\\sito.it" (il browser lo apre come //sito.it) */
   const sicuro = u => linkOk(u) ? esc(String(u).trim()) : "#";
   const P = {dati: null, tocco: null, larghezza: "telefono", percorso: "/", azione: null};
   const GIORNI = {"1": "Lun", "2": "Mar", "3": "Mer", "4": "Gio", "5": "Ven", "6": "Sab", "7": "Dom"};

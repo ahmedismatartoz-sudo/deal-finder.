@@ -310,8 +310,11 @@ def _xml_sicuro(b: bytes):
     testa = b[:4096].upper()
     if b"<!DOCTYPE" in b.upper()[:200_000] or b"<!ENTITY" in testa:
         raise ErroreFile("file XML non accettato")
+    from .. import xml_sicuro as XS
     try:
-        return ET.fromstring(b)
+        return XS.fromstring(b)            # ondata4-sicurezza: DOCTYPE/entità rifiutati in ogni codifica (anche UTF-16)
+    except XS.XMLNonAmmesso:
+        raise ErroreFile("file XML non accettato") from None
     except ET.ParseError:
         raise ErroreFile("il file XML è rovinato")
 

@@ -17,8 +17,8 @@ const dec = n => n == null || n === "" || isNaN(n) ? "–" : String(Number(n)).r
 const L = x => Array.isArray(x) ? x : [];
 /* solo link web, email, telefono o del sito: mai "javascript:" o simili da dati esterni (q7 + q8).
    linkOk dice se un link si può mostrare; sicuro() dà il valore già pronto per href/src (escapato, o "#") */
-const linkOk = u => /^(https?:\/\/|mailto:|tel:|\/(?!\/))/i.test(String(u ?? "").trim());
-const sicuro = u => { const t = String(u ?? "").trim(); return /^(https?:\/\/|mailto:|tel:|\/(?!\/))/i.test(t) ? esc(t) : "#"; };
+const linkOk = u => /^(https?:\/\/|mailto:|tel:|\/(?![\/\\]))/i.test(String(u ?? "").trim());  /* ondata4-sicurezza: anche "/\\sito.it" (il browser lo apre come //sito.it) */
+const sicuro = u => { const t = String(u ?? "").trim(); return /^(https?:\/\/|mailto:|tel:|\/(?![\/\\]))/i.test(t) ? esc(t) : "#"; };  /* ondata4-sicurezza: anche "/\\sito.it" (il browser lo apre come //sito.it) */
 const TABS = [["oggi", "Oggi"], ["officina", "Officina"], ["agenda", "Agenda"], ["magazzino", "Magazzino"], ["stock", "Stock"],
               ["germania", "Germania"], ["conti", "Conti"]];
 const tabValida = t => TABS.some(([k]) => k === t) ? t : "oggi";
