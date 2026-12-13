@@ -43,7 +43,7 @@ log = logging.getLogger("studio")
 
 MODULI: list[str] = ["prezzi", "posta", "unipile", "notifiche", "crm", "video", "officina", "passaggi", "auto", "portali", "browser",
                      "conti", "su_misura", "tutto", "social", "sito", "permuta", "b2b",
-                     "collegamenti", "chat", "stock", "whatsapp_web"]  # dealfinder/web/studio_<nome>.py (ondata4-collegamenti: collegamenti; chat-jarvis: chat;
+                     "collegamenti", "chat", "stock", "whatsapp_web", "connect"]  # dealfinder/web/studio_<nome>.py (ondata4-collegamenti: collegamenti; chat-jarvis: chat;
                                                   # 13/12 unipile: la casella email del salone, letta e con «Invia»; 13/12 stock: Jarvis sul gestionale;
                                                   # 13/12 agente: whatsapp_web = messaggi in serie dal WhatsApp Web del salone)
 

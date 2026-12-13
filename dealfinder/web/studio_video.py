@@ -875,7 +875,12 @@ def _errore(connetti, lid: int, msg: str) -> None:
 def pulizia(conn) -> dict:
     """File e lavori più vecchi dei giorni del salone, caricamenti lasciati a metà, lavori fermi dopo 3 tentativi."""
     g = limiti_base()["giorni"]
-    a = conn.execute("DELETE FROM studio_video_lavori WHERE creato < now() - make_interval(days => %s) RETURNING id", (g,)).fetchall()
+    protezione = ""
+    if conn.execute("SELECT to_regclass('studio_social_post') AS t").fetchone()["t"]:
+        protezione = (" AND NOT EXISTS (SELECT 1 FROM studio_social_post p WHERE p.lavoro_id=v.id "
+                      "AND p.stato IN ('programmato','in_pubblicazione'))")
+    a = conn.execute("DELETE FROM studio_video_lavori v WHERE creato < now() - make_interval(days => %s)"
+                     + protezione + " RETURNING id", (g,)).fetchall()
     b = conn.execute("DELETE FROM studio_video_file WHERE lavoro_id IS NULL AND ((creato < now() - make_interval(days => %s)) "
                      "OR (NOT completo AND creato < now() - interval '1 day')) RETURNING id", (g,)).fetchall()
     c = conn.execute("UPDATE studio_video_lavori SET stato='errore', errore='non riuscito dopo 3 tentativi', finito=now(), fase=NULL "
@@ -940,11 +945,25 @@ def rifiuta_per_memoria(connetti) -> dict | None:
     return {"ok": False, "memoria": True, "lavoro": r["id"]}
 
 
+def _filo_social(ev, connetti):
+    """I montaggi lunghi non bloccano più il calendario."""
+    while not ev.is_set():
+        try:
+            from . import studio_social as SS
+            risultato = SS.giro_pubblicazioni(connetti)
+            if risultato["presi"] >= 3:
+                continue
+        except Exception as e:
+            log.warning("STUDIO_SOCIAL giro non riuscito: %s %s", type(e).__name__, str(e)[:200])
+        ev.wait(10)
+
+
 def filo_worker(fine=None, connetti=None) -> None:
     """Filo del worker: un video alla volta; pulizia una volta all'ora. Non solleva mai."""
     if connetti is None:
         from ..db import connect as connetti
     ev = getattr(fine, "ev", None) or threading.Event()
+    threading.Thread(target=_filo_social, args=(ev, connetti), daemon=True, name="studio-social").start()
     ultima_pulizia = 0.0
     poca, lim, minimo = memoria_insufficiente()
     if poca:
@@ -963,11 +982,6 @@ def filo_worker(fine=None, connetti=None) -> None:
             fatto = rifiuta_per_memoria(connetti) if poca else giro(connetti)
         except Exception as e:
             log.warning("STUDIO_VIDEO giro non riuscito: %s %s", type(e).__name__, str(e)[:200])
-        try:                                   # 12/12: post confermati e arrivati all'ora (modulo social), statistiche
-            from . import studio_social as SS
-            SS.giro_pubblicazioni(connetti)
-        except Exception as e:
-            log.warning("STUDIO_SOCIAL giro non riuscito: %s %s", type(e).__name__, str(e)[:200])
         try:
             from ..memoria import rilascia
             rilascia("studio video")
