@@ -241,12 +241,20 @@ def _salva_segreto_v2(seg: str) -> bool:
         return False
 
 
+def _motivo_api(j) -> str:
+    """Il motivo che Unipile scrive nell'errore (tipo, titolo, dettaglio): mai chiavi né dati, al massimo 300 caratteri."""
+    if not isinstance(j, dict):
+        return "?"
+    return " | ".join(str(j.get(k))[:120] for k in ("type", "title", "detail", "message", "error", "code") if j.get(k))[:300] or "?"
+
+
 def _assicura_webhook_v2() -> dict:
     """v2: un endpoint verso Skovo con gli eventi che servono; il secret della firma lo dà Unipile e si salva cifrato.
     401/403 = la chiave non può gestire i webhook (è una Account key: serve una Service Key)."""
     url = url_webhook()
     st, j = _api("GET", "/v2/webhooks/endpoints/", q={"limit": "100"})
     if st in (401, 403):
+        log.warning("POSTA unipile webhook v2 GET rifiutato (%s): %s", st, _motivo_api(j))
         return {"ok": False, "stato": st, "permessi": True}
     if st != 200:
         return {"ok": False, "stato": st}
@@ -262,6 +270,7 @@ def _assicura_webhook_v2() -> dict:
         return {"ok": salvato, "gia": True, "stato": st}
     st, j = _api("POST", "/v2/webhooks/endpoints/", json_={"url": url, "trigger_events": EVENTI_V2, "description": "skovo-posta"})
     if st in (401, 403):
+        log.warning("POSTA unipile webhook v2 POST rifiutato (%s): %s", st, _motivo_api(j))
         return {"ok": False, "stato": st, "permessi": True}
     if st in (200, 201) and j.get("secret") and _salva_segreto_v2(str(j["secret"])):
         _WH["pronto"] = time.time()
