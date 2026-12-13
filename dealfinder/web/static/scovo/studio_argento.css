@@ -538,8 +538,8 @@ html[data-theme=light]{--body:StudioInter,StudioSigns,-apple-system,BlinkMacSyst
 .st-body #st-orb.sj-dial{transition:filter .25s,scale .25s}
 .st-body #st-orb.sj-dial:hover{filter:drop-shadow(0 12px 17px #213d682e);scale:1.025}
 .st-body #st-orb.sj-dial:active{scale:.96}
-.st-body #st[data-voce=ascolto] #st-orb.sj-dial{filter:drop-shadow(0 7px 15px #25c69352)}
-.st-body #st[data-voce=parlo] #st-orb.sj-dial{filter:drop-shadow(0 7px 15px #4baaff66)}
+.st-body #st[data-voce=ascolto] #st-orb.sj-dial{filter:drop-shadow(0 7px 15px #1a314832)}
+.st-body #st[data-voce=parlo] #st-orb.sj-dial{filter:drop-shadow(0 7px 15px #14273d38)}
 .sj-home:not(.sj-answer) .sx-status{font-weight:480}
 @media(min-width:980px){
  .sj-home:not(.sj-answer) #st-jarvis #st-orb{width:min(23vw,35dvh,350px);height:auto;margin:0 0 min(1.3vw,18px)}
@@ -553,4 +553,24 @@ html[data-theme=light]{--body:StudioInter,StudioSigns,-apple-system,BlinkMacSyst
  .sj-home:not(.sj-answer) #st-orb{width:clamp(128px,21dvh,190px);margin:2px 0}
  .sj-home:not(.sj-answer) #st-jarvis .st-orb-wrap>strong{margin-top:0}
  .sj-home:not(.sj-answer) .sx-status{font-size:14px}
+}
+/* Signature */
+.st-body .sj-dial{filter:none}
+.st-body #st-fab.sj-dial{background:#fff;box-shadow:0 4px 16px #13243522}
+.st-body .sj-dial canvas{border-radius:0}
+.st-body #st .sj-home:not(.sj-answer) #st-jarvis .sj-tile{background:#fafbfc;border:1px solid #e8ebee}
+.st-body #st .sj-home:not(.sj-answer) #st-jarvis .sj-tile:hover{background:#f1f4f7}
+.st-body .sj-home:not(.sj-answer) #st-jarvis .sx-hint{display:none}
+@media(min-width:980px){
+ .st-body:not(.sm-modifica) #st .st-main.sj-home:not(.sj-answer) #st-jarvis{
+  width:min(87.5vw,1200px);grid-template-columns:25% minmax(0,1fr) 25%;
+  grid-template-rows:auto repeat(2,minmax(clamp(165px,25dvh,215px),auto)) auto;
+  gap:clamp(14px,2.75dvh,24px) 0}
+ .sj-home:not(.sj-answer) #st-jarvis .sj-head{padding:clamp(20px,5dvh,55px) 0 12px}
+ .sj-home:not(.sj-answer) #st-jarvis #st-orb{width:min(26vw,40dvh,350px);margin:0}
+ .sj-home:not(.sj-answer) #st-jarvis .st-orb-wrap>strong{font-size:25px;margin:4px 0}
+ .sj-home:not(.sj-answer) #st-jarvis #st-scrivi{width:min(58vw,650px);margin:0;box-shadow:0 6px 26px #152b4510}
+ .st-body #st .sj-home:not(.sj-answer) #st-jarvis .sj-tile{padding:18px}
+ .sj-home:not(.sj-answer) #st-jarvis .sj-tile b{font-size:30px}
+ .sj-home:not(.sj-answer) #st-jarvis .sj-tile div{font-size:16px}
 }
