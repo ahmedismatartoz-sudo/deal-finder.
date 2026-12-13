@@ -1049,7 +1049,7 @@ def test_collega_tutto_nel_browser(browser, monkeypatch):
         try:
             t = pg.inner_text("#view")
             assert "Collega tutto" in t and "A · Una volta sola, per Skovo" in t and "B · Per ogni salone" in t
-            assert pg.locator(".w-card").count() == 1 and "Passo 1 di 11" in pg.inner_text(".w-card")
+            assert pg.locator(".w-card").count() == 1 and "Passo 1 di 10" in pg.inner_text(".w-card")
             assert pg.locator("[data-w=fatto]").is_visible() and pg.locator("[data-w=salta]").is_visible()
             assert "scade entro 14 giorni" in t and "Fai spazio su Render (2" in t
             assert pg.evaluate("document.documentElement.scrollWidth <= innerWidth"), nome
