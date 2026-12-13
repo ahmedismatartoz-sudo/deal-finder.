@@ -558,7 +558,15 @@ const p95 = a => { const s = a.slice().sort((x, y) => x - y); return s[Math.floo
     metti("telefono: il microfono non copre «Avvisami» della prima auto", !f0.sotto.length, f0);
     metti("il microfono scansato resta sopra la barra e si tocca", f0.sopraBarra && f0.tocca, f0);
     const pos = [];
-    for (const y of [120, 260, 420, 600, 900, 1300]) { await p.evaluate(y => scrollTo(0, y), y); await p.waitForTimeout(520); pos.push(await copre()); }
+    /* ondata4-suite: si aspetta che il cerchio sia FERMO (niente molla in corso, stessa posizione per 3 controlli di
+       fila) invece di 520 ms fissi: con la macchina carica la misura cadeva a metà corsa e il test passava a volte sì
+       a volte no */
+    const fermo = () => p.evaluate(() => new Promise(ok => { const fab = document.getElementById("st-fab"); let prima = null, uguali = 0; const t0 = performance.now();
+      const giro = () => { const y = fab.getBoundingClientRect().top + "|" + fab.style.translate, corre = fab.getAnimations().some(a => a.playState === "running");
+        uguali = (!corre && y === prima) ? uguali + 1 : 0; prima = y;
+        if ((uguali >= 3 && performance.now() - t0 > 250) || performance.now() - t0 > 4000) ok(); else setTimeout(giro, 60); };
+      setTimeout(giro, 60); }));
+    for (const y of [120, 260, 420, 600, 900, 1300]) { await p.evaluate(y => scrollTo(0, y), y); await fermo(); pos.push(await copre()); }
     metti("a pagina ferma il microfono non copre nessun tasto (6 posizioni)", pos.every(x => !x.sotto.length), pos);
     metti("il microfono si scansa solo con translate", pos.some(x => x.tr) && pos.every(x => !x.tr || /^0px -\d+px$/.test(x.tr)), pos.map(x => x.tr));
     await p.evaluate(() => scrollTo(0, 0)); await p.waitForTimeout(500);

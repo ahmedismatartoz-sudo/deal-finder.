@@ -1797,7 +1797,10 @@ function st3Piano(id) {
       if (corse.length) { scansa.attesa = true;
         Promise.allSettled(corse.map(a => a.finished)).then(() => { scansa.attesa = false; scansaPoi(0); }); }
     }
-    const ty = parseFloat(String(fab.style.translate || "0 0").split(" ")[1]) || 0;
+    /* ondata4-suite: lo scarto ATTUALE (anche a metà della molla di .32 s), non quello di arrivo: prima, misurando
+       mentre il cerchio scorreva, la base era sbagliata e il cerchio poteva fermarsi sopra «Avvisami» (test instabile) */
+    const trOra = getComputedStyle(fab).translate;
+    const ty = parseFloat(String(trOra && trOra !== "none" ? trOra : "0 0").split(" ")[1]) || 0;
     const r0 = fab.getBoundingClientRect(); if (!r0.width) return;
     const base = {l: r0.left + 6, r: r0.right - 6, t: r0.top - ty + 6, b: r0.bottom - ty - 6};
     const tasti = [...pannello.querySelectorAll("button, a[href], input, select, textarea, [data-lavoro]")]

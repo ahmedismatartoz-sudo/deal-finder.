@@ -37,6 +37,16 @@ const pannello = (p, sel) => p.evaluate(s => { const h = document.querySelector(
   const ctx = await chromium.launchPersistentContext(path.join(require("os").tmpdir(), "skovo-profilo-" + Date.now()), {
     headless: true, channel: "chromium", viewport: {width: 1280, height: 860}, deviceScaleFactor: 2,
     args: [`--disable-extensions-except=${EXT}`, `--load-extension=${EXT}`, "--no-proxy-server"]});
+  /* ondata4-suite: niente internet nelle prove. Ogni richiesta che non va ai due server finti (localhost:8811 e
+     127.0.0.1:8822) o all'estensione si blocca e si annota: alla fine dev'essere zero (prima una richiesta andava al
+     vero www.autoscout24.it). */
+  const fuori = [];
+  await ctx.route("**/*", route => {
+    const u = new URL(route.request().url());
+    if (/^(localhost|127\.0\.0\.1)$/.test(u.hostname) || !/^https?:$/.test(u.protocol)) return route.continue();
+    fuori.push(route.request().url().slice(0, 120));
+    return route.abort("blockedbyclient");
+  });
   const sw = ctx.serviceWorkers()[0] || await ctx.waitForEvent("serviceworker");
   const extId = sw.url().split("/")[2];
   await sw.evaluate(u => chrome.storage.local.set({url_inserimento: u}), URL_FINTI);
@@ -212,6 +222,7 @@ const pannello = (p, sel) => p.evaluate(s => { const h = document.querySelector(
   ok(/Collegata al gestionale: sì/.test(await pop.locator("#stato").textContent()), "popup: collegata al gestionale");
   await pop.screenshot({path: path.join(SHOTS, "11-popup.png"), fullPage: true});
 
+  ok(!fuori.length, "nessuna richiesta verso internet vero" + (fuori.length ? ": " + [...new Set(fuori)].join(", ") : ""));
   console.log(`\nTUTTO OK: ${passi} controlli`);
   await ctx.close();
 })().catch(async e => { console.error("ERRORE", e && e.stack || e); process.exit(1); });
