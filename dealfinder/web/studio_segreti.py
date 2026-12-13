@@ -369,7 +369,8 @@ def sposta(conn, utente: dict, nome) -> dict:
                     "dopo il deploy il sito la legge da qui."}
 
 
-GENERABILI = {"vapid": ("STUDIO_VAPID_PUBLIC", "STUDIO_VAPID_PRIVATE"), "posta_chiave": ("POSTA_CHIAVE",)}
+GENERABILI = {"vapid": ("STUDIO_VAPID_PUBLIC", "STUDIO_VAPID_PRIVATE"), "posta_chiave": ("POSTA_CHIAVE",),
+              "unipile_segreto": ("UNIPILE_WEBHOOK_SECRET",)}     # 13/12: segreto del webhook email di Unipile
 
 
 def _genera_valori(cosa: str) -> dict:
@@ -379,7 +380,9 @@ def _genera_valori(cosa: str) -> dict:
         return {"STUDIO_VAPID_PUBLIC": pub, "STUDIO_VAPID_PRIVATE": priv}
     if cosa == "posta_chiave":
         return {"POSTA_CHIAVE": secrets.token_urlsafe(48)}
-    raise Errore("Si possono generare solo le chiavi delle notifiche e della posta")
+    if cosa == "unipile_segreto":
+        return {"UNIPILE_WEBHOOK_SECRET": secrets.token_urlsafe(32)}
+    raise Errore("Si possono generare solo le chiavi delle notifiche, della posta e del webhook email")
 
 
 def genera(conn, utente: dict, cosa, modo: str = "archivio") -> dict:
@@ -388,11 +391,12 @@ def genera(conn, utente: dict, cosa, modo: str = "archivio") -> dict:
     cosa = str(cosa or "")
     nomi = GENERABILI.get(cosa)
     if not nomi:
-        raise Errore("Si possono generare solo le chiavi delle notifiche e della posta")
+        raise Errore("Si possono generare solo le chiavi delle notifiche, della posta e del webhook email")
     gia = [n for n in nomi if os.environ.get(n)]
     if gia:
         raise Errore("Ci sono già: non rigenerarle (" + ("ogni telefono dovrebbe riattivare le notifiche"
-                     if cosa == "vapid" else "Gmail e i social dei saloni andrebbero ricollegati") + "). Per cambiarle "
+                     if cosa == "vapid" else "poi va ripremuto «Prova» su Unipile" if cosa == "unipile_segreto"
+                     else "Gmail e i social dei saloni andrebbero ricollegati") + "). Per cambiarle "
                      "prima «Scollega».")
     valori = _genera_valori(cosa)
     if modo == "render":

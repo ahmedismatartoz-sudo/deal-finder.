@@ -22,6 +22,8 @@ Da dove arrivano i messaggi:
   2. Bird centrale:  POST /api/studio/posta/bird  firmato con BIRD_WEBHOOK_SECRET (l'endpoint creato nel pannello Bird
      per email.received e whatsapp.received): il salone si trova dall'indirizzo di inoltro o dal numero WhatsApp
      aziendale collegato.
+  2b. Casella del salone tramite Unipile (Gmail, Outlook, IMAP: Aruba, Libero...): webhook mail_received e INVIO della
+     risposta dalla casella del salone solo dopo il tocco/«sì» del titolare (web/studio_unipile.py, 095_studio_unipile.sql).
   3. Gmail (OAuth Google, sola lettura gmail.readonly): /api/studio/posta/gmail/collega -> consenso Google ->
      /api/studio/posta/gmail/ritorno; i token sono cifrati (POSTA_CHIAVE); la lettura riprende dall'ultimo historyId
      (users.history.list, poi messages.get) nei controlli di Studio e con il tasto "Aggiorna".
@@ -900,7 +902,13 @@ def elenco(conn, did: int, a: dict) -> dict:
     righe = conn.execute(f"SELECT * FROM studio_posta WHERE {filtro} ORDER BY ricevuto DESC, id DESC LIMIT %s", par + [lim]).fetchall()
     n = conn.execute("SELECT count(*) FILTER (WHERE importante AND stato='nuovo') AS da_gestire, "
                      "count(*) FILTER (WHERE stato='nuovo') AS nuovi FROM studio_posta WHERE dealer_id=%s", (did,)).fetchone()
-    return {"messaggi": [_vista(r) for r in righe], "da_gestire": int(n["da_gestire"] or 0), "nuovi": int(n["nuovi"] or 0)}
+    out = {"messaggi": [_vista(r) for r in righe], "da_gestire": int(n["da_gestire"] or 0), "nuovi": int(n["nuovi"] or 0)}
+    try:                                    # 13/12 Unipile: casella del salone collegata, tasto «Invia», risposte già partite
+        from . import studio_unipile as U
+        U.arricchisci(conn, did, out)
+    except ImportError:
+        pass
+    return out
 
 
 def _messaggio(conn, did: int, a: dict) -> dict:
@@ -1021,6 +1029,11 @@ def collegamenti(conn, did: int, a: dict | None = None) -> dict:
         if x["tipo"] == "inoltro":
             v["url"] = f"{_base_url()}/api/studio/posta/in/{x['chiave']}"
         out[x["tipo"]] = v
+    try:                                    # 13/12: la casella del salone tramite Unipile (studio_unipile.py)
+        from . import studio_unipile as U
+        U.stato_collegamenti(conn, did, out)
+    except ImportError:
+        pass
     return out
 
 
@@ -1063,8 +1076,11 @@ def collega_whatsapp(conn, did: int, a: dict) -> dict:
 def scollega(conn, did: int, a: dict) -> dict:
     """Scollega un canale (gmail | whatsapp | inoltro); con cancella=true cancella anche i suoi messaggi."""
     tipo = D.testo(a.get("tipo"), 20)
+    if tipo == "unipile":                    # 13/12: casella del salone via Unipile (si scollega anche lato Unipile)
+        from . import studio_unipile as U
+        return U.scollega(conn, did, a)
     if tipo not in ("gmail", "whatsapp", "inoltro"):
-        raise D.Errore("dimmi cosa scollegare: gmail, whatsapp o inoltro")
+        raise D.Errore("dimmi cosa scollegare: gmail, whatsapp, inoltro o unipile")
     c = _coll(conn, did, tipo)
     revocato = None
     if c and tipo == "gmail" and c.get("token"):

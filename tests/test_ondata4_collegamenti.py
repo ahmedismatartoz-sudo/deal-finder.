@@ -63,6 +63,7 @@ def tutte_messe(monkeypatch, valore=segreto):
     monkeypatch.setenv("STUDIO_RICHIESTE_REPO", "skovo/deal-finder")
     monkeypatch.setenv("STUDIO_MODEL", "claude-opus-5-5")
     monkeypatch.setenv("VIDEO_GOOGLE_ATTIVO", "1")
+    monkeypatch.setenv("UNIPILE_DSN", "api1.unipile.com:13111")              # 13/12: il DSN è un indirizzo, non un segreto
 
 
 class Finto:
@@ -793,9 +794,9 @@ def test_studio_da_completare_nel_browser(browser):
         try:
             pg.wait_for_timeout(500)
             t = pg.inner_text(".st-coll-lista")
-            assert "2 di 11 fatti" in t and "Già fatti: WhatsApp aziendale, Codice del titolare" in t
+            assert "2 di 12 fatti" in t and "Già fatti: WhatsApp aziendale, Codice del titolare" in t
             assert "Li sta preparando Skovo: YouTube" in t and "Da ricollegare" in t
-            assert pg.locator(".st-coll").count() == 9
+            assert pg.locator(".st-coll").count() == 10                       # 13/12: + «Email del salone» (Unipile)
             pg.locator(".st-coll[data-coll=instagram] summary").click()
             pg.wait_for_timeout(200)
             assert pg.locator(".st-coll[data-coll=instagram] ol li").count() == 4

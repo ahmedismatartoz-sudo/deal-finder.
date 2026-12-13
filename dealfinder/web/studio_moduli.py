@@ -39,9 +39,10 @@ import logging
 
 log = logging.getLogger("studio")
 
-MODULI: list[str] = ["prezzi", "posta", "notifiche", "crm", "video", "officina", "passaggi", "auto", "portali", "browser",
+MODULI: list[str] = ["prezzi", "posta", "unipile", "notifiche", "crm", "video", "officina", "passaggi", "auto", "portali", "browser",
                      "conti", "su_misura", "tutto", "social", "sito", "permuta", "b2b",
-                     "collegamenti", "chat"]  # dealfinder/web/studio_<nome>.py (ondata4-collegamenti: collegamenti; chat-jarvis: chat)
+                     "collegamenti", "chat"]  # dealfinder/web/studio_<nome>.py (ondata4-collegamenti: collegamenti; chat-jarvis: chat;
+                                                  # 13/12 unipile: la casella email del salone, letta e con «Invia»)
 
 _cache: list | None = None
 

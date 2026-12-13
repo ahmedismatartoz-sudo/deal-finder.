@@ -692,6 +692,9 @@ PUBBLICHE = {
     "/api/studio/posta/gmail/ritorno", "/api/studio/portali/feed/{token}.{formato}", "/api/studio/portali/coda",
     "/api/studio/browser/attendi", "/api/studio/browser/passo", "/api/studio/browser/stop", "/api/studio/conti/banca/ritorno",
     "/api/studio/social/{fornitore}/ritorno",
+    # 13/12 Unipile: webhook con il segreto nell'intestazione, notifica con name/t firmati, ritorno che rimanda a Studio
+    # (controlla l'accesso e il cookie del link, ma risponde con un rimando invece di 401)
+    "/api/studio/posta/unipile/webhook", "/api/studio/posta/unipile/notifica", "/api/studio/posta/unipile/ritorno",
 }
 
 

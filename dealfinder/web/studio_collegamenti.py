@@ -329,6 +329,27 @@ def prova_bird() -> dict:
     return out
 
 
+def prova_unipile() -> dict:
+    """Una chiamata di sola lettura (elenco delle caselle, limit=1) e poi il webhook delle email nuove: se manca lo
+    registra su Unipile da sé (con l'intestazione segreta), così l'amministratore non lo configura a mano."""
+    if (x := _mancano("UNIPILE_API_KEY", "UNIPILE_DSN")):
+        return x
+    from . import studio_unipile as U
+    if not U.dsn():
+        return _no("Il DSN non sembra giusto: copialo dal pannello Unipile (es. api1.unipile.com:13111).")
+    st, _b, _h = HTTP("GET", f"{U.base_api()}/api/v1/accounts?limit=1", {"X-API-KEY": _c("UNIPILE_API_KEY"), "accept": "application/json"})
+    out = _da_codice(st, "Unipile", "La chiave di Unipile funziona (letto solo l'elenco delle caselle, nessuna email).")
+    if not out["ok"]:
+        return out
+    if not base_url().startswith("https://"):
+        return _no("La chiave va, ma l'indirizzo del sito (PUBLIC_URL) non è https: Unipile non può mandare le email nuove.")
+    w = U.assicura_webhook(forza=True)
+    if not w.get("ok"):
+        return _no("La chiave va, ma non sono riuscito a registrare su Unipile il webhook delle email nuove: riprova «Prova».")
+    return _ok(out["frase"] + (" Webhook delle email nuove registrato ora." if w.get("creato") else " Webhook delle email nuove già a posto.")
+               + ("" if presente("UNIPILE_WEBHOOK_SECRET") else " Consiglio: premi «Genera» per il segreto del webhook."))
+
+
 def prova_github() -> dict:
     tok = _c("STUDIO_GITHUB_TOKEN") or _c("GITHUB_TOKEN")
     repo = _c("STUDIO_RICHIESTE_REPO")
@@ -560,6 +581,22 @@ CATALOGO: list[dict] = [
                "Premi «Prova»: chiama /health del sito."],
      "link": [("Variabili su Render", "https://render.com/docs/configure-environment-variables")],
      "costo": "Gratis.", "prova": prova_public_url},
+    {"id": "unipile", "nome": "Email dei saloni (Unipile)", "gruppo": "subito", "icona": "📧", "tempo": "10 minuti",
+     "serve": "Ogni salone collega la sua casella (Gmail, Outlook, Aruba, Libero...): Studio legge le email, prepara la "
+              "risposta e la manda dalla casella del salone solo quando il titolare tocca «Invia».",
+     "variabili": [V("UNIPILE_API_KEY", WEB, cosa="Access Token del pannello Unipile"),
+                   V("UNIPILE_DSN", WEB, cosa="DSN del pannello Unipile, es. api1.unipile.com:13111"),
+                   V("UNIPILE_WEBHOOK_SECRET", WEB, False, "segreto del webhook delle email nuove: premi «Genera» (se manca "
+                                                          "se ne usa uno ricavato da SECRET_KEY)")],
+     "passi": ["Apri dashboard.unipile.com ed entra con l'account di Skovo (l'app Google è già verificata da Unipile).",
+               "In alto trovi il DSN (es. api1.unipile.com:13111): copialo e incollalo nella casella UNIPILE_DSN.",
+               "Menu «Access Tokens» → «Generate» → copia la chiave e incollala nella casella UNIPILE_API_KEY.",
+               "Nella procedura guidata premi «Genera» per il segreto del webhook (UNIPILE_WEBHOOK_SECRET).",
+               "Premi «Prova»: legge solo l'elenco delle caselle e registra da solo il webhook {base}/api/studio/posta/unipile/webhook.",
+               "Fatto: ogni salone va in Studio → Posta → «Collega email», sceglie la casella e tocca «Consenti»."],
+     "link": [("Pannello Unipile", "https://dashboard.unipile.com"), ("Access Tokens", "https://dashboard.unipile.com/access-tokens"),
+              ("Documentazione", "https://developer.unipile.com/docs/hosted-auth")],
+     "costo": "Canone di Unipile per casella collegata (vedi il listino nel pannello).", "prova": prova_unipile},
     # ---------------------------------------------------------------- 2. con approvazioni lunghe: avviarle subito
     # unione ondata 4: Meta/TikTok/YouTube e POSTA_CHIAVE sul gruppo, come nel runbook (docs/studio_pubblicazione.md):
     # il worker pubblica i post programmati e rinnova i token (studio_social), quindi gli servono anche lì.
@@ -1017,6 +1054,12 @@ SALONE: list[dict] = [
      "passi": ["Apri la sezione «Posta».", "Nella riga «WhatsApp aziendale» tocca «Collega».",
                "Scrivi il numero WhatsApp del salone (quello attivato con Skovo) e conferma.",
                "Fatto: manda un messaggio di prova al numero e lo vedi comparire in Posta."]},
+    {"chiave": "email", "ic": "📧", "nome": "Email del salone", "dove": "posta",
+     "parole": ["casella", "outlook", "aruba", "libero", "hotmail", "imap", "email del salone", "posta del salone"],
+     "cosa": "Leggo le email del salone e preparo le risposte: partono dalla tua casella quando tocchi «Invia».",
+     "passi": ["Apri la sezione «Posta» e tocca «Collega email».", "Scegli la tua casella: Gmail, Outlook o un'altra (Aruba, Libero...).",
+               "Entra come sempre e tocca «Consenti»: la password la metti solo lì, non a Skovo.",
+               "Torni in Studio: le email nuove arrivano in Posta con la risposta pronta."]},
     {"chiave": "gmail", "ic": "✉️", "nome": "Gmail", "dove": "posta", "parole": ["gmail", "email", "mail", "posta"],
      "cosa": "Leggo io le email: preventivi, ricambi, appuntamenti.",
      "passi": ["Tocca «Collega Gmail» (qui o nella sezione Posta).", "Scegli l'account Google del salone.",
@@ -1080,6 +1123,7 @@ PER_CHIAVE = {x["chiave"]: x for x in SALONE}
 # (4) Permessi minimi chiesti a ogni fornitore, detti al salone in UNA riga prima del login (Studio → «Da completare»).
 PERMESSI_SALONE = {
     "whatsapp": "Skovo legge i messaggi del numero aziendale e prepara le risposte: non scrive a nessuno senza il tuo sì.",
+    "email": "Skovo legge le email nuove e prepara le risposte: un'email parte solo quando tocchi «Invia».",
     "gmail": "Solo lettura (gmail.readonly): Skovo legge le email, non può scrivere, mandare né cancellare niente.",
     "notifiche": "Solo avvisi sul telefono: nessun accesso a foto, contatti o posizione.",
     "banca": "Sola lettura per 180 giorni (saldo e movimenti): nessun bonifico possibile, la password la metti solo in banca.",
@@ -1091,7 +1135,7 @@ PERMESSI_SALONE = {
     "search_console": "Solo un codice di verifica nel tuo sito: Skovo non entra nel tuo account Google.",
 }
 # (B) per ogni salone: un tasto «Collega» ciascuno, appena le app di Skovo che servono (A) sono pronte
-DIPENDE = {"whatsapp": ["bird"], "gmail": ["posta_chiave", "google"], "notifiche": ["vapid"], "banca": ["banca"],
+DIPENDE = {"whatsapp": ["bird"], "email": ["unipile"], "gmail": ["posta_chiave", "google"], "notifiche": ["vapid"], "banca": ["banca"],
            "instagram": ["posta_chiave", "meta"], "tiktok": ["posta_chiave", "tiktok"], "youtube": ["posta_chiave", "google"],
            "estensione": [], "portali": [], "dominio": [], "search_console": [], "codice": []}
 
@@ -1122,6 +1166,17 @@ GUIDA: list[dict] = [
      "tasto": ("Apri Google AI Studio", "https://aistudio.google.com/apikey"),
      "campi": [_campo("GEMINI_API_KEY", "Chiave di Google AI Studio", esempio="AIza…")],
      "fissi": {"FOTO_AI_FORNITORE": "nanobanana"}, "variabili": ["GEMINI_API_KEY"], "catalogo": "nanobanana"},
+    {"id": "unipile_segreto", "titolo": "Segreto del webhook email", "icona": "🔐", "attesa": False,
+     "righe": ["Protegge le email che Unipile manda a Skovo: nessuno può fingersi Unipile.",
+               "Premi «Genera»: lo crea il sito e lo salva cifrato. Poi fai il passo Unipile qui sotto."],
+     "genera": "unipile_segreto", "variabili": ["UNIPILE_WEBHOOK_SECRET"], "catalogo": "unipile"},
+    {"id": "unipile", "titolo": "Email dei saloni (Unipile)", "icona": "📧", "attesa": False,
+     "righe": ["Nel pannello Unipile copia il DSN (es. api1.unipile.com:13111) e una chiave da «Access Tokens».",
+               "Incollali qui sotto: alla prova registro da solo il webhook delle email nuove."],
+     "tasto": ("Apri il pannello Unipile", "https://dashboard.unipile.com/access-tokens"),
+     "campi": [_campo("UNIPILE_API_KEY", "Chiave (Access Token)"),
+               _campo("UNIPILE_DSN", "DSN", False, esempio="api1.unipile.com:13111")],
+     "variabili": ["UNIPILE_API_KEY", "UNIPILE_DSN"], "catalogo": "unipile"},
     {"id": "google", "titolo": "App Google (Gmail e YouTube)", "icona": "🔑", "attesa": True,
      "righe": ["Nel progetto Google attiva «Gmail API» e «YouTube Data API v3» e incolla i 2 indirizzi qui sotto.",
                "Poi «Invia per la verifica»: intanto metti il Gmail del salone tra gli «Utenti di test»."],
@@ -1296,6 +1351,9 @@ def avvisi(conn=None) -> list[dict]:
         r = _q(conn, "SELECT count(*) AS n FROM studio_posta_collegamenti WHERE tipo='gmail' AND stato <> 'attivo'") or {}
         if int(r.get("n") or 0):
             out.append({"tipo": "gmail", "grave": True, "testo": f"Gmail: {r['n']} casella/e da ricollegare."})
+        r = _q(conn, "SELECT count(*) AS n FROM studio_posta_collegamenti WHERE tipo='unipile' AND stato <> 'attivo'") or {}
+        if int(r.get("n") or 0):
+            out.append({"tipo": "email", "grave": True, "testo": f"Email dei saloni: {r['n']} casella/e da ricollegare (Unipile)."})
     return out
 
 
@@ -1363,7 +1421,8 @@ def _trova_guida(cosa: str) -> dict | None:
                 "nanobanana": ["nano banana", "nanobanana", "gemini", "foto ia", "foto con l ia", "ai studio"],
                 "google": ["google", "gmail", "youtube"], "meta": ["meta", "instagram", "facebook"],
                 "tiktok": ["tiktok", "tik tok"], "banca": ["banca", "enable banking", "enablebanking"],
-                "bird": ["bird", "whatsapp"]}
+                "bird": ["bird", "whatsapp"],
+                "unipile": ["unipile", "outlook", "aruba", "libero", "imap", "email dei saloni", "posta dei saloni"]}
     for gid, parole in sinonimi.items():
         if any(f" {p} " in t for p in parole):
             return GUIDA_PER_ID[gid]
@@ -1412,6 +1471,9 @@ def _stato_salone(conn, did: int) -> dict:
     w = po.get("whatsapp")
     out["whatsapp"] = (bool(w) and (w or {}).get("stato") != "errore", "Da ricollegare" if (w or {}).get("stato") == "errore" else "",
                        True)
+    e = po.get("unipile")
+    out["email"] = (bool(e) and (e or {}).get("stato") == "attivo", "Da ricollegare" if (e or {}).get("stato") == "errore" else "",
+                    bool(po.get("unipile_disponibile") or e))
     g = po.get("gmail")
     out["gmail"] = (bool(g) and g.get("stato") != "errore", "Da ricollegare" if (g or {}).get("stato") == "errore" else "",
                     bool(po.get("gmail_disponibile") or g))
@@ -1559,7 +1621,7 @@ STRUMENTI = [
     # area "semplice": SOLO per l'amministratore di Skovo (le app della piattaforma: Nano Banana, Meta, TikTok, Google,
     # banca, notifiche); a un salone risponde che non è per lui
     ("collegamenti_skovo", "SOLO amministratore di Skovo: \"aiutami a collegare Nano Banana / Meta / TikTok / Google / "
-                           "la banca / le notifiche / Bird\" = guida passo passo per le app di Skovo (una volta sola). "
+                           "la banca / le notifiche / Bird / Unipile (email dei saloni)\" = guida passo passo per le app di Skovo (una volta sola). "
                            "cosa: cosa collegare; passo: numero del passo (dopo «fatto» il successivo).",
      {"cosa": {"type": _S}, "passo": {"type": _I}}, ["cosa"], False),
 ]

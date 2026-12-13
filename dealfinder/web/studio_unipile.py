@@ -1,0 +1,879 @@
+"""Skovo Studio, Posta con la casella del salone collegata tramite Unipile (13/12): Gmail, Outlook e IMAP (Aruba, Libero...).
+
+Il salone fa solo: Studio -> Posta -> «Collega email» -> sceglie la casella sulla pagina di Unipile -> Consenti.
+Unipile (servizio esterno con l'app Google già verificata) legge la casella e ci manda ogni email nuova; Studio la mette
+in Posta (studio_posta.ricevi: riassunto, «cosa ha capito», azioni interne reversibili, bozza) come Gmail e Bird, e la
+risposta parte DALLA CASELLA DEL SALONE nello stesso filo (reply_to) SOLO con il tocco «Invia» + «Sì» (o il «sì» a
+Jarvis, anche dentro un piano): niente parte mai da solo, e ogni messaggio si risponde una volta sola (studio_posta_invii,
+più l'intestazione Idempotency-Key verso Unipile per i ritentativi dopo un errore di rete).
+
+API di Unipile usate (developer.unipile.com), tutte con l'intestazione X-API-KEY su https://<DSN>:
+  POST   /api/v1/hosted/accounts/link   link "hosted" (type create|reconnect, providers, api_url, expiresOn, notify_url,
+                                        name, success_redirect_url, failure_redirect_url) -> {"object", "url"}
+         notify_url riceve {"status": "CREATION_SUCCESS"|"RECONNECTED", "account_id", "name"}
+  GET    /api/v1/accounts?limit=1       «Prova» (sola lettura)
+  GET    /api/v1/accounts/{id}          l'indirizzo della casella (connection_params.mail.username | imap_user)
+  DELETE /api/v1/accounts/{id}          «Scollega» (anche lato Unipile)
+  GET/POST/DELETE /api/v1/webhooks      il webhook source=email, events=[mail_received], con l'intestazione segreta
+                                        Unipile-Auth (headers [{key, value}]): lo registra da sé «Prova» o il primo «Collega»
+  GET    /api/v1/emails/{id}?account_id=...                 corpo dell'email se il webhook non lo porta
+  GET    /api/v1/emails/{id}/attachments/{att}?account_id=  allegati (byte grezzi)
+  POST   /api/v1/emails (multipart: account_id, to, subject, body, reply_to) + Idempotency-Key   l'invio
+
+Sicurezza:
+  * il collegamento si attiva solo con DUE conferme: Unipile (notify_url firmata + name firmato con un nonce monouso
+    del salone, mai indovinabile) e il browser del titolare che torna su Studio con il suo accesso e il cookie del link.
+    Un link girato a un altro non collega la sua casella al salone sbagliato: senza la seconda conferma l'account si
+    cancella anche su Unipile (controllo di pulizia).
+  * webhook: intestazione Unipile-Auth = UNIPILE_WEBHOOK_SECRET (se manca, un segreto ricavato da SECRET_KEY), confronto
+    a tempo costante; account_id -> salone; doppioni scartati; le email scritte dal salone stesso non sono richieste nuove.
+  * nei log solo id e conteggi: mai testi, nomi o indirizzi. La chiave di Unipile va SOLO a *.unipile.com.
+Variabili (anche dall'archivio cifrato di Gestione -> Collegamenti, studio_segreti): UNIPILE_API_KEY, UNIPILE_DSN,
+UNIPILE_WEBHOOK_SECRET (facoltativa, «Genera»). Tabelle: db/migrations/095_studio_unipile.sql.
+"""
+from __future__ import annotations
+
+import hashlib
+import hmac
+import html as _html
+import json
+import logging
+import os
+import re
+import secrets
+import time
+import urllib.parse
+from datetime import datetime, timedelta, timezone
+
+from starlette.requests import Request
+from starlette.responses import JSONResponse, RedirectResponse
+from starlette.routing import Route
+
+from . import studio_dati as D
+from . import studio_posta as P
+
+log = logging.getLogger("studio")
+
+PERCORSO = "/api/studio/posta/unipile"
+HEADER_AUTH = "Unipile-Auth"
+COOKIE = "scovo_posta_email"
+LINK_ORE = 2                         # un link "hosted" vale 2 ore (Unipile li fa scadere comunque al riavvio giornaliero)
+PROVIDERS = ["GOOGLE", "OUTLOOK", "MAIL"]
+ALLEGATI_MAX = 10
+GIORNI_VECCHIE = 2                   # email più vecchie del collegamento (sincronizzazione dello storico): non sono richieste
+TESTO_INVIO_MAX = 5000
+NON_PRONTO = "La posta del salone non è ancora attiva su Skovo: lo completa l'amministratore in Gestione, Collegamenti, voce Email (Unipile)."
+_RE_ID = re.compile(r"[A-Za-z0-9_\-=.]{3,120}")
+
+
+# ------------------------------------------------------------------ rete (sostituibile nei test: HTTP(metodo, url, headers, dati))
+def _http(metodo: str, url: str, headers: dict | None = None, dati: bytes | None = None, timeout: int = 25):
+    if os.environ.get("PYTEST_CURRENT_TEST") and not os.environ.get("STUDIO_RETE_NEI_TEST"):
+        return 0, b"", {}                                                      # nei test mai la rete vera
+    return P._http(metodo, url, headers, dati, timeout)
+
+
+HTTP = _http
+
+
+def chiave() -> str:
+    return (os.environ.get("UNIPILE_API_KEY") or "").strip()
+
+
+def dsn() -> str | None:
+    """Il DSN del pannello (es. api1.unipile.com:13111), anche incollato con https:// o con un percorso. Solo
+    *.unipile.com: la chiave non parte mai verso un altro indirizzo."""
+    v = (os.environ.get("UNIPILE_DSN") or "").strip().lower()
+    v = re.sub(r"^https?://", "", v).split("/")[0].split("?")[0].strip()
+    return v if re.fullmatch(r"[a-z0-9][a-z0-9\-]{0,40}\.unipile\.com(?::\d{2,5})?", v) else None
+
+
+def base_api() -> str | None:
+    d = dsn()
+    return f"https://{d}" if d else None
+
+
+def disponibile() -> bool:
+    return bool(chiave() and dsn())
+
+
+def segreto_webhook() -> str:
+    """UNIPILE_WEBHOOK_SECRET se c'è (Gestione -> Collegamenti -> «Genera»), se no uno ricavato da SECRET_KEY."""
+    s = (os.environ.get("UNIPILE_WEBHOOK_SECRET") or "").strip()
+    if len(s) >= 16:
+        return s
+    from .auth import _secret
+    return hmac.new(_secret(), b"skovo-unipile-webhook-v1", hashlib.sha256).hexdigest()
+
+
+def _firma(testo: str) -> str:
+    from .auth import _secret
+    return hmac.new(_secret(), b"skovo-unipile-link-v1:" + testo.encode(), hashlib.sha256).hexdigest()[:32]
+
+
+def _j(b) -> dict:
+    try:
+        x = json.loads(b or b"{}")
+        return x if isinstance(x, dict) else {}
+    except (ValueError, UnicodeDecodeError):
+        return {}
+
+
+def _multipart(campi: dict) -> tuple[bytes, str]:
+    conf = "----skovo" + secrets.token_hex(16)
+    parti = []
+    for k, v in campi.items():
+        if v is None:
+            continue
+        parti.append(f'--{conf}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n'.encode() + str(v).encode("utf-8") + b"\r\n")
+    parti.append(f"--{conf}--\r\n".encode())
+    return b"".join(parti), f"multipart/form-data; boundary={conf}"
+
+
+def _api(metodo: str, percorso: str, q: dict | None = None, json_: dict | None = None, form: dict | None = None,
+         headers: dict | None = None, grezzo: bool = False):
+    """-> (stato, dict) oppure (stato, bytes) con grezzo=True. Stato 0 = rete o configurazione mancante."""
+    b = base_api()
+    if not (b and chiave()):
+        return 0, (b"" if grezzo else {})
+    url = b + percorso + ("?" + urllib.parse.urlencode(q) if q else "")
+    h = {"X-API-KEY": chiave(), "accept": "application/json", **(headers or {})}
+    dati = None
+    if json_ is not None:
+        dati = json.dumps(json_).encode()
+        h["content-type"] = "application/json"
+    elif form is not None:
+        dati, h["content-type"] = _multipart(form)
+    st, corpo, _h = HTTP(metodo, url, h, dati)
+    return st, ((corpo or b"") if grezzo else _j(corpo))
+
+
+def _id(v) -> str | None:
+    s = str(v or "").strip()
+    return s if _RE_ID.fullmatch(s) else None
+
+
+# ------------------------------------------------------------------ webhook su Unipile (registrato da solo)
+_WH: dict = {"pronto": 0.0}
+
+
+def url_webhook() -> str:
+    return f"{P._base_url()}{PERCORSO}/webhook"
+
+
+def _ha_segreto(w: dict, seg: str) -> bool:
+    for x in w.get("headers") or []:
+        if isinstance(x, dict) and str(x.get("key") or "").lower() == HEADER_AUTH.lower():
+            return hmac.compare_digest(str(x.get("value") or "").encode(), seg.encode())
+    return False
+
+
+def assicura_webhook(forza: bool = False) -> dict:
+    """C'è il webhook email (mail_received) verso Skovo con il segreto giusto? Se no lo crea (e toglie i nostri vecchi
+    con un altro segreto). Tocca solo i webhook con il NOSTRO indirizzo. -> {"ok", "creato"|"gia", "stato"}."""
+    if not disponibile():
+        return {"ok": False, "stato": 0}
+    if not forza and time.time() - _WH.get("pronto", 0.0) < 3600:
+        return {"ok": True, "gia": True}
+    url = url_webhook()
+    st, j = _api("GET", "/api/v1/webhooks", q={"limit": 250})
+    if st != 200:
+        return {"ok": False, "stato": st}
+    seg = segreto_webhook()
+    nostri = [w for w in (j.get("items") or []) if isinstance(w, dict) and str(w.get("request_url") or "").rstrip("/") == url]
+    buoni = [w for w in nostri if _ha_segreto(w, seg) and "mail_received" in (w.get("events") or ["mail_received"])
+             and w.get("enabled", True) is not False]
+    for w in nostri:
+        if (not buoni or w is not buoni[0]) and _id(w.get("id")):
+            _api("DELETE", f"/api/v1/webhooks/{urllib.parse.quote(str(w['id']))}")
+    if buoni:
+        _WH["pronto"] = time.time()
+        return {"ok": True, "gia": True, "stato": st}
+    corpo = {"request_url": url, "source": "email", "name": "skovo-posta", "format": "json", "events": ["mail_received"],
+             "headers": [{"key": "Content-Type", "value": "application/json"}, {"key": HEADER_AUTH, "value": seg}]}
+    st, j = _api("POST", "/api/v1/webhooks", json_=corpo)
+    if st in (200, 201):
+        _WH["pronto"] = time.time()
+        log.info("POSTA unipile webhook creato")
+        return {"ok": True, "creato": True, "stato": st}
+    log.warning("POSTA unipile webhook non creato (%s)", st)
+    return {"ok": False, "stato": st}
+
+
+def _cancella_account(acc: str) -> bool:
+    if not (_id(acc) and disponibile()):
+        return False
+    st, _j2 = _api("DELETE", f"/api/v1/accounts/{urllib.parse.quote(acc)}")
+    return st in (200, 204, 404)
+
+
+# ------------------------------------------------------------------ collegare la casella (link hosted, doppia conferma)
+def _nome_firmato(did: int, nonce: str) -> str:
+    return f"skovo.{int(did)}.{nonce}.{_firma(f'{int(did)}.{nonce}')}"
+
+
+def link(conn, did: int, a: dict | None = None) -> dict:
+    """Il link di Unipile per collegare (o ricollegare) la casella del salone. -> {"ok", "url", "nonce"}."""
+    if not disponibile():
+        raise D.Errore(NON_PRONTO)
+    w = assicura_webhook()
+    if not w.get("ok"):
+        log.warning("POSTA unipile: webhook non pronto (%s)", w.get("stato"))
+    c = P._coll(conn, did, "unipile")
+    tipo = "reconnect" if c and c.get("stato") == "errore" and _id(c.get("chiave")) else "create"
+    nonce = secrets.token_urlsafe(24)
+    base = P._base_url()
+    corpo = {"type": tipo, "api_url": base_api(),
+             "expiresOn": (datetime.now(timezone.utc) + timedelta(hours=LINK_ORE)).strftime("%Y-%m-%dT%H:%M:%S.000Z"),
+             "notify_url": f"{base}{PERCORSO}/notifica?t={_firma('notifica:' + nonce)}",
+             "name": _nome_firmato(did, nonce),
+             "success_redirect_url": f"{base}{PERCORSO}/ritorno?n={nonce}",
+             "failure_redirect_url": f"{base}/studio#posta-email-errore"}
+    if tipo == "reconnect":
+        corpo["reconnect_account"] = c["chiave"]
+    else:
+        corpo["providers"] = PROVIDERS
+    conn.execute("DELETE FROM studio_posta_unipile_link WHERE dealer_id=%s AND account_id IS NULL AND creato < now() - interval '1 day'",
+                 (did,))
+    conn.execute("INSERT INTO studio_posta_unipile_link (nonce, dealer_id, tipo) VALUES (%s, %s, %s)", (nonce, did, tipo))
+    conn.commit()
+    st, j = _api("POST", "/api/v1/hosted/accounts/link", json_=corpo)
+    url = str(j.get("url") or "")
+    if st not in (200, 201) or not url.startswith("https://"):
+        conn.execute("DELETE FROM studio_posta_unipile_link WHERE nonce=%s", (nonce,))
+        conn.commit()
+        log.warning("POSTA unipile link salone=%s: %s", did, st)
+        raise D.Errore("Unipile non risponde in questo momento: riprova tra poco" if st in (0, 500, 502, 503, 504)
+                       else "Unipile ha rifiutato la richiesta: avvisa l'assistenza di Skovo")
+    return {"ok": True, "url": url, "nonce": nonce, "tipo": tipo}
+
+
+def _indirizzo_account(j: dict) -> str | None:
+    mail = ((j.get("connection_params") or {}).get("mail") or {}) if isinstance(j.get("connection_params"), dict) else {}
+    for v in (mail.get("username"), mail.get("imap_user"), mail.get("smtp_user"), mail.get("email"), j.get("name")):
+        s = str(v or "").strip().lower()
+        if P._EMAIL_RE.fullmatch(s):
+            return s[:200]
+    return None
+
+
+def _link(conn, did: int, nonce: str) -> dict | None:
+    r = conn.execute("SELECT * FROM studio_posta_unipile_link WHERE nonce=%s AND dealer_id=%s "
+                     "AND creato > now() - make_interval(hours => %s)", (nonce, did, LINK_ORE)).fetchone()
+    return dict(r) if r else None
+
+
+def attiva(conn, did: int, nonce: str, acc: str) -> dict:
+    """Le due conferme ci sono: la casella diventa il collegamento 'unipile' del salone (una per salone)."""
+    if conn.execute("SELECT 1 FROM studio_posta_collegamenti WHERE tipo='unipile' AND chiave=%s AND dealer_id<>%s",
+                    (acc, did)).fetchone():
+        raise D.Errore("questa casella è già collegata a un altro salone")
+    st, j = _api("GET", f"/api/v1/accounts/{urllib.parse.quote(acc)}")
+    if st != 200:
+        raise D.Errore("Unipile non trova la casella appena collegata: riprova")
+    ind = _indirizzo_account(j)
+    vecchio = P._coll(conn, did, "unipile")
+    conn.execute("INSERT INTO studio_posta_collegamenti (dealer_id, tipo, chiave, indirizzo) VALUES (%s, 'unipile', %s, %s) "
+                 "ON CONFLICT (dealer_id, tipo) DO UPDATE SET chiave=EXCLUDED.chiave, indirizzo=EXCLUDED.indirizzo, stato='attivo', "
+                 "errore=NULL, aggiornato=now(), creato=CASE WHEN studio_posta_collegamenti.chiave IS DISTINCT FROM EXCLUDED.chiave "
+                 "THEN now() ELSE studio_posta_collegamenti.creato END", (did, acc, ind))
+    conn.execute("UPDATE studio_posta_unipile_link SET attivato_il=now() WHERE nonce=%s AND dealer_id=%s", (nonce, did))
+    conn.commit()
+    if vecchio and vecchio.get("chiave") and vecchio["chiave"] != acc:
+        _cancella_account(vecchio["chiave"])                  # la casella di prima non legge più niente
+    log.info("POSTA unipile collegato salone=%s", did)
+    return {"ok": True, "indirizzo": ind}
+
+
+def notifica(conn, t: str, j: dict) -> tuple[dict, int]:
+    """notify_url: Unipile dice che la casella è collegata. Valida solo con name e t firmati, nonce del salone ancora
+    valido; si attiva se il browser del titolare è già tornato, se no lo aspetta."""
+    m = re.fullmatch(r"skovo\.(\d{1,12})\.([A-Za-z0-9_\-]{20,64})\.([0-9a-f]{32})", str(j.get("name") or ""))
+    if not m:
+        return {"ok": False, "error": "non valido"}, 403
+    did, nonce, sig = int(m.group(1)), m.group(2), m.group(3)
+    if not (hmac.compare_digest(sig, _firma(f"{did}.{nonce}")) and hmac.compare_digest(str(t or ""), _firma("notifica:" + nonce))):
+        log.warning("POSTA unipile notifica con firma non valida")
+        return {"ok": False, "error": "non valido"}, 403
+    if str(j.get("status") or "") not in ("CREATION_SUCCESS", "RECONNECTED"):
+        return {"ok": True, "ignorato": "stato"}, 200
+    acc = _id(j.get("account_id"))
+    if not acc:
+        return {"ok": False, "error": "account mancante"}, 400
+    r = _link(conn, did, nonce)
+    if not r:
+        return {"ok": False, "error": "scaduto"}, 410
+    if r.get("account_id") and r["account_id"] != acc:
+        return {"ok": False, "error": "già usato"}, 409
+    conn.execute("UPDATE studio_posta_unipile_link SET account_id=%s, notificato_il=now() WHERE nonce=%s AND dealer_id=%s",
+                 (acc, nonce, did))
+    conn.commit()
+    if r.get("attivato_il"):
+        return {"ok": True, "gia": True}, 200
+    if r.get("confermato_il"):
+        try:
+            attiva(conn, did, nonce, acc)
+        except D.Errore as e:
+            conn.rollback()
+            return {"ok": False, "error": str(e)}, 409
+        return {"ok": True, "attivato": True}, 200
+    return {"ok": True, "in_attesa": True}, 200
+
+
+def conferma_browser(conn, did: int, nonce: str) -> str:
+    """Il titolare è tornato su Studio (suo accesso + cookie del link) -> "ok" | "attesa" (Unipile non ha ancora
+    notificato: si attiva da sola quando arriva) | "errore"."""
+    r = _link(conn, did, nonce)
+    if not r:
+        return "errore"
+    conn.execute("UPDATE studio_posta_unipile_link SET confermato_il=coalesce(confermato_il, now()) WHERE nonce=%s AND dealer_id=%s",
+                 (nonce, did))
+    conn.commit()
+    if r.get("attivato_il"):
+        return "ok"
+    if r.get("account_id"):
+        try:
+            attiva(conn, did, nonce, r["account_id"])
+            return "ok"
+        except D.Errore:
+            conn.rollback()
+            return "errore"
+    return "attesa"
+
+
+def in_attesa(conn, did: int) -> bool:
+    """C'è un collegamento notificato da Unipile che aspetta la conferma del titolare (ultime 2 ore)."""
+    try:
+        return bool(conn.execute("SELECT 1 FROM studio_posta_unipile_link WHERE dealer_id=%s AND account_id IS NOT NULL "
+                                 "AND attivato_il IS NULL AND confermato_il IS NULL AND creato > now() - make_interval(hours => %s) "
+                                 "LIMIT 1", (did, LINK_ORE)).fetchone())
+    except Exception:
+        conn.rollback()
+        return False
+
+
+def scollega(conn, did: int, a: dict) -> dict:
+    """Scollega la casella (anche su Unipile: l'account si cancella) e, con cancella=true, cancella le sue email."""
+    c = P._coll(conn, did, "unipile")
+    revocato = None
+    if c and c.get("chiave"):
+        revocato = _cancella_account(c["chiave"])
+    for r in conn.execute("SELECT account_id FROM studio_posta_unipile_link WHERE dealer_id=%s AND account_id IS NOT NULL "
+                          "AND attivato_il IS NULL", (did,)).fetchall():
+        if not c or r["account_id"] != c.get("chiave"):
+            _cancella_account(r["account_id"])
+    conn.execute("DELETE FROM studio_posta_collegamenti WHERE dealer_id=%s AND tipo='unipile'", (did,))
+    conn.execute("DELETE FROM studio_posta_unipile_link WHERE dealer_id=%s", (did,))
+    conn.commit()
+    out = {"ok": True, "scollegato": "unipile", "revocato": revocato}
+    if D._si(a.get("cancella")):
+        n = conn.execute("DELETE FROM studio_posta WHERE dealer_id=%s AND id_esterno LIKE %s RETURNING id", (did, "unipile:%")).fetchall()
+        conn.commit()
+        out["cancellati"] = len(n)
+    log.info("POSTA unipile scollegato salone=%s cancellati=%s", did, out.get("cancellati", 0))
+    return out
+
+
+# ------------------------------------------------------------------ email in arrivo (webhook mail_received)
+def _attendee(v) -> tuple[str | None, str | None]:
+    if isinstance(v, dict):
+        e = str(v.get("identifier") or "").strip().lower()
+        return (e if P._EMAIL_RE.fullmatch(e) else None), (P._t(v.get("display_name"), 200))
+    return None, None
+
+
+def smista(conn, j: dict) -> tuple[dict, tuple | None]:
+    """Controlli veloci prima di rispondere a Unipile: -> (risposta, (dealer_id, collegamento) da elaborare | None)."""
+    if str(j.get("event") or "mail_received") != "mail_received":
+        return {"ok": True, "ignorato": "evento"}, None
+    eid, acc = _id(j.get("email_id")), _id(j.get("account_id"))
+    if not (eid and acc):
+        return {"ok": True, "ignorato": "dati"}, None
+    c = conn.execute("SELECT * FROM studio_posta_collegamenti WHERE tipo='unipile' AND chiave=%s AND stato='attivo'", (acc,)).fetchone()
+    if not c:
+        log.info("POSTA unipile webhook senza salone")
+        return {"ok": True, "ignorato": "account"}, None
+    c = dict(c)
+    did = c["dealer_id"]
+    if conn.execute("SELECT 1 FROM studio_posta WHERE dealer_id=%s AND canale='email' AND id_esterno=%s",
+                    (did, "unipile:" + eid)).fetchone():
+        return {"ok": True, "doppione": True}, None
+    da, _nome = _attendee(j.get("from_attendee"))
+    ruolo = str(j.get("role") or "").lower()
+    cartelle = " ".join(str(x).lower() for x in (j.get("folders") or []) if isinstance(x, str))
+    if (da and c.get("indirizzo") and da == str(c["indirizzo"]).lower()) or ruolo in ("sent", "drafts", "draft") \
+            or re.search(r"\b(sent|inviat|draft|bozz)", cartelle):
+        return {"ok": True, "ignorato": "del_salone"}, None
+    quando = P._ricevuto(j.get("date")) if j.get("date") else None
+    inizio = D.dt(c.get("creato"))
+    if quando and inizio and quando < inizio - timedelta(days=GIORNI_VECCHIE):
+        return {"ok": True, "ignorato": "vecchia"}, None
+    return {"ok": True, "ricevuto": True}, (did, c)
+
+
+def messaggio(j: dict, acc: str) -> dict:
+    """Payload mail_received (+ email e allegati scaricati da Unipile se servono) -> messaggio normalizzato di Posta."""
+    eid = _id(j.get("email_id"))
+    q = {"account_id": acc}
+    testo = str(j.get("body_plain") or "").strip() or P._testo_html(str(j.get("body") or ""))
+    oggetto = j.get("subject")
+    allegati_meta = j.get("attachments") if isinstance(j.get("attachments"), list) else []
+    if (not testo or j.get("is_complete") is False) and eid:
+        st, m = _api("GET", f"/api/v1/emails/{urllib.parse.quote(eid)}", q=q)
+        if st == 200:
+            testo = str(m.get("body_plain") or "").strip() or P._testo_html(str(m.get("body") or "")) or testo
+            oggetto = oggetto or m.get("subject")
+            if isinstance(m.get("attachments"), list) and not allegati_meta:
+                allegati_meta = m["attachments"]
+    allegati = []
+    for a in allegati_meta[:ALLEGATI_MAX]:
+        if not isinstance(a, dict) or a.get("inline"):
+            continue
+        aid, dim, dati = _id(a.get("id")), int(D.num(a.get("size")) or 0), b""
+        if aid and eid and dim <= P.ALLEGATO_MAX:
+            st, b = _api("GET", f"/api/v1/emails/{urllib.parse.quote(eid)}/attachments/{urllib.parse.quote(aid)}", q=q, grezzo=True)
+            dati = b if st == 200 and len(b) <= P.ALLEGATO_MAX else b""
+        allegati.append({"nome": a.get("name") or "allegato", "tipo": str(a.get("mime") or ""), "dati": dati, "dimensione": dim or len(dati)})
+    da, nome = _attendee(j.get("from_attendee"))
+    return {"canale": "email", "id_esterno": "unipile:" + str(eid), "mittente": da, "mittente_nome": nome, "oggetto": oggetto,
+            "testo": testo, "allegati": allegati, "ricevuto": j.get("date")}
+
+
+_IN_CORSO: set = set()
+
+
+def elabora(conn, did: int, c: dict, j: dict, ia=None) -> dict:
+    eid = _id(j.get("email_id"))
+    chiave_ = f"{did}:{eid}"
+    if chiave_ in _IN_CORSO:                              # ritentativo di Unipile mentre la prima consegna lavora
+        return {"ok": True, "doppione": True}
+    _IN_CORSO.add(chiave_)
+    try:
+        msg = messaggio(j, c["chiave"])
+        if not (msg.get("testo") or msg.get("allegati")):
+            return {"ok": True, "ignorato": "vuoto"}
+        out = P.ricevi(conn, did, msg, ia)
+        if out.get("id") and not out.get("doppione"):
+            extra = {"unipile": {"account_id": c["chiave"], "email_id": eid, "message_id": P._t(j.get("message_id"), 300),
+                                 "thread_id": P._t(j.get("thread_id"), 200)}}
+            conn.execute("UPDATE studio_posta SET dati = coalesce(dati, '{}'::jsonb) || %s::jsonb WHERE id=%s AND dealer_id=%s",
+                         (D.J(extra), out["id"], did))
+            conn.commit()
+        log.info("POSTA unipile salone=%s id=%s doppione=%s", did, out.get("id"), bool(out.get("doppione")))
+        return out
+    finally:
+        _IN_CORSO.discard(chiave_)
+
+
+def _elabora_dopo(did: int, c: dict, j: dict) -> None:
+    try:
+        with P._app().connect() as conn:
+            elabora(conn, did, c, j)
+    except Exception as e:
+        log.warning("POSTA unipile elaborazione salone=%s: %s", did, type(e).__name__)
+
+
+# ------------------------------------------------------------------ INVIO dalla casella del salone (solo dopo il sì)
+def _destinatario(r: dict) -> str | None:
+    for v in (r.get("mittente"), (r.get("dati") or {}).get("email")):
+        s = str(v or "").strip().lower()
+        if P._EMAIL_RE.fullmatch(s):
+            return s
+    return None
+
+
+def _oggetto(r: dict) -> str:
+    o = str(r.get("oggetto") or "").strip() or "La sua richiesta"
+    return (o if re.match(r"(?i)re:\s", o) else "Re: " + o)[:250]
+
+
+def _invio(conn, did: int, pid: int) -> dict | None:
+    try:
+        x = conn.execute("SELECT * FROM studio_posta_invii WHERE posta_id=%s AND dealer_id=%s", (pid, did)).fetchone()
+        return dict(x) if x else None
+    except Exception:
+        conn.rollback()
+        return None
+
+
+def _da_rispondere(conn, did: int, a: dict) -> dict:
+    pid = a.get("id") or a.get("messaggio_id")
+    if pid in (None, ""):
+        r = conn.execute("SELECT * FROM studio_posta WHERE dealer_id=%s AND chi='cliente' AND stato='nuovo' AND bozza IS NOT NULL "
+                         "ORDER BY ricevuto DESC LIMIT 1", (did,)).fetchone()
+        if not r:
+            raise D.Errore("non c'è un messaggio di un cliente a cui rispondere")
+        return dict(r)
+    return P._messaggio(conn, did, {"id": pid})
+
+
+def prepara_invio(conn, did: int, a: dict) -> tuple[dict, str, dict]:
+    """PREPARA di invia_email (Jarvis, tasto «Invia» di Posta): controlla tutto e prepara la domanda del sì. Non manda."""
+    r = _da_rispondere(conn, did, a)
+    c = P._coll(conn, did, "unipile")
+    if not c or c.get("stato") != "attivo":
+        raise D.Errore("per mandarla dalla tua casella collega prima l'email in Posta (intanto c'è «Rispondi per email»)")
+    if r.get("stato") == "annullato" or r.get("chi") != "cliente":
+        raise D.Errore("a questo messaggio non si risponde da qui")
+    dest = _destinatario(r)
+    if not dest:
+        raise D.Errore("non ho l'indirizzo email di chi ha scritto")
+    gia = _invio(conn, did, r["id"])
+    if gia and gia["stato"] in ("inviato", "in_corso"):
+        raise D.Errore("a questo messaggio hai già risposto da Studio")
+    testo = D.testo(a.get("testo"), TESTO_INVIO_MAX) or ((r.get("bozza") or {}).get("testo") if isinstance(r.get("bozza"), dict) else None)
+    if gia and gia["stato"] == "incerto":                     # stesso testo: Unipile riconosce il ritentativo (Idempotency-Key)
+        testo = gia["testo"] or testo
+    if not testo or not str(testo).strip():
+        raise D.Errore("scrivimi il testo della risposta")
+    testo = str(testo).strip()[:TESTO_INVIO_MAX]
+    oggetto = _oggetto(r)
+    chi = r.get("mittente_nome") or (r.get("dati") or {}).get("nome") or dest
+    breve = re.sub(r"\s+", " ", testo)
+    riassunto = f"mando l'email a {chi} ({dest}) dalla tua casella {c.get('indirizzo') or ''}: «{breve[:160]}{'…' if len(breve) > 160 else ''}»"
+    mostra = {"tipo": "email", "posta_id": r["id"], "a": dest, "da": c.get("indirizzo"), "oggetto": oggetto, "testo": testo}
+    return {"id": int(r["id"]), "testo": testo}, riassunto, mostra
+
+
+def _confermato(conn, did: int, pid: int) -> bool:
+    """Il «sì» c'è: un'azione invia_email (o un piano che la contiene) per QUESTO messaggio appena presa in carico da
+    studio_cervello.decidi. Senza, niente parte (anche se qualcuno chiamasse lo strumento da un'altra strada)."""
+    passo = json.dumps([{"strumento": "invia_email", "argomenti": {"id": int(pid)}}])
+    r = conn.execute("SELECT 1 FROM studio_azioni WHERE dealer_id=%s AND stato='fatta' AND deciso_il > now() - interval '5 minutes' "
+                     "AND ((strumento='invia_email' AND argomenti->>'id' = %s) OR (strumento='piano' AND argomenti->'passi' @> %s::jsonb)) "
+                     "LIMIT 1", (did, str(int(pid)), passo)).fetchone()
+    return bool(r)
+
+
+def _corpo_html(testo: str) -> str:
+    return "<div>" + "<br>".join(_html.escape(r) for r in str(testo).split("\n")) + "</div>"
+
+
+def invia(conn, did: int, pid: int, testo: str) -> dict:
+    """Manda la risposta dalla casella del salone (una volta sola per messaggio). Da chiamare SOLO dopo il sì."""
+    r = P._messaggio(conn, did, {"id": pid})
+    c = P._coll(conn, did, "unipile")
+    if not c or c.get("stato") != "attivo" or not _id(c.get("chiave")):
+        return {"ok": False, "motivo": "la casella email non è collegata: non ho mandato niente"}
+    dest = _destinatario(r)
+    if not dest or r.get("chi") != "cliente" or r.get("stato") == "annullato":
+        return {"ok": False, "motivo": "a questo messaggio non si risponde da qui: non ho mandato niente"}
+    gia = _invio(conn, did, pid)
+    if gia and gia["stato"] == "inviato":
+        return {"ok": True, "gia_inviata": True, "a": dest, "da": c.get("indirizzo")}
+    if gia and gia["stato"] == "in_corso":
+        return {"ok": False, "motivo": "la sto già mandando: un'email parte una volta sola"}
+    if gia and gia["stato"] == "incerto":
+        testo = gia["testo"] or testo
+    testo = str(testo or "").strip()[:TESTO_INVIO_MAX]
+    if not testo:
+        return {"ok": False, "motivo": "manca il testo: non ho mandato niente"}
+    oggetto = _oggetto(r)
+    chiave_ = f"skovo-{did}-{pid}-" + hashlib.sha256(f"{dest}\n{oggetto}\n{testo}".encode()).hexdigest()[:20]
+    presa = conn.execute(
+        "INSERT INTO studio_posta_invii (dealer_id, posta_id, stato, destinatario, oggetto, testo, chiave) "
+        "VALUES (%s, %s, 'in_corso', %s, %s, %s, %s) ON CONFLICT (posta_id) DO UPDATE SET stato='in_corso', "
+        "destinatario=EXCLUDED.destinatario, oggetto=EXCLUDED.oggetto, testo=EXCLUDED.testo, chiave=EXCLUDED.chiave, errore=NULL, "
+        "creato=now() WHERE studio_posta_invii.stato IN ('errore', 'incerto') AND studio_posta_invii.dealer_id=EXCLUDED.dealer_id "
+        "RETURNING id", (did, pid, dest, oggetto, testo, chiave_)).fetchone()
+    conn.commit()
+    if not presa:                                             # doppio tocco: l'altro invio l'ha già preso
+        return {"ok": False, "motivo": "la sto già mandando: un'email parte una volta sola"}
+    nome = P._t(r.get("mittente_nome"), 120)
+    campi = {"account_id": c["chiave"], "to": json.dumps([{"display_name": nome or dest, "identifier": dest}]),
+             "subject": oggetto, "body": _corpo_html(testo)}
+    u = (r.get("dati") or {}).get("unipile") or {}
+    if str(r.get("id_esterno") or "").startswith("unipile:") and u.get("account_id") == c["chiave"] and _id(u.get("email_id")):
+        campi["reply_to"] = u["email_id"]                     # risposta nello stesso filo (id Unipile dell'email ricevuta)
+    st, j = _api("POST", "/api/v1/emails", form=campi, headers={"Idempotency-Key": chiave_})
+    if 200 <= st < 300:
+        est = P._t(j.get("tracking_id") or j.get("provider_id") or j.get("id"), 200)
+        conn.execute("UPDATE studio_posta_invii SET stato='inviato', inviato_il=now(), esterno_id=%s WHERE posta_id=%s AND dealer_id=%s",
+                     (est, pid, did))
+        bz = r.get("bozza") if isinstance(r.get("bozza"), dict) else {}
+        conn.execute("UPDATE studio_posta SET stato=CASE WHEN stato='nuovo' THEN 'gestito' ELSE stato END, "
+                     "gestito_il=coalesce(gestito_il, now()), bozza=%s WHERE id=%s AND dealer_id=%s",
+                     (D.J({**bz, "testo": testo, "inviata": True, "inviata_il": datetime.now(timezone.utc).isoformat()}), pid, did))
+        conn.execute("UPDATE studio_avvisi SET letto_il=now() WHERE dealer_id=%s AND chiave IN (%s, %s) AND letto_il IS NULL",
+                     (did, f"posta:{pid}", f"posta_ricorda:{pid}"))
+        conn.commit()
+        log.info("POSTA unipile invio salone=%s id=%s esito=inviato", did, pid)
+        return {"ok": True, "inviata": True, "a": dest, "da": c.get("indirizzo"), "stesso_filo": "reply_to" in campi}
+    if st == 0:
+        stato, motivo = "incerto", ("Unipile non ha risposto: guarda nella posta inviata. Se non c'è, tocca di nuovo «Invia» "
+                                    "(lo stesso messaggio non parte due volte)")
+    elif st in (401, 403):
+        stato, motivo = "errore", "Unipile non accetta la chiave di Skovo: non ho mandato niente, avvisa l'assistenza"
+    elif st == 404:
+        stato, motivo = "errore", "la casella non risulta più collegata: ricollegala in Posta. Non ho mandato niente"
+        conn.execute("UPDATE studio_posta_collegamenti SET stato='errore', errore=%s, aggiornato=now() WHERE dealer_id=%s AND tipo='unipile'",
+                     ("Email da ricollegare", did))
+    elif st == 409:
+        stato, motivo = "errore", "Unipile ha già ricevuto un invio diverso per questo messaggio: controlla nella posta inviata"
+    else:
+        stato, motivo = "errore", f"Unipile ha risposto con un errore ({st}): non ho mandato niente, riprova tra poco"
+    conn.execute("UPDATE studio_posta_invii SET stato=%s, errore=%s WHERE posta_id=%s AND dealer_id=%s", (stato, motivo[:300], pid, did))
+    conn.commit()
+    log.warning("POSTA unipile invio salone=%s id=%s esito=%s (%s)", did, pid, stato, st)
+    return {"ok": False, "motivo": motivo, "incerto": stato == "incerto"}
+
+
+def _st_invia(conn, user, a):
+    did = user["id"]
+    pid = D.intero(a.get("id") or a.get("messaggio_id"), "messaggio")
+    if not pid:
+        return {"ok": False, "motivo": "dimmi a quale messaggio rispondere"}
+    if not _confermato(conn, did, pid):
+        log.warning("POSTA unipile invio senza conferma salone=%s id=%s", did, pid)
+        return {"ok": False, "motivo": "serve il tuo sì: non ho mandato niente"}
+    return invia(conn, did, pid, a.get("testo") or "")
+
+
+def _esito_invio(out: dict) -> str:
+    if out.get("gia_inviata"):
+        return "Questa risposta era già partita: non l'ho mandata di nuovo."
+    if out.get("inviata"):
+        return f"Fatto: email mandata a {out.get('a')} dalla tua casella" + (" (nello stesso filo)." if out.get("stesso_filo") else ".")
+    return "Non l'ho mandata: " + str(out.get("motivo") or "qualcosa non va").rstrip(".") + "."
+
+
+# ------------------------------------------------------------------ per Posta (studio_posta): stato e tasti
+def arricchisci(conn, did: int, out: dict) -> dict:
+    """Aggiunge a elenco() di Posta se la casella è collegata e, per ogni messaggio, se si può mandare da qui o se la
+    risposta è già partita. Un problema qui non ferma la Posta."""
+    try:
+        c = P._coll(conn, did, "unipile")
+        attiva_ = bool(c and c.get("stato") == "attivo")
+        out["email_collegata"] = attiva_
+        ids = [m["id"] for m in out.get("messaggi") or []]
+        inv = {}
+        if ids:
+            for x in conn.execute("SELECT posta_id, stato, inviato_il FROM studio_posta_invii WHERE dealer_id=%s AND posta_id = ANY(%s)",
+                                  (did, ids)).fetchall():
+                inv[x["posta_id"]] = {"stato": x["stato"], "inviato_il": str(x["inviato_il"] or "")[:16] or None}
+        for m in out.get("messaggi") or []:
+            i = inv.get(m["id"])
+            if i:
+                m["invio"] = i
+            m["puo_inviare"] = bool(attiva_ and m.get("chi") == "cliente" and m.get("stato") not in ("annullato", "spam")
+                                    and P._EMAIL_RE.fullmatch(str(m.get("mittente") or "")) and m.get("bozza")
+                                    and not (i and i["stato"] in ("inviato", "in_corso")))
+    except Exception as e:
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+        log.info("POSTA unipile elenco: %s", type(e).__name__)
+    return out
+
+
+def stato_collegamenti(conn, did: int, out: dict) -> dict:
+    out["unipile_disponibile"] = disponibile()
+    out["unipile_attesa"] = in_attesa(conn, did) if not out.get("unipile") else False
+    return out
+
+
+# ------------------------------------------------------------------ Jarvis
+def _st_collega_email(conn, user, a):
+    c = P._coll(conn, user["id"], "unipile")
+    if c and c.get("stato") == "attivo":
+        return {"ok": True, "gia_collegato": True, "indirizzo": c.get("indirizzo")}
+    if not disponibile():
+        return {"ok": False, "motivo": "il collegamento della posta non è ancora attivo su Skovo: lo completa l'assistenza"}
+    return {"ok": True, "link": "/studio#posta-email",
+            "istruzioni": "tocca il link (o Posta > Collega email), scegli la casella del salone (Gmail, Outlook, Aruba, Libero...) e tocca Consenti"}
+
+
+STRUMENTI = [
+    ("invia_email", "Manda DALLA CASELLA DEL SALONE la risposta a un messaggio di Posta, nello stesso filo. AZIONE IMPORTANTE: "
+                    "parte solo dopo il sì del titolare, una volta sola per messaggio. messaggio_id: id in Posta (vuoto: "
+                    "l'ultimo cliente con la risposta pronta); testo: solo se il titolare la detta o la cambia.",
+     {"messaggio_id": {"type": "integer"}, "testo": {"type": "string"}}, [], True),
+    ("collega_email", "Dà il link per collegare la casella email del salone (Gmail, Outlook, Aruba, Libero...) o dice se è già collegata.",
+     {}, [], False),
+]
+
+
+def _prepara_jarvis(conn, did, a):
+    return prepara_invio(conn, did, {"id": a.get("messaggio_id") or a.get("id"), "testo": a.get("testo")})
+
+
+GESTORI = {"invia_email": _st_invia, "collega_email": _st_collega_email}
+PREPARA = {"invia_email": _prepara_jarvis}
+ESITO = {"invia_email": _esito_invio}
+SEZIONE = {"invia_email": "posta", "collega_email": "posta"}
+PROMPT = ("Email dalla casella del salone: se la casella è collegata (collega_email per il link), \"mandala\" / \"rispondigli\" "
+          "= invia_email: parte SOLO dopo il sì del titolare (anche dentro un piano), mai da sola, una volta per messaggio. "
+          "Prima del sì non dire mai che è partita.")
+
+
+# ------------------------------------------------------------------ controllo: collegamenti mai confermati dal titolare
+def controllo_pulizia(conn, did: int, adesso: datetime) -> int:
+    righe = conn.execute("SELECT nonce, account_id FROM studio_posta_unipile_link WHERE dealer_id=%s AND attivato_il IS NULL "
+                         "AND creato < now() - make_interval(hours => %s)", (did, LINK_ORE)).fetchall()
+    attivo = (P._coll(conn, did, "unipile") or {}).get("chiave")
+    for r in righe:
+        if r["account_id"] and r["account_id"] != attivo:
+            _cancella_account(r["account_id"])                # collegata da un link mai confermato: via anche da Unipile
+        conn.execute("DELETE FROM studio_posta_unipile_link WHERE nonce=%s AND dealer_id=%s", (r["nonce"], did))
+    conn.commit()
+    return 0
+
+
+CONTROLLI = [("posta_unipile_pulizia", controllo_pulizia)]
+
+
+# ------------------------------------------------------------------ rotte
+def _api_rotta(fn, chiavi=()):
+    async def rotta(request: Request):
+        from . import studio_api as SA
+        return await SA.api(fn, chiavi)(request)
+    return rotta
+
+
+async def collega(request: Request):
+    """Con l'accesso di Studio: il link di Unipile + il cookie che lega il collegamento a questo browser."""
+    from starlette.concurrency import run_in_threadpool
+    from . import studio_api as SA
+    u = SA._utente(request)
+
+    def lavoro():
+        with P._app().connect() as conn:
+            try:
+                return link(conn, u["id"]), 200
+            except D.Errore as e:
+                conn.rollback()
+                return str(e), 400
+    out, st = await run_in_threadpool(lavoro)
+    if st != 200:
+        return JSONResponse({"ok": False, "error": out, "errore": out}, status_code=st)
+    r = JSONResponse({"ok": True, "url": out["url"]})
+    r.set_cookie(COOKIE, out["nonce"], max_age=LINK_ORE * 3600, httponly=True, secure=P._base_url().startswith("https"),
+                 samesite="lax", path=PERCORSO)
+    return r
+
+
+async def ritorno(request: Request):
+    """success_redirect_url di Unipile: il titolare torna su Studio (suo accesso + cookie del link) = seconda conferma."""
+    from starlette.concurrency import run_in_threadpool
+    from . import studio_api as SA
+    n = str(request.query_params.get("n") or "")
+    cookie = request.cookies.get(COOKIE) or ""
+
+    def esito(v):
+        r = RedirectResponse(f"/studio#posta-email-{v}", status_code=303)
+        if v != "accedi":
+            r.delete_cookie(COOKIE, path=PERCORSO)
+        return r
+    try:
+        u = SA._utente(request)
+    except Exception:
+        return esito("accedi")
+    if not (n and cookie and re.fullmatch(r"[A-Za-z0-9_\-]{20,64}", n) and hmac.compare_digest(cookie.encode(), n.encode())):
+        return esito("errore")
+
+    def lavoro():
+        with P._app().connect() as conn:
+            try:
+                return conferma_browser(conn, u["id"], n)
+            except Exception as e:
+                conn.rollback()
+                log.warning("POSTA unipile ritorno: %s", type(e).__name__)
+                return "errore"
+    return esito(await run_in_threadpool(lavoro))
+
+
+async def conferma(request: Request):
+    """Come il ritorno, dalla pagina (se Unipile non ha rimandato il titolare su Studio): accesso + cookie."""
+    from starlette.concurrency import run_in_threadpool
+    from . import studio_api as SA
+    u = SA._utente(request)
+    cookie = request.cookies.get(COOKIE) or ""
+    if not re.fullmatch(r"[A-Za-z0-9_\-]{20,64}", cookie):
+        return JSONResponse({"ok": False, "error": "Apri il collegamento da questo telefono o computer: tocca di nuovo «Collega email»"},
+                            status_code=400)
+
+    def lavoro():
+        with P._app().connect() as conn:
+            return conferma_browser(conn, u["id"], cookie)
+    v = await run_in_threadpool(lavoro)
+    r = JSONResponse({"ok": v != "errore", "esito": v}, status_code=200 if v != "errore" else 400)
+    if v != "attesa":
+        r.delete_cookie(COOKIE, path=PERCORSO)
+    return r
+
+
+async def notifica_rotta(request: Request):
+    from starlette.concurrency import run_in_threadpool
+    corpo = await request.body()
+    if len(corpo) > 65536:
+        return JSONResponse({"ok": False}, status_code=413)
+    j = _j(corpo)
+    if not j:
+        try:                                                  # "format": "form" (per prudenza)
+            j = {k: v[0] for k, v in urllib.parse.parse_qs(corpo.decode("utf-8", "ignore")).items()}
+        except Exception:
+            j = {}
+    t = str(request.query_params.get("t") or "")
+
+    def lavoro():
+        with P._app().connect() as conn:
+            try:
+                return notifica(conn, t, j)
+            except Exception as e:
+                conn.rollback()
+                log.warning("POSTA unipile notifica: %s", type(e).__name__)
+                return {"ok": False, "error": "errore"}, 500
+    out, st = await run_in_threadpool(lavoro)
+    return JSONResponse(out, status_code=st)
+
+
+async def webhook(request: Request):
+    from starlette.background import BackgroundTask
+    from starlette.concurrency import run_in_threadpool
+    corpo = await request.body()
+    if len(corpo) > P.CORPO_MAX:
+        return JSONResponse({"ok": False, "error": "troppo grande"}, status_code=413)
+    if not disponibile():
+        return JSONResponse({"ok": False, "error": "non configurato"}, status_code=503)
+    h = request.headers.get(HEADER_AUTH) or ""
+    if not h or not hmac.compare_digest(h.encode(), segreto_webhook().encode()):
+        log.warning("POSTA unipile webhook senza segreto valido")
+        return JSONResponse({"ok": False, "error": "non autorizzato"}, status_code=401)
+    j = _j(corpo)
+    if not j:
+        return JSONResponse({"ok": False, "error": "JSON non valido"}, status_code=400)
+
+    def lavoro():
+        with P._app().connect() as conn:
+            try:
+                return smista(conn, j)
+            except Exception as e:
+                conn.rollback()
+                log.warning("POSTA unipile webhook: %s", type(e).__name__)
+                return {"ok": False, "error": "errore"}, None
+    out, dopo = await run_in_threadpool(lavoro)
+    if out.get("ok") is False:
+        return JSONResponse(out, status_code=500)              # Unipile riprova: il doppione si scarta
+    # Unipile vuole un 200 entro 30 secondi: si risponde subito, la lettura (IA, allegati) si fa dopo
+    return JSONResponse(out, background=BackgroundTask(_elabora_dopo, dopo[0], dopo[1], j) if dopo else None)
+
+
+def _r_prepara_invio(conn, did, a):
+    """Tasto «Invia» di Posta: prepara l'azione che aspetta il «Sì» (stessa strada dei sì di Jarvis). Non manda."""
+    from . import studio_cervello as C
+    out = C.prepara_azione(conn, did, "invia_email", {"messaggio_id": a.get("id"), "testo": a.get("testo")})
+    if out.get("errore"):
+        raise D.Errore(out["errore"])
+    return {"ok": True, "azione_id": out["azione_id"], "riassunto": out["riassunto"], "mostra": out.get("mostra")}
+
+
+ROTTE = [
+    Route(f"{PERCORSO}/collega", collega),
+    Route(f"{PERCORSO}/ritorno", ritorno),
+    Route(f"{PERCORSO}/conferma", conferma, methods=["POST"]),
+    Route(f"{PERCORSO}/notifica", notifica_rotta, methods=["POST"]),
+    Route(f"{PERCORSO}/webhook", webhook, methods=["POST"]),
+    Route(f"{PERCORSO}/scollega", _api_rotta(scollega), methods=["POST"]),
+    Route("/api/studio/posta/{id:int}/invia", _api_rotta(_r_prepara_invio, ("id",)), methods=["POST"]),
+]
