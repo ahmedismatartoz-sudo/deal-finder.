@@ -29,15 +29,35 @@
  const original=k=>by("st-tabs").querySelector('[data-tab="'+k+'"]:not(.sm-via)');
  function go(k){const b=original(k);if(b){b.click();window.scrollTo(0,0)}else St.toast("Sezione non disponibile")}
  const names={oggi:"Oggi",officina:"Officina",agenda:"Agenda",stock:"Stock",crm:"Clienti"};
- const close=()=>{menu.hidden=true;top.classList.remove("sx-searching")};
- const search=()=>{menu.hidden=true;top.classList.add("sx-searching");const q=by("pg-q");if(q)q.focus();else by("st-testo").focus()};
+ // Section directory • Lucide icons, see studio-fonts-LICENSE.txt
+ const navIcons={"oggi":"circle cx=\"12\" cy=\"12\" r=\"4\" /> <path d=\"M12 2v2\" /> <path d=\"M12 20v2\" /> <path d=\"m4.93 4.93 1.41 1.41\" /> <path d=\"m17.66 17.66 1.41 1.41\" /> <path d=\"M2 12h2\" /> <path d=\"M20 12h2\" /> <path d=\"m6.34 17.66-1.41 1.41\" /> <path d=\"m19.07 4.93-1.41 1.41\" />","agenda":"path d=\"M8 2v4\" /> <path d=\"M16 2v4\" /> <rect width=\"18\" height=\"18\" x=\"3\" y=\"4\" rx=\"2\" /> <path d=\"M3 10h18\" /> <path d=\"M8 14h.01\" /> <path d=\"M12 14h.01\" /> <path d=\"M16 14h.01\" /> <path d=\"M8 18h.01\" /> <path d=\"M12 18h.01\" /> <path d=\"M16 18h.01\" />","notifiche":"path d=\"M10.268 21a2 2 0 0 0 3.464 0\" /> <path d=\"M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326\" />","officina":"path d=\"M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z\" />","consegne":"path d=\"M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z\" /> <circle cx=\"16.5\" cy=\"7.5\" r=\".5\" fill=\"currentColor\" />","magazzino":"path d=\"M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z\" /> <path d=\"M12 22V12\" /> <path d=\"m3.3 7 7.703 4.734a2 2 0 0 0 1.994 0L20.7 7\" /> <path d=\"m7.5 4.27 9 5.15\" />","stock":"path d=\"m21 8-2 2-1.5-3.7A2 2 0 0 0 15.646 5H8.4a2 2 0 0 0-1.903 1.257L5 10 3 8\" /> <path d=\"M7 14h.01\" /> <path d=\"M17 14h.01\" /> <rect width=\"18\" height=\"8\" x=\"3\" y=\"10\" rx=\"2\" /> <path d=\"M5 18v2\" /> <path d=\"M19 18v2\" />","auto":"path d=\"M3 7V5a2 2 0 0 1 2-2h2\" /> <path d=\"M17 3h2a2 2 0 0 1 2 2v2\" /> <path d=\"M21 17v2a2 2 0 0 1-2 2h-2\" /> <path d=\"M7 21H5a2 2 0 0 1-2-2v-2\" /> <circle cx=\"12\" cy=\"12\" r=\"3\" /> <path d=\"m16 16-1.9-1.9\" />","permuta":"path d=\"m16 3 4 4-4 4\" /> <path d=\"M20 7H4\" /> <path d=\"m8 21-4-4 4-4\" /> <path d=\"M4 17h16\" />","prezzi":"path d=\"m15 5 6.3 6.3a2.4 2.4 0 0 1 0 3.4L17 19\" /> <path d=\"M9.586 5.586A2 2 0 0 0 8.172 5H3a1 1 0 0 0-1 1v5.172a2 2 0 0 0 .586 1.414L8.29 18.29a2.426 2.426 0 0 0 3.42 0l3.58-3.58a2.426 2.426 0 0 0 0-3.42z\" /> <circle cx=\"6.5\" cy=\"9.5\" r=\".5\" fill=\"currentColor\" />","commercianti":"path d=\"m11 17 2 2a1 1 0 1 0 3-3\" /> <path d=\"m14 14 2.5 2.5a1 1 0 1 0 3-3l-3.88-3.88a3 3 0 0 0-4.24 0l-.88.88a1 1 0 1 1-3-3l2.81-2.81a5.79 5.79 0 0 1 7.06-.87l.47.28a2 2 0 0 0 1.42.25L21 4\" /> <path d=\"m21 3 1 11h-2\" /> <path d=\"M3 3 2 14l6.5 6.5a1 1 0 1 0 3-3\" /> <path d=\"M3 4h8\" />","portali":"rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" /> <path d=\"M3 9h18\" /> <path d=\"M9 21V9\" />","germania":"circle cx=\"12\" cy=\"12\" r=\"10\" /> <path d=\"M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20\" /> <path d=\"M2 12h20\" />","crm":"path d=\"M18 21a8 8 0 0 0-16 0\" /> <circle cx=\"10\" cy=\"8\" r=\"5\" /> <path d=\"M22 20c0-3.37-2-6.5-4-8a5 5 0 0 0-.45-8.3\" />","posta":"rect width=\"20\" height=\"16\" x=\"2\" y=\"4\" rx=\"2\" /> <path d=\"m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7\" />","fatture":"path d=\"M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z\" /> <path d=\"M14 8H8\" /> <path d=\"M16 12H8\" /> <path d=\"M13 16H8\" />","conti":"path d=\"M12 16v5\" /> <path d=\"M16 14v7\" /> <path d=\"M20 10v11\" /> <path d=\"m22 3-8.646 8.646a.5.5 0 0 1-.708 0L9.354 8.354a.5.5 0 0 0-.707 0L2 15\" /> <path d=\"M4 18v3\" /> <path d=\"M8 14v7\" />","sito":"rect width=\"18\" height=\"7\" x=\"3\" y=\"3\" rx=\"1\" /> <rect width=\"9\" height=\"7\" x=\"3\" y=\"14\" rx=\"1\" /> <rect width=\"5\" height=\"7\" x=\"16\" y=\"14\" rx=\"1\" />","social":"circle cx=\"18\" cy=\"5\" r=\"3\" /> <circle cx=\"6\" cy=\"12\" r=\"3\" /> <circle cx=\"18\" cy=\"19\" r=\"3\" /> <line x1=\"8.59\" x2=\"15.42\" y1=\"13.51\" y2=\"17.49\" /> <line x1=\"15.41\" x2=\"8.59\" y1=\"6.51\" y2=\"10.49\" />","video":"path d=\"m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5\" /> <rect x=\"2\" y=\"6\" width=\"14\" height=\"12\" rx=\"2\" />","su_misura":"line x1=\"21\" x2=\"14\" y1=\"4\" y2=\"4\" /> <line x1=\"10\" x2=\"3\" y1=\"4\" y2=\"4\" /> <line x1=\"21\" x2=\"12\" y1=\"12\" y2=\"12\" /> <line x1=\"8\" x2=\"3\" y1=\"12\" y2=\"12\" /> <line x1=\"21\" x2=\"16\" y1=\"20\" y2=\"20\" /> <line x1=\"12\" x2=\"3\" y1=\"20\" y2=\"20\" /> <line x1=\"14\" x2=\"14\" y1=\"2\" y2=\"6\" /> <line x1=\"8\" x2=\"8\" y1=\"10\" y2=\"14\" /> <line x1=\"16\" x2=\"16\" y1=\"18\" y2=\"22\" />","memoria":"path d=\"M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z\" /> <path d=\"M12 5a3 3 0 1 1 5.997.125 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z\" /> <path d=\"M15 13a4.5 4.5 0 0 1-3-4 4.5 4.5 0 0 1-3 4\" /> <path d=\"M17.599 6.5a3 3 0 0 0 .399-1.375\" /> <path d=\"M6.003 5.125A3 3 0 0 0 6.401 6.5\" /> <path d=\"M3.477 10.896a4 4 0 0 1 .585-.396\" /> <path d=\"M19.938 10.5a4 4 0 0 1 .585.396\" /> <path d=\"M6 18a4 4 0 0 1-1.967-.516\" /> <path d=\"M19.967 17.484A4 4 0 0 1 18 18\" />","browser":"path d=\"m16.24 7.76-1.804 5.411a2 2 0 0 1-1.265 1.265L7.76 16.24l1.804-5.411a2 2 0 0 1 1.265-1.265z\" /> <circle cx=\"12\" cy=\"12\" r=\"10\" />","collegamenti":"path d=\"M9 17H7A5 5 0 0 1 7 7h2\" /> <path d=\"M15 7h2a5 5 0 1 1 0 10h-2\" /> <line x1=\"8\" x2=\"16\" y1=\"12\" y2=\"12\" />","Allega":"path d=\"M13.234 20.252 21 12.3\" /> <path d=\"m16 6-8.414 8.586a2 2 0 0 0 0 2.828 2 2 0 0 0 2.828 0l8.414-8.586a4 4 0 0 0 0-5.656 4 4 0 0 0-5.656 0l-8.415 8.585a6 6 0 1 0 8.486 8.486\" />","Opzioni":"path d=\"M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z\" /> <path d=\"M19 10v2a7 7 0 0 1-14 0v-2\" /> <line x1=\"12\" x2=\"12\" y1=\"19\" y2=\"22\" />","Avvisi":"path d=\"M10.268 21a2 2 0 0 0 3.464 0\" /> <path d=\"M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326\" />","Modifica":"path d=\"M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z\" /> <path d=\"m15 5 4 4\" />","Su":"line x1=\"21\" x2=\"14\" y1=\"4\" y2=\"4\" /> <line x1=\"10\" x2=\"3\" y1=\"4\" y2=\"4\" /> <line x1=\"21\" x2=\"12\" y1=\"12\" y2=\"12\" /> <line x1=\"8\" x2=\"3\" y1=\"12\" y2=\"12\" /> <line x1=\"21\" x2=\"16\" y1=\"20\" y2=\"20\" /> <line x1=\"12\" x2=\"3\" y1=\"20\" y2=\"20\" /> <line x1=\"14\" x2=\"14\" y1=\"2\" y2=\"6\" /> <line x1=\"8\" x2=\"8\" y1=\"10\" y2=\"14\" /> <line x1=\"16\" x2=\"16\" y1=\"18\" y2=\"22\" />","Riepilogo":"path d=\"M2 10v3\" /> <path d=\"M6 6v11\" /> <path d=\"M10 3v18\" /> <path d=\"M14 8v7\" /> <path d=\"M18 5v13\" /> <path d=\"M22 10v3\" />"};
+ const groups=[
+  ["Giornata","oggi","agenda","notifiche","posta"],
+  ["Officina e clienti","officina","consegne","magazzino","crm"],
+  ["Parco auto","stock","prezzi","auto","permuta"],
+  ["Vendita e conti","commercianti","germania","fatture","conti"],
+  ["Pubblicazione","portali","sito","social","video"],
+  ["Strumenti","browser","memoria","su_misura","collegamenti"]
+ ];
+ const opener=()=>menu.dataset.kind==="true"?profile:more;
+ const close=()=>{if(!menu.hidden)opener().setAttribute("aria-expanded","false");menu.hidden=true;top.classList.remove("sx-searching")};
+ const search=()=>{close();top.classList.add("sx-searching");const q=by("pg-q");if(q)q.focus();else by("st-testo").focus()};
  function pop(profile){
   const show=menu.hidden||menu.dataset.kind!==String(profile);close();if(!show)return;
   menu.replaceChildren();menu.dataset.kind=String(profile);
-  const add=(name,fn)=>menu.append(btn(name,()=>{close();fn()}));
+  const add=(name,fn,key=name.split(" ")[0])=>{
+   const item=btn(name,()=>{close();fn()});
+   const icon=navIcons[key];
+   if(icon)item.insertAdjacentHTML("afterbegin",'<svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><'+icon+'</svg>');
+   if(!profile){
+    item.dataset.key=key;
+    if(panel.dataset.tab===key)item.setAttribute("aria-current","page");
+   }
+   menu.append(item)
+  };
   if(profile){
    if(by("st-allega"))add("Allega foto a Jarvis",()=>by("st-allega").querySelector("input").click());
-   add("Opzioni voce",()=>{const opts=jar.querySelector(".st-opzioni");main.classList.toggle("sx-options");if(main.classList.contains("sx-options"))opts.scrollIntoView({block:"center"})});
+   add("Opzioni voce",()=>{if(!home){openDock("settings");return}const opts=jar.querySelector(".st-opzioni");main.classList.toggle("sx-options");if(main.classList.contains("sx-options"))opts.scrollIntoView({block:"center"})});
    const nAvvisi=Number(by("st-avvisi-n")?.hidden?0:by("st-avvisi-n")?.textContent)||0;
    add(nAvvisi?"Avvisi ("+nAvvisi+")":"Avvisi",()=>{
     // gli avvisi stanno in «Oggi»: da un'altra sezione ci si va prima
@@ -50,13 +70,37 @@
    add("Riepilogo a voce",()=>St.chiedi("Cosa c’è oggi?".replace("’","'")));
   }else{
    for(const b of by("st-tabs").querySelectorAll("button[data-tab]:not(.sm-via)")){
-    if(innerWidth>=980&&Object.hasOwn(names,b.dataset.tab))continue;
-    add(b.textContent.trim(),()=>go(b.dataset.tab));
+    add(b.textContent.trim(),()=>go(b.dataset.tab),b.dataset.tab);
    }
    // «Da completare» (collegamenti) vive in Oggi: la voce porta lì e scorre alla lista
-   add("Collegamenti",()=>{go("oggi");let n=0;const t=setInterval(()=>{const c=panel.querySelector(".st-coll-lista");if(c||++n>25){clearInterval(t);if(c)c.scrollIntoView({block:"start"});else St.toast("Tutto collegato: niente da completare")}},120)});
+   add("Collegamenti",()=>{go("oggi");let n=0;const t=setInterval(()=>{const c=panel.querySelector(".st-coll-lista");if(c||++n>25){clearInterval(t);if(c)c.scrollIntoView({block:"start"});else St.toast("Tutto collegato: niente da completare")}},120)},"collegamenti");
   }
-  menu.hidden=false;
+  if(!profile){
+   const entries=new Map(Array.from(menu.children,item=>[item.dataset.key,item]));
+   const searchBar=node("label","sn-search"),q=node("input","");
+   searchBar.innerHTML=lens;
+   q.type="search";q.placeholder="Cerca una sezione";q.setAttribute("aria-label",q.placeholder);
+   searchBar.append(q);menu.prepend(searchBar);
+   const blocks=[];
+   for(const [label,...keys] of [...groups,["Altre sezioni",...entries.keys()]]){
+    const block=node("div","sn-group");
+    block.append(node("strong","",label));
+    for(const k of keys)if(entries.has(k)){block.append(entries.get(k));entries.delete(k)}
+    if(block.childElementCount>1){blocks.push(block);menu.append(block)}
+   }
+   const empty=node("div","sn-empty","Nessuna sezione trovata");
+   empty.hidden=true;empty.setAttribute("role","status");menu.append(empty);
+   q.oninput=()=>{
+    const term=q.value.trim().toLowerCase();
+    for(const block of blocks){
+     for(const item of block.querySelectorAll("button"))item.hidden=!(item.textContent+" "+item.dataset.key+" "+block.firstElementChild.textContent).toLowerCase().includes(term);
+     block.hidden=!block.querySelector("button:not([hidden])")
+    }
+    empty.hidden=blocks.some(block=>!block.hidden);menu.scrollTop=0;
+   };
+  }
+  menu.hidden=false;menu.scrollTop=0;opener().setAttribute("aria-expanded","true");
+  if(profile||matchMedia("(pointer:fine)").matches)menu.querySelector("input,button")?.focus({preventScroll:true});
  }
  menu.hidden=true;
  for(const [k,l] of Object.entries(names)){const b=btn(l,()=>go(k));b.dataset.sx=k;if(k==="oggi")b.setAttribute("aria-current","page");bar.append(b)}
@@ -70,18 +114,30 @@
   profile.setAttribute("aria-label","Salone e opzioni voce"+(n?" · "+n+(n===1?" avviso":" avvisi"):""))};
  if(by("st-avvisi-n"))new MutationObserver(contaAvvisi).observe(by("st-avvisi-n"),{childList:true,characterData:true,subtree:true,attributes:true,attributeFilter:["hidden"]});
  contaAvvisi();
+ menu.id="sn-directory";bar.setAttribute("aria-label","Navigazione principale");
+ for(const trigger of [more,profile]){
+  trigger.setAttribute("aria-expanded","false");trigger.setAttribute("aria-controls",menu.id);
+  trigger.onkeydown=e=>{if(e.key==="ArrowDown"){e.preventDefault();if(menu.hidden||opener()!==trigger)trigger.click();menu.querySelector("input,button")?.focus()}};
+ }
+ menu.addEventListener("keydown",e=>{
+  if(e.isComposing)return;
+  const items=[...menu.querySelectorAll("input,button:not([hidden])")],i=items.indexOf(e.target);
+  if(e.key==="Enter"&&e.target.tagName==="INPUT"){e.preventDefault();items[1]?.click()}
+  if(e.key==="ArrowDown"||e.key==="ArrowUp"){e.preventDefault();items[(items.length+i+(e.key==="ArrowDown"?1:-1))%items.length]?.focus()}
+ });
+ document.addEventListener("focusin",e=>{if(!menu.hidden&&!menu.contains(e.target)&&!opener().contains(e.target))close()});
  account.append(find,profile);top.append(bar,account,menu);
  document.addEventListener("click",e=>{if(!e.target.closest(".sx-pop,.sx-account,.sx-nav,.pg-cerca,.pg-esiti,.sx-lens"))close()});
- document.addEventListener("keydown",e=>{if(e.key==="Escape")close()});
+ document.addEventListener("keydown",e=>{if(e.key==="Escape"){if(!menu.hidden)opener().focus({preventScroll:true});close()}});
  const form=by("st-scrivi"), input=by("st-testo"), send=form.querySelector("button[type=submit]");
  const lensButton=btn("",search);lensButton.className="sx-lens";lensButton.innerHTML=lens;lensButton.setAttribute("aria-label","Cerca targa o cliente");form.prepend(lensButton);
  function field(){
-  const voice=home&&!input.value.trim();
-  input.placeholder=home?"Scrivi a Jarvis o cerca una targa…":"Scrivi qui o parla…";
-  send.innerHTML=voice?mic:"Invia";send.setAttribute("aria-label",voice?"Parla con Jarvis":"Invia");send.classList.toggle("sx-mic",voice);
+  const voice=!input.value.trim();
+  input.placeholder=home?"Scrivi a Jarvis o cerca una targa…":"Scrivi a Jarvis…";
+  send.innerHTML=voice?mic:glyph("M12 20V4m-7 7 7-7 7 7");send.setAttribute("aria-label",voice?"Parla con Jarvis":"Invia");send.classList.toggle("sx-mic",voice);
  }
  input.addEventListener("input",field);
- send.addEventListener("click",e=>{if(home&&!input.value.trim()){e.preventDefault();orb.click()}});
+ send.addEventListener("click",e=>{if(!input.value.trim()){e.preventDefault();orb.click()}});
  form.addEventListener("submit",e=>{
   if(home&&/^[a-z]{2}\s*\d{3}\s*[a-z]{2}$/i.test(input.value.trim())&&by("pg-q")){
    e.preventDefault();e.stopPropagation();search();const q=by("pg-q");q.value=input.value.replace(/\s/g,"");q.dispatchEvent(new Event("input",{bubbles:true}));input.value="";
@@ -147,28 +203,28 @@
   });
  }
  const paths={
- officina:["Accetta l’auto dal libretto o apri una scheda.","Controlla targa, cliente e interventi richiesti.","Aggiungi i ricambi e verifica il totale prima della consegna."],
- agenda:["Scegli un giorno e controlla i posti liberi.","Apri un appuntamento e indica cliente, ora e durata.","Controlla eventuali sovrapposizioni prima di confermare."],
- stock:["Cerca l’auto per targa o modello.","Verifica giorni in stock, costo e prezzo esposto.","Confronta il margine prima di aggiornare il prezzo."],
- crm:["Cerca il cliente per nome o telefono.","Apri la scheda e controlla lo storico.","Annota il prossimo contatto e la data."],
- magazzino:["Controlla i ricambi sotto scorta.","Verifica quantità e fornitore nella bozza.","Registra solo i pezzi effettivamente arrivati."],
- fatture:["Scegli il periodo delle scadenze.","Apri la fattura e controlla il residuo.","Registra il pagamento solo dopo aver verificato l’incasso."],
- prezzi:["Individua le auto ferme da più tempo.","Confronta il prezzo suggerito con quello attuale.","Verifica le auto incluse prima di applicare i prezzi."],
- consegne:["Parti dalle consegne in ritardo.","Apri la scheda e verifica se manca qualcosa.","Se l’auto è pronta, controlla il messaggio per il cliente."],
- germania:["Scegli marca, budget e chilometraggio.","Apri un annuncio e controlla il costo di importazione.","Confronta con il valore italiano e verifica il margine."],
- auto:["Imposta i filtri di ricerca.","Apri un annuncio e confronta prezzo e valutazione.","Controlla foto e descrizione prima di contattare il venditore."],
- conti:["Scegli il periodo.","Confronta ricavi e costi di salone e officina.","Controlla le voci incomplete prima di leggere il margine."],
- posta:["Apri il messaggio da gestire.","Verifica i dati estratti e la bozza.","Controlla il destinatario prima di inviare."],
- notifiche:["Parti dagli avvisi urgenti.","Apri la scheda collegata.","Segna come visto dopo il controllo."],
- video:["Scegli l’auto o i filmati.","Indica formato e testo.","Controlla il video prima di condividerlo."],
- social:["Controlla il profilo collegato.","Scegli il contenuto e la destinazione.","Rileggi il testo prima di pubblicare."],
- sito:["Apri la sezione del sito da aggiornare.","Controlla testi e immagini.","Verifica l’anteprima prima di pubblicare."],
- permuta:["Carica le foto e i dati dell’auto.","Verifica danni, chilometri e costi.","Controlla il prezzo massimo prima di fare un’offerta."],
- commercianti:["Scegli le auto da proporre.","Controlla prezzo e commercianti selezionati.","Rileggi la proposta prima di inviarla."],
- portali:["Scegli il portale.","Controlla quali annunci sono online.","Verifica gli errori prima di riprovare."],
- browser:["Verifica che l’estensione sia collegata.","Indica a Jarvis il sito e l’obiettivo.","Segui i passaggi e interrompi se necessario."],
- memoria:["Cerca il dato salvato.","Controlla a quale scheda si riferisce.","Correggi le informazioni superate."],
- su_misura:["Scegli cosa personalizzare.","Verifica le sezioni visibili e le preferenze.","Controlla il risultato nella schermata Oggi."]
+ officina:["Apri l’accettazione per registrare l’auto.","Fotografa il libretto o compila i dati a mano.","Verifica targa, cliente e lavoro, poi tocca «Apri la scheda»."],
+ agenda:["Controlla gli impegni dei prossimi 7 giorni.","Scegli data, ora e tipo di appuntamento.","Verifica cliente e durata, poi tocca «Fissa»."],
+ stock:["Nella colonna Giorni cerca le auto ferme da oltre 60 giorni.","Confronta prezzo e margine dell’auto.","Per rivedere il prezzo, tocca «Prezzo» sotto l’auto."],
+ crm:["Cerca il cliente per nome o per auto.","Apri la scheda e controlla la trattativa.","Indica la prossima attività e la data, poi tocca «Fissa»."],
+ magazzino:["Apri «Carica ricambi» per registrare i pezzi arrivati.","Inserisci codice, quantità e costo.","Verifica prezzo e scorta minima, poi tocca «Carica»."],
+ fatture:["Scegli «Da incassare» o «Da pagare».","Apri la fattura e verifica residuo e scadenza.","Segna la rata come saldata solo dopo il pagamento."],
+ prezzi:["Per rivedere le auto ferme, scegli «Abbassa le ferme».","Confronta i nuovi prezzi con quelli attuali.","Verifica le auto incluse prima di confermare il piano."],
+ consegne:["Controlla prima le consegne in ritardo.","Confronta le ore lavorate con quelle stimate.","Per aggiornare la data, apri «Azioni» sulla scheda."],
+ germania:["Indica modello, km massimi e budget.","Tocca «Cerca in Germania».","Confronta prezzo e costi di importazione con il valore in Italia."],
+ auto:["Imposta marca e budget per restringere la ricerca.","Apri l’annuncio e verifica foto e prezzo.","Per ricevere offerte simili, tocca «Avvisami»."],
+ conti:["Scegli il periodo da esaminare.","Confronta i risultati di salone e officina.","Controlla il margine di ogni auto venduta."],
+ posta:["Apri il messaggio da gestire.","Verifica cosa ha già fatto Jarvis e rileggi la risposta.","Quando hai finito, tocca «Fatto»."],
+ notifiche:["Attiva le notifiche su questo telefono.","In «Cosa ricevere» scegli gli avvisi utili.","Tocca «Manda una prova» e verifica che arrivi."],
+ video:["In «Nuovo video» scegli un’auto dello stock.","Scegli il formato e indica cosa mostrare.","Rivedi il risultato in «I tuoi video»."],
+ social:["Verifica i collegamenti in «I tuoi profili».","Scegli un video pronto e tocca «Pubblica…».","Controlla profilo e testo prima di confermare."],
+ sito:["Descrivi a Jarvis la modifica da fare.","Controlla la bozza nelle anteprime Telefono e PC.","Tocca «Pubblica» e verifica la modifica prima del sì."],
+ permuta:["Apri la permuta e controlla i dati dell’auto.","Verifica i lavori e i costi di ripristino.","Comunica l’offerta di partenza. Il massimo è riservato."],
+ commercianti:["Scegli un’auto ferma e tocca «Proponi».","Verifica il prezzo riservato e i destinatari.","Rileggi l’email prima di autorizzare l’invio."],
+ portali:["Controlla «Dove sono le tue auto».","Scegli il portale su cui vuoi pubblicare.","Segui le istruzioni di collegamento per quel portale."],
+ browser:["Per usare il browser del salone, verifica l’estensione.","Indica a Jarvis il sito e cosa cercare.","Segui i passaggi in diretta. Usa «STOP» per fermare Jarvis."],
+ memoria:["Controlla cosa Jarvis ricorda di te.","Per rimuovere una voce superata, tocca «Dimentica».","Per aggiungere un dato, scrivi a Jarvis «Ricordati che…»."],
+ su_misura:["Tocca «Modifica la pagina».","Seleziona un elemento e scegli come cambiarlo.","Verifica il risultato e tocca «Fine»."]
  };
  const guide=node("section","sx-guide"),progress=node("strong",""),tip=node("p",""),actions=node("div","");
  let current="",step=0;
@@ -181,12 +237,12 @@
  function drawGuide(){
   guide.hidden=home||!paths[current];if(guide.hidden)return;
   progress.textContent=(original(current)?.textContent||current)+" · Passo "+(step+1)+" di 3";
-  const start={officina:["accetta","Apri accettazione"],agenda:["nuovo-app","Fissa appuntamento"],magazzino:["carica","Carica ricambi"]}[current];
+  const start={"officina":["accetta","Apri accettazione"],"agenda":["nuovo-app","Nuovo appuntamento"],"magazzino":["carica","Carica ricambi"]}[current];
   shortcut.hidden=step!==0||!start||!panel.querySelector('[data-az="'+start[0]+'"]');
   if(start){shortcut.dataset.target=start[0];shortcut.textContent=start[1]}
-  tip.textContent=paths[current][step];prev.disabled=!step;next.textContent=step===2?"Ricomincia":"Avanti";
+  renderSteps();tip.textContent=paths[current][step];prev.disabled=!step;next.textContent=step===2?"Ricomincia":"Avanti";
  }
- const assist=btn("Jarvis · Guidami",()=>{jar.classList.add("aperto");guide.scrollIntoView({block:"nearest"})});assist.className="sx-assist";main.append(assist);
+ const assist=btn("Jarvis · Guidami",()=>{openDock();dismiss.focus({preventScroll:true})});assist.className="sx-assist";main.append(assist);
  by("st-dlg").addEventListener("focusin",e=>{
   if(!e.target.matches("input:not([type=hidden]),textarea,select"))return;
   const help=dialog.querySelector(".sx-help");if(!help)return;
@@ -197,8 +253,9 @@
  });
  function page(){
   const tab=panel.dataset.tab;
-  if(current!==tab){current=tab;step=0;close()}
-  drawGuide();field();
+  if(current!==tab){current=tab;step=0;close();view(chat.querySelector(".st-azione")?"chat":"guide")}
+  drawGuide();field();syncDock();
+  more.setAttribute("aria-current",String(!Object.hasOwn(names,tab)));
   for(const b of bar.querySelectorAll("[data-sx]")){b.hidden=!original(b.dataset.sx);b.setAttribute("aria-current",String(tab===b.dataset.sx))}
   const s=state.info?.salone||"Studio";initials.textContent=(/^[A-Z]{2}\b/.test(s)?s.slice(0,2):s.split(/\s+/).slice(0,2).map(w=>w[0]).join("")).toUpperCase();salon.textContent=s;
   if(!home)return;
@@ -243,12 +300,66 @@
  }).observe(panel,{attributes:true,attributeFilter:["data-tab","aria-busy"]});
  new MutationObserver(records=>{
   if(!records.some(r=>r.addedNodes.length))return;
-  if(!home){if(chat.lastElementChild?.classList.contains("st-schermo"))jar.classList.add("aperto");return;}
+  if(!home){if(chat.querySelector(".st-azione")||chat.lastElementChild?.matches(".st-schermo,.io")||jar.classList.contains("aperto"))openDock("chat");else view("chat");return;}
   showAnswer(true);
   if(jar.getBoundingClientRect().bottom<0&&jar.classList.contains("aperto")&&!document.querySelector("dialog[open]"))jar.scrollIntoView({block:"start"});
  }).observe(chat,{childList:true});
  if("IntersectionObserver" in window)new IntersectionObserver(es=>{visible=es[0].isIntersecting;syncFab()}).observe(orb);
  by("st-fab")?.addEventListener("click",()=>{if(home)jar.scrollIntoView({block:"start"})});
+ // Pannello persistente. Mantieni i controlli originali e lo stato della voce.
+ const desktop=matchMedia("(min-width:980px)"), hideKey="studio.jarvis.chiuso";
+ const dismiss=by("st-jarvis-chiudi"), opts=jar.querySelector(".st-opzioni"), wrap=orb.parentElement;
+ const tabs=node("div","jd-tabs"), steps=node("ol","jd-steps");
+ let collapsed=St.mem.get(hideKey)===true;
+ dismiss.innerHTML=glyph("M6 6l12 12M6 18L18 6");dismiss.title="Nascondi Jarvis";
+ assist.innerHTML=glyph("M3 11v2m4-6v10m5-14v18m5-14v10m4-6v2")+" Jarvis";
+ assist.setAttribute("aria-controls",jar.id);assist.setAttribute("aria-label","Apri Jarvis");
+ tabs.setAttribute("role","group");tabs.setAttribute("aria-label","Viste di Jarvis");
+ for(const [key,label,path] of [["guide","Guida","M3 5h7v14H3zM14 6h7m-7 6h7m-7 6h5"],["chat","Chat","M4 17a9 9 0 1 1 4 3l-5 1z"],["settings","Voce","M3 7h3m4 0h11M3 17h11m4 0h3M6 5h4v4H6zM14 15h4v4h-4z"]]){
+  const b=btn("",()=>view(key)); b.dataset.key=key;b.innerHTML=glyph(path)+label;
+  tabs.append(b)
+ }
+ guide.before(tabs);tip.after(steps);tip.hidden=true;
+ function renderSteps(){
+  if(!paths[current])return;
+  steps.replaceChildren(...paths[current].map((line,i)=>{
+   const li=node("li",""),b=btn("",()=>{step=i;drawGuide();steps.children[i].firstChild.focus()});
+   b.setAttribute("aria-current",step===i?"step":"false");
+   b.append(node("span","",String(i+1)),node("span","",line));li.append(b);return li
+  }));
+ }
+ function view(k){
+  if(k==="guide"&&!paths[current])k="chat";
+  jar.dataset.view=k;
+  for(const b of tabs.children){
+   b.hidden=b.dataset.key==="guide"&&!paths[current];
+   b.setAttribute("aria-pressed",String(k===b.dataset.key));
+  }
+  if(k==="chat")requestAnimationFrame(()=>{chat.scrollTop=chat.scrollHeight})
+ }
+ function syncDock(){
+  const hidden=!home&&(desktop.matches?collapsed:!jar.classList.contains("aperto"));
+  main.classList.toggle("jd-closed",hidden);
+  jar.inert=hidden;
+  assist.setAttribute("aria-expanded",String(!hidden));
+  if(home)collapsed=St.mem.get(hideKey)===true;
+  if(home&&opts.parentNode!==wrap)wrap.append(opts);
+  if(!home&&opts.parentNode===wrap)tabs.after(opts);
+ }
+ function openDock(k){
+  if(desktop.matches){collapsed=false;if(!k||k==="settings")St.mem.set(hideKey,false)}
+  else jar.classList.add("aperto");
+  syncDock();view(k||jar.dataset.view||"guide")
+ }
+ dismiss.addEventListener("click",()=>{
+  if(desktop.matches){collapsed=true;St.mem.set(hideKey,true)}
+  jar.classList.remove("aperto");syncDock();assist.focus({preventScroll:true})
+ });
+ jar.addEventListener("keydown",e=>{if(!home&&e.key==="Escape"&&!e.defaultPrevented)dismiss.click()});
+ new MutationObserver(syncDock).observe(jar,{attributes:true,attributeFilter:["class"]});
+ desktop.addEventListener("change",syncDock);
+ const upload=by("st-allega");
+ if(upload){upload.tabIndex=0;upload.setAttribute("role","button");upload.onkeydown=e=>{if(["Enter"," "].includes(e.key)){e.preventDefault();upload.querySelector("input").click()}}}
  refresh();
  // Decode a local copy of the current TTS blob. Never reroute the player's output.
  let src="",pcm=null, decoding=false;
