@@ -462,6 +462,7 @@ div.pg-form-box{background:var(--warn-soft);border-radius:12px;padding:10px;marg
 .sa-riga{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
 .sa-riga select{flex:none;max-width:100%;border:0;background:var(--fill);color:var(--ink);border-radius:999px;padding:8px 12px;font:500 14px/18px var(--body);min-height:40px}
 .sa-riga .st-chip{flex:none;min-height:40px}
+.sa-riga select.on{font-weight:700;box-shadow:inset 0 0 0 1.5px var(--ink)}
 .sa-sep{width:1px;height:24px;background:var(--line);margin:0 2px}
 .sa-agg{border:0;background:var(--fill);color:var(--ink);width:40px;height:40px;border-radius:50%;font:600 19px/1 var(--body);cursor:pointer;flex:none}
 .sa-avv-f{width:100%;justify-content:center;margin-top:10px;min-height:46px}

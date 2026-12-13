@@ -16,9 +16,15 @@
   const OGNI_MS = 45000;
   const CAR_SVG = '<svg viewBox="0 0 72 40" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M6 28h60v-6l-8-3-8-9H24l-9 9-9 3z"/><circle cx="20" cy="30" r="5"/><circle cx="52" cy="30" r="5"/></svg>';
   const ORDINI = [["margine", "Più margine"], ["voto", "Voto più alto"], ["nuove", "Più nuove"], ["prezzo", "Prezzo più basso"], ["km", "Meno km"], ["vicine", "Più vicine"]];
-  const PREZZI = [3000, 5000, 8000, 10000, 12000, 15000, 20000, 30000];
-  const KM = [50000, 80000, 100000, 120000, 150000];
+  /* 13/12: gli stessi filtri e gli stessi valori del pannello Filtri di Skovo (app.js: P_STEPS, KM_STEPS, RAGGI, zone) */
+  const PREZZI = [500, 1000, 1500, 2000, 2500, 3000, 4000, 5000, 6000, 7000, 8000, 10000, 12500, 15000, 20000, 25000, 30000, 40000];
+  const KM = [10000, 20000, 30000, 50000, 75000, 100000, 125000, 150000, 180000];
   const CARB = ["benzina", "diesel", "gpl", "metano", "ibrida", "elettrica"];
+  const RAGGI = [20, 50, 100, 200, 500];
+  const ZONE = [["milano", "Milano"], ["torino", "Torino"], ["novara", "Novara"], ["roma", "Roma"]];
+  const STATI = [["sane", "Senza danni"], ["danni", "Con danni"]];
+  const CAMBI = [["manuale", "Manuale"], ["automatico", "Automatico"]];
+  const CAMPI = ["marca", "modello", "prezzo_min", "prezzo_max", "km_min", "km_max", "anno_min", "anno_max", "carburante", "cambio", "raggio", "zona", "stato"];
   const mem = {get: k => ST().mem.get("studio.auto." + k), set: (k, v) => ST().mem.set("studio.auto." + k, v)};
 
   /* stato: filtri della pagina (o della voce), elenco, differenze per il tempo reale */
@@ -105,18 +111,36 @@
 
   /* ---------- vista: elenco ---------- */
   function filtriHtml() {
-    const f = A.f, opt = (lista, cur, vuoto, fmt) => `<option value="">${vuoto}</option>` + lista.map(v => `<option value="${esc(v)}" ${String(cur) === String(v) ? "selected" : ""}>${esc(fmt(v))}</option>`).join("");
+    const f = A.f, sc = (A.dati && A.dati.scelte) || {};
+    const opt = (lista, cur, vuoto, fmt) => `<option value="">${vuoto}</option>` + lista.map(v => `<option value="${esc(v)}" ${String(cur) === String(v) ? "selected" : ""}>${esc(fmt(v))}</option>`).join("");
+    const coppie = (lista, cur, vuoto) => `<option value="">${vuoto}</option>` + lista.map(([v, t]) => `<option value="${esc(v)}" ${String(cur) === String(v) ? "selected" : ""}>${esc(t)}</option>`).join("");
+    const sel = (nome, etichetta, inner, cur) => `<select name="${nome}" aria-label="${etichetta}" class="${cur !== undefined && cur !== "" && cur != null ? "on" : ""}">${inner}</select>`;
+    const marca = sc.marca || f.marca || "", modello = sc.modello || f.modello || "";
+    const marche = L(sc.marche).map(([m, n]) => [m, m + " (" + n + ")"]);
+    if (marca && !marche.some(([m]) => m === marca)) marche.unshift([marca, marca]);
+    const modelli = L(sc.modelli).map(([m, n]) => [m, m + " (" + n + ")"]);
+    if (modello && !modelli.some(([m]) => m === modello)) modelli.unshift([modello, modello]);
+    const anni = []; for (let y = new Date().getFullYear(); y >= 2007; y--) anni.push(y);
+    const cap = v => v.charAt(0).toUpperCase() + v.slice(1);
     return `<form class="sa-filtri" id="sa-filtri" autocomplete="off">
       <label class="sa-cerca"><span class="sr">Marca o modello</span><input name="testo" value="${esc(f.testo || "")}" placeholder="Marca o modello: Golf, Panda, BMW…" enterkeyhint="search"></label>
       <div class="sa-riga">
-        <select name="prezzo_max" aria-label="Prezzo massimo">${opt(PREZZI, f.prezzo_max, "Prezzo", v => "Fino a " + num(v) + " €")}</select>
-        <select name="carburante" aria-label="Alimentazione">${opt(CARB, f.carburante, "Alimentazione", v => v.charAt(0).toUpperCase() + v.slice(1))}</select>
-        <select name="km_max" aria-label="Chilometri massimi">${opt(KM, f.km_max, "Km", v => "Fino a " + num(v) + " km")}</select>
-        <select name="ordina" aria-label="Ordina">${ORDINI.map(([v, t]) => `<option value="${v}" ${A.ordina === v ? "selected" : ""}>${t}</option>`).join("")}</select>
+        ${sel("ordina", "Ordina", ORDINI.map(([v, t]) => `<option value="${v}" ${A.ordina === v ? "selected" : ""}>${t}</option>`).join(""))}
+        ${sel("marca", "Marca", coppie(marche, marca, "Tutte le marche"), marca)}
+        ${sel("modello", "Modello", marca ? coppie(modelli, modello, "Tutti i modelli") : '<option value="">Modello: scegli la marca</option>', modello)}
+        ${sel("prezzo_min", "Prezzo da", opt(PREZZI, f.prezzo_min, "Prezzo da", v => "Da " + num(v) + " €"), f.prezzo_min)}
+        ${sel("prezzo_max", "Prezzo fino a", opt(PREZZI, f.prezzo_max, "Prezzo fino a", v => "Fino a " + num(v) + " €"), f.prezzo_max)}
+        ${sel("km_min", "Km da", opt(KM, f.km_min, "Km da", v => "Da " + num(v) + " km"), f.km_min)}
+        ${sel("km_max", "Km fino a", opt(KM, f.km_max, "Km fino a", v => "Fino a " + num(v) + " km"), f.km_max)}
+        ${sel("anno_min", "Anno dal", opt(anni.slice().reverse(), f.anno_min, "Anno dal", v => "Dal " + v), f.anno_min)}
+        ${sel("anno_max", "Anno fino al", opt(anni, f.anno_max, "Anno fino al", v => "Fino al " + v), f.anno_max)}
+        ${sel("carburante", "Alimentazione", opt(CARB, f.carburante, "Alimentazione", v => v === "gpl" ? "GPL" : cap(v)), f.carburante)}
+        ${sel("cambio", "Cambio", coppie(CAMBI, f.cambio, "Cambio"), f.cambio)}
+        ${sel("raggio", "Distanza", opt(RAGGI, f.raggio, "Tutte le distanze", v => "Entro " + v + " km"), f.raggio)}
+        ${sel("zona", "Zona", coppie(ZONE, f.zona, "Tutte le zone"), f.zona)}
+        ${sel("stato", "Stato", coppie(STATI, f.stato, "Stato: tutte"), f.stato)}
       <span class="sa-sep" aria-hidden="true"></span>
         <button type="button" class="st-chip" data-sa-rapido="nuove_ore" aria-pressed="${!!f.nuove_ore}">Nuove di oggi</button>
-        <button type="button" class="st-chip" data-sa-rapido="stato" aria-pressed="${f.stato === "sane"}">Senza danni</button>
-        <button type="button" class="st-chip" data-sa-rapido="zona" aria-pressed="${f.zona === "milano"}">Lombardia</button>
         <button type="button" class="st-chip" data-sa-rapido="sezione" aria-pressed="${f.sezione === "trattare"}">Da trattare</button>
         ${Object.keys(f).length || A.ids ? '<button type="button" class="st-chip" data-sa-azzera="1">Togli i filtri</button>' : ""}
       </div></form>`;
@@ -308,13 +332,15 @@
       if (out) out.textContent = err.message; else ST().toast(err.message);
     }
   }
-  async function filtra(f) {
+  async function filtra(f, cambiato) {
     const d = Object.fromEntries(new FormData(f).entries());
     const nf = {};
-    for (const k of ["nuove_ore", "stato", "zona", "sezione"]) if (A.f[k]) nf[k] = A.f[k];
+    for (const k of ["nuove_ore", "sezione"]) if (A.f[k]) nf[k] = A.f[k];
+    for (const k of CAMPI) if (d[k]) nf[k] = d[k];
+    if (cambiato === "marca") delete nf.modello;                 /* marca nuova: i modelli sono altri */
     const testo = String(d.testo || "").trim();
-    if (testo) { nf.testo = testo; const w = testo.split(/\s+/); nf.marca = w[0]; if (w.length > 1) nf.modello = w.slice(1).join(" "); }
-    for (const k of ["prezzo_max", "carburante", "km_max"]) if (d[k]) nf[k] = d[k];
+    if (cambiato === "marca" || cambiato === "modello") { /* scelta dalla tendina: la casella di testo si svuota */ }
+    else if (testo) { nf.testo = testo; const w = testo.split(/\s+/); nf.marca = w[0]; if (w.length > 1) nf.modello = w.slice(1).join(" "); else delete nf.modello; }
     A.ordina = d.ordina || A.ordina; mem.set("ordina", A.ordina);
     A.f = nf; A.ids = null; A.titolo = null; mem.set("f", A.f);
     await carica(false);
@@ -325,7 +351,7 @@
   document.addEventListener("error", e => { const t = e.target; if (t && t.tagName === "IMG" && t.closest(".sa-card")) t.classList.add("ko"); }, true);
   document.addEventListener("click", clic);
   document.addEventListener("submit", invia, true);
-  document.addEventListener("change", e => { const f = e.target.form; if (f && f.id === "sa-filtri" && e.target.tagName === "SELECT") filtra(f); });
+  document.addEventListener("change", e => { const f = e.target.form; if (f && f.id === "sa-filtri" && e.target.tagName === "SELECT") filtra(f, e.target.name); });
 
   /* ---------- tempo reale ---------- */
   async function giro() {

@@ -360,6 +360,24 @@ def _ordina(lista: list, ordina: str) -> list:
     return sorted(lista, key=lambda s: -g(s))
 
 
+def _scelte(items: list, f: dict, centro) -> dict:
+    """13/12: le tendine Marca e Modello come su Skovo (app.js, pannello Filtri): le marche con quante auto ci sono con
+    gli ALTRI filtri, i modelli della marca scelta."""
+    RS = _rs()
+    senza = dict(f, marche=[], modello="")
+    base = RS.filtra(items, senza, centro, RS.soglie_sito(), 10, RS.costi_sito())
+    marche, modelli = {}, {}
+    scelta = (f.get("marche") or [None])[0]
+    for c in base:
+        m = c.get("marca")
+        if m:
+            marche[m] = marche.get(m, 0) + 1
+            if scelta and m == scelta and c.get("modello"):
+                modelli[c["modello"]] = modelli.get(c["modello"], 0) + 1
+    ordina = lambda d: [[k, d[k]] for k in sorted(d, key=lambda x: x.lower())]
+    return {"marche": ordina(marche), "modelli": ordina(modelli), "marca": scelta or "", "modello": f.get("modello") or ""}
+
+
 def cerca(conn, user: dict, a: dict) -> dict:
     """Le auto del deal finder con i filtri del sito, come schede di Studio (tutte, fino a ELENCO_MAX)."""
     accesso_auto(conn, user)
@@ -376,6 +394,7 @@ def cerca(conn, user: dict, a: dict) -> dict:
     else:
         f = filtri_da(a, items)
         trovate = RS.filtra(items, f, centro, RS.soglie_sito(), 10, RS.costi_sito())
+    scelte = _scelte(items, f, centro) if not ids else None
     ordina = a.get("ordina") if a.get("ordina") in ORDINI else "margine"
     extra = _extra_db(conn, [c["id"] for c in trovate[:600]])
     schede = [scheda(c, extra.get(c["id"]), centro) for c in trovate]
@@ -391,6 +410,8 @@ def cerca(conn, user: dict, a: dict) -> dict:
     out = {"totale": len(schede), "filtri": f, "nome": RS.nome_ricerca(f) if not ids else "Auto scelte",
            "ordina": ordina, "auto": schede[:ELENCO_MAX], "altre": max(0, len(schede) - ELENCO_MAX),
            "aggiornato": datetime.now(timezone.utc).isoformat(), "silenzio": D.in_silenzio()}
+    if scelte:
+        out["scelte"] = scelte
     if pct:
         out["stime_del_salone"] = pct
     if tolte:
