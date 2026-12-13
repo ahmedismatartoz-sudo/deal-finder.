@@ -34,3 +34,17 @@ input[type=url]{width:100%;box-sizing:border-box;min-height:38px;border-radius:1
 .j-box.on{border-color:#b3261e}
 .j-reg li{font-size:12px}
 .j-reg small{display:inline;margin-right:6px}
+/* 1.4.0 zero passi: pagina «Consenti» / «Entra in Skovo» e avviso rosso nel popup */
+.bv{max-width:560px}
+.bv h1{font-size:24px;margin:8px 0 4px}
+.bv .sub{font-size:15px}
+.bv-riga{display:flex;align-items:center;gap:14px;padding:16px 14px}
+.bv-riga .ic{flex:none;width:40px;height:40px;border-radius:50%;display:flex;align-items:center;justify-content:center;font:700 20px/1 inherit;background:var(--line)}
+.bv-riga.si .ic{background:color-mix(in srgb,var(--good) 20%,transparent);color:var(--good)}
+.bv-riga.no .ic{background:color-mix(in srgb,#b3261e 16%,transparent);color:#b3261e}
+.bv-riga .tx{flex:1;min-width:0}.bv-riga b{display:block;font-size:16px}
+.btn.grande{box-sizing:border-box;min-height:56px;font-size:18px;padding:0 26px;border-radius:14px;width:100%;justify-content:center;margin-top:10px}
+.bv-fine{font-size:17px;font-weight:700;color:var(--good);text-align:center;margin:18px 0}
+.bv-aiuto{font-size:13px;color:var(--muted)}.bv-aiuto code{font-size:13px}
+.rosso{border:2px solid #b3261e;background:color-mix(in srgb,#b3261e 8%,var(--card))}
+.rosso b{color:#b3261e}

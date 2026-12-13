@@ -31,23 +31,26 @@
     await chrome.storage.local.set({prezzi_auto: pa.checked});
     document.getElementById("prezzi-ok").textContent = pa.checked ? "Acceso: i prezzi si aggiornano da soli" : "Spento: i prezzi li aggiorni tu (link nel gestionale)";
   });
-  /* 1.2.0: Jarvis nel browser, spento finché il salone non lo accende (il permesso <all_urls> si chiede qui, con il clic) */
+  /* 1.4.0: Jarvis nel browser ACCESO DI DEFAULT (si spegne solo da qui). Il permesso <all_urls> Chrome lo dà
+     all'installazione; se è stato tolto da «Accesso ai siti», riaccendendo qui si richiede (questo clic è il gesto). */
   const ja = document.getElementById("jarvis-acceso"), jok = document.getElementById("jarvis-ok");
   let permesso = false;
   try { permesso = await chrome.permissions.contains({origins: ["<all_urls>"]}); } catch (e) {}
-  ja.checked = (await chrome.storage.local.get("jarvis_acceso")).jarvis_acceso === true && permesso;
+  ja.checked = (await chrome.storage.local.get("jarvis_acceso")).jarvis_acceso !== false && permesso;
+  if (!permesso) jok.textContent = "Chrome non dà il permesso di vedere i siti: spunta qui e premi Consenti.";
   ja.addEventListener("change", async () => {
     if (ja.checked) {
-      let ok = false;
-      try { ok = await chrome.permissions.request({origins: ["<all_urls>"]}); } catch (e) {}
+      let ok = permesso;
+      if (!ok) { try { ok = await chrome.permissions.request({origins: ["<all_urls>"]}); } catch (e) {} }
+      permesso = ok;
       ja.checked = ok;
-      await chrome.storage.local.set({jarvis_acceso: ok});
+      if (ok) await chrome.storage.local.set({jarvis_acceso: true});
+      try { await chrome.runtime.sendMessage({tipo: "ricontrolla"}); } catch (e) {}
       jok.textContent = ok ? "Acceso: Jarvis prende i compiti da Studio" : "Serve il permesso di Chrome per accenderlo";
     } else {
       await chrome.storage.local.set({jarvis_acceso: false});
       try { await chrome.runtime.sendMessage({tipo: "jarvis_stop", da: "popup"}); } catch (e) {}
-      try { await chrome.permissions.remove({origins: ["<all_urls>"]}); } catch (e) {}
-      jok.textContent = "Spento";
+      jok.textContent = "Spento: Jarvis non usa il browser finché non lo riaccendi qui";
     }
   });
   const lista = document.getElementById("imparati");

@@ -79,16 +79,20 @@ function schedaPulita(s, origine) {
 async function ciao(origine, msg) {
   await scrivi("local", "collegamento", {origine, quando: Date.now()});
   // chiave del commerciante per la coda "togli dagli altri" e annunci già pubblicati (per riconoscere quando li togli tu)
-  if (msg && /^\d{1,12}\.\d{10}\.[0-9a-f]{32}$/.test(String(msg.chiave || ""))) await scrivi("local", "chiave", {origine, k: msg.chiave});
+  if (msg && /^\d{1,12}\.\d{10}\.[0-9a-f]{32}$/.test(String(msg.chiave || ""))) await salvaChiave(origine, msg.chiave, msg.salone);
   if (msg && Array.isArray(msg.annunci)) {
     const noti = {};
     for (const a of msg.annunci.slice(0, 2000)) { const v = annuncioPulito(a, origine); if (v) noti[v.url] = v; }
     await scrivi("local", "annunci", noti);
   }
+  const ch = await leggi("local", "chiave", null), perm = await permessi();
   return {
     versione: SKOVO.versione,
     portali: Object.entries(SKOVO.portali).map(([id, p]) => ({id, nome: p.nome, pronto: p.pronto})),
-    accessi: await leggi("local", "accessi", {})
+    accessi: await leggi("local", "accessi", {}),
+    // 1.4.0 zero passi: la pagina di Skovo mostra «Estensione collegata ✓» (o cosa manca) senza chiedere niente al salone
+    collegata: !!(ch && ch.origine === origine), salone: ch && ch.origine === origine ? ch.salone || "" : "",
+    permessi: perm.tutti, jarvis: (await leggi("local", "jarvis_acceso", true)) !== false
   };
 }
 
@@ -253,6 +257,8 @@ async function daSkovo(msg, origine) {
   // 1.2.0: Studio aperto in questo Chrome dice "c'è un compito per Jarvis" (o STOP): niente attesa dei 30 secondi
   if (msg.tipo === "browser_via") return SkovoJarvis.attendi(true);
   if (msg.tipo === "browser_stop") return SkovoJarvis.ferma("Studio");
+  // 1.4.0: Studio vede che Chrome non dà il permesso -> l'estensione apre la SUA pagina con un solo tasto «Consenti»
+  if (msg.tipo === "apri_consenti") { await apriBenvenuto(true); return {ok: true}; }
   return {ok: false, errore: "Richiesta sconosciuta"};
 }
 
@@ -325,6 +331,11 @@ async function daPortale(msg, tabId) {
 }
 
 chrome.runtime.onMessage.addListener((msg, sender, rispondi) => {
+  // 1.4.0: dalla pagina «Consenti» (benvenuto.html) o dal popup: permesso dato o Jarvis riacceso -> si ricontrolla tutto
+  if (msg && sender.id === chrome.runtime.id && msg.tipo === "ricontrolla" && !sender.tab?.url?.startsWith("http")) {
+    controllaTutto("permesso").then(rispondi, () => rispondi({ok: false}));
+    return true;
+  }
   // 1.2.0: STOP di Jarvis dal popup (senza scheda) o dal riquadro "FERMA JARVIS" nelle pagine della sua finestra
   if (msg && sender.id === chrome.runtime.id && msg.tipo === "jarvis_stop") {
     SkovoJarvis.ferma(msg.da === "popup" ? "popup" : "pagina").then(rispondi, () => rispondi({ok: false}));
@@ -449,11 +460,11 @@ chrome.alarms.create("skovo-coda", {periodInMinutes: CODA_MIN, delayInMinutes: 1
 chrome.alarms.create("skovo-prezzi", {periodInMinutes: 1, delayInMinutes: 1});      // riprende dopo le pause (il service worker dorme)
 chrome.alarms.create("skovo-jarvis", {periodInMinutes: 0.5, delayInMinutes: 0.5});   // 1.2.0: compiti di Jarvis (solo se acceso)
 chrome.alarms.onAlarm.addListener(a => {
-  if (a.name === "skovo-coda") { guardaCoda(); guardaPrezzi(); guardaPortali(); }
+  if (a.name === "skovo-coda") { guardaCoda(); guardaPrezzi(); guardaPortali(); controllaTutto("giro"); }
   if (a.name === "skovo-prezzi") prossimoPrezzo();
   if (a.name === "skovo-jarvis") SkovoJarvis.attendi(false);
 });
-chrome.runtime.onStartup.addListener(() => { guardaCoda(); guardaPrezzi(); guardaPortali(); SkovoJarvis.attendi(false); });
+chrome.runtime.onStartup.addListener(() => { guardaCoda(); guardaPrezzi(); guardaPortali(); SkovoJarvis.attendi(false); controllaTutto("avvio"); });
 
 /* 12/12 Studio "Portali": "metti la Golf su Subito" / "togli la Panda da AutoScout" detti a Jarvis. Skovo prepara la
    coda (/api/studio/portali/coda, stessa chiave): per pubblicare si apre il modulo del portale e si compila come dal
@@ -672,3 +683,78 @@ async function finisciPrezzo(tabId, esito, motivo, visto) {
   prossimoTogli();
   setTimeout(prossimoPrezzo, pausa + 500);
 }
+
+/* ================================================================== 1.4.0 «zero passi» (13/12)
+   Dopo l'installazione il salone non deve fare altro:
+   - permesso: <all_urls> è tra gli host_permissions OBBLIGATORI, Chrome lo chiede una volta sola all'installazione
+     («Aggiungi estensione»). Se il salone (o Chrome) l'ha tolto da «Accesso ai siti», qui ce ne accorgiamo
+     (chrome.permissions.contains): badge rosso «!», e una volta (all'installazione/aggiornamento, poi al massimo ogni
+     12 ore) si apre benvenuto.html con UN tasto «Consenti» (chrome.permissions.request vuole il clic di una persona);
+   - collegamento: il ponte (ponte.js) sulle pagine di Skovo prende da solo la chiave del salone se in quel Chrome si è
+     già entrati in Skovo (vedi ponte.js); le schede di Skovo già aperte prima dell'installazione ricevono il ponte
+     subito (niente «ricarica la pagina»). Se non si è mai entrati, benvenuto.html mostra una volta «Entra in Skovo»;
+   - battito: SkovoJarvis.attendi chiede i compiti ogni 30 s anche senza Studio aperto (e, se Jarvis è spento o manca il
+     permesso, lo dice a Skovo con j=0 / p=0: così Jarvis sa cosa rispondere invece di «non la vedo»). */
+const BENVENUTO_OGNI_MS = 12 * 3600e3;
+async function permessi() {
+  const c = async o => { try { return await chrome.permissions.contains({origins: o}); } catch (e) { return false; } };
+  return {skovo: await c(SKOVO.permessi_skovo), tutti: await c(SKOVO.permessi_tutti)};
+}
+async function salvaChiave(origine, k, salone) {
+  const prima = await leggi("local", "chiave", null);
+  const nome = String(salone || (prima && prima.k.split(".")[0] === k.split(".")[0] ? prima.salone || "" : "")).slice(0, 80);
+  await scrivi("local", "chiave", {origine, k, salone: nome, quando: Date.now()});
+  if (!prima || prima.k.split(".")[0] !== k.split(".")[0] || prima.origine !== origine) {
+    notifica("Estensione collegata ✓", (nome ? nome + ": " : "") + "Skovo e Jarvis lavorano in questo Chrome. Non devi fare altro.");
+    SkovoJarvis.attendi(false);                    // primo battito subito: Studio vede «Estensione collegata ✓»
+  }
+}
+function badgePermessi(p) {
+  try {
+    if (!p.tutti) { chrome.action.setBadgeText({text: "!"}); chrome.action.setBadgeBackgroundColor({color: "#b3261e"}); }
+    else chrome.action.getBadgeText({}).then(t => { if (t === "!") chrome.action.setBadgeText({text: ""}); }, () => {});
+  } catch (e) {}
+}
+/* il ponte nelle schede di Skovo già aperte (un content script entra solo nelle pagine caricate dopo l'installazione) */
+async function iniettaPonte() {
+  let tabs = [];
+  try { tabs = await chrome.tabs.query({url: SKOVO.origini.map(o => o + "/*")}); } catch (e) {}
+  for (const t of tabs) { try { await chrome.scripting.executeScript({target: {tabId: t.id}, files: ["ponte.js"]}); } catch (e) {} }
+  return tabs.length;
+}
+async function apriBenvenuto(forza) {
+  const ultima = await leggi("local", "benvenuto_aperto", 0);
+  if (!forza && Date.now() - ultima < BENVENUTO_OGNI_MS) return false;
+  await scrivi("local", "benvenuto_aperto", Date.now());
+  const url = chrome.runtime.getURL("benvenuto.html");
+  try {
+    const gia = await chrome.tabs.query({url});
+    if (gia.length) { await chrome.tabs.update(gia[0].id, {active: true}); return true; }
+  } catch (e) {}
+  try { await chrome.tabs.create({url, active: true}); } catch (e) { return false; }
+  return true;
+}
+/* motivo: install | update | avvio | giro | permesso */
+async function controllaTutto(motivo) {
+  try { return await controlla(motivo); } catch (e) { return {ok: false, errore: String(e && e.message || e)}; }
+}
+async function controlla(motivo) {
+  const p = await permessi();
+  await scrivi("local", "permessi", {...p, quando: Date.now()});
+  badgePermessi(p);
+  if (p.skovo) await iniettaPonte();
+  if (motivo === "install") await new Promise(r => setTimeout(r, 5000));   // il ponte nelle schede aperte si collega da solo
+  const ch = await leggi("local", "chiave", null);
+  let aperta = false;
+  if (!p.tutti) aperta = await apriBenvenuto(motivo === "install" || motivo === "update");
+  else if (!ch && motivo === "install") aperta = await apriBenvenuto(true);       // «Entra in Skovo»: una volta sola
+  if (motivo === "permesso" || motivo === "install" || motivo === "update") SkovoJarvis.attendi(false);
+  return {ok: true, permessi: p, collegata: !!ch, salone: ch ? ch.salone || "" : "", benvenuto: aperta};
+}
+try {
+  chrome.runtime.onInstalled.addListener(d => {
+    const r = d && d.reason;
+    controllaTutto(r === "install" ? "install" : r === "update" ? "update" : "giro");
+  });
+} catch (e) { /* chrome finto delle prove vecchie */ }
+try { chrome.permissions.onAdded.addListener(() => controllaTutto("permesso")); chrome.permissions.onRemoved.addListener(() => controllaTutto("giro")); } catch (e) {}

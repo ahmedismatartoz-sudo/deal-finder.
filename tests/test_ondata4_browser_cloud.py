@@ -773,8 +773,9 @@ def test_usa_browser_con_login_usa_il_chrome_e_propone_di_installarlo(monkeypatc
 def test_estensione_vista_ma_spenta_non_chiede_di_installarla(monkeypatch):
     B._ESTENSIONE[10] = {"visto": 0, "versione": "1.3.0"}
     out = B.usa_browser(None, {"id": 10}, {"obiettivo": "Rinnova l'annuncio su Subito"})
-    assert not out["ok"] and out["estensione"] == "silenzio" and "Installa" not in out["frase"]
-    assert out["vai"]["url"] == "/estensione#jarvis"
+    # zero-passi: vista ma ora zitta = «chiuso» (Chrome chiuso / PC spento): niente «Installa»
+    assert not out["ok"] and out["estensione"] == "chiuso" and "Installa" not in out["frase"]
+    assert out["vai"]["url"] == "/estensione"
 
 
 def test_compito_nel_cloud_non_chiede_l_estensione(cdp, sito, monkeypatch):

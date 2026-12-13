@@ -488,7 +488,7 @@ def _conta(sql: str) -> int:
         return 0
 
 
-VERSIONE_ESTENSIONE = "1.3.0"
+VERSIONE_ESTENSIONE = "1.4.0"     # zero-passi: si collega da sola, Jarvis acceso, permesso all'installazione
 
 
 # ================================================================== il catalogo (admin)
@@ -758,7 +758,7 @@ CATALOGO: list[dict] = [
                "Quando l'estensione è sul Chrome Web Store (ESTENSIONE_STORE_URL) la pagina mostra solo «Aggiungi a "
                "Chrome»: un clic e basta. Prima: «Scarica» lo zip, estrailo, chrome://extensions, «Modalità "
                "sviluppatore», «Carica estensione non pacchettizzata» (la pagina li mostra uno alla volta).",
-               f"La pagina dice da sola «Estensione installata ✓» (versione {VERSIONE_ESTENSIONE}). Va anche su Edge, "
+               f"La pagina dice da sola «Estensione collegata ✓» (versione {VERSIONE_ESTENSIONE}): dopo non c'è altro da fare. Va anche su Edge, "
                "Opera e Brave (stessi passi, la pagina spiega le differenze).",
                "Premi «Prova» qui."],
      "link": [("Pagina di installazione", "/estensione"), ("Pubblicazione sullo Store", "https://developer.chrome.com/docs/webstore/publish")],
@@ -841,6 +841,7 @@ NON_COLLEGAMENTI = {
     "STUDIO_B2B_LINK_GIORNI", "STUDIO_VIDEO_MEMORIA_MIN_MB", "STUDIO_VIDEO_WORKER",   # unione ondata 4 (sicurezza, pubblicazione)
     "STUDIO_CHAT_FILE_MB", "STUDIO_CHAT_SALONE_MB", "STUDIO_CHAT_FILE_GIORNO", "STUDIO_CHAT_FILE_GIORNI",   # chat-jarvis: limiti dei file
     "BROWSER_CLOUD_LOCALE", "BROWSER_CLOUD_MINUTI", "BROWSER_CLOUD_COSTO_ORA", "BROWSER_CLOUD_PROGETTO", "PLAYWRIGHT_BROWSERS_PATH",   # ondata4-browser-cloud
+    "ESTENSIONE_STORE_ID",   # zero-passi: ID dello Store per externally_connectable (si mette una volta, quando c'è)
     # voce: modelli e voci (le chiavi sono nel catalogo: Cartesia, OpenAI, ElevenLabs)
     "CARTESIA_MODEL", "CARTESIA_STT_MODEL", "ELEVENLABS_MODEL", "ELEVENLABS_VOICE_ID", "VOCE_ID", "VOCE_ISTRUZIONI",
     "VOCE_OPENAI", "VOCE_OPENAI_MODEL", "VOCE_PROVIDER", "VOCE_STT_MODEL",
@@ -1061,7 +1062,7 @@ SALONE: list[dict] = [
      "passi": ["Sul computer del salone apri la pagina «Installa l'estensione» (tasto qui accanto).",
                "Se c'è il tasto «Aggiungi a Chrome» premilo e conferma: fatto.",
                "Se no, segui i 4 passi grandi della pagina (scarica, estrai, chrome://extensions, carica la cartella).",
-               f"La pagina dice «Estensione installata ✓» (versione {VERSIONE_ESTENSIONE}). Lascia Chrome aperto: fa tutto lui."]},
+               f"La pagina dice «Estensione collegata ✓» (versione {VERSIONE_ESTENSIONE}). Non c'è altro da fare: lascia Chrome aperto, fa tutto lui."]},
     {"chiave": "portali", "ic": "🚗", "nome": "Portali (Subito, AutoScout24, mobile.de...)", "dove": "portali",
      "parole": ["portali", "portale", "subito", "autoscout", "mobile.de", "mobile de"],
      "cosa": "Metti e togli le auto dai portali a voce.",

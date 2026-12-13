@@ -667,7 +667,7 @@ def test_pagina_senza_script_in_linea(web):
 def test_pagina_altri_browser_e_jarvis(web):
     t = web.get("/estensione").text
     for x in ("edge://extensions", "opera://extensions", "brave://extensions",
-              "Jarvis può usare il browser", 'id="jarvis"', "/privacy-estensione"):
+              "Non devi fare altro", 'id="jarvis"', 'id="permesso"', "/privacy-estensione"):      # 1.4.0 zero passi
         assert x in t, x
 
 
@@ -720,7 +720,8 @@ def test_manifest_per_lo_store():
     man = json.loads(_cz().manifest(True))
     assert man["manifest_version"] == 3 and len(man["description"]) <= 132 and len(man["name"]) <= 75
     assert set(man["permissions"]) == set(_cz().PERMESSI_GIUSTIFICATI)
-    assert man["optional_host_permissions"] == ["<all_urls>"] and "<all_urls>" not in man["host_permissions"]
+    # 1.4.0 zero passi: <all_urls> obbligatorio (chiesto all'installazione), niente facoltativi
+    assert "<all_urls>" in man["host_permissions"] and "optional_host_permissions" not in man
 
 
 def _zip_con(modifica):
@@ -746,7 +747,7 @@ def _man(f, **cambia):
     ("file di prova", lambda f: f.__setitem__("prove/prova.js", b"1"), "non deve andare"),
     ("python", lambda f: f.__setitem__("crea_zip.py", b"1"), "non deve andare"),
     ("localhost", lambda f: _man(f, host_permissions=["http://localhost/*"]), "localhost"),
-    ("tutti i siti", lambda f: _man(f, host_permissions=["<all_urls>"]), "optional"),
+    ("tutti i siti scritti male", lambda f: _man(f, host_permissions=["*://*/*"]), "<all_urls>"),
     ("permesso in più", lambda f: _man(f, permissions=["storage", "cookies"]), "cookies"),
     ("descrizione lunga", lambda f: _man(f, description="x" * 133), "132"),
     ("manca icona", lambda f: f.pop("icone/128.png"), "icona 128"),
@@ -815,7 +816,7 @@ def test_installata_ma_jarvis_spento(br, monkeypatch):
     from dealfinder.web import studio_portali as SP
     monkeypatch.setattr(SP, "estensione", lambda conn, did, coll=None: {"stato": "accesa"})
     out = B.usa_browser(object(), {"id": 7}, {"obiettivo": "apri autoscout"})
-    assert out["estensione"] == "spenta" and out["vai"]["url"] == "/estensione#jarvis" and "Consenti" in out["frase"]
+    assert out["estensione"] == "spenta" and out["vai"]["url"] == "/estensione#jarvis" and "Impostazioni" in out["frase"]
 
 
 def test_stesso_browser_jarvis_spento_o_acceso(br):
@@ -861,7 +862,7 @@ def test_rotta_qui_e_pannello():
     from dealfinder.web import studio_api as SA
     assert "/api/studio/browser/qui" in {r.path for r in SA.ROTTE}
     js = (STATICO / "scovo/studio_browser.js").read_text()
-    for x in ("Non trovo l'estensione", "Installa l'estensione", "Accendi Jarvis nel browser", "/api/studio/browser/qui",
+    for x in ("Non trovo l'estensione", "Installa l'estensione", "Apri l'estensione e tocca Consenti", "/api/studio/browser/qui",
               "estensione_manca"):
         assert x in js, x
 
@@ -926,7 +927,7 @@ def _pagina_estensione(b, vp, con_estensione, store=False, jarvis_acceso=False):
     ctx = b.new_context(viewport=vp, locale="it-IT")
     if con_estensione:      # il ponte dell'estensione (ponte.js) simulato: risponde come quello vero
         ctx.add_init_script("""window.addEventListener('message', e => { if (!e.data || e.data.skovo !== 'skovo-gestionale') return;
-          if (e.data.tipo === 'ciao') window.postMessage({skovo: 'skovo-estensione', tipo: 'pronta', versione: '1.3.0'}, location.origin);
+          if (e.data.tipo === 'ciao') window.postMessage({skovo: 'skovo-estensione', tipo: 'pronta', versione: '1.4.0', collegata: true, salone: 'WRC Auto', permessi: true}, location.origin);
           if (e.data.tipo === 'browser_via') window.postMessage({skovo: 'skovo-estensione', tipo: 'browser', ok: %s,
             errore: %s}, location.origin); });""" % ("true" if jarvis_acceso else "false",
                                                     "null" if jarvis_acceso else "\"Jarvis non è acceso in questo browser (Impostazioni dell'estensione)\""))
@@ -966,14 +967,14 @@ def test_pagina_estensione_nel_browser(browser):
 def test_pagina_estensione_si_accorge_che_c_e(browser):
     ctx, pg, err = _pagina_estensione(browser, PC, True)
     try:
-        assert "Estensione installata ✓" in pg.inner_text("#es-stato")
+        assert "Estensione collegata ✓" in pg.inner_text("#es-stato")
         assert "spento" in pg.inner_text("#es-jarvis")
         assert not err, err
     finally:
         ctx.close()
     ctx, pg, err = _pagina_estensione(browser, TEL, True, store=True, jarvis_acceso=True)
     try:
-        assert "Estensione installata ✓" in pg.inner_text("#es-stato") and "acceso ✓" in pg.inner_text("#es-jarvis")
+        assert "Estensione collegata ✓" in pg.inner_text("#es-stato") and "acceso ✓" in pg.inner_text("#es-jarvis")
         assert pg.locator("#es-aggiungi").count() == 1 and pg.locator(".es-passo").count() == 0
     finally:
         ctx.close()
@@ -1119,7 +1120,7 @@ def test_pannello_non_trovo_l_estensione(browser):
         try:
             pg.wait_for_timeout(1200)
             t = pg.inner_text("#stb")
-            assert "Non trovo l'estensione" in t and "Installa l'estensione" in t and "Accendi Jarvis nel browser" in t
+            assert "Non trovo l'estensione" in t and "Installa l'estensione" in t and "Accendi Jarvis" not in t   # 1.4.0
             assert "Aspetto il browser" not in t
             assert pg.get_attribute("#stb a.stb-big", "href") == "/estensione"
             if nome == "telefono":

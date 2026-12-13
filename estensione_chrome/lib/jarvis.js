@@ -1,11 +1,13 @@
 /* Jarvis usa il browser del salone (1.2.0): il "braccio" nel service worker (importScripts da background.js).
 
    Giro:
-   1. acceso solo se il salone l'ha attivato dalle Impostazioni dell'estensione ("Jarvis può usare il browser", che
-      chiede a Chrome il permesso facoltativo <all_urls>: serve a chrome.tabs.captureVisibleTab, cioè a fargli VEDERE
-      la pagina; i siti su cui può agire li decide comunque il salone in Studio);
+   1. 1.4.0: ACCESO DI DEFAULT ("Jarvis può usare il browser" si può spegnere dalle Impostazioni). Il permesso
+      <all_urls> (serve a chrome.tabs.captureVisibleTab, cioè a fargli VEDERE la pagina) è tra gli host_permissions
+      obbligatori: Chrome lo chiede una volta all'installazione. I siti su cui può agire li decide il salone in Studio;
    2. chiede a Skovo se c'è un compito (GET /api/studio/browser/attendi, attesa lunga fino a 20 s) ogni 30 secondi
-      (chrome.alarms) e subito quando Studio, aperto nello stesso Chrome, lo dice (ponte.js: "browser_via");
+      (chrome.alarms), anche senza Studio aperto, e subito quando Studio, aperto nello stesso Chrome, lo dice
+      (ponte.js: "browser_via"). Spento o senza permesso: solo un "battito" (j=0, p=0/1, al massimo ogni 2 minuti) per
+      far sapere a Skovo che l'estensione c'è e cosa manca; nessun compito preso;
    3. apre una FINESTRA SUA (non tocca le schede del titolare) e da lì: POST /api/studio/browser/passo con l'esito
       dell'ultimo comando -> il prossimo comando (navigate, screenshot, clic, scrivi, ...) -> lo esegue -> e così via;
    4. "attesa" (conferma o login del titolare): aspetta e richiede ogni 2 secondi; "fine": si ferma, notifica, la
@@ -50,11 +52,22 @@ var SkovoJarvis = (function () {
   function ammesso(u, siti) {
     const h = host(u);
     if (!h || BLOCCATI.test(h)) return false;
-    return (siti || []).some(s => h === s || h.endsWith("." + s));
+    // 1.4.0: "*" = il salone ha scelto in Studio «tutti i siti tranne banche e pagamenti» (le conferme restano)
+    return (siti || []).some(s => s === "*" ? !/^(localhost|127\.0\.0\.1)$/.test(h) : h === s || h.endsWith("." + s));
   }
-  async function acceso() {
-    if ((await leggiL("jarvis_acceso", false)) !== true) return false;
+  /* 1.4.0: acceso di default (solo un «no» esplicito dalle Impostazioni lo spegne), ma serve il permesso di Chrome */
+  async function permesso() {
     try { return await chrome.permissions.contains({origins: ["<all_urls>"]}); } catch (e) { return false; }
+  }
+  async function voluto() { return (await leggiL("jarvis_acceso", true)) !== false; }
+  async function acceso() { return (await voluto()) && (await permesso()); }
+  /* battito da spento: Skovo sa che l'estensione c'è (e se manca il permesso o Jarvis è spento), niente compiti */
+  const BATTITO_MS = 120000;
+  async function battito(ch, vuole, perm) {
+    if (Date.now() - (J.battito || 0) < BATTITO_MS) return;
+    J.battito = Date.now();
+    try { await chiama(`${ch.origine}/api/studio/browser/attendi?k=${encodeURIComponent(ch.k)}&v=${encodeURIComponent(SKOVO.versione)}&t=0&j=${vuole ? 1 : 0}&p=${perm ? 1 : 0}`); }
+    catch (e) {}
   }
 
   /* ---------------------------------------------------------------- Skovo */
@@ -69,9 +82,14 @@ var SkovoJarvis = (function () {
   /* attesa di un compito: dall'allarme (ogni 30 s) o subito da Studio aperto nello stesso Chrome */
   async function attendi(subito) {
     if (J.lavoro || J.attendo) return {ok: true, occupato: !!J.lavoro};
-    if (!(await acceso())) return {ok: false, errore: "Jarvis non è acceso in questo browser (Impostazioni dell'estensione)"};
     const ch = await leggiL("chiave", null);
-    if (!ch || !SKOVO.origineAmmessa(ch.origine)) return {ok: false, errore: "Apri Studio una volta in questo browser"};
+    const vuole = await voluto(), perm = await permesso();
+    if (!vuole || !perm) {
+      if (ch && SKOVO.origineAmmessa(ch.origine)) await battito(ch, vuole, perm);
+      return !vuole ? {ok: false, errore: "Jarvis non è acceso in questo browser (Impostazioni dell'estensione)", permesso: perm}
+        : {ok: false, errore: "Chrome non dà all'estensione il permesso di vedere i siti: icona Skovo → Consenti", permesso: false};
+    }
+    if (!ch || !SKOVO.origineAmmessa(ch.origine)) return {ok: false, errore: "Entra in Skovo una volta in questo browser: si collega da sola"};
     const ripresa = await leggiL("jarvis_lavoro", null);           // il service worker si era fermato a metà
     if (ripresa && ripresa.c && Date.now() - (ripresa.quando || 0) < 10 * 60e3) {
       lavora(ripresa.c, ripresa.origine, ripresa).catch(() => {});
@@ -80,7 +98,7 @@ var SkovoJarvis = (function () {
     if (ripresa) await scriviL({jarvis_lavoro: null});   /* ondata 3: un lavoro vecchio restava in memoria per sempre */
     J.attendo = true;
     try {
-      const r = await chiama(`${ch.origine}/api/studio/browser/attendi?k=${encodeURIComponent(ch.k)}&v=${encodeURIComponent(SKOVO.versione)}&t=${subito ? 8 : 20}`);
+      const r = await chiama(`${ch.origine}/api/studio/browser/attendi?k=${encodeURIComponent(ch.k)}&v=${encodeURIComponent(SKOVO.versione)}&t=${subito ? 8 : 20}&j=1&p=1`);
       const c = r.ok && r.dati && r.dati.compito;
       if (c && /^[0-9a-f]{6,32}$/.test(String(c.id)) && typeof c.firma === "string" && Array.isArray(c.siti)) {
         J.attendo = false;
@@ -147,6 +165,61 @@ var SkovoJarvis = (function () {
     return (r && r.result) || {errore: "La pagina non ha risposto"};
   }
 
+  /* ---------------------------------------------------------------- 1.4.0: clic e tasti VERI (chrome.debugger)
+     Come Claude in Chrome: gli eventi li genera Chrome (Input.dispatchMouseEvent / dispatchKeyEvent / insertText), quindi
+     sono "fidati" (isTrusted) come quelli di una persona. Solo nelle schede della finestra di Jarvis, attaccati al primo
+     comando e staccati a fine compito e allo STOP. PRIMA dell'input, lib/mani.js fa tutti i controlli (solo_controllo):
+     acquisti mai, campi protetti e carte mai, conferme prima di inviare/ordinare/pubblicare; se rifiuta, Chrome non riceve
+     niente. Se l'attacco non riesce (altro debugger aperto, pagina di Chrome) si torna agli eventi simulati di mani.js.
+     Mentre lavora Chrome mostra la barra «Skovo ha avviato il debug di questo browser»: è normale. */
+  const VERI = new Set(["left_click", "double_click", "triple_click", "hover", "type", "key", "scroll"]);
+  const attaccate = new Set();
+  async function attacca(id) {
+    if (attaccate.has(id)) return true;
+    if (!chrome.debugger || (await leggiL("jarvis_clic_veri", true)) === false) return false;
+    try { await chrome.debugger.attach({tabId: id}, "1.3"); attaccate.add(id); return true; } catch (e) { return false; }
+  }
+  async function stacca() {
+    for (const id of [...attaccate]) { try { await chrome.debugger.detach({tabId: id}); } catch (e) {} attaccate.delete(id); }
+  }
+  try { chrome.debugger.onDetach.addListener(src => attaccate.delete(src.tabId)); } catch (e) {}
+  const CDP = (id, m, p) => chrome.debugger.sendCommand({tabId: id}, m, p);
+  const CODICI = {Enter: 13, Tab: 9, Escape: 27, Backspace: 8, Delete: 46, ArrowUp: 38, ArrowDown: 40, ArrowLeft: 37, ArrowRight: 39,
+                  PageDown: 34, PageUp: 33, Home: 36, End: 35, " ": 32};
+  const NOMI_TASTI = {enter: "Enter", return: "Enter", tab: "Tab", escape: "Escape", esc: "Escape", backspace: "Backspace", delete: "Delete",
+                      arrowup: "ArrowUp", arrowdown: "ArrowDown", arrowleft: "ArrowLeft", arrowright: "ArrowRight", up: "ArrowUp", down: "ArrowDown",
+                      left: "ArrowLeft", right: "ArrowRight", pagedown: "PageDown", page_down: "PageDown", pageup: "PageUp", page_up: "PageUp",
+                      home: "Home", end: "End", space: " "};
+  async function tastoVero(id, combo) {
+    const pezzi = combo.split("+").filter(Boolean), k = pezzi.pop() || "";
+    const mod = pezzi.reduce((m, x) => m | ({alt: 1, ctrl: 2, control: 2, meta: 4, cmd: 4, shift: 8}[x.toLowerCase()] || 0), 0);
+    const key = NOMI_TASTI[k.toLowerCase()] || k;
+    const vk = CODICI[key] || (key.length === 1 ? key.toUpperCase().charCodeAt(0) : 0);
+    const testo = key.length === 1 && !(mod & 6) ? key : undefined;
+    await CDP(id, "Input.dispatchKeyEvent", {type: testo ? "keyDown" : "rawKeyDown", key, windowsVirtualKeyCode: vk, modifiers: mod, text: testo});
+    await CDP(id, "Input.dispatchKeyEvent", {type: "keyUp", key, windowsVirtualKeyCode: vk, modifiers: mod});
+  }
+  async function inputVero(id, v, cmd) {
+    if (v.testo != null) { await CDP(id, "Input.insertText", {text: v.testo}); return; }
+    if (v.tasti) { for (let n = 0; n < v.volte; n++) for (const k of v.tasti) await tastoVero(id, k); return; }
+    if (v.dx != null) { await CDP(id, "Input.dispatchMouseEvent", {type: "mouseWheel", x: v.x, y: v.y, deltaX: v.dx, deltaY: v.dy}); return; }
+    await CDP(id, "Input.dispatchMouseEvent", {type: "mouseMoved", x: v.x, y: v.y});
+    for (let i = 1; i <= v.volte; i++) {
+      await CDP(id, "Input.dispatchMouseEvent", {type: "mousePressed", x: v.x, y: v.y, button: "left", clickCount: i});
+      await CDP(id, "Input.dispatchMouseEvent", {type: "mouseReleased", x: v.x, y: v.y, button: "left", clickCount: i});
+    }
+  }
+  /* il comando nella pagina: con i clic veri se si può (controlli prima), se no come prima (mani.js) */
+  async function agisci(id, cmd) {
+    if (VERI.has(cmd.azione) && await attacca(id)) {
+      const r = await nellaPagina(id, {...cmd, solo_controllo: true});
+      if (!r || !r.vero) { if (r && r.simulato) return nellaPagina(id, cmd); return r; }      // rifiutato: Chrome non riceve niente
+      try { await inputVero(id, r.vero, cmd); const {vero, ...resto} = r; return {...resto, clic_veri: true}; }
+      catch (e) { attaccate.delete(id); }                         // staccato a metà: si ripiega
+    }
+    return nellaPagina(id, cmd);
+  }
+
   /* schermata della scheda attiva, alla misura della pagina (pixel CSS: i clic del modello arrivano in quei pixel) */
   async function scatto(L, lato) {
     const id = tabId(L, L.attiva);
@@ -206,7 +279,7 @@ var SkovoJarvis = (function () {
         r.immagine = await scatto(L, 0);
         r.testo = `Schermata ${L.vista.w}x${L.vista.h}.`;
       } else {
-        r = await nellaPagina(id, cmd);
+        r = await agisci(id, cmd);
         if (r.larghezza) L.vista = {w: r.larghezza, h: r.altezza};
         if (["left_click", "double_click", "triple_click", "key", "type", "form_input"].includes(a) && !r.serve_conferma && !r.acquisto_vietato && !r.campo_protetto) {
           await dormi(500);
@@ -279,6 +352,7 @@ var SkovoJarvis = (function () {
         invio = {};
       }
     } finally {
+      await stacca();                                     // 1.4.0: niente debug fuori dal compito
       J.lavoro = null;
       badge("");
       await scriviL({jarvis_lavoro: null});
@@ -289,6 +363,7 @@ var SkovoJarvis = (function () {
   /* STOP dal popup, dal riquadro FERMA nella pagina, da Studio nello stesso Chrome */
   async function ferma(da) {
     J.fermo = true;
+    await stacca();                                       // 1.4.0: STOP = mani giù subito
     await nota("STOP premuto (" + (da || "estensione") + ")");
     const L = J.lavoro;
     const ch = await leggiL("chiave", null);
@@ -300,6 +375,6 @@ var SkovoJarvis = (function () {
     return {ok: true};
   }
 
-  return {attendi, ferma, ammesso, host, ACQUISTO_URL, stato: () => ({lavoro: J.lavoro ? {id: J.lavoro.c.id, obiettivo: J.lavoro.c.obiettivo} : null}),
-          _J: J, _esegui: esegui, _lavora: lavora};
+  return {attendi, ferma, ammesso, host, ACQUISTO_URL, acceso, permesso, stato: () => ({lavoro: J.lavoro ? {id: J.lavoro.c.id, obiettivo: J.lavoro.c.obiettivo} : null}),
+          _J: J, _esegui: esegui, _lavora: lavora, _attaccate: attaccate};
 })();

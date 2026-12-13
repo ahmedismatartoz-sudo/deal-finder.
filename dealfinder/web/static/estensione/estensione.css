@@ -37,3 +37,7 @@ body.es-installata .es-passi, body.es-installata .es-dopo, body.es-installata .e
 .es-privacy { background: #fff; border-radius: 18px; margin-top: 16px; padding: 24px; }
 .es-privacy h1 { font-size: 30px; } .es-privacy li { margin: 6px 0; } .es-agg { color: var(--muto); }
 @media (max-width: 600px) { body { font-size: 17px; } .es h1 { font-size: 28px; } .es-passo { grid-template-columns: 44px 1fr; padding: 14px; } .es-n { width: 44px; height: 44px; font-size: 24px; } .es-grande { width: 100%; } }
+/* zero-passi (estensione 1.4.0): permesso tolto da Chrome -> un tasto solo */
+.es-permesso { margin-top: 14px; padding: 16px; border-radius: 16px; border: 2px solid #b3261e; }
+.es-permesso .es-grande { background: #b3261e; border: 0; color: #fff; cursor: pointer; }
+.es-piccolo { font-size: 15px; opacity: .85; }

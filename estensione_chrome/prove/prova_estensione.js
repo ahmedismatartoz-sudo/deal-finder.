@@ -219,7 +219,7 @@ const pannello = (p, sel) => p.evaluate(s => { const h = document.querySelector(
   await pop.setViewportSize({width: 392, height: 640});
   await pop.goto(`chrome-extension://${extId}/popup.html`);
   await pop.waitForSelector("#storico li b");
-  ok(/Collegata al gestionale: sì/.test(await pop.locator("#stato").textContent()), "popup: collegata al gestionale");
+  ok(/Collegata a Skovo ✓/.test(await pop.locator("#stato").textContent()), "popup: collegata a Skovo (1.4.0)");
   await pop.screenshot({path: path.join(SHOTS, "11-popup.png"), fullPage: true});
 
   ok(!fuori.length, "nessuna richiesta verso internet vero" + (fuori.length ? ": " + [...new Set(fuori)].join(", ") : ""));

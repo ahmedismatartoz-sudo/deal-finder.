@@ -62,6 +62,12 @@ PRESA_MAX_S = 180                       # compito non preso dall'estensione entr
 ESTENSIONE_NON_TROVATA_S = 20           # semplice 13/12: estensione mai sentita e compito non preso in 20 s -> «Non trovo l'estensione»
 QUI_VALE_S = 600                        # Studio aperto nello stesso browser dell'estensione: vale 10 minuti
 INSTALLA_URL = "/estensione"
+# zero-passi 13/12 (estensione 1.4.0): l'estensione si collega da sola, Jarvis è acceso di default, il permesso <all_urls>
+# si dà all'installazione. Il "battito" (/attendi, anche con j=0 se Jarvis è spento o p=0 se Chrome ha tolto il permesso)
+# dice qui cosa manca, senza che Studio sia aperto nello stesso Chrome.
+ESTENSIONE_ID_MANO = "hiphebmabchkanmidfeingicbgpinnfc"   # ID fisso (campo "key" del manifest) della versione caricata a mano
+SENTITA_S = 900                         # battito da spento/senza permesso: vale 15 minuti
+TUTTI_I_SITI = "*"                      # zero-passi: «tutti i siti tranne banche e pagamenti» (scelta del salone in Studio)
 SILENZIO_MAX_S = 150                    # estensione muta durante il compito: interrotto
 CONFERMA_MAX_S = 600                    # la conferma vale 10 minuti, poi è un "no"
 UTENTE_MAX_S = 900                      # login dell'utente: 15 minuti
@@ -281,6 +287,8 @@ def sito_pulito(s) -> str | None:
     t = str(s or "").strip().lower()
     if not t:
         return None
+    if t in (TUTTI_I_SITI, "tutti", "tutti i siti"):
+        return TUTTI_I_SITI                                  # zero-passi: tutti tranne banche e pagamenti
     if "://" not in t:
         t = "https://" + t
     d = dominio(t)
@@ -303,7 +311,14 @@ def sito_ammesso(u, siti: list) -> bool:
         return False
     if d in ("127.0.0.1", "localhost"):
         return _locale_ammesso() and d in siti
+    if TUTTI_I_SITI in siti:                                 # zero-passi: scelta esplicita del salone; banche mai (sopra)
+        return True
     return any(d == s or d.endswith("." + s) for s in siti)
+
+
+def siti_testo(siti: list) -> str:
+    """Lista dei siti per le frasi (zero-passi: "*" = tutti i siti tranne banche e pagamenti)."""
+    return ", ".join("tutti i siti tranne banche e pagamenti" if x == TUTTI_I_SITI else x for x in siti)
 
 
 def _luhn(cifre: str) -> bool:
@@ -538,11 +553,9 @@ def _controlla_silenzio(c: Compito) -> None:
         # semplice 13/12: prima il pannello restava 3 minuti su «Aspetto il browser del salone…» anche senza estensione
         c.manca_estensione = True
         _chiudi(c, "interrotto", "Non trovo l'estensione: il browser del salone non ha risposto in 20 secondi. Installala "
-                                 "(tasto «Installa l'estensione») o, se c'è già, apri Chrome sul PC del salone con «Jarvis "
-                                 "può usare il browser» acceso.")
+                                 "(tasto «Installa l'estensione») o, se c'è già, apri Chrome sul PC del salone.")
     elif c.stato == "in_attesa_estensione" and t - c.creato > PRESA_MAX_S:
-        _chiudi(c, "interrotto", "Il browser del salone non ha risposto: Chrome è aperto sul PC del salone, con "
-                                 "l'estensione Skovo aggiornata e «Jarvis può usare il browser» acceso?")
+        _chiudi(c, "interrotto", "Il browser del salone non ha risposto: apri Chrome sul PC del salone e richiedimelo.")
     elif c.stato == "avvio_cloud" and t - c.creato > PRESA_MAX_S:          # ondata4-browser-cloud
         _chiudi(c, "interrotto", "Il mio browser nel cloud non è partito: riprova tra poco.")
     elif c.stato in ("in_corso", "attesa_conferma", "attesa_utente") and c.visto and t - c.visto > SILENZIO_MAX_S:
@@ -626,7 +639,7 @@ def _primo_messaggio(c: Compito, adesso: datetime | None = None) -> str:
     quando = (adesso or _orologio()).astimezone(ROMA).strftime("%d/%m/%Y %H:%M")
     return (f"Obiettivo del titolare: {c.obiettivo}\n"
             + (f"Sito da usare: {c.sito}\n" if c.sito else "")
-            + f"Adesso: {quando} (ora italiana).\nSiti consentiti: {', '.join(c.siti) or 'nessuno'}.\n"
+            + f"Adesso: {quando} (ora italiana).\nSiti consentiti: {siti_testo(c.siti) or 'nessuno'}.\n"
             "La tua finestra del browser è appena aperta e vuota: comincia aprendo il sito giusto con navigate.")
 
 
@@ -750,7 +763,7 @@ def comando_da(c: Compito, nome: str, inp: dict) -> dict | str:
         if bloccato(d):
             return f"Error: {d} è una banca o un sito di pagamento: non si apre mai. Fermati o torna al compito."
         if not sito_ammesso(u, c.siti):
-            return (f"Error: {d} non è tra i siti consentiti dal salone ({', '.join(c.siti)}). Non aprirlo; se serve "
+            return (f"Error: {d} non è tra i siti consentiti dal salone ({siti_testo(c.siti)}). Non aprirlo; se serve "
                     "davvero, chiudi con fine_compito e di' al titolare di aggiungerlo in Studio > Browser.")
         if PERCORSI_ACQUISTO.search(urlsplit(u).path + "?" + urlsplit(u).query):
             c.acquisto_fermo = c.acquisto_fermo or _corto(u, 120)
@@ -1085,7 +1098,7 @@ def _rifiuta_toolset(e: Exception) -> bool:
 
 def _chiama(c: Compito, crea, conn, adesso=None):
     model = modello()
-    testo_sys = SYSTEM.format(salone=c.salone, siti=", ".join(c.siti) or "nessuno", passi=passi_max())
+    testo_sys = SYSTEM.format(salone=c.salone, siti=siti_testo(c.siti) or "nessuno", passi=passi_max())
     if c.braccio == "cloud":                                                # ondata4-browser-cloud
         testo_sys = testo_sys.replace(INTRO_ESTENSIONE, INTRO_CLOUD) + REGOLA_CLOUD
     system = [{"type": "text", "text": testo_sys, "cache_control": {"type": "ephemeral"}}]
@@ -1448,11 +1461,35 @@ def proposta_promemoria(c: Compito) -> dict | None:
                           "quando": PROMEMORIA_ORA}}
 
 
+def versione_ultima() -> str:
+    """Versione dell'estensione in questo repo (quella che si scarica da /estensione)."""
+    try:
+        from . import estensione_pagina as EP
+        return EP.versione() or VERSIONE_MIN_ESTENSIONE
+    except Exception:
+        return VERSIONE_MIN_ESTENSIONE
+
+
+def estensione_ids() -> list[str]:
+    """ID dell'estensione che le pagine di Skovo possono chiamare (externally_connectable): a mano (fisso) e Store."""
+    ids = [ESTENSIONE_ID_MANO]
+    st = (os.environ.get("ESTENSIONE_STORE_ID") or "").strip()
+    if re.fullmatch(r"[a-p]{32}", st) and st not in ids:
+        ids.append(st)
+    return ids
+
+
 def estensione_viva(did: int) -> dict:
     e = _ESTENSIONE.get(did) or {}
-    viva = bool(e) and _adesso_s() - e.get("visto", 0) < ESTENSIONE_VIVA_S
+    eta = _adesso_s() - e.get("visto", 0) if e else None
+    # zero-passi: il battito da spento (j=0) o senza permesso (p=0) dice che c'è, ma non che può lavorare
+    pronta = e.get("jarvis") is not False and e.get("permesso") is not False
+    viva = bool(e) and eta < ESTENSIONE_VIVA_S and pronta
     ver = e.get("versione") or ""
-    return {"viva": viva, "versione": ver, "da_aggiornare": bool(ver) and _versione(ver) < _versione(VERSIONE_MIN_ESTENSIONE)}
+    ultima = versione_ultima()
+    return {"viva": viva, "versione": ver, "da_aggiornare": bool(ver) and _versione(ver) < _versione(VERSIONE_MIN_ESTENSIONE),
+            "sentita": bool(e) and eta < SENTITA_S, "jarvis": e.get("jarvis"), "permesso": e.get("permesso"),
+            "ultima": ultima, "nuova": bool(ver) and _versione(ver) < _versione(ultima)}
 
 
 def _versione(v: str) -> tuple:
@@ -1467,7 +1504,11 @@ def stato(conn, did: int, a: dict | None = None) -> dict:
     att = attivo_di(did)
     ultimi = [compito(x) for x in _STORICO.get(did, [])]
     ultimo = next((x for x in ultimi if x), None)
-    out = {"attivo": vista(att) if att else None, "estensione": {**estensione_viva(did), "prontezza": prontezza(conn, did)["stato"]},
+    pr = prontezza(conn, did)["stato"]
+    out = {"attivo": vista(att) if att else None,
+           "estensione": {**estensione_viva(did), "prontezza": pr, "ids": estensione_ids(),
+                          # zero-passi: «Estensione collegata ✓» = si è fatta sentire con la chiave del salone
+                          "collegata": pr not in ("manca",)},
            "chiave": None, "installa": INSTALLA_URL,
            "ultimo": vista(ultimo) if ultimo and not att and _adesso_s() - ultimo.finito_il < 600 else None,
            "recenti": [vista(x, False) for x in ultimi if x and x.finito()][:STORICO_MAX],
@@ -1500,10 +1541,12 @@ def _nome_salone(conn, did: int) -> str:
 
 
 # ------------------------------------------------------------------ semplice 13/12: l'estensione c'è? (prima del compito)
-def segna_qui(did: int, versione, jarvis) -> dict:
-    """Studio aperto in un browser dove c'è l'estensione (ponte.js «pronta»): versione e se Jarvis è acceso lì."""
+def segna_qui(did: int, versione, jarvis, permesso=None) -> dict:
+    """Studio aperto in un browser dove c'è l'estensione (ponte.js «pronta»): versione e se Jarvis è acceso lì
+    (zero-passi: e se Chrome le dà il permesso di vedere i siti)."""
     v = re.sub(r"[^0-9.]", "", str(versione or ""))[:20]
-    _QUI[did] = {"visto": _adesso_s(), "versione": v, "jarvis": jarvis if isinstance(jarvis, bool) else None}
+    _QUI[did] = {"visto": _adesso_s(), "versione": v, "jarvis": jarvis if isinstance(jarvis, bool) else None,
+                 "permesso": permesso if isinstance(permesso, bool) else None}
     return {"ok": True}
 
 
@@ -1519,37 +1562,62 @@ def _vista_dal_gestionale(conn, did: int) -> bool:
         return False
 
 
+def _minuti_dal_gestionale(conn, did: int) -> int | None:
+    """Minuti dall'ultima volta che l'estensione ha letto le code (None = mai): per distinguere «chiuso» da «manca»."""
+    if conn is None:
+        return None
+    try:
+        from . import studio_portali as SP
+        return SP.estensione(conn, did, {}).get("min")
+    except Exception:
+        _annulla(conn)
+        return None
+
+
 def prontezza(conn, did: int) -> dict:
-    """pronta | vecchia | spenta (installata, Jarvis nel browser spento) | silenzio (vista, ora zitta) | manca (mai sentita: da installare o PC spento)."""
+    """pronta | vecchia | spenta (Jarvis spento dal salone) | permesso (Chrome non le dà l'accesso ai siti) |
+    chiuso (l'estensione c'è ma ora Chrome è chiuso / PC spento) | manca (mai sentita: da installare).
+    zero-passi: tutto dal battito dell'estensione, senza bisogno di Studio aperto nello stesso Chrome."""
     est = estensione_viva(did)
     if est["viva"]:
         return {"stato": "vecchia" if est["da_aggiornare"] else "pronta", "versione": est["versione"]}
+    if est["sentita"]:
+        if est["da_aggiornare"]:
+            return {"stato": "vecchia", "versione": est["versione"]}
+        if est["permesso"] is False:
+            return {"stato": "permesso", "versione": est["versione"]}
+        if est["jarvis"] is False:
+            return {"stato": "spenta", "versione": est["versione"]}
     q = _QUI.get(did) or {}
     if q and _adesso_s() - q.get("visto", 0) < QUI_VALE_S:
         if q.get("versione") and _versione(q["versione"]) < _versione(VERSIONE_MIN_ESTENSIONE):
             return {"stato": "vecchia", "versione": q["versione"]}
+        if q.get("permesso") is False:                                               # zero-passi
+            return {"stato": "permesso", "versione": q.get("versione")}
         if q.get("jarvis") is True:
             return {"stato": "pronta", "versione": q.get("versione"), "qui": True}    # stesso browser: parte subito
         if q.get("jarvis") is False:
             return {"stato": "spenta", "versione": q.get("versione")}
     if _vista_dal_gestionale(conn, did):
+        # legge le code (prezzi) ma non chiede i compiti: una versione vecchia con Jarvis spento
         return {"stato": "spenta", "versione": None}
-    if est["versione"]:
-        # unione browser cloud: già vista da questo server (c'è), ma adesso zitta: PC spento o Chrome chiuso
-        return {"stato": "silenzio", "versione": est["versione"]}
+    if _ESTENSIONE.get(did) or _minuti_dal_gestionale(conn, did) is not None:
+        return {"stato": "chiuso", "versione": (_ESTENSIONE.get(did) or {}).get("versione")}
     return {"stato": "manca", "versione": None}
 
 
 FRASI_NON_PRONTA = {
-    "manca": ("Non trovo l'estensione Skovo sul Chrome del salone, quindi nel browser non posso lavorare. Installala con il "
-              "tasto qui sotto: ci vogliono 2 minuti. Se c'è già, accendi il computer del salone con Chrome aperto e "
-              "richiedimelo.", "Installa l'estensione", INSTALLA_URL),
-    "spenta": ("L'estensione c'è, ma «Jarvis può usare il browser» è spento. Due passi sul computer del salone: 1) clicca "
-               "l'icona Skovo in alto a destra in Chrome → Impostazioni; 2) spunta «Jarvis può usare il browser» e premi "
-               "Consenti. Poi richiedimelo.", "Accendi Jarvis nel browser", INSTALLA_URL + "#jarvis"),
-    "silenzio": ("L'estensione Skovo c'è, ma adesso il Chrome del salone non risponde: accendi il computer del salone "
-                 "con Chrome aperto e «Jarvis può usare il browser» acceso, poi richiedimelo.",
-                 "Accendi Jarvis nel browser", INSTALLA_URL + "#jarvis"),
+    "manca": ("Non trovo l'estensione Skovo sul Chrome del salone: non si è ancora fatta sentire. Se non c'è, installala con "
+              "il tasto qui sotto (dopo non c'è altro da fare: si collega da sola). Se c'è già, apri Skovo una volta in "
+              "quel Chrome e richiedimelo.", "Installa l'estensione", INSTALLA_URL),
+    "chiuso": ("Il Chrome del salone adesso è chiuso: apri Chrome sul PC del salone e richiedimelo. L'estensione è già "
+               "collegata, non devi fare altro.", "Cosa serve", INSTALLA_URL),
+    "permesso": ("L'estensione c'è, ma Chrome non le dà il permesso di vedere i siti. Sul PC del salone clicca l'icona Skovo "
+                 "in alto a destra e tocca «Consenti» (oppure: chrome://extensions → Skovo → Dettagli → Accesso ai siti → "
+                 "«Su tutti i siti»). Poi richiedimelo.", "Come si dà il permesso", INSTALLA_URL + "#permesso"),
+    "spenta": ("L'estensione c'è, ma «Jarvis può usare il browser» l'avete spento. Per riaccenderlo sul PC del salone: icona "
+               "Skovo in alto a destra → Impostazioni → spunta «Jarvis può usare il browser». Poi richiedimelo.",
+               "Riaccendi Jarvis nel browser", INSTALLA_URL + "#jarvis"),
     "vecchia": (f"L'estensione Skovo del salone è vecchia: serve la {VERSIONE_MIN_ESTENSIONE}. Aggiornala con il tasto qui "
                 "sotto e poi richiedimelo.", "Aggiorna l'estensione", INSTALLA_URL),
 }
@@ -1705,8 +1773,16 @@ def _r_avvia(conn, did, a):
     return usa_browser(conn, {"id": did}, a)
 
 
+def _r_collega(conn, did, a):
+    """zero-passi: GET /api/studio/browser/collega (con l'accesso del salone, dalla pagina di Skovo: ponte.js 1.4.0) ->
+    la chiave dell'estensione e il nome del salone. L'estensione la prende da sola: nessuna chiave da copiare."""
+    from . import gestionale_canali as GC
+    return {"ok": True, "chiave": GC.chiave_estensione(did), "salone": _nome_salone(conn, did),
+            "versione_ultima": versione_ultima(), "ids": estensione_ids()}
+
+
 def _r_qui(conn, did, a):
-    return segna_qui(did, a.get("versione"), a.get("jarvis"))
+    return segna_qui(did, a.get("versione"), a.get("jarvis"), a.get("permesso"))
 
 
 async def _json_estensione(request) -> dict:
@@ -1758,17 +1834,29 @@ async def attendi(request):
         fino = min(ATTESA_LUNGA_S, max(0, int(request.query_params.get("t") or ATTESA_LUNGA_S)))
     except ValueError:
         fino = ATTESA_LUNGA_S
-    limite = time.monotonic() + fino
+    # zero-passi: j=0 (Jarvis spento dal salone) / p=0 (Chrome non dà il permesso): solo battito, MAI un compito
+    jarvis = {"0": False, "1": True}.get(request.query_params.get("j") or "")
+    permesso = {"0": False, "1": True}.get(request.query_params.get("p") or "")
+    solo_battito = jarvis is False or permesso is False
+    limite = time.monotonic() + (0 if solo_battito else fino)
+    pacco = None
     while True:
-        _ESTENSIONE[did] = {"visto": _adesso_s(), "versione": ver}
+        _ESTENSIONE[did] = {"visto": _adesso_s(), "versione": ver, "jarvis": jarvis, "permesso": permesso}
+        if solo_battito:
+            break
         with _G:
             c = da_prendere(did)
             pacco = consegna(c) if c else None
         if pacco or time.monotonic() >= limite:
             break
         await asyncio.sleep(0.5)
-    resp = _app().jsonify({"compito": pacco})
+    ultima = versione_ultima()
+    resp = _app().jsonify({"compito": pacco, "versione_ultima": ultima,
+                           "nuova": bool(ver) and _versione(ver) < _versione(ultima)})
     resp.headers["Cache-Control"] = "no-store"
+    # zero-passi: se Chrome ha tolto l'accesso ai siti, il battito arriva lo stesso (richiesta senza cookie, con la sola
+    # chiave del salone): così Studio può dire «Apri l'estensione e tocca Consenti» invece di «non la vedo»
+    resp.headers["Access-Control-Allow-Origin"] = "*"
     return resp
 
 
@@ -1807,6 +1895,7 @@ def _rotte():
         Route("/api/studio/browser", _api(_r_stato)),
         Route("/api/studio/browser/avvia", _api(_r_avvia), methods=["POST"]),
         Route("/api/studio/browser/qui", _api(_r_qui), methods=["POST"]),      # semplice: estensione nello stesso browser
+        Route("/api/studio/browser/collega", _api(_r_collega)),                # zero-passi: chiave presa da sola (ponte 1.4.0)
         Route("/api/studio/browser/ferma", _api(_r_ferma), methods=["POST"]),
         Route("/api/studio/browser/decidi", _api(_r_decidi), methods=["POST"]),
         Route("/api/studio/browser/rispondi", _api(_r_rispondi), methods=["POST"]),

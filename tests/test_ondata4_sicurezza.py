@@ -670,10 +670,10 @@ def _manifest_negozio() -> dict:
 
 def test_estensione_permessi_minimi():
     man, _m = _manifest_negozio()
-    assert set(man["permissions"]) <= {"storage", "scripting", "alarms", "notifications"}
-    assert not {"cookies", "webRequest", "debugger", "history", "tabs", "downloads", "management", "nativeMessaging"} & set(man["permissions"])
-    assert man.get("optional_host_permissions", []) in ([], ["<all_urls>"])         # solo se Jarvis nel browser è acceso
-    assert "<all_urls>" not in man["host_permissions"]
+    # 1.4.0 zero passi: <all_urls> chiesto all'installazione; debugger solo per i clic veri di Jarvis (staccato a fine compito)
+    assert set(man["permissions"]) <= {"storage", "scripting", "alarms", "notifications", "debugger"}
+    assert not {"cookies", "webRequest", "history", "tabs", "downloads", "management", "nativeMessaging"} & set(man["permissions"])
+    assert "optional_host_permissions" not in man and "<all_urls>" in man["host_permissions"]
 
 
 def test_estensione_del_negozio_senza_localhost():

@@ -64,6 +64,41 @@ Si spegne dalle Impostazioni dell'estensione («Quando cambio un prezzo nel gest
 Quando l'estensione sarà sul Chrome Web Store, basterà un clic: in `gestionale_canali.js` si mette il link in
 `CHROME_STORE`.
 
+### Versione 1.4.0: «zero passi» (dicembre 2026)
+
+Dopo l'installazione il salone **non deve fare altro**:
+
+- **Si collega da sola.** Il ponte (`ponte.js`) sulle pagine di Skovo vede se in quel Chrome si è già entrati in Skovo
+  (`localStorage` `scovo.token`, letto solo dentro la pagina di Skovo) e chiede al sito, alla stessa origine,
+  `GET /api/studio/browser/collega` → chiave dell'estensione + nome del salone. L'accesso non esce dalla pagina: all'estensione
+  arriva solo la chiave. Le schede di Skovo già aperte ricevono il ponte all'installazione (niente «ricarica la pagina»). Se non si
+  è mai entrati, l'estensione apre una volta `benvenuto.html` con «Entra in Skovo».
+- **Permesso all'installazione.** `<all_urls>` è tra gli `host_permissions` obbligatori: Chrome lo chiede una volta con
+  «Aggiungi estensione», niente interruttore dopo. Se il salone (o Chrome) ha spento «Accesso ai siti» in chrome://extensions,
+  l'estensione se ne accorge (`chrome.permissions.contains`), mette il badge rosso «!», il popup dice in rosso «Skovo non può vedere
+  i siti» con il tasto **Consenti**, e apre (all'installazione/aggiornamento, poi al massimo ogni 12 ore) `benvenuto.html` con UN tasto
+  «Consenti» (`chrome.permissions.request` vuole il clic di una persona).
+- **Jarvis acceso di default** («Jarvis può usare il browser» si spegne dalle Impostazioni). I siti dove può agire restano decisi in
+  Studio (o, per scelta del salone, «tutti i siti tranne banche e pagamenti»: voce `*`); le regole non cambiano (banche mai, acquisti
+  mai, sì prima di inviare/ordinare/pubblicare, password mai).
+- **Senza Studio aperto.** I compiti si prendono dal server ogni 30 secondi (attesa lunga). Spenta o senza permesso, l'estensione manda
+  solo un battito (`/attendi?...&j=0` o `&p=0`, risposta con `Access-Control-Allow-Origin: *`): Jarvis sa dire «apri Chrome sul PC
+  del salone», «tocca Consenti» o «l'avete spento» invece di «non la vedo».
+- **ID fisso** (campo `key` del manifest, solo nella versione a mano; lo zip dello Store lo toglie): le pagine di Skovo la
+  raggiungono per ID (`externally_connectable`) anche quando Chrome le ha tolto l'accesso ai siti. ID: `hiphebmabchkanmidfeingicbgpinnfc`.
+  Per lo Store: variabile `ESTENSIONE_STORE_ID` sul server.
+- **Clic veri (permesso `debugger`).** Come Claude in Chrome: nella finestra di Jarvis clic, tasti, testo e scorrimento li genera
+  Chrome (`chrome.debugger`: `Input.dispatchMouseEvent`, `dispatchKeyEvent`, `insertText`, `mouseWheel`), quindi sono «fidati»
+  (`isTrusted`) come quelli di una persona. PRIMA di ogni input `lib/mani.js` fa tutti i controlli (`solo_controllo`): acquisti
+  mai, campi protetti e carte mai, conferma per inviare/ordinare/pubblicare, l'Invio resta ai controlli di mani.js; se rifiuta,
+  Chrome non riceve niente. Attaccato solo alle schede della finestra di Jarvis, staccato a fine compito e allo STOP. Se l'attacco
+  non riesce (DevTools aperti, altro debugger) si torna agli eventi simulati. **Mentre Jarvis lavora Chrome mostra la barra
+  «"Skovo" ha avviato il debug di questo browser»: è normale** (succede con tutte le estensioni di automazione); non premere
+  «Annulla» se non vuoi fermarlo (premendolo Jarvis ripiega sugli eventi simulati). Giustificazione per lo Store in
+  `crea_zip.py` (PERMESSI_GIUSTIFICATI["debugger"]) e in `store/scheda.json`. Si può spegnere con `jarvis_clic_veri: false`.
+- **Aggiornamenti.** Dallo Store si aggiorna da sola. Installata a mano: Studio → Browser mostra «È uscita una versione nuova» con il
+  tasto «Aggiorna l'estensione».
+
 ### Versione 1.3.0: cosa cambia per il salone (dicembre 2026)
 
 **Aggiorna** come sempre: scarica di nuovo **estensione_chrome.zip** dal gestionale (scheda Canali), estrailo sopra la
