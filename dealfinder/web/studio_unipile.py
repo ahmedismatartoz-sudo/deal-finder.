@@ -638,32 +638,16 @@ def _esito_invio(out: dict) -> str:
 
 
 # ------------------------------------------------------------------ per Posta (studio_posta): stato e tasti
-def arricchisci(conn, did: int, out: dict) -> dict:
-    """Aggiunge a elenco() di Posta se la casella è collegata e, per ogni messaggio, se si può mandare da qui o se la
-    risposta è già partita. Un problema qui non ferma la Posta."""
-    try:
-        c = P._coll(conn, did, "unipile")
-        attiva_ = bool(c and c.get("stato") == "attivo")
-        out["email_collegata"] = attiva_
-        ids = [m["id"] for m in out.get("messaggi") or []]
-        inv = {}
-        if ids:
-            for x in conn.execute("SELECT posta_id, stato, inviato_il FROM studio_posta_invii WHERE dealer_id=%s AND posta_id = ANY(%s)",
-                                  (did, ids)).fetchall():
-                inv[x["posta_id"]] = {"stato": x["stato"], "inviato_il": str(x["inviato_il"] or "")[:16] or None}
-        for m in out.get("messaggi") or []:
-            i = inv.get(m["id"])
-            if i:
-                m["invio"] = i
-            m["puo_inviare"] = bool(attiva_ and m.get("chi") == "cliente" and m.get("stato") not in ("annullato", "spam")
-                                    and P._EMAIL_RE.fullmatch(str(m.get("mittente") or "")) and m.get("bozza")
-                                    and not (i and i["stato"] in ("inviato", "in_corso")))
-    except Exception as e:
-        try:
-            conn.rollback()
-        except Exception:
-            pass
-        log.info("POSTA unipile elenco: %s", type(e).__name__)
+def arricchisci(out: dict, email_stato: str | None) -> dict:
+    """elenco() di Posta (che legge già lo stato della casella e degli invii, senza query in più): se la casella è
+    collegata e, per ogni messaggio, se la risposta si può mandare da qui («Invia») o resta il mailto."""
+    attiva_ = email_stato == "attivo"
+    out["email_collegata"] = attiva_
+    for m in out.get("messaggi") or []:
+        i = m.get("invio") or {}
+        m["puo_inviare"] = bool(attiva_ and m.get("chi") == "cliente" and m.get("stato") not in ("annullato", "spam")
+                                and P._EMAIL_RE.fullmatch(str(m.get("mittente") or "")) and m.get("bozza")
+                                and i.get("stato") not in ("inviato", "in_corso"))
     return out
 
 

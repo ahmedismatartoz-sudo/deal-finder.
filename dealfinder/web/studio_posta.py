@@ -899,13 +899,25 @@ def elenco(conn, did: int, a: dict) -> dict:
         filtro += " AND (lower(coalesce(mittente_nome,'')) LIKE %s OR lower(coalesce(oggetto,'')) LIKE %s OR lower(coalesce(riassunto,'')) LIKE %s)"
         par += ["%" + t + "%"] * 3
     lim = max(1, min(D._intero(a.get("limite")) or 50, 200))
-    righe = conn.execute(f"SELECT * FROM studio_posta WHERE {filtro} ORDER BY ricevuto DESC, id DESC LIMIT %s", par + [lim]).fetchall()
+    # 13/12 Unipile: la risposta già partita dalla casella del salone (studio_posta_invii) e lo stato della casella
+    # collegata arrivano con le stesse 2 query di prima (niente query in più per l'elenco)
+    righe = conn.execute(f"SELECT p.*, (SELECT i.stato FROM studio_posta_invii i WHERE i.posta_id=p.id) AS invio_stato, "
+                         f"(SELECT i.inviato_il FROM studio_posta_invii i WHERE i.posta_id=p.id) AS invio_il "
+                         f"FROM studio_posta p WHERE {filtro} ORDER BY ricevuto DESC, id DESC LIMIT %s", par + [lim]).fetchall()
     n = conn.execute("SELECT count(*) FILTER (WHERE importante AND stato='nuovo') AS da_gestire, "
-                     "count(*) FILTER (WHERE stato='nuovo') AS nuovi FROM studio_posta WHERE dealer_id=%s", (did,)).fetchone()
-    out = {"messaggi": [_vista(r) for r in righe], "da_gestire": int(n["da_gestire"] or 0), "nuovi": int(n["nuovi"] or 0)}
-    try:                                    # 13/12 Unipile: casella del salone collegata, tasto «Invia», risposte già partite
+                     "count(*) FILTER (WHERE stato='nuovo') AS nuovi, (SELECT c.stato FROM studio_posta_collegamenti c "
+                     "WHERE c.dealer_id=%s AND c.tipo='unipile') AS email_stato FROM studio_posta WHERE dealer_id=%s",
+                     (did, did)).fetchone()
+    messaggi = []
+    for r in righe:
+        m = _vista(r)
+        if r.get("invio_stato"):
+            m["invio"] = {"stato": r["invio_stato"], "inviato_il": str(r.get("invio_il") or "")[:16] or None}
+        messaggi.append(m)
+    out = {"messaggi": messaggi, "da_gestire": int(n["da_gestire"] or 0), "nuovi": int(n["nuovi"] or 0)}
+    try:                                    # tasto «Invia» (casella del salone collegata) o resta il mailto
         from . import studio_unipile as U
-        U.arricchisci(conn, did, out)
+        U.arricchisci(out, n.get("email_stato"))
     except ImportError:
         pass
     return out
