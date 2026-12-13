@@ -196,7 +196,8 @@ async function tocca(h, sel) {
 const pannello = h => h.page.locator("#st-pannello").innerText();
 const reqs = (h, re, metodo) => h.srv.req.filter(r => re.test(r.path) && (!metodo || r.metodo === metodo));
 async function occasioni(h) {
-  await tocca(h, '#st-tabs [data-tab="auto"]');
+  /* Argento: niente #st-tabs; si va alla sezione come fa studio_auto.js (vai) */
+  await h.page.evaluate(() => { const S = window.Studio.S; S.tab = "auto"; window.Studio.mem.set("studio.tab", "auto"); window.Studio.rendiTab(); });
   await attendi(async () => (await h.page.locator(".sa-card").count()) > 0, "nessuna scheda auto");
 }
 async function foto(h, nome, pieno) {
@@ -253,7 +254,7 @@ sc("jarvis-cerca-mostra-schede", {vp: "tel"}, async h => {
   await attendi(async () => (await h.page.locator(".sa-card").count()) === 2, async () => "schede dopo la voce: " + await h.page.locator(".sa-card").count());
   const r = reqs(h, /^\/api\/studio\/auto$/).pop();
   vero(/marca=Volkswagen/.test(r.q) && /modello=Golf/.test(r.q) && /prezzo_max=15000/.test(r.q) && /carburante=diesel/.test(r.q), "filtri della voce non passati: " + r.q);
-  vero(await h.page.getAttribute('#st-tabs [data-tab="auto"]', "aria-current") === "true", "non è passato alla sezione Occasioni");
+  vero(await h.page.evaluate(() => window.Studio.S.tab) === "auto", "non è passato alla sezione Occasioni");
   vero(!(await h.page.locator("#st-jarvis").getAttribute("class")).includes("aperto"), "il foglio dell'assistente copre le schede");
   vero(/sezione Occasioni/.test(await h.page.locator("#st-chat").innerText()), "manca il rimando in chat");
   vero(/Golf diesel sotto 15\.000/.test(await pannello(h)), "titolo della ricerca");
@@ -347,6 +348,16 @@ sc("filtri-e-ordine", {vp: "tel", tab: "auto"}, async h => {
   vero(/marca=golf/.test(reqs(h, /^\/api\/studio\/auto$/).pop().q), "casella unica");
   await h.page.selectOption("#sa-filtri select[name=ordina]", "voto");
   await attendi(async () => /ordina=voto/.test(reqs(h, /^\/api\/studio\/auto$/).pop().q), "ordine per voto");
+  /* 13/12: tutti i filtri di Skovo nella riga (marca, modello, prezzo da/a, km da/a, anno, alimentazione, cambio, distanza, zona, stato) */
+  for (const n of ["marca", "modello", "prezzo_min", "prezzo_max", "km_min", "km_max", "anno_min", "anno_max", "carburante", "cambio", "raggio", "zona", "stato"])
+    vero(await h.page.locator(`#sa-filtri select[name=${n}]`).count() === 1, "manca il filtro " + n);
+  await h.page.selectOption("#sa-filtri select[name=anno_min]", "2015");
+  await attendi(async () => /anno_min=2015/.test(reqs(h, /^\/api\/studio\/auto$/).pop().q), "anno dal");
+  await h.page.selectOption("#sa-filtri select[name=zona]", "roma");
+  await attendi(async () => /zona=roma/.test(reqs(h, /^\/api\/studio\/auto$/).pop().q) && /anno_min=2015/.test(reqs(h, /^\/api\/studio\/auto$/).pop().q), "zona roma con anno");
+  await h.page.selectOption("#sa-filtri select[name=stato]", "danni");
+  await attendi(async () => /stato=danni/.test(reqs(h, /^\/api\/studio\/auto$/).pop().q), "stato con danni");
+  await h.page.screenshot({path: (process.env.SA_FOTO || "/tmp") + "/occasioni_filtri_tel.png"});
   await tocca(h, '[data-sa-rapido="nuove_ore"]');
   await attendi(async () => /nuove_ore=24/.test(reqs(h, /^\/api\/studio\/auto$/).pop().q), "chip nuove di oggi");
   await tocca(h, "[data-sa-azzera]");
