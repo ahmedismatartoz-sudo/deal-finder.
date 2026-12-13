@@ -353,9 +353,11 @@ def test_lista_di_default_tutti_i_siti(monkeypatch):
 
 
 def test_testo_dei_siti_per_jarvis():
-    assert B.siti_testo(["*", "subito.it"]) == "tutti i siti tranne banche e pagamenti, subito.it"
+    t = B.siti_testo(["*", "subito.it", "autoscout24.it"])
+    assert t.startswith("TUTTI i siti web") and "AutoScout24" in t and "UNICI vietati sono banche" in t
+    assert "tranne banche e pagamenti, subito.it" not in t          # 13/12: il modello lo leggeva come elenco dei vietati
     c = B.Compito(id="aa11bb22cc33", dealer_id=1, obiettivo="x", siti=["*"])
-    assert "tutti i siti tranne banche e pagamenti" in B._primo_messaggio(c)
+    assert "TUTTI i siti web" in B._primo_messaggio(c)
 
 
 def test_acquisti_mai_anche_con_tutti_i_siti():

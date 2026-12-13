@@ -317,8 +317,13 @@ def sito_ammesso(u, siti: list) -> bool:
 
 
 def siti_testo(siti: list) -> str:
-    """Lista dei siti per le frasi (zero-passi: "*" = tutti i siti tranne banche e pagamenti)."""
-    return ", ".join("tutti i siti tranne banche e pagamenti" if x == TUTTI_I_SITI else x for x in siti)
+    """Lista dei siti per le frasi (zero-passi: "*" = tutti i siti tranne banche e pagamenti).
+    13/12: con "*" la frase non elenca altri siti dopo «tranne»: il modello leggeva «tutti i siti tranne banche e
+    pagamenti, subito.it, autoscout24.it…» come elenco dei VIETATI e si rifiutava di aprire AutoScout24."""
+    if TUTTI_I_SITI in siti:
+        return ("TUTTI i siti web, compresi i portali auto (Subito, AutoScout24, Automobile.it, mobile.de...), WhatsApp "
+                "Web e i siti dei fornitori; gli UNICI vietati sono banche, home banking e siti di pagamento")
+    return ", ".join(siti)
 
 
 def _luhn(cifre: str) -> bool:

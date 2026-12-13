@@ -907,8 +907,8 @@ def test_prove_js_estensione(script):
 
 def test_manifest_1_2_0_permessi_minimi():
     man = json.loads((EST / "manifest.json").read_text(encoding="utf-8"))
-    assert man["version"] == "1.4.0" and 'versione: "1.4.0"' in (EST / "config.js").read_text(encoding="utf-8")   # zero passi
-    assert set(man["permissions"]) == {"storage", "scripting", "alarms", "notifications", "debugger"}   # 1.4.0: clic veri
+    assert man["version"] == "1.4.1" and 'versione: "1.4.1"' in (EST / "config.js").read_text(encoding="utf-8")   # zero passi
+    assert set(man["permissions"]) == {"storage", "scripting", "alarms", "notifications", "debugger", "tabGroups"}   # 1.4.0: clic veri
     assert "<all_urls>" in man["host_permissions"] and "optional_host_permissions" not in man      # 1.4.0: all'installazione
     assert not {"tabs", "cookies", "history", "webRequest"} & set(man["permissions"])
     bg = (EST / "background.js").read_text(encoding="utf-8")
