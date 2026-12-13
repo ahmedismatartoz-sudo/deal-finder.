@@ -87,13 +87,13 @@ PERMESSI_GIUSTIFICATI = {
     "alarms": "Controlla ogni 30 secondi se ci sono annunci da aggiornare o togliere o un compito per Jarvis.",
     "notifications": "Avvisa il commerciante quando un annuncio è compilato o quando serve un suo clic.",
     "tabGroups": "Raggruppa in un gruppo di schede chiamato «Jarvis» le schede che l'assistente del salone apre nel Chrome già aperto, così il commerciante vede subito quali sono e può chiuderle.",
-    "debugger": "Solo mentre Jarvis, l'assistente del salone, svolge un compito chiesto dal salone e solo nelle schede della SUA finestra: clic, tasti e scorrimento veri (Input.dispatchMouseEvent/dispatchKeyEvent/insertText), perché molti siti ignorano gli eventi simulati. Si stacca a fine compito e allo STOP; Chrome mostra la sua barra di avviso mentre è attivo. Prima di ogni input l'estensione controlla le regole: acquisti e pagamenti mai, password e carte mai, banche mai, conferma del salone prima di inviare/ordinare/pubblicare.",
+    "debugger": "Solo mentre Jarvis, l'assistente del salone, svolge un compito chiesto dal salone e solo nelle schede che apre lui (gruppo di schede «Jarvis»): clic, tasti e scorrimento veri (Input.dispatchMouseEvent/dispatchKeyEvent/insertText), perché molti siti ignorano gli eventi simulati. Si stacca a fine compito e allo STOP; Chrome mostra la sua barra di avviso mentre è attivo. Prima di ogni input l'estensione controlla le regole: acquisti e pagamenti mai, password e carte mai, banche mai, conferma del salone prima di inviare/ordinare/pubblicare.",
 }
 HOST_GIUSTIFICAZIONE = ("I siti dei portali auto dove il commerciante pubblica (per compilare i moduli e aggiornare i prezzi "
                         "dei SUOI annunci) e i siti di Skovo (per ricevere i dati dell'auto). Nessun altro sito.")
 TUTTI_GIUSTIFICAZIONE = ("<all_urls> serve a Jarvis, l'assistente del salone, per VEDERE (chrome.tabs.captureVisibleTab) e "
                          "usare le pagine dei siti che il salone sceglie in Studio (fornitori di ricambi, aree concessionari, "
-                         "messaggi dei portali), in una finestra sua, su richiesta del salone. Lo chiediamo all'installazione "
+                         "messaggi dei portali), in schede sue (gruppo «Jarvis»), su richiesta del salone. Lo chiediamo all'installazione "
                          "perché il salone non debba accendere nulla dopo. Banche e siti di pagamento sono bloccati nel codice; "
                          "inviare, ordinare o pubblicare chiede sempre il sì del salone; acquisti e pagamenti mai. Jarvis si "
                          "spegne dalle Impostazioni dell'estensione.")
