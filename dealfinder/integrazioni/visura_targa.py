@@ -261,6 +261,9 @@ class OpenapiProvider(Provider):
             return None
         if r.status_code == 402:
             raise Errore("credito finito sul servizio targhe", 402)
+        if r.status_code in (401, 403) and not self.sandbox and self.http is None:
+            # 13/12 sera: chiave InfoTarga incollata senza «infotarga:» davanti: openapi.com la rifiuta, si prova lì
+            return InfotargaProvider(self.token).cerca(targa)
         if r.status_code in (401, 403):
             raise Errore("chiave del servizio targhe non valida", r.status_code)
         if r.status_code >= 400:

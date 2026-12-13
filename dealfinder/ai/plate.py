@@ -143,6 +143,17 @@ def lookup(plate: str, http=None) -> dict | None:
             url = os.environ["PLATE_LOOKUP_URL"].format(plate=plate)
             headers = {"Authorization": f"Bearer {os.environ.get('PLATE_LOOKUP_KEY', '')}"}
         r = http.get(url, headers=headers)
+        if r.status_code in (401, 403) and tok and not os.environ.get("OPENAPI_PLATE_URL"):
+            # 13/12 sera: chiave InfoTarga incollata senza «infotarga:» davanti (openapi.com la rifiuta): si prova lì
+            from ..integrazioni import visura_targa as VT
+            d = VT.InfotargaProvider(tok, None).cerca(plate)
+            if d and d.get("marca") and d.get("modello"):
+                out = {"make": d.get("marca"), "model": d.get("modello"), "version": d.get("versione") or d.get("descrizione"),
+                       "fuel": d.get("carburante"), "power_kw": d.get("potenza_kw"), "engine_cc": d.get("cilindrata_cc"),
+                       "year": d.get("anno"), "registration_date": d.get("prima_immatricolazione"),
+                       "gearbox": d.get("cambio"), "doors": d.get("porte")}
+                return {k: v for k, v in out.items() if v is not None}
+            return None
         r.raise_for_status()
         return parse_vehicle(r.json())
     except Exception as e:

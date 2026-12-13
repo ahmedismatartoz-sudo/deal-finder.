@@ -1130,6 +1130,10 @@ def tool_result(c: Compito, pend: dict, r: dict) -> dict:
             out["content"] = contenuto = [{"type": "browser_state", "tabs": schede}]
         elif schede:
             contenuto.append({"type": "browser_state", "tabs": schede})
+    elif c.modo == "toolset" and nome in MEMBRI_SOLO_STATO and not errore:
+        # 13/12 sera: il blocco del modello può arrivare senza toolset_name; per list_tabs vale lo stesso la regola
+        # «solo browser_state» (in produzione finiva nel ramo del testo -> 400 a ogni passo successivo)
+        out["content"] = contenuto = [{"type": "browser_state", "tabs": schede}]
     elif schede:
         contenuto.append({"type": "text", "text": "Schede: " + "; ".join(
             f"{x['tab_id']}{' (attiva)' if x.get('active') else ''} {_disarma(x['title'])} {x['url']}" for x in schede)})
@@ -1231,16 +1235,30 @@ def _registra_uso(conn, model: str, inp: int, out: int) -> None:
 
 
 def _ripara_stato(c: "Compito") -> bool:
-    """13/12: la piattaforma vuole per alcuni membri del toolset un risultato fatto SOLO di browser_state. Se rifiuta,
-    nell'ultimo messaggio i tool_result che hanno un browser_state tengono solo quello (il testo va perso, le schede no)."""
-    if not c.messaggi or not isinstance(c.messaggi[-1].get("content"), list):
-        return False
+    """13/12: la piattaforma vuole per list_tabs un risultato fatto SOLO di browser_state. Se rifiuta, in TUTTA la
+    conversazione (l'errore può riguardare un messaggio vecchio) i tool_result non in errore che hanno un browser_state
+    tengono solo quello, e quelli di list_tabs che non ce l'hanno ne ricevono uno (schede lette dal testo, se ci sono)."""
     cambiato = False
-    for b in c.messaggi[-1]["content"]:
-        if isinstance(b, dict) and b.get("type") == "tool_result" and not b.get("is_error") and isinstance(b.get("content"), list):
+    nomi: dict = {}
+    for m in c.messaggi or []:
+        if not isinstance(m.get("content"), list):
+            continue
+        for b in m["content"]:
+            if not isinstance(b, dict):
+                continue
+            if b.get("type") in ("tool_use", "server_tool_use") and b.get("id"):
+                nomi[b["id"]] = b.get("name")
+            if b.get("type") != "tool_result" or b.get("is_error") or not isinstance(b.get("content"), list):
+                continue
             stati = [x for x in b["content"] if isinstance(x, dict) and x.get("type") == "browser_state"]
             if stati and len(b["content"]) > 1:
                 b["content"] = stati[:1]
+                cambiato = True
+            elif not stati and nomi.get(b.get("tool_use_id")) in MEMBRI_SOLO_STATO:
+                testo = " ".join(str(x.get("text") or "") for x in b["content"] if isinstance(x, dict))
+                tabs = [{"tab_id": t, "title": "", "url": u, **({"active": True} if a else {})}
+                        for t, a, u in re.findall(r"(tab-\d{1,6})( \(attiva\))?[^;]*?(https?://\S+|chrome-extension://\S+)", testo)]
+                b["content"] = [{"type": "browser_state", "tabs": tabs}]
                 cambiato = True
     return cambiato
 
