@@ -14,7 +14,9 @@ viene dalle funzioni che usa già Skovo.
   * "Avvisami quando esce": ricerche_salvate.crea() (la stessa ricerca salvata del sito, con le sue email) e, in
     Studio, un avviso quando entra un'auto che corrisponde (mai tra le 22 e le 8);
   * "Comprata": gestionale_comprata.importa() (lo stesso "L'ho comprata" del sito), con il sì del titolare;
-  * appuntamento col privato: app.richiedi_appuntamento() (lo stesso "Fissa appuntamento"), con il sì del titolare.
+  * appuntamento col privato: app.richiedi_appuntamento() (lo stesso "Fissa appuntamento"), con il sì del titolare;
+  * «contattalo» (contatta_venditore, 13/12): UN messaggio al venditore dal WhatsApp Web del salone (o dalla chat di
+    Subito) nel Chrome del salone, con il sì del titolare; contatto = app._apri_contatto (vedi la sezione più sotto).
 Accesso: oltre a Studio serve l'accesso alle auto del sito (permesso "auto" e abbonamento, come le pagine del sito).
 """
 from __future__ import annotations
@@ -38,6 +40,7 @@ NOVITA_OGNI_S = 45               # controllo delle ricerche salvate dalla pagina
 ORDINI = ("margine", "voto", "prezzo", "km", "nuove", "vicine")
 ZONE_DETTE = {"lombardia": "milano", "milano": "milano", "piemonte": "torino", "torino": "torino", "novara": "novara",
               "romagna": "ravenna", "emilia romagna": "ravenna", "emilia-romagna": "ravenna", "ravenna": "ravenna"}
+CANALI = ("whatsapp", "subito")            # contatta_venditore: WhatsApp Web del salone o chat di Subito
 SEZIONI = {"incidentate": "incidentate", "incidentata": "incidentate", "danneggiate": "incidentate",
            "economiche": "economiche", "sotto 3000": "economiche", "trattare": "trattare", "da trattare": "trattare",
            "trattabili": "trattare", "affari": "affari"}
@@ -603,9 +606,19 @@ STRUMENTI = [
      "'L'ho comprata' del sito). AZIONE IMPORTANTE: chiede conferma.",
      {"id": {"type": "integer"}, "prezzo": {"type": "integer", "description": "prezzo pagato (se diverso dall'annuncio)"}},
      ["id"], True),
+    ("contatta_venditore", "'Contattalo', 'scrivigli che...': manda UN messaggio al venditore di un'auto del deal finder "
+     "dal WhatsApp Web del salone (nel suo Chrome; senza cellulare: chat di Subito). Il messaggio lo scrivi tu: breve, "
+     "cortese, con quello che chiede il titolare (es. 'è ancora disponibile? posso vederla domani?'); se non dice niente, "
+     "lascia testo vuoto (si presenta il salone e chiede se è disponibile). Una sola auto per volta, mai più venditori "
+     "insieme. Solo dalle 9 alle 20. AZIONE IMPORTANTE: chiede conferma (destinatario e testo esatto), poi parte da sola.",
+     {"auto_id": {"type": "integer", "description": "id dell'auto (dalle schede)"},
+      "posizione": {"type": "integer", "description": "1 = la prima dell'ultima ricerca"},
+      "testo": {"type": "string", "description": "cosa scrivere (richiesta del titolare in italiano naturale)"},
+      "canale": {"type": "string", "enum": list(CANALI), "description": "di solito vuoto: WhatsApp se c'è il cellulare"}},
+     [], True),
 ]
 
-PROMPT = """Auto del deal finder (Italia): usa SOLO gli strumenti cerca_affari, dettaglio_auto, avvisami_auto, ricerche_salvate, novita_ricerche, appuntamento_privato, auto_comprata (sono il software di Skovo: stesse auto, numeri e regole del sito; mai inventare auto o prezzi). Le schede compaiono da sole sullo schermo: a voce di' quante sono e le 2-3 migliori (nome corto, prezzo, guadagno, voto). "Avvisami quando esce" per l'Italia = avvisami_auto (non salva_caccia, che resta per la Germania). Il numero del venditore non lo sai e non lo dici: di' solo se c'è; per contattarlo c'è il tasto sulla scheda. Se un'auto ha avviso_verifica, di' che va verificata prima di pagare."""
+PROMPT = """Auto del deal finder (Italia): usa SOLO gli strumenti cerca_affari, dettaglio_auto, avvisami_auto, ricerche_salvate, novita_ricerche, appuntamento_privato, auto_comprata, contatta_venditore (sono il software di Skovo: stesse auto, numeri e regole del sito; mai inventare auto o prezzi). Le schede compaiono da sole sullo schermo: a voce di' quante sono e le 2-3 migliori (nome corto, prezzo, guadagno, voto). "Avvisami quando esce" per l'Italia = avvisami_auto (non salva_caccia, che resta per la Germania). Il numero del venditore non lo sai e non lo dici: di' solo se c'è. «Contattalo» / «scrivigli che...» = contatta_venditore (un'auto per volta): riassumi a chi scrivi e il testo esatto e chiedi il sì; se lo strumento dice di aspettare (fuori dalle 9-20), di venditori esclusi, da non ricontattare o con avviso di truffa, riferiscilo e non insistere. Se un'auto ha avviso_verifica, di' che va verificata prima di pagare."""
 
 SEZIONE = {n: "auto" for n, *_r in STRUMENTI}
 
@@ -858,10 +871,293 @@ def t_comprata(conn, user: dict, a: dict) -> dict:
             "_schermo": {"gestionale": out.get("link"), "comprata": int(a["id"])}}
 
 
+# ------------------------------------------------------------------ contatta-venditore 13/12: «contattalo»
+# «Trovami una Panda così» -> cerca_affari; «contattalo» / «scrivigli che...» -> contatta_venditore: Jarvis scrive il
+# messaggio (breve, cortese, a nome del salone), mostra destinatario e testo e aspetta UN sì; dopo il sì apre WhatsApp
+# Web nel Chrome del salone (estensione, mai il browser nel cloud: serve il WhatsApp del salone) sulla chat del venditore
+# e lo manda (studio_browser.nuovo_invio: compito a copione, niente modello). Senza cellulare ma con un annuncio di
+# Subito: la chat di Subito. Il contatto vero è quello del sito (app._apri_contatto, la stessa funzione di
+# /api/affari/<id>/contatto: auto sul sito, tetto di commercianti, apertura = «già contattata» sulla scheda).
+# Regole: messaggi ai privati solo dalle 9 alle 20; mai a chi ha detto «non mi interessa» (soppressi: disiscritti per
+# impronta sms/whatsapp, sms_stop, file sup.txt fuori dal repo); mai ai venditori esclusi (Loconte, Officine Mulino,
+# Cosval, Auto e Auto Varese, SR Auto) né agli annunci con avviso di truffa; un messaggio per volta (un compito = un
+# invio). Il numero non va MAI al modello, nei log o nell'esito: nei log solo «tel: sì/no».
+ORA_PRIVATI = (9, 20)
+_SALUTI_RE = re.compile(r"^\s*(?:buongiorno|buonasera|buon\s+pomeriggio|salve|ciao|gentile|egregio|spett)", re.I)
+_SOPP_CACHE: dict = {}
+
+
+def _adesso() -> datetime:
+    """Ora di Roma (i test la cambiano per provare l'orario dei messaggi ai privati)."""
+    return D.ora()
+
+
+def ora_per_privati(adesso: datetime | None = None) -> bool:
+    t = (adesso or _adesso()).astimezone(D.ROMA)
+    return ORA_PRIVATI[0] <= t.hour < ORA_PRIVATI[1]
+
+
+def _cell(tel) -> str | None:
+    """Cellulare italiano 3xx -> "39" + cifre (per WhatsApp), altrimenti None (fisso, estero, niente)."""
+    from ..marketing.invii import norm_tel
+    d = norm_tel(str(tel or ""))
+    return "39" + d if re.fullmatch(r"3\d{8,9}", d) else None
+
+
+def _file_soppressi() -> list[str]:
+    import os
+    from pathlib import Path
+    v = os.environ.get("STUDIO_SOPPRESSI_FILE")
+    if v:
+        return [x for x in v.split(os.pathsep) if x.strip()]
+    return [str(Path(__file__).resolve().parents[2] / "data" / "sup.txt")]       # data/* è fuori dal repo (.gitignore)
+
+
+def _soppressi_da_file() -> set[str]:
+    """sup.txt (8/12, chi ha risposto «non mi interessa» ai messaggi WhatsApp): numeri (o impronte sha256 dei numeri
+    normalizzati), separati da spazi o a capo. Letto di nuovo solo se il file cambia."""
+    import hashlib
+    import os
+    from ..marketing.invii import norm_tel
+    out: set[str] = set()
+    for p in _file_soppressi():
+        try:
+            mt = os.path.getmtime(p)
+        except OSError:
+            continue
+        c = _SOPP_CACHE.get(p)
+        if not c or c[0] != mt:
+            voci: set[str] = set()
+            try:
+                for t in open(p, encoding="utf-8", errors="replace").read().split():
+                    t = t.strip().strip(",;")
+                    if re.fullmatch(r"[0-9a-f]{64}", t.lower()):
+                        voci.add(t.lower())
+                    elif re.sub(r"\D", "", t):
+                        n = norm_tel(t)
+                        voci.add(n)
+                        voci.add(hashlib.sha256(n.encode()).hexdigest())
+            except OSError:
+                continue
+            c = _SOPP_CACHE[p] = (mt, voci)
+        out |= c[1]
+    return out
+
+
+def _tabella(conn, nome: str) -> bool:
+    try:
+        return bool((conn.execute("SELECT to_regclass(%s) AS t", (nome,)).fetchone() or {}).get("t"))
+    except Exception:
+        conn.rollback()
+        return False
+
+
+def soppresso(conn, tel) -> bool:
+    """Chi non va ricontattato: file sup.txt, disiscritti (impronte sms e whatsapp, marketing/invii), sms_stop."""
+    import hashlib
+    from ..marketing.invii import impronta, norm_tel
+    n = norm_tel(str(tel or ""))
+    if not n:
+        return False
+    if n in _soppressi_da_file() or hashlib.sha256(n.encode()).hexdigest() in _soppressi_da_file():
+        return True
+    try:
+        if _tabella(conn, "disiscritti"):
+            imp = [impronta(n, "sms"), hashlib.sha256(f"whatsapp:{n}".encode()).hexdigest()]
+            if conn.execute("SELECT 1 FROM disiscritti WHERE email_hash = ANY(%s) LIMIT 1", (imp,)).fetchone():
+                return True
+        if _tabella(conn, "sms_stop"):
+            if conn.execute("SELECT 1 FROM sms_stop WHERE telefono = ANY(%s) LIMIT 1", (["+39" + n, n, "39" + n],)).fetchone():
+                return True
+    except Exception as e:
+        conn.rollback()
+        log.warning("STUDIO auto: soppressioni non lette (%s): non scrivo per prudenza", type(e).__name__)
+        return True
+    return False
+
+
+def _escluso(riga: dict) -> bool:
+    """Venditori esclusi (studio_b2b.ESCLUSI_RE: Loconte, Officine Mulino, Cosval, Auto e Auto Varese, SR Auto) nel nome
+    del venditore; Loconte e Officine Mulino anche nel testo di qualsiasi annuncio (sito_regole), gli altri nel testo
+    solo se a vendere è un commerciante (nel testo di un privato darebbero falsi positivi: "Yaris SR auto")."""
+    import json as _j
+    from .sito_regole import COMMERCIANTI_ESCLUSI_SEMPRE
+    from .studio_b2b import ESCLUSI_RE
+    info = riga.get("seller_info")
+    info = _j.dumps(info, ensure_ascii=False) if isinstance(info, (dict, list)) else str(info or "")
+    testo = " ".join(str(riga.get(k) or "") for k in ("title", "description", "url"))
+    if ESCLUSI_RE.search(info) or re.search("|".join(COMMERCIANTI_ESCLUSI_SEMPRE), testo, re.I):
+        return True
+    return riga.get("seller_type") == "commerciante" and bool(ESCLUSI_RE.search(testo))
+
+
+def _annuncio(conn, lid: int) -> dict:
+    try:
+        r = conn.execute("SELECT url, title, description, seller_type, seller_info FROM listings WHERE id=%s AND status='attivo'",
+                         (lid,)).fetchone()
+    except Exception:
+        conn.rollback()
+        r = conn.execute("SELECT url, title, description, seller_type FROM listings WHERE id=%s AND status='attivo'",
+                         (lid,)).fetchone()
+    if not r:
+        raise D.Errore("questa auto non è più disponibile sul sito")
+    return dict(r)
+
+
+def _nome_salone(conn, did: int) -> str:
+    """Nome del salone dal profilo (Dati azienda del sito), altrimenti il nome dell'account."""
+    try:
+        r = conn.execute("SELECT dati FROM aziende_abbonati WHERE dealer_id=%s", (did,)).fetchone()
+        dati = (r or {}).get("dati")
+        if isinstance(dati, str):
+            import json as _j
+            dati = _j.loads(dati or "{}")
+        n = str((dati or {}).get("nome_azienda") or "").strip()
+        if n:
+            return n[:80]
+    except Exception:
+        conn.rollback()
+    from . import studio_browser as B
+    return B._nome_salone(conn, did)
+
+
+def _della(nome: str) -> str:
+    n = str(nome or "auto").strip()
+    return ("dell'" if n[:1].lower() in "aeiou" else "della ") + n
+
+
+def scrivi_messaggio(nome_auto: str, fonte: str | None, salone: str, richiesta: str | None = None,
+                     adesso: datetime | None = None) -> str:
+    """Il messaggio al venditore: breve, cortese, a nome del salone. richiesta = cosa ha chiesto il titolare
+    ("è ancora disponibile? posso vederla domani?"); se è già un messaggio intero (comincia con un saluto) resta com'è."""
+    r = re.sub(r"\s+", " ", str(richiesta or "")).strip().strip("\"«»“”'").strip()
+    if r and _SALUTI_RE.match(r):
+        return r[:600]
+    t = (adesso or _adesso()).astimezone(D.ROMA)
+    saluto = "Buongiorno" if t.hour < 16 else "Buonasera"
+    dove = f" su {fonte}" if fonte and str(fonte).lower() not in ("altro", "sito") else ""
+    if not r:
+        return f"{saluto}, sono di {salone}. Ho visto il suo annuncio {_della(nome_auto)}{dove}: è ancora disponibile? Grazie."[:600]
+    r = re.sub(r"([.?!]\s+)(\w)", lambda m: m.group(1) + m.group(2).upper(), r[:1].upper() + r[1:])
+    if r[-1:] not in ".?!":
+        r += "."
+    return f"{saluto}, la contatto per il suo annuncio {_della(nome_auto)}{dove}. {r} Grazie, {salone}."[:600]
+
+
+def _controlli_contatto(conn, user: dict, lid: int, canale=None) -> dict:
+    """Tutto quello che si controlla prima di chiedere il sì (e di nuovo dopo): auto sul sito, orario, esclusi, avviso
+    di truffa, numero (solo sì/no fuori da qui) e soppressioni, canale. D.Errore = non si contatta."""
+    from . import scovo
+    accesso_auto(conn, user)
+    c = next((x for x in _app()._items_affari(user) if x.get("id") == lid), None)
+    if not c:
+        raise D.Errore("questa auto non è più disponibile sul sito")
+    if not ora_per_privati():
+        t = _adesso().astimezone(D.ROMA)
+        quando = "stamattina alle 9" if t.hour < ORA_PRIVATI[0] else "domattina alle 9"
+        raise D.Errore(f"sono le {t:%H:%M}: ai privati scrivo solo dalle 9 alle 20. Ti propongo di aspettare: se vuoi te lo "
+                       f"ricordo {quando} (dimmi «ricordamelo {quando}») e glielo mando allora")
+    if c.get("avviso_verifica"):
+        raise D.Errore("questo annuncio ha un avviso di possibile truffa: non contatto il venditore. Se vuoi lo guardi tu "
+                       "prima (scheda dell'auto)")
+    riga = _annuncio(conn, lid)
+    if _escluso(riga):
+        raise D.Errore("questo venditore è tra quelli che non contattiamo (venditori esclusi): non gli scrivo")
+    tel = scovo.find_phone(riga.get("description"))
+    cell = _cell(tel)
+    if tel and soppresso(conn, tel):
+        raise D.Errore("questo venditore ha già detto che non gli interessa (è tra i contatti da non ricontattare): non gli scrivo")
+    subito = "subito.it" in str(riga.get("url") or "").lower()
+    canale = str(canale or "").strip().lower() or None
+    if canale and canale not in CANALI:
+        raise D.Errore("posso scrivergli su WhatsApp o nella chat di Subito")
+    if canale is None:
+        canale = "whatsapp" if cell else "subito" if subito else None
+    if canale == "whatsapp" and not cell:
+        raise D.Errore("il venditore non ha un cellulare nell'annuncio: WhatsApp non si può"
+                       + (", posso scrivergli nella chat di Subito" if subito else ""))
+    if canale == "subito" and not subito:
+        raise D.Errore("questo annuncio non è su Subito: la chat del portale non c'è")
+    if canale is None:
+        raise D.Errore("il venditore non ha un cellulare nell'annuncio e l'annuncio non è su Subito: va chiamato o "
+                       "contattato dalla scheda")
+    privato = not c.get("commerciante") and riga.get("seller_type") != "commerciante"
+    return {"auto": c, "canale": canale, "ha_tel": bool(cell),
+            "destinatario": f"{'venditore privato' if privato else 'venditore'} {_della(c.get('nome'))}"}
+
+
+def prepara_contatto(conn, did: int, a: dict) -> tuple[dict, str]:
+    from . import studio_browser as B
+    user = _utente(conn, did)
+    lid = _id_da(conn, did, {"id": a.get("auto_id") or a.get("id"), "posizione": a.get("posizione")})
+    att = B.attivo_di(did)
+    if att:
+        raise D.Errore(f"sto già usando il browser per «{B._corto(att.obiettivo, 80)}»: aspetta che finisca (un messaggio per volta)")
+    k = _controlli_contatto(conn, user, lid, a.get("canale"))
+    pr = B.prontezza(conn, did)
+    if pr["stato"] != "pronta":
+        raise D.Errore(B.FRASI_NON_PRONTA[pr["stato"]][0])
+    c = k["auto"]
+    testo = scrivi_messaggio(c.get("nome"), c.get("fonte"), _nome_salone(conn, did), a.get("testo"))
+    s = B.testo_sensibile(testo)
+    if s:
+        raise D.Errore(f"il messaggio contiene {s}: non lo mando")
+    dove = ("su WhatsApp (dal WhatsApp Web del salone, nel tuo Chrome)" if k["canale"] == "whatsapp"
+            else "nella chat di Subito (col tuo account, nel tuo Chrome)")
+    log.info("STUDIO auto: contatto preparato per l'auto %s via %s (tel: %s)", lid, k["canale"], "sì" if k["ha_tel"] else "no")
+    return ({"auto_id": lid, "canale": k["canale"], "testo": testo},
+            f"scrivo {dove} al {k['destinatario']} questo messaggio: «{testo}»")
+
+
+def _contatto_del_sito(user: dict, lid: int) -> dict:
+    """Url e numero dalla STESSA funzione di /api/affari/<id>/contatto (conta l'apertura: la scheda diventa «aperta»)."""
+    import types
+    A = _app()
+    try:
+        return A._apri_contatto(types.SimpleNamespace(path_params={"id": lid}), user)
+    except A.HTTPError:
+        raise D.Errore("questa auto non è più disponibile sul sito (o l'hanno già presa troppi commercianti)")
+
+
+def t_contatta(conn, user: dict, a: dict) -> dict:
+    from . import studio_browser as B
+    did = user["id"]
+    lid = _n(a.get("auto_id") or a.get("id"))
+    testo = re.sub(r"\s+", " ", str(a.get("testo") or "")).strip()
+    if not lid or not testo:
+        raise D.Errore("non so a quale auto scrivere o cosa: ridimmelo")
+    if B.attivo_di(did):
+        raise D.Errore("sto già usando il browser: un messaggio per volta, aspetta che finisca")
+    k = _controlli_contatto(conn, user, lid, a.get("canale"))      # di nuovo: orario, esclusi, soppressi dopo il sì
+    pr = B.prontezza(conn, did)
+    if pr["stato"] != "pronta":
+        frase, tasto, url = B.FRASI_NON_PRONTA[pr["stato"]]
+        return {"ok": False, "errore": frase, "estensione": pr["stato"], "vai": {"url": url, "testo": tasto}}
+    canale = k["canale"]
+    ct = _contatto_del_sito(user, lid)
+    if canale == "whatsapp":
+        cell = _cell(ct.get("tel"))
+        if not cell:
+            raise D.Errore("il venditore non ha un cellulare nell'annuncio: WhatsApp non si può")
+        if soppresso(conn, ct.get("tel")):
+            raise D.Errore("questo venditore è tra i contatti da non ricontattare: non gli scrivo")
+        url = B.url_whatsapp(cell, testo)
+    else:
+        url = str(ct.get("url") or "")
+    c = B.nuovo_invio(did, canale, url, testo, k["destinatario"], B.siti_del_salone(conn, did), _nome_salone(conn, did))
+    log.info("STUDIO auto: contatto venditore dell'auto %s via %s (tel: %s), compito %s", lid, canale,
+             "sì" if k["ha_tel"] else "no", c.id)
+    dove = "WhatsApp Web" if canale == "whatsapp" else "la chat di Subito"
+    return {"ok": True, "compito": c.id, "canale": canale, "auto_id": lid, "browser_acceso": True, "braccio": "estensione",
+            "frase": f"Apro {dove} nel tuo Chrome e mando il messaggio: mi vedi lavorare sul pannello.",
+            "_schermo": {"auto_aperta": lid}}
+
+
 GESTORI = {"cerca_affari": t_cerca, "dettaglio_auto": t_dettaglio, "avvisami_auto": t_avvisami,
            "ricerche_salvate": t_ricerche, "novita_ricerche": t_novita, "appuntamento_privato": t_appuntamento,
-           "auto_comprata": t_comprata}
-PREPARA = {"appuntamento_privato": prepara_appuntamento, "auto_comprata": prepara_comprata}
+           "auto_comprata": t_comprata, "contatta_venditore": t_contatta}
+PREPARA = {"appuntamento_privato": prepara_appuntamento, "auto_comprata": prepara_comprata,
+           "contatta_venditore": prepara_contatto}
 
 
 def _esito_app(out: dict) -> str:
@@ -876,7 +1172,16 @@ def _esito_comprata(out: dict) -> str:
     return "Fatto: è nello stock del gestionale, già compilata. Controlla i dati e il prezzo di vendita prima di pubblicarla."
 
 
-ESITO = {"appuntamento_privato": _esito_app, "auto_comprata": _esito_comprata}
+def _esito_contatto(out: dict) -> str:
+    if out.get("ok") is False and out.get("errore"):
+        return out["errore"]
+    dove = "WhatsApp Web" if out.get("canale") == "whatsapp" else "la chat di Subito"
+    return (f"Partito: apro {dove} nel tuo Chrome e mando il messaggio, lo vedi sul pannello. Se WhatsApp Web non è "
+            "collegato te lo dico e non mando niente." if out.get("canale") == "whatsapp" else
+            f"Partito: apro {dove} nel tuo Chrome e mando il messaggio, lo vedi sul pannello.")
+
+
+ESITO = {"appuntamento_privato": _esito_app, "auto_comprata": _esito_comprata, "contatta_venditore": _esito_contatto}
 CONTROLLI = [("ricerche_auto", _controllo_automazioni)]
 
 
