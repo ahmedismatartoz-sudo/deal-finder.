@@ -19,15 +19,15 @@ const man = JSON.parse(fs.readFileSync(path.join(EST, "manifest.json"), "utf8"))
 const cfg = fs.readFileSync(path.join(EST, "config.js"), "utf8");
 const readme = fs.readFileSync(path.join(EST, "README.md"), "utf8");
 /* 1.4.0 (zero passi): la versione sale, i paletti della 1.3.0 restano tutti */
-ok(man.version === "1.4.0", "manifest: versione 1.4.0");
-ok(/versione:\s*"1\.4\.0"/.test(cfg), "config.js: versione 1.4.0 (è quella che l'estensione dice a Skovo)");
+ok(man.version === "1.4.1", "manifest: versione 1.4.1");
+ok(/versione:\s*"1\.4\.1"/.test(cfg), "config.js: versione 1.4.1 (è quella che l'estensione dice a Skovo)");
 ok(/### Versione 1\.3\.0: cosa cambia per il salone/.test(readme), "README: cosa cambia per il salone con la 1.3.0");
 ok(/acquisto_vietato/.test(readme) && /carrello/.test(readme), "README: spiega acquisti mai e carrello sì");
 const citati = [man.background.service_worker, man.options_page, man.action.default_popup,
   ...Object.values(man.icons), ...man.content_scripts.flatMap(c => c.js)];
 const mancanti = citati.filter(f => !fs.existsSync(path.join(EST, f)));
 ok(!mancanti.length, "tutti i file citati dal manifest ci sono" + (mancanti.length ? ": mancano " + mancanti.join(", ") : ""));
-ok(JSON.stringify(man.permissions.slice().sort()) === JSON.stringify(["alarms", "debugger", "notifications", "scripting", "storage"]), "1.4.0: solo «debugger» in più (clic veri di Jarvis)");
+ok(JSON.stringify(man.permissions.slice().sort()) === JSON.stringify(["alarms", "debugger", "notifications", "scripting", "storage", "tabGroups"]), "1.4.1: «debugger» (clic veri) e «tabGroups» (gruppo Jarvis)");
 ok(man.host_permissions.includes("<all_urls>") && !man.optional_host_permissions, "1.4.0: <all_urls> obbligatorio (chiesto all'installazione, niente interruttore dopo)");
 const bg = fs.readFileSync(path.join(EST, "background.js"), "utf8");
 ok(/guardaPortali\(\)/.test(bg) && /\/api\/studio\/portali\/coda/.test(bg), "portali da Studio inclusi (guardaPortali)");

@@ -115,11 +115,29 @@ var SkovoJarvis = (function () {
   /* ---------------------------------------------------------------- finestra e schede di Jarvis */
   function tabId(L, id) { return L.schede[id]; }
   function nomeTab(L, chromeId) { return Object.keys(L.schede).find(k => L.schede[k] === chromeId); }
+  /* 1.4.1 (titolare 13/12): come Claude in Chrome, Jarvis lavora in una SCHEDA NUOVA del Chrome già aperto (gruppo
+     «Jarvis»), non in un'altra finestra. Solo se non c'è nessuna finestra aperta ne apre una. */
+  async function nelGruppo(L, id) {
+    try {
+      const g = await chrome.tabs.group(L.gruppo != null ? {tabIds: [id], groupId: L.gruppo} : {tabIds: [id], createProperties: {windowId: L.finestra}});
+      if (L.gruppo == null) { L.gruppo = g; try { await chrome.tabGroups.update(g, {title: "Jarvis", color: "blue"}); } catch (e) {} }
+    } catch (e) { L.gruppo = null; }
+  }
   async function apriFinestra(L) {
-    const w = await chrome.windows.create({url: chrome.runtime.getURL("jarvis.html"), focused: false, width: LARGHEZZA, height: ALTEZZA, type: "normal"});
-    L.finestra = w.id;
-    const t = (w.tabs && w.tabs[0]) || (await chrome.tabs.query({windowId: w.id}))[0];
-    L.schede = {"tab-1": t.id};
+    let w = null;
+    try { if (chrome.windows.getLastFocused) w = await chrome.windows.getLastFocused({windowTypes: ["normal"]}); } catch (e) { w = null; }
+    if (w && w.id != null && !w.incognito) {
+      L.finestra = w.id;
+      const t = await chrome.tabs.create({windowId: w.id, url: chrome.runtime.getURL("jarvis.html"), active: true});
+      L.schede = {"tab-1": t.id};
+      L.gruppo = null;
+      await nelGruppo(L, t.id);
+    } else {
+      w = await chrome.windows.create({url: chrome.runtime.getURL("jarvis.html"), focused: false, width: LARGHEZZA, height: ALTEZZA, type: "normal"});
+      L.finestra = w.id;
+      const t = (w.tabs && w.tabs[0]) || (await chrome.tabs.query({windowId: w.id}))[0];
+      L.schede = {"tab-1": t.id};
+    }
     L.prossimo = 2;
     L.attiva = "tab-1";
   }
@@ -257,6 +275,7 @@ var SkovoJarvis = (function () {
       if (!r.sito_vietato && !r.serve_conferma && !r.acquisto_vietato) { await caricata(id); r.testo = "Pagina aperta."; }
     } else if (a === "new_tab") {
       const t = await chrome.tabs.create({windowId: L.finestra, url: chrome.runtime.getURL("jarvis.html"), active: true});
+      if (L.gruppo != null) await nelGruppo(L, t.id);
       const k = "tab-" + (L.prossimo++); L.schede[k] = t.id; L.attiva = k; r.testo = `Scheda nuova ${k}.`;
     } else if (a === "switch_tab") {
       if (!L.schede[cmd.tab_id]) r.errore = `La scheda ${cmd.tab_id} non c'è.`;
@@ -300,8 +319,8 @@ var SkovoJarvis = (function () {
   /* ---------------------------------------------------------------- il lavoro */
   async function lavora(c, origine, ripresa) {
     if (J.lavoro) return;
-    const L = {c, origine, finestra: null, schede: {}, prossimo: 1, attiva: null, vista: null};
-    if (ripresa && ripresa.finestra != null) Object.assign(L, {finestra: ripresa.finestra, schede: ripresa.schede || {}, prossimo: ripresa.prossimo || 2, attiva: ripresa.attiva});
+    const L = {c, origine, finestra: null, gruppo: null, schede: {}, prossimo: 1, attiva: null, vista: null};
+    if (ripresa && ripresa.finestra != null) Object.assign(L, {finestra: ripresa.finestra, schede: ripresa.schede || {}, prossimo: ripresa.prossimo || 2, attiva: ripresa.attiva, gruppo: ripresa.gruppo ?? null});
     J.lavoro = L; J.fermo = false; J.ultimaAttesa = "";
     badge("J");
     await statoPopup({id: c.id, obiettivo: c.obiettivo, adesso: "Comincio…"});
@@ -313,7 +332,7 @@ var SkovoJarvis = (function () {
       for (;;) {
         if (J.fermo) invio = {fermato: true};
         if (c.automatico && !self.SkovoRitmo.oraAmmessa(new Date())) invio = {fermato: true};
-        await scriviL({jarvis_lavoro: {c, origine, finestra: L.finestra, schede: L.schede, prossimo: L.prossimo, attiva: L.attiva, quando: Date.now()}});
+        await scriviL({jarvis_lavoro: {c, origine, finestra: L.finestra, schede: L.schede, prossimo: L.prossimo, attiva: L.attiva, gruppo: L.gruppo ?? null, quando: Date.now()}});
         let r;
         try { r = await chiama(origine + c.ritorno, {id: c.id, firma: c.firma, ...invio}); }
         catch (e) { if (++guasti > 5) { await nota("Skovo non risponde: mi fermo"); break; } await dormi(2000 * guasti); continue; }

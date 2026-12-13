@@ -252,9 +252,9 @@ def _js(nome):
 
 def test_versione_dell_estensione_alzata():
     man = json.load(open(os.path.join(EST, "manifest.json"), encoding="utf-8"))
-    assert man["version"] == "1.4.0" and 'versione: "1.4.0"' in _js("config.js")          # 1.4.0: zero passi
+    assert man["version"] == "1.4.1" and 'versione: "1.4.1"' in _js("config.js")          # 1.4.0: zero passi
     assert tuple(map(int, man["version"].split("."))) > (1, 0, 0)
-    assert set(man["permissions"]) <= {"storage", "scripting", "alarms", "notifications", "debugger"}   # 1.4.0: debugger (clic veri di Jarvis)
+    assert set(man["permissions"]) <= {"storage", "scripting", "alarms", "notifications", "debugger", "tabGroups"}   # 1.4.0: debugger (clic veri di Jarvis)
     assert [h for h in man["host_permissions"] if "facebook" in h] == ["https://www.facebook.com/marketplace/*"]
 
 

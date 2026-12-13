@@ -86,6 +86,7 @@ PERMESSI_GIUSTIFICATI = {
     "scripting": "Inserisce i dati dell'auto nei moduli dei portali (Subito, AutoScout24, ...) aperti dal commerciante.",
     "alarms": "Controlla ogni 30 secondi se ci sono annunci da aggiornare o togliere o un compito per Jarvis.",
     "notifications": "Avvisa il commerciante quando un annuncio è compilato o quando serve un suo clic.",
+    "tabGroups": "Raggruppa in un gruppo di schede chiamato «Jarvis» le schede che l'assistente del salone apre nel Chrome già aperto, così il commerciante vede subito quali sono e può chiuderle.",
     "debugger": "Solo mentre Jarvis, l'assistente del salone, svolge un compito chiesto dal salone e solo nelle schede della SUA finestra: clic, tasti e scorrimento veri (Input.dispatchMouseEvent/dispatchKeyEvent/insertText), perché molti siti ignorano gli eventi simulati. Si stacca a fine compito e allo STOP; Chrome mostra la sua barra di avviso mentre è attivo. Prima di ogni input l'estensione controlla le regole: acquisti e pagamenti mai, password e carte mai, banche mai, conferma del salone prima di inviare/ordinare/pubblicare.",
 }
 HOST_GIUSTIFICAZIONE = ("I siti dei portali auto dove il commerciante pubblica (per compilare i moduli e aggiornare i prezzi "

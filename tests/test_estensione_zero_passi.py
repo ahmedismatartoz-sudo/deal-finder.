@@ -75,9 +75,9 @@ def _k(did=1):
 
 # ================================================================== manifest e pacchetto
 def test_versione_140_ovunque():
-    assert MAN["version"] == "1.4.0" and 'versione: "1.4.0"' in (EST / "config.js").read_text(encoding="utf-8")
+    assert MAN["version"] == "1.4.1" and 'versione: "1.4.1"' in (EST / "config.js").read_text(encoding="utf-8")
     from dealfinder.web import studio_collegamenti as K, estensione_pagina as EP
-    assert K.VERSIONE_ESTENSIONE == "1.4.0" == EP.versione() == B.versione_ultima()
+    assert K.VERSIONE_ESTENSIONE == "1.4.1" == EP.versione() == B.versione_ultima()
 
 
 def test_all_urls_obbligatorio_niente_interruttore():
@@ -86,7 +86,7 @@ def test_all_urls_obbligatorio_niente_interruttore():
 
 
 def test_permessi_solo_quelli_giustificati():
-    assert set(MAN["permissions"]) == {"storage", "scripting", "alarms", "notifications", "debugger"}
+    assert set(MAN["permissions"]) == {"storage", "scripting", "alarms", "notifications", "debugger", "tabGroups"}   # 1.4.1: gruppo «Jarvis»
     assert set(MAN["permissions"]) == set(_cz().PERMESSI_GIUSTIFICATI)
     assert "debugger" in _cz().PERMESSI_GIUSTIFICATI["debugger"] or "Jarvis" in _cz().PERMESSI_GIUSTIFICATI["debugger"]
     assert not {"tabs", "cookies", "history", "webRequest", "management"} & set(MAN["permissions"])
@@ -122,7 +122,7 @@ def test_zip_dal_gestionale_e_1_4_0():
     from dealfinder.web import gestionale_canali as GC
     r = TestClient(Starlette(routes=list(GC.ROTTE))).get("/gestionale/estensione.zip")
     z = zipfile.ZipFile(io.BytesIO(r.content))
-    assert json.loads(z.read("manifest.json"))["version"] == "1.4.0"
+    assert json.loads(z.read("manifest.json"))["version"] == "1.4.1"
     assert {"benvenuto.html", "benvenuto.js", "ponte.js"} <= set(z.namelist())
 
 
@@ -228,8 +228,8 @@ def test_acceso_prende_il_compito_senza_studio_aperto(client):
 
 def test_risposta_dice_se_c_e_una_versione_nuova(client):
     d = client.get(f"/api/studio/browser/attendi?k={_k()}&v=1.3.0&t=0").json()
-    assert d["versione_ultima"] == "1.4.0" and d["nuova"] is True
-    assert client.get(f"/api/studio/browser/attendi?k={_k()}&v=1.4.0&t=0").json()["nuova"] is False
+    assert d["versione_ultima"] == "1.4.1" and d["nuova"] is True
+    assert client.get(f"/api/studio/browser/attendi?k={_k()}&v=1.4.1&t=0").json()["nuova"] is False
 
 
 def test_pronta_dal_solo_battito(br):
@@ -290,7 +290,7 @@ def test_stato_per_studio_collegata_e_ids(br, monkeypatch):
     monkeypatch.setenv("ESTENSIONE_STORE_ID", "abcdefghijklmnopabcdefghijklmnop")
     B._ESTENSIONE[3] = {"visto": br[0], "versione": "1.3.0", "jarvis": True, "permesso": True}
     est = B.stato(None, 3)["estensione"]
-    assert est["collegata"] and est["prontezza"] == "pronta" and est["nuova"] and est["ultima"] == "1.4.0"
+    assert est["collegata"] and est["prontezza"] == "pronta" and est["nuova"] and est["ultima"] == "1.4.1"
     assert est["ids"] == [B.ESTENSIONE_ID_MANO, "abcdefghijklmnopabcdefghijklmnop"]
 
 
@@ -304,7 +304,7 @@ def test_collega_da_la_chiave_del_salone(monkeypatch):
     monkeypatch.setattr(B, "_nome_salone", lambda conn, did: "WRC Auto")
     from dealfinder.web import gestionale_canali as GC
     out = B._r_collega(None, 12, {})
-    assert out["salone"] == "WRC Auto" and GC.dealer_della_chiave(out["chiave"]) == 12 and out["versione_ultima"] == "1.4.0"
+    assert out["salone"] == "WRC Auto" and GC.dealer_della_chiave(out["chiave"]) == 12 and out["versione_ultima"] == "1.4.1"
 
 
 def test_rotta_collega_registrata_e_protetta():

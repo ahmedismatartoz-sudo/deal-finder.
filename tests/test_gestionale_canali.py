@@ -213,7 +213,7 @@ def test_estensione_chrome_compila_e_non_pubblica():
     assert "*://*/*" not in json.dumps(man)
     assert [h for h in man["host_permissions"] if "facebook" in h] == ["https://www.facebook.com/marketplace/*"]
     assert "https://scovo.onrender.com/*" in man["externally_connectable"]["matches"]
-    assert set(man["permissions"]) <= {"storage", "scripting", "alarms", "notifications", "debugger"}    # 1.4.0: clic veri di Jarvis
+    assert set(man["permissions"]) <= {"storage", "scripting", "alarms", "notifications", "debugger", "tabGroups"}    # 1.4.0: clic veri di Jarvis
     codice = ""
     for cartella, _, nomi in os.walk(radice):
         if "prove" in cartella.split(os.sep):
