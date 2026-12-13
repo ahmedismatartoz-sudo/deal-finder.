@@ -95,8 +95,13 @@
         St.parla(testo + (pr ? " " + pr.testo : ""));
       } catch (e) {}
     }
+    /* ondata4-browser-cloud: se l'estensione non si è mai vista, il tasto per installarla */
+    const maiVista = st.estensione && !st.estensione.versione;
     const avviso = st.estensione && !st.estensione.viva && c.stato === "in_attesa_estensione"
-      ? `<p class="stb-avv">Il Chrome del salone non risponde: aprilo sul PC del salone (estensione Skovo con «Jarvis può usare il browser» acceso).</p>` : "";
+      ? `<p class="stb-avv">Il Chrome del salone non risponde: aprilo sul PC del salone (estensione Skovo con «Jarvis può usare il browser» acceso).</p>`
+        + (maiVista ? `<p class="stb-inst"><a class="st-btn pic" href="/gestionale/estensione.zip" download>Installa l'estensione</a>
+           <small>Sul PC del salone: scarica, estrai e caricala in chrome://extensions (passi nel gestionale → Canali).</small></p>` : "") : "";
+    const cloud = c.braccio === "cloud";
     const sospetti = L(c.sospetti).length ? `<p class="stb-sosp">🛡️ Su una pagina c'era un testo che provava a darmi ordini: l'ho ignorato.</p>` : "";
     let centro = "";
     if (conf) {
@@ -115,7 +120,7 @@
     const testa = `<div class="stb-testa">
         <button class="stb-apri" data-stb="apri" aria-expanded="${B.aperto ? "true" : "false"}">
           <span class="stb-pallino ${attivo ? "on" : ""}" aria-hidden="true"></span>
-          <span class="stb-tit"><b>${attivo ? "Jarvis sta usando il tuo browser" : "Jarvis ha finito nel browser"}</b>
+          <span class="stb-tit"><b>${attivo ? (cloud ? "Jarvis cerca dal suo browser" : "Jarvis sta usando il tuo browser") : "Jarvis ha finito nel browser"}</b>
           <small>${esc(attivo ? (conf ? "Aspetta il tuo sì" : dom ? "Serve te" : c.adesso || c.stato_testo) : (c.stato === "finito" ? c.esito || c.stato_testo : `${c.stato_testo}: ${c.motivo || ""}`))}</small></span></button>
         ${attivo ? `<button class="st-btn stb-stop" data-stb="stop" data-id="${esc(c.id)}">■ STOP</button>` : `<button class="st-btn leggero pic" data-stb="chiudi" data-id="${esc(c.id)}">Chiudi</button>`}
       </div>`;
@@ -123,6 +128,7 @@
         <p class="stb-ob"><b>Compito:</b> ${esc(c.obiettivo)}</p>
         ${avviso}${centro}
         <div class="stb-vista">${anteprima}<div class="stb-info">
+          ${c.braccio_testo ? `<span class="st-tag stb-braccio ${cloud ? "cloud" : ""}">${cloud ? "☁️" : "💻"} ${esc(c.braccio_testo)}</span>` : ""}
           ${c.sito ? `<span class="st-tag">${esc(c.sito)}</span>` : ""}
           <span class="stb-passo">Passo ${esc(c.passi)} di massimo ${esc(c.passi_max)}</span>
           <span class="stb-adesso">${esc(c.adesso || "")}</span></div></div>
@@ -216,7 +222,15 @@
       : `<p>Il browser del salone non si è fatto sentire negli ultimi minuti. Sul computer del salone: Chrome aperto, estensione Skovo
          aggiornata (versione <b>1.3.0</b> o più nuova) e, nelle sue impostazioni, «Jarvis può usare il browser» acceso. ${qui}</p>`;
     const siti = L(st.siti);
-    return `<div class="st-card"><h2>Jarvis nel browser del salone</h2>
+    /* ondata4-browser-cloud: i due browser di Jarvis */
+    const cl = st.cloud || {};
+    const dueBrowser = `<div class="st-card"><h2>I due browser di Jarvis</h2><ul class="stb-regole">
+        <li>☁️ <b>Il suo browser nel cloud</b>: per cercare ricambi, confrontare prezzi, leggere un annuncio o controllare un sito pubblico.
+          Parte subito, senza il tuo computer, sempre vuoto (niente tuoi account). ${cl.ok ? `<span class="st-ok">✓ Pronto${cl.nome ? ` (${esc(cl.nome)}${cl.dove ? ", " + esc(cl.dove) : ""})` : ""}.</span>` : "<span>Non ancora acceso: lo attiva Skovo con una chiave.</span>"}</li>
+        <li>💻 <b>Il tuo Chrome</b> (estensione Skovo): per carrello e ordini a tuo nome, messaggi, annunci e aree riservate dove sei già entrato.
+          ${est.viva ? '<span class="st-ok">✓ Pronto.</span>' : (!est.versione ? '<a class="st-btn pic" href="/gestionale/estensione.zip" download>Installa l\'estensione</a>' : "")}</li>
+        <li>Jarvis sceglie da solo e te lo dice; puoi anche dire «fallo dal mio Chrome».</li></ul></div>`;
+    return `${dueBrowser}<div class="st-card"><h2>Jarvis nel browser del salone</h2>
         <p>Per le cose che non hanno un collegamento con Skovo (siti dei fornitori di ricambi, area concessionari, messaggi dei
         portali) Jarvis lavora nel Chrome del salone come una persona: guarda, legge, clicca, scrive. Diglielo e basta:</p>
         <ul class="stb-es"><li>«Ordina 2 pastiglie anteriori della Panda su ricambi-rossi.it»</li><li>«Controlla i messaggi su AutoScout24»</li>
@@ -287,6 +301,9 @@
 .stb-tx{overflow-wrap:anywhere}
 .stb-r.sospetto .stb-tx,.stb-r.avviso .stb-tx{color:var(--warn,#9a5236)}
 .stb-mini{grid-column:3;width:160px;max-width:100%;border-radius:8px;border:1px solid var(--line,rgba(0,0,0,.1))}
+.stb-braccio.cloud{background:color-mix(in srgb,#1a73e8 14%,var(--card))}
+.stb-inst{margin:0;display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center}.stb-inst small{color:var(--muted)}
+.stb-inst .st-btn{min-height:44px;display:inline-flex;align-items:center;font-weight:700}
 .stb-es{margin:6px 0 10px;padding-left:20px}.stb-es li{margin:3px 0}
 .stb-regole{list-style:none;margin:0;padding:0}.stb-regole li{padding:6px 0;border-top:1px solid var(--line,rgba(0,0,0,.08))}.stb-regole li:first-child{border-top:0}
 @media (max-width:979px){

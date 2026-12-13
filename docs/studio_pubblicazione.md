@@ -97,6 +97,7 @@ pannello).
 | `STUDIO_B2B_LINK_GIORNI` | web | giorni di validità del link della scheda mandata ai commercianti (predefinito 45, ondata 4 sicurezza) | |
 | `GOOGLE_SITE_VERIFICATION` | web | Search Console → «Tag HTML»: solo il codice dentro `content="..."` (sito Skovo; i saloni lo mettono da Studio) | il sito Skovo non è verificato in Search Console |
 | `STUDIO_BROWSER_SPESA_GIORNO`, `STUDIO_BROWSER_PASSI`, `STUDIO_BROWSER_STRUMENTI`, `STUDIO_BROWSER_LOCALE` | web | tetti dell'assistente nel browser (10 $ al giorno, 40 passi); `STUDIO_BROWSER_LOCALE` solo per prove | |
+| `BROWSER_CLOUD_KEY`, `BROWSER_CLOUD_FORNITORE`, `BROWSER_CLOUD_REGIONE`, `BROWSER_CLOUD_URL` | web | browser di Jarvis nel cloud (ondata 4, browser-cloud): chiave di Browserbase (piano Developer 20 $/mese, 100 ore); regione predefinita `eu-central-1` (Francoforte); `BROWSER_CLOUD_URL` solo con `BROWSER_CLOUD_FORNITORE=cdp`. Facoltative: `BROWSER_CLOUD_MINUTI` (10), `BROWSER_CLOUD_COSTO_ORA` (0,12), `BROWSER_CLOUD_PROGETTO`, `BROWSER_CLOUD_LOCALE` (solo prove: Chromium nel server, non basta il piano starter; `PLAYWRIGHT_BROWSERS_PATH` dice dove cercarlo) | Jarvis usa solo il Chrome del salone (estensione) |
 | `STUDIO_LIMITE_GIORNO`, `STUDIO_VOCE_GIORNO`, `STUDIO_LIBRETTO_GIORNO`, `STUDIO_GERMANIA_GIORNO` | web | tetti al giorno (400 domande, 600 voci, 80 libretti, 120 ricerche in Germania) | |
 | `STUDIO_CACHE` | web | `off` spegne la cache del prompt (non serve) | |
 | `STUDIO_SOTTOFONDO`, `STUDIO_SOTTOFONDO_S`, `STUDIO_NOTIFICHE`, `STUDIO_NOTIFICHE_S` | web | interruttori: `0` spegne il giro degli avvisi / delle notifiche; ogni quanti secondi (300 / 30) | |
@@ -119,7 +120,8 @@ e un tasto **Prova** (una chiamata innocua: nessun invio, nessuna generazione a 
 `BIRD_REGION`, `CARTESIA_API_KEY`, `CREATOMATE_API_KEY`, `CREATOMATE_TEMPLATE_ID`, `SUBMAGIC_API_KEY`, `SUBMAGIC_TEMPLATE`,
 `HEYGEN_API_KEY`, `HEYGEN_AVATAR_ID`, `HEYGEN_VOICE_ID`, `VIDEO_GOOGLE_ATTIVO`, `VIDEO_GOOGLE_MODELLO`, `FOTO_AI_KEY`,
 `GITHUB_TOKEN`, `STUDIO_RICHIESTE_REPO`, `STUDIO_RICHIESTE_AGENTE`, `GOOGLE_SITE_VERIFICATION`, `OPENAI_API_KEY`,
-`ELEVENLABS_API_KEY`, `STUDIO_VOCE`, `FATTURA_API_KEY`, `FIRMA_API_KEY`, `OPENAPI_TOKEN`). Le chiavi di Meta, TikTok,
+`ELEVENLABS_API_KEY`, `STUDIO_VOCE`, `FATTURA_API_KEY`, `FIRMA_API_KEY`, `OPENAPI_TOKEN`, `BROWSER_CLOUD_KEY`,
+`BROWSER_CLOUD_FORNITORE`, `BROWSER_CLOUD_REGIONE`, `BROWSER_CLOUD_URL`). Le chiavi di Meta, TikTok,
 YouTube e `POSTA_CHIAVE` vanno nel gruppo `dealfinder-secrets` anche lì (il worker pubblica e rinnova i token).
 L'esito delle prove sta in memoria: dopo il deploy si ripreme «Prova». La lista delle cose da fare domani, in ordine
 (approvazioni lunghe da avviare subito), è in `docs/studio_collegamenti_domani.md`. Il salone vede i suoi

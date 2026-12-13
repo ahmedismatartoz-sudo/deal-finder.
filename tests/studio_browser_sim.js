@@ -101,6 +101,27 @@ async function main() {
          if (h.phone) await h.page.click("#stb .stb-apri");
          await h.page.waitForSelector("#stb .stb-avv");
        }},
+      /* ondata4-browser-cloud: Jarvis lavora nel SUO browser nel cloud (sito pubblico) e lo dice */
+      {nome: "cloud", stato: () => ({attivo: compito({obiettivo: "Cerca le pastiglie freno anteriori della Golf 7 su amazon.it e dimmi il prezzo più basso",
+         braccio: "cloud", braccio_testo: "Il mio browser (nel cloud)", sito: "amazon.it", adesso: "Leggo i risultati della ricerca", anteprima: shot, registro}),
+         estensione: {viva: false, versione: ""}, cloud: {ok: true, nome: "Browserbase", dove: "Francoforte"}}),
+       prova: async (h) => {
+         await h.page.waitForSelector("#stb:not([hidden])");
+         if (!(await h.page.textContent("#stb .stb-tit b")).includes("Jarvis cerca dal suo browser")) throw new Error("titolo del cloud mancante");
+         if (h.phone) await h.page.click("#stb .stb-apri");
+         await h.page.waitForSelector("#stb .stb-braccio.cloud");
+         if (await h.page.$("#stb .stb-avv")) throw new Error("avviso del Chrome mostrato per il cloud");
+         if (FOTO) { fs.mkdirSync(FOTO, {recursive: true}); await h.page.screenshot({path: path.join(FOTO, `browser-cloud_lavora-${h.phone ? "tel" : "pc"}.png`)}); }
+       }},
+      {nome: "installa", stato: () => ({attivo: compito({stato: "in_attesa_estensione", stato_testo: "Aspetto il browser del salone", passi: 0, braccio: "estensione",
+         braccio_testo: "Il tuo Chrome", obiettivo: "Metti nel carrello su Amazon 2 tappetini per la Panda", adesso: "Aspetto il browser del salone…"}), estensione: {viva: false, versione: ""}}),
+       prova: async (h) => {
+         if (h.phone) await h.page.click("#stb .stb-apri");
+         await h.page.waitForSelector("#stb .stb-inst a[href='/gestionale/estensione.zip']");
+         const alto = await h.page.evaluate(() => document.querySelector("#stb .stb-inst a").getBoundingClientRect().height);
+         if (alto < 36) throw new Error("tasto Installa troppo piccolo: " + alto);
+         if (FOTO) { fs.mkdirSync(FOTO, {recursive: true}); await h.page.screenshot({path: path.join(FOTO, `browser-cloud_installa-${h.phone ? "tel" : "pc"}.png`)}); }
+       }},
       {nome: "finito", stato: () => ({attivo: null, ultimo: compito({stato: "finito", stato_testo: "Finito", attivo: false, esito: "Ordine n. 4512 inviato a Ricambi Rossi: 2 pastiglie anteriori Panda, 77,00 €. Arrivano domani in officina.", anteprima: shot, registro}), estensione: {viva: true}}),
        prova: async (h) => {
          await h.page.waitForSelector("#stb:not([hidden])");
@@ -111,10 +132,12 @@ async function main() {
          await h.page.click("#stb [data-stb=chiudi]");
          await h.page.waitForSelector("#stb", {state: "hidden"});
        }},
-      {nome: "sezione-browser", stato: () => ({attivo: null, estensione: {viva: false}, siti: ["subito.it", "autoscout24.it", "ricambi-rossi.it"], recenti: [compito({stato: "finito", stato_testo: "Finito", attivo: false, esito: "Ordine inviato"})], spesa_oggi: 0.4, spesa_giorno_max: 10}),
+      {nome: "sezione-browser", stato: () => ({attivo: null, estensione: {viva: false}, cloud: {ok: true, nome: "Browserbase", dove: "Francoforte"}, siti: ["subito.it", "autoscout24.it", "ricambi-rossi.it"], recenti: [compito({stato: "finito", stato_testo: "Finito", attivo: false, esito: "Ordine inviato"})], spesa_oggi: 0.4, spesa_giorno_max: 10}),
        mem: {"studio.tab": "browser"},
        prova: async (h) => {
          await h.page.waitForSelector("#stb-siti");
+         if (!(await h.page.textContent("#st-main, body")).includes("I due browser di Jarvis")) throw new Error("i due browser non spiegati");
+         if (FOTO) { fs.mkdirSync(FOTO, {recursive: true}); await h.page.screenshot({path: path.join(FOTO, `browser-cloud_sezione-${h.phone ? "tel" : "pc"}.png`)}); }
          await h.page.fill("#stb-siti input", "autodoc.it");
          await h.page.click("#stb-siti button");
          await h.page.waitForTimeout(300);
