@@ -137,7 +137,7 @@
  const lensButton=btn("",search);lensButton.className="sx-lens";lensButton.innerHTML=lens;lensButton.setAttribute("aria-label","Cerca targa o cliente");form.prepend(lensButton);
  function field(){
   const voice=!input.value.trim();
-  input.placeholder=home?"Scrivimi o cerca una targa…":"Scrivi a Jarvis…";
+  input.placeholder=home?(innerWidth<500?"Scrivimi o cerca una targa":"Chiedi a Jarvis o cerca una targa…"):"Scrivi a Jarvis…";
   send.innerHTML=voice?mic:glyph("M12 20V4m-7 7 7-7 7 7");send.setAttribute("aria-label",voice?"Parla con Jarvis":"Invia");send.classList.toggle("sx-mic",voice);
  }
  input.addEventListener("input",field);
@@ -154,7 +154,7 @@
   if(!by("st-stato"))return;   // schermata «Entra»: Studio ha sostituito la parte centrale
   const live=(root.dataset.presente==="si"&&root.dataset.mic!=="no")||root.dataset.voce==="ascolto",mode=root.dataset.voce;
   const raw=by("st-stato").textContent;
-  status.textContent=mode==="parlo"?"Sto parlando":mode==="penso"?"Controllo…":live?"Ti ascolto":raw.startsWith("Tocca")?"Tocca per parlarmi":raw;
+  status.textContent=mode==="parlo"?"Sto parlando":mode==="penso"?"Controllo…":live?"Ti ascolto":raw.startsWith("Tocca")?"Come posso aiutarti?":raw;
   status.classList.toggle("live",live&&!["parlo","penso"].includes(mode));
  }
  new MutationObserver(voice).observe(root,{attributes:true,attributeFilter:["data-presente","data-voce"]});
@@ -408,82 +408,51 @@
   document.querySelectorAll(".ch-orb:not(.sj-dial)").forEach(attachFace);resume()
  }).observe(document.body,{childList:true,subtree:true});
  const {sin,cos,PI}=Math;
- // Jarvis: scocca in ceramica, visiera e volto luminoso.
- let gazeX=0,gazeY=0,aimX=0,aimY=0;
- document.addEventListener("pointermove",ev=>{
-  if(ev.pointerType!=="mouse"||reduced.matches)return;
-  aimX=(ev.clientX/innerWidth-.5)*36;aimY=(ev.clientY/innerHeight-.5)*22
- },{passive:true});
- document.addEventListener("pointerleave",()=>{aimX=aimY=0});
+ // Jarvis Signature. Precompute angular samples once per frame for the whole ribbon.
  function paint(c,t,mode,e,small){
   c.clearRect(-300,-300,600,600);
   c.save();
-  const scan=mode==="penso",listen=mode==="ascolto",talk=mode==="parlo", still=reduced.matches;
-  const pulse=still?0:sin(t*2.35),energy=still?0:Math.min(1,e);
-  const gradient=(g,colors)=>{colors.forEach(([p,color])=>g.addColorStop(p,color));return g};
-  const v=(a,b,...colors)=>gradient(c.createLinearGradient(0,a,0,b),colors);
-  const disc=(x,y,r,color)=>{c.fillStyle=color;c.beginPath();c.arc(x,y,r,0,2*PI);c.fill()};
-  const oval=(x,y,w,h,color)=>{c.fillStyle=color;c.beginPath();c.ellipse(x,y,w,h,0,0,PI*2);c.fill()};
-  const line=(x,y,a,b,w,color)=>{c.strokeStyle=color;c.lineWidth=w;c.beginPath();c.moveTo(x,y);c.lineTo(a,b);c.stroke()};
-  const tint=listen?"#8ff5d9":talk?"#a5e3ff":"#c3eaff";
-  c.lineCap="round";
-  const z=.966+pulse*.011+(talk||listen?energy*.032:0);
-  c.translate(0,pulse*4);c.scale(z,z);
-  disc(0,0,290,v(-290,290,[0,"#eef1f5"],[.32,"#b5bdca"],[.73,"#8895a4"],[1,"#e8ebef"]));
-  disc(0,-2,287,gradient(c.createRadialGradient(-82,-142,8,0,-12,291),[[0,"white"],[.55,"#fafbfd"],[.76,"#e7ebf1"],[.92,"#b7c1d0"],[.99,"#eff3fa"],[1,"#ccd2da"]]));
-  c.save();c.rotate(still?0:listen?-.105:.038*sin(t*1.6));
-  c.translate(still?0:gazeX*.58,still?0:gazeY*.56);
-  function visor(w,h,fill){
-   c.fillStyle=fill;c.beginPath();c.moveTo(0,-h);
-   c.bezierCurveTo(w*.66,-h,w,-.72*h,w,0);
-   c.bezierCurveTo(w,h*.79,w*.62,h,0,h);
-   c.bezierCurveTo(-w*.62,h,-w,h*.79,-w,0);
-   c.bezierCurveTo(-w,-.72*h,-w*.66,-h,0,-h);c.closePath();c.fill();
+  const tau=2*PI, talk=mode==="parlo", listen=mode==="ascolto", scan=mode==="penso";
+  const pulse=talk||listen?Math.min(1,e):0;
+  const lines=small?46:166, steps=small?80:220;
+  const turn=.17*sin(t*1.57)+(scan?t*.83:0);
+  c.rotate(turn);
+  const pts=[];
+  for(let j=0;j<steps;j++){
+   const a=j/steps*tau;
+   pts.push([cos(a),sin(a)*.96,191+17*cos(a*2-t*2),3*a+t,-2*a+t*2]);
   }
-  c.translate(0,9);
-  visor(253,201,v(-201,201,[0,"#9ba6b7"],[.35,"#c0c8d3"],[.76,"#f7faff"],[1,"#fff"]));
-  visor(246,193,v(-193,193,[0,"#4c5766"],[.18,"#18202e"],[.62,"#090f19"],[1,"#253343"]));
-  c.save();c.clip();
-  oval(-87,-169,256,98,v(-190,-80,[0,"#ffffff32"],[1,"#ffffff00"]));
-  const shine=gradient(c.createRadialGradient(0,35,0,0,35,228),[[0,"#70c7ff21"],[1,"#70c7ff00"]]);
-  disc(0,35,228,shine);
-  c.translate(still?0:gazeX,scan?-25:still?0:gazeY);
-  const blink=still?1:1-.96*Math.pow(Math.max(0,cos(t*1.48+2)),145);
-  c.shadowColor=tint;c.shadowBlur=small?4:18;
-  for(const s of [-1,1]){
-   const x=s*87,y=-25+(scan?sin(6*t+s)*6:0);
-   const h=(listen?40:32)*blink;
-   line(x,y-h,x,y+h,blink<.22?12:44,v(-79,25,[0,"white"],[1,tint]));
-   if(blink<.22)line(x-16,y,x+16,y,12,tint);
-  }
-  c.lineWidth=12;c.strokeStyle=tint;
-  if(scan){
-   for(let i=0;i<3;i++)disc((i-1)*32,88-10*sin(t*6-i),9,tint);
-  }else if(talk){
-   for(let i=-3;i<=3;i++){
-    const h=4+(4+energy*36)*(.52+.48*cos(15*t+i*1.8))*(1-Math.abs(i)/4);
-    line(i*17,74-h,i*17,74+h,10,tint)
+  for(let i=0;i<lines;i++){
+   const p=i/lines*tau+t*.43;
+   c.beginPath();
+   for(let j=0;j<steps;j++){
+    const q=pts[j],r=q[2]+(42+12*pulse)*cos(q[3]+p)+23*sin(p*2+q[4]);
+    c.lineTo(r*q[0],r*q[1])
    }
-  }else{
-   c.beginPath();c.moveTo(-44,58);c.bezierCurveTo(-27,93+pulse*3,27,93+pulse*3,44,58);c.stroke()
+   c.closePath();
+   c.strokeStyle="rgba(20,40,64,"+(.32+.26*sin(p))+")";c.lineWidth=small?5.8:1.6;c.stroke()
   }
-  c.restore();c.restore();c.restore()
+  c.rotate(-turn);c.fillStyle="#192737";
+  c.font=small?"680 164px StudioInter, sans-serif":"640 108px StudioInter, sans-serif";
+  c.textAlign="center";c.fillText("J",0,small?58:37);
+  c.restore()
  }
  let last=-100,energy=0,raf=0;
  function loop(ms){
   raf=0;if(document.hidden||!root.isConnected||!jar.isConnected)return;
   const calm=reduced.matches,mode=root.dataset.voce||"";
   if(calm||ms-last>=(mode?31:48)){
-   last=ms;gazeX+=(aimX-gazeX)*.12;gazeY+=(aimY-gazeY)*.12;
+   last=ms;
    const t=calm?0:ms/1000;energy=calm?0:energy*.59+.41*level(mode,t);
    for(const {parent,ctx,size} of canvases){
     const rect=parent.getBoundingClientRect();
-    if((calm||rect.width&&rect.bottom>0&&rect.top<innerHeight))paint(ctx,t,mode,energy,size<300);
+    if((calm||rect.width&&rect.bottom>0&&rect.top<innerHeight))paint(ctx,t,mode,energy,size<300||rect.width<110);
    }
   }
   if(!calm)raf=requestAnimationFrame(loop);
  }
  function resume(){if(!raf)raf=requestAnimationFrame(loop)}
+ document.fonts?.ready.then(resume);
  document.addEventListener("visibilitychange",resume);reduced.addEventListener?.("change",resume);
  new MutationObserver(resume).observe(root,{attributes:true,attributeFilter:["data-voce"]});
  resume();
