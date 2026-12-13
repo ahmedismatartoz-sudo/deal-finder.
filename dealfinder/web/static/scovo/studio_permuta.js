@@ -339,6 +339,11 @@
     const p = $("st-pannello");
     if (!p || S.tab !== "oggi") return;
     const sub = p.querySelector(".pg-subito h2"), c = p.querySelector(".pm-subito");
+    /* ondata4-comodita-finale: se «Fai subito» ha già il suo tasto «Valuta permuta» (uno dei 6), niente tasto grande in più */
+    if (p.querySelector(".pg-subito .pm-subito")) {
+      p.querySelectorAll(".pm-subito").forEach(x => { if (x.closest(".pg-subito")) return; const card = x.closest(".st-card"); if (card && card.children.length === 1) card.remove(); else x.remove(); });
+      return;
+    }
     if (c && (!sub || c.closest(".pg-subito"))) return;
     if (c) { const card = c.closest(".st-card"); if (card && !card.classList.contains("pg-subito")) card.remove(); else c.remove(); }
     if (sub) sub.insertAdjacentHTML("afterend", TASTO);
