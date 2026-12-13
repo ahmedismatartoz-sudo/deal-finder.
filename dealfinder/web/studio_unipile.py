@@ -978,17 +978,24 @@ async def ritorno(request: Request):
         if v != "accedi":
             r.delete_cookie(COOKIE, path=PERCORSO)
         return r
+    # 13/12 notte: al ritorno da Unipile l'accesso di Studio non c'è (viaggia nell'intestazione, non in un cookie): in
+    # produzione finiva sempre su «Entra in Studio». Nel v2 il salone è nello state FIRMATO da noi e il cookie del link
+    # lega il ritorno a questo browser: bastano loro (la casella la conferma sempre e solo l'evento firmato). Nel v1 serve l'accesso.
     try:
-        u = SA._utente(request)
+        did = int(SA._utente(request)["id"])
     except Exception:
-        return esito("accedi")
+        if not stato_v2:
+            return esito("accedi")
+        did = int(stato_v2[0])
+    if stato_v2 and int(stato_v2[0]) != did:
+        return esito("errore")
     if not (n and cookie and re.fullmatch(r"[A-Za-z0-9_\-]{20,64}", n) and hmac.compare_digest(cookie.encode(), n.encode())):
         return esito("errore")
 
     def lavoro():
         with P._app().connect() as conn:
             try:
-                return conferma_browser(conn, u["id"], n)
+                return conferma_browser(conn, did, n)
             except Exception as e:
                 conn.rollback()
                 log.warning("POSTA unipile ritorno: %s", type(e).__name__)
