@@ -1860,8 +1860,15 @@ def scadenze_clienti(conn, did: int, a: dict) -> dict:
     oggi = adesso.astimezone(ROMA).date()
     giorni = max(1, min(D.intero_voce(a.get("giorni"), "giorni", 1, 100_000) or 30, 365))
     tipo = (D.testo(a.get("tipo"), 20) or "").lower().rstrip("ei")
+    # ondata4-velocita: un veicolo con TUTTE E DUE le date scritte (revisione e tagliando) usa solo quelle (calcola_scadenze
+    # non stima niente): se sono entrambe fuori dalla finestra [-60 giorni, +giorni] non può dare scadenze e non si legge.
+    # Prima si leggevano sempre fino a 5.000 veicoli (e oltre i 5.000 i più nuovi restavano fuori).
+    dal, al = oggi - timedelta(days=60), oggi + timedelta(days=giorni)
     veicoli = conn.execute("SELECT v.*, c.nome, c.telefono, c.email FROM studio_veicoli v JOIN studio_clienti c ON c.id=v.cliente_id "
-                           "WHERE v.dealer_id=%s AND v.gestionale_auto_id IS NULL ORDER BY v.id LIMIT 5000", (did,)).fetchall()
+                           "WHERE v.dealer_id=%s AND v.gestionale_auto_id IS NULL AND NOT (v.revisione_entro IS NOT NULL "
+                           "AND v.tagliando_entro IS NOT NULL AND v.revisione_entro NOT BETWEEN %s AND %s "
+                           "AND v.tagliando_entro NOT BETWEEN %s AND %s) ORDER BY v.id LIMIT 5000",
+                           (did, dal, al, dal, al)).fetchall()
     if not veicoli:
         return {"scadenze": [], "giorni": giorni}
     schede: dict = {}
@@ -1890,7 +1897,9 @@ def scadenze_clienti(conn, did: int, a: dict) -> dict:
                         "messaggio_cliente": {"testo": txt, "whatsapp": D.link_whatsapp(v.get("telefono"), txt),
                                               "email": D.link_email(v.get("email"), "Scadenza " + s["tipo"], txt)}})
     out.sort(key=lambda x: (x["entro"], x["veicolo_id"]))
-    return {"scadenze": out[:300], "giorni": giorni, "totale": len(out)}
+    # ondata4-velocita: la pagina ne mostra 40; prima arrivavano sempre 300 (245 KB con 5.000 clienti). "limite" facoltativo
+    limite = max(1, min(D.intero_voce(a.get("limite"), "limite", 1, 100_000) or 300, 300))
+    return {"scadenze": out[:limite], "giorni": giorni, "totale": len(out)}
 
 
 # ------------------------------------------------------------------ avvisi in sottofondo (CONTROLLI)

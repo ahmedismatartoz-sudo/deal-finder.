@@ -423,21 +423,27 @@ def _fatti(conn, did: int) -> dict:
     return out
 
 
-def _aggiorna_mercato(conn, did: int) -> None:
+# ondata4-velocita: aprire la scheda Prezzi rifaceva fino a 12 gruppi di confronti sul deal finder (una query pesante
+# per gruppo, ~70 ms l'una con 100.000 annunci: ~1 s la prima apertura del giorno). La pagina ne rifà pochi alla volta
+# (gli altri alle aperture dopo, o al piano vero: crea_piano e applica_piano li rifanno tutti come prima).
+PAGINA_GRUPPI = 2
+
+
+def _aggiorna_mercato(conn, did: int, gruppi: int | None = None) -> None:
     """Prezzi di mercato mancanti o vecchi rifatti come fa il gestionale (gestionale.calcola_prezzi, a gruppi)."""
     if not AGGIORNA_MERCATO:
         return
     try:
         from . import gestionale as G
-        G.calcola_prezzi(conn, did)
+        G.calcola_prezzi(conn, did, **({"max_gruppi": gruppi} if gruppi else {}))
     except Exception as e:
         conn.rollback()
         log.warning("STUDIO prezzi: mercato non aggiornato per %s: %s", did, type(e).__name__)
 
 
-def calcola_piano(conn, did: int, a: dict, oggi=None) -> dict:
+def calcola_piano(conn, did: int, a: dict, oggi=None, gruppi: int | None = None) -> dict:
     cmd = leggi_comando(a)
-    _aggiorna_mercato(conn, did)
+    _aggiorna_mercato(conn, did, gruppi)
     st = _stock(conn, did, oggi, cmd.get("testo"))
     if cmd.get("testo") and not st:
         raise D.Errore(f"non trovo auto in vendita con \"{cmd['testo']}\"")
@@ -790,7 +796,7 @@ def controllo_mattina(conn, did: int, adesso) -> int:
 # ------------------------------------------------------------------ rotte della pagina (scheda "Prezzi")
 def _pagina(conn, did: int, a: dict) -> dict:
     """GET /api/studio/prezzi: anteprima "sistema" (non salvata), controllo, regole, registro."""
-    piano = calcola_piano(conn, did, {"modo": "sistema"})
+    piano = calcola_piano(conn, did, {"modo": "sistema"}, gruppi=PAGINA_GRUPPI)      # ondata4-velocita
     return {"regole": regole(conn, did), "anteprima": _uscita_piano(piano), "controllo": controllo(conn, did),
             **registro(conn, did)}
 

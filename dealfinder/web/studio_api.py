@@ -120,6 +120,83 @@ def _json(data, status=200):
     return _app().jsonify(data, status)
 
 
+# ------------------------------------------------------------------ ondata4-velocita: letture ripetute in una richiesta
+# Il «buongiorno» (/api/studio/giornata) e il briefing passano da molti moduli e ognuno rilegge le stesse righe piccole
+# (impostazioni, regole b2b, esistenza delle tabelle, ore delle stesse schede...): 91 query, ~40 ripetute. Sul database
+# di Render ogni andata e ritorno costa ~1 ms. Per le sole rotte GET la connessione passa da LetturaMemo: la STESSA
+# SELECT con gli STESSI parametri nella stessa richiesta torna la risposta di prima (copia), finché non arriva una
+# scrittura (INSERT/UPDATE/..., commit o rollback: si svuota tutto). Mai le SELECT con effetti (FOR UPDATE, nextval,
+# advisory lock, random...) né i risultati grandi. Le POST (azioni, conferme) non lo usano.
+_MEMO_NO = re.compile(r"(?is)\bfor\s+(?:update|share|no\s+key|key)\b|\binto\b|\b(?:nextval|setval|set_config|pg_notify|"
+                      r"pg_advisory\w*|pg_try_advisory\w*|random|clock_timestamp|timeofday|txid_current|gen_random_uuid|"
+                      r"pg_sleep|pg_terminate_backend|pg_cancel_backend)\s*\(")
+MEMO_RIGHE_MAX = 500
+
+
+class _RisMemo:
+    __slots__ = ("_r", "rowcount")
+
+    def __init__(self, righe):
+        self._r, self.rowcount = righe, len(righe)
+
+    def fetchone(self):
+        return self._r[0] if self._r else None
+
+    def fetchall(self):
+        return list(self._r)
+
+    def __iter__(self):
+        return iter(self._r)
+
+
+def _copia_righe(righe):
+    import copy
+    return [copy.deepcopy(r) if isinstance(r, dict) else r for r in righe]
+
+
+class LetturaMemo:
+    """Connessione per una richiesta GET: SELECT identiche ripetute = una sola andata al database (vedi sopra)."""
+
+    def __init__(self, conn):
+        self._c = conn
+        self._memo: dict = {}
+        self.risparmiate = 0
+
+    @staticmethod
+    def _chiave(sql, params):
+        if not isinstance(sql, str) or not sql.lstrip()[:6].upper() == "SELECT" or _MEMO_NO.search(sql):
+            return None
+        try:
+            p = repr(params)
+        except Exception:
+            return None
+        return (sql, p)
+
+    def execute(self, sql, params=None, *a, **k):
+        chiave = None if (a or k) else self._chiave(sql, params)
+        if chiave is None:
+            self._memo.clear()                   # scrittura (o SELECT con effetti): quello letto prima può essere cambiato
+            return self._c.execute(sql, params, *a, **k)
+        if chiave in self._memo:
+            self.risparmiate += 1
+            return _RisMemo(_copia_righe(self._memo[chiave]))
+        righe = self._c.execute(sql, params).fetchall()
+        if len(righe) <= MEMO_RIGHE_MAX:
+            self._memo[chiave] = _copia_righe(righe)
+        return _RisMemo(righe)
+
+    def commit(self):
+        self._memo.clear()
+        return self._c.commit()
+
+    def rollback(self):
+        self._memo.clear()
+        return self._c.rollback()
+
+    def __getattr__(self, nome):
+        return getattr(self._c, nome)
+
+
 def api(fn, chiavi_path=()):
     """Rotta: autentica, legge parametri (query o JSON) + parametri del percorso, esegue fn(conn, dealer_id, a) in un
     thread con la connessione, trasforma D.Errore in 400 con la frase per l'utente."""
@@ -130,9 +207,11 @@ def api(fn, chiavi_path=()):
         a = _valida(await _corpo(request))
         for k in chiavi_path:
             a[k] = _id_percorso(request.path_params[k])
+        sola_lettura = request.method in ("GET", "HEAD")      # ondata4-velocita
 
         def lavoro():
-            with _app().connect() as conn:
+            with _app().connect() as conn_vera:
+                conn = LetturaMemo(conn_vera) if sola_lettura else conn_vera
                 try:
                     return fn(conn, u["id"], a), 200
                 except D.Errore as e:
