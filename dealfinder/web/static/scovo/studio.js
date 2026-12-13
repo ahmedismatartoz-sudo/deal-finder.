@@ -1179,6 +1179,7 @@ function listaCollegamenti(d) {
   if (!righe.length || !manca.length) return "";
   const conPosta = TABS.some(([k]) => k === "posta");
   const tasto = x => x.chiave === "gmail" && conPosta ? `<button class="st-btn pic" data-posta-gmail>${x.nota ? "Ricollega" : "Collega"}</button>`
+    : x.chiave === "whatsapp" && conPosta ? `<button class="st-btn pic" data-posta-wa>${x.nota ? "Sistema" : "Collega"}</button>`
     : x.link ? `<a class="st-btn pic" href="${sicuro(x.link)}" target="_blank" rel="noopener">${x.chiave === "estensione" ? "Installa l'estensione" : "Come si installa"}</a>`   /* semplice: /estensione */
     : x.dove ? `<button class="st-btn pic" data-vai="${esc(x.dove)}">${x.nota ? "Sistema" : "Collega"}</button>` : "";
   const pct = Math.round(100 * fatti.length / righe.length);
@@ -1215,7 +1216,7 @@ async function daCompletare() {
   const righe = [];
   if (posta) {
     righe.push({ic: "💬", nome: "WhatsApp aziendale", cosa: "I messaggi dei clienti arrivano qui, già letti e con la risposta pronta.",
-                fatto: !!posta.whatsapp, tasto: '<button class="st-btn pic" data-vai="posta">Collega</button>'});
+                fatto: !!posta.whatsapp, tasto: '<button class="st-btn pic" data-posta-wa>Collega</button>'});
     if (posta.gmail_disponibile || posta.gmail)
       righe.push({ic: "✉️", nome: "Gmail", cosa: "Leggo io le email: preventivi, ricambi, appuntamenti.",
                   fatto: !!posta.gmail && posta.gmail.stato !== "errore", nota: posta.gmail && posta.gmail.stato === "errore" ? "Da ricollegare" : "",

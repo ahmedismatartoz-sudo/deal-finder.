@@ -47,13 +47,15 @@
     if(innerWidth>=980&&Object.hasOwn(names,b.dataset.tab))continue;
     add(b.textContent.trim(),()=>go(b.dataset.tab));
    }
+   // «Da completare» (collegamenti) vive in Oggi: la voce porta lì e scorre alla lista
+   add("Collegamenti",()=>{go("oggi");let n=0;const t=setInterval(()=>{const c=panel.querySelector(".st-coll-lista");if(c||++n>25){clearInterval(t);if(c)c.scrollIntoView({block:"start"});else St.toast("Tutto collegato: niente da completare")}},120)});
   }
   menu.hidden=false;
  }
  menu.hidden=true;
  for(const [k,l] of Object.entries(names)){const b=btn(l,()=>go(k));b.dataset.sx=k;if(k==="oggi")b.setAttribute("aria-current","page");bar.append(b)}
  const more=btn("Altro",()=>pop(false));bar.append(more);
- const find=btn("",search);find.innerHTML=lens;find.setAttribute("aria-label","Cerca in Studio");
+ const find=btn("",search);find.className="sx-find";find.innerHTML=lens;find.setAttribute("aria-label","Cerca in Studio");
  const profile=btn("",()=>pop(true)), initials=node("span","sx-wc"), salon=node("span","sx-name");
  profile.append(initials,salon);profile.insertAdjacentHTML("beforeend",glyph("M6 9l6 6 6-6"));profile.setAttribute("aria-label","Salone e opzioni voce");
  account.append(find,profile);top.append(bar,account,menu);

@@ -1531,3 +1531,51 @@ def test_corpus_fornitori_email_con_database(testo, cat):
     out = P.ricevi(db, 1, _msg(testo, mittente="ordini@ricambirossi.it", nome="Ricambi Rossi"), adesso=_giorno(10))
     assert out["categoria"] == cat and out["bozza"] is None
     assert db.execute("SELECT count(*) AS n FROM studio_clienti").fetchone()["n"] == 0
+
+
+# ------------------------------------------------------------------ bug 13/12: «Collega» di Gmail e WhatsApp nella pagina
+def test_gmail_non_pronto_frase_chiara(cliente_http, monkeypatch):
+    """Se Gmail non è configurato lato Skovo il server risponde con una frase normale (la pagina scarta le frasi con nomi
+    di variabili come POSTA_CHIAVE e mostrava «Manca qualcosa o c'è un dato da correggere») e dice dove si sistema."""
+    c, _db_, _chi = cliente_http
+    monkeypatch.setenv("POSTA_CHIAVE", "")
+    r = c.get("/api/studio/posta/gmail/collega")
+    msg = r.json()["errore"]
+    assert r.status_code == 400 and "Gmail non è ancora attivo" in msg and "Collegamenti" in msg
+    assert "_" not in msg and len(msg) <= 200
+    monkeypatch.delenv("GOOGLE_CLIENT_SECRET")
+    msg = c.get("/api/studio/posta/gmail/collega").json()["errore"]
+    assert "chiavi Google" in msg and "Collegamenti" in msg and "_" not in msg
+
+
+def test_whatsapp_senza_prompt_del_browser():
+    import pathlib
+    js = (pathlib.Path(__file__).resolve().parents[1] / "dealfinder/web/static/scovo/studio_posta.js").read_text()
+    assert "prompt(" not in js and "posta-wa-num" in js and "data-posta-wa-ok" in js
+
+
+def test_pagina_collega_gmail_e_whatsapp(tmp_path):
+    """Browser vero col tema Argento: «Collega» di Gmail e WhatsApp da Oggi e dentro Posta (telefono e PC)."""
+    import os
+    import subprocess
+    try:
+        import playwright  # noqa: F401
+    except ImportError:
+        pytest.skip("playwright non disponibile")
+    from tests import pg_vero
+    if not pg_vero.avvia():
+        pytest.skip("Postgres vero non disponibile")
+    import pathlib
+    radice = pathlib.Path(__file__).resolve().parents[1]
+    env = {**os.environ, "PYTHONPATH": os.pathsep.join(filter(None, [str(radice), os.environ.get("PYTHONPATH")])),
+           "GOOGLE_CLIENT_ID": "id-cliente.apps.googleusercontent.com", "GOOGLE_CLIENT_SECRET": "segreto-di-prova"}
+    env.pop("POSTA_CHIAVE", None)
+    r = subprocess.run([sys.executable, "-m", "tests.studio_posta_collega_pagina", str(tmp_path)], cwd=radice,
+                       capture_output=True, text=True, timeout=600, env=env)
+    righe = [x for x in r.stdout.splitlines() if x.startswith("{")]
+    assert righe, "simulazione non partita: " + r.stderr[-2000:]
+    out = json.loads(righe[-1])
+    if out.get("saltato"):
+        pytest.skip(out["saltato"])
+    assert len(out["controlli"]) >= 30
+    assert out["problemi"] == []

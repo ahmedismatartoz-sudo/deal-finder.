@@ -69,14 +69,44 @@
     try { const out = await api(path, {method: "POST", body: body || {}}); if (msg) toast(msg); await rifai(); return out; }
     catch (e) { toast(e.message); return null; }
   }
+  /* da Oggi («Da completare») o da un'altra sezione: prima si apre Posta, così si vede dove si collega */
+  async function inPosta() {
+    if (St.S.tab === "posta") return;
+    St.S.tab = "posta"; try { mem.set("studio.tab", "posta"); } catch (e) {}
+    window.scrollTo(0, 0);
+    try { await St.rendiTab(); } catch (e) {}
+  }
   async function collegaGmail() {
     try { const out = await api("/api/studio/posta/gmail/collega"); if (out && out.url) location.href = out.url; }
-    catch (e) { toast(e.message); }
+    catch (e) {
+      if (e.status === 400) finestra("Gmail non è ancora pronto", `<p>${esc(e.message)}</p>`, `<button class="st-btn" data-chiudi>Ho capito</button>`);
+      else toast(e.message, "errore");
+    }
   }
+  /* WhatsApp: il numero in un piccolo modulo nella pagina (niente finestrella del browser per il numero: su alcuni telefoni non compare) */
+  function campoWhatsapp() {
+    finestra("Collega WhatsApp aziendale", `<p>Scrivi il numero WhatsApp del salone (quello attivato con Skovo): i messaggi dei clienti arrivano in Posta.</p>
+      <label class="st-campo" style="display:block">Numero WhatsApp<input id="posta-wa-num" type="tel" inputmode="tel" autocomplete="tel" placeholder="es. 333 123 4567" style="width:100%;box-sizing:border-box"></label>
+      <p id="posta-wa-err" role="alert" style="color:var(--bad,#b42318);margin:8px 0 0"></p>`,
+      `<button class="st-btn" type="button" data-posta-wa-ok>Collega</button><button class="st-btn leggero" type="button" data-chiudi>Annulla</button>`);
+    setTimeout(() => { const i = document.getElementById("posta-wa-num"); if (i) i.focus(); }, 30);
+  }
+  async function salvaWhatsapp() {
+    const i = document.getElementById("posta-wa-num"), err = document.getElementById("posta-wa-err");
+    const n = i ? i.value.trim() : "";
+    if (n.replace(/\D/g, "").length < 9) { if (err) err.textContent = "Scrivi il numero completo (almeno 9 cifre)."; if (i) i.focus(); return; }
+    try {
+      await api("/api/studio/posta/whatsapp", {method: "POST", body: {numero: n}});
+      chiudi(); toast("Numero collegato", "ok"); await rifai();
+    } catch (e) { if (err) err.textContent = e.message; else toast(e.message, "errore"); }
+  }
+  document.addEventListener("keydown", e => {
+    if (e.key === "Enter" && e.target && e.target.id === "posta-wa-num") { e.preventDefault(); salvaWhatsapp(); }
+  });
 
   document.addEventListener("click", async e => {
     const b = e.target.closest("[data-posta-filtro],[data-posta-apri],[data-posta-gestito],[data-posta-annulla],[data-posta-app],[data-posta-arrivato]," +
-      "[data-posta-gmail],[data-posta-aggiorna],[data-posta-scollega],[data-posta-wa],[data-posta-inoltro],[data-posta-cancella-tutto]");
+      "[data-posta-gmail],[data-posta-aggiorna],[data-posta-scollega],[data-posta-wa],[data-posta-wa-ok],[data-posta-inoltro],[data-posta-cancella-tutto]");
     if (!b) return;
     const d = b.dataset;
     if (d.postaFiltro) { P.filtro = d.postaFiltro; return St.rendiTab(); }
@@ -106,17 +136,14 @@
       } catch (err) { toast(err.message); }
       return;
     }
-    if ("postaGmail" in d) return collegaGmail();
+    if ("postaGmail" in d) { await inPosta(); return collegaGmail(); }
+    if ("postaWaOk" in d) return salvaWhatsapp();
     if ("postaAggiorna" in d) { const out = await azione("/api/studio/posta/gmail/aggiorna"); if (out) toast(out.letti ? `Letti ${out.letti} messaggi nuovi` : "Niente di nuovo"); return; }
     if (d.postaScollega) {
       const canc = confirm("Scollego. Vuoi anche CANCELLARE i messaggi già letti da questo canale? (OK = cancella, Annulla = tienili)");
       return azione("/api/studio/posta/scollega", {tipo: d.postaScollega, cancella: canc}, "Scollegato");
     }
-    if ("postaWa" in d) {
-      const n = prompt("Numero WhatsApp aziendale (quello collegato a Bird):");
-      if (n) return azione("/api/studio/posta/whatsapp", {numero: n}, "Numero collegato");
-      return;
-    }
+    if ("postaWa" in d) { await inPosta(); return campoWhatsapp(); }
     if ("postaInoltro" in d) {
       const out = await azione("/api/studio/posta/inoltro");
       if (out) finestra("Inoltro email", `<p>Indirizzo del webhook (va nel servizio che inoltra la posta, es. Bird):</p><p><code>${esc(out.url)}</code></p>
@@ -137,5 +164,4 @@
     else if (h === "#posta-gmail-errore") setTimeout(() => toast("Collegamento con Gmail non riuscito: riprova"), 800);
     history.replaceState(null, "", location.pathname + location.search);
   }
-  void chiudi;
 })();

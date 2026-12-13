@@ -795,12 +795,17 @@ body.ch-su .st-fab{display:none}
   });
   document.addEventListener("click", e => { if (e.target.closest("[data-ch-apri]")) { e.preventDefault(); apri(); } });
   function tastoInAlto() {
-    const r = document.querySelector(".st-top-r");
+    /* tema Argento: il tasto sta nella barra in alto accanto alla ricerca (PC e telefono); senza Argento in .st-top-r */
+    const ar = document.querySelector(".sx-account"), r = ar || document.querySelector(".st-top-r");
     if (!r || document.getElementById("ch-tasto")) return;
     const b = document.createElement("button");
-    b.id = "ch-tasto"; b.className = "st-ico"; b.setAttribute("data-ch-apri", ""); b.setAttribute("aria-label", "Chat con Jarvis (scrivi e manda file)");
-    b.title = "Chat con Jarvis"; b.innerHTML = "<span>💬</span>";
-    r.insertBefore(b, r.firstChild);
+    b.type = "button"; b.id = "ch-tasto"; b.setAttribute("data-ch-apri", ""); b.setAttribute("aria-label", "Chat con Jarvis (scrivi e manda file)");
+    b.title = "Chat con Jarvis";
+    if (ar) {
+      b.className = "sx-chat";
+      b.innerHTML = '<svg width="20" height="20" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.85" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4zM8 9h8M8 12h5"/></svg><span class="sx-chat-t">Chat</span>';
+      ar.insertBefore(b, ar.querySelector(".sx-find") || ar.firstChild);
+    } else { b.className = "st-ico"; b.innerHTML = "<span>💬</span>"; r.insertBefore(b, r.firstChild); }
   }
   /* nel foglio della voce (telefono): un tasto per passare alla chat scritta, con file e foto */
   function tastoInVoce() {

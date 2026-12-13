@@ -1093,12 +1093,19 @@ def _ritorno_gmail() -> str:
     return f"{_base_url()}/api/studio/posta/gmail/ritorno"
 
 
+GMAIL_NON_PRONTO = ("Gmail non è ancora attivo su Skovo ({}). L'amministratore lo completa in Gestione, pagina Collegamenti, "
+                    "voce Gmail: poi qui basta toccare Collega.")
+
+
 def link_gmail(conn, did: int) -> tuple[str, str]:
     """-> (URL di consenso di Google, nonce dello state). Il nonce vale 15 minuti, una volta sola."""
     cid = os.environ.get("GOOGLE_CLIENT_ID")
+    # frasi semplici (niente nomi di variabili: la pagina mostra solo frasi normali) + dove si sistema, per l'amministratore
     if not (cid and os.environ.get("GOOGLE_CLIENT_SECRET")):
-        raise D.Errore("il collegamento con Gmail non è ancora attivo (mancano le chiavi Google): chiedi all'assistenza")
-    Cifra._f()                                        # senza chiave di cifratura non si salvano token
+        raise D.Errore(GMAIL_NON_PRONTO.format("mancano le chiavi Google"))
+    if len(os.environ.get("POSTA_CHIAVE") or "") < 16:    # senza chiave di cifratura non si salvano token
+        raise D.Errore(GMAIL_NON_PRONTO.format("manca la chiave che protegge la posta"))
+    Cifra._f()
     nonce = secrets.token_urlsafe(32)
     conn.execute("DELETE FROM studio_posta_oauth WHERE creato < now() - interval '1 day'")
     conn.execute("INSERT INTO studio_posta_oauth (nonce, dealer_id) VALUES (%s, %s)", (nonce, did))

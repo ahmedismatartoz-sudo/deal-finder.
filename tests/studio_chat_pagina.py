@@ -154,10 +154,14 @@ def gioca(prova: Prova, cartella: str) -> dict:
             t.ctx.grant_permissions(["clipboard-read", "clipboard-write"], origin=g.url)
             t.apri()
             def _s1(sc, t=t):
-                sc.vero(not t.visibile("#ch-tasto"), "sul telefono il 💬 in alto stringe la ricerca: deve stare nascosto")
+                # tema Argento: niente più gruppi/sezioni vicine (#st-fratelli) né ricerca nella barra; la Chat ha il suo tasto
+                # in alto accanto alla lente (anche sul telefono) e la voce «Chat» in Altro
+                sc.vero(t.visibile(".sx-account #ch-tasto"), "sul telefono manca il tasto Chat in alto accanto alla ricerca")
                 sc.vero(t.page.locator("#ch-da-voce").count() == 1, "manca il tasto della chat nel foglio della voce")
-                sc.vero(t.visibile('#st-fratelli [data-tab="chat"]'), "manca «Chat» tra le sezioni di Oggi")
-                t.tocca('#st-fratelli [data-tab="chat"]', 600)
+                t.tocca(".sx-nav > button:last-child", 300)
+                sc.vero(t.page.locator(".sx-pop button", has_text="Chat").count() >= 1, "manca «Chat» in Altro")
+                t.page.keyboard.press("Escape")
+                t.tocca("#ch-tasto", 600)
                 box = t.page.evaluate("() => { const r = document.getElementById('ch').getBoundingClientRect(); return [r.width, r.height]; }")
                 sc.vero(box == [390, 844], f"la chat non è a tutto schermo: {box}")
                 sc.vero(t.page.locator(".ch-esempi button").count() == 4, "mancano i 4 esempi")
@@ -286,7 +290,7 @@ def gioca(prova: Prova, cartella: str) -> dict:
                 t.tocca('[data-ch="chiudi"]', 400)
                 sc.vero(not t.visibile("#ch"), "la chat non si chiude")
                 sc.vero(t.page.evaluate("() => location.hash") == "", "#chat rimasto nell'indirizzo")
-                t.tocca('#st-fratelli [data-tab="chat"]', 600)
+                t.tocca("#ch-tasto", 600)
                 sc.vero(t.visibile("#ch") and t.page.locator("#ch-col .ch-m").count() >= 2, "riaperta: non torna all'ultima conversazione")
                 t.page.go_back()
                 t.page.wait_for_timeout(400)
