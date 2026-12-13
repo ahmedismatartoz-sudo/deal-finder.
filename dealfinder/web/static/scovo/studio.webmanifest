@@ -7,7 +7,7 @@
   "start_url": "/studio?app=1",
   "scope": "/studio",
   "display": "standalone",
-  "orientation": "portrait",
+  "orientation": "any",
   "background_color": "#16181b",
   "theme_color": "#16181b",
   "categories": ["business", "productivity"],

@@ -947,3 +947,42 @@ body.st-altro-su .st-fab{visibility:hidden}               /* il microfono non co
   .st-azione > .st-piano{max-height:24dvh}
   .st-chat:has(.st-azione .st-piano){max-height:70dvh}
 }
+
+/* ondata4-telefoni: telefoni veri (iPhone SE/13/15, Pixel, Galaxy, iPad), testo grande del sistema, tema scuro, rete.
+   - barra in basso: le sezioni non si schiacciano più una sull'altra (testo grande, iPhone SE): restano intere e la barra
+     scorre; «Altro» resta sempre in vista a destra, con lo sfondo della barra;
+   - schermi stretti (iPhone SE 1ª, testo ingrandito): tasti della barra più stretti e cerchio del microfono più piccolo;
+   - tema scuro: il tastone «Valuta permuta» (azzurro chiaro) ha il testo scuro, si legge;
+   - striscia «Sei senza connessione» e «C'è una versione nuova» (studio.js, blocco ondata4-telefoni). */
+@media (max-width:979px){
+  .st-tabs.st-tabs-altro{overflow-x:auto;scroll-padding-right:96px}
+  .st-tabs.st-tabs-altro button{flex:0 0 auto;min-width:auto}
+  .st-tabs.st-tabs-altro .st-altro-b{position:sticky;right:calc(-1 * max(10px,env(safe-area-inset-right)));z-index:1;max-width:none;flex:0 0 auto;text-overflow:clip}
+  .st-tabs.st-tabs-altro.st4-scorre .st-altro-b:not(.qui):not([aria-expanded="true"]){background:color-mix(in srgb,var(--card) 88%,var(--bg));
+    box-shadow:-12px 0 12px -6px color-mix(in srgb,var(--card) 88%,var(--bg))}
+  .st-tabs.st-tabs-altro .st-altro-b.qui{max-width:40vw;overflow:hidden;text-overflow:ellipsis}
+}
+@media (max-width:374px){
+  .st-tabs.st-tabs-altro{gap:2px;padding-left:max(6px,env(safe-area-inset-left));padding-right:max(6px,env(safe-area-inset-right))}
+  .st-tabs.st-tabs-altro button{padding:10px 8px;font-size:14px}
+  .st-tabs.st-tabs-altro .st-altro-b{right:calc(-1 * max(6px,env(safe-area-inset-right)))}
+}
+@media (max-width:300px){
+  /* testo grande (zoom 200%): la ricerca va su una riga sua, intera, invece di sparire schiacciata tra nome e tasti */
+  .st-top{flex-wrap:wrap}
+  .pg-cerca{order:5;flex:1 1 100%}
+  .st-top-r{margin-left:auto}
+  .st-fab{width:60px;height:60px}
+  .st-pannello{padding-bottom:calc(var(--st-barra) + 84px + env(safe-area-inset-bottom))}
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) body.st-body .pm-grande{color:#0d1b2b}}
+:root[data-theme="dark"] body.st-body .pm-grande{color:#0d1b2b}
+.st4-striscia{position:fixed;left:0;right:0;top:0;z-index:62;display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap;
+  padding:max(8px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) 8px max(16px,env(safe-area-inset-left));
+  font:600 15px/20px var(--body,inherit);text-align:center;background:#8a4b0f;color:#fff;box-shadow:0 2px 10px rgba(0,0,0,.18)}
+.st4-striscia[hidden]{display:none}
+.st4-striscia.nuova{background:var(--cta);color:var(--cta-ink)}
+.st4-striscia .st-btn{min-height:44px;padding:8px 16px;background:#fff;color:#1b1d20}
+body.st4-offline .st-toast{top:calc(max(8px,env(safe-area-inset-top)) + 52px)}
+.st4-riprova{margin-top:8px}
+/* fine ondata4-telefoni */

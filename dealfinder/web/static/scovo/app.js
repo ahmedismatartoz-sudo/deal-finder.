@@ -1584,6 +1584,9 @@ async function onSubmit(e){
 }
 function loggedIn(r){
   S.token = r.token; S.user = r.user; store.set("token", r.token); store.set("user", r.user); syncCookie();
+  /* ondata4-telefoni: chi arrivava da Studio (accesso scaduto) torna lì da solo, entro un'ora; solo /studio */
+  try { const t = JSON.parse(localStorage.getItem("scovo.torna") || "null"); localStorage.removeItem("scovo.torna");
+    if (t && t.u === "/studio" && Date.now() - Number(t.t) < 3600000) { location.replace("/studio"); return; } } catch (e) {}
   S.scroll = {}; go("affari", true); loadCars(true); window.scrollTo(0, 0);
   const dopo = pagaDopoLeggi();          // 12/11: si cancella sempre, vale un'ora, mai a chi è già abbonato
   if (dopo) pagaSeServe(dopo);

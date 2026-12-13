@@ -54,10 +54,20 @@ async function api(path, opts = {}) {
   if (!opts.raw) headers["Content-Type"] = "application/json";
   if (S.token) headers.Authorization = "Bearer " + S.token;
   let res;
+  /* ondata4-telefoni: con la rete lenta (officina, cantina, 2G) la richiesta non resta appesa per sempre: dopo un tempo
+     largo si ferma e lo dice («La connessione è lenta»); x.rete = errore di rete (quello scritto non va perso) */
+  const ctrl = typeof AbortController === "function" ? new AbortController() : null;
+  /* letture 1 minuto; invii (foto, voce, assistente, ricerche lunghe) 3 minuti: l'IA del server può metterci un po' */
+  const lim = opts.tempo || (opts.raw || opts.body || (opts.method && opts.method !== "GET") || /^\/api\/studio\/(chiedi|germania|trascrivi)/.test(path) ? 180000 : 60000);
+  const tLim = ctrl ? setTimeout(() => ctrl.abort(), lim) : 0;
   try {
-    res = await fetch(path, {method: opts.method || (opts.body ? "POST" : "GET"), headers,
+    res = await fetch(path, {method: opts.method || (opts.body ? "POST" : "GET"), headers, signal: ctrl ? ctrl.signal : undefined,
                              body: opts.raw ? opts.raw : (opts.body ? JSON.stringify(opts.body) : undefined)});
-  } catch (e) { const x = new Error(navigator.onLine ? "Il server non risponde, riprova" : "Sei senza connessione"); x.umano = true; throw x; }
+  } catch (e) {
+    const x = new Error(e && e.name === "AbortError" ? "La connessione è lenta: riprova tra poco"
+      : navigator.onLine === false ? "Sei senza connessione: riprova quando torna la rete" : "Il server non risponde, riprova");
+    x.umano = true; x.rete = true; throw x;
+  } finally { clearTimeout(tLim); }
   const nuovo = res.headers.get("X-Scovo-Token");
   if (nuovo && S.token) { S.token = nuovo; mem.set("token", nuovo); }
   if (opts.blob && res.ok) return res.blob();
@@ -101,8 +111,11 @@ function mostraLogin() {
   clearInterval(S.giro); clearInterval(V.timer); fermaParlato(); chiudi();
   if ($("st-fab")) $("st-fab").hidden = true;
   const m = document.querySelector(".st-main");
+  /* ondata4-telefoni: dopo l'accesso il sito riporta qui da solo (anche nell'app sulla schermata Home, dove non c'è la
+     barra dell'indirizzo); quello che si stava scrivendo resta salvato nel telefono (bozze) */
+  try { localStorage.setItem("scovo.torna", JSON.stringify({u: "/studio", t: Date.now()})); } catch (e) {}
   if (m) m.innerHTML = `<div class="st-card st-login"><h2>Entra in Studio</h2>
-    <p>Accedi dal sito con il tuo account e poi torna qui.</p><a class="st-btn" href="/">Vai al sito</a></div>`;
+    <p>Accedi con il tuo account: poi ti riporto qui da solo. Quello che stavi scrivendo resta salvato.</p><a class="st-btn" href="/#/entra">Entra</a></div>`;
 }
 
 /* ---------- chat ---------- */
@@ -215,7 +228,13 @@ async function chiedi(testo, daVoce) {
   S.occupato = true; statoVoce("penso", "Ci penso…");
   let out;
   try { out = (await api("/api/studio/chiedi", {body: {testo}})) || {}; }
-  catch (e) { bolla(e.message, "lui"); statoVoce("", attesa()); vibra(200); return; }
+  catch (e) {
+    const b = bolla(e.message, "lui"); statoVoce("", attesa()); vibra(200);
+    /* ondata4-telefoni: senza rete la domanda non si perde: torna nel campo (se era scritta) e c'è «Riprova» */
+    if (e.rete) { b.insertAdjacentHTML("beforeend", `<div class="st-links st4-riprova"><button type="button" class="st-btn pic leggero" data-st4-richiedi="${esc(testo)}">↻ Riprova</button></div>`);
+      const i = $("st-testo"); if (!daVoce && i && !i.value) i.value = testo; }
+    return;
+  }
   finally { S.occupato = false; }
   mostraRisposta(out);
   const finita = out.risposta ? await parla(out.risposta) : (statoVoce("", attesa()), true);
@@ -317,7 +336,7 @@ function senzaVoce(perche, quieto) {
   if (!S.avvisoMic) {
     S.avvisoMic = true;
     bolla(perche === "negato"
-      ? "Il microfono è bloccato. Per parlarmi tocca il lucchetto accanto all'indirizzo e consenti il microfono. Intanto scrivi qui sotto: ti rispondo lo stesso."
+      ? `Il microfono è bloccato. Per parlarmi: ${comeSbloccareMic()}. Intanto scrivi qui sotto: ti rispondo lo stesso.`
       : "Su questo telefono non riesco a sentirti. Scrivi qui sotto: ti rispondo lo stesso.", "lui");
   }
   if ($("st")) $("st").dataset.mic = "no";
@@ -327,7 +346,13 @@ function senzaVoce(perche, quieto) {
   const i = $("st-testo"); if (i) try { i.focus({preventScroll: true}); } catch (e) {}
 }
 async function microfono(quieto) {
-  if (V.stream) return true;
+  /* ondata4-telefoni: tornando dopo ore (o dopo una telefonata) l'iPhone spegne il microfono della pagina: si riprende */
+  if (V.stream && !V.stream.getAudioTracks().some(t => t.readyState === "live")) {
+    try { V.stream.getTracks().forEach(t => t.stop()); } catch (e) {}
+    try { if (V.ctx) V.ctx.close(); } catch (e) {}
+    V.stream = null; V.ctx = null; V.an = null;
+  }
+  if (V.stream) { if (V.ctx && V.ctx.state !== "running") try { V.ctx.resume().catch(() => {}); } catch (e) {} return true; }
   try {
     V.stream = await navigator.mediaDevices.getUserMedia({audio: {echoCancellation: true, noiseSuppression: true, autoGainControl: true}});
     V.ctx = new (window.AudioContext || window.webkitAudioContext)();
@@ -607,7 +632,7 @@ function rispostaProposta(si) {
 
 /* riconoscimento del telefono (Chrome/Safari). continuo = ascolto sempre acceso; tieni = premi e parla.
    I risultati parziali si vedono subito sotto il cerchio. */
-function riconoscitore() { return window.SpeechRecognition || window.webkitSpeechRecognition; }
+function riconoscitore() { return S.noRic ? null : (window.SpeechRecognition || window.webkitSpeechRecognition); }   /* ondata4-telefoni: S.noRic = il servizio del telefono non va */
 function avviaRic(r) { try { r.start(); } catch (e) { /* già acceso */ } }
 function ascoltaTelefono(continuo, tieni, testo) {
   const R = riconoscitore(); if (!R) { senzaVoce("assente"); return; }
@@ -651,6 +676,16 @@ function ascoltaTelefono(continuo, tieni, testo) {
   };
   r.onerror = e => {
     const tipo = e && e.error;
+    /* ondata4-telefoni: «service-not-allowed» / lingua assente = il riconoscimento del telefono non c'è (Safari dalla schermata
+       Home, telefoni senza servizi Google), il microfono può andare: si passa alla registrazione col server, se c'è */
+    if ((tipo === "service-not-allowed" || tipo === "language-not-supported") && !(continuo && J.partito) && S.voceServer && puoRegistrare()) {
+      errore = true; S.noRic = true;
+      if (V.riconosce === r) V.riconosce = null;
+      if (V.tienePremuto === r) V.tienePremuto = null;
+      J.attivo = false; segnaPresente();
+      if (continuo) maniLibere(true); else statoVoce("", "Tocca il cerchio e parla");
+      return;
+    }
     if (tipo === "not-allowed" || tipo === "service-not-allowed") {
       errore = true;
       if (continuo && J.partito && V.riconosce === r) {         /* era già partito: il browser vuole un tocco per ripartire */
@@ -1457,7 +1492,7 @@ document.addEventListener("submit", async e => {
   if (f.dataset.invio) return;                                        /* già in viaggio: niente doppioni */
   const tasti = [...f.querySelectorAll("button[type=submit]")];
   f.dataset.invio = "1"; tasti.forEach(b => { b.disabled = true; b.setAttribute("aria-busy", "true"); });
-  try { await invia(f); } catch (err) { toast(umano(err), "errore"); }
+  try { await invia(f); St4.bozzaVia(f); } catch (err) { toast(umano(err), "errore"); }   /* ondata4-telefoni: salvato, via la bozza */
   finally { delete f.dataset.invio; tasti.forEach(b => { b.disabled = false; b.removeAttribute("aria-busy"); }); }
 });
 async function invia(f) {
@@ -1913,4 +1948,155 @@ function st3Piano(id) {
   };
   document.addEventListener("touchend", lascia, {passive: true});
   document.addEventListener("touchcancel", lascia, {passive: true});
+})();
+
+/* ---------- ondata4-telefoni: Studio sui telefoni veri (CSS: blocco «ondata4-telefoni» in fondo a studio.css).
+   - rete assente: striscia in alto «Sei senza connessione», quello che si scrive resta; quando torna, la sezione si rifà;
+   - bozze: i moduli dell'officina (accettazione, appuntamento, carico, riga, dati fiscali) e la domanda scritta restano
+     salvati nel telefono finché non vanno a buon fine (rete che cade, accesso scaduto, pagina ricaricata, 24 ore);
+   - ritorno in primo piano dopo un po' (telefono in tasca, ore dopo): dati e avvisi aggiornati, microfono e audio ripresi;
+   - versione nuova sul server: se non si sta facendo niente la pagina si ricarica da sola, altrimenti la striscia
+     «C'è una versione nuova» con «Aggiorna» (mai bloccati sulla vecchia, mai perso quello che si scrive);
+   - microfono bloccato: i passi giusti per iPhone, Android e app sulla schermata Home. ---------- */
+const installataApp = () => { try { return matchMedia("(display-mode: standalone)").matches || navigator.standalone === true; } catch (e) { return false; } };
+function comeSbloccareMic() {
+  const app = installataApp(), android = /Android/i.test(navigator.userAgent || "");
+  if (IOS) return app ? "apri Impostazioni › Studio (o Impostazioni › Safari) › Microfono e consenti"
+                      : "tocca «aA» nella barra di Safari › Impostazioni sito web › Microfono › Consenti";
+  if (android) return app ? "tieni premuta l'icona di Studio › Info app › Autorizzazioni › Microfono › Consenti"
+                          : "tocca il lucchetto accanto all'indirizzo › Autorizzazioni › Microfono › Consenti";
+  return "tocca il lucchetto accanto all'indirizzo e consenti il microfono";
+}
+const St4 = (function () {
+  const CHIAVE = "studio.bozze", CHAT = "studio.bozza_chat", FORM = /^st-(acc|app|car|riga|fisc)-form$/, DURATA = 864e5;
+  const chiave = f => f && f.id && FORM.test(f.id) ? f.id + (f.dataset && f.dataset.lav ? ":" + f.dataset.lav : "") : null;
+  const tutte = () => { const b = mem.get(CHIAVE); const o = b && typeof b === "object" && !Array.isArray(b) ? b : {};
+    for (const k of Object.keys(o)) if (!o[k] || Date.now() - Number(o[k].t) > DURATA) delete o[k]; return o; };
+  const campi = f => [...f.querySelectorAll("input[name], textarea[name], select[name]")]
+    .filter(i => !/^(file|password|hidden|submit|button|checkbox|radio)$/i.test(i.type || ""));
+  function salva(f) {
+    const k = chiave(f); if (!k) return;
+    const v = {}; let cambiato = false;
+    for (const i of campi(f)) {
+      if (!String(i.value).trim()) continue;
+      v[i.name] = String(i.value).slice(0, 2000);
+      if (i.tagName === "SELECT" ? !(i.selectedOptions[0] && i.selectedOptions[0].defaultSelected) : i.value !== i.defaultValue) cambiato = true;
+    }
+    const b = tutte();
+    if (cambiato) b[k] = {v, t: Date.now()}; else delete b[k];
+    mem.set(CHIAVE, b);
+  }
+  function rimetti(f) {
+    const k = chiave(f); if (!k || f.dataset.st4Bozza) return;
+    f.dataset.st4Bozza = "1";
+    const d = tutte()[k]; if (!d || !d.v) return;
+    let n = 0;
+    for (const i of campi(f)) if (d.v[i.name] != null && !String(i.value).trim()) { i.value = d.v[i.name]; n++; }
+    if (n) toast("Ho rimesso quello che avevi scritto", "ok");
+  }
+  function bozzaVia(f) { const k = chiave(f); if (!k) return; const b = tutte(); delete b[k]; mem.set(CHIAVE, b); }
+  const chat = () => { const i = $("st-testo"); if (!i) return; if (i.value.trim()) mem.set(CHAT, {v: i.value.slice(0, 2000), t: Date.now()}); else chatVia(); };
+  const chatVia = () => { try { localStorage.removeItem("scovo." + CHAT); } catch (e) {} };
+  return {salva, rimetti, bozzaVia, chat, chatVia, tutte,
+    avvia() {
+      document.addEventListener("input", e => { const f = e.target && e.target.form; if (f && chiave(f)) salva(f); if (e.target && e.target.id === "st-testo") chat(); }, true);
+      document.addEventListener("change", e => { const f = e.target && e.target.form; if (f && chiave(f)) salva(f); }, true);
+      document.addEventListener("submit", e => { if (e.target && e.target.id === "st-scrivi") chatVia(); }, true);
+      const guarda = n => { if (n.nodeType !== 1) return; if (n.tagName === "FORM") rimetti(n); else if (n.querySelectorAll) n.querySelectorAll("form[id]").forEach(rimetti); };
+      try { new MutationObserver(ms => { for (const m of ms) m.addedNodes.forEach(guarda); }).observe(document.body, {childList: true, subtree: true}); } catch (e) {}
+      document.querySelectorAll("form[id]").forEach(rimetti);
+      const i = $("st-testo"), c = mem.get(CHAT);
+      if (i && !i.value && c && c.v && Date.now() - Number(c.t) < DURATA) i.value = c.v;
+    }};
+})();
+
+(function ondata4Telefoni() {
+  if (!$("st")) return;
+  St4.avvia();
+  /* barra in basso che non ci sta (testo grande, telefono stretto): scorre e «Altro» prende uno sfondo pieno */
+  const barra = $("st-tabs");
+  const scorre = () => { if (barra) barra.classList.toggle("st4-scorre", barra.scrollWidth > barra.clientWidth + 1); };
+  if (barra) { try { new MutationObserver(scorre).observe(barra, {childList: true}); } catch (e) {} addEventListener("resize", scorre, {passive: true}); scorre(); }
+  /* rete */
+  const striscia = (id, cl) => { let s = $(id); if (!s) { s = document.createElement("div"); s.id = id; s.className = "st4-striscia" + (cl ? " " + cl : "");
+    s.setAttribute("role", "status"); s.hidden = true; document.body.appendChild(s); } return s; };
+  function calmo() {
+    const d = $("st-dlg"); if (d && d.open) return false;
+    if (S.occupato || S.audio || V.parlando || G.attiva || S.azione) return false;
+    const j = $("st-jarvis"); if (j && j.classList.contains("aperto")) return false;
+    const t = $("st-testo"); if (t && t.value.trim()) return false;
+    const a = document.activeElement; if (a && a.matches && a.matches("input, textarea, select")) return false;
+    return !scrittoNelPannello();
+  }
+  const scrittoNelPannello = () => { const p = $("st-pannello");
+    return !!p && [...p.querySelectorAll("input, textarea")].some(i => !/^(checkbox|radio|file|hidden)$/i.test(i.type || "") && i.value && i.value !== i.defaultValue); };
+  /* rifà la sezione aperta e rilegge gli avvisi; non tocca un modulo che si sta compilando */
+  function ricarica() {
+    if (S.fuori || !S.token) return;
+    const p = $("st-pannello"), a = document.activeElement;
+    if (p && (p.querySelector(".st-errore") || (!scrittoNelPannello() && !(a && p.contains(a) && a.matches("input, textarea, select"))))) { S.dati = {}; rendiTab(); }
+    leggiAvvisi(false);
+  }
+  function rete() {
+    const s = striscia("st4-rete");
+    if (navigator.onLine === false) {
+      s.textContent = "📵 Sei senza connessione. Quello che scrivi resta qui: riprova quando torna la rete.";
+      s.hidden = false; document.body.classList.add("st4-offline");
+    } else if (!s.hidden) {
+      s.hidden = true; document.body.classList.remove("st4-offline");
+      toast("Connessione tornata", "ok"); ricarica(); controllaVersione();
+    }
+  }
+  addEventListener("online", rete); addEventListener("offline", rete);
+  if (navigator.onLine === false) rete();
+
+  /* versione nuova sul server: la pagina /studio porta la versione dei file (studio.js?v=...) */
+  const versioneMia = () => { const s = document.querySelector('script[src*="/studio.js?v="]'); const m = s && s.getAttribute("src").match(/[?&]v=([\w.-]+)/); return m ? m[1] : null; };
+  let ultimoControllo = 0;
+  async function controllaVersione() {
+    const mia = versioneMia(); if (!mia || navigator.onLine === false || S.fuori) return false;
+    ultimoControllo = Date.now();
+    let html;
+    try { const r = await fetch("/studio", {cache: "no-store", credentials: "same-origin"}); if (!r.ok) return false; html = await r.text(); } catch (e) { return false; }
+    const m = String(html).match(/\/static\/scovo\/studio\.js\?v=([\w.-]+)/);
+    if (!m || m[1] === mia) return false;
+    swAggiorna();
+    if (calmo()) { St4.chat(); location.reload(); return true; }
+    nuova = true; mostraNuova();
+    return true;
+  }
+  /* con una finestra aperta (che blocca il resto) la striscia aspetta che si chiuda: niente interruzioni a metà modulo */
+  let nuova = false;
+  function mostraNuova() {
+    const d = $("st-dlg"); if (!nuova || (d && d.open)) return;
+    const s = striscia("st4-nuova", "nuova");
+    s.innerHTML = `<span>✨ C'è una versione nuova di Studio.</span><button type="button" class="st-btn" data-st4-aggiorna>Aggiorna</button>`;
+    s.hidden = false;
+  }
+  if ($("st-dlg")) $("st-dlg").addEventListener("close", () => setTimeout(mostraNuova, 250));
+  function swAggiorna() {
+    try { if (navigator.serviceWorker) navigator.serviceWorker.getRegistration("/studio").then(r => r && r.update()).catch(() => {}); } catch (e) {}
+  }
+  /* ritorno in primo piano: dopo 5 minuti o più via, tutto aggiornato (e la sessione si verifica: se è scaduta, «Entra») */
+  let nascostoDa = 0;
+  function torna(via) {
+    if (S.fuori || !S.token) return;
+    try { if (V.ctx && V.ctx.state !== "running" && V.ctx.state !== "closed") V.ctx.resume().catch(() => {}); } catch (e) {}
+    if (via >= 5 * 60000) { ricarica(); controllaVersione(); swAggiorna(); }
+    else if (Date.now() - ultimoControllo > 30 * 60000) controllaVersione();
+  }
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") { nascostoDa = Date.now(); St4.chat(); return; }
+    const via = nascostoDa ? Date.now() - nascostoDa : 0; nascostoDa = 0; torna(via);
+  });
+  addEventListener("pageshow", e => { if (e.persisted) torna(5 * 60000); });       /* pagina ripresa dalla memoria del telefono */
+  setInterval(() => { if (document.visibilityState === "visible" && Date.now() - ultimoControllo > 30 * 60000) controllaVersione(); }, 5 * 60000);
+  document.addEventListener("click", e => {
+    const b = e.target.closest && e.target.closest("[data-st4-richiedi], [data-st4-aggiorna]"); if (!b) return;
+    if ("st4Aggiorna" in b.dataset) { St4.chat(); location.reload(); return; }
+    const t = b.dataset.st4Richiedi || "", box = b.closest(".st4-riprova"); if (box) box.remove();
+    const i = $("st-testo"); if (i && i.value.trim() === t.trim()) { i.value = ""; St4.chatVia(); }
+    chiedi(t);
+  });
+  window.Studio.telefoni = {controllaVersione, ricarica, torna, calmo, comeSbloccareMic};
 })();
