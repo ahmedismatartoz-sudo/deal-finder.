@@ -1076,6 +1076,9 @@ body.st4-offline .st-toast{top:calc(max(8px,env(safe-area-inset-top)) + 52px)}
   .st-fratelli button:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
   /* foglio «Altro»: titoli dei gruppi, 3 per riga, più alto (niente scorrimento con i telefoni normali) */
   .st-altro-in{max-height:78vh;max-height:78dvh;padding:14px 12px}
+  /* unione ondata 4: mai sopra l'intestazione (con la tacca dell'iPhone il foglio alto la copriva): resta un posto
+     in alto da toccare per chiuderlo, come sugli altri fogli */
+  .st-altro-in{max-height:min(78dvh,calc(100dvh - var(--st-barra,66px) - env(safe-area-inset-bottom) - env(safe-area-inset-top) - 84px))}
   .st-altro-t{margin:12px 2px 6px;font:700 12px/16px var(--body);letter-spacing:.05em;text-transform:uppercase;color:var(--muted)}
   .st-altro-in h2+.st-altro-t{margin-top:2px}
   .st-altro-g{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}

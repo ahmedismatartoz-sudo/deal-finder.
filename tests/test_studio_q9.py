@@ -591,7 +591,7 @@ def test_giro_vero_con_cacce_senza_rete(pg):
 
 
 def test_avvisi_api_dice_silenzio(pg, monkeypatch):
-    monkeypatch.setattr(SA.C, "azione_in_attesa", lambda conn, did: None)
+    monkeypatch.setattr(SA.C, "azione_in_attesa", lambda conn, did, da=None: None)   # ondata4-giornata: azione_in_attesa ha anche «da» (l'apparecchio)
     for h, sil in ((23, True), (7, True), (8, False), (21, False)):
         monkeypatch.setattr(D, "ora", lambda h=h: T(h))
         assert SA._avvisi(pg, 1, {})["silenzio"] is sil

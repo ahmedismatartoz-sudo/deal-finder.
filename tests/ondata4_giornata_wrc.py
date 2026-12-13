@@ -912,8 +912,9 @@ def regole_giornata(ids: dict) -> list:
                                                      "senza acquistare", "sito": "ricambi-rossi.it"})],
                        lambda r, f: (r[0] or {}).get("frase") or "Ci penso io nel browser."]),
         # ---- su misura
-        (r"togli .*tasto .*auto nuova", [[("su_misura", {"azione": "nascondi", "punto": "subito.auto_nuova"})],
-                                         _dopo("Tolgo il tasto «Auto nuova»: confermi?")]),
+        # unione ondata 4: «Auto nuova» non è più tra i 6 tasti di base di Fai subito (comodita-finale): si toglie «Appuntamento»
+        (r"togli .*tasto .*appuntamento", [[("su_misura", {"azione": "nascondi", "punto": "subito.appuntamento"})],
+                                           _dopo("Tolgo il tasto «Appuntamento»: confermi?")]),
         (r"stime .*(basse|prudent)|più prudent", [[("parametri_lavoro", {"piu_prudente": True})],
                                                  _dopo("Rendo le stime più prudenti: confermi?")]),
         # ---- promemoria

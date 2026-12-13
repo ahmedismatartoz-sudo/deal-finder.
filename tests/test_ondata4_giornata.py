@@ -182,7 +182,7 @@ FRASI = [("Sono Luca, inizio a lavorare sulla Golf della signora Russo", ["ore_i
          ("Confermagli il tagliando di domani", ["sito_richieste"]),
          ("Pubblica il reel della Golf su Instagram stasera alle 19", ["pubblica_social"]),
          ("Mettimi nel carrello le pastiglie anteriori della Polo su ricambi-rossi.it", ["usa_browser"]),
-         ("Togli il tasto Auto nuova, non lo uso mai", ["su_misura"]),
+         ("Togli il tasto Appuntamento, non lo uso mai", ["su_misura"]),
          ("Fammi le stime più basse, più prudenti", ["parametri_lavoro"]),
          ("Ricordami alle 18 di chiamare Roberto Sala per la prova della Golf", ["promemoria"]),
          ("Cosa mi sono perso?", ["cosa_mi_sono_perso"])]

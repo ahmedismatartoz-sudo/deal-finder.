@@ -112,7 +112,11 @@ function mostraLogin(perche) {
   S.token = null; S.fuori = true;
   clearInterval(S.giro); clearInterval(V.timer); fermaParlato(); chiudi();
   if ($("st-fab")) $("st-fab").hidden = true;
-  const p = typeof perche === "string" && perche.trim().length <= 200 && !TECNICO.test(perche) ? perche.trim() : "";
+  /* unione ondata 4: alla riapertura partono più richieste insieme; la prima dice il perché vero («Sei entrato da un
+     altro dispositivo...»), le altre (già senza accesso) solo «Accesso richiesto»: il perché vero resta, il generico no */
+  const q = typeof perche === "string" && perche.trim().length <= 200 && !TECNICO.test(perche) && !/^accesso (richiesto|scaduto)\b/i.test(perche.trim()) ? perche.trim() : "";
+  const p = q || S.perche || "";
+  S.perche = p;
   const m = document.querySelector(".st-main");
   /* ondata4-telefoni: dopo l'accesso il sito riporta qui da solo (anche nell'app sulla schermata Home, dove non c'è la
      barra dell'indirizzo); quello che si stava scrivendo resta salvato nel telefono (bozze) */

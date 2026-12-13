@@ -132,6 +132,15 @@ class Dispositivo:
         if self.tel and not self.visibile(f'#st-tabs [data-tab="{k}"]'):
             self.tocca("#st-tabs [data-altro]")
             self.tocca(f'#st-altro [data-tab="{k}"]')
+        elif not self.tel and not self.visibile(f'#st-tabs [data-tab="{k}"]'):
+            # unione ondata 4: sul PC la colonna è a gruppi (comodita-finale) e se non ci sta Altro e Marketing si
+            # chiudono da soli: come una persona, si apre il gruppo e poi si tocca la sezione
+            gr = self.page.evaluate("""k => { let g = null; for (const el of document.getElementById('st-tabs').children) {
+                if (el.dataset.gr) g = el.dataset.gr; else if (el.dataset.tab === k) return g; } return null; }""", k)
+            # il titolo del gruppo apre E chiude: si tocca solo se il gruppo è chiuso
+            if gr and self.page.get_attribute(f'#st-tabs [data-gr="{gr}"]', "aria-expanded") == "false":
+                self.tocca(f'#st-tabs [data-gr="{gr}"]')
+            self.tocca(f'#st-tabs [data-tab="{k}"]')
         else:
             self.tocca(f'#st-tabs [data-tab="{k}"]')
         self.page.wait_for_function("() => !document.querySelector('.st-wait')", timeout=15000)
@@ -707,6 +716,10 @@ def _pomeriggio(g: Giornata, ids: dict, tmp: str, fino: int):
         _contiene(ris, d.testo("#st-pannello"), "Alessia Fumagalli", dove="sezione Il tuo sito")
         a0 = g.uno("SELECT count(*) AS n FROM studio_agenda WHERE dealer_id=1")["n"]
         r, ms = d.scrivi("Confermagli il tagliando di domani")
+        # unione ondata 4 (sicurezza, parte 1): la richiesta è scritta dal cliente sul sito (testo di fuori), quindi
+        # confermarla chiede il sì al titolare
+        if d.visibile("#st-chat .st-azione [data-conferma]"):
+            r, ms = d.conferma()
         a1 = g.uno("SELECT count(*) AS n FROM studio_agenda WHERE dealer_id=1")["n"]
         _vero(ris, a1 == a0 + 1, f"appuntamento non messo in agenda ({a0} -> {a1}): {r[:200]}")
         d.foto("20_sito_richiesta_confermata")
@@ -766,14 +779,15 @@ def _pomeriggio(g: Giornata, ids: dict, tmp: str, fino: int):
     # ---------------------------------------------------------------- 18. 17:00 su misura
     def su_misura(d, ris):
         d.tab("oggi")
-        tasto = '.pg-subito a[href="/gestionale#aggiungi"]'
-        _vero(ris, d.visibile(tasto), "manca il tasto «Auto nuova» prima di toglierlo")
-        r, ms = d.scrivi("Togli il tasto Auto nuova, non lo uso mai")
+        # unione ondata 4: Fai subito ha 6 tasti scelti (comodita-finale), «Auto nuova» di base non c'è più
+        tasto = '.pg-subito [data-az="nuovo-app"]'
+        _vero(ris, d.visibile(tasto), "manca il tasto «Appuntamento» prima di toglierlo")
+        r, ms = d.scrivi("Togli il tasto Appuntamento, non lo uso mai")
         _vero(ris, d.visibile("#st-chat .st-azione [data-conferma]"), f"manca il «Confermi?» per togliere il tasto: {r[:200]}")
         r, ms = d.conferma()
         d.chiudi_foglio()
         d.page.wait_for_timeout(600)
-        _vero(ris, not d.visibile(tasto), "il tasto «Auto nuova» è ancora lì")
+        _vero(ris, not d.visibile(tasto), "il tasto «Appuntamento» è ancora lì")
         r, ms = d.scrivi("Fammi le stime più basse, più prudenti")
         _vero(ris, d.visibile("#st-chat .st-azione [data-conferma]"), f"manca il «Confermi?» per le stime: {r[:200]}")
         r, ms = d.conferma()

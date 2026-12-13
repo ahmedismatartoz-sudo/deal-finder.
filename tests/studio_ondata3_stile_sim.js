@@ -78,6 +78,33 @@ async function fotografa(browser, s, quale) {
   return {st, png};
 }
 
+/* unione ondata 4 parte 2: sul PC le frasi d'esempio stanno in una riga che scorre (ondata4-giornata) e Chromium
+   disegna quel riquadro che scorre (e la riga del campo sotto) con un'anti-scalettatura che varia da un caricamento
+   all'altro: qualche decina di pixel sui bordi tondi, fino a ~25 livelli, a caso, sia con app.css sia con
+   studio_base.css (provato: senza la riga che scorre gli screenshot tornano identici). Lo stile calcolato resta
+   confrontato tutto, proprietà per proprietà. Uguali = al massimo 200 pixel diversi e di non più di 40 livelli: un
+   cambio di stile vero sposta o ricolora ben di più. */
+async function quasiUguali(browser, a, b) {
+  const page = await browser.newPage();
+  try {
+    return await page.evaluate(async ([x, y]) => {
+      const leggi = async s => { const i = new Image(); i.src = "data:image/png;base64," + s; await i.decode();
+        const c = document.createElement("canvas"); c.width = i.width; c.height = i.height;
+        const g = c.getContext("2d", {willReadFrequently: true}); g.drawImage(i, 0, 0);
+        return {w: i.width, h: i.height, d: g.getImageData(0, 0, i.width, i.height).data}; };
+      const A = await leggi(x), B = await leggi(y);
+      if (A.w !== B.w || A.h !== B.h) return false;
+      let n = 0;
+      for (let k = 0; k < A.d.length; k += 4) {
+        const m = Math.max(Math.abs(A.d[k] - B.d[k]), Math.abs(A.d[k + 1] - B.d[k + 1]), Math.abs(A.d[k + 2] - B.d[k + 2]));
+        if (m > 40) return false;
+        if (m && ++n > 200) return false;
+      }
+      return true;
+    }, [a.toString("base64"), b.toString("base64")]);
+  } finally { await page.close(); }
+}
+
 function confronta(a, b) {
   const diff = [];
   const chiavi = new Set([...Object.keys(a), ...Object.keys(b)]);
@@ -144,7 +171,7 @@ async function misura(browser, porta, quale, giri = 5) {
       const a = await fotografa(browser, s, "app");
       const b = await fotografa(browser, s, "studio_base");
       err = confronta(a.st, b.st);
-      pixel = a.png.equals(b.png);
+      pixel = a.png.equals(b.png) || await quasiUguali(browser, a.png, b.png);
       if (FOTO && /^(oggi-tel-light|scheda-tel-light|fiscali-tel-light|oggi-pc-light|scheda-pc-dark)$/.test(s.nome)) {
         fs.writeFileSync(path.join(FOTO, `stile_${s.nome}_prima.png`), a.png);
         fs.writeFileSync(path.join(FOTO, `stile_${s.nome}_dopo.png`), b.png);
