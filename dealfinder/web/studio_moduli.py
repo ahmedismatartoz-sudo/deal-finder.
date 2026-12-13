@@ -24,6 +24,7 @@ espone, tutti facoltativi:
               {"chiave", "frase", "elementi": [...], "dopo"?: chiave del passo dopo cui metterlo, "domanda"?: (priorità,
               {"frase", "si", "tasti"})}; si costruisce con studio_cervello.Frase (unione 12/12: b2b, sito, permute)
   USA_AUTO    nomi di strumenti che lavorano su un'auto dello stock (senza id/testo si usa l'auto di cui si parlava)
+  SOLO_CHAT   nomi di strumenti che il modello vede solo nella Chat scritta (chat-jarvis: i file della chat)
   REGISTRA    {nome_strumento_senza_conferma: f(argomenti, out) -> frase}: finisce nel registro delle azioni
   JS          nome del file in static/scovo (es. "studio_crm.js") caricato dalla pagina; registra le sue schede con
               window.StudioEstensioni.push({tab: "crm", etichetta: "Clienti", render: async () => html})
@@ -40,7 +41,7 @@ log = logging.getLogger("studio")
 
 MODULI: list[str] = ["prezzi", "posta", "notifiche", "crm", "video", "officina", "passaggi", "auto", "portali", "browser",
                      "conti", "su_misura", "tutto", "social", "sito", "permuta", "b2b",
-                     "collegamenti"]  # dealfinder/web/studio_<nome>.py (ondata4-collegamenti: collegamenti)
+                     "collegamenti", "chat"]  # dealfinder/web/studio_<nome>.py (ondata4-collegamenti: collegamenti; chat-jarvis: chat)
 
 _cache: list | None = None
 
@@ -237,3 +238,11 @@ def usa_auto() -> set:
 
 def registra() -> dict:
     return _unisci("REGISTRA", {})
+
+
+def solo_chat() -> set:
+    """chat-jarvis: strumenti che il modello vede solo nella Chat scritta (lavorano sui file della chat)."""
+    out: set = set()
+    for m in moduli():
+        out |= set(getattr(m, "SOLO_CHAT", None) or ())
+    return out

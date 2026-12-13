@@ -60,7 +60,7 @@ MANUALE = """MANUALE DI JARVIS (regole del titolare, valgono sempre):
 8. Le auto si prendono SEMPRE e SOLO dal nostro deal finder (cerca_affari e le ricerche salvate di Skovo, con le stesse regole del sito); Germania solo da cerca_germania. Mai inventare auto, prezzi o annunci: se lo strumento non trova niente, dillo.
 GLOSSARIO: permuta = l'auto del cliente ritirata in cambio (prezzo massimo riservato, al cliente l'offerta); passaggio = passaggio di proprietà al PRA; regime del margine = IVA solo sul guadagno delle auto da privati; IVA esposta = auto da azienda, IVA sul prezzo; tagliando = manutenzione periodica (olio, filtri); distribuzione = cinghia o catena con pompa acqua, lavoro caro; accettazione = l'auto entra in officina: targa, km, cliente, cosa fare, apre la scheda; scheda (lavoro) = righe ricambi e manodopera, ore, stato aperto > in lavorazione > attesa ricambi > pronto > fatturato/consegnato; preventivo = conto prima del lavoro; revisione = controllo obbligatorio periodico; ferma = auto in stock da tanti giorni.
 COME RISPONDI: italiano parlato, corto (una o due frasi), fai invece di spiegare; se è ambiguo UNA domanda sola.
-MAPPA: Oggi (giornata, avvisi), Officina (schede, ore, fatture, consegne), Agenda e promemoria, Magazzino e ordini, Stock e prezzi, Occasioni (deal finder Italia), Germania, Permute, Clienti e trattative, Fatture e conti, Posta (email e WhatsApp letti), Portali e browser, Video, Social, Sito del salone, Vendita a commercianti, Memoria (gusti e fatti), Su misura (aspetto della pagina)."""
+MAPPA: Oggi (giornata, avvisi), Chat (scritta, con file e foto), Officina (schede, ore, fatture, consegne), Agenda e promemoria, Magazzino e ordini, Stock e prezzi, Occasioni (deal finder Italia), Germania, Permute, Clienti e trattative, Fatture e conti, Posta (email e WhatsApp letti), Portali e browser, Video, Social, Sito del salone, Vendita a commercianti, Memoria (gusti e fatti), Su misura (aspetto della pagina)."""
 
 SYSTEM_ORA = """Adesso: __OGGI__ (__ISO__), sono le __ORA__. Negli strumenti le date vanno scritte 'AAAA-MM-GG HH:MM'."""
 
@@ -276,8 +276,12 @@ def tools_skovo() -> list:
 
 
 def tools() -> list:
+    # chat-jarvis: gli strumenti dei file della Chat (SOLO_CHAT dei moduli) non si mostrano al modello della voce: lì
+    # non ci sono file e "valutami questa permuta" deve restare valuta_permuta. Il sì detto a voce li esegue lo stesso.
+    from . import studio_moduli as M
+    nascosti = M.solo_chat() if CHAT.get() is None else set()
     return [{"name": n, "description": d, "input_schema": {"type": "object", "properties": p, **({"required": r} if r else {})}}
-            for n, d, p, r, _c in tutti_strumenti()] + tools_skovo()
+            for n, d, p, r, _c in tutti_strumenti() if n not in nascosti] + tools_skovo()
 
 
 def _gestori(gate, log_use) -> dict:
@@ -1553,6 +1557,14 @@ def _unisci_risposte(vuoto: dict, primo: dict, dopo: dict) -> dict:
 # cambia solo il titolare; meglio dirlo subito che chiedere un sì che poi non può riuscire)
 UTENTE: ContextVar = ContextVar("studio_utente", default=None)
 
+# chat-jarvis (13/12): la Chat scritta (studio_chat) usa QUESTO stesso giro (strumenti, piano a un solo sì, testi di
+# fuori, schermo) con in più: la sua conversazione al posto della memoria della voce (mai mescolate), i blocchi dei file
+# (foto, PDF, testo estratto) nel messaggio, una nota per il modo chat, il turno già "toccato da fuori" quando ci sono
+# file (i file sono DATI), gli strumenti che con i file restano liberi (fanno solo versioni nuove o bozze) e due
+# richiami per la pagina (strumento in corso). Senza CHAT (voce, pagina) non cambia niente.
+# Chiavi: storia, blocchi, ctx, nota, da_fuori, sicuri, max_tokens, testo_max, su_passo; in uscita ctx_finale.
+CHAT: ContextVar = ContextVar("studio_chat", default=None)
+
 
 def chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None, allegati=None) -> dict:
     """Una frase del titolare -> risposta parlata + cosa mostrare (auto, auto tedesche, link, azione da confermare).
@@ -1578,7 +1590,8 @@ def _chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None, al
             if tok is not None:
                 T.ALLEGATI.reset(tok)
     did = user["id"]
-    testo = str(testo or "").strip()[:2000]
+    chat = CHAT.get()                                       # chat-jarvis: None = voce/pagina come prima
+    testo = str(testo or "").strip()[:int(chat.get("testo_max") or 8000) if chat else 2000]
     vuoto = {"auto": [], "germania": [], "link": [], "azione": None, "passi": [], "aggiorna": []}
     if not testo:
         return {**vuoto, "risposta": "Dimmi pure."}
@@ -1641,10 +1654,20 @@ def _chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None, al
             return {**vuoto, "risposta": "L'assistente non è attivo in questo momento (manca la chiave AI).", "errore": True}
         crea = ai.crea
     gestori = _gestori(gate or (lambda *x: None), log_use or (lambda *x: None))
-    storia = memoria(conn, did)
-    ctx = contesto(conn, did)
+    if chat is not None:                                    # chat-jarvis: la conversazione della chat, con i file
+        storia = list(chat.get("storia") or [])
+        ctx = dict(chat["ctx"]) if isinstance(chat.get("ctx"), dict) else contesto(conn, did)
+        blocchi = list(chat.get("blocchi") or [])
+        msgs = storia + [{"role": "user", "content": blocchi + [{"type": "text", "text": testo}] if blocchi else testo}]
+        if chat.get("nota"):
+            nota = (nota + "\n" if nota else "") + str(chat["nota"])
+    else:
+        storia = memoria(conn, did)
+        ctx = contesto(conn, did)
+        msgs = None
     proposta_prima = ctx.pop("proposta", None)              # vale solo per la frase subito dopo
-    msgs = [{"role": m["role"], "content": str(m["content"])[:3000]} for m in storia] + [{"role": "user", "content": testo}]
+    if msgs is None:
+        msgs = [{"role": m["role"], "content": str(m["content"])[:3000]} for m in storia] + [{"role": "user", "content": testo}]
     fisso, variabile = _parti_system(conn, did, nota, ctx, testo, proposta_prima)
     cache = _cache_attiva()
     system = ([{"type": "text", "text": fisso, "cache_control": _CACHE}, {"type": "text", "text": variabile}] if cache
@@ -1657,13 +1680,16 @@ def _chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None, al
     schermo: dict = {}                                       # unione 12/12: tutto ciò che va alla pagina e mai al modello
     piano: list = []                                       # azioni importanti della frase: UN solo sì alla fine
     turno: dict = {"strumenti": [], "schede": [], "clienti": [], "caricati": [], "errori": {}}
+    sicuri_chat = frozenset(chat.get("sicuri") or ()) if chat else frozenset()
+    if chat and chat.get("da_fuori"):
+        turno["da_fuori"] = str(chat["da_fuori"])          # chat-jarvis: i file sono testi di fuori (DATI)
     risposta, guasto = None, False
     for _ in range(MAX_PASSI):
         if _budget_finito(conn):
             guasto = True
             break
         try:
-            resp = crea(model=model, max_tokens=1200, system=system, tools=strumenti,
+            resp = crea(model=model, max_tokens=int(chat.get("max_tokens") or 1200) if chat else 1200, system=system, tools=strumenti,
                         messages=_messaggi_con_cache(msgs) if cache else list(msgs))
         except Exception as e:
             log.warning("STUDIO modello: %s %s", type(e).__name__, str(e)[:200])
@@ -1682,6 +1708,11 @@ def _chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None, al
             passi.append(b.name)
             turno["strumenti"].append(b.name)
             a, dedotto = completa(conn, did, b.name, a, ctx, turno)
+            if chat and callable(chat.get("su_passo")):     # chat-jarvis: la pagina vede cosa sta facendo
+                try:
+                    chat["su_passo"](b.name)
+                except Exception:
+                    pass
             firma = _firma(b.name, a)
             if len(passi) > MAX_CHIAMATE:
                 out = {"errore": "troppi passi per una frase sola: fermati, riassumi cosa hai fatto e chiedi il resto"}
@@ -1695,7 +1726,7 @@ def _chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None, al
                     _scheda_da_argomenti(conn, did, ctx, a, turno)    # mancano dati: il cliente resta in memoria
                 out.pop("argomenti", None)
                 out.pop("mostra", None)                               # l'anteprima va alla pagina, non al modello
-            elif b.name in gestori and turno.get("da_fuori") and serve_si_dopo_fuori(b.name):
+            elif b.name in gestori and turno.get("da_fuori") and serve_si_dopo_fuori(b.name) and b.name not in sicuri_chat:
                 # ondata4-sicurezza: dopo testi di fuori (email, pagine, annunci...) niente cambi senza il sì
                 out = metti_nel_piano_da_fuori(conn, did, b.name, a, piano)
                 log.info("STUDIO %s messo in attesa del sì (turno con testi di fuori: %s)", b.name, turno["da_fuori"])
@@ -1755,7 +1786,9 @@ def _chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None, al
             proposta = p[0]
             risposta = risposta.rstrip() + " " + proposta["testo"]
             ctx["proposta"] = {k: proposta[k] for k in ("testo", "strumento", "argomenti") if k in proposta}
-    if not guasto or passi:
+    if chat is not None:
+        chat["ctx_finale"] = ctx                            # chat-jarvis: la memoria di lavoro la tiene la chat
+    elif not guasto or passi:
         _salva_scambio(conn, did, testo, risposta, storia, ctx)
     out = {"risposta": risposta, "auto": auto, "germania": germania, "link": links[:6], "azione": azione,
            "passi": passi, "aggiorna": sorted(sezioni)}
@@ -1803,6 +1836,8 @@ def _suggerimento(conn, did: int, ctx: dict, turno: dict) -> list:
 
 
 def _salva_scambio(conn, did: int, domanda: str, risposta: str, storia: list | None = None, ctx: dict | None = None) -> None:
+    if CHAT.get() is not None:                              # chat-jarvis: la chat ha la sua conversazione
+        return
     try:
         st = memoria(conn, did) if storia is None else storia
         ricorda(conn, did, st + [{"role": "user", "content": domanda}, {"role": "assistant", "content": risposta}], ctx)
