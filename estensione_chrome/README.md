@@ -71,14 +71,14 @@ cartella di prima e in `chrome://extensions` premi ↻ sull'estensione Skovo. Ne
 se il Chrome del salone ha ancora una versione più vecchia.
 
 - **Acquisti mai, nemmeno con il sì.** Quando Jarvis lavora sul sito di un fornitore può mettere i ricambi **nel
-  carrello**, ma «Acquista ora», «Paga», «Procedi al pagamento», «Compra» e l'invio di un modulo d'acquisto **non li
-  preme mai** (`acquisto_vietato` in `lib/mani.js`): si ferma e in Studio ti dice «il carrello è pronto, completa tu
+  carrello**, ma «Acquista ora», «Paga», «Procedi al pagamento», «Compra», «Invia ordine», «Conferma ordine»,
+  «Procedi con l'ordine» e l'invio di un modulo d'acquisto **non li preme mai** (`acquisto_vietato` in `lib/mani.js`): si ferma e in Studio ti dice «il carrello è pronto, completa tu
   l'acquisto». Prima (1.2.0) quel pulsante arrivava come una domanda «confermi?»: ora non c'è proprio la possibilità.
 - **Portali a voce da Studio.** «Metti la Golf su Subito e AutoScout», «togli la Panda da Subito»: l'estensione prende
   la richiesta da Studio (sezione Portali), apre il modulo del portale già compilato e ti manda una notifica; il clic su
   **Pubblica** resta tuo. Togliere usa la coda «togli» di sempre. Di notte (22-8) non tocca i portali.
-- **Jarvis nel browser** come nella 1.2.0 (finestra sua, STOP sempre, mai password o login, il sì prima di inviare o
-  ordinare), più veloce a partire quando Studio è aperto nello stesso Chrome.
+- **Jarvis nel browser** come nella 1.2.0 (finestra sua, STOP sempre, mai password o login, il sì prima di inviare un
+  messaggio o una richiesta; l'ordine lo prepara e lo mandi tu), più veloce a partire quando Studio è aperto nello stesso Chrome.
 - Nessun permesso nuovo: gli stessi della 1.2.0 (`<all_urls>` resta facoltativo e chiesto solo se accendi Jarvis).
 
 ### Jarvis usa il browser del salone (versione 1.2.0)

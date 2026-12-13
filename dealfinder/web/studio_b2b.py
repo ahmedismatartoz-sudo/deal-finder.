@@ -16,7 +16,7 @@
    stesso, i concorrenti indicati dal salone, la lista esclusi (Loconte, Officine Mulino, Cosval, Auto e Auto Varese,
    SR Auto), le PEC, chi si è disiscritto o è bloccato/rimbalzato (tabella disiscritti, per impronta).
 3. La proposta: prezzo riservato ai commercianti (scelto dal salone; consigliato: 8% sotto il pubblico, mai sotto il
-   costo) con il margine che resta; email breve scritta dall'AI SOLO con i dati veri (se un numero non torna si usa il
+   costo; uno detto sotto costo si può, ma il riassunto del sì dice "stai vendendo X € sotto costo") con il margine che resta; email breve scritta dall'AI SOLO con i dati veri (se un numero non torna si usa il
    modello fisso), foto, link alla scheda riservata firmata (/studio/b2b/<token>, niente targa/telaio né dati
    personali), contatto del salone, link di disiscrizione (anche List-Unsubscribe one-click).
 4. Invio: invia_b2b è un'AZIONE IMPORTANTE (studio_azioni: il titolare vede anteprima, numero e lista e dice sì).
@@ -670,10 +670,22 @@ def _prezzo_valido(v, a: dict) -> int:
         raise D.Errore("prezzo per i commercianti non valido")
     if a.get("prezzo") and p > int(a["prezzo"]):
         raise D.Errore(f"il prezzo per i commercianti di solito è sotto quello al pubblico ({eur(a['prezzo'])})")
-    costo = costo_auto(a)
-    if costo and p < costo:                         # ondata 3: mai sotto quanto è costata (acquisto + lavori)
-        raise D.Errore(f"così è sotto quanto ti è costata ({eur(costo)} con i lavori): il minimo è {eur(math.ceil(costo / 100) * 100)}")
+    # unione ondata 3: sotto quanto è costata (acquisto + lavori) SI PUÒ (a volte conviene liberarsene), ma non di
+    # nascosto: la proposta lo segna (sotto_costo) e il riassunto prima del sì dice "stai vendendo X € sotto costo"
     return int(round(p))
+
+
+def sotto_costo(prezzo, costo) -> int:
+    """Quanti euro sotto il costo (acquisto + lavori); 0 se non è sotto o il costo non si sa."""
+    try:
+        return max(0, int(costo) - int(prezzo)) if costo else 0
+    except (TypeError, ValueError):
+        return 0
+
+
+def avviso_sotto_costo(prezzo, costo) -> str:
+    n = sotto_costo(prezzo, costo)
+    return f"stai vendendo {eur(n)} sotto costo (ti è costata {eur(costo)} con i lavori)" if n else ""
 
 
 def _prezzo_per(auto: dict, a: dict, rp: dict) -> int:
@@ -754,7 +766,7 @@ def proposta(conn, did: int, pid) -> dict:
     margine = int(p["prezzo_b2b"]) - int(p["costo"]) if p.get("costo") else None
     return {"proposta_id": p["id"], "stato": p["stato"], "auto_id": p["auto_id"], "auto": titolo,
             "prezzo_b2b": p["prezzo_b2b"], "prezzo_pubblico": p["prezzo_pubblico"], "costo": p.get("costo"),
-            "margine": margine, "sconto_sul_pubblico": (int(p["prezzo_pubblico"]) - int(p["prezzo_b2b"])) if p.get("prezzo_pubblico") else None,
+            "margine": margine, "sotto_costo": sotto_costo(p["prezzo_b2b"], p.get("costo")), "sconto_sul_pubblico": (int(p["prezzo_pubblico"]) - int(p["prezzo_b2b"])) if p.get("prezzo_pubblico") else None,
             "oggetto": p["oggetto"], "testo": p["testo"], "scritto_da": p["scritto_da"],
             "destinatari": dest, "da_mandare": sum(1 for d in scelti if d["stato"] == "scelto"),
             "scelti": len(scelti), "inviate": sum(1 for d in dest if d["stato"] == "inviata"),
@@ -802,7 +814,9 @@ def prepara_invio(conn, did: int, a: dict) -> tuple[dict, str, dict]:
         raise D.Errore("non c'è nessun commerciante a cui mandarla")
     nomi = [d["nome"] or "commerciante" for d in p["destinatari"] if d["stato"] == "scelto"]
     chi = ", ".join(nomi[:6]) + (f" e altri {len(nomi) - 6}" if len(nomi) > 6 else "")
-    m = f", ti restano {eur(p['margine'])} di margine" if p.get("margine") is not None else ""
+    avviso = avviso_sotto_costo(p["prezzo_b2b"], p.get("costo"))
+    m = (f". ATTENZIONE: {avviso}" if avviso else
+         f", ti restano {eur(p['margine'])} di margine" if p.get("margine") is not None else "")
     testo = (f"mando l'email \"{p['oggetto']}\" a {p['da_mandare']} commercianti entro {p['raggio_km']} km ({chi}): "
              f"{p['auto']} a {eur(p['prezzo_b2b'])}{m}")
     if not canale_email():
@@ -810,7 +824,7 @@ def prepara_invio(conn, did: int, a: dict) -> tuple[dict, str, dict]:
     # unione 12/12: l'anteprima dei destinatari accanto al "Confermi?" della chat (anche dentro un piano a un solo sì)
     scelti = [d for d in p["destinatari"] if d["stato"] == "scelto"]
     mostra = {"tipo": "b2b", "proposta_id": p["proposta_id"], "auto": p["auto"], "prezzo": p["prezzo_b2b"],
-              "margine": p.get("margine"), "oggetto": p.get("oggetto"), "quanti": len(scelti), "raggio_km": p["raggio_km"],
+              "margine": p.get("margine"), "sotto_costo": p.get("sotto_costo") or 0, "oggetto": p.get("oggetto"), "quanti": len(scelti), "raggio_km": p["raggio_km"],
               "destinatari": [{"nome": d["nome"] or "commerciante", "km": d.get("km"), "comune": d.get("comune")}
                               for d in scelti[:12]]}
     return {"proposta_id": p["proposta_id"]}, testo, mostra
@@ -1094,6 +1108,10 @@ def esito_venduta(out: dict) -> str:
 def _uscita(p: dict, quanti: int = 8) -> dict:
     out = {k: p[k] for k in ("proposta_id", "stato", "auto", "prezzo_b2b", "prezzo_pubblico", "margine", "oggetto", "testo",
                              "scelti", "invio_automatico")}
+    avviso = avviso_sotto_costo(p["prezzo_b2b"], p.get("costo"))
+    if avviso:                                      # unione ondata 3: si può, ma lo si dice chiaro (e serve il sì per mandarla)
+        out["sotto_costo"] = p.get("sotto_costo")
+        out["attenzione"] = avviso + ": dillo al titolare prima del sì"
     out["commercianti"] = [{"nome": d["nome"], "perche": d["perche"], "km": d["km"]} for d in p["destinatari"]
                            if d["stato"] != "tolto"][:quanti]
     out["come_mandare"] = ("per mandarla usa invia_b2b con questo proposta_id: chiede il sì" if p["scelti"] else

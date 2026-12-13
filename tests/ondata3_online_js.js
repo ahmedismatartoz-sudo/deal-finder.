@@ -72,10 +72,11 @@ async function proveMani() {
     r = await clicSu("#carrello");
     ok("mani: «Aggiungi al carrello» senza conferma", !r.serve_conferma && !r.acquisto_vietato && /Cliccato/.test(r.testo || "") &&
        (await page.evaluate(() => window.nCarrello)) === 1, r);
+    /* unione ondata 3: «Invia ordine» sui siti dei fornitori non si preme mai: l'ordine lo manda il titolare */
     r = await clicSu("#invia");
-    ok("mani: «Invia ordine» chiede il sì", !!r.serve_conferma && !(await page.evaluate(() => window.ordini)), r);
+    ok("mani: «Invia ordine» mai premuto", !!r.acquisto_vietato && !r.serve_conferma && !(await page.evaluate(() => window.ordini)), r);
     r = await clicSu("#invia", {confermato: true, elemento_atteso: "Invia ordine"});
-    ok("mani: «Invia ordine» con il sì si preme", /Cliccato/.test(r.testo || "") && (await page.evaluate(() => window.ordini)) === 1, r);
+    ok("mani: «Invia ordine» mai premuto nemmeno con il sì", !!r.acquisto_vietato && !(await page.evaluate(() => window.ordini)), r);
     r = await clicSu("#dentro");
     ok("mani: clic sullo span dentro «Acquista ora» mai premuto", !!r.acquisto_vietato, r);
     r = await clicSu("#prodotto");
@@ -119,7 +120,9 @@ async function proveMani() {
     /* stesso elenco di parole del server (studio_browser.ACQUISTO_RE): lo confronta il test Python */
     const frasi = ["Effettua l'ordine", "Effettua ordine", "Ordina e paga", "Complete purchase", "Complete your order", "Acquista ora",
                    "Aggiungi al carrello", "Invia ordine", "Ordina per prezzo", "Effettua il login", "Procedi al pagamento",
-                   "Paga ora", "Buy now", "Metti nel carrello", "Conferma l'acquisto", "Vai alla cassa"];
+                   "Paga ora", "Buy now", "Metti nel carrello", "Conferma l'acquisto", "Vai alla cassa",
+                   "Conferma ordine", "Conferma acquisto", "Procedi con l'ordine", "Invia l'ordine", "Invia richiesta di preventivo",
+                   "Conferma compatibilità"];
     const acq = await page.evaluate(fr => fr.map(t => { const b = document.createElement("button"); b.textContent = t; document.body.appendChild(b);
       const v = window.SkovoMani.acquisto(b); b.remove(); return [t, v]; }), frasi);
     esiti["_acquisto_js"] = {ok: true, info: acq};

@@ -134,6 +134,24 @@ const foto = async (page, nome) => { if (FOTO) await page.screenshot({path: path
     ok(/Instagram · Facebook/.test(await page.locator(".ss-prima").textContent()), "dove");
     await foto(page, "video_jarvis_conferma.png");
   }));
+  /* unione ondata 3: «Ripubblica» su un post già uscito: post NUOVO dello stesso video con di_nuovo, e serve il sì */
+  ris.push(await scenario(br, "tel ripubblica con conferma", {width: 390, height: 844}, "normale", async (page, req) => {
+    ok(await page.locator("[data-ss-ripubblica]").count() === 1 && await page.locator("[data-ss-ripubblica='4']").count() === 1,
+       "Ripubblica solo sul post pubblicato");
+    await page.locator("[data-ss-ripubblica='4']").click();
+    await page.waitForSelector("#ss-form textarea");
+    ok(await page.locator("#ss-di-nuovo").count() === 1, "la finestra dice che è già uscito");
+    ok(await page.locator("#ss-form input[name=rete]:checked").count() === 1, "le reti del post");
+    await page.locator("#ss-form button[type=submit]").click();
+    await page.waitForSelector("[data-ss-si]");
+    const prep = req.find(r => r.path === "/api/studio/social/prepara");
+    ok(prep && prep.corpo.di_nuovo === true && prep.corpo.post_id === null && prep.corpo.lavoro_id === "2", "prepara con di_nuovo: " + JSON.stringify(prep && prep.corpo));
+    ok(/Sì, ripubblica/.test(await page.locator("[data-ss-si]").textContent()), "tasto Sì, ripubblica");
+    ok(!req.some(r => /conferma/.test(r.path)), "niente conferma prima del sì");
+    await page.locator("[data-ss-si]").click();
+    await page.waitForFunction(() => /Ti avviso quando è online/.test(document.getElementById("st-toast").textContent));
+    ok(req.some(r => r.path === "/api/studio/azioni/77/conferma"), "conferma mandata");
+  }));
   ris.push(await scenario(br, "tel finestra pubblica (testi con HTML)", {width: 390, height: 844}, "xss", async page => {
     await page.locator("[data-ss-riprova='3']").click();
     await page.waitForSelector("#ss-form textarea");      /* prima: data-lavoro apriva la scheda dell'officina */

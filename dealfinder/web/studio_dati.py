@@ -2685,12 +2685,15 @@ def prossime_consegne(conn, did: int, a: dict | None = None) -> dict:
         (did,)).fetchall()
     tot = totali_molti(conn, did, [p["id"] for p in pronte])
     adesso = ora()
+    # unione ondata 3: "nei prossimi N giorni" = fino alla fine del giorno N (a Roma), non N×24 ore da adesso: prima
+    # "le consegne di domani" (giorni=1) perdeva quelle di domani mattina se lo si chiedeva prima delle 9 o dopo mezzanotte
+    fine = (adesso.astimezone(ROMA) + timedelta(days=giorni + 1)).replace(hour=0, minute=0, second=0, microsecond=0)
     fissate = conn.execute(
         "SELECT g.id, g.titolo, g.inizio, g.tipo, c.nome AS cliente, l.numero, l.stato AS stato_lavoro, v.marca, v.modello, v.targa "
         "FROM studio_agenda g LEFT JOIN studio_clienti c ON c.id=g.cliente_id LEFT JOIN studio_lavori l ON l.id=g.lavoro_id "
         "LEFT JOIN studio_veicoli v ON v.id=g.veicolo_id WHERE g.dealer_id=%s AND g.stato='fissato' AND g.inizio >= %s "
         "AND g.inizio < %s AND (g.lavoro_id IS NOT NULL OR g.titolo ~* '(consegn|ritir)') ORDER BY g.inizio",
-        (did, adesso - timedelta(hours=1), adesso + timedelta(days=giorni))).fetchall()
+        (did, adesso - timedelta(hours=1), fine)).fetchall()
     return {"pronte": [{"scheda": p["numero"], "cliente": p["cliente"], "veicolo": nome_veicolo(dict(p)),
                         "pronta_dal": fmt_ora(p["pronto_il"]), "ha_telefono": p["ha_telefono"], "pagato": p["pagato"],
                         "totale": tot[p["id"]]["totale"]} for p in pronte],

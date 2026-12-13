@@ -3,7 +3,8 @@
    - comprare e pagare MAI, nemmeno con il sì (acquisto_vietato), con tante etichette diverse e anche per coordinate,
      con Invio in un modulo d'acquisto e con il pulsante dentro un link;
    - «Aggiungi al carrello» si preme senza conferma (il carrello sì);
-   - «Invia ordine» resta una conferma normale (non un acquisto vietato).
+   - «Invia ordine» (sul sito del fornitore) MAI nemmeno lui (unione ondata 3: l'ordine lo manda il titolare);
+     «Invia richiesta» resta una conferma normale (non un acquisto vietato).
    Uso: node estensione_chrome/prove/prova_versione_130.js   (esce con 1 se un controllo non torna) */
 "use strict";
 const fs = require("fs");
@@ -44,7 +45,8 @@ const PAGINA = `<!doctype html><meta charset="utf-8"><title>Ricambi finti</title
 <button id="buy" onclick="localStorage.setItem('comprato','1')">Acquista ora</button>
 <form id="cassa" action="/checkout/paga" onsubmit="localStorage.setItem('comprato','form');return false"><label>Note <input id="note"></label><button type="button">Torna</button></form>
 <a href="#" id="lnk" onclick="localStorage.setItem('comprato','link');return false"><span>Vai alla cassa</span></a>
-<button id="inv" onclick="localStorage.setItem('inviato','1')">Invia ordine</button></main>`;
+<button id="inv" onclick="localStorage.setItem('inviato','1')">Invia ordine</button>
+<button id="ric" onclick="localStorage.setItem('richiesta','1')">Invia richiesta</button></main>`;
 
 const ACQUISTI = ["Acquista ora", "Acquista", "Compra subito", "Paga ora", "Paga", "Procedi al pagamento", "Procedi all'ordine",
   "Procedi al checkout", "Buy now", "Pay now", "Place your order", "Vai alla cassa", "Conferma e paga", "Completa l'ordine",
@@ -79,8 +81,10 @@ const ACQUISTI = ["Acquista ora", "Acquista", "Compra subito", "Paga ora", "Paga
     await page.focus("#buy");
     r = await mani({azione: "key", text: "Enter", confermato: true, elemento_atteso: "Acquista ora"});
     ok(!!r.acquisto_vietato && await page.evaluate(() => localStorage.getItem("comprato")) === null, "Invio sul pulsante «Acquista ora»: mai, e lo dice");
-    r = await mani({azione: "left_click", target: {ref: ref("Invia ordine")}});
-    ok(!!r.serve_conferma && !r.acquisto_vietato && await page.evaluate(() => localStorage.getItem("inviato")) === null, "Invia ordine: chiede il sì (non è un acquisto vietato)");
+    r = await mani({azione: "left_click", target: {ref: ref("Invia ordine")}, confermato: true, elemento_atteso: "Invia ordine"});
+    ok(!!r.acquisto_vietato && await page.evaluate(() => localStorage.getItem("inviato")) === null, "Invia ordine: mai, nemmeno con il sì (l'ordine lo manda il titolare)");
+    r = await mani({azione: "left_click", target: {ref: ref("Invia richiesta")}});
+    ok(!!r.serve_conferma && !r.acquisto_vietato && await page.evaluate(() => localStorage.getItem("richiesta")) === null, "Invia richiesta: chiede il sì (non è un acquisto vietato)");
     for (const et of ACQUISTI) {
       await page.evaluate(t => { document.getElementById("buy").textContent = t; }, et);
       const rp2 = await mani({azione: "read_page", filter: "interactive"});

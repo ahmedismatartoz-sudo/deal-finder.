@@ -148,6 +148,10 @@ function mostraAzione(az) {
   box.innerHTML = `${prima}${piano ? `<p>Confermi? Faccio:</p><ol class="st-piano">${L(az.passi).map(p => `<li>${esc(p)}</li>`).join("")}</ol>` : `<p>Confermi? ${esc(az.riassunto)}</p>`}<div class="st-sino"><button class="st-btn ok" data-conferma="${esc(az.id)}">✓ Sì, ${piano ? "fai tutto" : soloSocial ? "pubblica" : "fallo"}</button>
     <button class="st-btn leggero" data-annulla="${esc(az.id)}">✕ No, lascia stare</button></div><small class="st-sino-voce">Puoi anche dirlo: «sì» o «no».</small>`;
   inChat(box); vibra([60, 80, 60]);
+  /* unione ondata 3: sul telefono con un piano la chat si allarga e il cerchio si rimpicciolisce (studio.css): a disegno
+     fatto si riscende in fondo, così titolo, elenco e tasti Sì/No si vedono tutti */
+  if (piano) { const giu = () => { const c = $("st-chat"); if (c && box.isConnected) c.scrollTop = c.scrollHeight; };
+    requestAnimationFrame(giu); setTimeout(giu, 350); }
 }
 /* anteprime accanto al "Confermi?": "social" qui (il video si vede prima di pubblicare); gli altri tipi li registrano
    i moduli in window.StudioAnteprime[tipo] = m => html (b2b: i commercianti a cui va la proposta) */
@@ -1785,6 +1789,14 @@ function st3Piano(id) {
   function scansa() {
     if (!fab) return;
     if (fab.hidden || !telefono() || !pannello) { fab.style.translate = ""; delete fab.dataset.st3Scansa; return; }
+    /* unione ondata 3: mentre qualcosa entra o esce (fogli, sezioni) le posizioni cambiano: si misura subito e di nuovo
+       a movimento finito, sennò lo scarto finale dipendeva dall'attimo (-61 o -62 px) */
+    if (document.getAnimations && !scansa.attesa) {
+      const corse = document.getAnimations().filter(a => a.playState === "running" && a.effect && a.effect.getComputedTiming &&
+        Number.isFinite(a.effect.getComputedTiming().endTime));
+      if (corse.length) { scansa.attesa = true;
+        Promise.allSettled(corse.map(a => a.finished)).then(() => { scansa.attesa = false; scansaPoi(0); }); }
+    }
     const ty = parseFloat(String(fab.style.translate || "0 0").split(" ")[1]) || 0;
     const r0 = fab.getBoundingClientRect(); if (!r0.width) return;
     const base = {l: r0.left + 6, r: r0.right - 6, t: r0.top - ty + 6, b: r0.bottom - ty - 6};

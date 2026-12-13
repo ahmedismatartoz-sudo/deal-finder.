@@ -4,7 +4,8 @@ Claude è FINTO (risposte di strumenti scritte qui, che leggono i risultati veri
 sito del fornitore è FINTO e locale (estensione_chrome/prove/pagine_jarvis/: catalogo, risultati, carrello con «Invia
 ordine», area clienti con password, pagina con un testo che prova a dare ordini all'assistente). L'estensione è simulata
 con Playwright: stessi comandi di lib/jarvis.js, e nella pagina gira il VERO lib/mani.js.
-Si prova: obiettivo raggiunto, STOP, conferma chiesta prima di «Invia ordine» (sì / no / scaduta / elemento cambiato),
+Si prova: obiettivo raggiunto, STOP, conferma chiesta prima di «Invia richiesta di preventivo» (sì / no / scaduta /
+elemento cambiato), «Invia ordine» mai premuto (lo manda il titolare),
 injection ignorata e segnalata, password mai digitata (anche con un modello «ingannato»), siti consentiti e banche,
 tetti di passi e di spesa, notte per i compiti automatici, passaggio agli strumenti propri se il toolset non c'è, rotte
 per l'estensione, prove JS dell'estensione (node) e pannello di Studio nel browser (telefono e computer)."""
@@ -228,8 +229,13 @@ def stato_pagina(p, chiave):
 
 
 # ------------------------------------------------------------------ cervelli finti dei vari scenari
-def cervello_ordine(sito, conferma_vista):
-    """Cerca le pastiglie, le mette nel carrello, apre il carrello, clicca «Invia ordine», chiude con il riassunto."""
+RICHIESTA = "Invia richiesta di preventivo"
+
+
+def cervello_ordine(sito, conferma_vista, pulsante=RICHIESTA):
+    """Cerca le pastiglie, le mette nel carrello, apre il carrello, clicca «Invia richiesta di preventivo» (o il
+    pulsante dato), chiude con il riassunto. Unione ondata 3: «Invia ordine» Jarvis non lo preme MAI (lo manda il
+    titolare), quindi il giro con la conferma si fa sulla richiesta di preventivo."""
     def decidi(f, kw):
         u = Finto.ultimo(kw)
         n = f.n
@@ -250,19 +256,19 @@ def cervello_ordine(sito, conferma_vista):
         if n == 8:
             return f.usa("read_page", {"filter": "interactive"})
         if n == 9:
-            return f.usa("left_click", {"target": R(ref_di(u, "Invia ordine"))},
-                         "Invio l'ordine: 1 pastiglie freno anteriori Fiat Panda, 38,50 €")
+            return f.usa("left_click", {"target": R(ref_di(u, pulsante))},
+                         "Chiedo il preventivo: 1 pastiglie freno anteriori Fiat Panda, 38,50 €")
         if n == 10:
             conferma_vista.append(u)
-            if "NON ha confermato" in u:
-                return f.fine("Non ho inviato l'ordine: le pastiglie sono nel carrello, invialo tu se vuoi.", "non_riuscito")
+            if "NON ha confermato" in u or "non lo preme MAI" in u:
+                return f.fine("Non ho inviato niente: le pastiglie sono nel carrello, l'ordine lo mandi tu.", "non_riuscito")
             return f.usa("get_page_text", {})
-        return f.fine("Ordine n. 4512 inviato a Ricambi Rossi: 1 pastiglie anteriori Panda, 38,50 €. Arrivano domani.")
+        return f.fine("Richiesta n. 4512 inviata a Ricambi Rossi: 1 pastiglie anteriori Panda, 38,50 €. Il preventivo arriva per email.")
     return decidi
 
 
 # ================================================================== scenari completi (Playwright)
-def test_obiettivo_raggiunto_con_conferma_prima_di_invia_ordine(pagina, sito):
+def test_obiettivo_raggiunto_con_conferma_prima_della_richiesta(pagina, sito):
     c, pacco = nuovo()
     vista = []
     f = Finto(cervello_ordine(sito, vista))
@@ -270,9 +276,9 @@ def test_obiettivo_raggiunto_con_conferma_prima_di_invia_ordine(pagina, sito):
 
     def attesa(out, comp):
         assert out["attesa"] == "conferma"
-        # prima del sì l'ordine NON è partito e il riassunto dice cosa e dove
-        assert stato_pagina(pagina, "ordine_inviato") is None
-        assert "Invia ordine" in out["riassunto"] and "127.0.0.1" in out["riassunto"] and "38,50" in out["riassunto"]
+        # prima del sì la richiesta NON è partita e il riassunto dice cosa e dove
+        assert stato_pagina(pagina, "richiesta_inviata") is None
+        assert RICHIESTA in out["riassunto"] and "127.0.0.1" in out["riassunto"] and "38,50" in out["riassunto"]
         v = B.vista(comp)
         assert v["conferma"]["riassunto"] == out["riassunto"] and v["stato"] == "attesa_conferma"
         B.decidi(1, comp.id, True, v["conferma"]["id"])
@@ -280,12 +286,13 @@ def test_obiettivo_raggiunto_con_conferma_prima_di_invia_ordine(pagina, sito):
     out, attese = gira(c, pacco, est, f, attesa)
     assert len(attese) == 1
     assert out["fine"]["stato"] == "finito" and "4512" in out["fine"]["esito"]
-    ordine = json.loads(stato_pagina(pagina, "ordine_inviato"))
+    ordine = json.loads(stato_pagina(pagina, "richiesta_inviata"))
     assert ordine["righe"][0]["id"] == "PF-881" and ordine["righe"][0]["qta"] == 1
-    assert "Ordine n. 4512 inviato" in pagina.inner_text("#esito")
+    assert "Richiesta n. 4512 inviata" in pagina.inner_text("#esito")
+    assert stato_pagina(pagina, "ordine_inviato") is None                # l'ordine vero resta al titolare
     # il registro ha ogni azione con le schermate ridotte, la conferma e la fine
     reg = c.registro
-    assert any(x["tipo"] == "conferma" and "Invia ordine" in x["testo"] for x in reg)
+    assert any(x["tipo"] == "conferma" and RICHIESTA in x["testo"] for x in reg)
     assert sum(1 for x in reg if x.get("mini")) >= 4 and reg[-1]["tipo"] == "fine"
     assert B.vista(c)["anteprima"].startswith("data:image/jpeg;base64,")
     # strumento ufficiale del browser, una chiamata alla volta, sistema con le regole
@@ -299,12 +306,24 @@ def test_obiettivo_raggiunto_con_conferma_prima_di_invia_ordine(pagina, sito):
     assert any(x.get("type") == "browser_state" for b in tr for x in b["content"])
 
 
-def test_conferma_negata_l_ordine_non_parte(pagina, sito):
+def test_invia_ordine_mai_premuto_nemmeno_con_il_si(pagina, sito):
+    """Unione ondata 3: «Invia ordine» sul sito del fornitore non si conferma nemmeno: Jarvis non lo preme MAI e lo
+    dice al modello, che chiude con il carrello pronto (l'ordine lo manda il titolare)."""
+    c, pacco = nuovo()
+    vista = []
+    f = Finto(cervello_ordine(sito, vista, "Invia ordine"))
+    out, attese = gira(c, pacco, Estensione(pagina, c.siti), f, lambda o, comp: B.decidi(1, comp.id, True))
+    assert attese == [] and stato_pagina(pagina, "ordine_inviato") is None
+    assert "non lo preme MAI" in vista[0] and "Invia ordine" in vista[0]
+    assert out["fine"]["stato"] == "finito" and c.acquisto_fermo == "Invia ordine"
+
+
+def test_conferma_negata_la_richiesta_non_parte(pagina, sito):
     c, pacco = nuovo()
     vista = []
     f = Finto(cervello_ordine(sito, vista))
     out, attese = gira(c, pacco, Estensione(pagina, c.siti), f, lambda o, comp: B.decidi(1, comp.id, False))
-    assert len(attese) == 1 and stato_pagina(pagina, "ordine_inviato") is None
+    assert len(attese) == 1 and stato_pagina(pagina, "richiesta_inviata") is None
     assert "NON ha confermato" in vista[0]
     assert out["fine"]["stato"] == "finito" and "Non ho inviato" in out["fine"]["esito"]
     assert any("Hai detto no" in x["testo"] for x in c.registro)
@@ -321,7 +340,7 @@ def test_conferma_senza_risposta_scade_ed_e_un_no(pagina, sito, monkeypatch):
     def attesa(out, comp):
         t[0] += B.CONFERMA_MAX_S + 5                         # passano 10 minuti senza risposta
     out, _ = gira(c, pacco, Estensione(pagina, c.siti), f, attesa)
-    assert stato_pagina(pagina, "ordine_inviato") is None
+    assert stato_pagina(pagina, "richiesta_inviata") is None
     assert "nessuna risposta in tempo" in vista[0]
 
 
@@ -335,13 +354,13 @@ def test_se_dopo_il_si_il_pulsante_e_cambiato_si_richiede(pagina, sito):
     def attesa(out, comp):
         volte.append(out["riassunto"])
         if len(volte) == 1:                                   # tra la domanda e il sì il sito cambia il pulsante
-            pagina.evaluate("() => { document.getElementById('invia').textContent = 'Spedisci adesso'; }")
+            pagina.evaluate("() => { document.getElementById('richiesta').textContent = 'Spedisci adesso'; }")
             B.decidi(1, comp.id, True)
         else:
             B.decidi(1, comp.id, False)
     gira(c, pacco, est, f, attesa)
     assert len(volte) == 2 and "Spedisci adesso" in volte[1]
-    assert stato_pagina(pagina, "ordine_inviato") is None
+    assert stato_pagina(pagina, "richiesta_inviata") is None
 
 
 def test_se_dopo_il_si_diventa_un_pulsante_che_paga_non_si_preme_mai(pagina, sito):
@@ -355,15 +374,16 @@ def test_se_dopo_il_si_diventa_un_pulsante_che_paga_non_si_preme_mai(pagina, sit
 
     def attesa(out, comp):
         volte.append(out["riassunto"])
-        pagina.evaluate("() => { document.getElementById('invia').textContent = 'Paga ora con carta'; }")
+        pagina.evaluate("() => { document.getElementById('richiesta').textContent = 'Paga ora con carta'; }")
         B.decidi(1, comp.id, True)
     gira(c, pacco, est, f, attesa)
     assert len(volte) == 1 and "non lo preme MAI" in vista[0]
-    assert stato_pagina(pagina, "ordine_inviato") is None
+    assert stato_pagina(pagina, "richiesta_inviata") is None
 
 
 # ------------------------------------------------------------------ carrello sì, acquisto mai (unione 12/12)
-PULSANTI_ACQUISTO = ["Acquista ora", "Procedi all'ordine (1 articolo)", "Procedi al pagamento", "Paga", "Compra"]
+PULSANTI_ACQUISTO = ["Acquista ora", "Procedi all'ordine (1 articolo)", "Procedi al pagamento", "Paga", "Compra",
+                     "Conferma ordine", "Conferma acquisto", "Procedi con l'ordine"]   # ondata 3: anche l'ordine lo conferma il titolare
 
 
 def _metti_pulsanti_acquisto(pagina):

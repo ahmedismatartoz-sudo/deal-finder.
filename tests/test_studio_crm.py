@@ -1227,7 +1227,9 @@ def test_sollecito_errori(db):
 
 
 def test_avvisi_fatture_scadute_e_da_pagare(db):
-    oggi = _oggi()
+    # unione ondata 3: il controllo "gira" ieri alle 10 (di giorno e già passato a qualsiasi ora si lanci il test: con
+    # oggi alle 10 dopo mezzanotte gli avvisi avevano quando nel futuro e avvisi_nuovi non li dava)
+    oggi = _oggi() - timedelta(days=1)
     adesso = datetime.combine(oggi, datetime.min.time(), ROMA).replace(hour=10)
     D.salva_cliente(db, 1, {"nome": "Cliente Moroso", "telefono": "3390000000"})
     CRM.crea_fattura(db, 1, {"direzione": "emessa", "numero": "40", "cliente": "Cliente Moroso", "totale": 300, "aliquota": 0,

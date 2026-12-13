@@ -76,6 +76,7 @@
           ${p.stato === "programmato" ? `<button type="button" class="st-btn pic leggero" data-ss-annulla="${esc(p.id)}">Annulla</button>` : ""}
           ${p.stato === "bozza" || p.stato === "errore" ? `<button type="button" class="st-btn pic" data-ss-riprova="${esc(p.id)}" data-ss-lavoro="${esc(p.lavoro_id || "")}">${p.stato === "errore" ? "Riprova" : "Pubblica…"}</button>` : ""}
           ${p.stato === "pubblicato" ? `<button type="button" class="st-btn pic leggero" data-ss-numeri="${esc(p.id)}">Numeri</button>` : ""}
+          ${p.stato === "pubblicato" && p.lavoro_id ? `<button type="button" class="st-btn pic leggero" data-ss-ripubblica="${esc(p.id)}" data-ss-lavoro="${esc(p.lavoro_id)}">Ripubblica</button>` : ""}
           ${p.stato === "bozza" || p.stato === "errore" ? `<button type="button" class="st-btn pic leggero" data-ss-via="${esc(p.id)}" aria-label="Elimina">✕</button>` : ""}</div></div>`;
     }).join("");
   }
@@ -94,7 +95,9 @@
   function oggiAlle(h, m) { const d = new Date(); d.setHours(h, m, 0, 0); return d; }
   const isoLocale = d => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 
-  async function apriPubblica(lavoroId, postId) {
+  /* unione ondata 3: «Ripubblica» su un post già uscito = un post NUOVO dello stesso video (stesse reti e didascalia,
+     si possono cambiare) con di_nuovo: il riassunto dice "lo hai chiesto di nuovo: è già pubblicato su ..." e serve il sì */
+  async function apriPubblica(lavoroId, postId, ripubblica) {
     const d = SS.dati || {};
     const lav = L(d.video).find(l => String(l.id) === String(lavoroId)) || {};
     const u = L(lav.uscite)[0] || {};
@@ -110,15 +113,16 @@
     const sera = oggiAlle(19, 0), ora = new Date();
     const chip = [["subito", "Subito"], ...(sera > ora ? [[isoLocale(sera), "Stasera 19:00"]] : []),
                   [isoLocale(domani(12, 30)), "Domani 12:30"], [isoLocale(domani(19, 0)), "Domani 19:00"]];
-    SS.scelto = {lavoro: lavoroId, post: postId || null, quando: "subito"};
-    ST().finestra("Pubblica il video", `<form class="st-form ss-form" id="ss-form" autocomplete="off">
+    SS.scelto = {lavoro: lavoroId, post: ripubblica ? null : (postId || null), quando: "subito", di_nuovo: !!ripubblica};
+    ST().finestra(ripubblica ? "Ripubblica il video" : "Pubblica il video", `<form class="st-form ss-form" id="ss-form" autocomplete="off">
       ${u.url || (post && post.video) ? `<video class="ss-mini" controls playsinline preload="metadata" src="${sicuro(u.url || post.video)}" ${lav.anteprima ? `poster="${sicuro(lav.anteprima)}"` : ""}></video>` : ""}
       <fieldset class="ss-reti"><legend>Dove</legend>${collegate.map(r => `<label class="st-libere"><input type="checkbox" name="rete" value="${esc(r.rete)}" ${scelte.includes(r.rete) ? "checked" : ""}> ${esc(r.nome)}</label>`).join("")}</fieldset>
       <fieldset class="ss-quando"><legend>Quando</legend><div class="st-sugg">${chip.map(([v, t], k) => `<button type="button" class="st-chip" data-ss-quando="${esc(v)}" aria-pressed="${k === 0}">${esc(t)}</button>`).join("")}</div>
         <label class="st-campo">Altro giorno e ora<input type="datetime-local" name="quando_libero" min="${isoLocale(ora)}"></label>
         <small class="st-vuoto">Tra le 22 e le 8 non pubblico (le persone dormono). <label><input type="checkbox" name="notte"> Lo voglio proprio di notte</label></small></fieldset>
       <label class="st-campo largo">Didascalia (scritta con i dati veri: cambiala se vuoi)<textarea name="didascalia" rows="7" maxlength="2200">${esc(testo)}</textarea></label>
-      <div class="st-azioni"><button type="submit" class="st-btn">Controlla e pubblica</button><button type="button" class="st-btn leggero" data-chiudi>Non ora</button></div>
+      ${ripubblica ? `<p class="st-vuoto" id="ss-di-nuovo">Questo video è già uscito: lo pubblico di nuovo come un post nuovo, dopo il tuo sì.</p>` : ""}
+      <div class="st-azioni"><button type="submit" class="st-btn">${ripubblica ? "Controlla e ripubblica" : "Controlla e pubblica"}</button><button type="button" class="st-btn leggero" data-chiudi>Non ora</button></div>
       <div id="ss-conferma" role="status"></div></form>`);
   }
 
@@ -129,6 +133,7 @@
     const quando = libero ? libero.replace("T", " ") : (SS.scelto.quando === "subito" ? "subito" : SS.scelto.quando.replace("T", " "));
     const corpo = {lavoro_id: SS.scelto.lavoro, post_id: SS.scelto.post, reti, quando, notte: form.querySelector("[name=notte]").checked,
                    didascalia: form.querySelector("[name=didascalia]").value};
+    if (SS.scelto.di_nuovo) corpo.di_nuovo = true;
     const box = document.getElementById("ss-conferma");
     try {
       const o = (await ST().api("/api/studio/social/prepara", {body: corpo})) || {};
@@ -136,7 +141,7 @@
       SS.scelto.post = m.post_id || SS.scelto.post;
       box.innerHTML = `<div class="st-azione ss-ok"><p><b>Controlla:</b> ${esc(az.riassunto || "")}</p>
         ${L(m.note).length ? `<p><small>${L(m.note).map(esc).join(" · ")}</small></p>` : ""}
-        <div class="st-sino"><button type="button" class="st-btn ok" data-ss-si="${esc(az.id)}">✓ Sì, pubblica</button>
+        <div class="st-sino"><button type="button" class="st-btn ok" data-ss-si="${esc(az.id)}">✓ Sì, ${SS.scelto.di_nuovo ? "ripubblica" : "pubblica"}</button>
         <button type="button" class="st-btn leggero" data-ss-no="${esc(az.id)}">✕ No</button></div></div>`;
       const si = box.querySelector("[data-ss-si]"); if (si) { si.focus(); box.scrollIntoView({block: "nearest", behavior: "smooth"}); }
     } catch (e) { box.innerHTML = `<p class="st-tag urg">${esc(e.message)}</p>`; }
@@ -158,7 +163,7 @@
   }
 
   document.addEventListener("click", async e => {
-    const t = e.target.closest("[data-ss-collega],[data-ss-scollega],[data-ss-pubblica],[data-ss-riprova],[data-ss-quando],[data-ss-si],[data-ss-no],[data-ss-annulla],[data-ss-numeri],[data-ss-via]");
+    const t = e.target.closest("[data-ss-collega],[data-ss-scollega],[data-ss-pubblica],[data-ss-riprova],[data-ss-quando],[data-ss-si],[data-ss-no],[data-ss-annulla],[data-ss-numeri],[data-ss-via],[data-ss-ripubblica]");
     if (!t) return;
     const ds = t.dataset;
     try {
@@ -170,6 +175,7 @@
       }
       if (ds.ssPubblica) return apriPubblica(ds.ssPubblica, null);
       if (ds.ssRiprova) return apriPubblica(ds.ssLavoro, ds.ssRiprova);
+      if (ds.ssRipubblica) return apriPubblica(ds.ssLavoro, ds.ssRipubblica, true);
       if (ds.ssQuando != null) {
         document.querySelectorAll("[data-ss-quando]").forEach(b => b.setAttribute("aria-pressed", String(b === t)));
         SS.scelto.quando = ds.ssQuando; const f = document.querySelector("#ss-form [name=quando_libero]"); if (f) f.value = ""; return;

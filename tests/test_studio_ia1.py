@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import json
 import re
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 import pytest
 
@@ -1264,6 +1264,19 @@ def test_prossime_consegne_giorni(db, giorni, n):
             D.prossime_consegne(db, 1, {"giorni": giorni})
         return
     assert len(D.prossime_consegne(db, 1, {"giorni": giorni})["in_agenda"]) == n and l
+
+
+@pytest.mark.parametrize("hhmm", ["00:30", "07:45", "08:59", "12:00", "23:50"])
+def test_prossime_consegne_non_dipende_dall_ora(db, monkeypatch, hhmm):
+    """Unione ondata 3: "domani" è il giorno dopo a Roma, a qualsiasi ora lo si chieda (prima N×24 ore da adesso: dopo
+    mezzanotte o prima delle 9 la consegna di domani alle 9 spariva)."""
+    h, m = map(int, hhmm.split(":"))
+    adesso = (datetime.now(D.ROMA) + timedelta(days=3)).replace(hour=h, minute=m, second=0, microsecond=0)
+    monkeypatch.setattr(D, "ora", lambda: adesso)
+    D.crea_appuntamento(db, 1, {"quando": domani("09:00"), "titolo": "Consegna Panda"})
+    D.crea_appuntamento(db, 1, {"quando": f"{(adesso.date() + timedelta(days=2)).isoformat()} 09:00", "titolo": "Ritiro Golf"})
+    assert [x["titolo"] for x in D.prossime_consegne(db, 1, {"giorni": 1})["in_agenda"]] == ["Consegna Panda"]
+    assert len(D.prossime_consegne(db, 1, {"giorni": 2})["in_agenda"]) == 2
 
 
 def test_scheda_breve(db):

@@ -26,8 +26,8 @@
     "pubblica\\w*", "ripubblica\\w*", "rinnova\\w*", "metti\\s+in\\s+evidenza", "abbonat\\w*", "sottoscriv\\w*", "accett\\w*", "firma",
     "prenota\\w*", "submit", "send", "order", "checkout", "buy", "pay", "purchase", "delete", "remove", "publish",
     "renew", "subscribe", "accept", "agree", "confirm", "place\\s+order"].join("|") + ")\\b", "i");
-  /* unione 12/12: «Aggiungi al carrello» si preme SENZA conferma (non compra niente); i pulsanti che comprano o pagano
-     («Acquista ora», «Procedi all'ordine», «Procedi al pagamento», «Paga», «Compra») Jarvis NON li preme MAI, nemmeno
+  /* unione 12/12: «Aggiungi al carrello» si preme SENZA conferma (non compra niente); i pulsanti che comprano, pagano o
+     mandano l'ordine («Acquista ora», «Procedi all'ordine», «Procedi al pagamento», «Paga», «Compra», «Invia ordine», «Conferma ordine») Jarvis NON li preme MAI, nemmeno
      con il sì: si ferma e l'acquisto lo completa il titolare -> {acquisto_vietato: {elemento, contesto}}.
      Lo stesso elenco è in dealfinder/web/studio_browser.py (ACQUISTO_RE), che non manda mai la conferma per questi. */
   const CARRELLO = /\b(?:aggiungi|metti)\s+(?:al|nel)\s+carrello\b|\badd\s+to\s+(?:cart|basket|bag)\b/i;
@@ -39,7 +39,11 @@
     "place\\s+(?:your\\s+)?order", "completa\\s+(?:l['’]\\s*)?(?:ordine|acquisto)",
     "conferma\\s+(?:e\\s+paga|(?:l['’]\\s*)?(?:acquisto|pagamento))",
     /* ondata 3: «Effettua l'ordine» e «Complete purchase» (tasti finali di tanti negozi) passavano con il solo sì */
-    "effettua\\s+(?:l['’]\\s*)?(?:ordine|acquisto|pagamento)", "ordina\\s+e\\s+paga", "complete\\s+(?:your\\s+|the\\s+)?(?:order|purchase)"].join("|") + ")\\b", "i");
+    "effettua\\s+(?:l['’]\\s*)?(?:ordine|acquisto|pagamento)", "ordina\\s+e\\s+paga", "complete\\s+(?:your\\s+|the\\s+)?(?:order|purchase)",
+    /* ondata 3 (unione): «Invia ordine», «Conferma ordine», «Conferma acquisto», «Procedi con l'ordine» sui siti dei fornitori:
+       Jarvis prepara carrello e ordine, l'ordine lo manda SEMPRE il titolare (prima bastava il sì) */
+    "invia\\s+(?:l['’]\\s*|il\\s+)?ordine", "conferma\\s+(?:l['’]\\s*|il\\s+)?ordine",
+    "(?:submit|send|confirm)\\s+(?:your\\s+|the\\s+)?order", "confirm\\s+(?:your\\s+|the\\s+)?purchase"].join("|") + ")\\b", "i");
   const PROTETTO = /pass(?:word|wd|phrase)?\b|pwd|\bpin\b|otp|one[- ]?time|codice\s+(?:di\s+)?(?:sicurezza|verifica|accesso|conferma|otp|sms)|verification\s+code|security\s+code|cvv|cvc|cv2|\biban\b|numero\s+(?:della\s+)?carta|card\s*number|cc-?(?:number|csc|exp)|scadenza\s+(?:della\s+)?carta|expir/i;
   const AUTOCOMPLETE_PROTETTO = /password|one-time-code|cc-/i;
   const CLICCABILI = "a[href],button,input,select,textarea,summary,[role=button],[role=link],[role=checkbox],[role=radio],[role=tab],[role=menuitem],[role=option],[role=switch],[role=combobox],[role=textbox],[contenteditable=''],[contenteditable=true],[onclick],[tabindex]:not([tabindex='-1'])";

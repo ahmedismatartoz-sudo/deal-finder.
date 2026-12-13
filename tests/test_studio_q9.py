@@ -330,7 +330,8 @@ def _totali_come_prima(righe, ore, tariffa, aliquota):
     # unione con q1: in Decimal con arrotondamento commerciale (come la fattura elettronica), non float + round()
     from decimal import ROUND_HALF_UP, Decimal
     cent = lambda v: v.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-    imp = cent(sum((Decimal(str(r["quantita"])) * Decimal(str(r["prezzo_unit"])) for r in righe), Decimal("0")))
+    # ondata 3 (officina-conti): ogni riga al centesimo PRIMA di sommare, come PrezzoTotale nell'XML della fattura
+    imp = sum((cent(Decimal(str(r["quantita"])) * Decimal(str(r["prezzo_unit"]))) for r in righe), Decimal("0.00"))
     iva = cent(imp * Decimal(str(aliquota)) / 100)
     return float(imp), float(iva), float(imp + iva)
 
@@ -617,7 +618,8 @@ def test_lavori_totali_in_poche_query_e_uguali_a_prima(pg):
     _ore(pg, altro, T(8), T(18), did=2)
     pg.eseguite.clear()
     out = D.lavori(pg, 1, {"limite": 200})["lavori"]
-    assert len(out) == 40 and len(pg.eseguite) <= 5, len(pg.eseguite)               # prima: 1 + 3 x 40
+    # prima: 1 + 3 x 40. Ondata 3 (officina-conti): +1 query fissa, i totali delle schede fatturate dal loro XML
+    assert len(out) == 40 and len(pg.eseguite) <= 6, len(pg.eseguite)
     for x in out:
         assert x["totale"] == _totali_vecchi(pg, 1, x["id"]), x["numero"]
     assert D.totali(pg, 1, altro)["totale"] == 0                                    # la scheda d'altri non si somma

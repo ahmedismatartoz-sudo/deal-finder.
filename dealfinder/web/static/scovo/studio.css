@@ -922,3 +922,28 @@ body.st-altro-su .st-fab{visibility:hidden}               /* il microfono non co
   .st3-onda{transform:none!important}
 }
 /* fine ondata3-animazioni */
+
+/* unione ondata 3: sul telefono il riquadro "Confermi? Faccio:" di un piano con 3+ passi era più alto della chat e il
+   titolo finiva fuori (sopra, coperto dalle opzioni della voce). Adesso: titolo fisso in alto, elenco dei passi che
+   scorre dentro un'altezza massima, tasti Sì/No sempre in vista; mentre il piano aspetta il sì la chat ha più spazio
+   (le opzioni della voce si nascondono e il cerchio si rimpicciolisce). Le spunte animate del piano dopo il «sì»
+   (ondata3-animazioni, .st3-piano-corso) restano uguali, con lo stesso elenco scorrevole. */
+@media (max-width:979px){
+  .st-jarvis:has(.st-chat .st-azione .st-piano) .st-opzioni{display:none}
+  .st-jarvis:has(.st-chat .st-azione .st-piano) .st-orb{width:84px;height:84px}
+  .st-jarvis:has(.st-chat .st-azione .st-piano) .st-orb .st-mic{width:32px;height:32px}
+  .st-chat:has(.st-azione .st-piano){max-height:min(58vh,560px);max-height:min(58dvh,560px)}
+  .st-azione:has(> .st-piano){gap:8px;max-height:calc(min(58dvh,560px) - 12px);overflow:hidden;flex-shrink:0}
+  .st-azione:has(> .st-piano) > p{flex:none;margin:0}
+  .st-azione > .st-piano{flex:0 1 auto;min-height:56px;max-height:min(30dvh,240px);overflow-y:auto;overscroll-behavior:contain;
+    margin:0;padding:2px 4px 2px 1.4em;border-radius:10px;background:color-mix(in srgb,var(--card) 55%,transparent);
+    -webkit-overflow-scrolling:touch}
+  .st-azione:has(> .st-piano) > .st-sino,.st-azione:has(> .st-piano) > .st-sino-voce{flex:none}
+  .st-azione:has(> .st-piano) .st-sino .st-btn{min-height:56px}
+  .st3-piano-corso .st3-passi{max-height:min(17dvh,150px);overflow-y:auto;overscroll-behavior:contain}
+  .st3-piano-corso{flex-shrink:0}
+}
+@media (max-width:979px) and (max-height:500px){
+  .st-azione > .st-piano{max-height:24dvh}
+  .st-chat:has(.st-azione .st-piano){max-height:70dvh}
+}

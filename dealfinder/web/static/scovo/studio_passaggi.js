@@ -43,7 +43,7 @@
   }
   function posiziona() {
     const box = $("pg-esiti"), f = $("pg-cerca");
-    if (!box || !f) return;
+    if (!box || !f || box.hidden) return;     /* unione ondata 3: chiuso non serve (e un resize al caricamento lo segnava sì e no) */
     const r = f.getBoundingClientRect();
     box.style.top = Math.round(r.bottom + 6) + "px";
   }

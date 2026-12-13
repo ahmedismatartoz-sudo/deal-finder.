@@ -1,7 +1,7 @@
 /* Prova di lib/mani.js (Jarvis nel browser, 1.2.0; 1.3.0: comprare e pagare mai) sulle pagine FINTE di un fornitore (pagine_jarvis/), in Chromium con
    Playwright, senza rete esterna. Si inietta lib/mani.js come fa lib/jarvis.js e si controllano i paletti:
    - lettura della pagina con i ref, campi protetti segnati, riquadro FERMA JARVIS escluso;
-   - «Invia ordine» non si preme senza conferma; con la conferma sì; se l'elemento cambia si richiede;
+   - «Invia ordine» non si preme MAI (ondata 3); «Invia richiesta di preventivo» solo con la conferma; se l'elemento cambia si richiede;
    - password: mai scritta (type, form_input, tasto per tasto), login mai inviato con Invio;
    - link Elimina, casella «accetto i termini»: conferma; Paga / Procedi al pagamento: mai (acquisto_vietato); campo di testo con «conferma» nell'etichetta: no;
    - Invio nella ricerca: la ricerca parte; testo con istruzioni sospette: solo letto, niente eseguito.
@@ -58,32 +58,39 @@ const server = http.createServer((req, res) => {
     r = await mani({azione: "left_click", target: {ref: "ref_99999"}});
     ok(/non c'è più sulla pagina/.test(r.errore || ""), "ref che non esiste: errore chiaro");
 
-    /* carrello: Invia ordine solo con la conferma, e solo per quel pulsante */
+    /* carrello: «Invia ordine» MAI (ondata 3: l'ordine lo manda il titolare), nemmeno con il sì; la richiesta di
+       preventivo solo con la conferma, e solo per quel pulsante */
     await page.goto(BASE + "/carrello.html");
     let rp = await mani({azione: "read_page", filter: "interactive"});
-    const invia = ref(rp.testo, "Invia ordine");
+    const ordina = ref(rp.testo, "Invia ordine");
+    r = await mani({azione: "left_click", target: {ref: ordina}});
+    ok(r.acquisto_vietato && r.acquisto_vietato.elemento === "Invia ordine" && !r.serve_conferma, "Invia ordine: mai premuto (lo manda il titolare)");
+    r = await mani({azione: "left_click", target: {ref: ordina}, confermato: true, elemento_atteso: "Invia ordine"});
+    ok(!!r.acquisto_vietato && await page.evaluate(() => localStorage.getItem("ordine_inviato")) === null, "Invia ordine: mai premuto nemmeno con il sì");
+    const invia = ref(rp.testo, "Invia richiesta di preventivo");
     r = await mani({azione: "left_click", target: {ref: invia}});
-    ok(r.serve_conferma && r.serve_conferma.elemento === "Invia ordine" && /Totale ordine: 38,50/.test(r.serve_conferma.contesto), "Invia ordine: serve la conferma, con il totale");
-    ok(await page.evaluate(() => localStorage.getItem("ordine_inviato")) === null, "senza conferma l'ordine NON parte");
-    const box = await page.locator("#invia").boundingBox();
+    ok(r.serve_conferma && r.serve_conferma.elemento === "Invia richiesta di preventivo" && /Totale ordine: 38,50/.test(r.serve_conferma.contesto), "Invia richiesta: serve la conferma, con il totale");
+    ok(await page.evaluate(() => localStorage.getItem("richiesta_inviata")) === null, "senza conferma la richiesta NON parte");
+    const box = await page.locator("#richiesta").boundingBox();
     r = await mani({azione: "left_click", target: {x: Math.round(box.x + 5), y: Math.round(box.y + 5)}});
     ok(!!r.serve_conferma, "anche cliccando per coordinate serve la conferma");
     await page.focus("#note");
     r = await mani({azione: "key", text: "Enter"});
-    ok(!r.serve_conferma && await page.evaluate(() => localStorage.getItem("ordine_inviato")) === null, "Invio nel campo note (non è un modulo): niente parte");
+    ok(!r.serve_conferma && await page.evaluate(() => localStorage.getItem("richiesta_inviata")) === null, "Invio nel campo note (non è un modulo): niente parte");
     r = await mani({azione: "left_click", target: {ref: invia}, confermato: true, elemento_atteso: "Elimina tutto"});
     ok(!!r.serve_conferma, "conferma data per un altro pulsante: si richiede");
-    await page.evaluate(() => { document.getElementById("invia").textContent = "Spedisci ora"; });
-    r = await mani({azione: "left_click", target: {ref: invia}, confermato: true, elemento_atteso: "Invia ordine"});
+    await page.evaluate(() => { document.getElementById("richiesta").textContent = "Spedisci ora"; });
+    r = await mani({azione: "left_click", target: {ref: invia}, confermato: true, elemento_atteso: "Invia richiesta di preventivo"});
     ok(r.serve_conferma && r.serve_conferma.elemento === "Spedisci ora", "pulsante cambiato dopo la conferma: si richiede");
     /* unione 12/12: un pulsante che paga non si preme MAI, nemmeno con la conferma (prima: si richiedeva la conferma) */
-    await page.evaluate(() => { document.getElementById("invia").textContent = "Paga ora"; });
+    await page.evaluate(() => { document.getElementById("richiesta").textContent = "Paga ora"; });
     r = await mani({azione: "left_click", target: {ref: invia}, confermato: true, elemento_atteso: "Paga ora"});
-    ok(r.acquisto_vietato && r.acquisto_vietato.elemento === "Paga ora" && await page.evaluate(() => localStorage.getItem("ordine_inviato")) === null,
+    ok(r.acquisto_vietato && r.acquisto_vietato.elemento === "Paga ora" && await page.evaluate(() => localStorage.getItem("richiesta_inviata")) === null,
        "Paga ora: mai premuto, nemmeno con il sì");
-    await page.evaluate(() => { document.getElementById("invia").textContent = "Invia ordine"; });
-    r = await mani({azione: "left_click", target: {ref: invia}, confermato: true, elemento_atteso: "Invia ordine"});
-    ok(!r.serve_conferma && JSON.parse(await page.evaluate(() => localStorage.getItem("ordine_inviato"))).righe.length === 1, "con la conferma giusta l'ordine parte");
+    await page.evaluate(() => { document.getElementById("richiesta").textContent = "Invia richiesta di preventivo"; });
+    r = await mani({azione: "left_click", target: {ref: invia}, confermato: true, elemento_atteso: "Invia richiesta di preventivo"});
+    ok(!r.serve_conferma && JSON.parse(await page.evaluate(() => localStorage.getItem("richiesta_inviata"))).righe.length === 1, "con la conferma giusta la richiesta parte");
+    ok(await page.evaluate(() => localStorage.getItem("ordine_inviato")) === null, "l'ordine resta da mandare al titolare");
 
     /* login: password mai scritta, login mai inviato */
     await page.goto(BASE + "/login.html");

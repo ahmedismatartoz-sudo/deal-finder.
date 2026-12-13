@@ -23,7 +23,10 @@
   function vistaProposta(p) {
     const dest = L(p.destinatari);
     const bozza = p.stato === "bozza";
-    const marg = p.margine == null ? "" : `<div><b class="${p.margine > 0 ? "b2b-su" : "b2b-giu"}">${eur(p.margine)}</b><small>margine che ti resta</small></div>`;
+    /* unione ondata 3: sotto costo si può, ma si vede chiaro */
+    const marg = p.margine == null ? "" : Number(p.sotto_costo) > 0
+      ? `<div><b class="b2b-giu">−${eur(p.sotto_costo)}</b><small>stai vendendo sotto costo</small></div>`
+      : `<div><b class="${p.margine > 0 ? "b2b-su" : "b2b-giu"}">${eur(p.margine)}</b><small>margine che ti resta</small></div>`;
     const lista = dest.length ? dest.map(d => `<div class="st-riga b2b-dest${d.stato === "tolto" ? " b2b-tolto" : ""}"><div class="t">
         <b>${esc(d.nome || "Commerciante")}</b><small>${nb(d.perche)}${d.comune ? ` · ${esc(d.comune)}` : ""} · <span class="st-tag">${esc(d.fonte)}</span>
         ${d.stato === "inviata" ? ' · <span class="st-tag verde">mandata</span>' : ""}${d.vista_il ? ' · <span class="st-tag">vista</span>' : ""}
@@ -144,7 +147,7 @@
   /* unione 12/12: l'anteprima dei destinatari accanto al "Confermi?" della chat (studio.js anteprimaAzione), anche
      quando "mandala ai commercianti" è un passo di un piano a un solo sì */
   window.StudioAnteprime = window.StudioAnteprime || {};
-  window.StudioAnteprime.b2b = m => `<div class="b2b-prima"><p><b>${esc(m.auto || "")}</b> · ${nb(eur(m.prezzo))}${m.margine == null ? "" : ` · margine ${nb(eur(m.margine))}`}<br>
+  window.StudioAnteprime.b2b = m => `<div class="b2b-prima"><p><b>${esc(m.auto || "")}</b> · ${nb(eur(m.prezzo))}${Number(m.sotto_costo) > 0 ? ` · <b class="b2b-giu">stai vendendo ${nb(eur(m.sotto_costo))} sotto costo</b>` : m.margine == null ? "" : ` · margine ${nb(eur(m.margine))}`}<br>
     <small>${esc(plur(m.quanti, "commerciante", "commercianti"))} entro ${esc(m.raggio_km)} km${m.oggetto ? ` · «${esc(m.oggetto)}»` : ""}</small></p>
     <ul class="b2b-prima-lista">${L(m.destinatari).map(d => `<li>${esc(d.nome)}${d.comune ? ` · ${esc(d.comune)}` : ""}${d.km != null ? ` · ${esc(Math.round(d.km))} km` : ""}</li>`).join("")}${Number(m.quanti) > L(m.destinatari).length ? `<li>e altri ${esc(Number(m.quanti) - L(m.destinatari).length)}</li>` : ""}</ul></div>`;
 

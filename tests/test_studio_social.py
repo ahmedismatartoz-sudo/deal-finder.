@@ -36,6 +36,13 @@ U1, U2 = {"id": 1, "role": "commerciante"}, {"id": 2, "role": "commerciante"}
 MP4 = b"\x00\x00\x00\x18ftypisom\x00\x00\x02\x00isomiso2" + b"\x00" * 2000
 
 
+@pytest.fixture(autouse=True)
+def di_giorno(monkeypatch):
+    """Unione ondata 3: i test non dipendono dall'ora in cui girano (dopo le 22 "subito" diventava "non pubblico di
+    notte"): l'orologio di Studio segna mezzogiorno di oggi; chi prova la notte lo cambia nel test."""
+    monkeypatch.setattr(D, "ora", lambda: datetime.now(ROMA).replace(hour=12, minute=0, second=0, microsecond=0))
+
+
 # ================================================================== senza database
 @pytest.mark.parametrize("frase,atteso", [
     ("stasera alle 19", (12, 19, 0)), ("stasera alle 7", (12, 19, 0)), ("domani alle 9:30", (13, 9, 30)),
@@ -767,7 +774,9 @@ def test_api_pagina_prepara_conferma(client, db, rete):
     d = client.get("/api/studio/social").json()
     assert [r["rete"] for r in d["reti"]] == ["instagram", "facebook", "tiktok", "youtube"]
     assert all(r["disponibile"] and not r["collegato"] for r in d["reti"]) and d["video"][0]["id"] == lid
-    assert {s["nome"] for s in d["servizi"]} == {"creatomate", "submagic", "heygen"}
+    # unione ondata 3: anche i connettori Google (scene Nano Banana, clip), spenti senza VIDEO_GOOGLE_ATTIVO
+    assert {s["nome"] for s in d["servizi"]} == {"creatomate", "submagic", "heygen", "nanobanana_scene", "google_clip"}
+    assert not any(s["attivo"] for s in d["servizi"] if s["nome"] in ("nanobanana_scene", "google_clip"))
     r = client.get("/api/studio/social/meta/collega")
     assert r.status_code == 200 and r.json()["url"].startswith("https://www.facebook.com/")
     nonce = r.cookies.get(SS.COOKIE)
@@ -817,4 +826,4 @@ def test_scheda_social_nel_browser(tmp_path):
     r = subprocess.run([node, sim, str(out)], capture_output=True, text=True, timeout=300)
     assert r.returncode == 0, r.stderr[-1500:]
     ris = json.loads(out.read_text())
-    assert len(ris) == 6 and [x for x in ris if x["errore"]] == []
+    assert len(ris) == 7 and [x for x in ris if x["errore"]] == []         # unione ondata 3: + «Ripubblica»

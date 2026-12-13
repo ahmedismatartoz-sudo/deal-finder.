@@ -71,17 +71,20 @@ def test_prezzo_b2b_detto(detto, euro):
     assert B._prezzo_valido(detto, {"prezzo": 7400}) == euro
 
 
-@pytest.mark.parametrize("detto", ["5.400", "100", "boh", "9.000"])
-def test_prezzo_b2b_sotto_costo_o_assurdo_rifiutato(detto):
+@pytest.mark.parametrize("detto", ["100", "boh", "9.000"])
+def test_prezzo_b2b_assurdo_rifiutato(detto):
     with pytest.raises(D.Errore):
         B._prezzo_valido(detto, {"prezzo": 7400, "comprata_a": 5500})          # costo 5.500, pubblico 7.400
 
 
-def test_prezzo_b2b_sotto_costo_dice_il_minimo():
-    with pytest.raises(D.Errore) as e:
-        B._prezzo_valido(5400, {"prezzo": 7400, "comprata_a": 5500, "costo_lavori": 250})
-    assert "5.750 €" in str(e.value) and "5.800 €" in str(e.value)
-    assert B._prezzo_valido(5750, {"prezzo": 7400, "comprata_a": 5500, "costo_lavori": 250}) == 5750
+def test_prezzo_b2b_sotto_costo_si_puo_ma_si_dice():
+    """Unione ondata 3: sotto costo non si rifiuta secco (a volte conviene liberarsene): si può, con l'avviso chiaro."""
+    a = {"prezzo": 7400, "comprata_a": 5500, "costo_lavori": 250}
+    assert B._prezzo_valido("5.400", a) == 5400
+    assert B.sotto_costo(5400, B.costo_auto(a)) == 350
+    assert B.avviso_sotto_costo(5400, B.costo_auto(a)) == "stai vendendo 350 € sotto costo (ti è costata 5.750 € con i lavori)"
+    assert B._prezzo_valido(5750, a) == 5750 and B.avviso_sotto_costo(5750, 5750) == ""
+    assert B.sotto_costo(5000, None) == 0 and B.avviso_sotto_costo(5000, None) == ""
 
 
 def test_auto_senza_prezzo_niente_300_euro():
@@ -124,15 +127,24 @@ def giorno(monkeypatch):
     T.INVIATE.clear()
 
 
-def test_proposta_sotto_costo_rifiutata_e_nessun_invio(giorno):
+def test_proposta_sotto_costo_si_prepara_e_il_si_lo_dice_chiaro(giorno):
+    """Unione ondata 3: 10.500 € su un'auto costata 11.000 si può proporre, ma prima del sì il riassunto dice "stai
+    vendendo 500 € sotto costo"; senza il sì non parte niente."""
     db = _pronto()
     T._auto(db, prezzo=13900, comprata=11000)
     T._commercianti(db, 3)
     out = C.esegui(db, U1, "proponi_b2b", {"auto": "golf", "prezzo_b2b": "10.500"})
-    assert "sotto quanto ti è costata" in out["errore"] and "11.000 €" in out["errore"]
-    assert db.execute("SELECT count(*) AS n FROM studio_b2b_proposte").fetchone()["n"] == 0
+    assert out["prezzo_b2b"] == 10500 and out["margine"] == -500 and out["sotto_costo"] == 500
+    assert "stai vendendo 500 € sotto costo" in out["attenzione"] and not T.INVIATE
+    az = C.prepara_azione(db, 1, "invia_b2b", {"proposta_id": out["proposta_id"]})
+    assert az["in_attesa_conferma"] and "stai vendendo 500 € sotto costo" in az["riassunto"]
+    assert "margine" not in az["riassunto"] and az["mostra"]["sotto_costo"] == 500
+    assert not T.INVIATE and db.execute("SELECT stato FROM studio_b2b_proposte WHERE id=%s",
+                                        (out["proposta_id"],)).fetchone()["stato"] == "bozza"
     out = C.esegui(db, U1, "proponi_b2b", {"auto": "golf", "prezzo_b2b": "11 mila"})
-    assert out["prezzo_b2b"] == 11000 and out["margine"] == 0 and not T.INVIATE
+    assert out["prezzo_b2b"] == 11000 and out["margine"] == 0 and "attenzione" not in out and not T.INVIATE
+    az = C.prepara_azione(db, 1, "invia_b2b", {"proposta_id": out["proposta_id"]})
+    assert "sotto costo" not in az["riassunto"] and "di margine" in az["riassunto"]
 
 
 def test_auto_senza_prezzo_nel_gestionale(giorno):
@@ -275,13 +287,14 @@ def test_commerciante_con_percentuale_nel_nome_non_trova_tutti(giorno):
 
 
 def test_cambia_prezzo_sotto_costo_della_bozza(giorno):
+    """Unione ondata 3: dalla pagina il prezzo sotto costo si può mettere: la bozza nuova lo segna (sotto_costo)."""
     db = _pronto()
     T._auto(db, prezzo=13900, comprata=11000)
     T._commercianti(db, 2)
     p = B.crea_proposta(db, 1, {"auto": "golf"})
-    with pytest.raises(D.Errore):
-        B.cambia_prezzo_b2b(db, 1, {"proposta_id": p["proposta_id"], "prezzo_b2b": 9000})
-    assert db.execute("SELECT stato FROM studio_b2b_proposte WHERE id=%s", (p["proposta_id"],)).fetchone()["stato"] == "bozza"
+    n = B.cambia_prezzo_b2b(db, 1, {"proposta_id": p["proposta_id"], "prezzo_b2b": 9000})
+    assert n["prezzo_b2b"] == 9000 and n["sotto_costo"] == 2000 and n["stato"] == "bozza" and not T.INVIATE
+    assert db.execute("SELECT stato FROM studio_b2b_proposte WHERE id=%s", (p["proposta_id"],)).fetchone()["stato"] == "chiusa"
 
 
 def test_altro_salone_non_manda_le_mie_proposte(giorno):

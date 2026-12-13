@@ -33,6 +33,12 @@ ROMA = D.ROMA
 MEZZOGIORNO = lambda: datetime.now(ROMA).replace(hour=12, minute=0)        # noqa: E731
 
 
+@pytest.fixture(autouse=True)
+def di_giorno(monkeypatch):
+    """Unione ondata 3: i test non dipendono dall'ora in cui girano (dopo le 22 "subito" diventava "non pubblico di notte")."""
+    monkeypatch.setattr(D, "ora", MEZZOGIORNO)
+
+
 # ================================================================== didascalie: solo numeri veri
 @pytest.mark.parametrize("testo,ok", [
     ("Golf del 2019 con 2 anni di garanzia", False),           # "2" veniva da 2019 // 1000
@@ -73,6 +79,26 @@ def test_stesso_video_due_volte_non_esce_due_volte(db, rete):
     a4, riass, _m = SS.prepara_post(db, 1, {"reti": ["instagram"], "quando": "domani alle 12", "di_nuovo": True})
     assert "lo hai chiesto di nuovo" in riass and a4["di_nuovo"] is True
     assert SS.conferma_post(db, 1, a4)["ok"]
+
+
+def test_tasto_ripubblica_della_pagina(db, rete):
+    """Unione ondata 3: «Ripubblica» nella scheda Social (post già pubblicato) manda lavoro_id, reti, didascalia e
+    di_nuovo senza post_id: post NUOVO in attesa del sì, con il riassunto che dice che è già uscito."""
+    video_pronto(db)
+    collega_tutto(db)
+    a, _r, _m = SS.prepara_post(db, 1, {"reti": ["instagram"]})
+    SS.conferma_post(db, 1, a)
+    SS.giro_pubblicazioni(connetti(db), MEZZOGIORNO())
+    vecchio = SS._post(db, 1, a["post_id"])
+    assert vecchio["stato"] == "pubblicato"
+    with pytest.raises(D.Errore, match="pubblicato su Instagram"):            # senza di_nuovo: no
+        SS._prepara_pagina(db, 1, {"lavoro_id": vecchio["lavoro_id"], "post_id": None, "reti": ["instagram"], "quando": "subito"})
+    out = SS._prepara_pagina(db, 1, {"lavoro_id": vecchio["lavoro_id"], "post_id": None, "reti": ["instagram"], "quando": "subito",
+                                     "didascalia": vecchio["didascalia"], "di_nuovo": True})
+    az = out["azione"]
+    assert "lo hai chiesto di nuovo" in az["riassunto"] and "pubblicato su Instagram" in az["riassunto"]
+    assert az["mostra"]["post_id"] != vecchio["id"] and SS._post(db, 1, az["mostra"]["post_id"])["stato"] == "bozza"
+    assert SS._post(db, 1, vecchio["id"])["stato"] == "pubblicato"           # quello di prima resta com'era
 
 
 def test_pubblicato_non_si_ripete_ma_annullato_e_privato_si(db, rete):
@@ -292,8 +318,12 @@ def test_indirizzi_normali_e_delicati(compito, url, delicato):
 
 @pytest.mark.parametrize("testo,compra", [("Effettua l'ordine", True), ("Effettua ordine", True), ("Ordina e paga", True),
                                           ("Complete purchase", True), ("Complete your order", True), ("Acquista ora", True),
-                                          ("Aggiungi al carrello", False), ("Invia ordine", False), ("Ordina per prezzo", False),
-                                          ("Effettua il login", False)])
+                                          ("Aggiungi al carrello", False), ("Ordina per prezzo", False),
+                                          ("Effettua il login", False),
+                                          # unione ondata 3: anche l'ordine al fornitore lo manda/conferma sempre il titolare
+                                          ("Invia ordine", True), ("Invia l'ordine", True), ("Conferma ordine", True),
+                                          ("Conferma acquisto", True), ("Procedi con l'ordine", True),
+                                          ("Invia richiesta di preventivo", False), ("Conferma compatibilità", False)])
 def test_pulsanti_che_comprano(testo, compra):
     assert B.acquisto(testo) is compra
 
@@ -316,7 +346,7 @@ def test_titoli_delle_schede_controllati(compito):
 def _in_attesa(compito, t):
     compito.stato = "attesa_conferma"
     compito.pendente = {"id": "t1", "nome": "left_click", "comando": {"azione": "left_click", "target": {"ref": "ref_3"}}}
-    compito.conferma = {"id": "abcd", "riassunto": "Sto per cliccare «Invia ordine»", "elemento": "Invia ordine", "cosa": "x",
+    compito.conferma = {"id": "abcd", "riassunto": "Sto per cliccare «Invia richiesta»", "elemento": "Invia richiesta", "cosa": "x",
                         "comando": dict(compito.pendente["comando"]), "quando": t, "decisione": None}
 
 
