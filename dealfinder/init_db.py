@@ -23,6 +23,7 @@ import os
 from .web.auth import hash_password
 
 CAMPI_ACCOUNT = ("password", "zona", "permessi", "fino", "attivo")
+PERMESSI_ACCOUNT = ("auto", "incentivi", "appuntamenti", "studio")    # come app.PERMESSI (ondata4-pubblicazione)
 
 
 def _segreto() -> bytes:
@@ -72,7 +73,8 @@ def prepara_account(conn, c: dict, segreto: bytes | None = None) -> str:
     if "@" not in em:
         return "saltato"
     z = c.get("zona") or "milano"
-    perm = sorted({x for x in (c.get("permessi") or ["auto"]) if x in ("auto", "incentivi", "appuntamenti")})
+    # ondata4-pubblicazione: anche "studio" (Skovo Studio) si può dare da ACCOUNT_CLIENTI; prima veniva scartato in silenzio
+    perm = sorted({x for x in (c.get("permessi") or ["auto"]) if x in PERMESSI_ACCOUNT})
     fino = str(c.get("fino") or "").strip()[:10] or None          # "AAAA-MM-GG": accesso fino a quel giorno compreso
     attivo = c.get("attivo") is not False
     nuove = {k: impronta(em, k, v, segreto) for k, v in
@@ -116,9 +118,13 @@ def prepara_account(conn, c: dict, segreto: bytes | None = None) -> str:
         if "zona" in cambiati:
             conn.execute("UPDATE dealers SET provinces=%s WHERE id=%s", (_province(z), did))
         if "permessi" in cambiati:
-            # il permesso "appuntamenti" dato da Stripe (piano Max) o dal pannello non si toglie
+            # il permesso "appuntamenti" dato da Stripe (piano Max) o dal pannello non si toglie.
+            # ondata4-pubblicazione: lo stesso per "studio" dato dal pannello (Skovo Studio di WRC Auto): prima un cambio
+            # dei permessi su Render lo toglieva al riavvio e il salone perdeva Studio senza che nessuno lo decidesse.
             conn.execute("UPDATE dealers SET permessi = (SELECT array_agg(DISTINCT x) FROM unnest(%s::text[] || "
                          "CASE WHEN 'appuntamenti' = ANY(COALESCE(permessi, '{}')) THEN ARRAY['appuntamenti'] "
+                         "ELSE '{}'::text[] END || "
+                         "CASE WHEN 'studio' = ANY(COALESCE(permessi, '{}')) THEN ARRAY['studio'] "
                          "ELSE '{}'::text[] END) x) WHERE id=%s", (perm, did))
         if "attivo" in cambiati:          # su Render era "attivo": false e ora non più: si riaccende
             conn.execute("UPDATE dealers SET active=true, disattivato_da_admin=false WHERE id=%s", (did,))

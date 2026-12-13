@@ -904,12 +904,52 @@ def giro(connetti, **kw) -> dict | None:
     return esegui_lavoro(connetti, r, **kw)
 
 
+# ondata4-pubblicazione: un video 1080p di un'auto (8 foto, 9:16 + 16:9) ha misurato fino a ~1 GB tra il processo e
+# ffmpeg (~750 MB ffmpeg, ~130 MB le foto in Python), 720p ~680 MB. Sul worker "starter" di Render (512 MB) il kernel
+# ucciderebbe il worker del tempo reale a ogni video (e 3 volte di fila: tentativi). Sotto questa memoria del container
+# i video non si preparano: il lavoro finisce subito in "non riuscito" con una frase chiara (il titolare riceve l'avviso)
+# e il tempo reale resta vivo. STUDIO_VIDEO_MEMORIA_MIN_MB=0 toglie il controllo.
+MEMORIA_MIN_MB_PREDEFINITA = 1400
+FRASE_MEMORIA = ("i video non si possono ancora preparare: il server dei video è troppo piccolo. "
+                 "Chiedi all'assistenza di attivarli")
+
+
+def memoria_insufficiente() -> tuple[bool, float | None, float]:
+    """(troppo poca?, limite del container in MB o None se non si sa, minimo richiesto)."""
+    minimo = float(_env_int("STUDIO_VIDEO_MEMORIA_MIN_MB", MEMORIA_MIN_MB_PREDEFINITA))
+    if minimo <= 0:
+        return False, None, minimo
+    try:
+        from ..memoria import limite_container
+        lim, fonte = limite_container()
+    except Exception:
+        return False, None, minimo
+    if fonte == "predefinito":                    # limite non letto: non si blocca a caso
+        return False, None, minimo
+    return lim < minimo, lim, minimo
+
+
+def rifiuta_per_memoria(connetti) -> dict | None:
+    """Prende il prossimo lavoro e lo chiude come non riuscito (niente ffmpeg). None se la coda è vuota."""
+    with connetti() as conn:
+        r = prendi(conn, limiti_base()["tempo_max_s"] + 600)
+    if not r:
+        return None
+    _errore(connetti, r["id"], FRASE_MEMORIA)
+    log.warning("STUDIO_VIDEO lavoro %s non preparato: memoria del worker troppo poca", r["id"])
+    return {"ok": False, "memoria": True, "lavoro": r["id"]}
+
+
 def filo_worker(fine=None, connetti=None) -> None:
     """Filo del worker: un video alla volta; pulizia una volta all'ora. Non solleva mai."""
     if connetti is None:
         from ..db import connect as connetti
     ev = getattr(fine, "ev", None) or threading.Event()
     ultima_pulizia = 0.0
+    poca, lim, minimo = memoria_insufficiente()
+    if poca:
+        log.warning("STUDIO_VIDEO spento: memoria del worker %s MB, ne servono %s (piano Render più grande, o "
+                    "STUDIO_VIDEO_MEMORIA_MIN_MB=0 per provarci lo stesso)", round(lim or 0), round(minimo))
     ev.wait(20)
     while not ev.is_set():
         fatto = None
@@ -920,7 +960,7 @@ def filo_worker(fine=None, connetti=None) -> None:
                     p = pulizia(conn)
                 if any(p.values()):
                     log.warning("STUDIO_VIDEO pulizia: %s", p)
-            fatto = giro(connetti)
+            fatto = rifiuta_per_memoria(connetti) if poca else giro(connetti)
         except Exception as e:
             log.warning("STUDIO_VIDEO giro non riuscito: %s %s", type(e).__name__, str(e)[:200])
         try:                                   # 12/12: post confermati e arrivati all'ora (modulo social), statistiche
