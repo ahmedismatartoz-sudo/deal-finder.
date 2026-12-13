@@ -788,6 +788,7 @@ async def conferma(request: Request):
     from starlette.concurrency import run_in_threadpool
     from . import studio_api as SA
     u = SA._utente(request)
+    SA._valida(await SA._corpo(request))                    # come le altre rotte: JSON non valido -> 400 chiaro
     cookie = request.cookies.get(COOKIE) or ""
     if not re.fullmatch(r"[A-Za-z0-9_\-]{20,64}", cookie):
         return JSONResponse({"ok": False, "error": "Apri il collegamento da questo telefono o computer: tocca di nuovo «Collega email»"},

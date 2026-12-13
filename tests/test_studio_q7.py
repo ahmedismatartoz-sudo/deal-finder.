@@ -138,6 +138,10 @@ PUBBLICHE = {
     "/api/studio/conti/banca/ritorno": "ritorno dal sito della banca (open banking): vale lo state casuale, una volta, un'ora, "
                                        "legato al cookie del browser (ondata4-sicurezza)",
     "/api/studio/social/{fornitore}/ritorno": "ritorno da Meta/TikTok/Google: vale lo state legato al cookie del browser",
+    # 13/12 Unipile (studio_unipile.py)
+    "/api/studio/posta/unipile/webhook": "webhook mail_received di Unipile: vale l'intestazione segreta Unipile-Auth",
+    "/api/studio/posta/unipile/notifica": "notify_url di Unipile: valgono name e t firmati (nonce monouso del salone)",
+    "/api/studio/posta/unipile/ritorno": "ritorno da Unipile: accesso di Studio + cookie del link (se no rimanda a Studio)",
 }
 # corpo grezzo (file), non JSON: si provano a parte con il database
 GREZZI = {"/api/studio/crm/fatture/xml", "/api/studio/video/carica", "/api/studio/conti/estratto",
