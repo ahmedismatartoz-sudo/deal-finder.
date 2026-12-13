@@ -521,6 +521,10 @@ class Compito:
     fornitore: str = ""                  # browser nel cloud: browserbase, browserless, steel, cdp, locale
     lock: threading.Lock = field(default_factory=threading.Lock)
     manca_estensione: bool = False       # semplice 13/12: chiuso perché l'estensione non risponde
+    # contatta-venditore 13/12: compito «a copione» (niente modello): manda UN messaggio già confermato dal titolare
+    copione: dict | None = None          # {"tipo": "whatsapp"|"subito", "url", "testo", "fase", ...}
+    preconferma: dict | None = None      # il sì dato a Jarvis per QUEL solo invio (una volta sola)
+    riservato: bool = False              # l'indirizzo contiene il numero del privato: mai salvato con la query
 
     def finito(self) -> bool:
         return self.stato in STATI_FINE
@@ -1180,7 +1184,7 @@ def passo(cid: str, firma: str, dati: dict, crea=None, conn=None, adesso: dateti
             if _b64(m, MINI_MAX):
                 c.mini = m if str(m).startswith("data:") else "data:image/jpeg;base64," + m
             if isinstance(r.get("url"), str):
-                c.url = r["url"][:2000]
+                c.url = (senza_query(r["url"]) if c.riservato else r["url"])[:2000]
             if isinstance(r.get("titolo"), str):
                 c.titolo = _corto(r["titolo"], 200)
             if r.get("captcha"):                       # ondata4-browser-cloud: un CAPTCHA non si aggira MAI
@@ -1190,6 +1194,8 @@ def passo(cid: str, firma: str, dati: dict, crea=None, conn=None, adesso: dateti
         if c.stop:
             _chiudi(c, "fermato", "STOP premuto")
             return _fine(c)
+        if c.copione is not None:                        # contatta-venditore: compito a copione, niente modello
+            return _passo_copione(c, r, adesso)
         if c.stato == "attesa_conferma":
             conf = c.conferma or {}
             if conf.get("decisione") is None and _adesso_s() - conf.get("quando", 0) > CONFERMA_MAX_S:
@@ -1380,6 +1386,305 @@ def _avanti(c: Compito, crea, conn, adesso) -> dict:
         return {"comando": cmd}
     _chiudi(c, "fermato", "mi sono girato troppo intorno: riprova con un compito più semplice")
     return _fine(c)
+
+
+# ------------------------------------------------------------------ contatta-venditore 13/12: UN messaggio a copione
+# «Contattalo» detto a Jarvis (studio_auto.contatta_venditore): dopo il sì del titolare, nel Chrome del salone (dove il
+# salone è già entrato in WhatsApp Web col numero del salone, o in Subito col suo account) si apre la chat del
+# venditore e si manda il messaggio che il titolare ha visto e confermato. Niente modello: i passi sono scritti qui
+# (aprire, aspettare la chat, premere «Invia», controllare), così il numero del privato non arriva a nessun modello e
+# non finisce nei log: viaggia solo nel comando «navigate» verso l'estensione (risposta a una richiesta firmata) e
+# l'indirizzo della scheda si tiene senza la parte dopo «?».
+# La conferma: nell'estensione «Invia» è un pulsante delicato (lib/mani.js -> serve_conferma). Il sì dato a Jarvis vale
+# come conferma di QUEL solo invio: una volta, solo in questo compito, solo nella fase d'invio, solo sul sito del
+# messaggio e solo per un pulsante «Invia/Send». Qualsiasi altra conferma chiesta dalla pagina = mi fermo senza mandare.
+WA_BASE = "https://web.whatsapp.com"
+COPIONE_ATTESE = 10                     # letture della pagina (ogni ~3 s) prima di dire che la chat non si apre
+COPIONE_VERIFICHE = 3
+FRASE_QR = "Apri WhatsApp Web nel tuo Chrome e inquadra il QR col telefono del salone, poi riprovo"
+QR_RE = re.compile(r"codice\s+QR|QR\s+code|scansiona|inquadra|usa\s+whatsapp\s+sul\s+(?:tuo\s+)?computer|"
+                   r"collega\s+(?:con\s+(?:il\s+)?numero|(?:un\s+)?dispositivo)|log\s*in\s+with\s+phone|link\s+with\s+phone|"
+                   r"use\s+whatsapp\s+on\s+your\s+computer|scan\s+(?:the|this)\s+QR|steps\s+to\s+log\s+in|"
+                   r"accedi\s+(?:a\s+whatsapp|con\s+(?:il\s+)?numero)", re.I)
+NON_SU_WA_RE = re.compile(r"(?:numero\s+di\s+telefono|phone\s+number)[^\n]{0,80}(?:non\s+è\s+valido|non\s+valido|"
+                          r"is\s+invalid|not\s+valid)|non\s+è\s+(?:su|registrato\s+su)\s+whatsapp|isn['’]t\s+on\s+whatsapp", re.I)
+ALTRA_FINESTRA_RE = re.compile(r"aperto\s+in\s+un['’]\s*altra\s+finestra|open\s+in\s+another\s+window", re.I)
+INVIA_RE = re.compile(r"\s*(?:invia(?:\s+(?:il\s+)?messaggio)?|manda(?:\s+messaggio)?|send(?:\s+message)?)\s*", re.I)
+# righe di read_page: ruolo "nome" ... [ref_N]
+_RIGA_RE = re.compile(r'^\s*([\w()]+)\s+"([^"\n]*)"([^\n]*?)\[(ref_\d+)\]\s*$', re.M)
+_COMPOSER_WA_RE = re.compile(r"scrivi\s+un\s+messaggio|digita\s+un\s+messaggio|type\s+a\s+message", re.I)
+_USA_QUI_RE = re.compile(r"\s*(?:usa\s+qui|use\s+here)\s*", re.I)
+_APRI_CHAT_RE = re.compile(r"\s*(?:contatta(?:\s+il\s+venditore)?|chatta(?:\s+con\s+il\s+venditore)?|"
+                           r"scrivi(?:\s+al\s+venditore|\s+un\s+messaggio)?|messaggio|chat|rispondi\s+all['’]\s*annuncio)\s*", re.I)
+_NO_APRI_RE = re.compile(r"numero|telefono|chiama|mostra|condividi|segnala|preferit|salva", re.I)
+_LOGIN_RE = re.compile(r"\b(?:accedi|entra|login|log\s+in|registrati|password)\b", re.I)
+
+
+def senza_query(u) -> str:
+    """Indirizzo senza «?…» e «#…» (WhatsApp Web: il numero e il testo stanno lì)."""
+    t = str(u or "")
+    return re.split(r"[?#]", t, maxsplit=1)[0]
+
+
+def url_whatsapp(cell: str, testo: str, base: str = WA_BASE) -> str:
+    """https://web.whatsapp.com/send?phone=39XXXXXXXXXX&text=<testo> (cell = 39 + cellulare italiano 3xx)."""
+    from urllib.parse import quote
+    if not re.fullmatch(r"393\d{8,9}", str(cell or "")):
+        raise D.Errore("serve un cellulare italiano (3xx) per WhatsApp")
+    return f"{base.rstrip('/')}/send?phone={cell}&text={quote(str(testo or ''), safe='')}"
+
+
+def _righe(testo: str) -> list[tuple[str, str, str, str]]:
+    return [(m.group(1).lower(), m.group(2), m.group(3), m.group(4)) for m in _RIGA_RE.finditer(str(testo or ""))]
+
+
+def _trova(testo: str, nome_re: re.Pattern, ruoli: tuple = ("button", "link"), escludi: re.Pattern | None = None) -> str | None:
+    for ruolo, nome, _extra, ref in _righe(testo):
+        if ruolo in ruoli and nome_re.fullmatch(nome) and not (escludi and escludi.search(nome)) and "(disattivato)" not in _extra:
+            return ref
+    return None
+
+
+def _casella_giusta(testo_pagina: str, messaggio: str) -> bool:
+    """La casella del messaggio (read_page: textbox ... value="...") contiene il testo confermato (l'inizio: read_page
+    taglia il valore a 80 caratteri)."""
+    inizio = re.sub(r"\s+", " ", messaggio).strip()[:40]
+    for ruolo, _nome, extra, _ref in _righe(testo_pagina):
+        m = re.search(r'value="([^"\n]*)"', extra)
+        if ruolo == "textbox" and m and re.sub(r"\s+", " ", m.group(1)).strip().startswith(inizio):
+            return True
+    return False
+
+
+def nuovo_invio(did: int, tipo: str, url: str, testo: str, destinatario: str, siti: list, salone: str = "il salone",
+                adesso: datetime | None = None) -> Compito:
+    """Compito a copione che manda UN messaggio (tipo whatsapp: url = url_whatsapp(...); tipo subito: url = annuncio).
+    Sempre nel Chrome del salone (estensione): serve il SUO WhatsApp / il SUO account Subito, mai il browser nel cloud."""
+    if tipo not in ("whatsapp", "subito"):
+        raise D.Errore("canale non previsto")
+    testo = re.sub(r"\s+", " ", str(testo or "")).strip()
+    if not 2 <= len(testo) <= 1000:
+        raise D.Errore("il messaggio è vuoto o troppo lungo")
+    s = testo_sensibile(testo)
+    if s:
+        raise D.Errore(f"il messaggio contiene {s}: non lo mando")
+    d = dominio(url)
+    if not d or bloccato(d):
+        raise D.Errore("indirizzo non valido")
+    if tipo == "subito" and not (d == "subito.it" or d.endswith(".subito.it") or (d in ("127.0.0.1", "localhost") and _locale_ammesso())):
+        raise D.Errore("la chat del portale si usa solo per gli annunci di Subito")
+    siti = list(siti or [])
+    if not sito_ammesso(url, siti):
+        siti.append(d)                       # il titolare ha chiesto proprio questo sito (il suo WhatsApp / Subito)
+    canale = "su WhatsApp" if tipo == "whatsapp" else "nella chat di Subito"
+    obiettivo = f"Mando {canale} un messaggio al {destinatario}: «{_corto(testo, 220)}»"
+    c = nuovo_compito(did, obiettivo, siti, None, False, salone, adesso, braccio="estensione")
+    c.copione = {"tipo": tipo, "url": url, "testo": testo, "fase": "apri", "giri": 0, "verifiche": 0, "errori": 0,
+                 "destinatario": destinatario, "coda": []}
+    c.preconferma = {"dominio": d, "usata": False,
+                     "impronta": hashlib.sha256(f"{url}\n{testo}".encode()).hexdigest()[:16]}
+    c.riservato = True
+    c.messaggi = []
+    c.adesso_fa = "Aspetto il browser del salone…"
+    return c
+
+
+def _manda(c: Compito, cmd: dict, adesso_fa: str) -> dict:
+    motivo = _limite(c)
+    if motivo:
+        _chiudi(c, "fermato", motivo[:1].upper() + motivo[1:] + ": il messaggio non è partito")
+        return _fine(c)
+    c.passi += 1
+    cmd = {**cmd, "passo": c.passi}
+    c.pendente = {"id": f"copione-{c.passi}", "nome": cmd["azione"], "comando": cmd}
+    c.adesso_fa = adesso_fa
+    return {"comando": cmd}
+
+
+def _leggi(c: Compito, adesso_fa: str = "Guardo la pagina", solo_interattivi: bool = False) -> dict:
+    return _manda(c, {"azione": "read_page", "filter": "interactive" if solo_interattivi else None, "depth": 40}, adesso_fa)
+
+
+def _aspetta(c: Compito, secondi: float, adesso_fa: str) -> dict:
+    return _manda(c, {"azione": "wait", "duration": secondi}, adesso_fa)
+
+
+def _non_mandato(c: Compito, motivo: str, stato: str = "fermato") -> dict:
+    c.pendente = None
+    _chiudi(c, stato, motivo)
+    return _fine(c)
+
+
+def _mandato(c: Compito, esito: str) -> dict:
+    c.pendente = None
+    c.esito = esito
+    _chiudi(c, "finito", esito=esito)
+    return _fine(c)
+
+
+def _conferma_copione(c: Compito, r: dict) -> dict:
+    """L'estensione chiede la conferma per un pulsante: vale il sì dato a Jarvis SOLO se è l'invio di questo messaggio."""
+    cp, pc = c.copione, c.preconferma or {}
+    sc = r.get("serve_conferma") if isinstance(r.get("serve_conferma"), dict) else {}
+    elemento = str(sc.get("elemento") or "")
+    d = dominio(r.get("url")) or dominio(cp["url"])
+    cmd = (c.pendente or {}).get("comando") or {}
+    giusto = (cp.get("premuto") and not pc.get("usata") and cmd.get("azione") in ("left_click", "key")
+              and d and (d == pc.get("dominio") or d.endswith("." + str(pc.get("dominio"))))
+              and bool(INVIA_RE.fullmatch(elemento)))
+    if not giusto:
+        return _non_mandato(c, f"La pagina mi chiedeva di confermare «{_corto(elemento, 60) or 'un pulsante'}», che non è l'invio "
+                               "del messaggio che mi hai confermato: mi fermo, non ho mandato niente.")
+    pc["usata"], pc["quando"] = True, _adesso_s()
+    _nota(c, f"Premo «{_corto(elemento, 40)}»: vale il sì che mi hai dato per questo messaggio (una volta sola)", "conferma")
+    cmd = {**cmd, "confermato": True, "elemento_atteso": elemento}
+    c.pendente = {**c.pendente, "comando": cmd}
+    c.adesso_fa = "Mando il messaggio…"
+    return {"comando": cmd}
+
+
+def _passo_copione(c: Compito, r: dict | None, adesso=None) -> dict:
+    cp = c.copione
+    pend = c.pendente
+    c.pendente = None
+    azione = ((pend or {}).get("comando") or {}).get("azione")
+    if pend and r is None:
+        # l'estensione si è riavviata a metà comando: un invio forse già fatto non si rifà MAI
+        if cp.get("premuto") or (c.preconferma or {}).get("usata"):
+            return _non_mandato(c, "Il browser si è riavviato proprio mentre mandavo: guarda la chat se il messaggio è "
+                                   "partito. Non lo rimando, per non mandarlo due volte.", "interrotto")
+        cp["fase"] = "apri"
+        azione = None
+    if isinstance(r, dict) and r.get("serve_conferma"):
+        c.pendente = pend
+        return _conferma_copione(c, r)
+    if isinstance(r, dict) and (r.get("sito_vietato") or r.get("acquisto_vietato") or r.get("campo_protetto")):
+        if r.get("campo_protetto") and cp["tipo"] == "subito":
+            return _non_mandato(c, "Per scrivere nella chat di Subito devi essere entrato in Subito nel tuo Chrome: entra col "
+                                   "tuo account e poi riprovo. Non ho mandato niente.")
+        return _non_mandato(c, "La pagina non è quella che mi aspettavo: mi fermo, non ho mandato niente.")
+    if isinstance(r, dict) and r.get("errore"):
+        cp["errori"] += 1
+        _nota(c, "Non riuscito: " + _corto(r.get("errore"), 120), "avviso")
+        if cp.get("premuto"):
+            return _non_mandato(c, "Non sono riuscito a premere «Invia»: guarda la chat se il messaggio è partito. Non lo "
+                                   "rimando, per non mandarlo due volte.")
+        if cp["errori"] > 3 or (cp["tipo"] == "subito" and cp["fase"] == "invio"):
+            # a metà della scrittura: mai premere «Invia» su un testo che non è quello confermato
+            return _non_mandato(c, "Non sono riuscito a scrivere il messaggio: non ho mandato niente. Riprova o mandalo tu.")
+        cp["coda"] = []
+        return _aspetta(c, 2, "Riprovo tra un attimo…")
+    if cp["fase"] == "apri":
+        cp["fase"] = "carica"
+        dove = "WhatsApp Web" if cp["tipo"] == "whatsapp" else "l'annuncio su Subito"
+        _nota(c, f"Apro {dove} ({cp['destinatario']})", "azione")
+        return _manda(c, {"azione": "navigate", "url": cp["url"]}, f"Apro {dove}…")
+    if cp.get("coda"):                                    # passi già decisi (clic sul campo, seleziona, scrivi)
+        cmd, frase = cp["coda"].pop(0)
+        return _manda(c, cmd, frase)
+    return (_wa if cp["tipo"] == "whatsapp" else _subito)(c, cp, azione, r or {})
+
+
+def _wa(c: Compito, cp: dict, azione: str | None, r: dict) -> dict:
+    testo = str(r.get("testo") or "")
+    if cp["fase"] == "carica":
+        if azione != "read_page":
+            return _leggi(c, "Aspetto che WhatsApp Web apra la chat…")
+        invia = _trova(testo, INVIA_RE)
+        if invia:
+            cp["fase"], cp["premuto"] = "invio", True
+            _nota(c, "La chat è aperta e il messaggio è scritto: premo Invia", "azione")
+            return _manda(c, {"azione": "left_click", "target": {"ref": invia}}, "Premo Invia…")
+        if QR_RE.search(testo) and not _trova(testo, _COMPOSER_WA_RE, ("textbox",)):
+            _nota(c, "WhatsApp Web non è collegato (c'è il QR): non lo tocco", "avviso")
+            return _non_mandato(c, FRASE_QR + ".")
+        if NON_SU_WA_RE.search(testo):
+            return _non_mandato(c, "WhatsApp dice che questo numero non è su WhatsApp (o non è valido): non ho mandato "
+                                   "niente. Puoi chiamarlo o scrivergli dalla chat del portale.")
+        qui = _trova(testo, _USA_QUI_RE)
+        if qui and ALTRA_FINESTRA_RE.search(testo) and not cp.get("usa_qui"):
+            cp["usa_qui"] = True
+            _nota(c, "WhatsApp Web era aperto in un'altra scheda: lo uso qui", "azione")
+            return _manda(c, {"azione": "left_click", "target": {"ref": qui}}, "Uso WhatsApp Web in questa scheda…")
+        composer = _trova(testo, _COMPOSER_WA_RE, ("textbox",))
+        if composer and cp["giri"] >= 2 and not cp.get("scritto"):
+            # la chat c'è ma il testo non è arrivato nella casella (link senza testo): lo scrivo io, una volta
+            cp["scritto"] = True
+            cp["coda"] = [({"azione": "type", "text": cp["testo"]}, "Scrivo il messaggio…"),
+                          ({"azione": "read_page", "filter": None, "depth": 40}, "Guardo la chat")]
+            return _manda(c, {"azione": "left_click", "target": {"ref": composer}}, "Clicco nella casella del messaggio…")
+        cp["giri"] += 1
+        if cp["giri"] > COPIONE_ATTESE:
+            return _non_mandato(c, "WhatsApp Web non ha aperto la chat in tempo: non ho mandato niente. Controlla che "
+                                   "WhatsApp Web sia aperto e collegato nel tuo Chrome, poi riprovo.")
+        return _aspetta(c, 3, "Aspetto che WhatsApp Web carichi…")
+    if cp["fase"] == "invio":                            # clic fatto (dopo la conferma del sì): controllo
+        (c.preconferma or {})["usata"] = True
+        cp["fase"] = "verifica"
+        return _aspetta(c, 2, "Controllo che sia partito…")
+    if cp["fase"] == "verifica":
+        if azione != "read_page":
+            return _leggi(c, "Controllo che sia partito…")
+        if not _trova(testo, INVIA_RE):
+            return _mandato(c, f"Messaggio mandato su WhatsApp al {cp['destinatario']}: «{_corto(cp['testo'], 200)}». "
+                               "Le risposte le vedi su WhatsApp.")
+        cp["verifiche"] += 1
+        if cp["verifiche"] >= COPIONE_VERIFICHE:
+            return _non_mandato(c, "Ho premuto Invia ma il messaggio sembra ancora nella casella: guarda la chat in WhatsApp "
+                                   "Web. Non lo rimando, per non mandarlo due volte.")
+        return _aspetta(c, 2, "Controllo che sia partito…")
+    return _non_mandato(c, "Mi sono perso: non ho mandato niente.", "errore")
+
+
+def _subito(c: Compito, cp: dict, azione: str | None, r: dict) -> dict:
+    testo = str(r.get("testo") or "")
+    if cp["fase"] in ("carica", "modulo"):
+        if azione != "read_page":
+            return _leggi(c, "Guardo l'annuncio…", solo_interattivi=True)
+        casella = next((ref for ruolo, nome, _x, ref in _righe(testo)
+                        if ruolo == "textbox" and not re.search(r"cerca|search|email|nome|telefono", nome, re.I)), None)
+        if casella:
+            cp["fase"] = "invio"
+            cp["coda"] = [({"azione": "key", "text": "ctrl+a"}, "Preparo la casella…"),
+                          ({"azione": "type", "text": cp["testo"]}, "Scrivo il messaggio…"),
+                          ({"azione": "read_page", "filter": "interactive", "depth": 40}, "Cerco il tasto Invia")]
+            return _manda(c, {"azione": "left_click", "target": {"ref": casella}}, "Clicco nella casella del messaggio…")
+        if cp["fase"] == "modulo" and (_LOGIN_RE.search(testo) or "campo protetto" in testo):
+            return _non_mandato(c, "Per scrivere nella chat di Subito devi essere entrato in Subito nel tuo Chrome: entra col "
+                                   "tuo account e poi riprovo. Non ho mandato niente.")
+        apri = None if cp.get("aperta") else _trova(testo, _APRI_CHAT_RE, ("button", "link"), _NO_APRI_RE)
+        if apri:
+            cp["aperta"], cp["fase"] = True, "modulo"
+            return _manda(c, {"azione": "left_click", "target": {"ref": apri}}, "Apro la chat col venditore…")
+        cp["giri"] += 1
+        if cp["giri"] > 4:
+            return _non_mandato(c, "Su questo annuncio non trovo dove scrivere al venditore (forse l'annuncio non c'è più o "
+                                   "serve entrare in Subito): non ho mandato niente.")
+        return _aspetta(c, 2, "Aspetto che la pagina carichi…")
+    if cp["fase"] == "invio":
+        if cp.get("premuto"):                             # il clic su «Invia» è tornato: non si ripreme MAI
+            (c.preconferma or {})["usata"] = True
+            cp["fase"] = "verifica"
+            return _aspetta(c, 2, "Controllo che sia partito…")
+        if azione != "read_page":
+            return _leggi(c, "Cerco il tasto Invia", solo_interattivi=True)
+        invia = _trova(testo, INVIA_RE)
+        if not _casella_giusta(testo, cp["testo"]):
+            return _non_mandato(c, "Nella casella della chat di Subito non c'è il messaggio che mi hai confermato: non ho "
+                                   "mandato niente. Riprova o scrivilo tu.")
+        if not invia:
+            return _non_mandato(c, "Ho scritto il messaggio nella chat di Subito ma non trovo il tasto «Invia»: è lì scritto, "
+                                   "premilo tu.")
+        cp["premuto"] = True
+        return _manda(c, {"azione": "left_click", "target": {"ref": invia}}, "Premo Invia…")
+    if cp["fase"] == "verifica":
+        if azione != "get_page_text":
+            return _manda(c, {"azione": "get_page_text"}, "Controllo che sia partito…")
+        visto = _corto(cp["testo"], 40).rstrip("…") in re.sub(r"\s+", " ", testo)
+        return _mandato(c, (f"Messaggio mandato nella chat di Subito al {cp['destinatario']}: «{_corto(cp['testo'], 200)}»."
+                            if visto else f"Ho premuto «Invia» nella chat di Subito per il {cp['destinatario']}: dai "
+                                          "un'occhiata alla chat per sicurezza.") + " Le risposte arrivano su Subito.")
+    return _non_mandato(c, "Mi sono perso: non ho mandato niente.", "errore")
 
 
 # ------------------------------------------------------------------ comandi da Studio (titolare)
