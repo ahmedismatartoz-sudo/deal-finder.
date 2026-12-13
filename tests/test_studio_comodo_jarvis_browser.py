@@ -832,8 +832,13 @@ def test_strumenti_di_jarvis_registrati():
 
 
 def test_usa_browser_dice_cosa_succede():
+    # semplice 13/12: senza estensione niente compito (prima: compito in attesa e pannello fermo su «Aspetto il browser»)
     out = B.usa_browser(None, {"id": 4}, {"obiettivo": "Controlla i messaggi su AutoScout24"})
-    assert out["ok"] and "non risponde" in out["frase"] and "ti chiedo il sì" in out["frase"]
+    assert not out["ok"] and "Non trovo l'estensione" in out["frase"] and out["vai"]["url"] == "/estensione"
+    assert B.stato_browser(None, {"id": 4}, {})["in_corso"] is False
+    B._ESTENSIONE[4] = {"visto": B._adesso_s(), "versione": "1.3.0"}
+    out = B.usa_browser(None, {"id": 4}, {"obiettivo": "Controlla i messaggi su AutoScout24"})
+    assert out["ok"] and "ti chiedo il sì" in out["frase"]
     assert B.stato_browser(None, {"id": 4}, {})["in_corso"] is True
     assert B.ferma_browser(None, {"id": 4}, {})["frase"] == "Fermato."
     B._ESTENSIONE[5] = {"visto": B._adesso_s(), "versione": "1.1.0"}

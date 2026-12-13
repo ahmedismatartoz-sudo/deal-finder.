@@ -13,13 +13,31 @@
   if (!St) return;
   const {api, esc, toast, S} = St;
   const L = x => Array.isArray(x) ? x : [];
-  const B = {stato: null, timer: 0, visto: "", aperto: null, detto: {}, finiti: new Set(), est: null, inviata: false, occupato: false};
+  const B = {stato: null, timer: 0, visto: "", aperto: null, detto: {}, finiti: new Set(), est: null, inviata: false, occupato: false, qui: "", quiT: 0};
 
   /* ---------- estensione nello stesso Chrome (ponte.js) ---------- */
   const allEstensione = (tipo, extra) => { try { window.postMessage({skovo: "skovo-gestionale", tipo, ...(extra || {})}, location.origin); } catch (e) {} };
+  /* semplice 13/12: Studio aperto nello stesso browser dell'estensione -> lo dice al server (versione e Jarvis acceso
+     sì/no), così «apri autoscout» parte subito qui, o Jarvis risponde subito «accendi Jarvis nel browser» invece di
+     restare in attesa. Al massimo una volta al minuto, o quando cambia. */
+  const diQui = (jarvis) => {
+    const chiave = B.est + ":" + jarvis;
+    if (B.qui === chiave && Date.now() - (B.quiT || 0) < 60000) return;
+    B.qui = chiave; B.quiT = Date.now();
+    api("/api/studio/browser/qui", {method: "POST", body: {versione: B.est, jarvis}}).catch(() => {});
+  };
   window.addEventListener("message", e => {
     if (e.source !== window || !e.data || e.data.skovo !== "skovo-estensione") return;
-    if (e.data.tipo === "pronta") { B.est = String(e.data.versione || ""); if (S.tab === "browser") St.rendiTab(); }
+    if (e.data.tipo === "pronta") {
+      const prima = B.est;
+      B.est = String(e.data.versione || "");
+      if (!prima) allEstensione("browser_via");          // risponde "browser": dice se Jarvis è acceso in questo browser
+      if (S.tab === "browser") St.rendiTab();
+    }
+    if (e.data.tipo === "browser" && B.est) {
+      const spento = !e.data.ok && /non è acceso/i.test(String(e.data.errore || ""));
+      diQui(spento ? false : e.data.ok ? true : null);
+    }
   });
 
   /* ---------- stato dal server ---------- */
@@ -75,7 +93,7 @@
     if (B.aperto === null) B.aperto = !telefono();
     const attivo = !!st.attivo;
     const conf = c.conferma, dom = c.domanda;
-    if (conf || dom) B.aperto = true;
+    if (conf || dom || c.estensione_manca) B.aperto = true;      /* semplice: «Non trovo l'estensione» si vede subito */
     if (attivo && c.id !== B.visto) {
       B.visto = c.id;
       allEstensione("browser_via");                         // stesso Chrome: parte subito
@@ -97,6 +115,11 @@
     }
     const avviso = st.estensione && !st.estensione.viva && c.stato === "in_attesa_estensione"
       ? `<p class="stb-avv">Il Chrome del salone non risponde: aprilo sul PC del salone (estensione Skovo con «Jarvis può usare il browser» acceso).</p>` : "";
+    /* semplice 13/12: dopo 20 s senza estensione il server chiude il compito: qui i tasti grandi per sistemare */
+    const manca = c.estensione_manca ? `<div class="stb-manca"><p class="stb-q">Non trovo l'estensione</p>
+        <p>Il Chrome del salone non ha risposto. Se l'estensione non c'è, installala (2 minuti); se c'è, accendi «Jarvis può usare il browser».</p>
+        <div class="stb-tasti"><a class="st-btn ok stb-big" href="${esc(c.installa || "/estensione")}" target="_blank" rel="noopener">Installa l'estensione</a>
+        <a class="st-btn leggero stb-big" href="${esc((c.installa || "/estensione") + "#jarvis")}" target="_blank" rel="noopener">Accendi Jarvis nel browser</a></div></div>` : "";
     const sospetti = L(c.sospetti).length ? `<p class="stb-sosp">🛡️ Su una pagina c'era un testo che provava a darmi ordini: l'ho ignorato.</p>` : "";
     let centro = "";
     if (conf) {
@@ -115,18 +138,18 @@
     const testa = `<div class="stb-testa">
         <button class="stb-apri" data-stb="apri" aria-expanded="${B.aperto ? "true" : "false"}">
           <span class="stb-pallino ${attivo ? "on" : ""}" aria-hidden="true"></span>
-          <span class="stb-tit"><b>${attivo ? "Jarvis sta usando il tuo browser" : "Jarvis ha finito nel browser"}</b>
+          <span class="stb-tit"><b>${attivo ? "Jarvis sta usando il tuo browser" : c.estensione_manca ? "Non trovo l'estensione" : "Jarvis ha finito nel browser"}</b>
           <small>${esc(attivo ? (conf ? "Aspetta il tuo sì" : dom ? "Serve te" : c.adesso || c.stato_testo) : (c.stato === "finito" ? c.esito || c.stato_testo : `${c.stato_testo}: ${c.motivo || ""}`))}</small></span></button>
         ${attivo ? `<button class="st-btn stb-stop" data-stb="stop" data-id="${esc(c.id)}">■ STOP</button>` : `<button class="st-btn leggero pic" data-stb="chiudi" data-id="${esc(c.id)}">Chiudi</button>`}
       </div>`;
     const corpo = !B.aperto ? "" : `<div class="stb-corpo">
         <p class="stb-ob"><b>Compito:</b> ${esc(c.obiettivo)}</p>
-        ${avviso}${centro}
-        <div class="stb-vista">${anteprima}<div class="stb-info">
+        ${avviso}${manca}${centro}
+        ${c.estensione_manca ? "" : `<div class="stb-vista">${anteprima}<div class="stb-info">
           ${c.sito ? `<span class="st-tag">${esc(c.sito)}</span>` : ""}
           <span class="stb-passo">Passo ${esc(c.passi)} di massimo ${esc(c.passi_max)}</span>
-          <span class="stb-adesso">${esc(c.adesso || "")}</span></div></div>
-        ${!attivo && c.esito ? `<p class="stb-esito">${esc(c.esito)}</p>` : ""}${!attivo && c.motivo && c.stato !== "finito" ? `<p class="stb-avv">${esc(c.motivo)}</p>` : ""}
+          <span class="stb-adesso">${esc(c.adesso || "")}</span></div></div>`}
+        ${!attivo && c.esito ? `<p class="stb-esito">${esc(c.esito)}</p>` : ""}${!attivo && c.motivo && c.stato !== "finito" && !c.estensione_manca ? `<p class="stb-avv">${esc(c.motivo)}</p>` : ""}
         ${sospetti}${registroHtml(c, false)}</div>`;
     const html = testa + corpo;
     const firma = html.replace(/src="data:[^"]{40,}"/g, m => m.length + m.slice(-40));
@@ -214,7 +237,8 @@
     const qui = B.est ? `In questo Chrome c'è l'estensione ${esc(B.est)}.` : "";
     const statoEst = est.viva ? `<p class="st-ok">✓ Il browser del salone è pronto${est.versione ? ` (estensione ${esc(est.versione)})` : ""}.</p>`
       : `<p>Il browser del salone non si è fatto sentire negli ultimi minuti. Sul computer del salone: Chrome aperto, estensione Skovo
-         aggiornata (versione <b>1.3.0</b> o più nuova) e, nelle sue impostazioni, «Jarvis può usare il browser» acceso. ${qui}</p>`;
+         aggiornata (versione <b>1.3.0</b> o più nuova) e, nelle sue impostazioni, «Jarvis può usare il browser» acceso. ${qui}</p>
+         <div class="st-azioni"><a class="st-btn pic" href="${esc((st.installa || "/estensione") + (est.prontezza === "spenta" ? "#jarvis" : ""))}" target="_blank" rel="noopener">${est.prontezza === "spenta" ? "Accendi Jarvis nel browser" : "Installa l'estensione"}</a></div>`;   /* semplice */
     const siti = L(st.siti);
     return `<div class="st-card"><h2>Jarvis nel browser del salone</h2>
         <p>Per le cose che non hanno un collegamento con Skovo (siti dei fornitori di ricambi, area concessionari, messaggi dei
@@ -270,6 +294,7 @@
 .stb-info{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;font-size:13px;color:var(--muted)}
 .stb-adesso{flex-basis:100%;color:var(--ink);font-size:14px;overflow-wrap:anywhere}
 .stb-conf{background:color-mix(in srgb,#c27c0e 14%,var(--card));border-radius:14px;padding:14px}
+.stb-manca{background:color-mix(in srgb,#b3261e 10%,var(--card));border-radius:14px;padding:14px;margin:6px 0}.stb-manca p{margin:4px 0}.stb-manca .stb-tasti a{text-decoration:none;text-align:center}
 .stb-q{margin:0;font:600 17px/24px var(--body,inherit);overflow-wrap:anywhere}
 .stb-q2{margin:6px 0 0;font-size:15px}
 .stb-tasti{display:flex;gap:10px;margin-top:12px}

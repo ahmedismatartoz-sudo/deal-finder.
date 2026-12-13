@@ -110,7 +110,7 @@ def _da_codice(st: int, servizio: str, ok_frase: str, chiave="la chiave") -> dic
 
 def _mancano(*nomi) -> dict | None:
     m = [n for n in nomi if not presente(n)]
-    return _no("Manca " + ", ".join(m) + ": mettila su Render e rifai la prova.") if m else None
+    return _no("Manca " + ", ".join(m) + ": incollala in Collegamenti (o nel gruppo «dealfinder-secrets» su Render) e rifai la prova.") if m else None
 
 
 # ---------------------------------------------------------------- le prove (una chiamata minima ciascuna)
@@ -147,7 +147,7 @@ def prova_vapid() -> dict:
 def prova_gemini() -> dict:
     from ..integrazioni import foto_ai as FA
     if not FA._chiave_gemini():
-        return _no("Manca GEMINI_API_KEY: mettila su Render e rifai la prova.")
+        return _no("Manca GEMINI_API_KEY: incollala in Collegamenti (o nel gruppo «dealfinder-secrets» su Render) e rifai la prova.")
     modello = _c("NANOBANANA_MODELLO") or FA.NanoBananaProvider.MODELLO
     st, b, _h = HTTP("GET", f"https://generativelanguage.googleapis.com/v1beta/models/{urllib.parse.quote(modello)}",
                      {"x-goog-api-key": FA._chiave_gemini()})
@@ -478,10 +478,15 @@ def V(nome, servizio, obbl=True, cosa=""):
     return {"nome": nome, "servizio": servizio, "obbligatoria": obbl, "cosa": cosa}
 
 
-RENDER_WEB = ("Su Render apri il servizio «scovo» → Environment → Add Environment Variable, scrivi nome e valore, "
-              "poi «Save, rebuild and deploy».")
-RENDER_GRUPPO = (f"Su Render apri Env Groups → «{GRUPPO}» → Add Environment Variable, poi rifai il deploy di «scovo» "
-                 "e del worker «scovo-tempo-reale» (il gruppo arriva a tutti e due).")
+# area "semplice" (13/12): il servizio web «scovo» ha raggiunto il LIMITE DI 300 VARIABILI su Render. Ogni variabile
+# nuova va nell'archivio cifrato di questa pagina (studio_segreti.py) oppure nel gruppo «dealfinder-secrets» (Env Groups),
+# MAI più sul servizio web. RENDER_WEB resta come nome per compatibilità ma dice la stessa cosa del gruppo.
+RENDER_GRUPPO = (f"Più semplice: incollala qui, nella casella di questo collegamento (si salva cifrata). Se preferisci "
+                 f"Render: dashboard.render.com → nel menu a sinistra «Environment Groups» → «{GRUPPO}» → "
+                 "«+ Add Environment Variable» → in «Key» incolla il nome (tasto «Copia nome»), in «Value» la chiave → "
+                 "«Save Changes» e scegli di rifare il deploy. NON sul servizio «scovo»: ha raggiunto il limite di 300 "
+                 "variabili. Il gruppo arriva al sito e al worker «scovo-tempo-reale». Mai incollare la chiave in chat.")
+RENDER_WEB = RENDER_GRUPPO
 
 CATALOGO: list[dict] = [
     # ---------------------------------------------------------------- 1. subito, senza attese
@@ -492,7 +497,7 @@ CATALOGO: list[dict] = [
      "passi": ["Apri console.anthropic.com ed entra con l'account di Skovo.",
                "Settings → API keys → «Create Key», nome «skovo-studio»: copiala subito (si vede una volta sola).",
                "Se ANTHROPIC_API_KEY c'è già sul gruppo, NON serve una chiave nuova: basta STUDIO_MODEL.",
-               "Nella pagina dei modelli copia il nome esatto del modello Opus e mettilo in STUDIO_MODEL sul servizio web.",
+               "Nella pagina dei modelli copia il nome esatto del modello Opus e mettilo in STUDIO_MODEL (qui, nella casella; o nel gruppo «dealfinder-secrets»).",
                "Settings → Limits: metti un tetto di spesa mensile (es. 100 $) per dormire tranquillo.",
                "Torna qui e premi «Prova»: controlla chiave e nome del modello senza spendere."],
      "link": [("Chiavi API", "https://console.anthropic.com/settings/keys"),
@@ -506,12 +511,11 @@ CATALOGO: list[dict] = [
      "variabili": [V("STUDIO_VAPID_PUBLIC", WEB, cosa="chiave pubblica (dallo script)"),
                    V("STUDIO_VAPID_PRIVATE", WEB, cosa="chiave privata (dallo script)"),
                    V("STUDIO_VAPID_SUB", WEB, False, "contatto: mailto:tuo@indirizzo.it")],
-     "passi": ["Sul tuo computer, nella cartella del progetto, lancia: python3 scripts/studio_vapid_chiavi.py",
-               "Lo script scrive le due chiavi nel file ~/.studio_vapid.env (non le mostra a schermo).",
-               "Su Render, servizio «scovo» → Environment → «Add from .env» → incolla il contenuto del file → Save.",
-               "Cancella il file dal computer (rm ~/.studio_vapid.env).",
+     "passi": ["Premi «Genera» qui: il sito crea le due chiavi e le salva cifrate (non le vedi, non servono a te).",
+               "In alternativa (senza archivio): «Genera per Render» mostra UNA volta il blocco da incollare nel gruppo "
+               "«dealfinder-secrets» (Environment Groups → Add from .env); oppure lo script scripts/studio_vapid_chiavi.py.",
                "Facoltativo: STUDIO_VAPID_SUB=mailto:tuo@indirizzo.it.",
-               "Dopo il deploy premi «Prova»; poi il salone tocca «Attiva» nella sezione Notifiche del suo telefono.",
+               "Premi «Prova»; poi il salone tocca «Attiva» nella sezione Notifiche del suo telefono.",
                "Non cambiarle più: se le cambi, ogni telefono deve riattivare le notifiche."],
      "link": [("Lo script nel progetto", "https://github.com/search?q=studio_vapid_chiavi&type=code")],
      "costo": "Gratis.", "prova": prova_vapid},
@@ -524,7 +528,7 @@ CATALOGO: list[dict] = [
                "«Get API key» → «Create API key» (scegli o crea un progetto Google Cloud).",
                "Nel progetto attiva la fatturazione (Billing): senza, le immagini non escono.",
                "Mettila come GEMINI_API_KEY nel gruppo «dealfinder-secrets».",
-               "Sul servizio web metti FOTO_AI_FORNITORE=nanobanana.",
+               "Metti FOTO_AI_FORNITORE=nanobanana (tasto qui; o nel gruppo «dealfinder-secrets»).",
                "Premi «Prova» (gratis: legge solo la scheda del modello)."],
      "link": [("Chiave API", "https://aistudio.google.com/apikey"),
               ("Prezzi Gemini", "https://ai.google.dev/gemini-api/docs/pricing")],
@@ -585,7 +589,7 @@ CATALOGO: list[dict] = [
                "Applications → «Register new application»: ambiente PRODUCTION, nome «Skovo Studio».",
                "Redirect URL: {base}/api/studio/conti/banca/ritorno",
                "Scegli «generate in browser»: si scarica il file .pem (la chiave privata). Il nome del file è l'ID dell'app.",
-               "Sul servizio web: ENABLEBANKING_APP_ID = l'ID; ENABLEBANKING_PRIVATE_KEY = il contenuto del .pem.",
+               "Incolla qui (cifrati) o nel gruppo «dealfinder-secrets»: ENABLEBANKING_APP_ID = l'ID; ENABLEBANKING_PRIVATE_KEY = il contenuto del .pem.",
                "SUBITO: per collegare il conto del salone in produzione segui «Activate by linking accounts» "
                "(il titolare collega il suo conto) o chiedi l'attivazione: può volerci qualche giorno.",
                "Premi «Prova» (legge solo la scheda dell'app). Intanto il salone può caricare l'estratto conto da file."],
@@ -634,7 +638,7 @@ CATALOGO: list[dict] = [
                    V("BIRD_WEBHOOK_SECRET", WEB, cosa="segreto del webhook (inizia con whsec_)"),
                    V("BIRD_REGION", WEB, False, "solo se la chiave non dice la regione (es. eu1)")],
      "passi": ["Apri bird.com/dashboard → collega il numero WhatsApp del salone (Channels → WhatsApp).",
-               "Platform tools → API keys → crea una chiave (permessi di lettura) → BIRD_API_KEY sul servizio web.",
+               "Platform tools → API keys → crea una chiave (permessi di lettura) → BIRD_API_KEY qui (cifrata) o nel gruppo «dealfinder-secrets».",
                "Platform tools → Webhooks → nuovo endpoint: {base}/api/studio/posta/bird con gli eventi dei messaggi in arrivo.",
                "Copia SUBITO il segreto whsec_ (si vede una volta sola) → BIRD_WEBHOOK_SECRET.",
                "Premi «Prova» (legge solo il nome dello spazio di lavoro). Poi il salone scrive il numero in Studio → Posta."],
@@ -689,7 +693,7 @@ CATALOGO: list[dict] = [
      "serve": "In alternativa a Nano Banana: scontorno e sfondo da salone.",
      "variabili": [V("FOTO_AI_KEY", WEB, cosa="chiave (Photoroom inizia con sk_pr_; oppure «claid:<chiave>»)")],
      "passi": ["Photoroom: app.photoroom.com/api-dashboard → crea la chiave. Claid: claid.ai → API keys.",
-               "FOTO_AI_KEY sul servizio web (per Claid scrivi claid:<chiave>). Se c'è FOTO_AI_FORNITORE=nanobanana vince Nano Banana.",
+               "FOTO_AI_KEY qui (cifrata) o nel gruppo «dealfinder-secrets» (per Claid scrivi claid:<chiave>). Se c'è FOTO_AI_FORNITORE=nanobanana vince Nano Banana.",
                "Premi «Prova» (Photoroom: legge i crediti; Claid: richiesta vuota rifiutata, nessun credito)."],
      "link": [("Photoroom API", "https://www.photoroom.com/api"), ("Claid API", "https://claid.ai/")],
      "costo": "Pochi centesimi a foto. Facoltativo se c'è Nano Banana.", "prova": prova_foto_ai},
@@ -701,7 +705,7 @@ CATALOGO: list[dict] = [
                    V("STUDIO_RICHIESTE_AGENTE", WEB, False, "1 = chiedi all'app Claude di preparare la modifica")],
      "passi": ["github.com → Settings → Developer settings → Fine-grained tokens → «Generate new token».",
                "Solo il repository di Skovo; permessi: Issues read/write, Contents read, Metadata read. Scadenza 1 anno.",
-               "Sul servizio web: GITHUB_TOKEN e STUDIO_RICHIESTE_REPO (es. skovo/deal-finder).",
+               "Incolla qui (cifrati) o nel gruppo «dealfinder-secrets»: GITHUB_TOKEN e STUDIO_RICHIESTE_REPO (es. skovo/deal-finder).",
                "Installa l'app Claude sul repository: github.com/apps/claude (oppure, dal terminale di Claude Code, /install-github-app).",
                "Nel repository → Settings → Secrets and variables → Actions → aggiungi ANTHROPIC_API_KEY (o CLAUDE_CODE_OAUTH_TOKEN).",
                "STUDIO_RICHIESTE_AGENTE=1 se vuoi che Claude parta da solo su ogni richiesta. Premi «Prova»."],
@@ -724,7 +728,7 @@ CATALOGO: list[dict] = [
      "serve": "Google conosce il sito e le auto; si vedono le ricerche che portano clienti.",
      "variabili": [V("GOOGLE_SITE_VERIFICATION", WEB, False, "codice del tag HTML (per il sito Skovo; i saloni lo mettono da Studio)")],
      "passi": ["search.google.com/search-console → «Aggiungi proprietà» → Prefisso URL → {base}/",
-               "Verifica con «Tag HTML»: copia SOLO il codice dentro content=\"...\" → GOOGLE_SITE_VERIFICATION sul servizio web.",
+               "Verifica con «Tag HTML»: copia SOLO il codice dentro content=\"...\" → GOOGLE_SITE_VERIFICATION qui (cifrata) o nel gruppo «dealfinder-secrets».",
                "Dopo il deploy premi «Prova», poi «Verifica» su Search Console e aggiungi la Sitemap (sitemap.xml).",
                "Per il sito del salone: in Studio → Il tuo sito il salone incolla il SUO codice (Jarvis lo guida)."],
      "link": [("Search Console", "https://search.google.com/search-console")],
@@ -732,14 +736,14 @@ CATALOGO: list[dict] = [
     {"id": "estensione", "nome": f"Estensione Chrome {VERSIONE_ESTENSIONE}", "gruppo": "altri", "icona": "🧩", "tempo": "10 minuti sul computer del salone",
      "serve": "Pubblica e aggiorna i prezzi su Subito, AutoScout24 e gli altri portali dal Chrome del salone; Jarvis nel browser.",
      "variabili": [], "manuale": True,
-     "passi": ["Sul computer del salone apri il gestionale → scheda Canali → «Installa l'estensione» → scarica estensione_chrome.zip.",
-               "Estrai lo zip (tasto destro → Estrai tutto): esce la cartella estensione_chrome.",
-               "In Chrome scrivi chrome://extensions e accendi «Modalità sviluppatore» (in alto a destra).",
-               "«Carica estensione non pacchettizzata» → scegli la cartella estratta.",
-               f"Nel popup dell'estensione deve esserci «{VERSIONE_ESTENSIONE}». Per aggiornare: estrai il nuovo zip sopra la "
-               "cartella di prima e premi ↻ sull'estensione.",
-               "Ricarica il gestionale: compare «Estensione installata». Premi «Prova» qui."],
-     "link": [("Gestionale (scheda Canali)", "/gestionale")],
+     "passi": ["Sul computer del salone apri {base}/estensione (pagina con 4 passi grandi e illustrati).",
+               "Quando l'estensione è sul Chrome Web Store (ESTENSIONE_STORE_URL) la pagina mostra solo «Aggiungi a "
+               "Chrome»: un clic e basta. Prima: «Scarica» lo zip, estrailo, chrome://extensions, «Modalità "
+               "sviluppatore», «Carica estensione non pacchettizzata» (la pagina li mostra uno alla volta).",
+               f"La pagina dice da sola «Estensione installata ✓» (versione {VERSIONE_ESTENSIONE}). Va anche su Edge, "
+               "Opera e Brave (stessi passi, la pagina spiega le differenze).",
+               "Premi «Prova» qui."],
+     "link": [("Pagina di installazione", "/estensione"), ("Pubblicazione sullo Store", "https://developer.chrome.com/docs/webstore/publish")],
      "costo": "Gratis.", "prova": prova_estensione},
     {"id": "mobilede", "nome": "mobile.de (Seller-API)", "gruppo": "altri", "icona": "🇩🇪", "tempo": "pochi giorni (lo attiva mobile.de)",
      "serve": "Pubblicare e togliere le auto su mobile.de da solo, anche a computer spento.",
@@ -763,14 +767,14 @@ CATALOGO: list[dict] = [
      "serve": "Invio delle fatture allo SDI e lettura delle fatture dei fornitori.",
      "variabili": [V("FATTURA_API_KEY", WEB, cosa="fattureincloud:<token> (o fattureincloud:<id_azienda>:<token>)")],
      "passi": ["Su Fatture in Cloud del salone: Impostazioni → Applicazioni collegate → crea un token (permessi fatture).",
-               "FATTURA_API_KEY=fattureincloud:<token> sul servizio web. Premi «Prova» (solo l'elenco delle aziende)."],
+               "FATTURA_API_KEY=fattureincloud:<token> qui (cifrata) o nel gruppo «dealfinder-secrets». Premi «Prova» (solo l'elenco delle aziende)."],
      "link": [("Fatture in Cloud API", "https://developers.fattureincloud.it/")],
      "costo": "Incluso nell'abbonamento Fatture in Cloud del salone.", "prova": prova_fattura},
     {"id": "firma", "nome": "Firma elettronica (Yousign)", "gruppo": "facoltativi", "icona": "✍️", "tempo": "15 minuti",
      "serve": "Contratti di vendita firmati dal cliente con un SMS.",
      "variabili": [V("FIRMA_API_KEY", WEB, cosa="yousign:<chiave> (o yousign-sandbox:<chiave> per provare)")],
      "passi": ["yousign.com → Developers → API keys → crea la chiave (prima in sandbox).",
-               "FIRMA_API_KEY sul servizio web. Premi «Prova» (solo l'elenco, nessuna firma inviata)."],
+               "FIRMA_API_KEY qui (cifrata) o nel gruppo «dealfinder-secrets». Premi «Prova» (solo l'elenco, nessuna firma inviata)."],
      "link": [("Yousign API", "https://developers.yousign.com/")],
      "costo": "Abbonamento Yousign con API (decine di euro al mese).", "prova": prova_firma},
     {"id": "targhe", "nome": "Dati dalla targa (Openapi)", "gruppo": "facoltativi", "icona": "🔢", "tempo": "15 minuti",
@@ -801,6 +805,8 @@ NON_COLLEGAMENTI = {
     # voce: modelli e voci (le chiavi sono nel catalogo: Cartesia, OpenAI, ElevenLabs)
     "CARTESIA_MODEL", "CARTESIA_STT_MODEL", "ELEVENLABS_MODEL", "ELEVENLABS_VOICE_ID", "VOCE_ID", "VOCE_ISTRUZIONI",
     "VOCE_OPENAI", "VOCE_OPENAI_MODEL", "VOCE_PROVIDER", "VOCE_STT_MODEL",
+    # semplice 13/12: chiave madre dell'archivio cifrato (solo su Render, mai nell'archivio: studio_segreti.py)
+    "SEGRETI_CHIAVE_MADRE", "SEGRETI_CHIAVE_MADRE_VECCHIA",
 }
 
 
@@ -840,6 +846,26 @@ def stato_di(c: dict) -> tuple[str, str]:
     return "attivo", "provato" if prova else "variabili messe (premi «Prova» per esserne sicuro)"
 
 
+def _fonte(nome: str) -> str | None:
+    try:
+        from . import studio_segreti as SG
+        return SG.fonte(nome)
+    except Exception:
+        return "render" if presente(nome) else None
+
+
+def _dove(v: dict) -> str:
+    """Area "semplice": il servizio web ha 300 variabili (il limite di Render): le nuove vanno nell'archivio di questa
+    pagina o nel gruppo, mai sul servizio. Le chiavi che restano su Render (login, deal finder) dicono dove sono già."""
+    try:
+        from . import studio_segreti as SG
+        if v["nome"] in SG.permessi():
+            return f"qui (cifrata) o gruppo «{GRUPPO}»"
+    except Exception:
+        pass
+    return SERVIZI[v["servizio"]] if v["servizio"] == TUTTI else f"già su Render ({SERVIZI[v['servizio']]})"
+
+
 def _riempi(testo: str) -> str:
     return testo.replace("{base}", base_url())
 
@@ -849,9 +875,10 @@ def scheda(c: dict) -> dict:
     prova = _PROVE.get(c["id"])
     return {"id": c["id"], "nome": c["nome"], "gruppo": c["gruppo"], "icona": c.get("icona", ""), "serve": c["serve"],
             "stato": st, "motivo": motivo, "tempo": c.get("tempo", ""), "costo": c.get("costo", ""),
-            "variabili": [{**v, "presente": _var_presente(v["nome"]), "dove": SERVIZI[v["servizio"]]} for v in c["variabili"]],
+            "variabili": [{**v, "presente": _var_presente(v["nome"]), "dove": _dove(v), "fonte": _fonte(v["nome"])}
+                          for v in c["variabili"]],
             "passi": [_riempi(p) for p in c["passi"]], "link": [{"testo": t, "url": u} for t, u in c.get("link", [])],
-            "render": RENDER_GRUPPO if any(v["servizio"] == TUTTI for v in c["variabili"]) else (RENDER_WEB if c["variabili"] else ""),
+            "render": RENDER_GRUPPO if c["variabili"] else "",
             "prova": bool(c.get("prova")),
             "ultima_prova": ({"ok": prova["ok"], "frase": prova["frase"], "quando": prova["quando"]} if prova else None)}
 
@@ -989,13 +1016,13 @@ SALONE: list[dict] = [
                "Scegli «Tag HTML» e copia solo il codice dentro content=\"...\".",
                "Incollalo in «Il tuo sito» → «Codice di Google» e poi premi «Verifica» su Google.",
                "In Search Console → Sitemap aggiungi sitemap.xml."]},
-    {"chiave": "estensione", "ic": "🧩", "nome": "Estensione per Chrome (sul computer)", "dove": None, "link": "/gestionale",
+    {"chiave": "estensione", "ic": "🧩", "nome": "Estensione per Chrome (sul computer)", "dove": None, "link": "/estensione",
      "parole": ["estensione", "chrome", "plugin"],
      "cosa": "Pubblica e aggiorna i prezzi sui portali dal computer del salone.",
-     "passi": ["Sul computer apri il gestionale → scheda «Canali» → «Installa l'estensione» e scarica lo zip.",
-               "Estrai lo zip; in Chrome scrivi chrome://extensions e accendi «Modalità sviluppatore».",
-               "Premi «Carica estensione non pacchettizzata» e scegli la cartella estratta.",
-               f"Nel popup deve esserci la versione {VERSIONE_ESTENSIONE}. Lascia Chrome aperto: fa tutto lui."]},
+     "passi": ["Sul computer del salone apri la pagina «Installa l'estensione» (tasto qui accanto).",
+               "Se c'è il tasto «Aggiungi a Chrome» premilo e conferma: fatto.",
+               "Se no, segui i 4 passi grandi della pagina (scarica, estrai, chrome://extensions, carica la cartella).",
+               f"La pagina dice «Estensione installata ✓» (versione {VERSIONE_ESTENSIONE}). Lascia Chrome aperto: fa tutto lui."]},
     {"chiave": "portali", "ic": "🚗", "nome": "Portali (Subito, AutoScout24, mobile.de...)", "dove": "portali",
      "parole": ["portali", "portale", "subito", "autoscout", "mobile.de", "mobile de"],
      "cosa": "Metti e togli le auto dai portali a voce.",
@@ -1008,6 +1035,334 @@ SALONE: list[dict] = [
                "Da quel telefono resti sbloccato per 12 ore; gli altri telefoni lo chiedono prima di cambiare i parametri."]},
 ]
 PER_CHIAVE = {x["chiave"]: x for x in SALONE}
+
+# ================================================================== area "semplice" (13/12): permessi, procedura guidata
+# (4) Permessi minimi chiesti a ogni fornitore, detti al salone in UNA riga prima del login (Studio → «Da completare»).
+PERMESSI_SALONE = {
+    "whatsapp": "Skovo legge i messaggi del numero aziendale e prepara le risposte: non scrive a nessuno senza il tuo sì.",
+    "gmail": "Solo lettura (gmail.readonly): Skovo legge le email, non può scrivere, mandare né cancellare niente.",
+    "notifiche": "Solo avvisi sul telefono: nessun accesso a foto, contatti o posizione.",
+    "banca": "Sola lettura per 180 giorni (saldo e movimenti): nessun bonifico possibile, la password la metti solo in banca.",
+    "instagram": "Pubblicare post e reel delle auto e leggerne le statistiche: niente messaggi privati, niente pagamenti.",
+    "tiktok": "Pubblicare i video delle auto e leggerne l'elenco: niente messaggi, niente follower.",
+    "youtube": "Caricare gli Shorts e leggere l'elenco dei video del canale: niente commenti, niente abbonati.",
+    "estensione": "Compila solo i moduli dei portali delle auto; con Jarvis acceso lavora solo nei siti che scegli tu.",
+    "portali": "Le password restano tue: Skovo vede solo se sei entrato (sì/no).",
+    "search_console": "Solo un codice di verifica nel tuo sito: Skovo non entra nel tuo account Google.",
+}
+# (B) per ogni salone: un tasto «Collega» ciascuno, appena le app di Skovo che servono (A) sono pronte
+DIPENDE = {"whatsapp": ["bird"], "gmail": ["posta_chiave", "google"], "notifiche": ["vapid"], "banca": ["banca"],
+           "instagram": ["posta_chiave", "meta"], "tiktok": ["posta_chiave", "tiktok"], "youtube": ["posta_chiave", "google"],
+           "estensione": [], "portali": [], "dominio": [], "search_console": [], "codice": []}
+
+
+def _campo(nome, etichetta, segreto=True, righe=1, esempio=""):
+    return {"nome": nome, "etichetta": etichetta, "segreto": segreto, "righe": righe, "esempio": esempio}
+
+
+# (A) una volta sola, per Skovo. Ordine: prima ciò che non richiede attese, poi le app con approvazioni lunghe.
+GUIDA: list[dict] = [
+    {"id": "posta_chiave", "titolo": "Chiave che protegge i collegamenti", "icona": "🔐", "attesa": False,
+     "righe": ["Una chiave segreta che cifra Gmail e i social dei saloni.",
+               "Premi «Genera»: la crea il sito e la salva cifrata. Non devi copiare niente."],
+     "genera": "posta_chiave", "variabili": ["POSTA_CHIAVE"], "catalogo": None},
+    {"id": "vapid", "titolo": "Notifiche sul telefono", "icona": "🔔", "attesa": False,
+     "righe": ["Servono per avvisare il salone anche a telefono spento.",
+               "Premi «Genera»: due chiavi create e salvate da sole."],
+     "genera": "vapid", "variabili": ["STUDIO_VAPID_PUBLIC", "STUDIO_VAPID_PRIVATE"], "catalogo": "vapid"},
+    {"id": "opus", "titolo": "Il cervello di Jarvis (Opus)", "icona": "🧠", "attesa": False,
+     "righe": ["La chiave di Anthropic c'è già: serve solo il nome del modello Opus.",
+               "Apri la pagina, copia il nome (es. claude-opus-5-5) e incollalo qui sotto."],
+     "tasto": ("Apri i nomi dei modelli", "https://docs.claude.com/en/docs/about-claude/models/overview"),
+     "campi": [_campo("STUDIO_MODEL", "Nome del modello", False, esempio="claude-opus-5-5")],
+     "variabili": ["ANTHROPIC_API_KEY"], "catalogo": "opus"},
+    {"id": "nanobanana", "titolo": "Foto con l'IA (Nano Banana)", "icona": "🍌", "attesa": False,
+     "righe": ["Google AI Studio → «Create API key» (con la fatturazione attiva sul progetto).",
+               "Copia la chiave e incollala qui sotto: si salva cifrata."],
+     "tasto": ("Apri Google AI Studio", "https://aistudio.google.com/apikey"),
+     "campi": [_campo("GEMINI_API_KEY", "Chiave di Google AI Studio", esempio="AIza…")],
+     "fissi": {"FOTO_AI_FORNITORE": "nanobanana"}, "variabili": ["GEMINI_API_KEY"], "catalogo": "nanobanana"},
+    {"id": "google", "titolo": "App Google (Gmail e YouTube)", "icona": "🔑", "attesa": True,
+     "righe": ["Nel progetto Google attiva «Gmail API» e «YouTube Data API v3» e incolla i 2 indirizzi qui sotto.",
+               "Poi «Invia per la verifica»: intanto metti il Gmail del salone tra gli «Utenti di test»."],
+     "tasto": ("Apri Google Cloud", "https://console.cloud.google.com/apis/credentials"),
+     "copia": [("Indirizzo di ritorno Gmail", "{base}/api/studio/posta/gmail/ritorno"),
+               ("Indirizzo di ritorno YouTube", "{base}/api/studio/social/google/ritorno")],
+     "variabili": ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET"], "catalogo": "gmail"},
+    {"id": "meta", "titolo": "App Meta (Instagram e Facebook)", "icona": "📸", "attesa": True,
+     "righe": ["Crea l'app «Business», copia ID e chiave segreta qui sotto e incolla l'indirizzo di ritorno su Meta.",
+               "Poi chiedi SUBITO la revisione dei permessi: dura da qualche giorno a 2-3 settimane."],
+     "tasto": ("Apri Meta for Developers", "https://developers.facebook.com/apps/"),
+     "campi": [_campo("META_APP_ID", "ID app", False, esempio="1234567890"), _campo("META_APP_SECRET", "Chiave segreta dell'app")],
+     "copia": [("Indirizzo di ritorno", "{base}/api/studio/social/meta/ritorno"), ("Informativa privacy", "{base}/privacy")],
+     "variabili": ["META_APP_ID", "META_APP_SECRET"], "catalogo": "meta"},
+    {"id": "tiktok", "titolo": "App TikTok", "icona": "🎵", "attesa": True,
+     "righe": ["Crea l'app con «Login Kit» e «Content Posting API», incolla l'indirizzo di ritorno su TikTok.",
+               "Copia Client key e Client secret qui sotto, poi invia l'app in revisione."],
+     "tasto": ("Apri TikTok for Developers", "https://developers.tiktok.com/apps/"),
+     "campi": [_campo("TIKTOK_CLIENT_KEY", "Client key", False), _campo("TIKTOK_CLIENT_SECRET", "Client secret")],
+     "copia": [("Indirizzo di ritorno", "{base}/api/studio/social/tiktok/ritorno")],
+     "variabili": ["TIKTOK_CLIENT_KEY", "TIKTOK_CLIENT_SECRET"], "catalogo": "tiktok"},
+    {"id": "banca", "titolo": "App della banca (Enable Banking)", "icona": "🏦", "attesa": True,
+     "righe": ["Registra l'app (PRODUCTION) con l'indirizzo di ritorno qui sotto e scegli «generate in browser».",
+               "Incolla qui l'ID dell'app e tutto il file .pem scaricato (righe BEGIN/END comprese)."],
+     "tasto": ("Apri Enable Banking", "https://enablebanking.com/cp/applications"),
+     "campi": [_campo("ENABLEBANKING_APP_ID", "ID dell'app", False),
+               _campo("ENABLEBANKING_PRIVATE_KEY", "Contenuto del file .pem", righe=6, esempio="-----BEGIN PRIVATE KEY-----")],
+     "copia": [("Indirizzo di ritorno", "{base}/api/studio/conti/banca/ritorno")],
+     "variabili": ["ENABLEBANKING_APP_ID", "ENABLEBANKING_PRIVATE_KEY"], "catalogo": "banca"},
+    {"id": "bird", "titolo": "WhatsApp aziendale (Bird)", "icona": "💬", "attesa": True,
+     "righe": ["Su Bird collega il numero WhatsApp, crea una chiave API e un webhook con l'indirizzo qui sotto.",
+               "Incolla la chiave (bk_…) e il segreto del webhook (whsec_…, si vede una volta sola)."],
+     "tasto": ("Apri Bird", "https://bird.com/dashboard"),
+     "campi": [_campo("BIRD_API_KEY", "Chiave API (bk_…)"), _campo("BIRD_WEBHOOK_SECRET", "Segreto del webhook (whsec_…)")],
+     "copia": [("Indirizzo del webhook", "{base}/api/studio/posta/bird")],
+     "variabili": ["BIRD_API_KEY", "BIRD_WEBHOOK_SECRET"], "catalogo": "bird"},
+]
+GUIDA_PER_ID = {g["id"]: g for g in GUIDA}
+
+
+def _passo_fatto(g: dict) -> bool:
+    return all(_var_presente(n) for n in g["variabili"]) and all(_var_presente(c["nome"]) for c in g.get("campi", [])
+                                                                    if c["segreto"])
+
+
+def passo_guida(g: dict) -> dict:
+    from . import studio_segreti as SG
+    ok = SG.permessi()
+    campi = [{**c, "presente": _var_presente(c["nome"]), "fonte": SG.fonte(c["nome"]), "archiviabile": c["nome"] in ok}
+             for c in g.get("campi", [])]
+    prova = _PROVE.get(g["catalogo"]) if g.get("catalogo") else None
+    return {"id": g["id"], "titolo": g["titolo"], "icona": g["icona"], "attesa": g["attesa"], "righe": g["righe"],
+            "tasto": {"testo": g["tasto"][0], "url": g["tasto"][1]} if g.get("tasto") else None,
+            "genera": g.get("genera"), "campi": campi, "fissi": g.get("fissi") or {},
+            "copia": [{"etichetta": e, "testo": _riempi(t)} for e, t in g.get("copia", [])],
+            "variabili": [{"nome": n, "presente": _var_presente(n), "fonte": SG.fonte(n)} for n in g["variabili"]],
+            "fatto": _passo_fatto(g), "catalogo": g.get("catalogo"),
+            "ultima_prova": ({"ok": prova["ok"], "frase": prova["frase"]} if prova else None)}
+
+
+def per_salone() -> list[dict]:
+    """(B) cosa ogni salone collega da sé con un tasto «Collega» (login sul sito del fornitore) e se è già pronto."""
+    out = []
+    for x in SALONE:
+        manca = [GUIDA_PER_ID[d]["titolo"] for d in DIPENDE.get(x["chiave"], []) if d in GUIDA_PER_ID
+                 and not _passo_fatto(GUIDA_PER_ID[d])]
+        out.append({"chiave": x["chiave"], "ic": x["ic"], "nome": x["nome"], "pronto": not manca, "manca": manca,
+                    "permessi": PERMESSI_SALONE.get(x["chiave"], "")})
+    return out
+
+
+def guida() -> dict:
+    passi = [passo_guida(g) for g in GUIDA]
+    return {"passi": passi, "fatti": sum(1 for p in passi if p["fatto"]), "totale": len(passi), "salone": per_salone(),
+            "base": base_url(), "gruppo": GRUPPO, "render": RENDER_GRUPPO,
+            "nota": "Le chiavi incollate qui si salvano cifrate e non si vedono più. Mai incollarle in una chat "
+                    "(nemmeno con Jarvis): solo in queste caselle o su Render."}
+
+
+# ================================================================== «Fai spazio»: variabili che nessun codice usa
+_SISTEMA = {"PATH", "HOME", "PWD", "OLDPWD", "HOSTNAME", "SHLVL", "_", "PORT", "LANG", "LANGUAGE", "TERM", "USER", "SHELL",
+            "TZ", "TMPDIR", "TEMP", "TMP", "LOGNAME", "MAIL", "WEB_CONCURRENCY", "FORWARDED_ALLOW_IPS", "HTTP_PROXY",
+            "HTTPS_PROXY", "NO_PROXY", "ALL_PROXY", "SSL_CERT_FILE", "DEBIAN_FRONTEND", "PS1", "CI", "INVOCATION_ID",
+            "JOURNAL_STREAM", "SYSTEMD_EXEC_PID", "MOTD_SHOWN", "LS_COLORS", "COLORTERM", "DISPLAY", "EDITOR"}
+_PREFISSI_SISTEMA = ("RENDER", "PYTHON", "LC_", "GIT_", "UV_", "PIP_", "VIRTUAL_ENV", "XDG_", "SSL_", "REQUESTS_", "CURL_",
+                     "NODE_", "NPM_", "KUBERNETES", "OTEL_", "GUNICORN", "UVICORN", "PYTEST", "DBUS_", "SSH_", "GPG_",
+                     "LD_", "HOSTTYPE", "OSTYPE", "MACHTYPE", "IS_PULL", "PG")
+_USATE: dict = {}
+
+
+def nomi_usati_dal_codice() -> set:
+    """Ogni parola MAIUSCOLA che compare nel codice (dealfinder/, scripts/, run_tests.py, prima_del_deploy.sh) e nei
+    riferimenti del worker (render-worker.yaml): prudente apposta (meglio dire «usata» a una variabile che non lo è,
+    che far cancellare una che serve). Più i prefissi letti con un nome composto (STUDIO_VIDEO_SERVIZIO_*)."""
+    if "nomi" in _USATE:
+        return _USATE["nomi"]
+    from pathlib import Path
+    radice = Path(__file__).resolve().parents[2]
+    file = list((radice / "dealfinder").rglob("*.py")) + list((radice / "scripts").rglob("*.py")) + \
+        [radice / "run_tests.py", radice / "prima_del_deploy.sh", radice / "render-worker.yaml"]
+    parola = re.compile(r"\b[A-Z][A-Z0-9_]{2,}\b")
+    nomi: set = set()
+    for f in file:
+        try:
+            nomi |= set(parola.findall(f.read_text(encoding="utf-8", errors="ignore")))
+        except OSError:
+            pass
+    _USATE["nomi"] = nomi
+    return nomi
+
+
+PREFISSI_COMPOSTI = ("STUDIO_VIDEO_SERVIZIO_",)
+
+
+def _di_sistema(n: str) -> bool:
+    return n in _SISTEMA or n.startswith(_PREFISSI_SISTEMA)
+
+
+def fai_spazio(ambiente: dict | None = None) -> dict:
+    """Nomi (MAI valori) delle variabili d'ambiente che nessun codice legge: si possono cancellare dal servizio web per
+    liberare posto. E quelle che si possono spostare nell'archivio cifrato (poi si cancellano da Render)."""
+    from . import studio_segreti as SG
+    env = os.environ if ambiente is None else ambiente
+    usati = nomi_usati_dal_codice()
+    inutili = sorted(n for n in env if not _di_sistema(n) and n not in usati and not n.startswith(PREFISSI_COMPOSTI))
+    sposta = sorted(n for n in SG.permessi() if n in env and SG.fonte(n) == "render")
+    return {"inutili": inutili, "spostabili": sposta, "limite": 300,
+            "come": "Su Render apri il servizio «scovo» → Environment → accanto al nome premi il cestino → «Save Changes». "
+                    "Prima controlla che il nome sia sul servizio e non nel gruppo «dealfinder-secrets».",
+            "nota": "Calcolato leggendo il codice: un nome che non compare da nessuna parte non lo legge nessuno."}
+
+
+# ================================================================== (5) avvisi all'amministratore
+AVVISO_BANCA_GIORNI, AVVISO_SOCIAL_GIORNI = 14, 7
+_AVVISI: dict = {"mandati": set(), "ultimo_giro": 0.0}
+
+
+def avvisi(conn=None) -> list[dict]:
+    """Chiavi che hanno smesso di funzionare (ultima prova), archivio illeggibile, consensi in scadenza (banca 180
+    giorni, token social e Gmail in errore o in scadenza). Solo conteggi: mai nomi di clienti né valori."""
+    out = []
+    for c in CATALOGO:
+        p = _PROVE.get(c["id"])
+        if p and not p["ok"] and stato_di(c)[0] != "manca":
+            out.append({"tipo": "chiave", "id": c["id"], "grave": True,
+                        "testo": f"{c['nome']}: l'ultima prova non è andata ({p['frase'][:160]})"})
+    try:
+        from . import studio_segreti as SG
+        if SG._STATO.get("illeggibili"):
+            out.append({"tipo": "archivio", "grave": True,
+                        "testo": "Alcune chiavi dell'archivio non si leggono più (chiave madre cambiata?): reincollale."})
+    except Exception:
+        pass
+    if conn is not None:
+        r = _q(conn, "SELECT count(*) FILTER (WHERE consenso_scade < now()) AS scaduti, "
+                     f"count(*) FILTER (WHERE consenso_scade >= now() AND consenso_scade < now() + interval '{AVVISO_BANCA_GIORNI} days') AS presto "
+                     "FROM studio_conti_banca WHERE origine='provider' AND attivo") or {}
+        if int(r.get("scaduti") or 0):
+            out.append({"tipo": "banca", "grave": True, "testo": f"Banca: il consenso di {r['scaduti']} conto/i è scaduto: "
+                        "il salone tocca «Collega la banca» in Conti e rinnova (sola lettura, 180 giorni)."})
+        if int(r.get("presto") or 0):
+            out.append({"tipo": "banca", "grave": False, "testo": f"Banca: il consenso di {r['presto']} conto/i scade entro "
+                        f"{AVVISO_BANCA_GIORNI} giorni: avvisa il salone di rinnovarlo."})
+        r = _q(conn, "SELECT count(*) FILTER (WHERE stato <> 'attivo') AS errori, "
+                     f"count(*) FILTER (WHERE stato = 'attivo' AND scade IS NOT NULL AND scade < now() + interval '{AVVISO_SOCIAL_GIORNI} days') AS presto "
+                     "FROM studio_social_account") or {}
+        if int(r.get("errori") or 0):
+            out.append({"tipo": "social", "grave": True, "testo": f"Social: {r['errori']} account da ricollegare (accesso revocato o scaduto)."})
+        if int(r.get("presto") or 0):
+            out.append({"tipo": "social", "grave": False, "testo": f"Social: {r['presto']} accessi scadono entro {AVVISO_SOCIAL_GIORNI} giorni "
+                        "(si rinnovano da soli se il salone pubblica; se no, «Ricollega»)."})
+        r = _q(conn, "SELECT count(*) AS n FROM studio_posta_collegamenti WHERE tipo='gmail' AND stato <> 'attivo'") or {}
+        if int(r.get("n") or 0):
+            out.append({"tipo": "gmail", "grave": True, "testo": f"Gmail: {r['n']} casella/e da ricollegare."})
+    return out
+
+
+def controllo_automatico(conn=None, manda=None) -> list[dict]:
+    """Una volta al giorno (e a ogni avvio): prova i collegamenti con le variabili messe (chiamate gratuite e innocue),
+    poi manda all'amministratore (ADMIN_EMAIL) gli avvisi NUOVI. Mai valori nelle email."""
+    for c in CATALOGO:
+        if c.get("prova") and not c.get("manuale") and stato_di(c)[0] != "manca":
+            try:
+                _ULTIMA.pop(c["id"], None)
+                prova(c["id"])
+            except Exception as e:
+                log.info("COLLEGAMENTI controllo %s: %s", c["id"], type(e).__name__)
+    lista = avvisi(conn)
+    nuovi = [a for a in lista if a["testo"] not in _AVVISI["mandati"]]
+    _AVVISI["mandati"] = {a["testo"] for a in lista}
+    _AVVISI["ultimo_giro"] = time.time()
+    if nuovi:
+        log.warning("COLLEGAMENTI avvisi nuovi: %d (%s)", len(nuovi), ", ".join(sorted({a["tipo"] for a in nuovi})))
+        a = (os.environ.get("ADMIN_EMAIL") or "").strip()
+        if a:
+            testo = "Skovo, collegamenti da sistemare:\n\n" + "\n".join("- " + x["testo"] for x in nuovi) + \
+                    f"\n\nApri {base_url()}/gestione#/collegamenti"
+            try:
+                if manda is None:
+                    from .gestionale_rata import invia_email as manda
+                import html as _h
+                manda(a, "Skovo: un collegamento da sistemare", "<pre>" + _h.escape(testo) + "</pre>", testo)
+            except Exception as e:
+                log.warning("COLLEGAMENTI email avvisi non mandata: %s", type(e).__name__)
+    return nuovi
+
+
+def _avvio_controllo():
+    if os.environ.get("PYTEST_CURRENT_TEST") or _AVVISI.get("thread"):
+        return
+
+    def giro():
+        time.sleep(120)
+        while True:
+            try:
+                from . import app as A
+                with A.connect() as conn:
+                    controllo_automatico(conn)
+            except Exception as e:
+                log.warning("COLLEGAMENTI controllo automatico: %s", type(e).__name__)
+            time.sleep(24 * 3600)
+    _AVVISI["thread"] = threading.Thread(target=giro, daemon=True, name="collegamenti-controllo")
+    _AVVISI["thread"].start()
+
+
+def _avvio_segreti():
+    from . import studio_segreti as SG
+    SG.avvia_aggiornamento()
+
+
+AVVIO = [_avvio_controllo, _avvio_segreti]
+
+
+# ================================================================== Jarvis lato admin: «aiutami a collegare Nano Banana»
+def _trova_guida(cosa: str) -> dict | None:
+    t = " " + re.sub(r"[^a-z0-9 ]+", " ", str(cosa or "").lower()) + " "
+    sinonimi = {"posta_chiave": ["posta chiave", "chiave della posta", "cifratura"], "vapid": ["vapid", "notifiche", "notifica"],
+                "opus": ["opus", "jarvis", "anthropic", "modello", "cervello"],
+                "nanobanana": ["nano banana", "nanobanana", "gemini", "foto ia", "foto con l ia", "ai studio"],
+                "google": ["google", "gmail", "youtube"], "meta": ["meta", "instagram", "facebook"],
+                "tiktok": ["tiktok", "tik tok"], "banca": ["banca", "enable banking", "enablebanking"],
+                "bird": ["bird", "whatsapp"]}
+    for gid, parole in sinonimi.items():
+        if any(f" {p} " in t for p in parole):
+            return GUIDA_PER_ID[gid]
+    return None
+
+
+def guida_admin(conn, user: dict, a: dict) -> dict:
+    if user.get("role") != "admin":
+        return {"ok": False, "risposta": "Questa guida è per l'amministratore di Skovo."}
+    g = _trova_guida(a.get("cosa") or "")
+    if not g:
+        manca = [x["titolo"] for x in GUIDA if not _passo_fatto(x)]
+        return {"ok": True, "trovato": False, "risposta": ("Mancano: " + ", ".join(manca) + ". Dimmi quale collegare." if manca
+                                                           else "Le app di Skovo sono tutte collegate."),
+                "vai": {"url": "/gestione#/collegamenti", "testo": "Apri Collegamenti"}}
+    p = passo_guida(g)
+    passi = list(g["righe"])
+    if p["tasto"]:
+        passi.insert(0, f"Apri la pagina Collegamenti → «Collega tutto» → «{g['titolo']}» e premi «{p['tasto']['testo']}».")
+    for c in p["copia"]:
+        passi.append(f"{c['etichetta']}: {c['testo']} (c'è il tasto «Copia»).")
+    if p["genera"]:
+        passi.append("Premi «Genera» nella pagina: ti chiede la password e salva tutto da solo.")
+    elif p["campi"]:
+        passi.append("Incolla " + ", ".join(c["etichetta"].lower() for c in p["campi"]) + " nelle caselle della pagina e "
+                     "premi «Salva»: ti chiede la password, poi la chiave si salva cifrata.")
+    passi.append("Premi «Fatto»: provo il collegamento da solo e passo al successivo.")
+    try:
+        passo_n = max(1, min(int(a.get("passo") or 1), len(passi)))
+    except (TypeError, ValueError):
+        passo_n = 1
+    if p["fatto"]:
+        risposta = f"{g['titolo']} è già collegato. Se vuoi cambiarlo usa «Sostituisci» nella pagina Collegamenti."
+    else:
+        risposta = (f"{g['titolo']}: passo {passo_n} di {len(passi)}. {passi[passo_n - 1]} "
+                    + ("Dimmi «fatto» e ti dico il prossimo. " if passo_n < len(passi) else "")
+                    + "La chiave non dirla e non scriverla qui in chat: va solo nella casella della pagina.")
+    return {"ok": True, "trovato": True, "id": g["id"], "fatto": p["fatto"], "passi": passi, "risposta": risposta,
+            "vai": {"url": "/gestione#/collegamenti/" + g["id"], "testo": "Apri la procedura guidata"}}
 
 
 def _stato_salone(conn, did: int) -> dict:
@@ -1082,7 +1437,8 @@ def elenco_salone(conn, did: int, a: dict | None = None) -> dict:
         fatto, nota, disp = st.get(x["chiave"], (False, "", True))
         r = {"chiave": x["chiave"], "ic": x["ic"], "nome": x["nome"], "cosa": x["cosa"], "passi": list(x["passi"]),
              "dove": x.get("dove"), "link": x.get("link"), "fatto": bool(fatto), "nota": nota, "disponibile": bool(disp),
-             "chiedi": f"Come collego {x['nome'].split(' (')[0].split(' e ')[0]}?"}
+             "chiedi": f"Come collego {x['nome'].split(' (')[0].split(' e ')[0]}?",
+             "permessi": PERMESSI_SALONE.get(x["chiave"], "")}               # area "semplice": una riga prima del login
         (righe if disp else attesa).append(r)
     fatti = sum(1 for r in righe if r["fatto"])
     return {"righe": righe, "in_preparazione": attesa, "fatti": fatti, "totale": len(righe),
@@ -1149,6 +1505,10 @@ def _g_guida(conn, user, a):
 
 
 _S, _I = "string", "integer"
+def _g_skovo(conn, user, a):
+    return guida_admin(conn, user, a)
+
+
 STRUMENTI = [
     ("collegamenti_stato", "\"Cosa manca da collegare?\": cosa il salone ha già collegato (WhatsApp, Gmail, notifiche, "
                            "banca, Instagram/Facebook, TikTok, YouTube, dominio, Search Console, estensione Chrome, "
@@ -1156,11 +1516,19 @@ STRUMENTI = [
     ("collegamenti_guida", "Guida passo passo per collegare una cosa (\"come collego Instagram?\"). cosa: cosa collegare; "
                            "passo: il numero del passo da dire (1 = il primo; dopo «fatto» il successivo).",
      {"cosa": {"type": _S}, "passo": {"type": _I}}, ["cosa"], False),
+    # area "semplice": SOLO per l'amministratore di Skovo (le app della piattaforma: Nano Banana, Meta, TikTok, Google,
+    # banca, notifiche); a un salone risponde che non è per lui
+    ("collegamenti_skovo", "SOLO amministratore di Skovo: \"aiutami a collegare Nano Banana / Meta / TikTok / Google / "
+                           "la banca / le notifiche / Bird\" = guida passo passo per le app di Skovo (una volta sola). "
+                           "cosa: cosa collegare; passo: numero del passo (dopo «fatto» il successivo).",
+     {"cosa": {"type": _S}, "passo": {"type": _I}}, ["cosa"], False),
 ]
-GESTORI = {"collegamenti_stato": _g_stato, "collegamenti_guida": _g_guida}
+GESTORI = {"collegamenti_stato": _g_stato, "collegamenti_guida": _g_guida, "collegamenti_skovo": _g_skovo}
 PROMPT = ("Collegamenti: \"cosa manca da collegare?\" = collegamenti_stato. \"Come collego X?\" = collegamenti_guida (cosa=X): "
           "di' UN passo alla volta; dopo «fatto» richiama con passo+1. Mai chiedere password o chiavi: si mettono solo sul "
-          "sito della piattaforma.")
+          "sito della piattaforma. Se chi parla è l'amministratore di Skovo e chiede di collegare un'app di Skovo (Nano "
+          "Banana, Meta, TikTok, Google, banca, notifiche, Bird) = collegamenti_skovo, un passo alla volta; se ti incolla "
+          "una chiave in chat NON ripeterla e digli di cancellarla e incollarla solo nella pagina Collegamenti.")
 
 
 # ================================================================== rotte
@@ -1186,6 +1554,109 @@ def _admin_rotta(fn):
     return rotta
 
 
+CONFERMA_HEADER = "x-skovo-conferma"
+
+
+def _admin_db(fn, scrive: bool = False):
+    """Come _admin_rotta, con la connessione e l'utente. scrive=True: serve ANCHE la conferma recente (password
+    ripetuta da meno di 15 minuti, ricevuta firmata nell'intestazione x-skovo-conferma) -> se no 403 {"conferma": true}.
+    Risposte senza cache. Mai valori nel log (solo il tipo d'errore)."""
+    async def rotta(request):
+        from starlette.concurrency import run_in_threadpool
+        from . import studio_api as SA
+        from . import studio_segreti as SG
+        u = SA._utente(request)
+        a = SA._valida(await SA._corpo(request))
+        if u.get("role") != "admin":
+            SA._app().err(403, "Solo amministratori di Skovo")
+        u = dict(SA._app().current_user(request, admin=True))
+        if scrive and not SG.ricevuta_valida(request.headers.get(CONFERMA_HEADER), u["id"], u.get("sid")):
+            r = SA._json({"error": "Per sicurezza ripeti la tua password (vale 15 minuti)", "conferma": True, "ok": False}, 403)
+            r.headers["Cache-Control"] = "no-store"
+            return r
+
+        def lavoro():
+            try:
+                with SA._app().connect() as conn:
+                    try:
+                        d = conn.execute("SELECT name, email FROM dealers WHERE id=%s", (u["id"],)).fetchone() or {}
+                        u["name"] = d.get("name") or d.get("email")
+                    except Exception:
+                        try:
+                            conn.rollback()
+                        except Exception:
+                            pass
+                    return fn(conn, u, a), 200
+            except (D.Errore, SG.Errore) as e:
+                return {"errore": str(e), "error": str(e), "ok": False}, 400
+            except Exception as e:
+                log.warning("COLLEGAMENTI segreti: %s", type(e).__name__)
+                return {"error": "Non sono riuscito a salvare: riprova", "ok": False}, 500
+        out, st = await run_in_threadpool(lavoro)
+        r = SA._json(out, st)
+        r.headers["Cache-Control"] = "no-store"
+        return r
+    return rotta
+
+
+def _r_guida(conn, u, a):
+    from . import studio_segreti as SG
+    out = guida()
+    out["archivio"] = SG.elenco(conn)
+    out["avvisi"] = avvisi(conn)
+    out["spazio"] = fai_spazio()
+    return out
+
+
+def _r_salva(conn, u, a):
+    from . import studio_segreti as SG
+    chiavi = a.get("dati")                            # "dati": unico campo-oggetto ammesso da studio_api._valida
+    if not isinstance(chiavi, dict) or not chiavi or len(chiavi) > 6:
+        raise SG.Errore("Niente da salvare")
+    fatte, note = [], []
+    for n, v in chiavi.items():                       # tutte valide prima di salvarne una
+        SG.valore_valido(SG.nome_valido(n), v)
+    for n, v in chiavi.items():
+        r = SG.salva(conn, u, n, v)
+        fatte.append(r["nome"])
+        if r.get("nota"):
+            note.append(r["nota"])
+    for n, v in (GUIDA_PER_ID.get(str(a.get("passo") or ""), {}).get("fissi") or {}).items():
+        if not os.environ.get(n):
+            SG.salva(conn, u, n, v)
+    return {"ok": True, "salvate": fatte, "note": note, "guida": guida()}
+
+
+def _r_togli(conn, u, a):
+    from . import studio_segreti as SG
+    out = SG.togli(conn, u, a.get("nome"))
+    out["guida"] = guida()
+    return out
+
+
+def _r_genera(conn, u, a):
+    from . import studio_segreti as SG
+    out = SG.genera(conn, u, a.get("cosa"), "render" if a.get("modo") == "render" else "archivio")
+    if "blocco" not in out:
+        out["guida"] = guida()
+    return out
+
+
+def _r_sposta(conn, u, a):
+    from . import studio_segreti as SG
+    return SG.sposta(conn, u, a.get("nome"))
+
+
+def _r_conferma(conn, u, a):
+    from . import studio_segreti as SG
+    return SG.conferma(conn, u, a.get("password"))
+
+
+def _r_controllo(conn, u, a):
+    nuovi = controllo_automatico(conn, manda=lambda *x: None)
+    return {"ok": True, "avvisi": avvisi(conn), "nuovi": len(nuovi)}
+
+
 async def _salone_rotta(request):
     from . import studio_api as SA
     return await SA.api(elenco_salone)(request)
@@ -1195,4 +1666,12 @@ ROTTE = [
     Route("/api/studio/collegamenti", _salone_rotta),
     Route("/api/studio/admin/collegamenti", _admin_rotta(lambda a: elenco_admin())),
     Route("/api/studio/admin/collegamenti/prova", _admin_rotta(lambda a: prova(a.get("id"))), methods=["POST"]),
+    # area "semplice": procedura guidata, archivio cifrato, «Fai spazio», avvisi
+    Route("/api/studio/admin/collegamenti/guida", _admin_db(_r_guida)),
+    Route("/api/studio/admin/collegamenti/controllo", _admin_db(_r_controllo), methods=["POST"]),
+    Route("/api/studio/admin/segreti/conferma", _admin_db(_r_conferma), methods=["POST"]),
+    Route("/api/studio/admin/segreti/salva", _admin_db(_r_salva, scrive=True), methods=["POST"]),
+    Route("/api/studio/admin/segreti/togli", _admin_db(_r_togli, scrive=True), methods=["POST"]),
+    Route("/api/studio/admin/segreti/genera", _admin_db(_r_genera, scrive=True), methods=["POST"]),
+    Route("/api/studio/admin/segreti/sposta", _admin_db(_r_sposta, scrive=True), methods=["POST"]),
 ]

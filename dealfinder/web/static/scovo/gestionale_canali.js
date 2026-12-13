@@ -217,7 +217,7 @@ const GSC = (() => {
       ["Carica l'estensione", "Premi <b>Carica estensione non pacchettizzata</b> e scegli la cartella estratta.", "carica"],
       ["Ricarica il gestionale", "Torna qui e ricarica la pagina: la scheda Canali dice “Estensione installata”.", "fatto"]];
     $dlg.innerHTML = `<form method="dialog"><header><h2 id="gs-dlg-t">Installa l'estensione Skovo per Chrome</h2><button type="button" class="gs-x" data-act="chiudi" aria-label="Chiudi">✕</button></header>
-      <div class="body">${CHROME_STORE ? `<p><a class="gs-btn main" href="${CHROME_STORE}" target="_blank" rel="noopener">Installa dal Chrome Web Store</a> (un clic).</p>` : ""}
+      <div class="body"><p><a class="gs-btn main" href="/estensione" target="_blank" rel="noopener">Apri la pagina di installazione</a> (semplice: un tasto, o 4 passi con le figure, e ti dice lei quando è installata).</p>${CHROME_STORE ? `<p><a class="gs-btn main" href="${CHROME_STORE}" target="_blank" rel="noopener">Installa dal Chrome Web Store</a> (un clic).</p>` : ""}
       <p>L'estensione compila i moduli dei portali nel tuo browser, dove sei già entrato con i tuoi account: la tua password non passa da Skovo e il clic su <b>Pubblica</b> lo fai sempre tu.</p>
       <ol class="gsc-passi">${passi.map(([t, d, img], i) => `<li><figure class="gsc-fig gsc-${img}" aria-hidden="true"><span>${i + 1}</span></figure><div><b>${t}</b><p>${d}</p></div></li>`).join("")}</ol></div>
       <footer><button type="button" class="gs-btn main" data-act="chiudi">Ho capito</button></footer></form>`;

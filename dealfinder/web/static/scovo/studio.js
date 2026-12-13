@@ -1171,13 +1171,13 @@ function listaCollegamenti(d) {
   if (!righe.length || !manca.length) return "";
   const conPosta = TABS.some(([k]) => k === "posta");
   const tasto = x => x.chiave === "gmail" && conPosta ? `<button class="st-btn pic" data-posta-gmail>${x.nota ? "Ricollega" : "Collega"}</button>`
-    : x.link ? `<a class="st-btn pic" href="${sicuro(x.link)}" target="_blank" rel="noopener">Come si installa</a>`
+    : x.link ? `<a class="st-btn pic" href="${sicuro(x.link)}" target="_blank" rel="noopener">${x.chiave === "estensione" ? "Installa l'estensione" : "Come si installa"}</a>`   /* semplice: /estensione */
     : x.dove ? `<button class="st-btn pic" data-vai="${esc(x.dove)}">${x.nota ? "Sistema" : "Collega"}</button>` : "";
   const pct = Math.round(100 * fatti.length / righe.length);
   return `<div class="st-card st-lista st-coll-lista"><h2>Da completare <small>${num(fatti.length)} di ${num(righe.length)} fatti</small></h2>
     <div class="st-coll-barra" role="progressbar" aria-label="Collegamenti fatti" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${esc(pct)}"><i style="width:${esc(pct)}%"></i></div>
     ${manca.map(x => `<div class="st-riga st-coll" data-coll="${esc(x.chiave)}"><span class="st-lista-ic" aria-hidden="true">${esc(x.ic)}</span>
-      <div class="t"><b>${esc(x.nome)}</b><small>${esc(x.cosa)}</small>
+      <div class="t"><b>${esc(x.nome)}</b><small>${esc(x.cosa)}</small>${x.permessi ? `<small class="st-coll-perm">🔒 ${esc(x.permessi)}</small>` : ""}
         <details class="st-coll-passi"${S.collAperti && S.collAperti.has(x.chiave) ? " open" : ""}><summary>Come si fa (${num(L(x.passi).length)} passi)</summary>
           <ol>${L(x.passi).map(p => `<li>${esc(p)}</li>`).join("")}</ol>
           <button class="st-btn pic leggero" data-sugg="${esc(x.chiedi)}">🎙️ Guidami tu, un passo alla volta</button></details></div>
@@ -1225,7 +1225,7 @@ async function daCompletare() {
   const fatti = righe.filter(x => x.fatto).length;
   return `<div class="st-card st-lista"><h2>Da completare <small>${num(fatti)} di ${num(righe.length)} fatti</small></h2>
     ${righe.map(x => `<div class="st-riga${x.fatto ? " fatto" : ""}"><span class="st-lista-ic" aria-hidden="true">${x.fatto ? "✓" : x.ic}</span>
-      <div class="t"><b>${esc(x.nome)}</b><small>${esc(x.cosa)}</small></div>
+      <div class="t"><b>${esc(x.nome)}</b><small>${esc(x.cosa)}</small>${x.permessi ? `<small class="st-coll-perm">🔒 ${esc(x.permessi)}</small>` : ""}</div>
       <div class="n">${x.fatto ? '<span class="st-tag verde">Fatto</span>' : (x.nota ? `<span class="st-tag urg">${esc(x.nota)}</span> ` : "") + x.tasto}</div></div>`).join("")}
     <div class="st-azioni"><button class="st-btn pic leggero" data-checklist-via>Lo faccio dopo: nascondi</button></div></div>`;
 }

@@ -59,6 +59,9 @@ VERSIONE_MIN_ESTENSIONE = "1.3.0"     # ondata 3: la 1.3.0 non preme mai «Acqui
 ATTESA_LUNGA_S = 20                     # /attendi: l'estensione aspetta un compito fino a 20 secondi
 ESTENSIONE_VIVA_S = 180                 # l'estensione ha chiesto un compito da poco = è accesa
 PRESA_MAX_S = 180                       # compito non preso dall'estensione entro 3 minuti: fermo con spiegazione
+ESTENSIONE_NON_TROVATA_S = 20           # semplice 13/12: estensione mai sentita e compito non preso in 20 s -> «Non trovo l'estensione»
+QUI_VALE_S = 600                        # Studio aperto nello stesso browser dell'estensione: vale 10 minuti
+INSTALLA_URL = "/estensione"
 SILENZIO_MAX_S = 150                    # estensione muta durante il compito: interrotto
 CONFERMA_MAX_S = 600                    # la conferma vale 10 minuti, poi è un "no"
 UTENTE_MAX_S = 900                      # login dell'utente: 15 minuti
@@ -400,6 +403,7 @@ class Compito:
     acquisto_fermo: str = ""             # pulsante d'acquisto trovato e NON premuto
     finito_il: float = 0.0
     lock: threading.Lock = field(default_factory=threading.Lock)
+    manca_estensione: bool = False       # semplice 13/12: chiuso perché l'estensione non risponde
 
     def finito(self) -> bool:
         return self.stato in STATI_FINE
@@ -408,6 +412,7 @@ class Compito:
 _COMPITI: dict[str, Compito] = {}
 _STORICO: dict[int, list] = {}           # dealer -> ultimi compiti (id), più recente in testa
 _ESTENSIONE: dict[int, dict] = {}        # dealer -> {"visto": t, "versione": "1.2.0"}
+_QUI: dict[int, dict] = {}               # semplice: Studio aperto nel browser con l'estensione -> {"visto", "versione", "jarvis"}
 _SPESA: dict[int, tuple] = {}            # dealer -> (giorno di Roma, dollari)
 _G = threading.Lock()
 
@@ -437,7 +442,14 @@ def attivo_di(did: int) -> Compito | None:
 
 def _controlla_silenzio(c: Compito) -> None:
     t = _adesso_s()
-    if c.stato == "in_attesa_estensione" and t - c.creato > PRESA_MAX_S:
+    if c.stato == "in_attesa_estensione" and t - c.creato > ESTENSIONE_NON_TROVATA_S \
+            and not estensione_viva(c.dealer_id)["viva"]:
+        # semplice 13/12: prima il pannello restava 3 minuti su «Aspetto il browser del salone…» anche senza estensione
+        c.manca_estensione = True
+        _chiudi(c, "interrotto", "Non trovo l'estensione: il browser del salone non ha risposto in 20 secondi. Installala "
+                                 "(tasto «Installa l'estensione») o, se c'è già, apri Chrome sul PC del salone con «Jarvis "
+                                 "può usare il browser» acceso.")
+    elif c.stato == "in_attesa_estensione" and t - c.creato > PRESA_MAX_S:
         _chiudi(c, "interrotto", "Il browser del salone non ha risposto: Chrome è aperto sul PC del salone, con "
                                  "l'estensione Skovo aggiornata e «Jarvis può usare il browser» acceso?")
     elif c.stato in ("in_corso", "attesa_conferma", "attesa_utente") and c.visto and t - c.visto > SILENZIO_MAX_S:
@@ -1299,7 +1311,8 @@ def vista(c: Compito, con_registro: bool = True) -> dict:
          "adesso": c.adesso_fa, "passi": c.passi, "passi_max": passi_max(), "spesa": round(c.spesa, 3),
          "url": c.url, "sito": dominio(c.url) or "", "titolo": c.titolo, "esito": c.esito, "motivo": c.motivo,
          "sospetti": c.sospetti[-5:], "attivo": not c.finito(),
-         "creato": datetime.fromtimestamp(c.creato, ROMA).strftime("%d/%m %H:%M")}
+         "creato": datetime.fromtimestamp(c.creato, ROMA).strftime("%d/%m %H:%M"),
+         "estensione_manca": c.manca_estensione, "installa": INSTALLA_URL if c.manca_estensione else None}
     if c.stato == "attesa_conferma" and c.conferma:
         v["conferma"] = {"id": c.conferma["id"], "riassunto": c.conferma["riassunto"], "cosa": c.conferma.get("cosa", "")}
     if c.stato == "attesa_utente" and c.domanda:
@@ -1347,7 +1360,8 @@ def stato(conn, did: int, a: dict | None = None) -> dict:
     att = attivo_di(did)
     ultimi = [compito(x) for x in _STORICO.get(did, [])]
     ultimo = next((x for x in ultimi if x), None)
-    out = {"attivo": vista(att) if att else None, "estensione": estensione_viva(did), "chiave": None,
+    out = {"attivo": vista(att) if att else None, "estensione": {**estensione_viva(did), "prontezza": prontezza(conn, did)["stato"]},
+           "chiave": None, "installa": INSTALLA_URL,
            "ultimo": vista(ultimo) if ultimo and not att and _adesso_s() - ultimo.finito_il < 600 else None,
            "recenti": [vista(x, False) for x in ultimi if x and x.finito()][:STORICO_MAX],
            "spesa_oggi": round(spesa_oggi(did), 2), "spesa_giorno_max": spesa_giorno_max()}
@@ -1372,20 +1386,71 @@ def _nome_salone(conn, did: int) -> str:
         return "il salone"
 
 
+# ------------------------------------------------------------------ semplice 13/12: l'estensione c'è? (prima del compito)
+def segna_qui(did: int, versione, jarvis) -> dict:
+    """Studio aperto in un browser dove c'è l'estensione (ponte.js «pronta»): versione e se Jarvis è acceso lì."""
+    v = re.sub(r"[^0-9.]", "", str(versione or ""))[:20]
+    _QUI[did] = {"visto": _adesso_s(), "versione": v, "jarvis": jarvis if isinstance(jarvis, bool) else None}
+    return {"ok": True}
+
+
+def _vista_dal_gestionale(conn, did: int) -> bool:
+    """L'estensione ha letto le code dei prezzi da poco (lo fa anche con Jarvis spento): è installata e accesa."""
+    if conn is None:
+        return False
+    try:
+        from . import studio_portali as SP
+        return SP.estensione(conn, did, {})["stato"] == "accesa"
+    except Exception:
+        _annulla(conn)
+        return False
+
+
+def prontezza(conn, did: int) -> dict:
+    """pronta | vecchia | spenta (installata, Jarvis nel browser spento) | manca (mai sentita: da installare o PC spento)."""
+    est = estensione_viva(did)
+    if est["viva"]:
+        return {"stato": "vecchia" if est["da_aggiornare"] else "pronta", "versione": est["versione"]}
+    q = _QUI.get(did) or {}
+    if q and _adesso_s() - q.get("visto", 0) < QUI_VALE_S:
+        if q.get("versione") and _versione(q["versione"]) < _versione(VERSIONE_MIN_ESTENSIONE):
+            return {"stato": "vecchia", "versione": q["versione"]}
+        if q.get("jarvis") is True:
+            return {"stato": "pronta", "versione": q.get("versione"), "qui": True}    # stesso browser: parte subito
+        if q.get("jarvis") is False:
+            return {"stato": "spenta", "versione": q.get("versione")}
+    if _vista_dal_gestionale(conn, did):
+        return {"stato": "spenta", "versione": None}
+    return {"stato": "manca", "versione": None}
+
+
+FRASI_NON_PRONTA = {
+    "manca": ("Non trovo l'estensione Skovo sul Chrome del salone, quindi nel browser non posso lavorare. Installala con il "
+              "tasto qui sotto: ci vogliono 2 minuti. Se c'è già, accendi il computer del salone con Chrome aperto e "
+              "richiedimelo.", "Installa l'estensione", INSTALLA_URL),
+    "spenta": ("L'estensione c'è, ma «Jarvis può usare il browser» è spento. Due passi sul computer del salone: 1) clicca "
+               "l'icona Skovo in alto a destra in Chrome → Impostazioni; 2) spunta «Jarvis può usare il browser» e premi "
+               "Consenti. Poi richiedimelo.", "Accendi Jarvis nel browser", INSTALLA_URL + "#jarvis"),
+    "vecchia": (f"L'estensione Skovo del salone è vecchia: serve la {VERSIONE_MIN_ESTENSIONE}. Aggiornala con il tasto qui "
+                "sotto e poi richiedimelo.", "Aggiorna l'estensione", INSTALLA_URL),
+}
+
+
 # ------------------------------------------------------------------ strumenti di Jarvis (studio_moduli)
 def usa_browser(conn, user: dict, a: dict) -> dict:
     did = user["id"]
+    pr = prontezza(conn, did)
+    if pr["stato"] != "pronta":
+        # semplice 13/12: niente compito e niente pannello «Aspetto il browser…» se l'estensione non può rispondere
+        frase, tasto, url = FRASI_NON_PRONTA[pr["stato"]]
+        log.info("STUDIO browser: compito non creato per il commerciante %s (estensione %s)", did, pr["stato"])
+        return {"ok": False, "estensione": pr["stato"], "frase": frase, "risposta": frase, "browser_acceso": False,
+                "vai": {"url": url, "testo": tasto}}
     siti = siti_del_salone(conn, did)
     c = nuovo_compito(did, str(a.get("obiettivo") or ""), siti, a.get("sito"), False, _nome_salone(conn, did))
-    est = estensione_viva(did)
     frase = ("Ok, lo faccio nel browser del salone: mi vedi lavorare sul pannello. Prima di inviare o ordinare ti chiedo "
              "il sì, nel carrello metto io ma l'acquisto e il pagamento li completi tu, e se serve entrare in un account lo fai tu.")
-    if not est["viva"]:
-        frase += (" Però adesso il browser del salone non risponde: apri Chrome sul PC del salone (con l'estensione "
-                  "Skovo e «Jarvis può usare il browser» acceso) e parto da solo.")
-    elif est["da_aggiornare"]:
-        frase += " L'estensione Skovo è vecchia: aggiornala alla " + VERSIONE_MIN_ESTENSIONE + "."
-    return {"ok": True, "compito": c.id, "frase": frase, "browser_acceso": est["viva"]}
+    return {"ok": True, "compito": c.id, "frase": frase, "browser_acceso": True, "qui": bool(pr.get("qui"))}
 
 
 def stato_browser(conn, user: dict, a: dict) -> dict:
@@ -1480,6 +1545,10 @@ def _r_rispondi(conn, did, a):
 
 def _r_avvia(conn, did, a):
     return usa_browser(conn, {"id": did}, a)
+
+
+def _r_qui(conn, did, a):
+    return segna_qui(did, a.get("versione"), a.get("jarvis"))
 
 
 async def _json_estensione(request) -> dict:
@@ -1579,6 +1648,7 @@ def _rotte():
     return [
         Route("/api/studio/browser", _api(_r_stato)),
         Route("/api/studio/browser/avvia", _api(_r_avvia), methods=["POST"]),
+        Route("/api/studio/browser/qui", _api(_r_qui), methods=["POST"]),      # semplice: estensione nello stesso browser
         Route("/api/studio/browser/ferma", _api(_r_ferma), methods=["POST"]),
         Route("/api/studio/browser/decidi", _api(_r_decidi), methods=["POST"]),
         Route("/api/studio/browser/rispondi", _api(_r_rispondi), methods=["POST"]),

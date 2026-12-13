@@ -1544,6 +1544,34 @@ def _aggiorna_banca(conn, did, a):
     return scarica_banca(conn, did)
 
 
+def scollega_banca(conn, did: int, a: dict | None = None, provider=None) -> dict:
+    """Semplice 13/12: «Scollega la banca». Chiude il consenso anche presso Enable Banking (DELETE /sessions/{id}, se
+    la piattaforma è configurata) e spegne i conti collegati del salone; movimenti e saldo già letti restano."""
+    righe = conn.execute("SELECT DISTINCT provider_sessione FROM studio_conti_banca WHERE dealer_id=%s AND "
+                         "origine='provider' AND attivo AND provider_sessione IS NOT NULL", (did,)).fetchall()
+    from ..integrazioni import open_banking as OB
+    p = provider or OB.provider()
+    revocate, non = 0, 0
+    for r in righe:
+        sid = str(r.get("provider_sessione") or "")
+        if not p or not re.fullmatch(r"[\w-]{6,80}", sid):
+            non += 1
+            continue
+        try:
+            p._req("DELETE", f"/sessions/{sid}")
+            revocate += 1
+        except Exception as e:
+            non += 1
+            log.info("CONTI scollega: revoca non riuscita (%s)", type(e).__name__)
+    n = len(conn.execute("UPDATE studio_conti_banca SET attivo=false WHERE dealer_id=%s AND origine='provider' AND attivo "
+                         "RETURNING id", (did,)).fetchall())
+    conn.commit()
+    return {"ok": True, "scollegati": int(n or 0), "revocato": (revocate > 0 and non == 0) if righe else None,
+            "frase": ("Banca scollegata: il consenso è chiuso anche presso la banca." if righe and not non else
+                      "Banca scollegata qui. Se vuoi, togli il consenso anche dal sito della tua banca." if n else
+                      "Non c'era nessuna banca collegata.")}
+
+
 ROTTE = [
     Route("/api/studio/conti/riepilogo", _api(_riepilogo)),
     Route("/api/studio/conti/movimenti", _api(movimenti)),
@@ -1555,6 +1583,7 @@ ROTTE = [
     Route("/api/studio/conti/banca/banche", _api(banche)),
     Route("/api/studio/conti/banca/collega", collega_banca, methods=["POST"]),         # ondata4-sicurezza: + cookie
     Route("/api/studio/conti/banca/aggiorna", _api(_aggiorna_banca), methods=["POST"]),
+    Route("/api/studio/conti/banca/scollega", _api(scollega_banca), methods=["POST"]),     # semplice: revoca il consenso
     Route("/api/studio/conti/banca/ritorno", ritorno_banca),
 ]
 CONTROLLI = [("conti_avvisi", controllo_conti), ("conti_banca", controllo_banca)]

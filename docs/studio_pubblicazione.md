@@ -211,3 +211,17 @@ Rimettere online dopo un rollback: si rifà dal passo 3 (le migrazioni sono già
 - IndexNow (avviso a Bing delle pagine cambiate) parte solo per i saloni che hanno acceso il sito nuovo da Studio:
   i mini-siti di prima non mandano niente.
 - Le prove di questo documento sono in `tests/test_ondata4_pubblicazione.py`.
+
+
+## Semplice 13/12: archivio cifrato, limite di 300 variabili, estensione sullo Store
+
+- Il servizio web «scovo» ha raggiunto il **limite di 300 variabili** di Render: le variabili nuove vanno
+  nell'archivio cifrato di /gestione → Collegamenti (tabella `studio_segreti`, migrazione `094_semplice_segreti.sql`)
+  o nel gruppo «dealfinder-secrets». Il sito e il worker leggono l'archivio all'avvio e ogni 5 minuti, **solo per i
+  nomi che Render non ha** (la variabile di Render vince sempre).
+- Variabili nuove: `SEGRETI_CHIAVE_MADRE` (facoltativa: chiave madre dedicata dell'archivio; se manca si usa una
+  sottochiave HKDF di `SECRET_KEY`), `SEGRETI_CHIAVE_MADRE_VECCHIA` (solo durante la rotazione), `ESTENSIONE_STORE_URL`
+  (link della scheda sul Chrome Web Store: la pagina /estensione mostra solo «Aggiungi a Chrome»).
+- Avvisi dei collegamenti (chiave che smette di funzionare, consenso della banca in scadenza, social da ricollegare):
+  una email al giorno, solo se c'è qualcosa di nuovo, a `ADMIN_EMAIL` (c'è già sul servizio web).
+- Pagine pubbliche nuove: `/estensione`, `/privacy-estensione`. Guida allo Store: docs/estensione_chrome_store.md.

@@ -19,3 +19,6 @@ data/lead_mb*.json
 
 # 28/11: pacchetto dell'estensione Chrome (si rifà con python3 estensione_chrome/crea_zip.py)
 estensione_chrome.zip
+
+# semplice 13/12: zip per il Chrome Web Store (python3 estensione_chrome/crea_zip.py --store)
+estensione_chrome_store.zip

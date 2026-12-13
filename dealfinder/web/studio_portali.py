@@ -207,7 +207,7 @@ def estensione(conn, did: int, coll: dict | None = None) -> dict:
     if notte and stato == "accesa":
         testo += " · di notte (22-8) non tocca i portali"
     return {"stato": stato, "accesa": stato == "accesa", "min": m, "versione": (r or {}).get("versione"), "testo": testo,
-            "vecchia": vecchia, "notte": notte, "scarica": "/gestionale/estensione.zip"}
+            "vecchia": vecchia, "notte": notte, "scarica": "/estensione"}   # semplice: pagina con i passi
 
 
 def _frase_spenta(est: dict) -> str:

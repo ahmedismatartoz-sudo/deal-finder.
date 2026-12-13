@@ -368,7 +368,11 @@ def scollega(conn, did: int, a: dict) -> dict:
     conn.execute("DELETE FROM studio_social_account WHERE dealer_id=%s AND rete = ANY(%s)", (did, reti))
     conn.execute("DELETE FROM studio_social_oauth WHERE dealer_id=%s AND fornitore=%s", (did, f))
     conn.commit()
-    return {"ok": True, "scollegate": [NOMI[r] for r in reti], "revocato": revocato}
+    out = {"ok": True, "scollegate": [NOMI[r] for r in reti], "revocato": revocato}
+    if f == "meta":            # semplice 13/12: con il solo token della Pagina Meta non permette di revocare l'app
+        out["nota"] = ("Per togliere del tutto l'accesso: Facebook → Impostazioni e privacy → Impostazioni → "
+                       "Integrazioni aziendali → Skovo → Rimuovi.")
+    return out
 
 
 # ================================================================== quando (ora italiana) e regola della notte

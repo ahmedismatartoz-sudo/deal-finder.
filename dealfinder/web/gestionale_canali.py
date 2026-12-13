@@ -697,3 +697,5 @@ ROTTE = [
     Route("/gestionale/estensione.zip", zip_estensione),
 ]
 ROTTE += _ep().ROTTE           # 12/12: aggiorna prezzo sui portali (coda, esiti, riprova)
+from . import estensione_pagina as _est_pag  # noqa: E402  semplice 13/12: /estensione (installazione) e /privacy-estensione
+ROTTE += _est_pag.ROTTE

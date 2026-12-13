@@ -48,7 +48,7 @@
       <div class="stp-est-riga"><span class="stp-luce ${esc(e.stato)}" aria-hidden="true"></span>
         <div><b>${esc(e.testo)}</b><small>Lei apre i portali nel tuo Chrome (dove sei già entrato), compila l'annuncio e tu premi Pubblica. Toglie gli annunci quando glielo dici.</small></div></div>
       <div id="stp-qui">${quiHtml()}</div>
-      <div class="st-azioni"><a class="st-btn pic ${st === "verde" ? "leggero" : ""}" href="${esc(e.scarica || "/gestionale/estensione.zip")}" download>Scarica l'estensione</a>
+      <div class="st-azioni"><a class="st-btn pic ${st === "verde" ? "leggero" : ""}" href="${esc(e.scarica || "/estensione")}" target="_blank" rel="noopener">Installa l'estensione</a>
         <button class="st-btn pic leggero" data-stp-guida-est>Come si installa</button></div></div>`;
   }
   function tessera(p) {
@@ -154,8 +154,8 @@
     if (ds.stpScollega) { chiudi(); return manda("/api/studio/portali/scollega", {portale: ds.stpScollega}, "Tolto dai portali che usi"); }
     if (ds.stpFeed !== undefined) { chiudi(); return manda("/api/studio/portali/feed", {}, "Link del feed pronto"); }
     if (ds.stpGuidaEst !== undefined) return finestra("Installare l'estensione", passiHtml([
-      "Sul computer del salone tocca «Scarica l'estensione» e apri il file scaricato (si apre una cartella).",
-      "In Chrome scrivi chrome://extensions, accendi «Modalità sviluppatore» e trascina lì la cartella.",
+      "Sul computer del salone tocca «Installa l'estensione»: si apre una pagina con un tasto (o 4 passi illustrati).",
+      "Segui la pagina finché dice «Estensione installata ✓».",
       "Apri Studio una volta da quel Chrome: l'estensione si collega da sola."]));
   });
   document.addEventListener("submit", async e => {

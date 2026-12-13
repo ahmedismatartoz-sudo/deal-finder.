@@ -8049,6 +8049,12 @@ def _avvia_controllo_impostazioni() -> None:
 
 @asynccontextmanager
 async def _lifespan(app):
+    if os.environ.get("DATABASE_URL"):
+        try:                                         # semplice 13/12: chiavi dell'archivio cifrato di Collegamenti
+            from . import studio_segreti as _sg      # (solo quelle che Render NON ha: la variabile di Render vince)
+            _sg.applica_dal_database()
+        except Exception as e:
+            logging.getLogger("studio").warning("SEGRETI non letti: %s", type(e).__name__)
     try:
         from .. import regole_log as _rl             # 3/11 fase 1: impronta delle regole usate dal sito
         _rl.registra("web")

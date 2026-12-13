@@ -289,6 +289,13 @@ def main(giri: int | None = None, dormi=None):
         g_lettura = Guardiano(variabile="", massimo_min=LETTURA_MAX_MIN, nome="lettura completa della zona")
         threading.Thread(target=guardiano_lettura, args=(fine, g_lettura), daemon=True, name="tr-guardiano-lettura").start()
         threading.Thread(target=_lc.filo_worker, args=(fine, g_lettura), daemon=True, name="tr-lettura").start()
+    if giri is None:
+        try:                  # semplice 13/12: chiavi dell'archivio cifrato (video: Cartesia, Creatomate...); Render vince
+            from ..web import studio_segreti as _sg
+            _sg.applica_dal_database()
+            _sg.avvia_aggiornamento()
+        except Exception as e:
+            log.warning("SEGRETI non letti nel worker: %s", type(e).__name__)
     if giri is None and os.environ.get("STUDIO_VIDEO_WORKER", "1") == "1":
         # 12/12: video di Skovo Studio (studio_video.py): ffmpeg qui e non nel sito (REGOLE_DEPLOY.md, punto 3)
         try:

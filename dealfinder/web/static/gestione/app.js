@@ -677,7 +677,7 @@ function route() {
   if (h === "#/profilo") return viewProfile();
   if (h === "#/admin") return viewAdmin();
   if (h === "#/sito") return viewSito();
-  if (h === "#/collegamenti" && typeof window.viewCollegamenti === "function") return window.viewCollegamenti();   /* ondata4-collegamenti */
+  if ((h === "#/collegamenti" || h.startsWith("#/collegamenti/")) && typeof window.viewCollegamenti === "function") return window.viewCollegamenti(h.slice(15));   /* ondata4-collegamenti; semplice: #/collegamenti/<passo> */
   return viewList();
 }
 

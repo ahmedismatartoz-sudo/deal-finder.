@@ -1118,3 +1118,6 @@ body.st4-offline .st-toast{top:calc(max(8px,env(safe-area-inset-top)) + 52px)}
 /* ricerca sul telefono: nome dell'auto intero, prezzo e tasti sotto (prima «Volkswag-en» spezzato) */
 .pg-auto-r>span:first-child{flex:1 1 190px}
 /* fine comodo-comodita-finale */
+
+/* comodo-semplice: una riga sui permessi chiesti, prima del login */
+.st-coll .st-coll-perm { display: block; margin-top: 2px; opacity: .85; }

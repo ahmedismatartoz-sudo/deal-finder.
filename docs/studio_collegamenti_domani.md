@@ -8,14 +8,50 @@ in mattinata), poi si **avviano subito** quelle che aspettano un'approvazione (g
 piccola e gratuita, mai messaggi ai clienti). Dopo ogni variabile nuova su Render serve il deploy ("Save, rebuild and
 deploy"); poi si preme **Prova**.
 
-**Dove si mettono le variabili su Render**
+**Novità 13/12: «Collega tutto», più semplice (area "semplice")**
 
-- *servizio web* = il servizio **scovo** → Environment.
-- *gruppo* = Env Groups → **dealfinder-secrets**: arriva al sito **e** al worker **scovo-tempo-reale** (che fa i video).
-  Usalo per le chiavi che servono a tutti e due (Gemini, Cartesia, servizi video, e anche Meta, TikTok, YouTube e
-  `POSTA_CHIAVE`: il worker pubblica i post programmati e rinnova i token). Il servizio web è vicino al limite di
-  variabili: il gruppo aiuta anche per questo.
+- In `/gestione` → **Collegamenti** c'è la procedura guidata **«Collega tutto»**: una cosa alla volta, un tasto grande,
+  due righe, «Fatto» / «Salta per ora». Prima le cose senza attese (chiave della posta, notifiche, Opus, Nano Banana),
+  poi le app con approvazioni lunghe (Google, Meta, TikTok, banca, WhatsApp).
+- Due elenchi separati: **A · Una volta sola, per Skovo** (le app e chiavi della piattaforma: le fai tu) e
+  **B · Per ogni salone** (Gmail, Instagram, banca, WhatsApp…: il salone preme «Collega» in Studio ed entra con il suo
+  account; ogni riga dice in una frase cosa permette). Una riga di B diventa «Pronto» appena le app di A che le servono
+  sono fatte.
+- **Le chiavi si incollano direttamente nella pagina** e si salvano **cifrate nel database** (AES-GCM con una
+  sottochiave HKDF dedicata, ricavata da `SEGRETI_CHIAVE_MADRE` o, se manca, da `SECRET_KEY`): dopo il salvataggio
+  non si vedono più. Precedenza: **variabile di Render se c'è, altrimenti l'archivio**. Per salvare, sostituire o
+  scollegare una chiave la pagina chiede **la password ogni 15 minuti**; ogni modifica va nel **registro** (chi,
+  quando, quale chiave: mai il valore).
+- **«Genera»** crea da sola `POSTA_CHIAVE` e le chiavi delle notifiche (VAPID) e le salva cifrate. In alternativa
+  «Genera per Render» le mostra UNA volta, da incollare nel gruppo.
+- **Avvisi**: la pagina (e una email a `ADMIN_EMAIL`, una volta al giorno, solo se c'è qualcosa di nuovo) dice se una
+  chiave ha smesso di funzionare, se il consenso della banca scade entro 14 giorni (dura 180) o se un social o un
+  Gmail va ricollegato.
+- Jarvis (accesso da amministratore): «aiutami a collegare Nano Banana» → ti guida un passo alla volta. **Mai
+  incollare una chiave in chat.**
+
+**Dove si mettono le variabili su Render: IL SERVIZIO WEB HA RAGGIUNTO IL LIMITE DI 300 VARIABILI**
+
+- Ogni variabile **nuova** va **nella pagina Collegamenti** (archivio cifrato) oppure nel **gruppo** Environment
+  Groups → **dealfinder-secrets** (arriva al sito **e** al worker **scovo-tempo-reale**): dashboard.render.com → menu a
+  sinistra «Environment Groups» → «dealfinder-secrets» → «+ Add Environment Variable» → Key (tasto «Copia nome» nella
+  pagina) e Value → «Save Changes» → rifai il deploy. **Mai più sul servizio web «scovo».**
+- **Fai spazio**: in Collegamenti → «Fai spazio su Render» c'è l'elenco delle variabili che **nessun codice legge**
+  (calcolato leggendo il codice, ad esempio `APIFY_TOKENs` e `APIFY_TOKENSs`): cancellale dal servizio «scovo» →
+  Environment → cestino → «Save Changes». Prima controlla che il nome sia sul servizio e non nel gruppo. Lì ci sono
+  anche le chiavi che si possono **spostare nell'archivio** (tasto «Sposta nell'archivio», poi le cancelli da Render).
+- Le chiavi che restano su Render da sempre (login, deal finder): `ANTHROPIC_API_KEY`, `GOOGLE_CLIENT_ID/SECRET`,
+  `PUBLIC_URL`, `SECRET_KEY`, `DATABASE_URL`… non vanno nell'archivio.
 - Le chiavi non vanno MAI in chat, email, file del progetto o screenshot.
+
+**Ruotare la chiave madre dell'archivio** (raro): metti `SEGRETI_CHIAVE_MADRE_VECCHIA` = la madre di adesso
+(`SEGRETI_CHIAVE_MADRE`, o `SECRET_KEY` se non c'era), metti `SEGRETI_CHIAVE_MADRE` = un testo nuovo a caso di 48+
+caratteri (nel gruppo), deploy, poi una volta `python -m dealfinder.web.studio_segreti ruota` (Render → Shell) e
+infine togli `SEGRETI_CHIAVE_MADRE_VECCHIA`. Se `SECRET_KEY` cambiasse senza madre dedicata, la pagina lo dice
+(«chiavi non leggibili») e le chiavi vanno reincollate.
+
+**Estensione Chrome**: pagina **/estensione** (4 passi illustrati, si accorge da sola che è installata; con
+`ESTENSIONE_STORE_URL` solo «Aggiungi a Chrome»). Pubblicazione sullo Store: docs/estensione_chrome_store.md.
 
 Tempo totale stimato per la giornata: **mattina 2-3 ore** (gruppi 1 e 2 avviati), **pomeriggio 2-3 ore** con il salone
 (gruppo 3 e la lista «Da completare» in Studio).
@@ -26,17 +62,17 @@ Tempo totale stimato per la giornata: **mattina 2-3 ore** (gruppi 1 e 2 avviati)
 
 | # | Cosa | Variabili | Dove | Tempo | Costo |
 |---|------|-----------|------|-------|-------|
-| 1 | **Jarvis (Opus)** | `STUDIO_MODEL` (+ `ANTHROPIC_API_KEY`, c'è già) | web (la chiave nel gruppo) | 10 min | a consumo, pochi € al giorno |
-| 2 | **Notifiche (VAPID)** | `STUDIO_VAPID_PUBLIC`, `STUDIO_VAPID_PRIVATE` (+ `STUDIO_VAPID_SUB` facoltativa) | web | 5 min | gratis |
-| 3 | **Foto Nano Banana** | `GEMINI_API_KEY`, `FOTO_AI_FORNITORE=nanobanana` | chiave nel gruppo, fornitore su web | 10 min | ~4 cent. a foto |
-| 4 | **PUBLIC_URL** | `PUBLIC_URL` (c'è già: https://scovo.onrender.com) | web | 2 min | gratis |
+| 1 | **Jarvis (Opus)** | `STUDIO_MODEL` (+ `ANTHROPIC_API_KEY`, c'è già) | qui (Collegamenti) o gruppo | 10 min | a consumo, pochi € al giorno |
+| 2 | **Notifiche (VAPID)** | `STUDIO_VAPID_PUBLIC`, `STUDIO_VAPID_PRIVATE` (+ `STUDIO_VAPID_SUB` facoltativa) | «Genera» in Collegamenti | 5 min | gratis |
+| 3 | **Foto Nano Banana** | `GEMINI_API_KEY`, `FOTO_AI_FORNITORE=nanobanana` | qui (Collegamenti): il fornitore si mette da solo | 10 min | ~4 cent. a foto |
+| 4 | **PUBLIC_URL** | `PUBLIC_URL` (c'è già: https://scovo.onrender.com) | web (c'è già) | 2 min | gratis |
 | 5 | **POSTA_CHIAVE** | `POSTA_CHIAVE` (48 caratteri a caso; non cambiarla più) | gruppo | 2 min | gratis |
 
 - [ ] **1. Opus.** console.anthropic.com → se `ANTHROPIC_API_KEY` c'è già nel gruppo, metti solo `STUDIO_MODEL`
       (il nome esatto del modello Opus dalla pagina dei modelli, es. `claude-opus-5-5`). Metti un limite di spesa
       mensile nella console. **Prova** → «Chiave e modello di Jarvis funzionano».
-- [ ] **2. VAPID.** Sul computer, nella cartella del progetto: `python3 scripts/studio_vapid_chiavi.py` → Render, servizio
-      scovo → Environment → «Add from .env» → incolla il file `~/.studio_vapid.env` → poi `rm ~/.studio_vapid.env`.
+- [ ] **2. VAPID.** In Collegamenti → «Collega tutto» → Notifiche → **Genera** (salvate cifrate, non le vedi). In
+      alternativa `python3 scripts/studio_vapid_chiavi.py` e il file nel gruppo «dealfinder-secrets» («Add from .env»).
       **Prova** (controllo fatto sul server, non manda niente). Non cambiarle più (ogni telefono andrebbe riattivato).
 - [ ] **3. Nano Banana.** aistudio.google.com → Get API key → progetto con fatturazione attiva → `GEMINI_API_KEY` nel
       gruppo; `FOTO_AI_FORNITORE=nanobanana` su web. **Prova**.
@@ -77,12 +113,12 @@ Si avviano oggi perché l'attesa è degli altri. Intanto si prova già con gli a
 
 | # | Cosa | Variabili / dove | Tempo |
 |---|------|------------------|-------|
-| 11 | **WhatsApp (Bird)** | `BIRD_API_KEY`, `BIRD_WEBHOOK_SECRET` (web); webhook `https://scovo.onrender.com/api/studio/posta/bird` | 1 ora (+ verifica del numero da Meta) |
+| 11 | **WhatsApp (Bird)** | `BIRD_API_KEY`, `BIRD_WEBHOOK_SECRET` (qui o gruppo); webhook `https://scovo.onrender.com/api/studio/posta/bird` | 1 ora (+ verifica del numero da Meta) |
 | 12 | **Voce (Cartesia)** | `CARTESIA_API_KEY` nel **gruppo** (Jarvis sul sito + video nel worker) | 10 min |
 | 13 | **Estensione Chrome 1.3.0** | sul computer del salone (passi sotto) | 10 min |
 | 14 | **Dominio del sito** | Render → scovo → Settings → Custom Domains + CNAME `www` → `scovo.onrender.com` | 30 min + DNS fino a 24 h |
-| 15 | **Search Console** | `GOOGLE_SITE_VERIFICATION` (web) per Skovo; il salone mette il suo codice da Studio | 15 min |
-| 16 | **GitHub richieste** | `GITHUB_TOKEN`, `STUDIO_RICHIESTE_REPO` (web) + app Claude sul repo + segreto `ANTHROPIC_API_KEY` nel repo | 20 min |
+| 15 | **Search Console** | `GOOGLE_SITE_VERIFICATION` (qui o gruppo) per Skovo; il salone mette il suo codice da Studio | 15 min |
+| 16 | **GitHub richieste** | `GITHUB_TOKEN`, `STUDIO_RICHIESTE_REPO` (qui o gruppo) + app Claude sul repo + segreto `ANTHROPIC_API_KEY` nel repo | 20 min |
 | 17 | **mobile.de** | lo chiede il salone a mobile.de (Seller-API); lo incolla in Studio → Portali | giorni (lo attiva mobile.de) |
 | 18 | Video: Creatomate / Submagic / HeyGen / Video Google | nel **gruppo** (vedi pagina) | facoltativi |
 | 19 | Fatture in Cloud, Yousign, Openapi targhe, voce di riserva | vedi pagina, gruppo 4 | facoltativi |

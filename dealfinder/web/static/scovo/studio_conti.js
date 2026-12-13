@@ -98,7 +98,8 @@
         : `<p class="co-vuoto">Carica l'estratto conto: lo trovi nell'home banking, in <b>Movimenti → Esporta</b> (Excel o CSV) o come file CBI.</p>`}
       <div class="st-azioni">${tastoCarica()}
         ${col.attivo ? `<button class="st-btn leggero" data-co="collega">🏦 ${conti.some(x => x.origine === "provider") ? "Collega un altro conto" : "Collega la banca"}</button>
-          ${conti.some(x => x.origine === "provider") ? `<button class="st-btn leggero" data-co="aggiorna">↻ Aggiorna</button>` : ""}` : ""}</div>
+          ${conti.some(x => x.origine === "provider") ? `<button class="st-btn leggero" data-co="aggiorna">↻ Aggiorna</button>
+            <button class="st-btn leggero" data-co="scollega">Scollega la banca</button>` : ""}` : ""}</div>
       ${!col.attivo && col.cosa_serve ? `<details class="co-det"><summary>Collegamento automatico alla banca</summary><p>${esc(col.cosa_serve)}</p>
         <p>Solo lettura: Studio non può muovere soldi e non vede mai la password della banca. Il consenso dura fino a ${esc(col.consenso_giorni || 180)} giorni.</p></details>` : ""}
       ${conti.length && !b.noto ? `<form class="st-form co-saldo" id="co-saldo"><label class="st-campo">Quanto hai in banca oggi? €<input name="saldo" type="number" inputmode="decimal" step="any" required></label>
@@ -231,6 +232,11 @@
         return St.rendiTab();
       }
       if (ds.co === "collega") return collega();
+      if (ds.co === "scollega") {                     /* semplice 13/12: chiude il consenso anche presso la banca */
+        if (!confirm("Scollego la banca? I movimenti già letti restano.")) return;
+        const o = (await api("/api/studio/conti/banca/scollega", {method: "POST", body: {}})) || {};
+        toast(o.frase || "Banca scollegata"); return St.rendiTab();
+      }
       if (ds.co === "aggiorna") { t.disabled = true; const o = (await api("/api/studio/conti/banca/aggiorna", {method: "POST", body: {}})) || {};
         toast(o.nuovi ? `${o.nuovi} movimenti nuovi` : "Nessun movimento nuovo"); return St.rendiTab(); }
       if (ds.co === "vai-banca") {

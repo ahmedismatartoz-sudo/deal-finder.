@@ -206,8 +206,9 @@ def test_elenco_vuoto_tutto_manca():
     d = K.elenco_admin()
     assert d["conta"]["attivo"] == 0 and d["conta"]["manca"] >= 15
     assert all(not v["presente"] for c in d["collegamenti"] for v in c["variabili"])
-    assert all(set(v) == {"nome", "servizio", "obbligatoria", "cosa", "presente", "dove"} for c in d["collegamenti"]
+    assert all(set(v) == {"nome", "servizio", "obbligatoria", "cosa", "presente", "dove", "fonte"} for c in d["collegamenti"]
                for v in c["variabili"])                       # nessun campo "valore", "anteprima" o simili
+    # (semplice 13/12: "fonte" = render | archivio | None, mai il valore)
 
 
 PROVABILI = [c["id"] for c in K.CATALOGO if c["id"] not in ("estensione", "mobilede", "vapid")]
@@ -850,6 +851,8 @@ def _admin_pagina(b, vp, dati, prova_out):
     pg.on("pageerror", lambda e: err.append(str(e)))
     pg.goto("http://scovo.test/gestione#/collegamenti")
     pg.wait_for_timeout(600)
+    pg.locator("[data-vista=tecnica]").click()           # semplice 13/12: la vista di prima è «Tutti i dettagli»
+    pg.wait_for_timeout(500)
     return ctx, pg, err, chieste
 
 
@@ -894,7 +897,7 @@ def test_admin_pagina_non_admin_niente_menu(browser):
             return route.fulfill(status=200, content_type="text/html", body=(STATICO / "gestione/index.html").read_text())
         if u.startswith("/static/gestione/"):
             return route.fulfill(status=200, content_type="application/javascript", body=(STATICO / "gestione" / Path(u).name).read_bytes())
-        if u == "/api/studio/admin/collegamenti":
+        if u.startswith("/api/studio/admin/collegamenti"):           # semplice 13/12: anche /guida
             return route.fulfill(status=403, content_type="application/json", body='{"error": "Solo amministratori di Skovo"}')
         return route.fulfill(status=200, content_type="application/json", body='{"items": [], "count": 0}')
     ctx.route("**/*", rotta)
