@@ -56,7 +56,7 @@ def test_sei_gruppi_nell_ordine_giusto():
 
 def test_ogni_sezione_in_un_gruppo_solo():
     tutte = [k for g in _gruppi() for k in g[3]]
-    assert len(tutte) == len(set(tutte)) == 23
+    assert len(tutte) == len(set(tutte)) == 24                      # chat-jarvis: + Chat (gruppo Oggi)
     assert set(tutte) == {k for k, _ in SM.SCHEDE}                      # le stesse sezioni che Su misura conosce
 
 
@@ -684,7 +684,7 @@ def test_vera_pc_colonna_raggruppata(pagina, vista):
     assert o["colonna"]["left"] == 0 and o["colonna"]["w"] >= 180 and o["colonna"]["top"] >= 50
     assert o["gruppi"] == ["☀️OGGI", "🔧OFFICINA", "🚗AUTO", "🙋CLIENTI", "📣MARKETING", "⚙️ALTRO"] or \
         [re.sub(r"[^A-Z]", "", g.upper()) for g in o["gruppi"]] == ["OGGI", "OFFICINA", "AUTO", "CLIENTI", "MARKETING", "ALTRO"]
-    assert o["tasti"][:3] == ["oggi", "agenda", "notifiche"] and o["mainLeft"] >= o["colonna"]["w"] - 1
+    assert o["tasti"][:4] == ["oggi", "chat", "agenda", "notifiche"] and o["mainLeft"] >= o["colonna"]["w"] - 1
     assert not o["altro"] and o["fratelli"] == []
     assert o["pannelloW"] >= 650                                     # la sezione usa tutta la larghezza che resta
 
@@ -703,14 +703,14 @@ def test_vera_pc_tutto_sta_o_si_apre_col_titolo(pagina, vista):
 def test_vera_telefono_barra_di_cinque(pagina, vista):
     o = pagina[vista]["oggi"]
     assert o["tasti"] == ["oggi", "officina", "stock", "auto"] and o["altro"] and o["gruppi"] == []
-    assert o["fratelli"] == ["oggi", "agenda", "notifiche"]
+    assert o["fratelli"] == ["oggi", "chat", "agenda", "notifiche"]
 
 
 @pytest.mark.parametrize("vista", ["tel", "tel_scuro"])
 def test_vera_telefono_foglio_per_gruppi_senza_scorrere(pagina, vista):
     f = pagina[vista]["foglio"]
     assert [re.sub(r"[^A-Za-z]", "", g) for g in f["gruppi"]] == ["Oggi", "Officina", "Auto", "Clienti", "Marketing", "Altro"]
-    assert f["tasti"] == 19 and f["scorre"] <= 0 and f["righe"] == 0
+    assert f["tasti"] == 20 and f["scorre"] <= 0 and f["righe"] == 0          # chat-jarvis: 19 + Chat
 
 
 @pytest.mark.parametrize("vista", ["tel", "tel_scuro"])

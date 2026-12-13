@@ -932,7 +932,8 @@ const conAltro = () => telefono() && TABS.length > PRINCIPALI.length + 2;
    sezione aperta ci sono le sezioni sorelle (stesso gruppo) a un tocco. I tasti veri restano in #st-tabs, uno per
    sezione: Su misura li toglie, rinomina e riordina come prima (dentro il gruppo vale il suo ordine), e tutto il resto
    (foglio, sorelle) copia i tasti della barra così come sono. Una sezione di un modulo nuovo va in «Altro». */
-const GRUPPI = [["oggi", "Oggi", "☀️", ["oggi", "agenda", "notifiche"]],
+/* chat-jarvis: la Chat (modulo studio_chat) sta nel gruppo Oggi, subito dopo Oggi */
+const GRUPPI = [["oggi", "Oggi", "☀️", ["oggi", "chat", "agenda", "notifiche"]],
                 ["officina", "Officina", "🔧", ["officina", "consegne", "magazzino"]],
                 ["auto", "Auto", "🚗", ["stock", "auto", "permuta", "prezzi", "commercianti", "portali", "germania"]],
                 ["clienti", "Clienti", "🙋", ["crm", "posta", "fatture", "conti"]],
@@ -1721,6 +1722,19 @@ window.Studio.gruppoDi = k => gruppoDi(k)[0];                          /* ondata
 Object.assign(window.Studio, {cfOk, pivaOk, erroreFiscale, fatturaBloccata: async (lid, o) => { await apriLavoro(lid); if (!moduloFiscale(lid, o || {})) { const b = $("st-lav-out"); if (b) b.textContent = (o && o.motivo) || "Fattura non emessa"; } }});      /* comodo-passaggi: scorciatoie e ricerca unica */
 /* unione 12/12: un modulo propone una cosa ("Vuoi che ti ricordi di comprarli?"): il «sì» detto (o toccato) manda p.si a
    Jarvis, il «no» la lascia cadere. Stesso meccanismo delle proposte della giornata (rispostaProposta). */
+/* chat-jarvis: con la Chat aperta l'ascolto sempre acceso si ferma (quello che si dice in officina non finisce nella
+   conversazione a voce mentre si scrive); chiusa la Chat riparte com'era. Non tocca la scelta salvata («Ti ascolto sempre»). */
+window.Studio.zittisci = on => {
+  if (on) {
+    if (J.zittito) return;
+    J.zittito = {libere: S.libere}; S.libere = false;
+    clearTimeout(J.tRip); if (V.riconosce) { const r = V.riconosce; V.riconosce = null; try { r.abort(); } catch (e) {} }
+    clearInterval(V.timer); J.attivo = false; segnaPresente(); fermaParlato();
+  } else if (J.zittito) {
+    const prima = J.zittito; J.zittito = null; S.libere = prima.libere;
+    if (S.libere && !S.fuori && !J.attivo && $("st") && $("st").dataset.mic !== "no") maniLibere(true);
+  }
+};
 window.Studio.proponi = p => { if (p && p.si) { J.proposta = {si: String(p.si)}; if (S.libere) apriFinestra(45000); } };
 avvio();
 

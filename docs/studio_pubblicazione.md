@@ -10,7 +10,7 @@ Servizi Render interessati:
 |---|---|---|
 | sito `scovo` (web) | `srv-db4k2q6i0phs73d00g80` | pagina `/studio`, Jarvis, migrazioni all'avvio (`init_db`), giro degli avvisi (ogni 5 min), notifiche (ogni 30 s) |
 | worker `scovo-tempo-reale` | `srv-dbr53fl6e07s73ai0q20` | tempo reale come prima + filo `studio-video` (video con ffmpeg, pubblicazione dei post social programmati) |
-| Postgres `dealfinder-db` | | 20 migrazioni nuove, `074`-`093`, solo aggiunte (`093_ondata4_indici.sql`: solo indici sulle tabelle `studio_*`) |
+| Postgres `dealfinder-db` | | 21 migrazioni nuove, `074`-`094`, solo aggiunte (`093_ondata4_indici.sql`: solo indici sulle tabelle `studio_*`; `094_studio_chat.sql`: 3 tabelle nuove della Chat di Jarvis) |
 
 I cron non cambiano comportamento (non leggono niente di Studio).
 
@@ -98,6 +98,7 @@ pannello).
 | `GOOGLE_SITE_VERIFICATION` | web | Search Console → «Tag HTML»: solo il codice dentro `content="..."` (sito Skovo; i saloni lo mettono da Studio) | il sito Skovo non è verificato in Search Console |
 | `STUDIO_BROWSER_SPESA_GIORNO`, `STUDIO_BROWSER_PASSI`, `STUDIO_BROWSER_STRUMENTI`, `STUDIO_BROWSER_LOCALE` | web | tetti dell'assistente nel browser (10 $ al giorno, 40 passi); `STUDIO_BROWSER_LOCALE` solo per prove | |
 | `STUDIO_LIMITE_GIORNO`, `STUDIO_VOCE_GIORNO`, `STUDIO_LIBRETTO_GIORNO`, `STUDIO_GERMANIA_GIORNO` | web | tetti al giorno (400 domande, 600 voci, 80 libretti, 120 ricerche in Germania) | |
+| `STUDIO_CHAT_FILE_MB`, `STUDIO_CHAT_SALONE_MB`, `STUDIO_CHAT_FILE_GIORNO`, `STUDIO_CHAT_FILE_GIORNI` | web | Chat di Jarvis (migrazione 094): un file al massimo 10 MB, 500 MB di file per salone, 300 file caricati al giorno, i file scadono dopo 30 giorni (le conversazioni restano) | |
 | `STUDIO_CACHE` | web | `off` spegne la cache del prompt (non serve) | |
 | `STUDIO_SOTTOFONDO`, `STUDIO_SOTTOFONDO_S`, `STUDIO_NOTIFICHE`, `STUDIO_NOTIFICHE_S` | web | interruttori: `0` spegne il giro degli avvisi / delle notifiche; ogni quanti secondi (300 / 30) | |
 | `STUDIO_VIDEO_WORKER` | worker | `0` spegne il filo dei video nel worker (predefinito `1`) | |
@@ -147,7 +148,7 @@ comunque (sono leggeri).
 I commit di Studio hanno `[skip render]`: Render non parte da solo. Si fa a mano.
 
 1. **Sito** (`srv-db4k2q6i0phs73d00g80`) → Manual Deploy → **Deploy latest commit**. All'avvio `init_db` applica le
-   migrazioni: nel log `Migrazioni applicate: ['074_studio.sql', ..., '092_studio_b2b.sql', '093_ondata4_indici.sql']` (20 file). Se invece
+   migrazioni: nel log `Migrazioni applicate: ['074_studio.sql', ..., '092_studio_b2b.sql', '093_ondata4_indici.sql', '094_studio_chat.sql']` (21 file). Se invece
    compare `MIGRAZIONI ancora da fare (tabella occupata)`, non è un errore: il sito parte e le riprova da solo in
    sottofondo; aspettare la riga `Migrazioni applicate`.
 2. Aspettare che `/health` risponda `"ok": true` e che Render segni il deploy **Live**.

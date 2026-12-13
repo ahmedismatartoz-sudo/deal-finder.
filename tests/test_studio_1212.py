@@ -352,7 +352,13 @@ def test_nomi_strumenti_unici():
         for n in (getattr(m, "GESTORI", None) or {}):
             assert dove.get(n) == [m.__name__.rsplit(".", 1)[-1]], (m.__name__, n)
     nomi = [t["name"] for t in C.tools()]
-    assert len(nomi) == len(set(nomi)) and set(dove) <= set(nomi)
+    # chat-jarvis: gli strumenti dei file (SOLO_CHAT) li vede solo il modello della Chat scritta
+    assert len(nomi) == len(set(nomi)) and set(dove) - M.solo_chat() <= set(nomi)
+    tok = C.CHAT.set({"storia": []})
+    try:
+        assert set(dove) <= {t["name"] for t in C.tools()}
+    finally:
+        C.CHAT.reset(tok)
     g = C._gestori(lambda *x: None, lambda *x: None)
     assert set(dove) <= set(g)
 

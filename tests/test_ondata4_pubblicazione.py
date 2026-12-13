@@ -402,7 +402,7 @@ def _senza_chiavi():
 
 def test_avvio_senza_chiavi_tutti_i_moduli_caricati():
     a = _senza_chiavi()
-    assert a["moduli"] == ["studio_" + m for m in a["attesi"]] and len(a["moduli"]) == 18   # 18: + collegamenti (ondata4)
+    assert a["moduli"] == ["studio_" + m for m in a["attesi"]] and len(a["moduli"]) == 19   # 18: + collegamenti (ondata4); 19: + chat (chat-jarvis)
     assert "non caricato" not in a["log"] and "Traceback" not in a["log"]
 
 

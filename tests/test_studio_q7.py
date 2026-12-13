@@ -140,7 +140,8 @@ PUBBLICHE = {
     "/api/studio/social/{fornitore}/ritorno": "ritorno da Meta/TikTok/Google: vale lo state legato al cookie del browser",
 }
 # corpo grezzo (file), non JSON: si provano a parte con il database
-GREZZI = {"/api/studio/crm/fatture/xml", "/api/studio/video/carica", "/api/studio/conti/estratto"}
+GREZZI = {"/api/studio/crm/fatture/xml", "/api/studio/video/carica", "/api/studio/conti/estratto",
+          "/api/studio/chat/file"}                     # chat-jarvis: il file arriva così com'è (byte), non in JSON
 ENDPOINT = sorted({(r.path, m) for r in SA.ROTTE for m in (r.methods or {"GET"}) if m != "HEAD"})
 PERCORSI = sorted({p for p, _m in ENDPOINT})
 CONSENTITI = {p: {m for q, m in ENDPOINT if q == p} for p in PERCORSI}
