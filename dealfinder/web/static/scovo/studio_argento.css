@@ -30,7 +30,7 @@ html[data-theme=light] {
 .st-body .st-gio-orb{width:66px;height:66px}
 .st-body .st-gio-in{background:var(--card);border-radius:26px}
 .st-body .st-gio-frase{font-size:clamp(18px,2vw,24px);line-height:1.35}
-.st-body .sj-dial{position:relative;isolation:isolate;border-radius:50%;box-shadow:0 12px 24px #10172026,0 3px 6px #10172029;background:#18191b url('/static/scovo/studio_steel.webp?v=1') center/cover}
+.st-body .sj-dial{position:relative;isolation:isolate;border-radius:50%;box-shadow:none;background:transparent;filter:drop-shadow(0 10px 12px #16305220)}
 .st-body .sj-dial> :not(canvas){display:none!important}
 .sj-dial canvas{position:absolute;inset:0;width:100%;height:100%;border-radius:50%;pointer-events:none}
 .st-body #st-fab.sj-dial{position:fixed}
@@ -532,4 +532,25 @@ html[data-theme=light]{--body:StudioInter,StudioSigns,-apple-system,BlinkMacSyst
 @media(prefers-reduced-motion:no-preference){
  .st-main:not(.sj-home) #st-jarvis[data-view=guide] .sx-guide,.st-main:not(.sj-home) #st-jarvis[data-view=chat] #st-chat,.st-main:not(.sj-home) #st-jarvis[data-view=settings] .st-opzioni{animation:jd-reveal .19s ease-out}
  @keyframes jd-reveal{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:none}}
+}
+.st-body #st-jarvis #ch-da-voce{display:none}
+.st-body #st-orb.sj-dial,.st-body #st-fab.sj-dial,.st-body .ch-orb.sj-dial{background:transparent;box-shadow:none;border:0}
+.st-body #st-orb.sj-dial{transition:filter .25s,scale .25s}
+.st-body #st-orb.sj-dial:hover{filter:drop-shadow(0 12px 17px #213d682e);scale:1.025}
+.st-body #st-orb.sj-dial:active{scale:.96}
+.st-body #st[data-voce=ascolto] #st-orb.sj-dial{filter:drop-shadow(0 7px 15px #25c69352)}
+.st-body #st[data-voce=parlo] #st-orb.sj-dial{filter:drop-shadow(0 7px 15px #4baaff66)}
+.sj-home:not(.sj-answer) .sx-status{font-weight:480}
+@media(min-width:980px){
+ .sj-home:not(.sj-answer) #st-jarvis #st-orb{width:min(23vw,35dvh,350px);height:auto;margin:0 0 min(1.3vw,18px)}
+ .sj-home:not(.sj-answer) #st-jarvis .st-orb-wrap{align-self:center;top:0}
+ .sj-home:not(.sj-answer) #st-jarvis .st-scrivi{margin-top:8px}
+}
+@media(prefers-reduced-motion:reduce){.st-body #st-orb.sj-dial{transition:none!important;scale:1!important}}
+.st-main.sj-home{overflow-anchor:none}
+@media(max-width:979px){
+ .sj-home:not(.sj-answer) #st-jarvis #st-scrivi{grid-row:3;margin:0 auto 6px}
+ .sj-home:not(.sj-answer) #st-orb{width:clamp(128px,21dvh,190px);margin:2px 0}
+ .sj-home:not(.sj-answer) #st-jarvis .st-orb-wrap>strong{margin-top:0}
+ .sj-home:not(.sj-answer) .sx-status{font-size:14px}
 }

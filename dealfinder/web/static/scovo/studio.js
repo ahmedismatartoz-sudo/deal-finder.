@@ -341,15 +341,15 @@ const puoRegistrare = () => !!(window.MediaRecorder && navigator.mediaDevices &&
 /* quieto (all'apertura, ascolto sempre acceso): niente avviso a comparsa e niente tastiera che salta su sul telefono */
 function senzaVoce(perche, quieto) {
   if (!quieto) toast(perche === "negato" ? "Serve il permesso del microfono" : "Qui il telefono non registra la voce: scrivi la domanda");
-  if (!S.avvisoMic) {
+  if (!quieto && !S.avvisoMic) {
     S.avvisoMic = true;
     bolla(perche === "negato"
       ? `Il microfono è bloccato. Per parlarmi: ${comeSbloccareMic()}. Intanto scrivi qui sotto: ti rispondo lo stesso.`
       : "Su questo telefono non riesco a sentirti. Scrivi qui sotto: ti rispondo lo stesso.", "lui");
   }
   if ($("st")) $("st").dataset.mic = "no";
-  statoVoce("", "Scrivi qui sotto");
-  if (quieto && matchMedia("(pointer:coarse)").matches) return;
+  statoVoce("", perche === "negato" ? "Microfono bloccato · Scrivimi qui sotto" : "Scrivimi qui sotto");
+  if (quieto) return;
   if ($("st-jarvis")) $("st-jarvis").classList.add("aperto");
   const i = $("st-testo"); if (i) try { i.focus({preventScroll: true}); } catch (e) {}
 }
