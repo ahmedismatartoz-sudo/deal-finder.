@@ -892,6 +892,12 @@ async function presenza() {
   J.audioOk = audioOk;
   if (S.libere && mic === "denied") { S.libere = false; J.attivo = false; if ($("st-libere")) $("st-libere").checked = false; senzaVoce("negato", true); }
   const serveTocco = (S.libere && haAscolto() && mic !== "granted" && mic !== "denied") || (giornataDovuta() && !audioOk);
+  if (S.tab === "oggi") {
+    // At entry leave the dashboard visible. Ask for microphone permission only on a voice gesture.
+    if (S.libere && haAscolto() && mic === "granted") maniLibere(true);
+    else if (mic !== "denied") statoVoce("", "Tocca per parlare");
+    return;
+  }
   if (serveTocco && !sessione.get("porta") && mostraPorta(mic)) return;
   avviaPresenza(false);
 }
@@ -1096,6 +1102,7 @@ async function tabOggi() {
   S.oggiVuoto = vuoto;
   const lista = await daCompletare();
   const testa = guidaHtml();
+  window.dispatchEvent(new CustomEvent("studio:today", {detail:r}));
   if (vuoto) return testa + benvenutoHtml(r) + lista;
   /* comodo-aspetto: con dei dati i numeri sono riquadri cliccabili che portano alla sezione */
   return testa + `<div class="st-card"><h2>Oggi${r.data ? ", " + esc(r.data) : ""}</h2><div class="st-num st-num-oggi">
@@ -1670,7 +1677,7 @@ async function avvio() {
   $("st-toast").addEventListener("click", () => { $("st-toast").hidden = true; });
   /* comodo-aspetto: le sezioni si vedono subito (niente salto quando arrivano) e i dati di "Oggi" e gli avvisi partono
      insieme a /info: un solo giro di attesa invece di due, e "Oggi" si disegna una volta sola */
-  const salvata = mem.get("studio.tab");
+  const salvata = "oggi";
   S.tab = typeof salvata === "string" && salvata ? salvata : "oggi"; rendiTabs();
   if (S.tab === "oggi") S.pre = {r: api("/api/studio/riepilogo").catch(e => e), ag: api("/api/studio/agenda?giorno=oggi").catch(e => e)};
   S.avvisiPronti = leggiAvvisi("avvio");
@@ -1682,7 +1689,7 @@ async function avvio() {
     return;
   }
   $("st-salone").textContent = S.info.salone || "";
-  S.tab = tabValida(mem.get("studio.tab"));                            /* ora ci sono anche le schede dei moduli */
+  S.tab = "oggi";                            /* ora ci sono anche le schede dei moduli */
   S.voceServer = !!S.info.voce;
   if (!S.info.ai) bolla("L'assistente non è ancora attivo: le sezioni funzionano già.", "lui");
   if (S.tab !== "oggi") S.pre = null;
