@@ -539,14 +539,17 @@ CATALOGO: list[dict] = [
      "link": [("Variabili su Render", "https://render.com/docs/configure-environment-variables")],
      "costo": "Gratis.", "prova": prova_public_url},
     # ---------------------------------------------------------------- 2. con approvazioni lunghe: avviarle subito
+    # unione ondata 4: Meta/TikTok/YouTube e POSTA_CHIAVE sul gruppo, come nel runbook (docs/studio_pubblicazione.md):
+    # il worker pubblica i post programmati e rinnova i token (studio_social), quindi gli servono anche lì.
     {"id": "meta", "nome": "Instagram e Facebook (Meta)", "gruppo": "approvazione", "icona": "📸",
      "tempo": "1 ora per creare l'app; revisione di Meta da qualche giorno a 2-3 settimane",
      "serve": "Pubblicare i reel e i post delle auto su Instagram e Facebook del salone (sempre con il sì del titolare).",
-     "variabili": [V("META_APP_ID", WEB, cosa="ID dell'app Meta"), V("META_APP_SECRET", WEB, cosa="chiave segreta dell'app"),
-                   V("META_GRAPH_VERSION", WEB, False, "solo se Meta chiede una versione diversa (predefinita v24.0)")],
+     "variabili": [V("META_APP_ID", TUTTI, cosa="ID dell'app Meta"), V("META_APP_SECRET", TUTTI, cosa="chiave segreta dell'app"),
+                   V("META_GRAPH_VERSION", TUTTI, False, "solo se Meta chiede una versione diversa (predefinita v24.0)")],
      "passi": ["Apri developers.facebook.com con il Facebook di Skovo → «Le mie app» → «Crea app» → tipo «Business».",
                "Aggiungi i prodotti «Facebook Login for Business» e «Instagram» (API con accesso tramite Facebook).",
-               "Impostazioni → Di base: copia ID app e Chiave segreta → META_APP_ID e META_APP_SECRET sul servizio web.",
+               "Impostazioni → Di base: copia ID app e Chiave segreta → META_APP_ID e META_APP_SECRET sul gruppo «dealfinder-secrets» "
+               "(il worker pubblica i post programmati).",
                "In Facebook Login → Impostazioni, URI di reindirizzamento OAuth validi: {base}/api/studio/social/meta/ritorno",
                "Metti URL dell'informativa privacy ({base}/privacy) e icona, poi verifica l'azienda (Business Verification).",
                "SUBITO: «Revisione app» → chiedi instagram_content_publish, pages_manage_posts, pages_read_engagement, "
@@ -560,12 +563,12 @@ CATALOGO: list[dict] = [
     {"id": "tiktok", "nome": "TikTok", "gruppo": "approvazione", "icona": "🎵",
      "tempo": "1 ora per l'app; revisione dell'app pochi giorni; audit per i video pubblici 1-4 settimane",
      "serve": "Pubblicare i video delle auto sul TikTok del salone.",
-     "variabili": [V("TIKTOK_CLIENT_KEY", WEB, cosa="Client key"), V("TIKTOK_CLIENT_SECRET", WEB, cosa="Client secret"),
-                   V("TIKTOK_APPROVATA", WEB, False, "metti 1 SOLO quando TikTok ha superato l'audit (prima: video privati)")],
+     "variabili": [V("TIKTOK_CLIENT_KEY", TUTTI, cosa="Client key"), V("TIKTOK_CLIENT_SECRET", TUTTI, cosa="Client secret"),
+                   V("TIKTOK_APPROVATA", TUTTI, False, "metti 1 SOLO quando TikTok ha superato l'audit (prima: video privati)")],
      "passi": ["Apri developers.tiktok.com → Manage apps → «Connect an app» (account sviluppatore di Skovo).",
                "Aggiungi i prodotti «Login Kit» e «Content Posting API» (attiva «Direct Post»).",
                "Redirect URI: {base}/api/studio/social/tiktok/ritorno ; scope: user.info.basic, video.publish, video.upload.",
-               "Copia Client key e Client secret → TIKTOK_CLIENT_KEY e TIKTOK_CLIENT_SECRET sul servizio web.",
+               "Copia Client key e Client secret → TIKTOK_CLIENT_KEY e TIKTOK_CLIENT_SECRET sul gruppo «dealfinder-secrets».",
                "Invia l'app in revisione («Submit for review») con il video dimostrativo.",
                "SUBITO dopo l'approvazione chiedi l'«audit» della Content Posting API: senza, i video escono privati.",
                "Quando l'audit è superato metti TIKTOK_APPROVATA=1. Premi «Prova» (token dell'app, nessun video)."],
@@ -593,9 +596,9 @@ CATALOGO: list[dict] = [
     {"id": "youtube", "nome": "YouTube", "gruppo": "approvazione", "icona": "▶️",
      "tempo": "30 minuti; verifica di Google per i video pubblici 1-6 settimane",
      "serve": "Pubblicare gli Shorts delle auto sul canale YouTube del salone.",
-     "variabili": [V("YOUTUBE_CLIENT_ID", WEB, False, "se manca si usa GOOGLE_CLIENT_ID"),
-                   V("YOUTUBE_CLIENT_SECRET", WEB, False, "se manca si usa GOOGLE_CLIENT_SECRET"),
-                   V("YOUTUBE_APPROVATA", WEB, False, "metti 1 SOLO dopo la verifica di Google (prima: video privati)")],
+     "variabili": [V("YOUTUBE_CLIENT_ID", TUTTI, False, "se manca si usa GOOGLE_CLIENT_ID"),
+                   V("YOUTUBE_CLIENT_SECRET", TUTTI, False, "se manca si usa GOOGLE_CLIENT_SECRET"),
+                   V("YOUTUBE_APPROVATA", TUTTI, False, "metti 1 SOLO dopo la verifica di Google (prima: video privati)")],
      "passi": ["In console.cloud.google.com (stesso progetto di «Entra con Google») → API e servizi → Libreria → "
                "attiva «YouTube Data API v3».",
                "Credenziali: usa il client OAuth che c'è già (GOOGLE_CLIENT_ID) e aggiungi l'URI di reindirizzamento "
@@ -612,14 +615,14 @@ CATALOGO: list[dict] = [
      "serve": "Jarvis legge le email del salone (sola lettura) e prepara le risposte.",
      "variabili": [V("GOOGLE_CLIENT_ID", WEB, cosa="client OAuth di Google (c'è già per «Entra con Google»)"),
                    V("GOOGLE_CLIENT_SECRET", WEB, cosa="segreto del client OAuth"),
-                   V("POSTA_CHIAVE", WEB, cosa="testo a caso di 40+ caratteri: cifra i token di Gmail e dei social")],
+                   V("POSTA_CHIAVE", TUTTI, cosa="testo a caso di 40+ caratteri: cifra i token di Gmail e dei social")],
      "passi": ["console.cloud.google.com → API e servizi → Libreria → attiva «Gmail API».",
                "Credenziali → il client OAuth web → aggiungi l'URI {base}/api/studio/posta/gmail/ritorno",
                "Schermata di consenso → aggiungi lo scope gmail.readonly. È uno scope «limitato»: la verifica di Google "
                "è lunga (anche una valutazione di sicurezza). Avviala SUBITO.",
                "Per domani: metti il Gmail del salone tra gli «Utenti di test» (funziona subito, ma ogni 7 giorni va ricollegato).",
                "POSTA_CHIAVE: genera un testo a caso (es. con un generatore di password, 48 caratteri) e mettilo sul "
-               "servizio web. NON cambiarlo più: i collegamenti salvati diventerebbero illeggibili.",
+               "gruppo «dealfinder-secrets» (lo legge anche il worker). NON cambiarlo più: i collegamenti salvati diventerebbero illeggibili.",
                "Premi «Prova» (codice finto rifiutato apposta: nessun accesso)."],
      "link": [("Credenziali Google", "https://console.cloud.google.com/apis/credentials"),
               ("Verifica app con scope limitati", "https://support.google.com/cloud/answer/13464321")],
@@ -794,6 +797,7 @@ NON_COLLEGAMENTI = {
     "STUDIO_VIDEO_TEMPO_S", "STUDIO_VIDEO_THREADS", "STUDIO_VOCE_GIORNO", "POSTA_GIORNI", "POSTA_GMAIL_OGNI_S",
     "NANOBANANA_MODELLO_COPERTINA", "GOOGLE_AI_KEY", "STUDIO_GITHUB_TOKEN", "STUDIO_CONTI_RITORNO",
     "FOTO_AVVOCATO_SEMPRE", "FOTO_CONTROLLORE_MODELLO", "FOTO_CONTROLLO_SOGLIE", "FOTO_RITENTATIVI",
+    "STUDIO_B2B_LINK_GIORNI", "STUDIO_VIDEO_MEMORIA_MIN_MB", "STUDIO_VIDEO_WORKER",   # unione ondata 4 (sicurezza, pubblicazione)
     # voce: modelli e voci (le chiavi sono nel catalogo: Cartesia, OpenAI, ElevenLabs)
     "CARTESIA_MODEL", "CARTESIA_STT_MODEL", "ELEVENLABS_MODEL", "ELEVENLABS_VOICE_ID", "VOCE_ID", "VOCE_ISTRUZIONI",
     "VOCE_OPENAI", "VOCE_OPENAI_MODEL", "VOCE_PROVIDER", "VOCE_STT_MODEL",

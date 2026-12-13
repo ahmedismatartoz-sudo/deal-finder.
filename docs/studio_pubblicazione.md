@@ -10,7 +10,7 @@ Servizi Render interessati:
 |---|---|---|
 | sito `scovo` (web) | `srv-db4k2q6i0phs73d00g80` | pagina `/studio`, Jarvis, migrazioni all'avvio (`init_db`), giro degli avvisi (ogni 5 min), notifiche (ogni 30 s) |
 | worker `scovo-tempo-reale` | `srv-dbr53fl6e07s73ai0q20` | tempo reale come prima + filo `studio-video` (video con ffmpeg, pubblicazione dei post social programmati) |
-| Postgres `dealfinder-db` | | 19 migrazioni nuove, `074`-`092`, solo aggiunte |
+| Postgres `dealfinder-db` | | 20 migrazioni nuove, `074`-`093`, solo aggiunte (`093_ondata4_indici.sql`: solo indici sulle tabelle `studio_*`) |
 
 I cron non cambiano comportamento (non leggono niente di Studio).
 
@@ -24,8 +24,11 @@ I cron non cambiano comportamento (non leggono niente di Studio).
   `gestionale_auto` (2 colonne + un trigger), `gestionale_canali` (5 colonne), `gestionale_richieste` (3 colonne):
   colonne vuote o con un valore fisso, quindi un lucchetto di pochi millisecondi; con il `lock_timeout` di 4 s di
   `db.migrate` una query lunga del cron non può bloccare il sito. `listings` e le altre tabelle grandi non si toccano.
+- **Migrazione 093** (`093_ondata4_indici.sql`, aggiunta con l'unione dell'ondata 4): solo `CREATE INDEX IF NOT EXISTS`
+  sulle tabelle `studio_*` (nuove, ancora piccole), nessun dato cambia; provata con le altre su database pulito
+  (`tests/test_ondata4_pubblicazione.py`) e sui dati grandi di `tests/test_ondata4_velocita.py`.
 - **Avvio senza le variabili nuove** (nessuna chiave di Studio, niente GEMINI, VAPID, Enable Banking, META): sito e
-  worker partono senza `Traceback`, i 17 moduli di Studio si caricano, le integrazioni si spengono con una frase
+  worker partono senza `Traceback`, i 18 moduli di Studio si caricano (17 + `collegamenti`, unione ondata 4), le integrazioni si spengono con una frase
   ("manca la chiave AI", "il collegamento diretto alla banca non è attivo", "Voce non configurata"...). Di notte
   (22-8) il giro degli avvisi non fa niente, i post social si spostano alle 8, nessun invio.
 - **`CONFIG_IMPRONTA` e canarino**: impronta identica a prima di Studio e identica con o senza le variabili di
@@ -91,6 +94,8 @@ pannello).
 | `CREATOMATE_API_KEY`, `CREATOMATE_TEMPLATE_ID`, `HEYGEN_API_KEY`, `HEYGEN_AVATAR_ID`, `HEYGEN_VOICE_ID`, `SUBMAGIC_API_KEY`, `SUBMAGIC_TEMPLATE`, `STUDIO_SERVIZI_OGNI_S` | gruppo | servizi video a pagamento (facoltativi) | si usa ffmpeg nostro |
 | `STUDIO_GITHUB_TOKEN` (o `GITHUB_TOKEN`), `STUDIO_RICHIESTE_REPO`, `STUDIO_RICHIESTE_AGENTE` | web | richieste "su misura" anche come issue su GitHub (facoltativo) | le richieste arrivano per email e nella pagina admin |
 | `STUDIO_B2B_MODEL`, `STUDIO_VIDEO_MODEL`, `STUDIO_BROWSER_MODEL` | web / gruppo | modelli dei moduli (predefinito il veloce; il browser usa `STUDIO_MODEL`) | |
+| `STUDIO_B2B_LINK_GIORNI` | web | giorni di validità del link della scheda mandata ai commercianti (predefinito 45, ondata 4 sicurezza) | |
+| `GOOGLE_SITE_VERIFICATION` | web | Search Console → «Tag HTML»: solo il codice dentro `content="..."` (sito Skovo; i saloni lo mettono da Studio) | il sito Skovo non è verificato in Search Console |
 | `STUDIO_BROWSER_SPESA_GIORNO`, `STUDIO_BROWSER_PASSI`, `STUDIO_BROWSER_STRUMENTI`, `STUDIO_BROWSER_LOCALE` | web | tetti dell'assistente nel browser (10 $ al giorno, 40 passi); `STUDIO_BROWSER_LOCALE` solo per prove | |
 | `STUDIO_LIMITE_GIORNO`, `STUDIO_VOCE_GIORNO`, `STUDIO_LIBRETTO_GIORNO`, `STUDIO_GERMANIA_GIORNO` | web | tetti al giorno (400 domande, 600 voci, 80 libretti, 120 ricerche in Germania) | |
 | `STUDIO_CACHE` | web | `off` spegne la cache del prompt (non serve) | |
@@ -100,6 +105,25 @@ pannello).
 | `STUDIO_VIDEO_DOVE`, `STUDIO_VIDEO_GIRO_S`, `STUDIO_VIDEO_PEZZO_KB`, `STUDIO_VIDEO_PRESET`, `STUDIO_VIDEO_SCALA`, `STUDIO_VIDEO_LATO`, `STUDIO_VIDEO_THREADS`, `STUDIO_VIDEO_GIORNI`, `STUDIO_VIDEO_GIORNO`, `STUDIO_VIDEO_TEMPO_S`, `STUDIO_VIDEO_CLIP_MB`, `STUDIO_VIDEO_SPAZIO_MB` | worker | regolazioni dei video (predefiniti giusti; `STUDIO_VIDEO_DOVE=web` solo in locale) | |
 | `OPENAI_API_KEY`, `ELEVENLABS_API_KEY`, `ELEVENLABS_MODEL`, `ELEVENLABS_VOICE_ID`, `VOCE_PROVIDER`, `VOCE_ID`, `VOCE_ISTRUZIONI`, `VOCE_OPENAI`, `VOCE_OPENAI_MODEL`, `VOCE_STT_MODEL`, `CARTESIA_MODEL`, `CARTESIA_STT_MODEL` | web (ci sono già o predefiniti) | voce del sito, invariate | |
 | `PUBLIC_URL`, `SITO_URL` | web (c'è già) | `https://scovo.onrender.com`; il worker usa lo stesso valore predefinito: se un giorno cambia, metterla anche nel gruppo | |
+
+### Collegamenti (pagina admin, ondata 4)
+
+Tutte le variabili qui sopra si controllano anche da **`/gestione` → Collegamenti** (solo amministratori di Skovo):
+per ogni servizio dice se le variabili ci sono (solo sì/no, mai il valore), su quale servizio Render vanno, i passi
+e un tasto **Prova** (una chiamata innocua: nessun invio, nessuna generazione a pagamento). Il catalogo è in
+`dealfinder/web/studio_collegamenti.py` (variabili: `ANTHROPIC_API_KEY`, `STUDIO_MODEL`, `STUDIO_VAPID_PUBLIC`,
+`STUDIO_VAPID_PRIVATE`, `STUDIO_VAPID_SUB`, `GEMINI_API_KEY`, `FOTO_AI_FORNITORE`, `NANOBANANA_MODELLO`, `PUBLIC_URL`,
+`META_APP_ID`, `META_APP_SECRET`, `META_GRAPH_VERSION`, `TIKTOK_CLIENT_KEY`, `TIKTOK_CLIENT_SECRET`, `TIKTOK_APPROVATA`,
+`ENABLEBANKING_APP_ID`, `ENABLEBANKING_PRIVATE_KEY`, `STUDIO_CONTI_RITORNO`, `YOUTUBE_CLIENT_ID`, `YOUTUBE_CLIENT_SECRET`,
+`YOUTUBE_APPROVATA`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `POSTA_CHIAVE`, `BIRD_API_KEY`, `BIRD_WEBHOOK_SECRET`,
+`BIRD_REGION`, `CARTESIA_API_KEY`, `CREATOMATE_API_KEY`, `CREATOMATE_TEMPLATE_ID`, `SUBMAGIC_API_KEY`, `SUBMAGIC_TEMPLATE`,
+`HEYGEN_API_KEY`, `HEYGEN_AVATAR_ID`, `HEYGEN_VOICE_ID`, `VIDEO_GOOGLE_ATTIVO`, `VIDEO_GOOGLE_MODELLO`, `FOTO_AI_KEY`,
+`GITHUB_TOKEN`, `STUDIO_RICHIESTE_REPO`, `STUDIO_RICHIESTE_AGENTE`, `GOOGLE_SITE_VERIFICATION`, `OPENAI_API_KEY`,
+`ELEVENLABS_API_KEY`, `STUDIO_VOCE`, `FATTURA_API_KEY`, `FIRMA_API_KEY`, `OPENAPI_TOKEN`). Le chiavi di Meta, TikTok,
+YouTube e `POSTA_CHIAVE` vanno nel gruppo `dealfinder-secrets` anche lì (il worker pubblica e rinnova i token).
+L'esito delle prove sta in memoria: dopo il deploy si ripreme «Prova». La lista delle cose da fare domani, in ordine
+(approvazioni lunghe da avviare subito), è in `docs/studio_collegamenti_domani.md`. Il salone vede i suoi
+collegamenti in Studio → Oggi → «Da completare».
 
 ### Worker e video
 
@@ -123,7 +147,7 @@ comunque (sono leggeri).
 I commit di Studio hanno `[skip render]`: Render non parte da solo. Si fa a mano.
 
 1. **Sito** (`srv-db4k2q6i0phs73d00g80`) → Manual Deploy → **Deploy latest commit**. All'avvio `init_db` applica le
-   migrazioni: nel log `Migrazioni applicate: ['074_studio.sql', ..., '092_studio_b2b.sql']` (19 file). Se invece
+   migrazioni: nel log `Migrazioni applicate: ['074_studio.sql', ..., '092_studio_b2b.sql', '093_ondata4_indici.sql']` (20 file). Se invece
    compare `MIGRAZIONI ancora da fare (tabella occupata)`, non è un errore: il sito parte e le riprova da solo in
    sottofondo; aspettare la riga `Migrazioni applicate`.
 2. Aspettare che `/health` risponda `"ok": true` e che Render segni il deploy **Live**.

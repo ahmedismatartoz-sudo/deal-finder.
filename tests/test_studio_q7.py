@@ -135,7 +135,8 @@ PUBBLICHE = {
     "/api/studio/browser/attendi": "estensione Chrome (Jarvis nel browser): vale la chiave dell'estensione del salone",
     "/api/studio/browser/passo": "estensione Chrome (Jarvis nel browser): vale la ricevuta firmata del compito",
     "/api/studio/browser/stop": "estensione Chrome (STOP di Jarvis): chiave dell'estensione o ricevuta del compito",
-    "/api/studio/conti/banca/ritorno": "ritorno dal sito della banca (open banking): vale lo state casuale, una volta, un'ora",
+    "/api/studio/conti/banca/ritorno": "ritorno dal sito della banca (open banking): vale lo state casuale, una volta, un'ora, "
+                                       "legato al cookie del browser (ondata4-sicurezza)",
     "/api/studio/social/{fornitore}/ritorno": "ritorno da Meta/TikTok/Google: vale lo state legato al cookie del browser",
 }
 # corpo grezzo (file), non JSON: si provano a parte con il database
@@ -152,6 +153,17 @@ def test_rotte_tutte_note():
     assert len(ENDPOINT) >= 40 and ("/studio", "GET") in ENDPOINT
     assert all(p == "/studio" or p.startswith("/api/studio/") or p in PUBBLICHE for p in PERCORSI)
     assert set(PUBBLICHE) <= set(PERCORSI)                          # l'elenco delle pubbliche non resta vecchio
+
+
+# unione ondata 4: le rotte dei collegamenti sono di Studio (non pubbliche) e passano dagli stessi controlli (401/403/405/400)
+COLLEGAMENTI = {("/api/studio/collegamenti", "GET"), ("/api/studio/admin/collegamenti", "GET"),
+                ("/api/studio/admin/collegamenti/prova", "POST")}
+
+
+def test_rotte_collegamenti_coperte():
+    assert COLLEGAMENTI <= set(API)
+    assert ("/api/studio/admin/collegamenti/prova", "POST") in POST_JSON
+    assert "/api/studio/conti/banca/ritorno" in PUBBLICHE and ("/api/studio/conti/banca/collega", "POST") in API
 
 
 @pytest.mark.parametrize("path", sorted(GREZZI))

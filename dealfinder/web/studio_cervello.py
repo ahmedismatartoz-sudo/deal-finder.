@@ -197,6 +197,7 @@ SICURI_DOPO_FUORI = frozenset({
     "gusti", "auto_per_me", "calendario_social", "statistiche_social", "collega_social", "sito_stato", "sito_anteprima",
     "sito_storico", "sito_google", "sito_visite", "sito_richieste", "sito_guida", "permute", "commercianti_interessati",
     "risposte_b2b", "prezzo_mercato", "valuta_vendita", "prezzi_ricambi", "cosa_mi_sono_perso",
+    "collegamenti_stato", "collegamenti_guida",          # unione ondata 4: collegamenti, solo letture
     # preparano soltanto (il titolare manda o conferma dopo con un tocco)
     "messaggio_cliente", "rispondi", "sollecito", "frase_permuta_cliente", "genera_descrizione", "proponi_b2b",
     # fermare è sempre sicuro

@@ -12,7 +12,8 @@ deploy"); poi si preme **Prova**.
 
 - *servizio web* = il servizio **scovo** → Environment.
 - *gruppo* = Env Groups → **dealfinder-secrets**: arriva al sito **e** al worker **scovo-tempo-reale** (che fa i video).
-  Usalo per le chiavi che servono a tutti e due (Gemini, Cartesia, servizi video). Il servizio web è vicino al limite di
+  Usalo per le chiavi che servono a tutti e due (Gemini, Cartesia, servizi video, e anche Meta, TikTok, YouTube e
+  `POSTA_CHIAVE`: il worker pubblica i post programmati e rinnova i token). Il servizio web è vicino al limite di
   variabili: il gruppo aiuta anche per questo.
 - Le chiavi non vanno MAI in chat, email, file del progetto o screenshot.
 
@@ -29,7 +30,7 @@ Tempo totale stimato per la giornata: **mattina 2-3 ore** (gruppi 1 e 2 avviati)
 | 2 | **Notifiche (VAPID)** | `STUDIO_VAPID_PUBLIC`, `STUDIO_VAPID_PRIVATE` (+ `STUDIO_VAPID_SUB` facoltativa) | web | 5 min | gratis |
 | 3 | **Foto Nano Banana** | `GEMINI_API_KEY`, `FOTO_AI_FORNITORE=nanobanana` | chiave nel gruppo, fornitore su web | 10 min | ~4 cent. a foto |
 | 4 | **PUBLIC_URL** | `PUBLIC_URL` (c'è già: https://scovo.onrender.com) | web | 2 min | gratis |
-| 5 | **POSTA_CHIAVE** | `POSTA_CHIAVE` (48 caratteri a caso; non cambiarla più) | web | 2 min | gratis |
+| 5 | **POSTA_CHIAVE** | `POSTA_CHIAVE` (48 caratteri a caso; non cambiarla più) | gruppo | 2 min | gratis |
 
 - [ ] **1. Opus.** console.anthropic.com → se `ANTHROPIC_API_KEY` c'è già nel gruppo, metti solo `STUDIO_MODEL`
       (il nome esatto del modello Opus dalla pagina dei modelli, es. `claude-opus-5-5`). Metti un limite di spesa
@@ -48,11 +49,11 @@ Si avviano oggi perché l'attesa è degli altri. Intanto si prova già con gli a
 
 | # | Cosa | Variabili | Attesa | Intanto domani |
 |---|------|-----------|--------|----------------|
-| 6 | **Meta (Instagram/Facebook): App Review** | `META_APP_ID`, `META_APP_SECRET` | da qualche giorno a 2-3 settimane (+ verifica dell'azienda) | il titolare come **Tester** dell'app: collega e pubblica già |
-| 7 | **TikTok: revisione + audit** | `TIKTOK_CLIENT_KEY`, `TIKTOK_CLIENT_SECRET` (`TIKTOK_APPROVATA=1` solo dopo l'audit) | revisione pochi giorni, audit 1-4 settimane | video **privati** finché l'audit non passa |
+| 6 | **Meta (Instagram/Facebook): App Review** | `META_APP_ID`, `META_APP_SECRET` (gruppo) | da qualche giorno a 2-3 settimane (+ verifica dell'azienda) | il titolare come **Tester** dell'app: collega e pubblica già |
+| 7 | **TikTok: revisione + audit** | `TIKTOK_CLIENT_KEY`, `TIKTOK_CLIENT_SECRET` nel gruppo (`TIKTOK_APPROVATA=1` solo dopo l'audit) | revisione pochi giorni, audit 1-4 settimane | video **privati** finché l'audit non passa |
 | 8 | **Enable Banking (banca)** | `ENABLEBANKING_APP_ID`, `ENABLEBANKING_PRIVATE_KEY` | da 1 giorno a 2 settimane per la produzione | il salone carica l'**estratto conto da file** (funziona già) |
 | 9 | **Gmail: verifica Google** (scope limitato `gmail.readonly`) | `GOOGLE_CLIENT_ID/SECRET` (ci sono già) | settimane (può chiedere una valutazione di sicurezza) | Gmail del salone tra gli **utenti di test** (ricollegare ogni 7 giorni) |
-| 10 | **YouTube: verifica Google** | `YOUTUBE_CLIENT_ID/SECRET` (o quelli Google) (`YOUTUBE_APPROVATA=1` dopo) | 1-6 settimane | video **privati**; Gmail del salone tra gli utenti di test |
+| 10 | **YouTube: verifica Google** | `YOUTUBE_CLIENT_ID/SECRET` nel gruppo (o quelli Google, che allora servono anche nel gruppo) (`YOUTUBE_APPROVATA=1` dopo) | 1-6 settimane | video **privati**; Gmail del salone tra gli utenti di test |
 
 - [ ] **6. Meta** (~45 min): developers.facebook.com → Crea app «Business» → prodotti Facebook Login for Business +
       Instagram → URI di ritorno `https://scovo.onrender.com/api/studio/social/meta/ritorno` → informativa privacy

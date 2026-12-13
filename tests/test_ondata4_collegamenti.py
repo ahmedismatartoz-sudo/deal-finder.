@@ -153,6 +153,22 @@ def test_servizio_render_giusto():
     assert dove["CREATOMATE_API_KEY"] == K.TUTTI and dove["GEMINI_API_KEY"] == K.TUTTI
     assert dove["STUDIO_VAPID_PRIVATE"] == K.WEB and dove["ENABLEBANKING_PRIVATE_KEY"] == K.WEB
     assert "worker" in K.SERVIZI[K.TUTTI] and "scovo" in K.SERVIZI[K.WEB]
+    # unione ondata 4: il worker pubblica i post programmati e rinnova i token (studio_social): come nel runbook
+    for n in ("META_APP_ID", "META_APP_SECRET", "TIKTOK_CLIENT_KEY", "TIKTOK_CLIENT_SECRET", "YOUTUBE_CLIENT_ID",
+              "YOUTUBE_CLIENT_SECRET", "POSTA_CHIAVE"):
+        assert dove[n] == K.TUTTI, n
+
+
+def test_unione_ondata4_catalogo_nel_runbook_e_letture_senza_si():
+    """Unione ondata 4: ogni variabile del catalogo è nel runbook di pubblicazione; gli strumenti di Jarvis dei
+    collegamenti sono letture e non chiedono il sì neanche dopo testi di fuori (ondata4-sicurezza)."""
+    from dealfinder.web import studio_cervello as C
+    runbook = (RADICE / "docs/studio_pubblicazione.md").read_text()
+    for c in K.CATALOGO:
+        for v in c["variabili"]:
+            assert f"`{v['nome']}`" in runbook, v["nome"]
+    for nome, *_r in K.STRUMENTI:
+        assert not C.serve_si_dopo_fuori(nome), nome
 
 
 def test_vapid_cita_lo_script_ed_esiste():
