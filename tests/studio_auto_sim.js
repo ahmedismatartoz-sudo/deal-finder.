@@ -312,7 +312,16 @@ sc("dettaglio-pc", {vp: "pc", tab: "auto"}, async h => {
 });
 sc("contatta-prepara-link", {vp: "tel", tab: "auto"}, async h => {
   await attendi(async () => (await h.page.locator(".sa-card").count()) > 0, "elenco");
+  /* 13/12: «Contatta» dà il compito a Jarvis e mostra il numero in chat (niente finestra, niente annuncio) */
+  await tocca(h, '[data-sa-contatta="102"]');
+  await attendi(async () => reqs(h, /^\/api\/studio\/chiedi$/, "POST").length >= 1, "compito a Jarvis");
+  vero(reqs(h, /\/api\/affari\/102\/contatto$/, "POST").length === 1, "contatto 102 non registrato");
+  vero(/Numero del venditore|non mostra il numero|non c'è il numero/.test(await h.page.locator("#st-chat").innerText()), "numero o canale non detto in chat");
+  vero(!(await h.page.evaluate(() => document.getElementById("st-dlg").open)), "non deve aprire la finestra");
+  /* Jarvis occupato o annuncio da verificare: resta la finestra con i link pronti */
+  await h.page.evaluate(() => { window.Studio.S.occupato = true; });
   await tocca(h, '[data-sa-contatta="101"]');
+  await h.page.evaluate(() => { window.Studio.S.occupato = false; });
   await attendi(async () => h.page.evaluate(() => document.getElementById("st-dlg").open), "finestra contatto");
   vero(reqs(h, /\/api\/affari\/101\/contatto$/, "POST").length === 1, "contatto non registrato come sul sito");
   const hrefs = await h.page.$$eval("#st-dlg a", a => a.map(x => x.getAttribute("href")));
@@ -321,7 +330,9 @@ sc("contatta-prepara-link", {vp: "tel", tab: "auto"}, async h => {
   vero(hrefs.some(x => /subito\.it/.test(x)), "annuncio originale");
   await foto(h, "auto_contatta_tel");
   await h.page.evaluate(() => document.getElementById("st-dlg").close());
+  await h.page.evaluate(() => { window.Studio.S.occupato = true; });
   await tocca(h, '[data-sa-contatta="106"]');                      /* senza numero: solo annuncio (chat Subito) */
+  await h.page.evaluate(() => { window.Studio.S.occupato = false; });
   const h2 = await h.page.$$eval("#st-dlg a", a => a.map(x => x.getAttribute("href")));
   vero(!h2.some(x => /^tel:|wa\.me/.test(x)) && h2.some(x => /subito/.test(x)), "senza numero: " + h2);
 });

@@ -248,6 +248,15 @@
       || `Buongiorno, ho visto la sua ${nomeCorto(c)} su ${c.fonte || "Subito"}. È ancora disponibile? Sono un commerciante: posso venire a vederla in giornata.`;
     const annuncio = /^https?:\/\//i.test(String(r.url || "")) ? `<a class="st-btn leggero" href="${sicuro(r.url)}" target="_blank" rel="noopener">Apri l'annuncio${c.fonte ? " su " + esc(c.fonte) : ""}</a>` : "";
     if (soloAnnuncio) return ST().finestra(nomeCorto(c), `<p>L'annuncio originale si apre in una scheda nuova.</p><div class="st-azioni">${annuncio || "<p>Link non disponibile.</p>"}</div>`);
+    /* 13/12 (titolare): «Contatta» non ti porta sull'annuncio: dà il compito a Jarvis (contatta_venditore: WhatsApp Web
+       del salone o chat di Subito, dopo il tuo sì) e ti mostra il numero del venditore in chat. Gli annunci con
+       «Verificare prima di pagare» restano a mano (antitruffa: Jarvis non li contatta), come quando Jarvis è occupato. */
+    if (!c.avviso_verifica && !ST().S.occupato && !ST().S.fuori && ST().chiedi) {
+      const j = document.getElementById("st-jarvis");
+      if (j) j.classList.add("aperto");
+      ST().bolla(r.tel ? `Numero del venditore della ${nomeCorto(c)}: ${r.tel}` : c.chat_subito ? `Il venditore della ${nomeCorto(c)} non mostra il numero: gli scrivo nella chat di Subito.` : `Nell'annuncio della ${nomeCorto(c)} non c'è il numero.`, "lui");
+      return ST().chiedi(`Contatta il venditore dell'auto ${id} (${nomeCorto(c)}): chiedi se è ancora disponibile e se posso vederla.`);
+    }
     const wa = r.tel ? waDa(r.tel, msg) : null;
     ST().finestra("Contatta il venditore", `<p><b>${esc(nomeCorto(c))}</b> · ${eur(c.prezzo)}</p>
       <p class="st-vuoto">${r.tel ? "Il venditore ha scritto il numero nell'annuncio." : c.chat_subito ? "Il venditore non mostra il numero: gli scrivi nella chat di Subito." : "Nessun numero: gli scrivi dall'annuncio."} Studio non manda niente da solo: tocchi tu.</p>
