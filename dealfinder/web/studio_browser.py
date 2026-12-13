@@ -433,9 +433,13 @@ def siti_del_salone(conn, did: int) -> list[str]:
             _annulla(conn)
     if v is None:
         v = _SITI_MEM.get(did)
+    # 13/12 (titolare): di base Jarvis lavora su TUTTI i siti tranne banche e pagamenti (bloccato(), ACQUISTO_RE: mai
+    # comprare/pagare); solo se il salone ha scelto apposta «solo questi siti» (solo_lista) vale l'elenco
     if not isinstance(v, dict):
-        return list(SITI_BASE)
+        return [TUTTI_I_SITI] + list(SITI_BASE)
     siti = [s for s in (sito_pulito(x) for x in (v.get("siti") or [])) if s and not bloccato(s)]
+    if not v.get("solo_lista") and TUTTI_I_SITI not in siti:
+        siti = [TUTTI_I_SITI] + siti
     return list(dict.fromkeys(siti))[:60]
 
 
@@ -452,6 +456,8 @@ def salva_siti(conn, did: int, siti: list) -> list[str]:
     if rifiutati:
         raise D.Errore(f"{', '.join(rifiutati)}: banche e siti di pagamento non si possono dare a Jarvis")
     valore = {"siti": puliti[:60]}
+    if TUTTI_I_SITI not in puliti:
+        valore["solo_lista"] = True          # 13/12: il salone ha tolto «tutti i siti» apposta: vale solo l'elenco
     _SITI_MEM[did] = valore
     if conn is not None:
         try:

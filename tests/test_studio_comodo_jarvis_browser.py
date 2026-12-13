@@ -677,7 +677,7 @@ def test_sito_ammesso(u, siti, si):
 
 
 def test_siti_del_salone_aggiungi_togli_e_niente_banche():
-    assert B.siti_del_salone(None, 7) == B.SITI_BASE
+    assert B.siti_del_salone(None, 7) == ["*"] + B.SITI_BASE              # 13/12: tutti i siti di base
     assert B.salva_siti(None, 7, ["https://www.Ricambi-Rossi.it/shop", "autodoc.it", "x", "autodoc.it"]) == ["ricambi-rossi.it", "autodoc.it"]
     assert B.siti_del_salone(None, 7) == ["ricambi-rossi.it", "autodoc.it"]
     with pytest.raises(D.Errore, match="banche"):
@@ -884,7 +884,7 @@ def test_rotte_estensione(client):
 def test_stato_per_studio_con_anteprima_e_registro():
     c, pacco = nuovo()
     st = B.stato(None, 1, {"siti": "1"})
-    assert st["attivo"]["id"] == c.id and st["attivo"]["registro"] and st["siti"] == B.SITI_BASE
+    assert st["attivo"]["id"] == c.id and st["attivo"]["registro"] and st["siti"] == ["*"] + B.SITI_BASE
     assert re.fullmatch(r"\d+\.\d{10}\.[0-9a-f]{32}", st["chiave"])
     json.dumps(st)
 

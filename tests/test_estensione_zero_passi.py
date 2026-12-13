@@ -337,11 +337,19 @@ def test_banche_non_si_aggiungono_nemmeno_con_tutti():
         B.salva_siti(None, 77, ["*", "paypal.com"])
 
 
-def test_lista_di_default_invariata(monkeypatch):
+def test_lista_di_default_tutti_i_siti(monkeypatch):
+    # 13/12 (titolare): di base Jarvis lavora su tutti i siti tranne banche e pagamenti
     for d in (B._SITI_MEM,):
         d.clear()
     siti = B.siti_del_salone(None, 999)
-    assert siti == list(B.SITI_BASE) and "*" not in siti                           # tutti i siti solo se il salone lo sceglie
+    assert siti == ["*"] + list(B.SITI_BASE)
+    assert B.sito_ammesso("https://web.whatsapp.com/", siti) and not B.sito_ammesso("https://www.unicredit.it/", siti)
+    # il salone toglie «tutti i siti» apposta: vale solo il suo elenco
+    assert B.salva_siti(None, 999, ["subito.it"]) == ["subito.it"]
+    assert B.siti_del_salone(None, 999) == ["subito.it"]
+    # una lista salvata prima del 13/12 (senza la scelta) prende «tutti i siti»
+    B._SITI_MEM[999] = {"siti": ["autodoc.it"]}
+    assert B.siti_del_salone(None, 999) == ["*", "autodoc.it"]
 
 
 def test_testo_dei_siti_per_jarvis():
