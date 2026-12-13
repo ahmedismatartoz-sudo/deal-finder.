@@ -607,7 +607,10 @@ def test_service_worker_file():
     for x in ('addEventListener("push"', 'addEventListener("notificationclick"', "showNotification", "openWindow",
               "postMessage", "pushsubscriptionchange", "/api/studio/notifiche/rinnova"):
         assert x in sw
-    assert 'addEventListener("fetch"' not in sw                       # nessuna cache: Studio va sempre in rete
+    # nessuna cache: Studio va sempre in rete. ondata4-telefoni: c'è un "fetch" solo per le aperture di pagina senza
+    # rete (pagina «Sei senza connessione» scritta nel file), senza salvare niente
+    assert "caches." not in sw and "cache.put" not in sw
+    assert 'r.mode !== "navigate"' in sw
 
 
 def test_manifest_di_studio():

@@ -3,11 +3,48 @@
      deve diventare una notifica visibile, quindi anche un messaggio vuoto ne mostra una;
    - tocco: apre Studio sulla cosa giusta (/studio?vai=agenda&avviso=12), riusando la finestra già aperta;
    - iscrizione cambiata dal browser: la rinnova sul server (che la accetta solo se conosce già la vecchia).
-   Niente cache e niente fetch: Studio va sempre in rete (i dati sono del salone, cambiano di continuo). */
+   Niente cache: Studio va sempre in rete (i dati sono del salone, cambiano di continuo). Unica eccezione (ondata4-telefoni):
+   se si apre Studio dall'icona SENZA rete, invece della pagina d'errore del telefono arriva una pagina scritta qui sotto
+   («Sei senza connessione», riprova da sola quando torna la rete). Niente viene salvato: una versione nuova del server
+   arriva sempre alla prima apertura con la rete, mai bloccati su quella vecchia. */
 "use strict";
 
 self.addEventListener("install", () => self.skipWaiting());
-self.addEventListener("activate", e => e.waitUntil(self.clients.claim()));
+self.addEventListener("activate", e => e.waitUntil((async () => {
+  /* la pagina parte insieme al service worker (niente attesa in più all'apertura dall'icona) */
+  try { if (self.registration.navigationPreload) await self.registration.navigationPreload.enable(); } catch (err) {}
+  await self.clients.claim();
+})()));
+
+/* ondata4-telefoni: pagina senza rete (nessuna cache, scritta qui) */
+const SENZA_RETE = `<!doctype html><html lang="it"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#16181b"><title>Studio · senza connessione</title>
+<style>:root{color-scheme:light dark}body{margin:0;min-height:100vh;min-height:100dvh;display:grid;place-items:center;
+font:17px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#eeece7;color:#1b1d20;
+padding:max(24px,env(safe-area-inset-top)) max(24px,env(safe-area-inset-right)) max(24px,env(safe-area-inset-bottom)) max(24px,env(safe-area-inset-left));box-sizing:border-box}
+@media (prefers-color-scheme:dark){body{background:#16181b;color:#ebe9e4}.b{background:#e8e6e0!important;color:#1b1d20!important}}
+main{max-width:420px;text-align:center}h1{font-size:26px;margin:12px 0 8px}p{margin:0 0 18px}
+.b{display:inline-flex;align-items:center;justify-content:center;min-height:52px;padding:12px 26px;border:0;border-radius:16px;
+background:#2b2e33;color:#f6f4ef;font-family:inherit;font-weight:600;font-size:18px;line-height:1;cursor:pointer}</style></head>
+<body><main><div style="font-size:56px" aria-hidden="true">📵</div><h1>Sei senza connessione</h1>
+<p>Studio ha bisogno della rete. Appena torna riparto da solo; quello che avevi scritto è salvato nel telefono.</p>
+<button class="b" onclick="location.reload()">Riprova</button></main>
+<script>addEventListener("online",function(){location.reload()});setInterval(function(){if(navigator.onLine)fetch("/studio-sw.js",{cache:"no-store"}).then(function(){location.reload()},function(){})},5000)</script>
+</body></html>`;
+
+self.addEventListener("fetch", e => {
+  const r = e.request;
+  if (r.mode !== "navigate" || r.method !== "GET") return;        /* solo l'apertura delle pagine; tutto il resto va da sé */
+  e.respondWith((async () => {
+    try { const pre = await e.preloadResponse; if (pre) return pre; } catch (err) { /* partita prima che tornasse la rete: si riprova */ }
+    try {
+      return await fetch(r);
+    } catch (err) {
+      return new Response(SENZA_RETE, {status: 503, headers: {"Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store"}});
+    }
+  })());
+});
 
 /* solo pagine di Studio: un messaggio non può aprire altri siti */
 const sicuro = u => /^\/studio(\?[A-Za-z0-9_=&%.\-]*)?$/.test(String(u || "")) ? String(u) : "/studio";

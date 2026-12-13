@@ -54,16 +54,26 @@
   async function attiva() {
     if (!supporta()) return toast(iOS && !installata() ? "Su iPhone prima aggiungi Studio alla schermata Home" : "Questo browser non ha le notifiche");
     const st = N.stato || await leggiStato();
-    if (!st.configurate || !st.chiave_pubblica) return toast("Le notifiche non sono ancora attive sul server");
-    const perm = await Notification.requestPermission();               /* subito, dentro il tocco (iPhone lo vuole) */
-    if (perm !== "granted") { toast("Notifiche non consentite: le puoi riattivare dalle impostazioni"); return rendi(); }
+    /* ondata4-telefoni: chiave del server (VAPID) mancante: frase chiara, niente richiesta di permesso inutile */
+    if (!st.configurate || !st.chiave_pubblica) return toast("Le notifiche sul telefono non sono ancora accese per il salone: i promemoria arrivano comunque qui nella pagina", "errore");
+    let perm;
+    try { perm = await Notification.requestPermission(); }              /* subito, dentro il tocco (iPhone lo vuole) */
+    catch (e) { perm = Notification.permission; }
+    if (perm !== "granted") { toast(perm === "denied" ? "Notifiche bloccate: riattivale dalle impostazioni del telefono (passi qui sotto)"
+                                                      : "Non hai detto «Consenti»: tocca di nuovo quando vuoi", "errore"); return rendi(); }
     const reg = N.reg || await registra();
-    if (!reg) return toast("Non riesco ad attivare le notifiche su questo browser");
-    await navigator.serviceWorker.ready;
-    let sub = await reg.pushManager.getSubscription();
-    const chiave = chiaveByte(st.chiave_pubblica);
-    if (sub && !uguali(sub.options && sub.options.applicationServerKey, chiave)) { try { await sub.unsubscribe(); } catch (e) {} sub = null; }
-    if (!sub) sub = await reg.pushManager.subscribe({userVisibleOnly: true, applicationServerKey: chiave});
+    if (!reg) return toast("Non riesco ad attivare le notifiche su questo browser", "errore");
+    let sub;
+    try {
+      await navigator.serviceWorker.ready;
+      sub = await reg.pushManager.getSubscription();
+      const chiave = chiaveByte(st.chiave_pubblica);
+      if (sub && !uguali(sub.options && sub.options.applicationServerKey, chiave)) { try { await sub.unsubscribe(); } catch (e) {} sub = null; }
+      if (!sub) sub = await reg.pushManager.subscribe({userVisibleOnly: true, applicationServerKey: chiave});
+    } catch (e) {                                                       /* ondata4-telefoni: mai «AbortError: push service error» */
+      return toast(navigator.onLine === false ? "Sei senza connessione: attiva le notifiche quando torna la rete"
+        : "Il telefono non è riuscito ad attivare le notifiche: riprova tra poco", "errore");
+    }
     await mandaIscrizione(sub);
     N.sub = sub;
     toast("Notifiche attive su questo telefono");
@@ -136,7 +146,8 @@
         sull'icona di Studio (o lucchetto nella barra di Chrome) → Notifiche → Consenti.</p>`;
   }
   function boxTelefono(st) {
-    if (!st.configurate) return `<p>Le notifiche sul telefono non sono ancora attive sul server. I promemoria arrivano comunque qui nella pagina.</p>`;
+    /* ondata4-telefoni: chiavi VAPID mancanti sul server: detto senza parole tecniche */
+    if (!st.configurate) return `<p>Le notifiche sul telefono non sono ancora accese per il salone: le attiva chi ha installato Studio. Intanto i promemoria arrivano comunque qui nella pagina.</p>`;
     if (iOS && !installata()) return `<p>Su iPhone le notifiche arrivano solo se Studio è sulla <b>schermata Home</b>: segui i passi qui sotto.</p>`;
     if (!supporta()) return `<p>Questo browser non riceve notifiche: usa Chrome su Android o Safari (dalla schermata Home) su iPhone.</p>`;
     if (Notification.permission === "denied") return `<p>Le notifiche per Studio sono bloccate su questo telefono: riattivale dalle impostazioni (vedi sotto).</p>`;
@@ -187,7 +198,7 @@
       if (d.notifTelVia) { await api("/api/studio/notifiche/disiscrivi", {body: {id: Number(d.notifTelVia)}});
         const sub = N.sub; if (sub) { const st = await leggiStato(); if (!L(st.telefoni).length) { try { await sub.unsubscribe(); } catch (x) {} N.sub = null; } }
         toast("Telefono tolto"); return rendi(); }
-    } catch (err) { toast(err.message); }
+    } catch (err) { toast(err && err.umano ? err.message : "Qualcosa non ha funzionato: riprova", "errore"); }   /* ondata4-telefoni */
   });
   document.addEventListener("change", async e => {
     const t = e.target;
