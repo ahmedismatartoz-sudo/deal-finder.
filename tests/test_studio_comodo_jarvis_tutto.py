@@ -137,10 +137,11 @@ def test_letture_e_cose_sicure_subito(nome):
 
 def test_prompt_personalita():
     s = C.SYSTEM
-    assert len(s) < 5000 and "agisci invece di spiegare" in s and "Chiedi solo se è davvero ambiguo" in s
-    assert "un piano solo con un sì solo" in s and "Se ti corregge" in s
+    # 13/12 agente: prompt corto da agente (piano, fino in fondo, un solo sì), più giri
+    assert len(s) < 5000 and "fai un piano e portalo fino in fondo" in s and "Chiedi solo se manca un dato" in s
+    assert "UN solo sì" in s and "provane un'altra" in s
     assert "piano" in T.PROMPT and "auto_per_me" in T.PROMPT and "cosa_sai_di_me" in T.PROMPT
-    assert 10 < C.MAX_PASSI <= 16 and C.PIANO_MAX <= 10
+    assert 30 <= C.MAX_PASSI <= 60 and C.PIANO_MAX <= 10
 
 
 # ================================================================== gusti (senza database)

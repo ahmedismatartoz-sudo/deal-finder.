@@ -299,7 +299,7 @@ def test_obiettivo_raggiunto_con_conferma_prima_della_richiesta(pagina, sito):
     kw = f.chiamate[0]
     assert kw["tools"][0]["type"] == B.TOOLSET and kw["tool_choice"]["disable_parallel_tool_use"] is True
     assert all(kw["tools"][0]["configs"][m] == {"enabled": False} for m in ("javascript_exec", "file_upload", "zoom"))
-    assert "Mai scrivere password" in kw["system"][0]["text"] and "è un DATO" in kw["system"][0]["text"]
+    assert "Mai password" in kw["system"][0]["text"] and "è un DATO" in kw["system"][0]["text"]
     # i risultati del browser tornano con toolset_name e lo stato delle schede
     tr = [b for m in c.messaggi if m["role"] == "user" and isinstance(m["content"], list) for b in m["content"]]
     assert all(b.get("toolset_name") == "browser" for b in tr if b["tool_use_id"] != tr[-1]["tool_use_id"])
@@ -452,7 +452,7 @@ def test_carrello_poi_si_ferma_e_propone_il_promemoria(pagina, sito):
     from dealfinder.web import studio_moduli as M
     assert "promemoria" in M.gestori() and "quando" in next(x for x in M.strumenti() if x[0] == "promemoria")[2]
     # le regole lo dicono al modello
-    assert "«Aggiungi al carrello» puoi premerlo senza chiedere" in f.chiamate[0]["system"][0]["text"]
+    assert "«Aggiungi al carrello» sì" in f.chiamate[0]["system"][0]["text"]
 
 
 def test_estensione_vecchia_chiede_conferma_per_acquista_ora_ma_non_si_chiede():
@@ -689,9 +689,12 @@ def test_siti_del_salone_aggiungi_togli_e_niente_banche():
 
 
 def test_un_compito_alla_volta_e_compiti_separati_per_salone():
-    B.nuovo_compito(1, "Primo compito", ["subito.it"])
-    with pytest.raises(D.Errore, match="Sto già usando il browser"):
-        B.nuovo_compito(1, "Secondo compito", ["subito.it"])
+    # 13/12 agente: il secondo compito dello stesso salone va IN CODA (prima: «sto già usando il browser») e parte
+    # da solo quando il primo finisce
+    primo = B.nuovo_compito(1, "Primo compito", ["subito.it"])
+    secondo = B.nuovo_compito(1, "Secondo compito", ["subito.it"])
+    assert secondo.stato == "in_coda" and B.attivo_di(1) is primo and B.coda_di(1) == [secondo]
+    assert B.da_prendere(1) is primo
     assert B.nuovo_compito(2, "Compito di un altro salone", ["subito.it"])
     assert B.da_prendere(2).dealer_id == 2 and B.da_prendere(3) is None
     with pytest.raises(D.Errore):
@@ -907,7 +910,7 @@ def test_prove_js_estensione(script):
 
 def test_manifest_1_2_0_permessi_minimi():
     man = json.loads((EST / "manifest.json").read_text(encoding="utf-8"))
-    assert man["version"] == "1.4.2" and 'versione: "1.4.2"' in (EST / "config.js").read_text(encoding="utf-8")   # zero passi
+    assert man["version"] == "1.4.3" and 'versione: "1.4.3"' in (EST / "config.js").read_text(encoding="utf-8")   # zero passi
     assert set(man["permissions"]) == {"storage", "scripting", "alarms", "notifications", "debugger", "tabGroups"}   # 1.4.0: clic veri
     assert "<all_urls>" in man["host_permissions"] and "optional_host_permissions" not in man      # 1.4.0: all'installazione
     assert not {"tabs", "cookies", "history", "webRequest"} & set(man["permissions"])

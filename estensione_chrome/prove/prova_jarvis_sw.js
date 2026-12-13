@@ -81,7 +81,8 @@ function mondo(opz) {
       const corpo = o && o.body ? JSON.parse(o.body) : null;
       richieste.push({url, corpo});
       const r = await opz.skovo(url, corpo, richieste);
-      return {ok: (r.status || 200) === 200, status: r.status || 200, json: async () => r.dati || {}};
+      return {ok: (r.status || 200) === 200, status: r.status || 200, json: async () => r.dati || {},
+              arrayBuffer: async () => (r.byte || new Uint8Array(0)).buffer};
     }
   };
   ctx.self = ctx;
@@ -178,6 +179,36 @@ function skovo(sequenza, compito) {
     ok(m.badge[m.badge.length - 1] === "" && m.badge.includes("J") && m.badge.includes("?"), "badge J mentre lavora, ? in attesa, spento alla fine");
     ok(m.negozio.local.jarvis_lavoro === null && m.negozio.local.jarvis_stato === null, "lavoro chiuso nella memoria");
     ok((m.negozio.local.jarvis_registro || []).length >= 2, "registro per il popup");
+  }
+
+  /* 1.4.3: file_upload: il file si scarica SOLO da Skovo (indirizzo firmato del compito) e arriva alla pagina a pezzi;
+     un indirizzo diverso non si scarica; la pausa tra due messaggi non chiede niente al titolare */
+  {
+    const esiti = [];
+    const DOC = "/api/studio/browser/documento/abc123def456/doc_1?f=" + "a".repeat(40);
+    const COMP = {...COMPITO, siti: ["*"]};
+    const seq = [
+      {dati: {comando: {azione: "navigate", url: "https://www.instagram.com/", passo: 1}}},
+      c => { esiti.push(c); return {dati: {comando: {azione: "file_upload", target: {ref: "ref_4"}, passo: 2,
+                                                     file: [{url: DOC, nome: "golf.mp4", tipo: "video/mp4", byte: 5}]}}}; },
+      c => { esiti.push(c); return {dati: {comando: {azione: "file_upload", target: {ref: "ref_4"}, passo: 3,
+                                                     file: [{url: "https://evil.example/x.mp4", nome: "x.mp4"}]}}}; },
+      c => { esiti.push(c); return {dati: {attesa: "occupato", pausa: 30}}; },
+      c => { esiti.push(c); return {dati: {fine: {stato: "finito", testo: "Finito", esito: "Reel pubblicato"}}}; },
+    ];
+    const sk = skovo(seq, COMP);
+    const m = mondo({local: ACCESO, permesso: true, pagina: a => ({testo: "caricato " + (a.file || []).map(f => f.nome + ":" + f.pezzi).join(","), larghezza: 1280, altezza: 800}),
+                     skovo: async (url, corpo, req) => url.startsWith(ORIGINE + "/api/studio/browser/documento/") ? {byte: new Uint8Array([1, 2, 3, 4, 5])} : sk(url, corpo, req)});
+    await m.J.attendi(true);
+    await calma(3000);
+    ok(m.richieste.some(x => x.url === ORIGINE + DOC), "file_upload: il file si scarica da Skovo (indirizzo firmato, stessa origine)");
+    const pezzi = m.iniettati.filter(x => x.func && String(x.func).includes("pezzo"));
+    ok(pezzi.length === 1 && pezzi[0].args[0] === "c2_0" && pezzi[0].args[1] === 0 && pezzi[0].args[2] === Buffer.from([1, 2, 3, 4, 5]).toString("base64"),
+       "file_upload: il file arriva alla pagina in pezzi base64");
+    ok(/caricato golf\.mp4:1/.test(esiti[1].risultato.testo || ""), "file_upload: la pagina riceve il comando con il file pronto");
+    ok(esiti[2].risultato.errore && !m.richieste.some(x => x.url.includes("evil.example")), "file_upload: un indirizzo che non è di Skovo non si scarica");
+    ok(!m.notifiche.some(n => /bisogno di te|aspetta il tuo sì/.test(n.title)), "pausa tra due messaggi: nessuna notifica al titolare");
+    ok(m.negozio.local.jarvis_stato === null && m.notifiche.some(n => /Reel pubblicato/.test(n.message)), "fine dopo la pausa");
   }
 
   /* pagina di un sito non consentito: niente azioni nella pagina */

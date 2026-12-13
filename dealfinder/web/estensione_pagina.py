@@ -75,7 +75,7 @@ def pagina_html() -> str:
            f'<main class="es" data-versione="{html.escape(v)}" data-store="{"1" if store else ""}" data-ids="{html.escape(_ids())}">',
            '<header class="es-testa"><span class="es-logo">Skovo</span><h1>Installa l\'estensione</h1>'
            '<p>Serve sul computer del salone: compila gli annunci sui portali, aggiorna i prezzi e fa lavorare Jarvis nel '
-           'browser. Il clic su «Pubblica» lo fai sempre tu.</p></header>',
+           'browser. Pubblica solo dopo il tuo sì in Studio; comprare e pagare mai.</p></header>',
            '<div class="es-stato" id="es-stato" role="status" aria-live="polite">Controllo se è già installata…</div>']
     if store:
         out.append(f'<section class="es-store"><a class="es-grande" id="es-aggiungi" href="{html.escape(store)}" target="_blank" '
@@ -127,13 +127,14 @@ def pagina_html() -> str:
 
 PRIVACY = """
 <h1>Estensione Skovo: informativa sulla privacy</h1>
-<p class="es-agg">Ultimo aggiornamento: 13 dicembre 2026 (versione 1.4.2). Vale per l'estensione per Chrome «Skovo - compila annunci».</p>
+<p class="es-agg">Ultimo aggiornamento: 13 dicembre 2026 (versione 1.4.3). Vale per l'estensione per Chrome «Skovo - compila annunci».</p>
 <h2>In breve</h2>
 <ul>
 <li>L'estensione lavora <b>nel browser del salone</b>, sui portali dove il salone pubblica le sue auto.</li>
 <li><b>Non legge</b> password, email, messaggi privati, cronologia, cookie, dati bancari o di pagamento.</li>
 <li><b>Non vende e non cede</b> dati a nessuno. Niente pubblicità, niente tracciamento, niente analisi del comportamento.</li>
-<li>Il clic su «Pubblica», «Acquista» o «Paga» lo fa sempre una persona: l'estensione non li preme.</li>
+<li>«Pubblica» (o «Condividi») l'estensione lo preme solo per l'annuncio o il post a cui il salone ha detto sì in Studio; senza quel sì lo preme una persona. «Acquista» e «Paga» non li preme mai.</li>
+<li>Per caricare foto e video scarica il file solo dal sito di Skovo (link firmato del compito), mai dal computer.</li>
 </ul>
 <h2>Cosa legge</h2>
 <ul>

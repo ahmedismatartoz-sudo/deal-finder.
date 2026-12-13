@@ -97,10 +97,11 @@ async function ciao(origine, msg) {
 }
 
 /* Un "giro": i portali scelti per un'auto, aperti uno dopo l'altro. */
-async function avviaGiro(scheda, portali, origine) {
+async function avviaGiro(scheda, portali, origine, daSola) {
   portali = [...new Set(portali)].filter(p => SKOVO.portali[p] && SKOVO.portali[p].pronto);
   if (!portali.length) return {ok: false, errore: "Nessun portale scelto"};
-  const giro = {id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), scheda, portali, origine, prossimo: 0};
+  const giro = {id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), scheda, portali, origine, prossimo: 0,
+                pubblica_da_sola: daSola === true};          // 1.4.3: solo dalla coda di Studio con il sì del titolare
   await scrivi("session", "giro_" + giro.id, giro);
   await apriProssimo(giro.id, true);
   return {ok: true, portali};
@@ -291,7 +292,8 @@ async function daPortale(msg, tabId) {
   if (msg.tipo === "lavoro") {
     const imp = await leggi("local", "imparati", {});
     const {ritorno, ...scheda} = lav.giro.scheda;            // la ricevuta resta qui, alla pagina non serve
-    return {ok: true, tipo: "compila", portale: lav.portale, scheda, imparati: imp[lav.portale] || {}, pubblicato: !!lav.pubblicato};
+    return {ok: true, tipo: "compila", portale: lav.portale, scheda, imparati: imp[lav.portale] || {}, pubblicato: !!lav.pubblicato,
+            pubblica_da_sola: lav.giro.pubblica_da_sola === true};      // 1.4.3: il sì del titolare a Jarvis (Studio)
   }
   if (msg.tipo === "foto") return foto(lav.giro, Number(msg.indice));
   if (msg.tipo === "esito") {
@@ -468,7 +470,8 @@ chrome.runtime.onStartup.addListener(() => { guardaCoda(); guardaPrezzi(); guard
 
 /* 12/12 Studio "Portali": "metti la Golf su Subito" / "togli la Panda da AutoScout" detti a Jarvis. Skovo prepara la
    coda (/api/studio/portali/coda, stessa chiave): per pubblicare si apre il modulo del portale e si compila come dal
-   gestionale (il clic su "Pubblica" resta SEMPRE del commerciante, arriva una notifica); per togliere si usa la coda
+   gestionale; 1.4.3: se Skovo la manda con il sì del titolare a Jarvis (pubblica_da_sola) «Pubblica» lo preme
+   l'estensione per QUELL'annuncio, altrimenti resta del commerciante (arriva una notifica); per togliere si usa la coda
    "togli" di sempre. Con la lettura si dice solo in quali portali sei entrato (sì/no), nessun dato dell'account. */
 let portaliInCorso = false;
 async function guardaPortali() {
@@ -492,9 +495,11 @@ async function guardaPortali() {
       s.foto = (Array.isArray(s.foto) ? s.foto : []).map(f => { try { return {...f, url: new URL(String(f.url || ""), ch.origine).href}; } catch (e) { return null; } }).filter(Boolean);
       const scheda = schedaPulita(s, ch.origine);
       if (!scheda) continue;
-      const r = await avviaGiro(scheda, (Array.isArray(v.portali) ? v.portali : []).map(String), ch.origine);
-      if (r && r.ok) notifica(`${scheda.titolo || "Auto"}: annuncio pronto`,
-        "Controlla e premi tu Pubblica su " + r.portali.map(p => (SKOVO.portali[p] || {}).nome || p).join(", "));
+      const daSola = v.pubblica_da_sola === true;
+      const r = await avviaGiro(scheda, (Array.isArray(v.portali) ? v.portali : []).map(String), ch.origine, daSola);
+      const dove = r && r.ok ? r.portali.map(p => (SKOVO.portali[p] || {}).nome || p).join(", ") : "";
+      if (r && r.ok) notifica(`${scheda.titolo || "Auto"}: ${daSola ? "lo pubblico io" : "annuncio pronto"}`,
+        daSola ? "Hai detto sì in Studio: compilo e premo io Pubblica su " + dove : "Controlla e premi tu Pubblica su " + dove);
     }
   } catch (e) { /* Skovo non raggiungibile: si riprova al prossimo giro */ }
   finally { portaliInCorso = false; }

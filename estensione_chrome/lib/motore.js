@@ -6,9 +6,13 @@
    del valore, poi eventi input / change / blur. Le tendine (select) e le caselle con ricerca (combobox) si scelgono
    per testo; i campi che compaiono dopo (es. Modello dopo Marca) si aspettano con MutationObserver e un tempo massimo.
 
-   MAI un clic su "Pubblica": il motore rifiuta di cliccare bottoni con quelle parole (PULSANTI_VIETATI) e, mentre la
-   compilazione è attiva, blocca ogni clic NON fatto da una persona (event.isTrusted falso) su quei bottoni. Il clic
-   vero del commerciante passa sempre. */
+   Di base MAI un clic su "Pubblica": il motore rifiuta di cliccare bottoni con quelle parole (PULSANTI_VIETATI) e,
+   mentre la compilazione è attiva, blocca ogni clic NON fatto da una persona (event.isTrusted falso) su quei bottoni.
+   Il clic vero del commerciante passa sempre.
+   1.4.3 (titolare 13/12: «gli dico pubblica e lui da solo apre i siti, compila e pubblica»): SOLO per un annuncio che
+   Skovo manda con il sì del titolare a Jarvis (coda di Studio, pubblica_da_sola), clicPubblica() preme UNA volta il
+   pulsante «Pubblica» / «Pubblica annuncio» / «Condividi» del modulo. Mai un pulsante con soldi (€, paga, acquista,
+   vetrina, in evidenza, premium, sponsorizza...): acquisti e pagamenti restano MAI. */
 "use strict";
 (function () {
   if (window.SkovoMotore) return;
@@ -245,10 +249,36 @@
     return scriviTesto(el, valori[0]);
   }
 
+  /* ---------- 1.4.3: «Pubblica» con il sì del titolare (solo per l'annuncio confermato) ---------- */
+  const PULSANTE_PUBBLICA = /^(pubblica(\s+(l['’]\s?)?(annuncio|inserzione|ora|gratis|gratuitamente))?|condividi|pubblica e condividi|inserisci (l['’]\s?)?annuncio|metti online|publish( now| listing)?|post)$/;
+  const MAI_SOLDI = /€|\$|\d+[.,]\d{2}|\b(pag\w*|paypal|acquist\w*|compra\w*|premium|evidenza|vetrina|in alto|boost\w*|sponsor\w*|promuov\w*|promo\w*|checkout|pay|buy|abbonament\w*|carta)\b/;
+  let permesso = null;
+  const testoPulsante = el => norm([el.innerText || el.textContent || "", el.value || ""].join(" "));
+  const soldiVicino = el => MAI_SOLDI.test([el.getAttribute("aria-label") || "", el.getAttribute("title") || "", el.innerText || el.textContent || "",
+                                             el.value || ""].join(" ").toLowerCase());          // testo vero: norm() toglierebbe «€»
+  function pulsantePubblica() {
+    const tutti = [...document.querySelectorAll("button, [role=button], input[type=submit], input[type=button]")]
+      .filter(el => visibile(el) && !el.disabled && el.getAttribute("aria-disabled") !== "true" && !el.closest("skovo-pannello, skovo-impara"));
+    const buoni = tutti.filter(el => PULSANTE_PUBBLICA.test(testoPulsante(el)) && !soldiVicino(el));
+    return buoni.length ? buoni[buoni.length - 1] : null;          // il pulsante finale del modulo (di solito l'ultimo)
+  }
+  function clicPubblica(el) {
+    if (!el || !PULSANTE_PUBBLICA.test(testoPulsante(el)) || soldiVicino(el)) return false;
+    const o = {bubbles: true, cancelable: true, view: window};
+    permesso = el;
+    try {
+      el.dispatchEvent(new PointerEvent("pointerdown", o)); el.dispatchEvent(new MouseEvent("mousedown", o));
+      el.dispatchEvent(new PointerEvent("pointerup", o)); el.dispatchEvent(new MouseEvent("mouseup", o));
+      el.click();
+    } finally { permesso = null; }
+    return true;
+  }
+
   /* ---------- blocco dei clic sintetici su Pubblica (mentre l'estensione lavora nella scheda) ---------- */
   let bloccati = 0;
   function blocca(e) {
     if (e.isTrusted) return;                                       // il clic vero del commerciante passa sempre
+    if (permesso && (e.target === permesso || (e.type === "submit" && e.submitter === permesso))) return;   // 1.4.3: il sì
     const t = e.type === "submit" ? e.submitter : e.target;
     if (e.type === "submit" ? !t || vietato(t) : vietato(t)) {
       e.preventDefault(); e.stopImmediatePropagation(); bloccati++;
@@ -260,5 +290,5 @@
   }
 
   window.SkovoMotore = {norm, candidati, visibile, vietato, attendi, pausa, trova, compilaCampo, clic, attivaBlocco,
-                        bloccati: () => bloccati, PULSANTI_VIETATI, CONTROLLI};
+                        bloccati: () => bloccati, PULSANTI_VIETATI, CONTROLLI, pulsantePubblica, clicPubblica, PULSANTE_PUBBLICA, MAI_SOLDI};
 })();

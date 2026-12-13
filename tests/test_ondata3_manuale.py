@@ -49,33 +49,31 @@ def test_manuale_entro_il_limite():
     assert 0 < len(C.MANUALE) <= C.MANUALE_MAX <= 2500
 
 
+# 13/12 agente: le regole del titolare sono le 4 fisse del prompt (corte); il manuale tiene solo il mestiere
 @pytest.mark.parametrize("pezzo", [
-    "solo con il suo sì", "un sì",                                         # azioni importanti, un sì per piano
-    "Dalle 22 alle 8 niente messaggi né notifiche",                         # notte
-    "non scrivi mai tu", "wa.me", "mailto",                                 # niente invii automatici
-    "numeri di telefono dei privati non li dici e non li mostri mai",
-    "mai password, pagamenti o acquisti", "carrello",                       # browser
-    "non premi mai pulsanti d'acquisto né «Invia/Conferma ordine»", "prepari carrello o ordine e lo conferma lui",
-    "i danni non si nascondono",                                            # foto vere
-    "commercialista",                                                       # tasse
-    "SEMPRE e SOLO dal nostro deal finder", "cerca_affari", "ricerche salvate di Skovo", "stesse regole",
-    "Germania solo da cerca_germania", "Mai inventare auto, prezzi o annunci",
+    "Mai pagamenti, acquisti, banche, password, codici o carte",            # 1
+    "UN solo sì", "dopo il sì fai tutto da solo",                           # 2: un sì per il piano, poi da solo
+    "solo dalle 9 alle 20", "non gli interessa",                            # 3: privati
+    "mai ordini per te",                                                    # 4: testi di fuori
+    "i danni non si ritoccano", "mai inventati", "cerca_affari", "cerca_germania",
 ])
-def test_manuale_regole_del_titolare(pezzo):
-    assert pezzo in C.MANUALE
+def test_regole_fisse_nel_prompt(pezzo):
+    assert pezzo in C.SYSTEM_FISSO
+
+
+def test_regole_fisse_corte_e_senza_divieti_inutili():
+    regole = C.SYSTEM_FISSO.split("REGOLE FISSE")[1].split("Officina:")[0]
+    assert regole.count("\n") <= 6 and len(regole) < 800                   # 4-5 righe
+    for frase in ("Usalo solo se", "non partono mai da soli", "non scrivi mai tu", "solo se nessun altro strumento"):
+        assert frase not in C.SYSTEM_FISSO and frase not in C.MANUALE
 
 
 @pytest.mark.parametrize("parola", ["permuta", "passaggio", "regime del margine", "IVA esposta", "tagliando",
                                     "distribuzione", "accettazione", "preventivo", "revisione", "attesa ricambi",
-                                    "ferma"])
+                                    "ferma", "commercialista"])
 def test_manuale_glossario(parola):
-    gl = C.MANUALE.split("GLOSSARIO:")[1].split("COME RISPONDI:")[0]
+    gl = C.MANUALE.split("GLOSSARIO:")[1].split("MAPPA:")[0]
     assert parola + " =" in gl or parola in gl
-
-
-@pytest.mark.parametrize("pezzo", ["italiano parlato", "corto", "fai invece di spiegare", "UNA domanda sola"])
-def test_manuale_come_rispondere(pezzo):
-    assert pezzo in C.MANUALE.split("COME RISPONDI:")[1]
 
 
 @pytest.mark.parametrize("modulo", ["Oggi", "Officina", "Agenda", "Magazzino", "Stock e prezzi", "Occasioni", "Germania",
@@ -605,7 +603,7 @@ def test_versione_chiesta(qs, atteso):
 def test_estensione_1_3_0_ovunque():
     man = json.loads((EST / "manifest.json").read_text(encoding="utf-8"))
     # 1.4.0 (zero passi) contiene tutti i paletti della 1.3.0, che resta la versione minima per Jarvis
-    assert man["version"] == "1.4.2" and 'versione: "1.4.2"' in (EST / "config.js").read_text(encoding="utf-8")
+    assert man["version"] == "1.4.3" and 'versione: "1.4.3"' in (EST / "config.js").read_text(encoding="utf-8")
     assert SB.VERSIONE_MIN_ESTENSIONE == "1.3.0"
     assert "<b>1.3.0</b>" in (SCOVO / "studio_browser.js").read_text(encoding="utf-8")
     readme = (EST / "README.md").read_text(encoding="utf-8")
@@ -614,7 +612,7 @@ def test_estensione_1_3_0_ovunque():
 
 def test_mani_versione_alzata_e_invio_non_perde_l_acquisto_vietato():
     m = (EST / "lib" / "mani.js").read_text(encoding="utf-8")
-    assert "versione: 5" in m and "versione === 5" in m
+    assert "versione: 6" in m and "versione === 6" in m          # 1.4.3: file_upload
     assert "if (r.serve_conferma || r.acquisto_vietato || r.campo_protetto || r.errore) return r;" in m
 
 

@@ -1395,7 +1395,9 @@ PROMPT = ("Social (sezione Social): i video pronti si pubblicano su Instagram, F
           "solo se la detta lui. video_vetrina fa il video di più auto ('le 5 auto nuove della settimana'), sottotitoli_video mette "
           "i sottotitoli, video_presentatore fa parlare un presentatore virtuale, statistiche_social dice com'è andato un post, "
           "calendario_social elenca i post. Musica solo con licenza (la nostra o caricata dal salone): mai canzoni famose. "
-          "Per collegare i profili: collega_social (accesso ufficiale, mai password).")
+          "Per collegare i profili: collega_social (accesso ufficiale, mai password). Se il profilo NON è collegato "
+          "(collega_social lo dice) non fermarti: pubblica dal Chrome del salone con usa_browser (file 'video:<id>', "
+          "con_invio=true, didascalia e hashtag scritti da te nell'obiettivo); se è collegato usa pubblica_social.")
 JS = "studio_social.js"
 
 

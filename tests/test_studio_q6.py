@@ -120,8 +120,8 @@ def test_ogni_strumento_ha_un_gestore(nome):
     assert nome in C._gestori(lambda *x: None, lambda *x: None)
 
 
-STRUMENTI_NEL_PROMPT = sorted(set(re.findall(r"\b([a-z]+_[a-z_]+|stock|agenda|promemoria|lavori|lavoro|magazzino|ordini|conti|riepilogo)\b",
-                                             C.SYSTEM.split("Ruoli che copri:")[1].split("\n")[0])))
+# 13/12 agente: il prompt non elenca più gli strumenti (li descrivono gli strumenti stessi); quelli che nomina esistono
+STRUMENTI_NEL_PROMPT = sorted(set(re.findall(r"\b([a-z]+_[a-z_]+)\b", C.SYSTEM)))
 
 
 @pytest.mark.parametrize("nome", STRUMENTI_NEL_PROMPT)
@@ -133,7 +133,7 @@ def test_prompt_breve_e_senza_segnaposto_dimenticati():
     assert len(C.SYSTEM) < 5000
     for s in ("__SALONE__", "__OGGI__", "__ISO__", "__ORA__", "__TARIFFA__", "__OPERATORI__"):
         assert s in C.SYSTEM
-    assert "una alla volta" in C.SYSTEM and "confermi?" in C.SYSTEM
+    assert "UN solo sì" in C.SYSTEM and "confermi?" in C.SYSTEM
 
 
 # ================================================================== sì e no detti a voce

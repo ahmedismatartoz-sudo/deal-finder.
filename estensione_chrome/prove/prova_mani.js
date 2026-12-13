@@ -149,6 +149,51 @@ const server = http.createServer((req, res) => {
     ok(/scorsa/.test(r.testo), "scroll");
     r = await mani({azione: "boh"});
     ok(/non prevista/.test(r.errore), "azione sconosciuta: errore");
+
+    /* 1.4.3 file_upload: pezzi base64 -> File nel campo <input type=file> nascosto dietro «Seleziona dal computer»
+       (il pulsante NON si clicca), con gli eventi input/change; senza campo: drop sulla zona */
+    const MOTORE = fs.readFileSync(path.join(EST, "lib", "motore.js"), "utf8");
+    await page.setContent(`<div id="zona"><button id="sel" type="button">Seleziona dal computer</button>
+      <input type="file" id="f" style="display:none" accept="video/*"></div><p id="log"></p>
+      <script>let n=0; document.getElementById("sel").addEventListener("click",()=>{document.body.dataset.aperto="1"});
+      document.getElementById("f").addEventListener("change",e=>{document.getElementById("log").textContent="change:"+e.target.files[0].name+":"+e.target.files[0].size+":"+e.target.files[0].type});</script>`);
+    let letto = await mani({azione: "read_page", filter: "interactive"});
+    const selRef = ref(letto.testo, "Seleziona dal computer");
+    await page.evaluate(() => window.SkovoMani.pezzo("c2_0", 0, btoa("ciao ")));
+    await page.evaluate(() => window.SkovoMani.pezzo("c2_0", 1, btoa("mondo")));
+    r = await mani({azione: "file_upload", target: {ref: selRef}, file: [{chiave: "c2_0", pezzi: 2, nome: "golf.mp4", tipo: "video/mp4"}]});
+    ok(/Caricato golf\.mp4/.test(r.testo || ""), "file_upload: file messo nel campo vicino al pulsante");
+    ok((await page.textContent("#log")) === "change:golf.mp4:10:video/mp4", "file_upload: la pagina riceve change con il file intero (2 pezzi)");
+    ok(!(await page.evaluate(() => document.body.dataset.aperto)), "file_upload: il pulsante che apre la finestra dei file non si clicca");
+    r = await mani({azione: "file_upload", target: {ref: selRef}, file: [{chiave: "c9_0", pezzi: 1, nome: "x.mp4"}]});
+    ok(/non è arrivato tutto/.test(r.errore || ""), "file_upload: file non arrivato = errore, niente di finto");
+    ok(await page.evaluate(() => window.SkovoMani.pezzo("../x", 0, "") === false), "file_upload: chiavi dei pezzi controllate");
+    await page.setContent(`<div id="drop" role="button" tabindex="0" style="width:200px;height:80px">Trascina qui</div><p id="log"></p>
+      <script>document.getElementById("drop").addEventListener("drop",e=>{e.preventDefault();document.getElementById("log").textContent="drop:"+e.dataTransfer.files[0].name});</script>`);
+    letto = await mani({azione: "read_page", filter: "interactive"});
+    await page.evaluate(() => window.SkovoMani.pezzo("c3_0", 0, btoa("abc")));
+    r = await mani({azione: "file_upload", target: {ref: ref(letto.testo, "Trascina qui")}, file: [{chiave: "c3_0", pezzi: 1, nome: "foto.jpg", tipo: "image/jpeg"}]});
+    ok((await page.textContent("#log")) === "drop:foto.jpg", "file_upload: senza campo file, il file si lascia cadere sulla zona");
+
+    /* 1.4.3 «Pubblica» con il sì (lib/motore.js): solo il pulsante Pubblica/Condividi, mai quelli coi soldi; il blocco dei
+       clic finti resta per tutto il resto */
+    await page.setContent(`<form id="m" onsubmit="event.preventDefault();document.body.dataset.inviato=(document.body.dataset.inviato||'')+'x'">
+      <button type="button" id="v">Pubblica con Vetrina 4,99 €</button><button type="button" id="p" onclick="document.body.dataset.pub='1'">Pubblica annuncio</button>
+      <button type="submit" id="s">Invia</button></form>`);
+    await page.addScriptTag({content: MOTORE});
+    const pub = await page.evaluate(() => { const M = window.SkovoMotore; M.attivaBlocco(); const el = M.pulsantePubblica(); return el && el.id; });
+    ok(pub === "p", "pulsantePubblica: trova «Pubblica annuncio», non quello con la vetrina a pagamento");
+    ok(await page.evaluate(() => window.SkovoMotore.clicPubblica(document.getElementById("p"))) && (await page.evaluate(() => document.body.dataset.pub)) === "1",
+       "clicPubblica: il clic passa il blocco dei clic finti");
+    ok(!(await page.evaluate(() => window.SkovoMotore.clicPubblica(document.getElementById("v")))), "clicPubblica: mai su un pulsante con soldi");
+    ok(!(await page.evaluate(() => window.SkovoMotore.clicPubblica(document.getElementById("s")))), "clicPubblica: solo Pubblica/Condividi, non «Invia»");
+    await page.evaluate(() => document.getElementById("s").click());
+    ok(!(await page.evaluate(() => document.body.dataset.inviato)), "senza il sì il clic finto su Invia resta bloccato");
+    for (const [t, atteso] of [["Condividi", true], ["Pubblica", true], ["Acquista", false], ["Paga ora", false], ["Metti in evidenza", false]]) {
+      const v = await page.evaluate(t => { const b = document.createElement("button"); b.textContent = t; document.body.appendChild(b);
+        const M = window.SkovoMotore; return M.PULSANTE_PUBBLICA.test(M.norm(t)) && !M.MAI_SOLDI.test(t.toLowerCase()); }, t);
+      ok(v === atteso, `«${t}»: ${atteso ? "si preme con il sì" : "mai"}`);
+    }
   } catch (e) {
     falliti++;
     console.error("NO  errore: " + (e && e.stack || e));

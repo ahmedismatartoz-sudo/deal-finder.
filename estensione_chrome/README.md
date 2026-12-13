@@ -64,6 +64,20 @@ Si spegne dalle Impostazioni dell'estensione («Quando cambio un prezzo nel gest
 Quando l'estensione sarà sul Chrome Web Store, basterà un clic: in `gestionale_canali.js` si mette il link in
 `CHROME_STORE`.
 
+### Versione 1.4.3: Jarvis fa tutto con un solo sì (13 dicembre 2026)
+
+- **Pubblica da solo dopo il sì**: quando dici a Jarvis «pubblica la Golf su Subito e AutoScout» e rispondi sì, Skovo
+  manda l'annuncio con `pubblica_da_sola`: l'estensione apre il portale, compila e preme lei «Pubblica» /
+  «Pubblica annuncio» / «Condividi» (lib/motore.js `clicPubblica`, una volta, solo se tutti i campi obbligatori sono
+  compilati). Mai un pulsante con soldi (€, Paga, Acquista, Vetrina, In evidenza, Premium...). Senza il sì in Studio il
+  clic resta tuo, come prima.
+- **Carica foto e video** (membro `file_upload` del toolset di Claude): il file arriva SOLO da Skovo (indirizzo firmato
+  del compito, `/api/studio/browser/documento/...`), passa alla pagina a pezzi e finisce nel campo file
+  (DataTransfer + change) o sulla zona di trascinamento. Il pulsante «Seleziona dal computer» non si clicca.
+- **Messaggi in serie su WhatsApp Web**: tra un messaggio e l'altro c'è una pausa (`attesa` con `pausa`): niente
+  notifiche, il popup dice «Pausa tra un messaggio e l'altro».
+- «Condividi»/«Share» ora chiedono la conferma come «Pubblica» (o valgono con il sì già dato al compito).
+
 ### Versione 1.4.0: «zero passi» (dicembre 2026)
 
 Dopo l'installazione il salone **non deve fare altro**:

@@ -15,15 +15,16 @@
    Lo usano anche le prove (prove/prova_mani.js, tests/test_studio_comodo_jarvis_browser.py) sulle pagine finte. */
 "use strict";
 (function () {
-  if (window.SkovoMani && window.SkovoMani.versione === 5) return;   // 5 = 1.3.0
+  if (window.SkovoMani && window.SkovoMani.versione === 6) return;   // 5 = 1.3.0, 6 = 1.4.3 (file_upload)
   const MAX_TESTO = 50000;
   const st = {n: 0, refs: new Map(), di: new WeakMap()};
 
   /* ---------------------------------------------------------------- parole */
+  /* 1.4.3: anche «Condividi»/«Share» (il tasto finale di Instagram e Facebook pubblica il post) */
   const PERICOLO = new RegExp("\\b(" + [
     "invia\\w*", "inoltra\\w*", "manda", "spedisci", "ordina\\w*", "conferma\\w*", "procedi\\s+(?:al|con\\s+(?:il|l['’]?))\\s*(?:pagamento|checkout|ordine|acquisto)",
     "acquist\\w*", "compra\\w*", "paga\\w*", "pagamento", "checkout", "elimina\\w*", "cancella\\w*", "rimuovi", "disattiva\\w*",
-    "pubblica\\w*", "ripubblica\\w*", "rinnova\\w*", "metti\\s+in\\s+evidenza", "abbonat\\w*", "sottoscriv\\w*", "accett\\w*", "firma",
+    "pubblica\\w*", "ripubblica\\w*", "condividi\\w*", "share", "rinnova\\w*", "metti\\s+in\\s+evidenza", "abbonat\\w*", "sottoscriv\\w*", "accett\\w*", "firma",
     "prenota\\w*", "submit", "send", "order", "checkout", "buy", "pay", "purchase", "delete", "remove", "publish",
     "renew", "subscribe", "accept", "agree", "confirm", "place\\s+order"].join("|") + ")\\b", "i");
   /* unione 12/12: «Aggiungi al carrello» si preme SENZA conferma (non compra niente); i pulsanti che comprano, pagano o
@@ -452,6 +453,59 @@
     return {testo: `Compilato ${descrivi(el)}.`};
   }
 
+  /* ---------------------------------------------------------------- 1.4.3: file_upload
+     I pezzi del file arrivano dal service worker (lib/jarvis.js caricaFile), poi il comando mette i file nel campo
+     <input type=file> indicato (o quello dentro/vicino al pulsante «Seleziona dal computer», senza cliccarlo) con
+     DataTransfer + input/change; se non c'è un campo, li «lascia cadere» sulla zona (dragenter/dragover/drop). */
+  const pezzi = new Map();
+  function pezzo(chiave, i, b64) {
+    if (!/^c\d{1,4}_\d{1,2}$/.test(String(chiave))) return false;
+    if (!pezzi.has(chiave)) pezzi.set(chiave, []);
+    pezzi.get(chiave)[i] = String(b64 || "");
+    return true;
+  }
+  function campoFile(el) {
+    const tipoFile = x => x && x.tagName === "INPUT" && (x.type || "").toLowerCase() === "file";
+    if (tipoFile(el)) return el;
+    if (el.tagName === "LABEL" && tipoFile(el.control)) return el.control;
+    const dentro = el.querySelector && el.querySelector("input[type=file]");
+    if (dentro) return dentro;
+    for (let x = el.parentElement, i = 0; x && i < 5; x = x.parentElement, i++) {
+      const v = x.querySelectorAll("input[type=file]");
+      if (v.length === 1) return v[0];
+    }
+    const tutti = document.querySelectorAll("input[type=file]");
+    return tutti.length === 1 ? tutti[0] : null;
+  }
+  function daBase64(parti) {
+    return parti.map(b => { const s = atob(b || ""); const u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u; });
+  }
+  function caricaFile(cmd) {
+    const b = bersaglio(cmd);
+    if (b.errore) return b;
+    if (protetto(b.el)) return {campo_protetto: true, descrizione: descrivi(b.el)};
+    const dt = new DataTransfer();
+    for (const f of cmd.file || []) {
+      const parti = pezzi.get(f.chiave);
+      if (!parti || parti.length !== f.pezzi || parti.some(x => x == null)) return {errore: `Il file ${taglia(f.nome, 60)} non è arrivato tutto: riprova.`};
+      dt.items.add(new File(daBase64(parti), String(f.nome || "file"), {type: String(f.tipo || "application/octet-stream")}));
+      pezzi.delete(f.chiave);
+    }
+    const nomi = [...dt.files].map(x => x.name).join(", ");
+    const inp = campoFile(b.el);
+    if (inp) {
+      inp.files = dt.files;
+      inp.dispatchEvent(new Event("input", {bubbles: true, composed: true}));
+      inp.dispatchEvent(new Event("change", {bubbles: true, composed: true}));
+      return {testo: `Caricato ${nomi} in ${descrivi(inp)}.`};
+    }
+    for (const tipo of ["dragenter", "dragover", "drop"]) {
+      const ev = new DragEvent(tipo, {bubbles: true, cancelable: true, composed: true, dataTransfer: dt});
+      b.el.dispatchEvent(ev);
+    }
+    return {testo: `Ho lasciato ${nomi} sulla zona ${descrivi(b.el)} (non c'era un campo file): guarda se è stato preso.`};
+  }
+
   /* ---------------------------------------------------------------- ingresso */
   function stato() {
     const campiProtetti = [...document.querySelectorAll("input")].filter(x => visibile(x) && protetto(x)).length;
@@ -472,6 +526,7 @@
         case "scroll": r = scorri(cmd); break;
         case "scroll_to": r = vaiA(cmd); break;
         case "form_input": r = compila(cmd); break;
+        case "file_upload": r = caricaFile(cmd); break;
         case "stato": r = {testo: ""}; break;
         default: r = {errore: `Azione ${cmd.azione} non prevista nella pagina.`};
       }
@@ -480,5 +535,5 @@
     }
     return {...stato(), ...r};
   }
-  window.SkovoMani = {versione: 5, esegui, protetto, pericoloso, acquisto, carrello, nome};
+  window.SkovoMani = {versione: 6, esegui, pezzo, protetto, pericoloso, acquisto, carrello, nome};
 })();
