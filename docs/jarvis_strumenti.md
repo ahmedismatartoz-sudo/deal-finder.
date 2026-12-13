@@ -1,0 +1,82 @@
+# Jarvis e il gestionale: cosa può fare (inventario del 13/12)
+
+Richiesta del titolare: «Jarvis deve avere tutti gli strumenti per fare qualsiasi cosa dentro il gestionale: mettere
+auto nello stock, fare appuntamenti, segnare cose, modificare le foto e una volta pronte caricarle in automatico».
+Prima, a «mettila tu nello stock», Jarvis rispondeva «non ho uno strumento che crea un'auto nuova nello stock».
+
+Confronto fatto tra le azioni a mano del gestionale (`static/scovo/gestionale*.js`, rotte `/api/gestionale/*` in
+`gestionale*.py`), le rotte di Studio (`/api/studio/*`) e gli strumenti di Jarvis (`studio_cervello.STRUMENTI` + gli
+`STRUMENTI` di tutti i moduli in `studio_moduli.MODULI`). Gli strumenti nuovi sono nel modulo `studio_stock.py` e
+riusano le funzioni che già esistono (niente logica copiata).
+
+## Buchi trovati e come sono stati chiusi
+
+| Azione a mano | Dove | Prima | Adesso |
+|---|---|---|---|
+| Aggiungi auto (a mano) | `POST /api/gestionale/auto` | nessuno strumento | **aggiungi_auto** (dati detti) → `gestionale.crea_auto` |
+| Aggiungi auto da foto con l'AI | `/api/gestionale/inserimento/*` | nessuno | **aggiungi_auto** con le foto della chat → `gestionale_inserimento.analizza_foto`, `foto_nello_stock` |
+| Lettura targa (visura) | inserimento | solo `controlla_targa` (non crea niente) | **aggiungi_auto** con `targa` → `gestionale_inserimento._visura` (cache) |
+| Elimina auto | `DELETE /api/gestionale/auto/{id}` | nessuno | **elimina_auto** (conferma; mai se è ancora sui portali) → `gestionale.elimina_auto` |
+| Modifica prezzo d'acquisto, data d'ingresso, telaio, allestimento | `PUT /api/gestionale/auto/{id}` | `modifica_auto` non li aveva | **modifica_auto** ampliato (anche su auto venduta, solo i dati del salone) |
+| Note interne dell'auto | nessuna (nuova colonna, migrazione 096) | nessuno | **nota** / **leggi_note** (`su=auto`) |
+| Nota su un cliente | `POST /api/studio/crm/clienti/{id}/nota` | solo nella trattativa | **nota** (`su=cliente`) → `studio_crm.nota_cliente` |
+| Nota su una scheda d'officina / appuntamento | colonne `note` già presenti | nessuno | **nota** (`su=lavoro` / `su=appuntamento`) |
+| Spese sull'auto (costi di preparazione) | righe della scheda dell'auto del salone | solo aprendo una scheda a mano | **spesa_auto** (conferma) → `studio_dati.apri_lavoro` + `aggiungi_riga`; **spese_auto** legge costo e margine |
+| Foto migliorate e poi pubblicazione «in automatico» | due passi a mano | due azioni separate | **prepara_e_pubblica**: un solo sì, poi in sottofondo `studio_tutto.migliora_foto` → `studio_portali.pubblica`, avviso «online» (anche quando l'estensione finisce ore dopo); **stato_preparazione** |
+| Auto nuova + foto + portali in una frase | — | impossibile (l'auto non esisteva al momento del piano) | **aggiungi_auto** con `migliora_foto` / `pubblica` (stesso sì) |
+| Chat: foto mandate → versioni migliorate | `modifica_foto` (solo ruota/raddrizza/luce in locale) | niente AI sulle foto della chat | **migliora_foto_chat** (versioni nuove, originali intatti, controllori «auto identica») |
+| Chat: «pubblica» dopo le foto | — | le foto della chat non arrivavano allo stock | **aggiungi_auto** (`pubblica=true`) e **prepara_e_pubblica** usano da sole le foto della chat nella versione migliorata |
+| Pratica di vendita: documenti | `/api/gestionale/auto/{id}/pratica` | nessuno | **documenti_auto** (cosa c'è, link per scaricare, cosa manca) |
+| Scarica le foto (.zip) | `/api/gestionale/auto/{id}/foto.zip` | nessuno | link «Scarica le foto» in **foto_auto** |
+
+Notifica «online»: nuovo tipo `online` nelle notifiche sul telefono (`studio_notifiche.TIPI`).
+
+## Già coperti (verificati)
+
+- Foto dell'auto: `foto_auto`, `aggiungi_foto` (foto della chat), `cambia_foto` (copertina, ordine, togli),
+  `migliora_foto` (AI con i controllori: l'auto resta com'è).
+- Stock: `stock`, `cambia_prezzo`, `vendi_auto`, `modifica_auto`, `genera_descrizione`, `in_vetrina`, `piano_prezzi`,
+  `applica_piano`, `auto_comprata` (dal sito), `ritira_permuta`.
+- Portali: `pubblica_auto`, `togli_auto`, `dove_e_pubblicata`, `stato_portali`.
+- Appuntamenti: `agenda`, `crea_appuntamento`, `sposta_appuntamento` (sposta, annulla, fatto), `promemoria`,
+  `promemoria_elenco`, `promemoria_togli`; prenotazioni dal sito: `sito_richieste`, `sito_conferma`, `sito_richiesta_fatta`.
+- Clienti e trattative, officina, magazzino, ordini, fatture, conti, permute, b2b, social, sito, video: strumenti dei
+  rispettivi moduli.
+
+## Il caso della Chat (end-to-end, `tests/test_studio_jarvis_stock.py::test_chat_foto_migliorate_poi_pubblica_fino_all_avviso`)
+
+1. Il salone manda le foto in chat. 2. «Sistemale» → `migliora_foto_chat`: versioni nuove (sfondo e luce), gli
+originali restano. 3. «Pubblica» → se l'auto non è nello stock `aggiungi_auto` con `pubblica=true` (chiede solo i dati
+che mancano: marca, modello, anno, km), se c'è già `prepara_e_pubblica`. 4. Un solo sì: l'auto entra nello stock con le
+foto migliorate (targa coperta dove l'AI la vede), va in vendita, mini-sito e feed subito, API ufficiale dove c'è la
+chiave (mobile.de), coda dell'estensione per gli altri portali (l'estensione apre il portale nella scheda «Jarvis» del
+Chrome del salone e compila); quando l'estensione rimanda la ricevuta «pubblicato» arriva l'avviso «online» sul telefono.
+
+## Buchi rimasti (scelti di lasciarli a mano)
+
+- **L'ultimo clic «Pubblica» sui portali con l'estensione** (Subito, AutoScout24, Facebook, Automobile.it,
+  Autosupermarket): l'estensione compila il modulo ma il clic finale resta del commerciante (regola ferma del 12/12 in
+  `studio_portali` e nell'estensione; anche `usa_browser` chiede il sì prima di pubblicare). Il sì del piano di Jarvis
+  potrebbe valere come quel clic, ma è una scelta del titolare e va cambiata nell'estensione: per ora non è toccata.
+  Dove c'è la chiave ufficiale (mobile.de) o un feed (mini-sito, Google, Meta) la pubblicazione è già tutta automatica.
+
+- **Contratto, fattura di vendita, firma, invio allo SDI** (`/pratica/contratto`, `/pratica/fattura`, `/pratica/firma`,
+  `/pratica/fattura/invia`): documenti legali e fiscali con dati privati dell'acquirente; Jarvis li legge
+  (`documenti_auto`) e apre la pratica, ma generarli/inviarli resta un tocco del titolare.
+- **Importazione dello stock** dalla pagina pubblica del salone (`/api/gestionale/import`) e **esportazioni** CSV/XML.
+- **Impostazioni**: dati del salone e mini-sito (`/api/gestionale/salone`, in parte coperti da `sito_impostazioni`),
+  logo, sfondo dello showroom, pubblicità (Google/Meta), simulatore della rata, chiavi dei portali e feed
+  (`/api/studio/portali/chiave`, `/feed`): si collegano dalle loro sezioni (`collegamenti_guida` spiega come).
+- **Segnare a mano lo stato di un portale** (`/api/gestionale/auto/{id}/canali`): lo fa l'estensione con la ricevuta
+  firmata; Jarvis usa `pubblica_auto`/`togli_auto`.
+- **Fattura manuale del CRM** (`POST /api/studio/crm/fatture`) e **collegamento della banca**: restano nelle pagine
+  (soldi e dati fiscali).
+
+## Regole che restano ferme
+
+- Le azioni che creano, cambiano o cancellano dati, pubblicano o cambiano prezzi passano dal piano con UN solo sì
+  (aggiungi_auto, modifica_auto, elimina_auto, spesa_auto, prepara_e_pubblica hanno la conferma; le note, come
+  appuntamenti e righe di scheda, no, ma finiscono nel registro «cosa ho fatto»).
+- Foto vere: l'AI sistema sfondo, luce, inquadratura; graffi, ammaccature e danni non si nascondono e non si ritoccano.
+- Niente messaggi mandati da soli ai clienti (solo link pronti), niente pagamenti, tutto filtrato per `dealer_id`,
+  la targa e i telefoni dei privati mai nei log.

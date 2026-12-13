@@ -1916,6 +1916,7 @@ STRUMENTI_LIBERI_CON_FILE = frozenset({
     # fanno solo file NUOVI o bozze, leggono, o usano le foto che il titolare ha appena mandato lui
     "leggi_file", "modifica_excel", "crea_excel", "modifica_word", "scrivi_word", "modifica_foto", "confronta_listino",
     "permuta_da_foto", "valuta_permuta", "aggiorna_permuta", "aggiungi_foto",
+    "migliora_foto_chat",                                   # 13/12 studio_stock: versioni nuove, gli originali restano
 })
 
 ETICHETTE = {"leggi_file": "Rileggo il file", "modifica_excel": "Preparo l'Excel nuovo", "crea_excel": "Preparo l'Excel",

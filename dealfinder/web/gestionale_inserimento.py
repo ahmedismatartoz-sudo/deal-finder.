@@ -1710,28 +1710,7 @@ async def salva(request: Request):
                              "RETURNING id", [u["id"]] + vals).fetchone()
             aid = a["id"]
             copri = data.get("copri_targa", (r["opzioni"] or {}).get("copri_targa", True))
-            sal = G._salone(conn, u["id"]) or {}
-            logo = _logo(conn, u["id"]) if copri else None
-            ids = [x["id"] for x in conn.execute("SELECT id FROM gestionale_inserimento_foto WHERE inserimento_id=%s "
-                                                 "ORDER BY posizione, id", (ins,)).fetchall()]
-            pos = 0
-            for fid in ids[:G.MAX_FOTO]:               # una foto alla volta in memoria (originale + migliorata)
-                f = conn.execute("SELECT id, contenuto, migliorata, scelta, targa_box, migliorata_coperta "
-                                 "FROM gestionale_inserimento_foto WHERE id=%s", (fid,)).fetchone()
-                if not f:
-                    continue
-                mig = G._bytes(f.get("migliorata")) if f.get("scelta") == "migliorata" else None
-                c = mig or G._bytes(f.get("contenuto"))
-                if not c:
-                    continue
-                box = _j(f.get("targa_box"), None)
-                if copri and box and not (mig and f.get("migliorata_coperta")):
-                    c = FA.copri_targa(c, box, sal.get("nome"), logo)
-                if not mig:                            # 29/11: la migliorata è già 4K e senza EXIF: niente seconda
-                    c = G.riduci(c, G.FOTO_LATO) or c  # compressione che ne abbasserebbe la qualità
-                conn.execute("INSERT INTO gestionale_foto (auto_id, posizione, contenuto, provata) VALUES (%s,%s,%s,now())",
-                             (aid, pos, c))
-                pos += 1
+            pos = foto_nello_stock(conn, u["id"], ins, aid, copri)
             riga = G._mia(conn, u["id"], aid)
             p = r.get("prezzo") if r.get("km") == d["km"] else None
             if U.riga_valutazione(riga):
@@ -1748,6 +1727,34 @@ async def salva(request: Request):
         log.info("INSERIMENTO salvato: commerciante %s, bozza %s, auto %s, foto %d", u["id"], ins, aid, pos)
         return {"auto": out, "fascia": fascia(d.get("prezzo"), p)}
     return _app().jsonify(await run_in_threadpool(lavoro), 201)
+
+
+def foto_nello_stock(conn, dealer_id: int, ins: int, aid: int, copri: bool = True) -> int:
+    """Le foto della bozza `ins` diventano le foto dell'auto `aid` (in ordine; la migliorata se scelta; targa coperta
+    dove l'AI l'ha vista). Usata da "Salva" e da Studio (Jarvis: aggiungi_auto). Ritorna quante foto sono entrate."""
+    sal = G._salone(conn, dealer_id) or {}
+    logo = _logo(conn, dealer_id) if copri else None
+    ids = [x["id"] for x in conn.execute("SELECT id FROM gestionale_inserimento_foto WHERE inserimento_id=%s "
+                                         "ORDER BY posizione, id", (ins,)).fetchall()]
+    pos = 0
+    for fid in ids[:G.MAX_FOTO]:               # una foto alla volta in memoria (originale + migliorata)
+        f = conn.execute("SELECT id, contenuto, migliorata, scelta, targa_box, migliorata_coperta "
+                         "FROM gestionale_inserimento_foto WHERE id=%s", (fid,)).fetchone()
+        if not f:
+            continue
+        mig = G._bytes(f.get("migliorata")) if f.get("scelta") == "migliorata" else None
+        c = mig or G._bytes(f.get("contenuto"))
+        if not c:
+            continue
+        box = _j(f.get("targa_box"), None)
+        if copri and box and not (mig and f.get("migliorata_coperta")):
+            c = FA.copri_targa(c, box, sal.get("nome"), logo)
+        if not mig:                            # 29/11: la migliorata è già 4K e senza EXIF: niente seconda
+            c = G.riduci(c, G.FOTO_LATO) or c  # compressione che ne abbasserebbe la qualità
+        conn.execute("INSERT INTO gestionale_foto (auto_id, posizione, contenuto, provata) VALUES (%s,%s,%s,now())",
+                     (aid, pos, c))
+        pos += 1
+    return pos
 
 
 ROTTE = [

@@ -311,6 +311,8 @@ def pulisci(data: dict, parziale: bool = False) -> dict:
     out.update(_gc().pulisci_extra(data, c))          # aggancio canali
     if "comprata_a" in data:                          # 29/11: "comprata a" (solo per il commerciante, mai in pubblico)
         out["comprata_a"] = _intero(data.get("comprata_a"), "Comprata a", 100, 5_000_000)
+    if "note" in data:                                # 13/12 (migrazione 096): note interne, mai in pubblico
+        out["note"] = _testo(data.get("note"), 2000)
     return out
 
 
@@ -428,18 +430,25 @@ async def auto_crea(request: Request):
     u = _utente(request)
     d = pulisci(await _app().body(request))
     with _app().connect() as conn:
-        n = conn.execute("SELECT count(*) AS n FROM gestionale_auto WHERE dealer_id=%s", (u["id"],)).fetchone()["n"]
-        if n >= MAX_AUTO:
-            _err(400, f"Hai già {MAX_AUTO} auto: elimina quelle vendute da tempo")
-        col = list(d)
-        r = conn.execute(
-            f"INSERT INTO gestionale_auto (dealer_id, {', '.join(col)}) VALUES (%s, {', '.join(['%s'] * len(col))}) "
-            "RETURNING id", [u["id"]] + [d[k] for k in col]).fetchone()
-        conn.commit()
-        riga = _mia(conn, u["id"], r["id"])
+        aid = crea_auto(conn, u["id"], d)
+        riga = _mia(conn, u["id"], aid)
         sal = _salone(conn, u["id"])
-    log.info("GESTIONALE auto creata: commerciante %s, auto %s", u["id"], r["id"])
     return _app().jsonify({"auto": _auto_json(riga, [], None, sal)}, 201)
+
+
+def crea_auto(conn, dealer_id: int, d: dict) -> int:
+    """Un'auto nuova nello stock con i campi già passati da pulisci() (stesso tetto MAX_AUTO della pagina).
+    Usata dal gestionale ("Aggiungi auto" a mano) e da Studio (Jarvis: aggiungi_auto). Ritorna l'id."""
+    n = conn.execute("SELECT count(*) AS n FROM gestionale_auto WHERE dealer_id=%s", (dealer_id,)).fetchone()["n"]
+    if n >= MAX_AUTO:
+        _err(400, f"Hai già {MAX_AUTO} auto: elimina quelle vendute da tempo")
+    col = list(d)
+    r = conn.execute(
+        f"INSERT INTO gestionale_auto (dealer_id, {', '.join(col)}) VALUES (%s, {', '.join(['%s'] * len(col))}) "
+        "RETURNING id", [dealer_id] + [d[k] for k in col]).fetchone()
+    conn.commit()
+    log.info("GESTIONALE auto creata: commerciante %s, auto %s", dealer_id, r["id"])
+    return r["id"]
 
 
 def aggiorna_auto(conn, dealer_id: int, aid: int, data: dict, testo_da: str = "mano") -> dict:
@@ -497,12 +506,18 @@ def auto_elimina(request: Request):
     u = _utente(request)
     aid = int(request.path_params["id"])
     with _app().connect() as conn:
-        n = conn.execute("DELETE FROM gestionale_auto WHERE id=%s AND dealer_id=%s", (aid, u["id"])).rowcount
-        conn.commit()
-    if not n:
-        _err(404, "Auto non trovata")
-    log.info("GESTIONALE auto eliminata: commerciante %s, auto %s", u["id"], aid)
+        if not elimina_auto(conn, u["id"], aid):
+            _err(404, "Auto non trovata")
     return _app().jsonify({"ok": True})
+
+
+def elimina_auto(conn, dealer_id: int, aid: int) -> bool:
+    """Toglie un'auto (e le sue foto) dallo stock del commerciante. Usata dal gestionale e da Studio (elimina_auto)."""
+    n = conn.execute("DELETE FROM gestionale_auto WHERE id=%s AND dealer_id=%s", (aid, dealer_id)).rowcount
+    conn.commit()
+    if n:
+        log.info("GESTIONALE auto eliminata: commerciante %s, auto %s", dealer_id, aid)
+    return bool(n)
 
 
 # ------------------------------------------------------------------ foto dell'auto

@@ -92,7 +92,8 @@ def foto_auto(conn, user: dict, a: dict) -> dict:
     G = _G()
     return {"auto_id": g["id"], "auto": _nome(g), "totale": len(ids), "minimo_per_i_portali": _GC().FOTO_MINIME,
             "foto": [{"n": i + 1, "copertina": i == 0, "url": G.url_foto(f)} for i, f in enumerate(ids)],
-            "nota": "la foto 1 è la copertina (mini-sito, Google e portali)"}
+            "nota": "la foto 1 è la copertina (mini-sito, Google e portali)",
+            **({"scarica": f"/api/gestionale/auto/{g['id']}/foto.zip", "testo": "Scarica le foto"} if ids else {})}
 
 
 def aggiungi_foto(conn, user: dict, a: dict) -> dict:
@@ -337,11 +338,17 @@ def esito_migliora_foto(out: dict) -> str:
 
 # ------------------------------------------------------------------ dati dell'annuncio
 CAMPI_MODIFICA = ("descrizione", "km", "anno", "mese", "colore", "versione", "cambio", "carburante", "potenza_kw",
-                  "porte", "posti", "carrozzeria", "titolo_annuncio", "testo_annuncio", "targa")
+                  "porte", "posti", "carrozzeria", "titolo_annuncio", "testo_annuncio", "targa",
+                  # 13/12 (studio_stock): anche i dati che restano al salone (mai in pubblico)
+                  "telaio", "comprata_a", "in_stock_dal", "note")
 NOMI_CAMPI = {"descrizione": "descrizione", "km": "km", "anno": "anno", "mese": "mese", "colore": "colore",
               "versione": "versione", "cambio": "cambio", "carburante": "alimentazione", "potenza_kw": "potenza",
               "porte": "porte", "posti": "posti", "carrozzeria": "carrozzeria", "titolo_annuncio": "titolo dell'annuncio",
-              "testo_annuncio": "testo dell'annuncio", "targa": "targa", "dotazioni": "optional"}
+              "testo_annuncio": "testo dell'annuncio", "targa": "targa", "dotazioni": "optional", "telaio": "telaio",
+              "comprata_a": "prezzo d'acquisto", "in_stock_dal": "data d'acquisto", "note": "note"}
+# come li dice il titolare -> campo della scheda (13/12)
+SINONIMI_MODIFICA = {"prezzo_acquisto": "comprata_a", "allestimento": "versione", "data_acquisto": "in_stock_dal"}
+SOLO_SALONE = {"comprata_a", "in_stock_dal", "note", "telaio"}      # si possono correggere anche su un'auto venduta
 
 
 def _lista(v) -> list[str]:
@@ -361,14 +368,23 @@ def prepara_modifica(conn, did: int, a: dict) -> tuple[dict, str]:
     from . import gestionale_uscite as U
     G = _G()
     g = _auto(conn, did, a)
-    if g["stato"] == "venduta":
-        raise D.Errore(f"la {_nome(g)} è venduta: non la modifico")
+    a = dict(a)
+    for detto, campo in SINONIMI_MODIFICA.items():
+        if a.get(detto) not in (None, "") and a.get(campo) in (None, ""):
+            a[campo] = a[detto]
     dati = {k: a[k] for k in CAMPI_MODIFICA if a.get(k) not in (None, "")}
+    if g["stato"] == "venduta" and (not dati or set(dati) - SOLO_SALONE or a.get("optional_aggiungi")
+                                    or a.get("optional_togli") or D._si(a.get("riscrivi_annuncio"))):
+        raise D.Errore(f"la {_nome(g)} è venduta: non la modifico (posso correggere solo prezzo d'acquisto, data e note)")
     if "km" in dati:
         k = D._km(dati["km"])
         if k is None:
             raise D.Errore("i km non mi tornano: ridimmeli")
         dati["km"] = k
+    if "comprata_a" in dati:
+        dati["comprata_a"] = D.prezzo_auto_valido(dati["comprata_a"], "prezzo d'acquisto")
+    if "in_stock_dal" in dati:
+        dati["in_stock_dal"] = D.giorno(dati["in_stock_dal"]).isoformat()
     pezzi = []
     agg, tog = _lista(a.get("optional_aggiungi")), _lista(a.get("optional_togli"))
     if agg or tog:
@@ -405,6 +421,12 @@ def prepara_modifica(conn, did: int, a: dict) -> tuple[dict, str]:
         prima = g.get(k)
         if k == "km":
             pezzi.append(f"km {int(prima):,} → {int(v):,}".replace(",", ".") if prima else f"km {int(v):,}".replace(",", "."))
+        elif k == "comprata_a":
+            pezzi.append(f"prezzo d'acquisto {_eur(prima)} → {_eur(v)}" if prima else f"prezzo d'acquisto {_eur(v)}")
+        elif k == "in_stock_dal":
+            pezzi.append(f"data d'acquisto {str(v)[8:10]}/{str(v)[5:7]}/{str(v)[:4]}")
+        elif k == "note":
+            pezzi.append(f"note {_corto(v)}")
         elif k in ("descrizione", "testo_annuncio"):
             pezzi.append(f"{NOMI_CAMPI[k]} nuova {_corto(v)}" if k == "descrizione" else f"testo nuovo {_corto(v)}")
         else:
@@ -425,6 +447,8 @@ def modifica_auto(conn, user: dict, a: dict) -> dict:
         prima["dotazioni"] = U.dotazioni(g)
     if "km" in prima and prima["km"] is not None:
         prima["km"] = int(prima["km"])
+    if "in_stock_dal" in prima and prima["in_stock_dal"] is not None:
+        prima["in_stock_dal"] = str(prima["in_stock_dal"])[:10]
     try:
         G.aggiorna_auto(conn, did, g["id"], dict(a["dati"]), testo_da=a.get("scritto_da") or "mano")
     except Exception as e:
@@ -751,6 +775,14 @@ def _annulla_uno(conn, did: int, x: dict) -> str:
     if tipo == "stato":
         G.aggiorna_auto(conn, did, aid, {"stato": x["prima"]})
         return "tornata " + ("bozza" if x["prima"] == "bozza" else "in vendita")
+    if tipo == "auto_creata":                     # 13/12 studio_stock: aggiungi_auto annullato
+        g = conn.execute("SELECT stato FROM gestionale_auto WHERE id=%s AND dealer_id=%s", (aid, did)).fetchone()
+        if not g:
+            return "l'auto non c'era già più"
+        if g["stato"] == "venduta":
+            return "l'auto è già venduta: la lascio"
+        G.elimina_auto(conn, did, aid)
+        return "auto tolta dallo stock"
     if tipo == "foto_aggiunte":
         for f in x.get("ids") or []:
             G.elimina_foto(conn, did, f)
@@ -1122,15 +1154,23 @@ STRUMENTI = [
      {**_AUTO, "foto": {"type": _I, "description": "numero della foto (predefinito 1, la copertina)"},
       "tutte": {"type": _B, "description": "true per tutte le foto dell'auto (fino a 8)"},
       "sfondo": {"type": _S, "description": "salone (predefinito), bianco, grigio..."}}, [], True),
-    ("modifica_auto", "Cambia i dati dell'annuncio di un'auto (NON il prezzo: per quello cambia_prezzo): descrizione, km, "
-                      "anno, colore, versione, cambio, carburante, potenza_kw, optional da aggiungere o togliere, titolo e "
-                      "testo dell'annuncio, o riscrivi_annuncio=true per farlo riscrivere all'AI. AZIONE IMPORTANTE: chiede conferma.",
+    ("modifica_auto", "Cambia i dati di un'auto dello stock (NON il prezzo di vendita: per quello cambia_prezzo): descrizione, "
+                      "km, anno, colore, versione/allestimento, cambio, carburante, potenza_kw, optional da aggiungere o "
+                      "togliere, titolo e testo dell'annuncio (riscrivi_annuncio=true lo fa riscrivere all'AI), telaio, "
+                      "prezzo d'acquisto, data d'acquisto, note interne. Le spese sull'auto vanno con spesa_auto. "
+                      "AZIONE IMPORTANTE: chiede conferma.",
      {**_AUTO, "descrizione": {"type": _S}, "km": {"type": _I}, "anno": {"type": _I}, "colore": {"type": _S},
       "versione": {"type": _S}, "cambio": {"type": _S, "enum": ["manuale", "automatico"]},
       "carburante": {"type": _S, "enum": ["benzina", "diesel", "gpl", "metano", "ibrida", "elettrica"]},
       "potenza_kw": {"type": _I}, "optional_aggiungi": {"type": "array", "items": {"type": _S}},
       "optional_togli": {"type": "array", "items": {"type": _S}}, "titolo_annuncio": {"type": _S},
-      "testo_annuncio": {"type": _S}, "riscrivi_annuncio": {"type": _B}}, [], True),
+      "testo_annuncio": {"type": _S}, "riscrivi_annuncio": {"type": _B},
+      "allestimento": {"type": _S, "description": "allestimento/versione (es. 'Business', 'R-Line')"},
+      "telaio": {"type": _S, "description": "numero di telaio (17 caratteri)"},
+      "prezzo_acquisto": {"type": _I, "description": "quanto l'ha pagata il salone (solo per lui, mai in pubblico)"},
+      "data_acquisto": {"type": _S, "description": "quando è entrata nello stock, AAAA-MM-GG"},
+      "note": {"type": _S, "description": "note interne dell'auto (sostituiscono quelle di prima; per aggiungerne una usa nota)"}},
+     [], True),
     ("genera_descrizione", "Scrive un'anteprima del testo dell'annuncio di un'auto (non la salva).", _AUTO, [], False),
     ("in_vetrina", "Mette un'auto in vetrina sul mini-sito del salone e su Google (si=true) o la toglie (si=false). "
                    "AZIONE IMPORTANTE: chiede conferma.", {**_AUTO, "si": {"type": _B}}, [], True),
