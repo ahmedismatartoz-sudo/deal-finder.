@@ -403,7 +403,11 @@ class InfotargaProvider(Provider):
     _NOMI_SCRITTI = False                 # i nomi dei campi si scrivono nei log solo alla prima risposta
 
     def __init__(self, chiave: str, http=None):
-        self.chiave, self.http = chiave, http
+        # 13/12 notte: chiave ripulita (spazi, virgolette, «infotarga:» scritto due volte o con lo spazio)
+        k = (chiave or "").strip().strip('"\'').strip()
+        while k.lower().startswith("infotarga:"):
+            k = k[len("infotarga:"):].strip().strip('"\'').strip()
+        self.chiave, self.http = k, http
 
     def cerca(self, targa: str) -> dict | None:
         import httpx
@@ -418,8 +422,23 @@ class InfotargaProvider(Provider):
             return None
         if r.status_code == 402:
             raise Errore("credito finito sul servizio targhe", 402)
-        if r.status_code in (401, 403):
-            raise Errore("chiave del servizio targhe non valida", r.status_code)
+        if r.status_code in (401, 403, 429):
+            # InfoTarga (docs/v3/errors): 401 = chiave sbagliata o revocata; 403 = abbonamento non attivo, non
+            # completato o non pagato; 429 = limite o quota finiti. Nel log il codice, MAI la chiave (solo lunghezza).
+            try:
+                c = r.json()
+                e = c.get("error")
+                codice = str((e if isinstance(e, str) else None) or c.get("code")
+                             or (e.get("code") if isinstance(e, dict) else None) or c.get("message") or "")[:80]
+            except Exception:
+                codice = ""
+            log.warning("VISURA infotarga rifiutata: HTTP %s codice=%s chiave_lunga=%s", r.status_code, codice or "?",
+                        len(self.chiave))
+            if r.status_code == 403:
+                raise Errore("InfoTarga: abbonamento non attivo (va attivato un piano nel pannello InfoTarga)", 403)
+            if r.status_code == 429:
+                raise Errore("InfoTarga: limite o quota del piano finiti", 429)
+            raise Errore("InfoTarga: chiave non valida o revocata", 401)
         if r.status_code >= 400:
             raise Errore(f"servizio targhe: HTTP {r.status_code}", r.status_code)
         try:

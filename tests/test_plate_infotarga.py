@@ -52,3 +52,26 @@ def test_list_tabs_senza_toolset_name_e_riparazione():
     assert B._ripara_stato(c)
     cont = c.messaggi[1]["content"][0]["content"]
     assert len(cont) == 1 and cont[0]["type"] == "browser_state" and cont[0]["tabs"][0]["tab_id"] == "tab-1"
+
+
+def test_infotarga_distingue_chiave_e_abbonamento_e_pulisce_la_chiave():
+    """13/12 notte: 401 = chiave, 403 = abbonamento non attivo; la chiave si ripulisce da prefisso e virgolette."""
+    import pytest
+    from dealfinder.integrazioni import visura_targa as VT
+
+    class R:
+        def __init__(self, st, corpo): self.status_code, self._c = st, corpo
+        def json(self): return self._c
+
+    class H:
+        def __init__(self, r): self.r, self.viste = r, []
+        def post(self, url, headers=None, json=None):
+            self.viste.append(headers["x-api-key"]); return self.r
+
+    h = H(R(403, {"error": "no-active-subscription"}))
+    with pytest.raises(VT.Errore) as e:
+        VT.InfotargaProvider(' "infotarga: infotarga:abc123" ', h).cerca("GX854BP")
+    assert "abbonamento" in str(e.value) and h.viste == ["abc123"]
+    with pytest.raises(VT.Errore) as e:
+        VT.InfotargaProvider("abc", H(R(401, {"error": {"code": "invalid-api-key"}}))).cerca("GX854BP")
+    assert "chiave non valida" in str(e.value)
