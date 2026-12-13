@@ -61,7 +61,7 @@
   };
   if(profile){
    if(by("st-allega"))add("Allega foto a Jarvis",()=>by("st-allega").querySelector("input").click());
-   add("Opzioni voce",()=>{if(!home){openDock("settings");return}const opts=jar.querySelector(".st-opzioni");main.classList.toggle("sx-options");if(main.classList.contains("sx-options"))opts.scrollIntoView({block:"center"})});
+   add("Opzioni voce",()=>{if(!home){openDock("settings");return}const opts=jar.querySelector(".st-opzioni");main.classList.toggle("sx-options");reflectVoice();if(main.classList.contains("sx-options"))opts.scrollIntoView({block:"center"})});
    const nAvvisi=Number(by("st-avvisi-n")?.hidden?0:by("st-avvisi-n")?.textContent)||0;
    add(nAvvisi?"Avvisi ("+nAvvisi+")":"Avvisi",()=>{
     // gli avvisi stanno in «Oggi»: da un'altra sezione ci si va prima
@@ -137,10 +137,10 @@
  const lensButton=btn("",search);lensButton.className="sx-lens";lensButton.innerHTML=lens;lensButton.setAttribute("aria-label","Cerca targa o cliente");form.prepend(lensButton);
  function field(){
   const voice=!input.value.trim();
-  input.placeholder=home?(innerWidth<500?"Scrivimi o cerca una targa":"Chiedi a Jarvis o cerca una targa…"):"Scrivi a Jarvis…";
+  input.placeholder=home?(innerWidth<500?"Scrivi o cerca targa":"Chiedi a Jarvis o cerca una targa…"):"Scrivi a Jarvis…";
   send.innerHTML=voice?mic:glyph("M12 20V4m-7 7 7-7 7 7");send.setAttribute("aria-label",voice?"Parla con Jarvis":"Invia");send.classList.toggle("sx-mic",voice);
  }
- input.addEventListener("input",field);
+ input.addEventListener("input",field);matchMedia("(max-width:499px)").addEventListener("change",field);
  send.addEventListener("click",e=>{if(!input.value.trim()){e.preventDefault();orb.click()}});
  form.addEventListener("submit",e=>{
   if(home&&/^[a-z]{2}\s*\d{3}\s*[a-z]{2}$/i.test(input.value.trim())&&by("pg-q")){
@@ -364,6 +364,19 @@
  desktop.addEventListener("change",syncDock);
  const upload=by("st-allega");
  if(upload){upload.tabIndex=0;upload.setAttribute("role","button");upload.onkeydown=e=>{if(["Enter"," "].includes(e.key)){e.preventDefault();upload.querySelector("input").click()}}}
+ // Conversation controls. The original form, voice, file and confirmation handlers stay attached.
+ const prefs=btn("",()=>{main.classList.toggle("sx-options");reflectVoice()});
+ prefs.className="sc-prefs";prefs.innerHTML=glyph("M3 7h3m4 0h11M3 17h11m4 0h3M6 5h4v4H6zM14 15h4v4h-4z");
+ prefs.setAttribute("aria-label","Impostazioni voce");prefs.title="Impostazioni voce";
+ const reflectVoice=()=>prefs.setAttribute("aria-expanded",String(main.classList.contains("sx-options")));
+ wrap.append(prefs);reflectVoice();
+ const examples=btn("Suggerimenti",()=>{
+   const on=main.classList.toggle("sc-examples");
+   examples.setAttribute("aria-expanded",String(on));
+ });
+ examples.className="sc-examples-button";examples.setAttribute("aria-expanded","false");
+ examples.setAttribute("aria-controls","st-sugg");
+ const commands=node("div","sc-commands");commands.append(back,examples);jar.append(commands);
  refresh();
  // Decode a local copy of the current TTS blob. Never reroute the player's output.
  let src="",pcm=null, decoding=false;
@@ -403,7 +416,18 @@
  }
  document.querySelectorAll("#st-orb,#st-fab,.st-gio-orb,.st-porta-orb").forEach(attachFace);
  new MutationObserver(rs=>{
-  if(!rs.some(r=>[...r.addedNodes].some(n=>n.nodeType===1&&(n.matches(".ch-orb")||n.querySelector(".ch-orb")))))return;
+  const added=rs.flatMap(r=>Array.from(r.addedNodes)).filter(n=>n.nodeType===1);
+  if(!added.length)return;
+  if(added.some(n=>n.id==="ch")){
+   const head=document.querySelector("#ch .ch-top");
+   if(head&&!head.querySelector(".sc-sign")){
+    const badge=node("span","sc-sign");badge.setAttribute("aria-hidden","true");head.querySelector("h1")?.before(badge);attachFace(badge);
+    const marks={storia:"M4 6h16M4 12h16M4 18h16",nuova:"M14 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8M17 3l4 4-10 10-5 1 1-5z",chiudi:"M6 6l12 12M6 18L18 6"};
+    for(const b of head.querySelectorAll("button[data-ch]"))if(marks[b.dataset.ch])b.innerHTML=glyph(marks[b.dataset.ch]);
+    resume()
+   }
+  }
+  if(!added.some(n=>n.matches(".ch-orb")||n.querySelector(".ch-orb")))return;
   for(let i=canvases.length-1;i>=0;i--)if(!canvases[i].parent.isConnected)canvases.splice(i,1);
   document.querySelectorAll(".ch-orb:not(.sj-dial)").forEach(attachFace);resume()
  }).observe(document.body,{childList:true,subtree:true});
@@ -430,9 +454,9 @@
     c.lineTo(r*q[0],r*q[1])
    }
    c.closePath();
-   c.strokeStyle="rgba(20,40,64,"+(.32+.26*sin(p))+")";c.lineWidth=small?5.8:1.6;c.stroke()
+   c.strokeStyle="rgba(35,81,213,"+(.32+.26*sin(p))+")";c.lineWidth=small?5.8:1.6;c.stroke()
   }
-  c.rotate(-turn);c.fillStyle="#192737";
+  c.rotate(-turn);c.fillStyle="#14367c";
   c.font=small?"680 164px StudioInter, sans-serif":"640 108px StudioInter, sans-serif";
   c.textAlign="center";c.fillText("J",0,small?58:37);
   c.restore()
