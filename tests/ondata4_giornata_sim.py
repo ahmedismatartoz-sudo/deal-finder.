@@ -123,26 +123,23 @@ class Dispositivo:
         self.page.wait_for_timeout(attesa)
 
     def chiudi_foglio(self):
-        """Sul telefono il foglio dell'assistente copre le sezioni: si chiude con la ✕, come fa una persona."""
-        if self.tel and self.page.evaluate("() => document.getElementById('st-jarvis').classList.contains('aperto')"):
+        """Sul telefono il foglio dell'assistente copre le sezioni: si chiude con la ✕, come fa una persona (con il tema
+        Argento su «Oggi» l'assistente sta nella pagina e la ✕ non c'è: niente da chiudere)."""
+        if self.tel and self.page.evaluate("() => document.getElementById('st-jarvis').classList.contains('aperto')") \
+                and self.visibile("#st-jarvis-chiudi"):
             self.tocca("#st-jarvis-chiudi", 350)
 
     def tab(self, k):
+        """Tema Argento: le sezioni si scelgono dalla navigazione in alto (Oggi, Officina, Agenda, Stock, Clienti) o dal
+        menu «Altro», che le ha tutte (sul telefono in alto c'è solo «Altro»)."""
         self.chiudi_foglio()
-        if self.tel and not self.visibile(f'#st-tabs [data-tab="{k}"]'):
-            self.tocca("#st-tabs [data-altro]")
-            self.tocca(f'#st-altro [data-tab="{k}"]')
-        elif not self.tel and not self.visibile(f'#st-tabs [data-tab="{k}"]'):
-            # unione ondata 4: sul PC la colonna è a gruppi (comodita-finale) e se non ci sta Altro e Marketing si
-            # chiudono da soli: come una persona, si apre il gruppo e poi si tocca la sezione
-            gr = self.page.evaluate("""k => { let g = null; for (const el of document.getElementById('st-tabs').children) {
-                if (el.dataset.gr) g = el.dataset.gr; else if (el.dataset.tab === k) return g; } return null; }""", k)
-            # il titolo del gruppo apre E chiude: si tocca solo se il gruppo è chiuso
-            if gr and self.page.get_attribute(f'#st-tabs [data-gr="{gr}"]', "aria-expanded") == "false":
-                self.tocca(f'#st-tabs [data-gr="{gr}"]')
-            self.tocca(f'#st-tabs [data-tab="{k}"]')
+        if self.visibile(f'.sx-nav [data-sx="{k}"]'):
+            self.tocca(f'.sx-nav [data-sx="{k}"]')
         else:
-            self.tocca(f'#st-tabs [data-tab="{k}"]')
+            nome = self.page.evaluate("k => document.querySelector(`#st-tabs [data-tab=\"${k}\"]`).textContent.trim()", k)
+            self.tocca(self.page.locator(".sx-nav button").filter(has_text=re.compile(r"^Altro$")))
+            self.tocca(self.page.locator(".sx-pop button").filter(has_text=re.compile("^" + re.escape(nome) + "$")))
+        self.page.wait_for_function("k => document.getElementById('st-pannello').dataset.tab === k", arg=k, timeout=15000)
         self.page.wait_for_function("() => !document.querySelector('.st-wait')", timeout=15000)
         self.page.wait_for_timeout(250)
 
@@ -165,7 +162,9 @@ class Dispositivo:
         """Sul telefono: il foglio dell'assistente è aperto bene? (niente spazio vuoto sotto il campo, cerchio in vista)"""
         if not self.tel:
             return None
+        # tema Argento: su «Oggi» l'assistente sta nella pagina (non è un foglio): niente da misurare
         return self.page.evaluate("""() => { const j = document.getElementById('st-jarvis'); if (!j.classList.contains('aperto')) return null;
+          if (document.querySelector('.st-main.sj-home')) return null;
           const r = j.getBoundingClientRect(), f = document.getElementById('st-scrivi').getBoundingClientRect(),
                 o = document.getElementById('st-orb').getBoundingClientRect();
           return {vuoto_sotto: Math.round(r.bottom - f.bottom), scroll: j.scrollTop, top: Math.round(r.top), bottom: Math.round(r.bottom),
@@ -396,10 +395,13 @@ def _giornata(g: Giornata, ids: dict, tmp: str, fino: int):
     def buongiorno(d, ris):
         d = g.nuovo("titolare_tel", TEL, video=True)
         ris["tempi"]["apertura"] = d.apri()
-        _vero(ris, d.visibile("#st-porta"), "manca «Tocca ovunque per iniziare» al primo ingresso")
-        _contiene(ris, d.testo("#st-porta-t"), "Buongiorno", dove="porta")
-        d.foto("01_tocca_per_iniziare")
-        d.tocca("#st-porta", 300)
+        # tema Argento: all'ingresso si vede subito «Oggi» col saluto (niente schermata «Tocca ovunque per iniziare»);
+        # la giornata la si chiede con «buongiorno», come prima a voce o scritto
+        _vero(ris, not d.visibile("#st-porta"), "Argento: all'ingresso deve vedersi Oggi, non «Tocca ovunque per iniziare»")
+        _contiene(ris, d.testo(".sj-head h1"), "Buongiorno", dove="ingresso")
+        d.foto("01_ingresso_oggi")
+        d.page.fill("#st-testo", "Buongiorno")
+        d.tocca("#st-scrivi button[type=submit]", 300)
         d.page.wait_for_selector("#st-gio:not([hidden]) .st-gio-el", timeout=10000)
         d.page.wait_for_timeout(1500)
         _contiene(ris, d.testo("#st-gio-saluto"), "Buongiorno", dove="giornata")
@@ -709,7 +711,8 @@ def _pomeriggio(g: Giornata, ids: dict, tmp: str, fino: int):
         # il titolare, al PC: la vede (avviso) e la conferma a voce
         d.page.reload(wait_until="domcontentloaded")
         d.page.wait_for_function("() => !document.querySelector('.st-wait')", timeout=15000)
-        n = d.page.locator("#st-avvisi-n").inner_text() if d.visibile("#st-avvisi-n") else "0"
+        # tema Argento: il campanello in alto non c'è più, il numero degli avvisi sta sul tasto del salone
+        n = d.page.locator(".sx-account .sx-badge").inner_text() if d.visibile(".sx-account .sx-badge") else "0"
         ris["avvisi"] = n
         _vero(ris, n not in ("", "0"), "nessun avviso per la richiesta dal sito")
         d.tab("sito")

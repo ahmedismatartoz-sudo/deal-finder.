@@ -123,6 +123,16 @@ async function apri(browser, opt = {}) {
   await page.waitForFunction(() => { const p = document.getElementById("st-pannello"); return p && p.dataset.tab && !p.hasAttribute("aria-busy"); }, null, {timeout: 10000});
   return {page, ctx, srv, errori, tel: (opt.vp || "tel") === "tel"};
 }
+/* tema Argento (in produzione): le sezioni si scelgono dalla navigazione in alto (Oggi, Officina, Agenda, Stock, Clienti)
+   o dal menu «Altro»; Studio entra sempre da «Oggi» */
+async function vai(p, t, tocca) {
+  const premi = l => tocca ? l.tap() : l.click();
+  const dir = p.locator(`.sx-nav [data-sx="${t}"]`);
+  if (await dir.isVisible()) return premi(dir);
+  const nome = await p.evaluate(t => document.querySelector(`#st-tabs [data-tab="${t}"]`).textContent.trim(), t);
+  await premi(p.locator(".sx-nav button").filter({hasText: /^Altro$/}));
+  await premi(p.locator(".sx-pop button").filter({hasText: new RegExp(`^${nome}$`)}));
+}
 const sezione = (p, tab) => p.waitForFunction(t => { const x = document.getElementById("st-pannello"); return x.dataset.tab === t && !x.hasAttribute("aria-busy"); }, tab, {timeout: 8000});
 /* le animazioni CSS su un elemento: nome, durata, ritardo, curva, riempimento, proprietà animate */
 const ANIM = `(el, pseudo) => { if (!el) return []; return el.getAnimations({subtree: false}).filter(a => !pseudo || (a.effect && a.effect.pseudoElement === pseudo)).map(a => { const t = a.effect.getComputedTiming(), k = a.effect.getKeyframes();
@@ -174,7 +184,7 @@ const p95 = a => { const s = a.slice().sort((x, y) => x - y); return s[Math.floo
     await p.evaluate(eval(`() => { window.__sez = null; const x = document.getElementById("st-pannello"); new MutationObserver((ms, o) => { if (x.dataset.tab !== "officina") return; o.disconnect();
       window.__sez = {cl: x.classList.contains("st3-entra"), dir: x.dataset.st3Dir, sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth,
         primo: (${ANIM})(x.firstElementChild), tutte: [...x.children].flatMap(el => (${ANIM})(el))}; }).observe(x, {childList: true}); }`));
-    await p.tap('#st-tabs [data-tab="officina"]'); await sezione(p, "officina");
+    await vai(p, "officina", true); await sezione(p, "officina");
     const a = await p.evaluate(() => window.__sez);
     metti("verso una sezione più a destra entra da destra (avanti)", a.cl && a.dir === "avanti", a);
     metti("niente scorrimento orizzontale durante l'entrata", a.sw <= a.cw + 1, a);
@@ -185,36 +195,39 @@ const p95 = a => { const s = a.slice().sort((x, y) => x - y); return s[Math.floo
     metti("riempimento backwards: finita l'animazione non resta niente", x.fill === "backwards", an);
     const tutte = a.tutte;
     metti("i riquadri entrano in leggera cascata (ritardo massimo 50 ms)", tutte.length >= 1 && Math.max(...tutte.map(z => z.delay)) <= 50 && tutte.every(z => z.dur + z.delay <= 250), tutte);
-    const scelto = await p.evaluate(() => { const b = document.querySelector('#st-tabs [aria-current="true"]'); return b && b.classList.contains("st3-scelto"); });
-    metti("il tasto della sezione scelta fa il saltello", scelto);
+    /* Argento: la sezione scelta è segnata nella navigazione in alto (sul telefono si vede solo «Altro») */
+    const scelto = await p.evaluate(() => document.querySelector('.sx-nav [data-sx="officina"]').getAttribute("aria-current") === "true");
+    metti("la sezione scelta è segnata nella navigazione in alto", scelto);
     const alt = [];
-    for (let i = 0; i < 6; i++) { alt.push(await p.evaluate(() => document.querySelector('#st-tabs [aria-current="true"]').getBoundingClientRect().height)); await p.waitForTimeout(40); }
-    metti("mentre salta il tasto non scende mai sotto i 44 px", alt.every(x => x >= 44), alt);
+    for (let i = 0; i < 6; i++) { alt.push(await p.evaluate(() => [...document.querySelectorAll(".sx-nav button")].filter(b => b.offsetWidth).map(b => b.getBoundingClientRect().height))); await p.waitForTimeout(40); }
+    metti("i tasti della navigazione in alto non scendono mai sotto i 44 px", alt.flat().length && alt.flat().every(x => x >= 44), alt);
     await p.waitForTimeout(450);
-    await p.tap('#st-tabs [data-tab="oggi"]'); await sezione(p, "oggi");
+    await vai(p, "oggi", true); await sezione(p, "oggi");
     metti("tornando indietro entra da sinistra", (await p.evaluate(() => document.getElementById("st-pannello").dataset.st3Dir)) === "indietro");
     await p.waitForTimeout(450);
     await p.evaluate(() => Studio.rendiTab()); await sezione(p, "oggi");
     metti("aggiornare la stessa sezione non la fa rientrare", !(await p.evaluate(() => document.getElementById("st-pannello").classList.contains("st3-entra"))));
     /* tocchi veloci durante l'animazione: vince l'ultimo, niente blocchi */
-    await p.tap('#st-tabs [data-tab="officina"]', {noWaitAfter: true}); await p.waitForTimeout(30);
-    await p.evaluate(() => document.querySelector('#st-tabs [data-tab="stock"]').click());
+    await vai(p, "officina", true); await p.waitForTimeout(30);
+    await p.evaluate(() => document.querySelector('.sx-nav [data-sx="stock"]').click());
     await sezione(p, "stock");
-    const fin = await p.evaluate(() => ({tab: document.getElementById("st-pannello").dataset.tab, cur: document.querySelector('#st-tabs [aria-current="true"]').dataset.tab}));
+    const fin = await p.evaluate(() => ({tab: document.getElementById("st-pannello").dataset.tab, cur: (document.querySelector('.sx-nav [aria-current="true"]') || {dataset: {}}).dataset.sx}));
     metti("tocchi veloci durante l'animazione: vince l'ultima sezione", fin.tab === "stock" && fin.cur === "stock", fin);
     const v = await p.evaluate(() => window.__v.slice());
     metti("vibrazione leggera (10 ms) al cambio di sezione toccato", v.some(x => x === 10), v);
     const cls = await p.evaluate(() => window.__cls);
-    metti("CLS ~0 su telefono (avvio e cambi di sezione)", cls.tutto < 0.02, cls);
+    /* Argento: da «Oggi» (quadrante e riquadri) a una sezione l'impaginazione cambia subito dopo il tocco: conta il CLS
+       vero (senza gli spostamenti voluti da un tocco appena fatto) */
+    metti("CLS ~0 su telefono (avvio e cambi di sezione)", cls.senzaInput < 0.02, cls);
     /* fotogrammi durante una transizione */
     await p.waitForTimeout(300); await p.evaluate(() => { window.__loaf.length = 0; });
-    const [dt] = await Promise.all([p.evaluate(() => window.__frame(600)), p.evaluate(() => document.querySelector('#st-tabs [data-tab="officina"]').click())]);
+    const [dt] = await Promise.all([p.evaluate(() => window.__frame(600)), p.evaluate(() => document.querySelector('.sx-nav [data-sx="officina"]').click())]);
     metti("60 fps durante la transizione (p95 del fotogramma < 34 ms)", p95(dt) < 34, {p95: p95(dt), max: Math.max(...dt), n: dt.length});
     const loaf = await p.evaluate(() => window.__loaf.filter(d => d > 120));
     metti("nessun fotogramma lungo (> 120 ms) con le animazioni", !loaf.length, loaf);
     if (FOTO) {
       await p.waitForTimeout(400); const c = await rallenta(h, 0.2);
-      await p.evaluate(() => document.querySelector('#st-tabs [data-tab="agenda"]').click());
+      await p.evaluate(() => document.querySelector('.sx-nav [data-sx="agenda"]').click());
       await cattura(h, "sezione_tel", 8, 60);
       if (c) await c.send("Animation.setPlaybackRate", {playbackRate: 1});
     }
@@ -226,7 +239,7 @@ const p95 = a => { const s = a.slice().sort((x, y) => x - y); return s[Math.floo
   await prova("finestre", async () => {
     const h = await apri(browser, {});
     const p = h.page;
-    await p.tap('#st-tabs [data-tab="officina"]'); await sezione(p, "officina");
+    await vai(p, "officina", true); await sezione(p, "officina");
     await p.waitForTimeout(300);
     await spia(p, "#st-dlg", "open");
     await p.evaluate(() => document.querySelector('[data-lavoro="1"]').click());
@@ -309,23 +322,20 @@ const p95 = a => { const s = a.slice().sort((x, y) => x - y); return s[Math.floo
     const jc = await p.evaluate(() => { const j = document.getElementById("st-jarvis"), s = getComputedStyle(j); return {aperto: j.classList.contains("aperto"), inline: j.style.transform, d: s.transitionDuration}; });
     metti("trascinato giù, il foglio si chiude e scende veloce (240 ms)", !jc.aperto && !jc.inline && /0\.24s/.test(jc.d), jc);
     await p.waitForTimeout(400);
-    /* foglio «Altro» */
-    const haAltro = await p.evaluate(() => !!document.querySelector("#st-tabs [data-altro]"));
-    if (haAltro) {
-      await p.tap("#st-tabs [data-altro]"); await p.waitForTimeout(30);
-      const al = await anim(p, "#st-altro .st-altro-in");
-      const s = al.find(z => z.nome === "st3-sale") || {};
-      metti("il foglio «Altro» sale con la molla", s.nome === "st3-sale" && /linear\(/.test(s.easing) && s.dur <= 350, al);
-      await p.waitForTimeout(350);
-      await p.keyboard.press("Escape");
-      const ag = await p.evaluate(() => ({h: document.getElementById("st-altro").hidden, f: document.querySelectorAll(".st3-fantasma").length}));
-      metti("«Altro» chiuso: sparisce subito e la copia scende", ag.h && ag.f === 1, ag);
-      await p.waitForTimeout(500);
-      await p.tap("#st-tabs [data-altro]"); await p.waitForTimeout(20);
-      const sec = await p.evaluate(() => { const b = document.querySelector("#st-altro .st-altro-g button"); const t = b.dataset.tab; b.click(); return t; });
-      await sezione(p, sec);
-      metti("una sezione del foglio si apre subito, anche durante la molla", (await p.evaluate(() => document.getElementById("st-pannello").dataset.tab)) === sec, sec);
-    } else metti("il foglio «Altro» sale con la molla", false, "manca il tasto Altro");
+    /* menu «Altro» (Argento: si apre sotto la barra in alto, senza molla) */
+    const altro = p.locator(".sx-nav button").filter({hasText: /^Altro$/});
+    await altro.tap(); await p.waitForTimeout(30);
+    const al = await p.evaluate(() => { const f = document.querySelector(".sx-pop"), r = f.getBoundingClientRect(), top = document.querySelector(".st-top").getBoundingClientRect();
+      return {vis: !f.hidden, n: f.querySelectorAll("button").length, sotto: r.top >= top.top, dentro: r.left >= -1 && r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1}; });
+    metti("il menu «Altro» si apre subito sotto la barra in alto", al.vis && al.n >= 5 && al.sotto && al.dentro, al);
+    await p.keyboard.press("Escape");
+    const ag = await p.evaluate(() => ({h: document.querySelector(".sx-pop").hidden,
+      f: [...document.querySelectorAll(".st3-fantasma")].filter(f => f.classList.contains("sx-pop") || f.querySelector(".sx-pop, .sx-nav")).length}));
+    metti("«Altro» chiuso con Esc: sparisce subito e non lascia copie", ag.h && ag.f === 0, ag);
+    await altro.tap(); await p.waitForTimeout(20);
+    const sec = await p.evaluate(() => { const b = [...document.querySelectorAll(".sx-pop button")].find(x => x.textContent.trim() === "Magazzino"); b.click(); return "magazzino"; });
+    await sezione(p, sec);
+    metti("una sezione del menu si apre subito", (await p.evaluate(() => document.getElementById("st-pannello").dataset.tab)) === sec, sec);
     metti("nessun errore JavaScript (finestre)", !h.errori.length, h.errori);
     await h.ctx.close();
   });
@@ -338,15 +348,17 @@ const p95 = a => { const s = a.slice().sort((x, y) => x - y); return s[Math.floo
       aria: [...document.querySelectorAll(".st3-onda")].every(o => o.getAttribute("aria-hidden") === "true"), pe: getComputedStyle(document.querySelector(".st3-onda")).pointerEvents}));
     metti("un solo strato d'onda nel cerchio e nel tasto del telefono", n.orb === 1 && n.fab === 1, n);
     metti("l'onda è nascosta al lettore e non prende i tocchi", n.aria && n.pe === "none", n);
-    await p.evaluate(() => Studio.statoVoce("ascolto", "Ti ascolto…"));
-    const a1 = await anim(p, "#st-orb .st3-onda");
-    metti("ascolta: il cerchio respira (st3-ascolta)", a1.some(z => z.nome === "st3-ascolta"), a1);
-    await p.evaluate(() => Studio.statoVoce("penso", "Ci penso…"));
-    const a2 = await anim(p, "#st-orb .st3-onda");
-    metti("pensa: pulsazione (st3-pensa)", a2.some(z => z.nome === "st3-pensa" && z.dur === 900), a2);
-    await p.evaluate(() => Studio.statoVoce("parlo", "Parlo…"));
-    const a3 = await p.evaluate(() => { const o = document.querySelector("#st-orb .st3-onda"); return document.getAnimations().filter(a => a.effect && a.effect.target === o).map(a => ({n: a.animationName, ps: a.effect.pseudoElement, d: a.effect.getComputedTiming().delay})); });
-    metti("parla: due onde che si allargano sfasate", a3.filter(z => z.n === "st3-onde").length === 2 && a3.some(z => z.ps === "::after" && z.d === 750), a3);
+    /* Argento: il cerchio è il quadrante disegnato su canvas (le onde CSS restano sotto, nascoste): in ogni stato si muove */
+    const muove = async stato => { const voce = await p.evaluate(s => { Studio.statoVoce(s, "…"); return document.getElementById("st").dataset.voce; }, stato); await p.waitForTimeout(150);
+      const foto = () => p.evaluate(() => { const c = document.querySelector("#st-orb canvas"); return c ? c.toDataURL() : ""; });
+      const x = await foto(); await p.waitForTimeout(180); const y = await foto();
+      return {canvas: !!x, cambia: !!x && x !== y, voce}; };
+    const m1 = await muove("ascolto");
+    metti("ascolta: il quadrante di Jarvis si muove", m1.canvas && m1.cambia && m1.voce === "ascolto", m1);
+    const m2 = await muove("penso");
+    metti("pensa: il quadrante di Jarvis gira", m2.canvas && m2.cambia && m2.voce === "penso", m2);
+    const m3 = await muove("parlo");
+    metti("parla: il quadrante di Jarvis segue la voce", m3.canvas && m3.cambia && m3.voce === "parlo", m3);
     /* con l'analizzatore del microfono: l'onda segue la voce */
     await p.evaluate(() => { window.__liv = 0; V.an = {fftSize: 256, getFloatTimeDomainData(b) { for (let i = 0; i < b.length; i++) b[i] = (i % 2 ? 1 : -1) * window.__liv; }}; Studio.statoVoce("ascolto", "Ti ascolto…"); });
     await p.waitForTimeout(150);
@@ -478,13 +490,16 @@ const p95 = a => { const s = a.slice().sort((x, y) => x - y); return s[Math.floo
     const h = await apri(browser, {vp: "pc"});
     const p = h.page;
     /* tasto premuto: si abbassa subito */
+    await p.locator('.st-num-oggi button[data-tab="officina"]').first().scrollIntoViewIfNeeded(); await p.waitForTimeout(150);   /* Argento: sotto il quadrante */
     const b = await p.locator('.st-num-oggi button[data-tab="officina"]').first().boundingBox();
     await p.mouse.move(b.x + 20, b.y + 20); await p.mouse.down(); await p.waitForTimeout(140);
     const giu = await p.evaluate(() => getComputedStyle(document.querySelector('.st-num-oggi button[data-tab="officina"]')).transform);
     await p.mouse.move(b.x + 400, b.y + 400); await p.mouse.up();
-    metti("il tasto premuto si abbassa (scala 0,95)", /matrix\(0\.95/.test(giu), giu);
-    const tr = await p.evaluate(() => { const s = getComputedStyle(document.querySelector(".st-btn")); return {d: s.transitionDuration, e: s.transitionTimingFunction}; });
-    metti("lasciato, torna su con una molla", /0\.34s/.test(tr.d) && /linear\(/.test(tr.e), tr);
+    /* Argento: il tasto premuto si abbassa appena (scala 0,98) e torna su con una transizione breve */
+    const sc = Number((giu.match(/matrix\(([\d.]+)/) || [])[1] || 1);
+    metti("il tasto premuto si abbassa (scala tra 0,95 e 0,99)", sc >= 0.95 && sc <= 0.99, giu);
+    const tr = await p.evaluate(() => { const s = getComputedStyle(document.querySelector(".st-btn")); return {d: s.transitionDuration, p: s.transitionProperty}; });
+    metti("lasciato, torna su in fretta (transform, al massimo 0,2 s)", /transform/.test(tr.p) && tr.d.split(",").every(x => parseFloat(x) <= 0.2), tr);
     /* contatori */
     const prima = await p.evaluate(() => [...document.querySelectorAll(".st-num b")].filter(b => /st3-conta/.test(b.className)).length);
     metti("prima resa: i numeri non scorrono", prima === 0, prima);
@@ -529,7 +544,8 @@ const p95 = a => { const s = a.slice().sort((x, y) => x - y); return s[Math.floo
     /* chat */
     await p.evaluate(() => Studio.bolla("Ciao", "lui"));
     const ch = await anim(p, "#st-chat .st-msg:last-child");
-    metti("i messaggi entrano in chat morbidi (220 ms)", ch.some(z => z.nome === "st3-bolla" && z.dur === 220), ch);
+    /* Argento: i messaggi entrano scorrendo (sj-show, 380 ms) solo con transform e opacity */
+    metti("i messaggi entrano in chat morbidi (al massimo 400 ms, transform/opacity)", ch.length && ch.every(z => z.dur <= 400 && z.prop.every(k => k === "transform" || k === "opacity")), ch);
     /* annunci */
     metti("c'è una regione di annunci per il lettore dello schermo", await p.evaluate(() => { const a = document.getElementById("st3-annuncio"); return !!a && a.getAttribute("aria-live") === "polite" && a.getAttribute("role") === "status" && a.classList.contains("st-sr"); }));
     metti("nessun errore JavaScript (micro)", !h.errori.length, h.errori);
@@ -538,8 +554,9 @@ const p95 = a => { const s = a.slice().sort((x, y) => x - y); return s[Math.floo
 
   /* ------------------------------------------------------------ G. Occasioni */
   await prova("occasioni", async () => {
-    const h = await apri(browser, {vp: "tel", tab: "auto"});
+    const h = await apri(browser, {vp: "tel"});
     const p = h.page;
+    await vai(p, "auto", true);
     await p.waitForFunction(() => document.querySelectorAll(".sa-card").length >= 3, null, {timeout: 8000});
     await p.waitForTimeout(50);
     const r1 = await p.evaluate(() => [...document.querySelectorAll(".sa-card")].map(c => ({id: c.dataset.saCard, arr: c.classList.contains("st3-arriva")})));
@@ -547,16 +564,18 @@ const p95 = a => { const s = a.slice().sort((x, y) => x - y); return s[Math.floo
     const ev = await p.evaluate(() => { const c = document.querySelector('.sa-card[data-sa-card="103"]'); return document.getAnimations().filter(a => a.effect && a.effect.target === c).map(a => ({n: a.animationName, ps: a.effect.pseudoElement})); });
     metti("e si illumina per un attimo (alone)", ev.some(z => z.n === "st3-arriva") && ev.some(z => z.n === "st3-evidenzia" && z.ps === "::after"), ev);
     /* il microfono galleggiante non copre i tasti delle schede (prima: copriva a metà «Avvisami» della prima auto) */
-    const copre = () => p.evaluate(() => { const f = document.getElementById("st-fab").getBoundingClientRect(), b = document.getElementById("st-tabs").getBoundingClientRect();
-      const c = {l: f.left + 6, r: f.right - 6, t: f.top + 6, b: f.bottom - 6};
-      const sotto = [...document.querySelectorAll("#st-pannello button, #st-pannello a[href], #st-pannello select, #st-pannello input")].filter(e => { const x = e.getBoundingClientRect();
-        return x.width && x.height <= 90 && x.left < c.r && x.right > c.l && x.top < c.b && x.bottom > c.t; }).map(e => e.textContent.trim().slice(0, 20));
+    /* Argento: niente barra in basso; il microfono (e «Jarvis · Guidami» accanto) stanno nello schermo e non coprono i tasti */
+    const copre = () => p.evaluate(() => { const f = document.getElementById("st-fab").getBoundingClientRect(), g = document.querySelector(".sx-assist");
+      const rg = g && g.offsetWidth ? g.getBoundingClientRect() : null;
+      const sotto = [[f, "microfono"], [rg, "Guidami"]].filter(x => x[0]).flatMap(([f, chi]) => { const c = {l: f.left + 6, r: f.right - 6, t: f.top + 6, b: f.bottom - 6};
+        return [...document.querySelectorAll("#st-pannello button, #st-pannello a[href], #st-pannello select, #st-pannello input")].filter(e => { const x = e.getBoundingClientRect();
+          return x.width && x.height <= 90 && x.left < c.r && x.right > c.l && x.top < c.b && x.bottom > c.t; }).map(e => chi + ": " + e.textContent.trim().slice(0, 20)); });
       const e = document.elementFromPoint(f.left + f.width / 2, f.top + f.height / 2);
-      return {sotto, sopraBarra: f.bottom <= b.top + 1, tocca: !!(e && e.closest("#st-fab")), tr: document.getElementById("st-fab").style.translate}; });
+      return {sotto, sopraBarra: f.bottom <= innerHeight && f.top >= 0, tocca: !!(e && e.closest("#st-fab")), tr: document.getElementById("st-fab").style.translate}; });
     await p.waitForTimeout(400);
     const f0 = await copre();
     metti("telefono: il microfono non copre «Avvisami» della prima auto", !f0.sotto.length, f0);
-    metti("il microfono scansato resta sopra la barra e si tocca", f0.sopraBarra && f0.tocca, f0);
+    metti("il microfono scansato resta nello schermo e si tocca", f0.sopraBarra && f0.tocca, f0);
     const pos = [];
     /* ondata4-suite: si aspetta che il cerchio sia FERMO (niente molla in corso, stessa posizione per 3 controlli di
        fila) invece di 520 ms fissi: con la macchina carica la misura cadeva a metà corsa e il test passava a volte sì
@@ -604,10 +623,10 @@ const p95 = a => { const s = a.slice().sort((x, y) => x - y); return s[Math.floo
     const h = await apri(browser, {vp: "tel", riduci: true});
     const p = h.page;
     await spia(p, "#st-pannello", "", "#st-pannello.st3-entra > :first-child");
-    await p.tap('#st-tabs [data-tab="officina"]'); await sezione(p, "officina");
+    await vai(p, "officina", true); await sezione(p, "officina");
     const a = await spiato(p, "#st-pannello.st3-entra > :first-child");
     metti("riduci movimento: la sezione solo sfuma (150 ms, nessun ritardo)", a.length && a.every(z => z.nome === "st3-dissolvi" && z.dur === 150 && z.delay === 0 && z.prop.join() === "opacity"), a);
-    metti("riduci movimento: il tasto della barra non salta", (await anim(p, '#st-tabs [aria-current="true"]')).every(z => !/st3-pop/.test(z.nome)));
+    metti("riduci movimento: il tasto della barra non salta", (await p.evaluate(() => [...document.querySelectorAll(".sx-nav button")].flatMap(b => b.getAnimations().map(a => a.animationName)))).every(z => !/st3-pop/.test(z)));
     await p.waitForTimeout(250);
     await spia(p, "#st-dlg", "open");
     await p.evaluate(() => document.querySelector('[data-lavoro="1"]').click()); await p.waitForSelector("#st-dlg[open]");
@@ -642,7 +661,7 @@ const p95 = a => { const s = a.slice().sort((x, y) => x - y); return s[Math.floo
     metti("riduci movimento: i passi si spuntano tutti insieme", (await p.evaluate(() => document.querySelectorAll(".st3-passo.attesa").length)) === 0);
     h.srv.riepilogo = Object.assign({}, h.srv.riepilogo, {lavori_aperti: 9});
     await spia(p, "#st-pannello", "", '.st-num-oggi button[data-tab="officina"] b.st3-conta-su');
-    await p.evaluate(() => { document.getElementById("st-jarvis").classList.remove("aperto"); document.querySelector('#st-tabs [data-tab="oggi"]').click(); }); await sezione(p, "oggi");
+    await p.evaluate(() => { document.getElementById("st-jarvis").classList.remove("aperto"); document.querySelector('.sx-nav [data-sx="oggi"]').click(); }); await sezione(p, "oggi");
     const cn = await spiato(p, '.st-num-oggi button[data-tab="officina"] b.st3-conta-su');
     metti("riduci movimento: i numeri nuovi sfumano soltanto", cn.length && cn.every(z => z.nome === "st3-dissolvi"), cn);
     metti("nessun errore JavaScript (riduci movimento)", !h.errori.length, h.errori);
@@ -653,12 +672,12 @@ const p95 = a => { const s = a.slice().sort((x, y) => x - y); return s[Math.floo
   for (const tema of ["light", "dark"]) await prova("pc " + tema, async () => {
     const h = await apri(browser, {vp: "pc", tema});
     const p = h.page;
-    for (const t of ["officina", "agenda", "magazzino", "stock", "conti", "oggi"]) { await p.click(`#st-tabs [data-tab="${t}"]`); await sezione(p, t); await p.waitForTimeout(80); }
+    for (const t of ["officina", "agenda", "magazzino", "stock", "conti", "oggi"]) { await vai(p, t); await sezione(p, t); await p.waitForTimeout(80); }
     const sw = await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     metti(`PC ${tema}: niente scorrimento orizzontale tra le sezioni`, sw <= 0, sw);
     const cls = await p.evaluate(() => window.__cls);
-    metti(`PC ${tema}: CLS ~0`, cls.tutto < 0.02, cls);
-    await p.evaluate(() => document.querySelector('[data-tab="officina"]').click()); await sezione(p, "officina"); await p.waitForTimeout(300);
+    metti(`PC ${tema}: CLS ~0`, cls.senzaInput < 0.02, cls);          /* come sul telefono: senza gli spostamenti dopo un clic */
+    await vai(p, "officina"); await sezione(p, "officina"); await p.waitForTimeout(300);
     await spia(p, "#st-dlg", "open");
     await p.click('[data-lavoro="1"]'); await p.waitForSelector("#st-dlg[open]");
     const d = await spiato(p, "#st-dlg");
@@ -669,8 +688,10 @@ const p95 = a => { const s = a.slice().sort((x, y) => x - y); return s[Math.floo
     const g = await p.evaluate(() => { const x = document.querySelector(".st3-fantasma:not(.st3-velo)"); return {open: document.getElementById("st-dlg").open, g: !!x, k: x ? x.getAnimations().map(a => a.effect.getKeyframes().map(f => f.opacity).join(">")) : []}; });
     metti(`PC ${tema}: Esc chiude subito e la finestra sfuma via`, !g.open && g.g && g.k.some(s => /1>0/.test(s)), g);
     if (tema === "dark") {
-      const r = await p.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--st3-riflesso").trim());
-      metti("tema scuro: il riflesso delle sagome è tenue", /0?\.08\)/.test(r), r);
+      /* tema Argento: Studio resta chiaro anche col sistema scuro, quindi le sagome usano il riflesso chiaro */
+      const r = await p.evaluate(() => ({tema: document.documentElement.dataset.theme, rifl: getComputedStyle(document.documentElement).getPropertyValue("--st3-riflesso").trim(),
+        sfondo: getComputedStyle(document.body).backgroundColor}));
+      metti("tema scuro: Argento resta chiaro e le sagome si vedono", r.tema === "light" && /255, ?255, ?255/.test(r.rifl) && /255, 255, 255/.test(r.sfondo), r);
     }
     metti(`nessun errore JavaScript (PC ${tema})`, !h.errori.length, h.errori);
     await h.ctx.close();
@@ -681,19 +702,20 @@ const p95 = a => { const s = a.slice().sort((x, y) => x - y); return s[Math.floo
     await p.waitForTimeout(300);
     const cls = await p.evaluate(() => window.__cls);
     metti("rete lenta: la barra delle sezioni non fa saltare la pagina (CLS ~0)", cls.tutto < 0.0005, cls);
-    const hb = await p.evaluate(() => document.getElementById("st-tabs").getBoundingClientRect().height);
-    metti("la barra del telefono è alta come i suoi tasti già vuota", hb >= 60 && hb <= 62, hb);
+    /* Argento: la barra in alto ha la sua altezza (64 px) e la parte centrale compare già impaginata */
+    const hb = await p.evaluate(() => ({top: document.querySelector(".st-top").getBoundingClientRect().height, pronto: document.getElementById("st").classList.contains("sx-pronto")}));
+    metti("la barra in alto è già alta come i suoi tasti e l'ingresso è impaginato", hb.top >= 60 && hb.top <= 72 && hb.pronto, hb);
     await h.ctx.close();
   });
   await prova("telefono scuro", async () => {
     const h = await apri(browser, {vp: "tel", tema: "dark"});
     const p = h.page;
-    await p.tap("#st-fab"); await p.waitForTimeout(450);
+    await p.tap("#st-orb"); await p.waitForTimeout(450);          /* Argento: su «Oggi» si parla dal quadrante */
     if (FOTO) await p.screenshot({path: path.join(FOTO, "anim_assistente_tel_dark.png")});
     await p.evaluate(() => document.getElementById("st-jarvis").classList.remove("aperto")); await p.waitForTimeout(300);
-    await p.tap('#st-tabs [data-tab="officina"]'); await sezione(p, "officina");
+    await vai(p, "officina", true); await sezione(p, "officina");
     const cls = await p.evaluate(() => window.__cls);
-    metti("telefono scuro: CLS ~0", cls.tutto < 0.02, cls);
+    metti("telefono scuro: CLS ~0", cls.senzaInput < 0.02, cls);      /* Argento: da «Oggi» a una sezione l'impaginazione cambia dopo il tocco */
     metti("nessun errore JavaScript (telefono scuro)", !h.errori.length, h.errori);
     await h.ctx.close();
   });
@@ -703,8 +725,8 @@ const p95 = a => { const s = a.slice().sort((x, y) => x - y); return s[Math.floo
     const tel = await apri(browser, {video: true});
     const p = tel.page;
     await p.waitForTimeout(600);
-    for (const t of ["officina", "stock", "oggi"]) { await p.tap(`#st-tabs [data-tab="${t}"]`); await p.waitForTimeout(700); }
-    await p.tap("#st-tabs [data-altro]"); await p.waitForTimeout(800); await p.keyboard.press("Escape"); await p.waitForTimeout(600);
+    for (const t of ["officina", "stock", "oggi"]) { await vai(p, t, true); await p.waitForTimeout(700); }
+    await p.locator(".sx-nav button").filter({hasText: /^Altro$/}).tap(); await p.waitForTimeout(800); await p.keyboard.press("Escape"); await p.waitForTimeout(600);
     await p.evaluate(() => Studio.apriLavoro(1)); await p.waitForTimeout(900);
     await tocco(p, "#st-dlg header", Object.assign([15, 35, 60, 90, 130, 180, 220], {passo: 35})); await p.waitForTimeout(800);
     await p.tap("#st-fab"); await p.waitForTimeout(500);
@@ -720,7 +742,7 @@ const p95 = a => { const s = a.slice().sort((x, y) => x - y); return s[Math.floo
     await pc.page.click('[data-conferma="77"]'); await pc.page.waitForTimeout(2600);
     pc.srv.riepilogo = Object.assign({}, pc.srv.riepilogo, {lavori_aperti: 8, auto_in_vendita: 5});
     await pc.page.evaluate(() => Studio.rendiTab()); await pc.page.waitForTimeout(1200);
-    await pc.page.click('#st-tabs [data-tab="auto"]'); await pc.page.waitForTimeout(1500);
+    await vai(pc.page, "auto"); await pc.page.waitForTimeout(1500);
     pc.srv.auto = [auto(104, "Tiguan", 18900)].concat(pc.srv.auto.map(a => a.id === 101 ? Object.assign({}, a, {prezzo: 12400}) : a));
     await pc.page.evaluate(() => { const ora = Date.now.bind(Date); Date.now = () => ora() + 120000; document.dispatchEvent(new Event("visibilitychange")); });
     await pc.page.waitForTimeout(2800);

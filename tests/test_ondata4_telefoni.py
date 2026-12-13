@@ -95,7 +95,9 @@ def test_pagina_colore_barra_chiaro_e_scuro():
     h = _testo("studio.html")
     assert re.search(r'name="theme-color" content="#[0-9a-f]{6}" media="\(prefers-color-scheme: light\)"', h)
     assert re.search(r'name="theme-color" content="#[0-9a-f]{6}" media="\(prefers-color-scheme: dark\)"', h)
-    assert 'name="color-scheme" content="light dark"' in h
+    # tema Argento: Studio è solo chiaro (html data-theme="light"), coerente con color-scheme e i due colori della barra
+    assert 'data-theme="light"' in h and 'name="color-scheme" content="light"' in h
+    assert h.count('name="theme-color" content="#ffffff"') == 2
 
 
 def test_pagina_app_iphone_e_android():
@@ -316,9 +318,11 @@ def test_css_striscia_sotto_la_tacca_e_tasti_grandi():
 # ================================================================== nel browser
 _DISPOSITIVI = ["iPhone 13", "iPhone 15", "iPhone SE", "iPhone SE (3rd gen)", "Pixel 7", "Galaxy S24", "Galaxy S9+",
                 "iPad (gen 7)", "iPad Mini"]
-_PER_DISPOSITIVO = ["niente scorrimento di lato", "barra delle sezioni appoggiata in basso", "safe area in basso",
-                    "safe area in alto", "nomi delle sezioni interi", "tasti della barra da almeno 44 px", "«Altro» tutto in vista",
-                    "microfono sopra la barra", "campi a 16 px", "«Altro» apre le altre sezioni", "«Altro» si chiude",
+# tema Argento: la barra delle sezioni in basso è diventata la navigazione in alto (stessi obiettivi: tutto raggiungibile,
+# tasti da 44 px, niente tagli, safe area, microfono che non copre niente)
+_PER_DISPOSITIVO = ["niente scorrimento di lato", "navigazione in alto", "safe area in basso",
+                    "safe area in alto", "nomi delle sezioni interi", "tasti in alto da almeno 44 px", "«Altro» tutto in vista",
+                    "microfono si tocca e non copre", "campi a 16 px", "«Altro» apre le altre sezioni", "«Altro» si chiude",
                     "accettazione aperta", "con la tastiera su il campo toccato si vede", "nessun errore nella pagina"]
 _ALTRE = ["tema scuro", "testo grande 200%", "orizzontale", "girando il telefono", "senza rete", "rete tornata", "«Riprova»",
           "rete lenta", "server giù", "bozza", "accesso scaduto", "tornando dopo", "versione nuova", "«Aggiorna»",

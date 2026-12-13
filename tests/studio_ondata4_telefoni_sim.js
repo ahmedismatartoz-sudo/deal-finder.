@@ -104,9 +104,15 @@ async function contesto(browser, motore, nome, opz = {}) {
   return {ctx, page, st, bordi};
 }
 async function apri(page, q = "") { await page.goto(BASE + "/studio" + q, {waitUntil: "domcontentloaded"}); await page.waitForTimeout(1200); }
+/* tema Argento: navigazione in alto (.sx-nav) con «Altro» (.sx-pop) al posto della barra in basso */
+const altroTasto = page => page.locator(".sx-nav button:text-is('Altro')");
 async function vaiSezione(page, t) {
-  if (await page.locator(`#st-tabs [data-tab="${t}"]`).isVisible()) await page.locator(`#st-tabs [data-tab="${t}"]`).tap();
-  else { await page.locator("#st-tabs [data-altro]").tap(); await page.waitForTimeout(200); await page.locator(`#st-altro [data-tab="${t}"]`).tap(); }
+  if (await page.locator(`.sx-nav [data-sx="${t}"]`).isVisible()) await page.locator(`.sx-nav [data-sx="${t}"]`).tap();
+  else {
+    const nome = await page.evaluate(t => document.querySelector(`#st-tabs [data-tab="${t}"]`).textContent.trim(), t);
+    await altroTasto(page).tap(); await page.waitForTimeout(200);
+    await page.locator(".sx-pop button").filter({hasText: new RegExp(`^${nome}$`)}).tap();
+  }
   await page.waitForTimeout(500);
 }
 async function apriAccettazione(page) {
@@ -122,43 +128,48 @@ async function dispositivo(browser, motore, nome) {
   const n = slug(nome);
   await apri(page);
   const m = await page.evaluate(() => {
-    const de = document.documentElement, H = innerHeight, W = innerWidth;
-    const bar = document.getElementById("st-tabs"), rb = bar.getBoundingClientRect();
-    const tasti = [...bar.querySelectorAll("button")].filter(b => getComputedStyle(b).display !== "none");
-    const altro = bar.querySelector("[data-altro]"), ra = altro && altro.getBoundingClientRect();
-    const fab = document.getElementById("st-fab").getBoundingClientRect();
-    const sotto = document.elementFromPoint(fab.left + fab.width / 2, fab.top + fab.height / 2);
-    const top = document.querySelector(".st-top");
-    return {H, W, sw: de.scrollWidth, cw: de.clientWidth, barTop: Math.round(rb.top), barBottom: Math.round(rb.bottom),
-      barPad: parseFloat(getComputedStyle(bar).paddingBottom), topPad: parseFloat(getComputedStyle(top).paddingTop),
+    const de = document.documentElement, H = innerHeight, W = innerWidth, vis = e => !!(e && (e.offsetWidth || e.offsetHeight));
+    const top = document.querySelector(".st-top"), rt = top.getBoundingClientRect(), nav = document.querySelector(".sx-nav"), rn = nav.getBoundingClientRect();
+    const tasti = [...document.querySelectorAll(".sx-nav button, .sx-account button")].filter(vis);
+    const altro = [...nav.querySelectorAll("button")].find(b => b.textContent.trim() === "Altro"), ra = altro && altro.getBoundingClientRect();
+    return {H, W, sw: de.scrollWidth, cw: de.clientWidth, topTop: Math.round(rt.top), topBottom: Math.round(rt.bottom), navTop: Math.round(rn.top), navBottom: Math.round(rn.bottom),
+      topPad: parseFloat(getComputedStyle(top).paddingTop), vecchia: vis(document.getElementById("st-tabs")),
       tagliati: tasti.filter(b => b.scrollWidth > b.clientWidth + 1).map(b => b.textContent.trim()),
-      bassi: tasti.filter(b => b.getBoundingClientRect().height < 44).map(b => b.textContent.trim()),
+      bassi: tasti.filter(b => b.getBoundingClientRect().height < 44).map(b => b.textContent.trim() || b.getAttribute("aria-label")),
+      sovrapposti: tasti.some((b, i) => tasti.some((c, j) => { if (i >= j || b.contains(c) || c.contains(b)) return false;
+        const x = b.getBoundingClientRect(), y = c.getBoundingClientRect(); return x.left < y.right - 1 && y.left < x.right - 1 && x.top < y.bottom - 1 && y.top < x.bottom - 1; })),
       altro: ra ? {l: Math.round(ra.left), r: Math.round(ra.right)} : null, telefono: matchMedia("(max-width: 979px)").matches,
-      fabSopra: fab.bottom <= rb.top + 1, fabLibero: !!sotto && !!sotto.closest("#st-fab"),
       campiPiccoli: [...document.querySelectorAll("input:not([type=checkbox]):not([type=radio]), select, textarea")].filter(i => i.offsetParent)
         .filter(i => parseFloat(getComputedStyle(i).fontSize) < 16).map(i => i.name || i.id)};
   });
   ok(`${nome}: niente scorrimento di lato`, m.sw <= m.cw + 1, m);
-  ok(`${nome}: barra delle sezioni appoggiata in basso`, Math.abs(m.barBottom - m.H) <= 1 && m.barTop > m.H / 2, m);
-  ok(`${nome}: barra sopra la barra di sistema (safe area in basso)`, m.barPad >= bordi[1] && m.barPad >= 6, m);
-  ok(`${nome}: intestazione sotto la tacca (safe area in alto)`, m.topPad >= bordi[0], m);
-  ok(`${nome}: nomi delle sezioni interi nella barra`, !m.tagliati.length, m.tagliati);
-  ok(`${nome}: tasti della barra da almeno 44 px`, !m.bassi.length, m.bassi);
-  ok(`${nome}: «Altro» tutto in vista`, !m.altro || (m.altro.l >= 0 && m.altro.r <= m.W + 1), m.altro);
-  ok(`${nome}: microfono sopra la barra e non coperto`, m.fabSopra && m.fabLibero, m);
+  ok(`${nome}: navigazione in alto, nella barra superiore`, !m.vecchia && m.topTop <= 0 && m.navTop >= m.topTop && m.navBottom <= m.topBottom + 1, m);
+  ok(`${nome}: intestazione sotto la tacca (safe area in alto)`, m.topPad >= bordi[0] && m.navTop >= bordi[0], m);
+  ok(`${nome}: nomi delle sezioni interi in alto e non sovrapposti`, !m.tagliati.length && !m.sovrapposti, m);
+  ok(`${nome}: tasti in alto da almeno 44 px`, !m.bassi.length, m.bassi);
+  ok(`${nome}: «Altro» tutto in vista`, !!m.altro && m.altro.l >= 0 && m.altro.r <= m.W + 1, m.altro);
   ok(`${nome}: campi a 16 px (iOS non ingrandisce)`, !m.campiPiccoli.length, m.campiPiccoli);
   await foto(page, n);
-  /* «Altro»: il foglio sopra la barra, con le sezioni, si chiude toccando fuori */
-  if (m.altro) {
-    await page.locator("#st-tabs [data-altro]").tap(); await page.waitForTimeout(350);
-    const a = await page.evaluate(() => { const f = document.getElementById("st-altro"), b = document.getElementById("st-tabs").getBoundingClientRect();
-      const r = f.getBoundingClientRect(), t = [...f.querySelectorAll("button[data-tab]")];
-      return {vis: !f.hidden, sopra: r.bottom <= b.top + 2, n: t.length, bassi: t.filter(x => x.getBoundingClientRect().height < 44).length, dentro: r.left >= -1 && r.right <= innerWidth + 1}; });
-    ok(`${nome}: «Altro» apre le altre sezioni sopra la barra`, a.vis && a.sopra && a.n >= 5 && !a.bassi && a.dentro, a);
-    await foto(page, n + "_altro");
-    await page.locator(".st-brand").tap(); await page.waitForTimeout(350);
-    ok(`${nome}: «Altro» si chiude toccando fuori`, await page.evaluate(() => document.getElementById("st-altro").hidden));
-  }
+  /* «Altro»: il menu sotto la barra in alto, con tutte le altre sezioni, si chiude toccando fuori */
+  await altroTasto(page).tap(); await page.waitForTimeout(350);
+  const a = await page.evaluate(() => { const f = document.querySelector(".sx-pop"), top = document.querySelector(".st-top").getBoundingClientRect();
+    const r = f.getBoundingClientRect(), t = [...f.querySelectorAll("button")];
+    return {vis: !f.hidden, sotto: r.top >= top.top, n: t.length, bassi: t.filter(x => x.getBoundingClientRect().height < 44).length,
+            dentro: r.left >= -1 && r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1}; });
+  ok(`${nome}: «Altro» apre le altre sezioni sotto la barra in alto`, a.vis && a.sotto && a.n >= 5 && !a.bassi && a.dentro, a);
+  await foto(page, n + "_altro");
+  await page.locator(".st-brand").tap(); await page.waitForTimeout(350);
+  ok(`${nome}: «Altro» si chiude toccando fuori`, await page.evaluate(() => document.querySelector(".sx-pop").hidden));
+  /* in una sezione: il microfono (e «Guidami») stanno sopra la barra di sistema e non coprono i tasti */
+  await vaiSezione(page, "officina");
+  const f = await page.evaluate(() => { const fab = document.getElementById("st-fab"), r = fab.getBoundingClientRect(), H = innerHeight;
+    const sotto = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2), g = document.querySelector(".sx-assist"), rg = g && g.offsetWidth ? g.getBoundingClientRect() : null;
+    const copre = (x, y) => x.left < y.right - 1 && y.left < x.right - 1 && x.top < y.bottom - 1 && y.top < x.bottom - 1;
+    const tasti = [...document.querySelectorAll("#st-pannello button, #st-pannello a.st-btn")].filter(b => b.offsetWidth).map(b => b.getBoundingClientRect()).filter(b => b.bottom > 0 && b.top < H);
+    return {H, bottom: Math.round(r.bottom), libero: !!sotto && !!sotto.closest("#st-fab"), assist: rg ? Math.round(rg.bottom) : null,
+            accavallati: !!rg && copre(r, rg), coperti: tasti.filter(b => copre(r, b) || (rg && copre(rg, b))).length}; });
+  ok(`${nome}: microfono sopra la barra di sistema (safe area in basso)`, f.bottom <= f.H - bordi[1] + 1 && (f.assist == null || f.assist <= f.H - bordi[1] + 1), f);
+  ok(`${nome}: microfono si tocca e non copre «Guidami»`, f.libero && !f.accavallati, f);
   /* finestra dell'accettazione + tastiera che sale: il campo toccato resta in vista */
   await apriAccettazione(page);
   const d = await page.evaluate(() => { const g = document.getElementById("st-dlg"), r = g.getBoundingClientRect(), x = g.querySelector("[data-chiudi]").getBoundingClientRect();
@@ -196,7 +207,8 @@ async function scuro(browser, motore) {
     return {bgLum: lum(bg), pm: pm ? Math.min(contrasto(getComputedStyle(pm).color, hex(acc.getPropertyValue("--st-acc"))), contrasto(getComputedStyle(pm).color, hex(acc.getPropertyValue("--st-acc-2")))) : null,
             testo: contrasto(getComputedStyle(document.querySelector(".st-card h2") || document.body).color, getComputedStyle(document.querySelector(".st-card") || document.body).backgroundColor), metas};
   });
-  ok("tema scuro: lo sfondo segue il telefono", s.bgLum < 0.05, s);
+  /* tema Argento: la pagina resta chiara anche col telefono scuro (html data-theme="light"): basta che resti leggibile */
+  ok("tema scuro: Argento resta chiaro e coerente (sfondo e barra del telefono bianchi)", s.bgLum > 0.9 && s.metas.every(m => /#fff/i.test(m[1])), s);
   ok("tema scuro: testo delle schede leggibile (contrasto ≥ 7)", s.testo >= 7, s);
   ok("tema scuro: «Valuta permuta» leggibile (contrasto ≥ 4.5)", s.pm == null || s.pm >= 4.5, s);
   ok("tema scuro: colore della barra del telefono chiaro e scuro", s.metas.some(m => /dark/.test(m[0])) && s.metas.some(m => /light/.test(m[0])), s.metas);
@@ -209,21 +221,22 @@ async function testoGrande(browser, motore) {
   for (const nome of ["iPhone 13", "Pixel 7", "iPhone SE (3rd gen)"]) {
     const {ctx, page} = await contesto(browser, motore, nome, {zoom: 2});
     await apri(page);
-    const m = await page.evaluate(() => { const bar = document.getElementById("st-tabs"), W = innerWidth;
-      const tasti = [...bar.querySelectorAll("button")].filter(b => getComputedStyle(b).display !== "none");
-      const sovrapposti = tasti.some((b, i) => tasti.some((c, j) => { if (i >= j || c.matches("[data-altro]") || b.matches("[data-altro]")) return false;
-        const x = b.getBoundingClientRect(), y = c.getBoundingClientRect(); return x.left < y.right - 1 && y.left < x.right - 1; }));
-      const a = bar.querySelector("[data-altro]").getBoundingClientRect();
+    const m = await page.evaluate(() => { const W = innerWidth, vis = e => !!(e && (e.offsetWidth || e.offsetHeight));
+      const tasti = [...document.querySelectorAll(".sx-nav button, .sx-account button")].filter(vis);
+      const sovrapposti = tasti.some((b, i) => tasti.some((c, j) => { if (i >= j || b.contains(c) || c.contains(b)) return false;
+        const x = b.getBoundingClientRect(), y = c.getBoundingClientRect(); return x.left < y.right - 1 && y.left < x.right - 1 && x.top < y.bottom - 1 && y.top < x.bottom - 1; }));
+      const a = [...document.querySelectorAll(".sx-nav button")].find(b => b.textContent.trim() === "Altro").getBoundingClientRect();
       return {W, sw: document.documentElement.scrollWidth, tagliati: tasti.filter(b => b.scrollWidth > b.clientWidth + 1).map(b => b.textContent), sovrapposti,
-              altro: [Math.round(a.left), Math.round(a.right)], scorre: bar.scrollWidth > bar.clientWidth}; });
+              altro: [Math.round(a.left), Math.round(a.right)]}; });
     ok(`testo grande 200% (${nome}): niente scorrimento di lato`, m.sw <= m.W + 1, m);
     ok(`testo grande 200% (${nome}): sezioni intere e non sovrapposte`, !m.tagliati.length && !m.sovrapposti, m);
     ok(`testo grande 200% (${nome}): «Altro» sempre in vista`, m.altro[0] >= 0 && m.altro[1] <= m.W + 1, m);
-    /* la barra scorre col dito fino all'ultima sezione */
-    const ultima = await page.evaluate(() => { const bar = document.getElementById("st-tabs"); bar.scrollLeft = bar.scrollWidth;
-      const t = [...bar.querySelectorAll("button[data-tab]")].filter(b => getComputedStyle(b).display !== "none").pop(), r = t.getBoundingClientRect(),
-        a = bar.querySelector("[data-altro]").getBoundingClientRect(); return {r: Math.round(r.right), a: Math.round(a.left)}; });
-    ok(`testo grande 200% (${nome}): scorrendo la barra si arriva all'ultima sezione`, ultima.r <= ultima.a + 2, ultima);
+    /* il menu «Altro» scorre col dito fino all'ultima sezione */
+    await altroTasto(page).tap(); await page.waitForTimeout(300);
+    const ultima = await page.evaluate(() => { const f = document.querySelector(".sx-pop"); f.scrollTop = f.scrollHeight;
+      const t = [...f.querySelectorAll("button")].pop().getBoundingClientRect(), r = f.getBoundingClientRect();
+      return {t: Math.round(t.top), b: Math.round(t.bottom), fb: Math.round(r.bottom), H: innerHeight}; });
+    ok(`testo grande 200% (${nome}): scorrendo «Altro» si arriva all'ultima sezione`, ultima.b <= ultima.fb + 2 && ultima.b <= ultima.H + 1 && ultima.t >= 0, ultima);
     if (nome === "iPhone 13") await foto(page, "iPhone_13_testo_200");
     await ctx.close();
   }
@@ -232,8 +245,8 @@ async function orizzontale(browser, motore) {
   for (const nome of ["iPhone 13", "Pixel 7"]) {
     const {ctx, page} = await contesto(browser, motore, nome, {oriz: true, bordi: [0, 21]});
     await apri(page);
-    const m = await page.evaluate(() => { const b = document.getElementById("st-tabs").getBoundingClientRect(); return {sw: document.documentElement.scrollWidth, W: innerWidth, H: innerHeight, bb: Math.round(b.bottom), bh: Math.round(b.height)}; });
-    ok(`orizzontale (${nome}): barra in basso, bassa, niente scorrimento di lato`, m.sw <= m.W + 1 && Math.abs(m.bb - m.H) <= 1 && m.bh <= 90, m);
+    const m = await page.evaluate(() => { const b = document.querySelector(".st-top").getBoundingClientRect(); return {sw: document.documentElement.scrollWidth, W: innerWidth, H: innerHeight, bt: Math.round(b.top), bh: Math.round(b.height)}; });
+    ok(`orizzontale (${nome}): barra in alto, bassa, niente scorrimento di lato`, m.sw <= m.W + 1 && m.bt <= 0 && m.bh <= 90, m);
     await apriAccettazione(page);
     await page.locator('#st-dlg input[name="targa"]').fill("AB123CD");
     const d = await page.evaluate(() => { const r = document.getElementById("st-dlg").getBoundingClientRect(); return {t: Math.round(r.top), b: Math.round(r.bottom), H: innerHeight}; });
@@ -459,7 +472,7 @@ async function microfono(browser, motore) {
   let {ctx, page} = await contesto(browser, motore, "iPhone 13", {init: {fn: () => { try { delete window.SpeechRecognition; delete window.webkitSpeechRecognition; } catch (e) {}
     window.SpeechRecognition = undefined; window.webkitSpeechRecognition = undefined; }}});
   await apri(page);
-  await page.locator("#st-fab").tap(); await page.waitForTimeout(500);
+  await page.locator("#st-orb").tap(); await page.waitForTimeout(500);      /* Argento: su «Oggi» si parla dal quadrante */
   const a = await page.evaluate(() => ({msg: [...document.querySelectorAll(".st-msg.lui")].map(m => m.textContent).join(" | "), aperto: document.getElementById("st-jarvis").classList.contains("aperto")}));
   ok("senza riconoscimento vocale: ripiego chiaro, si scrive", /scrivi/i.test(a.msg) && a.aperto, a);
   await foto(page, "iPhone_13_senza_voce");
@@ -471,7 +484,7 @@ async function microfono(browser, motore) {
       window.MediaRecorder = window.MediaRecorder || function () {};
     }}, st: conVoce()}));
     await apri(page);
-    await page.locator("#st-fab").tap(); await page.waitForTimeout(500);
+    await page.locator("#st-orb").tap(); await page.waitForTimeout(500);      /* Argento: su «Oggi» si parla dal quadrante */
     const m = await page.evaluate(() => [...document.querySelectorAll(".st-msg.lui")].map(x => x.textContent).join(" | "));
     ok(`microfono bloccato (${nome}): dice come sbloccarlo su questo telefono`, /bloccato/i.test(m) && atteso.test(m), m);
     await ctx.close();

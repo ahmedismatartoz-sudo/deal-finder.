@@ -408,6 +408,24 @@ def prova_estensione() -> dict:
     return _ok(frase)
 
 
+def prova_browser_cloud() -> dict:
+    """ondata4-browser-cloud: Browserbase elenca le sessioni in corso (nessuna sessione aperta, niente spesa)."""
+    from . import studio_browser_cloud as BC
+    if not BC.remoto_configurato():
+        return _no("Manca BROWSER_CLOUD_KEY: senza, Jarvis usa solo il Chrome del salone (estensione).")
+    if not BC.playwright_c_e():
+        return _no("Chiave messa, ma sul server manca il pacchetto playwright (requirements.txt): rifai il deploy.")
+    f = BC.nome_fornitore()
+    if f != "browserbase":
+        return _ok(f"Chiave messa per {BC.NOMI[f]}: la prova vera è il primo compito («cerca ... su amazon.it»).")
+    st, _, _ = HTTP("GET", "https://api.browserbase.com/v1/sessions?status=RUNNING", {"X-BB-API-Key": _c("BROWSER_CLOUD_KEY")})
+    if st == 200:
+        return _ok(f"Browserbase risponde: chiave giusta. Sessioni a {BC.LUOGHI[BC.regione()]}, CAPTCHA mai risolti.")
+    if st in (401, 403):
+        return _no("Browserbase dice che la chiave non è giusta: ricopiala da browserbase.com → Settings → API Keys.")
+    return _no("Browserbase non risponde adesso: riprova tra poco.")
+
+
 def prova_fattura() -> dict:
     if (x := _mancano("FATTURA_API_KEY")):
         return x
@@ -745,6 +763,25 @@ CATALOGO: list[dict] = [
                "Premi «Prova» qui."],
      "link": [("Pagina di installazione", "/estensione"), ("Pubblicazione sullo Store", "https://developer.chrome.com/docs/webstore/publish")],
      "costo": "Gratis.", "prova": prova_estensione},
+    # ondata4-browser-cloud: il browser di Jarvis nel cloud (siti pubblici, senza installare niente sul PC del salone)
+    {"id": "browser_cloud", "nome": "Browser di Jarvis nel cloud (Browserbase)", "gruppo": "altri", "icona": "☁️",
+     "tempo": "10 minuti",
+     "serve": "Jarvis cerca ricambi, confronta prezzi e legge annunci sui siti pubblici SUBITO, da un browser suo nel "
+              "cloud, senza l'estensione sul PC del salone (per i siti con l'account del salone resta il suo Chrome).",
+     "variabili": [V("BROWSER_CLOUD_KEY", WEB, cosa="API key di Browserbase (Settings → API Keys)"),
+                   V("BROWSER_CLOUD_FORNITORE", WEB, False, "browserbase (predefinito) | browserless | steel | cdp"),
+                   V("BROWSER_CLOUD_REGIONE", WEB, False, "eu-central-1 = Francoforte (predefinita, come il server)"),
+                   V("BROWSER_CLOUD_URL", WEB, False, "solo con «cdp»: indirizzo wss:// di un browser remoto")],
+     "passi": ["Apri browserbase.com → «Sign up» con l'email di Skovo e scegli il piano Developer (20 $ al mese, 100 ore).",
+               "Settings → API Keys → copia la chiave.",
+               "Incollala qui, nella casella BROWSER_CLOUD_KEY di questo collegamento (si salva cifrata; la regione è già "
+               "Francoforte, in Europa). In alternativa va su Render nel gruppo «dealfinder-secrets».",
+               "Premi «Prova» qui: controlla la chiave senza aprire browser. Poi a Jarvis: «cerca le pastiglie della Golf 7 su amazon.it».",
+               "Amazon e i fornitori vanno messi nei siti consentiti (Studio → Browser): le regole sono le stesse dell'estensione."],
+     "link": [("Browserbase", "https://www.browserbase.com/"), ("Prezzi", "https://www.browserbase.com/pricing"),
+              ("Regioni", "https://docs.browserbase.com/features/multi-region")],
+     "costo": "Developer 20 $/mese con 100 ore di browser (poi 0,12 $/ora); un compito dura pochi minuti.",
+     "prova": prova_browser_cloud},
     {"id": "mobilede", "nome": "mobile.de (Seller-API)", "gruppo": "altri", "icona": "🇩🇪", "tempo": "pochi giorni (lo attiva mobile.de)",
      "serve": "Pubblicare e togliere le auto su mobile.de da solo, anche a computer spento.",
      "variabili": [], "manuale": True,
@@ -803,6 +840,7 @@ NON_COLLEGAMENTI = {
     "FOTO_AVVOCATO_SEMPRE", "FOTO_CONTROLLORE_MODELLO", "FOTO_CONTROLLO_SOGLIE", "FOTO_RITENTATIVI",
     "STUDIO_B2B_LINK_GIORNI", "STUDIO_VIDEO_MEMORIA_MIN_MB", "STUDIO_VIDEO_WORKER",   # unione ondata 4 (sicurezza, pubblicazione)
     "STUDIO_CHAT_FILE_MB", "STUDIO_CHAT_SALONE_MB", "STUDIO_CHAT_FILE_GIORNO", "STUDIO_CHAT_FILE_GIORNI",   # chat-jarvis: limiti dei file
+    "BROWSER_CLOUD_LOCALE", "BROWSER_CLOUD_MINUTI", "BROWSER_CLOUD_COSTO_ORA", "BROWSER_CLOUD_PROGETTO", "PLAYWRIGHT_BROWSERS_PATH",   # ondata4-browser-cloud
     # voce: modelli e voci (le chiavi sono nel catalogo: Cartesia, OpenAI, ElevenLabs)
     "CARTESIA_MODEL", "CARTESIA_STT_MODEL", "ELEVENLABS_MODEL", "ELEVENLABS_VOICE_ID", "VOCE_ID", "VOCE_ISTRUZIONI",
     "VOCE_OPENAI", "VOCE_OPENAI_MODEL", "VOCE_PROVIDER", "VOCE_STT_MODEL",

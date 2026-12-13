@@ -38,7 +38,13 @@
   if(profile){
    if(by("st-allega"))add("Allega foto a Jarvis",()=>by("st-allega").querySelector("input").click());
    add("Opzioni voce",()=>{const opts=jar.querySelector(".st-opzioni");main.classList.toggle("sx-options");if(main.classList.contains("sx-options"))opts.scrollIntoView({block:"center"})});
-   add("Avvisi",()=>{const h=[...panel.querySelectorAll("h2")].find(x=>x.textContent.startsWith("Avvisi"));(h||panel).scrollIntoView({block:"center"})});
+   const nAvvisi=Number(by("st-avvisi-n")?.hidden?0:by("st-avvisi-n")?.textContent)||0;
+   add(nAvvisi?"Avvisi ("+nAvvisi+")":"Avvisi",()=>{
+    // gli avvisi stanno in «Oggi»: da un'altra sezione ci si va prima
+    const vai=()=>{const h=[...panel.querySelectorAll("h2")].find(x=>x.textContent.startsWith("Avvisi"));(h||panel).scrollIntoView({block:"center"});return !!h};
+    if(panel.dataset.tab==="oggi"){vai();return}
+    go("oggi");let n=0;const t=setInterval(()=>{if(vai()||++n>25)clearInterval(t)},120);
+   });
    add("Modifica la pagina",()=>by("sm-modifica-btn")?.click());
    if(original("su_misura"))add("Su misura",()=>go("su_misura"));
    add("Riepilogo a voce",()=>St.chiedi("Cosa c’è oggi?".replace("’","'")));
@@ -58,6 +64,12 @@
  const find=btn("",search);find.className="sx-find";find.innerHTML=lens;find.setAttribute("aria-label","Cerca in Studio");
  const profile=btn("",()=>pop(true)), initials=node("span","sx-wc"), salon=node("span","sx-name");
  profile.append(initials,salon);profile.insertAdjacentHTML("beforeend",glyph("M6 9l6 6 6-6"));profile.setAttribute("aria-label","Salone e opzioni voce");
+ // il campanello degli avvisi (st-avvisi-n) è nascosto con la barra vecchia: il numero va sul tasto del salone
+ const badge=node("i","sx-badge");badge.hidden=true;badge.setAttribute("aria-hidden","true");initials.after(badge);
+ const contaAvvisi=()=>{const c=by("st-avvisi-n"),n=c&&!c.hidden?Number(c.textContent)||0:0;badge.hidden=!n;badge.textContent=n>9?"9+":String(n);
+  profile.setAttribute("aria-label","Salone e opzioni voce"+(n?" · "+n+(n===1?" avviso":" avvisi"):""))};
+ if(by("st-avvisi-n"))new MutationObserver(contaAvvisi).observe(by("st-avvisi-n"),{childList:true,characterData:true,subtree:true,attributes:true,attributeFilter:["hidden"]});
+ contaAvvisi();
  account.append(find,profile);top.append(bar,account,menu);
  document.addEventListener("click",e=>{if(!e.target.closest(".sx-pop,.sx-account,.sx-nav,.pg-cerca,.pg-esiti,.sx-lens"))close()});
  document.addEventListener("keydown",e=>{if(e.key==="Escape")close()});
@@ -79,6 +91,7 @@
  const hint=btn("Prova a dire  «Jarvis, quali auto sono ferme da più tempo?»",()=>St.chiedi("Quali auto sono ferme da più tempo?"));hint.className="sx-hint";jar.append(hint);
  const status=node("div","sx-status");by("st-stato").after(status);
  function voice(){
+  if(!by("st-stato"))return;   // schermata «Entra»: Studio ha sostituito la parte centrale
   const live=(root.dataset.presente==="si"&&root.dataset.mic!=="no")||root.dataset.voce==="ascolto",mode=root.dataset.voce;
   const raw=by("st-stato").textContent;
   status.textContent=mode==="parlo"?"Sto parlando":mode==="penso"?"Controllo…":live?"Ti ascolto":raw.startsWith("Tocca")?"Tocca per parlare":raw;
@@ -209,7 +222,10 @@
  }
  back.addEventListener("click",()=>{showAnswer(!answering);if(!answering)jar.classList.remove("aperto");jar.scrollIntoView({block:"start"})});
  function refresh(){
-  const was=home;home=panel.dataset.tab==="oggi"&&!state.fuori;
+  // la sezione chiesta conta da subito (aria-busy): l'impaginazione cambia al tocco, non quando arrivano i dati (CLS)
+  const tab=panel.hasAttribute("aria-busy")&&state.tab?state.tab:panel.dataset.tab;
+  const was=home;home=tab==="oggi"&&!state.fuori;lastTab=tab;
+  if(panel.dataset.tab)root.classList.add("sx-pronto");   // impaginazione decisa: la parte centrale si può mostrare (studio_argento.css)
   main.classList.toggle('sj-home',home);syncFab();page();
   if(was&&!home&&!chat.querySelector(".st-azione"))jar.classList.remove("aperto");
   if(was!==home)showAnswer(home&&!!chat.children.length&&(!was&&jar.classList.contains("aperto")||!!chat.querySelector(".st-azione")));
@@ -219,7 +235,12 @@
   today.textContent=today.textContent[0].toUpperCase()+today.textContent.slice(1);
   title.textContent=(hour<5||hour>=18?"Buonasera":hour<13?"Buongiorno":"Buon pomeriggio")+(name?", "+name:"");
  }
- new MutationObserver(refresh).observe(panel,{attributes:true,attributeFilter:["data-tab"]});
+ let lastTab=null;
+ new MutationObserver(rs=>{
+  // solo aria-busy e stessa sezione (Oggi ridisegnata): niente da rifare, come prima
+  if(rs.every(r=>r.attributeName==="aria-busy")&&(panel.hasAttribute("aria-busy")&&state.tab?state.tab:panel.dataset.tab)===lastTab)return;
+  refresh();
+ }).observe(panel,{attributes:true,attributeFilter:["data-tab","aria-busy"]});
  new MutationObserver(records=>{
   if(!records.some(r=>r.addedNodes.length))return;
   if(!home){if(chat.lastElementChild?.classList.contains("st-schermo"))jar.classList.add("aperto");return;}

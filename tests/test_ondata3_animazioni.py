@@ -275,6 +275,8 @@ def _tutti() -> list[dict]:
     return _CACHE["r"]
 
 
+# tema Argento: i controlli della vecchia barra (saltello, foglio «Altro» con la molla, onde CSS del cerchio) seguono
+# la navigazione in alto e il quadrante su canvas, con gli stessi obiettivi
 NOMI = [
     "prima resa: la sezione entra dal basso",
     "finita l'entrata la classe st3-entra si toglie",
@@ -284,8 +286,8 @@ NOMI = [
     "l'entrata anima solo transform e opacity",
     "riempimento backwards: finita l'animazione non resta niente",
     "i riquadri entrano in leggera cascata (ritardo massimo 50 ms)",
-    "il tasto della sezione scelta fa il saltello",
-    "mentre salta il tasto non scende mai sotto i 44 px",
+    "la sezione scelta è segnata nella navigazione in alto",
+    "i tasti della navigazione in alto non scendono mai sotto i 44 px",
     "tornando indietro entra da sinistra",
     "aggiornare la stessa sezione non la fa rientrare",
     "tocchi veloci durante l'animazione: vince l'ultima sezione",
@@ -318,15 +320,15 @@ NOMI = [
     "trascinando, il foglio dell'assistente segue il dito",
     "lasciato dopo poco, resta aperto e torna su",
     "trascinato giù, il foglio si chiude e scende veloce (240 ms)",
-    "il foglio «Altro» sale con la molla",
-    "«Altro» chiuso: sparisce subito e la copia scende",
-    "una sezione del foglio si apre subito, anche durante la molla",
+    "il menu «Altro» si apre subito sotto la barra in alto",
+    "«Altro» chiuso con Esc: sparisce subito e non lascia copie",
+    "una sezione del menu si apre subito",
     "nessun errore JavaScript (finestre)",
     "un solo strato d'onda nel cerchio e nel tasto del telefono",
     "l'onda è nascosta al lettore e non prende i tocchi",
-    "ascolta: il cerchio respira (st3-ascolta)",
-    "pensa: pulsazione (st3-pensa)",
-    "parla: due onde che si allargano sfasate",
+    "ascolta: il quadrante di Jarvis si muove",
+    "pensa: il quadrante di Jarvis gira",
+    "parla: il quadrante di Jarvis segue la voce",
     "con l'analizzatore l'onda segue la voce (st3-vivo)",
     "voce forte = onda più grande",
     "guidata dalla voce, l'animazione CSS si ferma (niente due movimenti insieme)",
@@ -357,8 +359,8 @@ NOMI = [
     "nessun errore JavaScript (piano)",
     "server in errore: «Non è partito: riprova», niente spunte finte",
     "nessun errore JavaScript (piano in errore)",
-    "il tasto premuto si abbassa (scala 0,95)",
-    "lasciato, torna su con una molla",
+    "il tasto premuto si abbassa (scala tra 0,95 e 0,99)",
+    "lasciato, torna su in fretta (transform, al massimo 0,2 s)",
     "prima resa: i numeri non scorrono",
     "numero cresciuto: scorre verso l'alto",
     "numero calato: scorre verso il basso",
@@ -373,7 +375,7 @@ NOMI = [
     "la copia dell'avviso se ne va",
     "avviso d'errore: vibrazione d'errore",
     "sagome: il riflesso scorre con transform (non con lo sfondo)",
-    "i messaggi entrano in chat morbidi (220 ms)",
+    "i messaggi entrano in chat morbidi (al massimo 400 ms, transform/opacity)",
     "c'è una regione di annunci per il lettore dello schermo",
     "nessun errore JavaScript (micro)",
     "l'auto segnata nuova entra dall'alto",
@@ -407,16 +409,16 @@ NOMI = [
     "PC dark: niente scorrimento orizzontale tra le sezioni",
     "PC dark: CLS ~0",
     "PC dark: Esc chiude subito e la finestra sfuma via",
-    "tema scuro: il riflesso delle sagome è tenue",
+    "tema scuro: Argento resta chiaro e le sagome si vedono",
     "nessun errore JavaScript (PC dark)",
     "telefono scuro: CLS ~0",
     "nessun errore JavaScript (telefono scuro)",
     "telefono: il microfono non copre «Avvisami» della prima auto",
-    "il microfono scansato resta sopra la barra e si tocca",
+    "il microfono scansato resta nello schermo e si tocca",
     "a pagina ferma il microfono non copre nessun tasto (6 posizioni)",
     "il microfono si scansa solo con translate",
     "rete lenta: la barra delle sezioni non fa saltare la pagina (CLS ~0)",
-    "la barra del telefono è alta come i suoi tasti già vuota",
+    "la barra in alto è già alta come i suoi tasti e l'ingresso è impaginato",
 ]
 
 
@@ -463,20 +465,22 @@ async () => {
   new MutationObserver((ms, o) => { if (pan.dataset.tab !== "officina") return; o.disconnect();
     entrata = {cl: pan.classList.contains("st3-entra"), dir: pan.dataset.st3Dir, an: pan.firstElementChild.getAnimations().map(a => [a.animationName, a.effect.getComputedTiming().duration])}; })
     .observe(pan, {childList: true});
-  document.querySelector('#st-tabs [data-tab="officina"]').click();
+  window.__clic = [];
+  const clic = el => { window.__clic.push(performance.now()); el.click(); };   // come un tocco: gli spostamenti subito dopo non contano nel CLS
+  clic(document.querySelector('.sx-nav [data-sx="officina"]'));          // tema Argento: navigazione in alto
   await aspetta(() => pan.dataset.tab === "officina" && !pan.hasAttribute("aria-busy"));
   r.entrata = entrata;
   r.righe = pan.querySelectorAll("[data-lavoro]").length;
-  pan.querySelector("[data-lavoro]").click();
+  clic(pan.querySelector("[data-lavoro]"));
   await aspetta(() => document.getElementById("st-dlg").open);
   await new Promise(x => setTimeout(x, 320));
-  document.querySelector("#st-dlg [data-chiudi]").click();
+  clic(document.querySelector("#st-dlg [data-chiudi]"));
   r.chiusa = !document.getElementById("st-dlg").open;
   const g = document.querySelector(".st3-fantasma:not(.st3-velo)");
   r.copia = !!g && g.querySelectorAll("[id]").length === 0 && g.getAttribute("aria-hidden") === "true";
   await new Promise(x => setTimeout(x, 800));
   r.copieRimaste = document.querySelectorAll(".st3-fantasma").length;
-  document.querySelector('#st-tabs [data-tab="stock"]').click();
+  clic(document.querySelector('.sx-nav [data-sx="stock"]'));
   await aspetta(() => pan.dataset.tab === "stock" && !pan.hasAttribute("aria-busy"));
   r.stockDir = pan.dataset.st3Dir;
   r.sw = document.documentElement.scrollWidth - document.documentElement.clientWidth;
@@ -548,7 +552,10 @@ def pagina_vera():
                 pg.on("pageerror", lambda e, err=errori: err.append(str(e)))
                 pg.goto(f"http://127.0.0.1:{porta}/studio")
                 r = pg.evaluate(JS_PAGINA)
-                r["cls"] = pg.evaluate("window.__cls")
+                # CLS come lo misura il browser: senza gli spostamenti nei 500 ms dopo un tocco (qui i clic della prova)
+                clic = pg.evaluate("window.__clic || []")
+                r["clic"] = clic
+                r["cls"] = sum(float(v) for t, v, _ in pg.evaluate("window.__sh") if not any(0 <= t - c <= 500 for c in clic))
                 r["spost"] = pg.evaluate("window.__sh")
                 r["errori"] = errori
                 out[nome] = r

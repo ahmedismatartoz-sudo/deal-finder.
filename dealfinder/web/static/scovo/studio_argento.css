@@ -115,6 +115,9 @@ html[data-theme=light] {
 .sx-pop button:hover{background:#f3f4f6}
 .sx-account button,.sx-nav button{display:flex;align-items:center;justify-content:center;gap:9px}
 .sx-account .sx-wc{background:#171719;color:white;display:grid;place-items:center;width:39px;height:39px;border-radius:50%;font-size:13px}
+.sx-account button{position:relative}
+.sx-badge{position:absolute;top:0;left:26px;min-width:18px;height:18px;padding:0 4px;box-sizing:border-box;border-radius:9px;background:#c4281c;color:white;font:700 11px/18px var(--body);font-style:normal;text-align:center;box-shadow:0 0 0 2px white}
+.sx-badge[hidden]{display:none}
 .sx-name{max-width:11vw;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
 .sx-account .sx-find{width:53px;margin-right:12px;border-right:1px solid #e2e2e5}
 /* Chat di Jarvis: tasto fisso in alto accanto alla ricerca (PC con la scritta, telefono solo il fumetto) */
@@ -195,21 +198,21 @@ html[data-theme=light] {
 @media(max-width:979px){
  .st-body:not(.sm-modifica) #st:has(.sx-nav) .st-top{min-height:64px;grid-template-columns:1fr auto auto;gap:4px;padding-top:env(safe-area-inset-top)}
  .st-body .sx-nav button[data-sx],.sx-name,.sx-account button svg:last-child:not(:first-child){display:none}
- .sx-account .sx-find{margin:0;width:40px;border:0}
- .st-body .sx-account #ch-tasto{width:40px;height:40px;min-height:40px;padding:0;margin:0 2px 0 0;border-radius:50%;justify-content:center}
+ .sx-account .sx-find{margin:0;width:44px;border:0}
+ .st-body .sx-account #ch-tasto{width:44px;height:44px;min-height:44px;padding:0;margin:0 2px 0 0;border-radius:50%;justify-content:center}
  .st-body .sx-account #ch-tasto .sx-chat-t{display:none}
  .sx-account button{padding:0}
  .st-body .st-brand b{font-size:16px}.st-body .st-brand{gap:4px}
  .st-body .st-dot{width:20px}
  .sx-account .sx-wc{width:34px;height:34px}
- .sx-nav button{min-height:34px;padding:0 10px;font-size:14px}
+ .sx-nav button{min-height:44px;padding:0 12px;font-size:14px}   /* tocco da almeno 44 px */
  .sx-nav{padding:2px}
  .sj-home .sj-tile div svg:last-child{display:none}
  .sj-home:not(.sj-answer) #st-jarvis .sj-tile{padding:12px;min-height:143px}
  .sj-home .sj-tile.sx-0 span{font-size:13px}
  .sj-home .sj-tile div svg:first-child{width:26px;height:26px;padding:4px;margin-right:4px}
  .st-body .sj-home .sx-hint{font-size:14px}
- .st-body .st-main:not(.sj-home) .sx-assist{display:block;position:fixed;bottom:max(15px,env(safe-area-inset-bottom));right:88px;border-radius:30px;background:#171719;color:white;padding:8px 18px;z-index:18}
+ .st-body .st-main:not(.sj-home) .sx-assist{display:block;position:fixed;bottom:max(15px,env(safe-area-inset-bottom));right:88px;border-radius:30px;background:#171719;color:white;padding:8px 18px;z-index:18;transition:translate .32s cubic-bezier(.2,.8,.2,1)}
  .st-body:not(.sm-modifica) #st-fab.sj-dial{bottom:max(9px,env(safe-area-inset-bottom));width:60px;height:60px}
  .st-main:not(.sj-home) .st-jarvis.aperto~.sx-assist{display:none}
  .st-body:not(.sm-modifica) .st-pannello{padding-bottom:100px}
@@ -237,3 +240,11 @@ html[data-theme=light] {
 .sx-guide [hidden]{display:none!important}
 .sx-guide .sx-start{margin-block:10px}
 @media(min-width:980px){.sj-home:not(.sj-answer) #st-jarvis .sj-head{padding-top:min(1.7vw,26px)}}
+
+/* rete lenta: finché Argento non ha montato navigazione e ingresso la parte centrale non si mostra (prima si vedeva
+   la vecchia impaginazione e poi saltava tutto: CLS 0,7). Se Argento non parte, dopo 4 s si mostra lo stesso;
+   la schermata «Entra» (st-login) si vede subito. */
+.st-body #st:not(.sx-pronto) .st-main:not(:has(>.st-login)),.st-body #st:not(.sx-pronto)~#st-fab{visibility:hidden;animation:sx-mostra 0s linear 4s forwards}
+@keyframes sx-mostra{to{visibility:visible}}
+/* la risposta entra scorrendo da destra (sj-show, 22 px): durante l'entrata la pagina non deve scorrere di lato */
+.st-main.sj-home{overflow-x:clip}

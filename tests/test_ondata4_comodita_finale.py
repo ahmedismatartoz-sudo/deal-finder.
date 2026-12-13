@@ -565,6 +565,33 @@ MISURE = r"""
 """
 
 
+NAV_ARGENTO = r"""
+() => {
+  const vis = e => !!(e && (e.offsetWidth || e.offsetHeight)), nav = document.querySelector(".sx-nav"), top = document.querySelector(".st-top");
+  const tasti = [...document.querySelectorAll(".sx-nav button, .sx-account button")].filter(vis);
+  const r = nav.getBoundingClientRect(), t = top.getBoundingClientRect();
+  return {voci: [...nav.querySelectorAll("button")].filter(vis).map(b => b.textContent.trim()), top: Math.round(r.top), bottom: Math.round(r.bottom),
+          inAlto: Math.round(t.top) <= 0 && r.bottom <= t.bottom + 1, scorre: nav.scrollWidth - nav.clientWidth,
+          dentro: tasti.every(b => { const x = b.getBoundingClientRect(); return x.left >= -1 && x.right <= innerWidth + 1; }),
+          bassi: tasti.filter(b => b.getBoundingClientRect().height < 44).map(b => b.textContent.trim() || b.getAttribute("aria-label")),
+          vecchia: vis(document.getElementById("st-tabs"))};
+}
+"""
+
+FOGLIO_ARGENTO = r"""
+() => {
+  const f = document.querySelector(".sx-pop"), r = f.getBoundingClientRect();
+  const voci = [...f.querySelectorAll("button")].map(b => b.textContent.trim());
+  const nav = [...document.querySelectorAll(".sx-nav button[data-sx]")].filter(b => !b.hidden && (b.offsetWidth || b.offsetHeight)).map(b => b.textContent.trim());
+  const sezioni = [...document.querySelectorAll("#st-tabs button[data-tab]:not(.sm-via)")].map(b => b.textContent.trim());
+  return {voci, sezioni, mancano: sezioni.filter(n => !voci.includes(n) && !nav.includes(n)), scorre: f.scrollHeight - f.clientHeight,
+          dentro: r.left >= -1 && r.right <= innerWidth + 1 && r.top >= 0 && r.bottom <= innerHeight + 1,
+          bassi: [...f.querySelectorAll("button")].filter(b => b.getBoundingClientRect().height < 44).length,
+          righe: [...f.querySelectorAll("button")].filter(b => b.getBoundingClientRect().height > 60).length};
+}
+"""
+
+
 @pytest.fixture(scope="module")
 def pagina():
     pw = pytest.importorskip("playwright.sync_api")
@@ -629,36 +656,28 @@ def pagina():
                 r["esiti_chiusi"] = pg.evaluate("() => document.getElementById('pg-esiti').hidden")
                 pg.keyboard.press("Escape")
                 pg.wait_for_timeout(300)
-                if nome.startswith("tel"):
-                    pg.evaluate("() => { const S = window.Studio; S.S.tab = 'oggi'; S.rendiTab(); }")
-                    pg.wait_for_timeout(600)
-                    pg.tap("#st-tabs [data-altro]")
-                    pg.wait_for_selector("#st-altro:not([hidden])")
-                    r["foglio"] = pg.evaluate("() => { const f = document.querySelector('#st-altro .st-altro-in'); return {gruppi: [...f.querySelectorAll('.st-altro-t')]"
-                                              ".map(h => h.textContent.trim()), scorre: f.scrollHeight - f.clientHeight, tasti: f.querySelectorAll('[data-tab]').length,"
-                                              " rotti: [...f.querySelectorAll('[data-tab]')].filter(b => b.scrollWidth > b.clientWidth + 1 || b.getClientRects().length > 1"
-                                              " && false).length, righe: [...f.querySelectorAll('[data-tab]')].filter(b => b.getBoundingClientRect().height > 60).length}; }")
-                    pg.tap('#st-altro [data-tab="commercianti"]')
-                    pg.wait_for_function("() => document.getElementById('st-pannello').dataset.tab === 'commercianti'")
-                    pg.wait_for_timeout(300)
-                    r["altro_qui"] = pg.evaluate("() => { const b = document.querySelector('#st-tabs [data-altro]'); return {testo: b.textContent.trim(), "
-                                                 "qui: b.classList.contains('qui'), label: b.getAttribute('aria-label'), tagliato: b.scrollWidth > b.clientWidth + 1}; }")
-                    pg.tap('#st-fratelli [data-tab="portali"]')
+                # tema Argento (in produzione): navigazione in alto (.sx-nav) con «Altro» che apre tutte le altre sezioni
+                pg.evaluate("() => { const S = window.Studio; S.S.tab = 'oggi'; S.rendiTab(); }")
+                pg.wait_for_timeout(600)
+                r["nav"] = pg.evaluate(NAV_ARGENTO)
+                pg.click(".sx-nav button:text-is('Altro')")
+                pg.wait_for_selector(".sx-pop:not([hidden])")
+                r["foglio"] = pg.evaluate(FOGLIO_ARGENTO)
+                pg.click(".sx-pop button:text-is('Commercianti')")
+                pg.wait_for_function("() => document.getElementById('st-pannello').dataset.tab === 'commercianti'")
+                pg.wait_for_timeout(300)
+                r["altro_qui"] = pg.evaluate("() => { const b = [...document.querySelectorAll('.sx-nav button')].find(x => x.textContent.trim() === 'Altro'); "
+                                             "const f = document.getElementById('st-fratelli'), v = !!(f && (f.offsetWidth || f.offsetHeight)); "
+                                             "return {testo: b.textContent.trim(), tagliato: b.scrollWidth > b.clientWidth + 1, menuChiuso: document.querySelector('.sx-pop').hidden, "
+                                             "fratelli: v ? [...f.querySelectorAll('button[data-tab]')].map(x => x.dataset.tab) : []}; }")
+                if r["altro_qui"]["fratelli"]:                              # le sorelle, se ci sono, si toccano
+                    pg.click('#st-fratelli [data-tab="portali"]')
                     pg.wait_for_function("() => document.getElementById('st-pannello').dataset.tab === 'portali'")
-                    r["sorella_tocco"] = True
-                else:
-                    pg.evaluate("() => { const S = window.Studio; S.S.tab = 'oggi'; S.rendiTab(); }")
-                    pg.wait_for_timeout(500)
-                    chiuso = pg.evaluate("() => { const t = [...document.querySelectorAll('#st-tabs .st-gr')].find(x => x.getAttribute('aria-expanded') === 'false'); return t ? t.dataset.gr : null; }")
-                    r["chiuso"] = chiuso
-                    if chiuso:
-                        pg.click(f'#st-tabs [data-gr="{chiuso}"]')
-                        pg.wait_for_timeout(200)
-                        r["aperto_dopo"] = pg.evaluate("g => document.querySelector(`#st-tabs [data-gr=\"${g}\"]`).getAttribute('aria-expanded')", chiuso)
-                        r["ricordato"] = pg.evaluate("() => JSON.parse(localStorage.getItem('scovo.studio.gruppi_chiusi') || 'null')")
-                    pg.click('#st-tabs [data-tab="fatture"]')
-                    pg.wait_for_function("() => document.getElementById('st-pannello').dataset.tab === 'fatture'")
-                    r["pc_click_sezione"] = True
+                r["sorella_tocco"] = True
+                if not nome.startswith("tel"):
+                    pg.click(".sx-nav button[data-sx='officina']")
+                    pg.wait_for_function("() => document.getElementById('st-pannello').dataset.tab === 'officina'")
+                    r["pc_click_sezione"] = pg.evaluate("() => document.querySelector(\".sx-nav [data-sx='officina']\").getAttribute('aria-current')") == "true"
                 r["errori"] = err
                 out[nome] = r
                 ctx.close()
@@ -677,54 +696,44 @@ def test_vera_niente_errori_ne_scorrimento(pagina, vista):
     assert all(r[k]["sw"] <= 0 for k in ["oggi"] + NUOVE), {k: r[k]["sw"] for k in ["oggi"] + NUOVE}
 
 
+# tema Argento: la colonna raggruppata del PC e la barra in basso del telefono sono state sostituite dalla navigazione in
+# alto (Oggi, Officina, Agenda, Stock, Clienti + «Altro»). Gli obiettivi restano: ogni sezione si raggiunge, niente
+# scorrimento, niente tasti tagliati o fuori schermo, la sezione usa la larghezza.
 @pytest.mark.parametrize("vista", ["pc", "pc_scuro"])
-def test_vera_pc_colonna_raggruppata(pagina, vista):
-    o = pagina[vista]["oggi"]
-    assert o["barraScorre"] <= 0                                       # niente più fila che scorre di lato
-    assert o["colonna"]["left"] == 0 and o["colonna"]["w"] >= 180 and o["colonna"]["top"] >= 50
-    assert o["gruppi"] == ["☀️OGGI", "🔧OFFICINA", "🚗AUTO", "🙋CLIENTI", "📣MARKETING", "⚙️ALTRO"] or \
-        [re.sub(r"[^A-Z]", "", g.upper()) for g in o["gruppi"]] == ["OGGI", "OFFICINA", "AUTO", "CLIENTI", "MARKETING", "ALTRO"]
-    assert o["tasti"][:4] == ["oggi", "chat", "agenda", "notifiche"] and o["mainLeft"] >= o["colonna"]["w"] - 1
-    assert not o["altro"] and o["fratelli"] == []
-    assert o["pannelloW"] >= 650                                     # la sezione usa tutta la larghezza che resta
+def test_vera_pc_navigazione_in_alto(pagina, vista):
+    n = pagina[vista]["nav"]
+    assert n["voci"] == ["Oggi", "Officina", "Agenda", "Stock", "Clienti", "Altro"] and n["inAlto"] and not n["vecchia"]
+    assert n["scorre"] <= 0 and n["dentro"]
+    assert pagina[vista]["oggi"]["pannelloW"] >= 650                 # la sezione usa tutta la larghezza che resta
 
 
-@pytest.mark.parametrize("vista", ["pc", "pc_scuro"])
-def test_vera_pc_tutto_sta_o_si_apre_col_titolo(pagina, vista):
-    r = pagina[vista]
-    o = r["oggi"]
-    assert len(o["tasti"]) >= 17                                       # a 1366x800 al massimo Altro e Marketing chiusi da soli
-    if r["chiuso"]:
-        assert r["chiuso"] in ("altro", "marketing") and r["aperto_dopo"] == "true" and isinstance(r["ricordato"], list)
-    assert r["pc_click_sezione"]
-
-
-@pytest.mark.parametrize("vista", ["tel", "tel_scuro"])
-def test_vera_telefono_barra_di_cinque(pagina, vista):
-    o = pagina[vista]["oggi"]
-    assert o["tasti"] == ["oggi", "officina", "stock", "auto"] and o["altro"] and o["gruppi"] == []
-    assert o["fratelli"] == ["oggi", "chat", "agenda", "notifiche"]
-
-
-@pytest.mark.parametrize("vista", ["tel", "tel_scuro"])
-def test_vera_telefono_foglio_per_gruppi_senza_scorrere(pagina, vista):
+@pytest.mark.parametrize("vista", list(VISTE))
+def test_vera_ogni_sezione_si_raggiunge(pagina, vista):
     f = pagina[vista]["foglio"]
-    assert [re.sub(r"[^A-Za-z]", "", g) for g in f["gruppi"]] == ["Oggi", "Officina", "Auto", "Clienti", "Marketing", "Altro"]
-    assert f["tasti"] == 20 and f["scorre"] <= 0 and f["righe"] == 0          # chat-jarvis: 19 + Chat
+    assert len(f["sezioni"]) >= 20 and f["mancano"] == [], f
+    if not vista.startswith("tel"):
+        assert pagina[vista]["pc_click_sezione"]
 
 
 @pytest.mark.parametrize("vista", ["tel", "tel_scuro"])
-def test_vera_telefono_altro_acceso_non_tagliato(pagina, vista):
+def test_vera_telefono_navigazione_in_alto(pagina, vista):
+    n = pagina[vista]["nav"]
+    assert n["voci"] == ["Altro"] and n["inAlto"] and not n["vecchia"] and n["dentro"]
+    assert n["bassi"] == [], n                                        # tasti in alto da almeno 44 px
+
+
+@pytest.mark.parametrize("vista", ["tel", "tel_scuro"])
+def test_vera_telefono_altro_tutto_in_vista(pagina, vista):
+    f = pagina[vista]["foglio"]
+    assert f["dentro"] and f["bassi"] == 0 and f["righe"] == 0, f
+    assert "Chat" in f["voci"] and "Collegamenti" in f["voci"]
+
+
+@pytest.mark.parametrize("vista", list(VISTE))
+def test_vera_altro_non_tagliato_e_si_chiude(pagina, vista):
     a = pagina[vista]["altro_qui"]
-    assert a["qui"] and a["testo"] == "Altro" and a["label"] == "Altro: Commercianti" and not a["tagliato"]
+    assert a["testo"] == "Altro" and not a["tagliato"] and a["menuChiuso"]
     assert pagina[vista]["sorella_tocco"]
-
-
-@pytest.mark.parametrize("vista", ["tel", "tel_scuro"])
-def test_vera_telefono_sorelle_del_gruppo(pagina, vista):
-    assert pagina[vista]["commercianti"]["fratelli"] == ["stock", "auto", "permuta", "prezzi", "commercianti", "portali", "germania"]
-    assert pagina[vista]["social"]["fratelli"] == ["sito", "social", "video"]
-    assert pagina[vista]["conti"]["fratelli"] == ["crm", "posta", "fatture", "conti"]
 
 
 @pytest.mark.parametrize("vista", list(VISTE))

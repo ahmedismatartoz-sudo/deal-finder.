@@ -1993,7 +1993,9 @@ function st3Piano(id) {
   let scansaT = 0;
   function scansa() {
     if (!fab) return;
-    if (fab.hidden || !telefono() || !pannello) { fab.style.translate = ""; delete fab.dataset.st3Scansa; return; }
+    /* tema Argento: accanto al microfono c'è «Jarvis · Guidami» (.sx-assist, fisso in basso): si scansano insieme */
+    const guida = document.querySelector(".sx-assist");
+    if (fab.hidden || !telefono() || !pannello) { fab.style.translate = ""; if (guida) guida.style.translate = ""; delete fab.dataset.st3Scansa; return; }
     /* unione ondata 3: mentre qualcosa entra o esce (fogli, sezioni) le posizioni cambiano: si misura subito e di nuovo
        a movimento finito, sennò lo scarto finale dipendeva dall'attimo (-61 o -62 px) */
     if (document.getAnimations && !scansa.attesa) {
@@ -2009,6 +2011,10 @@ function st3Piano(id) {
     const ty = parseFloat(String(tc && tc !== "none" ? tc : "0 0").split(" ")[1]) || 0;
     const r0 = fab.getBoundingClientRect(); if (!r0.width) return;
     const base = {l: r0.left + 6, r: r0.right - 6, t: r0.top - ty + 6, b: r0.bottom - ty - 6};
+    const rg = guida && guida.offsetWidth ? guida.getBoundingClientRect() : null;
+    if (rg) { const tgc = getComputedStyle(guida).translate, tg = parseFloat(String(tgc && tgc !== "none" ? tgc : "0 0").split(" ")[1]) || 0;
+      base.l = Math.min(base.l, rg.left + 6); base.r = Math.max(base.r, rg.right - 6);
+      base.t = Math.min(base.t, rg.top - tg + 6); base.b = Math.max(base.b, rg.bottom - tg - 6); }
     const tasti = [...pannello.querySelectorAll("button, a[href], input, select, textarea, [data-lavoro]")]
       .map(e => e.getBoundingClientRect()).filter(x => x.width && x.height && x.height <= 90 && x.bottom > 0 && x.top < innerHeight);   /* le schede intere (tutte toccabili) no */
     const sotto = dy => tasti.filter(x => x.left < base.r && x.right > base.l && x.top < base.b + dy && x.bottom > base.t + dy);
@@ -2017,6 +2023,7 @@ function st3Piano(id) {
     if (dy < -220 || sotto(dy).length) dy = 0;
     const nuovo = dy ? "0px " + Math.round(dy) + "px" : "";
     if (fab.style.translate !== nuovo) fab.style.translate = nuovo;
+    if (guida && guida.style.translate !== (rg ? nuovo : "")) guida.style.translate = rg ? nuovo : "";
     if (dy) fab.dataset.st3Scansa = "1"; else delete fab.dataset.st3Scansa;
   }
   function scansaPoi(ms = 140) { clearTimeout(scansaT); scansaT = setTimeout(scansa, ms); }
