@@ -72,6 +72,8 @@ def _ambiente(monkeypatch):
     monkeypatch.setattr(K, "HTTP", h)
     monkeypatch.setattr(P, "HTTP", HttpFinto())
     U._WH["pronto"] = 0.0
+    U._WH.pop("seg2", None)
+    U._CARTELLE.clear()
     U._IN_CORSO.clear()
     yield h
 
@@ -182,10 +184,10 @@ def _webhook(c, j, segreto=SEGRETO):
                                       ("https://api9.unipile.com:13999/api/v1/", "api9.unipile.com:13999"),
                                       (" API1.Unipile.com:13111 ", "api1.unipile.com:13111"),
                                       ("api1.unipile.com", "api1.unipile.com"),
-                                      ("evil.com:443", None), ("api1.unipile.com.evil.com", None), ("", None)])
+                                      ("evil.com:443", None), ("api1.unipile.com.evil.com", None)])
 def test_dsn_solo_unipile(monkeypatch, v, atteso):
     monkeypatch.setenv("UNIPILE_DSN", v)
-    assert U.dsn() == atteso
+    assert U.dsn() == atteso and not U.v2()
     assert U.disponibile() is bool(atteso)
 
 
@@ -388,7 +390,7 @@ def test_webhook_json_rotto_e_non_configurato(cliente, _ambiente, monkeypatch):
     c, db, chi = cliente
     r = c.post("/api/studio/posta/unipile/webhook", content=b"{rotto", headers={"Unipile-Auth": SEGRETO})
     assert r.status_code == 400
-    monkeypatch.delenv("UNIPILE_DSN")
+    monkeypatch.delenv("UNIPILE_API_KEY")
     assert _webhook(c, _mail()).status_code == 503
 
 
@@ -687,12 +689,17 @@ def test_prova_dice_cosa_manca(monkeypatch, _ambiente, caso):
 def test_catalogo_e_guida():
     c = K.PER_ID["unipile"]
     assert {v["nome"] for v in c["variabili"]} == {"UNIPILE_API_KEY", "UNIPILE_DSN", "UNIPILE_WEBHOOK_SECRET"}
-    assert any("dashboard.unipile.com" in u for _t, u in c["link"])
+    assert any("dashboardv2.unipile.com" in u for _t, u in c["link"])
+    obbl = {v["nome"]: v["obbligatoria"] for v in c["variabili"]}
+    assert obbl == {"UNIPILE_API_KEY": True, "UNIPILE_DSN": False, "UNIPILE_WEBHOOK_SECRET": False}
+    assert "Service Key" in json.dumps(c, default=str, ensure_ascii=False) and "Account key" in json.dumps(c, default=str, ensure_ascii=False)
     from dealfinder.web import studio_segreti as SG
     assert {"UNIPILE_API_KEY", "UNIPILE_DSN", "UNIPILE_WEBHOOK_SECRET"} <= SG.permessi()          # nell'archivio cifrato
     ids = [g["id"] for g in K.GUIDA]
-    assert ids.index("unipile_segreto") < ids.index("unipile") < ids.index("google")
-    assert K.GUIDA_PER_ID["unipile_segreto"]["genera"] == "unipile_segreto"
+    assert ids.index("unipile") < ids.index("google") and "unipile_segreto" not in ids      # v2: il segreto è automatico
+    g = K.GUIDA_PER_ID["unipile"]
+    assert g["variabili"] == ["UNIPILE_API_KEY"] and "facoltativo" in g["campi"][1]["etichetta"]
+    assert "Service Key" in g["righe"][0]
     assert "unipile_segreto" in SG.GENERABILI
     assert K._trova_guida("aiutami a collegare unipile")["id"] == "unipile"
     sal = {x["chiave"]: x for x in K.per_salone()}
@@ -734,3 +741,260 @@ def test_pagina_ha_i_tasti():
     assert "/api/studio/posta/unipile/collega" in js and "Rispondi per email" in js
     st = open(os.path.join(os.path.dirname(__file__), "..", "dealfinder", "web", "static", "scovo", "studio.js")).read()
     assert 'x.chiave === "email"' in st and "data-posta-email" in st
+
+
+# ================================================================== 7. Unipile v2 (niente DSN, Service Key, webhook firmati)
+import hashlib   # noqa: E402
+import hmac      # noqa: E402
+import time      # noqa: E402
+
+V2 = "https://api.unipile.com"
+SEG2 = "secret-dato-da-unipile-0123456789ab"
+NOSTRO = "http://testserver/api/studio/posta/unipile/webhook"
+
+
+@pytest.fixture()
+def v2(monkeypatch, _ambiente):
+    monkeypatch.delenv("UNIPILE_DSN")
+    monkeypatch.delenv("UNIPILE_WEBHOOK_SECRET")
+    monkeypatch.setenv("UNIPILE_API_KEY", "ab12.app_01kxyz.servicekeysegreta")
+    return _ambiente
+
+
+@pytest.mark.parametrize("chiave,dsn_,due,base", [("ab12.app_01k.xyz", "", True, V2), ("ab12.app_01k.xyz", "api9.unipile.com:13999", True, V2),
+                                                  ("tokenv1", "", True, V2), ("tokenv1", "api9.unipile.com:13999", False, BASE),
+                                                  ("tokenv1", "evil.example.com", False, None)])
+def test_v1_o_v2(monkeypatch, chiave, dsn_, due, base):
+    monkeypatch.setenv("UNIPILE_API_KEY", chiave)
+    monkeypatch.setenv("UNIPILE_DSN", dsn_)
+    assert U.v2() is due and U.base_api() == base and U.disponibile() is bool(base)
+
+
+def _prepara_v2(h, acc="acc_wrc", ind="info@wrcauto.it"):
+    h.su("GET", V2 + "/v2/webhooks/endpoints/", 200, {"object": "WebhookEndpoints", "data": [], "has_more": False})
+    h.su("POST", V2 + "/v2/webhooks/endpoints/", 200, {"object": "WebhookEndpoint", "id": "we_1", "secret": SEG2, "url": NOSTRO,
+                                                        "trigger_events": U.EVENTI_V2, "enabled": True})
+    h.su("POST", V2 + "/v2/auth/link", 200, {"object": "HostedAuthLink", "link": "https://auth.unipile.com/sessione"})
+    h.su("GET", V2 + f"/v2/accounts/{acc}", 200, {"object": "Account", "id": acc, "name": ind, "provider": "google", "status": "running"})
+    h.su("GET", V2 + f"/v2/{acc}/folders", 200, {"data": [{"id": "f_in", "role": "INBOX"}, {"id": "f_sent", "role": "SENT"}]})
+
+
+def _firmato(c, ev, seg=SEG2, t=None, firma=None):
+    corpo = json.dumps(ev).encode()
+    t = int(time.time()) if t is None else t
+    v0 = hmac.new(seg.encode(), f"{t}.".encode() + corpo, hashlib.sha256).hexdigest()
+    h = {"content-type": "application/json"}
+    if firma is not False:
+        h["unipile-signature"] = firma or f"t={t},v0={v0}"
+    return c.post("/api/studio/posta/unipile/webhook", content=corpo, headers=h)
+
+
+def _ev(tipo, acc="acc_wrc", **payload):
+    return {"id": "evt_1", "type": tipo, "account_id": acc, "account_provider": "google", "created_at": "2026-12-14T09:00:00Z",
+            "payload": payload}
+
+
+def _collega_v2(c, h, chi, did=1, acc="acc_wrc", ind="info@wrcauto.it"):
+    chi["id"] = did
+    _prepara_v2(h, acc, ind)
+    r = c.get("/api/studio/posta/unipile/collega")
+    assert r.status_code == 200 and r.json()["url"] == "https://auth.unipile.com/sessione", r.text
+    cl = json.loads(h.di("POST", "/v2/auth/link")[-1][3])
+    r = _firmato(c, _ev("account.add", acc, account={"id": acc, "name": ind}, state=cl["state"]))
+    assert r.status_code == 200 and r.json().get("in_attesa"), r.text
+    r = c.get(f"/api/studio/posta/unipile/ritorno?account_id={acc}&provider=google&state={cl['state']}", follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"].endswith("#posta-email-ok"), r.headers
+    return cl
+
+
+def _mail_v2(eid="18c5f0a1b2", da="mario.rossi@gmail.com", cartella="f_in", acc="acc_wrc", testo="Buongiorno, posso portare la Golf "
+             "domani alle 10 per il tagliando? Mario Rossi 333 1234567", **kw):
+    e = {"object": "Email", "id": eid, "message_id": "<m1@gmail.com>", "thread_id": "th_1", "subject": "Tagliando Golf",
+         "from": [{"email": da, "display_name": "Mario Rossi"}], "to": [{"email": "info@wrcauto.it"}], "body": "<p>" + testo + "</p>",
+         "body_plain": testo, "date": datetime.now(timezone.utc).isoformat(), "attachments": [], "folders": [cartella], "is_unread": True}
+    e.update(kw)
+    return _ev("email.new", acc, folder_id=cartella, email=e)
+
+
+def test_v2_collega_tutto_il_giro(cliente, v2):
+    c, db, chi = cliente
+    cl = _collega_v2(c, v2, chi)
+    assert set(cl) == {"expires_on", "redirect_uri", "providers", "state"}                 # solo campi della v2
+    assert cl["providers"] == ["google", "outlook", "imap"] and cl["redirect_uri"] == "http://testserver/api/studio/posta/unipile/ritorno"
+    assert re.fullmatch(r"skovo\.1\.[A-Za-z0-9_\-]{20,64}\.[0-9a-f]{32}", cl["state"]) and cl["expires_on"].endswith("Z")
+    assert all(x[1].startswith(V2 + "/v2/") and x[2]["X-API-KEY"].startswith("ab12.app_") for x in v2.chiamate)
+    wh = json.loads(v2.di("POST", "/v2/webhooks/endpoints/")[0][3])
+    assert wh == {"url": NOSTRO, "trigger_events": U.EVENTI_V2, "description": "skovo-posta"} and "email.new" in U.EVENTI_V2
+    r = db.execute("SELECT * FROM studio_posta_collegamenti WHERE tipo='unipile'").fetchone()
+    assert r["dealer_id"] == 1 and r["chiave"] == "acc_wrc" and r["indirizzo"] == "info@wrcauto.it"
+    # il secret dato da Unipile è salvato cifrato (mai in chiaro, mai in os.environ) e si rilegge dopo un riavvio
+    riga = db.execute("SELECT cifrato FROM studio_segreti WHERE nome='UNIPILE_V2_WEBHOOK'").fetchone()
+    assert riga and SEG2 not in riga["cifrato"] and SEG2 not in json.dumps(dict(os.environ))
+    U._WH.pop("seg2")
+    assert U._segreto_v2() == SEG2
+
+
+def test_v2_browser_prima_poi_evento_e_stato_falso(cliente, v2):
+    c, db, chi = cliente
+    _prepara_v2(v2)
+    c.get("/api/studio/posta/unipile/collega")
+    cl = json.loads(v2.di("POST", "/v2/auth/link")[-1][3])
+    # un account.add con uno state non nostro (o di un altro salone) non collega niente
+    _, did, nonce, sig = cl["state"].split(".")
+    for falso in ("", "skovo.1.%s.%s" % (nonce, "0" * 32), f"skovo.2.{nonce}.{sig}"):
+        r = _firmato(c, _ev("account.add", account={"id": "acc_wrc"}, state=falso))
+        assert r.status_code == 200 and r.json().get("ignorato") == "stato"
+    # il solo ritorno del browser con un account_id (anche di un altro) NON basta: serve l'evento firmato di Unipile
+    r = c.get(f"/api/studio/posta/unipile/ritorno?account_id=acc_di_un_altro&provider=google&state={cl['state']}", follow_redirects=False)
+    assert r.headers["location"].endswith("#posta-email-attesa")
+    assert not db.execute("SELECT 1 FROM studio_posta_collegamenti WHERE tipo='unipile'").fetchone()
+    assert _firmato(c, _ev("account.add", account={"id": "acc_wrc"}, state=cl["state"])).json().get("attivato")
+    assert db.execute("SELECT chiave FROM studio_posta_collegamenti WHERE tipo='unipile'").fetchone()["chiave"] == "acc_wrc"
+    # errore dal pannello di Unipile (error_type nella query): niente collegamento, si torna in Posta
+    r = c.get("/api/studio/posta/unipile/ritorno?error_type=x&error_title=y", follow_redirects=False)
+    assert r.headers["location"].endswith("#posta-email-errore")
+
+
+@pytest.mark.parametrize("caso", ["senza", "sbagliata", "vecchia", "altro_segreto", "header_v1"])
+def test_v2_firma_del_webhook(cliente, v2, caso):
+    c, db, chi = cliente
+    _collega_v2(c, v2, chi)
+    ev = _mail_v2()
+    if caso == "senza":
+        r = _firmato(c, ev, firma=False)
+    elif caso == "sbagliata":
+        r = _firmato(c, ev, firma=f"t={int(time.time())},v0={'0' * 64}")
+    elif caso == "vecchia":
+        r = _firmato(c, ev, t=int(time.time()) - 3600)
+    elif caso == "altro_segreto":
+        r = _firmato(c, ev, seg="un-altro-segreto-0123456789")
+    else:
+        r = c.post("/api/studio/posta/unipile/webhook", json=ev, headers={"Unipile-Auth": U.segreto_webhook()})
+    assert r.status_code == 401
+    assert db.execute("SELECT count(*) AS n FROM studio_posta").fetchone()["n"] == 0
+
+
+def test_v2_email_in_posta_e_scarti(cliente, v2, caplog):
+    c, db, chi = cliente
+    _collega_v2(c, v2, chi)
+    caplog.set_level(logging.INFO, logger="studio")
+    r = _firmato(c, _mail_v2())
+    assert r.status_code == 200 and r.json()["ricevuto"], r.text
+    p = db.execute("SELECT * FROM studio_posta").fetchone()
+    assert p["dealer_id"] == 1 and p["id_esterno"] == "unipile:18c5f0a1b2" and p["mittente"] == "mario.rossi@gmail.com"
+    assert p["categoria"] == "cliente_appuntamento" and p["bozza"]["testo"] and p["dati"]["unipile"]["email_id"] == "18c5f0a1b2"
+    assert "mario" not in caplog.text.lower() and "golf" not in caplog.text.lower() and SEG2 not in caplog.text
+    assert _firmato(c, _mail_v2()).json().get("doppione")
+    # email.new arriva anche per le email inviate: cartella SENT, mittente = la casella, bounce e altri eventi -> niente
+    assert _firmato(c, _mail_v2(eid="x2", cartella="f_sent")).json()["ignorato"] == "del_salone"
+    assert _firmato(c, _mail_v2(eid="x3", da="INFO@wrcauto.it")).json()["ignorato"] == "del_salone"
+    assert _firmato(c, _ev("email.new.bounce", email={"id": "x4"})).json()["ignorato"] == "evento"
+    assert _firmato(c, _mail_v2(eid="x5", acc="acc_di_nessuno")).json()["ignorato"] == "account"
+    assert db.execute("SELECT count(*) AS n FROM studio_posta").fetchone()["n"] == 1
+
+
+def test_v2_corpo_e_allegati(cliente, v2):
+    import base64
+    c, db, chi = cliente
+    _collega_v2(c, v2, chi)
+    v2.su("GET", V2 + "/v2/acc_wrc/emails/e9", 200, {"object": "Email", "id": "e9", "subject": "Freni",
+                                                     "body_plain": "Vorrei un preventivo per i freni della Panda AB123CD"})
+    v2.su("GET", V2 + "/v2/acc_wrc/emails/e9/attachments/a2", 200, base64.b64encode(b"%PDF-1.4 finto"))
+    att = [{"object": "Attachment", "id": "a1", "type": "file", "filename": "nota.txt", "mimetype": "text/plain", "file_size": 4,
+            "is_inline": False, "content": base64.b64encode(b"ciao").decode()},
+           {"object": "Attachment", "id": "a2", "type": "file", "filename": "libretto.pdf", "mimetype": "application/pdf",
+            "file_size": 14, "is_inline": False},
+           {"object": "Attachment", "id": "a3", "type": "img", "mimetype": "image/png", "file_size": 9, "is_inline": True}]
+    assert _firmato(c, _mail_v2(eid="e9", body="", body_plain="", attachments=att)).status_code == 200
+    p = db.execute("SELECT * FROM studio_posta").fetchone()
+    assert "Panda" in p["testo"] and [a["nome"] for a in p["allegati"]] == ["nota.txt", "libretto.pdf"]
+    assert p["allegati"][0]["letto"] and v2.di("GET", "/attachments/a2") and not v2.di("GET", "/attachments/a1")
+
+
+def test_v2_invio_dopo_il_si(cliente, v2):
+    c, db, chi = cliente
+    _collega_v2(c, v2, chi)
+    _firmato(c, _mail_v2())
+    m = c.get("/api/studio/posta?stato=nuovo").json()["messaggi"][0]
+    assert m["puo_inviare"]
+    v2.su("POST", V2 + "/v2/acc_wrc/emails/send", 200, {"object": "EmailSent", "id": "inviata_77", "message_id": "<r@wrc>"})
+    aid = c.post(f"/api/studio/posta/{m['id']}/invia", json={"testo": "Va bene domani alle 10.\nWRC Auto"}).json()["azione_id"]
+    assert not v2.di("POST", "/emails/send")                                          # preparato, NON mandato
+    r = c.post(f"/api/studio/azioni/{aid}/conferma", json={}).json()
+    assert r["ok"] and "stesso filo" in r["risposta"], r
+    (_m, url, h, corpo), = v2.di("POST", "/emails/send")
+    assert url == V2 + "/v2/acc_wrc/emails/send" and h["content-type"] == "application/json"
+    assert json.loads(corpo) == {"to": [{"email": "mario.rossi@gmail.com", "display_name": "Mario Rossi"}],
+                                 "subject": "Re: Tagliando Golf", "html": "<div>Va bene domani alle 10.<br>WRC Auto</div>",
+                                 "plain_text": "Va bene domani alle 10.\nWRC Auto", "reply_to_provider_id": "18c5f0a1b2"}
+    assert db.execute("SELECT stato, esterno_id FROM studio_posta_invii").fetchone() == {"stato": "inviato", "esterno_id": "inviata_77"}
+    # di nuovo: niente parte due volte; e la copia della NOSTRA email che Unipile ci rimanda non diventa una richiesta
+    assert c.post(f"/api/studio/posta/{m['id']}/invia", json={}).status_code == 400 and len(v2.di("POST", "/emails/send")) == 1
+    assert _firmato(c, _mail_v2(eid="inviata_77", da="qualcuno@example.it", cartella="f_altro")).json()["ignorato"] == "del_salone"
+    # senza il sì non parte niente nemmeno nella v2
+    assert U._st_invia(db, {"id": 1}, {"id": m["id"], "testo": "x"})["gia_inviata"]
+    _firmato(c, _mail_v2(eid="e2", da="luca.bianchi@libero.it"))
+    m2 = [x for x in c.get("/api/studio/posta?stato=nuovo").json()["messaggi"] if x["mittente"] == "luca.bianchi@libero.it"][0]
+    assert U._st_invia(db, {"id": 1}, {"id": m2["id"], "testo": "x"})["ok"] is False and len(v2.di("POST", "/emails/send")) == 1
+
+
+def test_v2_account_scollegato_e_scollega(cliente, v2):
+    c, db, chi = cliente
+    _collega_v2(c, v2, chi)
+    assert _firmato(c, _ev("account.status.disconnected")).json()["stato_account"]
+    assert db.execute("SELECT stato FROM studio_posta_collegamenti WHERE tipo='unipile'").fetchone()["stato"] == "errore"
+    c.get("/api/studio/posta/unipile/collega")                                         # ricollega: account_id al posto dei providers
+    cl = json.loads(v2.di("POST", "/v2/auth/link")[-1][3])
+    assert cl["account_id"] == "acc_wrc" and "providers" not in cl
+    _firmato(c, _ev("account.reconnect", account={"id": "acc_wrc"}, state=cl["state"]))
+    c.get(f"/api/studio/posta/unipile/ritorno?account_id=acc_wrc&state={cl['state']}", follow_redirects=False)
+    assert db.execute("SELECT stato FROM studio_posta_collegamenti WHERE tipo='unipile'").fetchone()["stato"] == "attivo"
+    v2.su("DELETE", V2 + "/v2/accounts/acc_wrc", 200, {"success": True})
+    assert c.post("/api/studio/posta/scollega", json={"tipo": "unipile", "cancella": True}).json()["revocato"] is True
+    assert v2.di("DELETE", "/v2/accounts/acc_wrc") and not db.execute("SELECT 1 FROM studio_posta_collegamenti").fetchone()
+
+
+def test_v2_prova_service_key(cliente, v2, monkeypatch):
+    monkeypatch.setenv("PUBLIC_URL", "https://scovo.example.it")
+    nostro = "https://scovo.example.it/api/studio/posta/unipile/webhook"
+    K._ULTIMA.pop("unipile", None)
+    v2.su("GET", V2 + "/v2/accounts/", 200, {"object": "Accounts", "data": [], "has_more": False})
+    v2.su("GET", V2 + "/v2/webhooks/endpoints/", 200, {"data": [
+        {"id": "we_vecchio", "url": nostro, "trigger_events": ["email.new"], "secret": "vecchio", "enabled": True},
+        {"id": "we_di_altri", "url": "https://altro.example.com/hook", "trigger_events": ["message.new"], "secret": "x"}]})
+    v2.su("POST", V2 + "/v2/webhooks/endpoints/", 200, {"id": "we_2", "secret": SEG2})
+    out = K.prova("unipile")
+    assert out["ok"] and "registrato ora" in out["frase"] and "v2" in out["frase"], out
+    assert SEG2 not in json.dumps(out) and "servicekeysegreta" not in json.dumps(out)
+    assert v2.di("GET", "/v2/accounts/?limit=1") and v2.di("DELETE", "we_vecchio") and not v2.di("DELETE", "we_di_altri")
+    assert U._segreto_v2() == SEG2
+    # la volta dopo l'endpoint c'è già con tutti gli eventi: si riprende il suo secret, niente da creare
+    v2.su("GET", V2 + "/v2/webhooks/endpoints/", 200, {"data": [{"id": "we_2", "url": nostro, "trigger_events": U.EVENTI_V2,
+                                                                 "secret": "secret-ruotato-da-unipile-xyz", "enabled": True}]})
+    K._ULTIMA.pop("unipile", None)
+    n = len(v2.di("POST", "/v2/webhooks/endpoints/"))
+    assert "già a posto" in K.prova("unipile")["frase"] and len(v2.di("POST", "/v2/webhooks/endpoints/")) == n
+    assert U._segreto_v2() == "secret-ruotato-da-unipile-xyz"
+
+
+@pytest.mark.parametrize("dove,stato", [("elenco", 403), ("elenco", 401), ("crea", 403)])
+def test_v2_prova_con_account_key(cliente, v2, monkeypatch, dove, stato):
+    """Una Account key legge le caselle ma non gestisce i webhook: la prova dice di creare una Service Key."""
+    monkeypatch.setenv("PUBLIC_URL", "https://scovo.example.it")
+    K._ULTIMA.pop("unipile", None)
+    v2.su("GET", V2 + "/v2/accounts/", 200, {"data": []})
+    if dove == "elenco":
+        v2.su("GET", V2 + "/v2/webhooks/endpoints/", stato, {"type": "api/forbidden"})
+    else:
+        v2.su("GET", V2 + "/v2/webhooks/endpoints/", 200, {"data": []})
+        v2.su("POST", V2 + "/v2/webhooks/endpoints/", stato, {"type": "api/forbidden"})
+    out = K.prova("unipile")
+    assert out["ok"] is False and "Account key" in out["frase"] and "Service Key" in out["frase"], out
+
+
+def test_v2_prova_chiave_rifiutata(v2, monkeypatch):
+    monkeypatch.setenv("PUBLIC_URL", "https://scovo.example.it")
+    K._ULTIMA.pop("unipile", None)
+    v2.su("GET", V2 + "/v2/accounts/", 401, {"type": "api/expired_authorization"})
+    out = K.prova("unipile")
+    assert out["ok"] is False and "Service Key" in out["frase"] and not v2.di("GET", "/webhooks/")

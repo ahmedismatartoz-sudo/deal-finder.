@@ -331,23 +331,32 @@ def prova_bird() -> dict:
 
 def prova_unipile() -> dict:
     """Una chiamata di sola lettura (elenco delle caselle, limit=1) e poi il webhook delle email nuove: se manca lo
-    registra su Unipile da sé (con l'intestazione segreta), così l'amministratore non lo configura a mano."""
-    if (x := _mancano("UNIPILE_API_KEY", "UNIPILE_DSN")):
+    registra su Unipile da sé. Unipile v2 (niente DSN): serve una Service Key; con una Account key il webhook non si
+    può creare e la prova lo dice chiaro. v1: serve anche il DSN."""
+    if (x := _mancano("UNIPILE_API_KEY")):
         return x
     from . import studio_unipile as U
-    if not U.dsn():
-        return _no("Il DSN non sembra giusto: copialo dal pannello Unipile (es. api1.unipile.com:13111).")
-    st, _b, _h = HTTP("GET", f"{U.base_api()}/api/v1/accounts?limit=1", {"X-API-KEY": _c("UNIPILE_API_KEY"), "accept": "application/json"})
+    due = U.v2()
+    if not due and not U.dsn():
+        return _no("Il DSN non sembra giusto: copialo dal pannello Unipile v1 (es. api1.unipile.com:13111). Con Unipile v2 "
+                   "(dashboardv2) lascia il DSN vuoto.")
+    st, _b, _h = HTTP("GET", U.base_api() + ("/v2/accounts/?limit=1" if due else "/api/v1/accounts?limit=1"),
+                     {"X-API-KEY": _c("UNIPILE_API_KEY"), "accept": "application/json"})
     out = _da_codice(st, "Unipile", "La chiave di Unipile funziona (letto solo l'elenco delle caselle, nessuna email).")
     if not out["ok"]:
+        if due and st in (401, 403):
+            out["frase"] += " Controlla che sia una Service Key di Unipile v2 (dashboardv2 → API Keys), copiata intera."
         return out
     if not base_url().startswith("https://"):
         return _no("La chiave va, ma l'indirizzo del sito (PUBLIC_URL) non è https: Unipile non può mandare le email nuove.")
     w = U.assicura_webhook(forza=True)
+    if w.get("permessi"):
+        return _no("Questa è una Account key: legge le caselle ma non può creare il webhook delle email nuove. Nel pannello "
+                   "Unipile (dashboardv2 → API Keys) crea una Service Key, incollala qui al posto di questa e ripremi «Prova».")
     if not w.get("ok"):
         return _no("La chiave va, ma non sono riuscito a registrare su Unipile il webhook delle email nuove: riprova «Prova».")
     return _ok(out["frase"] + (" Webhook delle email nuove registrato ora." if w.get("creato") else " Webhook delle email nuove già a posto.")
-               + ("" if presente("UNIPILE_WEBHOOK_SECRET") else " Consiglio: premi «Genera» per il segreto del webhook."))
+               + (" (Unipile v2, senza DSN.)" if due else ""))
 
 
 def prova_github() -> dict:
@@ -584,18 +593,21 @@ CATALOGO: list[dict] = [
     {"id": "unipile", "nome": "Email dei saloni (Unipile)", "gruppo": "subito", "icona": "📧", "tempo": "10 minuti",
      "serve": "Ogni salone collega la sua casella (Gmail, Outlook, Aruba, Libero...): Studio legge le email, prepara la "
               "risposta e la manda dalla casella del salone solo quando il titolare tocca «Invia».",
-     "variabili": [V("UNIPILE_API_KEY", WEB, cosa="Access Token del pannello Unipile"),
-                   V("UNIPILE_DSN", WEB, cosa="DSN del pannello Unipile, es. api1.unipile.com:13111"),
-                   V("UNIPILE_WEBHOOK_SECRET", WEB, False, "segreto del webhook delle email nuove: premi «Genera» (se manca "
-                                                          "se ne usa uno ricavato da SECRET_KEY)")],
-     "passi": ["Apri dashboard.unipile.com ed entra con l'account di Skovo (l'app Google è già verificata da Unipile).",
-               "In alto trovi il DSN (es. api1.unipile.com:13111): copialo e incollalo nella casella UNIPILE_DSN.",
-               "Menu «Access Tokens» → «Generate» → copia la chiave e incollala nella casella UNIPILE_API_KEY.",
-               "Nella procedura guidata premi «Genera» per il segreto del webhook (UNIPILE_WEBHOOK_SECRET).",
-               "Premi «Prova»: legge solo l'elenco delle caselle e registra da solo il webhook {base}/api/studio/posta/unipile/webhook.",
+     "variabili": [V("UNIPILE_API_KEY", WEB, cosa="Service Key di Unipile v2 (dashboardv2 → API Keys). NON una Account key: "
+                                                  "solo la Service Key può creare il webhook. (v1: Access Token)"),
+                   V("UNIPILE_DSN", WEB, False, "solo account Unipile v1 (es. api1.unipile.com:13111): con la v2 si lascia vuoto"),
+                   V("UNIPILE_WEBHOOK_SECRET", WEB, False, "solo v1, facoltativo: se manca se ne usa uno ricavato da SECRET_KEY "
+                                                          "(con la v2 il segreto lo dà Unipile e si salva da solo)")],
+     "passi": ["Apri dashboardv2.unipile.com ed entra con l'account di Skovo, poi apri la tua app (apps/app_…).",
+               "Menu «API Keys» → crea una chiave di tipo «Service Key» (quella amministrativa). Una «Account key» NON basta: "
+               "Skovo deve creare da solo il webhook delle email nuove, e solo la Service Key può farlo.",
+               "Copia la Service Key e incollala nella casella UNIPILE_API_KEY. Il DSN lascialo vuoto: nella v2 non esiste.",
+               "Solo se hai un vecchio account Unipile v1 (dashboard.unipile.com): incolla anche il DSN (es. api1.unipile.com:13111).",
+               "Premi «Prova»: legge solo l'elenco delle caselle e registra da solo il webhook {base}/api/studio/posta/unipile/webhook. "
+               "Se dice «questa è una Account key», crea una Service Key e incolla quella.",
                "Fatto: ogni salone va in Studio → Posta → «Collega email», sceglie la casella e tocca «Consenti»."],
-     "link": [("Pannello Unipile", "https://dashboard.unipile.com"), ("Access Tokens", "https://dashboard.unipile.com/access-tokens"),
-              ("Documentazione", "https://developer.unipile.com/docs/hosted-auth")],
+     "link": [("Pannello Unipile v2", "https://dashboardv2.unipile.com"), ("Tipi di chiave", "https://developer.unipile.com/v2.0/docs/api-keys"),
+              ("Documentazione", "https://developer.unipile.com/v2.0/docs/authenticate-with-hosted-auth")],
      "costo": "Canone di Unipile per casella collegata (vedi il listino nel pannello).", "prova": prova_unipile},
     # ---------------------------------------------------------------- 2. con approvazioni lunghe: avviarle subito
     # unione ondata 4: Meta/TikTok/YouTube e POSTA_CHIAVE sul gruppo, come nel runbook (docs/studio_pubblicazione.md):
@@ -866,7 +878,7 @@ GRUPPI = [("subito", "1. Subito, senza attese"), ("approvazione", "2. Da avviare
 # variabile letta dal codice stia nel catalogo o qui, così una chiave nuova non resta fuori dalla pagina.
 NON_COLLEGAMENTI = {
     "DATABASE_URL", "PORT", "PYTEST_CURRENT_TEST", "SITO_URL", "ZONA_SITO", "AI_PROVIDER", "AI_MODEL_DEEP", "AI_MODEL_FAST",
-    "STUDIO_B2B_MODEL", "STUDIO_BROWSER_LOCALE", "STUDIO_BROWSER_MODEL", "STUDIO_BROWSER_PASSI", "STUDIO_BROWSER_SPESA_GIORNO",
+    "STUDIO_B2B_MODEL", "STUDIO_SOPPRESSI_FILE", "STUDIO_BROWSER_LOCALE", "STUDIO_BROWSER_MODEL", "STUDIO_BROWSER_PASSI", "STUDIO_BROWSER_SPESA_GIORNO",
     "STUDIO_BROWSER_STRUMENTI", "STUDIO_CACHE", "STUDIO_CONTI_MODEL", "STUDIO_GERMANIA_GIORNO", "STUDIO_LIBRETTO_GIORNO",
     "STUDIO_LIMITE_GIORNO", "STUDIO_NOTIFICHE", "STUDIO_NOTIFICHE_S", "STUDIO_POSTA_MODEL", "STUDIO_PUSH_HOST",
     "STUDIO_RETE_NEI_TEST", "STUDIO_SERVIZI_OGNI_S", "STUDIO_SOTTOFONDO", "STUDIO_SOTTOFONDO_S", "STUDIO_VIDEO_CLIP_MB",
@@ -1166,17 +1178,13 @@ GUIDA: list[dict] = [
      "tasto": ("Apri Google AI Studio", "https://aistudio.google.com/apikey"),
      "campi": [_campo("GEMINI_API_KEY", "Chiave di Google AI Studio", esempio="AIza…")],
      "fissi": {"FOTO_AI_FORNITORE": "nanobanana"}, "variabili": ["GEMINI_API_KEY"], "catalogo": "nanobanana"},
-    {"id": "unipile_segreto", "titolo": "Segreto del webhook email", "icona": "🔐", "attesa": False,
-     "righe": ["Protegge le email che Unipile manda a Skovo: nessuno può fingersi Unipile.",
-               "Premi «Genera»: lo crea il sito e lo salva cifrato. Poi fai il passo Unipile qui sotto."],
-     "genera": "unipile_segreto", "variabili": ["UNIPILE_WEBHOOK_SECRET"], "catalogo": "unipile"},
     {"id": "unipile", "titolo": "Email dei saloni (Unipile)", "icona": "📧", "attesa": False,
-     "righe": ["Nel pannello Unipile copia il DSN (es. api1.unipile.com:13111) e una chiave da «Access Tokens».",
-               "Incollali qui sotto: alla prova registro da solo il webhook delle email nuove."],
-     "tasto": ("Apri il pannello Unipile", "https://dashboard.unipile.com/access-tokens"),
-     "campi": [_campo("UNIPILE_API_KEY", "Chiave (Access Token)"),
-               _campo("UNIPILE_DSN", "DSN", False, esempio="api1.unipile.com:13111")],
-     "variabili": ["UNIPILE_API_KEY", "UNIPILE_DSN"], "catalogo": "unipile"},
+     "righe": ["In dashboardv2.unipile.com → la tua app → «API Keys» crea una «Service Key» (non una Account key).",
+               "Incollala qui sotto. Il DSN lascialo vuoto (serve solo ai vecchi account v1). Il webhook lo creo io."],
+     "tasto": ("Apri il pannello Unipile", "https://dashboardv2.unipile.com"),
+     "campi": [_campo("UNIPILE_API_KEY", "Service Key"),
+               _campo("UNIPILE_DSN", "DSN (facoltativo: solo account Unipile v1)", False, esempio="api1.unipile.com:13111")],
+     "variabili": ["UNIPILE_API_KEY"], "catalogo": "unipile"},
     {"id": "google", "titolo": "App Google (Gmail e YouTube)", "icona": "🔑", "attesa": True,
      "righe": ["Nel progetto Google attiva «Gmail API» e «YouTube Data API v3» e incolla i 2 indirizzi qui sotto.",
                "Poi «Invia per la verifica»: intanto metti il Gmail del salone tra gli «Utenti di test»."],

@@ -28,8 +28,21 @@ Sicurezza:
   * webhook: intestazione Unipile-Auth = UNIPILE_WEBHOOK_SECRET (se manca, un segreto ricavato da SECRET_KEY), confronto
     a tempo costante; account_id -> salone; doppioni scartati; le email scritte dal salone stesso non sono richieste nuove.
   * nei log solo id e conteggi: mai testi, nomi o indirizzi. La chiave di Unipile va SOLO a *.unipile.com.
+UNIPILE v2 (14/12, strada principale: dashboardv2.unipile.com, niente DSN). Base https://api.unipile.com/v2, stessa
+intestazione X-API-KEY. Si usa la v2 quando UNIPILE_DSN manca o la chiave ha la forma v2 (xxxx.app_...). Serve una
+SERVICE KEY: solo lei può creare i webhook (una Account key no). Differenze, tutte dalla documentazione v2.0:
+  POST   /v2/auth/link {providers|account_id, expires_on, redirect_uri, state} -> {"object": "HostedAuthLink", "link"}
+         il browser torna su redirect_uri con ?account_id=&provider=&state= (o error_type=...); la conferma di Unipile è
+         l'evento firmato account.add / account.reconnect {payload: {account, state}} (al posto della notify_url)
+  GET    /v2/accounts/?limit=1   GET|DELETE /v2/accounts/{acc_...}   (l'indirizzo è nel campo name)
+  GET|POST /v2/webhooks/endpoints/  DELETE /v2/webhooks/endpoints/{we_...}   {url, trigger_events, description} -> secret
+         le consegne sono FIRMATE: intestazione unipile-signature "t=<secondi>,v0=<hex>" = HMAC-SHA256(secret, "t.corpo");
+         il secret lo dà Unipile e si salva cifrato in studio_segreti (riga UNIPILE_V2_WEBHOOK, mai in os.environ)
+  evento email.new {account_id, payload: {folder_id, email}} (anche per le email inviate: si scartano)
+  GET    /v2/{acc}/emails/{id}   GET /v2/{acc}/emails/{id}/attachments/{att}   GET /v2/{acc}/folders
+  POST   /v2/{acc}/emails/send {to: [{email, display_name}], subject, html, plain_text, reply_to_provider_id}
 Variabili (anche dall'archivio cifrato di Gestione -> Collegamenti, studio_segreti): UNIPILE_API_KEY, UNIPILE_DSN,
-UNIPILE_WEBHOOK_SECRET (facoltativa, «Genera»). Tabelle: db/migrations/095_studio_unipile.sql.
+UNIPILE_WEBHOOK_SECRET (facoltativa, solo v1). UNIPILE_DSN serve solo agli account Unipile v1. Tabelle: db/migrations/095_studio_unipile.sql.
 """
 from __future__ import annotations
 
@@ -63,7 +76,7 @@ ALLEGATI_MAX = 10
 GIORNI_VECCHIE = 2                   # email più vecchie del collegamento (sincronizzazione dello storico): non sono richieste
 TESTO_INVIO_MAX = 5000
 NON_PRONTO = "La posta del salone non è ancora attiva su Skovo: lo completa l'amministratore in Gestione, Collegamenti, voce Email (Unipile)."
-_RE_ID = re.compile(r"[A-Za-z0-9_\-=.]{3,120}")
+_RE_ID = re.compile(r"[A-Za-z0-9_\-=.:+@<>]{1,250}")      # v2: gli id sono quelli del provider (anche Message-ID)
 
 
 # ------------------------------------------------------------------ rete (sostituibile nei test: HTTP(metodo, url, headers, dati))
@@ -88,13 +101,33 @@ def dsn() -> str | None:
     return v if re.fullmatch(r"[a-z0-9][a-z0-9\-]{0,40}\.unipile\.com(?::\d{2,5})?", v) else None
 
 
+API_V2 = "https://api.unipile.com"
+FIRMA_V2 = "unipile-signature"
+TOLLERANZA_FIRMA_S = 300
+EVENTI_V2 = ["email.new", "account.add", "account.reconnect", "account.status.disconnected", "account.remove"]
+PROVIDERS_V2 = ["google", "outlook", "imap"]
+NOME_SEGRETO_V2 = "UNIPILE_V2_WEBHOOK"          # riga di studio_segreti (cifrata): il secret che Unipile dà al webhook
+
+
+def v2() -> bool:
+    """Unipile v2 (niente DSN): la chiave ha la forma v2 (xxxx.app_...) oppure il DSN non è stato messo."""
+    k = chiave()
+    return bool(k) and (".app_" in k or k.startswith("app_") or not (os.environ.get("UNIPILE_DSN") or "").strip())
+
+
 def base_api() -> str | None:
+    if v2():
+        return API_V2
     d = dsn()
     return f"https://{d}" if d else None
 
 
 def disponibile() -> bool:
-    return bool(chiave() and dsn())
+    return bool(chiave() and base_api())
+
+
+def _p(v1: str, due: str) -> str:
+    return due if v2() else v1
 
 
 def segreto_webhook() -> str:
@@ -168,6 +201,90 @@ def _ha_segreto(w: dict, seg: str) -> bool:
     return False
 
 
+def _segreto_v2(conn=None) -> str | None:
+    """Il secret del webhook v2 (dato da Unipile): dalla memoria, se no dalla riga cifrata di studio_segreti."""
+    if _WH.get("seg2"):
+        return _WH["seg2"]
+    try:
+        from . import studio_segreti as SG
+
+        def leggi(c):
+            r = c.execute("SELECT cifrato FROM studio_segreti WHERE nome=%s", (NOME_SEGRETO_V2,)).fetchone()
+            return SG.decifra(NOME_SEGRETO_V2, r["cifrato"]) if r else None
+        if conn is not None:
+            v = leggi(conn)
+        else:
+            with P._app().connect() as c:
+                v = leggi(c)
+    except Exception as e:
+        log.warning("POSTA unipile segreto v2 non letto: %s", type(e).__name__)
+        return None
+    if v:
+        _WH["seg2"] = v
+    return v
+
+
+def _salva_segreto_v2(seg: str) -> bool:
+    if not seg:
+        return False
+    _WH["seg2"] = seg
+    try:
+        from . import studio_segreti as SG
+        with P._app().connect() as c:
+            c.execute("INSERT INTO studio_segreti (nome, cifrato, kid, salvato_il) VALUES (%s, %s, %s, now()) "
+                      "ON CONFLICT (nome) DO UPDATE SET cifrato=EXCLUDED.cifrato, kid=EXCLUDED.kid, salvato_il=now()",
+                      (NOME_SEGRETO_V2, SG.cifra(NOME_SEGRETO_V2, seg), SG.kid()))
+            c.commit()
+        return True
+    except Exception as e:
+        log.warning("POSTA unipile segreto v2 non salvato: %s", type(e).__name__)
+        return False
+
+
+def _assicura_webhook_v2() -> dict:
+    """v2: un endpoint verso Skovo con gli eventi che servono; il secret della firma lo dà Unipile e si salva cifrato.
+    401/403 = la chiave non può gestire i webhook (è una Account key: serve una Service Key)."""
+    url = url_webhook()
+    st, j = _api("GET", "/v2/webhooks/endpoints/", q={"limit": "100"})
+    if st in (401, 403):
+        return {"ok": False, "stato": st, "permessi": True}
+    if st != 200:
+        return {"ok": False, "stato": st}
+    nostri = [w for w in (j.get("data") or []) if isinstance(w, dict) and str(w.get("url") or "").rstrip("/") == url]
+    buoni = [w for w in nostri if set(EVENTI_V2) <= set(w.get("trigger_events") or []) and w.get("enabled", True) is not False
+             and w.get("secret")]
+    for w in nostri:
+        if (not buoni or w is not buoni[0]) and _id(w.get("id")):
+            _api("DELETE", f"/v2/webhooks/endpoints/{urllib.parse.quote(str(w['id']))}")
+    if buoni:
+        salvato = _salva_segreto_v2(str(buoni[0]["secret"]))
+        _WH["pronto"] = time.time() if salvato else 0.0
+        return {"ok": salvato, "gia": True, "stato": st}
+    st, j = _api("POST", "/v2/webhooks/endpoints/", json_={"url": url, "trigger_events": EVENTI_V2, "description": "skovo-posta"})
+    if st in (401, 403):
+        return {"ok": False, "stato": st, "permessi": True}
+    if st in (200, 201) and j.get("secret") and _salva_segreto_v2(str(j["secret"])):
+        _WH["pronto"] = time.time()
+        log.info("POSTA unipile webhook v2 creato")
+        return {"ok": True, "creato": True, "stato": st}
+    log.warning("POSTA unipile webhook v2 non creato (%s)", st)
+    return {"ok": False, "stato": st}
+
+
+def verifica_firma_v2(seg: str | None, intestazione: str, corpo: bytes, adesso: float | None = None) -> bool:
+    """unipile-signature: "t=<secondi>,v0=<hex>" con v0 = HMAC-SHA256(secret, "<t>.<corpo grezzo>"); oltre 5 minuti no."""
+    if not seg or not intestazione:
+        return False
+    parti = dict(x.strip().split("=", 1) for x in str(intestazione).split(",") if "=" in x)
+    t, v0 = parti.get("t", ""), parti.get("v0", "")
+    if not re.fullmatch(r"\d{9,12}", t) or not re.fullmatch(r"[0-9a-fA-F]{64}", v0):
+        return False
+    if abs((adesso if adesso is not None else time.time()) - int(t)) > TOLLERANZA_FIRMA_S:
+        return False
+    atteso = hmac.new(seg.encode(), t.encode() + b"." + (corpo or b""), hashlib.sha256).hexdigest()
+    return hmac.compare_digest(atteso, v0.lower())
+
+
 def assicura_webhook(forza: bool = False) -> dict:
     """C'è il webhook email (mail_received) verso Skovo con il segreto giusto? Se no lo crea (e toglie i nostri vecchi
     con un altro segreto). Tocca solo i webhook con il NOSTRO indirizzo. -> {"ok", "creato"|"gia", "stato"}."""
@@ -175,6 +292,8 @@ def assicura_webhook(forza: bool = False) -> dict:
         return {"ok": False, "stato": 0}
     if not forza and time.time() - _WH.get("pronto", 0.0) < 3600:
         return {"ok": True, "gia": True}
+    if v2():
+        return _assicura_webhook_v2()
     url = url_webhook()
     st, j = _api("GET", "/api/v1/webhooks", q={"limit": 250})
     if st != 200:
@@ -203,7 +322,7 @@ def assicura_webhook(forza: bool = False) -> dict:
 def _cancella_account(acc: str) -> bool:
     if not (_id(acc) and disponibile()):
         return False
-    st, _j2 = _api("DELETE", f"/api/v1/accounts/{urllib.parse.quote(acc)}")
+    st, _j2 = _api("DELETE", _p("/api/v1/accounts/", "/v2/accounts/") + urllib.parse.quote(acc))
     return st in (200, 204, 404)
 
 
@@ -223,22 +342,26 @@ def link(conn, did: int, a: dict | None = None) -> dict:
     tipo = "reconnect" if c and c.get("stato") == "errore" and _id(c.get("chiave")) else "create"
     nonce = secrets.token_urlsafe(24)
     base = P._base_url()
-    corpo = {"type": tipo, "api_url": base_api(),
-             "expiresOn": (datetime.now(timezone.utc) + timedelta(hours=LINK_ORE)).strftime("%Y-%m-%dT%H:%M:%S.000Z"),
-             "notify_url": f"{base}{PERCORSO}/notifica?t={_firma('notifica:' + nonce)}",
-             "name": _nome_firmato(did, nonce),
-             "success_redirect_url": f"{base}{PERCORSO}/ritorno?n={nonce}",
-             "failure_redirect_url": f"{base}/studio#posta-email-errore"}
-    if tipo == "reconnect":
-        corpo["reconnect_account"] = c["chiave"]
+    scade = (datetime.now(timezone.utc) + timedelta(hours=LINK_ORE)).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+    if v2():        # v2: un solo indirizzo di ritorno (account_id, provider, state nella query); la conferma è account.add
+        corpo = {"expires_on": scade, "redirect_uri": f"{base}{PERCORSO}/ritorno", "state": _nome_firmato(did, nonce)}
+        corpo.update({"account_id": c["chiave"]} if tipo == "reconnect" else {"providers": PROVIDERS_V2})
     else:
-        corpo["providers"] = PROVIDERS
+        corpo = {"type": tipo, "api_url": base_api(), "expiresOn": scade,
+                 "notify_url": f"{base}{PERCORSO}/notifica?t={_firma('notifica:' + nonce)}",
+                 "name": _nome_firmato(did, nonce),
+                 "success_redirect_url": f"{base}{PERCORSO}/ritorno?n={nonce}",
+                 "failure_redirect_url": f"{base}/studio#posta-email-errore"}
+        if tipo == "reconnect":
+            corpo["reconnect_account"] = c["chiave"]
+        else:
+            corpo["providers"] = PROVIDERS
     conn.execute("DELETE FROM studio_posta_unipile_link WHERE dealer_id=%s AND account_id IS NULL AND creato < now() - interval '1 day'",
                  (did,))
     conn.execute("INSERT INTO studio_posta_unipile_link (nonce, dealer_id, tipo) VALUES (%s, %s, %s)", (nonce, did, tipo))
     conn.commit()
-    st, j = _api("POST", "/api/v1/hosted/accounts/link", json_=corpo)
-    url = str(j.get("url") or "")
+    st, j = _api("POST", _p("/api/v1/hosted/accounts/link", "/v2/auth/link"), json_=corpo)
+    url = str(j.get("link") or j.get("url") or "")
     if st not in (200, 201) or not url.startswith("https://"):
         conn.execute("DELETE FROM studio_posta_unipile_link WHERE nonce=%s", (nonce,))
         conn.commit()
@@ -250,7 +373,7 @@ def link(conn, did: int, a: dict | None = None) -> dict:
 
 def _indirizzo_account(j: dict) -> str | None:
     mail = ((j.get("connection_params") or {}).get("mail") or {}) if isinstance(j.get("connection_params"), dict) else {}
-    for v in (mail.get("username"), mail.get("imap_user"), mail.get("smtp_user"), mail.get("email"), j.get("name")):
+    for v in (mail.get("username"), mail.get("imap_user"), mail.get("smtp_user"), mail.get("email"), j.get("name"), j.get("email")):
         s = str(v or "").strip().lower()
         if P._EMAIL_RE.fullmatch(s):
             return s[:200]
@@ -268,7 +391,7 @@ def attiva(conn, did: int, nonce: str, acc: str) -> dict:
     if conn.execute("SELECT 1 FROM studio_posta_collegamenti WHERE tipo='unipile' AND chiave=%s AND dealer_id<>%s",
                     (acc, did)).fetchone():
         raise D.Errore("questa casella è già collegata a un altro salone")
-    st, j = _api("GET", f"/api/v1/accounts/{urllib.parse.quote(acc)}")
+    st, j = _api("GET", _p("/api/v1/accounts/", "/v2/accounts/") + urllib.parse.quote(acc))
     if st != 200:
         raise D.Errore("Unipile non trova la casella appena collegata: riprova")
     ind = _indirizzo_account(j)
@@ -288,16 +411,25 @@ def attiva(conn, did: int, nonce: str, acc: str) -> dict:
 def notifica(conn, t: str, j: dict) -> tuple[dict, int]:
     """notify_url: Unipile dice che la casella è collegata. Valida solo con name e t firmati, nonce del salone ancora
     valido; si attiva se il browser del titolare è già tornato, se no lo aspetta."""
-    m = re.fullmatch(r"skovo\.(\d{1,12})\.([A-Za-z0-9_\-]{20,64})\.([0-9a-f]{32})", str(j.get("name") or ""))
-    if not m:
-        return {"ok": False, "error": "non valido"}, 403
-    did, nonce, sig = int(m.group(1)), m.group(2), m.group(3)
-    if not (hmac.compare_digest(sig, _firma(f"{did}.{nonce}")) and hmac.compare_digest(str(t or ""), _firma("notifica:" + nonce))):
+    x = _nome_valido(j.get("name"))
+    if not x or not hmac.compare_digest(str(t or ""), _firma("notifica:" + x[1])):
         log.warning("POSTA unipile notifica con firma non valida")
         return {"ok": False, "error": "non valido"}, 403
     if str(j.get("status") or "") not in ("CREATION_SUCCESS", "RECONNECTED"):
         return {"ok": True, "ignorato": "stato"}, 200
-    acc = _id(j.get("account_id"))
+    return _collegata(conn, x[0], x[1], _id(j.get("account_id")))
+
+
+def _nome_valido(v) -> tuple[int, str] | None:
+    """name (v1) / state (v2) firmato da noi -> (salone, nonce), None se non è nostro."""
+    m = re.fullmatch(r"skovo\.(\d{1,12})\.([A-Za-z0-9_\-]{20,64})\.([0-9a-f]{32})", str(v or ""))
+    if not m or not hmac.compare_digest(m.group(3), _firma(f"{int(m.group(1))}.{m.group(2)}")):
+        return None
+    return int(m.group(1)), m.group(2)
+
+
+def _collegata(conn, did: int, nonce: str, acc: str | None) -> tuple[dict, int]:
+    """Unipile conferma (notify_url v1 o evento firmato account.add v2) che il link del salone ha collegato acc."""
     if not acc:
         return {"ok": False, "error": "account mancante"}, 400
     r = _link(conn, did, nonce)
@@ -382,6 +514,65 @@ def _attendee(v) -> tuple[str | None, str | None]:
     return None, None
 
 
+_CARTELLE: dict = {}                  # v2: account -> (quando, {folder_id: ruolo})
+
+
+def _ruolo_cartella(acc: str, fid) -> str:
+    """v2: il ruolo (RFC 6154: SENT, DRAFTS, TRASH...) della cartella dove è arrivata l'email; "" se non si sa."""
+    if not fid:
+        return ""
+    quando, mappa = _CARTELLE.get(acc, (0.0, {}))
+    if str(fid) not in mappa and time.time() - quando > 600:
+        st, j = _api("GET", f"/v2/{urllib.parse.quote(acc)}/folders", q={"limit": "100"})
+        if st == 200:
+            mappa = {str(f.get("id")): str(f.get("role") or "") for f in (j.get("data") or j.get("items") or []) if isinstance(f, dict)}
+        _CARTELLE[acc] = (time.time(), mappa)
+    return mappa.get(str(fid), "").upper().lstrip("\\")
+
+
+def _persona(v) -> dict:
+    v = v[0] if isinstance(v, list) and v else v
+    return {"identifier": v.get("email"), "display_name": v.get("display_name")} if isinstance(v, dict) else {}
+
+
+def da_v2(ev: dict) -> dict:
+    """Evento v2 email.new -> la stessa forma del webhook v1 (così smista/messaggio/elabora restano uguali)."""
+    pay = ev.get("payload") if isinstance(ev.get("payload"), dict) else {}
+    e = pay.get("email") if isinstance(pay.get("email"), dict) else {}
+    allegati = [{"id": a.get("id"), "name": a.get("filename") or "allegato", "size": a.get("file_size"), "mime": a.get("mimetype"),
+                 "inline": a.get("is_inline"), "content": a.get("content"), "non_disponibile": a.get("is_unavailable")}
+                for a in (e.get("attachments") or []) if isinstance(a, dict)]
+    return {"event": "mail_received", "v2": True, "email_id": e.get("id"), "account_id": ev.get("account_id"),
+            "from_attendee": _persona(e.get("from")), "subject": e.get("subject"), "body": e.get("body"),
+            "body_plain": e.get("body_plain"), "date": e.get("date"), "message_id": e.get("message_id"),
+            "thread_id": e.get("thread_id"), "attachments": allegati, "folder_id": pay.get("folder_id")}
+
+
+def evento_v2(conn, ev: dict) -> tuple[dict, tuple | None, dict | None]:
+    """Una consegna v2 già verificata -> (risposta, da elaborare, email in forma v1)."""
+    tipo = str(ev.get("type") or "")
+    pay = ev.get("payload") if isinstance(ev.get("payload"), dict) else {}
+    if tipo == "email.new":
+        j = da_v2(ev)
+        out, dopo = smista(conn, j)
+        return out, dopo, j
+    if tipo in ("account.add", "account.reconnect"):
+        x = _nome_valido(pay.get("state"))
+        acc = _id((pay.get("account") or {}).get("id") if isinstance(pay.get("account"), dict) else None) or _id(ev.get("account_id"))
+        if not x:
+            return {"ok": True, "ignorato": "stato"}, None, None       # collegata da fuori Skovo: non è di nessun salone
+        out, _st = _collegata(conn, x[0], x[1], acc)
+        return {**out, "ok": True}, None, None
+    if tipo in ("account.status.disconnected", "account.remove"):
+        acc = _id(ev.get("account_id")) or _id((pay.get("account") or {}).get("id") if isinstance(pay.get("account"), dict) else None)
+        if acc:
+            conn.execute("UPDATE studio_posta_collegamenti SET stato='errore', errore=%s, aggiornato=now() WHERE tipo='unipile' AND chiave=%s",
+                         ("Email da ricollegare", acc))
+            conn.commit()
+        return {"ok": True, "stato_account": True}, None, None
+    return {"ok": True, "ignorato": "evento"}, None, None
+
+
 def smista(conn, j: dict) -> tuple[dict, tuple | None]:
     """Controlli veloci prima di rispondere a Unipile: -> (risposta, (dealer_id, collegamento) da elaborare | None)."""
     if str(j.get("event") or "mail_received") != "mail_received":
@@ -404,6 +595,10 @@ def smista(conn, j: dict) -> tuple[dict, tuple | None]:
     if (da and c.get("indirizzo") and da == str(c["indirizzo"]).lower()) or ruolo in ("sent", "drafts", "draft") \
             or re.search(r"\b(sent|inviat|draft|bozz)", cartelle):
         return {"ok": True, "ignorato": "del_salone"}, None
+    if j.get("v2"):          # v2: email.new arriva anche per le email INVIATE (cartella Sent) e per quelle mandate da Studio
+        if conn.execute("SELECT 1 FROM studio_posta_invii WHERE dealer_id=%s AND esterno_id=%s", (did, eid)).fetchone() \
+                or _ruolo_cartella(acc, j.get("folder_id")) in ("SENT", "DRAFTS", "TRASH", "JUNK"):
+            return {"ok": True, "ignorato": "del_salone"}, None
     quando = P._ricevuto(j.get("date")) if j.get("date") else None
     inizio = D.dt(c.get("creato"))
     if quando and inizio and quando < inizio - timedelta(days=GIORNI_VECCHIE):
@@ -414,29 +609,47 @@ def smista(conn, j: dict) -> tuple[dict, tuple | None]:
 def messaggio(j: dict, acc: str) -> dict:
     """Payload mail_received (+ email e allegati scaricati da Unipile se servono) -> messaggio normalizzato di Posta."""
     eid = _id(j.get("email_id"))
-    q = {"account_id": acc}
+    due = bool(j.get("v2"))
+    q = None if due else {"account_id": acc}
+    pe = f"/v2/{urllib.parse.quote(acc)}/emails/" if due else "/api/v1/emails/"
     testo = str(j.get("body_plain") or "").strip() or P._testo_html(str(j.get("body") or ""))
     oggetto = j.get("subject")
     allegati_meta = j.get("attachments") if isinstance(j.get("attachments"), list) else []
     if (not testo or j.get("is_complete") is False) and eid:
-        st, m = _api("GET", f"/api/v1/emails/{urllib.parse.quote(eid)}", q=q)
+        st, m = _api("GET", pe + urllib.parse.quote(eid, safe=""), q=q)
         if st == 200:
             testo = str(m.get("body_plain") or "").strip() or P._testo_html(str(m.get("body") or "")) or testo
             oggetto = oggetto or m.get("subject")
             if isinstance(m.get("attachments"), list) and not allegati_meta:
-                allegati_meta = m["attachments"]
+                allegati_meta = da_v2({"payload": {"email": m}})["attachments"] if due else m["attachments"]
     allegati = []
     for a in allegati_meta[:ALLEGATI_MAX]:
         if not isinstance(a, dict) or a.get("inline"):
             continue
         aid, dim, dati = _id(a.get("id")), int(D.num(a.get("size")) or 0), b""
-        if aid and eid and dim <= P.ALLEGATO_MAX:
-            st, b = _api("GET", f"/api/v1/emails/{urllib.parse.quote(eid)}/attachments/{urllib.parse.quote(aid)}", q=q, grezzo=True)
-            dati = b if st == 200 and len(b) <= P.ALLEGATO_MAX else b""
+        if a.get("content") and dim <= P.ALLEGATO_MAX:                    # v2: a volte il contenuto è già lì (base64)
+            dati = _da_base64(str(a["content"]).encode()) or b""
+        elif aid and eid and dim <= P.ALLEGATO_MAX and not a.get("non_disponibile"):
+            st, b = _api("GET", pe + urllib.parse.quote(eid, safe="") + "/attachments/" + urllib.parse.quote(aid, safe=""), q=q, grezzo=True)
+            dati = b if st == 200 and len(b) <= P.ALLEGATO_MAX * 2 else b""
+            if due and dati:                                              # v2: byte grezzi, base64 o JSON {content}: non è detto
+                jj = _j(dati) if dati[:1] == b"{" else {}
+                dati = (_da_base64(str(jj["content"]).encode()) or b"") if jj.get("content") else (_da_base64(dati) or dati)
+            dati = dati if len(dati) <= P.ALLEGATO_MAX else b""
         allegati.append({"nome": a.get("name") or "allegato", "tipo": str(a.get("mime") or ""), "dati": dati, "dimensione": dim or len(dati)})
     da, nome = _attendee(j.get("from_attendee"))
     return {"canale": "email", "id_esterno": "unipile:" + str(eid), "mittente": da, "mittente_nome": nome, "oggetto": oggetto,
             "testo": testo, "allegati": allegati, "ricevuto": j.get("date")}
+
+
+def _da_base64(b: bytes) -> bytes | None:
+    import base64
+    import binascii
+    try:
+        t = b.strip()
+        return base64.b64decode(t, validate=True) if t and len(t) % 4 == 0 else None
+    except (binascii.Error, ValueError):
+        return None
 
 
 _IN_CORSO: set = set()
@@ -580,14 +793,23 @@ def invia(conn, did: int, pid: int, testo: str) -> dict:
     if not presa:                                             # doppio tocco: l'altro invio l'ha già preso
         return {"ok": False, "motivo": "la sto già mandando: un'email parte una volta sola"}
     nome = P._t(r.get("mittente_nome"), 120)
-    campi = {"account_id": c["chiave"], "to": json.dumps([{"display_name": nome or dest, "identifier": dest}]),
-             "subject": oggetto, "body": _corpo_html(testo)}
     u = (r.get("dati") or {}).get("unipile") or {}
-    if str(r.get("id_esterno") or "").startswith("unipile:") and u.get("account_id") == c["chiave"] and _id(u.get("email_id")):
-        campi["reply_to"] = u["email_id"]                     # risposta nello stesso filo (id Unipile dell'email ricevuta)
-    st, j = _api("POST", "/api/v1/emails", form=campi, headers={"Idempotency-Key": chiave_})
+    filo = u["email_id"] if (str(r.get("id_esterno") or "").startswith("unipile:") and u.get("account_id") == c["chiave"]
+                             and _id(u.get("email_id"))) else None
+    if v2():                 # v2: JSON, account nel percorso, risposta nello stesso filo con reply_to_provider_id
+        campi = {"to": [{"email": dest, "display_name": nome or dest}], "subject": oggetto, "html": _corpo_html(testo),
+                 "plain_text": testo}
+        if filo:
+            campi["reply_to_provider_id"] = filo
+        st, j = _api("POST", f"/v2/{urllib.parse.quote(c['chiave'])}/emails/send", json_=campi)
+    else:
+        campi = {"account_id": c["chiave"], "to": json.dumps([{"display_name": nome or dest, "identifier": dest}]),
+                 "subject": oggetto, "body": _corpo_html(testo)}
+        if filo:
+            campi["reply_to"] = filo                          # risposta nello stesso filo (id Unipile dell'email ricevuta)
+        st, j = _api("POST", "/api/v1/emails", form=campi, headers={"Idempotency-Key": chiave_})
     if 200 <= st < 300:
-        est = P._t(j.get("tracking_id") or j.get("provider_id") or j.get("id"), 200)
+        est = P._t(j.get("id") if v2() else (j.get("tracking_id") or j.get("provider_id") or j.get("id")), 200)
         conn.execute("UPDATE studio_posta_invii SET stato='inviato', inviato_il=now(), esterno_id=%s WHERE posta_id=%s AND dealer_id=%s",
                      (est, pid, did))
         bz = r.get("bozza") if isinstance(r.get("bozza"), dict) else {}
@@ -598,10 +820,14 @@ def invia(conn, did: int, pid: int, testo: str) -> dict:
                      (did, f"posta:{pid}", f"posta_ricorda:{pid}"))
         conn.commit()
         log.info("POSTA unipile invio salone=%s id=%s esito=inviato", did, pid)
-        return {"ok": True, "inviata": True, "a": dest, "da": c.get("indirizzo"), "stesso_filo": "reply_to" in campi}
+        return {"ok": True, "inviata": True, "a": dest, "da": c.get("indirizzo"), "stesso_filo": bool(filo)}
     if st == 0:
-        stato, motivo = "incerto", ("Unipile non ha risposto: guarda nella posta inviata. Se non c'è, tocca di nuovo «Invia» "
-                                    "(lo stesso messaggio non parte due volte)")
+        stato, motivo = "incerto", ("Unipile non ha risposto: guarda PRIMA nella posta inviata. Solo se non c'è, tocca di nuovo «Invia»"
+                                    + ("" if v2() else " (lo stesso messaggio non parte due volte)"))
+    elif st == 403 and v2() and "disconnect" in json.dumps(j).lower():
+        stato, motivo = "errore", "la casella va ricollegata in Posta. Non ho mandato niente"
+        conn.execute("UPDATE studio_posta_collegamenti SET stato='errore', errore=%s, aggiornato=now() WHERE dealer_id=%s AND tipo='unipile'",
+                     ("Email da ricollegare", did))
     elif st in (401, 403):
         stato, motivo = "errore", "Unipile non accetta la chiave di Skovo: non ho mandato niente, avvisa l'assistenza"
     elif st == 404:
@@ -742,6 +968,9 @@ async def ritorno(request: Request):
     from starlette.concurrency import run_in_threadpool
     from . import studio_api as SA
     n = str(request.query_params.get("n") or "")
+    stato_v2 = _nome_valido(request.query_params.get("state"))      # v2: lo state firmato porta il nonce
+    if not n and stato_v2:
+        n = stato_v2[1]
     cookie = request.cookies.get(COOKIE) or ""
 
     def esito(v):
@@ -821,8 +1050,14 @@ async def webhook(request: Request):
         return JSONResponse({"ok": False, "error": "troppo grande"}, status_code=413)
     if not disponibile():
         return JSONResponse({"ok": False, "error": "non configurato"}, status_code=503)
-    h = request.headers.get(HEADER_AUTH) or ""
-    if not h or not hmac.compare_digest(h.encode(), segreto_webhook().encode()):
+    due = v2()
+    if due:                 # v2: consegna firmata da Unipile (HMAC del corpo grezzo con il secret dell'endpoint)
+        firma_ = request.headers.get(FIRMA_V2) or ""
+        ok = bool(firma_) and await run_in_threadpool(lambda: verifica_firma_v2(_segreto_v2(), firma_, corpo))
+    else:
+        h = request.headers.get(HEADER_AUTH) or ""
+        ok = bool(h) and hmac.compare_digest(h.encode(), segreto_webhook().encode())
+    if not ok:
         log.warning("POSTA unipile webhook senza segreto valido")
         return JSONResponse({"ok": False, "error": "non autorizzato"}, status_code=401)
     j = _j(corpo)
@@ -830,8 +1065,13 @@ async def webhook(request: Request):
         return JSONResponse({"ok": False, "error": "JSON non valido"}, status_code=400)
 
     def lavoro():
+        nonlocal j
         with P._app().connect() as conn:
             try:
+                if due:
+                    out, dopo, mail = evento_v2(conn, j)
+                    j = mail or j
+                    return out, dopo
                 return smista(conn, j)
             except Exception as e:
                 conn.rollback()
