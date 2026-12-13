@@ -854,6 +854,23 @@ STRUMENTI = [
      {"margine_min": {"type": _I, "description": "euro sopra il costo (acquisto + lavori)"},
       "max_ribasso_pct": {"type": _I, "description": "1-30"}, "mattina": {"type": "boolean"}}, [], False),
 ]
+def _schermo_piano(out: dict) -> dict | None:
+    """ondata4-giornata: il piano chiesto a voce si VEDE nella chat (prima Jarvis diceva «i prezzi nuovi sono sullo
+    schermo» ma sullo schermo restava la sezione di prima: il piano era solo nella scheda Prezzi, da aprire a mano)."""
+    if not isinstance(out, dict) or out.get("errore") or not out.get("righe"):
+        return None
+    righe = out["righe"][:20]
+    return {"titolo": f"Piano prezzi: {len(out['righe'])} auto da cambiare", "grande": out.get("differenza"),
+            "sotto": "in totale sui prezzi di listino",
+            "kpi": [{"etichetta": "Prima", "valore": out.get("totale_prima"), "neutro": True},
+                    {"etichetta": "Dopo", "valore": out.get("totale_dopo"), "neutro": True}],
+            "tabella": {"colonne": ["Auto", "Prima", "Dopo", "Differenza"],
+                        "righe": [[f"{r.get('titolo') or ''}" + (f" · {r['giorni']} gg" if r.get("giorni") else ""),
+                                   r.get("prima"), r.get("dopo"), r.get("differenza")] for r in righe]},
+            "nota": "Non ho cambiato niente: di' «applicalo» e ti chiedo il sì."}
+
+
+SCHERMI = {"piano_prezzi": _schermo_piano}
 GESTORI = {"piano_prezzi": piano_prezzi, "applica_piano": applica_piano, "annulla_ultimo_piano": annulla_ultimo_piano,
            "controlla_stock": controlla_stock, "regole_prezzi": regole_prezzi}
 PREPARA = {"applica_piano": prepara_applica}
