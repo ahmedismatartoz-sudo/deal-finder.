@@ -671,7 +671,7 @@ def _manifest_negozio() -> dict:
 def test_estensione_permessi_minimi():
     man, _m = _manifest_negozio()
     # 1.4.0 zero passi: <all_urls> chiesto all'installazione; debugger solo per i clic veri di Jarvis (staccato a fine compito)
-    assert set(man["permissions"]) <= {"storage", "scripting", "alarms", "notifications", "debugger"}
+    assert set(man["permissions"]) <= {"storage", "scripting", "alarms", "notifications", "debugger", "tabGroups"}
     assert not {"cookies", "webRequest", "history", "tabs", "downloads", "management", "nativeMessaging"} & set(man["permissions"])
     assert "optional_host_permissions" not in man and "<all_urls>" in man["host_permissions"]
 

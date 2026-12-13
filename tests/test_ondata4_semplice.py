@@ -927,7 +927,7 @@ def _pagina_estensione(b, vp, con_estensione, store=False, jarvis_acceso=False):
     ctx = b.new_context(viewport=vp, locale="it-IT")
     if con_estensione:      # il ponte dell'estensione (ponte.js) simulato: risponde come quello vero
         ctx.add_init_script("""window.addEventListener('message', e => { if (!e.data || e.data.skovo !== 'skovo-gestionale') return;
-          if (e.data.tipo === 'ciao') window.postMessage({skovo: 'skovo-estensione', tipo: 'pronta', versione: '1.4.0', collegata: true, salone: 'WRC Auto', permessi: true}, location.origin);
+          if (e.data.tipo === 'ciao') window.postMessage({skovo: 'skovo-estensione', tipo: 'pronta', versione: '1.4.2', collegata: true, salone: 'WRC Auto', permessi: true}, location.origin);
           if (e.data.tipo === 'browser_via') window.postMessage({skovo: 'skovo-estensione', tipo: 'browser', ok: %s,
             errore: %s}, location.origin); });""" % ("true" if jarvis_acceso else "false",
                                                     "null" if jarvis_acceso else "\"Jarvis non è acceso in questo browser (Impostazioni dell'estensione)\""))
