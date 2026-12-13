@@ -123,6 +123,19 @@ def lookup(plate: str, http=None) -> dict | None:
                          params={"RegistrationNumber": plate, "username": os.environ["REGCHECK_USERNAME"]})
             r.raise_for_status()
             return parse_regcheck(r.text)
+        tok = (os.environ.get("OPENAPI_TOKEN") or "").strip()
+        if tok.lower().startswith("infotarga:"):
+            # 13/12: la chiave è di InfoTarga (OPENAPI_TOKEN=infotarga:<chiave>): prima finiva a openapi.com -> 401
+            from ..integrazioni import visura_targa as VT
+            d = VT.InfotargaProvider(tok[len("infotarga:"):].strip(), http).cerca(plate)
+            if not d:
+                return None
+            out = {"make": d.get("marca"), "model": d.get("modello"), "version": d.get("versione") or d.get("descrizione"),
+                   "fuel": d.get("carburante"), "power_kw": d.get("potenza_kw"), "engine_cc": d.get("cilindrata_cc"),
+                   "year": d.get("anno"), "registration_date": d.get("prima_immatricolazione"),
+                   "gearbox": d.get("cambio"), "doors": d.get("porte")}
+            out = {k: v for k, v in out.items() if v is not None}
+            return out if out.get("make") and out.get("model") else None
         if os.environ.get("OPENAPI_TOKEN"):
             url = os.environ.get("OPENAPI_PLATE_URL", OPENAPI_DEFAULT_URL).format(plate=plate)
             headers = {"Authorization": f"Bearer {os.environ['OPENAPI_TOKEN']}"}
