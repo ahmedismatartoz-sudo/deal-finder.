@@ -39,18 +39,39 @@ def avvia() -> str | None:
     if not initdb or not pg_ctl or not shutil.which("psql"):
         _srv["dir"] = None
         return None
-    d = tempfile.mkdtemp(prefix="pgtest_")
-    try:
-        if os.geteuid() == 0:
-            os.chmod(d, 0o777)
-            shutil.chown(d, "postgres")
-        dati = os.path.join(d, "dati")
-        subprocess.run(_come_postgres([initdb, "-D", dati, "-A", "trust", "-U", "postgres"]), check=True,
-                       capture_output=True, timeout=120)
-        subprocess.run(_come_postgres([pg_ctl, "-D", dati, "-w", "-l", os.path.join(d, "log"), "-o",
-                                       f"-k {d} -c listen_addresses='' -p 54329", "start"]), check=True,
-                       capture_output=True, timeout=120)
-    except Exception:
+    # ondata4-suite: con la macchina carica (altri test e altri Postgres accesi) initdb/pg_ctl a volte non ce la
+    # facevano al primo colpo e TUTTI i test sul Postgres vero del file venivano "saltati" senza dirlo (35 saltati in
+    # test_estensione_prezzi). Ora: fino a 3 tentativi, ognuno in una cartella nuova, e il motivo scritto su stderr.
+    d = None
+    for tentativo in range(3):
+        # ondata4-suite: sempre in /tmp (se c'è), non in $TMPDIR: con TMPDIR in una cartella privata di root l'utente
+        # postgres non ci entrava ("Permission denied"), Postgres non partiva e ~2.500 test venivano saltati in silenzio
+        d = tempfile.mkdtemp(prefix="pgtest_", dir=os.environ.get("PG_VERO_CARTELLA") or ("/tmp" if os.path.isdir("/tmp") else None))
+        try:
+            if os.geteuid() == 0:
+                os.chmod(d, 0o777)
+                shutil.chown(d, "postgres")
+            dati = os.path.join(d, "dati")
+            subprocess.run(_come_postgres([initdb, "-D", dati, "-A", "trust", "-U", "postgres"]), check=True,
+                           capture_output=True, timeout=240)
+            subprocess.run(_come_postgres([pg_ctl, "-D", dati, "-w", "-t", "180", "-l", os.path.join(d, "log"), "-o",
+                                           f"-k {d} -c listen_addresses='' -p 54329", "start"]), check=True,
+                           capture_output=True, timeout=240)
+            break
+        except Exception as e:
+            motivo = getattr(e, "stderr", b"") or b""
+            motivo = motivo.decode(errors="replace") if isinstance(motivo, bytes) else str(motivo)
+            try:
+                motivo += open(os.path.join(d, "log"), encoding="utf-8", errors="replace").read()[-400:]
+            except OSError:
+                pass
+            print(f"pg_vero: Postgres non parte (tentativo {tentativo + 1}/3): {type(e).__name__} {motivo[-600:]}",
+                  file=__import__("sys").stderr)
+            subprocess.run(_come_postgres([pg_ctl, "-D", os.path.join(d, "dati"), "-m", "immediate", "stop"]),
+                           capture_output=True)
+            shutil.rmtree(d, ignore_errors=True)
+            d = None
+    if d is None:
         _srv["dir"] = None
         return None
     _srv["dir"] = d

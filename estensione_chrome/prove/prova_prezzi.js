@@ -15,6 +15,10 @@ const path = require("path");
 const EXT = path.resolve(__dirname, "..");
 const PAGINE = path.join(__dirname, "pagine_prezzi");
 const SCRIPT = ["config.js", "lib/ritmo.js", "lib/motore.js", "lib/prezzo.js"].map(f => fs.readFileSync(path.join(EXT, f), "utf8"));
+/* ondata4-suite: nella pagina la pausa breve è sempre la minima vera (500 ms, caso = 0) invece di 500-1600 ms a caso:
+   stesso percorso a ogni giro (niente Math.random) e la prova dura meno. Il ritmo vero si controlla a parte in
+   provaRitmo() ("pausa breve nella pagina" tra 500 e 1600). */
+SCRIPT.splice(2, 0, "SkovoRitmo.pausaBreve = (function (vera) { return function () { return vera(function () { return 0; }); }; })(SkovoRitmo.pausaBreve);");
 
 const ROTTE = [
   [/^\/finto\/_finto\.js$/, "finto.js"],
