@@ -916,19 +916,93 @@ function primoTocco(e) {
    Le sezioni tolte o rinominate «su misura» valgono anche nel foglio (si copiano i tasti della barra così come sono). */
 const PRINCIPALI = ["oggi", "officina", "auto", "stock"];
 const conAltro = () => telefono() && TABS.length > PRINCIPALI.length + 2;
+/* ondata4-comodita-finale: con tutti i moduli le sezioni sono 23. Si dividono in 6 gruppi di argomento, uguali su
+   telefono e PC: sul PC la barra diventa una colonna a sinistra con i gruppi (niente più fila che scorre di lato), sul
+   telefono la barra in basso resta di 5 tasti e «Altro» apre il foglio con le sezioni divise per gruppo; in cima alla
+   sezione aperta ci sono le sezioni sorelle (stesso gruppo) a un tocco. I tasti veri restano in #st-tabs, uno per
+   sezione: Su misura li toglie, rinomina e riordina come prima (dentro il gruppo vale il suo ordine), e tutto il resto
+   (foglio, sorelle) copia i tasti della barra così come sono. Una sezione di un modulo nuovo va in «Altro». */
+const GRUPPI = [["oggi", "Oggi", "☀️", ["oggi", "agenda", "notifiche"]],
+                ["officina", "Officina", "🔧", ["officina", "consegne", "magazzino"]],
+                ["auto", "Auto", "🚗", ["stock", "auto", "permuta", "prezzi", "commercianti", "portali", "germania"]],
+                ["clienti", "Clienti", "🙋", ["crm", "posta", "fatture", "conti"]],
+                ["marketing", "Marketing", "📣", ["sito", "social", "video"]],
+                ["altro", "Altro", "⚙️", ["su_misura", "memoria", "browser"]]];
+const gruppoDi = k => GRUPPI.find(g => g[3].includes(k)) || GRUPPI[GRUPPI.length - 1];
+const posTab = k => { const g = gruppoDi(k), i = g[3].indexOf(k); return GRUPPI.indexOf(g) * 100 + (i < 0 ? 50 : i); };
 function rendiTabs() {
   const n = $("st-tabs"); if (!n) return;
   const altro = conAltro();
   n.classList.toggle("st-tabs-altro", altro);
-  /* aperta una sezione del foglio: il tasto «Altro» ne porta il nome (acceso), così la barra resta di 5 tasti interi */
   const qui = altro && !PRINCIPALI.includes(S.tab) ? (TABS.find(([k]) => k === S.tab) || [])[1] : null;
-  n.innerHTML = TABS.map(([k, l]) => {
+  /* l'ordine di base è quello dei gruppi; i titoli dei gruppi si vedono solo nella colonna del PC */
+  const ord = TABS.map(([k, l], i) => [k, l, i]).sort((x, y) => posTab(x[0]) - posTab(y[0]) || x[2] - y[2]);
+  const chiusi = gruppiChiusi();
+  let h = "", gr = null;
+  for (const [k, l] of ord) {
+    const g = gruppoDi(k);
+    if (g !== gr) { gr = g; h += `<button type="button" class="st-gr" data-gr="${esc(g[0])}" aria-expanded="${!chiusi.includes(g[0])}"><span aria-hidden="true">${esc(g[2])}</span>${esc(g[1])}</button>`; }
     const cl = !altro || PRINCIPALI.includes(k) ? "" : "st-sec";
-    return `<button data-tab="${k}" aria-current="${S.tab === k}"${cl ? ` class="${cl}"` : ""}>${l}</button>`;
-  }).join("") + (altro ? `<button type="button" class="st-altro-b${qui ? " qui" : ""}" data-altro aria-haspopup="dialog" aria-expanded="false" aria-controls="st-altro"${qui ? ` aria-label="Altro: ${esc(qui)}"` : ""}>${qui ? `${esc(qui)} ▾` : "Altro"}</button>` : "");
+    h += `<button data-tab="${k}" aria-current="${S.tab === k}"${cl ? ` class="${cl}"` : ""}>${l}</button>`;
+  }
+  n.innerHTML = h + (altro ? `<button type="button" class="st-altro-b${qui ? " qui" : ""}" data-altro aria-haspopup="dialog" aria-expanded="false" aria-controls="st-altro"${qui ? ` aria-label="Altro: ${esc(qui)}"` : ""}>Altro</button>` : "");
   chiudiAltro();
+  sistemaGruppi();
   const b = n.querySelector('[aria-current="true"]');                  /* sul telefono la sezione scelta resta in vista */
-  if (b) { const rn = n.getBoundingClientRect(), rb = b.getBoundingClientRect(); if (rb.right > rn.right || rb.left < rn.left) n.scrollLeft += rb.left - rn.left - 16; }
+  if (b && !telefono()) { if (b.offsetTop + b.offsetHeight > n.scrollTop + n.clientHeight || b.offsetTop < n.scrollTop) n.scrollTop = b.offsetTop - 40; }
+  else if (b) { const rn = n.getBoundingClientRect(), rb = b.getBoundingClientRect(); if (rb.right > rn.right || rb.left < rn.left) n.scrollLeft += rb.left - rn.left - 16; }
+}
+/* i gruppi chiusi nella colonna del PC: scelti a mano (memoria) o, se la colonna non ci sta, chiusi da soli dal fondo
+   (mai quello della sezione aperta) */
+const gruppiChiusi = () => { const m = mem.get("studio.gruppi_chiusi"); return Array.isArray(m) ? m : (S.grAuto || []); };
+function sistemaGruppi() {
+  const n = $("st-tabs"); if (!n) return;
+  /* l'ordine visto: gruppo per gruppo, e dentro il gruppo l'ordine dei tasti nella barra (anche quello di Su misura) */
+  let i = 0;
+  const pos = {}; GRUPPI.forEach((g, j) => { pos[g[0]] = j; });
+  for (const el of n.children) {
+    const k = el.dataset.tab, g = k ? gruppoDi(k)[0] : el.dataset.gr;
+    const v = el.dataset.altro != null ? "9999" : String(pos[g] * 100 + (el.dataset.gr ? 0 : ++i));
+    if (el.style.getPropertyValue("--st-o") !== v) el.style.setProperty("--st-o", v);
+  }
+  const att = gruppoDi(S.tab)[0], chiusi = gruppiChiusi();
+  const vivi = {};
+  n.querySelectorAll("button[data-tab]").forEach(b => { const g = gruppoDi(b.dataset.tab)[0]; if (!b.classList.contains("sm-via")) vivi[g] = (vivi[g] || 0) + 1;
+    const via = g !== att && chiusi.includes(g);
+    if (b.classList.contains("st-gr-via") !== via) b.classList.toggle("st-gr-via", via); });
+  n.querySelectorAll("[data-gr]").forEach(t => { const g = t.dataset.gr, aperto = g === att || !chiusi.includes(g);
+    if (t.getAttribute("aria-expanded") !== String(aperto)) t.setAttribute("aria-expanded", String(aperto));
+    if (t.hidden !== !vivi[g]) t.hidden = !vivi[g]; });                  /* gruppo con tutte le sezioni tolte: niente titolo */
+  /* misura stimata (righe da 30 px, titoli da 29, margini 24): uguale con o senza caratteri già caricati, niente salti */
+  const stima = () => 24 + n.querySelectorAll(".st-gr:not([hidden])").length * 29 +
+    [...n.querySelectorAll("button[data-tab]")].filter(b => !b.classList.contains("st-gr-via") && !b.classList.contains("sm-via")).length * 30;
+  if (!telefono() && !Array.isArray(mem.get("studio.gruppi_chiusi")) && !S.grProvato && n.clientHeight > 100 && stima() > n.clientHeight) {
+    S.grProvato = true;                                                   /* non ci sta: si chiudono Altro, poi Marketing */
+    const auto = [];
+    for (const g of ["altro", "marketing", "clienti"]) { if (g === att) continue; auto.push(g); S.grAuto = auto.slice(); sistemaGruppi(); if (stima() <= n.clientHeight) break; }
+  }
+  fratelli();
+}
+function apriGruppo(g) {
+  const c = gruppiChiusi().slice(), i = c.indexOf(g);
+  if (i >= 0) c.splice(i, 1); else c.push(g);
+  mem.set("studio.gruppi_chiusi", c); S.grAuto = null; sistemaGruppi();
+}
+/* in cima alla sezione: le sezioni dello stesso gruppo (telefono), copiate dai tasti della barra (nomi e tolte di Su misura) */
+function fratelli() {
+  const m = document.querySelector(".st-main"), p = $("st-pannello"); if (!m || !p) return;
+  let f = $("st-fratelli");
+  const g = gruppoDi(S.tab);
+  const tasti = [...document.querySelectorAll("#st-tabs button[data-tab]")].filter(b => gruppoDi(b.dataset.tab) === g && !b.classList.contains("sm-via"))
+    .sort((a, b) => Number(a.style.getPropertyValue("--st-o")) - Number(b.style.getPropertyValue("--st-o")));
+  const html = tasti.length < 2 ? "" : `<span class="st-fr-g" aria-hidden="true">${esc(g[2])} ${esc(g[1])}</span>` + tasti.map(b =>
+    `<button type="button" data-tab="${esc(b.dataset.tab)}" aria-current="${S.tab === b.dataset.tab}"${b.dataset.suMisura ? ` data-su-misura="${esc(b.dataset.suMisura)}"` : ""}>${esc(b.textContent.trim())}</button>`).join("");
+  if (!f) { f = document.createElement("nav"); f.id = "st-fratelli"; f.className = "st-fratelli"; m.insertBefore(f, p); }
+  f.setAttribute("aria-label", "Sezioni di " + g[1]);
+  if (f.innerHTML !== html) f.innerHTML = html;
+  f.hidden = !html;
+  const c = f.querySelector('[aria-current="true"]');
+  if (c && f.scrollWidth > f.clientWidth) { const rf = f.getBoundingClientRect(), rc = c.getBoundingClientRect(); if (rc.right > rf.right || rc.left < rf.left) f.scrollLeft += rc.left - rf.left - 24; }
 }
 function apriAltro() {
   let f = $("st-altro");
@@ -937,8 +1011,11 @@ function apriAltro() {
     f.setAttribute("aria-label", "Altre sezioni"); document.body.appendChild(f); }
   const tasti = [...document.querySelectorAll("#st-tabs button[data-tab]")]
     .filter(b => !PRINCIPALI.includes(b.dataset.tab) && !b.classList.contains("sm-via"));
-  f.innerHTML = `<div class="st-altro-in"><h2>Altre sezioni</h2><div class="st-altro-g">${tasti.map(b =>
-    `<button type="button" data-tab="${esc(b.dataset.tab)}" aria-current="${S.tab === b.dataset.tab}">${esc(b.textContent.trim())}</button>`).join("")}</div></div>`;
+  /* ondata4-comodita-finale: divise per gruppo, con il titolo del gruppo; dentro, l'ordine della barra */
+  f.innerHTML = `<div class="st-altro-in"><h2>Altre sezioni</h2>${GRUPPI.map(g => {
+    const t = tasti.filter(b => gruppoDi(b.dataset.tab) === g);
+    return t.length ? `<h3 class="st-altro-t"><span aria-hidden="true">${esc(g[2])}</span> ${esc(g[1])}</h3><div class="st-altro-g" role="group" aria-label="${esc(g[1])}">${t.map(b =>
+      `<button type="button" data-tab="${esc(b.dataset.tab)}" aria-current="${S.tab === b.dataset.tab}">${esc(b.textContent.trim())}</button>`).join("")}</div>` : ""; }).join("")}</div>`;
   f.hidden = false; document.body.classList.add("st-altro-su");
   const b = document.querySelector("#st-tabs [data-altro]"); if (b) b.setAttribute("aria-expanded", "true");
 }
@@ -1058,8 +1135,10 @@ const GUIDA = [
   /* unione jarvis-presente: l'ascolto è sempre acceso (puntino verde sul cerchio); il tocco resta come riserva */
   ["🎙️", "Parla o scrivi", () => S.libere ? `Ti ascolto sempre (il puntino verde sul cerchio): di' «Jarvis» e parla come con un collega. In officina con troppo rumore tocca ${telefono() ? "il cerchio in basso a destra" : "il cerchio a sinistra"} e parla.`
     : `Tocca ${telefono() ? "il cerchio in basso a destra" : "il cerchio a sinistra"} e parla come con un collega. Se hai le mani sporche, attiva «Ti ascolto sempre».`],
-  ["🗂️", "Le sezioni", () => `${telefono() ? "Nella barra in basso" : "In alto"} trovi Officina, Agenda, Magazzino, Stock e le altre${telefono() ? ": scorri col dito per vederle tutte" : ""}. Ogni sezione ti dice cosa fare quando è vuota.`],
-  ["🔗", "Collega i tuoi strumenti", () => "WhatsApp, Gmail, banca, social e il resto: li trovi qui sotto in «Da completare», con i passi. Oppure chiedi a me «cosa manca da collegare?»."],
+  /* ondata4-comodita-finale: le sezioni sono divise in gruppi (Oggi, Officina, Auto, Clienti, Marketing, Altro) */
+  ["🗂️", "Le sezioni", () => telefono() ? "Nella barra in basso trovi Oggi, Officina, Stock e Occasioni; tutte le altre sono in «Altro», divise per argomento. In cima a ogni sezione trovi quelle vicine, a un tocco."
+    : "A sinistra trovi tutte le sezioni, divise per argomento: Oggi, Officina, Auto, Clienti, Marketing e Altro. Ogni sezione ti dice cosa fare quando è vuota."],
+  ["🔗", "Collega i tuoi strumenti", () => "WhatsApp, Gmail e le notifiche: li trovi qui sotto in «Da completare». Bastano pochi minuti, una volta sola."],
 ];
 function guidaAttiva() { return !S.guidaVista && !mem.get("studio.benvenuto"); }
 function guidaHtml() {
@@ -1476,6 +1555,7 @@ document.addEventListener("click", async e => {
 async function clic(t) {
   const ds = t.dataset;
   if ("altro" in ds) return apriAltro();
+  if (ds.gr) return apriGruppo(ds.gr);                                   /* ondata4-comodita-finale: gruppo aperto/chiuso */
   if (ds.tab) { chiudiAltro(); S.tab = ds.tab; mem.set("studio.tab", S.tab); return rendiTab(); }
   if ("chiudi" in ds) return chiudi();
   if (ds.conferma) return decidi(ds.conferma, true);
@@ -1625,6 +1705,7 @@ async function avvio() {
 }
 window.Studio = {api, esc, eur, eur2, num, toast, finestra, chiudi, bolla, parla, chiedi, rendiTab, registraTab, linkHtml, mem, S, $, mostraRisposta, statoVoce};
 Object.assign(window.Studio, {finestraAccetta, apriLavoro});
+window.Studio.gruppoDi = k => gruppoDi(k)[0];                          /* ondata4-comodita-finale: gruppo di una sezione */
 /* ondata 3 manuale: la fattura bloccata dalla lista (Passaggi) apre la scheda con il mini-modulo dei dati che mancano */
 Object.assign(window.Studio, {cfOk, pivaOk, erroreFiscale, fatturaBloccata: async (lid, o) => { await apriLavoro(lid); if (!moduloFiscale(lid, o || {})) { const b = $("st-lav-out"); if (b) b.textContent = (o && o.motivo) || "Fattura non emessa"; } }});      /* comodo-passaggi: scorciatoie e ricerca unica */
 /* unione 12/12: un modulo propone una cosa ("Vuoi che ti ricordi di comprarli?"): il «sì» detto (o toccato) manda p.si a
@@ -1691,6 +1772,17 @@ avvio();
   document.addEventListener("keydown", e => { if (e.key === "Escape") chiudiAltro(); });
   document.addEventListener("click", e => { const f = $("st-altro"); if (f && !f.hidden && e.target.closest && !e.target.closest("#st-altro, [data-altro]")) chiudiAltro(); }, true);
   try { matchMedia("(max-width: 979px)").addEventListener("change", () => rendiTabs()); } catch (e) {}
+  /* ondata4-comodita-finale: Su misura toglie, rinomina o riordina un tasto della barra -> gruppi e sorelle si rifanno */
+  if (barra) { let g = 0; try { new MutationObserver(() => { cancelAnimationFrame(g); g = requestAnimationFrame(sistemaGruppi); })
+    .observe(barra, {childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["class"]}); } catch (e) {} }
+  addEventListener("resize", () => { if (!telefono()) sistemaGruppi(); }, {passive: true});
+  /* il microfono che si scansa (ondata3) si rimisura quando i caratteri sono pronti: le righe possono cambiare altezza */
+  const rimisura = () => setTimeout(() => { if (window.Studio && window.Studio.scansa) window.Studio.scansa(); }, 50);
+  try { document.fonts.ready.then(rimisura); } catch (e) {}
+  /* ...e a sezione entrata (finita la sua animazione): prima poteva misurare a metà strada */
+  const pan = $("st-pannello");
+  if (pan) try { new MutationObserver(ms => { if (ms.some(m => m.oldValue && /st3-entra/.test(m.oldValue) && !pan.classList.contains("st3-entra"))) rimisura(); })
+    .observe(pan, {attributes: true, attributeFilter: ["class"], attributeOldValue: true}); } catch (e) {}
   /* foglio dell'assistente: si chiude anche col tasto indietro / Esc */
   document.addEventListener("keydown", e => { const j = document.getElementById("st-jarvis");
     if (e.key === "Escape" && j && j.classList.contains("aperto")) j.classList.remove("aperto"); });
@@ -1884,10 +1976,11 @@ function st3Piano(id) {
       if (corse.length) { scansa.attesa = true;
         Promise.allSettled(corse.map(a => a.finished)).then(() => { scansa.attesa = false; scansaPoi(0); }); }
     }
-    /* ondata4-suite: lo scarto ATTUALE (anche a metà della molla di .32 s), non quello di arrivo: prima, misurando
-       mentre il cerchio scorreva, la base era sbagliata e il cerchio poteva fermarsi sopra «Avvisami» (test instabile) */
-    const trOra = getComputedStyle(fab).translate;
-    const ty = parseFloat(String(trOra && trOra !== "none" ? trOra : "0 0").split(" ")[1]) || 0;
+    /* ondata4-suite + comodita-finale: lo scarto ATTUALE (anche a metà della molla di .32 s), non quello chiesto: prima,
+       misurando mentre il cerchio scorreva, la base era sbagliata e il cerchio saliva e scendeva a scatti o si fermava
+       sopra «Avvisami». Misurando da dove è davvero, il secondo giro trova lo stesso posto: si sposta una volta sola */
+    const tc = getComputedStyle(fab).translate;
+    const ty = parseFloat(String(tc && tc !== "none" ? tc : "0 0").split(" ")[1]) || 0;
     const r0 = fab.getBoundingClientRect(); if (!r0.width) return;
     const base = {l: r0.left + 6, r: r0.right - 6, t: r0.top - ty + 6, b: r0.bottom - ty - 6};
     const tasti = [...pannello.querySelectorAll("button, a[href], input, select, textarea, [data-lavoro]")]

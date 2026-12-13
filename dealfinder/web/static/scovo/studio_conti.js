@@ -161,7 +161,8 @@
                   ...Object.entries(sp.per_categoria || {}).map(([k, v]) => ({etichetta: (c.categorie || {})[k] || k, valore: -N(v)}))];
     const [mov, altri] = await Promise.all([parteMovimenti(c), parteAltri()]);
     const diff = N(c.differenza);
-    return `<div class="st-card co-testa"><div class="st-azioni co-periodi">${PERIODI.map(([k, l]) => `<button class="st-chip" data-periodo="${k}" aria-pressed="${k === p}">${l}</button>`).join("")}</div>
+    /* ondata4-comodita-finale: il titolo «Conti» in cima, come in tutte le altre sezioni */
+    return `<div class="st-card co-testa"><h2>Conti</h2><div class="st-azioni co-periodi">${PERIODI.map(([k, l]) => `<button class="st-chip" data-periodo="${k}" aria-pressed="${k === p}">${l}</button>`).join("")}</div>
         <small class="co-sotto">${N(c.utile) >= 0 ? "Sei in utile" : "Sei in perdita"} ${esc(c.periodo || "")}</small>
         <div class="co-grande ${segno(c.utile)}">${conSegno(c.utile)}</div>
         ${Math.abs(diff) >= 1 ? `<small class="co-sotto">${diff > 0 ? "▲" : "▼"} ${conSegno(diff)} ${esc(rispetto(c.prima))}</small>` : ""}

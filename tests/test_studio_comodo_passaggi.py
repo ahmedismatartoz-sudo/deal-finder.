@@ -71,7 +71,8 @@ def _auto(db, marca, modello, prezzo, targa, giorni=40, dealer=1):
 def test_modulo_registrato_e_file():
     assert "passaggi" in M.MODULI
     assert P.JS == "studio_passaggi.js" and (STATICO / P.JS).exists()
-    assert {getattr(r, "path", "") for r in P.ROTTE} == {"/api/studio/passaggi/prepara"}
+    # ondata4-comodita-finale: in più la ricerca unica dei moduli nuovi (solo lettura)
+    assert {getattr(r, "path", "") for r in P.ROTTE} == {"/api/studio/passaggi/prepara", "/api/studio/passaggi/cerca"}
     assert set(P.DAL_TASTO) == {"cambia_prezzo", "vendi_auto"}        # le altre azioni hanno già il loro tasto con il sì
     paths = {getattr(r, "path", None) for r in SA.ROTTE}
     assert "/api/studio/passaggi/prepara" in paths

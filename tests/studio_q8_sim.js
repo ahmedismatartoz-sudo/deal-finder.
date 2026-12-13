@@ -282,6 +282,10 @@ async function tocca(h, sel, opz = {}) {
 }
 async function tab(h, nome) {
   /* unione 12/12: sul telefono le sezioni meno usate stanno sotto «Altro» (prima erano tutte in fila nella barra) */
+  /* ondata4-comodita-finale: sul PC le sezioni stanno nella colonna a sinistra per gruppi; un gruppo chiuso si apre */
+  if (!h.phone && !(await h.page.locator(`#st-tabs [data-tab="${nome}"]`).first().isVisible().catch(() => true)))
+    await h.page.evaluate(k => { const g = window.Studio && window.Studio.gruppoDi && window.Studio.gruppoDi(k);
+      const t = g && document.querySelector(`#st-tabs [data-gr="${g}"]`); if (t && t.getAttribute("aria-expanded") === "false") t.click(); }, nome);
   if (h.phone && !(await h.page.locator(`#st-tabs [data-tab="${nome}"]`).first().isVisible())) {
     await tocca(h, "#st-tabs [data-altro]"); await tocca(h, `#st-altro [data-tab="${nome}"]`);
   } else await tocca(h, `#st-tabs [data-tab="${nome}"]`);

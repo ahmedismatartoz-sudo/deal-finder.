@@ -34,11 +34,12 @@
       else destra = `<span class="st-tag">Non ancora attivo</span>`;
       const sotto = c && c.stato === "attivo" ? esc(c.nome || "") + (r.approvata ? "" : " · per ora i video escono privati (app in approvazione)")
         : c ? esc(c.errore || "Va ricollegato") : r.disponibile ? "Si entra con l'accesso ufficiale: io non vedo la password"
-        : "Manca l'app sul server: chiedi all'assistenza";
-      return `<div class="st-riga"><div class="t"><b>${esc(r.nome)}</b><small>${sotto}</small></div><div class="n">${destra}</div></div>`;
+        : "";                       /* ondata4-comodita-finale: il «non disponibile» si dice una volta sola, sotto l'elenco */
+      return `<div class="st-riga"><div class="t"><b>${esc(r.nome)}</b>${sotto ? `<small>${sotto}</small>` : ""}</div><div class="n">${destra}</div></div>`;
     }).join("");
     const meta = L(d.reti).some(r => r.fornitore === "meta" && r.collegato);
     return righe + (L(d.reti).some(r => r.collegato) ? `<div class="st-azioni"><button type="button" class="st-btn pic leggero" data-ss-scollega>Scollega un profilo</button></div>` : "")
+      + (L(d.reti).some(r => !r.collegato && !r.disponibile) ? `<p class="st-vuoto">Quelli «Non ancora attivo» li attiva Skovo: chiedilo all'assistenza e poi li colleghi da qui.</p>` : "")
       + (meta ? "" : `<p class="st-vuoto">Instagram deve essere un profilo professionale (Business o Creator) collegato alla Pagina Facebook del salone.</p>`);
   }
 

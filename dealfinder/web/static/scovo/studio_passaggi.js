@@ -35,7 +35,8 @@
     const top = document.querySelector(".st-top");
     if (!top || $("pg-cerca")) return;
     top.insertAdjacentHTML("beforeend", `<form class="pg-cerca" id="pg-cerca" role="search" autocomplete="off">
-      <input id="pg-q" type="search" enterkeyhint="search" placeholder="Cerca targa, cliente, auto" aria-label="Cerca targa, cliente, auto o scheda">
+      <input id="pg-q" type="search" enterkeyhint="search" placeholder="${matchMedia("(max-width: 979px)").matches ? "Cerca tutto…" : "Cerca targa, cliente, auto, permuta, fattura…"}"
+        aria-label="Cerca targa, cliente, auto, scheda, permuta, richiesta dal sito, post, commerciante o numero di fattura">
       <kbd class="pg-kbd" aria-hidden="true">/</kbd></form>`);
     const r = top.querySelector(".st-top-r");
     if (r) top.insertBefore($("pg-cerca"), r);
@@ -46,6 +47,10 @@
     if (!box || !f || box.hidden) return;     /* unione ondata 3: chiuso non serve (e un resize al caricamento lo segnava sì e no) */
     const r = f.getBoundingClientRect();
     box.style.top = Math.round(r.bottom + 6) + "px";
+    /* ondata4-comodita-finale: sul PC i risultati stanno sotto la casella (non al centro dello schermo) */
+    if (!matchMedia("(max-width: 979px)").matches) { box.style.left = Math.round(Math.min(r.left, innerWidth - Math.max(r.width, 560) - 12)) + "px";
+      box.style.transform = "none"; box.style.width = Math.round(Math.max(r.width, 560)) + "px"; }
+    else { box.style.left = ""; box.style.transform = ""; box.style.width = ""; }
   }
   function apriEsiti(html) { const box = $("pg-esiti"); if (!box) return; box.innerHTML = html; box.hidden = false; posiziona(); }
   function chiudiEsiti() { const box = $("pg-esiti"); if (box) { box.hidden = true; box.innerHTML = ""; } }
@@ -56,7 +61,7 @@
         ? voce(`data-lavoro="${esc(x.id)}" data-pg-nome="${esc(x.nome)}"`, esc(x.nome), esc(x.sub))
         : x.t === "cliente" ? voce(`data-crm-cliente="${esc(x.id)}" data-pg-nome="${esc(x.nome)}"`, esc(x.nome), esc(x.sub || "cliente"))
         : voce(`data-pg-auto-q="${esc(x.nome)}"`, esc(x.nome), esc(x.sub || "auto"))).join("")}`
-      : '<p class="st-vuoto">Scrivi una targa (AB123CD), un nome o un modello.</p>');
+      : '<p class="st-vuoto">Scrivi una targa (AB123CD), un nome, un modello o il numero di una fattura. Trovo anche permute, richieste dal sito, post e commercianti.</p>');
   }
   async function cerca(q) {
     q = q.trim(); C.q = q;
@@ -64,8 +69,9 @@
     if (q.length < 2) return;
     const mio = ++C.giro;
     const prendi = p => api(p).catch(() => ({}));
-    const [cl, st, lv] = await Promise.all([prendi("/api/studio/clienti?testo=" + enc(q)),
-      prendi("/api/studio/stock?stato=tutte&testo=" + enc(q)), prendi("/api/studio/lavori?stato=tutti&limite=8&testo=" + enc(q))]);
+    const [cl, st, lv, tu] = await Promise.all([prendi("/api/studio/clienti?testo=" + enc(q)),
+      prendi("/api/studio/stock?stato=tutte&testo=" + enc(q)), prendi("/api/studio/lavori?stato=tutti&limite=8&testo=" + enc(q)),
+      prendi("/api/studio/passaggi/cerca?testo=" + enc(q))]);           /* ondata4-comodita-finale: anche i moduli nuovi */
     if (mio !== C.giro) return;
     const clienti = L((cl || {}).clienti).slice(0, 6), auto = L((st || {}).auto).slice(0, 6), lav = L((lv || {}).lavori).slice(0, 6);
     let h = "";
@@ -80,8 +86,28 @@
     if (clienti.length) h += `<h3>Clienti</h3>` + clienti.map(c => voce(`data-crm-cliente="${esc(c.id)}" data-pg-nome="${esc(c.nome)}" data-pg-sub="${esc(c.veicoli || c.telefono || "")}"`,
       esc(c.nome), esc([c.telefono, c.veicoli].filter(Boolean).join(" · ")))).join("");
     if (auto.length) h += `<h3>Auto del salone</h3>` + auto.map(a => rigaAuto(a)).join("");
-    if (!h) h = `<p class="st-vuoto">Niente per «${esc(q)}». Prova con la targa intera o il cognome.</p>`;
+    h += altriEsiti(tu || {});
+    if (!h) h = `<p class="st-vuoto">Niente per «${esc(q)}». Prova con la targa intera, il cognome o il numero della fattura.</p>`;
     apriEsiti(h);
+  }
+  /* ondata4-comodita-finale: permute, richieste dal sito, post, commercianti, fatture (anche per numero). Ogni voce
+     apre la sua cosa: la permuta e la fattura nella loro finestra, il resto nella sua sezione. */
+  const giornoIt = d => { const m = /^(\d{4})-(\d{2})-(\d{2})(.*)$/.exec(String(d || "")); return m ? `${m[3]}/${m[2]}${m[4] || ""}` : String(d || ""); };
+  const stato = (t, urg) => t ? `<span class="pg-st${urg ? " urg" : ""}">${esc(t)}</span>` : "";
+  function altriEsiti(d) {
+    let h = "";
+    const sez = (titolo, righe, f) => { if (L(righe).length) h += `<h3>${titolo}</h3>` + L(righe).map(f).join(""); };
+    sez("Permute", d.permute, x => voce(`data-pm-apri="${esc(x.id)}" data-pg-chiudi`, esc(x.nome),
+      esc([x.targa, x.cliente, x.offerta ? "offerta " + eur(x.offerta) : ""].filter(Boolean).join(" · ")), stato(x.stato)));
+    if (haTab("sito")) sez("Richieste dal sito", d.richieste, x => voce(`data-tab="sito" data-pg-chiudi`, esc(x.nome),
+      esc([x.tipo, x.auto, giornoIt(x.quando)].filter(Boolean).join(" · ")), stato(x.da_gestire ? "Da gestire" : "Gestita", x.da_gestire)));
+    if (haTab("social")) sez("Post sui social", d.post, x => voce(`data-tab="social" data-pg-chiudi`, esc(x.titolo), esc(x.reti || ""), stato(x.stato)));
+    if (haTab("commercianti")) sez("Commercianti", d.commercianti, x => voce(`data-tab="commercianti" data-pg-chiudi`, esc(x.nome),
+      esc([x.comune, x.auto ? "proposta: " + x.auto : ""].filter(Boolean).join(" · "))));
+    sez("Fatture", d.fatture, x => voce(`data-crm-fattura="${esc(x.id)}" data-pg-chiudi`, `${x.emessa ? "Fattura" : "Fattura ricevuta"} n. ${esc(x.numero)}`,
+      esc([x.controparte, giornoIt(x.data), x.totale != null ? eur2(x.totale) : ""].filter(Boolean).join(" · ")),
+      stato(x.pagata ? (x.emessa ? "Incassata" : "Pagata") : (x.emessa ? "Da incassare" : "Da pagare"), !x.pagata)));
+    return h;
   }
   function rigaAuto(a) {
     const nome = [a.marca, a.modello, a.versione].filter(Boolean).join(" ");
@@ -175,15 +201,35 @@
 
   /* ---------- Oggi: fai subito, consegne di oggi, tutti visti ---------- */
   const CONS = {quando: 0, html: "", inCorso: null};
+  /* ondata4-comodita-finale: «Fai subito» = 6 tasti grandi, scelti dal salone (Su misura) tra quelli di tutti i moduli.
+     Di base i 6 più usati in un salone con officina. Gli altri ci sono nella pagina ma nascosti (data-pg-extra): in
+     modifica si vedono sbiaditi e con un tocco si «mettono»; Su misura tiene la scelta e l'ordine (riordina). */
+  const SUBITO_BASE = ["subito.nuova_scheda", "subito.appuntamento", "subito.cliente", "subito.permuta", "subito.prezzo", "subito.promemoria"];
+  function tastiSubito() {
+    const t = [];
+    const g = (id, attr, ico, testo, extra = "") => t.push({id, html: (base, ex) =>
+      `<button type="button" class="pg-g${extra}" ${attr}${ex ? " data-pg-extra" : ""}><span aria-hidden="true">${ico}</span><b>${testo}</b></button>`});
+    g("subito.nuova_scheda", 'data-az="accetta"', "🔧", "Nuova scheda");
+    g("subito.appuntamento", 'data-az="nuovo-app"', "📅", "Appuntamento");
+    if (haTab("crm")) g("subito.cliente", 'data-crm-az="nuovo"', "🙋", "Cliente in salone");
+    if (haTab("permuta")) g("subito.permuta", "data-pm-nuova", "🚘", "Valuta permuta", " pm-subito");
+    g("subito.prezzo", 'data-tab="stock"', "🏷️", "Prezzo o vendita");
+    if (haTab("notifiche")) g("subito.promemoria", "data-pg-prom", "⏰", "Promemoria");
+    if (haTab("fatture")) g("subito.incassare", 'data-tab="fatture" data-pg-ffiltro="da_incassare"', "💶", "Da incassare");
+    t.push({id: "subito.auto_nuova", html: (b, ex) => `<a class="pg-g" href="/gestionale#aggiungi"${ex ? " data-pg-extra" : ""}><span aria-hidden="true">🚗</span><b>Auto nuova</b></a>`});
+    g("subito.ricambio", 'data-az="carica"', "📦", "Carica ricambio");
+    if (haTab("social")) g("subito.post", 'data-tab="social" data-pg-k="post"', "📣", "Post sui social");
+    if (haTab("sito")) g("subito.richieste", 'data-tab="sito" data-pg-k="richieste"', "🌐", "Richieste dal sito");
+    if (haTab("commercianti")) g("subito.commercianti", 'data-tab="commercianti" data-pg-k="commercianti"', "🤝", "Vendi ai commercianti");
+    return t;
+  }
   function cardSubito() {
-    const b = (attr, ico, testo) => `<button type="button" class="pg-g" ${attr}><span aria-hidden="true">${ico}</span><b>${testo}</b></button>`;
+    const sm = window.StudioSuMisura;
+    const scelti = L(sm && sm.subito ? sm.subito() : null).length ? sm.subito() : SUBITO_BASE;
+    const t = tastiSubito(), pos = id => { const i = scelti.indexOf(id); return i < 0 ? 99 : i; };
+    t.sort((a, b) => pos(a.id) - pos(b.id));
     return `<div class="st-card pg-subito"><h2>Fai subito</h2><div class="pg-griglia">
-      ${b('data-az="accetta"', "🔧", "Nuova scheda")}
-      ${haTab("crm") ? b('data-crm-az="nuovo"', "🙋", "Cliente in salone") : ""}
-      ${haTab("notifiche") ? b("data-pg-prom", "⏰", "Promemoria") : ""}
-      ${b('data-tab="stock"', "🏷️", "Prezzo o vendita")}
-      ${haTab("fatture") ? b('data-tab="fatture" data-pg-ffiltro="da_incassare"', "💶", "Da incassare") : ""}
-      <a class="pg-g" href="/gestionale#aggiungi"><span aria-hidden="true">🚗</span><b>Auto nuova</b></a></div></div>`;
+      ${t.map(x => x.html(true, !scelti.includes(x.id))).join("")}</div></div>`;
   }
   async function consegneOggi() {
     if (!haTab("consegne")) return "";
@@ -354,6 +400,11 @@
   }).observe(document.body, {childList: true, subtree: true});
 
   /* ---------- eventi ---------- */
+  /* ondata4-comodita-finale: una voce dei moduli scelta nella ricerca: l'apre il suo modulo, qui si chiudono i risultati */
+  document.addEventListener("click", e => {
+    const v = e.target.closest && e.target.closest("#pg-esiti [data-pg-chiudi]");
+    if (v) setTimeout(() => { chiudiEsiti(); const q = $("pg-q"); if (q) q.blur(); }, 0);
+  });
   document.addEventListener("click", async e => {
     const t = e.target.closest("[data-pg-apri], [data-pg-via], [data-pg-pronta], [data-pg-avvisa], [data-pg-fattura], [data-pg-fattura-si], " +
       "[data-pg-tutti], [data-pg-prom], [data-pg-quando], [data-pg-lavoro], [data-pg-nuova], [data-pg-auto-q], [data-pg-ffiltro], " +

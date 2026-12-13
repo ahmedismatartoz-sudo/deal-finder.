@@ -13,13 +13,13 @@
   const $ = id => document.getElementById(id);
   const L = x => Array.isArray(x) ? x : [];
   const VIETATO_SEMPRE = ".st-azione, [data-conferma], [data-annulla], [data-fattura-si], #st-zitto, #st-orb, #st-fab, #st-scrivi, #st-dlg, #sm-modifica-btn, #sm-barra";
-  const SM = {cfg: null, caricando: null, modo: false, scelto: null, proposta: null, anteprima: null, giro: 0};
+  const SM = {cfg: null, caricando: null, modo: false, scelto: null, proposta: null, anteprima: null, giro: 0, sub: null};
   const PRUDENZE = [0, 3, 5, 8];
 
   /* ---------- configurazione (dalla memoria del telefono subito, poi dal server) ---------- */
   const salvata = mem.get("studio.su_misura");
   if (salvata && typeof salvata === "object") {
-    SM.cfg = {interfaccia: salvata.interfaccia || {}, punti: L(salvata.punti), parametri: {}};
+    SM.cfg = {interfaccia: salvata.interfaccia || {}, punti: L(salvata.punti), parametri: {}, subito_base: L(salvata.subito_base)};
     const p = (SM.cfg.interfaccia || {}).partenza;
     if (typeof p === "string" && /^[a-z_]{2,30}$/.test(p)) mem.set("studio.tab", p);        /* sezione di partenza */
   }
@@ -29,7 +29,7 @@
       try {
         const d = (await api("/api/studio/su_misura")) || {};
         SM.cfg = d; S.dati.su_misura = d;
-        mem.set("studio.su_misura", {interfaccia: d.interfaccia || {}, punti: L(d.punti)});
+        mem.set("studio.su_misura", {interfaccia: d.interfaccia || {}, punti: L(d.punti), subito_base: L(d.subito_base)});
       } catch (e) {
         if (!SM.cfg) SM.cfg = {interfaccia: {}, punti: []};
         S.dati.su_misura = SM.cfg;
@@ -42,6 +42,12 @@
   const punti = () => L(SM.cfg && SM.cfg.punti);
   const punto = id => punti().find(p => p.id === id) || (/^scheda\.[a-z_]+$/.test(id) ? {id, nome: "la sezione", gruppo: "schede", testo: "", vietato: []} : null);
   const vietato = (p, cosa) => L(p && p.vietato).includes(cosa);
+  /* ondata4-comodita-finale: i tasti di «Fai subito» scelti dal salone (in ordine; di base i 6 più usati) */
+  const SUBITO_BASE = ["subito.nuova_scheda", "subito.appuntamento", "subito.cliente", "subito.permuta", "subito.prezzo", "subito.promemoria"];
+  const SUBITO_MAX = 6;
+  const subito = it => { const b = L(SM.cfg && SM.cfg.subito_base); const v = L((it || interf()).subito);
+    return [...new Set((v.length ? v : b.length ? b : SUBITO_BASE).filter(x => typeof x === "string" && x.startsWith("subito.")))]; };
+  const fuoriSubito = (p, it) => !!p && p.gruppo === "subito" && !subito(it).includes(p.id);
 
   /* ---------- applicare le scelte alla pagina ---------- */
   function trova(p) {
@@ -110,6 +116,7 @@
         el.classList.toggle("sm-tolto", via && SM.modo);
         el.classList.toggle("sm-sparisce", via && SM.modo && !!SM.anteprima && !vecchi.has(p.id));
         el.classList.toggle("sm-scelto", SM.modo && SM.scelto === p.id);
+        if (p.gruppo === "subito") el.toggleAttribute("data-pg-extra", fuoriSubito(p, it));   /* ondata4-comodita-finale */
         const n = nodoTesto(el, p);
         if (n && !vietato(p, "rinomina")) {
           if (n.dataset.smOrig == null) n.dataset.smOrig = n.textContent;
@@ -123,6 +130,8 @@
     if (L(ord.schede).length) riordina(grp("schede"));
     if (L(ord.oggi).length) riordina(grp("oggi"));
     if (L(ord.subito).length) riordina(grp("subito"));
+    else if (L(it.subito).length) riordina(subito(it).concat(L(SM.cfg && SM.cfg.punti).filter(p => p.gruppo === "subito").map(p => p.id))
+      .filter((x, i, a) => a.indexOf(x) === i).map(id => { const p = punto(id); return p ? trova(p)[0] : null; }));
     tema(it); frasi(it); predefiniti(it);
   }
   try {
@@ -154,8 +163,8 @@
       html = `<p class="sm-b-t"><b>Anteprima</b> ${esc(SM.proposta.riassunto || SM.proposta.frase || "")}</p>
         <div class="sm-b-tasti"><button type="button" class="st-btn ok" data-sm="si">✓ Sì, fallo</button><button type="button" class="st-btn leggero" data-sm="no">✕ No</button></div>`;
     } else if (p) {
-      const tolto = L(interf().nascosti).includes(p.id);
-      const tasti = [tolto ? '<button type="button" class="st-btn pic" data-sm-az="mostra">↺ Rimetti</button>'
+      const tolto = L(interf().nascosti).includes(p.id) || fuoriSubito(p);   /* ondata4-comodita-finale: tasto non scelto = da mettere */
+      const tasti = [tolto ? `<button type="button" class="st-btn pic" data-sm-az="mostra">${fuoriSubito(p) ? "＋ Mettilo in Fai subito" : "↺ Rimetti"}</button>`
         : !vietato(p, "nascondi") ? '<button type="button" class="st-btn pic" data-sm-az="nascondi">Togli</button>' : "",
         p.testo != null && !vietato(p, "rinomina") ? '<button type="button" class="st-btn pic leggero" data-sm-az="rinomina">Rinomina</button>' : "",
         ["schede", "oggi", "subito"].includes(p.gruppo) ? '<button type="button" class="st-btn pic leggero" data-sm-az="su" aria-label="Sposta prima">▲</button><button type="button" class="st-btn pic leggero" data-sm-az="giu" aria-label="Sposta dopo">▼</button>' : ""].join("");
@@ -239,7 +248,8 @@
     manda({punto: SM.scelto, testo: t}, daVoce);
     return true;
   }
-  window.StudioSuMisura = {prendi, carica, modo: on => modo(on), stato: () => ({modo: SM.modo, scelto: SM.scelto, proposta: !!SM.proposta})};
+  window.StudioSuMisura = {prendi, carica, modo: on => modo(on), stato: () => ({modo: SM.modo, scelto: SM.scelto, proposta: !!SM.proposta}),
+                           subito: () => subito()};
 
   /* ---------- tasti della barra, del pannello e moduli ---------- */
   document.addEventListener("click", async e => {
@@ -341,6 +351,7 @@
     return `<div class="st-card sm-testa"><h2>Su misura</h2>
         <p>Studio come piace a te. Dillo a Jarvis («togli il tasto Promemoria», «le stime sono troppo alte», «metti Officina per prima») oppure tocca ✏️ e poi il tasto da cambiare.</p>
         <div class="st-azioni"><button type="button" class="st-btn" data-sm="modifica">✏️ Modifica la pagina</button><button type="button" class="st-btn leggero" data-sm="annulla">↶ Annulla l'ultimo cambio</button></div></div>
+      ${cartaSubito()}
       <div class="st-card"><h2>Cosa hai cambiato</h2>${st.length ? st.map(x => `<div class="st-riga"><div class="t"><b>${esc(x.cosa)}</b><small>${esc(x.quando)} · ${esc({voce: "a voce", pagina: "dalla pagina", modifica: "toccando"}[x.origine] || x.origine)}</small></div>
           <div class="n">${x.annullato ? '<span class="st-tag">annullato</span>' : ""}</div></div>`).join("")
         : '<p class="st-vuoto">Ancora niente: è tutto come all\'inizio.</p>'}</div>
@@ -356,6 +367,53 @@
           <div class="st-campo largo st-tasti"><button class="st-btn" type="submit">Manda la richiesta</button></div></form></details>
         <div id="sm-rich-esito" aria-live="polite"></div></div>`;
   }
+  /* ondata4-comodita-finale: «I tuoi tasti di Fai subito»: si toccano (al massimo 6), poi anteprima e «Sì» come sempre */
+  const SERVE_TAB = {"subito.cliente": "crm", "subito.permuta": "permuta", "subito.promemoria": "notifiche", "subito.incassare": "fatture",
+                     "subito.post": "social", "subito.richieste": "sito", "subito.commercianti": "commercianti"};
+  const ICONE = {"subito.nuova_scheda": "🔧", "subito.appuntamento": "📅", "subito.cliente": "🙋", "subito.permuta": "🚘", "subito.prezzo": "🏷️",
+                 "subito.promemoria": "⏰", "subito.incassare": "💶", "subito.auto_nuova": "🚗", "subito.ricambio": "📦", "subito.post": "📣",
+                 "subito.richieste": "🌐", "subito.commercianti": "🤝"};
+  const haTab = k => !k || !!document.querySelector(`#st-tabs [data-tab="${k}"]`);
+  const nomeTasto = p => { const e = (interf().etichette || {})[p.id]; return e || String(p.nome || "").replace(/^il tasto «|»$/g, ""); };
+  function cartaSubito() {
+    const base = L(SM.cfg && SM.cfg.subito_base).length ? SM.cfg.subito_base : SUBITO_BASE, pb = id => { const i = base.indexOf(id); return i < 0 ? 99 : i; };
+    const catalogo = L(SM.cfg && SM.cfg.punti).filter(p => p.gruppo === "subito" && haTab(SERVE_TAB[p.id])).sort((a, b) => pb(a.id) - pb(b.id));
+    if (!catalogo.length) return "";
+    const nas = L(interf().nascosti), sc = SM.sub || subito().filter(x => !nas.includes(x));
+    return `<div class="st-card sm-subito" id="sm-subito"><h2>I tuoi tasti di «Fai subito» <small>${sc.length} di ${SUBITO_MAX}</small></h2>
+      <p class="st-vuoto">Tocca i ${SUBITO_MAX} tasti che usi di più: li trovi grandi in cima a Oggi, nell'ordine in cui li tocchi.</p>
+      <div class="sm-sub-g" role="group" aria-label="Tasti di Fai subito">${catalogo.map(p => { const i = sc.indexOf(p.id);
+        return `<button type="button" class="sm-sub" data-sm-sub="${esc(p.id)}" aria-pressed="${i >= 0}"${i < 0 && sc.length >= SUBITO_MAX ? ' aria-disabled="true"' : ""}>
+          <span aria-hidden="true">${ICONE[p.id] || "•"}</span><b>${esc(nomeTasto(p))}</b>${i >= 0 ? `<i aria-label="posizione ${i + 1}">${i + 1}</i>` : ""}</button>`; }).join("")}</div>
+      <div class="st-azioni"><button type="button" class="st-btn" data-sm="subito"${SM.sub ? "" : " disabled"}>Vedi l'anteprima</button>
+        ${SM.sub ? '<button type="button" class="st-btn leggero" data-sm="subito-via">Lascia com\'era</button>' : ""}</div>
+      <div id="sm-subito-esito" aria-live="polite"></div></div>`;
+  }
+  function ridisegnaSubito() { const c = $("sm-subito"); if (c) c.outerHTML = cartaSubito(); }
+  document.addEventListener("click", async e => {
+    const t = e.target.closest && e.target.closest("[data-sm-sub], [data-sm='subito'], [data-sm='subito-via']");
+    if (!t) return;
+    const nas = L(interf().nascosti), ora = SM.sub || subito().filter(x => !nas.includes(x));
+    if (t.dataset.smSub) {
+      const id = t.dataset.smSub;
+      if (ora.includes(id)) SM.sub = ora.filter(x => x !== id);
+      else if (ora.length >= SUBITO_MAX) { toast(`Al massimo ${SUBITO_MAX} tasti: togline uno prima`); return; }
+      else SM.sub = ora.concat(id);
+      ridisegnaSubito();
+      const b = document.querySelector(`[data-sm-sub="${CSS.escape(id)}"]`); if (b) b.focus();
+      return;
+    }
+    if (t.dataset.sm === "subito-via") { SM.sub = null; return ridisegnaSubito(); }
+    if (!SM.sub || !SM.sub.length) { toast("Scegli almeno un tasto"); return; }
+    try {
+      const r = (await api("/api/studio/su_misura/comando", {body: {azione: "subito", valore: SM.sub.join(",")}})) || {};
+      const box = $("sm-subito-esito");
+      if (r.tipo !== "proposta") { toast(r.risposta || "Non si può", "errore"); return; }
+      inAttesa = r.azione_id; SM.sub = null;
+      if (box) box.innerHTML = `<div class="sm-conferma"><p>${esc(r.riassunto || "")}. Confermi?</p><div class="st-azioni"><button type="button" class="st-btn ok" data-sm-prop="si">✓ Sì, fallo</button>
+        <button type="button" class="st-btn leggero" data-sm-prop="no">✕ No</button></div></div>`;
+    } catch (err) { toast(err.message || "Non ci sono riuscito", "errore"); }
+  });
   St.registraTab("su_misura", "Su misura", render);
   carica();
 })();

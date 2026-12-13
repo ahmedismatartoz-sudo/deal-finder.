@@ -893,7 +893,7 @@ def avvisi_pagina(conn, did: int, c: dict, oggi: date) -> list[dict]:
     sc = conn.execute("SELECT count(*) AS n, COALESCE(sum(residuo), 0) AS s FROM studio_fatture WHERE dealer_id=%s AND "
                       "direzione='emessa' AND NOT pagata AND residuo > 0 AND scadenza < %s::date", (did, oggi.isoformat())).fetchone()
     if sc["n"]:
-        out.append({"tipo": "scadute", "testo": f"{sc['n']} fatture scadute da incassare per {_eur0(sc['s'])}", "grave": True,
+        out.append({"tipo": "scadute", "testo": (f"1 fattura scaduta da incassare per {_eur0(sc['s'])}" if sc['n'] == 1 else f"{sc['n']} fatture scadute da incassare per {_eur0(sc['s'])}"), "grave": True,
                     "apri": "fatture"})
     ins = conn.execute("SELECT id, importo, controparte, descrizione, data FROM studio_conti_movimenti WHERE dealer_id=%s AND insolita "
                        "AND data >= %s::date ORDER BY data DESC LIMIT 3", (did, (oggi - timedelta(days=45)).isoformat())).fetchall()
@@ -1309,7 +1309,7 @@ def controllo_conti(conn, did: int, adesso: datetime) -> int:
                       "direzione='emessa' AND NOT pagata AND residuo > 0 AND scadenza < %s::date", (did, oggi.isoformat())).fetchone()
     if sc["n"] >= 2:
         n += D.avviso(conn, did, "conti", f"conti:scadute:{oggi.isocalendar()[0]}-{oggi.isocalendar()[1]}",
-                      f"{sc['n']} fatture scadute da incassare per {_eur0(sc['s'])}", "Chiedi a Jarvis: «chi mi deve soldi?»",
+                      (f"1 fattura scaduta da incassare per {_eur0(sc['s'])}" if sc['n'] == 1 else f"{sc['n']} fatture scadute da incassare per {_eur0(sc['s'])}"), "Chiedi a Jarvis: «chi mi deve soldi?»",
                       quando_=adesso)
     for c in conn.execute("SELECT id, nome, consenso_scade FROM studio_conti_banca WHERE dealer_id=%s AND origine='provider' AND attivo "
                           "AND consenso_scade IS NOT NULL", (did,)).fetchall():

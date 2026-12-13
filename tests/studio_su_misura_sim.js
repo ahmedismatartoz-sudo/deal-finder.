@@ -53,7 +53,8 @@ const ok = (c, m) => { if (!c) throw new Error("controllo: " + m); };
     passi.push("tolto");
     await p.click("#sm-barra [data-sm=fine]");
     ok(await p.evaluate(() => { const b = document.querySelector(".pg-subito [data-pg-prom]"); return !b || getComputedStyle(b).display === "none"; }), "sparito fuori dalla modifica");
-    await p.reload(); await p.waitForSelector(".pg-subito [data-pg-ffiltro]");
+    /* ondata4-comodita-finale: «Da incassare» non è più tra i 6 tasti di base di «Fai subito» (c'è, nascosto): si aspetta «Nuova scheda» */
+    await p.reload(); await p.waitForSelector(".pg-subito .pg-g[data-az=accetta]");
     await asp(p, () => { const b = document.querySelector(".pg-subito [data-pg-prom]"); return !b || getComputedStyle(b).display === "none"; });
     passi.push("sparito");
     await foto(p, "tolto_tel");

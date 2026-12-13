@@ -75,7 +75,14 @@ const ok = (c, m) => { if (!c) throw new Error("controllo: " + m); };
     ok(await p.evaluate(() => document.activeElement.name === "descrizione"), "fuoco sul lavoro da fare");
   });
   await compito("da incassare", 1, async () => {
+    /* ondata4-comodita-finale: «Da incassare» non è tra i 6 tasti di base di «Fai subito»: il titolare che lo usa ogni
+       giorno lo sceglie una volta in Su misura (anteprima + sì, qui fuori dal conto dei tocchi), poi è a un tocco */
+    await p.evaluate(async () => { const r = await window.Studio.api("/api/studio/su_misura/comando", {body: {azione: "subito",
+      valore: "subito.nuova_scheda,subito.cliente,subito.promemoria,subito.prezzo,subito.incassare,subito.permuta"}});
+      await window.Studio.api(`/api/studio/azioni/${r.azione_id}/conferma`, {method: "POST"}); });
+    await casa();
     await tap(".pg-subito [data-pg-ffiltro]"); await p.waitForSelector("[data-crm-ffiltro=da_incassare][aria-pressed=true]");
+    await p.evaluate(() => window.Studio.api("/api/studio/su_misura/annulla", {body: {}}));
   });
   await compito("consegne di oggi", 0, async () => { await p.waitForSelector(".pg-consegne"); });
   await compito("ultimi aperti", 1, async () => { await tap("#pg-q"); await p.waitForSelector("#pg-esiti .pg-es"); });

@@ -99,8 +99,20 @@ PUNTI = [
        parole=("da incassare", "incassare", "incassi")),
     _p("subito.auto_nuova", "il tasto «Auto nuova»", "subito", sel='.pg-subito a[href="/gestionale#aggiungi"]', testo="b",
        parole=("auto nuova", "aggiungi auto")),
-    _p("subito.permuta", "il tasto «Valuta permuta»", "tasti", sel=".pg-subito .pm-subito, #st-pannello .pm-subito", testo="b",
-       parole=("valuta permuta", "permuta", "tasto permuta")),       # unione 12/12: sta sopra la griglia di Fai subito
+    # ondata4-comodita-finale: «Valuta permuta» è un tasto della griglia come gli altri (prima stava sopra, a parte)
+    _p("subito.permuta", "il tasto «Valuta permuta»", "subito", sel=".pg-subito .pm-subito, #st-pannello .pm-subito", testo="b",
+       parole=("valuta permuta", "permuta", "tasto permuta")),
+    # ondata4-comodita-finale: i tasti in più che il salone può scegliere per «Fai subito» (di base non si vedono)
+    _p("subito.appuntamento", "il tasto «Appuntamento»", "subito", sel=".pg-subito [data-az=\"nuovo-app\"]", testo="b",
+       parole=("appuntamento", "nuovo appuntamento", "tasto appuntamento")),
+    _p("subito.ricambio", "il tasto «Carica ricambio»", "subito", sel=".pg-subito [data-az=\"carica\"]", testo="b",
+       parole=("carica ricambio", "ricambio")),
+    _p("subito.post", "il tasto «Post sui social»", "subito", sel=".pg-subito [data-pg-k=\"post\"]", testo="b",
+       parole=("post sui social", "post", "tasto post")),
+    _p("subito.richieste", "il tasto «Richieste dal sito»", "subito", sel=".pg-subito [data-pg-k=\"richieste\"]", testo="b",
+       parole=("richieste dal sito", "richieste", "richieste sito")),
+    _p("subito.commercianti", "il tasto «Vendi ai commercianti»", "subito", sel=".pg-subito [data-pg-k=\"commercianti\"]", testo="b",
+       parole=("vendi ai commercianti", "tasto commercianti")),
     _p("assistente.frasi", "le frasi suggerite sotto l'assistente", "assistente", sel="#st-sugg",
        parole=("frasi suggerite", "suggerimenti", "frasi")),
     _p("assistente.opzioni", "le opzioni «Mani libere» e «Solo se dico Jarvis»", "assistente", sel="#st-jarvis .st-opzioni",
@@ -122,7 +134,15 @@ PUNTI = [
        parole=("modifica la pagina", "matita"), vietato=TUTTO, perche="serve per rimettere le cose a posto"),
 ]
 PER_ID = {p["id"]: p for p in PUNTI}
+# ondata4-comodita-finale: «Fai subito» tiene al massimo 6 tasti. Questi sono i 6 più usati in un salone con officina
+# (accettazione, appuntamento, cliente in salone, permuta, prezzo/vendita, promemoria); gli altri si scelgono in
+# Su misura («metti il tasto Post sui social in Fai subito») o dalla scheda Su misura → «I tuoi 6 tasti».
+SUBITO_MAX = 6
+SUBITO_BASE = ["subito.nuova_scheda", "subito.appuntamento", "subito.cliente", "subito.permuta", "subito.prezzo",
+               "subito.promemoria"]
+SUBITO_TUTTI = [p["id"] for p in PUNTI if p["gruppo"] == "subito"]
 ORDINE_BASE = {g: [p["id"] for p in PUNTI if p["gruppo"] == g] for g in GRUPPI_ORDINE}
+ORDINE_BASE["subito"] = SUBITO_BASE + [x for x in SUBITO_TUTTI if x not in SUBITO_BASE]
 ORDINE_BASE["oggi"] = ["oggi.subito", "oggi.consegne", "oggi.numeri", "oggi.agenda", "oggi.avvisi"]   # come nella pagina
 
 COLORI = {"blu": "#3b6fb0", "azzurro": "#2a8fb8", "verde": "#2e7d4f", "rosso": "#b23b3b", "arancione": "#c56a1b",
@@ -132,7 +152,7 @@ TESTI = {"normale": 1.0, "grande": 1.12, "molto_grande": 1.25}
 PREDEFINITI_PAGINA = ("operatore", "durata_min")            # valori già pronti nei moduli della pagina
 PREDEFINITI_SALONE = {"tariffa_oraria": "tariffa oraria", "aliquota_iva": "IVA"}   # impostazioni del salone (titolare)
 AZIONI_INTERFACCIA = ("nascondi", "mostra", "rinomina", "sposta", "partenza", "accento", "testo", "frasi", "predefinito",
-                      "ripristina")
+                      "ripristina", "subito")             # ondata4-comodita-finale: "subito" = i 6 tasti di Fai subito
 
 
 # ------------------------------------------------------------------ utilità
@@ -345,6 +365,19 @@ def _ordine(interf: dict, gruppo: str) -> list:
     return salvato + [x for x in base if x not in salvato]
 
 
+def subito_scelti(interf: dict | None) -> list[str]:
+    """ondata4-comodita-finale: i tasti di «Fai subito» del salone, in ordine (quelli tolti con «toglilo» esclusi)."""
+    interf = interf or {}
+    sc = [x for x in (interf.get("subito") or SUBITO_BASE) if x in SUBITO_TUTTI]
+    sc = list(dict.fromkeys(sc))
+    nas = set(interf.get("nascosti") or [])
+    return [x for x in sc if x not in nas][:SUBITO_MAX]
+
+
+def _nomi_subito(ids) -> str:
+    return ", ".join(PER_ID[x]["nome"].split("«")[-1].rstrip("»") for x in ids if x in PER_ID)
+
+
 def applica_interfaccia(interf: dict, a: dict) -> tuple[dict, str]:
     """Calcolo puro: (interfaccia nuova, frase di quello che cambia). D.Errore se non si può."""
     nuova = json.loads(json.dumps(interf or {}))
@@ -357,6 +390,18 @@ def applica_interfaccia(interf: dict, a: dict) -> tuple[dict, str]:
         _vieta(p, "nascondi" if azione == "nascondi" else "rinomina" if azione == "rinomina" else
                "sposta" if azione == "sposta" else "")
         nas = [x for x in nuova.get("nascosti") or [] if isinstance(x, str)]
+        # ondata4-comodita-finale: un tasto di Fai subito non scelto si «rimette» aggiungendolo ai 6 (se c'è posto)
+        if p["gruppo"] == "subito" and azione == "mostra":
+            senza = [x for x in nas if x != p["id"]]
+            scelti = subito_scelti({**nuova, "nascosti": senza})
+            if p["id"] not in scelti:
+                if len(scelti) >= SUBITO_MAX:
+                    raise D.Errore(f"in «Fai subito» ci sono già {SUBITO_MAX} tasti ({_nomi_subito(scelti)}): dimmi prima quale tolgo")
+                nuova["subito"] = scelti + [p["id"]]
+                nuova["nascosti"] = senza
+                return nuova, f"metto {p['nome']} in «Fai subito»"
+        if p["gruppo"] == "subito" and azione == "nascondi" and p["id"] not in nas and p["id"] not in subito_scelti(nuova):
+            raise D.Errore(f"{p['nome']} non è tra i tasti di «Fai subito»")
         if azione == "nascondi":
             if p["id"] in nas:
                 raise D.Errore(f"{p['nome']} è già tolto")
@@ -381,6 +426,11 @@ def applica_interfaccia(interf: dict, a: dict) -> tuple[dict, str]:
         if g not in GRUPPI_ORDINE:
             raise D.Errore(f"{p['nome']} non si può spostare: si spostano le sezioni, i riquadri di Oggi e i tasti di Fai subito")
         ordine = _ordine(nuova, g)
+        scelti = subito_scelti(nuova) if g == "subito" else []   # ondata4-comodita-finale: si sposta tra i tasti che si vedono
+        if g == "subito":
+            if p["id"] not in scelti:
+                raise D.Errore(f"{p['nome']} non è tra i tasti di «Fai subito»: prima mettilo")
+            ordine = scelti + [x for x in ordine if x not in scelti]
         if p["id"] not in ordine:
             ordine.append(p["id"])
         i = ordine.index(p["id"])
@@ -400,11 +450,43 @@ def applica_interfaccia(interf: dict, a: dict) -> tuple[dict, str]:
             raise D.Errore("dimmi dove: su, giù, primo o ultimo")
         if j == i:
             raise D.Errore(f"{p['nome']} è già {'il primo' if i == 0 else 'l’ultimo' if i == len(ordine) - 1 else 'lì'}")
+        if g == "subito":
+            j = min(j, len(scelti) - 1)
+            if j == i:
+                raise D.Errore(f"{p['nome']} è già {'il primo' if i == 0 else 'l’ultimo'}")
         ordine.insert(j, ordine.pop(i))
+        if g == "subito":
+            nuova["subito"] = [x for x in ordine if x in scelti]
         od = dict(nuova.get("ordine") or {})
         od[g] = ordine
         nuova["ordine"] = od
-        return nuova, f"sposto {p['nome']} {'in cima' if j == 0 else 'in fondo' if j == len(ordine) - 1 else 'più su' if j < i else 'più giù'}"
+        fondo = len(scelti) - 1 if g == "subito" else len(ordine) - 1
+        return nuova, f"sposto {p['nome']} {'in cima' if j == 0 else 'in fondo' if j == fondo else 'più su' if j < i else 'più giù'}"
+    if azione == "subito":                             # ondata4-comodita-finale: i 6 tasti di Fai subito, in ordine
+        grezzi = a.get("valore")
+        lista = grezzi if isinstance(grezzi, list) else re.split(r"\s*[,;|]\s*", str(grezzi or ""))
+        ids = []
+        for x in lista:
+            x = str(x or "").strip()
+            if not x:
+                continue
+            q = trova_punto(x if x.startswith("subito.") else x, nuova)
+            if q["gruppo"] != "subito":
+                raise D.Errore(f"{q['nome']} non è un tasto di «Fai subito»")
+            if q["id"] not in ids:
+                ids.append(q["id"])
+        if not ids:
+            raise D.Errore("scegli almeno un tasto per «Fai subito»")
+        if len(ids) > SUBITO_MAX:
+            raise D.Errore(f"in «Fai subito» stanno al massimo {SUBITO_MAX} tasti: ne hai scelti {len(ids)}")
+        if ids == subito_scelti(nuova):
+            raise D.Errore("«Fai subito» è già così")
+        nuova["subito"] = ids
+        nuova["nascosti"] = [x for x in nuova.get("nascosti") or [] if x not in ids]
+        od = dict(nuova.get("ordine") or {})
+        od["subito"] = ids + [x for x in SUBITO_TUTTI if x not in ids]
+        nuova["ordine"] = od
+        return nuova, "in «Fai subito» metto: " + _nomi_subito(ids)
     if azione == "partenza":
         v = str(a.get("valore") or a.get("punto") or "").strip()
         p = trova_punto(v if v.startswith("scheda.") else ("scheda." + v if f"scheda.{v}" in PER_ID else v), nuova)
@@ -707,7 +789,8 @@ def cosa_posso_cambiare(conn, user: dict, a: dict | None = None) -> dict:
     did = user["id"]
     st = stato(conn, did)
     nas = set(st["interfaccia"].get("nascosti") or [])
-    return {"punti": [{"id": p["id"], "nome": p["nome"], "si_vede": p["id"] not in nas,
+    scelti = set(subito_scelti(st["interfaccia"]))                   # ondata4-comodita-finale
+    return {"punti": [{"id": p["id"], "nome": p["nome"], "si_vede": p["id"] not in nas and (p["gruppo"] != "subito" or p["id"] in scelti),
                        "nome_nuovo": (st["interfaccia"].get("etichette") or {}).get(p["id"]),
                        **({"non_si_tocca": p["perche"]} if p["vietato"] == sorted(TUTTO) else {})} for p in PUNTI],
             "anche": ["sezione di partenza", "colore (" + ", ".join(sorted(COLORI)) + ")", "testo normale/grande/molto grande",
@@ -1239,6 +1322,7 @@ def pagina_dati(conn, user: dict, a: dict | None = None) -> dict:
     r = _riga(conn, did)
     return {**st, "punti": [{k: p[k] for k in ("id", "nome", "gruppo", "sel", "titolo", "testo", "vietato", "perche")} for p in PUNTI],
             "ordine_base": ORDINE_BASE, "colori": COLORI, "testi": TESTI,
+            "subito_base": SUBITO_BASE, "subito_max": SUBITO_MAX, "subito_scelti": subito_scelti(st["interfaccia"]),
             "storico": storico(conn, did), "richieste": richieste(conn, did, 20), "stati": STATI_RICHIESTA,
             "pin": bool(r.get("pin_hash")), "titolare": titolare(conn, user)}
 

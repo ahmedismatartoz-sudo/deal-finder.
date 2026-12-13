@@ -42,8 +42,8 @@
     c = c || {};
     const g = c.gmail, w = c.whatsapp, i = c.inoltro;
     return `<div class="st-card"><h2>Collegamenti</h2>
-      <div class="st-riga"><div class="t"><b>Gmail</b><small>${g ? esc(g.indirizzo || "collegato") + (g.stato === "errore" ? " · da ricollegare" : " · sola lettura") : "Non collegato"}</small></div>
-        <div class="n">${c.gmail_disponibile ? `<button class="st-btn pic" data-posta-gmail>${g ? "Ricollega" : "Collega Gmail"}</button>` : '<small>non attivo</small>'}
+      <div class="st-riga"><div class="t"><b>Gmail</b><small>${g ? esc(g.indirizzo || "collegato") + (g.stato === "errore" ? " · da ricollegare" : " · sola lettura") : c.gmail_disponibile ? "Non collegato" : "Lo attiva Skovo: chiedilo all'assistenza"}</small></div>
+        <div class="n">${c.gmail_disponibile ? `<button class="st-btn pic" data-posta-gmail>${g ? "Ricollega" : "Collega Gmail"}</button>` : '<span class="st-tag">Non ancora attivo</span>'}
         ${g ? `<button class="st-btn pic leggero" data-posta-aggiorna>Aggiorna</button><button class="st-btn pic leggero" data-posta-scollega="gmail">Scollega</button>` : ""}</div></div>
       <div class="st-riga"><div class="t"><b>WhatsApp aziendale</b><small>${w ? esc(w.indirizzo) : "Nessun numero collegato"}</small></div>
         <div class="n"><button class="st-btn pic" data-posta-wa>${w ? "Cambia" : "Collega numero"}</button>${w ? `<button class="st-btn pic leggero" data-posta-scollega="whatsapp">Scollega</button>` : ""}</div></div>
