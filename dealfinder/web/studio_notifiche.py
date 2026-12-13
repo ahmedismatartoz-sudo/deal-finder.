@@ -62,6 +62,7 @@ TIPI = {
     "ore": "Ore di lavoro dimenticate accese",
     "affari": "Auto trovata in Germania o in Italia con buon margine",
     "contatti": "Contatto nuovo da richiamare",
+    "online": "Auto pronta e online sui portali",
 }
 RIPETI = ("giorno", "lavorativi", "settimana", "mese")
 SILENZIO_FRASE = "dalle 22 alle 8 niente notifiche, tranne i promemoria a cui mi dici tu l'ora"
@@ -952,7 +953,7 @@ PRENDI_AVVISI_SQL = (
     "ORDER BY quando, id LIMIT 300 FOR UPDATE SKIP LOCKED) "
     "RETURNING id, dealer_id, tipo, chiave, titolo, testo, dati, urgente, quando")
 
-TIPI_AVVISO_PUSH = ("promemoria", "agenda", "lavoro", "affare_de", "affare_it", "contatto")
+TIPI_AVVISO_PUSH = ("promemoria", "agenda", "lavoro", "affare_de", "affare_it", "contatto", "online")
 
 
 def categoria(av: dict, margine_min: int = 3000) -> str | None:
@@ -975,11 +976,13 @@ def categoria(av: dict, margine_min: int = 3000) -> str | None:
         return "affari" if g is not None and g >= margine_min else None
     if tipo == "contatto":
         return "contatti"
+    if tipo == "online":                                 # 13/12 studio_stock: "la Golf è online su ..."
+        return "online"
     return None
 
 
 def url_avviso(av: dict, cat: str) -> str:
-    q = {"promemoria": "oggi", "agenda": "agenda", "ore": "officina", "contatti": "oggi"}.get(cat)
+    q = {"promemoria": "oggi", "agenda": "agenda", "ore": "officina", "contatti": "oggi", "online": "portali"}.get(cat)
     if cat == "affari":
         q = "germania" if av.get("tipo") == "affare_de" else "oggi"
     return f"/studio?vai={q or 'oggi'}&avviso={int(av['id'])}"
