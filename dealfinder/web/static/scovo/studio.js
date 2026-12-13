@@ -1006,7 +1006,7 @@ const GUIDA = [
   ["🎙️", "Parla o scrivi", () => S.libere ? `Ti ascolto sempre (il puntino verde sul cerchio): di' «Jarvis» e parla come con un collega. In officina con troppo rumore tocca ${telefono() ? "il cerchio in basso a destra" : "il cerchio a sinistra"} e parla.`
     : `Tocca ${telefono() ? "il cerchio in basso a destra" : "il cerchio a sinistra"} e parla come con un collega. Se hai le mani sporche, attiva «Ti ascolto sempre».`],
   ["🗂️", "Le sezioni", () => `${telefono() ? "Nella barra in basso" : "In alto"} trovi Officina, Agenda, Magazzino, Stock e le altre${telefono() ? ": scorri col dito per vederle tutte" : ""}. Ogni sezione ti dice cosa fare quando è vuota.`],
-  ["🔗", "Collega i tuoi strumenti", () => "WhatsApp, Gmail e le notifiche: li trovi qui sotto in «Da completare». Bastano pochi minuti, una volta sola."],
+  ["🔗", "Collega i tuoi strumenti", () => "WhatsApp, Gmail, banca, social e il resto: li trovi qui sotto in «Da completare», con i passi. Oppure chiedi a me «cosa manca da collegare?»."],
 ];
 function guidaAttiva() { return !S.guidaVista && !mem.get("studio.benvenuto"); }
 function guidaHtml() {
@@ -1027,8 +1027,42 @@ function passoGuida(cosa) {
   const nuovo = document.querySelector(".st-guida [data-guida]"); if (nuovo) nuovo.focus();
 }
 /* da completare: WhatsApp, Gmail, notifiche, estensione; stato preso dai moduli (se un modulo manca, la riga non c'è) */
+/* ondata4-collegamenti: TUTTI i collegamenti del salone (WhatsApp, Gmail, notifiche, banca, social, dominio, Search Console,
+   estensione, portali, codice del titolare) da /api/studio/collegamenti, con i passi «Come si fa» e «Chiedilo a Jarvis».
+   Se il server non ha il modulo (o non risponde) resta la lista di prima, qui sotto. */
+function listaCollegamenti(d) {
+  const righe = L(d.righe), fatti = righe.filter(x => x.fatto), manca = righe.filter(x => !x.fatto);
+  if (!righe.length || !manca.length) return "";
+  const conPosta = TABS.some(([k]) => k === "posta");
+  const tasto = x => x.chiave === "gmail" && conPosta ? `<button class="st-btn pic" data-posta-gmail>${x.nota ? "Ricollega" : "Collega"}</button>`
+    : x.link ? `<a class="st-btn pic" href="${sicuro(x.link)}" target="_blank" rel="noopener">Come si installa</a>`
+    : x.dove ? `<button class="st-btn pic" data-vai="${esc(x.dove)}">${x.nota ? "Sistema" : "Collega"}</button>` : "";
+  const pct = Math.round(100 * fatti.length / righe.length);
+  return `<div class="st-card st-lista st-coll-lista"><h2>Da completare <small>${num(fatti.length)} di ${num(righe.length)} fatti</small></h2>
+    <div class="st-coll-barra" role="progressbar" aria-label="Collegamenti fatti" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${esc(pct)}"><i style="width:${esc(pct)}%"></i></div>
+    ${manca.map(x => `<div class="st-riga st-coll" data-coll="${esc(x.chiave)}"><span class="st-lista-ic" aria-hidden="true">${esc(x.ic)}</span>
+      <div class="t"><b>${esc(x.nome)}</b><small>${esc(x.cosa)}</small>
+        <details class="st-coll-passi"${S.collAperti && S.collAperti.has(x.chiave) ? " open" : ""}><summary>Come si fa (${num(L(x.passi).length)} passi)</summary>
+          <ol>${L(x.passi).map(p => `<li>${esc(p)}</li>`).join("")}</ol>
+          <button class="st-btn pic leggero" data-sugg="${esc(x.chiedi)}">🎙️ Guidami tu, un passo alla volta</button></details></div>
+      <div class="n">${x.nota ? `<span class="st-tag urg">${esc(x.nota)}</span> ` : ""}${tasto(x)}</div></div>`).join("")}
+    ${fatti.length ? `<p class="st-coll-fatti"><span aria-hidden="true">✓</span> Già fatti: ${esc(fatti.map(x => x.nome).join(", "))}</p>` : ""}
+    ${L(d.in_preparazione).length ? `<p class="st-vuoto">Li sta preparando Skovo: ${esc(L(d.in_preparazione).map(x => x.nome).join(", "))}.</p>` : ""}
+    <div class="st-azioni"><button class="st-btn pic leggero" data-sugg="Cosa manca da collegare?">Chiedi a Jarvis cosa manca</button>
+      <button class="st-btn pic leggero" data-checklist-via>Lo faccio dopo: nascondi</button></div></div>`;
+}
+/* la sezione Oggi si ridisegna da sola (giornata, avvisi): «Come si fa» aperto resta aperto */
+document.addEventListener("toggle", e => {
+  const d = e.target, r = d && d.classList && d.classList.contains("st-coll-passi") ? d.closest("[data-coll]") : null;
+  if (!r) return;
+  S.collAperti = S.collAperti || new Set();
+  if (d.open) S.collAperti.add(r.dataset.coll); else S.collAperti.delete(r.dataset.coll);
+}, true);
 async function daCompletare() {
   if (S.checklistVia || mem.get("studio.checklist_via")) return "";
+  const ct = S.collTutti && Date.now() - S.collTutti.t < 60000 ? S.collTutti : null;        /* ondata4-collegamenti */
+  const tutti = ct ? ct.d : await api("/api/studio/collegamenti").catch(() => null);
+  if (tutti && Array.isArray(tutti.righe)) { if (!ct) S.collTutti = {t: Date.now(), d: tutti}; return listaCollegamenti(tutti); }
   const c = S.collegamenti && Date.now() - S.collegamenti.t < 60000 ? S.collegamenti : null;
   const [posta, notif] = c ? [c.posta, c.notif] : await Promise.all([
     TABS.some(([k]) => k === "posta") ? api("/api/studio/posta/collegamenti").catch(() => null) : null,

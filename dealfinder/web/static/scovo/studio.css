@@ -947,3 +947,19 @@ body.st-altro-su .st-fab{visibility:hidden}               /* il microfono non co
   .st-azione > .st-piano{max-height:24dvh}
   .st-chat:has(.st-azione .st-piano){max-height:70dvh}
 }
+
+/* comodo-collegamenti (ondata4-collegamenti): «Da completare» con tutti i collegamenti del salone, passi e aiuto di Jarvis */
+.st-coll-barra{height:8px;border-radius:999px;background:var(--soft);overflow:hidden;margin:2px 0 10px}
+.st-coll-barra i{display:block;height:100%;border-radius:inherit;background:var(--good)}
+.st-coll .t{min-width:0}
+.st-coll-passi{margin-top:6px}
+.st-coll-passi summary{cursor:pointer;font-weight:600;color:var(--acc,inherit);min-height:44px;display:flex;align-items:center;list-style:none}
+.st-coll-passi summary::-webkit-details-marker{display:none}
+.st-coll-passi summary::before{content:"▸";margin-right:6px;transition:transform .15s}
+.st-coll-passi[open] summary::before{transform:rotate(90deg)}
+.st-coll-passi ol{margin:2px 0 8px;padding-left:1.3em}
+.st-coll-passi li{margin:4px 0;overflow-wrap:anywhere}
+.st-coll-fatti{margin:10px 0 0;color:var(--muted);font:var(--t-foot)}
+.st-coll-fatti span{color:var(--good);font-weight:700}
+@media (prefers-reduced-motion:reduce){.st-coll-passi summary::before{transition:none}}
+/* fine comodo-collegamenti */
