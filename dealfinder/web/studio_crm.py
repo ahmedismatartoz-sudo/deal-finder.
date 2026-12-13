@@ -529,7 +529,7 @@ def scheda_cliente(conn, did: int, a: dict) -> dict:
         "SELECT id, tipo, titolo, inizio, stato FROM studio_agenda WHERE dealer_id=%s AND cliente_id=%s "
         "ORDER BY inizio DESC LIMIT 30", (did, cid)).fetchall()]
     fat = [_riga_fattura(r) for r in conn.execute(
-        "SELECT * FROM studio_fatture WHERE dealer_id=%s AND cliente_id=%s ORDER BY data DESC, id DESC LIMIT 50",
+        f"SELECT {COLONNE_ELENCO_FATTURE} FROM studio_fatture WHERE dealer_id=%s AND cliente_id=%s ORDER BY data DESC, id DESC LIMIT 50",
         (did, cid)).fetchall()]
     eventi = [D._riga(r) for r in conn.execute(
         "SELECT id, tipo, testo, dati, trattativa_id, fattura_id, creato FROM studio_crm_eventi WHERE dealer_id=%s AND cliente_id=%s "
@@ -818,6 +818,18 @@ def _stato_fattura(r: dict, oggi: date) -> tuple[str, int]:
 NOMI_STATO_FATTURA = {"pagata": "pagata", "scaduta": "scaduta", "da_incassare": "da incassare", "da_pagare": "da pagare"}
 
 
+# ondata4-velocita: negli elenchi (fatture, scadenze, scheda del cliente) SELECT * portava dal database anche l'XML
+# intero (fino a XML_MAX l'uno) e le righe di ogni fattura, poi buttati da _riga_fattura: con 200 fatture importate
+# dal cassetto fiscale erano megabyte per ogni apertura. Qui le colonne che servono; "xml" è solo sì/no (ha_xml).
+# Se una migrazione aggiunge una colonna a studio_fatture va aggiunta anche qui (lo controlla test_ondata4_velocita).
+COLONNE_ELENCO_FATTURE = (
+    "id, dealer_id, direzione, origine, tipo_documento, numero, data, controparte, controparte_piva, controparte_cf, "
+    "cliente_id, lavoro_id, pratica_id, ordine_id, imponibile, iva, totale, ritenuta, netto, residuo, scadenza, pagata, "
+    "pagata_il, scadenze, controllo, chiave, provider_id, solleciti, sollecitata_il, note, creato, aggiornato, "
+    "(xml IS NOT NULL) AS xml")
+COLONNE_FATTURE_PESANTI = ("xml", "righe", "riepilogo")
+
+
 def _riga_fattura(r, oggi: date | None = None, completa: bool = False) -> dict:
     from ..integrazioni import fatturapa_lettura as L
     x = D._riga(r)
@@ -879,7 +891,7 @@ def fatture(conn, did: int, a: dict) -> dict:
     if al:
         sql += " AND data <= %s::date"
         par.append(D.giorno(al))
-    righe = conn.execute(f"SELECT * FROM studio_fatture {sql} ORDER BY (CASE WHEN pagata THEN 1 ELSE 0 END), "
+    righe = conn.execute(f"SELECT {COLONNE_ELENCO_FATTURE} FROM studio_fatture {sql} ORDER BY (CASE WHEN pagata THEN 1 ELSE 0 END), "
                          "scadenza NULLS LAST, data DESC, id DESC LIMIT 200", par).fetchall()
     out = [_riga_fattura(r, oggi) for r in righe]
     tot = conn.execute(
@@ -984,7 +996,7 @@ def scadenze(conn, did: int, a: dict) -> dict:
     allinea(conn, did)
     oggi = _oggi()
     fine, nome = _periodo_scadenze(a, oggi)
-    righe = conn.execute("SELECT * FROM studio_fatture WHERE dealer_id=%s AND NOT pagata AND scadenza <= %s::date "
+    righe = conn.execute(f"SELECT {COLONNE_ELENCO_FATTURE} FROM studio_fatture WHERE dealer_id=%s AND NOT pagata AND scadenza <= %s::date "
                          "ORDER BY scadenza, id LIMIT 2000", (did, fine)).fetchall()
     out = {d: {"nel_periodo": Decimal(0), "scaduto": Decimal(0), "elenco": []} for d in ("ricevuta", "emessa")}
     for r in righe:

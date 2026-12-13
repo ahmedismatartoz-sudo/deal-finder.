@@ -57,7 +57,7 @@
   async function tabConsegne() {
     const prendi = p => api(p).catch(e => ({errore: e.message}));
     const [c, r, p, k, s, m] = await Promise.all([prendi(B + "/consegne?giorni=14"), prendi(B + "/arrivi"), prendi(B + "/preventivi"),
-      prendi(B + "/carico?giorni=6"), prendi(B + "/scadenze"), prendi(B + "/movimenti?limite=30")]);
+      prendi(B + "/carico?giorni=6"), prendi(B + "/scadenze?limite=40") /* ondata4-velocita: ne mostra 40 */, prendi(B + "/movimenti?limite=30")]);
     const err = x => x && x.errore ? `<p class="st-vuoto">${esc(x.errore)}</p>` : "";
     const cal = L((c || {}).calendario), rit = L((c || {}).in_ritardo);
     let h = `<div class="st-card"><h2>Consegne</h2>${err(c)}

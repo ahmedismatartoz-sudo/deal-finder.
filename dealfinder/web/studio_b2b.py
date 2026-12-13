@@ -275,13 +275,30 @@ def costo_auto(a: dict) -> int | None:
 
 
 # ------------------------------------------------------------------ fonti dei commercianti (database)
+_TABELLE_CI_SONO: set = set()        # ondata4-velocita: (database, tabella) già trovate (una tabella non sparisce)
+
+
+def _nome_db(conn) -> str:
+    try:
+        return str(getattr(getattr(conn, "info", None), "dbname", None) or getattr(conn, "db", "") or "")
+    except Exception:
+        return ""
+
+
 def _tabella(conn, nome: str) -> bool:
+    # ondata4-velocita: il buongiorno chiedeva 7 tabelle 3 volte (21 query); quelle trovate si ricordano nel processo
+    chiave = (_nome_db(conn), nome)
+    if chiave[0] and chiave in _TABELLE_CI_SONO:
+        return True
     try:
         r = conn.execute("SELECT to_regclass(%s) IS NOT NULL AS c", (nome,)).fetchone()
-        return bool(r and r["c"])
+        ok = bool(r and r["c"])
     except Exception:
         conn.rollback()
         return False
+    if ok and chiave[0]:                    # connessione senza nome del database (finte dei test): non si ricorda
+        _TABELLE_CI_SONO.add(chiave)
+    return ok
 
 
 def _righe(conn, sql: str, p=()) -> list:
@@ -500,9 +517,17 @@ def _fatti_auto(a: dict) -> dict:
             "carburante": a.get("carburante")}
 
 
-def interessati(conn, did: int, a: dict, prezzo: int, conteggi: dict | None = None) -> list:
-    reg = regole(conn, did)
-    return scegli(commercianti(conn, did, conteggi), _fatti_auto(a), prezzo, reg, salone(conn, did), soppressi(conn))
+def interessati(conn, did: int, a: dict, prezzo: int, conteggi: dict | None = None, base: tuple | None = None) -> list:
+    """base: (commercianti, regole, salone, soppressi) già letti (ondata4-velocita: suggerimento prova fino a 3 auto e
+    rileggeva tutti i commercianti e le fonti per ognuna; scegli è una funzione pura, la lista non cambia)."""
+    if base is None:
+        base = _base_interessati(conn, did, conteggi)
+    comm, reg, sal, sopp = base
+    return scegli(comm, _fatti_auto(a), prezzo, reg, sal, sopp)
+
+
+def _base_interessati(conn, did: int, conteggi: dict | None = None) -> tuple:
+    return commercianti(conn, did, conteggi), regole(conn, did), salone(conn, did), soppressi(conn)
 
 
 # ------------------------------------------------------------------ email
@@ -1157,13 +1182,15 @@ def regole_b2b(conn, user: dict, a: dict) -> dict:
 
 def suggerimento(conn, did: int, oggi=None) -> dict | None:
     """La frase del mattino: l'auto più ferma (o al minimo) da proporre, con quanti commercianti e a che prezzo."""
+    base = None
     for a in da_proporre(conn, did, oggi)[:3]:
         a = {**a, "carburante": (conn.execute("SELECT carburante FROM gestionale_auto WHERE id=%s", (a["id"],)).fetchone()
                                  or {}).get("carburante")}
-        n = len(interessati(conn, did, a, a["prezzo_b2b"]))
+        base = base or _base_interessati(conn, did)          # ondata4-velocita: una volta sola per tutte le auto
+        n = len(interessati(conn, did, a, a["prezzo_b2b"], base=base))
         if not n:
             continue
-        perche = f"è ferma da {a['giorni']} giorni" if int(a["giorni"] or 0) >= regole(conn, did)["soglia_giorni"] else \
+        perche = f"è ferma da {a['giorni']} giorni" if int(a["giorni"] or 0) >= base[1]["soglia_giorni"] else \
             "ha già il prezzo al minimo"
         nome = " ".join(str(x) for x in (a.get("marca"), a.get("modello")) if x)
         return {"auto_id": a["id"], "n": n, "prezzo_b2b": a["prezzo_b2b"], "giorni": a["giorni"], "nome": nome,
