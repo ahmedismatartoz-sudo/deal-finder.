@@ -142,7 +142,8 @@ def test_prompt_dice_cosa_sa_fare():
     p = M.prompt()
     assert "«mettila nello stock»" in p and "aggiungi_auto" in p and "non dire mai che non hai lo strumento" in p
     assert "graffi, ammaccature e danni" in p
-    assert "aggiungi_auto" in C.SYSTEM_FISSO and len(C.SYSTEM) < 5000
+    # 13/12 agente: il prompt fisso non elenca più gli strumenti (li descrivono gli strumenti stessi e i moduli)
+    assert "aggiungi_auto" in {t["name"] for t in C.tools()} and len(C.SYSTEM) < 5000
     schema = {t["name"]: t for t in C.tools()}
     assert "km" in schema["aggiungi_auto"]["input_schema"]["properties"]
     assert "prezzo_acquisto" in schema["modifica_auto"]["input_schema"]["properties"]

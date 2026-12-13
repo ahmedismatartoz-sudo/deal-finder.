@@ -19,6 +19,9 @@
 "use strict";
 var SkovoJarvis = (function () {
   const ATTESA_MS = 2000, NAV_MAX_MS = 30000, LARGHEZZA = 1280, ALTEZZA = 900, MINI_LATO = 360, REGISTRO_MAX = 30;
+  /* 1.4.3 (13/12 agente): file da caricare (foto e video di Studio) per file_upload: scaricati da Skovo (indirizzo
+     firmato del compito) e passati alla pagina a pezzi (executeScript ha un limite per messaggio) */
+  const CARICO_MAX = 200 * 1024 * 1024, PEZZO = 6 * 1024 * 1024, DOCUMENTO_RE = /^\/api\/studio\/browser\/documento\/[0-9a-f]{6,32}\/doc_\d{1,2}\?f=[0-9a-f]{20,64}$/;
   const BLOCCATI = /(^|[.-])(banca|banche|bank|banking|banco|bancoposta|poste|postepay|paypal|nexi|satispay|stripe|klarna|scalapay|intesasanpaolo|isybank|unicredit|bnl|fineco|mediolanum|bper|credem|hype|n26|revolut|widiba|webank|chebanca|mps|bancobpm|bpm|creval|carige|sella|credit-agricole|creditagricole|deutsche-bank|bancaditalia|amex|americanexpress|mastercard|visa|spid|agenziaentrate|inps|pagopa|hbank|homebanking|ibanking|wise|pay|nexipay|ubibanca|bancaetica|bancagenerali|bancamediolanum|bancasella|bancaintesa|finecobank|posteitaliane|ilmiobanco|inbank)([.-]|$)|^ing\.[a-z]{2,3}$|(^|[.-])[a-z0-9]*(?:banca|bank|banking|postepay|paypal|homebank)[a-z0-9]*([.-]|$)/i;
   /* ondata 3 (come studio_browser.PERCORSI_ACQUISTO): indirizzi che comprano da soli, mai aperti */
   const ACQUISTO_URL = /(?:^|[/?&=._-])(?:buy-?now|buynow|1-?click|one-?click|place-?order|placeorder|acquista-?ora|compra-?ora|paga-?ora|pay-?now|submit-?order|confirm-?(?:order|payment)|conferma-?(?:pagamento|acquisto)|gp\/buy)(?:$|[/?&=._-])/i;
@@ -269,6 +272,37 @@ var SkovoJarvis = (function () {
   }
   async function mini(L) { try { return await scatto(L, MINI_LATO); } catch (e) { return null; } }
 
+  /* ---------------------------------------------------------------- 1.4.3: file_upload
+     Il file arriva SOLO da Skovo (indirizzo firmato del compito, stessa origine della chiave), mai dal disco del PC.
+     Si scarica qui nel service worker, si passa alla pagina a pezzi (base64) e lib/mani.js lo mette nel campo file
+     (DataTransfer + input/change) o lo «lascia cadere» sulla zona di caricamento. Nessun clic sul pulsante che apre la
+     finestra dei file. */
+  async function caricaFile(L, id, cmd) {
+    const file = Array.isArray(cmd.file) ? cmd.file.slice(0, 10) : [];
+    if (!file.length) return {errore: "Nessun file da caricare."};
+    await chrome.scripting.executeScript({target: {tabId: id}, files: ["lib/mani.js"]});
+    const pronti = [];
+    for (let k = 0; k < file.length; k++) {
+      const f = file[k], u = String(f.url || "");
+      if (!DOCUMENTO_RE.test(u)) return {errore: "Indirizzo del file non valido."};
+      let res;
+      try { res = await fetch(L.origine + u, {credentials: "omit"}); } catch (e) { return {errore: "Non riesco a scaricare il file da Skovo."}; }
+      if (!res.ok) return {errore: `Skovo non mi dà il file (${res.status}).`};
+      const buf = new Uint8Array(await res.arrayBuffer());
+      if (buf.length > CARICO_MAX) return {errore: "Il file è troppo grande da caricare dal browser (oltre 200 MB)."};
+      const chiave = `c${cmd.passo || 0}_${k}`;
+      let n = 0;
+      for (let i = 0; i === 0 || i < buf.length; i += PEZZO) {
+        const b64 = base64(buf.subarray(i, i + PEZZO));
+        await chrome.scripting.executeScript({target: {tabId: id}, func: (c, j, b) => window.SkovoMani && window.SkovoMani.pezzo(c, j, b), args: [chiave, n, b64]});
+        n++;
+        if (buf.length === 0) break;
+      }
+      pronti.push({chiave, pezzi: n, nome: String(f.nome || "file").slice(0, 120), tipo: String(f.tipo || "application/octet-stream").slice(0, 100), byte: buf.length});
+    }
+    return nellaPagina(id, {azione: "file_upload", target: cmd.target, file: pronti});
+  }
+
   /* ---------------------------------------------------------------- un comando */
   async function esegui(L, cmd) {
     const a = cmd.azione;
@@ -302,6 +336,10 @@ var SkovoJarvis = (function () {
       r.testo = "Schede della finestra di Jarvis.";
     } else if (a === "wait") {
       await dormi(Math.max(0, Math.min(10, Number(cmd.duration) || 1)) * 1000); r.testo = "Aspettato.";
+    } else if (a === "file_upload") {                            // 1.4.3: carica i file del compito nella pagina
+      const t = await chrome.tabs.get(id);
+      if (!ammesso(t.url, L.c.siti)) r = /^https?:/.test(t.url || "") ? {sito_vietato: true} : {errore: "La finestra è vuota: apri il sito con navigate."};
+      else r = await caricaFile(L, id, cmd);
     } else if (a === "screenshot" || PAGINA.has(a)) {
       const t = await chrome.tabs.get(id);
       if (!ammesso(t.url, L.c.siti)) {
@@ -358,6 +396,13 @@ var SkovoJarvis = (function () {
           await nota((f.testo || "Fine") + (f.esito ? ": " + f.esito : f.motivo ? ": " + f.motivo : ""));
           avvisa("Jarvis: " + (f.testo || "finito"), f.esito || f.motivo || c.obiettivo);
           break;
+        }
+        if (d.attesa && d.pausa != null) {                 // 1.4.3: pausa tra due messaggi (niente notifiche, niente «?»)
+          badge("J");
+          await statoPopup({id: c.id, obiettivo: c.obiettivo, adesso: "Pausa tra un messaggio e l'altro (" + d.pausa + " s)"});
+          await dormi(ATTESA_MS);
+          invio = {};
+          continue;
         }
         if (d.attesa) {
           badge("?");

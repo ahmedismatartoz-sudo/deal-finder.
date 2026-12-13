@@ -135,6 +135,8 @@ PUBBLICHE = {
     "/api/studio/browser/attendi": "estensione Chrome (Jarvis nel browser): vale la chiave dell'estensione del salone",
     "/api/studio/browser/passo": "estensione Chrome (Jarvis nel browser): vale la ricevuta firmata del compito",
     "/api/studio/browser/stop": "estensione Chrome (STOP di Jarvis): chiave dell'estensione o ricevuta del compito",
+    "/api/studio/browser/documento/{cid}/{doc}": "estensione Chrome (file_upload di Jarvis): vale la firma del compito, "
+                                                 "solo finché è aperto (+10 minuti)",
     "/api/studio/conti/banca/ritorno": "ritorno dal sito della banca (open banking): vale lo state casuale, una volta, un'ora, "
                                        "legato al cookie del browser (ondata4-sicurezza)",
     "/api/studio/social/{fornitore}/ritorno": "ritorno da Meta/TikTok/Google: vale lo state legato al cookie del browser",

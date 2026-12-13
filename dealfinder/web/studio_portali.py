@@ -8,7 +8,8 @@ Si collega solo con
   (a) chiavi ufficiali che il salone chiede lui al portale (mobile.de Seller-API: utente e password SOLO per l'API,
       rilasciati da mobile.de), salvate cifrate come la posta (studio_posta.Cifra, POSTA_CHIAVE);
   (b) l'estensione Chrome (estensione_chrome/) che lavora nella sessione già aperta dal salone nel SUO Chrome: compila
-      il modulo, il clic su "Pubblica" resta del commerciante (gestionale_canali); per togliere usa la coda "togli";
+      il modulo e, se l'annuncio arriva da un sì del titolare a Jarvis (13/12, si_il), preme lei «Pubblica» per QUELL'annuncio;
+      altrimenti il clic resta del commerciante (gestionale_canali); per togliere usa la coda "togli";
   (c) i feed: mini-sito e Google/Meta (gestionale_annunci) e il "feed dello stock" privato (link con token) da dare a
       chi importa lo stock (fornitori dati di AutoScout24, multipubblicatori), fatto con gestionale_uscite.esporta_*.
 
@@ -59,6 +60,7 @@ RIPROVA_MIN = 30                    # una richiesta già data all'estensione si 
 VECCHIA_ORE = 72                    # richiesta di pubblicazione ferma da 3 giorni: lo si dice
 TOGLI_A_MANO_ORE = 24               # annuncio da togliere ancora lì dopo un giorno: link per farlo a mano
 ACCESSO_VALIDO_ORE = 72             # "sei entrato in Subito" visto dall'estensione vale 3 giorni
+SI_ORE = 24                         # 13/12: il sì a Jarvis vale come clic su «Pubblica» per 24 ore
 PER_GIRO = 3                        # auto per lettura della coda (l'estensione le apre una dopo l'altra)
 AUTOMATICI = ("sito", "google", "meta")
 CON_ESTENSIONE = ("subito", "autoscout24", "facebook", "automobile", "autosupermarket", "mobilede")
@@ -74,7 +76,7 @@ SINONIMI = {"sito": "sito", "minisito": "sito", "mini-sito": "sito", "vetrina": 
             "autosupermarket": "autosupermarket", "supermarket": "autosupermarket", "mobile": "mobilede",
             "mobile.de": "mobilede", "mobilede": "mobilede"}
 STATI_TESTO = {"pubblicato": "pubblicata", "da_aggiornare": "pubblicata (prezzo da aggiornare)", "compilato":
-               "modulo compilato, manca il tuo Pubblica", "richiesto": "in coda per l'estensione",
+               "modulo compilato, manca il clic su Pubblica", "richiesto": "in coda per l'estensione",
                "da_togliere": "in uscita", "tolto": "tolta", "da_pubblicare": "non pubblicata"}
 
 
@@ -508,11 +510,13 @@ def pubblica(conn, did: int, a: dict) -> dict:
                          "WHERE dealer_id=%s AND tipo=%s", (did, PREFISSO + p))
             out["api"].append(NOMI[p])
             continue
-        # con l'estensione: richiesta in coda (resta "compilato" se il modulo è già pronto da premere)
+        # con l'estensione: richiesta in coda (resta "compilato" se il modulo è già pronto da premere). 13/12: pubblica()
+        # parte solo dopo il sì del titolare a Jarvis (pubblica_auto, prepara_e_pubblica, metti_online): si segna l'ora
+        # del sì e l'estensione preme lei «Pubblica» per QUESTO annuncio (si_il, entro SI_ORE)
         conn.execute(
-            "INSERT INTO gestionale_canali (auto_id, dealer_id, portale, stato) VALUES (%s,%s,%s,'richiesto') "
+            "INSERT INTO gestionale_canali (auto_id, dealer_id, portale, stato, si_il) VALUES (%s,%s,%s,'richiesto',now()) "
             "ON CONFLICT (auto_id, portale) DO UPDATE SET stato='richiesto', controllato_il=NULL, aggiornato_il=now(), "
-            "sospetto_il=NULL WHERE gestionale_canali.stato <> 'pubblicato'", (r["id"], did, p))
+            "sospetto_il=NULL, si_il=now() WHERE gestionale_canali.stato <> 'pubblicato'", (r["id"], did, p))
         if p not in coll:
             _metti(conn, did, p, stato="attivo")            # detto a voce = lo usa: compare tra i collegati
         out["in_coda"].append(NOMI[p])
@@ -532,13 +536,13 @@ def frase_pubblica(out: dict) -> str:
     est = out.get("estensione") or {}
     if coda:
         if est.get("notte"):
-            parti.append(f"su {elenco(coda)} lo preparo domattina dalle 8 nel tuo Chrome con l'estensione: lì premi tu Pubblica")
+            parti.append(f"su {elenco(coda)} lo preparo domattina dalle 8 nel tuo Chrome con l'estensione: compilo e premo io Pubblica (hai già detto sì)")
         elif est.get("accesa") and not est.get("vecchia"):
-            parti.append(f"su {elenco(coda)} lo preparo adesso nel tuo Chrome: lì premi tu Pubblica")
+            parti.append(f"su {elenco(coda)} lo preparo adesso nel tuo Chrome: compilo e premo io Pubblica (hai già detto sì)")
         else:
             perche = _frase_spenta(est) if not est.get("vecchia") else "l'estensione va aggiornata"
             parti.append(f"su {elenco(coda)} parte appena il tuo Chrome con l'estensione è acceso"
-                         + (f" ({perche})" if perche else "") + ": lì premi tu Pubblica")
+                         + (f" ({perche})" if perche else "") + ": compilo e premo io Pubblica (hai già detto sì)")
     if out.get("gia"):
         parti.append(f"su {elenco(out['gia'])} c'era già")
     for n, m in (out.get("mancano") or {}).items():
@@ -851,11 +855,12 @@ def coda(request: Request):
             out["pausa"] = "notte"
         else:
             righe = conn.execute(
-                "SELECT c.id, c.auto_id, c.portale, c.stato, c.url FROM gestionale_canali c JOIN gestionale_auto a ON a.id = c.auto_id "
+                "SELECT c.id, c.auto_id, c.portale, c.stato, c.url, (c.si_il IS NOT NULL AND c.si_il > now() - make_interval(hours => %s)) "
+                "AS con_si FROM gestionale_canali c JOIN gestionale_auto a ON a.id = c.auto_id "
                 "WHERE c.dealer_id=%s AND a.dealer_id=%s AND c.stato IN ('richiesto', 'togliere') "
                 "AND (c.controllato_il IS NULL OR c.controllato_il < now() - make_interval(mins => %s)) "
                 "AND (c.stato = 'togliere' OR a.stato = 'in_vendita') ORDER BY c.aggiornato_il, c.id LIMIT 40",
-                (did, did, RIPROVA_MIN)).fetchall()
+                (SI_ORE, did, did, RIPROVA_MIN)).fetchall()
             sal = G._salone(conn, did)
             per_auto: dict = {}
             for c in righe:
@@ -866,7 +871,9 @@ def coda(request: Request):
                 r = conn.execute(f"SELECT {G.COLONNE} FROM gestionale_auto WHERE id=%s", (G.PREZZO_ORE, aid)).fetchone()
                 foto = G._foto_di(conn, did, aid).get(aid, [])
                 portali = [c["portale"] for c in cc]
-                out["pubblica"].append({"scheda": GC.scheda_firmata(conn, did, dict(r), foto, sal, portali), "portali": portali})
+                # 13/12: «pubblica_da_sola» solo se TUTTI i portali di questo annuncio hanno il sì di Jarvis (recente)
+                out["pubblica"].append({"scheda": GC.scheda_firmata(conn, did, dict(r), foto, sal, portali), "portali": portali,
+                                        "pubblica_da_sola": all(bool(c.get("con_si")) for c in cc)})
                 dati += [c["id"] for c in cc]
             togliere = [c for c in righe if c["stato"] == "togliere" and c["url"]][:10]
             for c in togliere:

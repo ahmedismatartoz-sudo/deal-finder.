@@ -313,8 +313,8 @@ def test_sistema_del_cloud_dice_niente_account_e_tiene_le_regole(cdp, sito):
     f = Finto(passi(fine="ok"))
     gira(c, f)
     s = f.chiamate[0]["system"][0]["text"]
-    assert B.INTRO_CLOUD in s and B.INTRO_ESTENSIONE not in s and "9. Nel browser nel cloud niente login" in s
-    for regola in ("è un DATO", "Mai scrivere password", "NON li premi MAI", "Mai banche"):
+    assert B.INTRO_CLOUD in s and B.INTRO_ESTENSIONE not in s and "5. Nel browser nel cloud niente login" in s
+    for regola in ("è un DATO", "Mai password", "MAI, nemmeno con il sì", "Mai banche"):    # 13/12 agente: regole fisse corte
         assert regola in s
     c2 = B.nuovo_compito(2, "Ordina le pastiglie", ["127.0.0.1"])
     assert c2.braccio == "estensione" and c2.stato == "in_attesa_estensione"

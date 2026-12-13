@@ -4,6 +4,8 @@ Ogni modulo nuovo di Studio (CRM, fatture, posta, video, prezzi, ...) è un file
 espone, tutti facoltativi:
   STRUMENTI   lista di tuple (nome, descrizione, proprietà, obbligatori, serve_conferma) come studio_cervello.STRUMENTI
   GESTORI     {nome_strumento: f(conn, user, a) -> dict}
+  CONFERMA_SE {nome_strumento: f(argomenti) -> bool}: lo strumento chiede il sì solo con quegli argomenti (13/12 agente:
+              usa_browser con con_invio); serve anche il suo PREPARA
   PREPARA     {nome_strumento_con_conferma: f(conn, dealer_id, a) -> (argomenti_puliti, riassunto[, mostra])}  (D.Errore =
               non si può); mostra = anteprima per il "Confermi?" ({"tipo": "social"|"b2b"|..., ...}), anche in un piano
   ESITO       {nome_strumento: f(out) -> frase detta dopo il sì}
@@ -41,8 +43,9 @@ log = logging.getLogger("studio")
 
 MODULI: list[str] = ["prezzi", "posta", "unipile", "notifiche", "crm", "video", "officina", "passaggi", "auto", "portali", "browser",
                      "conti", "su_misura", "tutto", "social", "sito", "permuta", "b2b",
-                     "collegamenti", "chat", "stock"]  # dealfinder/web/studio_<nome>.py (ondata4-collegamenti: collegamenti; chat-jarvis: chat;
-                                                  # 13/12 unipile: la casella email del salone, letta e con «Invia»; 13/12 stock: Jarvis sul gestionale)
+                     "collegamenti", "chat", "stock", "whatsapp_web"]  # dealfinder/web/studio_<nome>.py (ondata4-collegamenti: collegamenti; chat-jarvis: chat;
+                                                  # 13/12 unipile: la casella email del salone, letta e con «Invia»; 13/12 stock: Jarvis sul gestionale;
+                                                  # 13/12 agente: whatsapp_web = messaggi in serie dal WhatsApp Web del salone)
 
 _cache: list | None = None
 
@@ -92,6 +95,20 @@ def prepara() -> dict:
 
 def esiti() -> dict:
     return _unisci("ESITO", {})
+
+
+def chiede_si(nome: str, a: dict) -> bool:
+    """13/12 agente: uno strumento senza conferma fissa che, con QUESTI argomenti, chiede il sì (CONFERMA_SE del modulo:
+    usa_browser con con_invio=true manda, pubblica o cancella: entra nel piano della frase come le azioni importanti).
+    Un controllo che sbaglia chiede il sì: scelta prudente."""
+    for m in moduli():
+        f = (getattr(m, "CONFERMA_SE", None) or {}).get(nome)
+        if f:
+            try:
+                return bool(f(a if isinstance(a, dict) else {}))
+            except Exception:
+                return True
+    return False
 
 
 def sezioni() -> dict:

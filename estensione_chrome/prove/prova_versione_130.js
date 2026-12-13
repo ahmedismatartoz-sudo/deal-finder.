@@ -19,8 +19,8 @@ const man = JSON.parse(fs.readFileSync(path.join(EST, "manifest.json"), "utf8"))
 const cfg = fs.readFileSync(path.join(EST, "config.js"), "utf8");
 const readme = fs.readFileSync(path.join(EST, "README.md"), "utf8");
 /* 1.4.0 (zero passi): la versione sale, i paletti della 1.3.0 restano tutti */
-ok(man.version === "1.4.2", "manifest: versione 1.4.2");
-ok(/versione:\s*"1\.4\.2"/.test(cfg), "config.js: versione 1.4.2 (è quella che l'estensione dice a Skovo)");
+ok(man.version === "1.4.3", "manifest: versione 1.4.3");
+ok(/versione:\s*"1\.4\.3"/.test(cfg), "config.js: versione 1.4.3 (è quella che l'estensione dice a Skovo)");
 ok(/### Versione 1\.3\.0: cosa cambia per il salone/.test(readme), "README: cosa cambia per il salone con la 1.3.0");
 ok(/acquisto_vietato/.test(readme) && /carrello/.test(readme), "README: spiega acquisti mai e carrello sì");
 const citati = [man.background.service_worker, man.options_page, man.action.default_popup,

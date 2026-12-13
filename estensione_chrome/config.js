@@ -23,7 +23,8 @@
 "use strict";
 
 var SKOVO = {
-  versione: "1.4.2",                 // 1.4.0: zero passi (si collega da sola, Jarvis acceso, permesso all'installazione)
+  versione: "1.4.3",                 // 1.4.3: file_upload (foto/video), pausa serie WhatsApp, «Pubblica» con il sì in Studio;
+                                     // 1.4.0: zero passi (si collega da sola, Jarvis acceso, permesso all'installazione)
                                      // 1.3.0: acquisti mai (mani.js), portali da Studio, Jarvis nel browser
   // siti di Skovo (produzione). In prova anche http://localhost: vedi manifest.json.
   origini: ["https://scovo.onrender.com", "https://skovo.app", "https://www.skovo.app", "https://scovo.it", "https://www.scovo.it",

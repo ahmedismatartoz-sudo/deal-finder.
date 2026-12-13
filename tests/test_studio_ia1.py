@@ -40,7 +40,7 @@ NUOVI = ["togli_riga", "correggi_riga", "dettaglio_germania", "nuovo_contatto", 
 def test_strumento_nuovo_registrato_con_gestore(nome):
     assert nome in NOMI and nome in C._gestori(lambda *x: None, lambda *x: None)
     assert nome not in C.conferme()                      # nessuno di questi è un'azione importante
-    assert nome in C.SYSTEM.split("Ruoli che copri:")[1].split("\n")[0]       # il modello sa che esiste
+    assert nome in {t["name"] for t in C.tools()}       # il modello sa che esiste (13/12 agente: dagli strumenti, non dal prompt)
 
 
 def test_azioni_importanti_sempre_con_conferma():
@@ -51,9 +51,10 @@ def test_niente_nomi_doppi():
     assert len(NOMI) == len(set(NOMI))
 
 
-@pytest.mark.parametrize("pezzo", ["chiedi UNA sola cosa", "UNA risposta che riassume", "non partono mai da soli",
-                                   "una alla volta", "confermi?", "mai inventare", "Niente elenchi", "dialetto",
-                                   "memoria di lavoro", "proponila in una frase", "dai del tu"])
+# 13/12 agente: prompt corto da agente (obiettivo, piano, fino in fondo, browser per tutto) e 4 regole fisse
+@pytest.mark.parametrize("pezzo", ["UNA domanda", "fai un piano", "fino in fondo", "usa_browser", "non dire mai che non puoi",
+                                   "UN solo sì", "confermi?", "mai inventati", "niente elenchi", "storpiate",
+                                   "memoria di lavoro", "una cosa utile collegata", "dai del tu"])
 def test_prompt_dice_come_comportarsi(pezzo):
     assert pezzo in C.SYSTEM
 
@@ -1004,7 +1005,7 @@ def test_troppi_strumenti_in_una_frase(g, db):
 def test_limite_di_giri(g, db):
     m = Modello(*([[("lavori", {})]] * C.MAX_PASSI))
     out = C.chiedi(db, U1, "gira", crea=m)
-    assert len(m.chiamate) == C.MAX_PASSI and 10 <= C.MAX_PASSI <= 16 and "troppo intorno" in out["risposta"]   # 12/12 "tutto": 14 giri
+    assert len(m.chiamate) == C.MAX_PASSI and 30 <= C.MAX_PASSI <= 60 and "troppo intorno" in out["risposta"]   # 12/12 "tutto": 14 giri
 
 
 def test_errori_detti_semplici(g, db):

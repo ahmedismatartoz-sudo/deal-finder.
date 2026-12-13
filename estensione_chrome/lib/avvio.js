@@ -19,6 +19,20 @@
   const scheda = lav.scheda, imparati = {...lav.imparati};
   const fatti = {};                 // chiave -> elemento compilato
   let righe = [], inCorso = false, chiuso = false, pubblicato = !!lav.pubblicato;
+  /* 1.4.3: annuncio arrivato con il sì del titolare a Jarvis: Pubblica lo premo io (una volta, al massimo un secondo
+     tentativo se il modulo era ancora in arrivo), solo se tutti i campi obbligatori sono compilati */
+  const daSola = lav.pubblica_da_sola === true;
+  let premuti = 0, ultimoPremuto = 0;
+  async function pubblicaDaSola() {
+    if (!daSola || pubblicato || chiuso || premuti >= 2 || Date.now() - ultimoPremuto < 20000) return false;
+    if (!righe.length || righe.some(r => r.esito !== "ok")) return false;
+    await M.pausa(1200);
+    const el = M.pulsantePubblica();
+    if (!el) return false;
+    premuti++; ultimoPremuto = Date.now();
+    P.aggiorna({titolo: conf.nome, righe, avviso: "Premo io «Pubblica»: hai già detto sì in Studio."});
+    return M.clicPubblica(el);
+  }
 
   M.attivaBlocco();
 
@@ -117,6 +131,7 @@
   P.aggiorna({titolo: conf.nome, righe: [], avviso: "Compilo il modulo…"});
   await compila(A.attesa || 2500);
   P.aggiorna({avviso: "", classe: ""});
+  await pubblicaDaSola();
 
   /* il modulo cambia (passi successivi, campi che arrivano dopo): si ricompila quello che manca, per 15 minuti */
   let t = null;
@@ -127,7 +142,8 @@
     clearTimeout(t);
     t = setTimeout(async () => {
       if (await controllaConferma()) return;
-      if (righe.some(r => r.esito === "no")) compila(0);
+      if (righe.some(r => r.esito === "no")) await compila(0);
+      await pubblicaDaSola();
     }, 900);
   });
   obs.observe(document.body || document.documentElement, {childList: true, subtree: true});

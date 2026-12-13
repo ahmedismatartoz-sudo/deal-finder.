@@ -518,7 +518,7 @@ def _conta(sql: str) -> int:
         return 0
 
 
-VERSIONE_ESTENSIONE = "1.4.2"     # zero-passi: si collega da sola, Jarvis acceso, permesso all'installazione
+VERSIONE_ESTENSIONE = "1.4.3"     # zero-passi: si collega da sola, Jarvis acceso, permesso all'installazione
 
 
 # ================================================================== il catalogo (admin)
@@ -889,6 +889,7 @@ NON_COLLEGAMENTI = {
     "FOTO_AVVOCATO_SEMPRE", "FOTO_CONTROLLORE_MODELLO", "FOTO_CONTROLLO_SOGLIE", "FOTO_RITENTATIVI",
     "STUDIO_B2B_LINK_GIORNI", "STUDIO_VIDEO_MEMORIA_MIN_MB", "STUDIO_VIDEO_WORKER",   # unione ondata 4 (sicurezza, pubblicazione)
     "STUDIO_CHAT_FILE_MB", "STUDIO_CHAT_SALONE_MB", "STUDIO_CHAT_FILE_GIORNO", "STUDIO_CHAT_FILE_GIORNI",   # chat-jarvis: limiti dei file
+    "STUDIO_WA_WEB_MAX_GIORNO", "STUDIO_WA_WEB_PAUSA", "STUDIO_SOPPRESSI_FILE",   # 13/12 agente: WhatsApp in serie (manopole)
     "BROWSER_CLOUD_LOCALE", "BROWSER_CLOUD_MINUTI", "BROWSER_CLOUD_COSTO_ORA", "BROWSER_CLOUD_PROGETTO", "PLAYWRIGHT_BROWSERS_PATH",   # ondata4-browser-cloud
     "ESTENSIONE_STORE_ID",   # zero-passi: ID dello Store per externally_connectable (si mette una volta, quando c'è)
     # voce: modelli e voci (le chiavi sono nel catalogo: Cartesia, OpenAI, ElevenLabs)
