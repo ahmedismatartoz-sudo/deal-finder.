@@ -596,6 +596,11 @@ def notifica_motori(conn, did: int, invia=None) -> int:
     if not sal or not sal.get("indicizzabile") or not sal.get("sito_attivo"):
         return 0
     cfg = _cfg(conn, did)
+    # ondata4-pubblicazione: solo per il sito NUOVO acceso da Studio (opt-in, come i sitemap del robots.txt). Col
+    # mini-sito di prima la chiave /indexnow-<k>.txt e le pagine /auto e /sitemap.xml non esistono: Bing rifiutava e
+    # il giro (ogni 5 minuti di giorno) riprovava all'infinito, annunciando indirizzi che danno 404.
+    if not SS.sito_nuovo(cfg):
+        return 0
     ult = cfg.get("indexnow_il")
     if ult and D.dt(ult) and D.dt(ult) > D.ora() - datetime.timedelta(minutes=SS.INDEXNOW_PAUSA_MIN):
         return 0
