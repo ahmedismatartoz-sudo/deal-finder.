@@ -428,3 +428,16 @@ def test_jarvis_lavora_in_secondo_piano():
     js = (EST / "lib" / "jarvis.js").read_text(encoding="utf-8")
     assert "active: true" not in js and "{active: true}" not in js
     assert "Page.captureScreenshot" in js and "chrome.tabs.group" in js
+
+
+def test_list_tabs_solo_browser_state_nel_toolset():
+    # 13/12: la piattaforma rifiutava (400) un risultato di list_tabs con testo + browser_state
+    c = B.Compito(id="aa11bb22cc44", dealer_id=1, obiettivo="x", siti=["*"])
+    c.modo = "toolset"
+    pend = {"id": "toolu_1", "nome": "list_tabs", "toolset": B.TOOLSET}
+    r = {"testo": "Schede della finestra di Jarvis.", "schede": [{"tab_id": "tab-1", "title": "AutoScout24", "url": "https://www.autoscout24.it/", "active": True}]}
+    out = B.tool_result(c, pend, r)
+    assert [x["type"] for x in out["content"]] == ["browser_state"] and out["toolset_name"] == B.TOOLSET
+    c.messaggi = [{"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t", "content": [
+        {"type": "text", "text": "x"}, {"type": "browser_state", "tabs": []}]}]}]
+    assert B._ripara_stato(c) and c.messaggi[-1]["content"][0]["content"] == [{"type": "browser_state", "tabs": []}]

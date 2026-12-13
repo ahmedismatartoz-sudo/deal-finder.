@@ -129,6 +129,7 @@ PERCORSI_ACQUISTO = re.compile(r"(?:^|[/?&=._-])(?:buy-?now|buynow|1-?click|one-
 PERCORSI_DELICATI = re.compile(r"(logout|esci|delete|elimina|cancella|checkout|pagament|payment|/pay\b|acquista|"
                                r"conferma-?ordine|place-?order|unsubscribe|disdici|rinnova)", re.I)
 
+MEMBRI_SOLO_STATO = ("list_tabs",)     # risultato = un solo blocco browser_state (regola della piattaforma, 13/12)
 MEMBRI_SPENTI = ("zoom", "right_click", "middle_click", "left_click_drag", "left_mouse_down", "left_mouse_up",
                  "mouse_move", "hold_key", "javascript_exec", "file_upload", "read_console", "read_network")
 MEMBRI = ("navigate", "screenshot", "left_click", "double_click", "triple_click", "hover", "scroll", "scroll_to", "type",
@@ -998,7 +999,11 @@ def tool_result(c: Compito, pend: dict, r: dict) -> dict:
     out = {"type": "tool_result", "tool_use_id": pend["id"], "content": contenuto}
     if c.modo == "toolset" and pend.get("toolset"):
         out["toolset_name"] = pend["toolset"]
-        if schede:
+        if schede and not errore and nome in MEMBRI_SOLO_STATO:
+            # 13/12: per list_tabs (e le altre azioni sulle schede) la piattaforma vuole SOLO il blocco browser_state,
+            # senza testo: prima rispondeva 400 e Jarvis si fermava con «il cervello non risponde»
+            out["content"] = contenuto = [{"type": "browser_state", "tabs": schede}]
+        elif schede:
             contenuto.append({"type": "browser_state", "tabs": schede})
     elif schede:
         contenuto.append({"type": "text", "text": "Schede: " + "; ".join(
@@ -1100,6 +1105,21 @@ def _registra_uso(conn, model: str, inp: int, out: int) -> None:
         _annulla(conn)
 
 
+def _ripara_stato(c: "Compito") -> bool:
+    """13/12: la piattaforma vuole per alcuni membri del toolset un risultato fatto SOLO di browser_state. Se rifiuta,
+    nell'ultimo messaggio i tool_result che hanno un browser_state tengono solo quello (il testo va perso, le schede no)."""
+    if not c.messaggi or not isinstance(c.messaggi[-1].get("content"), list):
+        return False
+    cambiato = False
+    for b in c.messaggi[-1]["content"]:
+        if isinstance(b, dict) and b.get("type") == "tool_result" and not b.get("is_error") and isinstance(b.get("content"), list):
+            stati = [x for x in b["content"] if isinstance(x, dict) and x.get("type") == "browser_state"]
+            if stati and len(b["content"]) > 1:
+                b["content"] = stati[:1]
+                cambiato = True
+    return cambiato
+
+
 def _rifiuta_toolset(e: Exception) -> bool:
     """400 del modello o della piattaforma che non conoscono lo strumento del browser: si passa agli strumenti nostri."""
     st = getattr(e, "status_code", None) or getattr(getattr(e, "response", None), "status_code", None)
@@ -1120,6 +1140,9 @@ def _chiama(c: Compito, crea, conn, adesso=None):
         try:
             resp = crea(**kw)
         except Exception as e:
+            if tentativo == 0 and "browser_state" in str(e) and _ripara_stato(c):
+                log.warning("STUDIO browser: risultato senza browser_state riparato e riprovo (%s)", str(e)[:120])
+                continue
             if c.modo == "toolset" and tentativo == 0 and _rifiuta_toolset(e):
                 log.warning("STUDIO browser: %s non accettato da %s (%s): passo agli strumenti propri", TOOLSET, model,
                             str(e)[:160])
