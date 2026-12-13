@@ -132,6 +132,13 @@ def api(fn, chiavi_path=()):
             a[k] = _id_percorso(request.path_params[k])
 
         def lavoro():
+            tok = C.UTENTE.set(u)              # ondata4-giornata: chi chiede (la sua sessione) per le conferme
+            try:
+                return _lavoro()
+            finally:
+                C.UTENTE.reset(tok)
+
+        def _lavoro():
             with _app().connect() as conn:
                 try:
                     return fn(conn, u["id"], a), 200
@@ -239,7 +246,7 @@ def _giornata(conn, did, a):
 def _avvisi(conn, did, a):
     if a.get("letti"):
         D.segna_letti(conn, did, a["letti"] if isinstance(a["letti"], list) else str(a["letti"]).split(",")[:200])
-    att = C.azione_in_attesa(conn, did)
+    att = C.azione_in_attesa(conn, did, C.apparecchio())   # ondata4-giornata: solo quella di questo apparecchio
     # q9: "silenzio" = dalle 22 alle 8 la pagina non legge ad alta voce gli avvisi (regola del cliente)
     az = {"id": att["id"], "riassunto": att["riassunto"]} if att else None
     if att and att["strumento"] == "piano":                 # 12/12 "tutto": il piano si rilegge come elenco

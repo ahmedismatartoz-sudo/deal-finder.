@@ -1211,7 +1211,7 @@ def comando(conn, user: dict, a: dict) -> dict:
         out = annulla(conn, user)
         return {"tipo": "fatto" if out.get("ok") else "niente", "risposta": esito_annulla(out), **stato(conn, did)}
     if tipo in ("si", "no"):
-        az = C.azione_in_attesa(conn, did)
+        az = C.azione_in_attesa(conn, did, C.apparecchio(user))     # ondata4-giornata: di questo apparecchio
         if not az or az["strumento"] not in ("su_misura",):
             return {"tipo": "niente", "risposta": "Non c'è niente da confermare."}
         out = C.decidi(conn, user, az["id"], tipo == "si")

@@ -450,7 +450,10 @@ def riassunto_azione(conn, did: int, nome: str, a: dict) -> str:
                 " e la tolgo da tutti i portali"
         if nome == "cambia_prezzo":
             g, p = D.prepara_cambio_prezzo(conn, did, a)
-            return f"cambio il prezzo della {g['marca']} {g['modello']} da {_eur(g['prezzo'] or 0)} a {_eur(p)}"
+            # ondata4-giornata: «abbassala a 16.900» detto quando il piano del mattino l'aveva già portata a 16.500 era
+            # un AUMENTO e nel «Confermi?» non si capiva: ora si dice
+            su = f" (+{_eur(p - int(g['prezzo']))}: è un aumento)" if g.get("prezzo") and p > int(g["prezzo"]) else ""
+            return f"cambio il prezzo della {g['marca']} {g['modello']} da {_eur(g['prezzo'] or 0)} a {_eur(p)}{su}"
         if nome == "fattura_lavoro":
             l = D.trova_lavoro(conn, did, a)
             t = D.totali(conn, did, l["id"])
@@ -488,11 +491,30 @@ def prepara_passo_mostra(conn, did: int, nome: str, a: dict) -> tuple[dict, str,
     return a, riassunto_azione(conn, did, nome, a), None
 
 
+# ondata4-giornata: lo stesso salone usa Studio da più apparecchi insieme (titolare telefono e PC, meccanici, venditore).
+# Nella giornata simulata il «sì» detto dal meccanico (a una sua domanda) confermava il piano prezzi che il titolare
+# stava guardando sul PC: 7 prezzi cambiati da chi non li aveva visti. L'azione che aspetta il sì è dell'apparecchio
+# (sessione) che l'ha chiesta: lì si conferma a voce, lì compare il «Confermi?», lì scade se si dice altro. Le azioni
+# senza apparecchio (prima di adesso, o senza sessione) valgono per tutti come prima. Il sì resta sempre esplicito.
+_DA_SQL = " AND (esito->>'da' IS NULL OR esito->>'da' = %s)"
+
+
+def apparecchio(user: dict | None = None) -> str | None:
+    """Impronta corta della sessione (mai la sessione in chiaro nel database), None se non c'è."""
+    import hashlib
+    u = user if user is not None else UTENTE.get()
+    sid = (u or {}).get("sid") if isinstance(u, dict) else None
+    return hashlib.sha256(str(sid).encode()).hexdigest()[:16] if sid else None
+
+
 def _salva_azione(conn, did: int, nome: str, a: dict, testo: str) -> int:
-    """L'azione (o il piano) che aspetta il sì: una sola per salone, le altre in attesa scadono."""
-    conn.execute("UPDATE studio_azioni SET stato='scaduta' WHERE dealer_id=%s AND stato='attesa'", (did,))
-    aid = conn.execute("INSERT INTO studio_azioni (dealer_id, strumento, argomenti, riassunto) VALUES (%s, %s, %s, %s) RETURNING id",
-                       (did, nome, D.J(json.loads(json.dumps(a, default=str))), testo)).fetchone()["id"]
+    """L'azione (o il piano) che aspetta il sì: una sola per apparecchio, le altre dello stesso apparecchio scadono."""
+    da = apparecchio()
+    conn.execute("UPDATE studio_azioni SET stato='scaduta' WHERE dealer_id=%s AND stato='attesa'" + (_DA_SQL if da else ""),
+                 (did, da) if da else (did,))
+    aid = conn.execute("INSERT INTO studio_azioni (dealer_id, strumento, argomenti, riassunto, esito) VALUES (%s, %s, %s, %s, %s) "
+                       "RETURNING id", (did, nome, D.J(json.loads(json.dumps(a, default=str))), testo,
+                                        D.J({"da": da}) if da else None)).fetchone()["id"]
     conn.commit()
     return aid
 
@@ -654,22 +676,24 @@ def esegui_piano(conn, user: dict, azione: dict, gate=None, log_use=None) -> dic
     return res
 
 
-def azione_in_attesa(conn, did: int) -> dict | None:
-    r = conn.execute("SELECT * FROM studio_azioni WHERE dealer_id=%s AND stato='attesa' AND creato > now() - make_interval(mins => %s) "
-                     "ORDER BY id DESC LIMIT 1", (did, CONFERMA_MIN)).fetchone()
+def azione_in_attesa(conn, did: int, da: str | None = None) -> dict | None:
+    """L'azione che aspetta il sì (ondata4-giornata: con da, solo quella di quell'apparecchio o senza apparecchio)."""
+    r = conn.execute("SELECT * FROM studio_azioni WHERE dealer_id=%s AND stato='attesa' AND creato > now() - make_interval(mins => %s)"
+                     + (_DA_SQL if da else "") + " ORDER BY id DESC LIMIT 1", (did, CONFERMA_MIN, da) if da else (did, CONFERMA_MIN)).fetchone()
     return dict(r) if r else None
 
 
-def _attesa_scaduta(conn, did: int) -> dict | None:
+def _attesa_scaduta(conn, did: int, da: str | None = None) -> dict | None:
     """Un'azione rimasta in attesa oltre i 15 minuti (nelle ultime ore): il "sì" arriva troppo tardi."""
     r = conn.execute("SELECT * FROM studio_azioni WHERE dealer_id=%s AND stato='attesa' AND creato <= now() - make_interval(mins => %s) "
-                     "AND creato > now() - interval '12 hours' ORDER BY id DESC LIMIT 1", (did, CONFERMA_MIN)).fetchone()
+                     "AND creato > now() - interval '12 hours'" + (_DA_SQL if da else "") + " ORDER BY id DESC LIMIT 1",
+                     (did, CONFERMA_MIN, da) if da else (did, CONFERMA_MIN)).fetchone()
     return dict(r) if r else None
 
 
-def _chiudi_attesa(conn, did: int, stato: str = "scaduta") -> list:
-    r = conn.execute("UPDATE studio_azioni SET stato=%s, deciso_il=now() WHERE dealer_id=%s AND stato='attesa' RETURNING id",
-                     (stato, did)).fetchall()
+def _chiudi_attesa(conn, did: int, stato: str = "scaduta", da: str | None = None) -> list:
+    r = conn.execute("UPDATE studio_azioni SET stato=%s, deciso_il=now() WHERE dealer_id=%s AND stato='attesa'"
+                     + (_DA_SQL if da else "") + " RETURNING id", (stato, did, da) if da else (stato, did)).fetchall()
     conn.commit()
     return [x["id"] for x in r]
 
@@ -1482,14 +1506,20 @@ def _chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None, al
     vuoto = {"auto": [], "germania": [], "link": [], "azione": None, "passi": [], "aggiorna": []}
     if not testo:
         return {**vuoto, "risposta": "Dimmi pure."}
-    att = azione_in_attesa(conn, did)
+    da = apparecchio(user)                                  # ondata4-giornata: le conferme sono dell'apparecchio
+    att = azione_in_attesa(conn, did, da)
     if SI_RE.match(testo):
         if att:
             out = _si_confermato(conn, user, att, testo, gate, log_use)
             return {**vuoto, **out}
-        vecchia = _attesa_scaduta(conn, did)
+        altra = azione_in_attesa(conn, did) if da else None
+        if altra:                                           # aperta su un altro telefono o PC: da qui non si conferma
+            risposta = (f"Qui non c'è niente da confermare. «{altra['riassunto'][:160]}» aspetta il sì sull'altro "
+                        "telefono o computer: si conferma da lì.")
+            return {**vuoto, "risposta": risposta, "ok": False}
+        vecchia = _attesa_scaduta(conn, did, da)
         if vecchia:
-            chiuse = _chiudi_attesa(conn, did)
+            chiuse = _chiudi_attesa(conn, did, da=da)
             risposta = f"È passato troppo tempo e non l'ho fatto ({vecchia['riassunto']}): se vuoi ancora, ridimmelo."
             _salva_scambio(conn, did, testo, risposta)
             return {**vuoto, "risposta": risposta, "ok": False, "azioni_chiuse": chiuse}
@@ -1521,13 +1551,13 @@ def _chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None, al
     # un'altra domanda): la chiudo e lo dico al modello, che la ripropone se il titolare la vuole ancora
     nota, chiuse = "", []
     if att:
-        chiuse = _chiudi_attesa(conn, did, "annullata" if NO_E_ALTRO_RE.match(testo) else "scaduta")
+        chiuse = _chiudi_attesa(conn, did, "annullata" if NO_E_ALTRO_RE.match(testo) else "scaduta", da)
         nota = (f"Nota: c'era da confermare \"{att['riassunto']}\", ma il titolare ha detto altro e quindi NON è stata fatta. "
                 "Se dalla frase capisci che la vuole ancora (anche con una cifra diversa), preparala di nuovo con lo strumento.")
-    elif _attesa_scaduta(conn, did):
+    elif _attesa_scaduta(conn, did, da):
         # ondata3-jarvis: una conferma rimasta appesa oltre i 15 minuti si chiude alla frase dopo; prima restava lì e il
         # "sì" detto più tardi a una proposta nuova rispondeva "è passato troppo tempo" su quella vecchia
-        chiuse = _chiudi_attesa(conn, did)
+        chiuse = _chiudi_attesa(conn, did, da=da)
 
     from ..ai import client as ai
     if crea is None:

@@ -998,7 +998,8 @@ def suggerimenti(conn, did: int, ctx: dict | None = None, turno: dict | None = N
             k = f"richiama:{t['id']}"
             if not _gia_suggerito(conn, did, k):
                 out.append({"chiave": k, "testo": f"Tra l'altro {t['nome']} aspetta ancora una chiamata"
-                            + (f" ({t['interesse']})" if t.get("interesse") else "") + ": gli preparo un messaggio?",
+                            # ondata4-giornata: «gli» anche per Alessia, Martina...: frase che va bene per tutti
+                            + (f" ({t['interesse']})" if t.get("interesse") else "") + ": preparo un messaggio?",
                             "strumento": "messaggio_cliente", "argomenti": {"cliente_id": t["cliente_id"],
                                                                            "testo": "Buongiorno, la richiamo per la sua richiesta."}})
                 break

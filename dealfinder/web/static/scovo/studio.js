@@ -63,7 +63,7 @@ async function api(path, opts = {}) {
   if (opts.blob && res.ok) return res.blob();
   let data = null;
   try { data = await res.json(); } catch (e) {}
-  if (res.status === 401) { mostraLogin(); const e = new Error("Accesso scaduto: entra di nuovo"); e.status = 401; e.umano = true; throw e; }
+  if (res.status === 401) { mostraLogin(data && (data.error || data.errore)); const e = new Error("Accesso scaduto: entra di nuovo"); e.status = 401; e.umano = true; throw e; }
   if (!res.ok) {
     const e = new Error(msgErrore(res.status, data && (data.error || data.errore))); e.status = res.status; e.umano = true; throw e;
   }
@@ -96,13 +96,16 @@ async function scarica(path, nome) {
   } catch (e) { toast(umano(e), "errore"); }
 }
 
-function mostraLogin() {
+/* ondata4-giornata: il perché arriva dal server («Sei entrato da un altro dispositivo...»): prima il meccanico che entrava
+   sul suo telefono buttava fuori il titolare con un generico «Entra in Studio», senza capire cos'era successo */
+function mostraLogin(perche) {
   S.token = null; S.fuori = true;
   clearInterval(S.giro); clearInterval(V.timer); fermaParlato(); chiudi();
   if ($("st-fab")) $("st-fab").hidden = true;
+  const p = typeof perche === "string" && perche.trim().length <= 200 && !TECNICO.test(perche) ? perche.trim() : "";
   const m = document.querySelector(".st-main");
   if (m) m.innerHTML = `<div class="st-card st-login"><h2>Entra in Studio</h2>
-    <p>Accedi dal sito con il tuo account e poi torna qui.</p><a class="st-btn" href="/">Vai al sito</a></div>`;
+    ${p ? `<p class="st-login-perche"><b>${esc(p)}</b></p>` : ""}<p>Accedi dal sito con il tuo account e poi torna qui.</p><a class="st-btn" href="/">Vai al sito</a></div>`;
 }
 
 /* ---------- chat ---------- */
@@ -131,7 +134,8 @@ function mostraRisposta(out) {
   mostraSchermo(out.schermo);                                        /* unione 12/12: un solo canale per lo schermo */
   if (L(out.auto).length && !(window.StudioAuto && window.StudioAuto.mostra(out))) mostraAutoItalia(out.auto);
   L(out.aggiorna).forEach(s => { delete S.dati[s]; });
-  if (L(out.aggiorna).includes(S.tab) || S.tab === "oggi") rendiTab();
+  datiVecchi(out);                                                   /* ondata4-giornata: tutte le sezioni, non solo una */
+  if (L(out.aggiorna).includes(S.tab) || S.tab === "oggi" || (["stock", "officina", "agenda", "magazzino"].includes(S.tab) && !S.dati[S.tab])) rendiTab();
 }
 function mostraAzione(az) {
   S.azione = az; if ($("st-jarvis")) $("st-jarvis").classList.add("aperto");
@@ -907,9 +911,23 @@ function chiudiAltro() {
   const f = $("st-altro"); if (f) f.hidden = true; document.body.classList.remove("st-altro-su");
   const b = document.querySelector("#st-tabs [data-altro]"); if (b) b.setAttribute("aria-expanded", "false");
 }
+/* ondata4-giornata: i dati di una sezione valgono al massimo 30 secondi. Titolare (telefono e PC), meccanico e venditore
+   cambiano le stesse cose da apparecchi diversi: prima Stock, Officina, Agenda e Magazzino restavano quelli della prima
+   apertura fino a ricaricare la pagina (prezzi vecchi sul PC dopo il piano fatto dal telefono) */
+const DATI_VALIDI_MS = 30000;
 async function prendi(chiave, path) {
-  if (!S.dati[chiave]) S.dati[chiave] = (await api(path)) || {};
+  S.datiAt = S.datiAt || {};
+  if (!S.dati[chiave] || !(Date.now() - (S.datiAt[chiave] || 0) < DATI_VALIDI_MS)) {
+    S.dati[chiave] = (await api(path)) || {}; S.datiAt[chiave] = Date.now();
+  }
   return S.dati[chiave];
+}
+/* ondata4-giornata: dopo un'azione fatta (strumenti usati o un «sì») le sezioni già aperte si rileggono: un prezzo, una
+   foto, un'auto comprata o una scheda cambiano più sezioni insieme (prima: solo quella dello strumento, es. «prezzi»,
+   e lo Stock mostrava ancora i prezzi di prima). Le auto tedesche trovate in chat restano (non si rileggono). */
+function datiVecchi(out) {
+  if (!out || !(L(out.passi).length || out.esito || L(out.azioni_chiuse).length)) return;
+  Object.keys(S.dati).forEach(k => { if (k !== "germania") delete S.dati[k]; });
 }
 let giroTab = 0;
 /* comodo-aspetto: mentre arriva una sezione nuova si vede subito la sua "sagoma" (scheletro), mai una pagina vuota o

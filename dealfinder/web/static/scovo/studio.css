@@ -947,3 +947,21 @@ body.st-altro-su .st-fab{visibility:hidden}               /* il microfono non co
   .st-azione > .st-piano{max-height:24dvh}
   .st-chat:has(.st-azione .st-piano){max-height:70dvh}
 }
+
+/* ondata4-giornata: al PC (1366x800) le 7 frasi d'esempio andavano a capo su 6 righe e alla chat restavano 80 px: le
+   risposte si leggevano a pezzi. Le frasi stanno in UNA riga che scorre (come sul telefono), sempre: cambiare solo alla
+   prima risposta faceva saltare la pagina. */
+@media (min-width:980px){
+  .st-sugg{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;flex:none;min-width:0}
+  .st-sugg::-webkit-scrollbar{display:none}
+  .st-sugg .st-chip{flex:none}
+}
+/* ondata4-giornata: le scritte per chi usa il lettore dello schermo (.st-sr, in posizione assoluta) dei passi di un piano
+   già fatto restavano agganciate al foglio dell'assistente e non alla chat: sul telefono il foglio diventava più lungo,
+   scorreva da solo e lasciava 300 px di vuoto sotto il campo (cerchio fuori vista) per il resto della visita */
+.st-jarvis .st-sr{top:0;left:0}
+/* ondata4-giornata: sul telefono il riquadro «Jarvis ha finito nel browser» (lavoro partito dal PC) stava in basso SOPRA
+   il foglio dell'assistente e copriva i tasti «Sì, fallo / No» di un'altra conferma: col foglio aperto va in alto */
+@media (max-width:979px){
+  body:has(.st-jarvis.aperto) .stb{top:max(8px,env(safe-area-inset-top));bottom:auto;max-height:45vh}
+}
