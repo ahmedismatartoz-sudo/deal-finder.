@@ -424,8 +424,11 @@ def leggi_fattura(dati) -> dict:
     testa = xml[:4096].upper()
     if b"<!DOCTYPE" in xml.upper()[:200_000] or b"<!ENTITY" in testa:
         raise ErroreFattura("il file contiene dichiarazioni non ammesse in una fattura elettronica")
+    from .. import xml_sicuro as XS
     try:
-        root = ET.fromstring(xml)
+        root = XS.fromstring(xml)          # ondata4-sicurezza: DOCTYPE/entità rifiutati in ogni codifica (anche UTF-16)
+    except XS.XMLNonAmmesso:
+        raise ErroreFattura("il file contiene dichiarazioni non ammesse in una fattura elettronica") from None
     except ET.ParseError:
         root = None
         # ondata 3: XML senza dichiarazione ma scritto in Latin-1/Windows-1252 (programmi vecchi: "Caffè", "Società"):
@@ -435,8 +438,8 @@ def leggi_fattura(dati) -> dict:
         except UnicodeDecodeError:
             testo = re.sub(r"^<\?xml[^>]*\?>", "", xml.decode("cp1252", "replace"))
             try:
-                root = ET.fromstring(testo)
-            except ET.ParseError:
+                root = XS.fromstring(testo)
+            except (ET.ParseError, XS.XMLNonAmmesso):
                 root = None
         if root is None:
             raise ErroreFattura("il file XML è rovinato o incompleto") from None

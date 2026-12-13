@@ -1666,9 +1666,9 @@ def _anagrafica(el) -> dict:
 
 
 def leggi_fattura(xml: str) -> dict:
-    import xml.etree.ElementTree as ET
     from ..integrazioni import fattura_sdi as F
-    root = ET.fromstring(xml.encode() if isinstance(xml, str) else xml)
+    from .. import xml_sicuro as XS
+    root = XS.fromstring(xml)                       # ondata4-sicurezza: mai DOCTYPE/entità
     h, b = root.find("FatturaElettronicaHeader"), root.find("FatturaElettronicaBody")
     for el in root.iter():                          # i figli sono senza prefisso: solo la radice ha il namespace
         if "}" in el.tag and el is not root:

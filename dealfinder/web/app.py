@@ -34,6 +34,8 @@ STATIC = Path(__file__).parent / "static"
 
 from .. import memoria as _memoria  # noqa: E402
 _memoria.limita_arene()             # 12/11: poche arene glibc con ~90 thread (memoria riusata, meno fuori memoria)
+from .. import immagini_sicure as _immagini_sicure  # noqa: E402,F401  ondata4-sicurezza: niente bombe di pixel
+sicurezza_http.installa_filtro_log()   # ondata4-sicurezza: chiavi e token mai nei log di accesso
 FEEDBACK_STATUSES = {"scartata", "contattato", "trattativa", "comprata", "venduta"}
 
 

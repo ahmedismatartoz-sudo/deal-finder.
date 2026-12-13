@@ -12,7 +12,7 @@
   const L = x => Array.isArray(x) ? x : [];
   const num = n => n == null || n === "" || isNaN(n) ? "–" : String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
   const eur = n => n == null || n === "" || isNaN(n) ? "–" : num(n) + " €";
-  const sicuro = u => { const t = String(u ?? "").trim(); return /^(https?:\/\/|\/(?!\/))/i.test(t) ? esc(t) : "#"; };
+  const sicuro = u => { const t = String(u ?? "").trim(); return /^(https?:\/\/|\/(?![\/\\]))/i.test(t) ? esc(t) : "#"; };  /* ondata4-sicurezza: anche "/\\sito.it" (il browser lo apre come //sito.it) */
   const OGNI_MS = 45000;
   const CAR_SVG = '<svg viewBox="0 0 72 40" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M6 28h60v-6l-8-3-8-9H24l-9 9-9 3z"/><circle cx="20" cy="30" r="5"/><circle cx="52" cy="30" r="5"/></svg>';
   const ORDINI = [["margine", "Più margine"], ["voto", "Voto più alto"], ["nuove", "Più nuove"], ["prezzo", "Prezzo più basso"], ["km", "Meno km"], ["vicine", "Più vicine"]];

@@ -184,6 +184,7 @@ def provider_scontorno():
 
 # ------------------------------------------------------------------ utilità immagine (locali)
 def _apri(jpeg: bytes):
+    from .. import immagini_sicure  # noqa: F401  ondata4-sicurezza: limite ai pixel anche fuori dal sito
     from PIL import Image, ImageOps
     im = Image.open(io.BytesIO(jpeg))
     im = ImageOps.exif_transpose(im)
@@ -368,7 +369,9 @@ class ClaidProvider(Provider):
             raise Errore(f"servizio foto: HTTP {r.status_code}", r.status_code)
         try:
             url = r.json()["data"]["output"]["tmp_url"]
-            f = http.get(url)
+            # ondata4-sicurezza: l'indirizzo arriva dalla risposta del servizio: solo https pubblico, redirect controllati
+            from .. import rete_sicura as RS
+            f = RS.segui_redirect_sicuri(http, url)
             f.raise_for_status()
         except Exception as e:
             raise Errore(f"risultato non scaricabile ({type(e).__name__})") from None

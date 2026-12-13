@@ -9,7 +9,7 @@
   const L = x => Array.isArray(x) ? x : [];
   const mb = b => (Number(b || 0) / 1e6).toFixed(1).replace(".", ",") + " MB";
   const sec = s => s == null ? "" : Math.round(Number(s)) + " s";
-  const sicuro = u => /^\/(?!\/)/.test(String(u || "")) ? esc(u) : "#";        /* solo link del sito */
+  const sicuro = u => /^\/(?![\/\\])/.test(String(u || "")) ? esc(u) : "#";        /* solo link del sito */  /* ondata4-sicurezza: anche "/\\sito.it" (il browser lo apre come //sito.it) */
   const V = {modo: null, auto: null, clip: new Set(), dati: null, timer: null, firma: "", rec: null, pezzi: []};
   const STATO = {in_coda: "In coda", in_corso: "In preparazione", pronto: "Pronto", errore: "Non riuscito", annullato: "Annullato"};
   const CLASSE = {in_coda: "aperto", in_corso: "in_lavorazione", pronto: "pronto", errore: "urg", annullato: ""};
