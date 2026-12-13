@@ -667,6 +667,8 @@ function route() {
   document.getElementById("topbar").hidden = false;
   document.getElementById("nav-admin").hidden = !(state.user && state.user.role === "admin");
   document.getElementById("nav-sito").hidden = !(state.user && state.user.role === "admin");
+  const navColl = document.getElementById("nav-collegamenti");   /* ondata4-collegamenti */
+  if (navColl) navColl.hidden = !(state.user && state.user.role === "admin");
   const name = h.startsWith("#/o/") ? "list" : (h.slice(2) || "list");
   document.querySelectorAll("[data-nav]").forEach((a) => a.classList.toggle("active", a.dataset.nav === name));
   window.scrollTo(0, 0);
@@ -675,6 +677,7 @@ function route() {
   if (h === "#/profilo") return viewProfile();
   if (h === "#/admin") return viewAdmin();
   if (h === "#/sito") return viewSito();
+  if (h === "#/collegamenti" && typeof window.viewCollegamenti === "function") return window.viewCollegamenti();   /* ondata4-collegamenti */
   return viewList();
 }
 

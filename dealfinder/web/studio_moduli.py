@@ -39,7 +39,8 @@ import logging
 log = logging.getLogger("studio")
 
 MODULI: list[str] = ["prezzi", "posta", "notifiche", "crm", "video", "officina", "passaggi", "auto", "portali", "browser",
-                     "conti", "su_misura", "tutto", "social", "sito", "permuta", "b2b"]  # dealfinder/web/studio_<nome>.py
+                     "conti", "su_misura", "tutto", "social", "sito", "permuta", "b2b",
+                     "collegamenti"]  # dealfinder/web/studio_<nome>.py (ondata4-collegamenti: collegamenti)
 
 _cache: list | None = None
 
