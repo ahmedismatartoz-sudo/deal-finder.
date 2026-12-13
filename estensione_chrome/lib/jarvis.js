@@ -128,7 +128,7 @@ var SkovoJarvis = (function () {
     try { if (chrome.windows.getLastFocused) w = await chrome.windows.getLastFocused({windowTypes: ["normal"]}); } catch (e) { w = null; }
     if (w && w.id != null && !w.incognito) {
       L.finestra = w.id;
-      const t = await chrome.tabs.create({windowId: w.id, url: chrome.runtime.getURL("jarvis.html"), active: true});
+      const t = await chrome.tabs.create({windowId: w.id, url: chrome.runtime.getURL("jarvis.html"), active: false});   // 1.4.2: non ti porta via dalla tua pagina
       L.schede = {"tab-1": t.id};
       L.gruppo = null;
       await nelGruppo(L, t.id);
@@ -239,11 +239,25 @@ var SkovoJarvis = (function () {
   }
 
   /* schermata della scheda attiva, alla misura della pagina (pixel CSS: i clic del modello arrivano in quei pixel) */
+  /* 1.4.2 (titolare 13/12): Jarvis lavora in una scheda IN SECONDO PIANO e non porta mai la sua scheda davanti: il
+     salone continua a usare Chrome. La schermata la fa Chrome stesso dalla scheda di Jarvis (chrome.debugger,
+     Page.captureScreenshot), anche se non è quella che stai guardando. Senza debugger si fotografa solo se la scheda è
+     già davanti; se no niente immagine (il modello usa read_page). */
+  async function fotoScheda(L, id) {
+    if (await attacca(id)) {
+      try {
+        const r = await CDP(id, "Page.captureScreenshot", {format: "jpeg", quality: 72, fromSurface: true});
+        if (r && r.data) return "data:image/jpeg;base64," + r.data;
+      } catch (e) {}
+    }
+    const t = await chrome.tabs.get(id);
+    if (t.active) { try { return await chrome.tabs.captureVisibleTab(t.windowId, {format: "jpeg", quality: 72}); } catch (e) {} }
+    return null;
+  }
   async function scatto(L, lato) {
     const id = tabId(L, L.attiva);
-    const t = await chrome.tabs.get(id);
-    if (!t.active) { await chrome.tabs.update(id, {active: true}); await dormi(150); }
-    const url = await chrome.tabs.captureVisibleTab(L.finestra, {format: "jpeg", quality: 72});
+    const url = await fotoScheda(L, id);
+    if (!url) throw new Error("schermata non disponibile");
     const bmp = await createImageBitmap(await (await fetch(url)).blob());
     let w = L.vista && L.vista.w || bmp.width, h = L.vista && L.vista.h || bmp.height;
     if (lato) { const k = Math.min(1, lato / Math.max(w, h)); w = Math.round(w * k); h = Math.round(h * k); }
@@ -274,12 +288,12 @@ var SkovoJarvis = (function () {
       else await chrome.tabs.update(id, {url: u});
       if (!r.sito_vietato && !r.serve_conferma && !r.acquisto_vietato) { await caricata(id); r.testo = "Pagina aperta."; }
     } else if (a === "new_tab") {
-      const t = await chrome.tabs.create({windowId: L.finestra, url: chrome.runtime.getURL("jarvis.html"), active: true});
+      const t = await chrome.tabs.create({windowId: L.finestra, url: chrome.runtime.getURL("jarvis.html"), active: false});
       if (L.gruppo != null) await nelGruppo(L, t.id);
       const k = "tab-" + (L.prossimo++); L.schede[k] = t.id; L.attiva = k; r.testo = `Scheda nuova ${k}.`;
     } else if (a === "switch_tab") {
       if (!L.schede[cmd.tab_id]) r.errore = `La scheda ${cmd.tab_id} non c'è.`;
-      else { L.attiva = cmd.tab_id; await chrome.tabs.update(L.schede[cmd.tab_id], {active: true}); r.testo = `Ora sono su ${cmd.tab_id}.`; }
+      else { L.attiva = cmd.tab_id; r.testo = `Ora sono su ${cmd.tab_id}.`; }      // 1.4.2: cambia scheda senza portarla davanti
     } else if (a === "close_tab") {
       if (!L.schede[cmd.tab_id]) r.errore = `La scheda ${cmd.tab_id} non c'è.`;
       else if (Object.keys(L.schede).length < 2) r.errore = "È l'ultima scheda della finestra: non la chiudo.";
@@ -295,8 +309,8 @@ var SkovoJarvis = (function () {
       } else if (a === "screenshot") {
         const s = await nellaPagina(id, {azione: "stato"});
         L.vista = {w: s.larghezza, h: s.altezza};
-        r.immagine = await scatto(L, 0);
-        r.testo = `Schermata ${L.vista.w}x${L.vista.h}.`;
+        try { r.immagine = await scatto(L, 0); r.testo = `Schermata ${L.vista.w}x${L.vista.h}.`; }
+        catch (e) { r = {errore: "Schermata non disponibile adesso: usa read_page o get_page_text."}; }
       } else {
         r = await agisci(id, cmd);
         if (r.larghezza) L.vista = {w: r.larghezza, h: r.altezza};

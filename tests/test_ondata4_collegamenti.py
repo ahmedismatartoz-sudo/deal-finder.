@@ -178,7 +178,7 @@ def test_vapid_cita_lo_script_ed_esiste():
 
 def test_estensione_versione_del_manifest():
     man = json.loads((RADICE / "estensione_chrome/manifest.json").read_text())
-    assert man["version"] == K.VERSIONE_ESTENSIONE == "1.4.1"
+    assert man["version"] == K.VERSIONE_ESTENSIONE == "1.4.2"
     assert any("chrome://extensions" in p for p in K.PER_ID["estensione"]["passi"])
 
 
@@ -459,7 +459,7 @@ def test_prova_estensione_vecchia(monkeypatch):
         def execute(self, *a): return type("R", (), {"fetchone": lambda s: {"n": 1, "v": "1.2.0", "oggi": 1}})()
     monkeypatch.setattr(A, "connect", lambda: Conn())
     out = K.prova("estensione")
-    assert not out["ok"] and "1.4.1" in out["frase"]
+    assert not out["ok"] and "1.4.2" in out["frase"]
 
 
 # ================================================================== 4. stato
