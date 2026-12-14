@@ -83,6 +83,16 @@ async function scenario(browser, nome, vp, modo, fn) {
   let errore = "";
   try {
     await page.goto(BASE + "/studio", {waitUntil: "domcontentloaded"});
+    /* 14/12: Studio entra sempre da «Oggi» (tema Argento): la sezione Social si apre come la apre il titolare
+       (navigazione in alto, «Altro» -> Social), non più dalla scheda ricordata */
+    await page.waitForSelector(".sx-nav", {timeout: 10000});
+    const premi = async l => { if (vp.width < 500) await l.tap(); else await l.click(); };
+    const dir = page.locator('.sx-nav [data-sx="social"]');
+    if (await dir.isVisible().catch(() => false)) await premi(dir);
+    else {
+      await premi(page.locator(".sx-nav button").filter({hasText: /^Altro$/}));
+      await premi(page.locator(".sx-pop button").filter({hasText: /^\s*Social\s*$/}));
+    }
     await page.waitForSelector(".ss h2", {timeout: 10000});
     await fn(page, richieste);
   } catch (e) { errore = String(e).slice(0, 400); }

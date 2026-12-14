@@ -51,7 +51,10 @@ def test_migrazioni_studio_sono_074_092_in_fila():
     numeri = [int(n[:3]) for n in STUDIO]
     assert numeri == list(range(74, 93)), numeri
     tutti = [f.name[:3] for f in MIG.glob("*.sql")]
-    assert len(tutti) == len(set(tutti)), "due migrazioni con lo stesso numero: l'ordine per nome diventa ambiguo"
+    # 14/12: le due 094 (semplice_segreti, studio_chat) sono già applicate in produzione e indipendenti tra loro:
+    # rinominarle le farebbe rieseguire. È l'unica coppia ammessa; ogni altro doppione resta vietato.
+    doppi = sorted({n for n in tutti if tutti.count(n) > 1})
+    assert doppi in ([], ["094"]), f"due migrazioni con lo stesso numero: l'ordine per nome diventa ambiguo {doppi}"
 
 
 @pytest.mark.parametrize("nome", STUDIO)
