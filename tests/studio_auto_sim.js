@@ -15,6 +15,8 @@ const OUT = process.argv[2] || "-";
 const FOTO = process.argv[3] || "";
 const BASE = "http://studio.test";
 const TEL = "333 765 4321";
+const TEL_WA = "345 000 0001";            /* finto: il numero che il tasto «Contatta» mostra al titolare (solo quello) */
+const FRASE_QR = "Apri WhatsApp Web nel tuo Chrome e inquadra il QR col telefono del salone, poi riprovo";
 const XSS = '<img src=x onerror="window.__xss=1"><script>window.__xss=1</script>';
 const VP = {
   tel: {viewport: {width: 390, height: 844}, isMobile: true, hasTouch: true, deviceScaleFactor: 2},
@@ -73,7 +75,7 @@ function fotoSvg(id, pos) {
 
 /* ---------------------------------------------------------------- server finto */
 function nuovoServer(modo) {
-  const st = {req: [], over: {}, giro: 0, auto: elenco(modo)};
+  const st = {req: [], over: {}, giro: 0, giri: {}, auto: elenco(modo)};
   function rispondi(metodo, p, q, corpo) {
     const k = metodo + " " + p;
     const ov = st.over[k] || st.over[p];
@@ -105,6 +107,28 @@ function nuovoServer(modo) {
     }
     if ((m = p.match(/^\/api\/affari\/(\d+)$/))) return {json: dettaglio(Number(m[1]), modo)};
     if ((m = p.match(/^\/api\/affari\/(\d+)\/contatto$/))) return {json: {url: `https://www.subito.it/auto/annuncio-${m[1]}.htm`, tel: Number(m[1]) === 106 ? null : TEL}};
+    /* 13/12: il tasto «Contatta» fa tutto da solo (studio_auto.contatta_dal_tasto) */
+    if ((m = p.match(/^\/api\/studio\/auto\/(\d+)\/contatta$/))) {
+      const id = Number(m[1]), c = st.auto.find(x => x.id === id) || {};
+      if (c.avviso_verifica) return {json: {ok: false, motivo: "verifica", ripiego: true, auto_id: id, nome: c.nome,
+        frase: "Questo annuncio ha l'avviso «Verificare prima di pagare»: per prudenza non lo contatto io da solo. Guardalo prima tu: qui hai i link per chiamarlo o scrivergli a mano."}};
+      const base = {ok: true, auto_id: id, nome: c.nome, compito: "c" + id, stato: "in_attesa_estensione", stato_testo: "Aspetto il browser del salone",
+                    adesso: "Aspetto il browser del salone…", attivo: true, in_coda: false, mandato: false, messaggio: "Buongiorno, sono di WRC Auto."};
+      if (!c.telefono) return {json: Object.assign(base, {canale: "subito", frase: "Nell'annuncio non c'è il numero: gli scrivo nella chat di Subito.",
+        simili: st.auto.filter(x => x.id !== id && x.telefono && !x.avviso_verifica).slice(0, 3),
+        ricerca: {id: 4, nome: "Serie 1 2016-2020", frase: "Ti avviso io se ne escono altre così."}})};
+      return {json: Object.assign(base, {canale: "whatsapp", numero: TEL_WA, frase: "Sto scrivendo al venditore su WhatsApp: " + TEL_WA})};
+    }
+    if (p === "/api/studio/auto/contatto") {
+      const k = q.get("compito");
+      st.giri[k] = (st.giri[k] || 0) + 1;
+      if (st.qr) return {json: {compito: k, stato: "fermato", attivo: false, mandato: false, motivo: FRASE_QR, ripiego: true}};
+      return {json: {compito: k, stato: "finito", attivo: false, mandato: true, ripiego: false,
+                     esito: "Messaggio mandato su WhatsApp al venditore privato. Le risposte arrivano sul WhatsApp del salone."}};
+    }
+    if (p === "/api/studio/browser/ferma") return {json: {ok: true, fermati: 1}};
+    if (p === "/api/studio/proattivo/non_mi_serve") return {json: {ok: true, frase: "Tolta. Per un mese non te la ripropongo."}};
+    if (p === "/api/studio/proattivo/segnale") return {json: {ok: true}};
     if ((m = p.match(/^\/api\/affari\/(\d+)\/appuntamento$/))) return {json: {ok: true, id: 55, scartate: []}};
     if (p === "/api/ricerche") return {status: 201, json: {id: 9, nome: "Golf 2018-2020 diesel sotto 14.800 €", filtri: corpo.filtri, frequenza: "subito", attiva: true}};
     if ((m = p.match(/^\/api\/gestionale\/da_sito\/(\d+)$/))) return {status: 201, json: {auto_id: 77, gia: false, link: "/gestionale#auto=77"}};
@@ -143,7 +167,7 @@ async function apri(browser, opt) {
     if (u.pathname === "/studio") {
       /* come studio_api.pagina: gli script dei moduli prima di </head> */
       const html = fs.readFileSync(path.join(STATICO, "studio.html"), "utf8").replace(/__V__/g, "sa")
-        .replace("</head>", '<script src="/static/scovo/studio_auto.js?v=sa" defer></script></head>');
+        .replace("</head>", '<script src="/static/scovo/studio_auto.js?v=sa" defer></script><script src="/static/scovo/studio_proattivo.js?v=sa" defer></script></head>');
       return route.fulfill({status: 200, contentType: "text/html; charset=utf-8", body: html});
     }
     if (u.pathname === "/skovo") {
@@ -192,7 +216,8 @@ async function vaiSezione(h, k) {
   else {
     const nome = await h.page.evaluate(k => document.querySelector(`#st-tabs [data-tab="${k}"]`).textContent.trim(), k);
     await premi(h.page.locator(".sx-nav button").filter({hasText: /^Altro$/}));
-    await premi(h.page.locator(".sx-pop button").filter({hasText: new RegExp(`^${nome}$`)}));
+    /* 13/12: le voci di «Altro» hanno l'icona davanti (spazi nel testo): si confronta il nome senza spazi intorno */
+    await premi(h.page.locator(".sx-pop button").filter({hasText: new RegExp(`^\\s*${nome}\\s*$`)}));
   }
   await h.page.waitForFunction(k => document.getElementById("st-pannello").dataset.tab === k, k, {timeout: 8000});
 }
@@ -310,31 +335,120 @@ sc("dettaglio-pc", {vp: "pc", tab: "auto"}, async h => {
   await attendi(async () => /Verificare prima di pagare/.test(await pannello(h)) && /Chilometraggio da verificare/.test(await pannello(h)), "antifrode nella scheda");
   await foto(h, "auto_scheda_pc");
 });
-sc("contatta-prepara-link", {vp: "tel", tab: "auto"}, async h => {
+const chat = h => h.page.locator("#st-chat").innerText();
+const finestraAperta = h => h.page.evaluate(() => document.getElementById("st-dlg").open);
+sc("contatta-fa-da-solo", {vp: "tel", tab: "auto"}, async h => {
   await attendi(async () => (await h.page.locator(".sa-card").count()) > 0, "elenco");
-  /* 13/12: «Contatta» dà il compito a Jarvis e mostra il numero in chat (niente finestra, niente annuncio) */
+  /* 13/12 (titolare): il tocco su «Contatta» è il sì: Jarvis prende il numero, apre WhatsApp e scrive. Niente modello,
+     niente secondo sì, niente finestra; in chat la riga con il numero e il tasto «Ferma» */
   await tocca(h, '[data-sa-contatta="102"]');
-  await attendi(async () => reqs(h, /^\/api\/studio\/chiedi$/, "POST").length >= 1, "compito a Jarvis");
-  vero(reqs(h, /\/api\/affari\/102\/contatto$/, "POST").length === 1, "contatto 102 non registrato");
-  vero(/Numero del venditore|non mostra il numero|non c'è il numero/.test(await h.page.locator("#st-chat").innerText()), "numero o canale non detto in chat");
-  vero(!(await h.page.evaluate(() => document.getElementById("st-dlg").open)), "non deve aprire la finestra");
-  /* Jarvis occupato o annuncio da verificare: resta la finestra con i link pronti */
-  await h.page.evaluate(() => { window.Studio.S.occupato = true; });
+  await attendi(async () => reqs(h, /^\/api\/studio\/auto\/102\/contatta$/, "POST").length === 1, "rotta contatta non chiamata");
+  vero(reqs(h, /^\/api\/studio\/chiedi$/, "POST").length === 0, "non deve passare dal modello");
+  vero(reqs(h, /\/api\/affari\/102\/contatto$/, "POST").length === 0, "il contatto lo apre il server, non la pagina");
+  await attendi(async () => (await chat(h)).includes("Sto scrivendo al venditore su WhatsApp: " + TEL_WA), async () => "riga in chat: " + await chat(h));
+  vero(await h.page.locator('#st-chat [data-sa-ferma="c102"]').count() === 1, "manca il tasto Ferma");
+  vero(!(await finestraAperta(h)), "non deve aprire la finestra");
+  vero((await h.page.locator("#st-jarvis").getAttribute("class")).includes("aperto"), "la chat con la riga non si vede");
+  await foto(h, "auto_contatta_da_solo_tel");
+  /* la pagina segue il compito: a messaggio mandato lo dice e toglie «Ferma» */
+  await attendi(async () => /Messaggio mandato su WhatsApp/.test(await chat(h)), "esito non mostrato", 9000);
+  vero(await h.page.locator("#st-chat [data-sa-ferma]").count() === 0, "Ferma ancora lì a compito finito");
+  /* «Ferma»: STOP al compito del browser */
+  await h.page.evaluate(() => document.getElementById("st-jarvis").classList.remove("aperto"));
   await tocca(h, '[data-sa-contatta="101"]');
-  await h.page.evaluate(() => { window.Studio.S.occupato = false; });
-  await attendi(async () => h.page.evaluate(() => document.getElementById("st-dlg").open), "finestra contatto");
-  vero(reqs(h, /\/api\/affari\/101\/contatto$/, "POST").length === 1, "contatto non registrato come sul sito");
+  await tocca(h, '#st-chat [data-sa-ferma="c101"]');
+  const f = reqs(h, /^\/api\/studio\/browser\/ferma$/, "POST").pop();
+  vero(f && f.corpo.id === "c101", "ferma: " + JSON.stringify(f));
+  await attendi(async () => /Fermato: non mando niente/.test(await chat(h)), "fermato non detto");
+});
+sc("contatta-senza-numero-simili", {vp: "tel", tab: "auto"}, async h => {
+  await attendi(async () => (await h.page.locator(".sa-card").count()) > 0, "elenco");
+  await tocca(h, '[data-sa-contatta="106"]');                      /* senza numero: lo dice, scrive su Subito, propone le simili col numero */
+  await attendi(async () => /Nell'annuncio non c'è il numero: gli scrivo nella chat di Subito/.test(await chat(h)), "senza numero non detto");
+  const t = await chat(h);
+  vero(/Simili con il numero/.test(t), "simili mancanti: " + t.slice(-300));
+  const simili = await h.page.$$eval("#st-chat .sa-simili [data-sa-contatta]", b => b.map(x => x.dataset.saContatta));
+  vero(simili.length >= 1 && simili.length <= 3 && !simili.includes("106") && !simili.includes("105"), "simili: " + simili);
+  vero(/Ti avviso io se ne escono altre così/.test(t), "ricerca salvata da solo non detta");
+  vero(await h.page.locator('#st-chat [data-pro-via="4"]').count() === 1, "la ricerca salvata da solo si toglie con un tocco");
+  vero(!(await finestraAperta(h)), "niente finestra");
+  await foto(h, "auto_contatta_simili_tel");
+  /* una simile si contatta dal suo tasto */
+  await h.page.locator(`#st-chat .sa-simili [data-sa-contatta="${simili[0]}"]`).first().tap();
+  await attendi(async () => reqs(h, new RegExp(`^/api/studio/auto/${simili[0]}/contatta$`), "POST").length === 1, "contatta della simile");
+});
+sc("contatta-verifica-resta-a-mano", {vp: "tel", tab: "auto"}, async h => {
+  await attendi(async () => (await h.page.locator(".sa-card").count()) > 0, "elenco");
+  /* «Verificare prima di pagare»: l'antitruffa non si allenta. Jarvis non contatta: finestra coi link e il perché */
+  await tocca(h, '[data-sa-contatta="105"]');
+  await attendi(async () => finestraAperta(h), "finestra coi link");
+  vero(/Verificare prima di pagare/.test(await h.page.locator("#st-dlg").innerText()), "manca il perché nella finestra");
+  vero(reqs(h, /\/api\/affari\/105\/contatto$/, "POST").length === 1, "contatto non registrato come sul sito");
   const hrefs = await h.page.$$eval("#st-dlg a", a => a.map(x => x.getAttribute("href")));
   vero(hrefs.some(x => x === "tel:3337654321"), "tasto chiama: " + hrefs);
   vero(hrefs.some(x => /^https:\/\/wa\.me\/393337654321\?text=Buongiorno/.test(x)), "WhatsApp pronto: " + hrefs);
   vero(hrefs.some(x => /subito\.it/.test(x)), "annuncio originale");
-  await foto(h, "auto_contatta_tel");
-  await h.page.evaluate(() => document.getElementById("st-dlg").close());
-  await h.page.evaluate(() => { window.Studio.S.occupato = true; });
-  await tocca(h, '[data-sa-contatta="106"]');                      /* senza numero: solo annuncio (chat Subito) */
-  await h.page.evaluate(() => { window.Studio.S.occupato = false; });
+  vero(await h.page.locator("#st-chat [data-sa-ferma]").count() === 0, "nessun compito per un annuncio da verificare");
+  await foto(h, "auto_contatta_verifica_tel");
+});
+sc("contatta-fuori-orario-promemoria", {vp: "tel", tab: "auto", over: {"POST /api/studio/auto/101/contatta": {json: {ok: false, motivo: "orario", auto_id: 101,
+    frase: "Sono le 20:30: ai privati scrivo solo dalle 9 alle 20, adesso non mando niente.",
+    promemoria: {testo: "Ricordamelo domattina alle 9", si: "ricordami domattina alle 9 di contattare il venditore della Volkswagen Golf 1.6 TDI"}}}}}, async h => {
+  await attendi(async () => (await h.page.locator(".sa-card").count()) > 0, "elenco");
+  await tocca(h, '[data-sa-contatta="101"]');
+  await attendi(async () => /solo dalle 9 alle 20/.test(await chat(h)), "orario non detto");
+  vero(!(await finestraAperta(h)) && await h.page.locator("#st-chat [data-sa-ferma]").count() === 0, "fuori orario non manda e non apre i link");
+  await tocca(h, "#st-chat [data-sa-chiedi]");
+  await attendi(async () => reqs(h, /^\/api\/studio\/chiedi$/, "POST").length === 1, "promemoria non chiesto a Jarvis");
+  vero(/ricordami domattina alle 9 di contattare il venditore/.test(JSON.stringify(reqs(h, /^\/api\/studio\/chiedi$/, "POST").pop().corpo)), "frase del promemoria");
+});
+sc("contatta-qr-ripiego-link", {vp: "pc", tab: "auto"}, async h => {
+  await attendi(async () => (await h.page.locator(".sa-card").count()) > 0, "elenco");
+  h.srv.qr = true;                                                  /* WhatsApp Web mostra il QR: lo dice e apre i link a mano */
+  await tocca(h, '[data-sa-contatta="102"]');
+  await attendi(async () => finestraAperta(h), "ripiego sulla finestra coi link", 9000);
+  vero(/inquadra il QR/.test(await h.page.locator("#st-dlg").innerText()) && /inquadra il QR/.test(await chat(h)), "QR non spiegato");
+  vero((await h.page.$$eval("#st-dlg a", a => a.map(x => x.getAttribute("href")))).some(x => /^https:\/\/wa\.me\//.test(x)), "link WhatsApp a mano");
+});
+sc("contatta-estensione-non-pronta", {vp: "tel", tab: "auto", over: {"POST /api/studio/auto/102/contatta": {json: {ok: false, motivo: "estensione", estensione: "chiuso", ripiego: true, auto_id: 102,
+    frase: "Il Chrome del salone adesso è chiuso: apri Chrome sul PC del salone e richiedimelo.", vai: {url: "/estensione", testo: "Cosa serve"}}}}}, async h => {
+  await attendi(async () => (await h.page.locator(".sa-card").count()) > 0, "elenco");
+  await tocca(h, '[data-sa-contatta="102"]');
+  await attendi(async () => finestraAperta(h), "ripiego sulla finestra coi link");
+  vero(/Chrome del salone adesso è chiuso/.test(await h.page.locator("#st-dlg").innerText()), "motivo nella finestra");
+  vero(await h.page.locator('#st-chat a[href="/estensione"]').count() === 1, "tasto per sistemare l'estensione");
+});
+sc("annuncio-solo-link", {vp: "tel", tab: "auto"}, async h => {
+  await attendi(async () => (await h.page.locator(".sa-card").count()) > 0, "elenco");
+  await tocca(h, '[data-sa-annuncio="106"]');
+  await attendi(async () => finestraAperta(h), "finestra annuncio");
   const h2 = await h.page.$$eval("#st-dlg a", a => a.map(x => x.getAttribute("href")));
-  vero(!h2.some(x => /^tel:|wa\.me/.test(x)) && h2.some(x => /subito/.test(x)), "senza numero: " + h2);
+  vero(!h2.some(x => /^tel:|wa\.me/.test(x)) && h2.some(x => /subito/.test(x)), "solo annuncio: " + h2);
+  vero(reqs(h, /^\/api\/studio\/auto\/106\/contatta$/, "POST").length === 0, "«Annuncio» non contatta nessuno");
+});
+sc("avviso-ricerca-salvata-non-mi-serve", {vp: "tel", over: {"/api/studio/avvisi": {json: {avvisi: [{id: 31, tipo: "ricerca_auto",
+    titolo: "Ho visto che cerchi spesso Volkswagen Golf: l'ho salvata, ti avviso appena ne esce una", testo: "Se non ti serve, tocca «Non mi serve».",
+    dati: {ricerca_auto: 7, ricerca_id: 12}, urgente: false}], azione: null, silenzio: false}}}}, async h => {
+  await attendi(async () => /cerchi spesso Volkswagen Golf/.test(await pannello(h)), "avviso in Oggi");
+  await tocca(h, '#st-pannello [data-pro-via="7"]');
+  const r = reqs(h, /^\/api\/studio\/proattivo\/non_mi_serve$/, "POST").pop();
+  vero(r && r.corpo.id === 7, "non mi serve: " + JSON.stringify(r));
+  await attendi(async () => /non te la ripropongo/i.test(await h.page.locator("#st-toast").innerText()), "conferma");
+  await attendi(async () => !/cerchi spesso Volkswagen Golf/.test(await pannello(h)), "l'avviso resta in Oggi");
+});
+sc("fatica-finestra-aperta-e-chiusa", {vp: "pc"}, async h => {
+  /* la stessa finestra aperta e chiusa due volte senza salvare: alla pagina basta dire l'ARGOMENTO (mai i testi) */
+  await h.page.waitForSelector('[data-az="nuovo-app"]', {state: "attached", timeout: 8000});
+  for (let i = 0; i < 2; i++) {
+    await h.page.evaluate(() => document.querySelector('[data-az="nuovo-app"]').click());
+    await attendi(async () => finestraAperta(h), "finestra appuntamento " + i);
+    vero(reqs(h, /^\/api\/studio\/proattivo\/segnale$/, "POST").length === 0, "segnale troppo presto");
+    await h.page.evaluate(() => document.getElementById("st-dlg").close());
+    await h.page.waitForTimeout(150);
+  }
+  await attendi(async () => reqs(h, /^\/api\/studio\/proattivo\/segnale$/, "POST").length === 1, "fatica non segnalata");
+  const r = reqs(h, /^\/api\/studio\/proattivo\/segnale$/, "POST").pop();
+  vero(JSON.stringify(r.corpo) === '{"argomento":"appuntamento"}', "solo l'argomento: " + JSON.stringify(r.corpo));
 });
 sc("avvisami-scheda-e-filtri", {vp: "tel", tab: "auto"}, async h => {
   await attendi(async () => (await h.page.locator(".sa-card").count()) > 0, "elenco");
@@ -371,6 +485,7 @@ sc("filtri-e-ordine", {vp: "tel", tab: "auto"}, async h => {
   await h.page.press("#sa-filtri input[name=testo]", "Enter");
   await attendi(async () => (await h.page.locator(".sa-card").count()) === 2, "filtro golf");
   vero(/marca=golf/.test(reqs(h, /^\/api\/studio\/auto$/).pop().q), "casella unica");
+  vero(/mossa=1/.test(reqs(h, /^\/api\/studio\/auto$/).pop().q), "ricerca fatta da te non segnata (mossa)");
   await h.page.selectOption("#sa-filtri select[name=ordina]", "voto");
   await attendi(async () => /ordina=voto/.test(reqs(h, /^\/api\/studio\/auto$/).pop().q), "ordine per voto");
   /* 13/12: tutti i filtri di Skovo nella riga (marca, modello, prezzo da/a, km da/a, anno, alimentazione, cambio, distanza, zona, stato) */
@@ -398,6 +513,7 @@ sc("tempo-reale", {vp: "tel", tab: "auto"}, async h => {
   await h.page.evaluate(() => window.StudioAuto.giro());
   await attendi(async () => (await h.page.locator('[data-sa-card="108"].sa-nuova').count()) === 1, "auto nuova non comparsa da sola");
   vero(reqs(h, /^\/api\/studio\/auto$/).length === prima + 1, "un solo giro");
+  vero(!/mossa=/.test(reqs(h, /^\/api\/studio\/auto$/).pop().q), "il giro da solo non è una ricerca del titolare");
   const t = await pannello(h);
   vero(/Prezzo cambiato: era 12\.900 €/.test(t), "prezzo cambiato");
   vero(await h.page.locator('[data-sa-card="104"].sa-via').count() === 1 && /Non più disponibile/.test(t), "venduta/sparita");
@@ -445,7 +561,9 @@ if (FOTO) for (const vp of ["tel", "pc"]) sc(`skovo-originale-${vp}`, {vp, url: 
   if (FOTO) fs.mkdirSync(FOTO, {recursive: true});
   const browser = await chromium.launch();
   const out = [];
+  const solo = process.env.SA_SOLO ? new RegExp(process.env.SA_SOLO) : null;      /* SA_SOLO=contatta: solo quegli scenari */
   for (const s of SC) {
+    if (solo && !solo.test(s.nome)) continue;
     let h, errori = [];
     try { h = await apri(browser, s.opt); await s.fn(h); if (!/^skovo-/.test(s.nome)) errori = await controlli(h); else errori = h.errori.slice(0, 2); }
     catch (e) { errori.push(String(e.message || e).slice(0, 400)); if (h) errori.push(...h.errori.slice(0, 2)); }

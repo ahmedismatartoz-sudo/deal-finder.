@@ -1335,7 +1335,23 @@ def _testo_fatti(conn, did: int, frase: str) -> str:
     if not f:
         return ""
     return ("Cose che il titolare ti ha chiesto di ricordare (usale quando c'entrano):\n"
-            + "\n".join(f"- {x['testo']} [id {x['id']}]" for x in f))
+            + "\n".join(f"- {str(x['testo'])[:FATTO_MAX]} [id {x['id']}]" for x in f))
+
+
+FATTO_MAX = 300                 # caratteri di un fatto ricordato nel prompt
+CONTESTO_MODULO_MAX = 2400      # 13/12 proattivo: tetto del pezzo di contesto di OGNI modulo (prompt che non si gonfia)
+
+
+def _taglia_righe(t: str, massimo: int) -> str:
+    """Il testo entro `massimo` caratteri, tagliato a fine riga (mai una riga a metà, se ce n'è più d'una)."""
+    if len(t) <= massimo:
+        return t
+    righe, out = t.split("\n"), []
+    for r in righe:
+        if sum(len(x) + 1 for x in out) + len(r) > massimo:
+            break
+        out.append(r)
+    return "\n".join(out) if out else t[:massimo]
 
 
 def _parti_system(conn, did: int, nota: str = "", ctx: dict | None = None, frase: str = "",
@@ -1370,10 +1386,10 @@ def _parti_system(conn, did: int, nota: str = "", ctx: dict | None = None, frase
     if sm:
         pezzi.append(sm)
     for f in M.contesti():                                  # 12/12 "tutto": stile, soprannomi, gusti, ultime azioni
-        try:
+        try:                                                # 13/12 proattivo: e le ultime ricerche di auto
             t = f(conn, did, frase)
             if t:
-                pezzi.append(t)
+                pezzi.append(_taglia_righe(str(t), CONTESTO_MODULO_MAX))
         except Exception as e:
             conn.rollback()
             log.info("STUDIO contesto modulo: %s", type(e).__name__)
@@ -1783,6 +1799,15 @@ def _chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None, al
             proposta = p[0]
             risposta = risposta.rstrip() + " " + proposta["testo"]
             ctx["proposta"] = {k: proposta[k] for k in ("testo", "strumento", "argomenti") if k in proposta}
+    if not guasto:
+        # 13/12 proattivo: ha fatto fatica? (errori degli strumenti, «non funziona», la stessa cosa richiesta): si
+        # conta solo l'argomento, mai il testo; il giorno dopo Jarvis gli spiega come si fa
+        try:
+            from . import studio_proattivo as PRO
+            PRO.dopo_turno(conn, did, testo, passi, len(turno["errori"]), bool(azione or turno.get("riusciti")))
+        except Exception as e:
+            conn.rollback()
+            log.info("STUDIO proattivo dopo il turno: %s", type(e).__name__)
     if chat is not None:
         chat["ctx_finale"] = ctx                            # chat-jarvis: la memoria di lavoro la tiene la chat
     elif not guasto or passi:

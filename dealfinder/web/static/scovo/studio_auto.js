@@ -2,7 +2,8 @@
    Le schede usano gli stessi pezzi grafici della pagina Skovo (app.css: .card.k5, .k5-*, .ap-*) e gli stessi dati:
    elenco da /api/studio/auto (le auto di /api/affari con i filtri del sito), scheda completa da /api/affari/<id>,
    contatto da /api/affari/<id>/contatto, "Avvisami" da /api/ricerche, "Comprata" da /api/gestionale/da_sito/<id>,
-   appuntamento da /api/affari/<id>/appuntamento. Studio non manda niente da solo: prepara i link, tocchi tu.
+   appuntamento da /api/affari/<id>/appuntamento. 13/12: il tasto «Contatta» scrive lui al venditore (WhatsApp Web del
+   salone o chat di Subito, POST /api/studio/auto/<id>/contatta); il resto prepara i link e tocchi tu.
    Tempo reale: ogni 45 s (solo con la pagina in vista) l'elenco si aggiorna da solo (nuove, prezzo cambiato, sparite)
    e le auto nuove delle ricerche salvate le dice Jarvis (mai tra le 22 e le 8: lo decide il server). */
 "use strict";
@@ -85,6 +86,7 @@
     if (A.ids) p.set("ids", A.ids.join(","));
     else for (const [k, v] of Object.entries(A.f)) if (v !== "" && v != null && v !== false) p.set(k, v);
     p.set("ordina", A.ordina);
+    if (A.mossa) p.set("mossa", "1");                   /* filtri appena toccati da te (non il giro ogni 45 s): Jarvis impara cosa cerchi */
     return p.toString();
   }
   async function carica(silenzioso) {
@@ -106,7 +108,7 @@
       }
       A.prezzi = ora; A.dati = d; A.err = ""; A.ultimo = Date.now();
     } catch (e) { A.err = e.message; if (!silenzioso) A.dati = A.dati || null; }
-    finally { A.carica = false; }
+    finally { A.carica = false; A.mossa = false; }
   }
 
   /* ---------- vista: elenco ---------- */
@@ -239,30 +241,91 @@
     if (/^3\d{8,9}$/.test(n)) n = "39" + n;
     return n ? "https://wa.me/" + n + "?text=" + encodeURIComponent(testo || "") : null;
   }
-  async function contatta(id, soloAnnuncio) {
+  /* la finestra con i link per farlo a mano (annunci da verificare, estensione non pronta, WhatsApp Web col QR):
+     stessa apertura di "Parla col venditore" del sito (conta per il massimo di commercianti per auto) */
+  async function aMano(id, perche, soloAnnuncio) {
     const c = cardDi(id);
-    /* stessa apertura di "Parla col venditore" del sito (conta per il massimo di commercianti per auto) */
     const r = (await ST().api(`/api/affari/${encodeURIComponent(id)}/contatto`, {method: "POST"})) || {};
     c.aperta = true;
     const msg = ((A.dett[id] || {}).d || {}).trattativa && A.dett[id].d.trattativa.messaggio
       || `Buongiorno, ho visto la sua ${nomeCorto(c)} su ${c.fonte || "Subito"}. È ancora disponibile? Sono un commerciante: posso venire a vederla in giornata.`;
     const annuncio = /^https?:\/\//i.test(String(r.url || "")) ? `<a class="st-btn leggero" href="${sicuro(r.url)}" target="_blank" rel="noopener">Apri l'annuncio${c.fonte ? " su " + esc(c.fonte) : ""}</a>` : "";
     if (soloAnnuncio) return ST().finestra(nomeCorto(c), `<p>L'annuncio originale si apre in una scheda nuova.</p><div class="st-azioni">${annuncio || "<p>Link non disponibile.</p>"}</div>`);
-    /* 13/12 (titolare): «Contatta» non ti porta sull'annuncio: dà il compito a Jarvis (contatta_venditore: WhatsApp Web
-       del salone o chat di Subito, dopo il tuo sì) e ti mostra il numero del venditore in chat. Gli annunci con
-       «Verificare prima di pagare» restano a mano (antitruffa: Jarvis non li contatta), come quando Jarvis è occupato. */
-    if (!c.avviso_verifica && !ST().S.occupato && !ST().S.fuori && ST().chiedi) {
-      const j = document.getElementById("st-jarvis");
-      if (j) j.classList.add("aperto");
-      ST().bolla(r.tel ? `Numero del venditore della ${nomeCorto(c)}: ${r.tel}` : c.chat_subito ? `Il venditore della ${nomeCorto(c)} non mostra il numero: gli scrivo nella chat di Subito.` : `Nell'annuncio della ${nomeCorto(c)} non c'è il numero.`, "lui");
-      return ST().chiedi(`Contatta il venditore dell'auto ${id} (${nomeCorto(c)}): chiedi se è ancora disponibile e se posso vederla.`);
-    }
     const wa = r.tel ? waDa(r.tel, msg) : null;
     ST().finestra("Contatta il venditore", `<p><b>${esc(nomeCorto(c))}</b> · ${eur(c.prezzo)}</p>
-      <p class="st-vuoto">${r.tel ? "Il venditore ha scritto il numero nell'annuncio." : c.chat_subito ? "Il venditore non mostra il numero: gli scrivi nella chat di Subito." : "Nessun numero: gli scrivi dall'annuncio."} Studio non manda niente da solo: tocchi tu.</p>
+      ${perche ? `<p class="sa-perche">${esc(perche)}</p>` : ""}
+      <p class="st-vuoto">${r.tel ? "Il venditore ha scritto il numero nell'annuncio." : c.chat_subito ? "Il venditore non mostra il numero: gli scrivi nella chat di Subito." : "Nessun numero: gli scrivi dall'annuncio."} Qui non mando niente io: tocchi tu.</p>
       <div class="st-azioni sa-contatti">${r.tel ? `<a class="st-btn" href="tel:${esc(String(r.tel).replace(/[^\d+]/g, ""))}">☎ Chiama</a>` : ""}
         ${wa ? `<a class="st-btn wa" href="${sicuro(wa)}" target="_blank" rel="noopener">Scrivi su WhatsApp</a>` : ""}${annuncio}</div>
       ${wa ? `<p class="st-vuoto">Il messaggio è già pronto: lo controlli e lo mandi tu.</p>` : ""}`);
+  }
+  /* 13/12 (titolare, 21:27): «Contatta» fa tutto da solo. Il tocco è il sì per QUEL venditore e per il messaggio
+     standard: il server (POST /api/studio/auto/<id>/contatta) prende il numero, apre WhatsApp Web nel Chrome del salone
+     e scrive; senza numero lo dice, scrive nella chat di Subito e propone le simili che il numero ce l'hanno; dopo salva
+     da solo la ricerca simile. In chat resta la riga «Sto scrivendo al venditore su WhatsApp: …» con «Ferma».
+     Annunci «Verificare prima di pagare», estensione non pronta o WhatsApp Web col QR: la finestra con i link. */
+  const SEGUI_MS = 3000, SEGUI_MAX = 120;
+  function similiHtml(lista) {
+    lista = L(lista);
+    if (!lista.length) return "";
+    for (const x of lista) { A.dett[x.id] = A.dett[x.id] || {}; A.dett[x.id].card = A.dett[x.id].card || x; }
+    return `<div class="sa-simili"><b>Simili con il numero nell'annuncio:</b>${lista.map(x => `<div class="st-riga"><div class="t"><b>${esc(nomeCorto(x))}</b>
+      <small>${esc([x.anno, x.km ? num(x.km) + " km" : "", eur(x.prezzo), x.guadagno ? "guadagno " + x.guadagno : ""].filter(Boolean).join(" · "))}</small></div>
+      <div class="n"><button class="st-btn pic" data-sa-contatta="${esc(x.id)}">Contatta</button><button class="st-btn pic leggero" data-sa-apri="${esc(x.id)}">Guarda</button></div></div>`).join("")}</div>`;
+  }
+  function rigaContatto(r) {
+    const b = ST().bolla(r.frase || "", "lui");
+    if (!b) return null;
+    b.classList.add("sa-contatto");
+    b.insertAdjacentHTML("beforeend", `${r.coda ? `<small class="sa-c-nota">${esc(r.coda)}</small>` : ""}
+      ${r.compito ? `<small class="sa-c-stato" role="status">${esc(r.adesso || r.stato_testo || "")}</small>
+      <span class="sa-c-tasti"><button class="st-btn pic leggero" data-sa-ferma="${esc(r.compito)}">Ferma</button></span>` : ""}
+      ${r.promemoria ? `<span class="sa-c-tasti"><button class="st-btn pic leggero" data-sa-chiedi="${esc(r.promemoria.si)}">${esc(r.promemoria.testo)}</button></span>` : ""}
+      ${r.vai && /^\/(?![\/\\])/.test(String(r.vai.url || "")) ? `<span class="sa-c-tasti"><a class="st-btn pic leggero" href="${sicuro(r.vai.url)}" target="_blank" rel="noopener">${esc(r.vai.testo || "Apri")}</a></span>` : ""}
+      ${similiHtml(r.simili)}
+      ${r.ricerca && r.ricerca.frase ? `<small class="sa-c-nota">🔔 ${esc(r.ricerca.frase)} <button class="st-btn pic leggero" data-pro-via="${esc(r.ricerca.id)}">Non mi serve</button></small>` : ""}`);
+    const chat = document.getElementById("st-chat");
+    if (chat) chat.scrollTop = chat.scrollHeight;
+    return b;
+  }
+  function fineContatto(b, v, id) {
+    if (!b) return;
+    const st = b.querySelector(".sa-c-stato"), tasto = b.querySelector("[data-sa-ferma]");
+    if (tasto) tasto.remove();
+    if (st) st.textContent = v.mandato ? (v.esito || "Fatto: messaggio mandato.") : (v.motivo || "Non l'ho mandato.");
+    b.classList.add(v.mandato ? "sa-c-ok" : "sa-c-no");
+    if (v.ripiego) aMano(id, v.motivo || "Non sono riuscito a mandarlo io: puoi farlo tu da qui.").catch(e => ST().toast(e.message));
+  }
+  async function segui(b, compito, id) {
+    for (let i = 0; i < SEGUI_MAX; i++) {
+      await new Promise(r => setTimeout(r, SEGUI_MS));
+      if (!b || !b.isConnected || b.dataset.fermo) return;
+      let v;
+      try { v = (await ST().api("/api/studio/auto/contatto?compito=" + encodeURIComponent(compito))) || {}; } catch (e) { return; }
+      const st = b.querySelector(".sa-c-stato");
+      if (v.attivo) { if (st) st.textContent = v.in_coda ? "In fila: parte appena finisco il messaggio di prima" : (v.adesso || v.stato_testo || ""); continue; }
+      return fineContatto(b, v, id);
+    }
+  }
+  async function ferma(t) {
+    const b = t.closest(".sa-contatto");
+    t.disabled = true;
+    await ST().api("/api/studio/browser/ferma", {body: {id: t.dataset.saFerma}});
+    if (b) { b.dataset.fermo = "1"; const st = b.querySelector(".sa-c-stato"); if (st) st.textContent = "Fermato: non mando niente."; b.classList.add("sa-c-no"); }
+    t.remove();
+  }
+  async function contatta(id, soloAnnuncio) {
+    if (soloAnnuncio) return aMano(id, "", true);
+    const c = cardDi(id);
+    const j = document.getElementById("st-jarvis");
+    let r;
+    try { r = (await ST().api(`/api/studio/auto/${encodeURIComponent(id)}/contatta`, {method: "POST", body: {}})) || {}; }
+    catch (e) { if (j) j.classList.add("aperto"); ST().bolla(e.message, "lui"); return; }
+    if (j) j.classList.add("aperto");
+    if (r.ok) c.aperta = true;
+    const b = rigaContatto(r);
+    if (r.ok && r.compito && r.attivo !== false) segui(b, r.compito, Number(id));
+    if (r.ripiego) return aMano(id, r.frase);
   }
   function filtriAuto(c) {
     const carb = String(c.carb || "").toLowerCase().startsWith("ibrid") ? "ibrida" : String(c.carb || "").toLowerCase();
@@ -295,13 +358,15 @@
 
   function vai() { const S = ST().S; if (S.tab !== "auto") { S.tab = "auto"; ST().mem.set("studio.tab", "auto"); } ST().rendiTab(); }
   async function clic(e) {
-    const t = e.target.closest("[data-sa-apri],[data-sa-indietro],[data-sa-contatta],[data-sa-annuncio],[data-sa-avvisa],[data-sa-avvisa-filtri],[data-sa-comprata],[data-sa-app],[data-sa-ricarica],[data-sa-rapido],[data-sa-azzera]");
+    const t = e.target.closest("[data-sa-apri],[data-sa-indietro],[data-sa-contatta],[data-sa-ferma],[data-sa-chiedi],[data-sa-annuncio],[data-sa-avvisa],[data-sa-avvisa-filtri],[data-sa-comprata],[data-sa-app],[data-sa-ricarica],[data-sa-rapido],[data-sa-azzera]");
     if (!t || !ST()) return;
     const ds = t.dataset;
     try {
       if (ds.saApri) return await apri(ds.saApri);
       if (ds.saIndietro) { A.aperta = null; await ST().rendiTab(); window.scrollTo(0, A.scrollY || 0); return; }
       if (ds.saContatta) return await contatta(ds.saContatta);
+      if (ds.saFerma) return await ferma(t);
+      if (ds.saChiedi) { t.disabled = true; return ST().chiedi(ds.saChiedi); }
       if (ds.saAnnuncio) return await contatta(ds.saAnnuncio, true);
       if (ds.saAvvisa) return await avvisa(filtriAuto(cardDi(ds.saAvvisa)));
       if (ds.saAvvisaFiltri) return await avvisa((A.dati && A.dati.filtri) || {});
@@ -352,6 +417,7 @@
     else if (testo) { nf.testo = testo; const w = testo.split(/\s+/); nf.marca = w[0]; if (w.length > 1) nf.modello = w.slice(1).join(" "); else delete nf.modello; }
     A.ordina = d.ordina || A.ordina; mem.set("ordina", A.ordina);
     A.f = nf; A.ids = null; A.titolo = null; mem.set("f", A.f);
+    A.mossa = !!(nf.marca || nf.modello);
     await carica(false);
     ST().rendiTab();
   }
@@ -442,7 +508,7 @@
   }
   function daIndirizzo() { const m = location.hash.match(/auto=(\d+)/); if (m && ST()) apri(m[1]); }
   window.addEventListener("hashchange", daIndirizzo);
-  window.StudioAuto = {schermo, mostra, apri, carica, giro, stato: A};
+  window.StudioAuto = {schermo, mostra, apri, carica, giro, contatta, stato: A};
   if (window.Studio && window.Studio.registraTab) window.Studio.registraTab("auto", "Occasioni", tab);
   else (window.StudioEstensioni = window.StudioEstensioni || []).push({tab: "auto", etichetta: "Occasioni", render: tab});
   avviaGiro();
