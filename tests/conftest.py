@@ -1,0 +1,12 @@
+"""Impostazioni comuni delle prove.
+
+15/12: in produzione le foto con l'AI sono spente (FOTO_AI=off, scelta del titolare). Le prove continuano a coprire quel
+codice (resta nel programma, dietro l'interruttore): qui lo si accende, e tests/test_studio_velocita.py prova che spento
+non compare da nessuna parte."""
+import os
+
+os.environ.setdefault("FOTO_AI", "on")
+
+# 15/12 velocità: in produzione le frasi semplici vanno a un modello veloce (e i giri possono ripetersi col forte). Le
+# prove di prima recitano il modello a copione, una risposta per chiamata: lì resta spento; test_studio_velocita lo accende.
+os.environ.setdefault("STUDIO_VELOCE", "off")

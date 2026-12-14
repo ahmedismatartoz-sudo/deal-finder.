@@ -344,7 +344,7 @@ ARGOMENTI = {
     "ricerca_auto": ("la ricerca delle auto", "in Occasioni scegli marca, modello e prezzo dai filtri, poi tocca «Avvisami "
                      "quando esce un'auto così»", "cercami una Golf diesel sotto 15.000 e avvisami quando esce"),
     "foto": ("le foto delle auto", "apri l'auto nello Stock e tocca «Foto»: le aggiungi, le riordini e scegli la copertina",
-             "migliora le foto della Golf"),
+             "fammi vedere le foto della Golf"),
     "prezzo": ("i prezzi", "apri l'auto nello Stock, tocca il prezzo, scrivi quello nuovo e salva",
                "metti la Golf a 14.900"),
     "ordine": ("gli ordini dei ricambi", "in Magazzino tocca «Ordina quelli sotto scorta», controlla le quantità e manda "

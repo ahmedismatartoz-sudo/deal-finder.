@@ -442,6 +442,42 @@ def _foto_bytes(conn, did: int, aid: int) -> list[bytes]:
     return out
 
 
+def _versione_num(v) -> tuple:
+    return tuple(int(x) for x in re.findall(r"\d+", str(v or ""))[:4])
+
+
+def manca_chrome(conn, did: int, portali: list, coll: dict | None = None) -> list[str]:
+    """15/12: cosa manca perché l'estensione pubblichi da sola, detto PRIMA del sì (non dopo aver fatto aspettare):
+    estensione mai installata, Chrome spento, versione vecchia, portale senza accesso, orario di notte. Vuoto = tutto
+    pronto (o portali che non passano dall'estensione)."""
+    coll = coll if coll is not None else collegamenti(conn, did)
+    con_est = [p for p in portali if p in CON_ESTENSIONE and not _api(coll, p)]
+    if not con_est:
+        return []
+    est = estensione(conn, did, coll)
+    out = []
+    if est["stato"] == "mai":
+        out.append("sul computer del salone manca l'estensione Skovo per Chrome: si installa dalla pagina /estensione")
+    elif est["stato"] == "spenta":
+        out.append(f"Chrome con l'estensione è spento da {durata(est.get('min'))}: l'annuncio parte appena lo accendi")
+    else:
+        try:
+            from . import estensione_pagina as EPG
+            attuale = EPG.versione()
+        except Exception:
+            attuale = ""
+        v = est.get("versione")
+        if est.get("vecchia") or (attuale and v and _versione_num(v) < _versione_num(attuale)):
+            out.append(f"l'estensione è alla versione {v or 'vecchia'}: va aggiornata" + (f" alla {attuale}" if attuale else "")
+                       + " dalla pagina /estensione")
+        if est.get("notte"):
+            out.append("di notte (22-8) l'estensione non tocca i portali: parte alle 8")
+    fuori = [NOMI[p] for p in con_est if (coll.get(p) or {}).get("errore")]
+    if fuori:
+        out.append("in Chrome non risulti entrato su " + elenco(fuori) + ": entra con il tuo account")
+    return out
+
+
 def prepara_pubblica(conn, did: int, a: dict) -> tuple[dict, str]:
     coll = collegamenti(conn, did)
     r = _auto(conn, did, a)
@@ -450,6 +486,13 @@ def prepara_pubblica(conn, did: int, a: dict) -> tuple[dict, str]:
     t = f"Metto la {_titolo(r)} su {nomi}"
     if r["stato"] == "bozza":
         t += " (adesso è in bozza: la metto in vendita)"
+    try:                                    # 15/12: cosa manca a Chrome si dice prima del sì
+        manca = manca_chrome(conn, did, portali, coll)
+    except Exception:
+        _annulla(conn)
+        manca = []
+    if manca:
+        t += ". Attenzione, prima che vada online: " + "; ".join(manca) + ". La metto in coda lo stesso"
     return {"id": r["id"], "portali": portali, "tutti": tutti}, t + "?"
 
 

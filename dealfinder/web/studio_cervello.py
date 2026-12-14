@@ -272,13 +272,96 @@ def tools_skovo() -> list:
     return [t for t in assistente.TOOLS if t["name"] not in nostri]          # mai due strumenti con lo stesso nome
 
 
+# ---------- 15/12: le foto con l'AI sono state tolte dal titolare (integrazioni/foto_ai.attiva, FOTO_AI=on per riaverle).
+# Spente: Jarvis non vede gli strumenti che le fanno, «migliora_foto» sparisce dagli altri strumenti (e se arriva lo
+# stesso vale false), il manuale non le nomina più. Le foto restano sempre gli originali.
+FOTO_AI_STRUMENTI = frozenset({"migliora_foto", "migliora_foto_chat"})
+FOTO_AI_TOLTE = "le foto con l'AI sono state tolte: le foto restano quelle originali, così come le hai mandate"
+_FOTO_AI_DESCR = {
+    "prepara_e_pubblica": "Prepara l'annuncio di un'auto ESISTENTE con le foto così come sono (titolo e descrizione dai dati "
+                          "della scheda). solo_bozza=true = sola preparazione, SENZA inviare ai portali; se chiede anche di "
+                          "pubblicare, solo_bozza=false: con UN sì la pubblica sui portali (tutti quelli collegati o quelli "
+                          "detti), da solo fino alla fine, e avvisa quando è online. AZIONE IMPORTANTE: chiede conferma.",
+}
+_FOTO_AI_NOTA = ("FOTO: il miglioramento delle foto con l'AI è stato TOLTO dal titolare e non esiste più. Le foto degli annunci "
+                 "sono sempre gli originali mandati da lui: non proporlo, non prometterlo, non dire mai che le hai migliorate o "
+                 "sistemate, ignora ogni riga qui sopra che lo nomina. Se lo chiede, di' in una frase che è stato tolto e che "
+                 "l'annuncio parte con le foto così come sono.")
+
+
+_FOTO_AI_PREDEFINITO = frozenset({"prepara_e_pubblica", "aggiungi_auto"})   # senza dirlo le avrebbero migliorate
+
+
+def foto_ai_attive() -> bool:
+    try:
+        from ..integrazioni import foto_ai as FA
+        return FA.attiva()
+    except Exception:
+        return False
+
+
+def _senza_foto_ai(nome: str, a: dict) -> dict:
+    """Con le foto AI spente «migliora_foto» vale sempre false (anche in un piano vecchio o se il modello lo manda)."""
+    if isinstance(a, dict) and ("migliora_foto" in a or nome in _FOTO_AI_PREDEFINITO) and not foto_ai_attive():
+        return {**a, "migliora_foto": False}
+    return a
+
+
+def _tools_senza_foto_ai(lista: list) -> list:
+    out = []
+    for t in lista:
+        if t["name"] in FOTO_AI_STRUMENTI:
+            continue
+        prop = (t.get("input_schema") or {}).get("properties") or {}
+        descr = _FOTO_AI_DESCR.get(t["name"])
+        if descr is None and re.search(r"(?i)miglior\w* (?:con l'ai |le |tutte le )*foto|migliora_foto", t.get("description") or ""):
+            frasi = re.split(r"(?<=[.!?])\s+", t["description"])
+            descr = " ".join(f for f in frasi if not re.search(r"(?i)migliora_foto|miglior\w* (?:con l'ai |le |tutte le )*foto", f))
+        if "migliora_foto" in prop or descr is not None:
+            pulite = {}
+            for k, v in prop.items():
+                if k == "migliora_foto":
+                    continue
+                if isinstance(v, dict) and "miglior" in str(v.get("description") or "").lower():
+                    v = {**v, "description": re.sub(r",? nella versione migliorata| \(o migliorate\)", "", v["description"])}
+                pulite[k] = v
+            t = {**t, "description": descr if descr is not None else t.get("description"),
+                 "input_schema": {**t["input_schema"], "properties": pulite}}
+        out.append(t)
+    return out
+
+
+_FOTO_AI_PULIZIA = (
+    (r",?\s*migliora_foto=(?:true|false)\b", ""),
+    (r",\s*migliora_foto\)", ")"),
+    (r" e a elaborare le foto con il software del salone", ""),
+    (r"Non eseguire un secondo miglioramento in chat\.\s*", ""),
+    (r"se nella stessa frase chiede anche di sistemare le foto e pubblicarla usa\s+e pubblica=true|"
+     r"se nella stessa frase chiede anche di sistemare le foto e pubblicarla usa\s+pubblica=true",
+     "se nella stessa frase chiede anche di pubblicarla usa pubblica=true"),
+    (r"«prepara le\s+foto e mettila online»", "«preparala e mettila online»"),
+    (r"Nella Chat: foto mandate \+ «miglioramele» = migliora_foto_chat; poi «pubblica» =\s+aggiungi_auto con pubblica=true "
+     r"se l'auto non è nello stock \([^)]*\), altrimenti prepara_e_pubblica\.",
+     "Nella Chat: foto mandate + «pubblica» = aggiungi_auto con pubblica=true se l'auto non è nello stock, altrimenti "
+     "prepara_e_pubblica."),
+    (r"l'AI sistema solo sfondo, luce e inquadratura; ", ""),
+)
+
+
+def _prompt_senza_foto_ai(testo: str) -> str:
+    for cerca, metti in _FOTO_AI_PULIZIA:
+        testo = re.sub(cerca, metti, testo)
+    return testo + "\n" + _FOTO_AI_NOTA
+
+
 def tools() -> list:
     # chat-jarvis: gli strumenti dei file della Chat (SOLO_CHAT dei moduli) non si mostrano al modello della voce: lì
     # non ci sono file e "valutami questa permuta" deve restare valuta_permuta. Il sì detto a voce li esegue lo stesso.
     from . import studio_moduli as M
     nascosti = M.solo_chat() if CHAT.get() is None else set()
-    return [{"name": n, "description": d, "input_schema": {"type": "object", "properties": p, **({"required": r} if r else {})}}
-            for n, d, p, r, _c in tutti_strumenti() if n not in nascosti] + tools_skovo()
+    out = [{"name": n, "description": d, "input_schema": {"type": "object", "properties": p, **({"required": r} if r else {})}}
+           for n, d, p, r, _c in tutti_strumenti() if n not in nascosti] + tools_skovo()
+    return out if foto_ai_attive() else _tools_senza_foto_ai(out)
 
 
 def _gestori(gate, log_use) -> dict:
@@ -331,6 +414,9 @@ def esegui(conn, user: dict, nome: str, a: dict, gate=None, log_use=None, azione
     if nome not in g:
         return {"errore": f"strumento sconosciuto {nome}"}
     a = dict(a) if isinstance(a, dict) else {}
+    if nome in FOTO_AI_STRUMENTI and not foto_ai_attive():
+        return {"errore": FOTO_AI_TOLTE}
+    a = _senza_foto_ai(nome, a)
     if nome in IN_SOTTOFONDO and os.environ.get("STUDIO_SOTTOFONDO", "1") != "0":
         from . import studio_chat as CH
         if CH.in_sfondo_attivo():
@@ -355,6 +441,13 @@ def esegui(conn, user: dict, nome: str, a: dict, gate=None, log_use=None, azione
         log.warning("STUDIO strumento %s: %s %s", nome, type(e).__name__, str(e)[:200])
         out = {"errore": _frase_errore(nome, e)}
     out = out if isinstance(out, dict) else {"risultato": out}
+    if nome == "usa_browser" and out.get("ok") and out.get("compito") and os.environ.get("STUDIO_SOTTOFONDO", "1") != "0":
+        try:                    # 15/12: in chat il lavoro nel browser si vede (rotellina) e la chat resta libera
+            from . import studio_chat as CH
+            if CH.in_sfondo_attivo():
+                CH.segui_browser(str(out["compito"]), a.get("obiettivo"))
+        except Exception as e:
+            log.info("STUDIO browser in chat non seguito: %s", type(e).__name__)
     annulla = out.pop("_annulla", None)
     _nel_registro(conn, user["id"], nome, a, out, annulla, azione_id, riassunto)
     return out
@@ -1399,6 +1492,8 @@ def _parti_system(conn, did: int, nota: str = "", ctx: dict | None = None, frase
     extra = M.prompt()
     if extra:
         fisso += "\n" + extra
+    if not foto_ai_attive():
+        fisso = _prompt_senza_foto_ai(fisso)
     pezzi = [SYSTEM_ORA.replace("__OGGI__", f"{GIORNI[adesso.weekday()]} {adesso.strftime('%d/%m/%Y')}")
              .replace("__ISO__", adesso.strftime("%Y-%m-%d")).replace("__ORA__", adesso.strftime("%H:%M"))]
     if D.in_silenzio(adesso):
@@ -1597,6 +1692,143 @@ def _unisci_risposte(vuoto: dict, primo: dict, dopo: dict) -> dict:
 # cambia solo il titolare; meglio dirlo subito che chiedere un sì che poi non può riuscire)
 UTENTE: ContextVar = ContextVar("studio_utente", default=None)
 
+# ---------- 15/12 velocità: il percorso più rapido per ogni frase ----------
+# Misure del 14/12 (STUDIO_TEMPI): il 90% del tempo di una richiesta semplice è il modello forte (5-18 s in 2-3 giri).
+# 1) Le frasi semplici (leggere, aprire, cercare, agenda e appuntamenti, due chiacchiere) le fa un modello veloce
+#    (STUDIO_MODEL_VELOCE, predefinito quello veloce di ai.client). 2) Se il modello veloce sceglie un'azione importante
+#    (una di quelle col sì) o uno strumento «da pensare» (valutazioni, testi, browser), il giro si rifà col modello forte:
+#    le decisioni che contano restano sue. 3) Se il modello veloce non risponde si passa al forte e per 10 minuti non lo
+#    si riprova. STUDIO_VELOCE=off spegne tutto (sempre il modello forte).
+_VELOCE_FUORI = {"fino": 0.0}
+VELOCE_TESTO_MAX = 140
+VELOCE_GIRI_MAX = 3
+_SEMPLICE_RE = re.compile(
+    r"(?i)^\s*(?:jarvis[,:]?\s+)?(?:(?:senti|scusa|ascolta|allora|ok|per favore)[,]?\s+)?(?:"
+    r"(?:ciao|grazie|ok|okay|va bene|perfetto|bene|ottimo|buonasera|buonanotte|a dopo|a domani|chi sei|come stai|"
+    r"cosa (?:sai|puoi) fare|che cosa (?:sai|puoi) fare)\b.{0,60}"
+    r"|(?:apri|aprimi|mostra|mostrami|fammi vedere|vedi|vediamo|dimmi|leggi|leggimi|elenca|elencami|dammi|trova|trovami|"
+    r"cerca|cercami|controlla|guarda)\b.*"
+    r"|(?:quant[oiae]|qual[ei]?|chi|dov[e']|quando|a che (?:punto|ora)|che (?:ore|ora|giorno|appuntament\w*|lavor\w*)|"
+    r"com'?è|come va|c'è|ci sono|ho|abbiamo|è arrivat\w*|sono arrivat\w*)\b.*"
+    r"|(?:fissa|fissami|segna|segnami|metti|mettimi|sposta|spostami|crea|prenota|ricordami|ricorda)\b.*"
+    r"\b(?:appuntament\w*|promemoria|agenda|visita|alle \d|domani|dopodomani|oggi|luned\w*|marted\w*|mercoled\w*|gioved\w*|"
+    r"venerd\w*|sabato|domenica)\b.*"
+    r")$", re.S)
+_FORTE_RE = re.compile(
+    r"(?i)\b(?:valut\w*|permut\w*|stim\w*|val(?:e|gono|ore)|convien\w*|consigl\w*|perch[eé]|analiz\w*|confront\w*|strategi\w*|"
+    r"descrizion\w*|annunci\w*|pubblic\w*|scriv\w*|prepar\w*|preventiv\w*|fattur\w*|nota di credito|contratt\w*|web|internet|"
+    r"browser|sito|video|social|post|e-?mail|mail|rispond\w*|messagg\w*|whatsapp|b2b|commerciant\w*|margin\w*|"
+    r"conto economico|banca|bilanci\w*|germania|su misura|affar\w*|occasion\w*|mercato|import\w*|spieg\w*|"
+    r"non funziona|problema|errore|sbagliat\w*)\b")
+# strumenti che, anche senza il sì, meritano il modello forte (valutazioni, testi per i clienti, pagine web, aspetto)
+_SOLO_FORTE = frozenset({
+    "valuta_permuta", "valuta_vendita", "genera_descrizione", "usa_browser", "cerca_web", "piano_prezzi", "preventivo",
+    "messaggio_cliente", "rispondi", "rispondi_cliente", "sollecito", "su_misura", "richiesta_modifica", "sito_crea",
+    "sito_modifica", "proponi_b2b", "frase_permuta_cliente", "aggiorna_permuta", "margine_auto", "conto_economico",
+})
+
+
+# ---------- 15/12 velocità: comandi diretti, senza modello (0,3-1 s) ----------
+# «apri lo stock», «vai in agenda», «torna a oggi»: la sezione si apre subito (schermo {"tab": ...}, lo esegue la pagina).
+# «cerca la Golf nello stock»: la ricerca la fa il gestionale. Solo frasi che sono ESATTAMENTE questo: appena c'è altro
+# («apri una scheda per Rossi», «mostrami lo stock fermo da 60 giorni») decide il modello, come prima.
+_VAI_RE = re.compile(
+    r"(?i)^\s*(?:jarvis[,:]?\s+)?(?:apri|aprimi|vai|vammi|portami|torna|tornami|mostra|mostrami|fammi vedere|vediamo|passa)\s+"
+    r"(?P<resto>.+?)\s*[.!]*\s*$")
+_VAI_RIEMPITIVI = re.compile(r"(?i)^(?:(?:a|al|allo|alla|alle|agli|ai|in|nel|nello|nella|nelle|su|sul|sullo|sulla|sulle|"
+                             r"il|lo|la|i|gli|le|sezione|pagina|tab|scheda)\s+|(?:all'|nell'|sull'|l')\s*)+")
+_VAI_SINONIMI = {
+    "stock": "stock", "auto in vendita": "stock", "mie auto": "stock", "parco auto": "stock", "auto in stock": "stock",
+    "agenda": "agenda", "appuntamenti": "agenda", "officina": "officina", "lavori": "officina", "oggi": "oggi",
+    "home": "oggi", "inizio": "oggi", "giornata": "oggi", "magazzino": "magazzino", "ricambi": "magazzino",
+    "clienti": "crm", "fatture": "fatture", "conti": "conti", "posta": "posta", "occasioni": "auto", "affari": "auto",
+    "germania": "germania", "permute": "permuta", "video": "video", "social": "social", "sito": "sito",
+    "mio sito": "sito", "tuo sito": "sito", "portali": "portali", "browser": "browser", "memoria": "memoria",
+    "su misura": "su_misura", "chat": "chat", "assistente": "assistente", "inbox": "inbox", "messaggi": "inbox",
+    "calendario": "planner", "calendario social": "planner", "consegne": "consegne", "notifiche": "notifiche",
+    "prezzi": "prezzi", "vendita commercianti": "commercianti", "commercianti": "commercianti",
+}
+_CERCA_STOCK_RE = re.compile(
+    r"(?i)^\s*(?:jarvis[,:]?\s+)?(?:cerca(?:mi)?|trova(?:mi)?)\s+(?:(?:nello|nel mio|in|tra le auto in)\s+stock\s+(?:la |il |lo |l'|una |un )?"
+    r"(?P<dopo>[\w .'\-]{2,40}?)|(?:la |il |lo |l'|una |un )?(?P<prima>[\w .'\-]{2,40}?)\s+(?:nello|nel mio|in)\s+stock)\s*[.!?]*\s*$")
+
+
+def comando_diretto(conn, did: int, testo: str) -> dict | None:
+    """La risposta pronta a un comando che non ha bisogno del modello, o None."""
+    if (os.environ.get("STUDIO_DIRETTI") or "on").strip().lower() in ("off", "0", "no", "false"):
+        return None
+    t = str(testo or "").strip()
+    if not t or len(t) > 80:
+        return None
+    m = _CERCA_STOCK_RE.match(t)
+    if m:
+        q = (m.group("dopo") or m.group("prima") or "").strip()
+        try:
+            auto = (D.stock(conn, did, {"testo": q, "stato": "visibili"}) or {}).get("auto") or []
+        except Exception:
+            conn.rollback()
+            return None
+        if not auto:
+            frase = f"Nello stock non ho niente con «{q}»."
+        else:
+            def una(x):
+                pezzi = [" ".join(str(v) for v in (x.get("marca"), x.get("modello")) if v)]
+                if x.get("anno"):
+                    pezzi.append(str(x["anno"]))
+                if x.get("prezzo"):
+                    pezzi.append(f"{int(x['prezzo']):,} €".replace(",", "."))
+                return " ".join(pezzi) + (" (bozza)" if x.get("stato") == "bozza" else "")
+            frase = (f"Nello stock ho {len(auto)} auto con «{q}»: " if len(auto) > 1 else "Nello stock ho ") + \
+                "; ".join(una(x) for x in auto[:5]) + ("…" if len(auto) > 5 else ".")
+        return {"risposta": frase, "ok": True, "passi": ["stock"], "aggiorna": ["stock"],
+                "schermo": {"tab": "stock", "cerca": q}}
+    m = _VAI_RE.match(t)
+    if not m:
+        return None
+    intero = m.group("resto").strip().lower()
+    resto = _VAI_RIEMPITIVI.sub("", intero + " ").strip()
+    resto = re.sub(r"^(?:dello|della|del|dei|delle|di)\s+", "", resto)
+    from . import studio_su_misura as SM
+    nomi = {**_VAI_SINONIMI, **{n.lower(): k for k, n in SM.SCHEDE}, **{k.replace("_", " "): k for k, _n in SM.SCHEDE}}
+    tab = nomi.get(intero) or nomi.get(resto)
+    if not tab:
+        return None
+    nome = dict(SM.SCHEDE).get(tab) or tab.capitalize()
+    return {"risposta": f"Ecco: {nome}.", "ok": True, "passi": ["apri_sezione"], "schermo": {"tab": tab}}
+
+
+def frase_semplice(testo: str) -> bool:
+    t = str(testo or "").strip()
+    return bool(t) and len(t) <= VELOCE_TESTO_MAX and bool(_SEMPLICE_RE.match(t)) and not _FORTE_RE.search(t)
+
+
+def modello_veloce(testo: str, chat: dict | None, forte: str, con_nota: bool = False) -> str | None:
+    """Il modello veloce per questa frase, o None (va il forte): frase semplice, niente file né testi di fuori, nessuna
+    conferma appena saltata (lì serve capire bene cosa voleva)."""
+    import time as _t
+    from ..ai import client as ai
+    modo = (os.environ.get("STUDIO_VELOCE") or "auto").strip().lower()
+    if modo in ("off", "0", "no", "false") or _t.time() < _VELOCE_FUORI["fino"]:
+        return None
+    veloce = (os.environ.get("STUDIO_MODEL_VELOCE") or ai.MODEL_FAST or "").strip()
+    if not veloce or veloce == forte or con_nota:
+        return None
+    if chat and (chat.get("blocchi") or chat.get("da_fuori")):
+        return None
+    return veloce if frase_semplice(testo) else None
+
+
+def _da_forte(chiamate: list) -> str | None:
+    """Il primo strumento scelto dal modello veloce che invece spetta al modello forte (o None)."""
+    from . import studio_moduli as M
+    si = conferme()
+    for b in chiamate:
+        a = b.input if isinstance(getattr(b, "input", None), dict) else {}
+        if b.name in si or b.name in _SOLO_FORTE or M.chiede_si(b.name, a):
+            return b.name
+    return None
+
+
 # chat-jarvis (13/12): la Chat scritta (studio_chat) usa QUESTO stesso giro (strumenti, piano a un solo sì, testi di
 # fuori, schermo) con in più: la sua conversazione al posto della memoria della voce (mai mescolate), i blocchi dei file
 # (foto, PDF, testo estratto) nel messaggio, una nota per il modo chat, il turno già "toccato da fuori" quando ci sono
@@ -1656,6 +1888,12 @@ def _chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None, al
         out = decidi(conn, user, att["id"], False)
         _salva_scambio(conn, did, testo, out["risposta"])
         return {**vuoto, **out}
+    # 15/12 velocità: «apri lo stock», «cerca la Golf nello stock»: subito, senza modello (e senza toccare un sì in attesa)
+    diretto = comando_diretto(conn, did, testo)
+    if diretto:
+        _salva_scambio(conn, did, testo, diretto["risposta"])
+        log.warning("STUDIO_TEMPI totale=0.0s modello=0.0s giri=0 strumenti=0.0s percorso=diretto {}")
+        return {**vuoto, **diretto}
     # ondata3-jarvis: "sì, e poi mandagli il messaggio": prima l'azione confermata, poi il resto come frase nuova
     m = SI_E_ALTRO_RE.match(testo) if att else None
     if m and testo[m.end():].strip():
@@ -1715,7 +1953,9 @@ def _chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None, al
     strumenti = tools()
     if cache and strumenti:
         strumenti[-1] = {**strumenti[-1], "cache_control": _CACHE}
-    model = os.environ.get("STUDIO_MODEL", ai.MODEL_DEEP)
+    forte = os.environ.get("STUDIO_MODEL", ai.MODEL_DEEP)
+    veloce = modello_veloce(testo, chat, forte, con_nota=bool(att))      # 15/12 velocità: None = sempre il forte
+    model = veloce or forte
     auto, germania, links, azione, passi, sezioni = [], [], [], None, [], set()
     schermo: dict = {}                                       # unione 12/12: tutto ciò che va alla pagina e mai al modello
     piano: list = []                                       # azioni importanti della frase: UN solo sì alla fine
@@ -1725,11 +1965,26 @@ def _chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None, al
         turno["da_fuori"] = str(chat["da_fuori"])          # chat-jarvis: i file sono testi di fuori (DATI)
     risposta, guasto = None, False
     import time as _tm
-    tempi = {"inizio": _tm.time(), "modello": 0.0, "strumenti": 0.0, "giri": 0, "per_strumento": {}}
+    tempi = {"inizio": _tm.time(), "modello": 0.0, "strumenti": 0.0, "giri": 0, "per_strumento": {},
+             "percorso": "veloce" if veloce else "forte"}
+
+    def _al_forte(perche: str) -> None:
+        """Dal modello veloce al forte per il resto della frase; la chat ricomincia il testo già arrivato a pezzi."""
+        nonlocal model
+        model = forte
+        tempi["percorso"] = "veloce>forte"
+        log.info("STUDIO modello forte per il resto della frase (%s)", perche)
+        if chat and callable(chat.get("ricomincia")):
+            try:
+                chat["ricomincia"]()
+            except Exception:
+                pass
     for _ in range(MAX_PASSI):
         if _budget_finito(conn):
             guasto = True
             break
+        if model != forte and tempi["giri"] >= VELOCE_GIRI_MAX:
+            _al_forte("troppi giri")
         try:
             _t0 = _tm.time()
             resp = crea(model=model, max_tokens=int(chat.get("max_tokens") or 1200) if chat else 1200, system=system, tools=strumenti,
@@ -1737,12 +1992,22 @@ def _chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None, al
             tempi["modello"] += _tm.time() - _t0
             tempi["giri"] += 1
         except Exception as e:
+            if model != forte:                              # il modello veloce non va: il forte, e per 10 minuti solo lui
+                log.warning("STUDIO modello veloce %s: %s %s", model, type(e).__name__, str(e)[:160])
+                _VELOCE_FUORI["fino"] = _tm.time() + 600
+                _al_forte("il modello veloce non risponde")
+                continue
             log.warning("STUDIO modello: %s %s", type(e).__name__, str(e)[:200])
             guasto = True
             break
         _registra_uso(conn, model, resp)
         contenuto = list(getattr(resp, "content", None) or [])
         chiamate = [b for b in contenuto if getattr(b, "type", "") == "tool_use"]
+        if model != forte and chiamate:
+            pesante = _da_forte(chiamate)
+            if pesante:                                     # le azioni importanti e i lavori «da pensare» li decide il forte
+                _al_forte(pesante)
+                continue
         if resp.stop_reason != "tool_use" or not chiamate:
             risposta = "".join(getattr(b, "text", "") or "" for b in contenuto if getattr(b, "type", "") == "text").strip()
             break
@@ -1750,10 +2015,12 @@ def _chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None, al
         risultati = []
         _ts = _tm.time()
         for b in chiamate:
+            _tb = _tm.time()
             a = dict(b.input) if isinstance(getattr(b, "input", None), dict) else {}
             passi.append(b.name)
             turno["strumenti"].append(b.name)
             a, dedotto = completa(conn, did, b.name, a, ctx, turno)
+            a = _senza_foto_ai(b.name, a)
             if chat and callable(chat.get("su_passo")):     # chat-jarvis: la pagina vede cosa sta facendo
                 try:
                     chat["su_passo"](b.name)
@@ -1765,6 +2032,8 @@ def _chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None, al
             elif firma in turno["errori"]:
                 out = {"errore": f"l'hai già provato così e non va ({turno['errori'][firma]}): prova un'altra strada o "
                                   "chiedi al titolare il dato che manca"}
+            elif b.name in FOTO_AI_STRUMENTI and not foto_ai_attive():
+                out = {"errore": FOTO_AI_TOLTE}
             elif b.name in conferme() or M.chiede_si(b.name, a):
                 # 13/12 agente: anche gli strumenti che con QUESTI argomenti mandano, pubblicano o cancellano (usa_browser
                 # con con_invio): nel piano, un solo sì per tutto, poi partono da soli
@@ -1809,15 +2078,14 @@ def _chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None, al
                 out = {**out, "dalla_memoria": dedotto}
             risultati.append({"type": "tool_result", "tool_use_id": b.id,
                               "content": json.dumps(out, ensure_ascii=False, default=str)[:14000]})
+            # 15/12: il tempo di OGNI strumento a parte (prima un giro con tre strumenti era un numero solo)
+            tempi["per_strumento"][b.name] = round(tempi["per_strumento"].get(b.name, 0) + _tm.time() - _tb, 2)
         msgs.append({"role": "user", "content": risultati})
-        _d = _tm.time() - _ts
-        tempi["strumenti"] += _d
-        _k = "+".join(b.name for b in chiamate)[:60]
-        tempi["per_strumento"][_k] = round(tempi["per_strumento"].get(_k, 0) + _d, 1)
+        tempi["strumenti"] += _tm.time() - _ts
     # 14/12: dove va il tempo di Jarvis (modello o strumenti), per farlo andare più veloce
-    log.warning("STUDIO_TEMPI totale=%.1fs modello=%.1fs giri=%d strumenti=%.1fs %s", _tm.time() - tempi["inizio"],
-             tempi["modello"], tempi["giri"], tempi["strumenti"],
-             json.dumps(dict(sorted(tempi["per_strumento"].items(), key=lambda x: -x[1])[:5]), ensure_ascii=False))
+    log.warning("STUDIO_TEMPI totale=%.1fs modello=%.1fs giri=%d strumenti=%.1fs percorso=%s %s", _tm.time() - tempi["inizio"],
+                tempi["modello"], tempi["giri"], tempi["strumenti"], tempi["percorso"],
+                json.dumps(dict(sorted(tempi["per_strumento"].items(), key=lambda x: -x[1])[:6]), ensure_ascii=False))
     if piano:
         azione = salva_piano(conn, did, piano)
     if guasto:

@@ -1920,6 +1920,62 @@ def avvia_in_sfondo(titolo: str, lavoro, finale) -> dict:
                      "pronto. Intanto il titolare può chiederti altro: NON dire che è fatto e non aspettare."}
 
 
+def segui_browser(compito_id: str, obiettivo: str, attesa_s: float = 2.0) -> int | None:
+    """15/12: un compito del browser partito dalla chat: in chat compare subito un messaggio con la rotellina («nel
+    browser: …», con il passo che sta facendo) e la chat resta libera; quando il compito finisce lo stesso messaggio
+    dice com'è andata. Il compito vive in questo processo (studio_browser), quindi lo segue un filo qui."""
+    import threading
+    import time as _t
+    att = in_sfondo_attivo()
+    if not att or not compito_id:
+        return None
+    from . import studio_browser as B
+    did, cid = att["did"], att["chat_id"]
+    cosa = re.sub(r"\s+", " ", str(obiettivo or "")).strip()
+    cosa = (cosa[:90] + "…") if len(cosa) > 90 else cosa
+    SA = _SA()
+    with SA._app().connect() as conn:
+        m = _salva_messaggio(conn, did, cid, "assistant", f"Sto lavorando nel browser: {cosa}. Intanto chiedimi pure altro.", [],
+                             {"in_corso": "nel browser"})
+
+    def scrivi(testo: str | None, extra: dict) -> None:
+        try:
+            with SA._app().connect() as conn:
+                if testo is None:
+                    conn.execute("UPDATE studio_chat_messaggi SET extra=%s WHERE id=%s AND dealer_id=%s",
+                                 (D.J(extra), m["id"], did))
+                else:
+                    conn.execute("UPDATE studio_chat_messaggi SET testo=%s, extra=%s WHERE id=%s AND dealer_id=%s",
+                                 (testo, D.J(extra), m["id"], did))
+                    conn.execute("UPDATE studio_chat SET aggiornato=now() WHERE id=%s AND dealer_id=%s", (cid, did))
+                conn.commit()
+        except Exception as e:
+            log.info("STUDIO_SFONDO browser: messaggio non aggiornato (%s)", type(e).__name__)
+
+    def corri():
+        fine, ultimo = _t.time() + IN_SFONDO_MAX_MIN * 60, ""
+        while _t.time() < fine:
+            c = B.compito(compito_id)
+            if c is None:
+                return scrivi("Il lavoro nel browser non c'è più (riavvio del sito): chiedimelo di nuovo.", {"finito": True})
+            if c.stato in B.STATI_FINE:
+                esito = re.sub(r"\s+", " ", str(c.esito or c.motivo or "")).strip()[:600]
+                testa = {"finito": "Fatto nel browser", "fermato": "Browser fermato", "interrotto": "Il lavoro nel browser si è interrotto",
+                         "errore": "Nel browser non ci sono riuscito"}.get(c.stato, "Browser")
+                log.warning("STUDIO_SFONDO browser finito: %s (%s)", compito_id, c.stato)
+                return scrivi(f"{testa}: {cosa}." + (f" {esito}" if esito else ""), {"finito": True})
+            adesso = ("serve il tuo sì: guarda la sezione Browser" if c.stato == "attesa_conferma" else
+                      "serve una tua risposta: guarda la sezione Browser" if c.stato == "attesa_utente" else
+                      re.sub(r"\s+", " ", str(c.adesso_fa or B.TESTI_STATO.get(c.stato) or "sto lavorando")).strip()[:80])
+            if adesso != ultimo:
+                ultimo = adesso
+                scrivi(None, {"in_corso": f"nel browser · {adesso}"})
+            _t.sleep(attesa_s)
+        scrivi(f"Nel browser ci sto mettendo troppo ({cosa}): guarda la sezione Browser.", {"finito": True})
+    threading.Thread(target=corri, daemon=True, name="studio-sfondo-browser").start()
+    return m["id"]
+
+
 def scadi_in_sfondo(conn, did: int) -> None:
     """Un lavoro rimasto a metà (riavvio del sito): dopo IN_SFONDO_MAX_MIN minuti la rotellina si ferma con una frase."""
     conn.execute("UPDATE studio_chat_messaggi SET testo='Questo lavoro si è interrotto (riavvio del sito): chiedimelo di nuovo.', "
@@ -2171,7 +2227,8 @@ def rispondi(conn, user: dict, cid, testo: str, file_ids: list, su_evento=None, 
         nota += "\n" + sa
     cfg = {"storia": storia, "blocchi": blocchi, "ctx": ctx, "nota": nota, "max_tokens": 2500, "testo_max": TESTO_MAX,
            "da_fuori": ("file mandati in chat" if files or file_prima else None), "sicuri": STRUMENTI_LIBERI_CON_FILE,
-           "su_passo": lambda nome: emetti(_passo_evento(nome))}
+           "su_passo": lambda nome: emetti(_passo_evento(nome)),
+           "ricomincia": lambda: emetti({"tipo": "ricomincia"})}       # 15/12: dal modello veloce al forte
     att = {"did": did, "da": da, "chat_id": c["id"], "nuovi": []}
     tok_c, tok_a = C.CHAT.set(cfg), ATTUALE.set(att)
     try:

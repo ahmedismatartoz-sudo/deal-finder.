@@ -688,6 +688,9 @@ body.ch-su .st-fab{display:none}
       dopoRisposta(fine.messaggio);
       carElenco();
       sorveglia(1200);
+      /* 15/12 velocità: «apri lo stock» scritto in chat: la sezione si apre (la chat si chiude, la conversazione resta) */
+      const sc = fine.messaggio && fine.messaggio.schermo;
+      if (sc && typeof sc.tab === "string" && sc.tab !== "chat" && St.vaiA) setTimeout(() => St.vaiA(sc.tab, sc.cerca), 350);
     } else if (!salvato) {
       /* il messaggio non è partito (rete, limite, file scaduto): torna nel campo com'era, con i suoi file */
       const fin = qui('[data-mid="nuovo"]'); if (fin) fin.remove();
@@ -714,8 +717,10 @@ body.ch-su .st-fab{display:none}
         const id = C.chat;
         const out = await api(`/api/studio/chat/${encodeURIComponent(id)}`);
         if (String(C.chat) !== String(id) || C.invio) return;
-        const nuovi = L(out.messaggi), firma = x => JSON.stringify(x.map(m => [m.id, m.testo, !!m.in_corso, L(m.link).length]));
-        if (firma(nuovi) !== firma(C.messaggi)) { C.messaggi = nuovi; disegna(true); }
+        const nuovi = L(out.messaggi), firma = x => JSON.stringify(x.map(m => [m.id, m.testo, m.in_corso || "", L(m.link).length]));
+        const finiti = x => x.filter(m => !m.in_corso).length;
+        /* si scende in fondo solo quando arriva un risultato: il passo che cambia non sposta la pagina mentre scrivi */
+        if (firma(nuovi) !== firma(C.messaggi)) { const giu_ = finiti(nuovi) !== finiti(C.messaggi) || nuovi.length !== C.messaggi.length; C.messaggi = nuovi; disegna(giu_); }
         if (nuovi.some(m => m.in_corso)) sorveglia(4000);
       } catch (e) { sorveglia(8000); }
     }, dopo || 1500);

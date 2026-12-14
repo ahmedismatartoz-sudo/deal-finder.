@@ -199,9 +199,28 @@ async function decidi(id, si) {
 /* unione 12/12: un solo canale per lo schermo. Il server manda {comandi del pannello..., riquadri: [...]}:
    i comandi li esegue chi li conosce (Occasioni: auto, auto_aperta, comprata...), i riquadri (conti, fatture) vanno in chat
    disegnati dal modulo che ha registrato Studio.schermo. Mai al modello: arriva solo qui. */
+/* 15/12 velocità: i comandi diretti («apri lo stock», «cerca la Golf nello stock») arrivano come schermo {tab, cerca}:
+   la sezione si apre subito (anche dalla Chat grande, che si chiude) e la ricerca dello stock si riempie da sola. */
+function vaiA(tab, cerca) {
+  if (typeof tab !== "string" || !TABS.some(([k]) => k === tab)) return false;
+  const ch = window.StudioChat;
+  if (tab !== "chat" && ch && ch.stato && ch.stato.aperta && typeof ch.chiudi === "function") { try { ch.chiudi(); } catch (e) {} }
+  try { chiudiAltro(); } catch (e) {}
+  S.tab = tab; mem.set("studio.tab", tab); try { window.scrollTo(0, 0); } catch (e) {}
+  const fatto = Promise.resolve(rendiTab()).catch(() => {});
+  if (tab === "stock" && typeof cerca === "string" && cerca.trim()) {
+    let giri = 0;
+    const metti = () => { const q = $("pg-stock-q");
+      if (q) { q.value = cerca.trim().slice(0, 60); q.dispatchEvent(new Event("input", {bubbles: true})); }
+      else if (++giri < 12) setTimeout(metti, 150); };
+    fatto.then(metti);
+  }
+  return true;
+}
 function mostraSchermo(sch) {
   if (!sch || typeof sch !== "object" || Array.isArray(sch)) return;
-  const {riquadri, ...comandi} = sch;
+  const {riquadri, tab: vaiTab, cerca: vaiCerca, ...comandi} = sch;
+  if (vaiTab) vaiA(vaiTab, vaiCerca);
   if (Object.keys(comandi).length && window.StudioAuto) { try { window.StudioAuto.schermo(comandi); } catch (e) {} }
   /* unione 12/12: gli altri moduli ricevono il loro comando dallo stesso canale: window.StudioSchermi[chiave] = valore => ...
      (permuta: {"permuta": id} apre la scheda della permuta) */
@@ -286,6 +305,11 @@ function perVoce(testo) {
   const dom = frasi[frasi.length - 1].includes("?") && !corto.includes(frasi[frasi.length - 1]) ? " " + frasi[frasi.length - 1] : "";
   return corto + dom + " Il resto è sullo schermo.";
 }
+/* 15/12 velocità: prima frase + resto (solo se tutti e due hanno senso da soli), se no un pezzo unico */
+function pezziVoce(testo) {
+  const m = String(testo || "").match(/^(.{12,160}?[.!?…]["»)]?)\s+(\S.{24,})$/s);
+  return m ? [m[1], m[2]] : [testo];
+}
 let turnoVoce = 0;
 /* torna true se ha finito di parlare, false se è stata interrotta.
    comodo-jarvis-presente: opz.progresso(0..1) mentre parla (per far comparire le cose nel momento in cui le nomina),
@@ -303,31 +327,43 @@ async function parla(testo, opz = {}) {
   statoVoce("parlo", S.libere && J.attivo ? "Parlo… di' «basta» o tocca per fermarmi" : "Parlo… tocca il cerchio per fermarmi");
   if (S.voceServer) {
     S.audio = {pause() {}};                                     /* si può interrompere anche mentre arriva l'audio */
-    try {
-      const blob = await (opz.blob || api("/api/studio/voce", {body: {testo}, blob: true, tempo: 9000}));
-      if (mio !== turnoVoce) return false;
+    /* un pezzo di audio: true se è arrivato in fondo, false se interrotto o non partito */
+    const suona = (blob, detto) => new Promise(res => {
       const url = URL.createObjectURL(blob);
       const au = J.au || new Audio(); au.volume = 1; au.src = url; S.audio = au; J.audioBloccato = false;   /* J.au: sbloccato dal primo tocco (iPhone) */
       au.ontimeupdate = () => { if (prog && au.duration > 0 && isFinite(au.duration)) prog(Math.min(1, au.currentTime / au.duration)); };
-      const concluso = await new Promise(res => {
-        let chiuso = false;
-        const termina = ok => {
-          if (chiuso) return;
-          chiuso = true; clearTimeout(timer);
-          au.ontimeupdate = au.onended = au.onerror = au.onpause = null;
-          URL.revokeObjectURL(url); res(ok);
-        };
-        const timer = setTimeout(() => { termina(false); try { au.pause(); } catch (_) {} }, 10000 + testo.length * 150);
-        au.onended = () => termina(true);
-        au.onerror = au.onpause = () => termina(false);
-        try {
-          Promise.resolve(au.play()).then(() => { if (!chiuso && prog) prog(0); }, e => {
-            if (!chiuso && e && e.name === "NotAllowedError") J.audioBloccato = true;
-            termina(false);
-          });
-        } catch (_) { termina(false); }
-      });
-      if (mio !== turnoVoce) return false;
+      let chiuso = false;
+      const termina = ok => {
+        if (chiuso) return;
+        chiuso = true; clearTimeout(timer);
+        au.ontimeupdate = au.onended = au.onerror = au.onpause = null;
+        URL.revokeObjectURL(url); res(ok);
+      };
+      const timer = setTimeout(() => { termina(false); try { au.pause(); } catch (_) {} }, 10000 + detto.length * 150);
+      au.onended = () => termina(true);
+      au.onerror = au.onpause = () => termina(false);
+      try {
+        Promise.resolve(au.play()).then(() => { if (!chiuso && prog) prog(0); }, e => {
+          if (!chiuso && e && e.name === "NotAllowedError") J.audioBloccato = true;
+          termina(false);
+        });
+      } catch (_) { termina(false); }
+    });
+    try {
+      /* 15/12 velocità: la prima frase si chiede da sola (audio corto = arriva prima) e parte appena è pronta; il resto,
+         chiesto insieme, la segue. Con l'audio già pronto (giornata) o il progresso, un pezzo solo come prima. */
+      const pezzi = (opz.blob || prog) ? [testo] : pezziVoce(testo);
+      const audio = pezzi.map((p, k) => (k === 0 && opz.blob) || api("/api/studio/voce", {body: {testo: p}, blob: true, tempo: 9000}));
+      audio.slice(1).forEach(a => { if (a && a.catch) a.catch(() => {}); });
+      let concluso = true;
+      for (let k = 0; k < pezzi.length && concluso; k++) {
+        let blob;
+        try { blob = await audio[k]; }
+        catch (e) { if (k === 0) throw e; break; }               /* il seguito non è arrivato: resta scritto sullo schermo */
+        if (mio !== turnoVoce) return false;
+        concluso = await suona(blob, pezzi[k]);
+        if (mio !== turnoVoce) return false;
+      }
       if (concluso) return fine();
     } catch (e) {
       if (mio !== turnoVoce) return false;
@@ -1778,7 +1814,7 @@ async function avvio() {
   document.addEventListener("keyup", e => { if (e.code === "Space" && e.target === document.body) { e.preventDefault();
     if (P.tieni) rilascia(); else if (P.t) { clearTimeout(P.t); P.t = null; tocco(); } } });
 }
-window.Studio = {api, esc, eur, eur2, num, toast, finestra, chiudi, bolla, parla, chiedi, rendiTab, registraTab, linkHtml, mem, S, $, mostraRisposta, statoVoce};
+window.Studio = {api, esc, eur, eur2, num, toast, finestra, chiudi, bolla, parla, chiedi, rendiTab, registraTab, linkHtml, mem, S, $, mostraRisposta, statoVoce, vaiA};
 Object.assign(window.Studio, {finestraAccetta, apriLavoro});
 window.Studio.gruppoDi = k => gruppoDi(k)[0];                          /* ondata4-comodita-finale: gruppo di una sezione */
 /* ondata 3 manuale: la fattura bloccata dalla lista (Passaggi) apre la scheda con il mini-modulo dei dati che mancano */

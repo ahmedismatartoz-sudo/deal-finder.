@@ -103,6 +103,10 @@ pannello).
 | `FOTO_SALONE` | worker video | facoltativa: id o parte del nome del salone: crea una volta le 8 inquadrature del suo showroom con l'insegna (restano per sempre) | |
 | `FOTO_SALONE_COPIA` | worker video | facoltativa: `da:a` (id dei saloni): copia le 8 inquadrature già fatte su un altro account, senza rigenerarle | |
 | `PORTALI_ORARIO` | web | facoltativa: `sempre` = l'estensione lavora sui portali anche di notte (predefinito: solo 8-22) | |
+| `FOTO_AI` | web, worker video | `on` riaccende le foto con l'AI (Nano Banana, Photoroom). Predefinito SPENTO dal 15/12 (scelta del titolare): pulsante del gestionale nascosto, strumenti di Jarvis tolti, nessuna chiamata a Google | |
+| `STUDIO_VELOCE`, `STUDIO_MODEL_VELOCE` | web | velocità di Jarvis: le frasi semplici vanno al modello veloce (predefinito `AI_MODEL_FAST`), le azioni importanti le riprende `STUDIO_MODEL`. `STUDIO_VELOCE=off` = sempre il modello forte | |
+| `STUDIO_DIRETTI` | web | `off` spegne i comandi diretti senza modello («apri lo stock», «cerca la Golf nello stock») | |
+| `STUDIO_SOTTOFONDO` | web | `0` = i lavori lunghi della chat (browser, foto) non mostrano più il messaggio «in corso» con la rotellina | |
 | `STUDIO_B2B_LINK_GIORNI` | web | giorni di validità del link della scheda mandata ai commercianti (predefinito 45, ondata 4 sicurezza) | |
 | `GOOGLE_SITE_VERIFICATION` | web | Search Console → «Tag HTML»: solo il codice dentro `content="..."` (sito Skovo; i saloni lo mettono da Studio) | il sito Skovo non è verificato in Search Console |
 | `STUDIO_BROWSER_SPESA_GIORNO`, `STUDIO_BROWSER_PASSI`, `STUDIO_BROWSER_STRUMENTI`, `STUDIO_BROWSER_LOCALE` | web | tetti dell'assistente nel browser (10 $ al giorno, 80 passi dal 13/12); `STUDIO_BROWSER_LOCALE` solo per prove | |

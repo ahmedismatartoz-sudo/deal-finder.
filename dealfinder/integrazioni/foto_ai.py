@@ -161,10 +161,19 @@ def _scelta() -> str:
     return (os.environ.get("FOTO_AI_FORNITORE") or "").strip().lower()
 
 
+def attiva() -> bool:
+    """15/12: le foto con l'AI sono state TOLTE dal titolare. Restano spente (pulsante del gestionale nascosto, strumenti
+    di Jarvis tolti, nessuna chiamata a Google o Photoroom) finché non si mette FOTO_AI=on sul servizio. Il codice e il
+    salone già generato restano: riaccenderle è cambiare questa sola variabile."""
+    return (os.environ.get("FOTO_AI") or "off").strip().lower() in ("on", "1", "si", "sì", "true")
+
+
 def provider_attivo() -> str | None:
     """Nome del fornitore attivo o None: senza chiave il pulsante "Migliora le foto" non compare.
     12/12: FOTO_AI_FORNITORE=nanobanana sceglie Nano Banana (serve GEMINI_API_KEY/GOOGLE_AI_KEY); senza FOTO_AI_KEY e
     con la sola chiave di Google si usa Nano Banana da solo."""
+    if not attiva():
+        return None
     nome, chiave = provider_da_chiave(_chiave())
     if _scelta() in ("nanobanana", "nano_banana", "gemini"):
         return "nanobanana" if (nome == "nanobanana" and chiave) or _chiave_gemini() else None
@@ -636,6 +645,8 @@ def prompt_nanobanana(sfondo: dict | None = None, livello: int = 0, usi=None) ->
 
 
 def crea_provider(nome: str | None = None, chiave: str | None = None) -> Provider | None:
+    if not attiva():                                  # 15/12: foto con l'AI tolte (FOTO_AI=on per riaccenderle)
+        return None
     if nome is None:
         nome = provider_attivo()
         n2, k2 = provider_da_chiave(_chiave())
