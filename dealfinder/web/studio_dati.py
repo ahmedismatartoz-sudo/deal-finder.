@@ -2245,6 +2245,15 @@ def stock(conn, did: int, a: dict) -> dict:
         if prezzi_portali.get(x["id"]):
             x["portali"] = prezzi_portali[x["id"]]          # 12/12: prezzo sui portali (da solo / a mano con link)
         out.append(x)
+    if out:                                                 # 14/12: le foto dell'annuncio nello Stock (anche delle bozze)
+        try:
+            from . import gestionale as G
+            tutte = G._foto_di(conn, did)
+            for x in out:
+                x["foto"] = [f["url"] for f in tutte.get(x["id"], [])[:30]]
+        except Exception as e:
+            conn.rollback()
+            log.info("STUDIO stock: foto non lette (%s)", type(e).__name__)
     return {"auto": out, "totale": len(out),
             "valore_vendita": sum(int(x.get("prezzo") or 0) for x in out if x["stato"] == "in_vendita"),
             "ferme_oltre_60": sum(1 for x in out if x["stato"] == "in_vendita" and (x["giorni"] or 0) >= U.FERMA_GIORNI[1])}

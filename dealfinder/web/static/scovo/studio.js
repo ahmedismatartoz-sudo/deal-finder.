@@ -1309,7 +1309,7 @@ async function tabStock() {
   return `<div class="st-card"><h2>Stock</h2><div class="st-num"><div><b>${num(d.totale ?? auto.length)}</b><small>auto in vendita</small></div>
       <div><b>${eur(d.valore_vendita)}</b><small>valore a listino</small></div><div><b>${num(d.ferme_oltre_60)}</b><small>ferme da 60+ giorni</small></div></div>
     ${auto.length ? `<table class="st-tab"><tr><th>Auto</th><th class="n">Giorni</th><th class="n">Prezzo</th><th class="n">Margine</th></tr>
-    ${auto.map(a => `<tr data-pg-auto="${esc(a.id)}" data-pg-prezzo="${esc(a.prezzo ?? "")}" data-pg-nome="${esc([a.marca, a.modello].filter(Boolean).join(" "))}" data-pg-targa="${esc(a.targa || "")}"><td>${esc(a.marca)} ${esc(a.modello)} ${a.stato === "bozza" ? '<span class="st-tag urg" title="Salvata ma non ancora in vendita: completala e mettila in vendita">bozza</span> ' : ""}<small>${esc(a.anno || "")} · ${num(a.km)} km</small>${portaliPrezzo(a.portali)}</td>
+    ${auto.map(a => `<tr data-pg-auto="${esc(a.id)}" data-pg-prezzo="${esc(a.prezzo ?? "")}" data-pg-nome="${esc([a.marca, a.modello].filter(Boolean).join(" "))}" data-pg-targa="${esc(a.targa || "")}"><td>${L(a.foto).length && /^\/salone-foto\//.test(a.foto[0]) ? `<button type="button" class="st-stock-foto" data-stock-foto="${esc(a.id)}" title="Vedi le ${esc(L(a.foto).length)} foto" style="float:left;margin:0 10px 4px 0;padding:0;border:0;background:none;cursor:pointer"><img src="${sicuro(a.foto[0])}" alt="Foto di ${esc(a.marca)} ${esc(a.modello)}" loading="lazy" style="width:88px;height:66px;object-fit:cover;border-radius:8px;display:block"><small>${esc(L(a.foto).length)} foto</small></button>` : '<small class="st-tag">nessuna foto</small> '}${esc(a.marca)} ${esc(a.modello)} ${a.stato === "bozza" ? '<span class="st-tag urg" title="Salvata ma non ancora in vendita: completala e mettila in vendita">bozza</span> ' : ""}<small>${esc(a.anno || "")} · ${num(a.km)} km</small>${portaliPrezzo(a.portali)}</td>
       <td class="n">${a.giorni > 60 ? `<span class="st-tag urg" title="Ferma da più di 60 giorni">${num(a.giorni)} gg</span>` : num(a.giorni)}</td><td class="n">${eur(a.prezzo)}</td>
       <td class="n">${eur(a.margine_previsto)}</td></tr>`).join("")}</table>` : '<p class="st-vuoto">Nessuna auto in vendita.</p>'}
     <p class="st-vuoto">Prezzo o venduta: tocca il tasto sotto l'auto (ti chiedo un sì), dillo all'assistente o usa il <a href="/gestionale">gestionale</a>.</p></div>`;
@@ -1593,6 +1593,12 @@ async function clic(t) {
   if (ds.conferma) return decidi(ds.conferma, true);
   if (ds.annulla) return decidi(ds.annulla, false);
   if (ds.scarica) return scarica(ds.scarica, "fattura.xml");
+  if (ds.stockFoto) {                                                    /* 14/12: le foto dell'annuncio, grandi */
+    const a = L((S.dati.stock || {}).auto).find(x => String(x.id) === ds.stockFoto) || {};
+    const ff = L(a.foto).filter(u => /^\/salone-foto\//.test(u));
+    return finestra(`${esc(a.marca || "")} ${esc(a.modello || "")} · ${ff.length} foto`, `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:10px">${ff.map((u, i) =>
+      `<a href="${sicuro(u)}" target="_blank" rel="noopener"><img src="${sicuro(u)}" alt="Foto ${i + 1}" loading="lazy" style="width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:10px;display:block"><small>${i === 0 ? "Copertina" : "Foto " + (i + 1)}</small></a>`).join("")}</div>`);
+  }
   if (ds.sugg) { if ($("st-jarvis")) $("st-jarvis").classList.add("aperto"); return chiedi(ds.sugg); }
   if (ds.voceAz === "zitto") { if (G.attiva) return interrompi(); fermaParlato(); statoVoce("", attesa()); return; }
   if (ds.gio === "basta") return interrompi();
