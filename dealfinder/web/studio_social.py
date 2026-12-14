@@ -264,7 +264,12 @@ def _ritorno_meta(conn, did: int, code: str) -> None:
     pagine = [p for p in (pag.get("data") or []) if isinstance(p, dict) and p.get("id") and p.get("access_token")]
     if st != 200 or not pagine:
         raise D.Errore("il tuo profilo non gestisce nessuna Pagina Facebook: Instagram va collegato a una Pagina")
-    p = next((x for x in pagine if x.get("instagram_business_account")), pagine[0])
+    if len(pagine) != 1 or (pag.get("paging") or {}).get("next"):
+        raise D.Errore("Autorizza una sola Pagina nella scelta di Facebook e riprova.")
+    p = pagine[0]
+    precedente = account(conn, did, "instagram")
+    if precedente and not (p.get("instagram_business_account") or {}).get("id"):
+        raise D.Errore("La Pagina scelta non ha Instagram. Scollega prima il vecchio profilo Meta.")
     _salva_account(conn, did, "facebook", p["id"], p.get("name"), {"page_token": p["access_token"]})
     ig = p.get("instagram_business_account") or {}
     if ig.get("id"):
@@ -334,8 +339,8 @@ def token_di(conn, acc: dict) -> str:
     tok["access_token"] = j["access_token"]
     if j.get("refresh_token"):
         tok["refresh_token"] = j["refresh_token"]
-    conn.execute("UPDATE studio_social_account SET token=%s, scade=%s, aggiornato=now() WHERE id=%s",
-                 (_cifra().metti(tok), _scade(j.get("expires_in")), acc["id"]))
+    conn.execute("UPDATE studio_social_account SET token=%s, scade=%s, aggiornato=now() WHERE id=%s AND dealer_id=%s AND account_id=%s",
+                 (_cifra().metti(tok), _scade(j.get("expires_in")), acc["id"], acc["dealer_id"], acc["account_id"]))
     conn.commit()
     return tok["access_token"]
 
@@ -717,7 +722,10 @@ def vista_post(conn, p: dict) -> dict:
     x["quando"] = q.astimezone(D.ROMA).isoformat(timespec="minutes") if q else None
     x["quando_frase"] = frase_quando(q) if q else ("appena confermato" if p.get("stato") == "bozza" else "subito")
     x["stato_frase"] = FRASI_STATO.get(p.get("stato"), p.get("stato"))
-    x["esiti"] = {NOMI.get(k, k): v for k, v in _esiti(p).items()}
+    x["esiti"] = {NOMI.get(k, k): {campo: valore for campo, valore in v.items() if campo != "profilo"}
+                  for k, v in _esiti(p).items() if isinstance(v, dict)}
+    if (_esiti(p).get("tiktok") or {}).get("in_lavorazione"):
+        x["stato_frase"] = "TikTok in elaborazione"
     st = p.get("statistiche") or {}
     if isinstance(st, str):
         try:
@@ -788,6 +796,7 @@ def prepara_post(conn, did: int, a: dict, adesso: datetime | None = None) -> tup
     manca = [NOMI[r] for r in reti if r not in con]
     if manca:
         raise D.Errore(f"{' e '.join(manca)} non {'è collegato' if len(manca) == 1 else 'sono collegati'}: collegalo dalla sezione Social")
+    destinazioni = _profili(conn, did, reti)
     di_nuovo = D.vero(a.get("di_nuovo"))
     gia = gia_sui_social(conn, did, us["id"], lav["id"], reti, p["id"] if p else None)
     if gia and not di_nuovo:
@@ -848,9 +857,19 @@ def prepara_post(conn, did: int, a: dict, adesso: datetime | None = None) -> tup
     mostra = {"tipo": "social", "post_id": pid, "titolo": lav.get("titolo"), "video": SV.url_file(us["id"]),
               "anteprima": SV.url_file(an["id"]) if an else None, "didascalia": testo, "reti": nomi, "quando": quando,
               "note": note}
-    args = {"post_id": pid, "lavoro_id": lav["id"], "reti": reti, "quando": q.isoformat() if q else None, "notte": notte,
+    args = {"post_id": pid, "lavoro_id": lav["id"], "destinazioni": destinazioni, "file_id": us["id"], "reti": reti, "quando": q.isoformat() if q else None, "notte": notte,
             "didascalia": testo, "di_nuovo": di_nuovo}
     return args, riass, mostra
+
+
+def _profili(conn, did, reti):
+    profili = {}
+    for rete in reti:
+        acc = account(conn, did, rete)
+        if not acc or not acc.get("account_id") or acc["stato"] != "attivo":
+            raise D.Errore(f"Ricollega {NOMI[rete]} e riprova")
+        profili[rete] = str(acc["account_id"])
+    return profili
 
 
 def conferma_post(conn, did: int, a: dict, adesso: datetime | None = None) -> dict:
@@ -871,10 +890,21 @@ def conferma_post(conn, did: int, a: dict, adesso: datetime | None = None) -> di
     gia = gia_sui_social(conn, did, p.get("file_id"), p.get("lavoro_id"), reti, p["id"])
     if gia and not D.vero(a.get("di_nuovo")):          # ondata 3: due bozze dello stesso video confermate una dopo l'altra
         raise D.Errore(_frase_gia(gia))
-    r = conn.execute("UPDATE studio_social_post SET stato='programmato', reti=%s, didascalia=%s, quando=COALESCE(%s, now()), notte=%s, "
+    profili = _profili(conn, did, reti)
+    if a.get("destinazioni") != profili or p.get("file_id") != a.get("file_id"):
+        raise D.Errore("Profilo o video cambiato. Riapri l’anteprima e conferma di nuovo.")
+    esiti = _esiti(p)
+    for rete, remoto in profili.items():
+        precedente = esiti.get(rete) or {}
+        if precedente.get("stato") == "pubblicato":
+            continue
+        if precedente.get("in_lavorazione") or precedente.get("da_verificare"):
+            raise D.Errore("TikTok sta ancora elaborando il video. Non inviarlo due volte.")
+        esiti[rete] = {"profilo": remoto, "stato": "programmato"}
+    r = conn.execute("UPDATE studio_social_post SET stato='programmato', esiti=%s, reti=%s, didascalia=%s, quando=COALESCE(%s, now()), notte=%s, "
                      "confermato_il=now(), azione_id=%s, tentativi=0, avvisato=false, aggiornato=now() "
-                     "WHERE id=%s AND dealer_id=%s AND stato IN ('bozza','errore') "
-                     "RETURNING id", (reti, testo, q, notte, D._intero(a.get("azione_id")), p["id"], did)).fetchone()
+                     "WHERE id=%s AND dealer_id=%s AND stato IN ('bozza','errore') AND file_id=%s "
+                     "RETURNING id", (D.J(esiti), reti, testo, q, notte, D._intero(a.get("azione_id")), p["id"], did, p["file_id"])).fetchone()
     conn.commit()
     if not r:
         raise D.Errore("quel post è già stato confermato")
@@ -988,19 +1018,26 @@ def pubblica_tiktok(conn, acc: dict, p: dict, video: dict) -> dict:
         if st not in (200, 201, 206):
             raise D.Errore("TikTok non ha ricevuto il video")
     pid = d.get("publish_id")
-    for _ in range(40):
+    if not pid:
+        raise D.Errore("TikTok non ha restituito un riferimento. Controlla il profilo.")
+    return _esito_tiktok(acc, tok, pid, privacy != "PUBLIC_TO_EVERYONE")
+
+
+def _esito_tiktok(acc, tok, pid, privato):
+    try:
         _st, s = _post_json(f"{TIKTOK}/v2/post/publish/status/fetch/", {"publish_id": pid}, tok)
-        sd = s.get("data") or {}
-        if sd.get("status") == "PUBLISH_COMPLETE":
-            ids = sd.get("publicaly_available_post_id") or sd.get("publicly_available_post_id") or []
-            vid = str(ids[0]) if ids else None
-            nome = str(acc.get("nome") or "").lstrip("@")
-            return {"id": vid, "publish_id": pid, "privato": privacy != "PUBLIC_TO_EVERYONE",
-                    "url": f"https://www.tiktok.com/@{nome}/video/{vid}" if vid and nome else None}
-        if sd.get("status") == "FAILED":
-            raise D.Errore(f"TikTok non ha pubblicato il video ({str(sd.get('fail_reason') or '')[:60]})")
-        DORMI(10)
-    return {"id": None, "publish_id": pid, "privato": privacy != "PUBLIC_TO_EVERYONE", "in_lavorazione": True}
+    except (OSError, ValueError):
+        s = {}  # Upload accettato: si ripete solo il controllo, mai il caricamento.
+    sd = s.get("data") or {}
+    if sd.get("status") == "PUBLISH_COMPLETE":
+        ids = sd.get("publicaly_available_post_id") or sd.get("publicly_available_post_id") or []
+        vid = str(ids[0]) if ids else None
+        nome = str(acc.get("nome") or "").lstrip("@")
+        return {"id": vid, "publish_id": pid, "privato": privato,
+                "url": f"https://www.tiktok.com/@{nome}/video/{vid}" if vid and nome else None}
+    if sd.get("status") == "FAILED":
+        raise D.Errore(f"TikTok non ha pubblicato il video ({str(sd.get('fail_reason') or '')[:60]})")
+    return {"id": None, "publish_id": pid, "privato": privato, "in_lavorazione": True}
 
 
 def pubblica_youtube(conn, acc: dict, p: dict, video: dict) -> dict:
@@ -1046,7 +1083,9 @@ def pubblica_post(connetti, p: dict, adesso: datetime | None = None) -> dict:
             conn.execute("UPDATE studio_social_post SET stato='bozza' WHERE id=%s", (pid,))
             conn.commit()
         return {"ok": False, "motivo": "non confermato"}
-    if not p.get("notte") and D.in_silenzio(adesso) and (q is None or adesso - q > timedelta(minutes=GRAZIA_MIN) or D.in_silenzio(q)):
+    verifica = (_esiti(p).get("tiktok") or {}).get("in_lavorazione")
+    if not verifica and not p.get("notte") and D.in_silenzio(adesso) and (
+            q is None or adesso - q > timedelta(minutes=GRAZIA_MIN) or D.in_silenzio(q)):
         nuovo = D.fine_silenzio(adesso)                     # il worker era fermo: niente post di notte, si va alle 8
         with connetti() as conn:
             conn.execute("UPDATE studio_social_post SET stato='programmato', quando=%s, tentativi=GREATEST(tentativi-1,0) WHERE id=%s",
@@ -1059,7 +1098,7 @@ def pubblica_post(connetti, p: dict, adesso: datetime | None = None) -> dict:
     if not f:
         esiti = {r: {"stato": "errore", "errore": "il video non c'è più"} for r in _reti_post(p)}
     for rete in _reti_post(p):
-        if (esiti.get(rete) or {}).get("stato") == "pubblicato" or not f:
+        if (esiti.get(rete) or {}).get("stato") in ("pubblicato", "errore") or not f:
             continue
         with connetti() as conn:
             acc = account(conn, did, rete)
@@ -1068,11 +1107,29 @@ def pubblica_post(connetti, p: dict, adesso: datetime | None = None) -> dict:
                     raise D.Errore(f"{NOMI[rete]} non è collegato")
                 if acc["stato"] != "attivo":            # ondata 3: token scaduto/revocato diceva "non è collegato"
                     raise D.Errore(f"{NOMI[rete]} va ricollegato (accesso scaduto o revocato): apri la sezione Social")
+                prima = esiti.get(rete) or {}
+                if not prima.get("profilo") or prima["profilo"] != str(acc.get("account_id")):
+                    raise D.Errore("Destinazione cambiata o precedente a Connect. Controlla e riconferma.")
                 fid = f["id"]
                 video = {"url": _base_url() + SV.url_file(fid),
                          "byte": (lambda c=conn, i=fid: SV.leggi_file(c, i)), "nome": f["nome"]}
-                res = PUBBLICA[rete](conn, acc, p, video)
-                esiti[rete] = {"stato": "pubblicato", **{k: v for k, v in res.items() if v is not None},
+                if rete == "tiktok" and prima.get("in_lavorazione"):
+                    res = _esito_tiktok(acc, token_di(conn, acc), prima["publish_id"], prima["privato"])
+                else:
+                    if p.get("auto_id") and not conn.execute(
+                            "SELECT id FROM gestionale_auto WHERE dealer_id=%s AND id=%s AND stato <> 'venduta'",
+                            (did, p["auto_id"])).fetchone():
+                        raise D.Errore("Auto venduta o non più disponibile. Pubblicazione sospesa.")
+                    res = PUBBLICA[rete](conn, acc, p, video)
+                if res.get("in_lavorazione"):
+                    res["controlli"] = prima.get("controlli", 0) + 1
+                    if res["controlli"] >= 60:
+                        res.update(in_lavorazione=False, da_verificare=True,
+                                   errore="Verifica l’esito su TikTok prima di procedere.")
+                stato = "in_lavorazione" if res.get("in_lavorazione") else "pubblicato"
+                if res.get("da_verificare"):
+                    stato = "errore"
+                esiti[rete] = {"stato": stato, "profilo": prima["profilo"], **{k: v for k, v in res.items() if v is not None},
                                "il": datetime.now(timezone.utc).isoformat(timespec="seconds")}
             except D.Errore as e:
                 conn.rollback()
@@ -1083,6 +1140,12 @@ def pubblica_post(connetti, p: dict, adesso: datetime | None = None) -> dict:
                 esiti[rete] = {"stato": "errore", "errore": "problema tecnico: riprova"}
             conn.execute("UPDATE studio_social_post SET esiti=%s, aggiornato=now() WHERE id=%s", (D.J(esiti), pid))
             conn.commit()
+    if "tiktok" in _reti_post(p) and (esiti.get("tiktok") or {}).get("in_lavorazione"):
+        with connetti() as conn:
+            conn.execute("UPDATE studio_social_post SET stato='programmato', quando=now()+interval '1 minute', "
+                         "tentativi=0, aggiornato=now() WHERE id=%s", (pid,))
+            conn.commit()
+        return {"ok": False, "esiti": esiti}
     tutti = all((esiti.get(r) or {}).get("stato") == "pubblicato" for r in _reti_post(p))
     with connetti() as conn:
         conn.execute("UPDATE studio_social_post SET stato=%s, esiti=%s, avvisato=false, aggiornato=now() WHERE id=%s",

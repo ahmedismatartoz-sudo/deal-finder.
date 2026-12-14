@@ -1516,7 +1516,9 @@ def _stato_salone(conn, did: int) -> dict:
         acc = [so.get(r) for r in reti if so.get(r)]
         err = any((a or {}).get("stato") not in (None, "attivo") for a in acc)
         return bool(acc) and not err, ("Da ricollegare" if err else "")
-    out["instagram"] = (*soc("instagram", "facebook"), disp["meta"])
+    out["instagram"] = (*soc("instagram"), disp["meta"])
+    if "facebook" in so and "instagram" not in so:
+        out["instagram"] = (False, "Solo Facebook. Completa il collegamento Instagram.", disp["meta"])
     out["tiktok"] = (*soc("tiktok"), disp["tiktok"])
     out["youtube"] = (*soc("youtube"), disp["google"])
     s = _sito(conn, did)

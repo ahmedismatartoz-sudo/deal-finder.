@@ -105,6 +105,9 @@ def psql(d: str, db: str, sql: str) -> str:
 def _lit(v) -> str:
     if v is None:
         return "NULL"
+    if type(v).__name__ in ("Jsonb", "Json") and hasattr(v, "obj"):
+        # 14/12: con psycopg installato D.J dà un Jsonb (come in produzione): qui va scritto come testo JSON
+        return _lit(json.dumps(v.obj, default=str))
     if isinstance(v, bool):
         return "true" if v else "false"
     if isinstance(v, (int, float)):

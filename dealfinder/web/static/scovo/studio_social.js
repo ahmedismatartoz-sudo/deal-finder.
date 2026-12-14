@@ -18,7 +18,17 @@
 
   async function render() {
     const d = SS.dati = (await ST().api("/api/studio/social")) || {};
-    return `<div class="st-card ss"><h2>I tuoi profili</h2>${profili(d)}</div>
+    let inbox = "";
+    try {
+      const dati = await ST().api("/api/studio/connect/inbox");
+      const chat = L(dati && dati.conversazioni);
+      if (chat.length) inbox = `<div class="st-card ss"><h2>Inbox Connect</h2>
+        <p>Ultimi messaggi ricevuti. Gli invii automatici sono disattivati.</p>
+        ${chat.map(c => `<div class="st-riga"><div class="t"><b>${esc(c.contatto)} · ${esc(c.nome)} (${esc(c.canale)})</b>
+        <small>${esc(c.testo)}</small></div><button class="st-btn pic" type="button"
+        data-ss-chat="${esc(c.id)}" data-manuale="${c.manuale ? "0":"1"}">${c.manuale ? "Riattiva bozze":"Gestisci tu"}</button></div>`).join("")}</div>`;
+    } catch (_) { inbox = '<p class="st-vuoto">Inbox Connect momentaneamente non disponibile.</p>'; }
+    return `${inbox}<div class="st-card ss"><h2>I tuoi profili</h2>${profili(d)}</div>
       <div class="st-card ss"><h2>Video pronti da pubblicare</h2>${pronti(d)}</div>
       <div class="st-card ss"><h2>Calendario dei post</h2><div id="ss-cal">${calendario(d)}</div></div>
       <div class="st-card ss"><h2>Video con l'intelligenza artificiale</h2>${servizi(d)}</div>`;
@@ -68,8 +78,9 @@
     return post.map(p => {
       const [st, cl] = STATO[p.stato] || [p.stato, ""];
       const esiti = Object.entries(p.esiti || {});
+      const attesa = esiti.some(([,e]) => e && e.in_lavorazione);
       const link = esiti.filter(([, e]) => e && e.url).map(([r, e]) => `<a class="st-btn pic leggero" href="${fuori(e.url)}" target="_blank" rel="noopener">Apri su ${esc(r)}</a>`).join("");
-      const err = esiti.filter(([, e]) => e && e.errore).map(([r, e]) => `${esc(r)}: ${esc(e.errore)}`).join(" · ");
+      const err = attesa ? "TikTok sta elaborando il video. Nessun nuovo caricamento." : esiti.filter(([, e]) => e && e.errore).map(([r, e]) => `${esc(r)}: ${esc(e.errore)}`).join(" · ");
       return `<div class="st-riga ss-post" data-ss-post="${esc(p.id)}"><div class="t"><b>${esc(p.titolo || "Video")}</b>
           <small>${esc(p.quando_frase || "")} · ${esc(L(p.reti).map(r => r[0].toUpperCase() + r.slice(1)).join(", "))}</small>
           ${err ? `<small class="ss-err">${err}</small>` : ""}${stat(p.statistiche)}${link ? `<span class="st-azioni">${link}</span>` : ""}</div>
@@ -164,10 +175,14 @@
   }
 
   document.addEventListener("click", async e => {
-    const t = e.target.closest("[data-ss-collega],[data-ss-scollega],[data-ss-pubblica],[data-ss-riprova],[data-ss-quando],[data-ss-si],[data-ss-no],[data-ss-annulla],[data-ss-numeri],[data-ss-via],[data-ss-ripubblica]");
+    const t = e.target.closest("[data-ss-chat],[data-ss-collega],[data-ss-scollega],[data-ss-pubblica],[data-ss-riprova],[data-ss-quando],[data-ss-si],[data-ss-no],[data-ss-annulla],[data-ss-numeri],[data-ss-via],[data-ss-ripubblica]");
     if (!t) return;
     const ds = t.dataset;
     try {
+      if (ds.ssChat) {
+        await ST().api(`/api/studio/connect/chat/${encodeURIComponent(ds.ssChat)}/operatore`, {body:{manuale:ds.manuale === "1"}});
+        return ST().rendiTab();
+      }
       if (ds.ssCollega) return collega(ds.ssCollega);
       if ("ssScollega" in ds) {
         const quale = prompt("Quale profilo scollego? Scrivi: instagram, tiktok o youtube (Instagram e Facebook vanno insieme)");
