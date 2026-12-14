@@ -1106,6 +1106,11 @@ def lavora_coda(ins_id: int, dealer_id: int, connetti=None, max_foto: int = FOTO
                         if amb is None and (FA.SFONDI.get(sfondo) or {}).get("salone"):
                             amb = FA.ambiente_salone(conn, dealer_id, FA.provider_scontorno() or p)   # 14/12: o Nano Banana
                         sf = amb if amb is not None else (FA.SFONDI.get(sfondo) or FA.SFONDI[FA.SFONDO_PREDEFINITO])
+                        try:                # 14/12: il salone "per sempre": la vista con la stessa angolazione della foto
+                            from ..integrazioni import showroom as SH
+                            sf = SH.con_vista(sf, G._bytes(f["contenuto"]), conn, dealer_id)
+                        except Exception as e:
+                            log.warning("SHOWROOM vista non scelta: %s", type(e).__name__)
                         ris = FC.migliora_controllata(G._bytes(f["contenuto"]), p, sf, copertina=chiesto == "completa",
                                                       cache=FA.CacheDB(conn), box_targa=box if copri else None,
                                                       testo_targa=sal.get("nome"), logo=logo,

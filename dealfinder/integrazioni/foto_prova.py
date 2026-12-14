@@ -78,3 +78,46 @@ def avvia_se_chiesta(connetti) -> None:
                 log.warning("FOTO_PROVA salone=%s non fatta: %s", did, out.get("motivo"))
     except Exception as e:
         log.warning("FOTO_PROVA non riuscita: %s %s", type(e).__name__, str(e)[:200])
+
+
+def salone_se_chiesto(connetti) -> None:
+    """14/12: FOTO_SALONE=<id o parte del nome del salone> sul worker dei video: crea le 8 viste del salone che
+    mancano (una volta: quelle fatte restano per sempre), le mette tra i file del salone e lascia un avviso coi link."""
+    v = (os.environ.get("FOTO_SALONE") or "").strip()
+    if not v:
+        return
+    from . import foto_ai as FA
+    from . import showroom as SH
+    from ..web import studio_dati as D
+    from ..web import studio_video as SV
+    try:
+        with connetti() as conn:
+            if v.isdigit():
+                did = int(v)
+            else:
+                r = conn.execute("SELECT dealer_id FROM gestionale_saloni WHERE nome ILIKE %s UNION "
+                                 "SELECT id FROM dealers WHERE name ILIKE %s LIMIT 2", (f"%{v}%", f"%{v}%")).fetchall()
+                if len(r) != 1:
+                    log.warning("FOTO_SALONE: salone «%s» non trovato o non unico (%s)", v, len(r))
+                    return
+                did = int(r[0]["dealer_id"])
+            p = FA.crea_provider("nanobanana")
+            if p is None:
+                log.warning("FOTO_SALONE: manca la chiave di Google")
+                return
+            out = SH.crea(conn, did, p)
+            if not out["fatte"]:
+                log.warning("FOTO_SALONE salone=%s: le %s viste c'erano già", did, len(out["viste"]))
+                return
+            link = {}
+            for n, img in SH.viste(conn, did).items():
+                link[str(n)] = SV.url_file(SV.salva_file(conn, did, "anteprima", f"salone-vista-{n}.jpg", img, "image/jpeg"))
+            D.avviso(conn, did, "foto", f"salone_viste:{len(out['viste'])}:{os.environ.get('FOTO_PROVA_GIRO', '1')}",
+                     f"Il tuo salone «{out['nome']}» è pronto",
+                     f"{len(out['viste'])} inquadrature del salone: da ora ogni foto d'auto migliorata va lì dentro.",
+                     {"link": link})
+            conn.commit()
+            log.warning("FOTO_SALONE salone=%s nome=%s viste=%s fatte=%s costo_usd~%s modello=%s", did, out["nome"],
+                        out["viste"], out["fatte"], out["costo_usd"], getattr(p, "usato", None))
+    except Exception as e:
+        log.warning("FOTO_SALONE non riuscito: %s %s", type(e).__name__, str(e)[:300])

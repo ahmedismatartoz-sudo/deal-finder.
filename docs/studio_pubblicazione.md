@@ -99,6 +99,7 @@ pannello).
 | `STUDIO_RICERCA_MODEL`, `STUDIO_RICERCHE_WEB` | web | facoltative: modello delle ricerche web di Jarvis in background (predefinito `STUDIO_MODEL`) e ricerche massime per domanda (6) | |
 | `FOTO_INSEGNA_SALONE` | web | facoltativa (predefinito 1): lo showroom delle foto con l'insegna col nome del salone; 0 = senza insegna | |
 | `FOTO_PROVA_DEALER`, `FOTO_PROVA_GIRO` | worker video | facoltative: prova vera dello studio foto per quel salone, una volta per giro (showroom + una foto, avviso coi link) | |
+| `FOTO_SALONE` | worker video | facoltativa: id o parte del nome del salone: crea una volta le 8 inquadrature del suo showroom con l'insegna (restano per sempre) | |
 | `STUDIO_B2B_LINK_GIORNI` | web | giorni di validità del link della scheda mandata ai commercianti (predefinito 45, ondata 4 sicurezza) | |
 | `GOOGLE_SITE_VERIFICATION` | web | Search Console → «Tag HTML»: solo il codice dentro `content="..."` (sito Skovo; i saloni lo mettono da Studio) | il sito Skovo non è verificato in Search Console |
 | `STUDIO_BROWSER_SPESA_GIORNO`, `STUDIO_BROWSER_PASSI`, `STUDIO_BROWSER_STRUMENTI`, `STUDIO_BROWSER_LOCALE` | web | tetti dell'assistente nel browser (10 $ al giorno, 80 passi dal 13/12); `STUDIO_BROWSER_LOCALE` solo per prove | |
