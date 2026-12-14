@@ -230,6 +230,8 @@ sc("ripeti-a-voce-non-annulla-la-conferma", {vp: "pc", over: {"/api/studio/voce"
 sc("sentito-e-correggi", {vp: "pc"}, async h => {
   await tocca(h, "#st-orb", {dopo: 150}); await tocca(h, "#st-orb", {dopo: 600});
   await vero2(async () => (/Lavori aperti oggi/.test(await sentito(h))), async () => "testo capito non mostrato");
+  /* 14/12: a voce la chat non si apre da sola: si riapre col tasto e si tocca la frase per correggerla */
+  if (await h.page.locator(".sj-back").isVisible()) { await h.page.click(".sj-back"); await h.page.waitForTimeout(200); }
   await tocca(h, "#st-chat .st-msg.io", {dopo: 150});
   await vero2(async () => (await h.page.inputValue("#st-testo")) === "Lavori aperti oggi", async () => "toccando la mia frase non la posso correggere");
 });
