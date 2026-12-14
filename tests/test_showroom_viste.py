@@ -57,3 +57,21 @@ def test_vista_per_ogni_foto(db):
     x = SH.con_vista(amb, foto_auto(800, 600), db, 1, chiedi=lambda s, c: (_ for _ in ()).throw(RuntimeError()))
     assert x["vista"] == 1                                          # nel dubbio la frontale
     assert SH.con_vista(amb, foto_auto(800, 600), db, 2) == amb     # salone senza viste: come prima
+
+
+def test_copia_su_altro_account(db, monkeypatch):
+    from contextlib import contextmanager
+    from dealfinder.integrazioni import foto_prova as FP
+    from dealfinder.web import studio_video as SV
+    SH.crea(db, 1, Finto())
+    db.execute("INSERT INTO dealers (id, name, email) VALUES (2, 'Altro', 'altro@example.com') ON CONFLICT (id) DO NOTHING")
+    db.commit()
+    monkeypatch.setenv("FOTO_SALONE_COPIA", "1:2")
+    monkeypatch.setattr(SV, "salva_file", lambda conn, did, tipo, nome, b, ct: 7)
+
+    @contextmanager
+    def connetti():
+        yield db
+    FP.copia_salone_se_chiesta(connetti)
+    assert sorted(SH.viste(db, 2)) == list(range(1, 9))
+    assert db.execute("SELECT 1 FROM studio_avvisi WHERE dealer_id=2 AND chiave LIKE 'salone_copia:1:%'").fetchone()

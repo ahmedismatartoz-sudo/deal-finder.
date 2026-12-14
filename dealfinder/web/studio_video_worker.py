@@ -41,7 +41,7 @@ def main() -> None:
     try:                                  # 14/12: prova vera delle foto (FOTO_PROVA_DEALER), una volta
         from ..db import connect as connetti
         from ..integrazioni import foto_prova as FP
-        threading.Thread(target=lambda: (FP.salone_se_chiesto(connetti), FP.avvia_se_chiesta(connetti)), daemon=True,
+        threading.Thread(target=lambda: (FP.salone_se_chiesto(connetti), FP.copia_salone_se_chiesta(connetti), FP.avvia_se_chiesta(connetti)), daemon=True,
                          name="foto-prova").start()
     except Exception as e:
         log.warning("FOTO_PROVA non avviata: %s", type(e).__name__)

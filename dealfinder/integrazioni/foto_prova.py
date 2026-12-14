@@ -121,3 +121,33 @@ def salone_se_chiesto(connetti) -> None:
                         out["viste"], out["fatte"], out["costo_usd"], getattr(p, "usato", None))
     except Exception as e:
         log.warning("FOTO_SALONE non riuscito: %s %s", type(e).__name__, str(e)[:300])
+
+
+def copia_salone_se_chiesta(connetti) -> None:
+    """14/12: FOTO_SALONE_COPIA="<da>:<a>" sul worker dei video: le viste del salone già fatte passano a un altro account
+    (lo Studio che il titolare usa davvero), senza rigenerarle; avviso coi link sull'account di arrivo."""
+    v = (os.environ.get("FOTO_SALONE_COPIA") or "").strip()
+    if not v or ":" not in v:
+        return
+    from ..web import studio_dati as D
+    from ..web import studio_video as SV
+    from . import showroom as SH
+    try:
+        da, a = (int(x) for x in v.split(":", 1))
+        with connetti() as conn:
+            n = conn.execute("INSERT INTO gestionale_showroom_viste (dealer_id, n, angolo, contenuto, modello, creato) "
+                             "SELECT %s, n, angolo, contenuto, modello, creato FROM gestionale_showroom_viste WHERE dealer_id=%s "
+                             "ON CONFLICT (dealer_id, n) DO NOTHING", (a, da)).rowcount
+            viste = SH.viste(conn, a)
+            if not viste:
+                log.warning("FOTO_SALONE_COPIA: il salone %s non ha viste da copiare", da)
+                return
+            link = {str(k): SV.url_file(SV.salva_file(conn, a, "anteprima", f"salone-vista-{k}.jpg", img, "image/jpeg"))
+                    for k, img in viste.items()}
+            D.avviso(conn, a, "foto", f"salone_copia:{da}:{os.environ.get('FOTO_PROVA_GIRO', '1')}",
+                     "Il tuo salone «WRC AUTO» è pronto",
+                     f"{len(viste)} inquadrature del salone: da ora ogni foto d'auto migliorata va lì dentro.", {"link": link})
+            conn.commit()
+            log.warning("FOTO_SALONE_COPIA da=%s a=%s copiate=%s link=%s", da, a, n, " ".join(link[k] for k in sorted(link, key=int)))
+    except Exception as e:
+        log.warning("FOTO_SALONE_COPIA non riuscita: %s %s", type(e).__name__, str(e)[:300])
