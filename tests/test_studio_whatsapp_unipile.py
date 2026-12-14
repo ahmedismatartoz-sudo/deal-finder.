@@ -247,6 +247,12 @@ def test_non_mi_interessa_e_soppresso(conn, h):
     assert out["stop"] and WW.soppresso(conn, "39" + CELL)
     with pytest.raises(D.Errore, match="non gli interessa"):
         WU.invia(conn, 1, CELL, "Ciao")
+    # «STOP» da solo sopprime; «basta che…» e «non interessa il colore» no
+    for i, (t, atteso) in enumerate([("STOP", True), ("Basta che mi dica l'orario", False),
+                                     ("Non interessa il colore, è disponibile?", False), ("Non sono interessato, grazie", True)]):
+        n = f"34055500{i:02d}"
+        U.evento_v2(conn, _msg(f"s{i}", t, chi=f"39{n}@s.whatsapp.net"))
+        assert WW.soppresso(conn, "39" + n) is atteso, t
     # una frase lunga che contiene «stop» per caso non sopprime
     altro = "3401112233"
     U.evento_v2(conn, _msg("m10", "Domani passo, ma prima dello stop al semaforo chiamo " + "x" * 200, chi=f"39{altro}@s.whatsapp.net"))

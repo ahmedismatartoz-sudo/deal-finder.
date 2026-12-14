@@ -40,8 +40,9 @@ PERMESSI = ["lettura", "risposta", "invio"]
 PAUSA_MIN_S = 20                    # Unipile: almeno 10-20 secondi tra un messaggio e l'altro
 PRIMO_GIORNO_ORE = 24               # le serie dopo 24 ore dal collegamento (un numero appena collegato va «scaldato»)
 NOTIFICHE_ORE = (8, 22)             # notifiche sul telefono solo dalle 8 alle 22
-_STOP_RE = re.compile(r"\b(non\s+(mi\s+)?interess\w*|stop|basta|non\s+scrivete|non\s+scrivermi|toglietemi|toglimi|"
-                      r"cancellami|non\s+contattarmi|non\s+mi\s+contattate)\b", re.I)
+_STOP_RE = re.compile(r"\b(non\s+(mi|ci)\s+interess\w*|non\s+sono\s+(più\s+)?interessat\w*|non\s+scrivete(mi)?|"
+                      r"non\s+scrivermi|non\s+contattarmi|non\s+mi\s+contatt\w+|toglietemi|toglimi|cancellami)\b", re.I)
+_SOLO_STOP_RE = re.compile(r"\W*(stop|basta)\W*", re.I)          # «STOP» da solo (un «basta che…» non conta)
 
 _LOCK = threading.Lock()
 _LOCK_SALONE: dict[int, threading.Lock] = {}
@@ -384,7 +385,7 @@ def messaggio_nuovo(conn, ev: dict) -> dict:
     conn.commit()
     if out.get("duplicato"):
         return {"ok": True, "doppione": True}
-    stop = bool(_STOP_RE.search(testo)) and len(testo) < 200
+    stop = (bool(_STOP_RE.search(testo)) and len(testo) < 200) or bool(_SOLO_STOP_RE.fullmatch(testo))
     if stop:
         sopprimi(conn, chi)
     nome = ""

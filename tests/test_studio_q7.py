@@ -144,6 +144,8 @@ PUBBLICHE = {
     "/api/studio/posta/unipile/webhook": "webhook mail_received di Unipile: vale l'intestazione segreta Unipile-Auth",
     "/api/studio/posta/unipile/notifica": "notify_url di Unipile: valgono name e t firmati (nonce monouso del salone)",
     "/api/studio/posta/unipile/ritorno": "ritorno da Unipile: accesso di Studio + cookie del link (se no rimanda a Studio)",
+    # 14/12 Connect (studio_connect_meta.py)
+    "/api/studio/meta/webhook": "webhook dei messaggi Meta: GET col Verify Token, POST firmato X-Hub-Signature-256 (App Secret)",
 }
 # corpo grezzo (file), non JSON: si provano a parte con il database
 GREZZI = {"/api/studio/crm/fatture/xml", "/api/studio/video/carica", "/api/studio/conti/estratto",
