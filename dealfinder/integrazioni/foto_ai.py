@@ -422,7 +422,8 @@ class NanoBananaProvider(Provider):
     nome = "nanobanana"
     ridisegna = True
     URL = "https://generativelanguage.googleapis.com/v1beta/models/{modello}:generateContent"
-    MODELLO = "gemini-3.1-flash-image"                 # Nano Banana 2: le foto normali
+    MODELLO = "gemini-3-pro-image"                     # 14/12: Nano Banana Pro per tutte (il cliente: "non cambia il
+                                                       # dettaglio, cambia solo la parte"); NANOBANANA_MODELLO per tornare al 2
     MODELLO_COPERTINA = "gemini-3-pro-image"           # Nano Banana Pro: la copertina (più fedele, costa il doppio)
     LATO_INGRESSO = 2048
     # $ per foto in uscita a 2K (pricing ai.google.dev letto il 12/12) + ~0,002 $ per la foto in ingresso
@@ -500,6 +501,27 @@ class NanoBananaProvider(Provider):
     def migliora(self, jpeg: bytes, sfondo: dict) -> bytes:
         return self.genera(jpeg, prompt_nanobanana(sfondo), riferimento=sfondo.get("immagine"))
 
+    def genera_ambiente(self, prompt: str, seed: int, w: int = LATO_4K, h: int = 2880) -> bytes:
+        """14/12: lo showroom vuoto del salone (una volta per salone e stile), dal solo testo, con Nano Banana Pro 4K:
+        se il prompt lo chiede, l'insegna col nome del salone sulla parete di fondo."""
+        import base64
+        corpo = {"contents": [{"role": "user", "parts": [{"text": prompt + f" Photorealistic, 4:3, seed {int(seed)}."}]}],
+                 "generationConfig": {"responseModalities": ["TEXT", "IMAGE"], "temperature": 0.4,
+                                      "imageConfig": {"imageSize": "4K", "aspectRatio": "4:3"}}}
+        self.chiamate += 1
+        r = self._post(self.modello_copertina, corpo)
+        if r.status_code == 400 and "api key" not in (r.text or "").lower():
+            corpo["generationConfig"].pop("imageConfig", None)
+            r = self._post(self.modello_copertina, corpo)
+        if r.status_code >= 400:
+            raise Errore(f"Nano Banana: HTTP {r.status_code}", r.status_code)
+        for c in (r.json().get("candidates") or []):
+            for p in ((c.get("content") or {}).get("parts") or []):
+                dati = (p.get("inlineData") or p.get("inline_data") or {}).get("data")
+                if dati:
+                    return base64.b64decode(dati)
+        raise Errore("Nano Banana non ha restituito lo showroom")
+
 
 # Cosa può fare Nano Banana (solo intorno all'auto) e il vincolo sull'auto, ripetuto in ogni richiesta.
 USI_NANOBANANA = ("sfondo", "luce", "riflessi", "oggetti")
@@ -509,7 +531,8 @@ _NON_TOCCARE = ("DO NOT MODIFY THE CAR IN ANY WAY. The car's shape, body panels,
                 "on the dashboard must stay EXACTLY as they are in the input photo, pixel for pixel. Do not repair, "
                 "clean, polish, retouch, sharpen, restyle or 'improve' the car. Do not move, rotate, resize or crop the "
                 "car, do not change the camera angle or the framing. Keep the same image proportions. Do not add text, "
-                "logos or watermarks. (Italiano: non modificare l'auto: forma, colore, cerchi, fari, carrozzeria, danni, "
+                "logos or watermarks to the car or to the photo (the only text allowed is the dealership sign already "
+                "on the wall of the reference environment). (Italiano: non modificare l'auto: forma, colore, cerchi, fari, carrozzeria, danni, "
                 "graffi, adesivi, interni, km sul cruscotto devono restare identici.)")
 
 
@@ -525,7 +548,10 @@ def prompt_nanobanana(sfondo: dict | None = None, livello: int = 0, usi=None) ->
     if "sfondo" in usi:
         if sfondo.get("immagine"):
             cosa.append("Replace the background behind the car with the environment shown in the SECOND image "
-                        f"({amb}), keeping the car exactly where it is, with a natural soft contact shadow on the floor.")
+                        f"({amb}), keeping the car exactly where it is, with a natural soft contact shadow on the floor."
+                        + (" Keep the dealership name sign on the wall exactly as it appears in the SECOND image (same "
+                           "letters and spelling), visible above or behind the car, never covering the car."
+                           if sfondo.get("insegna") else ""))
         else:
             cosa.append(f"Replace the background behind the car with: {amb}. Keep the car exactly where it is, with a "
                         "natural soft contact shadow on the floor.")
@@ -809,6 +835,25 @@ def _immagine_credibile(b: bytes) -> bool:
         return False
 
 
+INSEGNA_SALONE = os.environ.get("FOTO_INSEGNA_SALONE", "1") == "1"
+
+
+def nome_salone(conn, dealer_id: int) -> str:
+    """Il nome del salone per l'insegna (pulito: lettere, numeri, spazi, & . - ', al massimo 32 caratteri)."""
+    try:
+        r = conn.execute("SELECT nome FROM gestionale_saloni WHERE dealer_id=%s", (dealer_id,)).fetchone()
+        n = (r or {}).get("nome")
+        if not n:
+            r = conn.execute("SELECT name FROM dealers WHERE id=%s", (dealer_id,)).fetchone()
+            n = (r or {}).get("name")
+    except Exception:
+        conn.rollback()
+        return ""
+    import re as _re
+    n = _re.sub(r"[^\w &.'-]", "", str(n or ""), flags=_re.U).strip()[:32]
+    return n.upper()
+
+
 def ambiente_salone(conn, dealer_id: int, provider=None) -> dict:
     """Lo showroom del salone (tabella gestionale_sfondi_salone). La prima volta, con SFONDO_SALONE_DAL_FORNITORE e un
     fornitore che lo sa fare, UNA chiamata genera l'ambiente 4K (salvato: "costo_usd" nel risultato); se non riesce si
@@ -825,6 +870,12 @@ def ambiente_salone(conn, dealer_id: int, provider=None) -> dict:
         amb = stile_salone(dealer_id, r["stile"], r["giro"])
         contenuto, da = r.get("contenuto"), r.get("da")
     amb["costo_usd"] = 0.0
+    nome = nome_salone(conn, dealer_id) if INSEGNA_SALONE else ""
+    if nome:                    # 14/12: il salone di lusso col nome del cliente sulla parete di fondo
+        amb["insegna"] = nome
+        amb["prompt"] = amb["prompt"].replace(", no text, no logos", "") + (
+            f", on the back wall a large elegant backlit brushed-metal sign that reads exactly \"{nome}\" "
+            "(correct spelling, capital letters), centred high on the wall, nothing else written anywhere")
     if contenuto:
         amb["immagine"] = bytes(contenuto)
         amb["da"] = "fornitore"

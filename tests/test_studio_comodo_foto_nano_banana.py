@@ -200,7 +200,7 @@ def test_richiesta_nanobanana_endpoint_foto_e_vincoli():
     assert max(foto.size) == 2048                                   # ridotta prima di mandarla
     assert v["json"]["generationConfig"]["responseModalities"] == ["TEXT", "IMAGE"]
     assert "imageConfig" in v["json"]["generationConfig"] and "imageConfig" not in http.viste[1]["json"]["generationConfig"]
-    assert p.modello_per(False) == "gemini-3.1-flash-image" and p.costo(True) > p.costo(False)
+    assert p.modello_per(False) == "gemini-3-pro-image" and p.costo(True) >= p.costo(False)   # 14/12: Pro per tutte
 
 
 @pytest.mark.parametrize("risposta,parola", [
