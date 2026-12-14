@@ -697,6 +697,8 @@ PUBBLICHE = {
     "/api/studio/posta/unipile/webhook", "/api/studio/posta/unipile/notifica", "/api/studio/posta/unipile/ritorno",
     # 13/12 agente: il file da caricare (file_upload) per l'estensione: vale la firma legata al compito
     "/api/studio/browser/documento/{cid}/{doc}",
+    # 14/12 Meta: webhook dei messaggi (verifica col Verify Token, POST firmato X-Hub-Signature-256 con l'App Secret)
+    "/api/studio/meta/webhook",
 }
 
 

@@ -237,8 +237,6 @@ def test_messaggi_in_arrivo_nella_inbox(conn, h):
     ib = C.inbox(conn, 1, {})["conversazioni"]
     assert len(ib) == 1 and ib[0]["canale"] == "whatsapp" and "disponibile" in ib[0]["testo"]
     assert C.inbox(conn, 2, {})["conversazioni"] == []                            # l'altro salone non vede niente
-    vista = WU.conversazioni(conn, {"id": 1}, {})
-    assert vista["collegato"] and CELL not in json.dumps(vista)                   # al modello mai il numero
     # foto senza testo
     assert U.evento_v2(conn, _msg("m6", testo="", attachments=[{"type": "img"}]))[0]["ricevuto"]
 
@@ -307,24 +305,33 @@ def test_serie_si_ferma_al_tetto(conn, h, monkeypatch):
     assert WU._SERIE[1]["motivo"] == "tetto"
 
 
-# ------------------------------------------------------------------ risposte dopo il sì
+# ------------------------------------------------------------------ risposte dopo il sì (Connect: rispondi_cliente)
 def test_risposta_solo_col_testo_confermato(conn, h):
     _collega(conn, h)
     U.evento_v2(conn, _msg())
-    cid = C.inbox(conn, 1, {})["conversazioni"][0]["id"]
-    a, frase, mostra = WU.prepara_risposta(conn, 1, {"conversazione_id": cid, "testo": "Sì, venga domani alle 10"})
-    assert "venga domani" in frase and mostra["tipo"] == "whatsapp_risposta"
+    vista = C.messaggi(conn, {"id": 1}, {})
+    assert vista["canali_collegati"] == ["WhatsApp"] and CELL not in json.dumps(vista)     # al modello mai il numero
+    cid = vista["conversazioni"][0]["conversazione_id"]
+    a, frase, mostra = C.prepara_risposta(conn, 1, {"conversazione_id": cid, "testo": "Sì, venga domani alle 10"})
+    assert "su WhatsApp" in frase and "venga domani" in frase and mostra["canale"] == "WhatsApp"
     with pytest.raises(D.Errore):
-        WU.rispondi(conn, {"id": 1}, {**a, "testo": "testo cambiato"})
-    out = WU.rispondi(conn, {"id": 1}, a)
-    assert out["ok"] and json.loads(h.di("POST", "/chats/send")[-1][3])["text"] == "Sì, venga domani alle 10"
+        C.rispondi(conn, {"id": 1}, {**a, "testo": "testo cambiato"})
+    out = C.rispondi(conn, {"id": 1}, a)
+    assert out["ok"] and json.loads(h.di("POST", "/chats/send")[-1][3]) == {"users_ids": f"39{CELL}@s.whatsapp.net",
+                                                                            "text": "Sì, venga domani alle 10"}
+    assert conn.execute("SELECT stato FROM studio_connect_uscite WHERE id=%s", (a["uscita_id"],)).fetchone()["stato"] == "inviata"
     with pytest.raises(D.Errore):
-        WU.rispondi(conn, {"id": 1}, a)                                          # un sì = un messaggio
+        C.rispondi(conn, {"id": 1}, a)                                           # un sì = un messaggio
+    # Unipile non conferma: incerta, mai rimandata
+    h.su("POST", f"https://api.unipile.com/v2/{ACC}/chats/send", 500, {})
+    a2, _f, _m = C.prepara_risposta(conn, 1, {"conversazione_id": cid, "testo": "Le mando le foto"})
+    assert not C.rispondi(conn, {"id": 1}, a2)["ok"]
+    assert conn.execute("SELECT stato FROM studio_connect_uscite WHERE id=%s", (a2["uscita_id"],)).fetchone()["stato"] == "incerta"
     C.operatore(conn, 1, {"id": cid, "manuale": True})
     with pytest.raises(D.Errore, match="stai seguendo tu"):
-        WU.prepara_risposta(conn, 1, {"conversazione_id": cid, "testo": "Ciao"})
+        C.prepara_risposta(conn, 1, {"conversazione_id": cid, "testo": "Ciao"})
     with pytest.raises(D.Errore):
-        WU.prepara_risposta(conn, 2, {"conversazione_id": cid, "testo": "Ciao"})   # di un altro salone
+        C.prepara_risposta(conn, 2, {"conversazione_id": cid, "testo": "Ciao"})   # di un altro salone
 
 
 # ------------------------------------------------------------------ contatta il venditore (Jarvis e tasto)
@@ -341,10 +348,10 @@ def test_contatto_venditore_dal_server(conn, h, monkeypatch):
 
 def test_modulo_registrato():
     from dealfinder.web import studio_moduli as M
-    assert "whatsapp_unipile" in M.MODULI
-    assert {"conversazioni_whatsapp", "rispondi_whatsapp"} <= set(M.gestori())
-    assert "rispondi_whatsapp" in M.prepara()
+    assert {"whatsapp_unipile", "connect_meta"} <= set(M.MODULI)
+    assert {"messaggi_clienti", "rispondi_cliente"} <= set(M.gestori())
+    assert "rispondi_cliente" in M.prepara()
     nomi = {s[0]: s for s in M.strumenti()}
-    assert nomi["rispondi_whatsapp"][4] is True and nomi["conversazioni_whatsapp"][4] is False
+    assert nomi["rispondi_cliente"][4] is True and nomi["messaggi_clienti"][4] is False
     assert {r.path for r in WU.ROTTE} == {"/api/studio/whatsapp/collega", "/api/studio/whatsapp/stato", "/api/studio/whatsapp/scollega"}
     assert "message.new" in U.EVENTI_V2

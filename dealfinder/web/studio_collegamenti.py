@@ -625,6 +625,10 @@ CATALOGO: list[dict] = [
                "Metti URL dell'informativa privacy ({base}/privacy) e icona, poi verifica l'azienda (Business Verification).",
                "SUBITO: «Revisione app» → chiedi instagram_content_publish, pages_manage_posts, pages_read_engagement, "
                "instagram_basic, business_management; registra un video che mostra il collegamento e un post.",
+               "Messaggi (Instagram e Messenger, 14/12): prodotto «Webhooks» → oggetti «Page» e «Instagram», campo «messages», "
+               "URL di callback {base}/api/studio/meta/webhook e Verify Token {meta_verify}; in revisione "
+               "chiedi anche pages_messaging, instagram_manage_messages e pages_manage_metadata (video: un messaggio che "
+               "arriva in Studio e la risposta col sì del titolare).",
                "Intanto domani: aggiungi il titolare del salone come «Tester» dell'app (Ruoli): così può già collegare e provare.",
                "Premi «Prova» (token dell'app: nessun post)."],
      "link": [("Meta for Developers", "https://developers.facebook.com/apps/"),
@@ -957,6 +961,9 @@ def _dove(v: dict) -> str:
 
 
 def _riempi(testo: str) -> str:
+    if "{meta_verify}" in testo:          # 14/12: il Verify Token del webhook dei messaggi Meta (ricavato, sempre uguale)
+        from .studio_connect_meta import verify_token
+        testo = testo.replace("{meta_verify}", verify_token() or "(manca SECRET_KEY)")
     return testo.replace("{base}", base_url())
 
 
@@ -1198,7 +1205,8 @@ GUIDA: list[dict] = [
                "Poi chiedi SUBITO la revisione dei permessi: dura da qualche giorno a 2-3 settimane."],
      "tasto": ("Apri Meta for Developers", "https://developers.facebook.com/apps/"),
      "campi": [_campo("META_APP_ID", "ID app", False, esempio="1234567890"), _campo("META_APP_SECRET", "Chiave segreta dell'app")],
-     "copia": [("Indirizzo di ritorno", "{base}/api/studio/social/meta/ritorno"), ("Informativa privacy", "{base}/privacy")],
+     "copia": [("Indirizzo di ritorno", "{base}/api/studio/social/meta/ritorno"), ("Informativa privacy", "{base}/privacy"),
+               ("Webhook dei messaggi (URL di callback)", "{base}/api/studio/meta/webhook")],
      "variabili": ["META_APP_ID", "META_APP_SECRET"], "catalogo": "meta"},
     {"id": "tiktok", "titolo": "App TikTok", "icona": "🎵", "attesa": True,
      "righe": ["Crea l'app con «Login Kit» e «Content Posting API», incolla l'indirizzo di ritorno su TikTok.",

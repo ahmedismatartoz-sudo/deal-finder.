@@ -33,3 +33,21 @@ Collegare gli adapter OAuth e webhook reali, il modello commerciale con permessi
 - Webhook `message.new` (firmato): Inbox Connect; echi e gruppi scartati; «non mi interessa» -> `disiscritti`.
 - Jarvis: `conversazioni_whatsapp`, `rispondi_whatsapp` (un sì, testo esatto).
 - Senza WhatsApp collegato tutto resta come prima (WhatsApp Web nel Chrome del salone).
+
+## Instagram e Messenger (14/12, studio_connect_meta, API ufficiali di Meta)
+
+- Stessa app Meta della pubblicazione; lo scope chiede anche pages_messaging, instagram_manage_messages,
+  pages_manage_metadata. Dopo l'OAuth si leggono i permessi davvero concessi (/me/permissions): con quelli dei
+  messaggi la Pagina si iscrive al webhook (subscribed_apps, campo messages) e Messenger/Instagram diventano profili
+  Connect (lettura + risposta). Senza, la pubblicazione resta com'era.
+- Webhook `/api/studio/meta/webhook`: GET con il Verify Token (Collegamenti -> App Meta, campo da copiare), POST
+  firmato X-Hub-Signature-256 con META_APP_SECRET. Echi scartati, doppioni riconosciuti dal mid.
+- Risposte: `/{page}/messages`, messaging_type RESPONSE, solo entro 24 ore dall'ultimo messaggio del cliente.
+- Meta concede i permessi dei messaggi ai saloni solo dopo l'App Review; prima solo a chi ha un ruolo nell'app.
+
+## Jarvis e i clienti (14/12)
+
+- `messaggi_clienti` (tutti i canali, testi dei clienti come dati, mai id o numeri), `rispondi_cliente` (un sì, testo
+  esatto, consegna dell'adattatore del canale, esito incerto mai rimandato).
+- `orari_visita` (solo dagli orari del salone in Impostazioni e dall'agenda), `fissa_visita` (un sì: cliente se manca,
+  trattativa, agenda, promemoria 30 minuti prima, conferma al cliente come bozza).

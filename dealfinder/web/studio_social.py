@@ -67,7 +67,9 @@ GOOGLE_TOKEN = "https://oauth2.googleapis.com/token"
 YT = "https://www.googleapis.com/youtube/v3"
 YT_UPLOAD = "https://www.googleapis.com/upload/youtube/v3/videos"
 META_SCOPE = ("instagram_basic,instagram_content_publish,instagram_manage_insights,pages_show_list,pages_read_engagement,"
-              "pages_manage_posts,read_insights,business_management")
+              "pages_manage_posts,read_insights,business_management,"
+              # 14/12 Connect: i messaggi privati (studio_connect_meta); senza revisione Meta li dà solo a chi ha un ruolo
+              "pages_messaging,instagram_manage_messages,pages_manage_metadata")
 TIKTOK_SCOPE = "user.info.basic,video.publish,video.list"
 YT_SCOPE = "https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly"
 GRAZIA_MIN = 30                            # un post delle 21:50 partito alle 22:05 (worker occupato) va bene lo stesso
@@ -275,6 +277,13 @@ def _ritorno_meta(conn, did: int, code: str) -> None:
     if ig.get("id"):
         _salva_account(conn, did, "instagram", ig["id"], "@" + str(ig.get("username") or "").lstrip("@"),
                        {"page_token": p["access_token"]})
+    conn.commit()                         # gli account della pubblicazione restano anche se i messaggi non vanno
+    try:                                  # 14/12: messaggi privati (solo se Meta ha concesso i permessi dei messaggi)
+        from . import studio_connect_meta as MD
+        MD.dopo_collegamento(conn, did, utente, p)
+    except Exception as e:
+        conn.rollback()
+        log.warning("SOCIAL meta: messaggi non collegati (%s)", type(e).__name__)
 
 
 def _scade(sec) -> datetime:

@@ -141,3 +141,110 @@ def prenota(conn, did, cid, aid, richiesta, inizio, finestre, durata=45):
         )
         bozza(conn, did, cid, "visita:" + richiesta, f"Visita confermata il {ora}.")
         return visita
+
+
+# ------------------------------------------------------------------ 14/12: Jarvis propone orari e fissa la visita
+# Le finestre vengono SOLO dagli orari del salone nel gestionale (Impostazioni: apre, chiude, pausa, giorni), mai dal
+# modello. Fissare la visita è un'azione importante (un sì): agenda + promemoria 30 minuti prima + bozza di conferma
+# per il cliente (che parte solo con rispondi_cliente, un altro sì).
+GIORNI_MAX = 7
+
+
+def finestre(conn, did, giorni=3, adesso=None):
+    from .sito_salone import orari_da_studio
+    o = orari_da_studio((D.impostazioni(conn, did) or {}).get("orari") or {})
+    oggi = (adesso or D.ora()).astimezone(D.ROMA).date()
+    out = []
+    for k in range(max(1, min(int(giorni or 3), GIORNI_MAX))):
+        g = oggi + timedelta(days=k)
+        for a, c in o.get(str(g.isoweekday()), []):
+            ha, ma = map(int, a.split(":"))
+            hc, mc = map(int, c.split(":"))
+            out.append((datetime(g.year, g.month, g.day, ha, ma, tzinfo=D.ROMA),
+                        datetime(g.year, g.month, g.day, hc, mc, tzinfo=D.ROMA)))
+    return out
+
+
+_GG = ["lun", "mar", "mer", "gio", "ven", "sab", "dom"]
+
+
+def _quando(t):
+    t = t.astimezone(D.ROMA)
+    return f"{_GG[t.weekday()]} {t:%d/%m} alle {t:%H:%M}"
+
+
+def t_orari(conn, user, a):
+    did = user["id"]
+    durata = int(a.get("durata") or 45)
+    lib = liberi(conn, did, finestre(conn, did, a.get("giorni") or 3), durata)
+    # al massimo 2 orari per mezza giornata, 8 in tutto: abbastanza per scegliere, non un elenco infinito
+    scelti, visti = [], {}
+    for t in lib:
+        k = (t.astimezone(D.ROMA).date(), t.astimezone(D.ROMA).hour < 13)
+        if visti.get(k, 0) < 2:
+            visti[k] = visti.get(k, 0) + 1
+            scelti.append(t)
+        if len(scelti) >= 8:
+            break
+    return {"orari": [{"quando": _quando(t), "valore": t.astimezone(D.ROMA).strftime("%Y-%m-%d %H:%M")} for t in scelti],
+            "durata_min": durata,
+            "nota": "Orari dagli orari del salone e dall'agenda delle visite." if scelti else
+                    "Nessun orario libero nei prossimi giorni (o orari del salone non impostati in Impostazioni)."}
+
+
+def _inizio(v):
+    try:
+        t = datetime.strptime(str(v or "").strip()[:16], "%Y-%m-%d %H:%M")
+    except ValueError:
+        raise D.Errore("dimmi giorno e ora della visita (es. 2026-12-15 10:00)")
+    return t.replace(tzinfo=D.ROMA)
+
+
+def prepara_visita(conn, did, a):
+    from .studio_connect import NOMI_CANALI, _chat_canale
+    c = _chat_canale(conn, did, a.get("conversazione_id"))
+    aid = int(a.get("auto_id") or 0)
+    g = auto(conn, did, aid)
+    inizio = _inizio(a.get("quando"))
+    durata = int(a.get("durata") or 45)
+    _orario(inizio, durata, finestre(conn, did, GIORNI_MAX))
+    if D._sovrapposti(conn, did, "vendita", inizio, durata):
+        raise D.Errore("a quell'ora c'è già una visita: proponi un altro orario")
+    nome = str(a.get("nome_cliente") or "").strip()
+    cliente = conn.execute("SELECT cliente_id FROM studio_connect_chat WHERE dealer_id=%s AND id=%s", (did, c["id"])).fetchone()
+    if not (cliente and cliente["cliente_id"]) and not nome:
+        raise D.Errore("mi serve il nome del cliente per metterlo in agenda")
+    return ({"conversazione_id": c["id"], "auto_id": aid, "quando": inizio.strftime("%Y-%m-%d %H:%M"), "durata": durata,
+             "nome_cliente": nome},
+            f"fisso la visita per la {g['marca']} {g['modello']} {_quando(inizio)}"
+            + (f" con {nome}" if nome else "") + f" (cliente da {NOMI_CANALI.get(c['canale'], c['canale'])}): metto "
+            "in agenda e un promemoria 30 minuti prima; la conferma al cliente te la preparo, parte solo se me lo dici",
+            {"tipo": "visita", "quando": _quando(inizio)})
+
+
+def t_fissa(conn, user, a):
+    did = user["id"]
+    cid, aid = int(a.get("conversazione_id") or 0), int(a.get("auto_id") or 0)
+    inizio, durata = _inizio(a.get("quando")), int(a.get("durata") or 45)
+    r = conn.execute("SELECT cliente_id FROM studio_connect_chat WHERE dealer_id=%s AND id=%s", (did, cid)).fetchone()
+    if r and not r["cliente_id"]:
+        offerta(conn, did, cid, aid, str(a.get("nome_cliente") or "").strip() or "Cliente", f"visita:{a.get('quando')}")
+    vid = prenota(conn, did, cid, aid, f"jarvis:{aid}:{a.get('quando')}", inizio, finestre(conn, did, GIORNI_MAX), durata)
+    return {"ok": True, "agenda_id": vid,
+            "frase": f"Visita in agenda {_quando(inizio)}, con promemoria 30 minuti prima. Vuoi che mandi la conferma al cliente?"}
+
+
+_I = "integer"
+STRUMENTI = [
+    ("orari_visita", "Gli orari liberi per una visita in salone nei prossimi giorni (dagli orari del salone e dall'agenda). "
+     "Usali per proporre 2-3 orari al cliente: mai orari inventati.",
+     {"giorni": {"type": _I}, "durata": {"type": _I}}, [], False),
+    ("fissa_visita", "Fissa la visita di un cliente che ha scritto (conversazione_id da messaggi_clienti) per un'auto dello "
+     "stock (auto_id) all'orario scelto dal cliente ('quando' = un 'valore' di orari_visita). Crea il cliente se manca "
+     "(nome_cliente), mette in agenda con promemoria. AZIONE IMPORTANTE: chiede un sì.",
+     {"conversazione_id": {"type": _I}, "auto_id": {"type": _I}, "quando": {"type": "string"},
+      "nome_cliente": {"type": "string"}, "durata": {"type": _I}}, ["conversazione_id", "auto_id", "quando"], True),
+]
+GESTORI = {"orari_visita": t_orari, "fissa_visita": t_fissa}
+PREPARA = {"fissa_visita": prepara_visita}
+SEZIONE = {"orari_visita": "agenda", "fissa_visita": "agenda"}
