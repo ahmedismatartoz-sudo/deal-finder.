@@ -60,15 +60,27 @@
         <p class="st-vuoto">Spazio usato ${esc(String((d.spazio || {}).usato_mb ?? 0).replace(".", ","))} di ${esc((d.spazio || {}).max_mb)} MB · i video si cancellano da soli dopo ${esc((d.limiti || {}).giorni || 30)} giorni.</p></div>`;
   }
 
+  /* 14/12: stato in tempo reale (avanzamento, posto in coda, minuti) e controllo completo (rifai, programma sui social) */
+  function barra(l) {
+    if (l.stato !== "in_coda" && l.stato !== "in_corso") return "";
+    const pc = Math.max(3, Math.min(100, Number(l.avanzamento || 0)));
+    const testo = l.stato === "in_coda" ? (l.posizione ? `${l.posizione}° in coda` : "In coda") : `${esc(l.fase || "In preparazione")} · ${pc}%`;
+    return `<div class="sv-barra" role="progressbar" aria-valuenow="${pc}" aria-valuemin="0" aria-valuemax="100"><i style="width:${l.stato === "in_coda" ? 3 : pc}%"></i></div>
+      <small class="sv-stato">${testo}${l.da_min != null ? ` · da ${l.da_min < 1 ? "meno di un minuto" : Math.round(l.da_min) + " min"}` : ""}</small>`;
+  }
   function listaLavori(d) {
     const el = L(d.lavori);
-    if (!el.length) return '<p class="st-vuoto">Nessun video ancora. Scegli un\'auto e tocca «Reel 9:16».</p>';
-    return el.map(l => {
+    const srv = d.server && d.server.ok === false ? `<p class="st-tag urg">${esc(d.server.frase || "Il server dei video è in ritardo")}</p>` : "";
+    if (!el.length) return srv + '<p class="st-vuoto">Nessun video ancora. Scegli un\'auto e tocca «Reel 9:16».</p>';
+    return srv + el.map(l => {
       const us = L(l.uscite);
       const testa = `<div class="st-riga"><div class="t"><b>${esc(l.titolo || "Video")}</b><small>${esc(l.richiesta || (l.tipo === "auto" ? "Video dell'auto" : "Montaggio"))}${l.fase ? " · " + esc(l.fase) : ""}</small></div>
         <div class="n"><span class="st-tag ${CLASSE[l.stato] || ""}">${esc(STATO[l.stato] || l.stato)}</span>
         <button type="button" class="st-btn pic leggero" data-sv-via="${esc(l.id)}">${l.stato === "in_coda" || l.stato === "in_corso" ? "Annulla" : "Elimina"}</button></div></div>`;
-      const err = l.stato === "errore" ? `<p class="st-tag urg">${esc(l.errore || "Non riuscito")}</p>` : "";
+      const err = (l.stato === "errore" ? `<p class="st-tag urg">${esc(l.errore || "Non riuscito")}</p>` : "") + barra(l)
+        + (l.stato === "pronto" || l.stato === "errore" || l.stato === "annullato" ? `<div class="st-azioni sv-az">
+          ${l.stato === "pronto" ? `<button type="button" class="st-btn pic" data-sv-social="${esc(l.id)}">📅 Programma sui social</button>` : ""}
+          <button type="button" class="st-btn pic leggero" data-sv-rifai="${esc(l.id)}">↻ Rifai</button></div>` : "");
       const note = L(l.note).length ? `<p class="st-vuoto">${L(l.note).map(esc).join(" · ")}</p>` : "";
       const video = us.map(u => `<figure class="sv-video ${u.formato === "16:9" ? "oriz" : ""}">
           <video controls playsinline preload="metadata" ${l.anteprima ? `poster="${sicuro(l.anteprima)}"` : ""} src="${sicuro(u.url)}"></video>
@@ -87,12 +99,14 @@
       if (ST().S.tab !== "video" || !document.getElementById("sv-lavori")) return;
       try {
         const d = (await ST().api("/api/studio/video/lavori")) || {};
-        const firma = JSON.stringify(L(d.lavori).map(l => [l.id, l.stato, l.fase]));
-        const prima = JSON.stringify(L((V.dati || {}).lavori).map(l => [l.id, l.stato, l.fase]));
-        V.dati.lavori = d.lavori;
+        const firma = JSON.stringify(L(d.lavori).map(l => [l.id, l.stato, l.fase, l.posizione, Math.round(l.da_min || 0)]));
+        const prima = JSON.stringify(L((V.dati || {}).lavori).map(l => [l.id, l.stato, l.fase, l.posizione, Math.round(l.da_min || 0)]));
+        V.dati.lavori = d.lavori; V.dati.server = d.server;
         if (firma !== prima) {
           const box = document.getElementById("sv-lavori"); if (box) box.innerHTML = listaLavori(V.dati);
           const pronto = L(d.lavori).find(l => l.stato === "pronto" && L((JSON.parse(prima) || [])).some(x => x[0] === l.id && x[1] !== "pronto"));
+          const fallito = L(d.lavori).find(l => l.stato === "errore" && L((JSON.parse(prima) || [])).some(x => x[0] === l.id && x[1] !== "errore"));
+          if (fallito) ST().toast(`Il video ${fallito.titolo || ""} non è riuscito: tocca «Rifai»`);
           if (pronto) ST().toast(`Il video ${pronto.titolo || ""} è pronto`);
         }
       } catch (e) {}
@@ -176,10 +190,12 @@
   }
 
   document.addEventListener("click", async e => {
-    const t = e.target.closest("[data-sv-modo], [data-sv-rapido], [data-sv-via], [data-sv-file-via], #sv-mic");
+    const t = e.target.closest("[data-sv-modo], [data-sv-rapido], [data-sv-via], [data-sv-file-via], [data-sv-rifai], [data-sv-social], #sv-mic");
     if (!t) return;
     const ds = t.dataset;
     try {
+      if (ds.svRifai) { await ST().api(`/api/studio/video/lavori/${encodeURIComponent(ds.svRifai)}/rifai`, {method: "POST"}); ST().toast("Di nuovo in coda"); return ST().rendiTab(); }
+      if (ds.svSocial) { if (!window.StudioSocial) return ST().toast("Apri la sezione Social"); return await window.StudioSocial.pubblica(ds.svSocial, null, false); }
       if (ds.svModo) { V.modo = ds.svModo; mem("modo", V.modo); return ST().rendiTab(); }
       if (ds.svRapido) return await crea({rapido: ds.svRapido, ...(ds.svRapido === "sottotitoli" && V.modo === "auto" ? {voce: true} : {})});
       if (ds.svVia) { await ST().api("/api/studio/video/lavori/" + encodeURIComponent(ds.svVia), {method: "DELETE"}); return ST().rendiTab(); }
@@ -200,7 +216,10 @@
 
   /* stile della scheda (piccolo: il resto viene da studio.css) */
   const css = document.createElement("style");
-  css.textContent = `.sv .st-form{display:flex;flex-direction:column;gap:10px;margin-top:10px}
+  css.textContent = `.sv-barra{height:8px;border-radius:99px;background:rgba(127,127,127,.18);overflow:hidden;margin:6px 0 2px}
+    .sv-barra i{display:block;height:100%;background:#2563eb;border-radius:99px;transition:width .6s ease}
+    .sv-stato{display:block;opacity:.75;margin-bottom:6px}.sv-az{margin:4px 0 10px}
+    .sv .st-form{display:flex;flex-direction:column;gap:10px;margin-top:10px}
     .sv textarea{resize:vertical;min-height:64px;font:var(--t-sub)}
     .sv-rapidi .st-btn{flex:1 1 auto;justify-content:center}
     .sv-clip{cursor:pointer}.sv-clip input{width:18px;height:18px;vertical-align:middle;accent-color:var(--st-acc)}

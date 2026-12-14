@@ -45,7 +45,7 @@ MODULI: list[str] = ["prezzi", "posta", "unipile", "notifiche", "crm", "video", 
                      "conti", "su_misura", "tutto", "social", "sito", "permuta", "b2b",
                      "collegamenti", "chat", "stock", "whatsapp_web", "proattivo", "connect",
                      "whatsapp_unipile", "connect_meta", "connect_vendite",
-                     "zernio", "bot", "ricerca_web", "bot_preventivo"]  # dealfinder/web/studio_<nome>.py (ondata4-collegamenti: collegamenti; chat-jarvis: chat;
+                     "zernio", "bot", "ricerca_web", "bot_preventivo", "planner", "inbox"]  # dealfinder/web/studio_<nome>.py (ondata4-collegamenti: collegamenti; chat-jarvis: chat;
                                                   # 13/12 unipile: la casella email del salone, letta e con «Invia»; 13/12 stock: Jarvis sul gestionale;
                                                   # 13/12 agente: whatsapp_web = messaggi in serie dal WhatsApp Web del salone;
                                                   # 13/12 proattivo: ricerche salvate da solo, dritta del giorno dopo, memoria;

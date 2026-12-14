@@ -109,7 +109,7 @@
 
   /* unione ondata 3: «Ripubblica» su un post già uscito = un post NUOVO dello stesso video (stesse reti e didascalia,
      si possono cambiare) con di_nuovo: il riassunto dice "lo hai chiesto di nuovo: è già pubblicato su ..." e serve il sì */
-  async function apriPubblica(lavoroId, postId, ripubblica) {
+  async function apriPubblica(lavoroId, postId, ripubblica, quandoPreset) {
     const d = SS.dati || {};
     const lav = L(d.video).find(l => String(l.id) === String(lavoroId)) || {};
     const u = L(lav.uscite)[0] || {};
@@ -136,7 +136,20 @@
       ${ripubblica ? `<p class="st-vuoto" id="ss-di-nuovo">Questo video è già uscito: lo pubblico di nuovo come un post nuovo, dopo il tuo sì.</p>` : ""}
       <div class="st-azioni"><button type="submit" class="st-btn">${ripubblica ? "Controlla e ripubblica" : "Controlla e pubblica"}</button><button type="button" class="st-btn leggero" data-chiudi>Non ora</button></div>
       <div id="ss-conferma" role="status"></div></form>`);
+    /* 14/12: dal calendario (giorno e ora già scelti) */
+    if (quandoPreset) {
+      const f = document.querySelector("#ss-form [name=quando_libero]"); if (f) f.value = String(quandoPreset).slice(0, 16);
+      document.querySelectorAll("[data-ss-quando]").forEach(x => x.setAttribute("aria-pressed", "false"));
+    }
   }
+  /* 14/12: il calendario e la pagina Video aprono la stessa finestra (anche senza essere passati da Social) */
+  window.StudioSocial = {
+    async pubblica(lavoroId, postId, ripubblica, quandoPreset) {
+      if (!SS.dati) SS.dati = (await ST().api("/api/studio/social")) || {};
+      return apriPubblica(lavoroId, postId, ripubblica, quandoPreset);
+    },
+    async ricarica() { SS.dati = (await ST().api("/api/studio/social")) || {}; return SS.dati; }
+  };
 
   async function controlla(form) {
     const reti = [...form.querySelectorAll("input[name=rete]:checked")].map(i => i.value);

@@ -486,6 +486,19 @@ def _lavoro_json(conn, r: dict, uscite: list | None = None) -> dict:
     x = {k: r.get(k) for k in ("id", "tipo", "stato", "titolo", "richiesta", "fase", "errore", "piano_da", "auto_id",
                                "creato", "finito")}
     x["stato_frase"] = FRASI_STATO.get(r.get("stato"), r.get("stato"))
+    # 14/12: avanzamento per la pagina in tempo reale (fasi note del montaggio) e minuti passati
+    ora = D.ora()
+    try:
+        if r.get("stato") == "in_corso" and r.get("iniziato"):
+            x["da_min"] = round((ora - D.dt(r["iniziato"])).total_seconds() / 60, 1)
+        elif r.get("stato") == "in_coda" and r.get("creato"):
+            x["da_min"] = round((ora - D.dt(r["creato"])).total_seconds() / 60, 1)
+    except Exception:
+        pass
+    f = str(r.get("fase") or "")
+    x["avanzamento"] = {"pronto": 100, "in_coda": 0}.get(r.get("stato")) if r.get("stato") != "in_corso" else \
+        next((v for k, v in (("salvataggio", 92), ("montaggio 16:9", 75), ("montaggio", 55), ("voce", 35), ("piano", 22),
+                              ("lettura", 12), ("inizio", 5)) if f.startswith(k)), 8)
     es = r.get("esito") or {}
     if isinstance(es, str):
         try:
@@ -515,7 +528,43 @@ def lavori(conn, did: int, a: dict | None = None) -> dict:
         for u in conn.execute("SELECT id, lavoro_id, tipo, formato, durata_s, byte, larghezza, altezza, nome FROM studio_video_file "
                               "WHERE dealer_id=%s AND lavoro_id = ANY(%s) AND completo ORDER BY id", (did, ids)).fetchall():
             uscite.setdefault(u["lavoro_id"], []).append(dict(u))
-    return {"lavori": [_lavoro_json(conn, r, uscite.get(r["id"])) for r in righe]}
+    out = [_lavoro_json(conn, r, uscite.get(r["id"])) for r in righe]
+    if any(x["stato"] == "in_coda" for x in out):              # 14/12: posto in coda (la coda è di tutti i saloni)
+        coda = [c["id"] for c in conn.execute("SELECT id FROM studio_video_lavori WHERE stato='in_coda' ORDER BY creato, id LIMIT 200").fetchall()]
+        for x in out:
+            if x["stato"] == "in_coda" and x["id"] in coda:
+                x["posizione"] = coda.index(x["id"]) + 1
+    return {"lavori": out, "server": stato_server(conn)}
+
+
+def stato_server(conn) -> dict:
+    """14/12: il server dei video è vivo? (un lavoro preso negli ultimi minuti, o la coda vuota)."""
+    try:
+        r = conn.execute("SELECT extract(epoch FROM now() - min(creato) FILTER (WHERE stato='in_coda')) AS attesa_s "
+                         "FROM studio_video_lavori").fetchone()
+    except Exception:
+        conn.rollback()
+        return {"ok": True}
+    if r and r["attesa_s"] is not None and float(r["attesa_s"]) > 300:
+        return {"ok": False, "frase": "Il server dei video è in ritardo: i video in coda partono appena si libera."}
+    return {"ok": True}
+
+
+def rifai(conn, did: int, a: dict) -> dict:
+    """14/12: «Rifai»: lo stesso video (stessa richiesta e scelte) di nuovo in coda, come uno nuovo."""
+    i = M._id(a.get("id"))
+    r = conn.execute("SELECT * FROM studio_video_lavori WHERE id=%s AND dealer_id=%s", (i, did)).fetchone() if i else None
+    if not r:
+        raise D.Errore("video non trovato")
+    if r["stato"] in ("in_coda", "in_corso"):
+        raise D.Errore("è già in preparazione")
+    sc = r.get("scelte") or {}
+    if isinstance(sc, str):
+        sc = json.loads(sc or "{}")
+    nuovo = {**sc, "tipo": r["tipo"], "richiesta": a.get("richiesta") or r.get("richiesta") or "", "auto_id": r.get("auto_id")}
+    if isinstance(nuovo.get("musica"), str) and nuovo["musica"] == "generata":
+        nuovo["musica"] = True
+    return crea_lavoro(conn, did, nuovo)
 
 
 def lavoro(conn, did: int, lid) -> dict:
@@ -1215,6 +1264,7 @@ def _rotte():
         Route("/api/studio/video/lavori", _api(_crea), methods=["POST"]),
         Route("/api/studio/video/lavori/{id:int}", _api(_lavoro_get, ("id",))),
         Route("/api/studio/video/lavori/{id:int}", _api(_lavoro_via, ("id",)), methods=["DELETE"]),
+        Route("/api/studio/video/lavori/{id:int}/rifai", _api(lambda c, d, x: rifai(c, d, x), ("id",)), methods=["POST"]),
         Route("/api/studio/video/carica", carica, methods=["POST"]),
         Route("/api/studio/video/file/{id:int}", scarica),
         Route("/api/studio/video/file/{id:int}", _api(_file_via, ("id",)), methods=["DELETE"]),

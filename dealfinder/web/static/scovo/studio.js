@@ -947,8 +947,8 @@ const conAltro = () => telefono() && TABS.length > PRINCIPALI.length + 2;
 const GRUPPI = [["oggi", "Oggi", "☀️", ["oggi", "chat", "agenda", "notifiche"]],
                 ["officina", "Officina", "🔧", ["officina", "consegne", "magazzino"]],
                 ["auto", "Auto", "🚗", ["stock", "auto", "permuta", "prezzi", "commercianti", "portali", "germania"]],
-                ["clienti", "Clienti", "🙋", ["crm", "posta", "fatture", "conti"]],
-                ["marketing", "Marketing", "📣", ["sito", "social", "video"]],
+                ["clienti", "Clienti", "🙋", ["inbox", "assistente", "crm", "posta", "fatture", "conti"]],
+                ["marketing", "Marketing", "📣", ["planner", "social", "video", "sito"]],
                 ["altro", "Altro", "⚙️", ["su_misura", "memoria", "browser"]]];
 const gruppoDi = k => GRUPPI.find(g => g[3].includes(k)) || GRUPPI[GRUPPI.length - 1];
 const posTab = k => { const g = gruppoDi(k), i = g[3].indexOf(k); return GRUPPI.indexOf(g) * 100 + (i < 0 ? 50 : i); };
