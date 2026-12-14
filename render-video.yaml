@@ -1,0 +1,28 @@
+# 14/12: worker SOLO per i video di Skovo Studio (ffmpeg) e per il calendario dei social.
+# Piano "standard" (2 GB): i video 1080p chiedono fino a ~1 GB; sul worker del tempo reale (512 MB) erano spenti.
+# Segreti dal gruppo dealfinder-secrets (mai valori qui). Sul worker del tempo reale: STUDIO_VIDEO_WORKER=0.
+services:
+  - type: worker
+    name: scovo-video
+    runtime: python
+    region: frankfurt
+    plan: standard
+    branch: main
+    autoDeploy: true
+    buildFilter:
+      ignoredPaths:
+        - "tests/**"
+        - "**/*.md"
+        - "scripts/**"
+        - "dealfinder/web/static/**"
+        - "landing/**"
+        - "presentazione/**"
+        - "demo-*/**"
+    buildCommand: pip install -r requirements.txt
+    startCommand: python -m dealfinder.web.studio_video_worker
+    envVars:
+      - key: DATABASE_URL
+        fromService: { type: cron, name: dealfinder-opportunita, envVarKey: DATABASE_URL }
+      - fromGroup: dealfinder-secrets
+      - key: STUDIO_VIDEO_THREADS
+        value: "2"
