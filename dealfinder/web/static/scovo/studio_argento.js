@@ -377,6 +377,40 @@
  examples.className="sc-examples-button";examples.setAttribute("aria-expanded","false");
  examples.setAttribute("aria-controls","st-sugg");
  const commands=node("div","sc-commands");commands.append(back,examples);jar.append(commands);
+ // Indicatore a scorrimento. Le misure si aggiornano anche al cambio di lingua,
+ // dimensione dei caratteri o voci visibili. Nessuna attesa nella navigazione.
+ function slidingSelection(group,selector){
+  let frame=0;
+  function place(){
+   frame=0;
+   const active=group.querySelector(selector);
+   if(!active?.offsetWidth){group.classList.remove("motion-track");return}
+   const x=active.offsetLeft,y=active.offsetTop,w=active.offsetWidth,h=active.offsetHeight;
+   for(const [name,value] of Object.entries({x,y,w,h}))group.style.setProperty("--track-"+name,value+"px");
+   group.classList.add("motion-track")
+  }
+  function queue(){if(!frame)frame=requestAnimationFrame(place)}
+  new MutationObserver(queue).observe(group,{attributes:true,subtree:true,attributeFilter:["aria-current","aria-pressed","hidden"]});
+  if("ResizeObserver" in window){
+   const resize=new ResizeObserver(queue);
+   resize.observe(group);
+   for(const item of group.children)resize.observe(item)
+  }else window.addEventListener("resize",queue);
+  queue()
+ }
+ slidingSelection(bar,"button[aria-current=true]");
+ slidingSelection(tabs,"button[aria-pressed=true]");
+ // Un impulso discreto anche per clic brevi e attivazioni da tastiera.
+ const pulses=new WeakMap();
+ document.addEventListener("click",event=>{
+  if(reduced.matches||!event.target.closest)return;
+  const b=event.target.closest("button,a.st-btn,.st-click,[role=button]");
+  if(!b?.animate||!b.closest("#st,#ch,#st-dlg,.st-dlg")||b.matches(":disabled,[aria-disabled=true],[aria-busy=true],#st-orb,#st-fab"))return;
+  pulses.get(b)?.cancel();
+  const amount=b.matches(".sj-tile,.st-click,.st-num-oggi button")?".985":".965";
+  pulses.set(b,b.animate([{scale:"1"},{scale:amount,offset:.24},{scale:"1.012",offset:.7},{scale:"1"}],
+   {duration:230,easing:"cubic-bezier(.22,.68,.26,1)"}))
+ },true);
  refresh();
  // Decode a local copy of the current TTS blob. Never reroute the player's output.
  let src="",pcm=null, decoding=false;

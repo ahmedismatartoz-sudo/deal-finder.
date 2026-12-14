@@ -774,3 +774,71 @@ html[data-theme=light] body.st-body{background:#f6f8fc;color:var(--ink);letter-s
 }
 /* Mantieni l'intestazione visibile quando il browser centra il campo di testo. */
 #st .sj-home #st-testo{scroll-margin-top:max(0px,calc(100dvh - 176px - var(--st-kb,0px)))}
+
+/* Motion · navigazione e controlli */
+@media(prefers-reduced-motion:no-preference){
+ .st-body{--glide:cubic-bezier(.2,.8,.2,1);--spring:cubic-bezier(.19,.85,.29,1.12);--st3-sez:270ms}
+ .st-body #st :is(.sx-nav,.jd-tabs).motion-track{isolation:isolate;position:relative}
+ .motion-track::before{
+  content:"";position:absolute;pointer-events:none;left:0;top:0;z-index:-1;
+  width:var(--track-w);height:var(--track-h);border-radius:inherit;
+  transform:translate3d(var(--track-x),var(--track-y),0);
+  background:white;box-shadow:0 2px 9px #0e29421a,0 1px 2px #0e29420c;
+  transition:transform .32s var(--spring),width .26s var(--glide),height .2s var(--glide)
+ }
+ .st-body #st .motion-track button:is([aria-current=true],[aria-pressed=true]){background:transparent;box-shadow:none}
+ .st-body #st .sx-nav button:not([aria-current=true]):hover{background:#ffffff60;box-shadow:none}
+ .st-body .st-pannello.st3-entra{--travel:22px}
+ .st-body .st-pannello.st3-entra[data-st3-dir=indietro]{--travel:-22px}
+ .st-body .st-pannello.st3-entra[data-st3-dir=su]{--travel:0px}
+ .st-body #st-pannello.st3-entra>:not(.st-scheletro){animation-name:motion-page;animation-timing-function:var(--glide)}
+ @keyframes motion-page{from{opacity:.2;transform:translate3d(var(--travel),7px,0)}}
+ @keyframes motion-up{from{opacity:.1;translate:0 10px}}
+ @keyframes motion-open{from{opacity:.2;scale:.975;translate:0 -6px}}
+ @keyframes motion-side{from{opacity:.25;translate:15px 0}}
+ @keyframes motion-pop{from{opacity:.4;scale:.85}65%{scale:1.04}}
+ @keyframes motion-guide{from{opacity:.5;translate:0 4px}}
+ @keyframes motion-in{from{opacity:.25}}
+ .sj-home:not(.sj-answer) #st-jarvis :is(.sj-tile,.sj-head,.st-orb-wrap,.st-scrivi){animation:motion-up .32s var(--glide) backwards}
+ .sj-home:not(.sj-answer) #st-jarvis :is(.sx-0,.sx-1){animation-delay:35ms}
+ .sj-home:not(.sj-answer) #st-jarvis :is(.sx-2,.sx-3){animation-delay:70ms}
+ .sj-home:not(.sj-answer) #st-jarvis .st-scrivi{animation-delay:95ms}
+ .st-body #st .sx-pop:not([hidden]),.st-body .sx-searching #pg-cerca,.st-body .pg-esiti:not([hidden]){animation:motion-open .2s var(--glide);transform-origin:top center}
+ .st-body #st .sx-pop[data-kind=true]{transform-origin:top right}
+ .st-body #st .sx-pop .sn-group{animation:motion-guide .24s var(--glide) backwards}
+ .st-body .sx-options .st-opzioni,.st-body .sc-examples #st-sugg,.st-body .sx-help ol:not([hidden]),.st-body details[open]>:not(summary){animation:motion-up .2s var(--glide)}
+ .st-body #st-pannello.st3-entra :is(.st-num,.co-kpi)>:nth-child(-n+4){animation:motion-guide .22s var(--glide) 65ms backwards}
+ .st-body #st-pannello.st3-entra :is(.st-num,.co-kpi)>:nth-child(2){animation-delay:95ms}
+ .st-body #st-pannello.st3-entra :is(.st-num,.co-kpi)>:nth-child(3){animation-delay:125ms}
+ .st-body #st .jd-steps [aria-current=step] span:first-child,.st-body #st .sx-badge:not([hidden]){animation:motion-pop .3s var(--glide)}
+ .st-body #st .jd-steps [aria-current=step] span+span{animation:motion-guide .2s var(--glide)}
+ .st-body #st .st-main.sj-answer #st-jarvis .st-orb-wrap,.st-body #st .st-main.sj-answer #st-jarvis #st-scrivi{animation:motion-up .24s var(--glide)}
+ .st-body #st .st-main.sj-answer #st-jarvis #st-chat{animation:motion-in .2s ease-out}
+ .st-body #ch:not([hidden]){animation:motion-in .18s ease-out}
+ .st-body #ch:not([hidden]) :is(.ch-top,.ch-benv,.ch-comp,.ch-pf,.ch-conf,.ch-nuovo){animation:motion-up .26s var(--glide)}
+ .st-body #ch .ch-m.user,.st-body #st .st-main #st-chat .st-msg.io{animation:motion-side .22s var(--glide)}
+ .st-body #ch .ch-m.assistant,.st-body #st .st-main #st-chat .st-msg.lui{animation:motion-up .26s var(--glide)}
+ .st-body :is(.st-scrivi,.ch-scatola,.st-campo input,.st-campo textarea,.st-campo select){transition:background-color .18s,box-shadow .22s,border-color .2s}
+ .st-body :is(.st-scrivi,.ch-scatola):focus-within{translate:0 -1px}
+ .st-body :is(.st-scrivi,.ch-scatola){transition:translate .2s var(--glide),box-shadow .22s,border-color .2s}
+ .st-body :is(.sx-nav,.sx-pop,.jd-tabs,.sx-account,.sx-guide,.ch-esempi,.ch-top,.ch-strum,.st-fratelli) button,.st-body :is(.ch-invia,.ch-ico,.sc-prefs,.sj-tile,.st-btn,.st-chip,.st-ico):not([aria-busy=true]){
+  transition:transform .23s var(--glide),translate .2s var(--glide),color .16s,background-color .18s,box-shadow .23s,opacity .18s
+ }
+ .st-body :is(button,[role=button],a.st-btn):not(:disabled,#st-orb,#st-fab,[aria-disabled=true]):active{transform:scale(.97);transition-duration:70ms}
+ .st-body .st-scrivi button[type=submit] svg,.st-body .ch-invia:not(:disabled)::after{animation:motion-pop .2s var(--glide)}
+ .st-body .st-opzioni input:before{transition:transform .24s var(--spring)}
+ .st-body .st-opzioni input{transition:background-color .18s}
+ .st-body :is(.sj-tile,.sx-pop,.ch-esempi) svg{transition:translate .22s var(--glide)}
+ @media(min-width:980px){
+  #st .st-main:not(.sj-home,.jd-closed) #st-jarvis{animation:motion-side .28s var(--glide)}
+  #st .st-main.jd-closed .sx-assist{animation:motion-up .22s var(--glide)}
+ }
+ @media(hover:hover) and (pointer:fine){
+  .st-body #st .sj-tile:hover{translate:0 -3px}
+  .st-body #st .sj-tile:hover div svg:last-child{translate:2px -2px}
+  .st-body :is(.st-btn,.st-chip,.ch-esempi button,.ch-invia,.ch-nuova,.st-ico):not(:disabled,[aria-disabled=true],[aria-busy=true]):hover{translate:0 -1px}
+  .st-body #st .sx-pop button:hover svg{translate:2px 0}
+  .st-body :is(.st-riga.st-click,.st-tab tr[data-pg-auto],.ch-voce,.sa-card){transition:background-color .16s,box-shadow .2s,transform .2s var(--glide)}
+  .st-body .sa-card:hover{transform:translateY(-2px)}
+ }
+}
