@@ -644,7 +644,7 @@ ROTTE = [
     Route("/api/studio/ordini/{id:int}/invia", api(_ordine(D.invia_ordine), ("id",)), methods=["POST"]),
     Route("/api/studio/ordini/{id:int}/arrivato", api(_ordine(D.ordine_arrivato), ("id",)), methods=["POST"]),
     # stock, conti, Germania
-    Route("/api/studio/stock", api(D.stock)),
+    Route("/api/studio/stock", api(lambda conn, did, a: D.stock(conn, did, {**a, "stato": a.get("stato") or "visibili"}))),
     Route("/api/studio/conti", api(D.conti)),
     Route("/api/studio/germania", api(_germania), methods=["GET", "POST"]),
     Route("/api/studio/cacce", api(_cacce)),

@@ -2211,7 +2211,9 @@ def stock(conn, did: int, a: dict) -> dict:
     from . import gestionale_uscite as U
     st = testo(a.get("stato"), 40) or "in_vendita"
     filtro, par = "g.dealer_id=%s", [did]
-    if st != "tutte":
+    if st == "visibili":          # 14/12: la scheda Stock mostra anche le bozze (auto salvate da Jarvis, da completare)
+        filtro += " AND g.stato IN ('in_vendita','bozza')"
+    elif st != "tutte":
         filtro += " AND g.stato=%s"
         par.append(st)
     t = (testo(a.get("testo"), 200) or "").lower()

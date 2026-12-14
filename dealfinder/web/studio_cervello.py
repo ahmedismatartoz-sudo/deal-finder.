@@ -875,16 +875,27 @@ def sezione(nome: str) -> str:
 
 def link_da(out) -> list:
     """Link pronti (WhatsApp, email, download) trovati nell'esito di uno strumento (senza doppioni)."""
-    links, visti = [], set()
+    links, visti, foto = [], set(), []
 
     def metti(tipo, url, testo):
         if url not in visti:
             visti.add(url)
-            links.append({"tipo": tipo, "url": url, "testo": testo})
+            (foto if tipo == "foto" else links).append({"tipo": tipo, "url": url, "testo": testo})
 
     def visita(x):
         if isinstance(x, dict):
             for k, v in x.items():
+                if k == "foto" and isinstance(v, list):          # 14/12: le foto dell'auto si vedono in chat
+                    for f in v[:20]:
+                        if isinstance(f, dict):
+                            u = f.get("dopo") or f.get("url")
+                            if isinstance(u, str) and (u.startswith(("/salone-foto/", "/gestionale-bozza-foto/",
+                                                                      "/api/studio/video/file/"))
+                                                       or u.startswith("data:image/jpeg;base64,")):
+                                metti("foto", u, f"Foto {f.get('n')}" + (" (copertina)" if f.get("copertina") else ""))
+                            else:
+                                visita(f)
+                    continue
                 if k in ("whatsapp", "email", "scarica") and isinstance(v, str) and v:
                     metti(k, v, x.get("testo") or x.get("cliente") or x.get("fornitore"))
                 elif k == "vai" and isinstance(v, dict) and isinstance(v.get("url"), str) and \
@@ -900,7 +911,7 @@ def link_da(out) -> list:
             for v in x[:20]:
                 visita(v)
     visita(out)
-    return links[:6]
+    return links[:6] + foto[:20]
 
 
 # Sì e no detti a voce: valgono solo se la frase è SOLO un sì (o solo un no), con al massimo parole di contorno.

@@ -238,11 +238,19 @@ def _miniatura(b: bytes | None, lato: int = 360) -> str | None:
         return None
 
 
-def _lavora_una(p, FA, orig: bytes, sfondo: str, copertina: bool, lato: int, cache_conn=None) -> dict:
-    """Una foto: con Nano Banana la catena dei controllori, con gli altri fornitori come prima. Mai un'eccezione."""
+def _lavora_una(p, FA, orig: bytes, sfondo: str, copertina: bool, lato: int, cache_conn=None, viste=None) -> dict:
+    """Una foto: con Nano Banana la catena dei controllori, con gli altri fornitori come prima. Mai un'eccezione.
+    14/12: se il salone ha le sue 8 viste («salone per sempre») la foto va nella vista con la stessa angolazione."""
     if getattr(p, "ridisegna", False):
         from ..integrazioni import foto_controllori as FC
-        r = FC.migliora_controllata(orig, p, FA.SFONDI.get(sfondo) or FA.SFONDI[FA.SFONDO_PREDEFINITO],
+        sf = FA.SFONDI.get(sfondo) or FA.SFONDI[FA.SFONDO_PREDEFINITO]
+        if viste:
+            try:
+                from ..integrazioni import showroom as SH
+                sf = SH.con_vista(sf, orig, None, 0, vv=viste)
+            except Exception as e:
+                log.warning("SHOWROOM vista non scelta: %s", type(e).__name__)
+        r = FC.migliora_controllata(orig, p, sf,
                                     copertina=copertina, lato_finale=lato,
                                     cache=FA.CacheDB(cache_conn) if cache_conn is not None else None)
         return {"jpeg": r.get("jpeg"), "esito": r["esito"], "motivo": r.get("motivo"), "controllo": r.get("controllo"),
@@ -279,10 +287,18 @@ def migliora_foto(conn, user: dict, a: dict) -> dict:
     da_fare = [(fid, n, r, b) for fid, n, r, b in originali if r and b]
     copertina = foto_ids[0] if foto_ids else None
     sfondo = a.get("sfondo") or FA.SFONDO_PREDEFINITO
+    viste = None
+    if getattr(p, "ridisegna", False):
+        try:
+            from ..integrazioni import showroom as SH
+            viste = SH.viste(conn, did) or None
+        except Exception:
+            conn.rollback()
 
     def una(x):
         fid, n, r, b = x
-        return _lavora_una(p, FA, b, sfondo, n == 1 or (fid == copertina and len(foto_ids) == 1), G.FOTO_LATO)
+        return _lavora_una(p, FA, b, sfondo, n == 1 or (fid == copertina and len(foto_ids) == 1), G.FOTO_LATO,
+                           viste=viste)
     if len(da_fare) > 1:
         from concurrent.futures import ThreadPoolExecutor
         with ThreadPoolExecutor(max_workers=FOTO_PARALLELE) as ex:

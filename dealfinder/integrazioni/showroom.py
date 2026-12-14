@@ -102,12 +102,14 @@ def vista_per(jpeg: bytes, disponibili: dict[int, bytes], chiedi=None) -> tuple[
     return (n if n in disponibili else min(disponibili)), a or "frontale"
 
 
-def con_vista(amb: dict, jpeg: bytes, conn, did: int, chiedi=None) -> dict:
-    """L'ambiente per questa foto: la vista del salone con la stessa angolazione (se il salone c'è)."""
-    vv = viste(conn, did)
+def con_vista(amb: dict, jpeg: bytes, conn, did: int, chiedi=None, vv: dict | None = None) -> dict:
+    """L'ambiente per questa foto: la vista del salone con la stessa angolazione (se il salone c'è). `vv` = viste già
+    lette (per lavorare più foto insieme senza la connessione nei thread)."""
+    vv = viste(conn, did) if vv is None else vv
     if not vv:
         return amb
     n, angolo = vista_per(jpeg, vv, chiedi)
     if n is None:
         return amb
-    return {**amb, "immagine": vv[n], "vista": n, "angolo": angolo, "insegna": amb.get("insegna") or True}
+    return {**amb, "immagine": vv[n], "vista": n, "angolo": angolo, "insegna": amb.get("insegna") or True,
+            "salone": True, "chiave": f"{amb.get('chiave') or 'salone'}:vista{n}"}

@@ -484,10 +484,16 @@ body.ch-su .st-fab{display:none}
       ${m.deciso ? `<small>${m.deciso === "si" ? "Confermato" : "Annullato"}</small>` : ""}</div>`;
   }
   function htmlLink(links) {
-    const ok = L(links).filter(l => l && /^(https?:\/\/|mailto:|tel:)/i.test(String(l.url || "")));
-    if (!ok.length) return "";
+    /* 14/12: le foto dell'auto in chat (anteprime che si aprono grandi) e i download del sito (indirizzi /api/...) */
+    const fotoOk = u => /^\/(salone-foto|gestionale-bozza-foto|api\/studio\/video\/file)\//.test(u) || /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(u);
+    const foto = L(links).filter(l => l && l.tipo === "foto" && fotoOk(String(l.url || "")));
+    const ok = L(links).filter(l => l && l.tipo !== "foto" && (/^(https?:\/\/|mailto:|tel:)/i.test(String(l.url || "")) ||
+      (l.tipo === "scarica" && /^\/(?![\/\\])/.test(String(l.url || "")))));
+    const griglia = foto.length ? `<div class="ch-foto-griglia" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px;margin:8px 0">${foto.map(f =>
+      `<a href="${esc(f.url)}" target="_blank" rel="noopener"><img src="${esc(f.url)}" alt="${esc(f.testo || "Foto")}" loading="lazy" style="width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:10px;display:block"><small>${esc(f.testo || "")}</small></a>`).join("")}</div>` : "";
+    if (!ok.length) return griglia;
     const nome = l => ({whatsapp: "💬 WhatsApp", email: "✉️ Email", scarica: "⬇ Scarica", telefono: "📞 Chiama"}[l.tipo] || "🔗 Apri");
-    return `<div class="ch-link">${ok.map(l => `<a href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">${esc(l.testo || nome(l))}</a>`).join("")}</div>`;
+    return griglia + `<div class="ch-link">${ok.map(l => `<a href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">${esc(l.testo || nome(l))}</a>`).join("")}</div>`;
   }
   function htmlAuto(auto) {
     const a = L(auto).slice(0, 6); if (!a.length) return "";

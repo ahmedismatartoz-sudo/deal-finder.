@@ -133,7 +133,7 @@ function bolla(testo, chi) {
   return inChat(d);
 }
 function linkHtml(links) {
-  links = L(links).filter(l => l && linkOk(l.url));
+  links = L(links).filter(l => l && l.tipo !== "foto" && linkOk(l.url));   /* 14/12: le foto le mostra la chat grande */
   if (!links.length) return "";
   return `<div class="st-links">${links.map(l => l.tipo === "scarica"
     ? `<button class="st-btn pic leggero" data-scarica="${sicuro(l.url)}">Scarica fattura</button>`
@@ -1309,7 +1309,7 @@ async function tabStock() {
   return `<div class="st-card"><h2>Stock</h2><div class="st-num"><div><b>${num(d.totale ?? auto.length)}</b><small>auto in vendita</small></div>
       <div><b>${eur(d.valore_vendita)}</b><small>valore a listino</small></div><div><b>${num(d.ferme_oltre_60)}</b><small>ferme da 60+ giorni</small></div></div>
     ${auto.length ? `<table class="st-tab"><tr><th>Auto</th><th class="n">Giorni</th><th class="n">Prezzo</th><th class="n">Margine</th></tr>
-    ${auto.map(a => `<tr data-pg-auto="${esc(a.id)}" data-pg-prezzo="${esc(a.prezzo ?? "")}" data-pg-nome="${esc([a.marca, a.modello].filter(Boolean).join(" "))}" data-pg-targa="${esc(a.targa || "")}"><td>${esc(a.marca)} ${esc(a.modello)} <small>${esc(a.anno || "")} · ${num(a.km)} km</small>${portaliPrezzo(a.portali)}</td>
+    ${auto.map(a => `<tr data-pg-auto="${esc(a.id)}" data-pg-prezzo="${esc(a.prezzo ?? "")}" data-pg-nome="${esc([a.marca, a.modello].filter(Boolean).join(" "))}" data-pg-targa="${esc(a.targa || "")}"><td>${esc(a.marca)} ${esc(a.modello)} ${a.stato === "bozza" ? '<span class="st-tag urg" title="Salvata ma non ancora in vendita: completala e mettila in vendita">bozza</span> ' : ""}<small>${esc(a.anno || "")} · ${num(a.km)} km</small>${portaliPrezzo(a.portali)}</td>
       <td class="n">${a.giorni > 60 ? `<span class="st-tag urg" title="Ferma da più di 60 giorni">${num(a.giorni)} gg</span>` : num(a.giorni)}</td><td class="n">${eur(a.prezzo)}</td>
       <td class="n">${eur(a.margine_previsto)}</td></tr>`).join("")}</table>` : '<p class="st-vuoto">Nessuna auto in vendita.</p>'}
     <p class="st-vuoto">Prezzo o venduta: tocca il tasto sotto l'auto (ti chiedo un sì), dillo all'assistente o usa il <a href="/gestionale">gestionale</a>.</p></div>`;
