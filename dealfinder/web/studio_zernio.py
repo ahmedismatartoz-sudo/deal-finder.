@@ -222,8 +222,10 @@ def sincronizza(conn, did: int) -> list[str]:
         raise D.Errore("Zernio non ha restituito gli account collegati: riprova")
     fatti = []
     for a in (j.get("accounts") or []):
-        rete, aid = str(a.get("platform") or ""), str(a.get("_id") or "")
-        if rete not in RETI or not aid or str(a.get("profileId") or pid) != pid or a.get("isActive") is False:
+        rete, aid = str(a.get("platform") or ""), str(a.get("_id") or a.get("id") or "")
+        prof = a.get("profileId") or pid
+        prof = str((prof.get("_id") or prof.get("id") or "") if isinstance(prof, dict) else prof)   # 14/12: può arrivare espanso
+        if rete not in RETI or not aid or prof != pid or a.get("isActive") is False:
             continue
         nome = str(a.get("username") or a.get("displayName") or rete)[:80]
         nome = ("@" + nome.lstrip("@")) if rete in ("instagram", "tiktok") else nome
@@ -236,7 +238,8 @@ def sincronizza(conn, did: int) -> list[str]:
     return fatti
 
 
-def ritorno(conn, nonce: str, fornitore: str, errore: str | None = None) -> tuple[str, str | None, str | None]:
+def ritorno(conn, nonce: str, fornitore: str, errore: str | None = None,
+            collegato: dict | None = None) -> tuple[str, str | None, str | None]:
     """Il salone torna da Zernio. -> (esito, prossimo URL da aprire, nonce nuovo). Meta: dopo Instagram si apre subito
     Facebook (nuovo nonce, nuovo cookie)."""
     r = conn.execute("UPDATE studio_social_oauth SET usato_il=now() WHERE nonce=%s AND fornitore='zernio' AND usato_il IS NULL "
@@ -249,6 +252,20 @@ def ritorno(conn, nonce: str, fornitore: str, errore: str | None = None) -> tupl
     if errore:
         return "annullato", None, None
     fatte = set(sincronizza(conn, did))
+    c = collegato or {}
+    rete, aid = str(c.get("connected") or ""), str(c.get("accountId") or "")
+    if rete in FORNITORE_RETI.get(fornitore, ()) and aid and rete not in fatte and str(c.get("profileId") or "") == profilo(conn, did):
+        # 14/12: Zernio dice «collegato» nel ritorno ma la lista account non lo mostra ancora: lo registriamo da qui
+        from . import studio_connect as C
+        from . import studio_social as S
+        nome = str(c.get("username") or rete)[:80]
+        nome = ("@" + nome.lstrip("@")) if rete in ("instagram", "tiktok") else nome
+        S._salva_account(conn, did, rete, aid, nome, {"zernio": aid})
+        if rete in MESSAGGI:
+            C.collega(conn, did, rete, aid, nome, ["lettura", "risposta"], {"zernio": aid})
+        conn.commit()
+        log.info("ZERNIO ritorno salone=%s: %s registrato dal ritorno", did, rete)
+        fatte.add(rete)
     if not fatte:
         log.warning("ZERNIO ritorno salone=%s: nessun account attivo dopo il collegamento", did)
     manca = [x for x in FORNITORE_RETI.get(fornitore, ()) if x not in fatte]

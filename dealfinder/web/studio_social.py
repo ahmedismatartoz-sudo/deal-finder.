@@ -1578,7 +1578,8 @@ async def ritorno_rotta(request: Request):
         def lavoro_z():
             with _app().connect() as conn:
                 try:
-                    return _zernio().ritorno(conn, n, f, q.get("error"))
+                    return _zernio().ritorno(conn, n, f, q.get("error"),
+                                             {k: q.get(k) for k in ("connected", "accountId", "profileId", "username")})
                 except D.Errore as e:
                     conn.rollback()
                     log.info("SOCIAL ritorno zernio: %s", str(e)[:120])
