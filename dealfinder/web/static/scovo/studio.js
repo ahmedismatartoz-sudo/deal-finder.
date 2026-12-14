@@ -1575,7 +1575,9 @@ document.addEventListener("click", async e => {
   const mia = e.target.closest && e.target.closest("#st-chat .st-msg.io, #st-sentito");
   if (mia && $("st-testo")) { $("st-testo").value = mia.textContent.replace(/^«|»$/g, ""); try { $("st-testo").focus(); } catch (x) {} return; }
   const t = e.target.closest("button, [data-lavoro], [data-tab]");
-  if (!t) return;
+  /* 14/12: il pannello stesso porta data-tab (la scheda aperta): un tocco su un campo o sul testo NON deve ridisegnarlo,
+     se no il campo perde il cursore e non si riesce a scrivere (riquadro «Cosa deve sapere», risposte, moduli) */
+  if (!t || t.id === "st-pannello" || (t.tagName !== "BUTTON" && e.target.closest("input, textarea, select, label, [contenteditable]"))) return;
   /* un tasto alla volta: con i guanti o le mani sporche il doppio tocco è facile (due fatture, due ordini…) */
   const blocca = t.tagName === "BUTTON" && !(t.type === "submit" && t.form) && !t.dataset.tab && !("chiudi" in t.dataset);
   if (blocca) { t.disabled = true; t.setAttribute("aria-busy", "true"); }   /* comodo-aspetto: il tasto mostra subito che lavora */
