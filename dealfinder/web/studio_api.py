@@ -314,7 +314,7 @@ async def decidi(request: Request):
                 # 14/12: già decisa (dalla chat o con un doppio tocco): niente «niente da confermare» detto a voce
                 g = conn.execute("SELECT stato FROM studio_azioni WHERE id=%s AND dealer_id=%s AND deciso_il > now() - "
                                  "interval '15 minutes'", (aid, u["id"])).fetchone()
-                if g and g["stato"] in ("fatta", "annullata"):
+                if g and g["stato"] == ("fatta" if si else "annullata"):       # lo stesso tasto premuto due volte
                     return {"ok": True, "risposta": "", "azioni_chiuse": [aid], "gia_decisa": True}
             return out
     return _json(await run_in_threadpool(lavoro))

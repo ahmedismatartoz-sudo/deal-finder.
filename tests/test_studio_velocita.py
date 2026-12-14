@@ -215,3 +215,46 @@ def test_velocita_nel_browser(tmp_path):
         pytest.skip("node o playwright non disponibili")
     r = subprocess.run([node, sim, str(tmp_path)], capture_output=True, text=True, timeout=300, env=env)
     assert r.returncode == 0 and "NO  " not in r.stdout, r.stdout[-2000:] + r.stderr[-1000:]
+
+
+# ------------------------------------------------------------------ ricerca sul web: una risposta c'è sempre
+def test_ricerca_web_legge_anche_le_risposte_storte():
+    from dealfinder.web import studio_ricerca_web as RW
+    buono = '{"sintesi": "Due annunci.", "risultati": [{"titolo": "Jaguar F-Pace", "url": "https://x.it/1", "prezzo": 17900}]}'
+    assert RW.leggi_risposta(buono)["risultati"][0]["prezzo"] == 17900
+    assert RW.leggi_risposta("Ecco cosa ho trovato:\n```json\n" + buono + "\n```")["sintesi"] == "Due annunci."
+    a_parole = RW.leggi_risposta("La Jaguar F-Pace 2019 diesel in Lombardia si trova tra 16.500 e 19.000 euro.")
+    assert "16.500" in a_parole["sintesi"] and a_parole["risultati"] == []                       # prima: errore
+    tagliato = ('{"sintesi": "Prezzo medio 17.800 \\u20ac.", "risultati": [{"titolo": "F-Pace R-Sport", "url": "https://x.it/1", '
+                '"prezzo": 17500}, {"titolo": "F-Pace Prestige", "url": "https://x.it/2", "prez')
+    d = RW.leggi_risposta(tagliato)
+    assert d["sintesi"].startswith("Prezzo medio 17.800") and [r["titolo"] for r in d["risultati"]] == ["F-Pace R-Sport"]
+    assert RW.leggi_risposta("")["sintesi"] == "" and RW.leggi_risposta("")["risultati"] == []
+
+
+def test_ricerca_web_veloce_poi_forte_e_mai_errore_per_il_formato(monkeypatch):
+    import types
+    from dealfinder.web import studio_ricerca_web as RW
+    monkeypatch.setenv("STUDIO_MODEL", "forte-x")
+    monkeypatch.setenv("STUDIO_MODEL_VELOCE", "veloce-x")
+    monkeypatch.delenv("STUDIO_RICERCA_MODEL", raising=False)
+    monkeypatch.setattr(RW, "CHIEDI", None)
+    visti = []
+
+    def risposta(testo):
+        return types.SimpleNamespace(content=[types.SimpleNamespace(type="text", text=testo, citations=[
+            types.SimpleNamespace(url="https://www.autoscout24.it/a", title="AutoScout24")])],
+            usage=types.SimpleNamespace(input_tokens=5, output_tokens=5, server_tool_use=types.SimpleNamespace(web_search_requests=2)))
+
+    def crea(**kw):
+        visti.append(kw["model"])
+        if kw["model"] == "veloce-x" and len(visti) > 1:
+            raise RuntimeError("giù")
+        return risposta("Prezzo medio intorno a 17.800 euro per una F-Pace 2019.")
+    monkeypatch.setattr(RW, "CREA", crea)
+    out = RW.t_cerca_web(None, {"id": 1}, {"cosa": "prezzo medio Jaguar F-Pace 2019 diesel"})
+    assert out["ok"] and "17.800" in out["sintesi"] and visti == ["veloce-x"] and out["fonti"][0]["url"].endswith("/a")
+    out = RW.t_cerca_web(None, {"id": 1}, {"cosa": "prezzo medio Jaguar F-Pace 2019 diesel"})
+    assert out["ok"] and visti == ["veloce-x", "veloce-x", "forte-x"]                           # veloce giù: il forte
+    monkeypatch.setenv("STUDIO_RICERCA_MODEL", "solo-x")
+    assert RW.modelli_ricerca() == ["solo-x"]

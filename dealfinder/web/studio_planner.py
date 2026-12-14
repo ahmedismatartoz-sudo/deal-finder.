@@ -187,10 +187,10 @@ def _rotte():
 
 ROTTE = _rotte()
 JS = "studio_planner.js"
-STRUMENTI = [("calendario_social", "Il calendario dei social: cosa esce nei prossimi giorni (giorni: quanti, di solito 7) e il "
+STRUMENTI = [("prossimi_post", "Il calendario dei social: cosa esce nei prossimi giorni (giorni: quanti, di solito 7) e il "
               "prossimo orario libero della coda del salone.", {"giorni": {"type": "integer"}}, [], False)]
-GESTORI = {"calendario_social": t_calendario}
+GESTORI = {"prossimi_post": t_calendario}
 PREPARA: dict = {}
-SEZIONE = {"calendario_social": "social"}
+SEZIONE = {"prossimi_post": "social"}
 PROMPT = ("Calendario social: la sezione «Calendario» mostra i post per giorno; «cosa esce questa settimana?» = "
-          "calendario_social. Per spostare un post il titolare lo trascina nel calendario o tocca «Sposta».")
+          "prossimi_post. Per spostare un post il titolare lo trascina nel calendario o tocca «Sposta».")

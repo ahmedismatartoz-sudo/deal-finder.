@@ -13,12 +13,13 @@ import json
 import logging
 import os
 import re
+import time
 
 from . import studio_dati as D
 
 log = logging.getLogger("studio")
 
-RICERCHE_MAX = int(os.environ.get("STUDIO_RICERCHE_WEB", "6"))
+RICERCHE_MAX = int(os.environ.get("STUDIO_RICERCHE_WEB", "3"))   # 15/12 velocità: erano 6 (ogni ricerca sono secondi)
 RISULTATI_MAX = 15
 CHIEDI = None                     # i test mettono qui il modello finto: f(system, utente, strumento_web) -> (dict, fonti, n)
 
@@ -55,6 +56,56 @@ def siti_da(testo: str, sito: str | None = None) -> list[str]:
     return [d for d in out if re.fullmatch(r"[a-z0-9.-]+\.[a-z]{2,}", d)][:5]
 
 
+CREA = None                       # i test mettono qui la chiamata finta al modello: f(**kw) -> risposta
+
+
+def leggi_risposta(testo: str) -> dict:
+    """15/12: quello che il modello ha scritto -> {"sintesi", "risultati"}, SEMPRE. Con la ricerca web a volte risponde a
+    parole, o con il JSON tagliato a metà o con una frase prima: prima questo era un errore («la ricerca non ha
+    risposto», dopo 25 secondi persi) e Jarvis riprovava a vuoto. Adesso: JSON buono se c'è; se è rotto si recuperano i
+    risultati interi; se non c'è, il testo vale come sintesi."""
+    from ..ai import client as ai
+    testo = str(testo or "").strip()
+    try:
+        d = ai.extract_json(testo)
+        if isinstance(d, dict):
+            return d
+        if isinstance(d, list):
+            return {"sintesi": "", "risultati": d}
+    except Exception:
+        pass
+    risultati = []
+    for m in re.finditer(r"\{[^{}]*\"(?:titolo|url)\"[^{}]*\}", testo, re.S):     # i risultati scritti per intero
+        try:
+            x = json.loads(m.group(0))
+            if isinstance(x, dict):
+                risultati.append(x)
+        except ValueError:
+            continue
+    m = re.search(r'"sintesi"\s*:\s*"((?:[^"\\]|\\.)*)"', testo, re.S)
+    if m:
+        try:
+            sintesi = json.loads('"' + m.group(1) + '"')
+        except ValueError:
+            sintesi = m.group(1)
+    else:
+        sintesi = re.sub(r"```.*?```|[{}\[\]]", " ", testo, flags=re.S)
+        sintesi = re.sub(r"\s+", " ", sintesi).strip()
+    return {"sintesi": str(sintesi)[:800], "risultati": risultati}
+
+
+def modelli_ricerca() -> list[str]:
+    """15/12 velocità: la ricerca la fa il modello veloce (col forte erano ~25 s a ricerca); se non risponde, il forte.
+    STUDIO_RICERCA_MODEL ne impone uno solo."""
+    from ..ai import client as ai
+    fisso = (os.environ.get("STUDIO_RICERCA_MODEL") or "").strip()
+    if fisso:
+        return [fisso]
+    forte = os.environ.get("STUDIO_MODEL") or ai.MODEL_DEEP
+    veloce = (os.environ.get("STUDIO_MODEL_VELOCE") or ai.MODEL_FAST or "").strip()
+    return [m for m in dict.fromkeys([veloce, forte]) if m]
+
+
 def _chiedi(domanda: str, siti: list[str], conn=None) -> tuple[dict, list[dict], int]:
     strumento = {"max_uses": RICERCHE_MAX,
                  "user_location": {"type": "approximate", "country": "IT", "region": "Lombardia", "city": "Milano",
@@ -64,15 +115,45 @@ def _chiedi(domanda: str, siti: list[str], conn=None) -> tuple[dict, list[dict],
     if CHIEDI:
         return CHIEDI(PROMPT_RICERCA, domanda, strumento)
     from ..ai import client as ai
-    if not os.environ.get("ANTHROPIC_API_KEY"):
+    if CREA is None and not os.environ.get("ANTHROPIC_API_KEY"):
         raise D.Errore("La ricerca sul web non è configurata (manca la chiave di Anthropic).")
-    modello = os.environ.get("STUDIO_RICERCA_MODEL") or os.environ.get("STUDIO_MODEL") or ai.MODEL_DEEP
-    sink = ai.db_usage_sink(conn) if conn is not None else None      # consumi in ai_usage, come gli altri lavori AI
-    r = ai.ask_json("studio_ricerca_web", modello, PROMPT_RICERCA,
-                    [{"type": "text", "text": "Richiesta del titolare: " + domanda
-                      + (f"\nCerca solo su: {', '.join(siti)}" if siti else "")}],
-                    max_tokens=3000, web_search=strumento, usage_sink=sink)
-    return (r.data if isinstance(r.data, dict) else {"sintesi": (r.raw_text or "")[:600]}), r.sources, r.web_searches
+    crea = CREA or ai.crea
+    ultimo = None
+    for modello in modelli_ricerca():
+        t0 = time.time()
+        try:
+            resp = crea(model=modello, max_tokens=3000, system=PROMPT_RICERCA,
+                        tools=[{"type": ai.WEB_SEARCH_TOOL, "name": "web_search", **strumento}],
+                        messages=[{"role": "user", "content": [{"type": "text", "text": "Richiesta del titolare: " + domanda
+                                   + (f"\nCerca solo su: {', '.join(siti)}" if siti else "")}]}])
+        except Exception as e:
+            ultimo = e
+            log.warning("STUDIO ricerca web: il modello %s non ha risposto (%s %s)", modello, type(e).__name__, str(e)[:120])
+            continue
+        testi, fonti = [], []
+        for b in getattr(resp, "content", None) or []:
+            if getattr(b, "type", "") == "text":
+                testi.append(getattr(b, "text", "") or "")
+                for c in getattr(b, "citations", None) or []:
+                    if getattr(c, "url", None):
+                        fonti.append({"url": c.url, "title": getattr(c, "title", None)})
+        testo = "".join(testi)
+        uso = getattr(resp, "usage", None)
+        n = getattr(getattr(uso, "server_tool_use", None), "web_search_requests", 0) or 0
+        if conn is not None and uso is not None:
+            try:                                                # consumi in ai_usage, come gli altri lavori AI
+                ai.db_usage_sink(conn)("studio_ricerca_web", ai.AIResult(
+                    data=None, model=modello, input_tokens=getattr(uso, "input_tokens", 0) or 0,
+                    output_tokens=getattr(uso, "output_tokens", 0) or 0, web_searches=n, raw_text="", sources=[]), None)
+            except Exception:
+                conn.rollback()
+        d = leggi_risposta(testo)
+        log.warning("STUDIO_RICERCA modello=%s secondi=%.1f ricerche=%s risultati=%s json=%s", modello, time.time() - t0, n,
+                    len(d.get("risultati") or []), "si" if testo.lstrip().startswith(("{", "```")) else "no")
+        if d.get("sintesi") or d.get("risultati"):
+            return d, fonti, n
+        ultimo = RuntimeError("risposta vuota")
+    raise ultimo or RuntimeError("nessun modello per la ricerca")
 
 
 def _num(x):

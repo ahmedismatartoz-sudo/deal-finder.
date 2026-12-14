@@ -187,7 +187,7 @@ SICURI_DOPO_FUORI = frozenset({
     "movimenti_magazzino", "scadenze_clienti", "cerca_affari", "dettaglio_auto", "novita_ricerche", "stato_portali",
     "dove_e_pubblicata", "stato_browser", "conto_economico", "banca", "margine_auto", "importa_estratto_conto",
     "cosa_posso_cambiare", "cosa_ho_cambiato", "mie_richieste", "foto_auto", "mini_sito", "cosa_sai_di_me", "cosa_ho_fatto",
-    "gusti", "auto_per_me", "calendario_social", "statistiche_social", "collega_social", "sito_stato", "sito_anteprima",
+    "gusti", "auto_per_me", "calendario_social", "prossimi_post", "statistiche_social", "collega_social", "sito_stato", "sito_anteprima",
     "sito_storico", "sito_google", "sito_visite", "sito_richieste", "sito_guida", "permute", "commercianti_interessati",
     "risposte_b2b", "prezzo_mercato", "valuta_vendita", "prezzi_ricambi", "cosa_mi_sono_perso",
     "collegamenti_stato", "collegamenti_guida", "collegamenti_skovo",   # ondata 4 + semplice: solo letture

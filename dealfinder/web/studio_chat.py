@@ -2275,7 +2275,7 @@ def decidi_in_chat(conn, user: dict, cid, aid: int, si: bool, gate=None, log_use
         # 14/12: secondo tocco (o il tasto nel pannello di Studio): l'azione è già decisa, niente messaggio che confonde
         g = conn.execute("SELECT stato FROM studio_azioni WHERE id=%s AND dealer_id=%s AND deciso_il > now() - interval '15 minutes'",
                          (int(aid), did)).fetchone()
-        if g and g["stato"] in ("fatta", "annullata"):
+        if g and g["stato"] == ("fatta" if si else "annullata"):               # lo stesso tasto premuto due volte
             return {"ok": True, "messaggio": None, "aggiorna": [], "gia_decisa": True}
     extra = {k: out[k] for k in ("link", "esito", "aggiorna", "azioni_chiuse", "schermo") if out.get(k)}
     extra["decisione"] = ("si" if si else "no") if out.get("ok") else "errore"

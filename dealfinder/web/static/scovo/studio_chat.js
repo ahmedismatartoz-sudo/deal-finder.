@@ -442,7 +442,7 @@ body.ch-su .st-fab{display:none}
       mem.set("studio.chat.ultima", C.chat);
       qui("#ch-titolo").textContent = C.titolo;
       disegna(true);
-      sorveglia(1500);
+      if (C.messaggi.some(m => m.in_corso)) sorveglia(1500);
       const ta = qui("#ch-testo"); if (ta) { ta.value = mem.get(chiaveBozza()) || ""; altezza(); }
       pronto(); disegnaElenco();
       C.el.classList.remove("storia");
@@ -687,7 +687,7 @@ body.ch-su .st-fab{display:none}
       disegna();
       dopoRisposta(fine.messaggio);
       carElenco();
-      sorveglia(1200);
+      if (haLavori(fine.messaggio) || C.messaggi.some(m => m.in_corso)) sorveglia(1200);
       /* 15/12 velocità: «apri lo stock» scritto in chat: la sezione si apre (la chat si chiude, la conversazione resta) */
       const sc = fine.messaggio && fine.messaggio.schermo;
       if (sc && typeof sc.tab === "string" && sc.tab !== "chat" && St.vaiA) setTimeout(() => St.vaiA(sc.tab, sc.cerca), 350);
@@ -705,9 +705,11 @@ body.ch-su .st-fab{display:none}
     }
     pronto();
   }
-  /* 14/12: lavori in sottofondo (foto con l'AI): il messaggio con la rotellina si aggiorna da solo quando finisce, e
-     intanto la chat resta libera. Si rilegge la conversazione ogni 4 s finché c'è un lavoro in corso. */
+  /* 14-15/12: lavori in sottofondo (browser, foto): il messaggio con la rotellina si aggiorna da solo quando finisce, e
+     intanto la chat resta libera. Si rilegge la conversazione ogni 4 s SOLO finché c'è un lavoro in corso, e dalla
+     risposta si prendono SOLO i messaggi dei lavori (in corso o finiti): gli altri restano quelli sullo schermo. */
   let sfT = null;
+  const SFONDO = new Set(["usa_browser", "migliora_foto", "migliora_foto_chat"]);
   function sorveglia(dopo) {
     clearTimeout(sfT);
     sfT = setTimeout(async () => {
@@ -717,14 +719,28 @@ body.ch-su .st-fab{display:none}
         const id = C.chat;
         const out = await api(`/api/studio/chat/${encodeURIComponent(id)}`);
         if (String(C.chat) !== String(id) || C.invio) return;
-        const nuovi = L(out.messaggi), firma = x => JSON.stringify(x.map(m => [m.id, m.testo, m.in_corso || "", L(m.link).length]));
-        const finiti = x => x.filter(m => !m.in_corso).length;
+        const lavori = L(out.messaggi).filter(m => m && (m.in_corso || m.finito));
+        let cambiato = false, arrivato = false;
+        for (const n of lavori) {
+          const k = C.messaggi.findIndex(m => String(m.id) === String(n.id));
+          if (k < 0) {                                        /* nuovo: al suo posto, in ordine di numero */
+            let dove = C.messaggi.findIndex(m => Number(m.id) > Number(n.id)); if (dove < 0) dove = C.messaggi.length;
+            C.messaggi.splice(dove, 0, n); cambiato = true; arrivato = true;
+          } else {
+            const v = C.messaggi[k];
+            if (v.testo !== n.testo || (v.in_corso || "") !== (n.in_corso || "") || L(v.link).length !== L(n.link).length) {
+              if (v.in_corso && !n.in_corso) arrivato = true;
+              C.messaggi[k] = n; cambiato = true;
+            }
+          }
+        }
         /* si scende in fondo solo quando arriva un risultato: il passo che cambia non sposta la pagina mentre scrivi */
-        if (firma(nuovi) !== firma(C.messaggi)) { const giu_ = finiti(nuovi) !== finiti(C.messaggi) || nuovi.length !== C.messaggi.length; C.messaggi = nuovi; disegna(giu_); }
-        if (nuovi.some(m => m.in_corso)) sorveglia(4000);
+        if (cambiato) disegna(arrivato);
+        if (C.messaggi.some(m => m.in_corso)) sorveglia(4000);
       } catch (e) { sorveglia(8000); }
     }, dopo || 1500);
   }
+  const haLavori = m => !!m && (m.in_corso || L(m.passi).some(p => SFONDO.has(p)));
   function dopoRisposta(m) {
     /* le sezioni di Studio aperte si rileggono (un prezzo, una scheda, una fattura cambiati dalla chat) */
     if (m && (L(m.passi).length || m.azione) && S.dati) Object.keys(S.dati).forEach(k => { if (k !== "germania") delete S.dati[k]; });
