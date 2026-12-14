@@ -27,7 +27,7 @@ services:
       # dall'archivio cifrato con SEGRETI_CHIAVE_MADRE
       - key: ANTHROPIC_API_KEY
         fromService: { type: worker, name: scovo-tempo-reale-skdf, envVarKey: ANTHROPIC_API_KEY }
-      - key: SEGRETI_CHIAVE_MADRE
-        fromService: { type: worker, name: scovo-tempo-reale-skdf, envVarKey: SEGRETI_CHIAVE_MADRE }
+      - key: SECRET_KEY
+        fromService: { type: web, name: scovo, envVarKey: SECRET_KEY }
       - key: STUDIO_VIDEO_THREADS
         value: "2"
