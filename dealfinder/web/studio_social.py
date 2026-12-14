@@ -131,7 +131,8 @@ def _google_id() -> tuple[str, str]:
             os.environ.get("YOUTUBE_CLIENT_SECRET") or os.environ.get("GOOGLE_CLIENT_SECRET") or "")
 
 
-def disponibile(fornitore: str) -> bool:
+def app_nostra(fornitore: str) -> bool:
+    """La NOSTRA app della piattaforma è configurata (META_APP_ID, TIKTOK_CLIENT_KEY, client Google)."""
     if fornitore == "meta":
         return bool(os.environ.get("META_APP_ID") and os.environ.get("META_APP_SECRET"))
     if fornitore == "tiktok":
@@ -139,6 +140,18 @@ def disponibile(fornitore: str) -> bool:
     if fornitore == "google":
         return all(_google_id())
     return False
+
+
+def _zernio():
+    from . import studio_zernio as ZE
+    return ZE
+
+
+def disponibile(fornitore: str) -> bool:
+    """Si può collegare: con la nostra app oppure (14/12) tramite Zernio, che ha le app già approvate."""
+    if fornitore in ("meta", "tiktok", "google") and _zernio().disponibile():
+        return True
+    return app_nostra(fornitore)
 
 
 def approvata(rete: str) -> bool:
@@ -192,6 +205,8 @@ def link_collega(conn, did: int, fornitore: str) -> tuple[str, str]:
         raise D.Errore(f"il collegamento con {dict(meta='Instagram e Facebook', tiktok='TikTok', google='YouTube')[fornitore]} "
                        "non è ancora attivo (manca l'app sul server): chiedi all'assistenza")
     _cifra()._f()                                    # senza chiave di cifratura non si salvano token
+    if not app_nostra(fornitore):                    # 14/12: senza la nostra app si collega tramite Zernio
+        return _zernio().link(conn, did, fornitore)
     nonce = secrets.token_urlsafe(32)
     conn.execute("DELETE FROM studio_social_oauth WHERE creato < now() - interval '1 day'")
     conn.execute("INSERT INTO studio_social_oauth (nonce, dealer_id, fornitore) VALUES (%s,%s,%s)", (nonce, did, fornitore))
@@ -379,6 +394,11 @@ def scollega(conn, did: int, a: dict) -> dict:
                 revocato = st == 200
         except Exception:
             revocato = False
+    try:
+        _zernio().scollega(conn, did, reti)           # 14/12: account collegati tramite Zernio
+    except Exception as e:
+        conn.rollback()
+        log.info("SOCIAL scollega zernio: %s", type(e).__name__)
     conn.execute("DELETE FROM studio_social_account WHERE dealer_id=%s AND rete = ANY(%s)", (did, reti))
     conn.execute("DELETE FROM studio_social_oauth WHERE dealer_id=%s AND fornitore=%s", (did, f))
     conn.commit()
@@ -1122,14 +1142,18 @@ def pubblica_post(connetti, p: dict, adesso: datetime | None = None) -> dict:
                 fid = f["id"]
                 video = {"url": _base_url() + SV.url_file(fid),
                          "byte": (lambda c=conn, i=fid: SV.leggi_file(c, i)), "nome": f["nome"]}
-                if rete == "tiktok" and prima.get("in_lavorazione"):
+                tok_acc = _cifra().togli(acc.get("token")) or {}
+                if _zernio().e_zernio(tok_acc) and prima.get("in_lavorazione") and prima.get("zernio_post"):
+                    res = _zernio().esito(prima["zernio_post"], rete)          # 14/12: si segue solo l'esito
+                elif rete == "tiktok" and prima.get("in_lavorazione"):
                     res = _esito_tiktok(acc, token_di(conn, acc), prima["publish_id"], prima["privato"])
                 else:
                     if p.get("auto_id") and not conn.execute(
                             "SELECT id FROM gestionale_auto WHERE dealer_id=%s AND id=%s AND stato <> 'venduta'",
                             (did, p["auto_id"])).fetchone():
                         raise D.Errore("Auto venduta o non più disponibile. Pubblicazione sospesa.")
-                    res = PUBBLICA[rete](conn, acc, p, video)
+                    res = (_zernio().pubblica(conn, acc, rete, p, video) if _zernio().e_zernio(tok_acc)
+                           else PUBBLICA[rete](conn, acc, p, video))
                 if res.get("in_lavorazione"):
                     res["controlli"] = prima.get("controlli", 0) + 1
                     if res["controlli"] >= 60:
@@ -1149,7 +1173,7 @@ def pubblica_post(connetti, p: dict, adesso: datetime | None = None) -> dict:
                 esiti[rete] = {"stato": "errore", "errore": "problema tecnico: riprova"}
             conn.execute("UPDATE studio_social_post SET esiti=%s, aggiornato=now() WHERE id=%s", (D.J(esiti), pid))
             conn.commit()
-    if "tiktok" in _reti_post(p) and (esiti.get("tiktok") or {}).get("in_lavorazione"):
+    if any((esiti.get(r) or {}).get("in_lavorazione") for r in _reti_post(p)):     # TikTok o Zernio: si ricontrolla
         with connetti() as conn:
             conn.execute("UPDATE studio_social_post SET stato='programmato', quando=now()+interval '1 minute', "
                          "tentativi=0, aggiornato=now() WHERE id=%s", (pid,))
@@ -1541,6 +1565,27 @@ async def ritorno_rotta(request: Request):
         r = RedirectResponse(f"/studio#social-{v}", status_code=303)
         r.delete_cookie(COOKIE, path="/api/studio/social")
         return r
+    if fornitore == "zernio":                       # 14/12: ritorno dalla pagina di Zernio (nonce nel nostro indirizzo)
+        n, f = q.get("n") or "", q.get("f") or ""
+        if not n or not cookie or not hmac.compare_digest(cookie.encode(), n.encode()):
+            return esito("errore")
+
+        def lavoro_z():
+            with _app().connect() as conn:
+                try:
+                    return _zernio().ritorno(conn, n, f, q.get("error"))
+                except D.Errore as e:
+                    conn.rollback()
+                    log.info("SOCIAL ritorno zernio: %s", str(e)[:120])
+                    return "errore", None, None
+        v, prossimo, nuovo = await run_in_threadpool(lavoro_z)
+        if v == "continua" and prossimo:            # Meta: dopo Instagram subito Facebook, stesso browser
+            r = RedirectResponse(prossimo, status_code=303)
+            if nuovo:
+                r.set_cookie(COOKIE, nuovo, max_age=OAUTH_MIN * 60, httponly=True, secure=_base_url().startswith("https"),
+                             samesite="lax", path="/api/studio/social")
+            return r
+        return esito(v)
     if fornitore not in ("meta", "tiktok", "google") or q.get("error") or not code or not nonce:
         return esito("annullato")
     if not cookie or not hmac.compare_digest(cookie.encode(), nonce.encode()):

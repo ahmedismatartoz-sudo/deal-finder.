@@ -150,6 +150,11 @@ def elabora(conn, j: dict) -> dict:
             else:
                 out["ricevuti"] += 1
                 _notifica(int(r["dealer_id"]), canale)
+                try:                                     # 14/12: l'assistente clienti, se acceso, risponde da solo
+                    from . import studio_bot as BOT
+                    BOT.nuovo_messaggio(int(r["dealer_id"]), x["chat_id"], "")
+                except Exception as e:
+                    log.info("META dm: assistente non avvisato (%s)", type(e).__name__)
     return out
 
 
@@ -177,6 +182,9 @@ def consegna(conn, did: int, chat: dict, testo: str) -> tuple[bool, str | None, 
     r = conn.execute("SELECT credenziali, attivo FROM studio_connect_account WHERE dealer_id=%s AND id=%s",
                      (did, chat["account_id"])).fetchone()
     cred = (Cifra.togli(r["credenziali"]) or {}) if r and r["attivo"] else {}
+    if cred.get("zernio"):                       # 14/12: profilo collegato tramite Zernio (app già approvate)
+        from . import studio_zernio as ZE
+        return ZE.consegna(conn, did, chat, testo, cred)
     if not cred.get("page_token") or not cred.get("page_id"):
         return False, None, f"{nome} va ricollegato da Social."
     ultimo = conn.execute("SELECT max(creato) AS t FROM studio_connect_eventi WHERE dealer_id=%s AND chat_id=%s",

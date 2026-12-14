@@ -405,7 +405,7 @@ def _senza_chiavi():
 
 def test_avvio_senza_chiavi_tutti_i_moduli_caricati():
     a = _senza_chiavi()
-    assert a["moduli"] == ["studio_" + m for m in a["attesi"]] and len(a["moduli"]) == 27   # 27: + connect_vendite, 26: + connect_meta, 25: + whatsapp_unipile, 24: + connect (14/12); 23: + proattivo (13/12); 22: + whatsapp_web (13/12 agente); 18: + collegamenti (ondata4); 19: + chat (chat-jarvis); 20-21: + unipile, stock (13/12)
+    assert a["moduli"] == ["studio_" + m for m in a["attesi"]] and len(a["moduli"]) == 29   # 29: + bot, 28: + zernio, 27: + connect_vendite, 26: + connect_meta, 25: + whatsapp_unipile, 24: + connect (14/12); 23: + proattivo (13/12); 22: + whatsapp_web (13/12 agente); 18: + collegamenti (ondata4); 19: + chat (chat-jarvis); 20-21: + unipile, stock (13/12)
     assert "non caricato" not in a["log"] and "Traceback" not in a["log"]
 
 
@@ -525,9 +525,10 @@ def test_social_di_notte_rimanda_alle_8_senza_pubblicare(monkeypatch):
 
         def __exit__(self, *a):
             return False
+    adesso = _roma(2, 30)                                   # 14/12: «quando» rispetto ad adesso, non all'orologio vero
     p = {"id": 7, "dealer_id": 1, "confermato_il": datetime.now(timezone.utc), "notte": False,
-         "quando": datetime.now(timezone.utc) - timedelta(hours=3), "reti": ["instagram"], "esiti": {}}
-    out = SOC.pubblica_post(lambda: Ctx(), p, adesso=_roma(2, 30))
+         "quando": adesso - timedelta(hours=3), "reti": ["instagram"], "esiti": {}}
+    out = SOC.pubblica_post(lambda: Ctx(), p, adesso=adesso)
     assert out.get("rimandato") and "08:00" in out["rimandato"] and not chiamate
 
 

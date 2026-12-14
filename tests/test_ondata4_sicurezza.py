@@ -699,6 +699,7 @@ PUBBLICHE = {
     "/api/studio/browser/documento/{cid}/{doc}",
     # 14/12 Meta: webhook dei messaggi (verifica col Verify Token, POST firmato X-Hub-Signature-256 con l'App Secret)
     "/api/studio/meta/webhook",
+    "/api/studio/zernio/webhook",
 }
 
 

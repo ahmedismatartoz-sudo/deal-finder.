@@ -15,7 +15,7 @@ CAPACITA = {
     "outlook": {"lettura", "risposta"},
     "unipile": {"lettura", "risposta"},
     "youtube": {"pubblicazione", "statistiche"},
-    "tiktok": {"pubblicazione", "statistiche"},
+    "tiktok": {"lettura", "risposta", "pubblicazione", "statistiche"},   # 14/12: messaggi tramite Zernio, se li consegna
 }
 
 
@@ -227,14 +227,14 @@ def riepilogo(conn, user, a):
 # ------------------------------------------------------------------ 14/12: Jarvis legge e risponde ai clienti
 # I canali (adattatori): ognuno consegna una risposta già approvata e dice com'è andata. WhatsApp del salone
 # (studio_whatsapp_unipile), Instagram e Messenger (studio_connect_meta, API ufficiali di Meta).
-NOMI_CANALI = {"whatsapp": "WhatsApp", "instagram": "Instagram", "facebook": "Messenger"}
+NOMI_CANALI = {"whatsapp": "WhatsApp", "instagram": "Instagram", "facebook": "Messenger", "tiktok": "TikTok"}
 
 
 def _adattatore(canale: str):
     if canale == "whatsapp":
         from . import studio_whatsapp_unipile as m
         return m.consegna
-    if canale in ("instagram", "facebook"):
+    if canale in ("instagram", "facebook", "tiktok"):
         from . import studio_connect_meta as m
         return m.consegna
     return None
@@ -319,6 +319,31 @@ def rispondi(conn, user, a):
         ok, esterno, frase = False, None, "Non ho la conferma che sia partita: controlla prima di riscrivere."
     esito(conn, did, uid, esterno if ok else None)
     return {"ok": ok, "frase": frase}
+
+
+def invia_automatico(conn, did, cid, chiave, testo) -> tuple[bool, str]:
+    """14/12: l'assistente clienti (studio_bot) manda da solo: lo ha acceso il titolare, che vale come autorizzazione per
+    le risposte con i soli dati veri. Stesso giro di una risposta approvata (bozza -> pronta -> canale -> esito), così
+    tutto resta tracciato; una chiave per messaggio: lo stesso giro ripetuto non manda due volte."""
+    c = _chat_canale(conn, did, cid)
+    if _adattatore(c["canale"]) is None:
+        return False, "canale senza risposte"
+    u = bozza(conn, did, c["id"], chiave, testo)
+    if u["stato"] != "bozza":
+        return False, "già mandata"
+    autorizza(conn, did, c["id"], int(u["id"]), u["testo"])
+    r = conn.execute("UPDATE studio_connect_uscite SET stato='in_corso', aggiornato=now() WHERE dealer_id=%s AND id=%s "
+                     "AND stato='pronta' RETURNING id", (did, int(u["id"]))).fetchone()
+    if not r:
+        return False, "già mandata"
+    try:
+        ok, esterno, frase = _adattatore(c["canale"])(conn, did, c, u["testo"])
+    except Exception as e:
+        import logging
+        logging.getLogger("studio").warning("CONNECT invio automatico %s: %s", c["canale"], type(e).__name__)
+        ok, esterno, frase = False, None, "esito incerto"
+    esito(conn, did, int(u["id"]), esterno if ok else None)
+    return ok, frase
 
 
 def _api(fn, path=()):

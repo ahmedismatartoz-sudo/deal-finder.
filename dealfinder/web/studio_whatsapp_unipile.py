@@ -392,6 +392,12 @@ def messaggio_nuovo(conn, ev: dict) -> dict:
     if isinstance(pay.get("sender"), dict):
         nome = re.sub(r"[\x00-\x1f]", "", str(pay["sender"].get("display_name") or ""))[:60]
     _notifica(did, nome, stop)
+    if not stop:                                     # 14/12: l'assistente clienti, se acceso, risponde da solo
+        try:
+            from . import studio_bot as BOT
+            BOT.nuovo_messaggio(did, out["chat_id"], nome)
+        except Exception as e:
+            log.info("WA unipile: assistente non avvisato (%s)", type(e).__name__)
     return {"ok": True, "ricevuto": True, "chat_id": out.get("chat_id"), "stop": stop}
 
 

@@ -329,6 +329,14 @@ def prova_bird() -> dict:
     return out
 
 
+def prova_zernio() -> dict:
+    """14/12: la chiave di Zernio funziona (elenco dei profili, sola lettura) e il webhook di messaggi e post c'è."""
+    if (x := _mancano("ZERNIO_API_KEY")):
+        return x
+    from . import studio_zernio as ZE
+    return ZE.prova(http=HTTP)
+
+
 def prova_unipile() -> dict:
     """Una chiamata di sola lettura (elenco delle caselle, limit=1) e poi il webhook delle email nuove: se manca lo
     registra su Unipile da sé. Unipile v2 (niente DSN): serve una Service Key; con una Account key il webhook non si
@@ -609,6 +617,19 @@ CATALOGO: list[dict] = [
      "link": [("Pannello Unipile v2", "https://dashboardv2.unipile.com"), ("Tipi di chiave", "https://developer.unipile.com/v2.0/docs/api-keys"),
               ("Documentazione", "https://developer.unipile.com/v2.0/docs/authenticate-with-hosted-auth")],
      "costo": "Canone di Unipile per casella collegata (vedi il listino nel pannello).", "prova": prova_unipile},
+    # 14/12: pubblicazione e messaggi social con le app GIÀ approvate di Zernio (niente revisione Meta/TikTok/Google)
+    {"id": "zernio", "nome": "Social subito (Zernio)", "gruppo": "subito", "icona": "📣", "tempo": "5 minuti",
+     "serve": "Pubblicare su Instagram, Facebook, TikTok e YouTube e rispondere ai messaggi di Instagram e Facebook SUBITO, "
+              "con le app già approvate di Zernio: ogni salone collega i suoi profili da Studio → Social → «Collega».",
+     "variabili": [V("ZERNIO_API_KEY", WEB, cosa="chiave API di Zernio (zernio.com → Settings → API Keys)")],
+     "passi": ["Apri zernio.com ed entra con l'account di Skovo (piano Build: i primi 2 account collegati sono gratis).",
+               "Settings → API Keys → crea una chiave e incollala nella casella ZERNIO_API_KEY.",
+               "Premi «Prova»: controlla la chiave e registra da solo il webhook {base}/api/studio/zernio/webhook "
+               "(messaggi dei clienti ed esiti dei post).",
+               "Fatto: ogni salone va in Studio → Social → «Collega» e sceglie Instagram, Facebook, TikTok o YouTube. Se un "
+               "giorno metti anche la nostra app Meta/TikTok/Google, Skovo usa quella."],
+     "link": [("Zernio", "https://zernio.com"), ("Documentazione API", "https://docs.zernio.com")],
+     "costo": "Zernio: primi 2 account gratis, poi a account collegato al mese (vedi zernio.com/pricing).", "prova": prova_zernio},
     # ---------------------------------------------------------------- 2. con approvazioni lunghe: avviarle subito
     # unione ondata 4: Meta/TikTok/YouTube e POSTA_CHIAVE sul gruppo, come nel runbook (docs/studio_pubblicazione.md):
     # il worker pubblica i post programmati e rinnova i token (studio_social), quindi gli servono anche lì.
@@ -1193,6 +1214,12 @@ GUIDA: list[dict] = [
      "campi": [_campo("UNIPILE_API_KEY", "Service Key"),
                _campo("UNIPILE_DSN", "DSN (facoltativo: solo account Unipile v1)", False, esempio="api1.unipile.com:13111")],
      "variabili": ["UNIPILE_API_KEY"], "catalogo": "unipile"},
+    {"id": "zernio", "titolo": "Social subito (Zernio)", "icona": "📣", "attesa": False,
+     "righe": ["Su zernio.com → Settings → «API Keys» crea una chiave e incollala qui sotto, poi premi «Prova».",
+               "Pubblicazione e messaggi social partono subito, senza aspettare la revisione di Meta e TikTok."],
+     "tasto": ("Apri Zernio", "https://zernio.com"),
+     "campi": [_campo("ZERNIO_API_KEY", "Chiave API di Zernio")],
+     "variabili": ["ZERNIO_API_KEY"], "catalogo": "zernio"},
     {"id": "google", "titolo": "App Google (Gmail e YouTube)", "icona": "🔑", "attesa": True,
      "righe": ["Nel progetto Google attiva «Gmail API» e «YouTube Data API v3» e incolla i 2 indirizzi qui sotto.",
                "Poi «Invia per la verifica»: intanto metti il Gmail del salone tra gli «Utenti di test»."],
