@@ -318,6 +318,9 @@ def _frase_errore(nome: str, e: Exception) -> str:
     return "c'è stato un problema tecnico, riprova tra poco"
 
 
+IN_SOTTOFONDO = {"migliora_foto": "le foto con l'AI", "migliora_foto_chat": "le foto con l'AI"}
+
+
 def esegui(conn, user: dict, nome: str, a: dict, gate=None, log_use=None, azione_id=None, riassunto: str | None = None) -> dict:
     """Esegue uno strumento (senza conferma). Errori -> {"errore": frase}.
     12/12 "tutto": le azioni confermate (riassunto = quello del sì) e gli strumenti che cambiano qualcosa finiscono nel
@@ -328,6 +331,19 @@ def esegui(conn, user: dict, nome: str, a: dict, gate=None, log_use=None, azione
     if nome not in g:
         return {"errore": f"strumento sconosciuto {nome}"}
     a = dict(a) if isinstance(a, dict) else {}
+    if nome in IN_SOTTOFONDO and os.environ.get("STUDIO_SOTTOFONDO", "1") != "0":
+        from . import studio_chat as CH
+        if CH.in_sfondo_attivo():
+            # 14/12: le foto con l'AI (1-4 minuti) in sottofondo: la chat resta libera, il risultato arriva in chat
+            def lavoro(c2, _f=g[nome], _a=dict(a)):
+                o = _f(c2, user, _a)
+                return M.correggi(c2, user, nome, o)
+
+            def finale(o, _n=nome):
+                if o.get("errore"):
+                    return f"Non ci sono riuscito: {o['errore']}", {}
+                return frase_esito(_n, o) or "Fatto.", {"link": link_da(o)}
+            return CH.avvia_in_sfondo(IN_SOTTOFONDO[nome], lavoro, finale)
     try:
         out = g[nome](conn, user, a)
         out = M.correggi(conn, user, nome, out)              # 12/12 su misura: scelte di QUESTO salone (stime)

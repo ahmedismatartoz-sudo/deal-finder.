@@ -156,10 +156,12 @@ body.ch-su .st-fab{display:none}
 .ch-passi{display:flex;flex-wrap:wrap;gap:6px}
 .ch-passo{font:500 13px/18px var(--body,inherit);color:var(--muted,#666);background:var(--fill,#f1efe9);border-radius:999px;padding:4px 10px}
 .ch-passo.vivo::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--st-acc,#3b6fb0);margin-right:6px;animation:ch-pulsa 1s infinite}
+.ch-passo.gira::before{content:"";display:inline-block;width:10px;height:10px;border-radius:50%;background:none;border:2px solid var(--st-acc,#3b6fb0);border-top-color:transparent;margin-right:7px;vertical-align:-2px;animation:ch-gira .8s linear infinite}
+@keyframes ch-gira{to{transform:rotate(360deg)}}
 .ch-scrive{display:inline-flex;gap:5px;padding:4px 2px}.ch-scrive i{width:8px;height:8px;border-radius:50%;background:var(--muted,#888);animation:ch-pulsa 1.2s infinite}
 .ch-scrive i:nth-child(2){animation-delay:.2s}.ch-scrive i:nth-child(3){animation-delay:.4s}
 @keyframes ch-pulsa{0%,100%{opacity:.3;transform:scale(.85)}50%{opacity:1;transform:scale(1)}}
-@media (prefers-reduced-motion:reduce){.ch-scrive i,.ch-passo.vivo::before,.ch-mic[data-rec]{animation:none}.ch-msgs{scroll-behavior:auto}}
+@media (prefers-reduced-motion:reduce){.ch-scrive i,.ch-passo.vivo::before,.ch-passo.gira::before,.ch-mic[data-rec]{animation:none}.ch-msgs{scroll-behavior:auto}}
 .ch-files{display:flex;flex-wrap:wrap;gap:8px;max-width:min(560px,100%)}
 .ch-m.user .ch-files{justify-content:flex-end}
 .ch-f{display:flex;align-items:center;gap:10px;border:1px solid var(--line,rgba(0,0,0,.12));background:var(--card,#fff);border-radius:14px;padding:8px 10px;max-width:100%;min-width:0;color:inherit;font:inherit;text-align:left}
@@ -440,6 +442,7 @@ body.ch-su .st-fab{display:none}
       mem.set("studio.chat.ultima", C.chat);
       qui("#ch-titolo").textContent = C.titolo;
       disegna(true);
+      sorveglia(1500);
       const ta = qui("#ch-testo"); if (ta) { ta.value = mem.get(chiaveBozza()) || ""; altezza(); }
       pronto(); disegnaElenco();
       C.el.classList.remove("storia");
@@ -521,7 +524,7 @@ body.ch-su .st-fab{display:none}
       return `<div class="ch-m user" data-mid="${esc(m.id)}">${f.length ? `<div class="ch-files">${f.map(htmlFileUtente).join("")}</div>` : ""}${m.testo ? `<div class="ch-b">${esc(m.testo)}</div>` : ""}</div>`;
     }
     const corpo = m.errore && !m.testo ? `<p class="ch-errore">Non sono riuscito a rispondere: riprova.</p>` : md(m.testo);
-    return `<div class="ch-m assistant" data-mid="${esc(m.id)}"><div class="ch-b">${corpo}</div>
+    return `<div class="ch-m assistant" data-mid="${esc(m.id)}"><div class="ch-b">${corpo}</div>${m.in_corso ? `<div class="ch-passi"><span class="ch-passo gira">In corso: ${esc(m.in_corso)}…</span></div>` : ""}
       ${L(m.file).length ? `<div class="ch-files" style="flex-direction:column">${L(m.file).map(htmlFileNuovo).join("")}</div>` : ""}
       ${htmlAuto(m.auto)}${htmlLink(m.link)}${m.schermo && m.schermo.permuta != null && /^\d+$/.test(String(m.schermo.permuta)) ? `<div class="ch-link"><a href="#" data-ch="permuta" data-id="${esc(m.schermo.permuta)}">🚗 Apri la scheda della permuta</a></div>` : ""}${htmlConferma(m.azione, m)}
       <div class="ch-strum"><button type="button" data-ch="copia" data-mid="${esc(m.id)}" aria-label="Copia la risposta">⧉ Copia</button>${ultima ? `<button type="button" data-ch="rigenera" aria-label="Rifai la risposta">↻ Rigenera</button>` : ""}${
@@ -632,8 +635,8 @@ body.ch-su .st-fab{display:none}
         if (ev.messaggio) { const i = C.messaggi.findIndex(m => m.id === ev.messaggio.id); if (i < 0) C.messaggi.push(ev.messaggio); const el = qui('[data-mid="nuovo"]'); if (el) el.dataset.mid = ev.messaggio.id; }
       } else if (ev.tipo === "passo") {
         const p = document.getElementById("ch-passi"); if (!p) return;
-        p.querySelectorAll(".vivo").forEach(x => x.classList.remove("vivo"));
-        p.insertAdjacentHTML("beforeend", `<span class="ch-passo vivo">${esc(ev.testo || "Ci lavoro")}…</span>`); giu();
+        p.querySelectorAll(".vivo").forEach(x => x.classList.remove("vivo", "gira"));
+        p.insertAdjacentHTML("beforeend", `<span class="ch-passo vivo gira">${esc(ev.testo || "Ci lavoro")}…</span>`); giu();
       } else if (ev.tipo === "testo") { flusso += String(ev.delta || ""); mostraFlusso(); }
       else if (ev.tipo === "ricomincia") { flusso = ""; mostraFlusso(); }
       else if (ev.tipo === "fine") fine = ev;
@@ -684,6 +687,7 @@ body.ch-su .st-fab{display:none}
       disegna();
       dopoRisposta(fine.messaggio);
       carElenco();
+      sorveglia(1200);
     } else if (!salvato) {
       /* il messaggio non è partito (rete, limite, file scaduto): torna nel campo com'era, con i suoi file */
       const fin = qui('[data-mid="nuovo"]'); if (fin) fin.remove();
@@ -697,6 +701,24 @@ body.ch-su .st-fab{display:none}
       giu();
     }
     pronto();
+  }
+  /* 14/12: lavori in sottofondo (foto con l'AI): il messaggio con la rotellina si aggiorna da solo quando finisce, e
+     intanto la chat resta libera. Si rilegge la conversazione ogni 4 s finché c'è un lavoro in corso. */
+  let sfT = null;
+  function sorveglia(dopo) {
+    clearTimeout(sfT);
+    sfT = setTimeout(async () => {
+      if (!C.chat || !C.aperta) return;
+      if (occupata() || C.invio) { sorveglia(3000); return; }
+      try {
+        const id = C.chat;
+        const out = await api(`/api/studio/chat/${encodeURIComponent(id)}`);
+        if (String(C.chat) !== String(id) || C.invio) return;
+        const nuovi = L(out.messaggi), firma = x => JSON.stringify(x.map(m => [m.id, m.testo, !!m.in_corso, L(m.link).length]));
+        if (firma(nuovi) !== firma(C.messaggi)) { C.messaggi = nuovi; disegna(true); }
+        if (nuovi.some(m => m.in_corso)) sorveglia(4000);
+      } catch (e) { sorveglia(8000); }
+    }, dopo || 1500);
   }
   function dopoRisposta(m) {
     /* le sezioni di Studio aperte si rileggono (un prezzo, una scheda, una fattura cambiati dalla chat) */

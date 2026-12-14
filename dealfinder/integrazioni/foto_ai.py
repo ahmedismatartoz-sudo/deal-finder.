@@ -207,6 +207,12 @@ def _box_pixel(box, w: int, h: int, margine: float = 0.10):
         return None
     if not (0 <= x0 < x1 <= 1 and 0 <= y0 < y1 <= 1) or (x1 - x0) > 0.6 or (y1 - y0) > 0.4:
         return None                                   # riquadro non credibile per una targa
+    # 14/12: una targa è larga e bassa (in pixel almeno ~1.8:1) e piccola nella foto: un riquadro alto e grosso copriva il
+    # portellone invece della targa (Jaguar F-Pace). Meglio la targa scoperta che la foto rovinata.
+    pw, ph = (x1 - x0) * w, (y1 - y0) * h
+    if ph <= 0 or pw / ph < 1.8 or (x1 - x0) > 0.35 or (y1 - y0) > 0.12:
+        log.warning("FOTO_AI targa: riquadro non credibile (%.0fx%.0f px), non la copro", pw, ph)
+        return None
     mx, my = (x1 - x0) * margine, (y1 - y0) * margine * 2
     return (max(0, int((x0 - mx) * w)), max(0, int((y0 - my) * h)), min(w, int((x1 + mx) * w)), min(h, int((y1 + my) * h)))
 

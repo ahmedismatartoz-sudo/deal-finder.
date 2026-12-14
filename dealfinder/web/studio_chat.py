@@ -1813,6 +1813,11 @@ def _messaggio(r: dict, files: dict) -> dict:
 def apri(conn, user: dict, cid) -> dict:
     did, da = user["id"], _da(user)
     c = _chat(conn, did, da, cid)
+    try:
+        scadi_in_sfondo(conn, did)
+        conn.commit()
+    except Exception:
+        conn.rollback()
     righe = [dict(r) for r in conn.execute("SELECT * FROM studio_chat_messaggi WHERE chat_id=%s AND dealer_id=%s ORDER BY id",
                                            (c["id"], did)).fetchall()]
     ids = []
@@ -1820,6 +1825,9 @@ def apri(conn, user: dict, cid) -> dict:
         ids += r["file_ids"] if isinstance(r["file_ids"], list) else json.loads(r["file_ids"] or "[]")
     files = {m["id"]: _meta(m) for m in file_meta(conn, did, da, list(dict.fromkeys(ids)))}
     messaggi = [_messaggio(r, files) for r in righe]
+    for m in messaggi:                       # 14/12: lavoro finito -> niente rotellina; a metà da troppo -> fermo
+        if m.get("finito"):
+            m.pop("in_corso", None)
     # La decisione può arrivare dalla voce o da un'altra scheda. Una sola lettura per tutta la chat.
     proposte = [m for m in messaggi if isinstance(m.get("azione"), dict) and m["azione"].get("id")]
     if proposte:
@@ -1861,6 +1869,62 @@ def _salva_messaggio(conn, did: int, cid: int, ruolo: str, testo: str, file_ids:
     conn.execute("UPDATE studio_chat SET aggiornato=now() WHERE id=%s AND dealer_id=%s", (cid, did))
     conn.commit()
     return dict(r)
+
+
+# ================================================================== lavori lunghi in sottofondo (14/12)
+IN_SFONDO_MAX_MIN = 20
+
+
+def in_sfondo_attivo() -> dict | None:
+    """La chat in cui si sta rispondendo (None fuori dalla chat grande: lì i lavori restano come prima)."""
+    a = ATTUALE.get()
+    return a if a and a.get("chat_id") and a.get("did") else None
+
+
+def avvia_in_sfondo(titolo: str, lavoro, finale) -> dict:
+    """14/12: un lavoro lungo (foto con l'AI) parte in sottofondo: in chat compare SUBITO un messaggio con la rotellina
+    («Sto lavorando: …»), la chat resta libera per altre richieste e, quando finisce, lo stesso messaggio diventa il
+    risultato (foto comprese). Più istanze del sito: lo stato è nel messaggio (DB), non in memoria.
+    lavoro(conn) -> esito dello strumento; finale(esito) -> (testo, extra) del messaggio finale."""
+    import contextvars
+    import threading
+    att = in_sfondo_attivo()
+    did, cid = att["did"], att["chat_id"]
+    SA = _SA()
+    with SA._app().connect() as conn:
+        m = _salva_messaggio(conn, did, cid, "assistant", f"Sto lavorando: {titolo}. Intanto chiedimi pure altro.", [],
+                             {"in_corso": titolo})
+    ctx = contextvars.copy_context()
+
+    def corri():
+        testo, extra = None, {}
+        try:
+            with SA._app().connect() as conn:
+                out = lavoro(conn)
+            testo, extra = finale(out if isinstance(out, dict) else {"risultato": out})
+        except Exception as e:
+            log.warning("STUDIO_SFONDO %s: %s %s", titolo, type(e).__name__, str(e)[:200])
+            testo, extra = f"Non sono riuscito a finire: {titolo}. Riprova tra poco.", {}
+        try:
+            with SA._app().connect() as conn:
+                conn.execute("UPDATE studio_chat_messaggi SET testo=%s, extra=%s WHERE id=%s AND dealer_id=%s",
+                             (testo, D.J(json.loads(json.dumps({**extra, "finito": True}, default=str))), m["id"], did))
+                conn.execute("UPDATE studio_chat SET aggiornato=now() WHERE id=%s AND dealer_id=%s", (cid, did))
+                conn.commit()
+            log.warning("STUDIO_SFONDO finito: %s (messaggio %s)", titolo, m["id"])
+        except Exception as e:
+            log.warning("STUDIO_SFONDO messaggio non aggiornato: %s", type(e).__name__)
+    threading.Thread(target=lambda: ctx.run(corri), daemon=True, name="studio-sfondo").start()
+    return {"ok": True, "in_sottofondo": True, "messaggio_id": m["id"],
+            "frase": f"Ci sto lavorando in sottofondo ({titolo}): il risultato con le foto compare qui in chat appena è "
+                     "pronto. Intanto il titolare può chiederti altro: NON dire che è fatto e non aspettare."}
+
+
+def scadi_in_sfondo(conn, did: int) -> None:
+    """Un lavoro rimasto a metà (riavvio del sito): dopo IN_SFONDO_MAX_MIN minuti la rotellina si ferma con una frase."""
+    conn.execute("UPDATE studio_chat_messaggi SET testo='Questo lavoro si è interrotto (riavvio del sito): chiedimelo di nuovo.', "
+                 "extra = (extra - 'in_corso') || '{\"finito\": true}'::jsonb WHERE dealer_id=%s AND extra ? 'in_corso' "
+                 "AND NOT (extra ? 'finito') AND creato < now() - make_interval(mins => %s)", (did, IN_SFONDO_MAX_MIN))
 
 
 # ================================================================== consiglio meccanico: la prudenza la garantisce il server

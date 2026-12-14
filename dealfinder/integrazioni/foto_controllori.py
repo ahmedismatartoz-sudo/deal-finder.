@@ -318,7 +318,7 @@ def chiedi_claude(system: str, contenuto: list, modello: str | None = None) -> t
     if not os.environ.get("ANTHROPIC_API_KEY"):
         raise NonDisponibile("ANTHROPIC_API_KEY non impostata")
     modello = modello or os.environ.get("FOTO_CONTROLLORE_MODELLO") or ai.MODEL_DEEP
-    resp = ai.crea(model=modello, max_tokens=900, system=system, messages=[{"role": "user", "content": contenuto}])
+    resp = ai.crea(model=modello, max_tokens=2000, system=system, messages=[{"role": "user", "content": contenuto}])   # 14/12: 900 troncava il JSON
     testo = "".join(getattr(b, "text", "") for b in resp.content if getattr(b, "type", "") == "text")
     costo = ai.costo(modello, resp.usage.input_tokens, resp.usage.output_tokens)
     return ai.extract_json(testo), costo
@@ -337,13 +337,24 @@ def controllore_ai(orig_jpeg: bytes, lav_jpeg: bytes, ruolo: str = "ispettore", 
                           {"type": "text", "text": "Dettaglio dell'auto, LAVORATA:"}, _blocco(r2)]
     contenuto.append({"type": "text", "text": "Confronta l'auto e rispondi con il JSON."})
     base = {"ruolo": ruolo, "disponibile": True, "ok": False, "interno": False, "differenze": [], "costo_usd": 0.0}
-    try:
-        d, costo = chiedi(RUOLI.get(ruolo, PROMPT_ISPETTORE), contenuto)
-    except NonDisponibile:
-        return {**base, "disponibile": False, "motivo": "controllore AI non disponibile"}
-    except Exception as e:
-        log.warning("FOTO_CONTROLLORI %s non riuscito: %s", ruolo, type(e).__name__)
-        return {**base, "disponibile": False, "motivo": "controllore AI non raggiungibile"}
+    d, costo = None, 0.0
+    for tentativo in range(2):          # 14/12: una risposta non leggibile (JSON rotto) si richiede una volta
+        try:
+            d, costo = chiedi(RUOLI.get(ruolo, PROMPT_ISPETTORE), contenuto)
+        except NonDisponibile:
+            return {**base, "disponibile": False, "motivo": "controllore AI non disponibile"}
+        except ValueError as e:         # JSONDecodeError è un ValueError
+            log.warning("FOTO_CONTROLLORI %s: risposta non leggibile (%s), %s", ruolo, type(e).__name__,
+                        "riprovo" if tentativo == 0 else "basta")
+            d = None
+            continue
+        except Exception as e:
+            log.warning("FOTO_CONTROLLORI %s non riuscito: %s", ruolo, type(e).__name__)
+            return {**base, "disponibile": False, "motivo": "controllore AI non raggiungibile"}
+        if isinstance(d, dict):
+            break
+    if d is None:
+        return {**base, "disponibile": False, "motivo": "il controllore non ha dato una risposta leggibile"}
     base["costo_usd"] = round(float(costo or 0), 5)
     if not isinstance(d, dict):
         return {**base, "motivo": "il controllore non ha dato una risposta chiara"}
@@ -531,7 +542,7 @@ def _ricomposta(jpeg, orig, rp, sfondo, ambiente, box_targa, testo_targa, logo, 
     l'inquadratura sistemata: l'auto non può cambiare."""
     m = FA._maschera(rp.maschera(jpeg), orig.size)
     costo_m = rp.costo(False)
-    amb = sfondo if sfondo.get("immagine") else (ambiente or sfondo)
+    amb = sfondo if sfondo.get("immagine") else {**FA.SFONDI[FA.SFONDO_PREDEFINITO], **(ambiente or {}), **sfondo}
     # SFONDI contiene i prompt per il modello. Il compositore richiede anche parete e pavimento.
     if not amb.get("immagine") and not all(amb.get(k) is not None for k in ("parete", "pavimento")):
         stile = next((k for k, v in FA.SFONDI.items() if amb is v or amb.get("colore") == v.get("colore")), FA.SFONDO_PREDEFINITO)
