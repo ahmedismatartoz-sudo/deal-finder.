@@ -775,4 +775,9 @@ PROMPT = ("Assistente clienti: «rispondi tu ai clienti» = assistente_clienti a
           "cliente e, con la sua risposta, rispondi_richiesta (un sì). Una risposta pronta di Subito si può mandare anche "
           "dal portale con usa_browser (con_invio, un sì) o il titolare chiama il numero. Nel riepilogo della giornata "
           "ricorda le richieste aperte. «Come va l'assistente?» = numeri_assistente. «L'assistente deve sapere che…», regole del "
-          "salone, garanzia, officina, consegna = sapere_assistente (aggiungi).")
+          "salone, garanzia, officina, consegna = sapere_assistente (aggiungi). COMMENTI sotto i post (Instagram, Facebook, "
+          "TikTok, YouTube): con l'assistente acceso li legge e li gestisce DA SOLO tramite il collegamento ufficiale (API, "
+          "Zernio), MAI dal Chrome del titolare e senza chiedergli il sì: se c'è un possibile cliente scrive in privato (YouTube: "
+          "lo invita in DM su Instagram) e sotto risponde «ti abbiamo scritto in privato»; complimenti ed emoji li lascia; "
+          "offese e lamentele arrivano al titolare come avviso. Nei DM risponde con lo stock, gli orari, la posizione e "
+          "sapere_assistente; sconti, permute e preventivi arrivano al titolare in richieste_clienti.")
