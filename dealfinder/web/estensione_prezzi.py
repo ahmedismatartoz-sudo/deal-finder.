@@ -21,6 +21,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import logging
+import os
 import re
 import time
 from datetime import datetime, timezone
@@ -64,7 +65,10 @@ def _orologio() -> datetime:
 
 # ------------------------------------------------------------------ regole pure
 def ora_ammessa(adesso: datetime | None = None) -> bool:
-    """Si lavora sui portali solo dalle 8 alle 22 (ora di Roma)."""
+    """Si lavora sui portali solo dalle 8 alle 22 (ora di Roma). 14/12: PORTALI_ORARIO=sempre toglie il blocco della notte
+    (scelta del titolare: l'estensione pubblica e toglie a qualsiasi ora)."""
+    if (os.environ.get("PORTALI_ORARIO") or "").strip().lower() == "sempre":
+        return True
     a = adesso or _orologio()
     if a.tzinfo is None:
         a = a.replace(tzinfo=timezone.utc)

@@ -102,6 +102,7 @@ pannello).
 | `FOTO_PROVA_DEALER`, `FOTO_PROVA_GIRO` | worker video | facoltative: prova vera dello studio foto per quel salone, una volta per giro (showroom + una foto, avviso coi link) | |
 | `FOTO_SALONE` | worker video | facoltativa: id o parte del nome del salone: crea una volta le 8 inquadrature del suo showroom con l'insegna (restano per sempre) | |
 | `FOTO_SALONE_COPIA` | worker video | facoltativa: `da:a` (id dei saloni): copia le 8 inquadrature già fatte su un altro account, senza rigenerarle | |
+| `PORTALI_ORARIO` | web | facoltativa: `sempre` = l'estensione lavora sui portali anche di notte (predefinito: solo 8-22) | |
 | `STUDIO_B2B_LINK_GIORNI` | web | giorni di validità del link della scheda mandata ai commercianti (predefinito 45, ondata 4 sicurezza) | |
 | `GOOGLE_SITE_VERIFICATION` | web | Search Console → «Tag HTML»: solo il codice dentro `content="..."` (sito Skovo; i saloni lo mettono da Studio) | il sito Skovo non è verificato in Search Console |
 | `STUDIO_BROWSER_SPESA_GIORNO`, `STUDIO_BROWSER_PASSI`, `STUDIO_BROWSER_STRUMENTI`, `STUDIO_BROWSER_LOCALE` | web | tetti dell'assistente nel browser (10 $ al giorno, 80 passi dal 13/12); `STUDIO_BROWSER_LOCALE` solo per prove | |
