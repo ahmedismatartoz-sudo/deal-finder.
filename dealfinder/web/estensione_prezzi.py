@@ -65,9 +65,9 @@ def _orologio() -> datetime:
 
 # ------------------------------------------------------------------ regole pure
 def ora_ammessa(adesso: datetime | None = None) -> bool:
-    """Si lavora sui portali solo dalle 8 alle 22 (ora di Roma). 14/12: PORTALI_ORARIO=sempre toglie il blocco della notte
-    (scelta del titolare: l'estensione pubblica e toglie a qualsiasi ora)."""
-    if (os.environ.get("PORTALI_ORARIO") or "").strip().lower() == "sempre":
+    """15/12, scelta del titolare («togli qualsiasi blocco sugli orari»): l'estensione pubblica e toglie a qualsiasi ora.
+    Il vecchio blocco (solo 8-22, ora di Roma) torna solo con PORTALI_ORARIO=giorno."""
+    if (os.environ.get("PORTALI_ORARIO") or "").strip().lower() != "giorno":
         return True
     a = adesso or _orologio()
     if a.tzinfo is None:

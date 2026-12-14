@@ -10,3 +10,4 @@ os.environ.setdefault("FOTO_AI", "on")
 # 15/12 velocità: in produzione le frasi semplici vanno a un modello veloce (e i giri possono ripetersi col forte). Le
 # prove di prima recitano il modello a copione, una risposta per chiamata: lì resta spento; test_studio_velocita lo accende.
 os.environ.setdefault("STUDIO_VELOCE", "off")
+os.environ.setdefault("PORTALI_ORARIO", "giorno")      # i test del vecchio blocco 8-22; in produzione non c'è più

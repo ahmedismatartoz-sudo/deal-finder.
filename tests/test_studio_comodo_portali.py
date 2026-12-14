@@ -319,7 +319,8 @@ def test_jarvis_un_si_per_frase(pg):
     _spenta_da(db, 180)
     p = C.prepara_azione(db, 1, "pubblica_auto", {"testo": "golf", "portali": ["autoscout24", "subito"]})
     assert p.get("in_attesa_conferma"), p
-    assert p["riassunto"] == "Metto la Volkswagen Golf 2019 su AutoScout24 e Subito?"
+    # 15/12: se Chrome è spento lo dice PRIMA del sì (prima lo si scopriva dopo); la domanda resta quella
+    assert p["riassunto"].startswith("Metto la Volkswagen Golf 2019 su AutoScout24 e Subito") and p["riassunto"].endswith("?")
     assert _canali(db, aid) == {}                                      # niente prima del sì
     out = C.decidi(db, U1, p["azione_id"], True)
     assert out["ok"], out
