@@ -521,7 +521,7 @@ def classifica(conn, testo: str, rete: str = "") -> str:
             t = CLASSIFICA(testo, rete)
         elif os.environ.get("ANTHROPIC_API_KEY"):
             from ..ai import client as ai
-            r = ai.ask_json("studio_commento", os.environ.get("STUDIO_COMMENTI_MODEL") or ai.MODEL_FAST, PROMPT_COMMENTO,
+            r = ai.ask_json("studio_commento", os.environ.get("STUDIO_COMMENTI_MODEL") or os.environ.get("STUDIO_MODEL") or ai.MODEL_DEEP, PROMPT_COMMENTO,
                             [{"type": "text", "text": f"Social: {rete or '?'}\nCommento: {testo[:600]}"}], max_tokens=60,
                             usage_sink=ai.db_usage_sink(conn))
             t = str((r.data or {}).get("tipo") or "") if isinstance(r.data, dict) else ""
