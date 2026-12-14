@@ -754,3 +754,29 @@ def test_palma_trova_palma_auto(db):
     assert "Palma Auto" in json.dumps(C.contesto(db, 1), ensure_ascii=False)
     # dei clienti di un altro salone non si trova niente
     assert D.clienti_simili(db, 2, "palma") == []
+
+
+def test_invio_in_fila_non_parte_fuori_orario(monkeypatch):
+    """14/12: un messaggio rimasto in coda non parte dopo le 20 (ai privati solo 9-20); di giorno parte."""
+    from dealfinder.web import studio_browser as B
+    did = 987654
+    siti = ["web.whatsapp.com"]
+    primo = B.nuovo_invio(did, "whatsapp", B.url_whatsapp("393450000001", "Buongiorno, è ancora disponibile?"),
+                          "Buongiorno, è ancora disponibile?", "venditore della Panda", siti)
+    secondo = B.nuovo_invio(did, "whatsapp", B.url_whatsapp("393450000002", "Buongiorno, è ancora disponibile?"),
+                            "Buongiorno, è ancora disponibile?", "venditore della Golf", siti)
+    terzo = B.nuovo_invio(did, "whatsapp", B.url_whatsapp("393450000003", "Buongiorno, è ancora disponibile?"),
+                          "Buongiorno, è ancora disponibile?", "venditore della Polo", siti)
+    assert secondo.stato == "in_coda" and terzo.stato == "in_coda"
+    monkeypatch.setattr(B, "_ora_roma", lambda: 21)
+    B._chiudi(primo, "finito", esito="mandato")
+    assert secondo.stato == "interrotto" and "9 alle 20" in secondo.motivo
+    assert terzo.stato == "interrotto" and B.attivo_di(did) is None
+    quarto = B.nuovo_invio(did, "whatsapp", B.url_whatsapp("393450000004", "Buongiorno, è ancora disponibile?"),
+                           "Buongiorno, è ancora disponibile?", "venditore della Clio", siti)
+    quinto = B.nuovo_invio(did, "whatsapp", B.url_whatsapp("393450000005", "Buongiorno, è ancora disponibile?"),
+                           "Buongiorno, è ancora disponibile?", "venditore della Punto", siti)
+    monkeypatch.setattr(B, "_ora_roma", lambda: 11)
+    B._chiudi(quarto, "finito", esito="mandato")
+    assert quinto.stato == "in_attesa_estensione"
+    B._chiudi(quinto, "fermato", "fine prova")

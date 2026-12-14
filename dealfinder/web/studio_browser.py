@@ -602,11 +602,25 @@ def coda_di(did: int) -> list:
     return [c for c in (_COMPITI.get(x) for x in reversed(_STORICO.get(did, []))) if c and c.stato == "in_coda"]
 
 
+ORA_INVII = (9, 20)
+
+
+def _ora_roma() -> int:
+    return datetime.now(D.ROMA).hour
+
+
 def _avvia_coda(did: int) -> None:
     """Finito un compito, parte il primo in coda (se il salone non ha già un compito al lavoro)."""
     if attivo_di(did):
         return
     for c in coda_di(did):
+        if c.stato != "in_coda" or attivo_di(did):     # _chiudi qui sotto fa già partire il prossimo: mai due volte
+            return
+        if c.copione and c.copione.get("tipo") in ("whatsapp", "subito") and not ORA_INVII[0] <= _ora_roma() < ORA_INVII[1]:
+            # 14/12: un messaggio rimasto in fila non parte fuori orario (ai privati solo 9-20, come quando si chiede)
+            _chiudi(c, "interrotto", "È rimasto in fila fino a dopo le 20: ai privati scrivo solo dalle 9 alle 20, non l'ho "
+                                     "mandato. Richiedimelo domattina.")
+            continue
         c.creato = _adesso_s()                         # i tempi (estensione che non risponde) partono adesso
         c.stato = "avvio_cloud" if c.braccio == "cloud" else "in_attesa_estensione"
         c.adesso_fa = "Apro il mio browser…" if c.braccio == "cloud" else "Aspetto il browser del salone…"
