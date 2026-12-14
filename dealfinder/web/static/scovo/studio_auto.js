@@ -325,6 +325,7 @@
     if (r.ok) c.aperta = true;
     const b = rigaContatto(r);
     if (r.ok && r.compito && r.attivo !== false) segui(b, r.compito, Number(id));
+    if (b && r.via === "unipile") b.classList.add(r.mandato ? "sa-c-ok" : "sa-c-no");   /* 14/12: dal WhatsApp collegato col QR */
     if (r.ripiego) return aMano(id, r.frase);
   }
   function filtriAuto(c) {

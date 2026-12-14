@@ -383,8 +383,12 @@ def _salva(conn, sid: int, contatti: list, stato: str | None = None) -> None:
 
 
 def avvia(conn, did: int, s: dict, adesso: datetime | None = None) -> dict:
-    """Fa partire (o riprendere) una serie confermata nel Chrome del salone."""
+    """Fa partire (o riprendere) una serie confermata nel Chrome del salone (o, con il WhatsApp collegato tramite
+    Unipile, dal server: studio_whatsapp_unipile, senza PC acceso)."""
     from . import studio_browser as B
+    from . import studio_whatsapp_unipile as WU
+    if WU.attivo(conn, did):
+        return WU.avvia_serie(conn, did, s, adesso)
     da_fare = [c for c in s["contatti"] if c.get("stato") == "da_fare"]
     if not da_fare:
         return {"ok": True, "frase": "Ho già scritto a tutti quelli della lista.", "rimasti": 0}
@@ -438,15 +442,16 @@ def serie_whatsapp(conn, user: dict, a: dict) -> dict:
     if not r:
         return {"frase": "Non ho serie di messaggi WhatsApp."}
     s = _serie(conn, did, r["id"])
+    from . import studio_whatsapp_unipile as WU
     if azione == "ferma":
-        n = 0
+        n = 1 if WU.ferma(did) else 0
         for cid in list(B._STORICO.get(did, [])):
             c = B.compito(cid)
             if c and c.serie is not None and not c.finito():
                 n += B.ferma(did, c.id, "Studio (a voce)")["fermati"]
         return {"ok": True, "frase": "Fermati i messaggi." if n else "Non stavo mandando messaggi."}
     if azione == "riprendi":
-        if any(c and c.serie is not None and not c.finito() for c in (B.compito(x) for x in B._STORICO.get(did, []))):
+        if WU.in_corso(did) or any(c and c.serie is not None and not c.finito() for c in (B.compito(x) for x in B._STORICO.get(did, []))):
             return {"ok": True, "frase": "Sto già mandando i messaggi."}
         conf = D.dt(s.get("confermata_il")) if s.get("confermata_il") else None
         if not conf or conf < D.ora() - timedelta(days=RIPRENDI_GIORNI):

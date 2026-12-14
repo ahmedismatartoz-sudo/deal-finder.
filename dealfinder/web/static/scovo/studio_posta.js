@@ -51,7 +51,13 @@
         <div class="n">${c.unipile_attesa && !u ? '<button class="st-btn pic ok" data-posta-email-conferma>Conferma</button>' : ""}
         ${!u || u.stato === "errore" ? `<button class="st-btn pic" data-posta-email>${u ? "Ricollega" : "Collega email"}</button>` : ""}
         ${u ? '<button class="st-btn pic leggero" data-posta-scollega="unipile">Scollega</button>' : ""}</div></div>` : "";
-    return `<div class="st-card"><h2>Collegamenti</h2>${email}
+    /* 14/12: il WhatsApp normale del salone collegato col QR (Unipile): Jarvis scrive e legge senza il PC acceso */
+    const ws = c.wa_server || {};
+    const waQr = c.wa_server_disponibile ? `<div class="st-riga"><div class="t"><b>WhatsApp del salone</b><small>${ws.collegato
+        ? esc(ws.nome || "collegato") + " · scrivo e leggo io, anche col PC spento" : "Il tuo WhatsApp normale: si collega col QR, dal telefono"}</small></div>
+        <div class="n">${ws.collegato ? '<button class="st-btn pic leggero" data-posta-waqr-via>Scollega</button>'
+          : '<button class="st-btn pic" data-posta-waqr>Collega WhatsApp</button>'}</div></div>` : "";
+    return `<div class="st-card"><h2>Collegamenti</h2>${email}${waQr}
       <div class="st-riga"><div class="t"><b>Gmail</b><small>${g ? esc(g.indirizzo || "collegato") + (g.stato === "errore" ? " · da ricollegare" : " · sola lettura") : c.gmail_disponibile ? "Non collegato" : "Lo attiva Skovo: chiedilo all'assistenza"}</small></div>
         <div class="n">${c.gmail_disponibile ? `<button class="st-btn pic" data-posta-gmail>${g ? "Ricollega" : "Collega Gmail"}</button>` : '<span class="st-tag">Non ancora attivo</span>'}
         ${g ? `<button class="st-btn pic leggero" data-posta-aggiorna>Aggiorna</button><button class="st-btn pic leggero" data-posta-scollega="gmail">Scollega</button>` : ""}</div></div>
@@ -151,7 +157,7 @@
   document.addEventListener("click", async e => {
     const b = e.target.closest("[data-posta-filtro],[data-posta-apri],[data-posta-gestito],[data-posta-annulla],[data-posta-app],[data-posta-arrivato]," +
       "[data-posta-gmail],[data-posta-aggiorna],[data-posta-scollega],[data-posta-wa],[data-posta-wa-ok],[data-posta-inoltro],[data-posta-cancella-tutto]," +
-      "[data-posta-email],[data-posta-email-conferma],[data-posta-invia],[data-posta-invia-prepara],[data-posta-invia-si],[data-posta-invia-no]");
+      "[data-posta-email],[data-posta-email-conferma],[data-posta-waqr],[data-posta-waqr-via],[data-posta-invia],[data-posta-invia-prepara],[data-posta-invia-si],[data-posta-invia-no]");
     if (!b) return;
     const d = b.dataset;
     if (d.postaFiltro) { P.filtro = d.postaFiltro; return St.rendiTab(); }
@@ -183,6 +189,16 @@
     }
     if ("postaGmail" in d) { await inPosta(); return collegaGmail(); }
     if ("postaEmail" in d) { await inPosta(); return collegaEmail(); }
+    if ("postaWaqr" in d) {
+      await inPosta();
+      try { const out = await api("/api/studio/whatsapp/collega"); if (out && out.url) location.href = out.url; }
+      catch (err) { toast(err.message, "errore"); }
+      return;
+    }
+    if ("postaWaqrVia" in d) {
+      if (!confirm("Scollego il WhatsApp del salone? Jarvis non potrà più scrivere né leggere da lì.")) return;
+      return azione("/api/studio/whatsapp/scollega", {}, "WhatsApp scollegato");
+    }
     if ("postaEmailConferma" in d) {
       try { const out = await api("/api/studio/posta/unipile/conferma", {method: "POST", body: {}}); toast(out.esito === "ok" ? "Email collegata" : "Quasi fatto: aspetto Unipile", "ok"); }
       catch (err) { toast(err.message, "errore"); }
@@ -226,6 +242,11 @@
     else if (h === "#posta-email-attesa") setTimeout(() => toast("Quasi fatto: tra poco la casella risulta collegata"), 800);
     else if (h === "#posta-email-errore") setTimeout(() => toast("Collegamento dell'email non riuscito: riprova"), 800);
     else if (h === "#posta-email-accedi") setTimeout(() => toast("Entra in Studio e poi tocca di nuovo «Collega email»"), 800);
+    else if (h === "#posta-whatsapp") api("/api/studio/whatsapp/collega").then(o => { if (o && o.url) location.href = o.url; }).catch(e => toast(e.message, "errore"));
+    else if (h === "#posta-whatsapp-ok") setTimeout(() => toast("WhatsApp collegato. Per sicurezza i messaggi a tanti contatti partono da domani"), 800);
+    else if (h === "#posta-whatsapp-attesa") setTimeout(() => toast("Quasi fatto: tra poco il WhatsApp risulta collegato"), 800);
+    else if (h === "#posta-whatsapp-errore") setTimeout(() => toast("Collegamento di WhatsApp non riuscito: riprova"), 800);
+    else if (h === "#posta-whatsapp-accedi") setTimeout(() => toast("Entra in Studio e poi tocca di nuovo «Collega WhatsApp»"), 800);
     else if (h === "#posta-gmail-ok") setTimeout(() => toast("Gmail collegato: da adesso leggo io la posta"), 800);
     else if (h === "#posta-gmail-errore") setTimeout(() => toast("Collegamento con Gmail non riuscito: riprova"), 800);
     history.replaceState(null, "", location.pathname + location.search);

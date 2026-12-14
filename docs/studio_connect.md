@@ -21,3 +21,15 @@ Ramo di sviluppo, senza credenziali reali o invii. La migrazione 099 (14/12: rin
 ## Prima della produzione
 
 Collegare gli adapter OAuth e webhook reali, il modello commerciale con permessi limitati, la gestione dei consensi, i trasporti, il rinnovo delle nuove autorizzazioni e la riconciliazione. Coordinare le prenotazioni con tutte le scritture di agenda, spostamenti e cancellazioni. Completare il preventivo PDF e i test di regressione sul repository completo. Verificare la selezione delle pagine Meta e l'approvazione per canale. Nessuna attivazione automatica delle risposte.
+
+## WhatsApp del salone col QR (14/12, studio_whatsapp_unipile)
+
+- Studio -> Posta -> «Collega WhatsApp»: pagina di Unipile con il QR (solo Unipile v2, Service Key). Stesso link a due
+  conferme della casella email (`studio_posta_unipile_link.canale = 'whatsapp'`, migrazione 100); il profilo va in
+  `studio_connect_account` (canale `whatsapp`, permessi lettura/risposta/invio, id Unipile cifrato).
+- Invii dal server (tasto Contatta, contatta_venditore, serie): stessi freni e stesso conteggio del WhatsApp Web
+  (`studio_wa_invii`): 3xx, 9-20, soppressi, una volta in 24 ore, tetto `STUDIO_WA_WEB_MAX_GIORNO`, 20 s minimo tra
+  due invii; serie solo dopo 24 ore dal collegamento.
+- Webhook `message.new` (firmato): Inbox Connect; echi e gruppi scartati; «non mi interessa» -> `disiscritti`.
+- Jarvis: `conversazioni_whatsapp`, `rispondi_whatsapp` (un sì, testo esatto).
+- Senza WhatsApp collegato tutto resta come prima (WhatsApp Web nel Chrome del salone).

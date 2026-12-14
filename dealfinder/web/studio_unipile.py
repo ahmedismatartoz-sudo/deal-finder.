@@ -104,7 +104,7 @@ def dsn() -> str | None:
 API_V2 = "https://api.unipile.com"
 FIRMA_V2 = "unipile-signature"
 TOLLERANZA_FIRMA_S = 300
-EVENTI_V2 = ["email.new", "account.add", "account.reconnect", "account.status.disconnected", "account.remove"]
+EVENTI_V2 = ["email.new", "message.new", "account.add", "account.reconnect", "account.status.disconnected", "account.remove"]
 PROVIDERS_V2 = ["google", "outlook", "imap"]
 NOME_SEGRETO_V2 = "UNIPILE_V2_WEBHOOK"          # riga di studio_segreti (cifrata): il secret che Unipile dà al webhook
 
@@ -344,10 +344,13 @@ def link(conn, did: int, a: dict | None = None) -> dict:
     """Il link di Unipile per collegare (o ricollegare) la casella del salone. -> {"ok", "url", "nonce"}."""
     if not disponibile():
         raise D.Errore(NON_PRONTO)
+    canale = "whatsapp" if str((a or {}).get("canale") or "") == "whatsapp" else "email"
+    if canale == "whatsapp" and not v2():
+        raise D.Errore("WhatsApp con il QR si collega solo con Unipile v2: controlla Collegamenti -> Unipile")
     w = assicura_webhook()
     if not w.get("ok"):
         log.warning("POSTA unipile: webhook non pronto (%s)", w.get("stato"))
-    c = P._coll(conn, did, "unipile")
+    c = P._coll(conn, did, "unipile") if canale == "email" else None
     tipo = "reconnect" if c and c.get("stato") == "errore" and _id(c.get("chiave")) else "create"
     nonce = secrets.token_urlsafe(24)
     base = P._base_url()
@@ -355,6 +358,8 @@ def link(conn, did: int, a: dict | None = None) -> dict:
     if v2():        # v2: un solo indirizzo di ritorno (account_id, provider, state nella query); la conferma è account.add
         corpo = {"expires_on": scade, "redirect_uri": f"{base}{PERCORSO}/ritorno", "state": _nome_firmato(did, nonce)}
         corpo.update({"account_id": c["chiave"]} if tipo == "reconnect" else {"providers": PROVIDERS_V2})
+        if canale == "whatsapp":          # 14/12: WhatsApp del salone con il QR (studio_whatsapp_unipile)
+            corpo.update({"providers": ["whatsapp"], "config": {"whatsapp": {"allow_methods": ["qr"]}}})
     else:
         corpo = {"type": tipo, "api_url": base_api(), "expiresOn": scade,
                  "notify_url": f"{base}{PERCORSO}/notifica?t={_firma('notifica:' + nonce)}",
@@ -367,7 +372,8 @@ def link(conn, did: int, a: dict | None = None) -> dict:
             corpo["providers"] = PROVIDERS
     conn.execute("DELETE FROM studio_posta_unipile_link WHERE dealer_id=%s AND account_id IS NULL AND creato < now() - interval '1 day'",
                  (did,))
-    conn.execute("INSERT INTO studio_posta_unipile_link (nonce, dealer_id, tipo) VALUES (%s, %s, %s)", (nonce, did, tipo))
+    conn.execute("INSERT INTO studio_posta_unipile_link (nonce, dealer_id, tipo, canale) VALUES (%s, %s, %s, %s)",
+                 (nonce, did, tipo, canale))
     conn.commit()
     st, j = _api("POST", _p("/api/v1/hosted/accounts/link", "/v2/auth/link"), json_=corpo)
     url = str(j.get("link") or j.get("url") or "")
@@ -396,7 +402,15 @@ def _link(conn, did: int, nonce: str) -> dict | None:
 
 
 def attiva(conn, did: int, nonce: str, acc: str) -> dict:
-    """Le due conferme ci sono: la casella diventa il collegamento 'unipile' del salone (una per salone)."""
+    """Le due conferme ci sono: la casella diventa il collegamento 'unipile' del salone (una per salone). Un link
+    WhatsApp (14/12) diventa invece il profilo WhatsApp del salone (studio_whatsapp_unipile)."""
+    lk = _link(conn, did, nonce)
+    if lk and lk.get("canale") == "whatsapp":
+        from . import studio_whatsapp_unipile as WU
+        out = WU.attiva(conn, did, acc)
+        conn.execute("UPDATE studio_posta_unipile_link SET attivato_il=now() WHERE nonce=%s AND dealer_id=%s", (nonce, did))
+        conn.commit()
+        return out
     if conn.execute("SELECT 1 FROM studio_posta_collegamenti WHERE tipo='unipile' AND chiave=%s AND dealer_id<>%s",
                     (acc, did)).fetchone():
         raise D.Errore("questa casella è già collegata a un altro salone")
@@ -486,7 +500,7 @@ def in_attesa(conn, did: int) -> bool:
     """C'è un collegamento notificato da Unipile che aspetta la conferma del titolare (ultime 2 ore)."""
     try:
         return bool(conn.execute("SELECT 1 FROM studio_posta_unipile_link WHERE dealer_id=%s AND account_id IS NOT NULL "
-                                 "AND attivato_il IS NULL AND confermato_il IS NULL AND creato > now() - make_interval(hours => %s) "
+                                 "AND canale='email' AND attivato_il IS NULL AND confermato_il IS NULL AND creato > now() - make_interval(hours => %s) "
                                  "LIMIT 1", (did, LINK_ORE)).fetchone())
     except Exception:
         conn.rollback()
@@ -500,11 +514,11 @@ def scollega(conn, did: int, a: dict) -> dict:
     if c and c.get("chiave"):
         revocato = _cancella_account(c["chiave"])
     for r in conn.execute("SELECT account_id FROM studio_posta_unipile_link WHERE dealer_id=%s AND account_id IS NOT NULL "
-                          "AND attivato_il IS NULL", (did,)).fetchall():
+                          "AND attivato_il IS NULL AND canale='email'", (did,)).fetchall():
         if not c or r["account_id"] != c.get("chiave"):
             _cancella_account(r["account_id"])
     conn.execute("DELETE FROM studio_posta_collegamenti WHERE dealer_id=%s AND tipo='unipile'", (did,))
-    conn.execute("DELETE FROM studio_posta_unipile_link WHERE dealer_id=%s", (did,))
+    conn.execute("DELETE FROM studio_posta_unipile_link WHERE dealer_id=%s AND canale='email'", (did,))
     conn.commit()
     out = {"ok": True, "scollegato": "unipile", "revocato": revocato}
     if D._si(a.get("cancella")):
@@ -565,6 +579,11 @@ def evento_v2(conn, ev: dict) -> tuple[dict, tuple | None, dict | None]:
         j = da_v2(ev)
         out, dopo = smista(conn, j)
         return out, dopo, j
+    if tipo == "message.new":          # 14/12: messaggi WhatsApp del salone (le email arrivano con email.new)
+        if str(ev.get("account_provider") or pay.get("provider") or "").lower() != "whatsapp":
+            return {"ok": True, "ignorato": "canale"}, None, None
+        from . import studio_whatsapp_unipile as WU
+        return WU.messaggio_nuovo(conn, ev), None, None
     if tipo in ("account.add", "account.reconnect"):
         x = _nome_valido(pay.get("state"))
         acc = _id((pay.get("account") or {}).get("id") if isinstance(pay.get("account"), dict) else None) or _id(ev.get("account_id"))
@@ -578,6 +597,8 @@ def evento_v2(conn, ev: dict) -> tuple[dict, tuple | None, dict | None]:
             conn.execute("UPDATE studio_posta_collegamenti SET stato='errore', errore=%s, aggiornato=now() WHERE tipo='unipile' AND chiave=%s",
                          ("Email da ricollegare", acc))
             conn.commit()
+            from . import studio_whatsapp_unipile as WU
+            WU.disconnesso(conn, acc)
         return {"ok": True, "stato_account": True}, None, None
     return {"ok": True, "ignorato": "evento"}, None, None
 
@@ -889,6 +910,10 @@ def arricchisci(out: dict, email_stato: str | None) -> dict:
 def stato_collegamenti(conn, did: int, out: dict) -> dict:
     out["unipile_disponibile"] = disponibile()
     out["unipile_attesa"] = in_attesa(conn, did) if not out.get("unipile") else False
+    out["wa_server_disponibile"] = bool(out["unipile_disponibile"] and v2())       # 14/12: WhatsApp col QR
+    if out["wa_server_disponibile"]:
+        from . import studio_whatsapp_unipile as WU
+        out["wa_server"] = WU.stato(conn, did)
     return out
 
 
@@ -931,8 +956,14 @@ def controllo_pulizia(conn, did: int, adesso: datetime) -> int:
     righe = conn.execute("SELECT nonce, account_id FROM studio_posta_unipile_link WHERE dealer_id=%s AND attivato_il IS NULL "
                          "AND creato < now() - make_interval(hours => %s)", (did, LINK_ORE)).fetchall()
     attivo = (P._coll(conn, did, "unipile") or {}).get("chiave")
+    try:                                  # 14/12: anche il WhatsApp collegato (Connect) non si cancella
+        wa = {x["remoto"] for x in conn.execute("SELECT remoto FROM studio_connect_account WHERE dealer_id=%s AND canale='whatsapp' "
+                                                "AND attivo", (did,)).fetchall()}
+    except Exception:
+        conn.rollback()
+        wa = None
     for r in righe:
-        if r["account_id"] and r["account_id"] != attivo:
+        if r["account_id"] and r["account_id"] != attivo and wa is not None and r["account_id"] not in wa:
             _cancella_account(r["account_id"])                # collegata da un link mai confermato: via anche da Unipile
         conn.execute("DELETE FROM studio_posta_unipile_link WHERE nonce=%s AND dealer_id=%s", (r["nonce"], did))
     conn.commit()
@@ -950,8 +981,9 @@ def _api_rotta(fn, chiavi=()):
     return rotta
 
 
-async def collega(request: Request):
-    """Con l'accesso di Studio: il link di Unipile + il cookie che lega il collegamento a questo browser."""
+async def collega(request: Request, canale: str = "email"):
+    """Con l'accesso di Studio: il link di Unipile + il cookie che lega il collegamento a questo browser (canale email o,
+    da /api/studio/whatsapp/collega, whatsapp)."""
     from starlette.concurrency import run_in_threadpool
     from . import studio_api as SA
     u = SA._utente(request)
@@ -959,7 +991,7 @@ async def collega(request: Request):
     def lavoro():
         with P._app().connect() as conn:
             try:
-                return link(conn, u["id"]), 200
+                return link(conn, u["id"], {"canale": canale}), 200
             except D.Errore as e:
                 conn.rollback()
                 return str(e), 400
@@ -982,8 +1014,10 @@ async def ritorno(request: Request):
         n = stato_v2[1]
     cookie = request.cookies.get(COOKIE) or ""
 
+    dove = "whatsapp" if str(request.query_params.get("provider") or "").lower() == "whatsapp" else "email"
+
     def esito(v):
-        r = RedirectResponse(f"/studio#posta-email-{v}", status_code=303)
+        r = RedirectResponse(f"/studio#posta-{dove}-{v}", status_code=303)
         if v != "accedi":
             r.delete_cookie(COOKIE, path=PERCORSO)
         return r

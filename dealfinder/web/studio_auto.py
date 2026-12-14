@@ -1140,6 +1140,30 @@ def _contatto_del_sito(user: dict, lid: int) -> dict:
         raise D.Errore("questa auto non è più disponibile sul sito (o l'hanno già presa troppi commercianti)")
 
 
+def _wa_server(conn, user: dict, lid: int, k: dict, testo: str, ct: dict | None = None) -> dict | None:
+    """14/12: con il WhatsApp del salone collegato tramite Unipile il messaggio parte dal server (niente Chrome, PC anche
+    spento). None = non collegato o canale non WhatsApp: si usa il WhatsApp Web come prima. Il numero mai nei log."""
+    from . import studio_whatsapp_unipile as WU
+    did = user["id"]
+    if k.get("canale") != "whatsapp" or not WU.attivo(conn, did):
+        return None
+    ct = ct or _contatto_del_sito(user, lid)
+    cell = _cell(ct.get("tel"))
+    if not cell or soppresso(conn, ct.get("tel")):
+        raise D.Errore("il numero dell'annuncio non si può usare: non gli scrivo")
+    out = WU.invia(conn, did, cell, testo, origine="contatto")
+    log.info("STUDIO auto: contatto venditore dell'auto %s via whatsapp del salone (unipile)", lid)
+    try:
+        from . import studio_tutto as T
+        T.registra(conn, did, "contatta_venditore", f"scritto su WhatsApp al {k['destinatario']}")
+    except Exception as e:
+        log.info("STUDIO auto: contatto non messo nel registro (%s)", type(e).__name__)
+    frase = ("Ho scritto al venditore su WhatsApp dal numero del salone." if out.get("mandato")
+             else "Ho mandato il messaggio su WhatsApp ma non ho la conferma che sia partito: controlla dal telefono prima di riscrivere.")
+    return {"ok": True, "canale": "whatsapp", "via": "unipile", "auto_id": lid, "mandato": out.get("mandato"),
+            "incerto": bool(out.get("incerto")), "frase": frase, "_schermo": {"auto_aperta": lid}}
+
+
 def t_contatta(conn, user: dict, a: dict) -> dict:
     from . import studio_browser as B
     did = user["id"]
@@ -1147,9 +1171,12 @@ def t_contatta(conn, user: dict, a: dict) -> dict:
     testo = re.sub(r"\s+", " ", str(a.get("testo") or "")).strip()
     if not lid or not testo:
         raise D.Errore("non so a quale auto scrivere o cosa: ridimmelo")
+    k = _controlli_contatto(conn, user, lid, a.get("canale"))      # di nuovo: orario, esclusi, soppressi dopo il sì
+    wa = _wa_server(conn, user, lid, k, testo)                      # 14/12: WhatsApp collegato col QR (Unipile)
+    if wa is not None:
+        return wa
     if B.attivo_di(did):
         raise D.Errore("sto già usando il browser: un messaggio per volta, aspetta che finisca")
-    k = _controlli_contatto(conn, user, lid, a.get("canale"))      # di nuovo: orario, esclusi, soppressi dopo il sì
     pr = B.prontezza(conn, did)
     if pr["stato"] != "pronta":
         frase, tasto, url = B.FRASI_NON_PRONTA[pr["stato"]]
@@ -1299,12 +1326,32 @@ def contatta_dal_tasto(conn, did: int, a: dict) -> dict:
         if motivo in ("escluso", "soppresso"):
             return {**base, "ok": False, "motivo": motivo, "frase": _frase(e)}
         raise
+    testo = scrivi_messaggio(nome, c.get("fonte"), _nome_salone(conn, did))          # il solo messaggio standard
+    if k["canale"] == "whatsapp":         # 14/12: WhatsApp del salone collegato col QR -> parte dal server, subito
+        from . import studio_whatsapp_unipile as WU
+        if WU.attivo(conn, did):
+            ct = _contatto_del_sito(user, lid)
+            try:
+                wa = _wa_server(conn, user, lid, k, testo, ct)
+            except D.Errore as e:
+                return {**base, "ok": False, "motivo": "whatsapp", "ripiego": True, "frase": _frase(e)}
+            out = {**base, **wa, "messaggio": testo, "attivo": False, "mandato": wa.get("mandato") is not False,
+                   "numero": _numero_leggibile(ct.get("tel"))}
+            out["frase"] = (f"Ho scritto al venditore su WhatsApp: {out['numero']}" if wa.get("mandato")
+                            else wa["frase"])
+            try:
+                from . import studio_proattivo as PRO
+                salvata = PRO.dopo_contatto(conn, did, c, items)
+                if salvata:
+                    out["ricerca"] = salvata
+            except Exception as e:
+                log.info("STUDIO auto: ricerca dopo il contatto non salvata (%s)", type(e).__name__)
+            return out
     pr = B.prontezza(conn, did)
     if pr["stato"] != "pronta":
         frase, tasto, url = B.FRASI_NON_PRONTA[pr["stato"]]
         return {**base, "ok": False, "motivo": "estensione", "estensione": pr["stato"], "ripiego": True,
                 "frase": frase, "vai": {"url": url, "testo": tasto}}
-    testo = scrivi_messaggio(nome, c.get("fonte"), _nome_salone(conn, did))          # il solo messaggio standard
     if B.testo_sensibile(testo):
         raise D.Errore("il messaggio standard non si può mandare così: scrivigli tu dalla scheda")
     canale = k["canale"]

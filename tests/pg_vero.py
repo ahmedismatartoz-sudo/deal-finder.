@@ -217,7 +217,7 @@ def migrazioni_studio() -> list[str]:
     """Le migrazioni di Studio, in ordine: 074-092 (089 sito del salone, 090 social, 091 permuta, 092 vendita a
     commercianti) e quelle che verranno fino a 099; il vincolo studio_posta_coll_tipo_chk lo tocca solo la 087."""
     base = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "db", "migrations")
-    return sorted(n for n in os.listdir(base) if re.fullmatch(r"(07[4-9]|08\d|09\d)_\w+\.sql", n))
+    return sorted(n for n in os.listdir(base) if re.fullmatch(r"(07[4-9]|08\d|09\d|1\d\d)_\w+\.sql", n))
 
 
 def migra_studio(conn: Conn, gestionale: bool = True) -> None:

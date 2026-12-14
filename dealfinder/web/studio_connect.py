@@ -10,7 +10,7 @@ from .studio_posta import Cifra
 CAPACITA = {
     "instagram": {"lettura", "risposta", "pubblicazione", "statistiche"},
     "facebook": {"lettura", "risposta", "pubblicazione", "statistiche"},
-    "whatsapp": {"lettura", "risposta"},
+    "whatsapp": {"lettura", "risposta", "invio"},   # 14/12 invio: WhatsApp del salone via Unipile
     "gmail": {"lettura", "risposta"},
     "outlook": {"lettura", "risposta"},
     "unipile": {"lettura", "risposta"},
