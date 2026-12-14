@@ -196,6 +196,9 @@ SICURI_DOPO_FUORI = frozenset({
     "messaggio_cliente", "rispondi", "sollecito", "frase_permuta_cliente", "genera_descrizione", "proponi_b2b",
     # fermare è sempre sicuro
     "ferma_browser",
+    # 14/12: leggere un annuncio sul web e caricare l'auto IN BOZZA nel proprio stock non toccano nessuno fuori dal
+    # salone: il titolare non vuole dire sì due volte («leggi l'annuncio e caricala»). Pubblicare resta col sì.
+    "cerca_web", "aggiungi_auto", "migliora_foto",
 })
 
 
@@ -1705,13 +1708,18 @@ def _chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None, al
     if chat and chat.get("da_fuori"):
         turno["da_fuori"] = str(chat["da_fuori"])          # chat-jarvis: i file sono testi di fuori (DATI)
     risposta, guasto = None, False
+    import time as _tm
+    tempi = {"inizio": _tm.time(), "modello": 0.0, "strumenti": 0.0, "giri": 0, "per_strumento": {}}
     for _ in range(MAX_PASSI):
         if _budget_finito(conn):
             guasto = True
             break
         try:
+            _t0 = _tm.time()
             resp = crea(model=model, max_tokens=int(chat.get("max_tokens") or 1200) if chat else 1200, system=system, tools=strumenti,
                         messages=_messaggi_con_cache(msgs) if cache else list(msgs))
+            tempi["modello"] += _tm.time() - _t0
+            tempi["giri"] += 1
         except Exception as e:
             log.warning("STUDIO modello: %s %s", type(e).__name__, str(e)[:200])
             guasto = True
@@ -1724,6 +1732,7 @@ def _chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None, al
             break
         msgs.append({"role": "assistant", "content": [_blocco(b) for b in contenuto]})
         risultati = []
+        _ts = _tm.time()
         for b in chiamate:
             a = dict(b.input) if isinstance(getattr(b, "input", None), dict) else {}
             passi.append(b.name)
@@ -1783,6 +1792,14 @@ def _chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None, al
             risultati.append({"type": "tool_result", "tool_use_id": b.id,
                               "content": json.dumps(out, ensure_ascii=False, default=str)[:14000]})
         msgs.append({"role": "user", "content": risultati})
+        _d = _tm.time() - _ts
+        tempi["strumenti"] += _d
+        _k = "+".join(b.name for b in chiamate)[:60]
+        tempi["per_strumento"][_k] = round(tempi["per_strumento"].get(_k, 0) + _d, 1)
+    # 14/12: dove va il tempo di Jarvis (modello o strumenti), per farlo andare più veloce
+    log.info("STUDIO_TEMPI totale=%.1fs modello=%.1fs giri=%d strumenti=%.1fs %s", _tm.time() - tempi["inizio"],
+             tempi["modello"], tempi["giri"], tempi["strumenti"],
+             json.dumps(dict(sorted(tempi["per_strumento"].items(), key=lambda x: -x[1])[:5]), ensure_ascii=False))
     if piano:
         azione = salva_piano(conn, did, piano)
     if guasto:

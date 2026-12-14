@@ -75,3 +75,28 @@ def test_copia_su_altro_account(db, monkeypatch):
     FP.copia_salone_se_chiesta(connetti)
     assert sorted(SH.viste(db, 2)) == list(range(1, 9))
     assert db.execute("SELECT 1 FROM studio_avvisi WHERE dealer_id=2 AND chiave LIKE 'salone_copia:1:%'").fetchone()
+
+
+def test_ripiego_ricompone_auto_vera_centrata():
+    """14/12: se Nano Banana non passa i controlli (o non risponde) e non c'è Photoroom, la sagoma la fa Nano Banana e
+    l'auto VERA (pixel identici) va nel salone, centrata e in orizzontale: un risultato c'è sempre."""
+    import io
+    from PIL import Image, ImageDraw
+    from dealfinder.integrazioni import foto_controllori as FC
+    im = Image.new("RGB", (900, 1600), (120, 130, 140))
+    ImageDraw.Draw(im).rectangle((200, 700, 700, 1000), fill=(20, 20, 30))
+    b = io.BytesIO(); im.save(b, "PNG")
+
+    class P:
+        nome, ridisegna, chiamate = "nanobanana", True, 0
+        def costo(self, c=False): return 0.05
+        def modello_per(self, c): return "x"
+        def genera(self, jpeg, prompt, copertina=False, riferimento=None): raise FA.Errore("Nano Banana: HTTP 500", 500)
+        def maschera(self, jpeg):
+            m = Image.new("L", (900, 1600), 0); ImageDraw.Draw(m).rectangle((200, 700, 700, 1000), fill=255)
+            o = io.BytesIO(); m.save(o, "PNG"); return o.getvalue()
+    r = FC.migliora_controllata(b.getvalue(), P(), {"prompt": "salone", "immagine": foto_auto(1600, 1200), "chiave": "v"},
+                                cache=FA.CacheNulla(), scontorno=None, lato_finale=1600)
+    assert r["esito"] == "ripiego" and r["modo"] == "ricomposta" and r["jpeg"]
+    o = Image.open(io.BytesIO(r["jpeg"]))
+    assert o.width > o.height                                     # orizzontale anche da una foto verticale

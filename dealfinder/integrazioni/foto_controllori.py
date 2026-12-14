@@ -412,7 +412,7 @@ def migliora_controllata(jpeg: bytes, provider, sfondo: dict | None = None, cope
     if scontorno == "auto":
         scontorno = FA.provider_scontorno()
     if ripiego == "auto":
-        ripiego = scontorno or FA.provider_scontorno()
+        ripiego = scontorno or FA.provider_scontorno() or (provider if callable(getattr(provider, "maschera", None)) else None)
     if ritentativi is None:
         try:
             ritentativi = max(0, min(3, int(os.environ.get("FOTO_RITENTATIVI", RITENTATIVI))))
@@ -526,10 +526,48 @@ def migliora_controllata(jpeg: bytes, provider, sfondo: dict | None = None, cope
     return {**ris, "jpeg": out_jpeg}
 
 
+def _ricomposta(jpeg, orig, rp, sfondo, ambiente, box_targa, testo_targa, logo, lato_finale, perche):
+    """14/12: senza Photoroom. Nano Banana fa SOLO la sagoma; l'auto si rimette nel salone coi suoi pixel veri, centrata e con
+    l'inquadratura sistemata: l'auto non può cambiare."""
+    m = FA._maschera(rp.maschera(jpeg), orig.size)
+    costo_m = rp.costo(False)
+    amb = sfondo if sfondo.get("immagine") else (ambiente or sfondo)
+    comp, (px, py, bb) = FA.ricomponi_centrata(orig, m, amb)
+    pezzo = comp.crop((px, py, px + bb[2] - bb[0], py + bb[3] - bb[1]))
+    vero = orig.crop(bb)
+    dentro = m.crop(bb).point(lambda v: 255 if v >= 250 else 0)
+    from PIL import ImageChops
+    diff = ImageChops.difference(pezzo, vero.convert("RGB")).convert("L")
+    if (ImageChops.multiply(diff, dentro).getbbox() or None) is not None and \
+            max(ImageChops.multiply(diff, dentro).getextrema()) > 2:
+        raise FA.Errore("ricomposizione non identica")      # mai: è un controllo di sicurezza
+    big, _n = FA.ingrandisci(comp, lato_finale)
+    out = FA._jpeg(big, None, 90)
+    cop = False
+    if box_targa:                                            # la targa (in frazioni): nella foto nuova è spostata
+        W0, H0 = orig.size
+        try:
+            bx = [((float(box_targa[0]) * W0) - bb[0] + px) / comp.width, ((float(box_targa[1]) * H0) - bb[1] + py) / comp.height,
+                  ((float(box_targa[2]) * W0) - bb[0] + px) / comp.width, ((float(box_targa[3]) * H0) - bb[1] + py) / comp.height]
+        except (TypeError, ValueError, IndexError):
+            bx = None
+        if bx:
+            c2 = FA.copri_targa(out, bx, testo_targa, logo)
+            cop, out = c2 != out, c2
+    return ("ripiego", out, {"ok": True, "testo": f"Controllata ✓ auto vera rimessa nel salone (Nano Banana {perche})",
+                             "controllori": ["pixel"], "_coperta": cop}, "ricomposta", {"ripiego": costo_m})
+
+
 def _ripiego(jpeg, orig, rp, sfondo, ambiente, cache, box_targa, testo_targa, logo, lato_finale, soglie_, motivi):
     """Il fornitore che NON ridisegna. -> (esito, jpeg | None, controllo, modo, costi)"""
     perche = next((m for m in reversed(motivi) if m), "non era identica")
     try:
+        if callable(getattr(rp, "maschera", None)):
+            try:
+                return _ricomposta(jpeg, orig, rp, sfondo, ambiente, box_targa, testo_targa, logo, lato_finale, perche)
+            except Exception as e:      # il motivo vero resta quello di prima (es. «cambiava il cerchio»)
+                log.warning("FOTO_CONTROLLORI ricomposta non riuscita: %s", getattr(e, "motivo", None) or type(e).__name__)
+                return "originale", None, None, None, {}
         if FA.sa_scontornare(rp):
             amb = ambiente or (FA.ambiente_semplice(FA.SFONDO_PREDEFINITO if sfondo.get("salone") else
                                                     next((k for k, v in FA.SFONDI.items() if v is sfondo), "showroom")))

@@ -493,6 +493,30 @@ class NanoBananaProvider(Provider):
             return ultimo
         raise Errore("Nano Banana: nessun modello disponibile per questa chiave", 404)
 
+    PROMPT_MASCHERA = ("Create a SEGMENTATION MASK of this photo, same framing and aspect ratio: paint the car (body, "
+                       "wheels, tyres, mirrors, antenna, spoiler, glass) solid pure white #FFFFFF and EVERYTHING else "
+                       "(ground, sky, buildings, people, other vehicles, shadows) solid pure black #000000. No grey, no "
+                       "outlines, no text, no other changes.")
+
+    def maschera(self, jpeg: bytes) -> bytes:
+        """14/12: la sagoma dell'auto (PNG in scala di grigi, bianco = auto) fatta da Nano Banana, per il ripiego senza
+        Photoroom: l'auto si ricompone in locale coi suoi pixel VERI. Errore se la maschera non è credibile."""
+        from PIL import Image
+        orig = _apri(jpeg)
+        for prompt in (self.PROMPT_MASCHERA, self.PROMPT_MASCHERA + " Only the single main car in the foreground is white."):
+            m = Image.open(io.BytesIO(self.genera(jpeg, prompt))).convert("L").resize(orig.size, Image.LANCZOS)
+            istog = m.histogram()
+            tot = float(sum(istog)) or 1.0
+            bianco = sum(istog[200:]) / tot
+            nero = sum(istog[:56]) / tot
+            if 0.03 <= bianco <= 0.9 and bianco + nero >= 0.9:       # davvero una maschera, con un'auto dentro
+                m = m.point(lambda v: 255 if v >= 128 else 0)
+                out = io.BytesIO()
+                m.save(out, "PNG")
+                return out.getvalue()
+            log.warning("FOTO_AI Nano Banana: maschera non credibile (bianco %.2f, nero %.2f), riprovo", bianco, nero)
+        raise Errore("Nano Banana: sagoma dell'auto non trovata")
+
     def genera(self, jpeg: bytes, prompt: str, copertina: bool = False, riferimento: bytes | None = None) -> bytes:
         """Una chiamata: la foto lavorata (bytes) o Errore. Con 400 si riprova una volta senza imageConfig."""
         import base64
@@ -1000,6 +1024,50 @@ def componi(orig, m, amb: dict):
     ombra = ombra_contatto(m, (w, h)).point(lambda v: int(v * 0.6))
     sfondo = Image.composite(Image.new("RGB", (w, h), (0, 0, 0)), sfondo, ombra)
     return Image.composite(orig.convert("RGB"), sfondo, m)
+
+
+def ricomponi_centrata(orig, m, amb: dict, rapporto: float = 4 / 3):
+    """14/12: la foto RIFATTA nel salone: auto VERA (pixel identici, nessun ridimensionamento qui) al centro di una foto
+    orizzontale 4:3, nella vista del salone, con l'ombra. L'inquadratura si sistema (auto centrata, spazio intorno);
+    se nell'originale l'auto era tagliata da un lato, quel lato resta al bordo (non si inventa la parte che manca)."""
+    from PIL import Image, ImageFilter
+    bb = _riquadro_auto(m)
+    if not bb:
+        raise Errore("auto non trovata nella foto")
+    x0, y0, x1, y1 = bb
+    bw, bh = x1 - x0, y1 - y0
+    if bw < 40 or bh < 30:
+        raise Errore("auto troppo piccola nella foto")
+    W, H = orig.size
+    taglia_sx, taglia_dx = x0 <= 2, x1 >= W - 2
+    taglia_su, taglia_giu = y0 <= 2, y1 >= H - 2
+    cw = max(int(bw / 0.78), int(bh * 2.1 * rapporto))           # l'auto occupa ~78% della larghezza
+    ch = int(cw / rapporto)
+    if bh > ch * 0.62:                                            # auto alta (SUV, 3/4 stretto): più aria sopra
+        ch = int(bh / 0.62)
+        cw = int(ch * rapporto)
+    if taglia_sx and not taglia_dx:
+        px = 0
+    elif taglia_dx and not taglia_sx:
+        px = cw - bw
+    else:
+        px = (cw - bw) // 2
+    py = ch - bh if taglia_giu else int(ch * 0.84) - bh           # ruote a ~84% dell'altezza
+    py = max(0 if taglia_su else int(ch * 0.06), py)
+    if amb.get("immagine"):
+        sfondo = _copri_area(_apri(amb["immagine"]), (cw, ch))
+    else:
+        sfondo = disegna_ambiente(amb, cw, ch, max(0.3, min(0.75, (py + 0.45 * bh) / ch)))
+    auto = orig.convert("RGB").crop(bb)
+    ma = m.crop(bb)
+    tela_m = Image.new("L", (cw, ch), 0)
+    tela_m.paste(ma, (px, py))
+    ombra = ombra_contatto(tela_m, (cw, ch)).point(lambda v: int(v * 0.6))
+    sfondo = Image.composite(Image.new("RGB", (cw, ch), (0, 0, 0)), sfondo, ombra)
+    bordo = ma.filter(ImageFilter.GaussianBlur(0.8))               # bordo morbido di un pixel, l'interno resta pieno
+    bordo = Image.composite(ma, bordo, ma.point(lambda v: 255 if v >= 250 else 0))
+    sfondo.paste(auto, (px, py), bordo)
+    return sfondo, (px, py, bb)
 
 
 def ingrandisci(im, lato: int = LATO_4K):
