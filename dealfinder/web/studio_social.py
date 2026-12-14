@@ -137,8 +137,8 @@ def app_nostra(fornitore: str) -> bool:
         return bool(os.environ.get("META_APP_ID") and os.environ.get("META_APP_SECRET"))
     if fornitore == "tiktok":
         return bool(os.environ.get("TIKTOK_CLIENT_KEY") and os.environ.get("TIKTOK_CLIENT_SECRET"))
-    if fornitore == "google":
-        return all(_google_id())
+    if fornitore == "google":                        # 14/12: il client del login con Google NON vale (redirect_uri_mismatch):
+        return bool(os.environ.get("YOUTUBE_CLIENT_ID") and os.environ.get("YOUTUBE_CLIENT_SECRET"))  # solo uno per YouTube
     return False
 
 
