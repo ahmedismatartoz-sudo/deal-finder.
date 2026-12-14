@@ -55,15 +55,26 @@ def prova(conn, did: int, provider=None) -> dict:
 
 def avvia_se_chiesta(connetti) -> None:
     """Dal worker dei video: una volta per salone e per FOTO_PROVA_GIRO (l'avviso fa da segno «già fatta»)."""
-    did = os.environ.get("FOTO_PROVA_DEALER")
-    if not did or not did.isdigit():
+    did = (os.environ.get("FOTO_PROVA_DEALER") or "").strip()
+    if not did:
         return
     chiave = f"foto_prova:{os.environ.get('FOTO_PROVA_GIRO', '1')}"
     try:
         with connetti() as conn:
+            if did == "auto":             # il salone con le foto d'auto più recenti nel gestionale
+                r = conn.execute("SELECT a.dealer_id FROM gestionale_foto f JOIN gestionale_auto a ON a.id=f.auto_id "
+                                 "WHERE f.contenuto IS NOT NULL ORDER BY f.creato DESC LIMIT 1").fetchone()
+                if not r:
+                    log.warning("FOTO_PROVA: nessuna foto d'auto nel gestionale")
+                    return
+                did = str(r["dealer_id"])
+            if not did.isdigit():
+                return
             if conn.execute("SELECT 1 FROM studio_avvisi WHERE dealer_id=%s AND chiave=%s", (int(did), chiave)).fetchone():
                 log.warning("FOTO_PROVA già fatta per il salone %s (giro %s)", did, chiave)
                 return
-            prova(conn, int(did))
+            out = prova(conn, int(did))
+            if not out.get("ok"):
+                log.warning("FOTO_PROVA salone=%s non fatta: %s", did, out.get("motivo"))
     except Exception as e:
         log.warning("FOTO_PROVA non riuscita: %s %s", type(e).__name__, str(e)[:200])
