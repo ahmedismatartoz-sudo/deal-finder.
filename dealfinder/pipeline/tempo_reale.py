@@ -529,7 +529,11 @@ def _controlla_annuncio(r, cas, csb, cfb=None, lenient: bool = True):
     # 3/11 (studio 4 §4.4): per togliere un'auto Subito serve la stessa prova del controllo in blocco (prima
     # bastava la frase "non è più disponibile" in un punto qualsiasi della pagina, anche negli annunci simili)
     if lenient:
-        st, motivo = subito_esito_con_prova(csb, r["url"], lenient=True)
+        reg = _Registra(csb)                   # 14/12: con l'errore si scrive anche il codice HTTP (diagnosi dei blocchi)
+        st, motivo = subito_esito_con_prova(reg, r["url"], lenient=True)
+        if st == "errore" and not motivo:
+            u = reg.ultima
+            motivo = "http:eccezione" if u is None else f"http:{getattr(u, 'status_code', '?')}"
         return r, st, motivo
     reg = _Registra(csb)
     st, motivo = subito_esito_con_prova(reg, r["url"], lenient=False)
