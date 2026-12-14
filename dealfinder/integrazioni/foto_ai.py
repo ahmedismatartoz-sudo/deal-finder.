@@ -415,6 +415,9 @@ class FintoProvider(Provider):
         return out.getvalue()
 
 
+_MODELLI_ASSENTI: set = set()
+
+
 class NanoBananaProvider(Provider):
     """Google Gemini immagini ("Nano Banana"): foto + istruzioni -> foto nuova, RIDISEGNATA dal modello. Per questo
     `ridisegna = True`: chi la usa passa SEMPRE da foto_controllori.migliora_controllata (mai pubblicata senza
@@ -422,13 +425,16 @@ class NanoBananaProvider(Provider):
     nome = "nanobanana"
     ridisegna = True
     URL = "https://generativelanguage.googleapis.com/v1beta/models/{modello}:generateContent"
-    MODELLO = "gemini-3-pro-image"                     # 14/12: Nano Banana Pro per tutte (il cliente: "non cambia il
-                                                       # dettaglio, cambia solo la parte"); NANOBANANA_MODELLO per tornare al 2
-    MODELLO_COPERTINA = "gemini-3-pro-image"           # Nano Banana Pro: la copertina (più fedele, costa il doppio)
+    MODELLO = "gemini-nano-banana-3"                   # 14/12: Nano Banana 3 (uscito l'8/12/2026: modifica solo la parte
+                                                       # scelta, il resto resta com'è) per tutte; se il modello non c'è
+                                                       # (404) si passa da solo a Nano Banana Pro (RISERVA)
+    RISERVA = ("gemini-3-pro-image",)
+    MODELLO_COPERTINA = "gemini-nano-banana-3"         # 14/12: anche la copertina e lo showroom
     LATO_INGRESSO = 2048
     # $ per foto in uscita a 2K (pricing ai.google.dev letto il 12/12) + ~0,002 $ per la foto in ingresso
     COSTI = {"gemini-3.1-flash-image": 0.101, "gemini-3-pro-image": 0.134, "gemini-2.5-flash-image": 0.039,
-             "gemini-3.1-flash-lite-image": 0.0336, "gemini-nano-banana-2.1": 0.0504}
+             "gemini-3.1-flash-lite-image": 0.0336, "gemini-nano-banana-2.1": 0.0504,
+             "gemini-nano-banana-3": 0.0504}
     COSTO_INGRESSO = 0.002
 
     def __init__(self, chiave: str, http=None, modello: str | None = None, modello_copertina: str | None = None):
@@ -456,11 +462,21 @@ class NanoBananaProvider(Provider):
     def _post(self, modello: str, corpo: dict):
         import httpx
         http = self.http or httpx.Client(timeout=TIMEOUT_S * 2)
-        try:
-            return http.post(self.URL.format(modello=modello), headers={"x-goog-api-key": self.chiave,
-                                                                         "Content-Type": "application/json"}, json=corpo)
-        except Exception as e:
-            raise Errore(f"rete: {type(e).__name__}") from None
+        for m in (modello, *[x for x in self.RISERVA if x != modello]):
+            if m in _MODELLI_ASSENTI:
+                continue
+            try:
+                r = http.post(self.URL.format(modello=m), headers={"x-goog-api-key": self.chiave,
+                                                                   "Content-Type": "application/json"}, json=corpo)
+            except Exception as e:
+                raise Errore(f"rete: {type(e).__name__}") from None
+            if r.status_code == 404:              # modello non (ancora) disponibile per questa chiave: il prossimo
+                _MODELLI_ASSENTI.add(m)
+                log.warning("FOTO_AI Nano Banana: modello %s non disponibile, passo alla riserva", m)
+                continue
+            self.usato = m
+            return r
+        raise Errore("Nano Banana: nessun modello disponibile per questa chiave", 404)
 
     def genera(self, jpeg: bytes, prompt: str, copertina: bool = False, riferimento: bytes | None = None) -> bytes:
         """Una chiamata: la foto lavorata (bytes) o Errore. Con 400 si riprova una volta senza imageConfig."""

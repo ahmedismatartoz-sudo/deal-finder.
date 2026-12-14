@@ -1104,7 +1104,7 @@ def lavora_coda(ins_id: int, dealer_id: int, connetti=None, max_foto: int = FOTO
                         # 12/12 Nano Banana: sempre con i controllori (foto_controllori), ripiego sullo scontorno
                         from ..integrazioni import foto_controllori as FC
                         if amb is None and (FA.SFONDI.get(sfondo) or {}).get("salone"):
-                            amb = FA.ambiente_salone(conn, dealer_id, FA.provider_scontorno())
+                            amb = FA.ambiente_salone(conn, dealer_id, FA.provider_scontorno() or p)   # 14/12: o Nano Banana
                         sf = amb if amb is not None else (FA.SFONDI.get(sfondo) or FA.SFONDI[FA.SFONDO_PREDEFINITO])
                         ris = FC.migliora_controllata(G._bytes(f["contenuto"]), p, sf, copertina=chiesto == "completa",
                                                       cache=FA.CacheDB(conn), box_targa=box if copri else None,

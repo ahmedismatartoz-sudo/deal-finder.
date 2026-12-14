@@ -38,6 +38,12 @@ def main() -> None:
                 " TROPPO POCA" if poca else "")
     t = threading.Thread(target=V.filo_worker, args=(fine,), daemon=True, name="studio-video")
     t.start()
+    try:                                  # 14/12: prova vera delle foto (FOTO_PROVA_DEALER), una volta
+        from ..db import connect as connetti
+        from ..integrazioni import foto_prova as FP
+        threading.Thread(target=FP.avvia_se_chiesta, args=(connetti,), daemon=True, name="foto-prova").start()
+    except Exception as e:
+        log.warning("FOTO_PROVA non avviata: %s", type(e).__name__)
     while not fine.ev.is_set():
         fine.ev.wait(60)
         if not t.is_alive():              # il filo non dovrebbe mai uscire: se succede, si riparte

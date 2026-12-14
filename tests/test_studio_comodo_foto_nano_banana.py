@@ -192,7 +192,7 @@ def test_richiesta_nanobanana_endpoint_foto_e_vincoli():
     r = p.genera(j, FA.prompt_nanobanana(FA.SFONDI["showroom"]), copertina=True)
     assert r == out
     v = http.viste[0]
-    assert v["url"] == "https://generativelanguage.googleapis.com/v1beta/models/gemini-3-pro-image:generateContent"
+    assert v["url"] == "https://generativelanguage.googleapis.com/v1beta/models/gemini-nano-banana-3:generateContent"   # 14/12
     assert v["headers"]["x-goog-api-key"] == "chiave-prova" and "key=" not in v["url"]
     parti = v["json"]["contents"][0]["parts"]
     assert "DO NOT MODIFY THE CAR" in parti[0]["text"] and "km sul cruscotto" in parti[0]["text"]
@@ -200,7 +200,7 @@ def test_richiesta_nanobanana_endpoint_foto_e_vincoli():
     assert max(foto.size) == 2048                                   # ridotta prima di mandarla
     assert v["json"]["generationConfig"]["responseModalities"] == ["TEXT", "IMAGE"]
     assert "imageConfig" in v["json"]["generationConfig"] and "imageConfig" not in http.viste[1]["json"]["generationConfig"]
-    assert p.modello_per(False) == "gemini-3-pro-image" and p.costo(True) >= p.costo(False)   # 14/12: Pro per tutte
+    assert p.modello_per(False) == "gemini-nano-banana-3" and p.costo(True) >= p.costo(False)   # 14/12: Nano Banana 3 per tutte
 
 
 @pytest.mark.parametrize("risposta,parola", [
@@ -523,3 +523,65 @@ def test_gestionale_inserimento_con_nanobanana_controllata_o_tenuta_originale(mo
             assert f["lavoro"]["modo_nome"] == "Nano Banana" and f["lavoro"]["controllo"]["ok"]
             assert f["lavoro"]["controllo"]["testo"].startswith("Controllata ✓") and f["scelta"] == "migliorata"
         assert not any(TARGA in x for x in reg.righe)
+
+
+# ------------------------------------------------------------------ 14/12: Nano Banana 3 con riserva, showroom e insegna
+def test_nano_banana_3_e_riserva_pro(monkeypatch):
+    FA._MODELLI_ASSENTI.clear()
+    viste = []
+
+    class Http:
+        def post(self, url, headers=None, json=None):
+            viste.append(url)
+            if "nano-banana-3" in url:
+                return Risposta(404, {}, "not found")
+            return Risposta(200, {"candidates": [{"content": {"parts": [{"inlineData": {"data": base64.b64encode(foto_auto(1200, 900)).decode()}}]}}]})
+    p = FA.NanoBananaProvider("chiave-prova", http=Http())
+    assert p.modello_per(False) == "gemini-nano-banana-3"
+    assert p.genera(foto_auto(1200, 900), "prova")[:2] == b"\xff\xd8"
+    assert "gemini-nano-banana-3" in viste[0] and "gemini-3-pro-image" in viste[1] and p.usato == "gemini-3-pro-image"
+    n = len(viste)
+    p.genera(foto_auto(1200, 900), "prova")                                   # il modello assente non si riprova
+    assert len(viste) == n + 1 and "gemini-3-pro-image" in viste[-1]
+    FA._MODELLI_ASSENTI.clear()
+
+
+def test_showroom_con_insegna(monkeypatch):
+    class Conn:
+        def __init__(self):
+            self.q = []
+
+        def execute(self, sql, p=None):
+            self.q.append(sql)
+            class R:
+                def fetchone(s):
+                    if "gestionale_sfondi_salone" in sql and sql.startswith("SELECT"):
+                        return None
+                    if "FROM gestionale_saloni" in sql:
+                        return {"nome": "WRC Auto <script>"}
+                    return None
+            return R()
+
+        def commit(self):
+            pass
+
+        def rollback(self):
+            pass
+
+    class P:
+        def __init__(self):
+            self.prompt = None
+
+        def genera_ambiente(self, prompt, seed):
+            self.prompt = prompt
+            from PIL import Image
+            im = Image.new("RGB", (1600, 1200), (200, 190, 180))
+            for x in range(0, 1600, 40):
+                im.putpixel((x, 600), (10, 10, 10))
+            return FA._jpeg(im, None, 90)
+    monkeypatch.setattr(FA, "_immagine_credibile", lambda b: True)
+    p = P()
+    amb = FA.ambiente_salone(Conn(), 1, p)
+    assert amb["insegna"] == "WRC AUTO SCRIPT" and 'reads exactly "WRC AUTO SCRIPT"' in p.prompt
+    assert "no text" not in p.prompt and amb["da"] == "fornitore"
+    assert "dealership name sign" in FA.prompt_nanobanana({**amb, "immagine": b"x"})
