@@ -458,28 +458,80 @@ def commento(conn, ev: dict) -> dict:
     if not cid or not post or not testo:
         return {"ok": True, "ignorato": "vuoto"}
     nome = str(autore.get("name") or autore.get("username") or "")[:60]
-    offesa, domanda = bool(_OFFESA_RE.search(testo)), bool(_DOMANDA_RE.search(testo))
+    tipo = classifica(conn, testo, rete)
+    offesa = tipo == "lamentela"
     titolo = ("Commento da guardare" if offesa else "Nuovo commento") + f" su {rete.capitalize()}"
     if not D.avviso(conn, did, "commento", f"commento:{cid}"[:200], titolo, (nome + ": " if nome else "") + testo[:300],
-                    {"rete": rete, "post": p.get("permalink")}, urgente=offesa):
+                    {"rete": rete, "post": p.get("permalink"), "tipo": tipo}, urgente=offesa):
         conn.commit()
         return {"ok": True, "doppione": True}
+    if not offesa:          # 14/12: il titolare non vuole i commenti tra gli avvisi: resta solo il segno «già visto»
+        conn.execute("UPDATE studio_avvisi SET letto_il=now() WHERE dealer_id=%s AND chiave=%s", (did, f"commento:{cid}"[:200]))
     conn.commit()
     s = BOT.stato(conn, did)
-    if offesa or not domanda or not s["attivo"] or c.get("isReply") or (D.in_silenzio(D.ora()) and not s["notte"]):
-        return {"ok": True, "avvisato": True}
+    if tipo != "cliente" or not s["attivo"] or c.get("isReply") or (D.in_silenzio(D.ora()) and not s["notte"]):
+        return {"ok": True, "avvisato": offesa, "tipo": tipo}
     from .studio_social import _info_salone
     sal = _info_salone(conn, did)
     q = urllib.parse.quote
-    st1, _j1 = _api("POST", f"/inbox/comments/{q(post, safe='')}/{q(cid, safe='')}/private-reply",
-                    corpo={"accountId": acc, "message": _frase_privata(sal.get("nome"))}, idem=f"skovo-privato-{cid}"[:200])
-    if not 200 <= st1 < 300:
-        log.info("ZERNIO commento: risposta privata non partita (%s)", st1)
-        return {"ok": True, "avvisato": True, "privato": False}
+    privato = False
+    if rete in MESSAGGI:
+        st1, _j1 = _api("POST", f"/inbox/comments/{q(post, safe='')}/{q(cid, safe='')}/private-reply",
+                        corpo={"accountId": acc, "message": _frase_privata(sal.get("nome"))}, idem=f"skovo-privato-{cid}"[:200])
+        privato = 200 <= st1 < 300
+        if not privato:
+            log.info("ZERNIO commento: risposta privata non partita (%s), invito a scrivere", st1)
+    frase = PUBBLICA_FRASE if privato else invito(conn, did, rete, sal)
     st2, _j2 = _api("POST", f"/inbox/comments/{q(post, safe='')}",
-                    corpo={"accountId": acc, "message": PUBBLICA_FRASE, "commentId": cid}, idem=f"skovo-pubblico-{cid}"[:200])
-    log.info("ZERNIO commento salone=%s rete=%s: privato ok, pubblico %s", did, rete, st2)
-    return {"ok": True, "avvisato": True, "privato": True, "pubblico": 200 <= st2 < 300}
+                    corpo={"accountId": acc, "message": frase, "commentId": cid}, idem=f"skovo-pubblico-{cid}"[:200])
+    log.info("ZERNIO commento salone=%s rete=%s: privato %s, pubblico %s", did, rete, privato, st2)
+    return {"ok": True, "avvisato": False, "tipo": tipo, "privato": privato, "pubblico": 200 <= st2 < 300}
+
+
+def invito(conn, did: int, rete: str, sal: dict) -> str:
+    """Dove non si può scrivere in privato (YouTube): risposta pubblica che manda il cliente in DM su Instagram, se il
+    salone ce l'ha collegato; se no al WhatsApp/telefono del salone. Mai prezzi o dati dell'auto in pubblico."""
+    ig = conn.execute("SELECT nome FROM studio_social_account WHERE dealer_id=%s AND rete='instagram' AND stato='attivo' "
+                      "ORDER BY id DESC LIMIT 1", (did,)).fetchone()
+    nome_ig = str((ig or {}).get("nome") or "").strip()
+    if nome_ig and rete != "instagram":
+        return f"Ciao! Scrivici pure in DM su Instagram {('@' + nome_ig.lstrip('@'))}, ti rispondiamo subito 📩"
+    tel = re.sub(r"[^\d+ ]", "", str(sal.get("telefono") or "")).strip()
+    if tel:
+        return f"Ciao! Scrivici pure su WhatsApp al {tel}, ti rispondiamo subito 📩"
+    return "Ciao! Scrivici pure in privato, ti rispondiamo subito 📩"
+
+
+CLASSIFICA = None            # i test la sostituiscono
+PROMPT_COMMENTO = (
+    "Sei l'assistente di un autosalone. Ti passo UN commento scritto sotto un post/video del salone sui social. "
+    "Decidi il tipo. «cliente»: una persona potenzialmente interessata a comprare, vendere o permutare un'auto, o che chiede "
+    "qualcosa di concreto (prezzo, km, disponibilità, dove siete, finanziamento, visita, contatto), anche se scritto male o "
+    "in dialetto. «lamentela»: offese, accuse, critiche al salone. «altro»: complimenti, emoji, tag ad amici, battute, "
+    "spam. Rispondi SOLO con JSON: {\"tipo\": \"cliente\"|\"lamentela\"|\"altro\"}.")
+
+
+def classifica(conn, testo: str, rete: str = "") -> str:
+    """14/12: l'IA capisce se nel commento c'è un cliente (anche senza «?» o parole chiave). Le offese restano al titolare.
+    Senza IA (o se non risponde): le regole di prima."""
+    if _OFFESA_RE.search(testo):
+        return "lamentela"
+    try:
+        if CLASSIFICA:
+            t = CLASSIFICA(testo, rete)
+        elif os.environ.get("ANTHROPIC_API_KEY"):
+            from ..ai import client as ai
+            r = ai.ask_json("studio_commento", os.environ.get("STUDIO_COMMENTI_MODEL") or ai.MODEL_FAST, PROMPT_COMMENTO,
+                            [{"type": "text", "text": f"Social: {rete or '?'}\nCommento: {testo[:600]}"}], max_tokens=60,
+                            usage_sink=ai.db_usage_sink(conn))
+            t = str((r.data or {}).get("tipo") or "") if isinstance(r.data, dict) else ""
+        else:
+            t = ""
+        if t in ("cliente", "lamentela", "altro"):
+            return t
+    except Exception as e:
+        log.info("ZERNIO commento: classificazione IA non riuscita (%s)", type(e).__name__)
+    return "cliente" if _DOMANDA_RE.search(testo) else "altro"
 
 
 async def webhook(request):

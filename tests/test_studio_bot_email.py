@@ -179,9 +179,13 @@ def _commento(testo, cid="c1", proprio=False):
 
 
 def test_commenti(conn, h, pronto, monkeypatch):
+    monkeypatch.setattr(ZE, "CLASSIFICA", None)
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     h.su("POST", "/private-reply", 200, {"success": True})
     h.su("POST", "/inbox/comments/post_1", 200, {"success": True})
-    assert ZE.elabora(conn, _commento("Bella! 🔥", "c0"))["avvisato"]              # spento: solo l'avviso
+    out0 = ZE.elabora(conn, _commento("Bella! 🔥", "c0"))                            # spento: niente risposta
+    assert not out0.get("privato") and out0["tipo"] == "altro"
+    assert conn.execute("SELECT letto_il FROM studio_avvisi WHERE dealer_id=1 AND chiave='commento:c0'").fetchone()["letto_il"]
     BOT.imposta(conn, 1, True)
     out = ZE.elabora(conn, _commento("Prezzo?", "c1"))
     assert out["privato"] and out["pubblico"]
@@ -191,8 +195,28 @@ def test_commenti(conn, h, pronto, monkeypatch):
     assert pub == {"accountId": "acc_ig_1", "message": ZE.PUBBLICA_FRASE, "commentId": "c1"}
     assert ZE.elabora(conn, _commento("Prezzo?", "c1"))["doppione"]                # una volta per commento
     n = len(h.di("POST", "/private-reply"))
-    assert ZE.elabora(conn, _commento("Che bella macchina", "c2"))["avvisato"] and len(h.di("POST", "/private-reply")) == n
+    assert ZE.elabora(conn, _commento("Che bella macchina", "c2"))["tipo"] == "altro" and len(h.di("POST", "/private-reply")) == n
     ZE.elabora(conn, _commento("Siete dei truffatori?", "c3"))
     assert len(h.di("POST", "/private-reply")) == n                                # lamentela: solo al titolare
     assert conn.execute("SELECT urgente FROM studio_avvisi WHERE dealer_id=1 AND chiave='commento:c3'").fetchone()["urgente"]
     assert ZE.elabora(conn, _commento("Prezzo?", "c4", proprio=True))["ignorato"] == "nostro"
+
+
+def test_commenti_youtube_e_ia(conn, h, pronto, monkeypatch):
+    """14/12: l'IA riconosce il cliente anche senza parole chiave; su YouTube (niente privati) lo si manda in DM su Instagram."""
+    BOT.imposta(conn, 1, True)
+    monkeypatch.setattr(ZE, "CLASSIFICA", lambda t, r: "cliente" if "interessa" in t else "altro")
+    h.su("POST", "/inbox/comments/post_1", 200, {"success": True})
+    conn.execute("INSERT INTO studio_social_account (dealer_id, rete, account_id, nome, stato) VALUES (1,'youtube','acc_yt_1','canale','attivo') "
+                 "ON CONFLICT DO NOTHING")
+    conn.execute("INSERT INTO studio_social_account (dealer_id, rete, account_id, nome, stato) VALUES (1,'instagram','acc_ig_9','@wrcauto','attivo') "
+                 "ON CONFLICT DO NOTHING")
+    conn.commit()
+    ev = _commento("mi interessa la golf nera", "y1")
+    ev["comment"]["platform"] = ev["account"]["platform"] = "youtube"
+    ev["account"]["accountId"] = ev["account"]["id"] = "acc_yt_1"
+    n = len(h.di("POST", "/private-reply"))
+    out = ZE.elabora(conn, ev)
+    assert out["tipo"] == "cliente" and out["pubblico"] and not out["privato"] and len(h.di("POST", "/private-reply")) == n
+    pub = [json.loads(x[3]) for x in h.di("POST", "/inbox/comments/post_1") if x[1].endswith("/inbox/comments/post_1")][-1]
+    assert "DM su Instagram @wrcauto" in pub["message"] and pub["commentId"] == "y1"
