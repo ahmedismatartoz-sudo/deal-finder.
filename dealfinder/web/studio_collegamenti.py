@@ -621,14 +621,14 @@ CATALOGO: list[dict] = [
     {"id": "zernio", "nome": "Social subito (Zernio)", "gruppo": "subito", "icona": "📣", "tempo": "5 minuti",
      "serve": "Pubblicare su Instagram, Facebook, TikTok e YouTube e rispondere ai messaggi di Instagram e Facebook SUBITO, "
               "con le app già approvate di Zernio: ogni salone collega i suoi profili da Studio → Social → «Collega».",
-     "variabili": [V("ZERNIO_API_KEY", WEB, cosa="chiave API di Zernio (zernio.com → Settings → API Keys)")],
+     "variabili": [V("ZERNIO_API_KEY", WEB, cosa="chiave API di Zernio (zernio.com/dashboard/api-keys, inizia con sk_)")],
      "passi": ["Apri zernio.com ed entra con l'account di Skovo (piano Build: i primi 2 account collegati sono gratis).",
-               "Settings → API Keys → crea una chiave e incollala nella casella ZERNIO_API_KEY.",
-               "Premi «Prova»: controlla la chiave e registra da solo il webhook {base}/api/studio/zernio/webhook "
-               "(messaggi dei clienti ed esiti dei post).",
+               "Apri zernio.com/dashboard/api-keys → «Create API key» → copiala subito (si vede una volta sola, inizia con sk_) e incollala nella casella ZERNIO_API_KEY.",
+               "Premi «Prova»: controlla la chiave. Il webhook {base}/api/studio/zernio/webhook (messaggi, commenti ed "
+               "esiti dei post) si registra da solo al primo «Collega» di un salone.",
                "Fatto: ogni salone va in Studio → Social → «Collega» e sceglie Instagram, Facebook, TikTok o YouTube. Se un "
                "giorno metti anche la nostra app Meta/TikTok/Google, Skovo usa quella."],
-     "link": [("Zernio", "https://zernio.com"), ("Documentazione API", "https://docs.zernio.com")],
+     "link": [("Chiavi API di Zernio", "https://zernio.com/dashboard/api-keys"), ("Documentazione API", "https://docs.zernio.com")],
      "costo": "Zernio: primi 2 account gratis, poi a account collegato al mese (vedi zernio.com/pricing).", "prova": prova_zernio},
     # ---------------------------------------------------------------- 2. con approvazioni lunghe: avviarle subito
     # unione ondata 4: Meta/TikTok/YouTube e POSTA_CHIAVE sul gruppo, come nel runbook (docs/studio_pubblicazione.md):
@@ -1215,9 +1215,9 @@ GUIDA: list[dict] = [
                _campo("UNIPILE_DSN", "DSN (facoltativo: solo account Unipile v1)", False, esempio="api1.unipile.com:13111")],
      "variabili": ["UNIPILE_API_KEY"], "catalogo": "unipile"},
     {"id": "zernio", "titolo": "Social subito (Zernio)", "icona": "📣", "attesa": False,
-     "righe": ["Su zernio.com → Settings → «API Keys» crea una chiave e incollala qui sotto, poi premi «Prova».",
+     "righe": ["Apri Zernio → «Create API key», copia la chiave (inizia con sk_, si vede una volta sola), incollala qui sotto e premi «Prova».",
                "Pubblicazione e messaggi social partono subito, senza aspettare la revisione di Meta e TikTok."],
-     "tasto": ("Apri Zernio", "https://zernio.com"),
+     "tasto": ("Apri Zernio", "https://zernio.com/dashboard/api-keys"),
      "campi": [_campo("ZERNIO_API_KEY", "Chiave API di Zernio")],
      "variabili": ["ZERNIO_API_KEY"], "catalogo": "zernio"},
     {"id": "google", "titolo": "App Google (Gmail e YouTube)", "icona": "🔑", "attesa": True,
