@@ -314,6 +314,7 @@ def test_bomba_nelle_foto_di_studio_e_dell_ai():
     ("/api/studio/posta/gmail/ritorno?state=STATO-SEGRETO&code=4/0AbcCODICE", "CODICE"),
     ("/api/studio/conti/banca/ritorno?code=CODICE-BANCA&state=X", "CODICE-BANCA"),
     ("/studio/preventivo/12.aGVsbG8tdG9rZW4tc2VncmV0bw", "aGVsbG8tdG9rZW4"),
+    ("/api/studio/preventivo/12?s=f00dbabe1234567890abcdef", "f00dbabe1234567890"),
     ("/studio/b2b/77.Zm9vYmFyYmF6cXV4c2VncmV0bw/stop", "Zm9vYmFyYmF6"),
     ("/api/studio/posta/in/chiaveSegretaInoltro99", "chiaveSegretaInoltro99"),
     ("/api/studio/portali/feed/TOKENfeedSEGRETO1234567.xml", "TOKENfeedSEGRETO"),
@@ -700,6 +701,7 @@ PUBBLICHE = {
     # 14/12 Meta: webhook dei messaggi (verifica col Verify Token, POST firmato X-Hub-Signature-256 con l'App Secret)
     "/api/studio/meta/webhook",
     "/api/studio/zernio/webhook",
+    "/api/studio/preventivo/{rid:int}",
 }
 
 

@@ -788,6 +788,13 @@ def ricevi(conn, did: int, msg: dict, ia=None, adesso: datetime | None = None) -
                  (D.J(azioni), D.J(bz) if bz else None, legami.get("cliente_id"), legami.get("ordine_id"), pid, did))
     conn.commit()
     log.info("POSTA salone=%s id=%s canale=%s categoria=%s azioni=%s", did, pid, canale, capito["categoria"], len(azioni))
+    if canale in ("email", "gmail") and stato != "spam":
+        try:                                                  # 14/12: con l'assistente acceso i clienti vanno a lui
+            from . import studio_bot_email as BE
+            BE.da_posta(conn, did, pid)
+        except Exception as e:
+            conn.rollback()
+            log.warning("POSTA assistente %s: %s", pid, type(e).__name__)
     return {"ok": True, "id": pid, "categoria": capito["categoria"], "importante": capito["importante"], "azioni": azioni,
             "bozza": bz}
 

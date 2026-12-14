@@ -22,6 +22,7 @@ Chiavi, token e id dei clienti mai nei log.
 from __future__ import annotations
 
 import hashlib
+import re
 import hmac
 import json
 import logging
@@ -39,7 +40,7 @@ API = "https://zernio.com/api/v1"
 RETI = ("instagram", "facebook", "tiktok", "youtube")
 FORNITORE_RETI = {"meta": ("instagram", "facebook"), "tiktok": ("tiktok",), "google": ("youtube",)}
 MESSAGGI = {"instagram", "facebook", "tiktok"}          # reti con i messaggi privati (TikTok: se Zernio li consegna)
-EVENTI = ["message.received", "account.connected", "account.disconnected", "post.published", "post.failed",
+EVENTI = ["message.received", "comment.received", "account.connected", "account.disconnected", "post.published", "post.failed",
           "post.partial"]
 PERCORSO_WEBHOOK = "/api/studio/zernio/webhook"
 CORPO_MAX = 512 * 1024
@@ -348,6 +349,8 @@ def elabora(conn, ev: dict) -> dict:
         return {"ok": True, "prova": True}
     if tipo == "message.received":
         return _messaggio(conn, ev)
+    if tipo == "comment.received":
+        return commento(conn, ev)
     if tipo in ("account.connected", "account.disconnected"):
         a = ev.get("account") if isinstance(ev.get("account"), dict) else {}
         did = _salone_di(conn, a.get("profileId"))
@@ -397,6 +400,66 @@ def _messaggio(conn, ev: dict) -> dict:
     except Exception as e:
         log.info("ZERNIO: bot non avvisato (%s)", type(e).__name__)
     return {"ok": True, "ricevuto": True}
+
+
+# ------------------------------------------------------------------ commenti sotto i post (14/12)
+_DOMANDA_RE = re.compile(r"\?|\b(?:prezzo|quanto|costa|info|informazion|disponibil|km|chilometr|ancora|vendut|dove|"
+                         r"permuta|finanzia|rate|visionar|vedere|contatt|whatsapp|numero|dm|privato|pm)\b", re.I)
+_OFFESA_RE = re.compile(r"\b(?:truffa|truffator|ladri|schifo|vergogna|merda|cazz|fanculo|denunci)\w*", re.I)
+PUBBLICA_FRASE = "Ciao! Ti abbiamo scritto in privato 📩"
+
+
+def _frase_privata(salone: str) -> str:
+    return (f"Ciao! Sono l'assistente virtuale di {salone or 'questo salone'}: ho visto il tuo commento 🙂 "
+            "Dimmi pure cosa vuoi sapere sull'auto (prezzo, km, una visita) e ti rispondo qui.")
+
+
+def commento(conn, ev: dict) -> dict:
+    """Un commento sotto un post del salone. Con l'assistente acceso, a una domanda (prezzo, info, disponibile?) si
+    risponde in privato (il seguito arriva come messaggio e lo gestisce l'assistente) e sotto il post «ti abbiamo scritto
+    in privato». Mai prezzi o dati nel commento pubblico. Commenti offensivi o lamentele: solo al titolare. Una volta per
+    commento (la chiave dell'avviso). Di notte, salvo «anche di notte», solo l'avviso."""
+    from . import studio_bot as BOT
+    c = ev.get("comment") if isinstance(ev.get("comment"), dict) else {}
+    a = ev.get("account") if isinstance(ev.get("account"), dict) else {}
+    p = ev.get("post") if isinstance(ev.get("post"), dict) else {}
+    autore = c.get("author") if isinstance(c.get("author"), dict) else {}
+    if autore.get("isOwnAccount"):
+        return {"ok": True, "ignorato": "nostro"}
+    rete = str(c.get("platform") or a.get("platform") or "")
+    acc = str(a.get("accountId") or a.get("id") or "")
+    r = conn.execute("SELECT dealer_id FROM studio_social_account WHERE rete=%s AND account_id=%s", (rete, acc)).fetchone() \
+        if rete and acc else None
+    if not r:
+        return {"ok": True, "ignorato": "account"}
+    did = int(r["dealer_id"])
+    cid, post = str(c.get("id") or ""), str(c.get("postId") or p.get("id") or c.get("platformPostId") or p.get("platformPostId") or "")
+    testo = str(c.get("text") or "").strip()
+    if not cid or not post or not testo:
+        return {"ok": True, "ignorato": "vuoto"}
+    nome = str(autore.get("name") or autore.get("username") or "")[:60]
+    offesa, domanda = bool(_OFFESA_RE.search(testo)), bool(_DOMANDA_RE.search(testo))
+    titolo = ("Commento da guardare" if offesa else "Nuovo commento") + f" su {rete.capitalize()}"
+    if not D.avviso(conn, did, "commento", f"commento:{cid}"[:200], titolo, (nome + ": " if nome else "") + testo[:300],
+                    {"rete": rete, "post": p.get("permalink")}, urgente=offesa):
+        conn.commit()
+        return {"ok": True, "doppione": True}
+    conn.commit()
+    s = BOT.stato(conn, did)
+    if offesa or not domanda or not s["attivo"] or c.get("isReply") or (D.in_silenzio(D.ora()) and not s["notte"]):
+        return {"ok": True, "avvisato": True}
+    from .studio_social import _info_salone
+    sal = _info_salone(conn, did)
+    q = urllib.parse.quote
+    st1, _j1 = _api("POST", f"/inbox/comments/{q(post, safe='')}/{q(cid, safe='')}/private-reply",
+                    corpo={"accountId": acc, "message": _frase_privata(sal.get("nome"))}, idem=f"skovo-privato-{cid}"[:200])
+    if not 200 <= st1 < 300:
+        log.info("ZERNIO commento: risposta privata non partita (%s)", st1)
+        return {"ok": True, "avvisato": True, "privato": False}
+    st2, _j2 = _api("POST", f"/inbox/comments/{q(post, safe='')}",
+                    corpo={"accountId": acc, "message": PUBBLICA_FRASE, "commentId": cid}, idem=f"skovo-pubblico-{cid}"[:200])
+    log.info("ZERNIO commento salone=%s rete=%s: privato ok, pubblico %s", did, rete, st2)
+    return {"ok": True, "avvisato": True, "privato": True, "pubblico": 200 <= st2 < 300}
 
 
 async def webhook(request):

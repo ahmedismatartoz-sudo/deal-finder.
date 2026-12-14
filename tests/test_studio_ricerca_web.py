@@ -41,6 +41,7 @@ def test_siti_da():
 
 
 def test_usa_browser_per_una_ricerca_non_apre_il_pc(monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-finta")
     ch = []
     monkeypatch.setattr(RW, "CHIEDI", _finto(ch, []))
     monkeypatch.setattr(B, "scegli_braccio", lambda *a, **k: ("estensione", "cloud_spento"))
@@ -59,3 +60,8 @@ def test_strumento_registrato():
     assert "cerca_web" in M.gestori() and "cerca_web" in M.prompt() if hasattr(M, "prompt") else True
     with pytest.raises(D.Errore):
         RW.t_cerca_web(Conn(), {"id": 1}, {"cosa": ""})
+
+
+def test_solo_le_ricerche_vanno_in_background():
+    assert B.e_ricerca("cerca 7 Mercedes su autoscout") and B.e_ricerca("quanto costa un faro della Golf 7")
+    assert not B.e_ricerca("apri autoscout") and not B.e_ricerca("compila il modulo di contatto sul sito del fornitore")

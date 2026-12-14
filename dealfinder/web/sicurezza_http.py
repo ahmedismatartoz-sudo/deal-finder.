@@ -106,6 +106,7 @@ import re as _re  # noqa: E402
 _PARAMETRI_SEGRETI = ("k", "chiave", "token", "code", "state", "firma", "key", "access_token", "sig", "t_firma", "codice")
 _QUERY_RE = _re.compile(r"(?i)([?&](?:" + "|".join(_PARAMETRI_SEGRETI) + r")=)[^&#\s]*")
 _PERCORSI_RE = [
+    _re.compile(r"(/api/studio/preventivo/\d+\?(?:[^#\s]*&)?s=)[^&#\s]+"),   # 14/12: PDF del preventivo dell'assistente
     _re.compile(r"(/studio/preventivo/)[^/?#\s]+"),
     _re.compile(r"(/studio/b2b/)[^/?#\s]+"),
     _re.compile(r"(/api/studio/posta/in/)[^/?#\s]+"),

@@ -146,6 +146,7 @@ PUBBLICHE = {
     "/api/studio/posta/unipile/ritorno": "ritorno da Unipile: accesso di Studio + cookie del link (se no rimanda a Studio)",
     # 14/12 Connect (studio_connect_meta.py)
     "/api/studio/meta/webhook": "webhook dei messaggi Meta: GET col Verify Token, POST firmato X-Hub-Signature-256 (App Secret)",
+    "/api/studio/preventivo/{rid:int}": "PDF del preventivo per il cliente: link firmato HMAC (richiesta+salone), vale 30 giorni",
     "/api/studio/zernio/webhook": "webhook di Zernio (messaggi e account social): POST firmato X-Zernio-Signature (HMAC del nostro segreto)",
 }
 # corpo grezzo (file), non JSON: si provano a parte con il database

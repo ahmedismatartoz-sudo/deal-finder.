@@ -227,7 +227,7 @@ def riepilogo(conn, user, a):
 # ------------------------------------------------------------------ 14/12: Jarvis legge e risponde ai clienti
 # I canali (adattatori): ognuno consegna una risposta già approvata e dice com'è andata. WhatsApp del salone
 # (studio_whatsapp_unipile), Instagram e Messenger (studio_connect_meta, API ufficiali di Meta).
-NOMI_CANALI = {"whatsapp": "WhatsApp", "instagram": "Instagram", "facebook": "Messenger", "tiktok": "TikTok"}
+NOMI_CANALI = {"whatsapp": "WhatsApp", "instagram": "Instagram", "facebook": "Messenger", "tiktok": "TikTok", "unipile": "Email"}
 
 
 def _adattatore(canale: str):
@@ -237,7 +237,28 @@ def _adattatore(canale: str):
     if canale in ("instagram", "facebook", "tiktok"):
         from . import studio_connect_meta as m
         return m.consegna
+    if canale == "unipile":                       # 14/12: email e contatti dei portali, dalla casella del salone
+        from . import studio_bot_email as m
+        return m.consegna
     return None
+
+
+def puo_rispondere(conn, did, cid) -> bool:
+    """La risposta può partire da sola su questa conversazione (canale con adattatore, account con «risposta»)?"""
+    try:
+        c = _chat_canale(conn, did, cid)
+    except D.Errore:
+        return False
+    if _adattatore(c["canale"]) is None:
+        return False
+    r = conn.execute("SELECT 1 FROM studio_connect_account WHERE dealer_id=%s AND id=%s AND attivo AND 'risposta'=ANY(permessi) "
+                     "AND (scadenza IS NULL OR scadenza>now())", (did, c["account_id"])).fetchone()
+    if not r:
+        return False
+    if c["canale"] == "unipile":
+        from . import studio_bot_email as BE
+        return BE.puo_rispondere(conn, did, cid)
+    return True
 
 
 def messaggi(conn, user, a):

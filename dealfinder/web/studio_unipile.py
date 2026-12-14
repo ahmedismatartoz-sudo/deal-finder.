@@ -718,9 +718,10 @@ def _elabora_dopo(did: int, c: dict, j: dict) -> None:
 
 # ------------------------------------------------------------------ INVIO dalla casella del salone (solo dopo il sì)
 def _destinatario(r: dict) -> str | None:
+    from .studio_bot_email import indirizzo_vero
     for v in (r.get("mittente"), (r.get("dati") or {}).get("email")):
         s = str(v or "").strip().lower()
-        if P._EMAIL_RE.fullmatch(s):
+        if P._EMAIL_RE.fullmatch(s) and indirizzo_vero(s):   # 14/12: mai a un noreply o al portale (contatti AutoScout...)
             return s
     return None
 

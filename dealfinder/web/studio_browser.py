@@ -2333,6 +2333,16 @@ def _frase_avvio(braccio: str, perche: str, c: Compito) -> str:
     return frase
 
 
+# 14/12: compiti che sono ricerche (si fanno in background con cerca_web, senza aprire il PC del titolare)
+RICERCA_RE = re.compile(r"\b(?:cerc\w*|trov\w*|confront\w*|quanto\s+cost\w*|prezz\w*|legg\w*|informazion\w*|info\b|"
+                        r"chi\s+vende|annunc\w*|elenc\w*|lista|verific\w*|controll\w*|guard\w*\s+(?:se|quanto|cosa)|"
+                        r"quali|quant[ie]|recension\w*|notizi\w*|orari\w*|indirizz\w*)\b", re.I)
+
+
+def e_ricerca(obiettivo: str) -> bool:
+    return bool(RICERCA_RE.search(str(obiettivo or "")))
+
+
 def usa_browser(conn, user: dict, a: dict) -> dict:
     """13/12 agente: con file (foto/video da caricare) o con_invio (manda, pubblica, cancella) sempre nel Chrome del
     salone, dove ci sono i suoi account. con_invio arriva qui SOLO dopo il sì del titolare (CONFERMA_SE: lo strumento
@@ -2344,7 +2354,8 @@ def usa_browser(conn, user: dict, a: dict) -> dict:
     if docs or con_invio:
         richiesto = "estensione"
     braccio, perche = scegli_braccio(obiettivo, sito, richiesto)
-    if braccio == "estensione" and perche == "cloud_spento" and not docs and not con_invio:
+    if braccio == "estensione" and perche == "cloud_spento" and not docs and not con_invio and e_ricerca(obiettivo) \
+            and os.environ.get("ANTHROPIC_API_KEY"):
         # 14/12: una ricerca su siti pubblici non apre più il PC del titolare: la fa la ricerca web in background
         from . import studio_ricerca_web as RW
         out = RW.t_cerca_web(conn, user, {"cosa": obiettivo, "sito": sito})

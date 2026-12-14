@@ -332,5 +332,5 @@ def test_assistente_da_jarvis_e_modulo():
 
 def test_assistente_accendi_spegni(conn, h, pronto):
     out = BOT.t_assistente(conn, {"id": 1}, {"azione": "accendi"})
-    assert out["attivo"] and "instagram" in out["canali"] and "domattina" in out["frase"]
+    assert out["attivo"] and "Instagram" in out["canali"] and "domattina" in out["frase"]
     assert not BOT.t_assistente(conn, {"id": 1}, {"azione": "spegni"})["attivo"]
