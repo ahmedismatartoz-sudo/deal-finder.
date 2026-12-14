@@ -824,7 +824,48 @@ def cerca_clienti(conn, did: int, a: dict) -> dict:
     else:
         righe = conn.execute("SELECT c.*, NULL AS veicoli FROM studio_clienti c WHERE c.dealer_id=%s "
                              "ORDER BY c.id DESC LIMIT 50", (did,)).fetchall()
+    if t and not righe and not tel:
+        # 13/12 proattivo: niente con il testo com'è («quelli di Palma», «pama auto», «rosi»): ricerca approssimata
+        simili = clienti_simili(conn, did, t)
+        if simili:
+            return {"clienti": [_riga(r) for r in simili], "simili": True,
+                    "nota": "nessun nome uguale: questi sono i più vicini a quello detto"}
     return {"clienti": [_riga(r) for r in righe]}
+
+
+_VUOTE_CLIENTE = frozenset(("quelli", "quello", "quella", "quelle", "quei", "di", "del", "della", "dello", "dei", "degli", "delle",
+                            "il", "lo", "la", "gli", "le", "un", "una", "uno", "signor", "signora", "sig", "dott", "ditta",
+                            "dal", "dalla", "da", "al", "alla", "con", "per", "the", "cliente", "clienti"))
+SIMILE_MIN = 0.82                # somiglianza minima di ogni parola detta con una parola del nome
+
+
+def clienti_simili(conn, did: int, detto, limite: int = 5) -> list[dict]:
+    """Ricerca approssimata nella rubrica: ogni parola detta (tolti articoli e «quelli di») deve somigliare a una parola
+    del nome del cliente: uguale, il suo inizio («palma» -> «Palma Auto», «ross» -> «Rossi») o scritta un po' diversa
+    («pama», «rosi»). I più vicini per primi; niente di lontano (mai un cliente a caso)."""
+    import difflib
+    parole = [p for p in _parole(detto) if len(p) >= 3 and p not in _VUOTE_CLIENTE and not p.isdigit()]
+    if not parole:
+        return []
+    righe = conn.execute("SELECT c.*, NULL AS veicoli FROM studio_clienti c WHERE c.dealer_id=%s ORDER BY c.id DESC LIMIT 3000",
+                         (did,)).fetchall()
+    trovati = []
+    for r in righe:
+        nome = [x for x in _parole(r["nome"]) if len(x) >= 2]
+        if not nome:
+            continue
+        voti = []
+        for p in parole:
+            m = 0.0
+            for x in nome:
+                if x == p or (len(p) >= 4 and x.startswith(p)) or (len(x) >= 4 and p.startswith(x)):
+                    m = 1.0
+                    break
+                m = max(m, difflib.SequenceMatcher(None, p, x).ratio())
+            voti.append(m)
+        if min(voti) >= SIMILE_MIN:
+            trovati.append((-sum(voti) / len(voti), len(nome), r["id"], r))
+    return [dict(r) for *_k, r in sorted(trovati, key=lambda x: x[:3])[:max(1, limite)]]
 
 
 def veicolo(conn, did: int, targa=None, cliente_id=None, crea: bool = True, **dati) -> dict | None:

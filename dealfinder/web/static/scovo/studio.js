@@ -723,6 +723,8 @@ async function leggiAvvisi(primo) {
     if (!primo) for (const a of nuovi.slice(0, 3)) {
       const d = bolla("🔔 " + (a.titolo || "") + (a.testo ? " — " + a.testo : ""), "avviso");
       if (a.dati && a.dati.whatsapp) d.insertAdjacentHTML("beforeend", linkHtml([{tipo: "whatsapp", url: a.dati.whatsapp}]));
+      /* 13/12 proattivo: la ricerca che Jarvis ha salvato da solo si toglie con un tocco (studio_proattivo.js) */
+      if (a.dati && a.dati.ricerca_auto) d.insertAdjacentHTML("beforeend", ` <button class="st-btn pic leggero" data-pro-via="${esc(a.dati.ricerca_auto)}" data-pro-avviso="${esc(a.id)}">Non mi serve</button>`);
       /* q9: dalle 22 alle 8 (regola del cliente) la voce non legge gli avvisi da sola: il server dice "silenzio" */
       if (a.urgente && !out.silenzio && (S.libere || document.visibilityState === "visible") && !S.occupato && !S.audio) parla(a.titolo);
     }
@@ -1120,6 +1122,7 @@ async function tabOggi() {
     <div class="st-card"><h2>Avvisi</h2>${av.length ? av.map(a => { const x = a.dati || {}; return `<div class="st-riga"><div class="t"><b>${esc(a.titolo)}</b><small>${esc(a.testo || "")}</small></div>
       <div class="n">${linkOk(x.whatsapp) ? `<a class="st-btn pic wa" href="${sicuro(x.whatsapp)}" target="_blank" rel="noopener">WhatsApp</a>` : ""}
       ${linkOk(x.link) ? `<a class="st-btn pic leggero" href="${sicuro(x.link)}" target="_blank" rel="noopener">Apri</a>` : ""}
+      ${x.ricerca_auto ? `<button class="st-btn pic leggero" data-pro-via="${esc(x.ricerca_auto)}" data-pro-avviso="${esc(a.id)}">Non mi serve</button>` : ""}
       <button class="st-btn pic leggero" data-letto="${esc(a.id)}">Visto</button></div></div>`; }).join("")
       : vuotoBox("Nessun avviso nuovo. Qui ti segnalo io promemoria, ricambi arrivati, clienti da richiamare e auto da guardare.")}</div>` + lista;
 }

@@ -635,9 +635,21 @@ def _compatta(s: dict) -> dict:
                if isinstance(s.get("gusti"), dict) else {})}
 
 
+def _registra_ricerca(conn, did: int, origine: str, a: dict, filtri: dict) -> None:
+    """13/12 proattivo: la ricerca fatta (solo filtri normalizzati) per «la cerca spesso: la salvo io». Mai un errore."""
+    if a.get("ids"):
+        return
+    try:
+        from . import studio_proattivo as PRO
+        PRO.registra_ricerca(conn, did, origine, filtri)
+    except Exception as e:
+        log.info("STUDIO auto: ricerca non registrata (%s)", type(e).__name__)
+
+
 def t_cerca(conn, user: dict, a: dict) -> dict:
     r = cerca(conn, user, a)
     _ultima[user["id"]] = r["filtri"]
+    _registra_ricerca(conn, user["id"], "chat", a, r["filtri"])
     extra = {}
     if r.get("stime_del_salone"):
         extra["stime_del_salone"] = f"stime di rivendita {r['stime_del_salone']}% più basse, come ha chiesto il salone (già applicate)"
@@ -1044,6 +1056,14 @@ def scrivi_messaggio(nome_auto: str, fonte: str | None, salone: str, richiesta: 
     return f"{saluto}, la contatto per il suo annuncio {_della(nome_auto)}{dove}. {r} Grazie, {salone}."[:600]
 
 
+def _no(motivo: str, frase: str) -> D.Errore:
+    """Un «non si contatta» con il suo motivo (orario, verifica, escluso, soppresso, canale, sparita): la frase è per il
+    titolare, il motivo serve alla pagina (tasto «Contatta») per sapere cosa proporre."""
+    e = D.Errore(frase)
+    e.motivo = motivo
+    return e
+
+
 def _controlli_contatto(conn, user: dict, lid: int, canale=None) -> dict:
     """Tutto quello che si controlla prima di chiedere il sì (e di nuovo dopo): auto sul sito, orario, esclusi, avviso
     di truffa, numero (solo sì/no fuori da qui) e soppressioni, canale. D.Errore = non si contatta."""
@@ -1051,22 +1071,23 @@ def _controlli_contatto(conn, user: dict, lid: int, canale=None) -> dict:
     accesso_auto(conn, user)
     c = next((x for x in _app()._items_affari(user) if x.get("id") == lid), None)
     if not c:
-        raise D.Errore("questa auto non è più disponibile sul sito")
+        raise _no("sparita", "questa auto non è più disponibile sul sito")
     if not ora_per_privati():
         t = _adesso().astimezone(D.ROMA)
         quando = "stamattina alle 9" if t.hour < ORA_PRIVATI[0] else "domattina alle 9"
-        raise D.Errore(f"sono le {t:%H:%M}: ai privati scrivo solo dalle 9 alle 20. Ti propongo di aspettare: se vuoi te lo "
-                       f"ricordo {quando} (dimmi «ricordamelo {quando}») e glielo mando allora")
+        raise _no("orario", f"sono le {t:%H:%M}: ai privati scrivo solo dalle 9 alle 20. Ti propongo di aspettare: se vuoi te lo "
+                           f"ricordo {quando} (dimmi «ricordamelo {quando}») e glielo mando allora")
     if c.get("avviso_verifica"):
-        raise D.Errore("questo annuncio ha un avviso di possibile truffa: non contatto il venditore. Se vuoi lo guardi tu "
-                       "prima (scheda dell'auto)")
+        raise _no("verifica", "questo annuncio ha un avviso di possibile truffa: non contatto il venditore. Se vuoi lo "
+                              "guardi tu prima (scheda dell'auto)")
     riga = _annuncio(conn, lid)
     if _escluso(riga):
-        raise D.Errore("questo venditore è tra quelli che non contattiamo (venditori esclusi): non gli scrivo")
+        raise _no("escluso", "questo venditore è tra quelli che non contattiamo (venditori esclusi): non gli scrivo")
     tel = scovo.find_phone(riga.get("description"))
     cell = _cell(tel)
     if tel and soppresso(conn, tel):
-        raise D.Errore("questo venditore ha già detto che non gli interessa (è tra i contatti da non ricontattare): non gli scrivo")
+        raise _no("soppresso", "questo venditore ha già detto che non gli interessa (è tra i contatti da non "
+                               "ricontattare): non gli scrivo")
     subito = "subito.it" in str(riga.get("url") or "").lower()
     canale = str(canale or "").strip().lower() or None
     if canale and canale not in CANALI:
@@ -1079,8 +1100,8 @@ def _controlli_contatto(conn, user: dict, lid: int, canale=None) -> dict:
     if canale == "subito" and not subito:
         raise D.Errore("questo annuncio non è su Subito: la chat del portale non c'è")
     if canale is None:
-        raise D.Errore("il venditore non ha un cellulare nell'annuncio e l'annuncio non è su Subito: va chiamato o "
-                       "contattato dalla scheda")
+        raise _no("canale", "il venditore non ha un cellulare nell'annuncio e l'annuncio non è su Subito: va chiamato o "
+                            "contattato dalla scheda")
     privato = not c.get("commerciante") and riga.get("seller_type") != "commerciante"
     return {"auto": c, "canale": canale, "ha_tel": bool(cell),
             "destinatario": f"{'venditore privato' if privato else 'venditore'} {_della(c.get('nome'))}"}
@@ -1153,6 +1174,185 @@ def t_contatta(conn, user: dict, a: dict) -> dict:
             "_schermo": {"auto_aperta": lid}}
 
 
+# ------------------------------------------------------------------ tasto «Contatta» 13/12: fa tutto da solo
+# Titolare (13/12 21:27): «se l'utente schiaccia su quel tasto allora in automatico Jarvis prende il numero, va su
+# WhatsApp e contatta; se non c'è il numero lo dice e scrive su Subito e gli suggerisce altri simili col numero, e lo
+# avvisa da solo quando escono le cose». Il tocco sul tasto È il sì, per QUEL solo venditore e per il solo messaggio
+# standard (scrivi_messaggio senza richiesta): niente modello, niente secondo sì. I controlli sono gli stessi di
+# contatta_venditore (orario 9-20, esclusi, soppressi, auto ancora sul sito) e l'invio è lo stesso compito a copione
+# (studio_browser.nuovo_invio); se il browser sta già lavorando l'invio va in coda (uno per volta). Gli annunci con
+# «Verificare prima di pagare» NON si contattano da soli: resta la finestra con i link. Il numero esce SOLO nella
+# risposta alla pagina del titolare: mai nei log, nel registro, nell'obiettivo del compito.
+GIA_SCRITTO_ORE = 24
+SIMILI_MAX = 3
+
+
+def _numero_leggibile(tel) -> str:
+    from ..marketing.invii import norm_tel
+    d = norm_tel(str(tel or ""))
+    return f"{d[:3]} {d[3:6]} {d[6:]}" if re.fullmatch(r"3\d{8,9}", d) else str(tel or "").strip()
+
+
+def _frase(e) -> str:
+    t = str(e).strip()
+    return t[:1].upper() + t[1:]
+
+
+def simili_con_numero(conn, user: dict, c: dict, items: list) -> list[dict]:
+    """Fino a 3 auto SIMILI (stessa marca e modello, anni ±2, prezzo ±20%: i filtri del sito) il cui venditore ha il
+    cellulare nell'annuncio e si può contattare (non escluso, non soppresso, senza avviso di truffa). Schede come
+    quelle di Occasioni: il numero non c'è (solo telefono sì/no)."""
+    from . import scovo
+    from . import studio_proattivo as PRO
+    RS = _rs()
+    f = RS.pulisci_filtri(PRO.filtri_come_auto(c))
+    if not f["marche"] or not f["modello"]:
+        return []
+    centro = _centro(conn, user["id"])
+    cand = [x for x in RS.filtra(items, f, centro, RS.soglie_sito(), 10, RS.costi_sito())
+            if x.get("id") != c.get("id") and not x.get("avviso_verifica")]
+    if not cand:
+        return []
+    ids = [int(x["id"]) for x in cand[:200]]
+    try:
+        righe = conn.execute("SELECT id, url, title, description, seller_type, seller_info FROM listings "
+                             "WHERE id = ANY(%s) AND status='attivo'", (ids,)).fetchall()
+    except Exception:
+        conn.rollback()
+        righe = conn.execute("SELECT id, url, title, description, seller_type FROM listings WHERE id = ANY(%s) AND status='attivo'",
+                             (ids,)).fetchall()
+    buone = set()
+    for r in righe:
+        tel = scovo.find_phone(r.get("description"))
+        if _cell(tel) and not _escluso(dict(r)) and not soppresso(conn, tel):
+            buone.add(int(r["id"]))
+    cand = [x for x in cand if x["id"] in buone]
+    extra = _extra_db(conn, [x["id"] for x in cand])
+    schede, _tolte, _pct = _su_misura(conn, user["id"], [scheda(x, extra.get(x["id"]), centro) for x in cand])
+    return _ordina(schede, "margine")[:SIMILI_MAX]
+
+
+def _contatto_recente(did: int, lid: int):
+    """Il compito di contatto (del tasto) per questa auto: quello ancora in corso o in coda, o l'ultimo mandato."""
+    from . import studio_browser as B
+    for cid in B._STORICO.get(did, []):
+        c = B.compito(cid)
+        if c and c.copione and c.copione.get("auto_id") == lid:
+            if not c.finito():
+                return c
+            if c.stato == "finito" and B._adesso_s() - (c.finito_il or c.creato) < GIA_SCRITTO_ORE * 3600:
+                return c
+    return None
+
+
+def _vista_contatto(c) -> dict:
+    """Lo stato del compito per la riga «Sto scrivendo al venditore…» (mai l'indirizzo con il numero)."""
+    from . import studio_browser as B
+    fallito = c.finito() and c.stato != "finito"
+    return {"compito": c.id, "stato": c.stato, "stato_testo": B.TESTI_STATO.get(c.stato, c.stato), "adesso": c.adesso_fa,
+            "attivo": not c.finito(), "in_coda": c.stato == "in_coda", "mandato": c.stato == "finito",
+            "esito": c.esito, "motivo": c.motivo, "estensione_manca": c.manca_estensione,
+            "ripiego": bool(fallito and not c.stop)}       # non partito (QR, estensione, chat che non si apre): i link a mano
+
+
+def contatta_dal_tasto(conn, did: int, a: dict) -> dict:
+    """POST /api/studio/auto/<id>/contatta. Ritorna sempre una frase chiara; "ok": False + "motivo" quando non manda
+    (verifica, orario, escluso, soppresso, canale, estensione, gia_scritto) e "ripiego": True quando la pagina deve
+    aprire la finestra con i link per farlo a mano."""
+    from . import studio_browser as B
+    user = _utente(conn, did)
+    accesso_auto(conn, user)
+    lid = _n(a.get("id"))
+    items = _app()._items_affari(user)
+    c = next((x for x in items if x.get("id") == lid), None) if lid else None
+    if not c:
+        raise D.Errore("questa auto non è più disponibile sul sito")
+    nome = str(c.get("nome") or "auto")
+    base = {"auto_id": lid, "nome": nome}
+    if c.get("avviso_verifica"):
+        # antitruffa: mai da solo. Resta la finestra con i link (il titolare guarda l'annuncio e decide lui)
+        return {**base, "ok": False, "motivo": "verifica", "ripiego": True,
+                "frase": "Questo annuncio ha l'avviso «Verificare prima di pagare»: per prudenza non lo contatto io da solo. "
+                         "Guardalo prima tu: qui hai i link per chiamarlo o scrivergli a mano."}
+    gia = _contatto_recente(did, lid)
+    if gia is not None and not gia.finito():
+        return {**base, "ok": True, "gia": True, "canale": gia.copione.get("tipo"), **_vista_contatto(gia),
+                "frase": "Gli sto già scrivendo: un messaggio solo."}
+    if gia is not None:
+        return {**base, "ok": False, "motivo": "gia_scritto",
+                "frase": "Gli ho già scritto oggi: un messaggio solo, adesso aspetto che risponda."}
+    try:
+        k = _controlli_contatto(conn, user, lid)
+    except D.Errore as e:
+        motivo = getattr(e, "motivo", "")
+        if motivo == "orario":
+            t = _adesso().astimezone(D.ROMA)
+            quando = "stamattina alle 9" if t.hour < ORA_PRIVATI[0] else "domattina alle 9"
+            return {**base, "ok": False, "motivo": "orario",
+                    "frase": f"Sono le {t:%H:%M}: ai privati scrivo solo dalle 9 alle 20, adesso non mando niente.",
+                    "promemoria": {"testo": f"Ricordamelo {quando}",
+                                   "si": f"ricordami {quando} di contattare il venditore {_della(nome)}"}}
+        if motivo == "canale":
+            return {**base, "ok": False, "motivo": "canale", "ripiego": True, "simili": simili_con_numero(conn, user, c, items),
+                    "frase": "Nell'annuncio non c'è un cellulare e non è un annuncio di Subito: non posso scrivergli io. "
+                             "Qui hai i link per contattarlo a mano."}
+        if motivo in ("escluso", "soppresso"):
+            return {**base, "ok": False, "motivo": motivo, "frase": _frase(e)}
+        raise
+    pr = B.prontezza(conn, did)
+    if pr["stato"] != "pronta":
+        frase, tasto, url = B.FRASI_NON_PRONTA[pr["stato"]]
+        return {**base, "ok": False, "motivo": "estensione", "estensione": pr["stato"], "ripiego": True,
+                "frase": frase, "vai": {"url": url, "testo": tasto}}
+    testo = scrivi_messaggio(nome, c.get("fonte"), _nome_salone(conn, did))          # il solo messaggio standard
+    if B.testo_sensibile(testo):
+        raise D.Errore("il messaggio standard non si può mandare così: scrivigli tu dalla scheda")
+    canale = k["canale"]
+    ct = _contatto_del_sito(user, lid)               # stessa apertura del sito (la scheda diventa «già contattata»)
+    tel = ct.get("tel")
+    if canale == "whatsapp":
+        cell = _cell(tel)
+        if not cell or soppresso(conn, tel):
+            raise D.Errore("il numero dell'annuncio non si può più usare: non gli scrivo")
+        url = B.url_whatsapp(cell, testo)
+    else:
+        url = str(ct.get("url") or "")
+    comp = B.nuovo_invio(did, canale, url, testo, k["destinatario"], B.siti_del_salone(conn, did), _nome_salone(conn, did))
+    comp.copione["auto_id"] = lid
+    log.info("STUDIO auto: tasto Contatta, auto %s via %s (tel: %s), compito %s", lid, canale, "sì" if k["ha_tel"] else "no", comp.id)
+    out = {**base, "ok": True, "canale": canale, "messaggio": testo, **_vista_contatto(comp)}
+    if tel:
+        out["numero"] = _numero_leggibile(tel)       # solo qui: nella risposta alla pagina del titolare
+    if canale == "whatsapp":
+        out["frase"] = f"Sto scrivendo al venditore su WhatsApp: {out['numero']}"
+    else:
+        out["frase"] = (("Nell'annuncio c'è solo un numero fisso" if tel else "Nell'annuncio non c'è il numero")
+                        + ": gli scrivo nella chat di Subito.")
+        out["simili"] = simili_con_numero(conn, user, c, items)
+    if out["in_coda"]:
+        out["coda"] = "È in fila: parte appena finisco il messaggio di prima."
+    dove = "su WhatsApp" if canale == "whatsapp" else "nella chat di Subito"
+    try:
+        from . import studio_tutto as T
+        T.registra(conn, did, "contatta_venditore", f"scritto {dove} al {k['destinatario']} (tasto Contatta)")
+    except Exception as e:
+        log.info("STUDIO auto: contatto non messo nel registro (%s)", type(e).__name__)
+    try:
+        from . import studio_proattivo as PRO
+        salvata = PRO.dopo_contatto(conn, did, c, items)
+        if salvata:
+            out["ricerca"] = salvata                 # «Ti avviso io se ne escono altre così.»
+    except Exception as e:
+        log.info("STUDIO auto: ricerca simile non salvata (%s)", type(e).__name__)
+    return out
+
+
+def stato_contatto(conn, did: int, a: dict) -> dict:
+    """GET /api/studio/auto/contatto?compito=<id>: come sta andando l'invio (per la riga con il tasto «Ferma»)."""
+    from . import studio_browser as B
+    return _vista_contatto(B._mio(did, str(a.get("compito") or "")[:40]))
+
+
 GESTORI = {"cerca_affari": t_cerca, "dettaglio_auto": t_dettaglio, "avvisami_auto": t_avvisami,
            "ricerche_salvate": t_ricerche, "novita_ricerche": t_novita, "appuntamento_privato": t_appuntamento,
            "auto_comprata": t_comprata, "contatta_venditore": t_contatta}
@@ -1187,7 +1387,10 @@ CONTROLLI = [("ricerche_auto", _controllo_automazioni)]
 
 # ------------------------------------------------------------------ rotte della pagina
 def _r_cerca(conn, did, a):
-    return cerca(conn, _utente(conn, did), a)
+    r = cerca(conn, _utente(conn, did), a)
+    if D._si(a.get("mossa")):                       # filtri appena toccati dal titolare (non il giro ogni 45 s)
+        _registra_ricerca(conn, did, "filtri", a, r["filtri"])
+    return r
 
 
 _ultimo_controllo: dict = {}
@@ -1204,12 +1407,14 @@ def _r_novita(conn, did, a):
     return {"da_dire": controlla_ricerche(conn, did, user=user), "silenzio": D.in_silenzio()}
 
 
-def _rotta(fn):
+def _rotta(fn, chiavi_path=()):
     async def rotta(request):
         from . import studio_api as SA          # qui: studio_api importa i moduli
-        return await SA.api(fn)(request)
+        return await SA.api(fn, chiavi_path)(request)
     return rotta
 
 
 ROTTE = [Route("/api/studio/auto", _rotta(_r_cerca)),
-         Route("/api/studio/auto/novita", _rotta(_r_novita))]
+         Route("/api/studio/auto/novita", _rotta(_r_novita)),
+         Route("/api/studio/auto/contatto", _rotta(stato_contatto)),
+         Route("/api/studio/auto/{id:int}/contatta", _rotta(contatta_dal_tasto, ("id",)), methods=["POST"])]

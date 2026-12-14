@@ -63,6 +63,9 @@ TIPI = {
     "affari": "Auto trovata in Germania o in Italia con buon margine",
     "contatti": "Contatto nuovo da richiamare",
     "online": "Auto pronta e online sui portali",
+    # 13/12 proattivo: «niente consigli» = spento qui. Non è una notifica sul telefono: è la dritta del giorno dopo
+    # (studio_proattivo: «Ieri ho visto che facevi fatica con i promemoria. Si fa così...») in Oggi e nel buongiorno.
+    "consigli": "Consigli di Jarvis: il giorno dopo ti spiego come si fa una cosa che non ti riusciva",
 }
 RIPETI = ("giorno", "lavorativi", "settimana", "mese")
 SILENZIO_FRASE = "dalle 22 alle 8 niente notifiche, tranne i promemoria a cui mi dici tu l'ora"

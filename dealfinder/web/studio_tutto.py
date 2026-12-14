@@ -34,6 +34,7 @@ log = logging.getLogger("studio")
 
 ANNULLA_MIN = 10
 ALLEGATI_MAX = 5
+REGISTRO_PROMPT, REGISTRO_RIGA, REGISTRO_CARATTERI = 12, 110, 1300   # ultime cose fatte nel prompt: righe, lunghezza, tetto
 SUGGERIMENTO_ORE = 3          # tra un suggerimento "di sua iniziativa" e il successivo, in chat
 # foto mandate in chat con la domanda (JPEG già ridotti): le legge aggiungi_foto durante quella domanda
 ALLEGATI: contextvars.ContextVar = contextvars.ContextVar("studio_allegati", default=())
@@ -986,11 +987,19 @@ def contesto(conn, did: int, frase: str = "") -> str:
     except Exception:
         conn.rollback()
     try:
+        # 13/12 proattivo (memoria nel prompt): le ultime 12 cose fatte in 7 giorni (prima: 4 in 48 ore), una riga
+        # corta ciascuna e un tetto di caratteri, così «chiama quelli di ieri» si capisce senza gonfiare il prompt
         ult = conn.execute("SELECT riassunto, creato, annullato_il FROM studio_registro WHERE dealer_id=%s AND esito='fatto' "
-                           "AND creato > now() - interval '48 hours' ORDER BY id DESC LIMIT 4", (did,)).fetchall()
+                           "AND creato > now() - interval '7 days' ORDER BY id DESC LIMIT %s", (did, REGISTRO_PROMPT)).fetchall()
         if ult:
-            pezzi.append("Ultime cose che hai fatto per lui: " + "; ".join(
-                f"{_quando(x['creato'])} {passato(x['riassunto'])}" + (" (poi annullato)" if x.get("annullato_il") else "") for x in ult))
+            righe, lunghi = [], 0
+            for x in ult:
+                r = f"{_quando(x['creato'])} {passato(x['riassunto'])[:REGISTRO_RIGA]}" + (" (poi annullato)" if x.get("annullato_il") else "")
+                if lunghi + len(r) > REGISTRO_CARATTERI:
+                    break
+                righe.append(r)
+                lunghi += len(r) + 2
+            pezzi.append("Ultime cose che hai fatto per lui: " + "; ".join(righe))
     except Exception:
         conn.rollback()
     return "\n".join(pezzi)

@@ -492,6 +492,18 @@ div.pg-form-box{background:var(--warn-soft);border-radius:12px;padding:10px;marg
 .sa-dock{position:sticky;bottom:max(10px,env(safe-area-inset-bottom));z-index:4;display:flex;flex-wrap:wrap;gap:8px;padding:10px;border-radius:22px;background:var(--bar);backdrop-filter:saturate(1.4) blur(16px);-webkit-backdrop-filter:saturate(1.4) blur(16px);box-shadow:var(--sh-2)}
 .sa-dock .st-btn{flex:1 1 auto;justify-content:center}
 .sa-contatti .st-btn{flex:1 1 180px;justify-content:center;min-height:48px}
+/* 13/12 «Contatta» fa da solo: la riga in chat («Sto scrivendo al venditore su WhatsApp: …» + Ferma) e le simili col numero */
+.st-msg.sa-contatto{white-space:normal;max-width:100%;box-sizing:border-box}
+.sa-contatto .sa-c-stato,.sa-contatto .sa-c-nota{display:block;margin-top:6px;opacity:.78;font-size:13.5px}
+.sa-contatto .sa-c-tasti{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.sa-contatto .sa-c-tasti .st-btn{min-height:42px}
+.sa-contatto.sa-c-ok .sa-c-stato{opacity:1;font-weight:600}
+.sa-contatto.sa-c-no .sa-c-stato{opacity:1}
+.sa-simili{display:flex;flex-direction:column;gap:6px;margin-top:10px}
+.sa-simili .st-riga{gap:8px;flex-wrap:wrap}
+.sa-simili .st-riga .n{display:flex;gap:6px;flex-wrap:wrap}
+.sa-simili .st-btn{min-height:42px}
+.sa-perche{font-weight:600}
 @media (max-width:979px){.sa-riga{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin:0 -18px;padding:0 18px}.sa-riga::-webkit-scrollbar{display:none}.sa-dock{bottom:96px}}
 @media (max-width:520px){.sa-tasti{grid-template-columns:repeat(2,minmax(0,1fr))}.sa-tasti .st-btn{min-height:46px;font-size:15px}}
 @media (prefers-reduced-motion:reduce){.sa-live i{animation:none}}
