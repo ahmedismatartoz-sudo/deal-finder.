@@ -1451,3 +1451,49 @@ def test_api_elimina_file_caricato(client, db):
     client.chi["id"] = 1
     assert client.delete(f"/api/studio/video/file/{fid}").json()["ok"]
     assert db.execute("SELECT count(*) AS n FROM studio_video_pezzi").fetchone()["n"] == 0
+
+
+# ------------------------------------------------------------------ controllo del video finito (14/12)
+def _video_pronto(db, richiesta="reel col prezzo grande"):
+    aid = nuova_auto(db)
+    lid = SV.crea_lavoro(db, 1, {"auto_id": aid, "richiesta": richiesta})["lavoro_id"]
+    fid = SV.salva_file(db, 1, "uscita", "golf.mp4", b"finto-video", "video/mp4", formato="9:16", lavoro_id=lid)
+    fid = fid["id"] if isinstance(fid, dict) else fid
+    db.execute("UPDATE studio_video_file SET durata_s=20, larghezza=1080, altezza=1920 WHERE id=%s", (fid,))
+    db.execute("UPDATE studio_video_lavori SET stato='pronto' WHERE id=%s", (lid,))
+    return lid
+
+
+def test_controlla_video_buono_bocciato_e_onesto(db):
+    lid = _video_pronto(db)
+    fr = lambda video, durata: [jpeg(), jpeg((10, 10, 10))]
+    viste = []
+
+    def buono(system, contenuto):
+        viste.append((system, contenuto))
+        return {"ok": True, "problemi": [], "correzione": ""}, 0.01
+    out = SV.controlla_video(db, 1, lid, chiedi=buono, fotogrammi=fr)
+    assert out["controllato"] and out["ok"] is True and not out["problemi"] and "nota" not in out
+    testo = viste[0][1][0]["text"]
+    assert "prezzo grande" in testo and "Golf" in testo and sum(1 for b in viste[0][1] if b["type"] == "image") == 2
+    # bocciato: i problemi tornano con la correzione e l'istruzione di rifare (al massimo 2 volte)
+    male = lambda s, c: ({"ok": False, "problemi": ["il prezzo è tagliato dal bordo"], "correzione": "prezzo più piccolo"}, 0)
+    out = SV.controlla_video(db, 1, None, chiedi=male, fotogrammi=fr)
+    assert out["ok"] is False and "prezzo" in out["problemi"][0] and out["correzione"] == "prezzo più piccolo" and "2" in out["nota"]
+    # "ok" con dei problemi scritti non passa
+    assert SV.controlla_video(db, 1, lid, chiedi=lambda s, c: ({"ok": True, "problemi": ["nero"]}, 0), fotogrammi=fr)["ok"] is False
+
+    # il controllo non risponde / risposta non chiara / fotogrammi illeggibili: ok resta None e lo si dice
+    def rotto(s, c):
+        raise RuntimeError("giù")
+    for kw in ({"chiedi": rotto, "fotogrammi": fr}, {"chiedi": lambda s, c: ("boh", 0), "fotogrammi": fr},
+               {"chiedi": buono, "fotogrammi": lambda v, d: []}):
+        out = SV.controlla_video(db, 1, lid, **kw)
+        assert out["ok"] is None and not out["controllato"] and "non dire che è perfetto" in out["nota"]
+    # un altro salone non lo vede; un video non pronto non si controlla
+    with pytest.raises(D.Errore):
+        SV.controlla_video(db, 2, lid, chiedi=buono, fotogrammi=fr)
+    db.execute("UPDATE studio_video_lavori SET stato='in_coda' WHERE id=%s", (lid,))
+    with pytest.raises(D.Errore):
+        SV.controlla_video(db, 1, lid, chiedi=buono, fotogrammi=fr)
+    assert "controlla_video" in MOD.gestori() and "controlla_video" in SV.PROMPT

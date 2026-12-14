@@ -1230,6 +1230,10 @@ STRUMENTI = [
      [], False),
     ("stato_video", "A che punto sono i video (in coda, in preparazione, pronti, non riusciti).",
      {"lavoro_id": {"type": _I}}, [], False),
+    ("controlla_video", "Riguarda un video PRONTO prima di dire al titolare che è a posto: guarda alcuni fotogrammi di ogni "
+     "formato e dice se ci sono problemi (schermo nero, scritte tagliate o illeggibili, prezzo o dati sbagliati, auto che "
+     "non si vede, richiesta non rispettata). Senza lavoro_id controlla l'ultimo video pronto.",
+     {"lavoro_id": {"type": _I}}, [], False),
 ]
 
 
@@ -1257,14 +1261,138 @@ def _g_stato(conn, user, a):
     return {"video": out, "dove": "sezione Video della pagina" if pronti else None}
 
 
-GESTORI = {"crea_video_auto": _g_crea_auto, "monta_video": _g_monta, "stato_video": _g_stato}
-SEZIONE = {"crea_video_auto": "video", "monta_video": "video", "stato_video": "video"}
+# ------------------------------------------------------------------ controllo del video finito (14/12)
+# Cliente: «va dal video editor, dà il prompt e poi deve uscire perfetto». Jarvis non dice «è pronto» alla cieca: riguarda
+# i fotogrammi con la vista del modello (Claude, indipendente da chi ha fatto il video) e, se c'è un problema, rifà il video
+# con la correzione (al massimo 2 volte) o lo dice chiaro. Pochi fotogrammi singoli: lavoro leggero, non un montaggio.
+CONTROLLO_MAX_MB = 80
+CONTROLLO_FOTOGRAMMI = (0.04, 0.3, 0.55, 0.8, 0.97)
+PROMPT_CONTROLLO_VIDEO = (
+    "Sei il controllo qualità dei video promozionali di un autosalone italiano. Ricevi alcuni fotogrammi, in ordine di "
+    "tempo, di un video già montato, la richiesta del titolare e i dati veri dell'auto. Cerca SOLO problemi veri e "
+    "visibili: fotogrammi neri, vuoti o rovinati; scritte tagliate dal bordo, sovrapposte o illeggibili; prezzo, km, anno "
+    "o nome dell'auto diversi dai dati veri; auto che non si vede o tagliata male; formato sbagliato; richiesta del "
+    "titolare non rispettata (es. ha chiesto il prezzo grande e non c'è). Non inventare difetti di gusto e non giudicare "
+    "i difetti dell'auto (graffi e usura devono restare visibili: è giusto così). Rispondi SOLO con un JSON: "
+    '{"ok": true|false, "problemi": ["frase breve in italiano", ...], "correzione": "cosa chiedere al montaggio per '
+    'sistemare, in una frase, oppure stringa vuota"}. "ok" è true solo se non c\'è nessun problema.')
+
+
+def _fotogrammi_video(video: bytes, durata: float, punti=CONTROLLO_FOTOGRAMMI) -> list[bytes]:
+    """JPEG di alcuni istanti del video (ffmpeg di imageio-ffmpeg, un fotogramma per chiamata, lista di argomenti)."""
+    import subprocess
+    import tempfile
+    try:
+        import imageio_ffmpeg
+        ff = imageio_ffmpeg.get_ffmpeg_exe()
+    except Exception:
+        return []
+    out = []
+    dur = max(float(durata or 0), 1.0)
+    with tempfile.TemporaryDirectory() as d:
+        src = os.path.join(d, "v.mp4")
+        with open(src, "wb") as f:
+            f.write(video)
+        for i, q in enumerate(punti):
+            dst = os.path.join(d, f"f{i}.jpg")
+            try:
+                subprocess.run([ff, "-y", "-protocol_whitelist", "file", "-ss", f"{dur * q:.2f}", "-i", src, "-frames:v", "1",
+                                "-vf", "scale='min(960,iw)':-2", "-q:v", "4", dst], capture_output=True, timeout=40)
+                with open(dst, "rb") as f:
+                    b = f.read()
+                if b:
+                    out.append(b)
+            except Exception:
+                continue
+    return out
+
+
+def controlla_video(conn, did: int, lid=None, chiedi=None, fotogrammi=None) -> dict:
+    """-> {"lavoro_id", "controllato", "ok", "problemi", "correzione", "formati", "nota"}. `ok` None = non ho potuto
+    controllare (si dice, non si finge). `chiedi` e `fotogrammi` si sostituiscono nei test."""
+    import base64
+
+    from ..integrazioni import foto_controllori as FC
+    if M._id(lid):
+        x = lavoro(conn, did, lid)
+    else:
+        pronti = [v for v in lavori(conn, did, {"limite": 10})["lavori"] if v["stato"] == "pronto"]
+        if not pronti:
+            raise D.Errore("non c'è nessun video pronto da controllare")
+        x = lavoro(conn, did, pronti[0]["id"])
+    if x["stato"] != "pronto":
+        raise D.Errore(f"il video è {x['stato_frase']}: lo controllo quando è pronto")
+    dati = {}
+    if x.get("auto_id"):
+        try:
+            r = conn.execute("SELECT * FROM gestionale_auto WHERE id=%s AND dealer_id=%s", (x["auto_id"], did)).fetchone()
+            dati = {k: r[k] for k in ("marca", "modello", "versione", "anno", "km", "prezzo") if r and r.get(k) is not None}
+        except Exception:
+            conn.rollback()
+    chiedi = chiedi or FC.chiedi_claude
+    fotogrammi = fotogrammi or _fotogrammi_video
+    base = {"lavoro_id": x["id"], "titolo": x.get("titolo"), "controllato": False, "ok": None, "problemi": [],
+            "correzione": "", "formati": []}
+    problemi, correzioni, visti = [], [], 0
+    for u in x["uscite"][:2]:
+        if (u.get("mb") or 0) > CONTROLLO_MAX_MB:
+            base["formati"].append({"formato": u["formato"], "controllato": False, "motivo": "video troppo grande"})
+            continue
+        fr = fotogrammi(leggi_file(conn, u["id"]), u.get("durata") or 0)
+        if len(fr) < 2:
+            base["formati"].append({"formato": u["formato"], "controllato": False, "motivo": "non riesco a leggere i fotogrammi"})
+            continue
+        contenuto = [{"type": "text", "text": f"Formato {u['formato']} ({u.get('larghezza')}x{u.get('altezza')}), "
+                      f"durata {u.get('durata')} s. Richiesta del titolare: {str(x.get('richiesta') or 'nessuna')[:600]}. "
+                      f"Dati veri dell'auto: {json.dumps(dati, ensure_ascii=False, default=str) if dati else 'non disponibili'}."}]
+        for i, b in enumerate(fr):
+            contenuto += [{"type": "text", "text": f"Fotogramma {i + 1} di {len(fr)}:"},
+                          {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg",
+                                                       "data": base64.b64encode(b).decode()}}]
+        try:
+            d, _costo = chiedi(PROMPT_CONTROLLO_VIDEO, contenuto)
+        except Exception as e:
+            log.warning("VIDEO controllo non riuscito: %s", type(e).__name__)
+            base["formati"].append({"formato": u["formato"], "controllato": False, "motivo": "il controllo non ha risposto"})
+            continue
+        if not isinstance(d, dict) or not isinstance(d.get("ok"), bool):
+            base["formati"].append({"formato": u["formato"], "controllato": False, "motivo": "risposta del controllo non chiara"})
+            continue
+        pr = [str(p)[:200] for p in (d.get("problemi") or []) if str(p).strip()][:6]
+        buono = d["ok"] and not pr
+        visti += 1
+        base["formati"].append({"formato": u["formato"], "controllato": True, "ok": buono, "problemi": pr})
+        problemi += [f"{u['formato']}: {p}" for p in pr]
+        if not buono and str(d.get("correzione") or "").strip():
+            correzioni.append(str(d["correzione"]).strip()[:300])
+    if not visti:
+        base["nota"] = ("Non sono riuscito a controllare il video: dillo al titolare così com'è (\"è pronto ma non ho potuto "
+                        "riguardarlo\"), non dire che è perfetto.")
+        return base
+    base.update(controllato=True, ok=not problemi and visti == len(base["formati"]), problemi=problemi,
+                correzione=" ".join(dict.fromkeys(correzioni)))
+    if problemi:
+        base["nota"] = ("Rifai il video con crea_video_auto o monta_video mettendo in 'richiesta' la richiesta di prima PIÙ la "
+                        "correzione, poi ricontrolla. Al massimo 2 rifacimenti: se resta un problema dillo chiaro al titolare.")
+    elif not base["ok"]:
+        base["nota"] = "Un formato non l'ho potuto controllare: dillo, non dire che è tutto perfetto."
+    return base
+
+
+def _g_controlla(conn, user, a):
+    return controlla_video(conn, user["id"], a.get("lavoro_id"))
+
+
+GESTORI = {"crea_video_auto": _g_crea_auto, "monta_video": _g_monta, "stato_video": _g_stato, "controlla_video": _g_controlla}
+SEZIONE = {"crea_video_auto": "video", "monta_video": "video", "stato_video": "video", "controlla_video": "video"}
 PROMPT = ("Video (sezione Video): crea_video_auto fa il video di un'auto dello stock dalle sue foto (verticale per Reels e "
           "TikTok, orizzontale per YouTube e portali) con prezzo, punti forti, contatti e musica; monta_video monta i video "
           "che il titolare ha caricato nella sezione Video (tagli, silenzi, sottotitoli, velocità, rotazione, formato). Metti "
           "sempre in 'richiesta' quello che ha chiesto, con le sue parole. I video si preparano in coda in qualche minuto: di' "
           "che lo avvisi quando è pronto e che lo trova nella sezione Video. stato_video dice a che punto sono; quando un "
-          "video è pronto di' \"il video è pronto, lo trovi nella sezione Video\".")
+          "video è pronto, PRIMA di dirlo chiama controlla_video: se è a posto di' \"il video è pronto, l'ho riguardato, lo trovi "
+          "nella sezione Video\"; se trova problemi rifallo con la correzione (al massimo 2 volte) e ricontrolla; se non "
+          "riesci a sistemarlo o a controllarlo dillo chiaro, senza dire che è perfetto.")
 JS = "studio_video.js"
 
 
