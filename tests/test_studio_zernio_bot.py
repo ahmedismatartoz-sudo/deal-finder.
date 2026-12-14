@@ -334,3 +334,21 @@ def test_assistente_accendi_spegni(conn, h, pronto):
     out = BOT.t_assistente(conn, {"id": 1}, {"azione": "accendi"})
     assert out["attivo"] and "Instagram" in out["canali"] and "domattina" in out["frase"]
     assert not BOT.t_assistente(conn, {"id": 1}, {"azione": "spegni"})["attivo"]
+
+
+def test_sapere_del_salone(conn, h, pronto, monkeypatch):
+    """14/12: le regole del salone (garanzia, consegna...) arrivano all'assistente e i loro numeri sono ammessi."""
+    BOT.imposta(conn, 1, True)
+    with pytest.raises(D.Errore):
+        BOT.t_sapere(conn, {"id": 1}, {"azione": "aggiungi", "testo": "  "})
+    BOT.t_sapere(conn, {"id": 1}, {"azione": "sostituisci", "testo": "Garanzia 12 mesi su tutte le auto"})
+    t = BOT.t_sapere(conn, {"id": 1}, {"azione": "aggiungi", "testo": "Consegna a domicilio fino a 100 km"})["sapere"]
+    assert "Garanzia 12 mesi" in t and t.endswith("- Consegna a domicilio fino a 100 km")
+    viste = _arriva(conn, h, "Ciao, che garanzia date? Sono di Bergamo", "s1", monkeypatch,
+                    {"azione": "rispondi", "testo": "Tutte le nostre auto hanno 12 mesi di garanzia e consegniamo fino a 100 km!"})
+    assert "Consegna a domicilio" in viste[0]["regole_e_info_del_salone"]
+    assert any("100 km" in x for x in _inviati(h))
+    assert "regole_e_info_del_salone" in BOT.PROMPT_CLIENTI and "Da che zona" in BOT.PROMPT_CLIENTI
+    assert BOT.pagina(conn, 1, {})["sapere"] == t
+    with pytest.raises(D.Errore):
+        BOT.salva_sapere(conn, 1, "x" * (BOT.SAPERE_MAX + 1))

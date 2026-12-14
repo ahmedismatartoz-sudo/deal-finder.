@@ -59,14 +59,26 @@
       ${interruttore("ricontatto", d.ricontatto, "Ricontatto", "Riscrive una volta a chi non risponde (dalle 9 alle 20)")}
       <p class="as-canali">${canali.length ? "Canali: " + canali.map(c => `<span class="st-tag verde">${esc(c)}</span>`).join(" ")
         : '<span class="st-tag urg">Nessun canale collegato</span> WhatsApp ed email da Posta, Instagram/Facebook/TikTok da Social'}</p></div>
-      ${richieste(L(d.richieste))}${numeri(d.numeri)}${conversazioni(L(d.conversazioni))}`;
+      ${richieste(L(d.richieste))}
+      <div class="st-card"><h2>Cosa deve sapere</h2>
+      <p class="as-nota">Regole e informazioni del salone che usa con i clienti: garanzia, officina, consegna e trasporto,
+      documenti, pagamenti, finanziamenti in generale. Una cosa per riga. Puoi anche dirlo a Jarvis: «l'assistente deve sapere che…».</p>
+      <textarea id="as-sapere" rows="7" maxlength="8000" style="width:100%;box-sizing:border-box;font:inherit"
+        placeholder="- Garanzia 12 mesi su tutte le auto&#10;- Officina interna: tagliando prima della consegna&#10;- Consegna a domicilio fino a 100 km">${esc(d.sapere || "")}</textarea>
+      <button class="st-btn ok" data-as-sapere="1">Salva</button></div>
+      ${numeri(d.numeri)}${conversazioni(L(d.conversazioni))}`;
   }
 
   async function clic(e) {
-    const el = e.target.closest("[data-as-chiudi],[data-as-jarvis],[data-as-chat],[data-as-copia]");
+    const el = e.target.closest("[data-as-chiudi],[data-as-jarvis],[data-as-chat],[data-as-copia],[data-as-sapere]");
     if (!el || !ST()) return;
     const ds = el.dataset;
     try {
+      if (ds.asSapere) {
+        const t = (document.getElementById("as-sapere") || {}).value || "";
+        await ST().api("/api/studio/assistente/sapere", {body: {testo: t}});
+        return ST().toast("Salvato: l'assistente lo usa con i clienti");
+      }
       if (ds.asCopia) {
         const r = L(ULTIMO && ULTIMO.richieste).find(x => String(x.richiesta_id) === ds.asCopia) || {};
         await navigator.clipboard.writeText(r.preventivo_pronto || r.risposta_pronta || "");

@@ -97,6 +97,7 @@ pannello).
 | `STUDIO_GITHUB_TOKEN` (o `GITHUB_TOKEN`), `STUDIO_RICHIESTE_REPO`, `STUDIO_RICHIESTE_AGENTE` | web | richieste "su misura" anche come issue su GitHub (facoltativo) | le richieste arrivano per email e nella pagina admin |
 | `STUDIO_B2B_MODEL`, `STUDIO_VIDEO_MODEL`, `STUDIO_BROWSER_MODEL` | web / gruppo | modelli dei moduli (predefinito il veloce; il browser usa `STUDIO_MODEL`) | |
 | `STUDIO_RICERCA_MODEL`, `STUDIO_RICERCHE_WEB` | web | facoltative: modello delle ricerche web di Jarvis in background (predefinito `STUDIO_MODEL`) e ricerche massime per domanda (6) | |
+| `STUDIO_COMMENTI_MODEL` | web | facoltativa: modello che legge i commenti social e riconosce i clienti (predefinito il modello veloce) | |
 | `FOTO_INSEGNA_SALONE` | web | facoltativa (predefinito 1): lo showroom delle foto con l'insegna col nome del salone; 0 = senza insegna | |
 | `FOTO_PROVA_DEALER`, `FOTO_PROVA_GIRO` | worker video | facoltative: prova vera dello studio foto per quel salone, una volta per giro (showroom + una foto, avviso coi link) | |
 | `FOTO_SALONE` | worker video | facoltativa: id o parte del nome del salone: crea una volta le 8 inquadrature del suo showroom con l'insegna (restano per sempre) | |
