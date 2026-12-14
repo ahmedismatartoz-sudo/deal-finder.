@@ -197,8 +197,8 @@ SICURI_DOPO_FUORI = frozenset({
     # fermare è sempre sicuro
     "ferma_browser",
     # 14/12: leggere un annuncio sul web e caricare l'auto IN BOZZA nel proprio stock non toccano nessuno fuori dal
-    # salone: il titolare non vuole dire sì due volte («leggi l'annuncio e caricala»). Pubblicare resta col sì.
-    "cerca_web", "aggiungi_auto", "migliora_foto",
+    # salone: leggere non chiede il sì (caricare in bozza e migliorare le foto hanno il loro sì, uno solo).
+    "cerca_web",
 })
 
 
