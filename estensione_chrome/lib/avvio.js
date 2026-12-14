@@ -16,22 +16,46 @@
   if (!lav || !lav.ok) { window.__skovoAvviato = false; return; }
   const portale = lav.portale, conf = SKOVO.portali[portale], A = (window.SkovoAdattatori || {})[portale];
   if (!A) return;
+  // Se non è stato configurato un indirizzo personale, segui solo il link di vendita del portale.
+  if (portale === "autoscout24" && location.pathname === "/" && !document.querySelector('[name="make"]')) {
+    const link = [...document.querySelectorAll("a[href]")].find(a => {
+      const u = new URL(a.href, location.href);
+      return u.protocol === "https:" && /^(?:[a-z0-9-]+\.)*autoscout24\.(it|com)$/.test(u.hostname) &&
+        u.pathname !== "/" && /^(?:inserisci (?:un )?annuncio|crea (?:un )?annuncio|vendi (?:la tua )?auto)$/i.test(a.innerText.trim());
+    });
+    if (link) {
+      const key = "skovo.ins." + lav.scheda.auto_id;
+      if (Date.now() - Number(sessionStorage.getItem(key) || 0) > 60000) {
+        sessionStorage.setItem(key, String(Date.now()));
+        location.assign(link.href); return;
+      }
+    }
+    P.aggiorna({titolo: conf.nome, righe: [], avviso: "Apri Inserisci annuncio nella stessa scheda. Se richiesto, accedi al tuo account."});
+    return;
+  }
   const scheda = lav.scheda, imparati = {...lav.imparati};
   const fatti = {};                 // chiave -> elemento compilato
   let righe = [], inCorso = false, chiuso = false, pubblicato = !!lav.pubblicato;
-  /* 1.4.3: annuncio arrivato con il sì del titolare a Jarvis: Pubblica lo premo io (una volta, al massimo un secondo
-     tentativo se il modulo era ancora in arrivo), solo se tutti i campi obbligatori sono compilati */
+  // Un solo clic per modulo completo, con il consenso già ricevuto in Studio.
   const daSola = lav.pubblica_da_sola === true;
-  let premuti = 0, ultimoPremuto = 0;
+  let premuto = false, inAttesa = false;
   async function pubblicaDaSola() {
-    if (!daSola || pubblicato || chiuso || premuti >= 2 || Date.now() - ultimoPremuto < 20000) return false;
+    if (!daSola || pubblicato || chiuso || premuto || inAttesa || inCorso) return false;
     if (!righe.length || righe.some(r => r.esito !== "ok")) return false;
+    inAttesa = true;
     await M.pausa(1200);
+    inAttesa = false;
+    if (pubblicato || chiuso || premuto || inCorso || righe.some(r => r.esito !== "ok")) return false;
+    if (Object.values(fatti).some(el => !el.isConnected || (el.validity && !el.validity.valid))) return false;
+    if (document.querySelector('[aria-busy="true"], [role=progressbar]:not([aria-valuenow="100"])')) return false;
     const el = M.pulsantePubblica();
     if (!el) return false;
-    premuti++; ultimoPremuto = Date.now();
+    if (el.form && !el.form.checkValidity()) return false;
+    premuto = true;
     P.aggiorna({titolo: conf.nome, righe, avviso: "Premo io «Pubblica»: hai già detto sì in Studio."});
-    return M.clicPubblica(el);
+    const ok = M.clicPubblica(el);
+    if (!ok) premuto = false;
+    return ok;
   }
 
   M.attivaBlocco();
@@ -40,14 +64,25 @@
   let fotoFile = null;
   async function foto() {
     if (fotoFile) return fotoFile;
-    fotoFile = [];
-    for (let i = 0; i < (scheda.foto || []).length; i++) {
-      const r = await chiedi({tipo: "foto", indice: i});
-      if (!r || !r.ok) continue;
-      const bin = atob(r.dati), b = new Uint8Array(bin.length);
-      for (let j = 0; j < bin.length; j++) b[j] = bin.charCodeAt(j);
-      fotoFile.push(new File([b], r.nome || `${i + 1}.jpg`, {type: r.tipo || "image/jpeg"}));
+    const complete = [];
+    async function scarica(i) {
+      for (let tentativo = 0; tentativo < 2; tentativo++) {
+        const r = await chiedi({tipo: "foto", indice: i});
+        if (!r || !r.ok || !r.dati) continue;
+        try {
+          const bin = atob(r.dati), b = new Uint8Array(bin.length);
+          for (let j = 0; j < bin.length; j++) b[j] = bin.charCodeAt(j);
+          if (b.length) return new File([b], r.nome || (i + 1) + ".jpg", {type: r.tipo || "image/jpeg"});
+        } catch (_) {}
+      }
+      return null;
     }
+    for (let i = 0; i < scheda.foto.length; i += 2) {
+      const lotto = await Promise.all(scheda.foto.slice(i, i + 2).map((_, j) => scarica(i + j)));
+      if (lotto.some(f => !f)) return [];
+      complete.push(...lotto);
+    }
+    fotoFile = complete;
     return fotoFile;
   }
 
@@ -72,12 +107,17 @@
         if (fatti[campo.chiave] && fatti[campo.chiave].isConnected) { nuove.push({chiave: campo.chiave, nome: campo.nome, esito: "ok"}); continue; }
         // i campi che arrivano dopo (es. Modello dopo Marca) si aspettano finché sono attivi
         const cerca = () => { const e = M.trova(campo, imparati[campo.chiave]); return e && !(campo.aspetta && e.disabled) ? e : null; };
-        const el = campo.aspetta || attesa ? await M.attendi(cerca, campo.aspetta ? Math.max(attesa, 6000) : attesa) : cerca();
+        const el = campo.facoltativo && !campo.aspetta ? cerca() : campo.aspetta || attesa ? await M.attendi(cerca, campo.aspetta ? Math.max(attesa, 6000) : attesa) : cerca();
         let ok = false;
         if (el) { try { ok = await M.compilaCampo(campo, el, v, campo.aspetta ? 8000 : Math.max(attesa, 1500)); } catch (e) { ok = false; } }
+        if (ok && el.validity && !el.validity.valid) ok = false;
         if (ok) fatti[campo.chiave] = el;
         if (ok || !campo.facoltativo) nuove.push({chiave: campo.chiave, nome: campo.nome, esito: ok ? "ok" : "no",
           nota: ok ? "" : el ? "trovato ma non compilato: controllalo" : "non trovato nella pagina"});
+      }
+      if (portale === "autoscout24" && fatti.immatricolazione && !M.trova(A.campi.find(c => c.chiave === "anno"), imparati.anno)) {
+        const i = nuove.findIndex(r => r.chiave === "anno" && r.esito === "no");
+        if (i !== -1) nuove.splice(i, 1);
       }
       righe = nuove;
       const mancanti = righe.filter(r => r.esito !== "ok").map(r => r.nome);
@@ -100,7 +140,7 @@
     return conf.conferma.testo.some(re => re.test(t));
   }
   async function controllaConferma() {
-    if (pubblicato || !confermata()) return false;
+    if (pubblicato || chiuso || !confermata()) return false;
     const url = linkAnnuncio();
     const r = await chiedi({tipo: "pubblicato", url});
     pubblicato = !!(r && r.ok);
@@ -132,6 +172,7 @@
   await compila(A.attesa || 2500);
   P.aggiorna({avviso: "", classe: ""});
   await pubblicaDaSola();
+  if (await controllaConferma()) return;
 
   /* il modulo cambia (passi successivi, campi che arrivano dopo): si ricompila quello che manca, per 15 minuti */
   let t = null;
@@ -142,7 +183,7 @@
     clearTimeout(t);
     t = setTimeout(async () => {
       if (await controllaConferma()) return;
-      if (righe.some(r => r.esito === "no")) await compila(0);
+      if (!premuto && (righe.some(r => r.esito === "no") || Object.values(fatti).some(el => !el.isConnected))) await compila(0);
       await pubblicaDaSola();
     }, 900);
   });

@@ -753,8 +753,9 @@ def vista_post(conn, p: dict) -> dict:
     x["stato_frase"] = FRASI_STATO.get(p.get("stato"), p.get("stato"))
     x["esiti"] = {NOMI.get(k, k): {campo: valore for campo, valore in v.items() if campo != "profilo"}
                   for k, v in _esiti(p).items() if isinstance(v, dict)}
-    if (_esiti(p).get("tiktok") or {}).get("in_lavorazione"):
-        x["stato_frase"] = "TikTok in elaborazione"
+    in_corso = [NOMI.get(k, k) for k, v in _esiti(p).items() if isinstance(v, dict) and v.get("in_lavorazione")]
+    if in_corso:
+        x["stato_frase"] = ", ".join(in_corso) + " in elaborazione"
     st = p.get("statistiche") or {}
     if isinstance(st, str):
         try:
@@ -928,7 +929,7 @@ def conferma_post(conn, did: int, a: dict, adesso: datetime | None = None) -> di
         if precedente.get("stato") == "pubblicato":
             continue
         if precedente.get("in_lavorazione") or precedente.get("da_verificare"):
-            raise D.Errore("TikTok sta ancora elaborando il video. Non inviarlo due volte.")
+            raise D.Errore(f"Verifica prima il video su {NOMI[rete]}. Non inviarlo due volte.")
         esiti[rete] = {"profilo": remoto, "stato": "programmato"}
     r = conn.execute("UPDATE studio_social_post SET stato='programmato', esiti=%s, reti=%s, didascalia=%s, quando=COALESCE(%s, now()), notte=%s, "
                      "confermato_il=now(), azione_id=%s, tentativi=0, avvisato=false, aggiornato=now() "
@@ -1125,9 +1126,13 @@ def pubblica_post(connetti, p: dict, adesso: datetime | None = None) -> dict:
     with connetti() as conn:
         f = SV.file_del_salone(conn, did, p.get("file_id"), ("uscita",)) if p.get("file_id") else None
     if not f:
-        esiti = {r: {"stato": "errore", "errore": "il video non c'è più"} for r in _reti_post(p)}
+        # Una copia già accettata non richiede più il file per il controllo remoto.
+        for r in _reti_post(p):
+            precedente = esiti.get(r) or {}
+            if precedente.get("stato") not in ("pubblicato", "errore") and not precedente.get("in_lavorazione"):
+                esiti[r] = {"stato": "errore", "errore": "il video non c'è più"}
     for rete in _reti_post(p):
-        if (esiti.get(rete) or {}).get("stato") in ("pubblicato", "errore") or not f:
+        if (esiti.get(rete) or {}).get("stato") in ("pubblicato", "errore"):
             continue
         with connetti() as conn:
             acc = account(conn, did, rete)
@@ -1139,15 +1144,17 @@ def pubblica_post(connetti, p: dict, adesso: datetime | None = None) -> dict:
                 prima = esiti.get(rete) or {}
                 if not prima.get("profilo") or prima["profilo"] != str(acc.get("account_id")):
                     raise D.Errore("Destinazione cambiata o precedente a Connect. Controlla e riconferma.")
-                fid = f["id"]
-                video = {"url": _base_url() + SV.url_file(fid),
-                         "byte": (lambda c=conn, i=fid: SV.leggi_file(c, i)), "nome": f["nome"]}
                 tok_acc = _cifra().togli(acc.get("token")) or {}
                 if _zernio().e_zernio(tok_acc) and prima.get("in_lavorazione") and prima.get("zernio_post"):
                     res = _zernio().esito(prima["zernio_post"], rete)          # 14/12: si segue solo l'esito
-                elif rete == "tiktok" and prima.get("in_lavorazione"):
+                elif rete == "tiktok" and prima.get("in_lavorazione") and prima.get("publish_id"):
                     res = _esito_tiktok(acc, token_di(conn, acc), prima["publish_id"], prima["privato"])
+                elif prima.get("in_lavorazione"):
+                    res = {"da_verificare": True, "errore": f"Verifica il post su {NOMI[rete]} prima di riprovare."}
                 else:
+                    fid = f["id"]
+                    video = {"url": _base_url() + SV.url_file(fid),
+                             "byte": (lambda c=conn, i=fid: SV.leggi_file(c, i)), "nome": f["nome"]}
                     if p.get("auto_id") and not conn.execute(
                             "SELECT id FROM gestionale_auto WHERE dealer_id=%s AND id=%s AND stato <> 'venduta'",
                             (did, p["auto_id"])).fetchone():
@@ -1158,7 +1165,7 @@ def pubblica_post(connetti, p: dict, adesso: datetime | None = None) -> dict:
                     res["controlli"] = prima.get("controlli", 0) + 1
                     if res["controlli"] >= 60:
                         res.update(in_lavorazione=False, da_verificare=True,
-                                   errore="Verifica l’esito su TikTok prima di procedere.")
+                                   errore=f"Verifica l’esito su {NOMI[rete]} prima di procedere.")
                 stato = "in_lavorazione" if res.get("in_lavorazione") else "pubblicato"
                 if res.get("da_verificare"):
                     stato = "errore"

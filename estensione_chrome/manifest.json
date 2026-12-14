@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Skovo - compila annunci",
   "short_name": "Skovo annunci",
-  "version": "1.4.3",
+  "version": "1.4.4",
   "description": "Compila i moduli dei portali auto con i dati di Skovo e aggiorna i prezzi. Pubblica solo dopo il tuo sì in Studio.",
   "icons": {
     "16": "icone/16.png",

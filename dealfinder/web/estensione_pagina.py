@@ -127,7 +127,7 @@ def pagina_html() -> str:
 
 PRIVACY = """
 <h1>Estensione Skovo: informativa sulla privacy</h1>
-<p class="es-agg">Ultimo aggiornamento: 13 dicembre 2026 (versione 1.4.3). Vale per l'estensione per Chrome «Skovo - compila annunci».</p>
+<p class="es-agg">Ultimo aggiornamento: 14 dicembre 2026 (versione 1.4.4). Vale per l'estensione per Chrome «Skovo - compila annunci».</p>
 <h2>In breve</h2>
 <ul>
 <li>L'estensione lavora <b>nel browser del salone</b>, sui portali dove il salone pubblica le sue auto.</li>

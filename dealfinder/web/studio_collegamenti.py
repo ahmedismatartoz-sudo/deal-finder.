@@ -526,7 +526,7 @@ def _conta(sql: str) -> int:
         return 0
 
 
-VERSIONE_ESTENSIONE = "1.4.3"     # zero-passi: si collega da sola, Jarvis acceso, permesso all'installazione
+VERSIONE_ESTENSIONE = "1.4.4"     # zero-passi: si collega da sola, Jarvis acceso, permesso all'installazione
 
 
 # ================================================================== il catalogo (admin)
@@ -1565,10 +1565,14 @@ def _stato_salone(conn, did: int) -> dict:
         from . import studio_portali as SP
         coll = SP.collegamenti(conn, did)
         est = SP.estensione(conn, did, coll)
-        out["estensione"] = (est["stato"] == "accesa" or est["stato"] == "spenta",
-                             "Da aggiornare" if est.get("versione") and str(est["versione"]) != VERSIONE_ESTENSIONE else "", True)
-        portali = [k for k in coll if k not in ("feed", "estensione")]
-        out["portali"] = (bool(portali), "", True)
+        aggiorna = est.get("vecchia") or (est.get("versione") and str(est["versione"]) != VERSIONE_ESTENSIONE)
+        pronta = est["stato"] == "accesa" and not aggiorna
+        out["estensione"] = (pronta, "Da aggiornare" if aggiorna else est.get("testo", ""), True)
+        portali = [k for k in coll if k in SP.CON_ESTENSIONE]
+        non_pronti = [k for k in portali if coll[k].get("errore") or coll[k].get("stato") == "errore"
+                      or (not coll[k].get("segreto") and not pronta)]
+        nota = "Da controllare: " + ", ".join(SP.NOMI[k] for k in non_pronti) if non_pronti else ""
+        out["portali"] = (bool(portali) and not non_pronti, nota, True)
     except Exception:
         _annulla(conn)
         out["estensione"] = (False, "", True)

@@ -299,7 +299,10 @@ async function daPortale(msg, tabId) {
   if (msg.tipo === "esito") {
     const c = msg.conteggi || {};
     await aggiungiStorico({id, compilati: c.compilati | 0, totale: c.totale | 0, mancanti: (msg.mancanti || []).slice(0, 30).map(String),
-                           stato: lav.pubblicato ? "pubblicato" : "compilato", quando: Date.now()});
+                           stato: lav.pubblicato ? "pubblicato" : (msg.mancanti || []).length ? "incompleto" : "compilato", quando: Date.now()});
+    if (!c.totale || c.compilati !== c.totale || (msg.mancanti || []).length) {
+      return {ok: true, incompleto: true};
+    }
     if (!lav.segnato) {
       const l = await lavori();
       if (l[tabId]) { l[tabId].segnato = true; await salvaLavori(l); }
@@ -458,11 +461,13 @@ async function guardaCoda() {
     if (lista.length) await accoda(lista);
   } catch (e) { /* Skovo non raggiungibile: si riprova al prossimo giro */ }
 }
+chrome.alarms.create("skovo-annunci", {periodInMinutes: 1, delayInMinutes: 1});
 chrome.alarms.create("skovo-coda", {periodInMinutes: CODA_MIN, delayInMinutes: 1});
 chrome.alarms.create("skovo-prezzi", {periodInMinutes: 1, delayInMinutes: 1});      // riprende dopo le pause (il service worker dorme)
 chrome.alarms.create("skovo-jarvis", {periodInMinutes: 0.5, delayInMinutes: 0.5});   // 1.2.0: compiti di Jarvis (solo se acceso)
 chrome.alarms.onAlarm.addListener(a => {
-  if (a.name === "skovo-coda") { guardaCoda(); guardaPrezzi(); guardaPortali(); controllaTutto("giro"); }
+  if (a.name === "skovo-annunci") guardaPortali();
+  if (a.name === "skovo-coda") { guardaCoda(); guardaPrezzi(); controllaTutto("giro"); }
   if (a.name === "skovo-prezzi") prossimoPrezzo();
   if (a.name === "skovo-jarvis") SkovoJarvis.attendi(false);
 });
@@ -478,6 +483,7 @@ async function guardaPortali() {
   if (portaliInCorso) return;
   const ch = await leggi("local", "chiave", null);
   if (!ch || !SKOVO.origineAmmessa(ch.origine)) return;
+  if (portaliInCorso) return;
   portaliInCorso = true;
   try {
     const acc = await leggi("local", "accessi", {});

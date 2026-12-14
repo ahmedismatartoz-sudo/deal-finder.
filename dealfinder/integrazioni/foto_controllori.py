@@ -532,6 +532,10 @@ def _ricomposta(jpeg, orig, rp, sfondo, ambiente, box_targa, testo_targa, logo, 
     m = FA._maschera(rp.maschera(jpeg), orig.size)
     costo_m = rp.costo(False)
     amb = sfondo if sfondo.get("immagine") else (ambiente or sfondo)
+    # SFONDI contiene i prompt per il modello. Il compositore richiede anche parete e pavimento.
+    if not amb.get("immagine") and not all(amb.get(k) is not None for k in ("parete", "pavimento")):
+        stile = next((k for k, v in FA.SFONDI.items() if amb is v or amb.get("colore") == v.get("colore")), FA.SFONDO_PREDEFINITO)
+        amb = FA.ambiente_semplice(stile)
     comp, (px, py, bb) = FA.ricomponi_centrata(orig, m, amb)
     pezzo = comp.crop((px, py, px + bb[2] - bb[0], py + bb[3] - bb[1]))
     vero = orig.crop(bb)

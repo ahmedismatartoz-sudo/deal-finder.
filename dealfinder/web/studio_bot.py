@@ -44,6 +44,7 @@ CHIEDI = None                       # i test mettono qui il modello finto: f(sys
 CONNETTI = None
 DORMI = time.sleep
 _IN_CORSO: set = set()
+_DA_RILEGGERE: set = set()
 _LOCK = threading.Lock()
 
 
@@ -114,19 +115,24 @@ def nuovo_messaggio(did: int, chat_id: int, nome: str = "") -> None:
     chiave = (int(did), int(chat_id))
     with _LOCK:
         if chiave in _IN_CORSO:
-            return                                  # c'è già un giro in attesa per questa conversazione
+            _DA_RILEGGERE.add(chiave)
+            return
         _IN_CORSO.add(chiave)
 
     def giro():
-        try:
-            DORMI(ATTESA_S)
-            with _conn() as conn:
-                rispondi(conn, did, chat_id, nome)
-        except Exception as e:
-            log.warning("BOT salone=%s: %s", did, type(e).__name__)
-        finally:
+        while True:
+            try:
+                DORMI(ATTESA_S)
+                with _LOCK:
+                    _DA_RILEGGERE.discard(chiave)  # i messaggi del gruppo sono già visibili
+                with _conn() as conn:
+                    rispondi(conn, did, chat_id, nome)
+            except Exception as e:
+                log.warning("BOT salone=%s: %s", did, type(e).__name__)
             with _LOCK:
-                _IN_CORSO.discard(chiave)
+                if chiave not in _DA_RILEGGERE:
+                    _IN_CORSO.discard(chiave)
+                    return
     threading.Thread(target=giro, daemon=True, name=f"bot-{did}").start()
 
 
@@ -351,6 +357,12 @@ def rispondi(conn, did: int, cid: int, nome: str = "", adesso: datetime | None =
     except Exception as e:
         log.warning("BOT salone=%s: modello non disponibile (%s)", did, type(e).__name__)
         return _passa(conn, did, cid, canale, nome, "L'assistente non ha potuto rispondere: " + ultimo["testo"][:200], None)
+    # Durante la generazione può aver scritto il cliente o aver risposto il titolare.
+    recente = _storia(conn, did, cid)
+    if not recente or recente[-1]["chi"] != "cliente" or recente[-1]["id"] != ultimo["id"]:
+        return {"fatto": "conversazione_aggiornata"}
+    if not stato(conn, did)["attivo"] or C._chat_canale(conn, did, cid)["manuale"]:
+        return {"fatto": "manuale"}
     if not isinstance(d, dict):
         d = {}
     azione = str(d.get("azione") or "")

@@ -160,7 +160,7 @@ def migliora_foto_chat(conn, user: dict, a: dict) -> dict:
         r = conn.execute("SELECT file_ids FROM studio_chat_messaggi WHERE chat_id=%s AND dealer_id=%s AND ruolo='user' "
                          "AND file_ids <> '[]'::jsonb ORDER BY id DESC LIMIT 1", (chat_id, did)).fetchone()
         ids = (r["file_ids"] if isinstance(r["file_ids"], list) else json.loads(r["file_ids"] or "[]")) if r else []
-    foto = [f for f in SC.file_meta(conn, did, da, ids) if f["genere"] == "foto"][:8]
+    foto = [f for f in SC.file_meta(conn, did, da, ids) if f["genere"] == "foto"][:10]
     if not foto:
         raise D.Errore("non vedo foto dell'auto in chat: mandamele")
     p, _gi, FA = T._fornitore_foto()
@@ -170,9 +170,30 @@ def migliora_foto_chat(conn, user: dict, a: dict) -> dict:
         raise D.Errore("oggi hai già migliorato molte foto: riprova domani")
     sfondo = a.get("sfondo") if a.get("sfondo") in FA.SFONDI else FA.SFONDO_PREDEFINITO
     nuove, esiti = [], []
-    for i, f in enumerate(foto):
-        orig = SC._contenuto(conn, did, f["id"])
-        ris = T._lavora_una(p, FA, orig, sfondo, i == 0, _G().FOTO_LATO) if orig else {"esito": "originale", "motivo": "foto illeggibile"}
+    # Come nello stock, usa lo showroom del salone. Solo i calcoli sulle immagini vanno nei thread.
+    from concurrent.futures import ThreadPoolExecutor
+    viste = None
+    if getattr(p, "ridisegna", False):
+        try:
+            from ..integrazioni import showroom as SH
+            viste = SH.viste(conn, did) or None
+        except Exception:
+            conn.rollback()
+    lato = _G().FOTO_LATO
+    def elabora(coppia):
+        i, orig = coppia
+        if orig:
+            try:
+                return T._lavora_una(p, FA, orig, sfondo, i == 0, lato, viste=viste)
+            except Exception as exc:
+                log.warning("STUDIO foto chat %s: %s", i, type(exc).__name__)
+        return {"esito": "originale", "motivo": "foto non elaborata"}
+    def risultati():
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            for start in range(0, len(foto), 2):
+                gruppo = [(start + j, SC._contenuto(conn, did, f["id"])) for j, f in enumerate(foto[start:start + 2])]
+                yield from pool.map(elabora, gruppo)
+    for i, (f, ris) in enumerate(zip(foto, risultati())):
         if ris.get("costo_usd") or ris.get("jpeg"):
             GI._usa(conn, did, "foto_ai")
         esiti.append({"n": i + 1, "esito": ris["esito"], "motivo": ris.get("motivo"), "controllo": ris.get("controllo")})
@@ -229,7 +250,7 @@ def _nuova_bozza(conn, did: int, foto: list[bytes]) -> int:
     return bid
 
 
-def _analizza(conn, did: int, bid: int, foto: list[bytes], campi: dict) -> dict:
+def _analizza(conn, did: int, bid: int, foto: list[bytes], campi: dict, offset: int = 0) -> dict:
     """L'analisi AI dell'"Aggiungi auto" sulle foto: tipo di ogni foto, ordine consigliato, targa, marca/modello stimati.
     Scrive tipo, targa_box e ordine nelle foto della bozza (così la targa si copre nelle foto pubblicate)."""
     GI = _GI()
@@ -241,6 +262,7 @@ def _analizza(conn, did: int, bid: int, foto: list[bytes], campi: dict) -> dict:
             GI._usa(conn, did, "vision_ai")
     ids = [x["id"] for x in conn.execute("SELECT id FROM gestionale_inserimento_foto WHERE inserimento_id=%s "
                                          "ORDER BY posizione, id", (bid,)).fetchall()]
+    ids = ids[offset:]
     for i, fid in enumerate(ids[:len(an["foto"])]):
         f = an["foto"][i]
         conn.execute("UPDATE gestionale_inserimento_foto SET tipo=%s, problemi=%s::jsonb, targa_box=%s::jsonb WHERE id=%s",
@@ -248,7 +270,7 @@ def _analizza(conn, did: int, bid: int, foto: list[bytes], campi: dict) -> dict:
     if an.get("messaggio") is None and ids:
         for pos, i in enumerate(GI.ordine_consigliato([f["tipo"] for f in an["foto"]], an.get("ordine"))):
             if i < len(ids):
-                conn.execute("UPDATE gestionale_inserimento_foto SET posizione=%s WHERE id=%s", (pos, ids[i]))
+                conn.execute("UPDATE gestionale_inserimento_foto SET posizione=%s WHERE id=%s", (offset + pos, ids[i]))
     GI.campi_da_analisi(campi, an)
     conn.commit()
     return an
@@ -259,6 +281,8 @@ def prepara_aggiungi(conn, did: int, a: dict) -> tuple[dict, str]:
     G, GI, VT, T = _G(), _GI(), _VT(), _T()
     a = dict(a or {})
     bozza = _bozza(conn, did, a.get("bozza_id")) if a.get("bozza_id") not in (None, "") else None
+    if a.get("bozza_id") not in (None, "") and not bozza:
+        raise D.Errore("bozza scaduta o già salvata: controlla lo stock prima di ripartire")
     allegati, di_jarvis = [], 0
     if not _no(a.get("da_foto")):
         if not bozza or a.get("file_ids"):                  # nella Chat: le foto mandate, nella versione migliorata
@@ -267,15 +291,26 @@ def prepara_aggiungi(conn, did: int, a: dict) -> tuple[dict, str]:
             allegati = list(T.ALLEGATI.get() or ())
     campi = dict((bozza or {}).get("campi") or {})
     analisi = dict((bozza or {}).get("analisi") or {})
+    salvati = analisi.get("dati_jarvis") or {}
+    for k, valore in salvati.items():
+        if k not in a:
+            a[k] = valore
     bid = bozza["id"] if bozza else None
     targa_foto = None
     if allegati:
         if bid:                                          # altre foto della stessa auto: in fondo alla bozza
             n = _foto_bozza(conn, bid)
-            for i, jpg in enumerate(allegati[:max(0, G.MAX_FOTO - n)]):
+            allegati = allegati[:max(0, G.MAX_FOTO - n)]
+            if not allegati:
+                raise D.Errore("la bozza ha già il massimo di foto")
+            for i, jpg in enumerate(allegati):
                 conn.execute("INSERT INTO gestionale_inserimento_foto (inserimento_id, posizione, contenuto) "
                              "VALUES (%s,%s,%s)", (bid, n + i, jpg))
-            conn.commit()
+            an = _analizza(conn, did, bid, allegati, campi, offset=n)
+            t = an.get("targa") or {}
+            if t.get("testo") and (t.get("confidenza") or 0) >= GI.CONF_TARGA:
+                targa_foto = t["testo"]
+                analisi["targa_letta"] = True
         else:
             bid = _nuova_bozza(conn, did, allegati)
             an = _analizza(conn, did, bid, allegati[:G.MAX_FOTO], campi)
@@ -325,6 +360,11 @@ def prepara_aggiungi(conn, did: int, a: dict) -> tuple[dict, str]:
             "descrizione": D.testo(a.get("descrizione"), 5000), "note": D.testo(a.get("note"), NOTE_MAX),
             "telaio": a.get("telaio") or None,
             "dotazioni": T._lista(a.get("optional"))}
+    data_imm = str(v.get("prima_immatricolazione") or "")
+    if a.get("mese") not in (None, ""):
+        dati["mese"] = a["mese"]
+    elif re.fullmatch(r"[0-9]{4}-(0[1-9]|1[0-2])(?:-[0-9]{2})?", data_imm):
+        dati["mese"] = int(data_imm[5:7])
     if a.get("prezzo") not in (None, ""):
         dati["prezzo"] = D.prezzo_auto_valido(a["prezzo"], "prezzo di vendita")
     if a.get("prezzo_acquisto") not in (None, ""):
@@ -335,25 +375,45 @@ def prepara_aggiungi(conn, did: int, a: dict) -> tuple[dict, str]:
         dati["carburante"] = None
     if dati["cambio"] and dati["cambio"] not in ("manuale", "automatico"):
         dati["cambio"] = None
+    SP = _SP()
+    pubblica = D._si(a.get("pubblica")) and not D._si(a.get("solo_bozza"))
+    portali = SP.portali_detti(a.get("portali") or a.get("portale")) if pubblica else []
+    if pubblica and not portali and analisi.get("destinazioni"):
+        portali = SP.portali_detti(analisi["destinazioni"])
+    if pubblica and portali:
+        analisi["destinazioni"] = portali
     mancano = [nome for k, nome in OBBLIGATORI if dati.get(k) in (None, "")]
     if bid:                                             # quello che ho capito resta nella bozza per la prossima frase
+        # Conserva i dati commerciali, mai una conferma di pubblicazione.
+        analisi["dati_jarvis"] = {k: a[k] for k in ("km", "mese", "prezzo", "optional", "descrizione", "prezzo_acquisto", "data_acquisto")
+                                  if k in a and a[k] is not None}
         GI._salva_bozza(conn, bid, campi=campi, analisi=analisi,
                         targa_cifrata=VT.cifra(targa) if targa else None,
                         targa_impronta=VT.impronta(targa) if targa else None)
         conn.commit()
+    if "autoscout24" in portali:
+        GC = SP._GC()
+        numero = _foto_bozza(conn, bid) if bid else 0
+        mancanti = GC.mancanti_canale(dati, [None] * numero, None, "autoscout24")
+        mancano += [x for x in mancanti if x not in ("marca", "modello", "anno", "km")]
     if mancano:
         capito = ", ".join(f"{k} {dati[k]}" for k in ("marca", "modello", "anno") if dati.get(k))
         raise D.Errore(f"per metterla nello stock mi mancano {_elenco(mancano)}: chiedili al titolare tutti insieme"
                        + (f" (ho già capito: {capito})" if capito else "")
                        + (f". Poi richiama aggiungi_auto con bozza_id {bid} e i dati nuovi: le foto le tengo io" if bid else ""))
+    if pubblica or bid or D._si(a.get("solo_bozza")):
+        from . import gestionale_uscite as U
+        testi = U.testo_modello(dati)
+        dati["titolo_annuncio"] = GI.togli_targa(testi["titolo"], targa)
+        dati["testo_annuncio"] = GI.togli_targa(testi["descrizione"], targa)
     try:
         G.pulisci(dict(dati))                            # stessi controlli della scheda a mano, prima del sì
     except D.Errore:
         raise
     except Exception as e:
         raise _errore(e)
-    in_vendita = bool(dati.get("prezzo")) and not _no(a.get("in_vendita"))
-    migliora, pubblica = D._si(a.get("migliora_foto")), D._si(a.get("pubblica"))
+    in_vendita = bool(dati.get("prezzo")) and not _no(a.get("in_vendita")) and not D._si(a.get("solo_bozza"))
+    migliora = D._si(a.get("migliora_foto"))
     n_foto = _foto_bozza(conn, bid) if bid else 0
     if (migliora or pubblica) and not n_foto:
         if migliora:
@@ -374,16 +434,18 @@ def prepara_aggiungi(conn, did: int, a: dict) -> tuple[dict, str]:
     da_controllare = [k for k in ("marca", "modello", "anno") if (campi.get(k) or {}).get("controlla")]
     if da_controllare:
         s += f" ({_elenco(da_controllare)} letti dalle foto: controllali)"
+    if dati.get("titolo_annuncio"):
+        s += f". Preparo titolo e descrizione: {dati['titolo_annuncio']}"
     if migliora or pubblica:
         s += "; poi " + ("miglioro le foto con l'AI (solo sfondo e luce: graffi e difetti restano veri)" if migliora else "")
-        s += (" e " if migliora and pubblica else "") + ("la pubblico sui portali collegati" if pubblica else "")
-        s += " da solo e ti avviso quando è online"
+        s += (" e " if migliora and pubblica else "") + ("la pubblico su " + (SP.elenco([SP.NOMI[p] for p in portali]) if portali else "tutti i portali collegati") if pubblica else "")
+        s += " e ti avviso quando è online" if pubblica else ". Nessun invio ai portali"
     if avvisi:
         s += f". Nota: {avvisi[0]}"
     out = {"dati": json.loads(json.dumps(dati, default=str)), "stato": "in_vendita" if in_vendita else "bozza",
            "bozza_id": bid, "migliora": migliora, "pubblica": pubblica}
     if pubblica:
-        out["portali"] = a.get("portali") if isinstance(a.get("portali"), list) else None
+        out["portali"] = portali or None
     return out, s
 
 
@@ -398,6 +460,8 @@ def aggiungi_auto(conn, user: dict, a: dict) -> dict:
         raise
     except Exception as e:
         return {"ok": False, "motivo": str(_errore(e))}
+    if a.get("bozza_id") and not _bozza(conn, did, a["bozza_id"]):
+        return {"ok": False, "motivo": "bozza scaduta o già inserita, controlla lo stock"}
     d["stato"] = a.get("stato") if a.get("stato") in ("bozza", "in_vendita") else "bozza"
     try:
         aid = G.crea_auto(conn, did, d)
@@ -473,15 +537,38 @@ def prepara_pubblicazione(conn, did: int, a: dict) -> tuple[dict, str]:
         bid = _nuova_bozza(conn, did, chat)
         _analizza(conn, did, bid, chat, {})               # dove si vede la targa (si copre) e ordine delle foto
     n = len(chat) or prima
-    if not n:
+    if not n and not D._si(a.get("solo_bozza")):
         raise D.Errore(f"la {_nome(g)} non ha foto: mandamele in chat e poi la preparo")
-    migliora = not _no(a.get("migliora_foto")) and not (chat and di_jarvis and a.get("migliora_foto") is None)
+    migliora = bool(n) and not _no(a.get("migliora_foto")) and not (chat and di_jarvis and a.get("migliora_foto") is None)
     nota = ""
     if migliora:
         p, _gi, FA = T._fornitore_foto()
         if p is None:
+            if D._si(a.get("migliora_foto")) and not D._si(a.get("solo_bozza")):
+                raise D.Errore("servizio foto non disponibile, nessun invio ai portali. Posso preparare titolo e testo in bozza.")
             migliora, nota = False, " (il miglioramento AI delle foto non è attivo: la pubblico con le foto così come sono)"
-    args, dove = _portali_di(conn, did, g["id"], a.get("portali"))
+    solo_bozza = D._si(a.get("solo_bozza"))
+    if solo_bozza:
+        args, dove = {}, ""
+    else:
+        args, dove = _portali_di(conn, did, g["id"], a.get("portali") or a.get("portale"))
+        if "autoscout24" in (args.get("portali") or []):
+            mancano = _SP()._GC().mancanti_canale(g, [None] * n, None, "autoscout24")
+            if mancano:
+                raise D.Errore("per AutoScout24 completa prima " + _elenco(mancano) + ". Posso già preparare la bozza senza pubblicare.")
+    testi = None
+    if solo_bozza or D._si(a.get("riscrivi_annuncio")) or not (g.get("titolo_annuncio") and g.get("testo_annuncio")):
+        from . import gestionale_uscite as U
+        try:
+            testi = _G().genera_annuncio(conn, did, g["id"], salva=False)
+        except Exception:
+            conn.rollback()
+            testi = U.testo_modello(g)
+        for campo in ("titolo", "descrizione"):
+            testi[campo] = _GI().togli_targa(testi[campo], g.get("targa"))
+        if not solo_bozza and not D._si(a.get("riscrivi_annuncio")):
+            testi["titolo"] = g.get("titolo_annuncio") or testi["titolo"]
+            testi["descrizione"] = g.get("testo_annuncio") or testi["descrizione"]
     dove = re.sub(r"^Metto la .*? su ", "", dove).rstrip("?")
     s = f"preparo la {_nome(g)}: "
     if chat:
@@ -491,9 +578,14 @@ def prepara_pubblicazione(conn, did: int, a: dict) -> tuple[dict, str]:
         quante = min(n, FA.FOTO_AI_MAX_PER_AUTO)
         s += f"miglioro con l'AI {'le ' + str(quante) + ' foto' if quante > 1 else 'la foto'} (solo sfondo e luce: l'auto, " \
              "graffi e difetti restano veri), poi "
-    s += f"la metto su {dove}; vado avanti da solo e ti avviso quando è online{nota}"
+    if testi:
+        s += f"scrivo titolo e descrizione: {testi['titolo']}. "
+    if solo_bozza:
+        s += "Salvo nella scheda senza inviare ai portali." + (" Foto originali: servizio foto non disponibile." if nota else "")
+    else:
+        s += f"la metto su {dove}; vado avanti da solo e ti avviso quando è online{nota}"
     return {"id": g["id"], "migliora": migliora, "portali": args.get("portali"), "tutti": args.get("tutti"),
-            "bozza_id": bid}, s
+            "bozza_id": bid, "solo_bozza": solo_bozza, "testi": testi}, s
 
 
 def prepara_e_pubblica(conn, user: dict, a: dict) -> dict:
@@ -501,16 +593,33 @@ def prepara_e_pubblica(conn, user: dict, a: dict) -> dict:
     if "migliora" not in a:
         a, _t = prepara_pubblicazione(conn, did, a)
     g = _auto(conn, did, {"id": a["id"]})
-    if a.get("bozza_id") and _bozza(conn, did, a["bozza_id"]):
+    if g.get("stato") == "venduta":
+        raise D.Errore("auto venduta, operazione interrotta")
+    if a.get("bozza_id") and not _bozza(conn, did, a["bozza_id"]):
+        raise D.Errore("foto della bozza scadute: rimandale prima di pubblicare")
+    if a.get("bozza_id"):
         G, GI, bid = _G(), _GI(), int(a["bozza_id"])
         vecchie = _T()._foto_ids(conn, did, g["id"])
-        GI.foto_nello_stock(conn, did, bid, g["id"], True)
-        for f in vecchie:
-            G.elimina_foto(conn, did, f)
+        attese = _foto_bozza(conn, bid)
+        if not attese or GI.foto_nello_stock(conn, did, bid, g["id"], True) != attese:
+            conn.rollback()
+            raise D.Errore("caricamento incompleto: ho conservato le vecchie foto")
+        if vecchie:
+            conn.execute("DELETE FROM gestionale_foto f USING gestionale_auto a WHERE f.auto_id=a.id "
+                         "AND a.dealer_id=%s AND a.id=%s AND f.id=ANY(%s)", (did, g["id"], list(vecchie)))
         conn.execute("UPDATE gestionale_inserimento_foto SET contenuto=NULL, migliorata=NULL WHERE inserimento_id=%s", (bid,))
         GI._salva_bozza(conn, bid, stato="salvato", auto_id=g["id"], targa_cifrata=None)
         conn.commit()
-    p = avvia_preparazione(conn, user, g["id"], bool(a.get("migliora")), True, a.get("portali"), a.get("tutti"))
+    testi = a.get("testi")
+    if testi:
+        _G().aggiorna_auto(conn, did, g["id"], {"titolo_annuncio": testi["titolo"], "testo_annuncio": testi["descrizione"]},
+                           testo_da=testi.get("scritto_da") or "modello")
+    pubblica = not a.get("solo_bozza")
+    if not pubblica and not a.get("migliora"):
+        return {"ok": True, "auto_id": g["id"], "frase": "Scheda aggiornata. Nessun invio ai portali."}
+    p = avvia_preparazione(conn, user, g["id"], bool(a.get("migliora")), pubblica, a.get("portali"), a.get("tutti"))
+    if not pubblica:
+        p["frase"] = "Titolo e descrizione salvati. " + p["frase"]
     return {"ok": True, "auto_id": g["id"], "auto": _nome(g), **p}
 
 
@@ -526,7 +635,7 @@ def avvia_preparazione(conn, user: dict, aid: int, migliora: bool, pubblica: boo
         cosa = ("miglioro le foto e poi la pubblico" if migliora and pubblica else
                 "miglioro le foto" if migliora else "la pubblico")
         return {"preparazione_id": jid, "in_corso": True,
-                "frase": f"Parto: {cosa}; vado avanti da solo e ti avviso quando è online"}
+                "frase": f"Parto: {cosa}" + (" e ti avviso quando è online" if pubblica else ". Nessun invio ai portali.")}
     r = lavora(conn, user, jid)
     return {"preparazione_id": jid, "in_corso": False, **{k: r.get(k) for k in ("stato", "frase", "foto", "online", "in_coda")}}
 
@@ -537,6 +646,11 @@ def _lavora_da_solo(jid: int, user: dict) -> None:
             lavora(conn, user, jid)
     except Exception as e:
         log.warning("STUDIO preparazione %s non riuscita: %s", jid, type(e).__name__)
+        with _G()._app().connect() as conn:
+            conn.execute("UPDATE studio_preparazioni SET stato='errore', aggiornato=now(), esito=%s::jsonb "
+                         "WHERE id=%s AND dealer_id=%s AND stato='in_corso'",
+                         (json.dumps({"frase": "Preparazione interrotta. Verifica lo stock e i portali prima di riprovare."}), jid, user["id"]))
+            conn.commit()
 
 
 def _salva_lavoro(conn, jid: int, stato: str, esito: dict) -> None:
@@ -570,7 +684,7 @@ def lavora(conn, user: dict, jid: int) -> dict:
             m = T.migliora_foto(conn, user, args)
             esito["foto"] = {"migliorate": m.get("migliorate", 0), "originali": m.get("originali", 0),
                              "riassunto": m.get("riassunto")}
-            pezzi.append(m.get("riassunto") or "foto migliorate")
+            pezzi.append(m.get("riassunto") or m.get("motivo") or ("foto migliorate" if m.get("migliorate") else "nessuna foto migliorata"))
         except D.Errore as e:
             conn.rollback()
             esito["foto"] = {"saltato": str(e)}
@@ -580,8 +694,11 @@ def lavora(conn, user: dict, jid: int) -> dict:
             log.warning("STUDIO preparazione %s foto: %s", jid, type(e).__name__)
             esito["foto"] = {"saltato": "il servizio foto non ha risposto"}
             pezzi.append("foto lasciate come sono (il servizio foto non ha risposto)")
-    stato = "fatta"
-    if passi.get("pubblica"):
+    foto_ko = passi.get("migliora") and not esito.get("foto", {}).get("migliorate")
+    stato = "errore" if foto_ko else "fatta"
+    if foto_ko and passi.get("pubblica"):
+        pezzi.append("invio ai portali sospeso: nessuna foto migliorata, controlla gli originali")
+    elif passi.get("pubblica"):
         try:
             if isinstance(passi.get("portali"), list) and passi.get("tutti") is not None:
                 a = {"id": aid, "portali": passi["portali"], "tutti": passi["tutti"]}      # già scelti prima del sì
@@ -590,8 +707,10 @@ def lavora(conn, user: dict, jid: int) -> dict:
             pub = _SP().pubblica(conn, did, a)
             online = list(pub.get("fatto") or []) + list(pub.get("api") or []) + list(pub.get("gia") or [])
             esito.update(online=online, in_coda=list(pub.get("in_coda") or []), mancano=pub.get("mancano") or {},
-                         frase_portali=pub.get("frase"))
-            pezzi.append(pub.get("frase") or "pubblicata")
+                         errori=pub.get("errori") or {}, fuori=pub.get("fuori") or {}, frase_portali=pub.get("frase"))
+            pezzi.append(pub.get("frase") or "esito della pubblicazione da verificare")
+            if not online or esito["errori"] or esito["mancano"] or esito["fuori"]:
+                stato = "errore"
             if esito["in_coda"]:
                 stato = "attesa_portali"
         except D.Errore as e:
@@ -607,13 +726,17 @@ def lavora(conn, user: dict, jid: int) -> dict:
             stato = "errore"
     esito["frase"] = (f"{nome}: " + "; ".join(p.rstrip(".") for p in pezzi)) if pezzi else f"{nome}: niente da fare"
     _salva_lavoro(conn, jid, stato, esito)
+    if stato == "fatta" and not passi.get("pubblica") and passi.get("migliora"):
+        D.avviso(conn, did, "online", f"foto:{jid}", f"Foto pronte per la {nome}", esito["frase"][:1000], dati={"auto_id": aid})
+        conn.commit()
     if esito.get("online") or stato == "errore":
         titolo = (f"La {nome} è online su {_elenco(esito['online'])}" if esito.get("online")
-                  else f"La {nome} non è andata online")
+                  else f"La {nome} non è andata online" if passi.get("pubblica") else f"Controlla le foto della {nome}")
         D.avviso(conn, did, "online", f"online:{jid}", titolo[:200], esito["frase"][:1000], dati={"auto_id": aid})
         conn.commit()
     try:
-        T.registra(conn, did, "prepara_e_pubblica", esito["frase"], "fatto" if stato != "errore" else "errore", auto_id=aid)
+        if stato != "attesa_portali":
+            T.registra(conn, did, "prepara_e_pubblica", esito["frase"], "fatto" if stato != "errore" else "errore", auto_id=aid)
     except Exception:
         conn.rollback()
     return {"stato": stato, **esito}
@@ -639,18 +762,23 @@ def controllo_preparazioni(conn, did: int, adesso) -> int:
         if coda and len(fatti) == len(coda):
             es["online"] = list(dict.fromkeys((es.get("online") or []) + [SP.NOMI.get(p, p) for p in fatti]))
             es["in_coda"] = []
-            _salva_lavoro(conn, r["id"], "fatta", es)
+            parziale = bool(es.get("errori") or es.get("mancano") or es.get("fuori"))
+            es["frase"] = "Online su " + _elenco(es["online"]) + (". Controlla gli altri portali. " + (es.get("frase_portali") or "") if parziale else ".")
+            _salva_lavoro(conn, r["id"], "errore" if parziale else "fatta", es)
             n += D.avviso(conn, did, "online", f"online:{r['id']}:portali",
                           f"La {nome} è online su {_elenco([SP.NOMI.get(p, p) for p in fatti])}",
-                          "Pubblicata dall'estensione: ora è su tutti i portali che avevi chiesto.", dati={"auto_id": r["auto_id"]},
+                          es["frase"], dati={"auto_id": r["auto_id"]},
                           quando_=adesso)
         elif r.get("vecchia"):
             manca = [SP.NOMI.get(p, p) for p in coda if p not in fatti]
             es["non_uscita"] = manca
-            _salva_lavoro(conn, r["id"], "fatta", es)
+            es["online"] = list(dict.fromkeys((es.get("online") or []) + [SP.NOMI.get(p, p) for p in fatti]))
+            es["in_coda"] = []
+            es["frase"] = "Pubblicazione non confermata su " + _elenco(manca) + ". Verifica il portale prima di riprovare."
+            _salva_lavoro(conn, r["id"], "errore", es)
             n += D.avviso(conn, did, "online", f"online:{r['id']}:ferma",
                           f"La {nome} non è ancora uscita su {_elenco(manca)}",
-                          "L'estensione non l'ha pubblicata: apri Chrome con l'estensione accesa e premi Pubblica.",
+                          "Verifica gli annunci attivi nel tuo Chrome prima di riprovare.",
                           dati={"auto_id": r["auto_id"]}, quando_=adesso)
     conn.commit()
     return n
@@ -877,6 +1005,7 @@ STRUMENTI = [
                       "migliora le foto e la pubblica da solo. AZIONE IMPORTANTE: chiede conferma.",
      {"targa": {"type": _S}, "marca": {"type": _S}, "modello": {"type": _S},
       "versione": {"type": _S, "description": "versione o allestimento"}, "anno": {"type": _I},
+      "mese": {"type": _I, "description": "mese di prima immatricolazione, da 1 a 12 solo se noto"},
       "km": {"type": _S, "description": "chilometri, anche '85 mila'"},
       "prezzo": {"type": _I, "description": "prezzo di VENDITA"},
       "prezzo_acquisto": {"type": _I, "description": "quanto l'ha pagata il salone (solo per lui)"},
@@ -890,15 +1019,20 @@ STRUMENTI = [
                                                                             "dell'ultimo messaggio, nella versione migliorata)"},
       "bozza_id": {"type": _I, "description": "la bozza detta dallo strumento quando mancavano dati"},
       "migliora_foto": {"type": _B, "description": "dopo, migliora le foto con l'AI (sfondo e luce)"},
+      "solo_bozza": {"type": _B, "description": "prepara titolo, descrizione e foto senza mettere in vendita o inviare ai portali"},
       "pubblica": {"type": _B, "description": "dopo, pubblicala sui portali"},
       "portali": {"type": "array", "items": {"type": _S}, "description": "portali detti; vuoto = tutti quelli collegati"},
       "in_vendita": {"type": _B, "description": "false = resta in bozza anche con il prezzo"}}, [], True),
-    ("prepara_e_pubblica", "«Sistemale le foto e mettila online»: con UN sì migliora con l'AI tutte le foto di un'auto dello "
+    ("prepara_e_pubblica", "Prepara tutto per un'auto ESISTENTE. Per la sola preparazione usa solo_bozza=true: genera titolo, "
+                           "descrizione e migliora le foto con il software del salone SENZA inviare ai portali. Se chiede anche "
+                           "di pubblicare, solo_bozza=false. Con UN sì migliora con l'AI tutte le foto di un'auto dello "
                            "stock (solo sfondo e luce: l'auto, graffi e difetti restano veri) e poi la pubblica sui "
                            "portali (tutti quelli collegati o quelli detti), da solo fino alla fine; avvisa quando è "
                            "online. migliora_foto=false per pubblicarla con le foto così come sono. AZIONE IMPORTANTE: "
                            "chiede conferma.",
      {**_AUTO, "portali": {"type": "array", "items": {"type": _S}}, "migliora_foto": {"type": _B},
+      "solo_bozza": {"type": _B, "description": "true se manca una richiesta esplicita di pubblicazione"},
+      "riscrivi_annuncio": {"type": _B, "description": "rigenera titolo e testo dai dati della scheda"},
       "foto_della_chat": {"type": _B, "description": "nella Chat: le foto mandate (o migliorate) in chat diventano le foto "
                                                      "dell'annuncio (predefinito sì se ce ne sono; false per tenere quelle di prima)"},
       "file_ids": {"type": "array", "items": {"type": _I}}}, [], True),
@@ -946,10 +1080,21 @@ def _registra_nota(a: dict, out: dict) -> str:
 REGISTRA = {"nota": _registra_nota}
 CONTROLLI = [("preparazioni", controllo_preparazioni)]
 SOLO_CHAT = {"migliora_foto_chat"}
-PROMPT = ("Gestionale, lo comandi tutto tu: «mettila nello stock», «caricala», «aggiungi questa auto» = aggiungi_auto "
+PROMPT = ("ANNUNCI AUTO. Sei tu a scrivere titolo e descrizione originali dai dati certi e a elaborare le foto con il software "
+          "del salone. Non chiedere screenshot, copia del testo del venditore o optional per scrivere il tuo annuncio. Se mancano "
+          "dati facoltativi omettili. Non dedurre allestimento, classe Euro o dotazioni non verificate. Se la pagina esterna non si apre "
+          "prosegui con la scheda. Se la richiesta è preparare o rifare tutto senza pubblicare: auto già in stock o in bozza = "
+          "prepara_e_pubblica(solo_bozza=true, migliora_foto=true, riscrivi_annuncio=true, foto_della_chat=false se ha già le foto); "
+          "nuova auto = aggiungi_auto(solo_bozza=true, migliora_foto=true). Mai duplicare una bozza. Se vuole anche pubblicare, "
+          "usa un solo strumento con il portale richiesto e solo_bozza=false. Non eseguire un secondo miglioramento in chat. "
+          "Non attribuire ai riflessi o alla vernice un guasto tecnico. Distingui sempre preparazione, coda e pubblicazione verificata. "
+          "Gestionale, lo comandi tutto tu: «mettila nello stock», «caricala», «aggiungi questa auto» = aggiungi_auto "
           "(dalla targa, dalle foto della chat o dai dati detti; se lo strumento dice che mancano dati chiedili tutti "
           "insieme e richiamalo con bozza_id); se nella stessa frase chiede anche di sistemare le foto e pubblicarla usa "
-          "migliora_foto=true e pubblica=true nello STESSO aggiungi_auto (un solo sì). Auto già nello stock: «prepara le "
+          "migliora_foto=true e pubblica=true nello STESSO aggiungi_auto (un solo sì). Per AutoScout24 usa portali=['autoscout24'] "
+          "anche quando riprendi la bozza. Usa il modulo portali, non usa_browser per compilare o pubblicare una seconda volta. "
+          "Non inventare dati, prezzo, mese o chilometri. Il titolo e il testo sono preparati dal gestionale. "
+          "Se il portale è in coda non dire che è online. Auto già nello stock: «prepara le "
           "foto e mettila online» = prepara_e_pubblica (un sì, poi va da solo e avvisa quando è online); «a che punto è?» "
           "= stato_preparazione. Nella Chat: foto mandate + «miglioramele» = migliora_foto_chat; poi «pubblica» = "
           "aggiungi_auto con pubblica=true se l'auto non è nello stock (usa da sola le foto migliorate della chat; senza "

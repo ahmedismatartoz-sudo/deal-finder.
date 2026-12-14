@@ -22,6 +22,7 @@
       {chiave: "porte", nome: "Porte", etichette: ["Porte", "Numero di porte"], selettori: ['[name="doors"]'], tipo: "scelta", facoltativo: true, valore: s => V.numero(s.porte)},
       {chiave: "posti", nome: "Posti", etichette: ["Posti", "Numero di posti"], selettori: ['[name="seats"]'], tipo: "scelta", facoltativo: true, valore: s => V.numero(s.posti)},
       {chiave: "prezzo", nome: "Prezzo", etichette: ["Prezzo (€)", "Prezzo", "Prezzo di vendita"], selettori: ['[name="price"]'], valore: s => V.numero(s.prezzo)},
+      {chiave: "titolo", nome: "Titolo", etichette: ["Titolo annuncio", "Titolo dell'annuncio"], selettori: ['[name="title"]', '[name="listingTitle"]'], facoltativo: true, valore: s => s.titolo},
       {chiave: "descrizione", nome: "Descrizione", etichette: ["Descrizione del veicolo", "Descrizione", "Note"], selettori: ['[name="description"]', "textarea"], valore: s => V.descrizione(s)},
       {chiave: "cap", nome: "CAP", etichette: ["CAP", "Codice postale"], selettori: ['[name="zip"]', '[name="zipCode"]'], facoltativo: true, valore: s => s.cap},
       {chiave: "foto", nome: "Foto", etichette: ["Foto", "Immagini", "Carica foto"], selettori: ['input[type=file][accept*="image"]'], tipo: "foto"}

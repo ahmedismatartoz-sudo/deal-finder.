@@ -317,10 +317,11 @@ def pubblica(conn, acc: dict, rete: str, p: dict, video: dict) -> dict:
     st, j = _api("POST", "/posts", corpo=corpo, idem=f"skovo-post-{p['id']}-{rete}")
     post = (j.get("post") or j) if isinstance(j, dict) else {}
     zid = str(post.get("_id") or post.get("id") or "")
-    if st not in (200, 201) or not zid:
+    if st not in (200, 201, 202) or not zid:
         msg = str(j.get("error") or j.get("message") or "")[:140] if isinstance(j, dict) else ""
         raise D.Errore(f"Zernio non ha accettato il post per {rete}" + (f": {msg}" if msg else ""))
-    return esito(zid, rete) or {"id": None, "zernio_post": zid, "in_lavorazione": True}
+    # Prima rendi persistente l'identificativo, poi il worker controlla senza rifare il POST.
+    return {"id": None, "zernio_post": zid, "in_lavorazione": True}
 
 
 def esito(zid: str, rete: str) -> dict | None:
@@ -328,10 +329,10 @@ def esito(zid: str, rete: str) -> dict | None:
     st, j = _api("GET", f"/posts/{urllib.parse.quote(zid)}")
     post = (j.get("post") or j) if st == 200 and isinstance(j, dict) else {}
     pt = next((x for x in (post.get("platforms") or []) if isinstance(x, dict) and x.get("platform") == rete), {})
-    s = str(pt.get("status") or "")
+    s = str(pt.get("status") or "").strip().lower()
     if s == "published":
         return {"id": pt.get("platformPostId"), "url": pt.get("platformPostUrl"), "zernio_post": zid}
-    if s in ("failed", "cancelled"):
+    if s in ("failed", "cancelled", "canceled", "error"):
         raise D.Errore(f"non pubblicato: {str(pt.get('errorMessage') or s)[:160]}")
     return {"id": None, "zernio_post": zid, "in_lavorazione": True}
 

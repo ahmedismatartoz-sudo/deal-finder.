@@ -23,7 +23,7 @@
 "use strict";
 
 var SKOVO = {
-  versione: "1.4.3",                 // 1.4.3: file_upload (foto/video), pausa serie WhatsApp, «Pubblica» con il sì in Studio;
+  versione: "1.4.4",                 // 1.4.4: file_upload (foto/video), pausa serie WhatsApp, «Pubblica» con il sì in Studio;
                                      // 1.4.0: zero passi (si collega da sola, Jarvis acceso, permesso all'installazione)
                                      // 1.3.0: acquisti mai (mani.js), portali da Studio, Jarvis nel browser
   // siti di Skovo (produzione). In prova anche http://localhost: vedi manifest.json.
@@ -61,7 +61,7 @@ var SKOVO = {
       nome: "AutoScout24", pronto: true,
       url: "https://www.autoscout24.it/",
       domini: ["autoscout24.it", "autoscout24.com"],
-      conferma: {url: [/(listing|annuncio).*(success|creat|pubblicat)/i], testo: [/annuncio (è )?(online|pubblicato|attivo)/i, /congratulazioni/i]},
+      conferma: {url: [/\/(?:listings?|annunci[oi])\/(?:success|created|pubblicato)(?:[/?#]|$)/i], testo: [/annuncio (?:è |è stato )?(?:online|pubblicato|attivo)\b/i]},
       annuncio: [/^https:\/\/www\.autoscout24\.(it|com)\/annunci\/[^?#]+/i],
       togli: {comandi: ["elimina annuncio", "elimina", "disattiva"], motivi: ["venduto", "auto venduta", "venduto tramite autoscout24"],
               conferme: ["elimina", "conferma", "si, elimina", "disattiva"], chiuso: [/annuncio (è stato )?(eliminato|disattivato|cancellato)/i, /non (è più )?disponibile/i]},

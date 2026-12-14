@@ -522,6 +522,9 @@ def pubblica(conn, did: int, a: dict) -> dict:
         out["in_coda"].append(NOMI[p])
     conn.commit()
     out["estensione"] = estensione(conn, did)
+    out["accesso_richiesto"] = [NOMI[p] for p in portali if NOMI[p] in out["in_coda"] and
+                                (coll.get(p) or {}).get("errore")]
+    out["ok"] = bool(out["in_coda"] or out["gia"] or out["api"] or out["fatto"])
     out["frase"] = frase_pubblica(out)
     log.info("STUDIO portali pubblica: salone %s, auto %s, api %s, coda %s", did, r["id"], out["api"], out["in_coda"])
     return out
@@ -535,7 +538,9 @@ def frase_pubblica(out: dict) -> str:
     coda = out.get("in_coda") or []
     est = out.get("estensione") or {}
     if coda:
-        if est.get("notte"):
+        if out.get("accesso_richiesto"):
+            parti.append("apri Chrome e accedi a " + elenco(out["accesso_richiesto"]) + ". Annuncio in coda, non ancora online")
+        elif est.get("notte"):
             parti.append(f"su {elenco(coda)} lo preparo domattina dalle 8 nel tuo Chrome con l'estensione: compilo e premo io Pubblica (hai già detto sì)")
         elif est.get("accesa") and not est.get("vecchia"):
             parti.append(f"su {elenco(coda)} lo preparo adesso nel tuo Chrome: compilo e premo io Pubblica (hai già detto sì)")
@@ -685,7 +690,7 @@ def stato(conn, did: int, a: dict | None = None) -> dict:
             pub = cc.get("pubblicato", (0, 0))[0]
             rich, rich_vecchie = cc.get("richiesto", (0, 0))
             togl = cc.get("togliere", (0, 0))[0]
-            v.update(collegato=bool(r), pubblicate=pub, in_coda=rich, in_uscita=togl)
+            v.update(collegato=bool(r) and not r.get("errore") and r.get("stato") != "errore" and (m == "api" or (est["accesa"] and not est["vecchia"])), pubblicate=pub, in_coda=rich, in_uscita=togl)
             if m == "api":
                 v["testo"] = "pubblico e tolgo da solo" if r.get("stato") != "errore" else "chiave da controllare"
             elif r:
@@ -859,7 +864,7 @@ def coda(request: Request):
                 "AS con_si FROM gestionale_canali c JOIN gestionale_auto a ON a.id = c.auto_id "
                 "WHERE c.dealer_id=%s AND a.dealer_id=%s AND c.stato IN ('richiesto', 'togliere') "
                 "AND (c.controllato_il IS NULL OR c.controllato_il < now() - make_interval(mins => %s)) "
-                "AND (c.stato = 'togliere' OR a.stato = 'in_vendita') ORDER BY c.aggiornato_il, c.id LIMIT 40",
+                "AND (c.stato = 'togliere' OR a.stato = 'in_vendita') ORDER BY c.aggiornato_il, c.id LIMIT 40 FOR UPDATE OF c SKIP LOCKED",
                 (SI_ORE, did, did, RIPROVA_MIN)).fetchall()
             sal = G._salone(conn, did)
             per_auto: dict = {}
