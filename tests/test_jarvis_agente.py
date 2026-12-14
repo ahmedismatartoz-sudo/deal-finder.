@@ -77,7 +77,7 @@ def test_usa_browser_con_invio_chiede_il_si_solo_con_quegli_argomenti():
     assert "usa_browser" in M.prepara() and "usa_browser" not in C.conferme()
     assert "scrivi_su_whatsapp" in C.conferme()                           # i messaggi in serie: sempre con il sì
     desc = next(t for t in C.tools() if t["name"] == "usa_browser")
-    assert "QUALSIASI cosa sul web" in desc["description"] and "file" in desc["input_schema"]["properties"]
+    assert "AZIONI sul web" in desc["description"] and "cerca_web" in desc["description"] and "file" in desc["input_schema"]["properties"]
 
 
 # ================================================================== 2. browser: coda, sì già dato, errori, file

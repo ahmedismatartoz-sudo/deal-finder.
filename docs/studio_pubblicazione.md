@@ -96,6 +96,7 @@ pannello).
 | `CREATOMATE_API_KEY`, `CREATOMATE_TEMPLATE_ID`, `HEYGEN_API_KEY`, `HEYGEN_AVATAR_ID`, `HEYGEN_VOICE_ID`, `SUBMAGIC_API_KEY`, `SUBMAGIC_TEMPLATE`, `STUDIO_SERVIZI_OGNI_S` | gruppo | servizi video a pagamento (facoltativi) | si usa ffmpeg nostro |
 | `STUDIO_GITHUB_TOKEN` (o `GITHUB_TOKEN`), `STUDIO_RICHIESTE_REPO`, `STUDIO_RICHIESTE_AGENTE` | web | richieste "su misura" anche come issue su GitHub (facoltativo) | le richieste arrivano per email e nella pagina admin |
 | `STUDIO_B2B_MODEL`, `STUDIO_VIDEO_MODEL`, `STUDIO_BROWSER_MODEL` | web / gruppo | modelli dei moduli (predefinito il veloce; il browser usa `STUDIO_MODEL`) | |
+| `STUDIO_RICERCA_MODEL`, `STUDIO_RICERCHE_WEB` | web | facoltative: modello delle ricerche web di Jarvis in background (predefinito `STUDIO_MODEL`) e ricerche massime per domanda (6) | |
 | `STUDIO_B2B_LINK_GIORNI` | web | giorni di validità del link della scheda mandata ai commercianti (predefinito 45, ondata 4 sicurezza) | |
 | `GOOGLE_SITE_VERIFICATION` | web | Search Console → «Tag HTML»: solo il codice dentro `content="..."` (sito Skovo; i saloni lo mettono da Studio) | il sito Skovo non è verificato in Search Console |
 | `STUDIO_BROWSER_SPESA_GIORNO`, `STUDIO_BROWSER_PASSI`, `STUDIO_BROWSER_STRUMENTI`, `STUDIO_BROWSER_LOCALE` | web | tetti dell'assistente nel browser (10 $ al giorno, 80 passi dal 13/12); `STUDIO_BROWSER_LOCALE` solo per prove | |

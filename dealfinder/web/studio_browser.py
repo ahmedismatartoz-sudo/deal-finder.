@@ -2344,6 +2344,12 @@ def usa_browser(conn, user: dict, a: dict) -> dict:
     if docs or con_invio:
         richiesto = "estensione"
     braccio, perche = scegli_braccio(obiettivo, sito, richiesto)
+    if braccio == "estensione" and perche == "cloud_spento" and not docs and not con_invio:
+        # 14/12: una ricerca su siti pubblici non apre più il PC del titolare: la fa la ricerca web in background
+        from . import studio_ricerca_web as RW
+        out = RW.t_cerca_web(conn, user, {"cosa": obiettivo, "sito": sito})
+        out["braccio"], out["browser_acceso"] = "ricerca_web", False
+        return out
     if braccio == "cloud":
         # unione browser cloud + semplice: il compito va al browser nel cloud, l'estensione non serve
         c, braccio, perche = _parti(conn, did, obiettivo, sito, False, richiesto)
@@ -2429,8 +2435,9 @@ def ferma_browser(conn, user: dict, a: dict) -> dict:
 
 _STR = {"type": "string"}
 STRUMENTI = [
-    ("usa_browser", "Usa il browser come una persona (vede la pagina, clicca, scrive, carica file) per QUALSIASI cosa sul "
-                    "web: cercare e confrontare, leggere, compilare, caricare foto e video su Instagram, TikTok, Facebook, "
+    ("usa_browser", "Usa il browser come una persona (vede la pagina, clicca, scrive, carica file) per AZIONI sul web: "
+                    "NON per cercare o leggere (per quello c'è cerca_web, in background, senza il PC del titolare). "
+                    "Compilare, caricare foto e video su Instagram, TikTok, Facebook, "
                     "YouTube, rispondere su portali e WhatsApp Web, siti dei fornitori, aree riservate. Nel Chrome del "
                     "salone (account già aperti) o nel browser di Jarvis nel cloud per i siti pubblici: sceglie da solo. "
                     "Lavora da solo fino in fondo. con_invio=true se il compito manda messaggi a terzi, pubblica o "
