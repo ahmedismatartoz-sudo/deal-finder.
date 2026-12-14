@@ -2136,6 +2136,12 @@ def decidi_in_chat(conn, user: dict, cid, aid: int, si: bool, gate=None, log_use
         out = C.decidi(conn, user, aid, si, gate, log_use)
     finally:
         ATTUALE.reset(tok)
+    if not out.get("ok") and "niente da confermare" in str(out.get("risposta") or ""):
+        # 14/12: secondo tocco (o il tasto nel pannello di Studio): l'azione è già decisa, niente messaggio che confonde
+        g = conn.execute("SELECT stato FROM studio_azioni WHERE id=%s AND dealer_id=%s AND deciso_il > now() - interval '15 minutes'",
+                         (int(aid), did)).fetchone()
+        if g and g["stato"] in ("fatta", "annullata"):
+            return {"ok": True, "messaggio": None, "aggiorna": [], "gia_decisa": True}
     extra = {k: out[k] for k in ("link", "esito", "aggiorna", "azioni_chiuse", "schermo") if out.get(k)}
     extra["decisione"] = "si" if si else "no"
     ma = _salva_messaggio(conn, did, c["id"], "assistant", str(out.get("risposta") or ""), att["nuovi"],

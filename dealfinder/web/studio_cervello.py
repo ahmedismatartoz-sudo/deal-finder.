@@ -1759,7 +1759,9 @@ def _chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None, al
                     _scheda_da_argomenti(conn, did, ctx, a, turno)    # mancano dati: il cliente resta in memoria
                 out.pop("argomenti", None)
                 out.pop("mostra", None)                               # l'anteprima va alla pagina, non al modello
-            elif b.name in gestori and turno.get("da_fuori") and serve_si_dopo_fuori(b.name) and b.name not in sicuri_chat:
+            elif b.name in gestori and turno.get("da_fuori") and serve_si_dopo_fuori(b.name) and b.name not in sicuri_chat \
+                    and not (b.name == "usa_browser" and not a.get("con_invio")):
+                # 14/12: usa_browser senza invio (leggere una pagina, copiare i dati di un annuncio) non chiede il sì
                 # ondata4-sicurezza: dopo testi di fuori (email, pagine, annunci...) niente cambi senza il sì
                 out = metti_nel_piano_da_fuori(conn, did, b.name, a, piano)
                 log.info("STUDIO %s messo in attesa del sì (turno con testi di fuori: %s)", b.name, turno["da_fuori"])
@@ -1797,7 +1799,7 @@ def _chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None, al
         _k = "+".join(b.name for b in chiamate)[:60]
         tempi["per_strumento"][_k] = round(tempi["per_strumento"].get(_k, 0) + _d, 1)
     # 14/12: dove va il tempo di Jarvis (modello o strumenti), per farlo andare più veloce
-    log.info("STUDIO_TEMPI totale=%.1fs modello=%.1fs giri=%d strumenti=%.1fs %s", _tm.time() - tempi["inizio"],
+    log.warning("STUDIO_TEMPI totale=%.1fs modello=%.1fs giri=%d strumenti=%.1fs %s", _tm.time() - tempi["inizio"],
              tempi["modello"], tempi["giri"], tempi["strumenti"],
              json.dumps(dict(sorted(tempi["per_strumento"].items(), key=lambda x: -x[1])[:5]), ensure_ascii=False))
     if piano:

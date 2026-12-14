@@ -501,7 +501,7 @@ def migliora_controllata(jpeg: bytes, provider, sfondo: dict | None = None, cope
         esito, modo = "migliorata", "nanobanana"
     elif not interno and ripiego is not None:
         esito, out_jpeg, controllo, modo, extra = _ripiego(jpeg, orig, ripiego, sfondo, ambiente, cache, box_targa,
-                                                           testo_targa, logo, lato_finale, soglie_, motivi)
+                                                           testo_targa, logo, lato_finale, soglie_, motivi, nano=provider)
         for k_, v_ in extra.items():
             costi[k_] = round(costi.get(k_, 0) + v_, 4)
         if out_jpeg is not None:
@@ -558,7 +558,7 @@ def _ricomposta(jpeg, orig, rp, sfondo, ambiente, box_targa, testo_targa, logo, 
                              "controllori": ["pixel"], "_coperta": cop}, "ricomposta", {"ripiego": costo_m})
 
 
-def _ripiego(jpeg, orig, rp, sfondo, ambiente, cache, box_targa, testo_targa, logo, lato_finale, soglie_, motivi):
+def _ripiego(jpeg, orig, rp, sfondo, ambiente, cache, box_targa, testo_targa, logo, lato_finale, soglie_, motivi, nano=None):
     """Il fornitore che NON ridisegna. -> (esito, jpeg | None, controllo, modo, costi)"""
     perche = next((m for m in reversed(motivi) if m), "non era identica")
     try:
@@ -591,8 +591,13 @@ def _ripiego(jpeg, orig, rp, sfondo, ambiente, cache, box_targa, testo_targa, lo
                                  "controllori": ["numerico"], "misure": loc["misure"], "_coperta": cop}, rp.nome,
                 {"ripiego": FA.COSTO_USD["completa"]})
     except Exception as e:
-        motivi.append("anche il ripiego non è riuscito")
         log.warning("FOTO_CONTROLLORI ripiego non riuscito: %s", getattr(e, "motivo", None) or type(e).__name__)
+        if nano is not None and nano is not rp and callable(getattr(nano, "maschera", None)):
+            try:            # 14/12: Photoroom senza credito o giù: la sagoma la fa Nano Banana, l'auto resta quella vera
+                return _ricomposta(jpeg, orig, nano, sfondo, ambiente, box_targa, testo_targa, logo, lato_finale, perche)
+            except Exception as e2:
+                log.warning("FOTO_CONTROLLORI ricomposta non riuscita: %s", getattr(e2, "motivo", None) or type(e2).__name__)
+        motivi.append("anche il ripiego non è riuscito")
         return "originale", None, None, None, {}
 
 
