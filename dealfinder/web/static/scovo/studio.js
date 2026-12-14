@@ -146,6 +146,7 @@ function mostraRisposta(out) {
   // azioni chiuse (confermate a voce, annullate o scadute): via i tasti "Sì, fallo" rimasti sullo schermo (q6)
   if (out.esito && L(out.esito.passi).length) L(out.azioni_chiuse).forEach(id => { const c = st3Piano(id); if (c) c.fine(out); });   /* ondata3: «sì» detto a voce */
   L(out.azioni_chiuse).forEach(id => { document.querySelectorAll(`[data-azione="${id}"]`).forEach(x => x.remove()); if (S.azione && S.azione.id === id) S.azione = null; });
+  if (L(out.azioni_chiuse).length) document.dispatchEvent(new CustomEvent("studio-azioni-chiuse", {detail: out.azioni_chiuse}));
   if (out.azione) { document.querySelectorAll(".st-azione").forEach(x => x.remove()); mostraAzione(out.azione); }
   if (L(out.germania).length) { S.dati.germania = {auto: out.germania}; if (S.tab === "germania") rendiTab(); else toast("Auto tedesche nella sezione Germania"); }
   mostraSchermo(out.schermo);                                        /* unione 12/12: un solo canale per lo schermo */
@@ -223,7 +224,15 @@ function mostraAutoItalia(auto) {
 const RIPETI = /^\s*(?:ripeti|ripetilo|ripetimelo|ripetimi|ridillo|ridimmelo|puoi ripetere|come hai detto|cosa hai detto|che hai detto|non ho sentito|come)\s*[?!.]*\s*$/i;
 async function chiedi(testo, daVoce) {
   testo = String(testo || "").trim();
-  if (!testo || S.occupato || S.fuori) return;
+  if (!testo || S.fuori) return;
+  if (S.occupato) {
+    // Una correzione non deve diventare un nuovo ordine dopo un cambio di contesto.
+    if (SINO.test(testo)) return toast("Attendi la risposta prima di confermare.");
+    const b = bolla("Richiesta in sospeso. Controllala prima di inviarla.", "lui");
+    b.insertAdjacentHTML("beforeend", `<div class="st-links st4-riprova"><button type="button" class="st-btn pic leggero" data-st4-richiedi="${esc(testo)}">Invia «${esc(testo)}»</button></div>`);
+    toast("Sto finendo la richiesta precedente. Trovi la nuova frase nella chat di Jarvis.");
+    return;
+  }
   if (window.StudioSuMisura && window.StudioSuMisura.prendi(testo, daVoce)) return;   /* su misura: frase su un tasto toccato */
   if (!daVoce) sentito("");
   /* comodo-voce: "ripeti" lo fa il telefono, senza server (e senza annullare una conferma in attesa) */
@@ -295,27 +304,43 @@ async function parla(testo, opz = {}) {
   if (S.voceServer) {
     S.audio = {pause() {}};                                     /* si può interrompere anche mentre arriva l'audio */
     try {
-      const blob = await (opz.blob || api("/api/studio/voce", {body: {testo}, blob: true}));
+      const blob = await (opz.blob || api("/api/studio/voce", {body: {testo}, blob: true, tempo: 9000}));
       if (mio !== turnoVoce) return false;
       const url = URL.createObjectURL(blob);
       const au = J.au || new Audio(); au.volume = 1; au.src = url; S.audio = au; J.audioBloccato = false;   /* J.au: sbloccato dal primo tocco (iPhone) */
       au.ontimeupdate = () => { if (prog && au.duration > 0 && isFinite(au.duration)) prog(Math.min(1, au.currentTime / au.duration)); };
-      await new Promise(res => { au.onended = au.onerror = au.onpause = res;
-        au.play().then(() => { if (prog) prog(0); }, e => { if (e && e.name === "NotAllowedError") J.audioBloccato = true; res(); }); });
-      au.ontimeupdate = au.onended = au.onerror = au.onpause = null;
-      URL.revokeObjectURL(url);
-      if (!J.audioBloccato) return fine();
+      const concluso = await new Promise(res => {
+        let chiuso = false;
+        const termina = ok => {
+          if (chiuso) return;
+          chiuso = true; clearTimeout(timer);
+          au.ontimeupdate = au.onended = au.onerror = au.onpause = null;
+          URL.revokeObjectURL(url); res(ok);
+        };
+        const timer = setTimeout(() => { termina(false); try { au.pause(); } catch (_) {} }, 10000 + testo.length * 150);
+        au.onended = () => termina(true);
+        au.onerror = au.onpause = () => termina(false);
+        try {
+          Promise.resolve(au.play()).then(() => { if (!chiuso && prog) prog(0); }, e => {
+            if (!chiuso && e && e.name === "NotAllowedError") J.audioBloccato = true;
+            termina(false);
+          });
+        } catch (_) { termina(false); }
+      });
+      if (mio !== turnoVoce) return false;
+      if (concluso) return fine();
     } catch (e) {
       if (mio !== turnoVoce) return false;
       if (e.status === 503) S.voceServer = false;
     }
   }
+  let riuscito = false;
   const sy = window.speechSynthesis;
   if (sy && window.SpeechSynthesisUtterance) {
     await new Promise(res => {
       const u = new SpeechSynthesisUtterance(testo); u.lang = "it-IT"; u.rate = 1.05;
       const it = (sy.getVoices() || []).find(v => v.lang && v.lang.startsWith("it")); if (it) try { u.voice = it; } catch (e) {}
-      u.onend = res;
+      u.onend = () => { riuscito = true; res(); };
       u.onerror = e => { if (e && e.error === "not-allowed") J.audioBloccato = true; res(); };
       u.onstart = () => { J.audioBloccato = false; if (prog) prog(0); };
       u.onboundary = e => { if (prog && e && e.charIndex != null) prog(Math.min(1, e.charIndex / testo.length)); };
@@ -324,7 +349,10 @@ async function parla(testo, opz = {}) {
       try { sy.speak(u); } catch (e) { res(); }
     });
   }
-  return fine();
+  if (mio !== turnoVoce) return false;
+  fine();
+  if (!riuscito) toast("Audio non disponibile. Leggi la risposta o tocca Ripeti.");
+  return riuscito;
 }
 function fermaParlato() {
   turnoVoce++;                                                  /* la voce interrotta non tocca più lo stato */
@@ -450,7 +478,7 @@ async function tocco(testoAscolto) {
     return;
   }
   if (S.audio || G.attiva) { interrompi(); if (!S.libere) return; }
-  if (S.occupato) return;
+  if (S.occupato) return toast("Sto finendo la richiesta precedente.");
   if ((!S.voceServer || !puoRegistrare()) && riconoscitore()) return ascoltaTelefono(false, false, testoAscolto);
   if (!S.voceServer || !puoRegistrare()) return senzaVoce("assente");
   if (!await microfono()) return;
@@ -466,7 +494,7 @@ async function tocco(testoAscolto) {
   V.timer = setInterval(async () => {
     const l = livello(), ora = Date.now();
     if (l > soglia) { V.silenzioDa = 0; voce = true; } else if (!V.silenzioDa) V.silenzioDa = ora;
-    if (voce && V.silenzioDa && ora - V.silenzioDa > 1300 && ora - V.inizio > 1200) chiudiRegistrazione();
+    if (voce && V.silenzioDa && ora - V.silenzioDa > 850 && ora - V.inizio > 1000) chiudiRegistrazione();
     else if (!voce && ora - V.inizio > 8000) { clearInterval(V.timer); await fineRegistrazione(); consegna(""); }
     else if (ora - V.inizio > 20000) chiudiRegistrazione();
   }, 80);
@@ -544,6 +572,7 @@ async function maniLibere(on) {
   let campioni = [];
   V.timer = setInterval(async () => {
     const l = livello(), ora = Date.now();
+    if (V.trascrivendo) return;
     if (!V.parlando && !S.occupato) {
       if (campioni.length < 40) { campioni.push(l); rumore = campioni.reduce((a, b) => a + b, 0) / campioni.length; }
       const parlo = S.audio || G.attiva;
@@ -557,11 +586,16 @@ async function maniLibere(on) {
     } else if (V.parlando) {
       if (l > calibra()) V.silenzioDa = 0; else if (!V.silenzioDa) V.silenzioDa = ora;
       if ((V.silenzioDa && ora - V.silenzioDa > 900) || ora - V.inizio > 20000) {
-        const b = await fineRegistrazione();
-        if (ora - V.inizio < 700) { statoVoce("", attesa()); return; }
-        const t = await trascrivi(b);
-        statoVoce("", attesa());
-        if (t) gestisciSentito(t);
+        const sessione = V.timer;
+        V.trascrivendo = true;
+        try {
+          const b = await fineRegistrazione();
+          if (!S.libere || sessione !== V.timer) return;
+          const t = ora - V.inizio < 700 ? "" : await trascrivi(b);
+          if (!S.libere || sessione !== V.timer) return;
+          statoVoce("", attesa());
+          if (t) gestisciSentito(t);
+        } finally { V.trascrivendo = false; }
       }
     }
   }, 80);
@@ -607,7 +641,10 @@ function gestisciSentito(t) {
   if (S.audio || G.attiva) {                                     /* sta parlando: non sente se stesso */
     if (eco(t)) return;
     if (S.azione && SINO.test(t)) { interrompi(); sentito(t); chiedi(t, true); return; }
-    if (STOP.test(t) || /^\s*(?:basta|aspetta|stop|fermati|zitto)\b/i.test(t)) interrompi();
+    const ordine = t.match(/^\s*(?:(?:ehi|ok|ciao)\s+)?(?:jarvis|giarvis|jarvi|gervis)\b[\s,.:!?]*(.+)$/i);
+    if (ordine && ordine[1].trim() && !STOP.test(ordine[1])) {
+      interrompi(); sentito(ordine[1]); chiedi(ordine[1].trim(), true);
+    } else if (ordine || STOP.test(t) || /^\s*(?:basta|aspetta|stop|fermati|zitto)\b/i.test(t)) interrompi();
     return;
   }
   if (eco(t)) return;
@@ -2300,6 +2337,7 @@ const St4 = (function () {
   document.addEventListener("click", e => {
     const b = e.target.closest && e.target.closest("[data-st4-richiedi], [data-st4-aggiorna]"); if (!b) return;
     if ("st4Aggiorna" in b.dataset) { St4.chat(); location.reload(); return; }
+    if (S.occupato) return toast("Attendi la risposta prima di inviare.");
     const t = b.dataset.st4Richiedi || "", box = b.closest(".st4-riprova"); if (box) box.remove();
     const i = $("st-testo"); if (i && i.value.trim() === t.trim()) { i.value = ""; St4.chatVia(); }
     chiedi(t);

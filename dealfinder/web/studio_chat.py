@@ -1819,8 +1819,22 @@ def apri(conn, user: dict, cid) -> dict:
     for r in righe:
         ids += r["file_ids"] if isinstance(r["file_ids"], list) else json.loads(r["file_ids"] or "[]")
     files = {m["id"]: _meta(m) for m in file_meta(conn, did, da, list(dict.fromkeys(ids)))}
+    messaggi = [_messaggio(r, files) for r in righe]
+    # La decisione può arrivare dalla voce o da un'altra scheda. Una sola lettura per tutta la chat.
+    proposte = [m for m in messaggi if isinstance(m.get("azione"), dict) and m["azione"].get("id")]
+    if proposte:
+        from . import studio_cervello as cervello
+        aids = list({int(m["azione"]["id"]) for m in proposte})
+        stati = {str(r["id"]): r["stato"] for r in conn.execute(
+            "SELECT id, CASE WHEN stato='attesa' AND creato <= now() - make_interval(mins => %s) "
+            "THEN 'scaduta' ELSE stato END AS stato FROM studio_azioni WHERE dealer_id=%s AND id=ANY(%s)",
+            (cervello.CONFERMA_MIN, did, aids)).fetchall()}
+        for m in proposte:
+            stato = stati.get(str(m["azione"]["id"]))
+            if stato != "attesa":
+                m["deciso"] = {"annullata": "no", "scaduta": "scaduta", "errore": "errore"}.get(stato, "chiusa")
     return {"chat": {"id": c["id"], "titolo": c["titolo"] or "Nuova conversazione", "aggiornato": _iso(c["aggiornato"])},
-            "messaggi": [_messaggio(r, files) for r in righe]}
+            "messaggi": messaggi}
 
 
 def rinomina(conn, user: dict, cid, titolo) -> dict:
@@ -2115,7 +2129,7 @@ def rispondi(conn, user: dict, cid, testo: str, file_ids: list, su_evento=None, 
             conn.commit()
         except Exception:
             conn.rollback()
-    extra = {k: out[k] for k in ("azione", "link", "passi", "auto", "germania", "schermo", "proposta", "aggiorna", "errore")
+    extra = {k: out[k] for k in ("azione", "link", "passi", "auto", "germania", "schermo", "proposta", "aggiorna", "errore", "azioni_chiuse")
              if out.get(k)}
     ma = _salva_messaggio(conn, did, c["id"], "assistant", risposta, att["nuovi"], extra)
     nuovi = {m["id"]: _meta(m) for m in file_meta(conn, did, da, att["nuovi"])}
@@ -2143,7 +2157,7 @@ def decidi_in_chat(conn, user: dict, cid, aid: int, si: bool, gate=None, log_use
         if g and g["stato"] in ("fatta", "annullata"):
             return {"ok": True, "messaggio": None, "aggiorna": [], "gia_decisa": True}
     extra = {k: out[k] for k in ("link", "esito", "aggiorna", "azioni_chiuse", "schermo") if out.get(k)}
-    extra["decisione"] = "si" if si else "no"
+    extra["decisione"] = ("si" if si else "no") if out.get("ok") else "errore"
     ma = _salva_messaggio(conn, did, c["id"], "assistant", str(out.get("risposta") or ""), att["nuovi"],
                           {k: v for k, v in extra.items() if k != "esito"})
     nuovi = {m["id"]: _meta(m) for m in file_meta(conn, did, da, att["nuovi"])}

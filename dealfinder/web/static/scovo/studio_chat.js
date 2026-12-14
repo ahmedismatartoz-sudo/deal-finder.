@@ -410,7 +410,17 @@ body.ch-su .st-fab{display:none}
   }
 
   /* ---------- una conversazione ---------- */
+  let apertura = 0, caricamento = false;
+  const decisioni = new Set();
+  function occupata() {
+    if (C.allegati.length) { toast("Invia o rimuovi gli allegati prima di cambiare conversazione."); return true; }
+    if (!C.invio && !decisioni.size) return false;
+    toast("Attendi la risposta in corso.");
+    return true;
+  }
   function nuova() {
+    if (occupata()) return;
+    apertura++; caricamento = false;
     C.chat = null; C.titolo = ""; C.messaggi = [];
     mem.set("studio.chat.ultima", null);
     qui("#ch-titolo").textContent = "Nuova conversazione";
@@ -420,8 +430,12 @@ body.ch-su .st-fab{display:none}
     if (C.el) C.el.classList.remove("storia");
   }
   async function caricaChat(id) {
+    if (occupata()) return;
+    const mia = ++apertura;
+    caricamento = true;
     try {
       const out = await api(`/api/studio/chat/${encodeURIComponent(id)}`);
+      if (mia !== apertura) return;
       C.chat = out.chat.id; C.titolo = out.chat.titolo; C.messaggi = L(out.messaggi);
       mem.set("studio.chat.ultima", C.chat);
       qui("#ch-titolo").textContent = C.titolo;
@@ -430,9 +444,10 @@ body.ch-su .st-fab{display:none}
       pronto(); disegnaElenco();
       C.el.classList.remove("storia");
     } catch (e) {
+      if (mia !== apertura) return;
       if (e.status === 400 || e.status === 404) { mem.set("studio.chat.ultima", null); nuova(); }
       else toast(umano(e), "errore");
-    }
+    } finally { if (mia === apertura) caricamento = false; }
   }
   function benvenuto() {
     const nome = S.info && typeof S.info.titolare === "string" && S.info.titolare.trim() ? ", " + S.info.titolare.trim().split(/\s+/)[0] : "";
@@ -481,7 +496,7 @@ body.ch-su .st-fab{display:none}
     return `<div class="ch-conf" data-az="${esc(az.id)}"${fatto}><p>${passi.length > 1 ? "Faccio queste cose?" : esc(az.riassunto || "Confermi?")}</p>
       ${passi.length > 1 ? `<ol>${passi.map(p => `<li>${esc(p)}</li>`).join("")}</ol>` : ""}
       <div class="ch-sino"><button type="button" class="si" data-ch="si" data-az="${esc(az.id)}">Sì, fallo</button><button type="button" class="no" data-ch="no" data-az="${esc(az.id)}">No</button></div>
-      ${m.deciso ? `<small>${m.deciso === "si" ? "Confermato" : "Annullato"}</small>` : ""}</div>`;
+      ${m.deciso ? `<small>${({si: "Confermato", no: "Annullato", scaduta: "Richiesta scaduta", errore: "Operazione non completata"})[m.deciso] || "Richiesta chiusa"}</small>` : ""}</div>`;
   }
   function htmlLink(links) {
     /* 14/12: le foto dell'auto in chat (anteprime che si aprono grandi) e i download del sito (indirizzi /api/...) */
@@ -530,24 +545,48 @@ body.ch-su .st-fab{display:none}
     } catch (e) {}
     return file;
   }
+  // Due invii al massimo, anche con più selezioni. I posti si riservano in ordine prima del primo await.
+  const codaFile = [];
+  let inVolo = 0;
+  function avanzaFile() {
+    while (inVolo < 2 && codaFile.length) {
+      const job = codaFile.shift();
+      inVolo++;
+      caricaFile(job).finally(() => { inVolo--; avanzaFile(); });
+    }
+  }
+  async function caricaFile({a, file, chat}) {
+    try {
+      if (!C.allegati.includes(a)) return;
+      const f = await adattaFoto(file);
+      if (!C.allegati.includes(a)) return;
+      if (f.size > MAX_MB * 1048576) {
+        C.allegati = C.allegati.filter(x => x !== a);
+        toast(`«${f.name}» è troppo grande (massimo ${MAX_MB} MB)`, "errore"); return;
+      }
+      a.nome = f.name || "file";
+      a.foto = /^image\//.test(f.type);
+      if (a.foto) a.url = URL.createObjectURL(f);
+      const q = "?nome=" + encodeURIComponent(a.nome) + (chat ? "&chat=" + encodeURIComponent(chat) : "");
+      a.meta = await api("/api/studio/chat/file" + q, {raw: f, method: "POST", tempo: 180000});
+      a.stato = "ok";
+    } catch (e) {
+      a.stato = "errore"; a.errore = umano(e);
+      if (C.allegati.includes(a)) toast(`«${a.nome}»: ${a.errore}`, "errore");
+    } finally { disegnaPendenti(); pronto(); }
+  }
   async function aggiungi(files) {
+    if (caricamento || C.invio) return toast("Attendi prima di allegare altri file.");
     files = L(files).filter(Boolean);
     if (!files.length) return;
     for (let f of files) {
       if (C.allegati.length >= MAX_N) { toast(`Al massimo ${MAX_N} file per messaggio`, "errore"); break; }
       if ([".exe", ".bat", ".js", ".html", ".htm", ".svg", ".zip", ".rar", ".apk", ".dmg"].includes(estensione(f.name))) { toast(`«${f.name}»: questo tipo di file non lo apro`, "errore"); continue; }
       if ([".xls", ".doc"].includes(estensione(f.name))) { toast(`«${f.name}» è un formato vecchio: salvalo come ${estensione(f.name) === ".xls" ? ".xlsx" : ".docx"}`, "errore"); continue; }
-      f = await adattaFoto(f);
-      if (f.size > MAX_MB * 1048576) { toast(`«${f.name}» è troppo grande (massimo ${MAX_MB} MB)`, "errore"); continue; }
-      const a = {chiave: Math.random().toString(36).slice(2), nome: f.name || "file", stato: "carico", foto: /^image\//.test(f.type), url: /^image\//.test(f.type) ? URL.createObjectURL(f) : ""};
-      C.allegati.push(a); disegnaPendenti(); pronto();
-      try {
-        const q = "?nome=" + encodeURIComponent(a.nome) + (C.chat ? "&chat=" + encodeURIComponent(C.chat) : "");
-        const meta = await api("/api/studio/chat/file" + q, {raw: f, method: "POST", tempo: 180000});
-        a.stato = "ok"; a.meta = meta;
-      } catch (e) { a.stato = "errore"; a.errore = umano(e); toast(`«${a.nome}»: ${a.errore}`, "errore"); }
-      disegnaPendenti(); pronto();
+      const a = {chiave: Math.random().toString(36).slice(2), nome: f.name || "file", stato: "carico"};
+      C.allegati.push(a); codaFile.push({a, file: f, chat: C.chat});
     }
+    disegnaPendenti(); pronto(); avanzaFile();
   }
   function disegnaPendenti() {
     const el = qui("#ch-pend"); if (!el) return;
@@ -558,6 +597,7 @@ body.ch-su .st-fab{display:none}
   /* ---------- invio e risposta (streaming) ---------- */
   function ferma() { if (C.controllo) { try { C.controllo.abort(); } catch (e) {} } }
   async function invia(testoForzato, rigenera) {
+    if (caricamento || decisioni.size) return toast("Attendi il completamento dell’operazione.");
     if (C.invio) return;
     const ta = qui("#ch-testo");
     const testo = rigenera ? "" : (testoForzato != null ? testoForzato : ta.value).trim();
@@ -640,6 +680,7 @@ body.ch-su .st-fab{display:none}
       C.chat = fine.chat.id; C.titolo = fine.chat.titolo; qui("#ch-titolo").textContent = C.titolo; mem.set("studio.chat.ultima", C.chat);
       if (fine.utente && !C.messaggi.some(m => m.id === fine.utente.id)) C.messaggi.push(fine.utente);
       C.messaggi.push(fine.messaggio);
+      chiuse(fine.messaggio.azioni_chiuse);
       disegna();
       dopoRisposta(fine.messaggio);
       carElenco();
@@ -661,16 +702,34 @@ body.ch-su .st-fab{display:none}
     /* le sezioni di Studio aperte si rileggono (un prezzo, una scheda, una fattura cambiati dalla chat) */
     if (m && (L(m.passi).length || m.azione) && S.dati) Object.keys(S.dati).forEach(k => { if (k !== "germania") delete S.dati[k]; });
   }
+  function chiuse(ids) {
+    for (const id of L(ids)) {
+      for (const m of C.messaggi) if (m.azione && String(m.azione.id) === String(id) && !m.deciso) m.deciso = "chiusa";
+      document.querySelectorAll(`[data-azione="${CSS.escape(String(id))}"]`).forEach(el => el.remove());
+      if (S.azione && String(S.azione.id) === String(id)) S.azione = null;
+    }
+  }
+  document.addEventListener("studio-azioni-chiuse", e => {
+    chiuse(e.detail);
+    if (C.aperta && !C.invio && !decisioni.size) disegna(false);
+  });
   async function decidi(aid, si) {
+    if (caricamento || C.invio || decisioni.size) return;
+    const m = C.messaggi.find(x => x.azione && String(x.azione.id) === String(aid));
+    if (!m || m.deciso) return;
+    decisioni.add(String(aid));
     const box = qui(`.ch-conf[data-az="${CSS.escape(String(aid))}"]`);
     if (box) box.querySelectorAll("button").forEach(b => { b.disabled = true; });
     try {
       const out = await api(`/api/studio/chat/${encodeURIComponent(C.chat)}/azione/${encodeURIComponent(aid)}/${si ? "conferma" : "annulla"}`, {method: "POST", body: {}});
-      const m = C.messaggi.find(x => x.azione && String(x.azione.id) === String(aid)); if (m) m.deciso = si ? "si" : "no";
+      if (!out || typeof out.ok !== "boolean") throw new Error("Risposta incompleta. Riapri la conversazione per verificare.");
+      m.deciso = out.gia_decisa ? "chiusa" : out.ok ? (si ? "si" : "no") : "errore";
+      chiuse([aid]);
       if (out.messaggio) C.messaggi.push(out.messaggio);
       disegna(); dopoRisposta(out.messaggio); carElenco();
       if (S.dati) Object.keys(S.dati).forEach(k => { if (k !== "germania") delete S.dati[k]; });
     } catch (e) { toast(umano(e), "errore"); if (box) box.querySelectorAll("button").forEach(b => { b.disabled = false; }); }
+    finally { decisioni.delete(String(aid)); }
   }
 
   /* ---------- voce: dettatura nel campo (registrazione -> /api/studio/trascrivi, o riconoscimento del telefono) ---------- */
