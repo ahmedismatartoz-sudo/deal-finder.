@@ -1,6 +1,6 @@
 # 14/12: worker SOLO per i video di Skovo Studio (ffmpeg) e per il calendario dei social.
 # Piano "standard" (2 GB): i video 1080p chiedono fino a ~1 GB; sul worker del tempo reale (512 MB) erano spenti.
-# Segreti dal gruppo dealfinder-secrets (mai valori qui). Sul worker del tempo reale: STUDIO_VIDEO_WORKER=0.
+# Segreti presi dai servizi esistenti (mai valori qui). Sul worker del tempo reale: STUDIO_VIDEO_WORKER=0.
 services:
   - type: worker
     name: scovo-video
@@ -23,6 +23,13 @@ services:
     envVars:
       - key: DATABASE_URL
         fromService: { type: cron, name: dealfinder-opportunita, envVarKey: DATABASE_URL }
-      - fromGroup: dealfinder-secrets
+      # segreti: dal worker del tempo reale (stessi valori, mai scritti qui); il resto (Cartesia, Zernio...) arriva
+      # dall'archivio cifrato con SEGRETI_CHIAVE_MADRE
+      - key: ANTHROPIC_API_KEY
+        fromService: { type: worker, name: scovo-tempo-reale-skdf, envVarKey: ANTHROPIC_API_KEY }
+      - key: SECRET_KEY
+        fromService: { type: worker, name: scovo-tempo-reale-skdf, envVarKey: SECRET_KEY }
+      - key: SEGRETI_CHIAVE_MADRE
+        fromService: { type: web, name: scovo, envVarKey: SEGRETI_CHIAVE_MADRE }
       - key: STUDIO_VIDEO_THREADS
         value: "2"
