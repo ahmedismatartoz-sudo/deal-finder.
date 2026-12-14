@@ -1567,8 +1567,13 @@ async def ritorno_rotta(request: Request):
         return r
     if fornitore == "zernio":                       # 14/12: ritorno dalla pagina di Zernio (nonce nel nostro indirizzo)
         n, f = q.get("n") or "", q.get("f") or ""
-        if not n or not cookie or not hmac.compare_digest(cookie.encode(), n.encode()):
+        # 14/12: niente obbligo del cookie. Sul telefono (app sul desktop / Safari) la pagina di Zernio torna spesso in
+        # un browser diverso e il cookie non c'è: basta il nonce, casuale, monouso, 30 minuti e legato al salone nel DB.
+        if not n:
+            log.info("SOCIAL ritorno zernio: senza nonce")
             return esito("errore")
+        if not cookie or not hmac.compare_digest(cookie.encode(), n.encode()):
+            log.info("SOCIAL ritorno zernio: cookie assente o diverso, vale il nonce")
 
         def lavoro_z():
             with _app().connect() as conn:

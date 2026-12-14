@@ -418,6 +418,15 @@ class FintoProvider(Provider):
 _MODELLI_ASSENTI: set = set()
 
 
+def _motivo_google(r) -> str:
+    """Il messaggio di errore di Google (stato + testo), corto: niente chiavi lì dentro."""
+    try:
+        e = (r.json() or {}).get("error") or {}
+        return f"{e.get('status', '')} {str(e.get('message', ''))[:240]}".strip()
+    except Exception:
+        return (r.text or "")[:200]
+
+
 class NanoBananaProvider(Provider):
     """Google Gemini immagini ("Nano Banana"): foto + istruzioni -> foto nuova, RIDISEGNATA dal modello. Per questo
     `ridisegna = True`: chi la usa passa SEMPRE da foto_controllori.migliora_controllata (mai pubblicata senza
@@ -474,8 +483,14 @@ class NanoBananaProvider(Provider):
                 _MODELLI_ASSENTI.add(m)
                 log.warning("FOTO_AI Nano Banana: modello %s non disponibile, passo alla riserva", m)
                 continue
+            if r.status_code == 429:              # 14/12: quota del modello finita: si prova la riserva (quota a parte)
+                log.warning("FOTO_AI Nano Banana 429 su %s: %s", m, _motivo_google(r))
+                ultimo = r
+                continue
             self.usato = m
             return r
+        if 'ultimo' in locals():
+            return ultimo
         raise Errore("Nano Banana: nessun modello disponibile per questa chiave", 404)
 
     def genera(self, jpeg: bytes, prompt: str, copertina: bool = False, riferimento: bytes | None = None) -> bytes:
@@ -530,6 +545,7 @@ class NanoBananaProvider(Provider):
             corpo["generationConfig"].pop("imageConfig", None)
             r = self._post(self.modello_copertina, corpo)
         if r.status_code >= 400:
+            log.warning("FOTO_AI Nano Banana ambiente HTTP %s: %s", r.status_code, _motivo_google(r))
             raise Errore(f"Nano Banana: HTTP {r.status_code}", r.status_code)
         for c in (r.json().get("candidates") or []):
             for p in ((c.get("content") or {}).get("parts") or []):

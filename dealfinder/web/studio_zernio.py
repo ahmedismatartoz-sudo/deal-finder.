@@ -243,11 +243,14 @@ def ritorno(conn, nonce: str, fornitore: str, errore: str | None = None) -> tupl
                      "AND creato > now() - interval '30 minutes' RETURNING dealer_id", (nonce,)).fetchone()
     conn.commit()
     if not r:
+        log.info("ZERNIO ritorno: nonce sconosciuto, già usato o scaduto")
         return "errore", None, None
     did = int(r["dealer_id"])
     if errore:
         return "annullato", None, None
     fatte = set(sincronizza(conn, did))
+    if not fatte:
+        log.warning("ZERNIO ritorno salone=%s: nessun account attivo dopo il collegamento", did)
     manca = [x for x in FORNITORE_RETI.get(fornitore, ()) if x not in fatte]
     if fatte and manca:
         url, n = link(conn, did, fornitore, nonce=secrets.token_urlsafe(32))
