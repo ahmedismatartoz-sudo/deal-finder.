@@ -411,7 +411,15 @@ async def trascrivi(request: Request):
     except Exception as e:
         log.warning("STUDIO trascrizione: %s", str(e)[:160])
         _app().err(502, "Non ho capito: riprova")
+    if _FANTASMA.match(str(testo or "")):              # 14/12: «Grazie.» & c. inventati dalla trascrizione sul silenzio
+        log.info("STUDIO trascrizione: scartata una frase da silenzio (%s byte)", len(audio))
+        testo = ""
     return _json({"testo": testo})
+
+
+import re as _re
+_FANTASMA = _re.compile(r"^\s*(?:grazie(?:\s+a\s+tutti|\s+per\s+(?:la\s+visione|l'attenzione|aver\s+guardato))?|sottotitoli.*|"
+                        r"amara\.org.*|buona\s+visione|\.+|…)\s*[.!…]*\s*$", _re.I)
 
 
 def _con(fn):

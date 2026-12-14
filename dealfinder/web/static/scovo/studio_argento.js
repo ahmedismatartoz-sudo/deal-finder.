@@ -255,9 +255,26 @@
   const fieldLabel=e.target.labels?.[0]?.firstChild?.textContent?.trim()||e.target.placeholder||e.target.getAttribute("aria-label")||"";
   help.querySelector("button").textContent="Jarvis · "+(pos+1)+"/"+fields.length+(fieldLabel?" · "+fieldLabel.slice(0,48):"");
  });
+ // 14/12: «← Indietro» sempre in alto: torna alla sezione di prima (o chiude la finestra aperta)
+ const storia=[];let tornando=false;
+ const indietro=node("button","st-btn leggero sx-indietro","← Indietro");indietro.type="button";indietro.hidden=true;
+ indietro.setAttribute("aria-label","Torna alla pagina di prima");
+ indietro.style.cssText="font-weight:700;margin-right:10px;white-space:nowrap;flex:0 0 auto";
+ top.prepend(indietro);
+ function mostraIndietro(){indietro.hidden=!storia.length&&!document.querySelector("dialog[open]")}
+ indietro.addEventListener("click",()=>{
+  const d=document.querySelector("dialog[open]");
+  if(d){try{d.close()}catch(e){}mostraIndietro();return}
+  const prima=storia.pop();mostraIndietro();
+  if(prima){tornando=true;go(prima);setTimeout(()=>{tornando=false},4000)}
+ });
+ new MutationObserver(mostraIndietro).observe(document.body,{subtree:true,attributes:true,attributeFilter:["open"]});
  function page(){
   const tab=panel.dataset.tab;
-  if(current!==tab){current=tab;step=0;close();view(chat.querySelector(".st-azione")?"chat":"guide")}
+  if(current!==tab){
+   if(current&&!tornando&&storia[storia.length-1]!==current){storia.push(current);if(storia.length>30)storia.shift()}
+   tornando=false;mostraIndietro();
+   current=tab;step=0;close();view(chat.querySelector(".st-azione")?"chat":"guide")}
   drawGuide();field();syncDock();
   more.setAttribute("aria-current",String(!Object.hasOwn(names,tab)));
   for(const b of bar.querySelectorAll("[data-sx]")){b.hidden=!original(b.dataset.sx);b.setAttribute("aria-current",String(tab===b.dataset.sx))}
@@ -304,6 +321,13 @@
  }).observe(panel,{attributes:true,attributeFilter:["data-tab","aria-busy"]});
  new MutationObserver(records=>{
   if(!records.some(r=>r.addedNodes.length))return;
+  // 14/12: chiesto a voce, Jarvis risponde a voce e basta: la chat non si apre (resta «Riapri conversazione»),
+  // salvo una conferma da toccare (Sì/No) o una scheda da vedere
+  const nuovi=records.flatMap(r=>[...r.addedNodes]).filter(n=>n.nodeType===1);
+  if(root.dataset.da==="voce"&&!nuovi.some(n=>n.matches(".st-azione,.st-schermo")||n.querySelector(".st-azione,.st-schermo"))){
+   if(home){back.hidden=false;if(!answering)back.textContent="Riapri conversazione"}
+   return;
+  }
   if(!home){if(chat.querySelector(".st-azione")||chat.lastElementChild?.matches(".st-schermo,.io")||jar.classList.contains("aperto"))openDock("chat");else view("chat");return;}
   showAnswer(true);
   if(jar.getBoundingClientRect().bottom<0&&jar.classList.contains("aperto")&&!document.querySelector("dialog[open]"))jar.scrollIntoView({block:"start"});

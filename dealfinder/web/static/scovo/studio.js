@@ -232,6 +232,7 @@ async function chiedi(testo, daVoce) {
   if (SALUTO.test(testo) || GIORNATA.test(testo)) { bolla(testo, "io"); saluta(GIORNATA.test(testo)); return; }
   if (J.proposta && !S.azione && (SI.test(testo) || NO.test(testo)) && testo.split(/\s+/).length <= 4) { bolla(testo, "io"); rispostaProposta(!NO.test(testo)); return; }
   fermaParlato();
+  if ($("st")) $("st").dataset.da = daVoce ? "voce" : "testo";   /* 14/12: a voce, in Oggi, la chat non si apre (studio_argento) */
   bolla(testo, "io");
   S.occupato = true; statoVoce("penso", "Ci penso…");
   let out;
@@ -396,13 +397,15 @@ function fineRegistrazione() {
     V.rec.stop(); V.parlando = false;
   });
 }
+/* 14/12: frasi che la trascrizione «inventa» sul silenzio o sul rumore (non sono il titolare che parla) */
+const FANTASMA = /^\s*(?:grazie(?:\s+a\s+tutti|\s+per\s+(?:la\s+visione|l'attenzione|aver\s+guardato))?|sottotitoli.*|amara\.org.*|buona\s+visione|ciao|\.+|…)\s*[.!…]*\s*$/i;
 /* "" = non ha sentito niente; null = errore (già spiegato) */
 async function trascrivi(blob) {
   if (!blob || blob.size < 2500) return "";
   statoVoce("penso", "Capisco…");
   try {
     const out = await api("/api/studio/trascrivi", {raw: blob, method: "POST"});
-    return out.testo || "";
+    return FANTASMA.test(out.testo || "") ? "" : (out.testo || "");
   } catch (e) { if (e.status === 503) S.voceServer = false; toast(e.message); return null; }
 }
 /* ondata3-jarvis: anche "sì sì", "sì vai", "sí", "si'", "vabbè", "no no", "no grazie": prima solo una parola, e un "sì vai"
@@ -454,12 +457,18 @@ async function tocco(testoAscolto) {
   if (V.parlando) return chiudiRegistrazione();
   if (V.ctx.state === "suspended") await V.ctx.resume();
   iniziaRegistrazione(testoAscolto || "Ti ascolto… tocca di nuovo quando hai finito");
-  const soglia = calibra();
+  /* 14/12: la soglia non sale oltre una voce normale (il rumore misurato mentre Jarvis parlava la alzava troppo e
+     l'ascolto si chiudeva dopo un secondo, prima che il titolare parlasse: al server arrivava silenzio e tornava «Grazie.»).
+     Il silenzio chiude solo DOPO aver sentito la voce; se in 8 secondi non sente niente si ferma e lo dice. */
+  const soglia = Math.min(calibra(), 0.045);
+  let voce = false;
   clearInterval(V.timer);
   V.timer = setInterval(async () => {
     const l = livello(), ora = Date.now();
-    if (l > soglia) V.silenzioDa = 0; else if (!V.silenzioDa) V.silenzioDa = ora;
-    if ((V.silenzioDa && ora - V.silenzioDa > 1100 && ora - V.inizio > 1200) || ora - V.inizio > 20000) chiudiRegistrazione();
+    if (l > soglia) { V.silenzioDa = 0; voce = true; } else if (!V.silenzioDa) V.silenzioDa = ora;
+    if (voce && V.silenzioDa && ora - V.silenzioDa > 1300 && ora - V.inizio > 1200) chiudiRegistrazione();
+    else if (!voce && ora - V.inizio > 8000) { clearInterval(V.timer); await fineRegistrazione(); consegna(""); }
+    else if (ora - V.inizio > 20000) chiudiRegistrazione();
   }, 80);
 }
 let rumore = 0.01;
