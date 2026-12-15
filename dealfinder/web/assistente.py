@@ -77,7 +77,7 @@ TOOLS = [
          "marca": {"type": "string"}, "modello": {"type": "string"}, "anno": {"type": "integer"},
          "km": {"type": "integer"}, "carburante": {"type": "string", "enum": ["benzina", "diesel", "gpl", "metano", "ibrida", "elettrica"]},
          "cambio": {"type": "string", "enum": ["manuale", "automatico"]}}, "required": ["marca", "modello", "anno"]}},
-    {"name": "controlla_targa", "description": "Dati tecnici del veicolo dalla targa italiana (marca, modello, versione, motore, anno). Costa: usala solo se l'utente dà una targa.",
+    {"name": "controlla_targa", "description": "Dati del veicolo dalla targa italiana: marca, modello, versione, motore, anno e data di prima immatricolazione e, quando il servizio le dà, ultima revisione con i km rilevati e scadenza della prossima (se il campo 'revisione' dice che non è disponibile, riferiscilo così com'è, senza inventare). Costa: usala solo se l'utente dà una targa.",
      "input_schema": {"type": "object", "properties": {"targa": {"type": "string"}}, "required": ["targa"]}},
     {"name": "valuta_vendita", "description": "Prezzo giusto per vendere un'auto dalla targa e dai km (tre prezzi: in fretta, giusto, alto).",
      "input_schema": {"type": "object", "properties": {"targa": {"type": "string"}, "km": {"type": "integer"}}, "required": ["targa"]}},

@@ -404,7 +404,7 @@ def test_infotarga_richiesta_lettura_difensiva_e_log_solo_nomi():
         d = p.cerca(TARGA)
     url, hd, body = h.richieste[0]
     assert url == "https://api.infotarga.com/v3/query" and hd["x-api-key"] == "chiave-segreta"
-    assert hd["Content-Type"] == "application/json" and body == {"plate": TARGA, "type": "car", "services": ["details"]}
+    assert hd["Content-Type"] == "application/json" and body == {"plate": TARGA, "type": "car", "services": ["details", "inspection"]}
     assert (d["marca"], d["modello"], d["versione"], d["potenza_kw"], d["cilindrata_cc"]) == \
         ("Volkswagen", "Golf", "1.6 TDI 115 CV Business", 85, 1598)
     assert (d["carburante"], d["cambio"], d["anno"], d["prima_immatricolazione"], d["euro"]) == \

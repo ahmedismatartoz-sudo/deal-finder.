@@ -949,12 +949,43 @@ def sveglia() -> None:
         avvia_nel_sito()
 
 
+CHIAVI_FRESCHE_S = 30.0                # un lavoro non rilegge l'archivio se è stato letto da meno di così
+_detto: dict = {}                      # righe di log "una volta sola" di questo processo
+
+
+def firma_possibile() -> bool:
+    """15/12: questo processo può firmare i link dei file (e aprire l'archivio delle chiavi)? Su Render, senza
+    SECRET_KEY, no: è il worker del tempo reale. Lì i video non si prendono (vedi filo_worker)."""
+    try:
+        from .auth import _secret
+        return bool(_secret())
+    except Exception:
+        return False
+
+
+def chiavi_fresche(forza: bool = False) -> bool:
+    """15/12: il worker rilegge l'archivio dei Collegamenti ogni 5 minuti: una chiave incollata un attimo prima
+    (HeyGen, Creatomate, Cartesia...) qui non c'era ancora e il video usciva senza voce o finiva in «non è attivo».
+    Prima di ogni lavoro si rilegge (al massimo ogni CHIAVI_FRESCHE_S secondi). Mai nei test, mai un errore."""
+    if os.environ.get("PYTEST_CURRENT_TEST") and not forza:
+        return False
+    try:
+        from . import studio_segreti as SG
+        if not forza and time.time() - float(SG._STATO.get("letto") or 0) < CHIAVI_FRESCHE_S:
+            return False
+        return SG.applica_dal_database() is not None
+    except Exception as e:
+        log.warning("STUDIO_VIDEO chiavi non rilette: %s", type(e).__name__)
+        return False
+
+
 def giro(connetti, **kw) -> dict | None:
     """Prende ed esegue UN lavoro. None se la coda è vuota."""
     with connetti() as conn:
         r = prendi(conn, limiti_base()["tempo_max_s"] + 600)
     if not r:
         return None
+    chiavi_fresche()
     return esegui_lavoro(connetti, r, **kw)
 
 
@@ -1017,6 +1048,17 @@ def filo_worker(fine=None, connetti=None) -> None:
         from ..db import connect as connetti
     ev = getattr(fine, "ev", None) or threading.Event()
     threading.Thread(target=_filo_social, args=(ev, connetti), daemon=True, name="studio-social").start()
+    if not firma_possibile():
+        # 15/12: processo senza SECRET_KEY (worker del tempo reale con STUDIO_VIDEO_WORKER acceso per sbaglio): non
+        # può firmare i link dei file né leggere le chiavi di voce e servizi, e con poca memoria chiuderebbe i lavori
+        # in «non riuscito». Non prende nulla: i video restano in coda per il worker dei video. Detto una volta.
+        if not _detto.get("senza_firma"):
+            _detto["senza_firma"] = True
+            log.warning("STUDIO_VIDEO fermo in questo processo: manca SECRET_KEY (firme dei link, chiavi di voce e "
+                        "servizi). I video restano in coda per il worker dei video")
+        while not ev.is_set():
+            ev.wait(60)
+        return
     ultima_pulizia = 0.0
     poca, lim, minimo = memoria_insufficiente()
     if poca:

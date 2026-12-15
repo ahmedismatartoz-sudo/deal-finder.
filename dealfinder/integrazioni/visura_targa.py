@@ -61,6 +61,10 @@ log = logging.getLogger("gestionale.visura")
 
 OPENAPI_URL = "https://automotive.openapi.com/IT-car/{targa}"
 INFOTARGA_URL = "https://api.infotarga.com/v3/query"
+# 15/12 (titolare: «il servizio targhe dovrebbe dare anche l'annata e l'ultima revisione con i km»): oltre ai dati tecnici
+# si chiede lo storico delle revisioni. InfoTarga lo dà dal piano Starter in su: con il piano Flex torna
+# services.inspection = "unavailable" e il resto arriva lo stesso (stesso prezzo a richiesta).
+INFOTARGA_SERVIZI = ("details", "inspection")
 COSTO_EUR = {"openapi": 0.40, "infotarga": 0.32}        # per richiesta (openapi 0,18 con abbonamento), verificati 29/11
 COSTO_EUR_ALTRI = 0.40                                   # stima per il finto e i fornitori senza prezzo noto
 OPENAPI_URL_TEST = "https://test.automotive.openapi.com/IT-car/{targa}"
@@ -311,6 +315,149 @@ def _nomi_campi(d, prefisso: str = "", profondita: int = 4) -> list[str]:
     return out
 
 
+_DATA_RE = re.compile(r"((?:19|20)\d{2})-(\d{2})-(\d{2})|(\d{1,2})[/.](\d{1,2})[/.]((?:19|20)\d{2})")
+_ANNO_RE = re.compile(r"^(?:19|20)\d{2}$")
+
+
+def _data_iso(v) -> str | None:
+    """Una data qualsiasi (2019-03-21, 21/03/2019, 2019-03-21T00:00:00Z, secondi o millisecondi) -> AAAA-MM-GG."""
+    if isinstance(v, bool) or v in (None, ""):
+        return None
+    if isinstance(v, (int, float)) and v > 10 ** 8:
+        from datetime import datetime, timezone
+        try:
+            return datetime.fromtimestamp(v / 1000 if v > 10 ** 11 else v, tz=timezone.utc).date().isoformat()
+        except (ValueError, OverflowError, OSError):
+            return None
+    m = _DATA_RE.search(str(v))
+    if not m:
+        return None
+    if m.group(1):
+        return f"{m.group(1)}-{m.group(2)}-{m.group(3)}"
+    return f"{m.group(6)}-{int(m.group(5)):02d}-{int(m.group(4)):02d}"
+
+
+def _immatricolazione(d) -> tuple[str | None, int | None]:
+    """(prima immatricolazione AAAA-MM-GG, anno): si guardano TUTTI i campi il cui nome parla di immatricolazione
+    (registration, firstRegistration, immatricolazione...), anche annidati, e si tiene la data più vecchia (un'auto
+    importata ha due date: la prima all'estero e quella italiana; l'annata è la prima)."""
+    date, anni = [], []
+
+    def dentro(x, vale: bool, liv: int):
+        if liv > 5:
+            return
+        if isinstance(x, dict):
+            for k, v in x.items():
+                n = str(k).lower()
+                ok = vale or any(t in n for t in ("registr", "immatric", "firstreg"))
+                if any(t in n for t in ("inspect", "revision", "insur", "assicur", "theft", "furt", "expir", "scaden", "due")):
+                    continue                                   # revisioni, assicurazione, scadenze: non sono l'annata
+                if isinstance(v, (dict, list)):
+                    dentro(v, ok, liv + 1)
+                elif ok or n in ("year", "anno", "modelyear", "registrationyear"):
+                    g = _data_iso(v)
+                    if g:
+                        date.append(g)
+                    elif _ANNO_RE.match(str(v).strip()):
+                        anni.append(int(str(v).strip()))
+        elif isinstance(x, list):
+            for v in x[:20]:
+                dentro(v, vale, liv + 1)
+    dentro(d, False, 0)
+    prima = min(date) if date else None
+    anno = int(prima[:4]) if prima else (min(anni) if anni else None)
+    return prima, anno
+
+
+def _km(v) -> int | None:
+    """148200, "148.200 km", "148,200", "148200.0" -> 148200."""
+    if isinstance(v, bool) or v in (None, ""):
+        return None
+    if isinstance(v, (int, float)):
+        return int(v) if v > 0 else None
+    t = str(v)
+    m = re.search(r"\d{1,3}(?:[.,\s]\d{3})+(?!\d)", t)
+    if m:
+        return int(re.sub(r"\D", "", m.group(0)))
+    n = _num(t)
+    return int(n) if n else None
+
+
+def _revisioni(d) -> dict | None:
+    """Lo storico delle revisioni (servizio inspection) -> {"ultima": data, "km": n, "esito": .., "scadenza": data,
+    "storico": [{"data", "km", "esito"}]}. I nomi dei campi non sono documentati: si cercano in modo difensivo."""
+    blocco = None
+    if isinstance(d, dict):
+        basso = {str(k).lower(): v for k, v in d.items()}
+        for n in ("inspection", "inspections", "revisione", "revisioni", "mot"):
+            if isinstance(basso.get(n), (dict, list)) and basso.get(n):
+                blocco = basso[n]
+                break
+        if blocco is None:
+            for v in d.values():
+                if isinstance(v, dict):
+                    r = _revisioni(v)
+                    if r:
+                        return r
+    if blocco is None:
+        return None
+    voci = []
+
+    def una(x):
+        if not isinstance(x, dict):
+            return
+        b = {str(k).lower(): v for k, v in x.items()}
+        data = next((_data_iso(v) for k, v in b.items() if any(t in k for t in ("date", "data", "performed", "on")) and _data_iso(v)
+                     and not any(t in k for t in ("next", "due", "expir", "scaden", "prossim", "deadline"))), None)
+        km = next((_km(v) for k, v in b.items() if any(t in k for t in ("odometer", "mileage", "km", "chilometr")) and _km(v)), None)
+        esito = next((str(v)[:40] for k, v in b.items() if any(t in k for t in ("result", "outcome", "esito")) and isinstance(v, (str, bool))), None)
+        if data:
+            voci.append({"data": data, **({"km": int(km)} if km else {}), **({"esito": esito} if esito else {})})
+
+    def gira(x, liv=0):
+        if liv > 4:
+            return
+        if isinstance(x, list):
+            for v in x[:40]:
+                una(v)
+                gira(v, liv + 1) if isinstance(v, list) else None
+        elif isinstance(x, dict):
+            una(x)
+            for v in x.values():
+                if isinstance(v, (list, dict)):
+                    gira(v, liv + 1)
+    gira(blocco)
+    voci = sorted({(v["data"], v.get("km"), v.get("esito")) for v in voci}, key=lambda t: t[0], reverse=True)
+    storico = [{"data": a, **({"km": b} if b else {}), **({"esito": c} if c else {})} for a, b, c in voci][:12]
+    scadenza = None
+    if isinstance(blocco, dict):
+        piatto = {}
+
+        def spiana(x, liv=0):
+            if isinstance(x, dict) and liv < 3:
+                for k, v in x.items():
+                    if isinstance(v, dict):
+                        spiana(v, liv + 1)
+                    elif not isinstance(v, list):
+                        piatto.setdefault(str(k).lower(), v)
+        spiana(blocco)
+        scadenza = next((_data_iso(v) for k, v in piatto.items()
+                         if any(t in k for t in ("next", "due", "expir", "scaden", "prossim", "deadline")) and _data_iso(v)), None)
+    if not storico and not scadenza:
+        return None
+    out = {"storico": storico}
+    if storico:
+        out["ultima"] = storico[0]["data"]
+        con_km = next((v for v in storico if v.get("km")), None)
+        if con_km:
+            out["km"], out["km_del"] = con_km["km"], con_km["data"]
+        if storico[0].get("esito"):
+            out["esito"] = storico[0]["esito"]
+    if scadenza:
+        out["scadenza"] = scadenza
+    return out
+
+
 def da_infotarga(risposta: dict) -> dict | None:
     """Risposta di InfoTarga v3 (servizio details) → i nostri campi. Difensivo: i nomi di marca, modello, versione e
     immatricolazione non sono documentati (DA VERIFICARE). None se mancano marca o modello."""
@@ -372,8 +519,19 @@ def da_infotarga(risposta: dict) -> dict | None:
         m2 = re.search(r"(\d{1,2})/(\d{1,2})/((?:19|20)\d{2})", str(data_imm))
         prima = (f"{m.group(1)}-{m.group(2)}-{m.group(3)}" if m else
                  f"{m2.group(3)}-{int(m2.group(2)):02d}-{int(m2.group(1)):02d}" if m2 else None)
+    # 15/12: la data di immatricolazione sta spesso in un blocco annidato (registration: {...}) che _cerca non apre:
+    # si guardano tutti i campi che parlano di immatricolazione e si tiene la data più vecchia
+    prima2, anno2 = _immatricolazione(d)
+    if prima2 and (not prima or prima2 < prima):
+        prima = prima2
+    if anno2 and (not anno or anno2 < anno):
+        anno = anno2
     if not prima and anno:
         prima = str(int(anno))
+    servizi = d.get("services") if isinstance(d.get("services"), dict) else {}
+    stato_rev = servizi.get("inspection")
+    stato_rev = stato_rev.get("status") if isinstance(stato_rev, dict) else stato_rev
+    revisione = _revisioni(d)
     versione = _cerca(veic, ("version", "trim", "allestimento", "versione", "variant", "trimLevel"))
     descr = _cerca(veic, ("description", "descrizione", "fullName"))
     euro_t = str(euro).strip() if euro not in (None, "") else None
@@ -395,6 +553,8 @@ def da_infotarga(risposta: dict) -> dict | None:
         "porte": int(_num(_cerca(veic, ("doors", "numberOfDoors", "porte"))) or 0) or None,
         "posti": int(_num(_cerca(veic, ("seats", "numberOfSeats", "posti"))) or 0) or None,
         "carrozzeria": (str(_cerca(veic, ("bodyType", "body", "bodyStyle", "carrozzeria")) or "").strip().lower() or None),
+        "revisione": revisione,
+        "revisione_stato": str(stato_rev) if stato_rev else None,
     }
 
 
@@ -415,7 +575,7 @@ class InfotargaProvider(Provider):
         try:
             r = http.post(INFOTARGA_URL, headers={"x-api-key": self.chiave, "Content-Type": "application/json",
                                                   "Accept": "application/json"},
-                          json={"plate": targa, "type": "car", "services": ["details"]})
+                          json={"plate": targa, "type": "car", "services": list(INFOTARGA_SERVIZI)})
         except Exception as e:
             raise Errore(f"rete: {type(e).__name__}") from None
         if r.status_code == 404:
@@ -447,7 +607,8 @@ class InfotargaProvider(Provider):
             raise Errore("risposta non leggibile") from None
         if not InfotargaProvider._NOMI_SCRITTI and isinstance(corpo, dict):
             InfotargaProvider._NOMI_SCRITTI = True
-            log.info("VISURA infotarga: campi ricevuti (solo nomi): %s", ", ".join(_nomi_campi(corpo.get("data"))[:120]))
+            # 15/12: a livello WARNING (gli INFO di questo modulo non arrivano nei log): SOLO i nomi dei campi, mai valori
+            log.warning("VISURA infotarga: campi ricevuti (solo nomi): %s", ", ".join(_nomi_campi(corpo.get("data"))[:160]))
         if not isinstance(corpo, dict) or corpo.get("success") is False:
             return None
         d = corpo.get("data") if isinstance(corpo.get("data"), dict) else {}

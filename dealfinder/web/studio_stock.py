@@ -506,6 +506,11 @@ def aggiungi_auto(conn, user: dict, a: dict) -> dict:
     if a.get("migliora") or a.get("pubblica"):
         out["preparazione"] = avvia_preparazione(conn, user, aid, bool(a.get("migliora")),
                                                  bool(a.get("pubblica")), a.get("portali"))
+        try:                                # 15/12: dalla Chat grande il lavoro si segue da solo in chat (sola lettura)
+            from . import studio_segui_portali as SEG
+            SEG.dopo(conn, did, out["preparazione"], "prepara", nome=out["auto"])
+        except Exception as e:
+            log.info("STUDIO aggiungi_auto: seguito in chat non partito (%s)", type(e).__name__)
     log.info("STUDIO aggiungi_auto: salone %s, auto %s, foto %d", did, aid, n_foto)
     return out
 

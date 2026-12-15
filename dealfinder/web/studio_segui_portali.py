@@ -314,20 +314,21 @@ def segui(conn, did: int, auto_id: int, portali, cosa: str = "pubblica", prezzo=
     return _parti(titolo(cosa, nome, chiavi), lettore(did, auto_id, chiavi, cosa, nome, prezzo))
 
 
-def dopo(conn, did: int, out, cosa: str, auto_id=None, portali=None, prezzo=None):
+def dopo(conn, did: int, out, cosa: str, auto_id=None, portali=None, prezzo=None, nome=None):
     """L'aggancio dei gestori, dopo che i compiti sono in coda: se parte il seguito lo scrive nell'esito (per il titolare
-    in `frase`, per il modello in `nota`). Non cambia cosa viene pubblicato e non fa mai fallire lo strumento."""
+    in `frase`, per il modello in `nota`). Non cambia cosa viene pubblicato e non fa mai fallire lo strumento.
+    `nome` = il nome dell'auto quando `out` non lo porta (l'esito di avvia_preparazione dentro aggiungi_auto)."""
     try:
         if not isinstance(out, dict):
             return out
-        nome = _nome(out.get("auto"))
+        nome = _nome(nome or out.get("auto"))
         if cosa == "prepara":
             jid = out.get("preparazione_id")
             finita = not out.get("in_corso") and out.get("stato") != "attesa_portali"      # già detta nell'esito
             mid = None if not jid or finita else _parti(f"preparo la {nome}", lettore_preparazione(did, jid, nome))
         else:
             mid = segui(conn, did, auto_id or out.get("auto_id"), portali if portali is not None else out.get("in_coda"),
-                        cosa, prezzo, out.get("auto"))
+                        cosa, prezzo, nome)
         if mid:
             out["segue_in_chat"] = True
             if out.get("frase"):

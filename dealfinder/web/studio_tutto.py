@@ -599,6 +599,11 @@ def pubblica(conn, did: int, auto_id: int, portali: list | None = None) -> dict:
         if portali:
             a["portali"] = list(portali)
         out = SP.pubblica(conn, did, a)
+        try:                                # 15/12: dalla Chat grande i portali in coda si seguono da soli in chat (sola
+            from . import studio_segui_portali as SEG       # lettura; pubblica_auto ha già il suo aggancio e non passa di qui)
+            SEG.dopo(conn, did, out, "pubblica")
+        except Exception as e:
+            log.info("STUDIO pubblica: seguito in chat non partito (%s)", type(e).__name__)
         out.setdefault("vai", {"url": f"/gestionale#auto={out.get('auto_id')}", "testo": "Apri la pubblicazione"})
         return out
     G, GC = _G(), _GC()

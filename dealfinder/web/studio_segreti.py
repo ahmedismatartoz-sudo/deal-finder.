@@ -218,9 +218,32 @@ def applica(conn) -> dict:
     return {"messi": messi, "illeggibili": illeggibili}
 
 
+def madre_presente() -> bool:
+    """15/12: questo processo può aprire l'archivio? No dove su Render non c'è né SEGRETI_CHIAVE_MADRE né SECRET_KEY
+    (il worker del tempo reale): lì la chiave madre non si ricava e ogni lettura finiva in un errore nel log."""
+    try:
+        return bool(_madre())
+    except Exception:
+        return False
+
+
+def _senza_madre() -> bool:
+    """True (e lo dice UNA volta nel log, mai un valore) se il processo non ha la chiave madre: l'archivio non si legge."""
+    if madre_presente():
+        return False
+    if not _STATO.get("senza_madre_detto"):
+        _STATO["senza_madre_detto"] = True
+        log.warning("SEGRETI: in questo processo manca la chiave madre (SECRET_KEY o SEGRETI_CHIAVE_MADRE): "
+                    "l'archivio dei Collegamenti qui non si legge e non si riprova")
+    return True
+
+
 def applica_dal_database() -> dict | None:
-    """All'avvio di sito e worker. Senza database o senza tabella: niente (mai un errore che ferma l'avvio)."""
+    """All'avvio di sito e worker. Senza database o senza tabella: niente (mai un errore che ferma l'avvio).
+    15/12: senza la chiave madre (worker del tempo reale) non si apre nemmeno il database: una riga nel log, una volta."""
     if not os.environ.get("DATABASE_URL"):
+        return None
+    if _senza_madre():
         return None
     try:
         from ..db import connect
@@ -234,6 +257,8 @@ def applica_dal_database() -> dict | None:
 def avvia_aggiornamento() -> None:
     """Rilegge l'archivio ogni AGGIORNA_S secondi (worker e più processi web vedono le chiavi nuove senza deploy)."""
     if os.environ.get("PYTEST_CURRENT_TEST") or _STATO.get("thread"):
+        return
+    if _senza_madre():                    # 15/12: senza chiave madre il giro fallirebbe ogni 5 minuti, per sempre
         return
 
     def giro():

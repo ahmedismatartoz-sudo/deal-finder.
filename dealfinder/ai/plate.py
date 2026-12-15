@@ -111,6 +111,33 @@ def parse_vehicle(data: dict) -> dict | None:
     return out if out.get("make") and out.get("model") else None
 
 
+PARSER = 2          # 15/12: versione di come si legge la risposta (anno dai blocchi annidati, revisioni): vedi cached_lookup
+
+
+def _da_infotarga(d: dict) -> dict | None:
+    """I campi di visura_targa.da_infotarga -> quelli di questo modulo, più annata certa e revisioni (15/12)."""
+    out = {"make": d.get("marca"), "model": d.get("modello"), "version": d.get("versione") or d.get("descrizione"),
+           "fuel": d.get("carburante"), "power_kw": d.get("potenza_kw"), "engine_cc": d.get("cilindrata_cc"),
+           "year": d.get("anno"), "registration_date": d.get("prima_immatricolazione"),
+           "gearbox": d.get("cambio"), "doors": d.get("porte")}
+    rev = d.get("revisione") if isinstance(d.get("revisione"), dict) else None
+    if rev:
+        out.update({"ultima_revisione": rev.get("ultima"), "km_ultima_revisione": rev.get("km"),
+                    "km_rilevati_il": rev.get("km_del") if rev.get("km_del") != rev.get("ultima") else None,
+                    "esito_ultima_revisione": rev.get("esito"), "prossima_revisione_entro": rev.get("scadenza"),
+                    "storico_revisioni": rev.get("storico") or None})
+    elif d.get("revisione_stato") == "unavailable":
+        out["revisione"] = ("non disponibile: il piano attuale del servizio targhe (InfoTarga Flex) non comprende le revisioni; "
+                            "servono il piano Starter o superiore")
+    elif d.get("revisione_stato") in ("empty", "completed", "partial"):
+        out["revisione"] = "nessuna revisione registrata per questa targa"
+    out = {k: v for k, v in out.items() if v is not None}
+    if not (out.get("make") and out.get("model")):
+        return None
+    out["pv"] = PARSER
+    return out
+
+
 def lookup(plate: str, http=None) -> dict | None:
     plate = normalize_plate(plate)
     if not plate or not configured():
@@ -128,14 +155,7 @@ def lookup(plate: str, http=None) -> dict | None:
             # 13/12: la chiave è di InfoTarga (OPENAPI_TOKEN=infotarga:<chiave>): prima finiva a openapi.com -> 401
             from ..integrazioni import visura_targa as VT
             d = VT.InfotargaProvider(tok[len("infotarga:"):].strip(), http).cerca(plate)
-            if not d:
-                return None
-            out = {"make": d.get("marca"), "model": d.get("modello"), "version": d.get("versione") or d.get("descrizione"),
-                   "fuel": d.get("carburante"), "power_kw": d.get("potenza_kw"), "engine_cc": d.get("cilindrata_cc"),
-                   "year": d.get("anno"), "registration_date": d.get("prima_immatricolazione"),
-                   "gearbox": d.get("cambio"), "doors": d.get("porte")}
-            out = {k: v for k, v in out.items() if v is not None}
-            return out if out.get("make") and out.get("model") else None
+            return _da_infotarga(d) if d else None
         if os.environ.get("OPENAPI_TOKEN"):
             url = os.environ.get("OPENAPI_PLATE_URL", OPENAPI_DEFAULT_URL).format(plate=plate)
             headers = {"Authorization": f"Bearer {os.environ['OPENAPI_TOKEN']}"}
@@ -147,13 +167,7 @@ def lookup(plate: str, http=None) -> dict | None:
             # 13/12 sera: chiave InfoTarga incollata senza «infotarga:» davanti (openapi.com la rifiuta): si prova lì
             from ..integrazioni import visura_targa as VT
             d = VT.InfotargaProvider(tok, None).cerca(plate)
-            if d and d.get("marca") and d.get("modello"):
-                out = {"make": d.get("marca"), "model": d.get("modello"), "version": d.get("versione") or d.get("descrizione"),
-                       "fuel": d.get("carburante"), "power_kw": d.get("potenza_kw"), "engine_cc": d.get("cilindrata_cc"),
-                       "year": d.get("anno"), "registration_date": d.get("prima_immatricolazione"),
-                       "gearbox": d.get("cambio"), "doors": d.get("porte")}
-                return {k: v for k, v in out.items() if v is not None}
-            return None
+            return _da_infotarga(d) if d else None
         r.raise_for_status()
         return parse_vehicle(r.json())
     except Exception as e:
@@ -175,10 +189,18 @@ def cached_lookup(conn, plate: str, lookup_fn=None, days: int = 180) -> dict | N
         return lookup_fn(p)
     row = conn.execute("SELECT vehicle FROM plate_cache WHERE plate_hash=%s "
                        "AND searched_at > now() - make_interval(days => %s)", (h, days)).fetchone()
+    vecchio = None
     if row and row["vehicle"]:
         v = row["vehicle"]
-        return json.loads(v) if isinstance(v, str) else v
-    v = lookup_fn(p)
+        v = json.loads(v) if isinstance(v, str) else v
+        # 15/12: una risposta letta col lettore vecchio e SENZA l'anno si richiede una volta (il lettore nuovo trova
+        # l'annata e le revisioni): se anche così non arriva nulla di meglio, resta quella in memoria
+        if not (isinstance(v, dict) and not v.get("year") and int(v.get("pv") or 1) < PARSER and lookup_fn is lookup):
+            return v
+        vecchio = v
+    v = lookup_fn(p) or vecchio
+    if v and vecchio is not None and isinstance(v, dict):
+        v.setdefault("pv", PARSER)                    # non si richiede una seconda volta
     if v:
         conn.execute("INSERT INTO plate_cache (plate_hash, vehicle) VALUES (%s,%s) ON CONFLICT (plate_hash) "
                      "DO UPDATE SET vehicle=EXCLUDED.vehicle, searched_at=now()", (h, json.dumps(v)))

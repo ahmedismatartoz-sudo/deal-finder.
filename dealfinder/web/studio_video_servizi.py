@@ -87,6 +87,7 @@ def _scarica(url: str, path: str, massimo: int = SCARICA_MAX) -> int:
 HTTP = _http
 SCARICA = _scarica
 DORMI = time.sleep
+_detto: dict = {}                      # 15/12: righe di log "una volta sola" (servizio non attivo in questo processo)
 
 
 def base_url() -> str:
@@ -355,7 +356,16 @@ def esegui(connetti, r: dict, tempo_max: float | None = None) -> dict | None:
             conn.commit()
         r["scelte"] = s2
         return None
+    if serv and not serv.attivo():
+        SV.chiavi_fresche(forza=not os.environ.get("PYTEST_CURRENT_TEST"))     # 15/12: chiave appena incollata nel sito
     if not serv or not serv.attivo():
+        if serv and not _detto.get(serv.nome):
+            # 15/12: il lavoro l'ha messo in coda il SITO, che il servizio lo vede attivo; qui (worker dei video) le sue
+            # chiavi non ci sono. Una riga sola nel log, con i NOMI che mancano (mai un valore).
+            _detto[serv.nome] = True
+            log.warning("STUDIO_VIDEO %s chiesto dal lavoro %s ma non attivo in questo processo: qui mancano %s "
+                        "(vanno nei Collegamenti: le variabili messe solo sul servizio web il worker non le vede)",
+                        serv.nome, lid, ", ".join(k for k in serv.chiavi if not os.environ.get(k)) or "le chiavi")
         return ripiego(f"{serv.etichetta if serv else 'il servizio'} non è attivo")
     tempo_max = tempo_max or float(SV.limiti_base()["tempo_max_s"])
     t0 = time.monotonic()
