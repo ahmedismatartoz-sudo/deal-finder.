@@ -20,9 +20,14 @@ def test_plate_format():
 def test_vendi_listing_and_prices():
     from dealfinder.servizi import vendi
     l = vendi.to_listing({"make": "MERCEDES-BENZ", "model": "CLASSE A", "year": 2018, "fuel": "Diesel"}, 90000)
-    assert (l.make, l.model, l.fuel, l.mileage_km) == ("mercedes", "classe-a", "diesel", 90000)
+    # 15/12: marca e modello come nella base ("mercedes-benz", non "mercedes": con la marca vecchia non si trovava
+    # nessun confronto e il prezzo usciva dal solo modello statistico)
+    assert (l.make, l.model, l.fuel, l.mileage_km) == ("mercedes-benz", "classe-a", "diesel", 90000)
+    for marca, modello, atteso in (("Mercedes", "C 220 d", "classe-c"), ("Mercedes", "C220", "classe-c"), ("BMW", "320d", "serie-3"),
+                                   ("Mercedes", "GLC 220 d 4Matic", "glc"), ("Volkswagen", "Golf 1.6 TDI", "golf"), ("Fiat", "Panda 1.2", "panda")):
+        assert vendi.canonical({"make": marca, "model": modello})[1] == atteso, (marca, modello)
     assert vendi.round_price(7963) == 7950 and vendi.round_price(1234) == 1240
-    market = [Listing(source="subito", source_id=str(i), url="", make="mercedes", model="classe-a", year=2018,
+    market = [Listing(source="subito", source_id=str(i), url="", make="mercedes-benz", model="classe-a", year=2018,
                       mileage_km=80000 + i * 2000, fuel="diesel", price_eur=17000 + i * 150, seller_type="privato",
                       region="Lombardia") for i in range(12)]
     pr = vendi.prices(l, market, None)

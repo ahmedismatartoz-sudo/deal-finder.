@@ -18,7 +18,7 @@ from ..ai import client as ai
 from ..ai import plate as plates
 from ..core.consistency import MAKES
 from ..core.models import Listing
-from ..core.normalize import normalize_fields, slug
+from ..core.normalize import canon_make, canon_model, normalize_fields, slug
 from ..core.vehicles import make_model_from_title
 
 log = logging.getLogger("servizi.vendi")
@@ -31,13 +31,62 @@ def canonical(vehicle: dict) -> tuple[str | None, str | None]:
     """Marca e modello nel formato della nostra base (es. "mercedes", "classe-a")."""
     raw_make = str(vehicle.get("make") or "").strip()
     raw_model = str(vehicle.get("model") or "").strip()
-    make = MAKES.get(raw_make.lower(), slug(raw_make))
-    _, model = make_model_from_title(f"{raw_make} {raw_model}")
-    return make, model or slug(raw_model.split()[0] if raw_model else None)
+    # 15/12: la base usa marca e modello canonici (core/normalize: "mercedes-benz", "c-220" = "classe-c", "320d" =
+    # "serie-3"). Qui si usciva con "mercedes" + "c": per una «Mercedes C 220 d» non si trovava NESSUN confronto e il
+    # prezzo veniva dal solo modello statistico, molto più basso (11.000 € contro annunci a 18-24.000).
+    make = canon_make(MAKES.get(raw_make.lower(), slug(raw_make)))
+    _, dal_titolo = make_model_from_title(f"{raw_make} {raw_model}")
+    parole = raw_model.split()
+    base = dal_titolo or slug(parole[0] if parole else None)
+    for n in sorted({len(parole), 3, 2, 1}, reverse=True):
+        scritto = slug(" ".join(parole[:n])) if parole[:n] else None
+        famiglia = canon_model(make, scritto) if scritto else None
+        if famiglia and famiglia != scritto and (famiglia.startswith(("classe-", "serie-")) or len(famiglia) < len(scritto)):
+            return make, famiglia
+    return make, canon_model(make, base) if base else None
 
 
-def to_listing(vehicle: dict, km: int | None, gearbox: str | None = None) -> Listing:
+_MODELLI_NOTI: dict = {}                # marca -> (quando, {modello: quanti annunci}) — un'ora in memoria
+
+
+def modelli_noti(conn, make: str) -> dict:
+    import time
+    v = _MODELLI_NOTI.get(make)
+    if v and time.time() - v[0] < 3600:
+        return v[1]
+    righe = conn.execute("SELECT model, count(*) AS n FROM listings WHERE make=%s AND model IS NOT NULL "
+                         "AND last_seen_at > now() - interval '120 days' GROUP BY model", (make,)).fetchall()
+    noti = {r["model"]: int(r["n"]) for r in righe}
+    import os
+    if not os.environ.get("PYTEST_CURRENT_TEST"):          # nei test ogni prova ha la sua base: niente memoria
+        _MODELLI_NOTI[make] = (time.time(), noti)
+    return noti
+
+
+def canonical_db(conn, vehicle: dict) -> tuple[str | None, str | None]:
+    """Come canonical, ma il modello si sceglie tra quelli che la base ha davvero per quella marca: il nome più
+    lungo che combacia («Grande Punto» = "grande-punto", non "grande"; «C3 Aircross» non è la "c3"; «Golf 1.6 TDI»
+    = "golf"). Se la base non aiuta, vale canonical."""
     make, model = canonical(vehicle)
+    if not make or conn is None:
+        return make, model
+    try:
+        with conn.transaction():
+            noti = modelli_noti(conn, make)
+    except Exception as e:
+        log.info("VENDI modelli noti non letti (%s)", type(e).__name__)
+        return make, model
+    parole = str(vehicle.get("model") or "").split()
+    for n in range(min(len(parole), 4), 0, -1):
+        scritto = slug(" ".join(parole[:n]))
+        for c in dict.fromkeys((canon_model(make, scritto), scritto)):
+            if c and noti.get(c, 0) >= 3:
+                return make, c
+    return make, model
+
+
+def to_listing(vehicle: dict, km: int | None, gearbox: str | None = None, conn=None) -> Listing:
+    make, model = canonical_db(conn, vehicle) if conn is not None else canonical(vehicle)
     l = Listing(source="scovo", source_id="vendi", url="", make=make, model=model,
                 version_raw=vehicle.get("version"), year=vehicle.get("year"), mileage_km=km,
                 fuel=vehicle.get("fuel"), gearbox=gearbox or vehicle.get("gearbox"),
@@ -146,7 +195,7 @@ def run(conn, targa: str, km: int | None, foto: list[str] | None = None, note: s
     vehicle = plates.cached_lookup(conn, targa, lookup)
     if not vehicle:
         return {"ok": False, "errore": "Non troviamo questa targa. Controlla di averla scritta giusta."}
-    l = to_listing(vehicle, km, cambio)
+    l = to_listing(vehicle, km, cambio, conn)
     from ..pricing.train import load_active
     from ..store import load_market
     market = load_market(conn, l.make, l.model, l.fuel) if l.make and l.model else []

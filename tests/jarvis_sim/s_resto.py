@@ -1,7 +1,8 @@
 """CRM, promemoria, memoria, gusti, su misura, conti, fatture, deal finder, germania, sito, permute, B2B, video, social,
 posta, WhatsApp, assistente clienti, browser, web, collegamenti."""
 from datetime import date, timedelta
-from motore import sim, sql, IDS, U1, U2
+from motore import sim, sql, IDS, U1, U2, prova
+import base
 
 OGGI = date.today()
 def g(n): return (OGGI + timedelta(days=n)).isoformat()
@@ -194,6 +195,7 @@ def giro():
     sim(A, "testo dell'auto sul sito", ("sito_testo_auto", {"auto": "golf", "testo": "Golf perfetta, tagliandi certificati."}))
     sim(A, "guida del sito", ("sito_guida", {}))
 
+    mercato()
     A = "permute"
     sim(A, "valuta una Punto 2012 150.000 km in permuta", ("valuta_permuta", {"marca": "Fiat", "modello": "Punto", "anno": 2012, "km": 150000, "carburante": "benzina", "cliente": "Gino Neri", "telefono": "3409876543", "nuova": True}), atteso=Q)
     p = sql("SELECT id FROM studio_permute WHERE dealer_id=1 ORDER BY id DESC LIMIT 1")
@@ -294,3 +296,35 @@ def giro():
     sim(A, "guida passo 2", ("collegamenti_guida", {"cosa": "instagram", "passo": "2"}), atteso=Q)
     sim(A, "guida per una cosa che non c'è", ("collegamenti_guida", {"cosa": "fax"}), atteso=Q)
     sim(A, "guida skovo (non admin)", ("collegamenti_skovo", {"cosa": "zernio"}), atteso=Q)
+
+
+def mercato():
+    """15/12: «quanto vale una Mercedes C 220 d del 2020» rispondeva 11.000 € (annunci veri: 18-24.000): marca e
+    modello non erano quelli della base e non si trovava nessun confronto."""
+    for i in range(14):
+        sql("INSERT INTO listings (source, source_id, url, make, model, version_raw, year, mileage_km, fuel, gearbox, power_kw, price_eur, "
+            "seller_type, province, region, status, damage_class) VALUES ('autoscout', %s, %s, 'mercedes-benz', 'classe-c', 'C 220 d SW', %s, %s, "
+            "'diesel', 'automatico', 143, %s, %s, 'MI', 'Lombardia', 'attivo', 'nessuno')",
+            (f"mb{i}", f"https://x.it/mb{i}", 2019 + i % 3, 95000 + i * 2500, 19000 + i * 330, "privato" if i % 2 else "commerciante"))
+    for i in range(4):
+        sql("INSERT INTO listings (source, source_id, url, make, model, year, mileage_km, fuel, price_eur, seller_type, province, region, status) "
+            "VALUES ('subito', %s, %s, 'fiat', 'grande-punto', 2012, %s, 'benzina', %s, 'privato', 'MI', 'Lombardia', 'attivo')",
+            (f"gp{i}", f"https://x.it/gp{i}", 120000 + i * 5000, 3500 + i * 100))
+    A = "mercato"
+    def buono(r):
+        e = r["esiti"][0]
+        return (e.get("ok") and (e.get("confronti") or 0) >= 5 and 17000 <= e["giusto"] <= 25000 and "Classe C" in e.get("auto", "")) or str(e)[:300]
+    for modello in ("C 220 d", "Classe C", "C220", "Classe C 220 d SW", "c 220"):
+        sim(A, f"quanto vale una Mercedes {modello} del 2020 con 115.000 km", ("prezzo_mercato", {"marca": "Mercedes", "modello": modello, "anno": 2020, "km": 115000, "carburante": "diesel", "cambio": "automatico"}), verifica=buono)
+    sim(A, "quanto vale una Mercedes-Benz C 220 (marca scritta intera)", ("prezzo_mercato", {"marca": "Mercedes-Benz", "modello": "C 220 d", "anno": 2020, "km": 115000, "carburante": "diesel"}), verifica=buono)
+    sim(A, "un modello che la base non ha: lo dice, non inventa", ("prezzo_mercato", {"marca": "Mercedes", "modello": "Classe X", "anno": 2019, "km": 80000, "carburante": "diesel"}), atteso="qualsiasi",
+        verifica=lambda r: not r["esiti"][0].get("ok") or (r["esiti"][0].get("confronti") or 0) < 5 and bool(r["esiti"][0].get("attenzione")) or str(r["esiti"][0])[:300])
+    from dealfinder.servizi import vendi
+    def lungo():
+        c = base.conn(autocommit=True)
+        try:
+            assert vendi.canonical_db(c, {"make": "Fiat", "model": "Grande Punto 1.4"}) == ("fiat", "grande-punto")
+            assert vendi.canonical_db(c, {"make": "Mercedes", "model": "C 220 d"}) == ("mercedes-benz", "classe-c")
+        finally:
+            c.close()
+    prova(A, "il modello più lungo che la base conosce («Grande Punto» non è «grande»)", lungo)

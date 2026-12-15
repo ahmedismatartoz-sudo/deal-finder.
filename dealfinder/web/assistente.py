@@ -190,11 +190,16 @@ def prezzo_mercato(conn, user: dict, a: dict) -> dict:
     import datetime as _dt                     # 12/12 (audit q10): l'anno di adesso, non 2026 scritto fisso
     km = a.get("km") or max(10000, (_dt.date.today().year - int(a.get("anno") or 2015)) * 15000)
     l = vendi.to_listing(vehicle, int(km), a.get("cambio"))
+    if l.make:                                 # 15/12: marca e modello come nella base («C 220 d» = classe-c)
+        l.make, l.model = vendi.canonical_db(conn, vehicle)
     if not (l.make and l.model):
         return {"errore": "modello non riconosciuto"}
     market = load_market(conn, l.make, l.model, l.fuel)
     pr = vendi.prices(l, market, load_active(conn))
     if pr.get("ok"):
+        if (pr.get("confronti") or 0) < 5:                   # 15/12: stima dal solo modello statistico = dirlo chiaro
+            pr["attenzione"] = ("stima debole: in vendita in Lombardia ci sono meno di 5 auto uguali, il numero viene dal "
+                                "solo modello statistico e può essere lontano dal vero: dillo e non usarlo per decidere")
         pr["rivendita_veloce_30"] = round(pr["giusto"] * (1 - scovo.SCONTO_DEFAULT / 100))
         pr["km_usati_per_la_stima"] = km
         pr["auto"] = f"{scovo.make_name(l.make)} {scovo.model_name(l.model)} {l.year}"
