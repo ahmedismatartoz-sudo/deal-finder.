@@ -106,6 +106,7 @@ pannello).
 | `FOTO_AI` | web, worker video | `on` riaccende le foto con l'AI (Nano Banana, Photoroom). Predefinito SPENTO dal 15/12 (scelta del titolare): pulsante del gestionale nascosto, strumenti di Jarvis tolti, nessuna chiamata a Google | |
 | `STUDIO_VELOCE`, `STUDIO_MODEL_VELOCE` | web | velocità di Jarvis: le frasi semplici vanno al modello veloce (predefinito `AI_MODEL_FAST`), le azioni importanti le riprende `STUDIO_MODEL`. `STUDIO_VELOCE=off` = sempre il modello forte | |
 | `STUDIO_DIRETTI` | web | `off` spegne i comandi diretti senza modello («apri lo stock», «cerca la Golf nello stock») | |
+| `STUDIO_GERMANIA_TIMEOUT` | web | facoltativa: secondi di attesa di AutoScout24 quando Jarvis cerca in Germania (12); una prova sola, senza le attese della raccolta | |
 | `STUDIO_SOTTOFONDO` | web | `0` = i lavori lunghi della chat (browser, foto) non mostrano più il messaggio «in corso» con la rotellina | |
 | `STUDIO_B2B_LINK_GIORNI` | web | giorni di validità del link della scheda mandata ai commercianti (predefinito 45, ondata 4 sicurezza) | |
 | `GOOGLE_SITE_VERIFICATION` | web | Search Console → «Tag HTML»: solo il codice dentro `content="..."` (sito Skovo; i saloni lo mettono da Studio) | il sito Skovo non è verificato in Search Console |

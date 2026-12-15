@@ -478,6 +478,33 @@ def manca_chrome(conn, did: int, portali: list, coll: dict | None = None) -> lis
     return out
 
 
+def dati_mancanti(conn, did: int, r: dict, portali: list) -> dict:
+    """15/12 simulazioni: {nome portale: [dati che mancano]} per i portali dell'estensione, PRIMA del sì (prima si
+    scopriva dopo: «su AutoScout24 manca potenza», e l'annuncio non partiva). Già online o in uscita = niente."""
+    G, GC = _G(), _GC()
+    foto = G._foto_di(conn, did, r["id"]).get(r["id"], [])
+    sal = G._salone(conn, did)
+    righe = _righe_canali(conn, did, r["id"])
+    out = {}
+    for p in portali:
+        if p not in CON_ESTENSIONE or (righe.get(p) or {}).get("stato") in ("pubblicato", "togliere"):
+            continue
+        m = GC.mancanti_canale(r, foto, sal, p)
+        if m:
+            out[NOMI[p]] = m
+    return out
+
+
+def frase_mancanti(manc: dict) -> str:
+    """«per AutoScout24 manca la potenza; per Subito mancano almeno 3 foto»."""
+    def uno(m):
+        return ("manca " if len(m) == 1 and not str(m[0]).startswith("almeno") else "mancano ") + elenco([("la potenza (kW o CV)" if x == "potenza" else x) for x in m[:4]])
+    per_dato: dict = {}
+    for nome, m in manc.items():
+        per_dato.setdefault(tuple(m), []).append(nome)
+    return "; ".join(f"per {elenco(nomi)} {uno(list(m))}" for m, nomi in per_dato.items())
+
+
 def prepara_pubblica(conn, did: int, a: dict) -> tuple[dict, str]:
     coll = collegamenti(conn, did)
     r = _auto(conn, did, a)
@@ -486,6 +513,20 @@ def prepara_pubblica(conn, did: int, a: dict) -> tuple[dict, str]:
     t = f"Metto la {_titolo(r)} su {nomi}"
     if r["stato"] == "bozza":
         t += " (adesso è in bozza: la metto in vendita)"
+    try:
+        manc = dati_mancanti(conn, did, r, portali)
+    except D.Errore:
+        raise
+    except Exception:
+        _annulla(conn)
+        manc = {}
+    if manc:
+        con_est = [p for p in portali if p in CON_ESTENSIONE]
+        if not tutti and con_est and len(manc) == len(con_est) and len(con_est) == len(portali):
+            # nessuno dei portali detti può partire: niente sì a vuoto, Jarvis chiede subito il dato che manca
+            raise D.Errore(f"la {_titolo(r)} non può ancora andare online: {frase_mancanti(manc)}. Chiedi questi dati al "
+                           "titolare, salvali con modifica_auto (le foto con aggiungi_foto) e poi pubblicala")
+        t += f". Attenzione: {frase_mancanti(manc)} (dimmi il dato e la metto anche lì); intanto parte sugli altri"
     try:                                    # 15/12: cosa manca a Chrome si dice prima del sì
         manca = manca_chrome(conn, did, portali, coll)
     except Exception:
@@ -733,7 +774,10 @@ def stato(conn, did: int, a: dict | None = None) -> dict:
             pub = cc.get("pubblicato", (0, 0))[0]
             rich, rich_vecchie = cc.get("richiesto", (0, 0))
             togl = cc.get("togliere", (0, 0))[0]
-            v.update(collegato=bool(r) and not r.get("errore") and r.get("stato") != "errore" and (m == "api" or (est["accesa"] and not est["vecchia"])), pubblicate=pub, in_coda=rich, in_uscita=togl)
+            buono = bool(r) and not r.get("errore") and r.get("stato") != "errore"
+            parte = m == "api" or (est["accesa"] and not est["vecchia"])
+            # 15/12 simulazioni: collegato ma con Chrome spento (o estensione vecchia) non è «da collegare»: è fermo
+            v.update(collegato=buono and parte, fermo=buono and not parte, pubblicate=pub, in_coda=rich, in_uscita=togl)
             if m == "api":
                 v["testo"] = "pubblico e tolgo da solo" if r.get("stato") != "errore" else "chiave da controllare"
             elif r:
@@ -776,16 +820,23 @@ def stato_portali(conn, did: int, a: dict) -> dict:
     """Per Jarvis: in poche parole."""
     s = stato(conn, did, a)
     coll = [p["nome"] for p in s["portali"] if p["collegato"] and p["id"] in CON_ESTENSIONE]
-    non = [p["nome"] for p in s["portali"] if not p["collegato"] and p["id"] in CON_ESTENSIONE]
+    fermi = [p["nome"] for p in s["portali"] if p.get("fermo") and p["id"] in CON_ESTENSIONE]
+    non = [p["nome"] for p in s["portali"] if not p["collegato"] and not p.get("fermo") and p["id"] in CON_ESTENSIONE]
     att = sum(int(p.get("in_coda") or 0) for p in s["portali"])
     t = s["estensione"]["testo"]
     frase = f"Estensione: {t[:1].lower() + t[1:]}. "
-    frase += ("Collegati: " + elenco(coll) + ". ") if coll else "Nessun portale collegato ancora. "
+    if coll:
+        frase += "Collegati: " + elenco(coll) + ". "
+    if fermi:           # 15/12: prima con Chrome spento diceva «Nessun portale collegato ancora… tocca Collega» (non vero)
+        frase += ("Collegati, ma fermi finché " + ("non aggiorni l'estensione" if s["estensione"].get("vecchia") else
+                                                    "Chrome con l'estensione è spento") + ": " + elenco(fermi) + ". ")
+    if not coll and not fermi:
+        frase += "Nessun portale collegato ancora. "
     if non:
         frase += "Non collegati: " + elenco(non) + " (in Portali tocca Collega). "
     if att:
         frase += f"{att} pubblicazion{'e' if att == 1 else 'i'} in attesa dell'estensione."
-    return {"estensione": s["estensione"], "portali": [{k: p.get(k) for k in ("nome", "modo", "collegato", "testo",
+    return {"estensione": s["estensione"], "portali": [{k: p.get(k) for k in ("nome", "modo", "collegato", "fermo", "testo",
             "pubblicate", "in_coda", "in_uscita", "errore", "avviso")} for p in s["portali"]], "frase": frase.strip()}
 
 

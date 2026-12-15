@@ -328,7 +328,9 @@ def test_jarvis_un_si_per_frase(pg):
                                "compilo e premo io Pubblica (hai già detto sì).")
     assert _canali(db, aid) == {"autoscout24": "richiesto", "subito": "richiesto"}
     s = C.esegui(db, U1, "stato_portali", {})
-    assert s["frase"].startswith("Estensione: spenta da 3 ore: accendi il computer con Chrome. Collegati: Subito e AutoScout24.")
+    # 15/12: con Chrome spento i portali restano «collegati, ma fermi» (non «da collegare»)
+    assert s["frase"].startswith("Estensione: spenta da 3 ore: accendi il computer con Chrome. Collegati, ma fermi finché Chrome "
+                                 "con l'estensione è spento: Subito e AutoScout24."), s["frase"]
 
 
 def test_tutti_senza_portali_collegati(pg):
@@ -362,7 +364,8 @@ def test_pagina_stato_e_feed_privato(pg):
     d = c.get("/api/studio/portali").json()
     assert [p["id"] for p in d["portali"]] == list(SP.ORDINE)
     sub = next(p for p in d["portali"] if p["id"] == "subito")
-    assert sub["collegato"] and sub["in_coda"] == 1 and sub["modo"] == "estensione" and len(sub["passi"]) == 3
+    # 15/12: senza Chrome acceso il portale è collegato ma «fermo» (prima: «collegato» anche con l'estensione spenta)
+    assert (sub["collegato"] or sub.get("fermo")) and sub["in_coda"] == 1 and sub["modo"] == "estensione" and len(sub["passi"]) == 3
     assert d["estensione"]["stato"] == "mai" and d["link"]["stock_xml"] is None
     assert d["auto"][0]["id"] == aid and any(x["portale"] == "subito" and x["stato"] == "richiesto" for x in d["auto"][0]["dove"])
     f = c.post("/api/studio/portali/feed", json={}).json()

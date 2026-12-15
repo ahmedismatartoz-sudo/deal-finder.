@@ -856,7 +856,7 @@ def esegui_piano(conn, user: dict, azione: dict, gate=None, log_use=None) -> dic
                      for e in esiti)
     coda = " Se ci ripensi, dimmi \"annulla\" entro 10 minuti." if n_ok else ""
     res = {"risposta": f"{testa} {corpo}{coda}".strip(), "ok": n_ok == len(esiti), "esito": {"passi": esiti},
-           "link": links[:6], "aggiorna": sorted(sezioni)}
+           "link": taglia_link(links), "aggiorna": sorted(sezioni)}
     if schermo:
         res["schermo"] = schermo
     return res
@@ -942,7 +942,9 @@ def frase_esito(nome: str, out: dict) -> str:
     if out.get("errore"):
         return "Non ci sono riuscito: " + str(out["errore"]).strip().rstrip(".") + "."
     if out.get("ok") is False:
-        return _frase(out.get("motivo") or "non si può fare")
+        # 15/12 simulazioni: il perché a volte sta in «frase» o «risposta» (portali: «su Subito mancano 3 foto»): prima
+        # dopo il sì si sentiva solo «Non si può fare» e il motivo andava perso
+        return _frase(out.get("motivo") or out.get("frase") or out.get("risposta") or out.get("messaggio") or "non si può fare")
     from . import studio_moduli as M
     f = M.esiti().get(nome)
     if f:
@@ -985,6 +987,14 @@ def sezione(nome: str) -> str:
     return "officina"
 
 
+def taglia_link(links: list) -> list:
+    """15/12 simulazioni: i link alla pagina erano al massimo 6 in tutto: «mostrami le foto» di un'auto con 12 foto ne
+    faceva vedere 5. Ora: le foto fino a 40, gli altri link fino a 6."""
+    foto = [l for l in links if isinstance(l, dict) and l.get("tipo") == "foto"][:40]
+    altri = [l for l in links if not (isinstance(l, dict) and l.get("tipo") == "foto")][:6]
+    return altri + foto
+
+
 def link_da(out) -> list:
     """Link pronti (WhatsApp, email, download) trovati nell'esito di uno strumento (senza doppioni)."""
     links, visti, foto = [], set(), []
@@ -998,7 +1008,7 @@ def link_da(out) -> list:
         if isinstance(x, dict):
             for k, v in x.items():
                 if k == "foto" and isinstance(v, list):          # 14/12: le foto dell'auto si vedono in chat
-                    for f in v[:20]:
+                    for f in v[:40]:
                         if isinstance(f, dict):
                             u = f.get("dopo") or f.get("url")
                             if isinstance(u, str) and (u.startswith(("/salone-foto/", "/gestionale-bozza-foto/",
@@ -1023,7 +1033,7 @@ def link_da(out) -> list:
             for v in x[:20]:
                 visita(v)
     visita(out)
-    return links[:6] + foto[:20]
+    return links[:6] + foto[:40]
 
 
 # Sì e no detti a voce: valgono solo se la frase è SOLO un sì (o solo un no), con al massimo parole di contorno.
@@ -1675,7 +1685,7 @@ def _unisci_risposte(vuoto: dict, primo: dict, dopo: dict) -> dict:
     for l in dopo.get("link") or []:
         if l.get("url") not in {x.get("url") for x in links}:
             links.append(l)
-    out["link"] = links[:6]
+    out["link"] = taglia_link(links)
     out["aggiorna"] = sorted(set(primo.get("aggiorna") or []) | set(dopo.get("aggiorna") or []))
     out["azioni_chiuse"] = list(dict.fromkeys(list(primo.get("azioni_chiuse") or []) + list(dopo.get("azioni_chiuse") or [])))
     if primo.get("schermo") or dopo.get("schermo"):
@@ -1711,8 +1721,8 @@ _SEMPLICE_RE = re.compile(
     r"|(?:quant[oiae]|qual[ei]?|chi|dov[e']|quando|a che (?:punto|ora)|che (?:ore|ora|giorno|appuntament\w*|lavor\w*)|"
     r"com'?è|come va|c'è|ci sono|ho|abbiamo|è arrivat\w*|sono arrivat\w*)\b.*"
     r"|(?:fissa|fissami|segna|segnami|metti|mettimi|sposta|spostami|crea|prenota|ricordami|ricorda)\b.*"
-    r"\b(?:appuntament\w*|promemoria|agenda|visita|alle \d|domani|dopodomani|oggi|luned\w*|marted\w*|mercoled\w*|gioved\w*|"
-    r"venerd\w*|sabato|domenica)\b.*"
+    r"\b(?:appuntament\w*|promemoria|agenda|visita|alle \d+(?:[:.]\d+)?|(?:tra|fra) \d+|(?:tra|fra) un'? ?ora|domani|domattina|"
+    r"dopodomani|oggi|stasera|stamattina|stanotte|luned\w*|marted\w*|mercoled\w*|gioved\w*|venerd\w*|sabato|domenica)\b.*"
     r")$", re.S)
 _FORTE_RE = re.compile(
     r"(?i)\b(?:valut\w*|permut\w*|stim\w*|val(?:e|gono|ore)|convien\w*|consigl\w*|perch[eé]|analiz\w*|confront\w*|strategi\w*|"
@@ -1735,7 +1745,7 @@ _SOLO_FORTE = frozenset({
 _VAI_RE = re.compile(
     r"(?i)^\s*(?:jarvis[,:]?\s+)?(?:apri|aprimi|vai|vammi|portami|torna|tornami|mostra|mostrami|fammi vedere|vediamo|passa)\s+"
     r"(?P<resto>.+?)\s*[.!]*\s*$")
-_VAI_RIEMPITIVI = re.compile(r"(?i)^(?:(?:a|al|allo|alla|alle|agli|ai|in|nel|nello|nella|nelle|su|sul|sullo|sulla|sulle|"
+_VAI_RIEMPITIVI = re.compile(r"(?i)^(?:(?:a|al|allo|alla|alle|agli|ai|in|nel|nello|nella|nelle|nei|negli|su|sul|sullo|sulla|sulle|sui|sugli|"
                              r"il|lo|la|i|gli|le|sezione|pagina|tab|scheda)\s+|(?:all'|nell'|sull'|l')\s*)+")
 _VAI_SINONIMI = {
     "stock": "stock", "auto in vendita": "stock", "mie auto": "stock", "parco auto": "stock", "auto in stock": "stock",
@@ -2126,7 +2136,7 @@ def _chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None, al
         chat["ctx_finale"] = ctx                            # chat-jarvis: la memoria di lavoro la tiene la chat
     elif not guasto or passi:
         _salva_scambio(conn, did, testo, risposta, storia, ctx)
-    out = {"risposta": risposta, "auto": auto, "germania": germania, "link": links[:6], "azione": azione,
+    out = {"risposta": risposta, "auto": auto, "germania": germania, "link": taglia_link(links), "azione": azione,
            "passi": passi, "aggiorna": sorted(sezioni)}
     if proposta:
         out["proposta"] = proposta["testo"]

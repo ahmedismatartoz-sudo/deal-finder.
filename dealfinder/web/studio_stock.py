@@ -491,6 +491,18 @@ def aggiungi_auto(conn, user: dict, a: dict) -> dict:
            "_annulla": {"tipo": "auto_creata", "auto_id": aid}}
     if mercato:
         out["prezzo_mercato"] = mercato
+    try:                    # 15/12 simulazioni: cosa manca per i portali lo si dice subito, non al momento di pubblicare
+        SP = _SP()
+        manc = SP.dati_mancanti(conn, did, dict(riga), list(SP.CON_ESTENSIONE))
+        tutti = sorted({x for m in manc.values() for x in m if x != "comune del salone"})
+        if tutti:
+            out["mancano_per_i_portali"] = tutti
+            out["nota_portali"] = ("per pubblicarla sui portali " + ("manca " if len(tutti) == 1 else "mancano ")
+                                   + _elenco([("la potenza (kW o CV)" if x == "potenza" else x) for x in tutti])
+                                   + ": chiedilo al titolare e salvalo con modifica_auto")
+    except Exception as e:
+        conn.rollback()
+        log.info("STUDIO aggiungi_auto: dati per i portali non controllati (%s)", type(e).__name__)
     if a.get("migliora") or a.get("pubblica"):
         out["preparazione"] = avvia_preparazione(conn, user, aid, bool(a.get("migliora")),
                                                  bool(a.get("pubblica")), a.get("portali"))
@@ -509,6 +521,10 @@ def esito_aggiungi(out: dict) -> str:
     p = out.get("preparazione") or {}
     if p:
         s += ". " + (p.get("frase") or "Adesso preparo le foto e la pubblico: ti avviso quando è online")
+    m = out.get("mancano_per_i_portali") or []
+    if m:
+        s = s.rstrip(".") + ". Per i portali " + ("manca ancora " if len(m) == 1 else "mancano ancora ") + _elenco(
+            [("la potenza (kW o CV)" if x == "potenza" else x) for x in m]) + ": dimmelo e lo aggiungo"
     return s.rstrip(".") + "."
 
 

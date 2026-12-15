@@ -178,6 +178,9 @@ def url_ricerca(a: dict, pagina: int = 1, con_modello: bool = True) -> str:
 _CACHE: dict = {}
 
 
+_LETTURA = {"ok": True}                 # l'ultima lettura vera è arrivata? (per dire «il sito non risponde», non «0 auto»)
+
+
 def _leggi_autoscout(url: str) -> list[dict]:
     if os.environ.get("PYTEST_CURRENT_TEST") and not os.environ.get("STUDIO_RETE_NEI_TEST"):
         # sotto pytest mai rete vera (automazioni/giro_cacce/assistente chiamati senza leggi= finto): nessun annuncio.
@@ -186,7 +189,14 @@ def _leggi_autoscout(url: str) -> list[dict]:
     from ..collectors.autoscout import AutoScoutCollector
     c = AutoScoutCollector()
     c.min_delay_s, c.max_delay_s = 0.2, 0.5
+    c.interattivo = True                      # 15/12: una prova sola, nessuna attesa (prima: minuti fermo se il sito non va)
+    try:
+        import httpx
+        c.client.timeout = httpx.Timeout(float(os.environ.get("STUDIO_GERMANIA_TIMEOUT", "12")))
+    except Exception:
+        pass
     items, _tot, ok = c._page(url)
+    _LETTURA["ok"] = bool(ok)
     return items if ok else []
 
 
@@ -412,8 +422,14 @@ def cerca(conn, did: int, a: dict, leggi=None) -> dict:
     from ..collectors.autoscout import parse_item
     imp = D.impostazioni(conn, did).get("germania") or {}
     items, modello_nel_percorso = [], True
+    _LETTURA["ok"] = True
     for pagina in range(1, PAGINE_MAX + 1):
         lotto = leggi(url_ricerca(a, pagina, con_modello=modello_nel_percorso)) or []
+        if not lotto and not _LETTURA["ok"]:
+            if not items:
+                # 15/12: sito giù o che blocca = lo si dice (prima: minuti di attesa e poi «0 auto trovate»)
+                raise D.Errore("AutoScout24 in Germania non risponde in questo momento: riprova tra qualche minuto")
+            break
         if pagina == 1 and not lotto and a.get("modello"):
             modello_nel_percorso = False                 # il nome del modello non è lo "slug" di AutoScout24: filtro dopo
             lotto = leggi(url_ricerca(a, 1, con_modello=False)) or []

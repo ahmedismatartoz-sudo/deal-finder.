@@ -56,10 +56,11 @@
                p.in_coda ? `${p.in_coda} in attesa` : "", p.in_uscita ? `${p.in_uscita} in uscita` : ""].filter(Boolean).join(" · ");
     const btn = p.modo === "automatico" || (p.modo === "feed" && p.collegato)
       ? `<button class="st-btn pic leggero" data-stp-collega="${esc(p.id)}">Come funziona</button>`
-      : `<button class="st-btn pic ${p.collegato ? "leggero" : ""}" data-stp-collega="${esc(p.id)}">${p.collegato ? "Dettagli" : "Collega"}</button>`;
-    return `<div class="stp-tess ${p.collegato ? "si" : "no"}" data-stp-portale="${esc(p.id)}">
+      : `<button class="st-btn pic ${p.collegato || p.fermo ? "leggero" : ""}" data-stp-collega="${esc(p.id)}">${p.collegato || p.fermo ? "Dettagli" : "Collega"}</button>`;
+    /* 15/12: collegato ma con Chrome spento = «fermo», non «Non collegato» (non c'è niente da ricollegare) */
+    return `<div class="stp-tess ${p.collegato || p.fermo ? "si" : "no"}" data-stp-portale="${esc(p.id)}">
       <div class="stp-tess-t"><span class="stp-ico" aria-hidden="true">${ICONA[p.id] || "•"}</span><b>${esc(p.nome)}</b>
-        <span class="st-tag ${p.collegato ? "verde" : ""}">${p.collegato ? "Collegato" : "Non collegato"}</span></div>
+        <span class="st-tag ${p.collegato ? "verde" : ""}"${p.fermo ? ' title="Parte appena Chrome con l\'estensione è acceso"' : ""}>${p.collegato ? "Collegato" : p.fermo ? "Collegato · fermo, accendi Chrome" : "Non collegato"}</span></div>
       <small class="stp-come">${esc(COME[p.modo] || p.modo)} · ${esc(p.testo || "")}</small>
       ${n ? `<small class="stp-num">${esc(n)}</small>` : ""}
       ${p.errore ? `<small class="st-tag urg">${esc(p.errore)}</small>` : ""}${p.avviso ? `<small class="st-tag urg">${esc(p.avviso)}</small>` : ""}
@@ -92,7 +93,7 @@
     P.dati = d || {};
     salutaEstensione(P.dati.chiave);
     const por = L(P.dati.portali);
-    const collegati = por.filter(p => p.collegato).length;
+    const collegati = por.filter(p => p.collegato || p.fermo).length;
     return `${estensioneCard(P.dati.estensione || {})}
       <div class="st-card"><h2>Portali · ${collegati} di ${por.length} collegati</h2>
         <p class="st-vuoto">Le password le metti solo tu, sui siti dei portali. Io non le vedo e non le chiedo.</p>
@@ -115,7 +116,7 @@
                  : `<p class="st-tag urg">Prima compila la scheda Salone nel gestionale.</p>`;
     } else if (HOME[p.id]) {
       piede = `<a class="st-btn" href="${esc(HOME[p.id])}" target="_blank" rel="noopener">Apri ${esc(p.nome)}</a>
-        ${p.collegato ? `<button class="st-btn leggero" data-stp-scollega="${esc(p.id)}">Non lo uso più</button>`
+        ${p.collegato || p.fermo ? `<button class="st-btn leggero" data-stp-scollega="${esc(p.id)}">Non lo uso più</button>`
                       : `<button class="st-btn leggero" data-stp-usa="${esc(p.id)}">Fatto, lo uso</button>`}`;
       if (p.ufficiale) {
         corpo += `<h3>Collegamento ufficiale (facoltativo)</h3>${passiHtml(p.ufficiale)}`;

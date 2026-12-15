@@ -423,6 +423,24 @@ def url_annuncio_ammesso(portale: str, url) -> str | None:
     return None
 
 
+def _avvisa_online(conn, dealer_id: int, a: dict, portale: str, url: str | None) -> None:
+    """15/12 simulazioni: l'estensione ha premuto «Pubblica»: il titolare lo viene a sapere («La Golf è online su
+    Subito»), una volta per auto e portale. Prima lo diceva solo il lavoro «prepara e pubblica»: con un semplice
+    «mettila su Subito» non arrivava niente. Se c'è quel lavoro in attesa, avvisa lui (un avviso solo)."""
+    try:
+        with conn.transaction():
+            if conn.execute("SELECT 1 FROM studio_preparazioni WHERE dealer_id=%s AND auto_id=%s AND stato='attesa_portali' LIMIT 1",
+                            (dealer_id, a["id"])).fetchone():
+                return
+            from . import studio_dati as D
+            from . import studio_portali as SP
+            nome = " ".join(str(x) for x in (a.get("marca"), a.get("modello")) if x) or "auto"
+            D.avviso(conn, dealer_id, "online", f"online:auto:{a['id']}:{portale}", f"La {nome} è online su {SP.NOMI.get(portale, portale)}",
+                     "L'annuncio è stato pubblicato dal tuo Chrome.", dati={"auto_id": a["id"], **({"link": url} if url else {})})
+    except Exception as e:
+        log.info("GESTIONALE avviso online non creato (%s)", type(e).__name__)
+
+
 async def canali_salva(request: Request):
     """POST /api/gestionale/auto/<id>/canali {"portale", "stato", "url"?}.
     Dal gestionale (accesso del commerciante) oppure dall'estensione con la ricevuta firmata ("firma", "scade") della
@@ -475,6 +493,8 @@ async def canali_salva(request: Request):
                 _togli_finito(conn, aid)
             if stato in ("pubblicato", "aggiornato"):
                 _ep().segna_canale(conn, aid, portale, stato)     # 12/12: coda prezzo azzerata / fatta a mano
+            if firma and stato == "pubblicato" and not (prima and prima["stato"] == "pubblicato"):
+                _avvisa_online(conn, dealer_id, a, portale, url)
         conn.commit()
         a = G._mia(conn, dealer_id, aid)
         righe = canali_di(conn, dealer_id, aid).get(aid, {})

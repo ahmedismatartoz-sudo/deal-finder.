@@ -494,7 +494,8 @@ def applica_interfaccia(interf: dict, a: dict) -> tuple[dict, str]:
         if p["gruppo"] != "schede":
             raise D.Errore("la partenza è una sezione: Oggi, Officina, Agenda, Stock...")
         nuova["partenza"] = p["id"].split(".", 1)[1]
-        return nuova, f"Studio si aprirà su {p['nome']}"
+        nome = str(p['nome'])
+        return nuova, "Studio si aprirà " + ("sulla " + nome[3:] if nome.startswith("la ") else "sul " + nome[3:] if nome.startswith("il ") else "su " + nome)
     if azione == "accento":
         v = str(a.get("valore") or "").strip().lower()
         if v in COLORI:

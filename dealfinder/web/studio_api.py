@@ -35,7 +35,10 @@ TESTO_MAX = 5000                       # un campo di testo (la foto del libretto
 NUMERO_MAX = 10 ** 15
 # campi che non sono un valore semplice: il loro tipo (il contenuto lo controlla studio_dati)
 STRUTTURATI = {"dati": dict, "letti": (list, str), "operatori": list, "orari": dict, "fornitori": list, "germania": dict,
-               "clip": list, "reti": (list, str)}      # 12/12 video-social: video da montare (id), social dove pubblicare
+               "clip": list, "reti": (list, str),      # 12/12 video-social: video da montare (id), social dove pubblicare
+               # 15/12 simulazioni: «Salva orari» del calendario social manda {slot: {"1": ["12:30"], ...}}: senza questa
+               # riga il tasto rispondeva sempre «Campo non valido: slot» (gli orari li controlla studio_planner.salva_orari)
+               "slot": dict}
 
 
 def _app():
@@ -91,7 +94,7 @@ def _valida(a: dict) -> dict:
             if v is not None and not isinstance(v, tipo):
                 _app().err(400, f"Campo non valido: {k[:40]}")
             if isinstance(v, dict) and (len(v) > 100 or not all(_semplice(str(x), y) for x, y in v.items())
-                                        and k != "orari"):
+                                        and k not in ("orari", "slot")):
                 _app().err(400, f"Campo non valido: {k[:40]}")
             if isinstance(v, list) and len(v) > 200:
                 _app().err(400, f"Campo non valido: {k[:40]}")

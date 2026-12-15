@@ -2181,6 +2181,10 @@ def targa_nel_testo(t) -> str | None:
     return (m[1] + m[2] + m[3]).upper() if m else None
 
 
+_MARCHE_DETTE = {"vw": "volkswagen", "wolkswagen": "volkswagen", "volkswaghen": "volkswagen", "merc": "mercedes",
+                 "mercedez": "mercedes", "bmv": "bmw", "citroen": "citro", "pegeot": "peugeot", "peugeout": "peugeot"}
+
+
 def _filtro_testo(t: str) -> tuple[str, list]:
     """Ogni parola deve esserci (in qualunque ordine, come inizio di parola: "1" trova "Serie 1" ma non "2017") in marca,
     modello, versione, anno o colore; o in targa (da 4 caratteri). La targa intera si confronta senza spazi né trattini
@@ -2189,6 +2193,7 @@ def _filtro_testo(t: str) -> tuple[str, list]:
     for w in re.findall(r"[^\W_]+", t.lower()):
         if w in _PAROLE_AUTO_VUOTE:                            # ondata3-jarvis: "la golf nera", "l'auto di Rossi"
             continue
+        w = _MARCHE_DETTE.get(w, w)                            # 15/12 simulazioni: «la vw golf» non trovava la Volkswagen
         pezzo = ("(g.marca || ' ' || g.modello || ' ' || coalesce(g.versione,'') || ' ' || coalesce(g.anno::text,'') "
                  "|| ' ' || coalesce(g.colore,'')) ~* %s")
         radice = next((r for r in _COLORI_RADICE if re.fullmatch(r + r"[aoie]", w)), None)

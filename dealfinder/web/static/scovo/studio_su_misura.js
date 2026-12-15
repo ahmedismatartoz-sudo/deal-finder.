@@ -298,6 +298,10 @@
   }
   document.addEventListener("submit", async e => {
     const f = e.target;
+    /* 15/12 simulazioni: il modulo del codice aveva onsubmit="return false" scritto nell'HTML, che la pagina blocca
+       (regole di sicurezza): con Invio il modulo partiva davvero, la pagina si ricaricava e il codice finiva
+       nell'indirizzo. Ora Invio fa quello che fa il tasto. */
+    if (f.id === "sm-pin-form") { e.preventDefault(); const b = f.querySelector("[data-sm='sblocca'], [data-sm='pin']"); if (b) b.click(); return; }
     if (f.id === "sm-b-form") { e.preventDefault(); const v = f.elements.testo.value; f.elements.testo.value = ""; if (v.trim()) prendi(v, false) || manda({punto: SM.scelto, testo: v}); return; }
     if (f.id === "sm-par") {
       e.preventDefault();
@@ -330,7 +334,7 @@
     const dati = ["prudenza_stime_pct", "margine_min_affari", "raggio_km", "centro", "marche_escluse", "prezzo_min", "prezzo_max"]
       .map(k => `data-p_${k}="${v(k)}"`).join(" ");
     const blocco = !c.titolare ? `<div class="sm-lucchetto"><p>🔒 I parametri di lavoro li cambia solo il titolare.</p>
-        <form class="st-form" id="sm-pin-form" autocomplete="off" onsubmit="return false"><label class="st-campo">Codice del titolare<input name="pin" type="password" inputmode="numeric" maxlength="8"></label>
+        <form class="st-form" id="sm-pin-form" autocomplete="off"><label class="st-campo">Codice del titolare<input name="pin" type="password" inputmode="numeric" maxlength="8"></label>
         <div class="st-campo st-tasti"><button type="button" class="st-btn" data-sm="sblocca">Sblocca</button></div></form></div>` : "";
     const parametri = `<form class="st-form sm-par" id="sm-par" ${dati} autocomplete="off">
         <div class="st-campo largo"><span>Stime di rivendita</span><input type="hidden" name="prudenza_stime_pct" value="${prud}">
@@ -346,7 +350,7 @@
         <div class="st-campo largo st-tasti"><button class="st-btn" type="submit" ${c.titolare ? "" : "disabled"}>Vedi l'anteprima</button></div></form>
         <div id="sm-par-esito" aria-live="polite"></div>`;
     const pinBox = c.titolare ? `<details class="sm-pin"><summary>${c.pin ? "Codice del titolare attivo" : "Metti un codice del titolare"} (se il telefono lo usano anche i ragazzi)</summary>
-        <form class="st-form" id="sm-pin-form" autocomplete="off" onsubmit="return false"><label class="st-campo">Codice nuovo<input name="pin" type="password" inputmode="numeric" maxlength="8"></label>
+        <form class="st-form" id="sm-pin-form" autocomplete="off"><label class="st-campo">Codice nuovo<input name="pin" type="password" inputmode="numeric" maxlength="8"></label>
         <div class="st-campo st-tasti"><button type="button" class="st-btn leggero" data-sm="pin">Salva codice</button>${c.pin ? '<button type="button" class="st-btn leggero" data-sm="blocca">Blocca questo telefono</button>' : ""}</div></form></details>` : "";
     return `<div class="st-card sm-testa"><h2>Su misura</h2>
         <p>Studio come piace a te. Dillo a Jarvis («togli il tasto Promemoria», «le stime sono troppo alte», «metti Officina per prima») oppure tocca ✏️ e poi il tasto da cambiare.</p>

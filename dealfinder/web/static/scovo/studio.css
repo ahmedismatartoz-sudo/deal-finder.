@@ -1134,3 +1134,20 @@ body.st4-offline .st-toast{top:calc(max(8px,env(safe-area-inset-top)) + 52px)}
 
 /* comodo-semplice: una riga sui permessi chiesti, prima del login */
 .st-coll .st-coll-perm { display: block; margin-top: 2px; opacity: .85; }
+
+/* 15/12 simulazioni: riga dello Stock. Prima la miniatura era «float» in una colonna stretta e sul telefono il nome
+   andava a capo lettera per lettera («Ja-guar F-Pa-ce»); l'auto senza foto aveva una riga diversa dalle altre. */
+.st-stock-riga{display:flex;gap:10px;align-items:flex-start;min-width:0}
+.st-stock-foto{flex:0 0 auto;width:88px;padding:0;border:0;background:none;cursor:pointer;text-align:center;font:inherit;color:inherit}
+.st-stock-foto img{width:88px;height:66px;object-fit:cover;border-radius:8px;display:block}
+.st-stock-foto small{display:block;margin-top:2px}
+.st-stock-foto.vuota{display:flex;align-items:center;justify-content:center;height:66px;border-radius:8px;border:1px dashed var(--line);
+  font-size:12px;line-height:1.2;color:var(--muted,#667);cursor:default;padding:0 6px}
+.st-stock-nome{flex:1 1 auto;min-width:0;hyphens:manual;-webkit-hyphens:manual;overflow-wrap:break-word;word-break:normal}
+.st-stock-nome b{font-weight:600}
+.st-stock-nome small{display:block}
+@media (max-width:620px){
+  .st-stock-riga{flex-direction:column;gap:4px}
+  .st-stock-foto{width:72px}.st-stock-foto img{width:72px;height:54px}.st-stock-foto.vuota{height:54px}
+}
+.st-tab td.n .st-tag{white-space:nowrap}

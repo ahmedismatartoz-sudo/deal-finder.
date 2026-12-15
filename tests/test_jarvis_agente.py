@@ -527,7 +527,7 @@ def test_estensione_preme_pubblica_solo_con_il_si():
     assert "MAI_SOLDI" in mot and "isTrusted" in mot                              # soldi mai, clic finti ancora bloccati
     man = json.loads((est / "manifest.json").read_text(encoding="utf-8"))
     scheda = json.loads((est / "store" / "scheda.json").read_text(encoding="utf-8"))
-    assert man["version"] == "1.4.3" and "dopo il tuo sì in Studio" in man["description"]
+    assert man["version"] == "1.4.4" and "dopo il tuo sì in Studio" in man["description"]
     assert "Non preme mai «Pubblica»" not in scheda["lunga"] and "hai detto sì in Studio" in scheda["lunga"]
     from dealfinder.web import estensione_pagina as EP
-    assert "versione 1.4.3" in EP.PRIVACY and "a cui il salone ha detto sì in Studio" in EP.PRIVACY
+    assert "versione 1.4.4" in EP.PRIVACY and "a cui il salone ha detto sì in Studio" in EP.PRIVACY

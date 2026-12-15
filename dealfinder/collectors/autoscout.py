@@ -260,7 +260,11 @@ class AutoScoutCollector(Collector):
         perdere il resto della fascia; se la pagina non arriva, la fascia viene segnata come incompleta."""
         import time
         r = None
-        for tentativo in range(int(os.environ.get("AUTOSCOUT_RIPROVE", "3")) + 1):
+        # 15/12 simulazioni: chi aspetta la risposta davanti allo schermo (Jarvis «cerca in Germania») non può stare
+        # fermo per le attese della raccolta (10+20+40+80 s, più 60 s su un 403): con interattivo=True una prova sola
+        # e nessuna pausa. La raccolta (interattivo spento) resta com'era.
+        interattivo = bool(getattr(self, "interattivo", False))
+        for tentativo in range(1 if interattivo else int(os.environ.get("AUTOSCOUT_RIPROVE", "3")) + 1):
             try:
                 r = self.client.get(url)
             except Exception as e:
@@ -270,11 +274,14 @@ class AutoScoutCollector(Collector):
                 break
             if r is not None and r.status_code == 429 and self.errori_blocco >= 2:
                 break
+            if interattivo:
+                break
             time.sleep(min(90, 10 * (2 ** tentativo)))
         if r is None:
             self.incompleta = True
             return [], None, False
-        self.pause()
+        if not interattivo:
+            self.pause()
         if r.status_code != 200:
             self.incompleta = True
             log.warning("autoscout -> HTTP %s su %s", r.status_code, url)
@@ -283,7 +290,7 @@ class AutoScoutCollector(Collector):
                 if self.errori_blocco >= 3:
                     self.blocked = True
                     log.error("autoscout: accesso bloccato (HTTP %s), mi fermo", r.status_code)
-                else:
+                elif not interattivo:
                     import time
                     time.sleep(60 * self.errori_blocco)      # pausa lunga e si riprova più piano
             return [], None, False
