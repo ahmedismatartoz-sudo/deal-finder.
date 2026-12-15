@@ -1030,8 +1030,9 @@ def frase_esito(nome: str, out: dict) -> str:
 def _dati_letti(nome: str, out: dict) -> str:
     """15/12: una LETTURA confermata col tasto (es. «controlla targa») rispondeva solo «Fatto.» e i dati non si vedevano:
     sembrava che il tasto non facesse niente. Per gli strumenti che leggono, i dati trovati si dicono."""
-    if nome in conferme() or nome in DA_SOLO:
-        return ""
+    from . import studio_moduli as M
+    if nome in conferme() or nome in DA_SOLO or nome in _REGISTRA_BASE or nome in M.registra():
+        return ""                                            # un'azione che cambia qualcosa: «Fatto.», non «ho trovato»
     for k in ("frase", "risposta", "riassunto", "testo"):
         if isinstance(out.get(k), str) and out[k].strip():
             return _frase(out[k])

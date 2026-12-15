@@ -310,6 +310,7 @@ function pezziVoce(testo) {
   const m = String(testo || "").match(/^(.{12,160}?[.!?…]["»)]?)\s+(\S.{24,})$/s);
   return m ? [m[1], m[2]] : [testo];
 }
+const VOCE_A_PEZZI = false;
 let turnoVoce = 0;
 /* torna true se ha finito di parlare, false se è stata interrotta.
    comodo-jarvis-presente: opz.progresso(0..1) mentre parla (per far comparire le cose nel momento in cui le nomina),
@@ -330,7 +331,9 @@ async function parla(testo, opz = {}) {
     /* un pezzo di audio: true se è arrivato in fondo, false se interrotto o non partito */
     const suona = (blob, detto) => new Promise(res => {
       const url = URL.createObjectURL(blob);
-      const au = J.au || new Audio(); au.volume = 1; au.src = url; S.audio = au; J.audioBloccato = false;   /* J.au: sbloccato dal primo tocco (iPhone) */
+      const au = J.au || new Audio();
+      au.ontimeupdate = au.onended = au.onerror = au.onpause = null;
+      au.volume = 1; au.src = url; S.audio = au; J.audioBloccato = false;   /* J.au: sbloccato dal primo tocco (iPhone) */
       au.ontimeupdate = () => { if (prog && au.duration > 0 && isFinite(au.duration)) prog(Math.min(1, au.currentTime / au.duration)); };
       let chiuso = false;
       const termina = ok => {
@@ -341,7 +344,14 @@ async function parla(testo, opz = {}) {
       };
       const timer = setTimeout(() => { termina(false); try { au.pause(); } catch (_) {} }, 10000 + detto.length * 150);
       au.onended = () => termina(true);
-      au.onerror = au.onpause = () => termina(false);
+      au.onerror = () => termina(false);
+      /* 15/12: su iPhone, cambiando audio per il secondo pezzo, arriva una «pausa» che non è un'interruzione: prima
+         faceva ripartire tutta la frase con la voce robotica del telefono. Interrotta = solo se l'ha fermata qualcuno
+         (fermaParlato cambia turnoVoce); una pausa a fine audio vale «finito»; le altre non contano. */
+      au.onpause = () => {
+        if (mio !== turnoVoce) return termina(false);
+        if (au.ended || (au.duration > 0 && isFinite(au.duration) && au.currentTime >= au.duration - 0.3)) termina(true);
+      };
       try {
         Promise.resolve(au.play()).then(() => { if (!chiuso && prog) prog(0); }, e => {
           if (!chiuso && e && e.name === "NotAllowedError") J.audioBloccato = true;
@@ -352,7 +362,10 @@ async function parla(testo, opz = {}) {
     try {
       /* 15/12 velocità: la prima frase si chiede da sola (audio corto = arriva prima) e parte appena è pronta; il resto,
          chiesto insieme, la segue. Con l'audio già pronto (giornata) o il progresso, un pezzo solo come prima. */
-      const pezzi = (opz.blob || prog) ? [testo] : pezziVoce(testo);
+      /* 15/12 (titolare: «la voce è diventata robotica», su telefono e computer): la voce a pezzi è SPENTA, un audio
+         solo come prima: il secondo pezzo non partiva bene e tutta la frase ripartiva con la voce robotica del
+         telefono. VOCE_A_PEZZI resta per riprovarla solo dopo averla provata sui telefoni veri. */
+      const pezzi = (opz.blob || prog || !VOCE_A_PEZZI) ? [testo] : pezziVoce(testo);
       const audio = pezzi.map((p, k) => (k === 0 && opz.blob) || api("/api/studio/voce", {body: {testo: p}, blob: true, tempo: 9000}));
       audio.slice(1).forEach(a => { if (a && a.catch) a.catch(() => {}); });
       let concluso = true;
@@ -361,8 +374,9 @@ async function parla(testo, opz = {}) {
         try { blob = await audio[k]; }
         catch (e) { if (k === 0) throw e; break; }               /* il seguito non è arrivato: resta scritto sullo schermo */
         if (mio !== turnoVoce) return false;
-        concluso = await suona(blob, pezzi[k]);
+        const ok = await suona(blob, pezzi[k]);
         if (mio !== turnoVoce) return false;
+        if (!ok) { if (k === 0) concluso = false; break; }        /* il seguito non parte: resta scritto, mai la voce del telefono a metà frase */
       }
       if (concluso) return fine();
     } catch (e) {

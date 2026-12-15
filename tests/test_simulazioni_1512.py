@@ -155,3 +155,20 @@ def test_aggiungi_e_pubblica_tiene_il_si(monkeypatch):
     assert C.fa_da_solo("aggiungi_auto", {"marca": "Seat"}) and C.fa_da_solo("modifica_auto", {})
     assert not C.fa_da_solo("aggiungi_auto", {"marca": "Seat", "pubblica": True})
     assert not C.fa_da_solo("cambia_prezzo", {}) and not C.fa_da_solo("invia_email", {})
+
+
+def test_voce_un_audio_solo_mai_la_voce_del_telefono():
+    """15/12: la voce a pezzi faceva ripartire la frase con la voce robotica del telefono. Un audio solo, come prima;
+    una «pausa» che non è un'interruzione non fa partire la voce del telefono (Audio finto come Safari, Chrome, iPhone)."""
+    import shutil
+    import subprocess
+    from pathlib import Path
+    radice = Path(__file__).resolve().parent.parent
+    js = (radice / "dealfinder/web/static/scovo/studio.js").read_text(encoding="utf-8")
+    assert "const VOCE_A_PEZZI = false;" in js and "!VOCE_A_PEZZI) ? [testo] : pezziVoce(testo)" in js
+    assert "au.onerror = au.onpause = () => termina(false)" not in js
+    node = shutil.which("node")
+    if not node or subprocess.run([node, "-e", "require('playwright')"], cwd=radice, capture_output=True).returncode:
+        pytest.skip("node o playwright non disponibili")
+    r = subprocess.run([node, "tests/studio_voce_pezzi.js"], cwd=radice, capture_output=True, text=True, timeout=240)
+    assert r.returncode == 0, (r.stdout + r.stderr)[-1500:]
