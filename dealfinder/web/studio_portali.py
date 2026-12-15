@@ -1000,6 +1000,20 @@ def _g(fn):
     return lambda conn, user, a: fn(conn, user["id"], a)
 
 
+def _seguito(fn, cosa: str):
+    """15/12: dalla Chat grande il lavoro dell'estensione si segue da solo in chat (rotellina, poi fatto / non riuscito
+    portale per portale: studio_segui_portali). Sola lettura: l'esito dello strumento resta quello, anche se non parte."""
+    def gestore(conn, did: int, a: dict) -> dict:
+        out = fn(conn, did, a)
+        try:
+            from . import studio_segui_portali as SEG
+            SEG.dopo(conn, did, out, cosa)
+        except Exception as e:
+            log.info("STUDIO portali: seguito in chat non partito (%s)", type(e).__name__)
+        return out
+    return gestore
+
+
 def _rotta(fn):
     async def rotta(request):
         from . import studio_api as SA          # qui: studio_api importa i moduli
@@ -1024,7 +1038,7 @@ STRUMENTI = [
                       "pubblicazioni in attesa ed errori.", {}, [], False),
     ("dove_e_pubblicata", "Dove è pubblicata un'auto (mini-sito, Google, portali) con i link degli annunci.", _AUTO, [], False),
 ]
-GESTORI = {"pubblica_auto": _g(pubblica), "togli_auto": _g(togli), "stato_portali": _g(stato_portali),
+GESTORI = {"pubblica_auto": _g(_seguito(pubblica, "pubblica")), "togli_auto": _g(_seguito(togli, "togli")), "stato_portali": _g(stato_portali),
            "dove_e_pubblicata": _g(dove_e_pubblicata)}
 PREPARA = {"pubblica_auto": prepara_pubblica, "togli_auto": prepara_togli}
 ESITO = {"pubblica_auto": lambda out: out.get("frase") or "Fatto.", "togli_auto": lambda out: out.get("frase") or "Fatto."}

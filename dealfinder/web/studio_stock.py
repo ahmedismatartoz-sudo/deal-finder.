@@ -636,7 +636,13 @@ def prepara_e_pubblica(conn, user: dict, a: dict) -> dict:
     p = avvia_preparazione(conn, user, g["id"], bool(a.get("migliora")), pubblica, a.get("portali"), a.get("tutti"))
     if not pubblica:
         p["frase"] = "Titolo e descrizione salvati. " + p["frase"]
-    return {"ok": True, "auto_id": g["id"], "auto": _nome(g), **p}
+    out = {"ok": True, "auto_id": g["id"], "auto": _nome(g), **p}
+    try:                                    # 15/12: dalla Chat grande il lavoro si segue da solo in chat (sola lettura)
+        from . import studio_segui_portali as SEG
+        SEG.dopo(conn, did, out, "prepara")
+    except Exception as e:
+        log.info("STUDIO preparazione: seguito in chat non partito (%s)", type(e).__name__)
+    return out
 
 
 def avvia_preparazione(conn, user: dict, aid: int, migliora: bool, pubblica: bool, portali=None, tutti=None) -> dict:

@@ -2301,6 +2301,17 @@ def _auto_salone(conn, did: int, a: dict) -> dict:
     return dict(r)
 
 
+def _segui_portali(conn, did: int, out: dict, cosa: str, auto_id: int, portali: list, prezzo=None) -> None:
+    """15/12: dalla Chat grande quello che l'estensione fa sui portali (toglie l'annuncio, aggiorna il prezzo) si segue
+    da solo in chat (studio_segui_portali: rotellina, poi fatto / non riuscito). Sola lettura, mai un errore."""
+    try:
+        if portali:
+            from . import studio_segui_portali as SEG
+            SEG.dopo(conn, did, out, cosa, auto_id, portali, prezzo)
+    except Exception as e:
+        log.info("STUDIO portali: seguito in chat non partito (%s, %s)", cosa, type(e).__name__)
+
+
 def prepara_cambio_prezzo(conn, did: int, a: dict) -> tuple[dict, int]:
     """Controlli di cambia_prezzo (anche prima della conferma, per il riassunto)."""
     g = _auto_salone(conn, did, a)
@@ -2325,6 +2336,7 @@ def cambia_prezzo(conn, did: int, a: dict) -> dict:
     if portali:
         out["portali"] = portali
         out["nota"] = EP.frase_portali(portali)
+        _segui_portali(conn, did, out, "prezzo", g["id"], [x["portale"] for x in portali if x.get("stato") == "da_solo"], p)
     costo = costo_lavori(conn, did, g["id"])
     if g.get("comprata_a") and p < g["comprata_a"] + costo:
         out["attenzione"] = f"sotto quanto ti è costata ({int(g['comprata_a'] + costo):,} € con i lavori)".replace(",", ".")
@@ -2366,6 +2378,7 @@ def vendi_auto(conn, did: int, a: dict) -> dict:
         out["gia_venduta"] = True
     if venduta_a and g.get("comprata_a"):
         out["margine"] = int(venduta_a - g["comprata_a"] - costo_lavori(conn, did, g["id"]))
+    _segui_portali(conn, did, out, "vendi", g["id"], [x["portale"] for x in lista])
     return out
 
 
