@@ -48,6 +48,10 @@ body.st-body{margin:0;min-height:100vh;max-width:none;font:var(--t-body)}
 .st-msg.io{align-self:flex-end;background:var(--cta);color:var(--cta-ink);border-bottom-right-radius:6px}
 .st-msg.lui{align-self:flex-start;background:var(--soft);border-bottom-left-radius:6px}
 .st-msg.avviso{align-self:stretch;max-width:none;background:var(--tip);color:var(--tip-ink)}
+/* 15/12 seguiti: un lavoro lungo partito dal pannello o a voce: la riga con la rotellina, che poi diventa l'esito */
+.st-msg.st-seguito::before{content:"";display:inline-block;vertical-align:-2px;margin-right:8px;width:14px;height:14px;box-sizing:border-box;
+  border-radius:50%;border:2px solid currentColor;border-right-color:transparent;animation:st-gira .8s linear infinite}
+@media (prefers-reduced-motion:reduce){.st-msg.st-seguito::before{animation:none}}
 .st-azione{align-self:stretch;background:var(--warn-soft);border-radius:16px;padding:12px 14px;display:flex;flex-direction:column;gap:10px}
 .st-azione p{margin:0;font:600 15px/20px var(--body)}
 .st-azione div,.st-links{display:flex;gap:8px;flex-wrap:wrap}

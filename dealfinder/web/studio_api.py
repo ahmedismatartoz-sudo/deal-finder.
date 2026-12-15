@@ -350,6 +350,18 @@ def _dimentica(conn, did, a):
     return {"ok": True}
 
 
+def _seguiti(conn, did, a):
+    """15/12: i lavori lunghi partiti dal pannello piccolo di Jarvis o a voce (rotellina, poi l'esito da solo): quelli
+    di questo apparecchio in corso o finiti da poco e non ancora visti (studio_chat.seguiti_pannello)."""
+    from . import studio_chat as CH
+    return CH.seguiti_pannello(conn, did, C.apparecchio())
+
+
+def _seguiti_visti(conn, did, a):
+    from . import studio_chat as CH
+    return CH.seguiti_visti(conn, did, C.apparecchio(), a.get("letti"))
+
+
 # ------------------------------------------------------------------ voce (Cartesia; ripiego sulla voce del telefono)
 _voce_uso: dict = {}
 
@@ -621,6 +633,8 @@ ROTTE = [
     Route("/api/studio/giornata", api(_giornata)),
     Route("/api/studio/avvisi", api(_avvisi), methods=["GET", "POST"]),
     Route("/api/studio/dimentica", api(_dimentica), methods=["POST"]),
+    Route("/api/studio/seguiti", api(_seguiti)),
+    Route("/api/studio/seguiti/visto", api(_seguiti_visti), methods=["POST"]),
     Route("/api/studio/voce", voce, methods=["POST"]),
     Route("/api/studio/trascrivi", trascrivi, methods=["POST"]),
     Route("/api/studio/riepilogo", api(D.riepilogo)),

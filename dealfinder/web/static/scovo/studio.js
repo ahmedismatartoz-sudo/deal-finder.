@@ -154,6 +154,7 @@ function mostraRisposta(out) {
   L(out.aggiorna).forEach(s => { delete S.dati[s]; });
   datiVecchi(out);                                                   /* ondata4-giornata: tutte le sezioni, non solo una */
   if (L(out.aggiorna).includes(S.tab) || S.tab === "oggi" || (["stock", "officina", "agenda", "magazzino"].includes(S.tab) && !S.dati[S.tab])) rendiTab();
+  if (L(out.seguiti).length) seguitiMostra(out.seguiti);            /* 15/12: lavoro lungo partito da qui: riga con la rotellina */
 }
 function mostraAzione(az) {
   S.azione = az; if ($("st-jarvis")) $("st-jarvis").classList.add("aperto");
@@ -237,6 +238,73 @@ function mostraAutoItalia(auto) {
   d.className = "st-msg lui"; d.innerHTML = html + `<a class="st-btn pic leggero" href="/" target="_blank" rel="noopener">Apri sul sito</a>`;
   inChat(d);
 }
+
+/* ---------- seguiti (15/12): lavori lunghi partiti dal pannello o a voce ----------
+   Titolare: «se sta lavorando ci deve essere la rotellina e quando finisce mi deve avvisare completamente da solo».
+   Il server manda `seguiti` con la risposta (la riga «Sto lavorando: …» con la rotellina compare subito) e
+   /api/studio/seguiti dice come va: si rilegge ogni 3 s nel primo minuto, poi ogni 6, e ci si ferma quando non c'è più
+   niente in corso. All'esito la riga diventa il testo finale (con i link), parte un segnale discreto (o la voce, se è
+   attiva e libera) e il server segna «visto»: lo stesso esito non torna due volte. Lo stato è nel database: vale anche
+   dopo aver ricaricato la pagina. */
+const SG = {el: new Map(), t: 0, da: 0, titolo: null};
+const seguitoVivo = d => d.classList.contains("st-seguito");
+function seguitiMostra(lista, tutti, zitto) {
+  const finiti = [], letti = new Set();
+  L(lista).forEach(s => {
+    if (!s || s.id == null || typeof s.stato !== "string") return;
+    const id = String(s.id); letti.add(id);
+    let d = SG.el.get(id);
+    if (d && !seguitoVivo(d)) return;                                /* già finito: una lettura vecchia non riaccende la rotellina */
+    if (!d) { d = bolla("", "lui"); d.classList.add("st-seguito"); d.setAttribute("role", "status"); SG.el.set(id, d); }
+    if (s.stato === "finito") {
+      d.classList.remove("st-seguito"); d.textContent = s.testo || "Ho finito.";
+      d.insertAdjacentHTML("beforeend", linkHtml(L(s.link).map(l => l && l.testo && l.tipo !== "foto" ? {...l, tipo: "vai"} : l)));
+      finiti.push(s);
+    } else {
+      const t = "Sto lavorando: " + (s.titolo || "un lavoro") + (s.avanzamento ? " · " + s.avanzamento : "") + "…";
+      if (d.textContent !== t) d.textContent = t;
+    }
+  });
+  /* una lettura intera senza una riga che qui gira ancora (già vista da un'altra scheda): alla seconda volta si toglie */
+  if (tutti) SG.el.forEach((d, id) => { if (!seguitoVivo(d)) return;
+    if (letti.has(id)) delete d.dataset.via; else if (d.dataset.via) { d.remove(); SG.el.delete(id); } else d.dataset.via = "1"; });
+  if (finiti.length) {
+    api("/api/studio/seguiti/visto", {body: {letti: finiti.map(s => s.id)}}).catch(() => {});
+    const c = $("st-chat"); if (c) c.scrollTop = c.scrollHeight;
+    seguitoSegnala(finiti[finiti.length - 1], zitto);
+  }
+  if (![...SG.el.values()].some(seguitoVivo)) { SG.da = 0; clearTimeout(SG.t); return; }
+  if (!SG.da) SG.da = Date.now();
+  seguitiGiro(Date.now() - SG.da < 60000 ? 3000 : 6000);
+}
+function seguitiGiro(ms, zitto) {
+  clearTimeout(SG.t);
+  SG.t = setTimeout(async () => {
+    if (S.fuori) return;
+    let out;
+    /* rete giù o server occupato: si riprova da soli, senza avvisi a comparsa (finché c'è qualcosa che gira) */
+    try { out = await api("/api/studio/seguiti"); }
+    catch (e) { if (SG.da && Date.now() - SG.da < 30 * 60000) seguitiGiro(6000); return; }
+    seguitiMostra(out && out.seguiti, true, zitto);
+  }, ms);
+}
+/* l'esito è arrivato da solo: a voce se la voce è attiva adesso e Jarvis è libero (non parla, non ascolta, non pensa,
+   nessun «Confermi?» aperto, non di notte); altrimenti un segnale discreto, come nella Chat grande. Un avviso solo. */
+function seguitoSegnala(s, zitto) {
+  const frase = String(s.testo || "Ho finito il lavoro.").replace(/\s+/g, " ").trim();
+  toast("Jarvis: " + (frase.length > 110 ? frase.slice(0, 110) + "…" : frase));
+  if (document.hidden && SG.titolo == null) { SG.titolo = document.title; document.title = "● Jarvis ha finito · " + SG.titolo; }
+  if (zitto) return;
+  const st = $("st");
+  if ((S.libere || (st && st.dataset.da === "voce")) && st && !st.dataset.voce && !S.silenzio && !document.hidden
+      && !S.occupato && !S.audio && !V.parlando && !G.attiva && !S.azione) parla(frase);
+  else vibra([60, 80, 60]);
+}
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) return;
+  if (SG.titolo != null) { document.title = SG.titolo; SG.titolo = null; }
+  if (SG.da) seguitiGiro(300);                                       /* in secondo piano i timer rallentano: si rilegge subito */
+});
 
 /* la domanda: mentre aspetta il server non ne parte un'altra; mentre parla sì (la nuova interrompe la voce).
    daVoce: la domanda è arrivata dal microfono (serve per mettersi in ascolto del "sì/no" dopo una richiesta di conferma) */
@@ -1811,6 +1879,7 @@ async function avvio() {
   await S.avvisiPronti;
   /* comodo-jarvis-presente: il riepilogo del mattino ora è la giornata detta e mostrata (presenza, più sotto) */
   S.giro = setInterval(() => leggiAvvisi(false), 60000);
+  seguitiGiro(2500, true);                   /* 15/12: lavori lunghi ancora in corso (o finiti mentre la pagina era chiusa) */
   /* comodo-jarvis-presente: ascolto sempre acceso e saluto della giornata (vedi presenza) */
   if ($("st-libere")) $("st-libere").checked = S.libere;
   document.addEventListener("click", primoTocco, true); document.addEventListener("keydown", primoTocco, true);

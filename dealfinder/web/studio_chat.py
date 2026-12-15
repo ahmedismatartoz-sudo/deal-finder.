@@ -1797,17 +1797,67 @@ def elenco(conn, user: dict, q: str | None = None) -> dict:
         "ORDER BY m.id DESC LIMIT 1) AS ultimo, (SELECT count(*) FROM studio_chat_messaggi m WHERE m.chat_id=c.id) AS n "
         f"FROM studio_chat c WHERE c.dealer_id=%s AND c.da=%s{filtro} ORDER BY c.aggiornato DESC, c.id DESC LIMIT {CHAT_MAX}",
         tuple(par)).fetchall()
+    al_lavoro = _chat_al_lavoro(conn, did, [r["id"] for r in righe])
     return {"chat": [{"id": r["id"], "titolo": r["titolo"] or "Nuova conversazione", "aggiornato": _iso(r["aggiornato"]),
                       "ultimo": re.sub(r"\s+", " ", re.sub(r"[*_`#|>~]+|⚠️", " ", str(r["ultimo"] or ""))).strip()[:120],
-                      "messaggi": int(r["n"] or 0)} for r in righe],
+                      "messaggi": int(r["n"] or 0), "in_corso": r["id"] in al_lavoro} for r in righe],
             "cerca": q}
+
+
+def _chat_al_lavoro(conn, did: int, ids: list) -> set:
+    """15/12 (l'esito si deve vedere anche da un'altra conversazione): le conversazioni dell'elenco che hanno un lavoro
+    con la rotellina non ancora finito. UNA lettura per tutto l'elenco, filtrata per salone; i lavori rimasti a metà da
+    più di IN_SFONDO_MAX_MIN minuti (riavvio del sito) non contano, come in scadi_in_sfondo. Se non riesce l'elenco
+    esce lo stesso (senza rotelline)."""
+    if not ids:
+        return set()
+    try:
+        return {r["chat_id"] for r in conn.execute(
+            "SELECT DISTINCT chat_id FROM studio_chat_messaggi WHERE dealer_id=%s AND chat_id = ANY(%s) AND extra ? 'in_corso' "
+            "AND NOT (extra ? 'finito') AND creato >= now() - make_interval(mins => %s)",
+            (did, list(ids), IN_SFONDO_MAX_MIN)).fetchall()}
+    except Exception as e:
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+        log.info("STUDIO chat: lavori in corso dell'elenco non letti (%s)", type(e).__name__)
+        return set()
+
+
+# Gli indirizzi firmati dei video (studio_video.url_file): interi, mai un pezzo di una frase
+_VIDEO_FIRMATO = re.compile(r"/api/studio/video/file/(\d{1,18})\?e=(\d{1,12})&f=([0-9a-f]{32})(&scarica=1)?")
+
+
+def _rifirma(v, fondo: int = 0):
+    """15/12: i link dei video salvati negli `extra` (anteprima, «Guarda», «Scarica») sono firmati e valgono FIRMA_ORE
+    ore, ma i messaggi restano: quando la chat li rilegge si rifirmano, così funzionano anche il giorno dopo.
+    Solo stringhe che sono PER INTERO un indirizzo firmato dentro gli extra (mai il testo libero del messaggio) e solo
+    se la firma vecchia è proprio la nostra per quel file (un indirizzo inventato resta com'è). Nessuna query: il
+    messaggio è già del salone. `&scarica=1` resta com'era."""
+    if isinstance(v, dict):
+        return {k: _rifirma(x, fondo + 1) for k, x in v.items()} if fondo < 8 else v
+    if isinstance(v, list):
+        return [_rifirma(x, fondo + 1) for x in v] if fondo < 8 else v
+    if isinstance(v, str) and v.startswith("/api/studio/video/file/"):
+        m = _VIDEO_FIRMATO.fullmatch(v)
+        if m:
+            try:
+                import hmac
+                from . import studio_video as SV
+                fid = int(m.group(1))
+                if hmac.compare_digest(m.group(3), SV.firma(fid, int(m.group(2)))):
+                    return SV.url_file(fid, scarica=bool(m.group(4)))
+            except Exception as e:
+                log.info("STUDIO chat: link del video non rifirmato (%s)", type(e).__name__)
+    return v
 
 
 def _messaggio(r: dict, files: dict) -> dict:
     extra = r.get("extra") if isinstance(r.get("extra"), dict) else (json.loads(r["extra"]) if r.get("extra") else {})
     ids = r.get("file_ids") if isinstance(r.get("file_ids"), list) else json.loads(r.get("file_ids") or "[]")
     return {"id": r["id"], "ruolo": r["ruolo"], "testo": r["testo"], "creato": _iso(r.get("creato")),
-            "file": [files.get(i) or {"id": i, "scaduto": True} for i in ids], **{k: v for k, v in (extra or {}).items()}}
+            "file": [files.get(i) or {"id": i, "scaduto": True} for i in ids], **{k: _rifirma(v) for k, v in (extra or {}).items()}}
 
 
 def apri(conn, user: dict, cid) -> dict:
@@ -2006,12 +2056,14 @@ def segui_in_chat(titolo: str, leggi, ogni_s: float = 3.0) -> int | None:
     chat compare subito «Sto lavorando: titolo» con la rotellina; un filo chiama leggi(conn) ogni ogni_s secondi:
     None = ancora in corso; una stringa = in corso con quel testo accanto alla rotellina; (testo, extra) = finito, il
     messaggio diventa l'esito. Lo stato sta nel database: funziona anche se a lavorare è un altro processo.
-    Fuori dalla Chat grande non fa nulla (None). Torna l'id del messaggio."""
+    Torna l'id del messaggio. Fuori dalla Chat grande: dal pannello piccolo di Jarvis o a voce (turno_pannello) il
+    lavoro si segue con una riga di studio_seguiti (_segui_pannello: stessa rotellina, stesso esito da solo); senza
+    nessuno dei due non fa nulla (None)."""
     import threading
     import time as _t
     att = in_sfondo_attivo()
     if not att:
-        return None
+        return _segui_pannello(titolo, leggi, ogni_s)
     did, cid = att["did"], att["chat_id"]
     titolo = re.sub(r"\s+", " ", str(titolo or "")).strip()[:120] or "un lavoro"
     SA = _SA()
@@ -2075,6 +2127,161 @@ def scadi_in_sfondo(conn, did: int) -> None:
     conn.execute("UPDATE studio_chat_messaggi SET testo='Questo lavoro si è interrotto (riavvio del sito): chiedimelo di nuovo.', "
                  "extra = (extra - 'in_corso') || '{\"finito\": true}'::jsonb WHERE dealer_id=%s AND extra ? 'in_corso' "
                  "AND NOT (extra ? 'finito') AND creato < now() - make_interval(mins => %s)", (did, IN_SFONDO_MAX_MIN))
+
+
+# ------------------------------------------------------------------ seguiti del pannello piccolo e della voce (15/12)
+# Titolare: «quando do un compito a Jarvis lui non mi avvisa finché non gli scrivo io di nuovo». Nella Chat grande il
+# lavoro lungo ha il suo messaggio con la rotellina; dal pannello piccolo e a voce non c'è una conversazione dove
+# scriverlo. Qui lo stesso seguito diventa una riga di studio_seguiti (migrazione 106): la pagina (studio.js) la mostra
+# con la rotellina, la rilegge da /api/studio/seguiti e fa comparire l'esito da sola. Lo stato è nel database, mai in
+# memoria: il turno ricorda solo quali righe ha appena creato, per mandarle subito alla pagina (nessuna query in più
+# nei turni senza lavori lunghi).
+PANNELLO: contextvars.ContextVar = contextvars.ContextVar("studio_seguiti_pannello", default=None)
+SEGUITI_PER_TURNO = 4                  # lavori seguiti per una frase (un piano con molti passi non riempie il pannello)
+SEGUITI_VISTI_MIN = 10                 # un esito non ancora visto si ripropone per questi minuti, poi basta
+# Nei test (pytest) il seguito del pannello è spento di base, come il giro degli avvisi (studio_api.avvia_sottofondo):
+# i test di prima che fanno un turno intero con il database di prova restano com'erano (stesse frasi, nessun filo che
+# rilegge per venti minuti). Lo accende chi lo prova (tests/test_seguiti_pannello.py). In produzione è sempre acceso.
+SEGUITI_NEI_TEST = False               # la riga con la rotellina
+SEGUITI_FILO_NEI_TEST = False          # il filo che rilegge
+SEGUITO_INTERROTTO = "Questo lavoro si è interrotto (riavvio del sito): chiedimelo di nuovo."
+
+
+def turno_pannello(user: dict | None, fai):
+    """Un turno di Jarvis (studio_cervello.chiedi / decidi): i lavori lunghi che partono mentre gira `fai` e che non
+    sono nella Chat grande si seguono per chi ha chiesto; la risposta porta `seguiti` (le righe appena nate) così la
+    rotellina compare subito. Già dentro un turno (il «sì» detto passa da chiedi e poi da decidi) non fa nulla."""
+    if PANNELLO.get() is not None or not isinstance(user, dict) or not user.get("id"):
+        return fai()
+    t = {"user": user, "seguiti": []}
+    tok = PANNELLO.set(t)
+    try:
+        out = fai()
+    finally:
+        PANNELLO.reset(tok)
+    if t["seguiti"] and isinstance(out, dict):
+        out = {**out, "seguiti": list(out.get("seguiti") or []) + t["seguiti"]}
+    return out
+
+
+def _seguito_riga(r: dict) -> dict:
+    extra = r.get("extra") if isinstance(r.get("extra"), dict) else (json.loads(r["extra"]) if r.get("extra") else {})
+    link = [l for l in (extra.get("link") or []) if isinstance(l, dict)][:8] if isinstance(extra, dict) else []
+    return {"id": r["id"], "titolo": r.get("titolo") or "", "stato": r.get("stato") or "in_corso",
+            "avanzamento": r.get("avanzamento") or "", "testo": r.get("testo") or "", "link": _rifirma(link)}
+
+
+def _segui_pannello(titolo: str, leggi, ogni_s: float = 3.0) -> int | None:
+    """segui_in_chat fuori dalla Chat grande: la riga con la rotellina per chi ha chiesto dal pannello o a voce.
+    Torna l'id del seguito; None se non c'è un turno del pannello o la riga non si può salvare (tutto resta com'era:
+    l'avviso di Studio quando è online)."""
+    t = PANNELLO.get()
+    user = t.get("user") if isinstance(t, dict) else None
+    did = user.get("id") if isinstance(user, dict) else None
+    if not did or len(t["seguiti"]) >= SEGUITI_PER_TURNO:
+        return None
+    if os.environ.get("PYTEST_CURRENT_TEST") and not SEGUITI_NEI_TEST:
+        return None
+    titolo = re.sub(r"\s+", " ", str(titolo or "")).strip()[:120] or "un lavoro"
+    try:
+        from . import studio_cervello as C
+        SA = _SA()
+        with SA._app().connect() as conn:
+            r = conn.execute("INSERT INTO studio_seguiti (dealer_id, apparecchio, titolo) VALUES (%s,%s,%s) "
+                             "RETURNING id, titolo, stato, avanzamento, testo, extra", (did, C.apparecchio(user), titolo)).fetchone()
+            conn.commit()
+        riga = _seguito_riga(dict(r))
+    except Exception as e:                       # tabella non ancora creata, database occupato: mai un errore allo strumento
+        log.info("STUDIO_SFONDO seguito del pannello non partito: %s %s", type(e).__name__, str(e)[:120])
+        return None
+    t["seguiti"].append(riga)
+    _seguito_filo(SA, did, riga["id"], titolo, leggi, ogni_s)
+    return riga["id"]
+
+
+def seguito_passo(conn, did: int, sid: int, leggi) -> bool:
+    """Un giro del seguito del pannello (anche per i test), come segui_passo: None = in corso; stringa = in corso con
+    quel testo accanto alla rotellina; (testo, extra) = finito, la riga diventa l'esito. True = finito."""
+    try:
+        r = leggi(conn)
+    except Exception as e:
+        conn.rollback()
+        log.info("STUDIO_SFONDO seguito del pannello: lettura non riuscita (%s %s)", type(e).__name__, str(e)[:120])
+        return False
+    if r is None:
+        return False
+    if isinstance(r, str):
+        conn.execute("UPDATE studio_seguiti SET avanzamento=%s, aggiornato=now() WHERE id=%s AND dealer_id=%s AND stato='in_corso' "
+                     "AND avanzamento IS DISTINCT FROM %s", (r[:120], sid, did, r[:120]))
+        conn.commit()
+        return False
+    testo, extra = (r[0], r[1]) if isinstance(r, (tuple, list)) and len(r) == 2 else (str(r), {})
+    extra = {k: v for k, v in (extra if isinstance(extra, dict) else {}).items() if k != "in_corso"}
+    conn.execute("UPDATE studio_seguiti SET stato='finito', avanzamento='', testo=%s, extra=%s, aggiornato=now() "
+                 "WHERE id=%s AND dealer_id=%s AND stato='in_corso'",
+                 (str(testo)[:TESTO_MAX], D.J(json.loads(json.dumps(extra, default=str))), sid, did))
+    conn.commit()
+    return True
+
+
+def _seguito_filo(SA, did: int, sid: int, titolo: str, leggi, ogni_s: float) -> None:
+    """Il filo che rilegge finché il lavoro finisce (o per IN_SFONDO_MAX_MIN minuti), come quello della Chat grande."""
+    import threading
+    import time as _t
+    if os.environ.get("PYTEST_CURRENT_TEST") and not SEGUITI_FILO_NEI_TEST:
+        return
+
+    def corri():
+        fine = _t.time() + IN_SFONDO_MAX_MIN * 60
+        while _t.time() < fine:
+            _t.sleep(max(0.2, float(ogni_s)))
+            try:
+                with SA._app().connect() as conn:
+                    if seguito_passo(conn, did, sid, leggi):
+                        log.warning("STUDIO_SFONDO seguito del pannello finito: %s (seguito %s)", titolo, sid)
+                        return
+            except Exception as e:
+                log.info("STUDIO_SFONDO seguito del pannello: giro non riuscito (%s)", type(e).__name__)
+        try:
+            with SA._app().connect() as conn:
+                seguito_passo(conn, did, sid, lambda c: (f"Ci sta mettendo troppo ({titolo}): chiedimi «a che punto è?» "
+                                                         "e te lo dico.", {}))
+        except Exception:
+            pass
+    threading.Thread(target=corri, daemon=True, name="studio-sfondo-seguito-pannello").start()
+
+
+def seguiti_pannello(conn, did: int, da: str | None) -> dict:
+    """GET /api/studio/seguiti: i lavori di questo apparecchio da mostrare nel pannello: quelli in corso e quelli
+    finiti da poco e non ancora visti. Una SELECT sola; un lavoro rimasto a metà (riavvio del sito) oltre il tempo
+    massimo si chiude qui con una frase, come nella Chat grande (scadi_in_sfondo)."""
+    righe = [dict(r) for r in conn.execute(
+        "SELECT id, titolo, stato, avanzamento, testo, extra, "
+        "(stato='in_corso' AND creato < now() - make_interval(mins => %s)) AS fermo FROM studio_seguiti "
+        "WHERE dealer_id=%s AND visto_il IS NULL AND (apparecchio IS NULL OR apparecchio = %s) "
+        "AND (stato='in_corso' OR aggiornato > now() - make_interval(mins => %s)) ORDER BY id DESC LIMIT 12",
+        (IN_SFONDO_MAX_MIN + 2, did, da or "", SEGUITI_VISTI_MIN)).fetchall()]
+    fermi = [r["id"] for r in righe if r.get("fermo")]
+    if fermi:
+        conn.execute("UPDATE studio_seguiti SET stato='finito', avanzamento='', testo=%s, aggiornato=now() "
+                     "WHERE dealer_id=%s AND id = ANY(%s) AND stato='in_corso'", (SEGUITO_INTERROTTO, did, fermi))
+        conn.commit()
+        for r in righe:
+            if r.get("fermo"):
+                r.update(stato="finito", avanzamento="", testo=SEGUITO_INTERROTTO)
+    return {"seguiti": [_seguito_riga(r) for r in reversed(righe)]}
+
+
+def seguiti_visti(conn, did: int, da: str | None, ids) -> dict:
+    """POST /api/studio/seguiti/visto: gli esiti che la pagina ha mostrato non si ripropongono (solo quelli finiti,
+    solo di questo salone e di questo apparecchio)."""
+    ids = ids if isinstance(ids, list) else str(ids or "").split(",")
+    ids = [int(str(i).strip()) for i in ids[:200] if re.fullmatch(r"[0-9]{1,18}", str(i).strip())]
+    if ids:
+        conn.execute("UPDATE studio_seguiti SET visto_il=now() WHERE dealer_id=%s AND id = ANY(%s) AND stato='finito' "
+                     "AND visto_il IS NULL AND (apparecchio IS NULL OR apparecchio = %s)", (did, ids, da or ""))
+        conn.commit()
+    return {"ok": True}
 
 
 # ================================================================== consiglio meccanico: la prudenza la garantisce il server

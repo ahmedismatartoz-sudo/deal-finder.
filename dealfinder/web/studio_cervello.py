@@ -874,6 +874,22 @@ def _togli_fatto(f: str) -> str:
     return f[:1].lower() + f[1:] if f else "fatto"
 
 
+def _coi_seguiti(f):
+    """15/12 (titolare: «quando finisce mi deve avvisare da solo»): un lavoro lungo partito dal pannello piccolo o a
+    voce (non dalla Chat grande) si segue per chi l'ha chiesto e la risposta porta `seguiti`, le righe con la rotellina
+    (studio_chat.turno_pannello). Nessuna query nei turni senza lavori lunghi."""
+    import functools
+
+    @functools.wraps(f)
+    def con(conn, user, *a, **k):
+        try:
+            from . import studio_chat as CH
+        except Exception:                        # senza il modulo della chat tutto resta com'era
+            return f(conn, user, *a, **k)
+        return CH.turno_pannello(user, lambda: f(conn, user, *a, **k))
+    return con
+
+
 def esegui_piano(conn, user: dict, azione: dict, gate=None, log_use=None) -> dict:
     """Dopo il sì: i passi in ordine, ognuno con il suo esito. Un passo non riuscito non ferma gli altri, ma i passi
     dopo sulla STESSA auto si saltano (mai pubblicare a un prezzo vecchio perché il cambio non è andato)."""
@@ -941,6 +957,7 @@ def _chiudi_attesa(conn, did: int, stato: str = "scaduta", da: str | None = None
     return [x["id"] for x in r]
 
 
+@_coi_seguiti
 def decidi(conn, user: dict, aid: int, si: bool, gate=None, log_use=None) -> dict:
     did = user["id"]
     try:
@@ -1936,6 +1953,7 @@ def _da_forte(chiamate: list) -> str | None:
 CHAT: ContextVar = ContextVar("studio_chat", default=None)
 
 
+@_coi_seguiti
 def chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None, allegati=None) -> dict:
     """Una frase del titolare -> risposta parlata + cosa mostrare (auto, auto tedesche, link, azione da confermare).
     allegati: foto mandate in chat con la frase (JPEG già ridotti), per aggiungi_foto."""
