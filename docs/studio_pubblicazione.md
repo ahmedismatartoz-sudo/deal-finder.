@@ -107,6 +107,8 @@ pannello).
 | `STUDIO_VELOCE`, `STUDIO_MODEL_VELOCE` | web | velocità di Jarvis: le frasi semplici vanno al modello veloce (predefinito `AI_MODEL_FAST`), le azioni importanti le riprende `STUDIO_MODEL`. `STUDIO_VELOCE=off` = sempre il modello forte | |
 | `STUDIO_DIRETTI` | web | `off` spegne i comandi diretti senza modello («apri lo stock», «cerca la Golf nello stock») | |
 | `STUDIO_GERMANIA_TIMEOUT` | web | facoltativa: secondi di attesa di AutoScout24 quando Jarvis cerca in Germania (12); una prova sola, senza le attese della raccolta | |
+| `STUDIO_SI_DOPO_FUORI` | web | facoltativa: `1` = rimette il sì in più dopo file, foto, messaggi e pagine (tolto dal 15/12 per scelta del titolare; le azioni importanti hanno sempre il loro sì) | |
+| `STUDIO_CONFERME` | web | facoltativa: `tutte` = rimette il sì anche sulle azioni interne (aggiungere/modificare auto, foto, spese, pagate…) che dal 15/12 Jarvis fa da solo per scelta del titolare; messaggi, pubblicazioni, prezzi, vendite, eliminazioni e fatture hanno sempre il loro sì | |
 | `STUDIO_SOTTOFONDO` | web | `0` = i lavori lunghi della chat (browser, foto) non mostrano più il messaggio «in corso» con la rotellina | |
 | `STUDIO_B2B_LINK_GIORNI` | web | giorni di validità del link della scheda mandata ai commercianti (predefinito 45, ondata 4 sicurezza) | |
 | `GOOGLE_SITE_VERIFICATION` | web | Search Console → «Tag HTML»: solo il codice dentro `content="..."` (sito Skovo; i saloni lo mettono da Studio) | il sito Skovo non è verificato in Search Console |

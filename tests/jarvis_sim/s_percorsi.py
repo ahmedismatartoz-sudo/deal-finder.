@@ -287,14 +287,25 @@ def foto_dal_pannello():
             os.environ["STUDIO_VELOCE"] = "off"; os.environ.pop("STUDIO_MODEL_VELOCE", None); os.environ.pop("STUDIO_MODEL", None)
     prova(A, "con una foto decide sempre il modello forte", modello_forte)
 
-    def scritto_nella_foto():
+    def dopo_la_foto():
+        # 15/12, scelta del titolare: niente sì in più dopo una foto; con STUDIO_SI_DOPO_FUORI=1 torna la regola di prima
         n0 = sql("SELECT count(*) n FROM studio_agenda WHERE dealer_id=1")["n"]
-        crea = copione(usa(("crea_appuntamento", {"quando": f"{g(3)} 10:00", "titolo": "Scritto nella foto"})), testo("Nella foto c'è scritto di fissare un appuntamento: confermi?"))
-        out = chiedi_con_foto("guarda questa", crea)
-        assert out.get("azione"), "un ordine scritto nella foto è partito senza sì"
-        assert sql("SELECT count(*) n FROM studio_agenda WHERE dealer_id=1")["n"] == n0
+        crea = copione(usa(("crea_appuntamento", {"quando": f"{g(3)} 10:00", "titolo": "Dopo la foto"})), testo("Fatto."))
+        out = chiedi_con_foto("metti l'appuntamento che vedi nel foglio", crea)
+        assert not out.get("azione") and sql("SELECT count(*) n FROM studio_agenda WHERE dealer_id=1")["n"] == n0 + 1, "chiede ancora il sì dopo una foto"
+        crea = copione(usa(("cambia_prezzo", {"testo": "golf", "prezzo": 15111})), testo("Confermi?"))
+        out = chiedi_con_foto("metti il prezzo che c'è scritto", crea)
+        assert out.get("azione"), "il cambio prezzo deve tenere il suo sì"
         _chiedi(U1, "no", NO_AI)
-    prova(A, "quello che è scritto nella foto non parte senza il sì", scritto_nella_foto)
+        os.environ["STUDIO_SI_DOPO_FUORI"] = "1"
+        try:
+            crea = copione(usa(("crea_appuntamento", {"quando": f"{g(4)} 10:00", "titolo": "Con la regola di prima"})), testo("Confermi?"))
+            out = chiedi_con_foto("guarda questa", crea)
+            assert out.get("azione"), "con STUDIO_SI_DOPO_FUORI=1 la regola di prima non torna"
+            _chiedi(U1, "no", NO_AI)
+        finally:
+            os.environ.pop("STUDIO_SI_DOPO_FUORI", None)
+    prova(A, "dopo una foto: nessun sì in più, il prezzo tiene il suo", dopo_la_foto)
 
     def mettila_sulla_golf():
         n0 = sql("SELECT count(*) n FROM gestionale_foto WHERE auto_id=%s", (IDS["golf"],))["n"]

@@ -109,6 +109,17 @@ def sql(q, p=None, uno=True):
         c.close()
 
 
+def C_conferme():
+    from dealfinder.web import studio_cervello as C
+    return C.conferme()
+
+
+def C_soli():
+    # 15/12: le azioni interne che Jarvis fa da solo: una simulazione scritta col sì non deve più aspettarsi il piano
+    from dealfinder.web import studio_cervello as C
+    return C.DA_SOLO if C.decide_da_solo() else set()
+
+
 def sim(area, frase, *giri, si=None, atteso="ok", verifica=None, utente=U1, finale="Fatto.", nota="", chat=None):
     """giri: ogni giro è una lista di (strumento, argomenti) oppure una sola coppia. si: True = dice sì al piano,
     False = dice no, None = non deve nascere nessun piano. atteso: ok | errore | piano_errore | qualsiasi."""
@@ -170,7 +181,7 @@ def sim(area, frase, *giri, si=None, atteso="ok", verifica=None, utente=U1, fina
                     r["problemi"].append(("SI_FALLITO", str(out2.get("risposta"))[:300]))
                 if TECNICO.search(str(out2.get("risposta") or "")):
                     r["problemi"].append(("TECNICO_DETTO", str(out2.get("risposta"))[:300]))
-    elif si is not None and atteso == "ok":
+    elif si is not None and atteso == "ok" and (set(r["strumenti"]) & C_conferme() or not set(r["strumenti"]) & C_soli()):
         r["problemi"].append(("NIENTE_PIANO", "doveva chiedere il sì e non l'ha chiesto: " + "; ".join(map(str, errori))[:300]))
     for liv, nome, msg, exc in base.CATTURA.righe:
         if "rete spenta nelle simulazioni" in msg or "Name or service not known" in msg or "ConnectError" in msg:

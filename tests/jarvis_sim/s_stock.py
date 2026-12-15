@@ -91,8 +91,13 @@ def giro():
     sim(A, "aggiungi auto senza anno e km", ("aggiungi_auto", {"marca": "Renault", "modello": "Clio", "da_foto": False}), si=True, atteso="errore")
     sim(A, "aggiungi auto con anno futuro", ("aggiungi_auto", {"marca": "Kia", "modello": "Rio", "anno": 2031, "km": 10, "da_foto": False}), si=True, atteso="errore")
     sim(A, "aggiungi auto con km negativi", ("aggiungi_auto", {"marca": "Kia", "modello": "Rio", "anno": 2019, "km": -5, "da_foto": False}), si=True, atteso="errore")
-    sim(A, "aggiungi auto e dico no", ("aggiungi_auto", {"marca": "Seat", "modello": "Ibiza", "anno": 2019, "km": 60000, "prezzo": 10500, "da_foto": False}), si=False,
-        verifica=lambda r: sql("SELECT count(*) n FROM gestionale_auto WHERE dealer_id=1 AND modello='Ibiza'")["n"] == 0)
+    # 15/12, scelta del titolare: le azioni interne Jarvis le fa da solo, senza chiedere il sì
+    sim(A, "aggiungi auto: parte subito, senza sì", ("aggiungi_auto", {"marca": "Seat", "modello": "Ibiza", "anno": 2019, "km": 60000, "prezzo": 10500, "da_foto": False}),
+        verifica=lambda r: sql("SELECT count(*) n FROM gestionale_auto WHERE dealer_id=1 AND modello='Ibiza'")["n"] == 1)
+    sim(A, "aggiungi auto E pubblicala: pubblicare tiene il suo sì (dico no)", ("aggiungi_auto", {"marca": "Seat", "modello": "Arona", "anno": 2020, "km": 40000, "prezzo": 14500, "da_foto": False, "pubblica": True}), si=False,
+        verifica=lambda r: sql("SELECT count(*) n FROM gestionale_auto WHERE dealer_id=1 AND modello='Arona'")["n"] == 0)
+    sim(A, "elimina l'auto appena messa: tiene il suo sì e dico no", ("elimina_auto", {"testo": "ibiza"}), si=False,
+        verifica=lambda r: sql("SELECT count(*) n FROM gestionale_auto WHERE dealer_id=1 AND modello='Ibiza'")["n"] == 1)
     sim(A, "aggiungi auto con la targa già nello stock", ("aggiungi_auto", {"targa": "FX123AB", "marca": "Volkswagen", "modello": "Golf", "anno": 2019, "km": 80000, "da_foto": False}), si=True, atteso="qualsiasi",
         verifica=lambda r: sql("SELECT count(*) n FROM gestionale_auto WHERE dealer_id=1 AND targa='FX123AB'")["n"] == 1 or "auto doppia con la stessa targa")
     sim(A, "aggiorna i km della golf a 82.000", ("modifica_auto", {"testo": "golf", "km": 82000}), si=True, verifica=lambda r: auto("golf", "km")["km"] == 82000)

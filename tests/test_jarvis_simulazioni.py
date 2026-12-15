@@ -34,7 +34,7 @@ def _gira(tmp_path, *moduli) -> dict:
     out = tmp_path / "sim.json"
     env = {**os.environ, "PYTHONPATH": os.pathsep.join([RADICE, os.path.join(QUI, "jarvis_sim")] + sys.path), "TMPDIR": "/tmp",
            "FOTO_AI": "off", "STUDIO_VELOCE": "off"}
-    for k in ("PYTEST_CURRENT_TEST", "DATABASE_URL", "ANTHROPIC_API_KEY", "STUDIO_MODEL", "STUDIO_MODEL_VELOCE", "PORTALI_ORARIO"):
+    for k in ("PYTEST_CURRENT_TEST", "DATABASE_URL", "ANTHROPIC_API_KEY", "STUDIO_MODEL", "STUDIO_MODEL_VELOCE", "PORTALI_ORARIO", "STUDIO_SI_DOPO_FUORI", "STUDIO_CONFERME"):
         env.pop(k, None)
     r = subprocess.run([sys.executable, "-u", os.path.join(QUI, "jarvis_sim", "gira.py"), *moduli, "--json", str(out), "-q"],
                        capture_output=True, text=True, timeout=900, env=env, cwd=RADICE)

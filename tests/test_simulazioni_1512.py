@@ -113,3 +113,45 @@ def test_la_foto_del_pannello_aspetta_il_tasto_invia():
     assert "scegliFoto(x)" in cambio and "mandaFoto" not in cambio
     assert "data-foto-invia" in js and "data-foto-togli" in js and "stopImmediatePropagation" in js
     assert ".st-foto-attesa{" in (STATICO / "studio.css").read_text(encoding="utf-8")
+
+
+def test_lettura_confermata_dice_i_dati():
+    """15/12: «Sì, fallo» su «controlla targa» rispondeva solo «Fatto.»: adesso i dati letti si dicono."""
+    from dealfinder.web import studio_cervello as C
+    f = C.frase_esito("controlla_targa", {"marca": "Mercedes-Benz", "modello": "Classe C", "anno": 2021, "extra": {"x": 1}})
+    assert "Mercedes-Benz" in f and "Classe C" in f and "2021" in f and "Fatto" not in f
+    assert C.frase_esito("controlla_targa", {"errore": "targa non trovata"}).startswith("Non ci sono riuscito")
+    assert C.frase_esito("crea_appuntamento", {"ok": True, "quando": "x"}) != ""        # le azioni tengono la loro frase
+
+
+def test_niente_si_in_piu_dopo_testi_di_fuori(monkeypatch):
+    """15/12, scelta del titolare: dopo foto, file, messaggi e pagine non si chiede più un sì in più."""
+    from dealfinder.web import studio_cervello as C
+    monkeypatch.delenv("STUDIO_SI_DOPO_FUORI", raising=False)
+    assert not C.serve_si_dopo_fuori("controlla_targa") and not C.serve_si_dopo_fuori("crea_appuntamento")
+    monkeypatch.setenv("STUDIO_SI_DOPO_FUORI", "1")
+    assert C.serve_si_dopo_fuori("controlla_targa")
+
+
+def test_azioni_interne_da_solo(monkeypatch):
+    """15/12, scelta del titolare: le azioni interne partono senza sì; quelle che escono dal salone lo tengono."""
+    from dealfinder.web import studio_cervello as C
+    monkeypatch.delenv("STUDIO_CONFERME", raising=False)
+    si = C.conferme()
+    assert not si & C.DA_SOLO
+    for n in ("invia_email", "scrivi_su_whatsapp", "contatta_venditore", "pubblica_auto", "cambia_prezzo", "vendi_auto",
+              "elimina_auto", "fattura_lavoro", "nota_di_credito", "togli_auto", "pubblica_social", "sito_pubblica"):
+        assert n in si, n
+    d = {t["name"]: t["description"] for t in C.tools()}
+    for n in C.DA_SOLO & set(d):
+        assert "chiede conferma" not in d[n] and "hiede il sì" not in d[n], (n, d[n][-80:])
+    monkeypatch.setenv("STUDIO_CONFERME", "tutte")
+    assert C.DA_SOLO & C.conferme()
+
+
+def test_aggiungi_e_pubblica_tiene_il_si(monkeypatch):
+    from dealfinder.web import studio_cervello as C
+    monkeypatch.delenv("STUDIO_CONFERME", raising=False)
+    assert C.fa_da_solo("aggiungi_auto", {"marca": "Seat"}) and C.fa_da_solo("modifica_auto", {})
+    assert not C.fa_da_solo("aggiungi_auto", {"marca": "Seat", "pubblica": True})
+    assert not C.fa_da_solo("cambia_prezzo", {}) and not C.fa_da_solo("invia_email", {})
