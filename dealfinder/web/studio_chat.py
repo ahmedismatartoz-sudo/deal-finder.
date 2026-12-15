@@ -1976,6 +1976,100 @@ def segui_browser(compito_id: str, obiettivo: str, attesa_s: float = 2.0) -> int
     return m["id"]
 
 
+def segui_passo(conn, did: int, cid: int, mid: int, leggi) -> bool:
+    """Un giro di segui_in_chat (anche per i test): legge lo stato e aggiorna il messaggio. True = finito."""
+    try:
+        r = leggi(conn)
+    except Exception as e:
+        conn.rollback()
+        log.info("STUDIO_SFONDO seguito: lettura non riuscita (%s %s)", type(e).__name__, str(e)[:120])
+        return False
+    if r is None:
+        return False
+    if isinstance(r, str):
+        conn.execute("UPDATE studio_chat_messaggi SET extra = COALESCE(extra, '{}'::jsonb) || %s WHERE id=%s AND dealer_id=%s "
+                     "AND NOT (COALESCE(extra, '{}'::jsonb) ? 'finito')", (D.J({"in_corso": r[:120]}), mid, did))
+        conn.commit()
+        return False
+    testo, extra = (r[0], r[1]) if isinstance(r, (tuple, list)) and len(r) == 2 else (str(r), {})
+    extra = {k: v for k, v in (extra if isinstance(extra, dict) else {}).items() if k != "in_corso"}
+    conn.execute("UPDATE studio_chat_messaggi SET testo=%s, extra=%s WHERE id=%s AND dealer_id=%s",
+                 (str(testo), D.J(json.loads(json.dumps({**extra, "finito": True}, default=str))), mid, did))
+    conn.execute("UPDATE studio_chat SET aggiornato=now() WHERE id=%s AND dealer_id=%s", (cid, did))
+    conn.commit()
+    return True
+
+
+def segui_in_chat(titolo: str, leggi, ogni_s: float = 3.0) -> int | None:
+    """15/12 (titolare: «se sta lavorando ci deve essere la rotellina e quando finisce mi deve avvisare da solo»): un
+    lavoro che finisce ALTROVE (worker dei video, pubblicazione social, estensione dei portali) si segue dalla chat. In
+    chat compare subito «Sto lavorando: titolo» con la rotellina; un filo chiama leggi(conn) ogni ogni_s secondi:
+    None = ancora in corso; una stringa = in corso con quel testo accanto alla rotellina; (testo, extra) = finito, il
+    messaggio diventa l'esito. Lo stato sta nel database: funziona anche se a lavorare è un altro processo.
+    Fuori dalla Chat grande non fa nulla (None). Torna l'id del messaggio."""
+    import threading
+    import time as _t
+    att = in_sfondo_attivo()
+    if not att:
+        return None
+    did, cid = att["did"], att["chat_id"]
+    titolo = re.sub(r"\s+", " ", str(titolo or "")).strip()[:120] or "un lavoro"
+    SA = _SA()
+    if isinstance(att.get("dopo"), list):
+        # il messaggio con la rotellina nasce DOPO la risposta di Jarvis («Fatto: lo pubblico…»), così l'esito è l'ultima
+        # cosa della conversazione: lo fa partire _parti_seguiti quando la risposta è salvata
+        att["dopo"].append(lambda conn: _segui_parti(SA, did, cid, titolo, leggi, ogni_s, conn))
+        return True
+    return _segui_parti(SA, did, cid, titolo, leggi, ogni_s)
+
+
+def _parti_seguiti(conn, did: int, att: dict) -> list:
+    """I lavori da seguire chiesti durante la risposta: i loro messaggi con la rotellina, già salvati (per la pagina)."""
+    fatti, att["dopo"], da_fare = [], None, att.get("dopo") or []
+    for f in da_fare:
+        try:
+            mid = f(conn)
+            r = conn.execute("SELECT * FROM studio_chat_messaggi WHERE id=%s AND dealer_id=%s", (mid, did)).fetchone()
+            if r:
+                fatti.append(_messaggio(dict(r), {}))
+        except Exception as e:
+            conn.rollback()
+            log.warning("STUDIO_SFONDO seguito non partito: %s %s", type(e).__name__, str(e)[:120])
+    return fatti
+
+
+def _segui_parti(SA, did: int, cid: int, titolo: str, leggi, ogni_s: float, conn=None) -> int:
+    import threading
+    import time as _t
+    testo, extra = f"Sto lavorando: {titolo}. Appena finisce te lo scrivo qui; intanto chiedimi pure altro.", {"in_corso": titolo}
+    if conn is not None:
+        m = _salva_messaggio(conn, did, cid, "assistant", testo, [], extra)
+    else:
+        with SA._app().connect() as c2:
+            m = _salva_messaggio(c2, did, cid, "assistant", testo, [], extra)
+    mid = m["id"]
+
+    def corri():
+        fine = _t.time() + IN_SFONDO_MAX_MIN * 60
+        while _t.time() < fine:
+            _t.sleep(max(0.2, float(ogni_s)))
+            try:
+                with SA._app().connect() as conn:
+                    if segui_passo(conn, did, cid, mid, leggi):
+                        log.warning("STUDIO_SFONDO seguito finito: %s (messaggio %s)", titolo, mid)
+                        return
+            except Exception as e:
+                log.info("STUDIO_SFONDO seguito: giro non riuscito (%s)", type(e).__name__)
+        try:
+            with SA._app().connect() as conn:
+                segui_passo(conn, did, cid, mid, lambda c: (f"Ci sta mettendo troppo ({titolo}): chiedimi «a che punto è?» "
+                                                            "e te lo dico.", {}))
+        except Exception:
+            pass
+    threading.Thread(target=corri, daemon=True, name="studio-sfondo-seguito").start()
+    return mid
+
+
 def scadi_in_sfondo(conn, did: int) -> None:
     """Un lavoro rimasto a metà (riavvio del sito): dopo IN_SFONDO_MAX_MIN minuti la rotellina si ferma con una frase."""
     conn.execute("UPDATE studio_chat_messaggi SET testo='Questo lavoro si è interrotto (riavvio del sito): chiedimelo di nuovo.', "
@@ -2229,7 +2323,7 @@ def rispondi(conn, user: dict, cid, testo: str, file_ids: list, su_evento=None, 
            "da_fuori": ("file mandati in chat" if files or file_prima else None), "sicuri": STRUMENTI_LIBERI_CON_FILE,
            "su_passo": lambda nome: emetti(_passo_evento(nome)),
            "ricomincia": lambda: emetti({"tipo": "ricomincia"})}       # 15/12: dal modello veloce al forte
-    att = {"did": did, "da": da, "chat_id": c["id"], "nuovi": []}
+    att = {"did": did, "da": da, "chat_id": c["id"], "nuovi": [], "dopo": []}
     tok_c, tok_a = C.CHAT.set(cfg), ATTUALE.set(att)
     try:
         from ..ai import client as ai
@@ -2255,8 +2349,9 @@ def rispondi(conn, user: dict, cid, testo: str, file_ids: list, su_evento=None, 
     ma = _salva_messaggio(conn, did, c["id"], "assistant", risposta, att["nuovi"], extra)
     nuovi = {m["id"]: _meta(m) for m in file_meta(conn, did, da, att["nuovi"])}
     messaggio = _messaggio(ma, nuovi)
+    seguiti = _parti_seguiti(conn, did, att)
     return {"chat": {"id": c["id"], "titolo": c.get("titolo") or "Nuova conversazione"}, "utente": utente, "messaggio": messaggio,
-            "nuova": nuova}
+            "nuova": nuova, **({"seguiti": seguiti} if seguiti else {})}
 
 
 def decidi_in_chat(conn, user: dict, cid, aid: int, si: bool, gate=None, log_use=None) -> dict:
@@ -2265,7 +2360,7 @@ def decidi_in_chat(conn, user: dict, cid, aid: int, si: bool, gate=None, log_use
     from . import studio_cervello as C
     did, da = user["id"], _da(user)
     c = _chat(conn, did, da, cid)
-    att = {"did": did, "da": da, "chat_id": c["id"], "nuovi": []}
+    att = {"did": did, "da": da, "chat_id": c["id"], "nuovi": [], "dopo": []}
     tok = ATTUALE.set(att)
     try:
         out = C.decidi(conn, user, aid, si, gate, log_use)
@@ -2282,7 +2377,9 @@ def decidi_in_chat(conn, user: dict, cid, aid: int, si: bool, gate=None, log_use
     ma = _salva_messaggio(conn, did, c["id"], "assistant", str(out.get("risposta") or ""), att["nuovi"],
                           {k: v for k, v in extra.items() if k != "esito"})
     nuovi = {m["id"]: _meta(m) for m in file_meta(conn, did, da, att["nuovi"])}
-    return {"ok": bool(out.get("ok")), "messaggio": _messaggio(ma, nuovi), "aggiorna": out.get("aggiorna") or []}
+    seguiti = _parti_seguiti(conn, did, att)
+    return {"ok": bool(out.get("ok")), "messaggio": _messaggio(ma, nuovi), "aggiorna": out.get("aggiorna") or [],
+            **({"seguiti": seguiti} if seguiti else {})}
 
 
 # ================================================================== strumenti di Jarvis per i file

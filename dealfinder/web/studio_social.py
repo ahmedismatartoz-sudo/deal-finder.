@@ -164,6 +164,19 @@ def approvata(rete: str) -> bool:
 
 
 # ================================================================== account collegati
+def esce_privato(conn, did: int, rete: str) -> bool:
+    """Il video uscirà privato? Solo con la NOSTRA app non ancora approvata dalla piattaforma. 15/12: un account
+    collegato tramite Zernio (app già approvate) pubblica in pubblico: prima Jarvis diceva «esce privato» anche lì."""
+    if approvata(rete):
+        return False
+    try:
+        acc = account(conn, did, rete)
+        tok = _cifra().togli((acc or {}).get("token")) or {}
+        return not _zernio().e_zernio(tok)
+    except Exception:
+        return True
+
+
 def account(conn, did: int, rete: str) -> dict | None:
     r = conn.execute("SELECT * FROM studio_social_account WHERE dealer_id=%s AND rete=%s", (did, rete)).fetchone()
     return dict(r) if r else None
@@ -871,7 +884,7 @@ def prepara_post(conn, did: int, a: dict, adesso: datetime | None = None) -> tup
     if notte and D.in_silenzio(q or adesso):
         note.append("di notte, come hai chiesto")
     for r in reti:
-        if not approvata(r):
+        if esce_privato(conn, did, r):
             note.append(f"su {NOMI[r]} esce come privato finché {NOMI[r]} non approva l'app")
     if "tiktok" in reti:
         note.append("pubblicando su TikTok accetti le regole sulla musica di TikTok")
@@ -1475,7 +1488,7 @@ def pagina(conn, did: int, a: dict) -> dict:
     for r in RETI:
         f = FORNITORE[r]
         reti.append({"rete": r, "nome": NOMI[r], "fornitore": f, "collegato": con.get(r), "disponibile": disponibile(f),
-                     "approvata": approvata(r)})
+                     "approvata": not esce_privato(conn, did, r) if con.get(r) else approvata(r)})
     return {"reti": reti, "servizi": SVS.schede(), "video": pronti[:12], **calendario(conn, did),
             "regole": {"notte_da": D.SILENZIO_DA, "notte_a": D.SILENZIO_A}}
 
@@ -1533,6 +1546,7 @@ STRUMENTI = [
 
 
 def _g_vetrina(conn, user, a):
+    from . import studio_segui_video as SGV
     from . import studio_video as SV
     did = user["id"]
     ids = [D._intero(x) for x in (a.get("auto_ids") or []) if D._intero(x)]
@@ -1549,10 +1563,11 @@ def _g_vetrina(conn, user, a):
     out = SV.crea_lavoro(conn, did, {"tipo": "auto", "vetrina": ids, "musica": a.get("musica", True), "voce": a.get("voce"),
                                      "sottotitoli": a.get("sottotitoli"), "titolo": a.get("titolo") or "Le novità della settimana",
                                      "formati": "9:16"})
-    return {**out, "auto": len(ids)}
+    return {**SGV.segui(did, out), "auto": len(ids)}      # 15/12: in chat la rotellina, poi «pronto» / «non riuscito»
 
 
 def _g_sottotitoli(conn, user, a):
+    from . import studio_segui_video as SGV
     from . import studio_video as SV
     from . import studio_video_servizi as SVS
     did = user["id"]
@@ -1571,17 +1586,21 @@ def _g_sottotitoli(conn, user, a):
     if not f:
         raise D.Errore("quel video non c'è più (o non è tuo)")
     if serv:
-        return SV.crea_lavoro(conn, did, {"tipo": "clip", "servizio": serv.nome, "file_id": fid, "sottotitoli": True})
+        return SGV.segui(did, SV.crea_lavoro(conn, did, {"tipo": "clip", "servizio": serv.nome, "file_id": fid,
+                                                         "sottotitoli": True}))
     if f["tipo"] != "clip":
         raise D.Errore("i sottotitoli automatici sui video già fatti servono Submagic (non attivo): ai video delle auto li "
                        "metto con la voce fuori campo, rifacendo il video con «voce e sottotitoli»")
-    return SV.crea_lavoro(conn, did, {"tipo": "clip", "clip": [fid], "sottotitoli": True, "richiesta": "metti i sottotitoli"})
+    return SGV.segui(did, SV.crea_lavoro(conn, did, {"tipo": "clip", "clip": [fid], "sottotitoli": True,
+                                                     "richiesta": "metti i sottotitoli"}))
 
 
 def _g_presentatore(conn, user, a):
+    from . import studio_segui_video as SGV
     from . import studio_video as SV
-    return SV.crea_lavoro(conn, user["id"], {"tipo": "avatar", "auto_id": a.get("auto_id"), "testo": a.get("testo"),
-                                             "testo_presentatore": a.get("testo_presentatore")})
+    did = user["id"]
+    return SGV.segui(did, SV.crea_lavoro(conn, did, {"tipo": "avatar", "auto_id": a.get("auto_id"), "testo": a.get("testo"),
+                                                     "testo_presentatore": a.get("testo_presentatore")}))
 
 
 def _g_calendario(conn, user, a):
@@ -1601,8 +1620,51 @@ def _g_collega(conn, user, a):
     return out
 
 
+def leggi_post_per_chat(conn, did: int, pid: int):
+    """Lo stato di un post per segui_in_chat: None/stringa = ancora in corso, (testo, extra) = finito."""
+    p = conn.execute("SELECT titolo, stato, esiti, reti FROM studio_social_post WHERE id=%s AND dealer_id=%s", (pid, did)).fetchone()
+    if not p:
+        return "La pubblicazione non c'è più: chiedimelo di nuovo.", {}
+    p = dict(p)
+    t, es = (p.get("titolo") or "video"), _esiti(p)
+    if p["stato"] in ("annullato", "bozza"):
+        return f"La pubblicazione del video {t} è stata annullata.", {}
+    if p["stato"] not in ("pubblicato", "errore"):
+        fatte = [NOMI.get(r, r) for r in _reti_post(p) if (es.get(r) or {}).get("stato") == "pubblicato"]
+        dove = ", ".join(NOMI.get(r, r) for r in _reti_post(p) if (es.get(r) or {}).get("stato") != "pubblicato")
+        return ("pubblicazione · " + (f"{', '.join(fatte)} fatto, " if fatte else "") + f"carico su {dove or 'i social'}")
+    ok = [r for r in _reti_post(p) if (es.get(r) or {}).get("stato") == "pubblicato"]
+    no = [r for r in _reti_post(p) if (es.get(r) or {}).get("stato") == "errore"]
+    pezzi, link = [], []
+    if ok:
+        pezzi.append(f"Il video {t} è online su {' e '.join(NOMI.get(r, r) for r in ok)}.")
+        privati = [NOMI.get(r, r) for r in ok if (es.get(r) or {}).get("privato")]
+        if privati:
+            pezzi.append(f"Su {' e '.join(privati)} per ora è privato (lo vedi solo tu) finché la piattaforma non approva il collegamento.")
+        for r in ok:
+            u = (es.get(r) or {}).get("url")
+            if isinstance(u, str) and u.startswith("https://"):
+                link.append({"tipo": "link", "url": u, "testo": f"Apri su {NOMI.get(r, r)}"})
+    if no:
+        pezzi.append(("Non è uscito su " if ok else f"Il video {t} non è uscito su ")
+                     + "; ".join(f"{NOMI.get(r, r)}: {str((es.get(r) or {}).get('errore') or 'problema tecnico')[:160]}" for r in no) + ".")
+    return " ".join(pezzi) or f"Il video {t}: pubblicazione chiusa.", ({"link": link} if link else {})
+
+
 def _g_pubblica(conn, user, a):
-    return conferma_post(conn, user["id"], a)
+    out = conferma_post(conn, user["id"], a)
+    # 15/12 (titolare: «quando finisce mi deve avvisare da solo»): un post che parte subito si segue dalla chat, con la
+    # rotellina, finché è online o non è riuscito. Quelli programmati per dopo li annuncia l'avviso di Studio.
+    if out.get("ok") and out.get("quando") == "subito":
+        try:
+            from . import studio_chat as CH
+            did, pid = user["id"], out["post_id"]
+            if CH.segui_in_chat(f"pubblico il video su {out.get('reti_frase') or 'i social'}",
+                                lambda c, _d=did, _p=pid: leggi_post_per_chat(c, _d, _p)):
+                out["in_chat"] = True
+        except Exception as e:
+            log.info("SOCIAL seguito in chat non partito: %s", type(e).__name__)
+    return out
 
 
 GESTORI = {
@@ -1620,7 +1682,8 @@ def _prepara(conn, did, a):
 
 PREPARA = {"pubblica_social": _prepara}
 ESITO = {"pubblica_social": lambda out: (f"Fatto: lo pubblico {out.get('quando') or 'subito'} su {out.get('reti_frase') or 'i social'}. "
-                                         "Ti avviso quando è online.")}
+                                         + ("Qui sotto vedi come va: ti scrivo io appena è online o se non riesce."
+                                            if out.get("in_chat") else "Ti avviso quando è online."))}
 SEZIONE = {k: "social" for k in GESTORI} | {"video_vetrina": "video", "sottotitoli_video": "video", "video_presentatore": "video"}
 PROMPT = ("Social (sezione Social): i video pronti si pubblicano su Instagram, Facebook, TikTok e YouTube con pubblica_social, "
           "che mostra anteprima, didascalia, dove e quando e chiede SEMPRE il sì: non dire mai che è pubblicato prima del sì e "

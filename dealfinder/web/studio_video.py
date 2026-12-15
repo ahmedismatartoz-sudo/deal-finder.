@@ -1306,11 +1306,13 @@ STRUMENTI = [
 
 
 def _g_crea_auto(conn, user, a):
-    return crea_lavoro(conn, user["id"], {**{k: v for k, v in a.items() if k != "clip"}, "tipo": "auto"})
+    from . import studio_segui_video as SGV                 # 15/12: in chat la rotellina, poi «pronto» / «non riuscito»
+    return SGV.segui(user["id"], crea_lavoro(conn, user["id"], {**{k: v for k, v in a.items() if k != "clip"}, "tipo": "auto"}))
 
 
 def _g_monta(conn, user, a):
-    return crea_lavoro(conn, user["id"], {**a, "tipo": "clip"})
+    from . import studio_segui_video as SGV
+    return SGV.segui(user["id"], crea_lavoro(conn, user["id"], {**a, "tipo": "clip"}))
 
 
 def _g_stato(conn, user, a):
@@ -1456,8 +1458,11 @@ SEZIONE = {"crea_video_auto": "video", "monta_video": "video", "stato_video": "v
 PROMPT = ("Video (sezione Video): crea_video_auto fa il video di un'auto dello stock dalle sue foto (verticale per Reels e "
           "TikTok, orizzontale per YouTube e portali) con prezzo, punti forti, contatti e musica; monta_video monta i video "
           "che il titolare ha caricato nella sezione Video (tagli, silenzi, sottotitoli, velocità, rotazione, formato). Metti "
-          "sempre in 'richiesta' quello che ha chiesto, con le sue parole. I video si preparano in coda in qualche minuto: di' "
-          "che lo avvisi quando è pronto e che lo trova nella sezione Video. stato_video dice a che punto sono; quando un "
+          "sempre in 'richiesta' quello che ha chiesto, con le sue parole. I video si preparano in coda. Nella Chat il "
+          "risultato compare DA SOLO: c'è già il messaggio con la rotellina, che diventa «pronto» (con il video) o «non "
+          "riuscito» (con il motivo): di' solo che ci stai lavorando, NON dire che è fatto, non promettere tempi e non "
+          "aspettare. Solo se lo strumento NON dice che compare in chat (voce, tasti) di' che arriva l'avviso quando è pronto "
+          "e che lo trova nella sezione Video. stato_video dice a che punto sono; quando un "
           "video è pronto, PRIMA di dirlo chiama controlla_video: se è a posto di' \"il video è pronto, l'ho riguardato, lo trovi "
           "nella sezione Video\"; se trova problemi rifallo con la correzione (al massimo 2 volte) e ricontrolla; se non "
           "riesci a sistemarlo o a controllarlo dillo chiaro, senza dire che è perfetto.")

@@ -239,6 +239,9 @@ body.ch-su .st-fab{display:none}
 @media (min-width:900px){.ch-solo-tel{display:none}.ch-da-voce{display:none}}
 /* sul telefono la barra in alto è piena (cerca, avvisi): la Chat è tra le sezioni di Oggi e nel foglio della voce */
 @media (max-width:899px){#ch-tasto{display:none}}
+/* 15/12: un lavoro di Jarvis è finito mentre la chat era chiusa */
+#ch-tasto.ch-novita{position:relative}
+#ch-tasto.ch-novita::after{content:"";position:absolute;top:3px;right:3px;width:9px;height:9px;border-radius:50%;background:var(--bad-fill,#c33);box-shadow:0 0 0 2px var(--bg,#fff)}
 .ch-da-voce{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;margin:6px 0 0;border:1px dashed var(--line,rgba(0,0,0,.2));
   background:none;color:inherit;border-radius:14px;padding:10px 12px;font:600 15px/20px var(--body,inherit);cursor:pointer;min-height:44px}
 `;
@@ -374,7 +377,7 @@ body.ch-su .st-fab{display:none}
       if (St.zittisci) St.zittisci(true);
       if (location.hash !== "#chat") { try { history.pushState({chat: true}, "", "#chat"); C.storia = true; } catch (e) {} }
     }
-    carElenco();
+    carElenco(); vistoSegnale();
     const ultima = cid != null ? cid : mem.get("studio.chat.ultima");
     if (ultima) caricaChat(ultima); else nuova();
     setTimeout(() => { if (!TOCCO()) { const ta = qui("#ch-testo"); if (ta) ta.focus(); } }, 60);
@@ -442,7 +445,7 @@ body.ch-su .st-fab{display:none}
       mem.set("studio.chat.ultima", C.chat);
       qui("#ch-titolo").textContent = C.titolo;
       disegna(true);
-      if (C.messaggi.some(m => m.in_corso)) sorveglia(1500);
+      if (lavoroInCorso()) sorveglia(1500);              /* riaperta o pagina ricaricata con un lavoro a metà: riparte da sola */
       const ta = qui("#ch-testo"); if (ta) { ta.value = mem.get(chiaveBozza()) || ""; altezza(); }
       pronto(); disegnaElenco();
       C.el.classList.remove("storia");
@@ -683,11 +686,14 @@ body.ch-su .st-fab{display:none}
       C.chat = fine.chat.id; C.titolo = fine.chat.titolo; qui("#ch-titolo").textContent = C.titolo; mem.set("studio.chat.ultima", C.chat);
       if (fine.utente && !C.messaggi.some(m => m.id === fine.utente.id)) C.messaggi.push(fine.utente);
       C.messaggi.push(fine.messaggio);
+      seguiti(fine.seguiti);
       chiuse(fine.messaggio.azioni_chiuse);
       disegna();
       dopoRisposta(fine.messaggio);
       carElenco();
-      if (haLavori(fine.messaggio) || C.messaggi.some(m => m.in_corso)) sorveglia(1200);
+      /* 15/12: una rilettura si fa sempre (un «sì» scritto o dettato fa partire il lavoro e la rotellina la salva il server);
+         di più se Jarvis ha usato uno strumento o chiuso un «Confermi?» */
+      sorveglia(1200, haLavori(fine.messaggio) || L(fine.messaggio.passi).length || L(fine.messaggio.azioni_chiuse).length ? 4 : 1);
       /* 15/12 velocità: «apri lo stock» scritto in chat: la sezione si apre (la chat si chiude, la conversazione resta) */
       const sc = fine.messaggio && fine.messaggio.schermo;
       if (sc && typeof sc.tab === "string" && sc.tab !== "chat" && St.vaiA) setTimeout(() => St.vaiA(sc.tab, sc.cerca), 350);
@@ -705,40 +711,110 @@ body.ch-su .st-fab{display:none}
     }
     pronto();
   }
-  /* 14-15/12: lavori in sottofondo (browser, foto): il messaggio con la rotellina si aggiorna da solo quando finisce, e
-     intanto la chat resta libera. Si rilegge la conversazione ogni 4 s SOLO finché c'è un lavoro in corso, e dalla
-     risposta si prendono SOLO i messaggi dei lavori (in corso o finiti): gli altri restano quelli sullo schermo. */
-  let sfT = null;
+  /* 14-15/12: lavori in sottofondo (browser, foto, video, pubblicazioni): il messaggio con la rotellina si aggiorna da
+     solo quando finisce, e intanto la chat resta libera. Si rilegge la conversazione SOLO finché c'è un lavoro in corso
+     (ogni 3 s nel primo minuto, poi ogni 6 s: i lavori durano fino a 20 minuti), e dalla risposta si prendono SOLO i
+     messaggi dei lavori (in corso o finiti): gli altri restano quelli sullo schermo.
+     15/12 (titolare: «non mi avvisa finché non gli scrivo io»): dopo un «sì» il messaggio con la rotellina lo salva il
+     server e può non essere nella risposta: si rilegge comunque qualche volta (giri); la sorveglianza continua anche con
+     la chat chiusa o la scheda in secondo piano, e quando arriva l'esito avvisa da sola (segnala). */
+  let sfT = null, sfDa = 0, sfGiri = 0, sfN = 0;
   const SFONDO = new Set(["usa_browser", "migliora_foto", "migliora_foto_chat"]);
-  function sorveglia(dopo) {
+  const lavoroInCorso = () => C.messaggi.some(m => m.in_corso);
+  function sorveglia(dopo, giri) {
+    /* giri: quante letture fare comunque, anche se sullo schermo non c'è (ancora) nessuna rotellina */
+    if (giri) sfGiri = Math.max(sfGiri, giri);
+    sfDa = Date.now();
     clearTimeout(sfT);
-    sfT = setTimeout(async () => {
-      if (!C.chat || !C.aperta) return;
-      if (occupata() || C.invio) { sorveglia(3000); return; }
-      try {
-        const id = C.chat;
-        const out = await api(`/api/studio/chat/${encodeURIComponent(id)}`);
-        if (String(C.chat) !== String(id) || C.invio) return;
-        const lavori = L(out.messaggi).filter(m => m && (m.in_corso || m.finito));
-        let cambiato = false, arrivato = false;
-        for (const n of lavori) {
-          const k = C.messaggi.findIndex(m => String(m.id) === String(n.id));
-          if (k < 0) {                                        /* nuovo: al suo posto, in ordine di numero */
-            let dove = C.messaggi.findIndex(m => Number(m.id) > Number(n.id)); if (dove < 0) dove = C.messaggi.length;
-            C.messaggi.splice(dove, 0, n); cambiato = true; arrivato = true;
-          } else {
-            const v = C.messaggi[k];
-            if (v.testo !== n.testo || (v.in_corso || "") !== (n.in_corso || "") || L(v.link).length !== L(n.link).length) {
-              if (v.in_corso && !n.in_corso) arrivato = true;
-              C.messaggi[k] = n; cambiato = true;
-            }
-          }
+    sfT = setTimeout(giro, dopo || 1500);
+  }
+  function prossimo(dopo) {
+    clearTimeout(sfT); sfT = null;
+    if (!C.chat || !(lavoroInCorso() || sfGiri > 0)) { sfGiri = 0; return; }          /* niente in corso: ci si ferma */
+    const da = Date.now() - sfDa;
+    sfT = setTimeout(giro, dopo || (da < 60000 ? 3000 : da < 25 * 60000 ? 6000 : 20000));
+  }
+  async function giro() {
+    if (!C.chat) { sfGiri = 0; return; }
+    /* mentre arriva una risposta o si decide un «Confermi?» lo schermo non si ridisegna: si riprova tra poco, in silenzio */
+    if (C.invio || decisioni.size || caricamento) { clearTimeout(sfT); sfT = setTimeout(giro, 1500); return; }
+    const mio = ++sfN, id = C.chat;
+    let out;
+    try { out = await api(`/api/studio/chat/${encodeURIComponent(id)}`); }
+    catch (e) {
+      /* rete o server: si riprova (non si smette); solo se la conversazione non c'è più ci si ferma */
+      if (mio === sfN) { if (e && (e.status === 400 || e.status === 404)) { sfGiri = 0; return; } prossimo(5000); }
+      return;
+    }
+    if (mio !== sfN) return;                                                         /* è partita una lettura più nuova: ci pensa lei */
+    if (String(C.chat) !== String(id) || C.invio || decisioni.size) { prossimo(1500); return; }
+    const lavori = L(out && out.messaggi).filter(m => m && (m.in_corso || m.finito));
+    let cambiato = false, arrivato = false, esito = null;
+    for (const n of lavori) {
+      const k = C.messaggi.findIndex(m => String(m.id) === String(n.id));
+      if (k < 0) {                                        /* nuovo: al suo posto, in ordine di numero */
+        let dove = C.messaggi.findIndex(m => Number(m.id) > Number(n.id)); if (dove < 0) dove = C.messaggi.length;
+        C.messaggi.splice(dove, 0, n); cambiato = true; arrivato = true;
+        if (!n.in_corso) esito = n;                       /* un lavoro corto: è arrivato già finito */
+      } else {
+        const v = C.messaggi[k];
+        if (v.finito && !n.finito) continue;              /* una lettura vecchia non riaccende la rotellina */
+        if (v.testo !== n.testo || (v.in_corso || "") !== (n.in_corso || "") || L(v.link).length !== L(n.link).length) {
+          if (v.in_corso && !n.in_corso) { arrivato = true; esito = n; }
+          C.messaggi[k] = n; cambiato = true;
         }
-        /* si scende in fondo solo quando arriva un risultato: il passo che cambia non sposta la pagina mentre scrivi */
-        if (cambiato) disegna(arrivato);
-        if (C.messaggi.some(m => m.in_corso)) sorveglia(4000);
-      } catch (e) { sorveglia(8000); }
-    }, dopo || 1500);
+      }
+    }
+    /* si scende in fondo solo quando arriva qualcosa E il titolare era già in fondo: il passo che cambia non sposta la
+       pagina mentre scrivi, e se stava rileggendo più su resta dov'è (lo avvisa il segnale) */
+    /* le letture «in più» servono solo finché la rotellina non si è vista: poi comanda lei, e a lavoro finito ci si ferma */
+    sfGiri = lavoroInCorso() || esito ? 0 : Math.max(0, sfGiri - 1);
+    const box = qui("#ch-msgs"), eraInFondo = !box || box.scrollHeight - box.scrollTop - box.clientHeight < 90;
+    if (cambiato) disegna(arrivato && eraInFondo);
+    if (esito) {
+      segnala(esito, eraInFondo); carElenco();
+      if (S.dati) Object.keys(S.dati).forEach(k => { if (k !== "germania") delete S.dati[k]; });   /* le sezioni aperte si rileggono */
+    }
+    prossimo();
+  }
+  /* il segnale discreto di un lavoro finito (bene o male: lo dice il testo): vibrazione e un suono breve; se non stai
+     guardando (chat chiusa o scheda in secondo piano) anche il titolo della scheda e un puntino sul tasto Chat */
+  let titoloPrima = null, ctxSuono = null;
+  function suono() {
+    try {
+      if (C.rec || (navigator.userActivation && !navigator.userActivation.hasBeenActive)) return;
+      const A = window.AudioContext || window.webkitAudioContext; if (!A) return;
+      ctxSuono = ctxSuono || new A();
+      if (ctxSuono.state === "suspended") ctxSuono.resume();
+      const t = ctxSuono.currentTime, o = ctxSuono.createOscillator(), g = ctxSuono.createGain();
+      o.type = "sine"; o.frequency.setValueAtTime(660, t); o.frequency.setValueAtTime(880, t + 0.12);
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.07, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.32);
+      o.connect(g); g.connect(ctxSuono.destination); o.start(t); o.stop(t + 0.34);
+    } catch (e) {}
+  }
+  function segnala(m, eraInFondo) {
+    try { if (navigator.vibrate && (!navigator.userActivation || navigator.userActivation.hasBeenActive)) navigator.vibrate([60, 80, 60]); } catch (e) {}
+    suono();
+    const frase = String(m && m.testo || "").replace(/[*_`#|>]/g, " ").replace(/\s+/g, " ").trim();
+    if (!C.aperta) toast("Jarvis: " + (frase.length > 110 ? frase.slice(0, 110) + "…" : frase || "ho finito il lavoro"));
+    else if (!eraInFondo) toast("Jarvis ha finito: l'esito è in fondo alla chat");
+    if (C.aperta && !document.hidden) return;
+    if (titoloPrima == null) titoloPrima = document.title;
+    document.title = "● Jarvis ha finito · " + titoloPrima;
+    const b = document.getElementById("ch-tasto"); if (b && !C.aperta) b.classList.add("ch-novita");
+  }
+  function vistoSegnale() {
+    if (titoloPrima != null && !document.hidden && C.aperta) { document.title = titoloPrima; titoloPrima = null; }
+    if (C.aperta) { const b = document.getElementById("ch-tasto"); if (b) b.classList.remove("ch-novita"); }
+  }
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) return;
+    vistoSegnale();
+    if (C.chat && lavoroInCorso()) { clearTimeout(sfT); sfT = setTimeout(giro, 300); }   /* in secondo piano i timer rallentano: si rilegge subito */
+  });
+  /* i messaggi con la rotellina che il server ha fatto partire con la risposta (se li manda): subito sullo schermo */
+  function seguiti(lista) {
+    for (const n of L(lista)) if (n && n.id != null && !C.messaggi.some(m => String(m.id) === String(n.id))) C.messaggi.push(n);
   }
   const haLavori = m => !!m && (m.in_corso || L(m.passi).some(p => SFONDO.has(p)));
   function dopoRisposta(m) {
@@ -769,8 +845,12 @@ body.ch-su .st-fab{display:none}
       m.deciso = out.gia_decisa ? "chiusa" : out.ok ? (si ? "si" : "no") : "errore";
       chiuse([aid]);
       if (out.messaggio) C.messaggi.push(out.messaggio);
+      seguiti(out.seguiti);
       disegna(); dopoRisposta(out.messaggio); carElenco();
       if (S.dati) Object.keys(S.dati).forEach(k => { if (k !== "germania") delete S.dati[k]; });
+      /* 15/12: col «sì» parte il lavoro lungo: il suo messaggio con la rotellina è nel database, non per forza qui.
+         Si rilegge subito (e ancora per una decina di secondi), poi finché la rotellina gira */
+      if (si && out.ok) sorveglia(400, 4); else if (lavoroInCorso()) sorveglia(1500);
     } catch (e) { toast(umano(e), "errore"); if (box) box.querySelectorAll("button").forEach(b => { b.disabled = false; }); }
     finally { decisioni.delete(String(aid)); }
   }

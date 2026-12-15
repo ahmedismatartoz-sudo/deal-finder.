@@ -3,6 +3,7 @@ import io, json, types
 from datetime import date, timedelta
 from motore import sim, sql, IDS, U1, U2, carica, CHAT_ID
 import base
+import motore
 from dealfinder.web import studio_chat as CH
 from dealfinder.web import gestionale_inserimento as GI
 import s_stock
@@ -197,4 +198,45 @@ def giro():
         verifica=lambda r: sql("SELECT prezzo FROM gestionale_auto WHERE id=%s", (IDS["golf"],))["prezzo"] == 15700)
     sim(A, "no dal tasto", ("cambia_prezzo", {"testo": "golf", "prezzo": 11000}), si=False, chat={"cid": "pulita", "tasto": True},
         verifica=lambda r: sql("SELECT prezzo FROM gestionale_auto WHERE id=%s", (IDS["golf"],))["prezzo"] == 15700)
+    # 15/12 (titolare: «se sta lavorando ci deve essere la rotellina e quando finisce mi deve avvisare da solo»)
+    def seguito_in_chat():
+        import motore
+        from base import usa, testo, copione
+        from dealfinder.web import studio_cervello as C
+        vero, visti = C.esegui, []
+
+        def finto(conn, user, nome, a, *r, **k):
+            out = vero(conn, user, nome, a, *r, **k)
+            if nome == "crea_appuntamento":
+                visti.append(CH.segui_in_chat("prova del seguito", lambda c: None, ogni_s=3600))
+            return out
+        C.esegui = finto
+        try:
+            out, ecc, *_ = motore._chat(U1, "metti un appuntamento e seguilo", copione(usa(("crea_appuntamento", {"quando": f"{g(5)} 09:30", "titolo": "Seguito"})), testo("Fatto, ti scrivo io quando finisce.")), {"cid": "seguito"})
+        finally:
+            C.esegui = vero
+        assert not ecc, ecc
+        assert visti == [True], f"il seguito non è partito dalla chat: {visti}"
+        cid = CHAT_ID[(U1["id"], "seguito")]
+        righe = sql("SELECT id, ruolo, testo, extra FROM studio_chat_messaggi WHERE chat_id=%s ORDER BY id", (cid,), uno=False)
+        ultimo, prima = righe[-1], righe[-2]
+        assert (ultimo["extra"] or {}).get("in_corso") == "prova del seguito", f"la rotellina non è l'ultimo messaggio: {ultimo}"
+        assert prima["ruolo"] == "assistant" and "Fatto" in prima["testo"], "la rotellina deve nascere DOPO la risposta di Jarvis"
+        c = base.conn()
+        try:
+            assert CH.segui_passo(c, U1["id"], cid, ultimo["id"], lambda _c: "pubblicazione · a metà") is False
+            r = sql("SELECT testo, extra FROM studio_chat_messaggi WHERE id=%s", (ultimo["id"],))
+            assert r["extra"]["in_corso"] == "pubblicazione · a metà" and "Sto lavorando" in r["testo"]
+            assert CH.segui_passo(c, U1["id"], cid, ultimo["id"], lambda _c: ("Il video è online su YouTube.", {"link": [{"tipo": "link", "url": "https://www.youtube.com/shorts/x", "testo": "Apri"}]})) is True
+            r = sql("SELECT testo, extra FROM studio_chat_messaggi WHERE id=%s", (ultimo["id"],))
+            assert r["testo"] == "Il video è online su YouTube." and r["extra"].get("finito") is True and "in_corso" not in r["extra"] and r["extra"]["link"]
+            # un avanzamento arrivato tardi non riaccende la rotellina
+            CH.segui_passo(c, U1["id"], cid, ultimo["id"], lambda _c: "ancora")
+            assert "in_corso" not in sql("SELECT extra FROM studio_chat_messaggi WHERE id=%s", (ultimo["id"],))["extra"]
+        finally:
+            c.close()
+        ap = CH.apri(base.conn(), U1, cid)
+        m = [x for x in ap["messaggi"] if x["id"] == ultimo["id"]][0]
+        assert m.get("finito") and not m.get("in_corso") and m["testo"].startswith("Il video è online")
+    motore.prova(A, "lavoro seguito in chat: rotellina dopo la risposta, poi l'esito da solo", seguito_in_chat)
     GI.CHIEDI, GI.DISPONIBILE = None, None
