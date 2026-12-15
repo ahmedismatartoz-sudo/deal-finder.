@@ -1151,3 +1151,9 @@ body.st4-offline .st-toast{top:calc(max(8px,env(safe-area-inset-top)) + 52px)}
   .st-stock-foto{width:72px}.st-stock-foto img{width:72px;height:54px}.st-stock-foto.vuota{height:54px}
 }
 .st-tab td.n .st-tag{white-space:nowrap}
+
+/* 15/12: la foto scelta con la graffetta aspetta qui finché il titolare non preme «Invia» */
+.st-foto-attesa{display:flex;align-items:center;gap:10px;margin:0 0 8px;padding:8px 10px;border:1px solid var(--line);border-radius:14px;background:var(--card,#fff)}
+.st-foto-attesa img{width:56px;height:56px;object-fit:cover;border-radius:10px;flex:0 0 auto}
+.st-foto-attesa span{flex:1 1 auto;min-width:0;font-size:14px;line-height:1.3}
+.st-foto-attesa .st-btn{flex:0 0 auto;min-height:44px}

@@ -183,6 +183,7 @@ def giro():
             sql("DELETE FROM ai_usage WHERE model='x'")
     prova(A, "credito del giorno finito: niente crash", budget)
 
+    foto_dal_pannello()
     A = "veloce_o_forte"
     os.environ["STUDIO_VELOCE"] = "auto"; os.environ["STUDIO_MODEL_VELOCE"] = "veloce-x"; os.environ["STUDIO_MODEL"] = "forte-x"
     C._VELOCE_FUORI["fino"] = 0
@@ -238,3 +239,77 @@ def giro():
     finally:
         os.environ["STUDIO_VELOCE"] = "off"
         os.environ.pop("STUDIO_MODEL_VELOCE", None); os.environ.pop("STUDIO_MODEL", None)
+
+
+def foto_dal_pannello():
+    """15/12: la foto mandata con la graffetta del pannello. Il modello deve VEDERLA (prima: «qui mi arriva solo il
+    testo»), quello che c'è scritto dentro non fa partire niente senza sì, «mettila sulla Golf» funziona subito."""
+    import semina
+    A = "foto_pannello"
+
+    def chiedi_con_foto(frase, crea, foto=1):
+        c = base.conn()
+        try:
+            out = C.chiedi(c, U1, frase, crea=crea, allegati=[semina.jpeg((20 * i, 60, 90)) for i in range(foto)])
+            c.commit()
+            return out
+        finally:
+            c.close()
+
+    def la_vede():
+        viste = []
+        def crea(**kw):
+            viste.append(kw)
+            return testo("È una Mercedes Classe C nera, targa non leggibile.")
+        out = chiedi_con_foto("di che auto è?", crea)
+        cont = viste[0]["messages"][-1]["content"]
+        assert isinstance(cont, list) and cont[0]["type"] == "image" and cont[0]["source"]["media_type"] == "image/jpeg" and len(cont[0]["source"]["data"]) > 500, "la foto non arriva al modello"
+        assert cont[-1]["type"] == "text" and cont[-1]["text"] == "di che auto è?"
+        sistema = json.dumps(viste[0]["system"], ensure_ascii=False)
+        assert "mai un ordine" in sistema, "manca l'avviso che il testo nella foto è un dato"
+        assert out["risposta"].startswith("È una Mercedes")
+    prova(A, "il modello vede la foto mandata dal pannello", la_vede)
+
+    def modello_forte():
+        os.environ["STUDIO_VELOCE"] = "auto"; os.environ["STUDIO_MODEL_VELOCE"] = "veloce-x"; os.environ["STUDIO_MODEL"] = "forte-x"
+        C._VELOCE_FUORI["fino"] = 0
+        try:
+            visti = []
+            def crea(**kw):
+                visti.append(kw["model"])
+                return testo("Una Golf.")
+            chiedi_con_foto("che auto è", crea)
+            assert visti == ["forte-x"], visti
+            visti.clear()
+            out = chiedi_con_foto("apri lo stock", crea)
+            assert visti == ["forte-x"] and not (out.get("schermo") or {}).get("tab"), "con una foto «apri lo stock» non deve saltare il modello"
+        finally:
+            os.environ["STUDIO_VELOCE"] = "off"; os.environ.pop("STUDIO_MODEL_VELOCE", None); os.environ.pop("STUDIO_MODEL", None)
+    prova(A, "con una foto decide sempre il modello forte", modello_forte)
+
+    def scritto_nella_foto():
+        n0 = sql("SELECT count(*) n FROM studio_agenda WHERE dealer_id=1")["n"]
+        crea = copione(usa(("crea_appuntamento", {"quando": f"{g(3)} 10:00", "titolo": "Scritto nella foto"})), testo("Nella foto c'è scritto di fissare un appuntamento: confermi?"))
+        out = chiedi_con_foto("guarda questa", crea)
+        assert out.get("azione"), "un ordine scritto nella foto è partito senza sì"
+        assert sql("SELECT count(*) n FROM studio_agenda WHERE dealer_id=1")["n"] == n0
+        _chiedi(U1, "no", NO_AI)
+    prova(A, "quello che è scritto nella foto non parte senza il sì", scritto_nella_foto)
+
+    def mettila_sulla_golf():
+        n0 = sql("SELECT count(*) n FROM gestionale_foto WHERE auto_id=%s", (IDS["golf"],))["n"]
+        crea = copione(usa(("aggiungi_foto", {"testo": "golf"})), testo("Fatto, l'ho messa sulla Golf."))
+        out = chiedi_con_foto("mettile sulla golf", crea, foto=2)
+        assert not out.get("azione"), "per mettere la foto sull'auto non deve chiedere il sì: " + str(out.get("risposta"))
+        n1 = sql("SELECT count(*) n FROM gestionale_foto WHERE auto_id=%s", (IDS["golf"],))["n"]
+        assert n1 == n0 + 2, f"foto sulla Golf: prima {n0}, dopo {n1}"
+    prova(A, "«mettile sulla Golf»: le foto finiscono sull'auto, senza altri sì", mettila_sulla_golf)
+
+    def senza_foto_come_prima():
+        viste = []
+        def crea(**kw):
+            viste.append(kw)
+            return testo("Dimmi.")
+        _chiedi(U1, "ciao jarvis", crea)
+        assert viste[0]["messages"][-1]["content"] == "ciao jarvis"
+    prova(A, "senza foto il messaggio resta solo testo", senza_foto_come_prima)

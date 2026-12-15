@@ -103,3 +103,13 @@ def test_riga_dello_stock_leggibile_sul_telefono():
     assert ".st-stock-nome{" in css and "hyphens:manual" in css and "flex-direction:column" in css
     pj = (STATICO / "studio_portali.js").read_text(encoding="utf-8")
     assert "p.fermo" in pj and "Collegato · fermo" in pj
+
+
+def test_la_foto_del_pannello_aspetta_il_tasto_invia():
+    # 15/12: scelta la foto partiva subito da sola; ora resta in attesa con «Invia» e ✕ (la prova vera, con il
+    # telefono finto, è tests/jarvis_sim: qui si controlla che il comportamento non torni indietro)
+    js = (STATICO / "studio_tutto.js").read_text(encoding="utf-8")
+    cambio = js[js.index('addEventListener("change"'):js.index('addEventListener("change"') + 200]
+    assert "scegliFoto(x)" in cambio and "mandaFoto" not in cambio
+    assert "data-foto-invia" in js and "data-foto-togli" in js and "stopImmediatePropagation" in js
+    assert ".st-foto-attesa{" in (STATICO / "studio.css").read_text(encoding="utf-8")

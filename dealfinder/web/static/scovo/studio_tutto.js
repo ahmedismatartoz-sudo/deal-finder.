@@ -18,28 +18,54 @@
       return c.toDataURL("image/jpeg", 0.85);
     } finally { URL.revokeObjectURL(url); }
   }
-  async function mandaFoto(file) {
+  /* 15/12: la foto scelta NON parte più da sola. Resta in attesa sopra il campo (miniatura, «Invia», ✕): il titolare
+     scrive cosa farne, se vuole, e la manda lui con «Invia» o con il tasto di invio del campo. */
+  let attesa = null;                                   // {dataUrl} della foto scelta e non ancora mandata
+  function mostraAttesa() {
+    const f = document.getElementById("st-scrivi"); if (!f) return;
+    let box = document.getElementById("st-foto-attesa");
+    if (!attesa) { if (box) box.remove(); const c0 = document.getElementById("st-testo"); if (c0 && c0.dataset.segnaposto) { c0.placeholder = c0.dataset.segnaposto; delete c0.dataset.segnaposto; } return; }
+    if (!box) { box = document.createElement("div"); box.id = "st-foto-attesa"; box.className = "st-foto-attesa"; f.parentNode.insertBefore(box, f); }
+    box.innerHTML = `<img src="${esc(attesa.dataUrl)}" alt="Foto pronta da mandare"><span>Foto pronta: scrivi cosa farne, se vuoi, poi <b>Invia</b>.</span>
+      <button type="button" class="st-btn" data-foto-invia>Invia ➤</button><button type="button" class="st-btn leggero" data-foto-togli aria-label="Togli la foto">✕</button>`;
+    const campo = document.getElementById("st-testo");
+    if (campo) { if (!campo.dataset.segnaposto) campo.dataset.segnaposto = campo.placeholder || ""; campo.placeholder = "Cosa devo farne? (facoltativo)"; try { campo.focus({preventScroll: true}); } catch (e) {} }
+  }
+  async function scegliFoto(file) {
     const S = ST(); if (!S || !file) return;
+    try { attesa = {dataUrl: await riduci(file)}; } catch (e) { attesa = null; return S.toast("Questa foto non si apre: provane un'altra"); }
+    mostraAttesa();
+  }
+  let invio = false;
+  async function mandaFoto() {
+    const S = ST(); if (!S || !attesa || invio) return;
     const campo = document.getElementById("st-testo");
     const testo = (campo && campo.value.trim()) || "";
+    const dataUrl = attesa.dataUrl;
+    attesa = null; mostraAttesa();
     if (campo) campo.value = "";
-    let dataUrl;
-    try { dataUrl = await riduci(file); } catch (e) { return S.toast("Questa foto non si apre: provane un'altra"); }
+    invio = true;
     const b = S.bolla(testo || "📷 Foto", "io");
     b.insertAdjacentHTML("beforeend", `<img class="st-foto-chat" src="${esc(dataUrl)}" alt="">`);
-    if (S.statoVoce) S.statoVoce("penso", "Ci penso…");
+    if (S.statoVoce) S.statoVoce("penso", "Guardo la foto…");
     try {
-      const out = (await S.api("/api/studio/chiedi", {body: {testo: testo || "Ti ho mandato una foto: di che auto è? Mettila sull'auto di cui parlavamo.", foto: dataUrl}})) || {};
+      const out = (await S.api("/api/studio/chiedi", {body: {testo: testo || "Ti ho mandato una foto: guardala e dimmi cosa vedi (che auto è, targa, stato).", foto: dataUrl}})) || {};
       S.mostraRisposta(out);
       if (out.risposta) await S.parla(out.risposta);
     } catch (e) { S.bolla(e.message, "lui"); }
-    finally { if (S.statoVoce) S.statoVoce("", "Tocca e parla"); }
+    finally { invio = false; if (S.statoVoce) S.statoVoce("", "Tocca e parla"); }
   }
   function graffetta() {
     const f = document.getElementById("st-scrivi");
     if (!f || document.getElementById("st-allega")) return;
-    f.insertAdjacentHTML("afterbegin", `<label class="st-btn leggero st-allega" id="st-allega" title="Manda una foto a Jarvis" aria-label="Manda una foto">📎<input type="file" accept="image/*" hidden></label>`);
-    f.querySelector("#st-allega input").addEventListener("change", e => { const x = e.target.files && e.target.files[0]; e.target.value = ""; mandaFoto(x); });
+    f.insertAdjacentHTML("afterbegin", `<label class="st-btn leggero st-allega" id="st-allega" title="Allega una foto per Jarvis" aria-label="Allega una foto">📎<input type="file" accept="image/*" hidden></label>`);
+    f.querySelector("#st-allega input").addEventListener("change", e => { const x = e.target.files && e.target.files[0]; e.target.value = ""; scegliFoto(x); });
+    /* con una foto in attesa, l'invio del campo manda foto + frase (prima degli altri ascoltatori del modulo) */
+    f.addEventListener("submit", e => { if (!attesa) return; e.preventDefault(); e.stopImmediatePropagation(); mandaFoto(); }, true);
+    document.addEventListener("click", e => {
+      if (e.target.closest("[data-foto-invia]")) { e.preventDefault(); mandaFoto(); }
+      else if (e.target.closest("[data-foto-togli]")) { e.preventDefault(); attesa = null; mostraAttesa(); }
+    });
   }
 
   /* ---------- scheda Memoria ---------- */
