@@ -995,7 +995,11 @@ def rifiuta_per_memoria(connetti) -> dict | None:
 
 
 def _filo_social(ev, connetti):
-    """I montaggi lunghi non bloccano più il calendario."""
+    """I montaggi lunghi non bloccano più il calendario.
+    15/12: i post li pubblica il SITO (studio_social.avvia_nel_sito): solo lì ci sono tutte le chiavi (token cifrati,
+    Zernio, YouTube). Nel worker il giro resta spento; STUDIO_SOCIAL_NEL_WORKER=1 lo riaccende."""
+    if os.environ.get("STUDIO_SOCIAL_NEL_WORKER") != "1":
+        return
     while not ev.is_set():
         try:
             from . import studio_social as SS

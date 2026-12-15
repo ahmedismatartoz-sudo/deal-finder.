@@ -1095,6 +1095,23 @@ def pubblica_youtube(conn, acc: dict, p: dict, video: dict) -> dict:
 
 PUBBLICA = {"instagram": pubblica_instagram, "facebook": pubblica_facebook, "tiktok": pubblica_tiktok, "youtube": pubblica_youtube}
 
+
+# 15/12 (produzione: «pubblica il video su YouTube» falliva ogni volta con "manca la chiave di cifratura della posta"):
+# i post li prendeva il worker dei video, che la chiave dei token (POSTA_CHIAVE) non ce l'ha. Ora il giro gira nel
+# SITO (avvia_nel_sito, in fondo al giro), e un processo senza la chiave non prende né brucia più nessun post.
+ERRORI_CHIAVE = ("POSTA_CHIAVE", "chiave di cifratura")
+_detto: dict = {}
+
+
+def chiave_presente() -> bool:
+    """La chiave dei token c'è in QUESTO processo? (stessa misura di studio_posta.Cifra)"""
+    return len(os.environ.get("POSTA_CHIAVE") or "") >= 16
+
+
+class _SenzaChiave(Exception):
+    """Il token non si può aprire perché a questo processo manca la chiave: il post non è sbagliato, va lasciato a
+    chi la chiave ce l'ha."""
+
 PRENDI_SQL = ("UPDATE studio_social_post SET stato='in_pubblicazione', tentativi=tentativi+1, aggiornato=now() WHERE id IN ("
               "SELECT id FROM studio_social_post WHERE confermato_il IS NOT NULL AND tentativi < 3 AND ("
               "(stato='programmato' AND quando <= now()) OR (stato='in_pubblicazione' AND aggiornato < now() - interval '30 minutes')) "
@@ -1131,6 +1148,7 @@ def pubblica_post(connetti, p: dict, adesso: datetime | None = None) -> dict:
             precedente = esiti.get(r) or {}
             if precedente.get("stato") not in ("pubblicato", "errore") and not precedente.get("in_lavorazione"):
                 esiti[r] = {"stato": "errore", "errore": "il video non c'è più"}
+    senza_chiave = False
     for rete in _reti_post(p):
         if (esiti.get(rete) or {}).get("stato") in ("pubblicato", "errore"):
             continue
@@ -1144,7 +1162,12 @@ def pubblica_post(connetti, p: dict, adesso: datetime | None = None) -> dict:
                 prima = esiti.get(rete) or {}
                 if not prima.get("profilo") or prima["profilo"] != str(acc.get("account_id")):
                     raise D.Errore("Destinazione cambiata o precedente a Connect. Controlla e riconferma.")
-                tok_acc = _cifra().togli(acc.get("token")) or {}
+                try:
+                    tok_acc = _cifra().togli(acc.get("token")) or {}
+                except D.Errore:
+                    if not chiave_presente():           # 15/12: manca la chiave QUI, non è un errore del post
+                        raise _SenzaChiave() from None
+                    raise
                 if _zernio().e_zernio(tok_acc) and prima.get("in_lavorazione") and prima.get("zernio_post"):
                     res = _zernio().esito(prima["zernio_post"], rete)          # 14/12: si segue solo l'esito
                 elif rete == "tiktok" and prima.get("in_lavorazione") and prima.get("publish_id"):
@@ -1171,6 +1194,10 @@ def pubblica_post(connetti, p: dict, adesso: datetime | None = None) -> dict:
                     stato = "errore"
                 esiti[rete] = {"stato": stato, "profilo": prima["profilo"], **{k: v for k, v in res.items() if v is not None},
                                "il": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+            except _SenzaChiave:
+                conn.rollback()                         # l'esito della rete resta com'era (profilo confermato compreso)
+                senza_chiave = True
+                break
             except D.Errore as e:
                 conn.rollback()
                 esiti[rete] = {"stato": "errore", "errore": str(e)[:200]}
@@ -1180,6 +1207,15 @@ def pubblica_post(connetti, p: dict, adesso: datetime | None = None) -> dict:
                 esiti[rete] = {"stato": "errore", "errore": "problema tecnico: riprova"}
             conn.execute("UPDATE studio_social_post SET esiti=%s, aggiornato=now() WHERE id=%s", (D.J(esiti), pid))
             conn.commit()
+    if senza_chiave:                                    # 15/12: niente errore e niente tentativo consumato
+        with connetti() as conn:
+            conn.execute("UPDATE studio_social_post SET stato='programmato', tentativi=GREATEST(tentativi-1,0), aggiornato=now() "
+                         "WHERE id=%s AND stato='in_pubblicazione'", (pid,))
+            conn.commit()
+        if not _detto.get("post"):
+            _detto["post"] = True
+            log.warning("SOCIAL post %s lasciato in coda: a questo processo manca la chiave dei token (lo pubblica il sito)", pid)
+        return {"ok": False, "senza_chiave": True}
     if any((esiti.get(r) or {}).get("in_lavorazione") for r in _reti_post(p)):     # TikTok o Zernio: si ricontrolla
         with connetti() as conn:
             conn.execute("UPDATE studio_social_post SET stato='programmato', quando=now()+interval '1 minute', "
@@ -1196,7 +1232,13 @@ def pubblica_post(connetti, p: dict, adesso: datetime | None = None) -> dict:
 
 
 def giro_pubblicazioni(connetti, adesso: datetime | None = None, limite: int = 3) -> dict:
-    """Un giro del worker: i post confermati arrivati all'ora, poi qualche statistica da aggiornare."""
+    """Un giro del worker: i post confermati arrivati all'ora, poi qualche statistica da aggiornare.
+    15/12: senza la chiave dei token (worker dei video) non si prende nulla: i post restano al sito, che la chiave ce l'ha."""
+    if not chiave_presente():
+        if not _detto.get("giro"):
+            _detto["giro"] = True
+            log.info("SOCIAL giro fermo in questo processo: manca la chiave dei token, i post li pubblica il sito")
+        return {"presi": 0, "pubblicati": 0, "statistiche": 0, "senza_chiave": True}
     with connetti() as conn:
         righe = [dict(r) for r in conn.execute(PRENDI_SQL, (limite,)).fetchall()]
         conn.commit()
@@ -1213,6 +1255,95 @@ def giro_pubblicazioni(connetti, adesso: datetime | None = None, limite: int = 3
     except Exception as e:
         log.info("SOCIAL statistiche: %s", type(e).__name__)
     return {"presi": len(fatti), "pubblicati": sum(1 for x in fatti if x.get("ok")), "statistiche": agg}
+
+
+# ================================================================== il giro nel sito (15/12)
+ATTESA_AVVIO_S = 30          # il sito risponde prima; poi un giro ogni GIRO_S (come il filo del worker dei video)
+GIRO_S = 10
+_filo_sito: dict = {}
+
+
+def _errore_di_chiave(e) -> bool:
+    return isinstance(e, dict) and e.get("stato") == "errore" and any(x in str(e.get("errore") or "") for x in ERRORI_CHIAVE)
+
+
+def riprendi_senza_chiave(connetti) -> int:
+    """I post confermati nelle ultime 24 ore e falliti SOLO perché il worker non aveva la chiave tornano in coda, una
+    volta (dopo la ripresa quell'errore non c'è più). Non si toccano: le reti già uscite, gli altri errori, i post da
+    verificare, le destinazioni non confermate (il profilo si rilegge dal sì del titolare) e i doppioni dello stesso
+    video (riparte solo la richiesta più recente)."""
+    if not chiave_presente():
+        return 0
+    n = 0
+    with connetti() as conn:
+        righe = [dict(r) for r in conn.execute(
+            "SELECT * FROM studio_social_post WHERE stato='errore' AND confermato_il > now() - interval '24 hours' "
+            "AND (esiti::text LIKE %s OR esiti::text LIKE %s) ORDER BY confermato_il DESC, id DESC LIMIT 50",
+            tuple(f"%{x}%" for x in ERRORI_CHIAVE)).fetchall()]
+        for p in righe:
+            esiti = _esiti(p)
+            rotte = [r for r in _reti_post(p) if (esiti.get(r) or {}).get("stato") != "pubblicato"]
+            if not rotte or not all(_errore_di_chiave(esiti.get(r)) for r in rotte) or not p.get("azione_id"):
+                continue
+            az = conn.execute("SELECT argomenti FROM studio_azioni WHERE id=%s AND dealer_id=%s",
+                              (p["azione_id"], p["dealer_id"])).fetchone()
+            arg = (az or {}).get("argomenti") if az else None
+            if isinstance(arg, str):
+                try:
+                    arg = json.loads(arg)
+                except ValueError:
+                    arg = None
+            dest = (arg or {}).get("destinazioni") if isinstance(arg, dict) else None
+            if not isinstance(dest, dict) or any(not dest.get(r) for r in rotte):
+                continue                                   # senza la destinazione confermata serve di nuovo il sì
+            if gia_sui_social(conn, p["dealer_id"], p.get("file_id"), p.get("lavoro_id"), rotte, p["id"]):
+                continue                                   # lo stesso video è già uscito o sta uscendo con un altro post
+            dopo = conn.execute("SELECT reti FROM studio_social_post WHERE dealer_id=%s AND id > %s AND (file_id = %s OR lavoro_id = %s) "
+                                "AND stato IN ('programmato','in_pubblicazione','pubblicato','errore')",
+                                (p["dealer_id"], p["id"], int(p.get("file_id") or 0), int(p.get("lavoro_id") or 0))).fetchall()
+            if any(set(_reti_post(dict(x))) & set(rotte) for x in dopo):
+                continue                                   # il titolare l'ha richiesto di nuovo dopo: vale l'ultima richiesta
+            for r in rotte:
+                esiti[r] = {"profilo": str(dest[r]), "stato": "programmato"}
+            fatto = conn.execute("UPDATE studio_social_post SET stato='programmato', esiti=%s, tentativi=0, avvisato=false, "
+                                 "aggiornato=now() WHERE id=%s AND stato='errore' RETURNING id", (D.J(esiti), p["id"])).fetchone()
+            conn.commit()
+            n += 1 if fatto else 0
+    return n
+
+
+def _giro_sito(ev, connetti) -> None:
+    """Il filo del sito: come _filo_social del worker dei video, ma dove ci sono le chiavi. Non solleva mai."""
+    ev.wait(ATTESA_AVVIO_S)
+    ripresi = False
+    while not ev.is_set():
+        try:
+            if not ripresi and chiave_presente():
+                ripresi = True                              # una volta sola per avvio, anche se non riesce
+                n = riprendi_senza_chiave(connetti)
+                if n:
+                    log.warning("SOCIAL ripresi %s post falliti per la chiave mancante nel worker", n)
+            risultato = giro_pubblicazioni(connetti)
+            if risultato["presi"] >= 3 and not ev.is_set():
+                continue
+        except Exception as e:
+            log.warning("SOCIAL giro nel sito non riuscito: %s %s", type(e).__name__, str(e)[:200])
+        ev.wait(GIRO_S)
+
+
+def avvia_nel_sito(connetti=None) -> bool:
+    """15/12: il giro delle pubblicazioni nel processo del SITO (ha POSTA_CHIAVE e le chiavi delle piattaforme; il
+    worker dei video no). Solo con il database vero, mai nei test (pytest), una volta sola per processo. Più processi
+    non pubblicano due volte: PRENDI_SQL prende con FOR UPDATE SKIP LOCKED."""
+    if not os.environ.get("DATABASE_URL") or os.environ.get("PYTEST_CURRENT_TEST") or _filo_sito.get("t"):
+        return False
+    if connetti is None:
+        from ..db import connect as connetti
+    import threading
+    _filo_sito["ev"] = threading.Event()
+    _filo_sito["t"] = threading.Thread(target=_giro_sito, args=(_filo_sito["ev"], connetti), daemon=True, name="studio-social-sito")
+    _filo_sito["t"].start()
+    return True
 
 
 # ================================================================== statistiche

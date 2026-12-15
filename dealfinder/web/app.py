@@ -8097,6 +8097,11 @@ async def _lifespan(app):
         _studio.avvia_sottofondo()
     except Exception as e:
         logging.getLogger("studio").warning("studio non avviato: %s", str(e)[:200])
+    try:                                      # 15/12: i post social confermati li pubblica il sito (ha le chiavi dei
+        from . import studio_social as _ss    # token; il worker dei video no: «manca la chiave di cifratura»)
+        _ss.avvia_nel_sito()
+    except Exception as e:
+        logging.getLogger("studio").warning("social non avviato: %s", str(e)[:200])
     if os.environ.get("DATABASE_URL"):
         try:
             _lavoro_subito()
