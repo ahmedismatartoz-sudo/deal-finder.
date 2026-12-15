@@ -34,7 +34,11 @@ from . import studio_dati as D
 
 log = logging.getLogger("studio")
 
-ATTESA_S = 20                       # si aspetta: i clienti scrivono spesso più messaggi di fila
+ATTESA_S = 3                        # 15/12: era 20 (il titolare: «risponde molto lentamente»). I messaggi che arrivano
+                                    # mentre si prepara la risposta vengono comunque riletti (_DA_RILEGGERE)
+MODELLO_TIMEOUT_S = 20              # 15/12: mai un giro appeso a una chiamata lenta (il cliente resta senza risposta)
+GIORNI_AGENDA = 14                  # l'assistente segna appuntamenti solo da adesso a 2 settimane
+DURATA_MIN = {"vendita": 45, "officina": 60}
 RISPOSTE_MAX_GIORNO = 20
 NOTTE_FRASE = "Grazie del messaggio! Ti rispondiamo domattina dalle 9."
 ATTESA_FRASE = "Verifico subito e ti rispondo a breve."
@@ -120,9 +124,11 @@ def nuovo_messaggio(did: int, chat_id: int, nome: str = "") -> None:
         _IN_CORSO.add(chiave)
 
     def giro():
+        primo = True
         while True:
             try:
-                DORMI(ATTESA_S)
+                DORMI(ATTESA_S if primo else 1)   # riletture: il messaggio nuovo è già lì, si aspetta poco
+                primo = False
                 with _LOCK:
                     _DA_RILEGGERE.discard(chiave)  # i messaggi del gruppo sono già visibili
                 with _conn() as conn:
@@ -221,29 +227,62 @@ REGOLE FERME
   consegna solo se sono scritti nelle regole del salone.
 - Per dove siamo e quando siamo aperti usa "salone" e "orari_del_salone".
 - Reclami, clienti arrabbiati, richieste legali o di garanzia su auto già vendute, domande personali: passa al titolare.
-- Per vedere un'auto proponi 2-3 orari presi SOLO da "orari_liberi". Se il cliente sceglie uno di quegli orari, metti
-  in "visita" il suo "valore" esatto e "nome_cliente" (se non lo conosci, chiedilo prima di fissare).
-- Se chiede un preventivo per un'auto precisa, metti "preventivo": true e "auto_id"; al cliente scrivi che glielo
+- APPUNTAMENTI: li segni tu in agenda, sia la visita in salone (per un'auto precisa con "auto_id", oppure per vedere
+  le auto in generale con "auto_id": null) sia l'appuntamento in officina (tagliando, manutenzione, controlli).
+  "adesso" ti dice giorno e ora di oggi: "domani alle 14" = la data di domani alle 14:00. Proponi orari da
+  "orari_liberi" oppure accetta quello chiesto dal cliente se è dentro "orari_del_salone" ed entro 14 giorni: il sistema
+  controlla che sia libero. Visita: metti in "visita" "YYYY-MM-DD HH:MM". Officina: metti in "officina"
+  {"quando": "YYYY-MM-DD HH:MM", "lavoro": "Tagliando", "auto_cliente": "Mercedes Classe C 2010, 180.000 km"}.
+  Serve il nome: metti "nome_cliente" (se non lo conosci chiedilo e NON mettere ancora l'appuntamento).
+  Scrivi "ti ho segnato" SOLO quando metti "visita" o "officina" in questo JSON: se non lo metti, non dire mai che
+  l'appuntamento è segnato o confermato.
+- Se chiede un preventivo per un'auto in vendita, metti "preventivo": true e "auto_id"; al cliente scrivi che glielo
   prepari e glielo mandi a breve (il preventivo lo approva il titolare).
+- Preventivo di officina (tagliando, riparazioni sull'auto del cliente): MAI prezzi. Metti in "preventivo_officina"
+  il lavoro e i dati dell'auto (es. "Tagliando Mercedes Classe C 2010, 180.000 km"); se mancano marca, modello, anno o
+  km chiedili. Al cliente scrivi onestamente che il preventivo glielo manda il salone a breve.
+- Se una domanda è già passata al titolare, continua a rispondere tu alle domande nuove che sai gestire
+  (appuntamenti, informazioni sulle auto, orari).
 - Se il cliente chiede di parlare con una persona, passa al titolare.
 - Nessun link inventato: puoi usare solo il "link" dell'auto se c'è.
 
-Rispondi SOLO con un JSON:
+Rispondi SOLO con un JSON (niente altro testo):
 {"azione": "rispondi" | "passa" | "niente",
  "testo": "il messaggio per il cliente (vuoto se niente)",
  "per_il_titolare": "se passa: la domanda del cliente in una riga, chiara, per il titolare",
- "auto_id": numero o null, "preventivo": true/false, "visita": "YYYY-MM-DD HH:MM" o null, "nome_cliente": "..." o null}
+ "auto_id": numero o null, "preventivo": true/false, "visita": "YYYY-MM-DD HH:MM" o null,
+ "officina": {"quando": "...", "lavoro": "...", "auto_cliente": "..."} o null, "preventivo_officina": "..." o null,
+ "nome_cliente": "..." o null}
 "niente" solo se l'ultimo messaggio non chiede una risposta (es. "ok grazie", un emoji)."""
 
 
+_ADATTIVO: set = set()              # modelli che rifiutano thinking "disabled": si va subito con "adaptive" e poco sforzo
+
+
 def _chiedi(system: str, utente: str) -> dict:
+    """15/12 (log di produzione): ogni risposta faceva DUE chiamate (400 «thinking.type.disabled is not supported», poi
+    di nuovo senza) e la seconda ragionava a lungo, consumava i 700 token e il JSON arrivava tagliato (JSONDecodeError
+    -> «Verifico subito…» al cliente). Ora: modello veloce (STUDIO_BOT_MODEL, se no AI_MODEL_FAST), il rifiuto si
+    ricorda (una sola chiamata dalla seconda in poi), sforzo basso, più token e un tempo massimo."""
     if CHIEDI:
         return CHIEDI(system, utente)
     from ..ai import client as ai
     if not os.environ.get("ANTHROPIC_API_KEY"):
         raise D.Errore("assistente non disponibile")
-    modello = os.environ.get("STUDIO_MODEL") or ai.MODEL_DEEP
-    resp = ai.crea(model=modello, max_tokens=700, system=system, messages=[{"role": "user", "content": utente}])
+    modello = os.environ.get("STUDIO_BOT_MODEL") or ai.MODEL_FAST
+    kw = dict(model=modello, max_tokens=1500, system=system, messages=[{"role": "user", "content": utente}],
+              timeout=MODELLO_TIMEOUT_S)
+    adattivo = {"thinking": {"type": "adaptive"}, "extra_body": {"output_config": {"effort": "low"}}}
+    if modello in _ADATTIVO:
+        resp = ai.crea(**kw, **adattivo)
+    else:
+        try:
+            resp = ai.crea(**kw, thinking={"type": "disabled"})
+        except Exception as e:
+            if "thinking" not in str(e).lower():
+                raise
+            _ADATTIVO.add(modello)
+            resp = ai.crea(**kw, **adattivo)
     testo = "".join(getattr(b, "text", "") for b in resp.content if getattr(b, "type", "") == "text")
     return ai.extract_json(testo) or {}
 
@@ -310,8 +349,12 @@ MOTIVI = {
 }
 
 
-def _diario(conn, did: int, cid: int, out: dict) -> None:
-    """Una riga per ogni giro: «BOT risposto:» oppure «BOT non risponde:» con salone, canale e motivo."""
+def _diario(conn, did: int, cid: int, out: dict, tempi: dict | None = None) -> None:
+    """Una riga per ogni giro: «BOT risposto:» oppure «BOT non risponde:» con salone, canale, motivo e (15/12) i
+    secondi: dal messaggio del cliente all'invio, del giro e del modello."""
+    tempi = tempi or {}
+    t = " secondi=%.1f giro=%.1f modello=%.1f" % (tempi.get("dal_messaggio", -1), tempi.get("giro", -1),
+                                                   tempi.get("modello", 0))
     from . import studio_connect as C
     try:
         canale = C._chat_canale(conn, did, cid)["canale"]
@@ -321,7 +364,9 @@ def _diario(conn, did: int, cid: int, out: dict) -> None:
     fatto, mandato = str(out.get("fatto") or ""), out.get("mandato")
     if mandato:
         tipo = {"notte": "frase della notte", "passato": "frase di attesa, domanda passata al titolare"}.get(fatto, "risposta")
-        log.warning("BOT risposto: salone=%s canale=%s evento=messaggio tipo=%s", did, canale, tipo)
+        if out.get("appuntamento"):
+            tipo += ", appuntamento in agenda"
+        log.warning("BOT risposto: salone=%s canale=%s evento=messaggio tipo=%s%s", did, canale, tipo, t)
         return
     if fatto == "notte":
         motivo = "fuori orario (22-8): la frase della notte non è partita"
@@ -332,16 +377,20 @@ def _diario(conn, did: int, cid: int, out: dict) -> None:
         motivo = "risposta pronta ma non partita (canale senza invio automatico o invio non riuscito)"
     else:
         motivo = MOTIVI.get(fatto, "motivo non previsto")
-    log.warning("BOT non risponde: salone=%s canale=%s evento=messaggio motivo=%s", did, canale, motivo)
+    log.warning("BOT non risponde: salone=%s canale=%s evento=messaggio motivo=%s%s", did, canale, motivo, t)
 
 
 def rispondi(conn, did: int, cid: int, nome: str = "", adesso: datetime | None = None) -> dict:
-    out = _rispondi(conn, did, cid, nome, adesso)
-    _diario(conn, did, cid, out)
+    t0, tempi = time.monotonic(), {}
+    out = _rispondi(conn, did, cid, nome, adesso, tempi)
+    tempi["giro"] = time.monotonic() - t0
+    if tempi.get("t_messaggio"):
+        tempi["dal_messaggio"] = (datetime.now(timezone.utc) - tempi["t_messaggio"]).total_seconds()
+    _diario(conn, did, cid, out, tempi)
     return out
 
 
-def _rispondi(conn, did: int, cid: int, nome: str = "", adesso: datetime | None = None) -> dict:
+def _rispondi(conn, did: int, cid: int, nome: str = "", adesso: datetime | None = None, tempi: dict | None = None) -> dict:
     from . import studio_connect as C
     from . import studio_connect_vendite as V
     adesso = adesso or D.ora()
@@ -355,6 +404,8 @@ def _rispondi(conn, did: int, cid: int, nome: str = "", adesso: datetime | None 
     if not clienti:
         return {"fatto": "vuota"}
     ultimo = clienti[-1]
+    tempi = tempi if tempi is not None else {}
+    tempi["t_messaggio"] = ultimo["t"]
     D.avviso(conn, did, "messaggio", f"connect:{cid}:{ultimo['id']}", f"Nuovo messaggio su {canale}",
              (nome + ": " if nome else "") + ultimo["testo"][:160], {"chat_id": cid})
     conn.commit()
@@ -383,8 +434,9 @@ def _rispondi(conn, did: int, cid: int, nome: str = "", adesso: datetime | None 
         return {"fatto": "notte", "mandato": ok}
     auto = _auto(conn, did)
     from .studio_social import link_sito
+    info = _info_salone_pieno(conn, did)                  # 15/12: una lettura sola (prima una per ogni auto, fino a 60)
     for a in auto:
-        u = link_sito(_info_salone_pieno(conn, did), a["id"])
+        u = link_sito(info, a["id"])
         if u:
             a["link"] = u
     try:
@@ -393,16 +445,21 @@ def _rispondi(conn, did: int, cid: int, nome: str = "", adesso: datetime | None 
         conn.rollback()
         liberi = []
     regole = sapere(conn, did)
-    dati = {"salone": sal, "orari_del_salone": _orari_testo(conn, did), "regole_e_info_del_salone": regole or None,
+    ora_roma = adesso.astimezone(D.ROMA)
+    dati = {"adesso": f"{_GIORNI[ora_roma.weekday()]} {ora_roma:%Y-%m-%d %H:%M}",
+            "salone": sal, "orari_del_salone": _orari_testo(conn, did), "regole_e_info_del_salone": regole or None,
             "auto_in_vendita": auto, "orari_liberi": liberi,
             "canale": canale, "nome_cliente_sul_canale": nome or None,
             "conversazione": [{"chi": x["chi"], "testo": x["testo"][:800],
                                "quando": x["t"].astimezone(D.ROMA).strftime("%d/%m %H:%M")} for x in storia[-14:]]}
+    t_mod = time.monotonic()
     try:
         d = _chiedi(PROMPT_CLIENTI, "DATI (JSON):\n" + json.dumps(dati, ensure_ascii=False, default=str))
     except Exception as e:
+        tempi["modello"] = time.monotonic() - t_mod
         log.warning("BOT salone=%s: modello non disponibile (%s)", did, type(e).__name__)
         return _passa(conn, did, cid, canale, nome, "L'assistente non ha potuto rispondere: " + ultimo["testo"][:200], None)
+    tempi["modello"] = time.monotonic() - t_mod
     # Durante la generazione può aver scritto il cliente o aver risposto il titolare.
     recente = _storia(conn, did, cid)
     if not recente or recente[-1]["chi"] != "cliente" or recente[-1]["id"] != ultimo["id"]:
@@ -428,20 +485,49 @@ def _rispondi(conn, did: int, cid: int, nome: str = "", adesso: datetime | None 
                       testo=(pres + (testo or ATTESA_FRASE)))
     out = {"fatto": "risposto"}
     visita = str(d.get("visita") or "").strip()
-    if visita:
-        if visita not in {x["valore"] for x in liberi} or not aid:
-            return _passa(conn, did, cid, canale, nome, f"Vuole vedere un'auto il {visita}: orario da confermare", aid)
-        try:
-            r = conn.execute("SELECT cliente_id FROM studio_connect_chat WHERE dealer_id=%s AND id=%s", (did, cid)).fetchone()
-            if r and not r["cliente_id"]:
-                V.offerta(conn, did, cid, aid, str(d.get("nome_cliente") or nome or "Cliente")[:120], f"bot:{visita}")
-            V.t_fissa(conn, {"id": did}, {"conversazione_id": cid, "auto_id": aid, "quando": visita})
-            conn.commit()
-            out["visita"] = visita
-            _avvisa(conn, did, cid, f"Visita fissata su {canale}", f"{nome or 'Un cliente'}: {visita}", urgente=False)
-        except D.Errore as e:
-            conn.rollback()
-            return _passa(conn, did, cid, canale, nome, f"Voleva fissare la visita il {visita}, non riuscito: {e}", aid)
+    off = d.get("officina") if isinstance(d.get("officina"), dict) else None
+    nome_cl = re.sub(r"\s+", " ", str(d.get("nome_cliente") or "")).strip()[:80] or nome
+    # 15/12: appuntamenti segnati davvero dall'assistente (visita senza auto precisa, officina) o, se non si può,
+    # una risposta onesta con altri orari. Il caso con l'auto dello stock resta il giro di prima (trattativa + visita).
+    if off or (visita and not aid):
+        tipo = "officina" if off else "vendita"
+        quando = str((off or {}).get("quando") or visita).strip()
+        esito = _segna(conn, did, cid, chat["canale"], canale, tipo, quando, nome_cl, off, adesso)
+        if esito.get("agenda_id"):
+            out["appuntamento"] = esito["agenda_id"]
+        else:
+            testo = esito["frase"]
+    elif visita:
+        ini, perche = _libero(conn, did, "vendita", visita, adesso)
+        if not ini:
+            testo = _altri_orari(conn, did, "vendita", visita, perche, adesso)
+        else:
+            try:
+                r = conn.execute("SELECT cliente_id FROM studio_connect_chat WHERE dealer_id=%s AND id=%s", (did, cid)).fetchone()
+                if r and not r["cliente_id"]:
+                    V.offerta(conn, did, cid, aid, (nome_cl or "Cliente")[:120], f"bot:{visita}")
+                V.t_fissa(conn, {"id": did}, {"conversazione_id": cid, "auto_id": aid, "quando": visita})
+                conn.commit()
+                out["visita"] = visita
+                out["appuntamento"] = True
+                _avvisa(conn, did, cid, f"Visita fissata su {canale}", f"{nome_cl or 'Un cliente'}: {visita}", urgente=False)
+            except D.Errore:
+                conn.rollback()
+                testo = _altri_orari(conn, did, "vendita", visita, "occupato", adesso)
+    po = re.sub(r"\s+", " ", str(d.get("preventivo_officina") or "")).strip()[:300]
+    if po:                                             # 15/12: il prezzo lo fa il titolare, mai l'assistente
+        gia = conn.execute("SELECT 1 FROM studio_bot_richieste WHERE dealer_id=%s AND chat_id=%s AND stato='aperta' "
+                           "AND tipo='preventivo_officina'", (did, cid)).fetchone()
+        if not gia:
+            _nuova_richiesta(conn, did, cid, "preventivo_officina",
+                             f"{nome_cl or 'Un cliente'} su {canale} chiede un preventivo di officina: {po}", None, None)
+        out["preventivo_officina"] = True
+    if not out.get("appuntamento") and _AFFERMA_RE.search(testo) and not _ha_appuntamento(conn, did, cid, adesso):
+        # 15/12: il bot aveva scritto «ti ho segnato per mercoledì alle 14» senza segnare niente. Mai al cliente una cosa
+        # non fatta: la frase si toglie, si dice la verità e la richiesta va al titolare.
+        log.warning("BOT salone=%s: la risposta diceva «segnato» senza appuntamento in agenda: frase corretta", did)
+        testo = _senza_affermazioni(testo)
+        _passa(conn, did, cid, canale, nome_cl, "Chiede un appuntamento: " + ultimo["testo"][:250], aid, senza_messaggio=True)
     if d.get("preventivo") and aid:
         p = preventivo(conn, did, aid)
         if p:
@@ -466,6 +552,146 @@ def _info_salone_pieno(conn, did):
     return _info_salone(conn, did)
 
 
+# ------------------------------------------------------------------ appuntamenti segnati dall'assistente (15/12)
+_GIORNI = ["lunedì", "martedì", "mercoledì", "giovedì", "venerdì", "sabato", "domenica"]
+_AFFERMA_RE = re.compile(
+    r"\b(?:(?:ti|vi|l'|lo|la)\s*(?:ho|abbiamo)\s+(?:gi[aà]\s+)?(?:segnat|fissat|prenotat|inserit|registrat|confermat|mess[oa]\s+in\s+agenda)"
+    r"|(?:ho|abbiamo)\s+(?:gi[aà]\s+)?(?:segnat|fissat|prenotat|confermat|mess[oa]\s+in\s+agenda)\w*\s+(?:l'|il\s+tuo\s+|la\s+tua\s+|l[ao]\s+)?(?:appuntament|visit|prenotazion|tagliand)"
+    r"|(?:appuntamento|visita|prenotazione|tagliando)\s+(?:è\s+|e'\s+)?(?:gi[aà]\s+)?(?:fissat|confermat|segnat|registrat|prenotat)"
+    r"|sei\s+(?:gi[aà]\s+)?(?:segnat|prenotat|in\s+agenda))", re.I)
+
+
+def _senza_affermazioni(testo: str) -> str:
+    frasi = [f for f in re.split(r"(?<=[.!?…\u2600-\u27bf\U0001F300-\U0001FAFF])\s+", testo) if f and not _AFFERMA_RE.search(f)]
+    return " ".join(frasi + ["Ti segno appena il salone conferma l'orario e ti riscrivo qui 😊"]).strip()
+
+
+def _ha_appuntamento(conn, did, cid, adesso) -> bool:
+    """La conversazione ha già un appuntamento vero in agenda (segnato prima): allora «sei segnato» è vero."""
+    return bool(conn.execute(
+        "SELECT 1 FROM studio_connect_visite v JOIN studio_agenda a ON a.id=v.agenda_id AND a.dealer_id=v.dealer_id "
+        "WHERE v.dealer_id=%s AND v.chat_id=%s AND a.stato='fissato' AND a.inizio > %s LIMIT 1", (did, cid, adesso)).fetchone())
+
+
+def _finestre(conn, did, adesso) -> list:
+    """Le fasce di apertura dagli orari del salone in Impostazioni (mai dal modello), da oggi a GIORNI_AGENDA giorni."""
+    from .sito_salone import orari_da_studio
+    o = orari_da_studio((D.impostazioni(conn, did) or {}).get("orari") or {})
+    oggi, out = adesso.astimezone(D.ROMA).date(), []
+    for k in range(GIORNI_AGENDA + 1):
+        g = oggi + timedelta(days=k)
+        for a, c in o.get(str(g.isoweekday()), []):
+            ha, ma = map(int, a.split(":"))
+            hc, mc = map(int, c.split(":"))
+            out.append((datetime(g.year, g.month, g.day, ha, ma, tzinfo=D.ROMA),
+                        datetime(g.year, g.month, g.day, hc, mc, tzinfo=D.ROMA)))
+    return out
+
+
+def _libero(conn, did, tipo, quando, adesso) -> tuple:
+    """(inizio, "") se l'orario si può segnare, se no (None, perché): passato, lontano, chiuso, occupato, formato."""
+    try:
+        ini = datetime.strptime(str(quando or "").strip()[:16], "%Y-%m-%d %H:%M").replace(tzinfo=D.ROMA)
+    except ValueError:
+        return None, "formato"
+    dur = DURATA_MIN[tipo]
+    if ini <= adesso:
+        return None, "passato"
+    if ini > adesso + timedelta(days=GIORNI_AGENDA):
+        return None, "lontano"
+    if not any(a <= ini and ini + timedelta(minutes=dur) <= b for a, b in _finestre(conn, did, adesso)):
+        return None, "chiuso"
+    if D._sovrapposti(conn, did, tipo, ini, dur):
+        return None, "occupato"
+    return ini, ""
+
+
+def _quando(t) -> str:
+    t = t.astimezone(D.ROMA)
+    return f"{_GIORNI[t.weekday()]} {t:%d/%m} alle {t:%H:%M}"
+
+
+def _altri_orari(conn, did, tipo, quando, perche, adesso) -> str:
+    """Risposta onesta quando l'orario chiesto non si può segnare, con fino a 3 orari liberi veri (dallo stesso giorno)."""
+    try:
+        dal = datetime.strptime(str(quando or "").strip()[:10], "%Y-%m-%d").replace(tzinfo=D.ROMA)
+    except ValueError:
+        dal = adesso
+    dal = max(dal, adesso)
+    dur, scelti = DURATA_MIN[tipo], []
+    for a, b in sorted(_finestre(conn, did, adesso)):
+        q = a
+        while q + timedelta(minutes=dur) <= b and len(scelti) < 3:
+            if q > adesso and q >= dal and not D._sovrapposti(conn, did, tipo, q, dur):
+                scelti.append(q)
+                q += timedelta(hours=2)            # orari un po' distanti tra loro, non 10:00, 10:15, 10:30
+                continue
+            q += timedelta(minutes=30)
+        if len(scelti) >= 3:
+            break
+    inizio = {"lontano": "Posso segnare appuntamenti al massimo per le prossime 2 settimane",
+              "passato": "Quell'orario è già passato",
+              "chiuso": "A quell'ora il salone è chiuso",
+              "formato": "Dimmi pure giorno e ora che preferisci"}.get(perche, "A quell'ora non ho posto")
+    if not scelti:
+        return inizio + ": ti faccio sapere io il primo orario libero appena possibile."
+    return inizio + ". Ti va bene " + ", ".join(_quando(x) for x in scelti[:-1]) + \
+        (" o " if len(scelti) > 1 else "") + _quando(scelti[-1]) + "?"
+
+
+def _segna(conn, did, cid, canale_id, canale, tipo, quando, nome, off, adesso) -> dict:
+    """Segna in agenda una visita in salone senza auto precisa o un appuntamento in officina: solo orari dentro gli orari
+    del salone, liberi, futuri, entro 2 settimane; nome del cliente e canale nelle note; promemoria 30 minuti prima e
+    avviso al titolare. {"agenda_id": id} oppure {"frase": risposta onesta per il cliente}."""
+    from .studio_connect import chat_attiva
+    if not nome:
+        return {"frase": "Perfetto! Mi scrivi il tuo nome così segno l'appuntamento?"}
+    ini, perche = _libero(conn, did, tipo, quando, adesso)
+    if not ini:
+        return {"frase": _altri_orari(conn, did, tipo, quando, perche, adesso)}
+    dur = DURATA_MIN[tipo]
+    if tipo == "officina":
+        lavoro = re.sub(r"\s+", " ", str(off.get("lavoro") or "Officina")).strip()[:60]
+        veicolo = re.sub(r"\s+", " ", str(off.get("auto_cliente") or "")).strip()[:80]
+        titolo = f"{lavoro} – {veicolo + ' – ' if veicolo else ''}{nome} ({canale})"
+    else:
+        titolo = f"Visita in salone – {nome} ({canale})"
+    chiave = f"bot:{tipo}:{ini:%Y-%m-%d %H:%M}"
+    try:
+        with conn.transaction():
+            c = chat_attiva(conn, did, cid)
+            gia = conn.execute("SELECT agenda_id FROM studio_connect_visite WHERE dealer_id=%s AND chat_id=%s AND chiave=%s",
+                               (did, cid, chiave)).fetchone()
+            if gia:
+                return {"agenda_id": gia["agenda_id"]}
+            conn.execute("SELECT id FROM dealers WHERE id=%s FOR NO KEY UPDATE", (did,))   # una prenotazione alla volta
+            if D._sovrapposti(conn, did, tipo, ini, dur):
+                raise D.Errore("occupato")
+            cliente = c["cliente_id"]
+            if not cliente:
+                cliente = conn.execute("INSERT INTO studio_clienti (dealer_id, nome, note) VALUES (%s,%s,%s) RETURNING id",
+                                       (did, nome[:200], "Da " + canale_id)).fetchone()["id"]
+                conn.execute("UPDATE studio_connect_chat SET cliente_id=%s WHERE dealer_id=%s AND id=%s", (cliente, did, cid))
+            vid = conn.execute(
+                "INSERT INTO studio_agenda (dealer_id, tipo, titolo, inizio, durata_min, cliente_id, note) "
+                "VALUES (%s,%s,%s,%s,%s,%s,%s) RETURNING id",
+                (did, tipo, titolo[:200], ini, dur, cliente,
+                 f"Segnato dall'assistente · cliente {nome} · {canale} · conversazione {cid}")).fetchone()["id"]
+            testo = f"{titolo} · {ini.astimezone(D.ROMA):%d/%m/%Y alle %H:%M}"
+            q = max(D.ora(), ini - timedelta(minutes=30))
+            pid = conn.execute("INSERT INTO studio_promemoria (dealer_id, testo, quando, ora_esplicita) VALUES (%s,%s,%s,true) "
+                               "RETURNING id", (did, testo[:500], q)).fetchone()["id"]
+            conn.execute("INSERT INTO studio_connect_visite (dealer_id, account_id, chat_id, chiave, agenda_id, promemoria_id) "
+                         "VALUES (%s,%s,%s,%s,%s,%s)", (did, c["account_id"], cid, chiave, vid, pid))
+            D.avviso(conn, did, "promemoria", f"connect:prom:{pid}", "Promemoria", testo, {"promemoria_id": pid}, True, q)
+        conn.commit()
+    except D.Errore:
+        conn.rollback()
+        return {"frase": _altri_orari(conn, did, tipo, quando, "occupato", adesso)}
+    _avvisa(conn, did, cid, f"L'assistente ha segnato in agenda ({canale})", testo, urgente=True, rid=f"agenda{vid}")
+    return {"agenda_id": vid}
+
+
 def _ammessi(auto, sal, liberi, clienti, orari) -> set:
     out = set()
     for a in auto:
@@ -476,6 +702,8 @@ def _ammessi(auto, sal, liberi, clienti, orari) -> set:
     out |= _numeri(" ".join(str(v) for v in sal.values()))
     out |= _numeri(" ".join(x["valore"] + " " + x["quando"] for x in liberi))
     out |= _numeri(" ".join(x["testo"] for x in clienti))
+    for x in clienti:                                  # «180k km» del cliente -> 180.000 nella risposta
+        out |= {int(n) * 1000 for n in re.findall(r"(\d{1,3})\s*k\b", x["testo"], re.I)}
     out |= _numeri(orari)
     out |= {int(datetime.now().year), int(datetime.now().year) + 1}
     return out
@@ -486,16 +714,22 @@ def _nuova_richiesta(conn, did, cid, tipo, domanda, proposta, aid) -> int:
     r = conn.execute("INSERT INTO studio_bot_richieste (dealer_id, chat_id, tipo, domanda, proposta, auto_id) VALUES "
                      "(%s,%s,%s,%s,%s,%s) RETURNING id", (did, cid, tipo, domanda[:500], (proposta or "")[:3000] or None, aid)).fetchone()
     conn.commit()
-    _avvisa(conn, did, cid, "Preventivo da approvare" if tipo == "preventivo" else "Un cliente aspetta una tua risposta",
-            domanda[:300], urgente=True, rid=r["id"])
+    _avvisa(conn, did, cid, {"preventivo": "Preventivo da approvare", "preventivo_officina": "Preventivo di officina da fare"}
+            .get(tipo, "Un cliente aspetta una tua risposta"), domanda[:300], urgente=True, rid=r["id"])
     return int(r["id"])
 
 
 def _passa(conn, did, cid, canale, nome, domanda, aid, testo: str | None = None, senza_messaggio: bool = False) -> dict:
-    aperta = conn.execute("SELECT id FROM studio_bot_richieste WHERE dealer_id=%s AND chat_id=%s AND stato='aperta' AND tipo='domanda'",
-                          (did, cid)).fetchone()
+    aperta = conn.execute("SELECT id, domanda FROM studio_bot_richieste WHERE dealer_id=%s AND chat_id=%s AND stato='aperta' "
+                          "AND tipo='domanda'", (did, cid)).fetchone()
     if not aperta:
         _nuova_richiesta(conn, did, cid, "domanda", f"{nome or 'Un cliente'} su {canale}: {domanda}", None, aid)
+    elif domanda[:120] not in (aperta["domanda"] or ""):
+        # 15/12: prima la seconda domanda della stessa conversazione si perdeva (c'era già una richiesta aperta)
+        conn.execute("UPDATE studio_bot_richieste SET domanda=left(domanda || ' | Poi: ' || %s, 500) WHERE id=%s AND dealer_id=%s",
+                     (domanda[:200], aperta["id"], did))
+        conn.commit()
+        _avvisa(conn, did, cid, "Un cliente aspetta una tua risposta", domanda[:300], urgente=True, rid=aperta["id"])
     if senza_messaggio:
         return {"fatto": "passato"}
     storia = _storia(conn, did, cid)
