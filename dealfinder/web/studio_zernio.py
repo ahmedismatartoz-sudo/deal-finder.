@@ -44,6 +44,24 @@ EVENTI = ["message.received", "comment.received", "account.connected", "account.
           "post.partial"]
 PERCORSO_WEBHOOK = "/api/studio/zernio/webhook"
 CORPO_MAX = 512 * 1024
+NOMI_RETI = {"instagram": "Instagram", "facebook": "Facebook", "tiktok": "TikTok", "youtube": "YouTube"}
+
+
+class LimitePiano(D.Errore):
+    """15/12: Zernio risponde 402 quando il piano non permette di collegare altri profili."""
+
+
+# 15/12: in produzione il web mostra solo i WARNING. Ogni evento che NON porta a una risposta lascia UNA riga con prefisso
+# fisso («ZERNIO scartato:» qui, «BOT non risponde:» nell'assistente) e il motivo in parole. Mai testi, nomi o id.
+_PULITO_RE = re.compile(r"[^a-z0-9._]")
+
+
+def _pulito(v, limite: int = 40) -> str:
+    return _PULITO_RE.sub("", str(v or "").strip().lower())[:limite] or "?"
+
+
+def _scartato(did, rete, evento: str, motivo: str) -> None:
+    log.warning("ZERNIO scartato: salone=%s canale=%s evento=%s motivo=%s", did if did else "?", _pulito(rete), _pulito(evento), motivo)
 
 
 def _http(metodo: str, url: str, headers: dict | None = None, dati: bytes | None = None, timeout: int = 30):
@@ -134,7 +152,15 @@ def assicura_webhook(forza: bool = False) -> dict:
     nostro = [w for w in lista if isinstance(w, dict) and str(w.get("url") or "").rstrip("/") == url_webhook()]
     corpo = {"name": "skovo", "url": url_webhook(), "secret": segreto(), "events": EVENTI, "isActive": True}
     if nostro and (nostro[0].get("_id") or nostro[0].get("webhookId")):
-        st, j = _api("PUT", "/webhooks/settings", corpo={**corpo, "_id": nostro[0].get("_id") or nostro[0].get("webhookId")})
+        # 15/12: la lista degli eventi si riscrive SEMPRE (un webhook registrato prima con meno eventi, o spento da Zernio
+        # dopo troppi errori, torna completo e attivo). Zernio vuole «webhookId»; «_id» resta per le versioni di prima.
+        wid = nostro[0].get("_id") or nostro[0].get("webhookId")
+        prima = nostro[0].get("events") if isinstance(nostro[0].get("events"), list) else []
+        mancano = [e for e in EVENTI if e not in prima]
+        if mancano or nostro[0].get("isActive") is False:
+            log.warning("ZERNIO webhook: registrazione di prima incompleta (mancavano=%s attivo=%s), si aggiorna",
+                        ",".join(mancano) or "-", nostro[0].get("isActive") is not False)
+        st, j = _api("PUT", "/webhooks/settings", corpo={**corpo, "webhookId": wid, "_id": wid})
     else:
         st, j = _api("POST", "/webhooks/settings", corpo=corpo)
     if st in (200, 201):
@@ -143,6 +169,20 @@ def assicura_webhook(forza: bool = False) -> dict:
         return {"ok": True, "creato": True}
     log.warning("ZERNIO webhook non creato (%s)", st)
     return {"ok": False, "stato": st}
+
+
+def _webhook_fresco() -> None:
+    """15/12: la registrazione si riscriveva solo al «Collega» di un salone: dopo un deploy che aggiunge un evento (i
+    commenti) restava quella di prima finché nessuno collegava. Ora anche alla prima consegna dopo un riavvio, poi al
+    massimo un tentativo l'ora, fuori dalla risposta a Zernio."""
+    import time
+    if time.time() - max(_WH["pronto"], _WH.get("provato", 0.0)) < 3600:
+        return
+    _WH["provato"] = time.time()
+    try:
+        assicura_webhook(forza=True)
+    except Exception as e:
+        log.warning("ZERNIO webhook non controllato (%s)", type(e).__name__)
 
 
 def prova(http=None) -> dict:
@@ -208,12 +248,16 @@ def link(conn, did: int, fornitore: str, nonce: str | None = None) -> tuple[str,
     url = str(j.get("authUrl") or "")
     if st != 200 or not url.startswith("https://"):
         log.warning("ZERNIO link salone=%s rete=%s (%s)", did, rete, st)
+        if st == 402:
+            raise LimitePiano(f"con il piano attuale di Zernio non si possono collegare altri profili: per {NOMI_RETI.get(rete, rete)} "
+                              "va aumentato il piano dal pannello di Zernio")
         raise D.Errore("Zernio non ha preparato il collegamento: riprova tra poco")
     return url, nonce
 
 
-def sincronizza(conn, did: int) -> list[str]:
-    """Rilegge gli account del profilo e li registra (pubblicazione + messaggi). -> reti collegate."""
+def sincronizza(conn, did: int, solo: list | None = None) -> list[str]:
+    """Rilegge gli account del profilo e li registra (pubblicazione + messaggi). -> reti collegate. Con «solo» registra
+    soltanto gli account con quegli id (15/12: evento di un account del profilo che non avevamo ancora)."""
     from . import studio_connect as C
     from . import studio_social as S
     pid = profilo(conn, did)
@@ -227,6 +271,8 @@ def sincronizza(conn, did: int) -> list[str]:
         prof = str((prof.get("_id") or prof.get("id") or "") if isinstance(prof, dict) else prof)   # 14/12: può arrivare espanso
         if rete not in RETI or not aid or prof != pid or a.get("isActive") is False:
             continue
+        if solo is not None and aid not in solo:
+            continue
         nome = str(a.get("username") or a.get("displayName") or rete)[:80]
         nome = ("@" + nome.lstrip("@")) if rete in ("instagram", "tiktok") else nome
         S._salva_account(conn, did, rete, aid, nome, {"zernio": aid})
@@ -234,14 +280,16 @@ def sincronizza(conn, did: int) -> list[str]:
             C.collega(conn, did, rete, aid, nome, ["lettura", "risposta"], {"zernio": aid})
         fatti.append(rete)
     conn.commit()
-    log.info("ZERNIO account sincronizzati salone=%s reti=%s", did, ",".join(sorted(fatti)))
+    log.warning("ZERNIO account sincronizzati salone=%s reti=%s", did, ",".join(sorted(fatti)) or "nessuna")
     return fatti
 
 
 def ritorno(conn, nonce: str, fornitore: str, errore: str | None = None,
             collegato: dict | None = None) -> tuple[str, str | None, str | None]:
     """Il salone torna da Zernio. -> (esito, prossimo URL da aprire, nonce nuovo). Meta: dopo Instagram si apre subito
-    Facebook (nuovo nonce, nuovo cookie)."""
+    Facebook (nuovo nonce, nuovo cookie). 15/12: se il passo dopo non si può aprire (402: il piano di Zernio non permette
+    altri profili) quello che è collegato RESTA collegato e l'esito è «ok», con un avviso chiaro per la rete che manca:
+    prima il titolare vedeva «Collegamento non riuscito» con Instagram già collegato."""
     r = conn.execute("UPDATE studio_social_oauth SET usato_il=now() WHERE nonce=%s AND fornitore='zernio' AND usato_il IS NULL "
                      "AND creato > now() - interval '30 minutes' RETURNING dealer_id", (nonce,)).fetchone()
     conn.commit()
@@ -251,7 +299,12 @@ def ritorno(conn, nonce: str, fornitore: str, errore: str | None = None,
     did = int(r["dealer_id"])
     if errore:
         return "annullato", None, None
-    fatte = set(sincronizza(conn, did))
+    try:
+        fatte = set(sincronizza(conn, did))
+    except D.Errore:
+        conn.rollback()                 # la lista non è arrivata: resta quello che dice il ritorno (sotto), se è del profilo
+        log.warning("ZERNIO ritorno salone=%s: lista degli account non letta", did)
+        fatte = set()
     c = collegato or {}
     rete, aid = str(c.get("connected") or ""), str(c.get("accountId") or "")
     if rete in FORNITORE_RETI.get(fornitore, ()) and aid and rete not in fatte and str(c.get("profileId") or "") == profilo(conn, did):
@@ -264,15 +317,53 @@ def ritorno(conn, nonce: str, fornitore: str, errore: str | None = None,
         if rete in MESSAGGI:
             C.collega(conn, did, rete, aid, nome, ["lettura", "risposta"], {"zernio": aid})
         conn.commit()
-        log.info("ZERNIO ritorno salone=%s: %s registrato dal ritorno", did, rete)
+        log.warning("ZERNIO ritorno salone=%s: %s registrato dal ritorno", did, rete)
         fatte.add(rete)
     if not fatte:
         log.warning("ZERNIO ritorno salone=%s: nessun account attivo dopo il collegamento", did)
+        return "errore", None, None
     manca = [x for x in FORNITORE_RETI.get(fornitore, ()) if x not in fatte]
-    if fatte and manca:
-        url, n = link(conn, did, fornitore, nonce=secrets.token_urlsafe(32))
-        return "continua", url, n
-    return ("ok" if fatte else "errore"), None, None
+    if manca:
+        try:
+            url, n = link(conn, did, fornitore, nonce=secrets.token_urlsafe(32))
+            return "continua", url, n
+        except D.Errore as e:
+            # Quello che è collegato è già salvato (commit in sincronizza): qui non si annulla niente.
+            conn.rollback()
+            log.warning("ZERNIO ritorno salone=%s: collegati=%s non_collegati=%s (%s)", did, ",".join(sorted(fatte)),
+                        ",".join(manca), "piano di Zernio" if isinstance(e, LimitePiano) else "collegamento non preparato")
+            _avviso_collegamento(conn, did, fatte, manca, e)
+            return "ok", None, None
+    log.warning("ZERNIO ritorno salone=%s: collegati=%s", did, ",".join(sorted(fatte)))
+    _avviso_collegamento(conn, did, fatte, [], None)
+    return "ok", None, None
+
+
+def _avviso_collegamento(conn, did: int, fatte: set, manca: list, errore: Exception | None) -> None:
+    """15/12: quello che il titolare deve sapere dopo il collegamento e che la pagina («Profilo collegato») non dice: la
+    rete rimasta fuori e perché; l'assistente clienti spento (non lo accendiamo noi: lo decide lui)."""
+    try:
+        from . import studio_bot as BOT
+        nomi = lambda reti: " e ".join(NOMI_RETI.get(x, x) for x in reti)
+        pezzi = []
+        if manca:
+            perche = ("il piano attuale di Zernio non permette altri profili: va aumentato dal pannello di Zernio, poi «Collega» di nuovo"
+                      if isinstance(errore, LimitePiano) else "Zernio non ha aperto il collegamento: riprova «Collega» tra poco")
+            pezzi.append(f"{nomi(manca)} non si è collegato: {perche}.")
+        if (set(fatte) & MESSAGGI) and not BOT.stato(conn, did)["attivo"]:
+            pezzi.append("L'assistente clienti è spento: a messaggi e commenti rispondi tu. Per farlo rispondere da solo "
+                         "accendilo dalla scheda Assistente (primo interruttore).")
+        if not pezzi:
+            return
+        fatte_o = [x for x in RETI if x in fatte]
+        titolo = f"{nomi(fatte_o)} collegato" + (f", {nomi(manca)} no" if manca else "")
+        D.avviso(conn, did, "social", f"zernio_collega:{did}:{'-'.join(manca) or 'ok'}:{D.ora().strftime('%Y%m%d%H')}", titolo,
+                 f"{nomi(fatte_o)}: posso pubblicare" + (" e leggere i messaggi. " if set(fatte) & MESSAGGI else ". ") + " ".join(pezzi),
+                 {"link": "/studio#social"}, urgente=bool(manca))
+        conn.commit()
+    except Exception as e:                           # l'avviso non deve mai far fallire il collegamento
+        conn.rollback()
+        log.warning("ZERNIO ritorno salone=%s: avviso non scritto (%s)", did, type(e).__name__)
 
 
 def scollega(conn, did: int, reti: list) -> None:
@@ -374,52 +465,123 @@ def elabora(conn, ev: dict) -> dict:
         return commento(conn, ev)
     if tipo in ("account.connected", "account.disconnected"):
         a = ev.get("account") if isinstance(ev.get("account"), dict) else {}
-        did = _salone_di(conn, a.get("profileId"))
+        did = _salone_di(conn, _id_profilo(a.get("profileId")))
         if not did:
+            _scartato(None, a.get("platform"), tipo, "profilo di Zernio non legato a nessun salone")
             return {"ok": True, "ignorato": "profilo"}
         if tipo == "account.connected":
             sincronizza(conn, did)
             return {"ok": True, "sincronizzato": True}
-        aid = str(a.get("accountId") or "")
-        conn.execute("UPDATE studio_social_account SET stato='errore', errore=%s, aggiornato=now() WHERE dealer_id=%s AND account_id=%s",
-                     ("Da ricollegare (scollegato dalla piattaforma)", did, aid))
-        conn.execute("UPDATE studio_connect_account SET attivo=false, versione=versione+1 WHERE dealer_id=%s AND remoto=%s",
-                     (did, aid))
+        ids = _ids_account(ev, a)
+        conn.execute("UPDATE studio_social_account SET stato='errore', errore=%s, aggiornato=now() WHERE dealer_id=%s "
+                     "AND account_id = ANY(%s::text[])", ("Da ricollegare (scollegato dalla piattaforma)", did, ids))
+        conn.execute("UPDATE studio_connect_account SET attivo=false, versione=versione+1 WHERE dealer_id=%s "
+                     "AND remoto = ANY(%s::text[])", (did, ids))
         conn.commit()
+        log.warning("ZERNIO account scollegato dalla piattaforma: salone=%s canale=%s", did, _pulito(a.get("platform")))
         return {"ok": True, "scollegato": True}
+    _scartato(None, "", tipo, "evento senza azione (i post li segue il worker)" if tipo.startswith("post.") else "evento non gestito")
     return {"ok": True, "ignorato": "evento"}
+
+
+def _id_profilo(v) -> str:
+    return str((v.get("_id") or v.get("id") or "") if isinstance(v, dict) else v or "")
+
+
+def _ids_account(ev: dict, a: dict) -> list[str]:
+    """15/12: l'id dell'account collegato. La documentazione dei webhook di Zernio lo mette in account.accountId;
+    account.id c'è sempre (in alcuni eventi è l'unico). Si provano tutti contro l'id che abbiamo registrato noi (l'_id
+    della lista account): prima si guardava un solo campo e un nome diverso bastava a scartare l'evento in silenzio."""
+    out = []
+    for v in (a.get("accountId"), a.get("id"), a.get("_id"), ev.get("accountId")):
+        v = str(v or "").strip()[:255] if isinstance(v, (str, int)) else ""
+        if v and v not in out:
+            out.append(v)
+    return out
+
+
+_RILETTI: dict = {}                 # profilo -> ultimo tentativo (al massimo uno ogni 10 minuti)
+
+
+def _account_nuovo(conn, rete: str, ids: list, a: dict) -> int | None:
+    """15/12: evento di un account che non abbiamo MAI registrato ma di un profilo nostro (al ritorno la lista di Zernio
+    non lo mostrava ancora): si rilegge la lista e si registra solo quello. Un account scollegato dal salone (riga
+    spenta) non si riaccende da qui. -> salone del profilo, se lo conosciamo."""
+    import time
+    prof = _id_profilo(a.get("profileId"))
+    did = _salone_di(conn, prof) if prof else None
+    if not did or not ids:
+        return did
+    gia = conn.execute("SELECT 1 FROM studio_connect_account WHERE dealer_id=%s AND canale=%s AND remoto = ANY(%s::text[])",
+                       (did, rete, ids)).fetchone()
+    if gia or time.time() - _RILETTI.get(prof, 0) < 600:
+        return did
+    _RILETTI[prof] = time.time()
+    try:
+        sincronizza(conn, did, solo=ids)
+    except D.Errore:
+        conn.rollback()
+    return did
 
 
 def _messaggio(conn, ev: dict) -> dict:
     from . import studio_connect as C
     m = ev.get("message") if isinstance(ev.get("message"), dict) else {}
     a = ev.get("account") if isinstance(ev.get("account"), dict) else {}
-    rete = str(m.get("platform") or a.get("platform") or "")
-    if rete not in MESSAGGI or str(m.get("direction") or "") != "incoming":
+    c = ev.get("conversation") if isinstance(ev.get("conversation"), dict) else {}
+    meta = ev.get("metadata") if isinstance(ev.get("metadata"), dict) else {}
+    rete = str(m.get("platform") or a.get("platform") or "").strip().lower()
+    if rete not in MESSAGGI:
+        _scartato(None, rete, "messaggio", "canale senza messaggi privati")
         return {"ok": True, "ignorato": "nostro_o_canale"}
-    aid = str(a.get("accountId") or a.get("id") or "")
-    r = conn.execute("SELECT id, dealer_id FROM studio_connect_account WHERE canale=%s AND remoto=%s AND attivo",
-                     (rete, aid)).fetchone()
+    # 15/12: Zernio scrive «incoming» / «outgoing». Si scarta solo quello che è dichiarato nostro (o una direzione che
+    # non conosciamo); prima un campo assente o scritto in un altro modo bastava a perdere il messaggio del cliente.
+    direzione = str(m.get("direction") or "").strip().lower()
+    if direzione in ("outgoing", "outbound"):
+        _scartato(None, rete, "messaggio", "direzione: è un messaggio nostro (eco)")
+        return {"ok": True, "ignorato": "nostro_o_canale"}
+    if direzione not in ("", "incoming", "inbound"):
+        _scartato(None, rete, "messaggio", "direzione sconosciuta")
+        return {"ok": True, "ignorato": "nostro_o_canale"}
+    if meta.get("standby") is True:             # conversazione di un'altra app collegata al profilo: i bot non rispondono
+        _scartato(None, rete, "messaggio", "conversazione gestita da un'altra app (standby)")
+        return {"ok": True, "ignorato": "standby"}
+    ids = _ids_account(ev, a)
+    cerca = lambda: conn.execute("SELECT id, dealer_id, attivo FROM studio_connect_account WHERE canale=%s AND remoto = ANY(%s::text[]) "
+                                 "ORDER BY attivo DESC, id DESC LIMIT 1", (rete, ids)).fetchone() if ids else None
+    r, did0 = cerca(), None
     if not r:
+        did0 = _account_nuovo(conn, rete, ids, a)
+        r = cerca()
+    if not r or not r["attivo"]:
+        _scartato(r["dealer_id"] if r else did0, rete, "messaggio",
+                  "account da ricollegare da Social (scollegato)" if r else
+                  ("nell'evento manca l'id dell'account" if not ids else "account non collegato a nessun salone (ricollegalo da Social)"))
         return {"ok": True, "ignorato": "account"}
-    conv, mid = str(m.get("conversationId") or ""), str(m.get("id") or "")
+    did = int(r["dealer_id"])
+    conv = str(m.get("conversationId") or c.get("id") or "")
+    mid = str(m.get("id") or m.get("platformMessageId") or "")
     testo = str(m.get("text") or "").strip()
     if not testo and m.get("attachments"):
         testo = "[allegato]"
     if not conv or not mid or not testo:
+        _scartato(did, rete, "messaggio", "testo vuoto (né testo né allegato)" if conv and mid else
+                  "nell'evento manca l'id della conversazione o del messaggio")
         return {"ok": True, "ignorato": "vuoto"}
-    did = int(r["dealer_id"])
     out = C.ricevi(conn, did, int(r["id"]), conv[:255], mid[:255], testo[:16000])
     conn.commit()
     if out.get("duplicato"):
+        log.info("ZERNIO doppione: salone=%s canale=%s evento=messaggio", did, rete)
         return {"ok": True, "doppione": True}
-    c = ev.get("conversation") if isinstance(ev.get("conversation"), dict) else {}
-    nome = str((m.get("sender") or {}).get("name") or c.get("participantName") or "")[:60] if isinstance(m.get("sender"), dict) else ""
+    mit = m.get("sender") if isinstance(m.get("sender"), dict) else {}
+    nome = str(mit.get("name") or c.get("participantName") or "")[:60]
+    log.warning("ZERNIO ricevuto: salone=%s canale=%s evento=messaggio (passa all'assistente)", did, rete)
     try:
         from . import studio_bot as BOT
         BOT.nuovo_messaggio(did, out["chat_id"], nome)
     except Exception as e:
-        log.info("ZERNIO: bot non avvisato (%s)", type(e).__name__)
+        log.warning("BOT non risponde: salone=%s canale=%s evento=messaggio motivo=assistente non partito (%s)", did, rete,
+                    type(e).__name__)
     return {"ok": True, "ricevuto": True}
 
 
@@ -445,18 +607,24 @@ def commento(conn, ev: dict) -> dict:
     a = ev.get("account") if isinstance(ev.get("account"), dict) else {}
     p = ev.get("post") if isinstance(ev.get("post"), dict) else {}
     autore = c.get("author") if isinstance(c.get("author"), dict) else {}
+    rete = str(c.get("platform") or a.get("platform") or "").strip().lower()
     if autore.get("isOwnAccount"):
+        _scartato(None, rete, "commento", "è un commento nostro")
         return {"ok": True, "ignorato": "nostro"}
-    rete = str(c.get("platform") or a.get("platform") or "")
-    acc = str(a.get("accountId") or a.get("id") or "")
-    r = conn.execute("SELECT dealer_id FROM studio_social_account WHERE rete=%s AND account_id=%s", (rete, acc)).fetchone() \
-        if rete and acc else None
+    ids = _ids_account(ev, a)                    # 15/12: account.accountId oppure account.id (vedi _ids_account)
+    r = conn.execute("SELECT dealer_id, account_id, stato FROM studio_social_account WHERE rete=%s AND account_id = ANY(%s::text[]) "
+                     "ORDER BY (stato='attivo') DESC, id DESC LIMIT 1", (rete, ids)).fetchone() if rete and ids else None
     if not r:
+        _scartato(_salone_di(conn, _id_profilo(a.get("profileId"))), rete, "commento",
+                  "nell'evento manca il social o l'id dell'account" if not (rete and ids) else
+                  "account non collegato a nessun salone (ricollegalo da Social)")
         return {"ok": True, "ignorato": "account"}
-    did = int(r["dealer_id"])
+    did, acc = int(r["dealer_id"]), str(r["account_id"])
     cid, post = str(c.get("id") or ""), str(c.get("postId") or p.get("id") or c.get("platformPostId") or p.get("platformPostId") or "")
     testo = str(c.get("text") or "").strip()
     if not cid or not post or not testo:
+        _scartato(did, rete, "commento", "testo vuoto (solo immagine o adesivo)" if cid and post else
+                  "nell'evento manca l'id del commento o del post")
         return {"ok": True, "ignorato": "vuoto"}
     nome = str(autore.get("name") or autore.get("username") or "")[:60]
     tipo = classifica(conn, testo, rete)
@@ -465,12 +633,26 @@ def commento(conn, ev: dict) -> dict:
     if not D.avviso(conn, did, "commento", f"commento:{cid}"[:200], titolo, (nome + ": " if nome else "") + testo[:300],
                     {"rete": rete, "post": p.get("permalink"), "tipo": tipo}, urgente=offesa):
         conn.commit()
+        log.info("ZERNIO doppione: salone=%s canale=%s evento=commento", did, rete)
         return {"ok": True, "doppione": True}
     if not offesa:          # 14/12: il titolare non vuole i commenti tra gli avvisi: resta solo il segno «già visto»
         conn.execute("UPDATE studio_avvisi SET letto_il=now() WHERE dealer_id=%s AND chiave=%s", (did, f"commento:{cid}"[:200]))
     conn.commit()
     s = BOT.stato(conn, did)
-    if tipo != "cliente" or not s["attivo"] or c.get("isReply") or (D.in_silenzio(D.ora()) and not s["notte"]):
+    # 15/12: perché NON si risponde, una riga per commento (prima usciva in silenzio e dai log non si capiva niente)
+    motivo = None
+    if offesa:
+        motivo = "lamentela o offesa: solo l'avviso al titolare"
+    elif tipo != "cliente":
+        motivo = "commento senza richiesta (complimento, emoji, tag)"
+    elif not s["attivo"]:
+        motivo = "assistente spento (lo accende il titolare dalla scheda Assistente)"
+    elif c.get("isReply"):
+        motivo = "è una risposta a un altro commento"
+    elif D.in_silenzio(D.ora()) and not s["notte"]:
+        motivo = "fuori orario (22-8) e «anche di notte» spento"
+    if motivo:
+        log.warning("BOT non risponde: salone=%s canale=%s evento=commento motivo=%s", did, _pulito(rete), motivo)
         return {"ok": True, "avvisato": offesa, "tipo": tipo}
     from .studio_social import _info_salone
     sal = _info_salone(conn, did)
@@ -481,12 +663,18 @@ def commento(conn, ev: dict) -> dict:
                         corpo={"accountId": acc, "message": _frase_privata(sal.get("nome"))}, idem=f"skovo-privato-{cid}"[:200])
         privato = 200 <= st1 < 300
         if not privato:
-            log.info("ZERNIO commento: risposta privata non partita (%s), invito a scrivere", st1)
+            log.warning("ZERNIO commento salone=%s canale=%s: risposta privata non partita (%s), invito a scrivere", did,
+                        _pulito(rete), st1)
     frase = PUBBLICA_FRASE if privato else invito(conn, did, rete, sal)
     st2, _j2 = _api("POST", f"/inbox/comments/{q(post, safe='')}",
                     corpo={"accountId": acc, "message": frase, "commentId": cid}, idem=f"skovo-pubblico-{cid}"[:200])
-    log.info("ZERNIO commento salone=%s rete=%s: privato %s, pubblico %s", did, rete, privato, st2)
-    return {"ok": True, "avvisato": False, "tipo": tipo, "privato": privato, "pubblico": 200 <= st2 < 300}
+    pubblico = 200 <= st2 < 300
+    if privato or pubblico:
+        log.warning("BOT risposto: salone=%s canale=%s evento=commento privato=%s pubblico=%s", did, _pulito(rete), privato, pubblico)
+    else:
+        log.warning("BOT non risponde: salone=%s canale=%s evento=commento motivo=Zernio non ha accettato né la risposta privata "
+                    "né quella pubblica (%s)", did, _pulito(rete), st2)
+    return {"ok": True, "avvisato": False, "tipo": tipo, "privato": privato, "pubblico": pubblico}
 
 
 def invito(conn, did: int, rete: str, sal: dict) -> str:
@@ -562,7 +750,8 @@ async def webhook(request):
     out = await run_in_threadpool(lavoro)
     if out is None:
         return JSONResponse({"ok": False}, status_code=500)       # Zernio riprova (fino a ~51 ore): doppioni scartati
-    return JSONResponse(out)
+    from starlette.background import BackgroundTask
+    return JSONResponse(out, background=BackgroundTask(_webhook_fresco))
 
 
 def _rotte():

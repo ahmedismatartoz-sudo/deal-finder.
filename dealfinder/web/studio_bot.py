@@ -295,7 +295,53 @@ def _presentazione(storia: list, salone: str) -> str:
     return "" if gia else f"Ciao! Sono l'assistente virtuale di {salone or 'questo salone'}. "
 
 
+# 15/12: perché l'assistente NON ha risposto, in parole. In produzione il web mostra solo i WARNING: prima ogni uscita qui
+# sotto era muta e dai log non si capiva se era spento, di notte o altro. Mai testi, nomi o id nei log.
+MOTIVI = {
+    "chat": "conversazione non trovata",
+    "vuota": "nessun messaggio del cliente nella conversazione",
+    "spento": "assistente spento (lo accende il titolare dalla scheda Assistente)",
+    "manuale": "conversazione presa in carico dal titolare («Rispondo io») o assistente spento nel frattempo",
+    "gia_risposto": "l'ultimo messaggio della conversazione è già nostro",
+    "vecchio": "messaggio più vecchio di 24 ore",
+    "notte_gia": "fuori orario (22-8): la frase della notte è già stata mandata",
+    "conversazione_aggiornata": "il cliente o il titolare hanno scritto mentre si preparava la risposta",
+    "niente": "per il modello il messaggio non chiede una risposta (es. «ok grazie»)",
+}
+
+
+def _diario(conn, did: int, cid: int, out: dict) -> None:
+    """Una riga per ogni giro: «BOT risposto:» oppure «BOT non risponde:» con salone, canale e motivo."""
+    from . import studio_connect as C
+    try:
+        canale = C._chat_canale(conn, did, cid)["canale"]
+    except Exception:
+        conn.rollback()
+        canale = "?"
+    fatto, mandato = str(out.get("fatto") or ""), out.get("mandato")
+    if mandato:
+        tipo = {"notte": "frase della notte", "passato": "frase di attesa, domanda passata al titolare"}.get(fatto, "risposta")
+        log.warning("BOT risposto: salone=%s canale=%s evento=messaggio tipo=%s", did, canale, tipo)
+        return
+    if fatto == "notte":
+        motivo = "fuori orario (22-8): la frase della notte non è partita"
+    elif fatto == "passato":
+        motivo = ("domanda passata al titolare, nessun messaggio al cliente (troppe risposte in 24 ore)" if mandato is None else
+                  "domanda passata al titolare: frase di attesa non partita (già mandata, canale senza invio o invio non riuscito)")
+    elif fatto == "risposto":
+        motivo = "risposta pronta ma non partita (canale senza invio automatico o invio non riuscito)"
+    else:
+        motivo = MOTIVI.get(fatto, "motivo non previsto")
+    log.warning("BOT non risponde: salone=%s canale=%s evento=messaggio motivo=%s", did, canale, motivo)
+
+
 def rispondi(conn, did: int, cid: int, nome: str = "", adesso: datetime | None = None) -> dict:
+    out = _rispondi(conn, did, cid, nome, adesso)
+    _diario(conn, did, cid, out)
+    return out
+
+
+def _rispondi(conn, did: int, cid: int, nome: str = "", adesso: datetime | None = None) -> dict:
     from . import studio_connect as C
     from . import studio_connect_vendite as V
     adesso = adesso or D.ora()
