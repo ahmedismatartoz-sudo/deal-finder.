@@ -1917,6 +1917,12 @@ def frase_semplice(testo: str) -> bool:
     return bool(t) and len(t) <= VELOCE_TESTO_MAX and bool(_SEMPLICE_RE.match(t)) and not _FORTE_RE.search(t)
 
 
+LETTURE_RISPOSTA_VELOCE = frozenset({
+    "controlla_targa", "valuta_vendita", "prezzo_mercato", "prezzi_ricambi", "cerca_stock", "cerca_auto", "dettaglio_auto",
+    "stato_portali", "stato_video", "calendario_social", "agenda", "cerca_affari", "cerca_clienti", "cerca_germania",
+})
+
+
 def modello_veloce(testo: str, chat: dict | None, forte: str, con_nota: bool = False) -> str | None:
     """Il modello veloce per questa frase, o None (va il forte): frase semplice, niente file né testi di fuori, nessuna
     conferma appena saltata (lì serve capire bene cosa voleva)."""
@@ -2111,19 +2117,34 @@ def _chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None, al
                 chat["ricomincia"]()
             except Exception:
                 pass
+    # 16/12 velocità (titolare: «cerca targa, prezzo di mercato: ancora molto lento»): dopo un giro che ha solo LETTO
+    # dati (targa, prezzo, stock…) il giro che scrive la risposta lo fa il modello veloce: i dati sono già lì
+    risposta_veloce = (os.environ.get("STUDIO_MODEL_VELOCE") or ai.MODEL_FAST or "").strip()
+    if (os.environ.get("STUDIO_RISPOSTA_VELOCE") or "1").strip().lower() in ("0", "off", "no"):
+        risposta_veloce = ""
+    ultimi_letti, niente_veloce = False, False
     for _ in range(MAX_PASSI):
         if _budget_finito(conn):
             guasto = True
             break
         if model != forte and tempi["giri"] >= VELOCE_GIRI_MAX:
             _al_forte("troppi giri")
+        giro_modello = model
+        if (model == forte and ultimi_letti and not niente_veloce and not piano and risposta_veloce
+                and risposta_veloce != forte and _tm.time() >= _VELOCE_FUORI["fino"]):
+            giro_modello = risposta_veloce
         try:
             _t0 = _tm.time()
-            resp = crea(model=model, max_tokens=int(chat.get("max_tokens") or 1200) if chat else 1200, system=system, tools=strumenti,
+            resp = crea(model=giro_modello, max_tokens=int(chat.get("max_tokens") or 1200) if chat else 1200, system=system, tools=strumenti,
                         messages=_messaggi_con_cache(msgs) if cache else list(msgs))
             tempi["modello"] += _tm.time() - _t0
             tempi["giri"] += 1
         except Exception as e:
+            if giro_modello != model:                       # la risposta veloce non va: si rifà col forte
+                log.warning("STUDIO risposta veloce %s: %s", giro_modello, type(e).__name__)
+                _VELOCE_FUORI["fino"] = _tm.time() + 600
+                niente_veloce = True
+                continue
             if model != forte:                              # il modello veloce non va: il forte, e per 10 minuti solo lui
                 log.warning("STUDIO modello veloce %s: %s %s", model, type(e).__name__, str(e)[:160])
                 _VELOCE_FUORI["fino"] = _tm.time() + 600
@@ -2132,9 +2153,13 @@ def _chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None, al
             log.warning("STUDIO modello: %s %s", type(e).__name__, str(e)[:200])
             guasto = True
             break
-        _registra_uso(conn, model, resp)
+        _registra_uso(conn, giro_modello, resp)
         contenuto = list(getattr(resp, "content", None) or [])
         chiamate = [b for b in contenuto if getattr(b, "type", "") == "tool_use"]
+        if giro_modello != model and chiamate and _da_forte(chiamate):
+            niente_veloce = True                            # vuole fare un'azione importante: decide il forte
+            continue
+        ultimi_letti = bool(chiamate) and all(getattr(b, "name", "") in LETTURE_RISPOSTA_VELOCE for b in chiamate)
         if model != forte and chiamate:
             pesante = _da_forte(chiamate)
             if pesante:                                     # le azioni importanti e i lavori «da pensare» li decide il forte

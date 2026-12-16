@@ -222,7 +222,7 @@ def _plate_tools(gate: Callable, log_use: Callable):
         if user.get("role") == "ospite":
             return {"errore": "per le targhe serve entrare con il proprio account"}
         gate(conn, user, "vendi")
-        out = vendi.run(conn, str(a.get("targa", "")), a.get("km"), [], None, None)
+        out = vendi.run(conn, str(a.get("targa", "")), a.get("km"), [], None, None, testo=False)
         log_use(conn, user, "vendi", bool(out.get("ok")))
         out.pop("testo", None)
         return out

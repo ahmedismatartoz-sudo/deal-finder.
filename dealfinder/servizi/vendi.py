@@ -189,7 +189,8 @@ def photo_blocks(data_urls: list[str]) -> list[dict]:
 
 
 def run(conn, targa: str, km: int | None, foto: list[str] | None = None, note: str | None = None,
-        cambio: str | None = None, lookup=plates.lookup) -> dict:
+        cambio: str | None = None, lookup=plates.lookup, testo: bool = True) -> dict:
+    """testo=False (Jarvis): niente annuncio scritto dall'AI. 16/12: Jarvis lo buttava via e costava ~50 secondi."""
     if not plates.valid_plate(targa):
         return {"ok": False, "errore": "Targa non valida: scrivila come AB123CD"}
     vehicle = plates.cached_lookup(conn, targa, lookup)
@@ -200,7 +201,7 @@ def run(conn, targa: str, km: int | None, foto: list[str] | None = None, note: s
     from ..store import load_market
     market = load_market(conn, l.make, l.model, l.fuel) if l.make and l.model else []
     pr = prices(l, market, load_active(conn))
-    text = write_text(vehicle, l, pr.get("giusto"), photo_blocks(foto or []), note)
+    text = write_text(vehicle, l, pr.get("giusto"), photo_blocks(foto or []), note) if testo else None
     return {"ok": True,
             "auto": {"marca": vehicle.get("make"), "modello": vehicle.get("model"), "versione": vehicle.get("version"),
                      "anno": l.year, "carburante": l.fuel, "potenza_kw": l.power_kw, "km": l.mileage_km,
