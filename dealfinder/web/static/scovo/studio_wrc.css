@@ -1,0 +1,158 @@
+/* 16/12: Studio con il design di WRC Auto Competizioni (nero, bianco, rosso), per tutti i saloni. Caricato per ultimo:
+   vale sopra Argento e sopra il tema chiaro/scuro (stessi colori in entrambi). Togliere questo file = design di prima. */
+html:root:is([data-theme],:not([data-theme])){
+  color-scheme:dark;
+  --bg:#0b0c0f; --card:#16171b; --soft:#1d1f24; --fill:#25272d; --raised:#1b1d22; --seg-on:#2f3138;
+  --bar:rgba(11,12,15,.92); --scrim:rgba(0,0,0,.6); --glass:rgba(22,23,27,.72);
+  --ink:#ffffff; --ink-2:#dcdde0; --muted:#9b9ea6; --ink-3:var(--muted); --line:rgba(255,255,255,.09); --grab:rgba(255,255,255,.24);
+  --tag:#c41e2a; --tag-ink:#ffffff; --link:#ff5a64; --tip:#2a1416; --tip-ink:#ff9aa1;
+  --good:#7fc79a; --good-soft:#18281f; --on-good:#0b0c0f;
+  --warn:#f0a26f; --warn-soft:#33231a; --on-warn:#0b0c0f;
+  --bad:#ff6b6b; --bad-fill:#c41e2a; --bad-soft:#3a1719;
+  --cta:#c41e2a; --cta-ink:#ffffff; --cta-2:#a3161f;
+  --dock:rgba(20,21,25,.92); --dock-ink:#a7aab1; --dock-on:#c41e2a; --dock-on-ink:#ffffff;
+  --photo:#1f2126; --photo-ink:#8d9098; --focus:#ff5a64;
+  --st-acc:#c41e2a; --st-acc-2:#e04650;
+  --head:var(--bg); --head-ink:#ffffff; --head-muted:var(--muted); --head-line:rgba(255,255,255,.08);
+  --sh-1:0 1px 0 rgba(255,255,255,.03) inset,0 6px 18px -10px rgba(0,0,0,.7);
+  --sh-2:0 1px 0 rgba(255,255,255,.04) inset,0 14px 34px -16px rgba(0,0,0,.8);
+  --sh-3:0 20px 44px -14px rgba(0,0,0,.85),0 2px 8px rgba(0,0,0,.5);
+}
+html:root body{background:var(--bg);color:var(--ink)}
+.st-brand .st-wrc-logo{width:34px;height:34px;border-radius:50%;background:#fff;box-shadow:0 0 0 2px #c41e2a;flex:none;object-fit:cover}
+.st-brand .st-dot{display:none}
+
+/* Superfici di Argento scritte con colori chiari fissi: stessi selettori, colori WRC (generato dai colori di studio_argento.css) */
+html:root .st-body .st-dot{background:var(--soft)}
+html:root .st-body .st-porta{background:var(--soft);color:var(--ink)}
+html:root .st-body #st-zitto{background:var(--cta)}
+html:root .sj-tile{background:var(--soft)}
+html:root .sj-tile:hover{background:var(--soft)}
+html:root .sx-pop{background:var(--card);border:1px solid var(--line)}
+html:root .sx-pop button,html:root .sx-nav button,html:root .sx-account button,html:root .sx-guide button,html:root .sx-help button,html:root .sx-hint,html:root .sx-lens,html:root .sx-assist{color:var(--ink)}
+html:root .sx-pop button:hover{background:var(--soft)}
+html:root .sx-account .sx-wc{background:var(--cta)}
+html:root .sx-badge{box-shadow:var(--sh-1)}
+html:root .sx-account .sx-find{border-right:1px solid var(--line)}
+html:root .st-body .sx-account #ch-tasto{background:var(--cta)}
+html:root .st-body .sx-account #ch-tasto:hover{background:var(--cta)}
+html:root .st-body:not(.sm-modifica) #st:has(.sx-nav) .st-top{background:var(--card)}
+html:root .st-brand b span{color:var(--muted)}
+html:root .st-body:not(.sm-modifica) .sx-nav{background:var(--card)}
+html:root .sx-nav button{color:var(--muted)}
+html:root .sx-nav button[aria-current=true],html:root .sx-nav button:hover{color:var(--ink);background:var(--card)}
+html:root .st-body:not(.sm-modifica) .st-top:has(.sx-nav) #pg-cerca{background:var(--card)}
+html:root .sj-home:not(.sj-answer) .sx-status{color:var(--muted)}
+html:root .sj-home .sj-tile div svg:first-child{background:var(--card)}
+html:root .sj-home .sj-tile div svg:last-child{color:var(--muted)}
+html:root .sj-home .sj-tile.sx-0 span{background:var(--cta)}
+html:root .sj-home:not(.sj-answer) .sj-tile{background:var(--card)}
+html:root .sj-home .sj-tile:focus-visible,html:root .sj-home .sj-tile:hover{background:var(--soft)}
+html:root .sj-home .sx-lens{color:var(--muted)}
+html:root .sj-home .st-scrivi .sx-mic{background:var(--cta)}
+html:root .sj-home:not(.sj-answer) .sx-hint{color:var(--muted)}
+html:root .sx-guide,html:root .sx-help{background:var(--soft)}
+html:root .sx-guide button,html:root .sx-help button{color:var(--link)}
+html:root .st-body .st-main:not(.sj-home) .sx-assist{background:var(--cta)}
+html:root .sx-guide button.sx-start:not([hidden]){background:var(--cta)}
+html:root .st-main:not(.sj-home) #st-pannello .st-chip:not([aria-pressed=true],[aria-current=true],.on){box-shadow:var(--sh-1)}
+html:root .st-main:not(.sj-home) #st-pannello :is(.st-campo,.pg-filtro,.sa-cerca,.sm-b-form) :is(input,select,textarea):is([aria-invalid=true],:user-invalid){box-shadow:var(--sh-1)}
+html:root .st-main:not(.sj-home) #st-pannello :is(.st-btn,.st-chip):not(:disabled,[aria-disabled=true],[aria-busy=true]):hover{box-shadow:var(--sh-1)}
+html:root .sx-nav button[aria-expanded=true]{background:var(--card)}
+html:root .sx-pop .sn-search{background:var(--card);color:var(--muted);border-bottom:1px solid var(--line)}
+html:root .sx-pop .sn-search input{background:var(--card);color:var(--ink)}
+html:root .sx-pop .sn-search:focus-within{border-color:#c41e2a}
+html:root .sx-pop .sn-empty{color:var(--muted)}
+html:root .sx-pop .sn-group strong{color:var(--muted)}
+html:root .sx-pop button svg{color:var(--muted)}
+html:root .sx-pop button:is([aria-current=page],:hover,:focus-visible){color:var(--link);background:var(--tip)}
+html:root #st .st-main:not(.sj-home) #st-jarvis{background:var(--card);border:1px solid var(--line)}
+html:root .st-main:not(.sj-home) .sx-status{color:var(--muted)}
+html:root .st-main:not(.sj-home) #st-jarvis-chiudi{background:var(--soft);color:var(--muted)}
+html:root .st-main:not(.sj-home) #st-jarvis-chiudi:hover{background:var(--soft)}
+html:root .jd-tabs{background:var(--soft)}
+html:root .jd-tabs button{color:var(--muted)}
+html:root .jd-tabs button[aria-pressed=true]{color:var(--ink);background:var(--card)}
+html:root #st .st-main:not(.sj-home) #st-jarvis>:is(.sx-guide,.st-opzioni,#st-chat){background:var(--card)}
+html:root #st .st-main:not(.sj-home) #st-chat:empty:before{color:var(--muted)}
+html:root .st-main:not(.sj-home) .st-opzioni label{color:var(--ink)}
+html:root .st-main:not(.sj-home) .st-opzioni input{background:var(--fill)}
+html:root .st-main:not(.sj-home) .st-opzioni input:before{background:var(--card)}
+html:root #st .jd-steps button{color:var(--muted)}
+html:root #st .jd-steps button:hover{background:var(--card)}
+html:root #st .jd-steps button[aria-current=step]{background:var(--tip);color:var(--link)}
+html:root .jd-steps span:first-child{background:var(--soft);color:var(--muted)}
+html:root .jd-steps [aria-current=step] span:first-child{background:#c41e2a}
+html:root .st-main:not(.sj-home) .sx-guide>div{border-top:1px solid var(--line)}
+html:root .st-main:not(.sj-home) #st-scrivi{background:var(--card);border:1px solid var(--line)}
+html:root .st-main:not(.sj-home) #st-scrivi:focus-within{border-color:#c41e2a}
+html:root .st-main:not(.sj-home) #st-scrivi :is(.st-btn,#st-allega){background:var(--cta)}
+html:root .st-main:not(.sj-home) #st-scrivi #st-allega{color:var(--muted)}
+html:root .st-body:not(.sm-modifica) #st .st-main.jd-closed:not(.sj-home) .sx-assist{background:var(--cta)}
+html:root .st-body #st-fab.sj-dial{background:var(--card)}
+html:root .st-body #st .sj-home:not(.sj-answer) #st-jarvis .sj-tile{background:var(--card);border:1px solid var(--line)}
+html:root .st-body #st .sj-home:not(.sj-answer) #st-jarvis .sj-tile:hover{background:var(--soft)}
+html:root[data-theme=light] body.st-body{background:var(--tip)}
+html:root .st-body:not(.sm-modifica) #st:has(.sx-nav) .st-top{background:var(--card);border-color:var(--line)}
+html:root .st-body #st .sx-nav{background:var(--card)}
+html:root .st-body #st .sx-nav button{color:var(--muted)}
+html:root .st-body #st .sx-nav button:is([aria-current=true],:hover){color:var(--ink);background:var(--card)}
+html:root .st-body #st .sx-account #ch-tasto:hover{background:#c41e2a}
+html:root .st-body #st .sx-pop{background:var(--card);border:1px solid var(--line)}
+html:root .st-body #st .sx-pop button:hover,html:root .st-body #st .sx-pop button[aria-current=true]{background:var(--tip)}
+html:root .st-body #st .sj-dial,html:root .st-body #st-orb.sj-dial,html:root .st-body #st-fab.sj-dial,html:root #ch .ch-orb.sj-dial,html:root #ch .sc-sign{box-shadow:var(--sh-1)}
+html:root #st .sj-home:not(.sj-answer) #st-jarvis #st-orb{box-shadow:var(--sh-1)}
+html:root .st-body #st .sj-home:not(.sj-answer) #st-jarvis button.sj-tile{background:var(--card);border:1px solid var(--line)}
+html:root .st-body #st .sj-home #st-jarvis button.sj-tile:hover{background:var(--card)}
+html:root .st-body #st .sj-home #st-jarvis .sj-tile div svg:first-child{color:var(--link);background:var(--tip)}
+html:root .st-body #st .sj-home #st-jarvis .sj-tile div svg:last-child{color:var(--muted)}
+html:root #st .sj-home #st-jarvis #st-scrivi,html:root #ch .ch-scatola{border:1px solid var(--line);background:var(--card)}
+html:root .st-body #st .st-main #st-jarvis #st-scrivi:focus-within,html:root #ch .ch-scatola:focus-within{border-color:#c41e2a}
+html:root .st-body #st .st-main:not(.sj-home) #st-jarvis{background:var(--card);border-color:var(--line)}
+html:root #st .jd-tabs{background:var(--tip)}
+html:root #st .jd-steps button[aria-current=step]{background:var(--soft)}
+html:root #st .st-main:not(.sj-home) #st-jarvis #st-scrivi{background:var(--card)}
+html:root #st .st-main:not(.sj-home) #st-jarvis .st-chat .st-msg.lui{background:var(--tip)}
+html:root .sc-examples-button,html:root .sc-prefs{background:var(--card)}
+html:root #st .sj-home.sj-answer #st-jarvis .st-orb-wrap{border-bottom:1px solid #c41e2a}
+html:root #ch .ch-lato{background:var(--card);border-color:var(--line)}
+html:root #ch .ch-top{background:var(--card);border-color:var(--line)}
+html:root #ch .ch-ico:not([data-rec]){color:var(--muted)}
+html:root #ch .ch-voce[aria-current=true]{background:var(--tip);color:var(--link)}
+html:root #ch .ch-tab th{background:var(--tip)}
+html:root #ch .ch-m.user .ch-b,html:root #st .sj-home.sj-answer #st-chat .st-msg.io{background:#c41e2a}
+html:root .st-body #st #st-pannello>.st-card,html:root .st-body #st #st-pannello>.sa-testa,html:root .st-body #st #st-pannello .sa-card{background:var(--card);border:1px solid var(--line)}
+html:root #st #st-pannello :is(.st-tab,.co-tab) th{background:var(--tip);color:var(--muted)}
+html:root #st #st-pannello :is(.st-num,.co-kpi)>div:not(.att,.bad){background:var(--soft);box-shadow:var(--sh-1)}
+html:root #st #st-pannello .st-vuoto-box{background:var(--tip)}
+html:root #st #st-pannello .st-num-oggi button:not(.att){background:var(--tip);box-shadow:var(--sh-1)}
+html:root #st #st-pannello .st-num-oggi button:not(.att):hover{background:var(--tip)}
+html:root #st #st-pannello :is(.st-campo,.pg-filtro,.sa-cerca,.sm-b-form) :is(input:not([type=hidden],[type=checkbox],[type=radio],[type=color],[type=file],[type=range]),select,textarea),html:root #st-dlg .st-campo :is(input:not([type=hidden],[type=checkbox],[type=radio],[type=color],[type=file],[type=range]),select,textarea){background:var(--tip);box-shadow:var(--sh-1)}
+html:root #st #st-pannello :is(.st-campo,.pg-filtro,.sa-cerca,.sm-b-form) :is(input,textarea,select):focus,html:root #st-dlg .st-campo :is(input,textarea,select):focus{background:var(--card)}
+html:root #st #st-pannello .st-campo :is(input,textarea,select):is([aria-invalid=true],:user-invalid),html:root #st-dlg .st-campo :is(input,textarea,select):is([aria-invalid=true],:user-invalid){box-shadow:var(--sh-1)}
+html:root .st-body #st-dlg{background:var(--card)}
+html:root .st-body #st-dlg::backdrop{background:var(--cta)}
+html:root .st-body #st-dlg footer{background:var(--tip)}
+html:root .st-body #st-dlg .st-campo{color:var(--muted)}
+html:root .st-body #st-dlg .sx-help{background:var(--soft)}
+html:root .st-body #st .st-main:not(.sj-home) #st-jarvis{background:var(--card)}
+html:root .st-body #st .st-main:not(.sj-home) #st-jarvis.aperto{box-shadow:var(--sh-1)}
+html:root #st .sj-home.sj-answer #st-jarvis #st-chat .st-msg.lui:is(.st-schermo,:has(>.st-riga)){background:var(--card)}
+html:root #ch .ch-esempi button{border-color:var(--line)}
+html:root #ch .ch-tab,html:root #ch .ch-f,html:root #ch .ch-nuovo{background:var(--card);border-color:var(--line)}
+html:root body.st-body{background:var(--bg)}
+html:root .st-brand b span{color:var(--muted)}
+html:root[data-theme] body.st-body,html:root body.st-body{background:var(--bg)}
+html:root #st,html:root #ch{background-image:none}
+/* Più WRC: logo grande, rosso deciso */
+html:root .st-brand .st-wrc-logo{width:46px;height:46px;box-shadow:0 0 0 3px #c41e2a}
+html:root .st-brand b{font-weight:800;letter-spacing:.02em;text-transform:uppercase}
+html:root body.st-body:not(.sm-modifica) #st .st-top{border-bottom:3px solid #c41e2a!important}
+html:root body.st-body #st .sx-nav button:is([aria-current=true]){background:#c41e2a!important;color:#fff!important}
+html:root body.st-body #st .sx-nav{border-color:#c41e2a!important}
+html:root #st .st-main.sj-home #st-jarvis::before{content:"";display:block;width:min(190px,42vw);height:min(190px,42vw);flex:none;align-self:center;margin:18px auto 10px;
+  background:#fff url(/static/scovo/wrc_logo.png) center/cover;border-radius:50%;box-shadow:0 0 0 5px #c41e2a,0 0 0 11px rgba(196,30,42,.25),0 18px 50px rgba(196,30,42,.35)}
+html:root #st .sj-dial,html:root #st #st-orb{box-shadow:0 0 0 3px #c41e2a,0 8px 26px rgba(196,30,42,.35)!important}
+html:root #st .st-msg.io,html:root #ch .ch-m.user .ch-b{background:#c41e2a!important;color:#fff!important}
+html:root .st-body a{color:#ff5a64}
+@media (max-width:520px){html:root .st-brand b span{display:none}html:root .st-brand .st-wrc-logo{width:40px;height:40px}}
