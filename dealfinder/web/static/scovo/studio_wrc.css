@@ -155,4 +155,31 @@ html:root #st .st-main.sj-home #st-jarvis::before{content:"";display:block;width
 html:root #st .sj-dial,html:root #st #st-orb{box-shadow:0 0 0 3px #c41e2a,0 8px 26px rgba(196,30,42,.35)!important}
 html:root #st .st-msg.io,html:root #ch .ch-m.user .ch-b{background:#c41e2a!important;color:#fff!important}
 html:root .st-body a{color:#ff5a64}
-@media (max-width:520px){html:root .st-brand b span{display:none}html:root .st-brand .st-wrc-logo{width:40px;height:40px}}
+@media (max-width:520px){html:root .st-brand b{font-size:14px}html:root .st-brand .st-wrc-logo{width:36px;height:36px}}
+/* ---- 16/12 premium e pulito: meno rosso diffuso, rosso solo dove conta; superfici nere con bordi sottili ---- */
+html:root:is([data-theme],:not([data-theme])){
+  --tip:#1c1e23; --tip-ink:#e6e7ea;
+  --sc-glass:inset 0 0 0 1px rgba(255,255,255,.06),0 12px 34px rgba(0,0,0,.45);
+  --sc-light:none;
+  --sc-orb:radial-gradient(ellipse at 36% 25%,#ffffff 2%,#f3f3f4 30%,#d9d9dc 62%,#c41e2a 64%,#7a0f17 100%);
+  --sh-1:0 1px 0 rgba(255,255,255,.04) inset,0 8px 24px -12px rgba(0,0,0,.8);
+  --sh-2:0 1px 0 rgba(255,255,255,.05) inset,0 16px 40px -18px rgba(0,0,0,.9);
+  --r-card:18px;
+}
+html:root body.st-body #st :is(#st-pannello,.st-card,#st-jarvis,.sx-pop,#st-dlg){border:1px solid rgba(255,255,255,.07)!important;
+  background:linear-gradient(180deg,#17181c,#121317)!important}
+html:root body.st-body #st :is(.st-vuoto-box,.st-vuoto,.sx-guide,.sx-help){background:#1a1c21!important;color:var(--ink-2)!important}
+html:root body.st-body #st .sx-nav{border:1px solid rgba(255,255,255,.08)!important;background:#141519!important;box-shadow:none!important}
+html:root body.st-body #st .sx-nav button{color:#b9bbc1!important}
+html:root body.st-body #st .sx-nav button:hover{color:#fff!important;background:#1f2126!important}
+html:root body.st-body:not(.sm-modifica) #st .st-top{border-bottom:2px solid #c41e2a!important;background:rgba(11,12,15,.94)!important;
+  backdrop-filter:saturate(1.2) blur(12px);box-shadow:0 10px 30px -20px rgba(196,30,42,.6)!important;flex-wrap:nowrap}
+html:root .st-brand{white-space:nowrap}
+html:root .st-brand b{font-weight:700;letter-spacing:.08em;font-size:15px}
+html:root .st-brand b span{display:none}
+html:root .st-brand .st-wrc-logo{width:40px;height:40px;box-shadow:0 0 0 2px #c41e2a}
+html:root #st .st-main.sj-home #st-jarvis::before{box-shadow:0 0 0 3px #c41e2a,0 24px 60px -20px rgba(196,30,42,.55)}
+html:root body.st-body #st :is(.st-btn,button):is(.primario,.st-cta,[data-primario]){background:#c41e2a!important;color:#fff!important}
+html:root body.st-body #st :is(h1,h2,.st-titolo){letter-spacing:-.01em}
+html:root body.st-body #st :is(.st-chip,.st-tag){border:1px solid rgba(255,255,255,.08)}
+html:root body.st-body #st #st-pannello > .st-card{border:0!important;background:transparent!important;box-shadow:none!important}
