@@ -110,6 +110,9 @@ pannello).
 | `STUDIO_SI_DOPO_FUORI` | web | facoltativa: `1` = rimette il sì in più dopo file, foto, messaggi e pagine (tolto dal 15/12 per scelta del titolare; le azioni importanti hanno sempre il loro sì) | |
 | `STUDIO_CONFERME` | web | facoltativa: `tutte` = rimette il sì anche sulle azioni interne (aggiungere/modificare auto, foto, spese, pagate…) che dal 15/12 Jarvis fa da solo per scelta del titolare; messaggi, pubblicazioni, prezzi, vendite, eliminazioni e fatture hanno sempre il loro sì | |
 | `STUDIO_SOCIAL_NEL_WORKER` | worker video | facoltativa: `1` = il worker dei video pubblica anche i post social (dal 15/12 li pubblica il sito, che ha le chiavi dei token; al worker servirebbero POSTA_CHIAVE e le chiavi delle piattaforme) | |
+| `STUDIO_BOT_MODEL` | web | facoltativa: modello dell'assistente clienti (di base quello veloce) | |
+| `STUDIO_RISPOSTA_VELOCE` | web | facoltativa: `0` = dopo le letture la risposta di Jarvis la scrive il modello forte (di base il veloce) | |
+| `STUDIO_MODEL_VELOCE` | web | facoltativa: quale modello veloce usa Jarvis | |
 | `STUDIO_SOTTOFONDO` | web | `0` = i lavori lunghi della chat (browser, foto) non mostrano più il messaggio «in corso» con la rotellina | |
 | `STUDIO_B2B_LINK_GIORNI` | web | giorni di validità del link della scheda mandata ai commercianti (predefinito 45, ondata 4 sicurezza) | |
 | `GOOGLE_SITE_VERIFICATION` | web | Search Console → «Tag HTML»: solo il codice dentro `content="..."` (sito Skovo; i saloni lo mettono da Studio) | il sito Skovo non è verificato in Search Console |
