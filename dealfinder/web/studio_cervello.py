@@ -1928,7 +1928,9 @@ def modello_veloce(testo: str, chat: dict | None, forte: str, con_nota: bool = F
     conferma appena saltata (lì serve capire bene cosa voleva)."""
     import time as _t
     from ..ai import client as ai
-    modo = (os.environ.get("STUDIO_VELOCE") or "auto").strip().lower()
+    # 16/12 (titolare: «in generale è molto lento in tutto»): di base TUTTE le frasi partono col modello veloce; le
+    # azioni importanti e i lavori da pensare passano da sole al forte (_da_forte). STUDIO_VELOCE=auto = solo le frasi semplici
+    modo = (os.environ.get("STUDIO_VELOCE") or "sempre").strip().lower()
     if modo in ("off", "0", "no", "false") or _t.time() < _VELOCE_FUORI["fino"]:
         return None
     veloce = (os.environ.get("STUDIO_MODEL_VELOCE") or ai.MODEL_FAST or "").strip()
@@ -1936,7 +1938,7 @@ def modello_veloce(testo: str, chat: dict | None, forte: str, con_nota: bool = F
         return None
     if chat and (chat.get("blocchi") or chat.get("da_fuori")):
         return None
-    return veloce if frase_semplice(testo) else None
+    return veloce if (modo == "sempre" or frase_semplice(testo)) else None
 
 
 def _da_forte(chiamate: list) -> str | None:
