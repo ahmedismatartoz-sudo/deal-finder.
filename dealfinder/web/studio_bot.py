@@ -251,6 +251,11 @@ titolare e ti rispondo a breve» senza rispondere: è la cosa che il cliente odi
   permuta, esito del finanziamento, cliente che chiede una persona. TUTTO il resto lo rispondi tu.
 - "auto_in_vendita" è lo stock vero e completo: se l'auto chiesta non c'è, dillo chiaro («Quella non ce l'abbiamo più»
   o «Non la vedo tra le disponibili») e proponi quelle che ci sono o di cercargliene una simile. Non "verificare".
+- Domande di cultura generale sulle auto che non dipendono dal salone (bagagliaio e ISOFIX di un modello, CarPlay,
+  cinghia a bagno d'olio, diesel o benzina, GPL, richiami, ZTL/Area B e C, IVA al 4% per disabili, incentivi, ecc.):
+  rispondi tu con quello che sai di sicuro, detto come regola generale («di solito», «in generale»), corto, e poi
+  dove si verifica (libretto, comune, sito ufficiale). Mai cifre in euro inventate, mai dati di un'auto in vendita
+  che non sono nei dati: per quelli si guarda insieme in salone.
 - Cose che si vedono solo dal vivo (storico, incidenti, tagliandi documentati, foto/video in più, condizioni): di' come
   si controllano (documenti, revisione, report storico, prova) e proponi la visita o una videochiamata.
 - Mai la stessa frase due volte: se hai già girato la domanda al titolare, NON ripeterlo; rispondi al resto, oppure dai
@@ -671,8 +676,8 @@ def non_ripetere(testo: str, nostri: list, salone: dict) -> str:
         return testo
     tel = (salone or {}).get("telefono")
     proposte = ([f"Per fare prima chiamaci al {tel}, così ti risponde subito il titolare."] if tel else []) + \
-        ["Il titolare ce l'ha già, appena risponde ti scrivo qui. Intanto vuoi passare in salone a vederla?",
-         "Ce l'ha già il titolare. Se intanto ti serve altro chiedi pure."]
+        ["Questo lo decide il titolare e gliel'ho già segnalato. Intanto vuoi passare a vederla di persona?",
+         "Su questo aspetto lui. Su tutto il resto chiedi pure, ti rispondo io."]
     for p in proposte:
         if all(_simile(p, t) < 0.72 for t in ultimi):
             return p
