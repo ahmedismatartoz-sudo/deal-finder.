@@ -8102,6 +8102,11 @@ async def _lifespan(app):
         _ss.avvia_nel_sito()
     except Exception as e:
         logging.getLogger("studio").warning("social non avviato: %s", str(e)[:200])
+    try:                                      # 17/12: prova del bot clienti con il modello vero (solo con STUDIO_BOT_PROVA)
+        from . import studio_bot_prova as _bp
+        _bp.avvia_se_richiesto()
+    except Exception as e:
+        logging.getLogger("studio").warning("prova del bot non avviata: %s", str(e)[:200])
     if os.environ.get("DATABASE_URL"):
         try:
             _lavoro_subito()
