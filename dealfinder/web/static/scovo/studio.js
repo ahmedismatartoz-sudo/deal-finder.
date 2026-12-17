@@ -679,7 +679,11 @@ async function maniLibere(on) {
     if (V.parlando) await fineRegistrazione(); statoVoce("", attesa()); return;
   }
   if (document.visibilityState === "hidden") return;            /* riparte quando si torna sulla pagina */
-  if (riconoscitore()) return ascoltaTelefono(true);
+  /* 17/12 (titolare: «non mi sente, non capisce, non si ferma», su iPhone, Android e Chrome): l'ascolto sempre acceso
+     usa la registrazione col server (stessa trascrizione per tutti, si ferma quando parli sopra) invece del riconoscimento
+     del browser, che si spegne da solo e sente male. Il riconoscimento del browser resta solo se il server non trascrive
+     (o se lo si sceglie: localStorage studio.ricbrowser = "1"). */
+  if (riconoscitore() && (!S.voceServer || !puoRegistrare() || mem.get("studio.ricbrowser") === "1")) return ascoltaTelefono(true);
   /* qui non può ascoltare sempre: per questa visita si torna a tocca e parla (la scelta salvata non cambia) */
   const spegni = () => { J.attivo = false; S.libere = false; if ($("st-libere")) $("st-libere").checked = false; segnaPresente(); statoVoce("", attesa()); };
   if (!S.voceServer || !puoRegistrare()) { spegni(); return senzaVoce("assente", true); }
