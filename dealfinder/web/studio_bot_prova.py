@@ -210,12 +210,17 @@ def riepiloga(out: list, secondi: float = 0) -> dict:
     return rip
 
 
+# Render non accetta altre variabili (300 al massimo): la richiesta sta qui, con un nome nuovo per ogni giro
+# («salone:quante@giro»), e la tabella studio_bot_prove ricorda quelle già fatte. "" = nessuna prova.
+RICHIESTA = "2:700@1712a"
+
+
 def avvia_se_richiesto() -> None:
-    v = os.environ.get("STUDIO_BOT_PROVA", "").strip()
+    v = os.environ.get("STUDIO_BOT_PROVA", RICHIESTA).strip()
     if not v or not os.environ.get("ANTHROPIC_API_KEY"):
         return
     try:
-        did, quante = (int(x) for x in v.split(":"))
+        did, quante = (int(x) for x in v.split("@")[0].split(":"))
     except ValueError:
         log.warning("BOTPROVA: STUDIO_BOT_PROVA non valido (serve salone:quante)")
         return
@@ -231,8 +236,16 @@ def avvia_se_richiesto() -> None:
             if not conn.execute("SELECT pg_try_advisory_lock(171217) AS ok").fetchone()["ok"]:
                 return                                     # un'altra copia del sito la sta già facendo
             conn.commit()
+            gia = conn.execute("INSERT INTO studio_bot_prove (richiesta) VALUES (%s) ON CONFLICT DO NOTHING RETURNING 1",
+                               (v,)).fetchone()
+            conn.commit()
+            if not gia:
+                return                                     # già fatta a un avvio precedente
             log.warning("BOTPROVA parte: salone=%s conversazioni=%s", did, quante)
-            gira(conn, did, min(quante, 1000))
+            rip = gira(conn, did, min(quante, 1000))
+            conn.execute("UPDATE studio_bot_prove SET riepilogo=%s WHERE richiesta=%s",
+                         (json.dumps(rip, ensure_ascii=False, default=str), v))
+            conn.commit()
         except Exception as e:
             log.warning("BOTPROVA fermata: %s %s", type(e).__name__, str(e)[:200])
         finally:
