@@ -485,11 +485,12 @@
   c.textAlign="center";c.fillText("J",0,small?58:37);
   c.restore()
  }
+ const LENTO=/iP(hone|ad|od)|Android/i.test(navigator.userAgent)||(navigator.hardwareConcurrency||8)<=4;
  let last=-100,energy=0,raf=0;
  function loop(ms){
   raf=0;if(document.hidden||!root.isConnected||!jar.isConnected)return;
   const calm=reduced.matches,mode=root.dataset.voce||"";
-  if(calm||ms-last>=(mode?31:48)){
+  if(calm||ms-last>=(mode?(LENTO?60:31):(LENTO?250:120))){   /* 17/12: a riposo e sui telefoni meno disegni (iPhone «laggato») */
    last=ms;
    const t=calm?0:ms/1000;energy=calm?0:energy*.59+.41*level(mode,t);
    for(const {parent,ctx,size} of canvases){

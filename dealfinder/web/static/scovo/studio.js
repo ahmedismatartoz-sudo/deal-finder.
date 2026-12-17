@@ -702,7 +702,8 @@ async function maniLibere(on) {
       if (l > soglia) V.sopra += 1; else V.sopra = 0;
       if (V.sopra >= (parlo ? 4 : 2)) {                           /* ~160-320 ms di voce: si registra */
         V.sopra = 0;
-        if (parlo) interrompi();                                  /* interruzione */
+        /* 17/12 (titolare: «quando dico basta si ferma, altrimenti deve continuare a parlare»): mentre parla non si
+           ferma più per un rumore; ascolta e si ferma solo se senti «basta / stop / fermati» (gestisciSentito) */
         iniziaRegistrazione();
       }
     } else if (V.parlando) {

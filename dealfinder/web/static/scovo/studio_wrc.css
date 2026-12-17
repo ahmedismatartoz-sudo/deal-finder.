@@ -173,7 +173,7 @@ html:root body.st-body #st .sx-nav{border:1px solid rgba(255,255,255,.08)!import
 html:root body.st-body #st .sx-nav button{color:#b9bbc1!important}
 html:root body.st-body #st .sx-nav button:hover{color:#fff!important;background:#1f2126!important}
 html:root body.st-body:not(.sm-modifica) #st .st-top{border-bottom:2px solid #c41e2a!important;background:rgba(11,12,15,.94)!important;
-  backdrop-filter:saturate(1.2) blur(12px);box-shadow:0 10px 30px -20px rgba(196,30,42,.6)!important;flex-wrap:nowrap}
+  box-shadow:0 10px 30px -20px rgba(196,30,42,.6)!important;flex-wrap:nowrap}
 html:root .st-brand{white-space:nowrap}
 html:root .st-brand b{font-weight:700;letter-spacing:.08em;font-size:15px}
 html:root .st-brand b span{display:none}
@@ -183,3 +183,6 @@ html:root body.st-body #st :is(.st-btn,button):is(.primario,.st-cta,[data-primar
 html:root body.st-body #st :is(h1,h2,.st-titolo){letter-spacing:-.01em}
 html:root body.st-body #st :is(.st-chip,.st-tag){border:1px solid rgba(255,255,255,.08)}
 html:root body.st-body #st #st-pannello > .st-card{border:0!important;background:transparent!important;box-shadow:none!important}
+
+/* 17/12: iPhone più fluido: niente sfocature dietro le barre (pesano a ogni scorrimento) */
+@media (hover:none){html:root body.st-body *{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}}
