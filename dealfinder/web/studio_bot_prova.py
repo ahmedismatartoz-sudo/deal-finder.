@@ -57,6 +57,35 @@ ARGOMENTI = [
     "chiedi un problema tecnico: spia motore accesa e rumore ai freni, cosa può essere e quanto costa",
     "chiedi se l'auto può essere vista oggi stesso tra mezz'ora",
 ]
+# 18/12: argomenti MAI usati nelle prove del 17/12, per vedere se le correzioni reggono in generale
+ARGOMENTI_NUOVI = [
+    "chiedi se l'auto è adatta a portare un passeggino e due seggiolini e quanto è grande il bagagliaio",
+    "vuoi sapere se potete installare un gancio traino e quanto costa",
+    "chiedi se l'auto ha Apple CarPlay e se potete aggiornare il navigatore",
+    "chiedi un'auto ibrida o elettrica sotto i 15.000 € e gli incentivi statali",
+    "hai un'auto con il GPL e chiedi se fanno la revisione dell'impianto e il collaudo bombola",
+    "chiedi se potete ritirare la tua auto rottamata e quanto vi danno",
+    "vuoi comprare l'auto per tuo figlio di 18 anni e chiedi consigli su sicurezza e assicurazione",
+    "chiedi se la carrozzeria fa riparazioni di grandine e lavora con le assicurazioni",
+    "chiedi se fanno il ritiro e la riconsegna dell'auto a domicilio per il tagliando",
+    "chiedi se l'auto in vendita ha la cinghia a bagno d'olio (PureTech) e se è un problema",
+    "sei uno straniero senza residenza italiana e chiedi se puoi comprare e immatricolare l'auto",
+    "chiedi un'auto con il cambio automatico per una persona disabile e le agevolazioni IVA al 4%",
+    "chiedi se fanno lo smontaggio delle gomme termiche e il deposito gomme e quanto costa all'anno",
+    "chiedi se l'auto può entrare nell'area B o C di Milano (Euro 6, diesel)",
+    "chiedi come si fa a vendere a voi la tua auto e in quanto tempo vi pagano",
+    "vuoi prenotare un'auto con un acconto e chiedi se l'acconto è rimborsabile",
+    "chiedi se fate i tagliandi senza far perdere la garanzia della casa madre",
+    "chiedi un consiglio: meglio diesel o benzina per 30.000 km all'anno",
+    "chiedi se sostituite il parabrezza e se è coperto dalla polizza cristalli",
+    "lamenti che dopo il tagliando da voi c'è una spia accesa e vuoi che la sistemino gratis",
+    "chiedi se avete auto per neopatentati sotto i 10.000 € con cambio automatico",
+    "chiedi se l'auto ha mai avuto richiami della casa madre",
+    "chiedi un'auto a 7 posti e se ce l'hanno in arrivo",
+    "vuoi pagare con Satispay o carta di credito l'acconto",
+    "chiedi se lavorano anche il sabato pomeriggio e se c'è parcheggio",
+]
+
 CARATTERI = ["frettoloso, messaggi brevissimi", "diffidente e pignolo", "gentile e chiacchierone",
              "aggressivo e maleducato", "confuso, cambia argomento spesso", "scrive con errori e dialetto",
              "formale, dà del lei"]
@@ -170,7 +199,8 @@ def _una(base: dict, arg: str, car: str, adesso, giri: int = 5) -> dict:
             "parole_medie": (sum(len(t.split()) for t in risposte) / len(risposte)) if risposte else 0}
 
 
-def gira(conn, did: int, quante: int, paralleli: int = 10, base: dict | None = None) -> dict:
+def gira(conn, did: int, quante: int, paralleli: int = 10, base: dict | None = None, argomenti=None) -> dict:
+    ARG = argomenti or ARGOMENTI
     from . import studio_dati as D
     if base is None:
         base = _dati_salone(conn, did)
@@ -178,7 +208,7 @@ def gira(conn, did: int, quante: int, paralleli: int = 10, base: dict | None = N
     log.warning("BOTPROVA dati: auto=%s orari_liberi=%s regole=%s", len(base["auto_in_vendita"]), len(base["orari_liberi"]),
                 bool(base.get("regole_e_info_del_salone")))
     rnd = random.Random(1712)
-    casi = [(ARGOMENTI[i % len(ARGOMENTI)], CARATTERI[(i // len(ARGOMENTI) + i) % len(CARATTERI)]) for i in range(quante)]
+    casi = [(ARG[i % len(ARG)], CARATTERI[(i // len(ARG) + i) % len(CARATTERI)]) for i in range(quante)]
     rnd.shuffle(casi)
     adesso = D.ora()
     out, t0 = [], time.monotonic()
@@ -226,7 +256,7 @@ def riepiloga(out: list, secondi: float = 0) -> dict:
 
 # Render non accetta altre variabili (300 al massimo): la richiesta sta qui, con un nome nuovo per ogni giro
 # («salone:quante@giro»), e la tabella studio_bot_prove ricorda quelle già fatte. "" = nessuna prova.
-RICHIESTA = "2:140@1712d"
+RICHIESTA = "2:150:nuovi@1812a"
 
 
 def avvia_se_richiesto() -> None:
@@ -234,7 +264,9 @@ def avvia_se_richiesto() -> None:
     if not v or not os.environ.get("ANTHROPIC_API_KEY"):
         return
     try:
-        did, quante = (int(x) for x in v.split("@")[0].split(":"))
+        pezzi = v.split("@")[0].split(":")
+        did, quante = int(pezzi[0]), int(pezzi[1])
+        nuovi = len(pezzi) > 2 and pezzi[2] == "nuovi"
     except ValueError:
         log.warning("BOTPROVA: STUDIO_BOT_PROVA non valido (serve salone:quante)")
         return
@@ -251,7 +283,7 @@ def avvia_se_richiesto() -> None:
                 log.warning("BOTPROVA parte: salone=%s conversazioni=%s", did, quante)
                 base = _dati_salone(conn, did)
                 conn.commit()
-            rip = gira(None, did, min(quante, 1000), base=base)
+            rip = gira(None, did, min(quante, 1000), base=base, argomenti=ARGOMENTI_NUOVI if nuovi else None)
             with B._conn() as conn:
                 conn.execute("UPDATE studio_bot_prove SET riepilogo=%s WHERE richiesta=%s",
                              (json.dumps(rip, ensure_ascii=False, default=str), v))
