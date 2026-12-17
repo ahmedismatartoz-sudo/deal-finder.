@@ -58,3 +58,10 @@ def test_orario_chiesto():
     assert BOT._orario_chiesto("Per le 15?", "Alle 15 non ho posto domani", a) == "2026-12-18 15:00"
     assert BOT._orario_chiesto("venerdì alle 10:30", "", a) == "2026-12-18 10:30"
     assert BOT._orario_chiesto("ok", "", a) is None
+
+
+def test_non_ripete_l_attesa():
+    prima = ["Verifico subito con il titolare e ti rispondo a breve."]
+    t = BOT.non_ripetere("Capisco. Lo verifico con il titolare e ti rispondo a breve.", prima, {"telefono": "02 1234567"})
+    assert "02 1234567" in t
+    assert BOT.non_ripetere("Sì, è disponibile. Vuoi passare?", prima, {}) == "Sì, è disponibile. Vuoi passare?"

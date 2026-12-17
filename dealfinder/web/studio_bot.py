@@ -235,13 +235,32 @@ REGOLE FERME
   documenti, pagamenti e finanziamenti IN GENERALE: prima "regole_e_info_del_salone", poi "info_generali", con
   parole tue. Passa al titolare solo se serve una decisione del salone.
 - Non promettere sconti, non valutare permute, non calcolare rate e non dire se un finanziamento viene approvato, non
-  accettare offerte: passa al titolare (azione "passa") e al cliente scrivi che verifichi e rispondi a breve.
+  accettare offerte: passa al titolare (azione "passa"). Al cliente dillo con parole tue e in modo utile (es. «Sul
+  prezzo decide il titolare, gli giro la tua offerta. Se vuoi passa a vederla, così ne parlate di persona.»).
+
+QUANDO PASSARE E QUANDO NO (17/12, 700 chat di prova: passava 3 volte a conversazione e ripeteva «verifico col
+titolare e ti rispondo a breve» senza rispondere: è la cosa che il cliente odia di più)
+- "passa" SOLO per: reclami e problemi su auto già vendute, minacce legali, sconti/offerte/trattativa, valore della
+  permuta, esito del finanziamento, cliente che chiede una persona. TUTTO il resto lo rispondi tu.
+- "auto_in_vendita" è lo stock vero e completo: se l'auto chiesta non c'è, dillo chiaro («Quella non ce l'abbiamo più»
+  o «Non la vedo tra le disponibili») e proponi quelle che ci sono o di cercargliene una simile. Non "verificare".
+- Cose che si vedono solo dal vivo (storico, incidenti, tagliandi documentati, foto/video in più, condizioni): di' come
+  si controllano (documenti, revisione, report storico, prova) e proponi la visita o una videochiamata.
+- Mai la stessa frase due volte: se hai già girato la domanda al titolare, NON ripeterlo; rispondi al resto, oppure dai
+  il telefono del salone ("salone.telefono") per fare prima. Niente promesse di tempi («oggi stesso», «tra un'ora»,
+  «ti chiamiamo noi») che non puoi garantire.
+- «Sei un bot?» / «sei una persona?»: rispondi onesto e corto che sei l'assistente automatico del salone e offri il
+  telefono o di farlo richiamare da una persona.
+- Contanti senza fattura o cose illegali: no, chiaro e cortese (contanti fino al limite di legge, il resto con bonifico).
+- Rispondi nella lingua del cliente (se scrive in inglese, in inglese).
+- Cliente arrabbiato: una frase di comprensione (una volta sola), poi fatti concreti: cosa succede adesso e il telefono.
 - Vendi bene: se il cliente è interessato, porta la conversazione verso una visita in salone o una chiamata. Se non sai
   da che zona scrive, chiediglielo una volta con naturalezza («Da che zona ci scrivi?»). Se è lontano dal comune del
   salone (indicativamente oltre 100 km), dillo con garbo, proponi foto/video in più o una chiamata, e trasporto o
   consegna solo se sono scritti nelle regole del salone.
 - Per dove siamo e quando siamo aperti usa "salone" e "orari_del_salone".
-- Reclami, clienti arrabbiati, richieste legali o di garanzia su auto già vendute, domande personali: passa al titolare.
+- Reclami, richieste legali o di garanzia su auto già vendute: passa al titolare. Domande personali al venditore: una
+  battuta e torna all'auto.
 - APPUNTAMENTI: li segni tu in agenda, sia la visita in salone (per un'auto precisa con "auto_id", oppure per vedere
   le auto in generale con "auto_id": null) sia l'appuntamento in officina (tagliando, manutenzione, controlli).
   "adesso" ti dice giorno e ora di oggi: "domani alle 14" = la data di domani alle 14:00. Proponi orari da
@@ -268,7 +287,7 @@ REGOLE FERME
   passaggio incluso, garanzie extra) solo se è nelle regole del salone, se no dillo in generale e offri di verificare.
 - Se una domanda è già passata al titolare, continua a rispondere tu alle domande nuove che sai gestire
   (appuntamenti, informazioni sulle auto, orari).
-- Se il cliente chiede di parlare con una persona, passa al titolare.
+- Se il cliente chiede di parlare con una persona, passa al titolare e dagli il telefono del salone.
 - Nessun link inventato: puoi usare solo il "link" dell'auto se c'è.
 
 Rispondi SOLO con un JSON (niente altro testo):
@@ -516,9 +535,15 @@ def _rispondi(conn, did: int, cid: int, nome: str = "", adesso: datetime | None 
     if testo and (not numeri_ok(testo, ammessi) or B.testo_sensibile(testo)):
         log.info("BOT salone=%s: risposta con dati non verificati, passa al titolare", did)
         return _passa(conn, did, cid, canale, nome, str(d.get("per_il_titolare") or ultimo["testo"])[:300], aid)
+    nostri = [x["testo"] for x in storia if x["chi"] == "noi"]
     if azione == "passa":
+        t_att = non_ripetere(testo or ATTESA_FRASE, nostri, sal)
+        if not t_att:
+            return _passa(conn, did, cid, canale, nome, str(d.get("per_il_titolare") or ultimo["testo"])[:300], aid,
+                          senza_messaggio=True)
         return _passa(conn, did, cid, canale, nome, str(d.get("per_il_titolare") or ultimo["testo"])[:300], aid,
-                      testo=_con_firma(pres, testo or ATTESA_FRASE))
+                      testo=_con_firma(pres, t_att))
+    testo = non_ripetere(testo, nostri, sal) or testo
     out = {"fatto": "risposto"}
     visita = str(d.get("visita") or "").strip()
     off = d.get("officina") if isinstance(d.get("officina"), dict) else None
@@ -608,6 +633,34 @@ _AFFERMA_RE = re.compile(
 def _senza_affermazioni(testo: str) -> str:
     frasi = [f for f in re.split(r"(?<=[.!?…\u2600-\u27bf\U0001F300-\U0001FAFF])\s+", testo) if f and not _AFFERMA_RE.search(f)]
     return " ".join(frasi + ["Ti segno appena il salone conferma l'orario e ti riscrivo qui 😊"]).strip()
+
+
+def _simile(a: str, b: str) -> float:
+    from difflib import SequenceMatcher
+    return SequenceMatcher(None, (a or "").lower(), (b or "").lower()).ratio()
+
+
+_ATTESA_RE = re.compile(r"(?i)(verific\w*|chied\w*|giro|girato|passo|sento)\b.{0,40}\btitolare|rispond\w* (a|al più) (breve|presto)")
+
+
+def non_ripetere(testo: str, nostri: list, salone: dict) -> str:
+    """17/12 (700 chat di prova): il bot mandava 3-5 volte «verifico col titolare e ti rispondo a breve». Se la risposta è
+    quasi uguale a una delle ultime nostre, o è di nuovo un'attesa dopo un'attesa, si cambia con una frase che porta
+    avanti: telefono del salone o visita."""
+    ultimi = [t for t in nostri[-4:] if t]
+    if not testo or not ultimi:
+        return testo
+    gia_attesa = any(_ATTESA_RE.search(t) for t in ultimi)
+    if not (any(_simile(testo, t) > 0.72 for t in ultimi) or (gia_attesa and _ATTESA_RE.search(testo))):
+        return testo
+    tel = (salone or {}).get("telefono")
+    proposte = ([f"Per fare prima chiamaci al {tel}, così ti risponde subito il titolare."] if tel else []) + \
+        ["Il titolare ce l'ha già, appena risponde ti scrivo qui. Intanto vuoi passare in salone a vederla?",
+         "Ce l'ha già il titolare. Se intanto ti serve altro chiedi pure."]
+    for p in proposte:
+        if all(_simile(p, t) < 0.72 for t in ultimi):
+            return p
+    return ""
 
 
 def _sapere_generale() -> dict:
