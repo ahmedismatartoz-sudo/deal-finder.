@@ -12,4 +12,5 @@ os.environ.setdefault("FOTO_AI", "on")
 os.environ.setdefault("STUDIO_VELOCE", "off")
 os.environ.setdefault("PORTALI_ORARIO", "giorno")      # i test del vecchio blocco 8-22; in produzione non c'è più
 os.environ.setdefault("STUDIO_SI_DOPO_FUORI", "1")
+os.environ.setdefault("STUDIO_BOT_VECCHIO", "1")       # 17/12: i test vecchi del bot (presentazione in apertura, frase della notte)
 os.environ.setdefault("STUDIO_CONFERME", "tutte")     # 15/12: i test vecchi provano il sì su tutte le azioni   # i test della vecchia regola (sì dopo testi di fuori); in produzione è tolta dal 15/12

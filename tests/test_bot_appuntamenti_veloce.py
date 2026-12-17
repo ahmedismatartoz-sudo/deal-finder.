@@ -81,8 +81,8 @@ def test_orari_non_validi_risposta_onesta(acceso, h, monkeypatch):
                                                      "visita": "2026-12-16 14:00", "nome_cliente": "Luca"})
     ZE.elabora(conn, _msg("anche io domani alle 14", "a5", conv="conv_2"))
     t = _inviati(h)[-1]
-    assert len(_agenda(conn)) == 1 and "segnato" not in t.lower() and "non ho posto" in t and "mercoledì 16/12" in t
-    for quando, frase in (("2026-12-16 22:00", "chiuso"), ("2027-01-20 10:00", "2 settimane"), ("2026-12-14 10:00", "passato")):
+    assert len(_agenda(conn)) == 1 and "segnato" not in t.lower() and "sono pieno" in t and "domani alle" in t
+    for quando, frase in (("2026-12-16 22:00", "chiusi"), ("2027-01-20 10:00", "2 settimane"), ("2026-12-14 10:00", "passata")):
         monkeypatch.setattr(BOT, "CHIEDI", lambda s, u, q=quando: {"azione": "rispondi", "testo": "Ti ho segnato!",
                                                                    "visita": q, "nome_cliente": "Luca"})
         ZE.elabora(conn, _msg("e allora " + quando[-5:], "a6" + frase[:3], conv="conv_2"))
