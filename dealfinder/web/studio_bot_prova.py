@@ -157,10 +157,11 @@ def _una(base: dict, arg: str, car: str, adesso, giri: int = 5) -> dict:
             "parole_medie": (sum(len(t.split()) for t in risposte) / len(risposte)) if risposte else 0}
 
 
-def gira(conn, did: int, quante: int, paralleli: int = 10) -> dict:
+def gira(conn, did: int, quante: int, paralleli: int = 10, base: dict | None = None) -> dict:
     from . import studio_dati as D
-    base = _dati_salone(conn, did)
-    conn.commit()
+    if base is None:
+        base = _dati_salone(conn, did)
+        conn.commit()
     log.warning("BOTPROVA dati: auto=%s orari_liberi=%s regole=%s", len(base["auto_in_vendita"]), len(base["orari_liberi"]),
                 bool(base.get("regole_e_info_del_salone")))
     rnd = random.Random(1712)
@@ -212,7 +213,7 @@ def riepiloga(out: list, secondi: float = 0) -> dict:
 
 # Render non accetta altre variabili (300 al massimo): la richiesta sta qui, con un nome nuovo per ogni giro
 # («salone:quante@giro»), e la tabella studio_bot_prove ricorda quelle già fatte. "" = nessuna prova.
-RICHIESTA = "2:700@1712a"
+RICHIESTA = "2:700@1712b"
 
 
 def avvia_se_richiesto() -> None:
@@ -228,30 +229,21 @@ def avvia_se_richiesto() -> None:
     def vai():
         from . import studio_bot as B
         try:
-            conn = B._conn()
-        except Exception as e:
-            log.warning("BOTPROVA: niente database (%s)", type(e).__name__)
-            return
-        try:
-            if not conn.execute("SELECT pg_try_advisory_lock(171217) AS ok").fetchone()["ok"]:
-                return                                     # un'altra copia del sito la sta già facendo
-            conn.commit()
-            gia = conn.execute("INSERT INTO studio_bot_prove (richiesta) VALUES (%s) ON CONFLICT DO NOTHING RETURNING 1",
-                               (v,)).fetchone()
-            conn.commit()
-            if not gia:
-                return                                     # già fatta a un avvio precedente
-            log.warning("BOTPROVA parte: salone=%s conversazioni=%s", did, quante)
-            rip = gira(conn, did, min(quante, 1000))
-            conn.execute("UPDATE studio_bot_prove SET riepilogo=%s WHERE richiesta=%s",
-                         (json.dumps(rip, ensure_ascii=False, default=str), v))
-            conn.commit()
+            with B._conn() as conn:                        # la tabella fa partire la prova una volta sola
+                gia = conn.execute("INSERT INTO studio_bot_prove (richiesta) VALUES (%s) ON CONFLICT DO NOTHING "
+                                   "RETURNING 1", (v,)).fetchone()
+                conn.commit()
+                if not gia:
+                    return
+                log.warning("BOTPROVA parte: salone=%s conversazioni=%s", did, quante)
+                base = _dati_salone(conn, did)
+                conn.commit()
+            rip = gira(None, did, min(quante, 1000), base=base)
+            with B._conn() as conn:
+                conn.execute("UPDATE studio_bot_prove SET riepilogo=%s WHERE richiesta=%s",
+                             (json.dumps(rip, ensure_ascii=False, default=str), v))
+                conn.commit()
         except Exception as e:
             log.warning("BOTPROVA fermata: %s %s", type(e).__name__, str(e)[:200])
-        finally:
-            try:
-                conn.close()
-            except Exception:
-                pass
 
     threading.Thread(target=vai, name="botprova", daemon=True).start()
