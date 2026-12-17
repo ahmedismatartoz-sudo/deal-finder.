@@ -120,6 +120,11 @@ def _risposta_bot(base: dict, chat: list, adesso) -> tuple[str, list]:
     ammessi = B._ammessi(base["auto_in_vendita"], base["salone"], base["orari_liberi"], clienti,
                          base["orari_del_salone"]) | B._numeri(base.get("regole_e_info_del_salone") or "") | B._numeri_sapere()
     if testo and not B.numeri_ok(testo, ammessi):
+        pulito = B.togli_numeri_non_veri(testo, ammessi)
+        if pulito and len(pulito) >= 15:
+            segni.append("frase_con_cifre_tolta")
+            testo = pulito
+    if testo and not B.numeri_ok(testo, ammessi):
         segni.append("bloccato_numeri:" + testo[:120])
         return B.ATTESA_FRASE, segni
     nostri = [t for c, t in chat if c == "noi"]
@@ -221,7 +226,7 @@ def riepiloga(out: list, secondi: float = 0) -> dict:
 
 # Render non accetta altre variabili (300 al massimo): la richiesta sta qui, con un nome nuovo per ogni giro
 # («salone:quante@giro»), e la tabella studio_bot_prove ricorda quelle già fatte. "" = nessuna prova.
-RICHIESTA = "2:210@1712c"
+RICHIESTA = "2:140@1712d"
 
 
 def avvia_se_richiesto() -> None:

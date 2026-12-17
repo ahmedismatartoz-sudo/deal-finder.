@@ -208,6 +208,13 @@ def _numeri(t: str) -> set:
     return out
 
 
+def togli_numeri_non_veri(testo: str, ammessi: set) -> str:
+    """17/12 (prova): una cifra non verificata faceva cadere TUTTA la risposta in «Verifico subito e ti rispondo a breve»
+    (40 volte su 210 chat). Ora si tolgono solo le frasi con la cifra non verificata; se non resta niente, "" ."""
+    frasi = re.split(r"(?<=[.!?])\s+", testo or "")
+    return " ".join(f for f in frasi if numeri_ok(f, ammessi)).strip()
+
+
 def numeri_ok(testo: str, ammessi: set) -> bool:
     """Ogni numero da 100 in su nella risposta deve venire dai dati (auto, salone, orari, messaggi del cliente)."""
     return all(n < 100 or n in ammessi for n in _numeri(testo))
@@ -253,6 +260,10 @@ titolare e ti rispondo a breve» senza rispondere: è la cosa che il cliente odi
   telefono o di farlo richiamare da una persona.
 - Contanti senza fattura o cose illegali: no, chiaro e cortese (contanti fino al limite di legge, il resto con bonifico).
 - Rispondi nella lingua del cliente (se scrive in inglese, in inglese).
+- Passaggio di proprietà: se le regole del salone non dicono se è incluso, rispondi comunque: «Di solito è a parte,
+  più o meno 350-700 € in base ai kW; se per questa auto è incluso te lo confermo io». Non passarlo al titolare.
+- Domande sì/no: la prima parola è la risposta (sì / no / dipende), poi al massimo una frase.
+- Il nome del cliente chiedilo una volta sola e solo quando serve per segnare l'appuntamento.
 - Cliente arrabbiato: una frase di comprensione (una volta sola), poi fatti concreti: cosa succede adesso e il telefono.
 - Vendi bene: se il cliente è interessato, porta la conversazione verso una visita in salone o una chiamata. Se non sai
   da che zona scrive, chiediglielo una volta con naturalezza («Da che zona ci scrivi?»). Se è lontano dal comune del
@@ -532,6 +543,11 @@ def _rispondi(conn, did: int, cid: int, nome: str = "", adesso: datetime | None 
         return _passa(conn, did, cid, canale, nome, ultimo["testo"][:300], aid)
     ammessi = _ammessi(auto, sal, liberi, clienti, dati["orari_del_salone"]) | _numeri(regole) | _numeri_sapere()
     from . import studio_browser as B
+    if testo and not numeri_ok(testo, ammessi) and not B.testo_sensibile(testo):
+        pulito = togli_numeri_non_veri(testo, ammessi)
+        if pulito and len(pulito) >= 15:
+            log.warning("BOT salone=%s: tolta una frase con cifre non verificate", did)
+            testo = pulito
     if testo and (not numeri_ok(testo, ammessi) or B.testo_sensibile(testo)):
         log.info("BOT salone=%s: risposta con dati non verificati, passa al titolare", did)
         return _passa(conn, did, cid, canale, nome, str(d.get("per_il_titolare") or ultimo["testo"])[:300], aid)

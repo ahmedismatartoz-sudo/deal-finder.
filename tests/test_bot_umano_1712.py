@@ -65,3 +65,8 @@ def test_non_ripete_l_attesa():
     t = BOT.non_ripetere("Capisco. Lo verifico con il titolare e ti rispondo a breve.", prima, {"telefono": "02 1234567"})
     assert "02 1234567" in t
     assert BOT.non_ripetere("Sì, è disponibile. Vuoi passare?", prima, {}) == "Sì, è disponibile. Vuoi passare?"
+
+
+def test_toglie_solo_la_frase_con_cifre_non_vere():
+    t = BOT.togli_numeri_non_veri("La cinghia costa più o meno 450-900 €. Il turbo sui 2.700 €. Vuoi portarla?", {450, 900})
+    assert t == "La cinghia costa più o meno 450-900 €. Vuoi portarla?"
