@@ -40,3 +40,21 @@ def test_conferma_del_suo_orario(nuovo, h, monkeypatch):
              "nome_cliente": "Ahmed"})
     t = _inviati(h)[-1]
     assert "non ho posto" not in t and "pieno" not in t and "ti aspetto" in t and "assistente AI" not in t
+
+
+def test_non_dice_occupato_se_agenda_libera(nuovo, h, monkeypatch):
+    monkeypatch.setattr(D, "ora", lambda: datetime(2026, 12, 17, 22, 25, tzinfo=D.ROMA))
+    _arriva(nuovo, h, "Per le 15?", "n4", monkeypatch,
+            {"azione": "rispondi", "testo": "Alle 15 non ho posto domani. Ti va alle 14:00 o alle 14:15?",
+             "nome_cliente": "Ahmed"})
+    t = _inviati(h)[-1]
+    ag = nuovo.execute("SELECT * FROM studio_agenda WHERE dealer_id=1").fetchall()
+    assert "non ho posto" not in t and "domani alle 15" in t and len(ag) == 1
+    assert ag[0]["inizio"].astimezone(D.ROMA).strftime("%d/%m %H:%M") == "18/12 15:00"
+
+
+def test_orario_chiesto():
+    a = datetime(2026, 12, 17, 22, 25, tzinfo=D.ROMA)
+    assert BOT._orario_chiesto("Per le 15?", "Alle 15 non ho posto domani", a) == "2026-12-18 15:00"
+    assert BOT._orario_chiesto("venerdì alle 10:30", "", a) == "2026-12-18 10:30"
+    assert BOT._orario_chiesto("ok", "", a) is None

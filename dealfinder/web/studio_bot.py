@@ -247,7 +247,11 @@ REGOLE FERME
   "orari_liberi" oppure accetta quello chiesto dal cliente se è dentro "orari_del_salone" ed entro 14 giorni: il sistema
   controlla che sia libero. Visita: metti in "visita" "YYYY-MM-DD HH:MM". Officina: metti in "officina"
   {"quando": "YYYY-MM-DD HH:MM", "lavoro": "Tagliando", "auto_cliente": "Mercedes Classe C 2010, 180.000 km"}.
-  Serve il nome: metti "nome_cliente" (se non lo conosci chiedilo e NON mettere ancora l'appuntamento).
+  "orari_liberi" sono solo ESEMPI da proporre, non tutti gli orari liberi. Se il cliente chiede un orario preciso
+  («per le 15?», «domani alle 11») metti SEMPRE quell'orario in "visita" (o in "officina") e scrivi come se andasse
+  bene: il sistema controlla l'agenda e, se è davvero occupato o chiuso, cambia lui la risposta. Tu non dire MAI che
+  un orario è occupato, pieno o "non ho posto": non lo sai, lo sa solo l'agenda.
+  Serve il nome: metti "nome_cliente" (va bene anche "nome_cliente_sul_canale") (se non lo conosci chiedilo e NON mettere ancora l'appuntamento).
   Scrivi "ti ho segnato" SOLO quando metti "visita" o "officina" in questo JSON: se non lo metti, non dire mai che
   l'appuntamento è segnato o confermato.
 - Se chiede un preventivo per un'auto in vendita, metti "preventivo": true e "auto_id"; al cliente scrivi che glielo
@@ -514,6 +518,14 @@ def _rispondi(conn, did: int, cid: int, nome: str = "", adesso: datetime | None 
     nome_cl = re.sub(r"\s+", " ", str(d.get("nome_cliente") or "")).strip()[:80] or nome
     # 15/12: appuntamenti segnati davvero dall'assistente (visita senza auto precisa, officina) o, se non si può,
     # una risposta onesta con altri orari. Il caso con l'auto dello stock resta il giro di prima (trattativa + visita).
+    if not visita and not off and _NEGA_RE.search(testo):
+        # 17/12: «Per le 15?» -> il modello rispondeva «alle 15 non ho posto» con l'agenda vuota. L'occupato lo dice
+        # solo l'agenda: si ricava l'orario chiesto e si prova davvero a segnarlo.
+        visita = _orario_chiesto(ultimo["testo"], testo, adesso) or ""
+        if visita:
+            log.warning("BOT salone=%s: il modello diceva «occupato» senza controllare l'agenda: provo %s", did, visita)
+            testo = "Va bene, ti segno per " + _quando(datetime.strptime(visita, "%Y-%m-%d %H:%M").replace(tzinfo=D.ROMA),
+                                                          adesso) + "."
     if off or (visita and not aid):
         tipo = "officina" if off else "vendita"
         quando = str((off or {}).get("quando") or visita).strip()
@@ -671,6 +683,39 @@ def _altri_orari(conn, did, tipo, quando, perche, adesso) -> str:
         return inizio + ", ti scrivo io appena si libera un posto."
     scelti = scelti[:2]
     return inizio + ", ti va " + (_quando(scelti[0], adesso) + (" o " + _quando(scelti[1], adesso) if len(scelti) > 1 else "")) + "?"
+
+
+_NEGA_RE = re.compile(r"(?i)\b(non (ho|abbiamo|c'è|c’è) (più )?posto|(è|e') (già )?occupat|sono pien|siamo pien|"
+                      r"già prenotat|non è disponibile quell|non (è|e') libero)")
+_ORA_RE = re.compile(r"(?i)\b(?:alle|le|ore|per le|verso le)?\s*([01]?\d|2[0-3])(?:[:.]([0-5]\d))?\b")
+_GIORNI_RE = ("lunedì", "martedì", "mercoledì", "giovedì", "venerdì", "sabato", "domenica")
+
+
+def _orario_chiesto(cliente: str, risposta: str, adesso) -> str | None:
+    """L'orario che il cliente ha chiesto («per le 15?», «domani alle 11:30», «venerdì alle 10»), come YYYY-MM-DD HH:MM."""
+    m = None
+    for x in _ORA_RE.finditer(cliente or ""):
+        if 7 <= int(x.group(1)) <= 21:
+            m = x
+            break
+    if not m:
+        return None
+    h, mi = int(m.group(1)), int(m.group(2) or 0)
+    oggi = adesso.astimezone(D.ROMA)
+    testi = ((cliente or "") + " " + (risposta or "")).lower()
+    if "dopodomani" in testi:
+        g = oggi.date() + timedelta(days=2)
+    elif "domani" in testi:
+        g = oggi.date() + timedelta(days=1)
+    else:
+        g = None
+        for i, n in enumerate(_GIORNI_RE):
+            if n in testi or n.replace("ì", "i") in testi:
+                g = oggi.date() + timedelta(days=(i - oggi.weekday()) % 7 or 7)
+                break
+        if g is None:
+            g = oggi.date() if (h, mi) > (oggi.hour, oggi.minute) else oggi.date() + timedelta(days=1)
+    return f"{g:%Y-%m-%d} {h:02d}:{mi:02d}"
 
 
 def _suo_appuntamento(conn, did, cid, quando):
