@@ -47,7 +47,8 @@ DOC_BYTE_MAX = 8_000_000          # scansione del contratto firmato a mano (il s
 DOC_PER_PRATICA = 30              # oltre, si tolgono le versioni vecchie più antiche
 GARANZIA_MIN, GARANZIA_MAX = 12, 24
 TIPI_DOC = {"contratto": "Contratto da firmare", "contratto_firmato": "Contratto firmato",
-            "fattura_xml": "Fattura elettronica (XML)", "ricevuta_sdi": "Ricevuta SDI"}
+            "fattura_xml": "Fattura elettronica (XML)", "ricevuta_sdi": "Ricevuta SDI",
+            "proposta": "Proposta d'acquisto", "consegna": "Verbale di consegna"}       # 18/12: da Jarvis (studio_pratiche)
 
 # Passaggio di proprietà (costi indicativi, da verificare sul sito ACI/STA prima di comunicarli):
 COSTI_FISSI = (("Imposta di bollo per la trascrizione al PRA", Decimal("32.00")),
