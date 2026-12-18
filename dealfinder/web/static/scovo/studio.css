@@ -486,8 +486,13 @@ div.pg-form-box{background:var(--warn-soft);border-radius:12px;padding:10px;marg
 .sa-chip{display:inline-flex;align-items:center;font:600 12.5px/16px var(--body);padding:5px 10px;border-radius:999px;background:var(--fill);color:var(--ink-2);white-space:nowrap}
 .sa-chip.voto.su,.sa-chip.ok{background:var(--good-soft);color:var(--good)}
 .sa-chip.voto.giu,.sa-chip.cambio{background:var(--warn-soft);color:var(--warn)}
-.sa-tasti{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;padding:0 2px}
-.sa-tasti .st-btn{justify-content:center;padding-left:6px;padding-right:6px;min-height:42px;font-size:13.5px}
+/* 18/12 (titolare: «tasti ben allineati e scritte chiare, la a di Comprata va a capo»): «Contatta» largo in alto,
+   sotto 4 tasti uguali in griglia 2x2, testo su una riga sola, sempre centrato */
+.sa-tasti{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;padding:0 2px}
+.sa-tasti .st-btn{display:flex;align-items:center;justify-content:center;gap:6px;padding:0 10px;min-height:44px;
+  font-size:14px;font-weight:600;line-height:1.1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:center}
+.sa-tasti .st-btn:first-child{grid-column:1/-1;min-height:46px;font-size:15px}
+.sa-tasti .st-btn.leggero{border:1px solid var(--st-linea,rgba(127,127,127,.28))}
 .sa-det{display:flex;flex-direction:column;gap:14px;min-width:0}
 .sa-gal{display:flex;gap:8px;overflow-x:auto;scroll-snap-type:x mandatory;border-radius:22px;scrollbar-width:none}
 .sa-gal::-webkit-scrollbar{display:none}
@@ -509,7 +514,7 @@ div.pg-form-box{background:var(--warn-soft);border-radius:12px;padding:10px;marg
 .sa-simili .st-btn{min-height:42px}
 .sa-perche{font-weight:600}
 @media (max-width:979px){.sa-riga{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin:0 -18px;padding:0 18px}.sa-riga::-webkit-scrollbar{display:none}.sa-dock{bottom:96px}}
-@media (max-width:520px){.sa-tasti{grid-template-columns:repeat(2,minmax(0,1fr))}.sa-tasti .st-btn{min-height:46px;font-size:15px}}
+@media (max-width:520px){.sa-tasti .st-btn{min-height:46px;font-size:15px}}
 @media (prefers-reduced-motion:reduce){.sa-live i{animation:none}}
 .sa-det .ap-vd{display:block;--c:var(--good)}
 .sa-det .ap-vd.warn{--c:var(--warn)}.sa-det .ap-vd.info{--c:var(--link)}
