@@ -250,7 +250,10 @@ async function controlli(h) {
     const larghi = [...document.querySelectorAll("body *")].filter(e => { const r = e.getBoundingClientRect(), s = getComputedStyle(e);
       if (!r.width || s.position === "fixed" || e.closest(".st-tabs,.st-chat,dialog,.st-jarvis:not(.aperto),.sa-gal")) return false; return r.right > de.clientWidth + 1; })
       .slice(0, 3).map(e => e.tagName + "." + e.className);
-    const testo = document.body.innerText.replace(/\s/g, "");
+    // 18/12 (titolare): il numero si vede come sul sito, ma solo nella finestra del contatto dopo il tocco del commerciante
+    let testo = document.body.innerText;
+    document.querySelectorAll("dialog").forEach(d => { testo = testo.split(d.innerText).join(""); });
+    testo = testo.replace(/\s/g, "");
     return {sw: de.scrollWidth, cw: de.clientWidth, larghi, xss: !!window.__xss, iniettati: document.querySelectorAll('img[src="x"],[onerror]').length,
             numero: testo.includes(tel.replace(/\s/g, ""))};
   }, TEL);
@@ -276,7 +279,7 @@ for (const vp of ["tel", "pc"]) for (const tema of ["light", "dark"]) {
     vero(/Voto 9\/10/.test(t) && /Si vende in ~12 gg/.test(t) && /Numero: sì/.test(t) && /Chat Subito/.test(t), "voto/vendita/contatto mancanti: " + t.slice(0, 300));
     vero(/\+1\.900 €/.test(t) && /margine prudente/.test(t) && /Verificare prima di pagare/.test(t), "margine o antifrode mancanti");
     vero(/In tempo reale/.test(t) && /Nuova/.test(t), "segnale tempo reale o nuova mancante");
-    vero(await h.page.locator(".sa-card").first().locator(".sa-tasti button").count() === 4, "4 tasti per scheda");
+    vero(await h.page.locator(".sa-card").first().locator(".sa-tasti button").count() === 5, "5 tasti per scheda");     // 18/12: + «📞 Numero»
     vero(await h.page.locator(".card.k5 .k5-soldi").count() === 5, "card non in stile Skovo (k5)");
     const tasti = await h.page.$$eval(".sa-tasti .st-btn", b => b.map(x => x.getBoundingClientRect().height));
     vero(tasti.every(x => x >= 40), "tasti troppo piccoli per le dita");

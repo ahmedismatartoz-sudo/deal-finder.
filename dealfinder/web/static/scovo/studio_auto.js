@@ -74,6 +74,7 @@
       <div class="sa-info">${info}</div>
       ${via ? "" : `<div class="sa-tasti">
         <button class="st-btn pic" data-sa-contatta="${esc(c.id)}">Contatta</button>
+        <button class="st-btn pic leggero" data-sa-numero="${esc(c.id)}">📞 Numero</button>
         <button class="st-btn pic leggero" data-sa-avvisa="${esc(c.id)}">🔔 Avvisami</button>
         <button class="st-btn pic leggero" data-sa-comprata="${esc(c.id)}">Comprata</button>
         <button class="st-btn pic leggero" data-sa-annuncio="${esc(c.id)}">Annuncio</button></div>`}
@@ -161,7 +162,8 @@
         <button class="sa-agg" data-sa-ricarica="1" aria-label="Aggiorna adesso">↻</button></div>
       <p class="sa-riass"><span class="sa-live" title="Si aggiorna da solo"><i></i>In tempo reale${ora ? " · " + esc(ora) : ""}</span> · <b>${num(d.totale)}</b> ${d.totale === 1 ? "auto" : "auto"}${media != null && g.length > 1 ? ` · margine medio <b class="sa-g">${eur(media)}</b>` : ""}${A.nuove.size ? ` · <b>${A.nuove.size}</b> nuove da quando sei qui` : ""}</p>
       ${filtriHtml()}
-      <button class="st-btn sa-avv-f" data-sa-avvisa-filtri="1">🔔 Avvisami quando esce un'auto così</button></div>
+      <div class="st-azioni"><button class="st-btn sa-avv-f" data-sa-avvisa-filtri="1">🔔 Avvisami quando esce un'auto così</button>
+        <button class="st-btn leggero" data-sa-pos="1">📍 Usa la mia posizione</button></div></div>
     ${lista.length ? `<div class="sa-lista">${lista.map(card).join("")}</div>${d.altre ? `<p class="st-vuoto">E altre ${num(d.altre)}: restringi i filtri per vederle.</p>` : ""}`
       : `<div class="st-card"><p class="st-vuoto">Nessuna auto con questi filtri adesso. Tocca «Avvisami» e ti dico io quando esce.</p></div>`}`;
   }
@@ -211,6 +213,7 @@
       </div>
       <div class="sa-dock">
         <button class="st-btn" data-sa-contatta="${esc(id)}">Contatta</button>
+        <button class="st-btn leggero" data-sa-numero="${esc(id)}">📞 Numero</button>
         <button class="st-btn leggero" data-sa-app="${esc(id)}">Appuntamento</button>
         <button class="st-btn leggero" data-sa-avvisa="${esc(id)}">🔔 Avvisami</button>
         <button class="st-btn leggero" data-sa-comprata="${esc(id)}">Comprata</button>
@@ -254,6 +257,7 @@
     const wa = r.tel ? waDa(r.tel, msg) : null;
     ST().finestra("Contatta il venditore", `<p><b>${esc(nomeCorto(c))}</b> · ${eur(c.prezzo)}</p>
       ${perche ? `<p class="sa-perche">${esc(perche)}</p>` : ""}
+      ${r.tel ? `<p class="sa-numero" style="font-size:28px;font-weight:700;margin:6px 0">${esc(String(r.tel))}</p>` : ""}
       <p class="st-vuoto">${r.tel ? "Il venditore ha scritto il numero nell'annuncio." : c.chat_subito ? "Il venditore non mostra il numero: gli scrivi nella chat di Subito." : "Nessun numero: gli scrivi dall'annuncio."} Qui non mando niente io: tocchi tu.</p>
       <div class="st-azioni sa-contatti">${r.tel ? `<a class="st-btn" href="tel:${esc(String(r.tel).replace(/[^\d+]/g, ""))}">☎ Chiama</a>` : ""}
         ${wa ? `<a class="st-btn wa" href="${sicuro(wa)}" target="_blank" rel="noopener">Scrivi su WhatsApp</a>` : ""}${annuncio}</div>
@@ -357,15 +361,32 @@
         <div class="st-campo largo"><button class="st-btn ok" type="submit">Sì, chiedi l'appuntamento</button></div></form><div id="sa-app-out" role="status"></div>`);
   }
 
+  /* 18/12 (titolare): «basta concedere la posizione e dà le macchine in base alla distanza, come nel deal finder».
+     Stessa posizione del sito (PUT /api/me, arrotondata a circa 1 km): vale per tutti e due. */
+  function posizione(t) {
+    if (!navigator.geolocation) return ST().toast && ST().toast("Questo browser non dà la posizione");
+    t.disabled = true;
+    navigator.geolocation.getCurrentPosition(async (p) => {
+      try {
+        await ST().api("/api/me", {method: "PUT", body: {posizione: {lat: Math.round(p.coords.latitude * 100) / 100,
+          lon: Math.round(p.coords.longitude * 100) / 100, comune: "", fonte: "gps"}}});
+        ST().toast && ST().toast("Fatto: le auto sono in base alla distanza da te");
+        await carica(false); await ST().rendiTab();
+      } catch (e) { t.disabled = false; }
+    }, () => { t.disabled = false; ST().toast && ST().toast("Posizione non concessa: la puoi attivare dalle impostazioni del browser"); },
+    {enableHighAccuracy: false, timeout: 15000, maximumAge: 600000});
+  }
   function vai() { const S = ST().S; if (S.tab !== "auto") { S.tab = "auto"; ST().mem.set("studio.tab", "auto"); } ST().rendiTab(); }
   async function clic(e) {
-    const t = e.target.closest("[data-sa-apri],[data-sa-indietro],[data-sa-contatta],[data-sa-ferma],[data-sa-chiedi],[data-sa-annuncio],[data-sa-avvisa],[data-sa-avvisa-filtri],[data-sa-comprata],[data-sa-app],[data-sa-ricarica],[data-sa-rapido],[data-sa-azzera]");
+    const t = e.target.closest("[data-sa-apri],[data-sa-indietro],[data-sa-contatta],[data-sa-numero],[data-sa-pos],[data-sa-ferma],[data-sa-chiedi],[data-sa-annuncio],[data-sa-avvisa],[data-sa-avvisa-filtri],[data-sa-comprata],[data-sa-app],[data-sa-ricarica],[data-sa-rapido],[data-sa-azzera]");
     if (!t || !ST()) return;
     const ds = t.dataset;
     try {
       if (ds.saApri) return await apri(ds.saApri);
       if (ds.saIndietro) { A.aperta = null; await ST().rendiTab(); window.scrollTo(0, A.scrollY || 0); return; }
       if (ds.saContatta) return await contatta(ds.saContatta);
+      if (ds.saNumero) return await aMano(ds.saNumero, "");
+      if (ds.saPos) return posizione(t);        /* 18/12: il numero sulla schermata, come sul sito */
       if (ds.saFerma) return await ferma(t);
       if (ds.saChiedi) { t.disabled = true; return ST().chiedi(ds.saChiedi); }
       if (ds.saAnnuncio) return await contatta(ds.saAnnuncio, true);
