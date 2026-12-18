@@ -70,3 +70,11 @@ def test_non_ripete_l_attesa():
 def test_toglie_solo_la_frase_con_cifre_non_vere():
     t = BOT.togli_numeri_non_veri("La cinghia costa più o meno 450-900 €. Il turbo sui 2.700 €. Vuoi portarla?", {450, 900})
     assert t == "La cinghia costa più o meno 450-900 €. Vuoi portarla?"
+
+
+def test_bozza_preventivo_officina_dal_listino():
+    from dealfinder.web import studio_bot_sapere as SB
+    b = SB.bozza_preventivo("Tagliando Mercedes Classe C 2018", "Ismail Ahmed")
+    assert b.startswith("Ciao Ismail!") and "300-550 €" in b
+    assert SB.stima("dischi e pastiglie Fiat Panda")["da"] == 200
+    assert SB.bozza_preventivo("rumore strano non so") is None

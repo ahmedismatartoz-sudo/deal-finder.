@@ -67,7 +67,7 @@ def test_segna_visita_generica_e_officina(acceso, h, monkeypatch):
     assert ag[1]["titolo"] == "Tagliando – Mercedes Classe C 2010, 180.000 km – Ahmed (Instagram)"
     assert "180.000" in _inviati(h)[-1]                                          # 180k del cliente: numero ammesso
     r = conn.execute("SELECT * FROM studio_bot_richieste WHERE dealer_id=1 AND tipo='preventivo_officina'").fetchall()
-    assert len(r) == 1 and "Mercedes" in r[0]["domanda"] and not r[0]["proposta"]      # il prezzo lo fa il titolare
+    assert len(r) == 1 and "Mercedes" in r[0]["domanda"] and "300-550 €" in r[0]["proposta"]   # 18/12: bozza col listino, il titolare la manda con un sì
 
 
 def test_orari_non_validi_risposta_onesta(acceso, h, monkeypatch):

@@ -86,3 +86,47 @@ def numeri() -> set:
 
 def per_il_bot() -> dict:
     return {"listino_indicativo": testo_listino(), "info_generali": GENERALE}
+
+
+# 18/12 titolare: «perché non ha preparato il preventivo?». Dalla richiesta del cliente («Tagliando Mercedes Classe C
+# 2018») si prepara subito una bozza con la forbice del listino: al titolare basta un «sì» per mandarla.
+PREMIUM = ("mercedes", "bmw", "audi", "porsche", "land rover", "range rover", "jaguar", "volvo", "maserati", "lexus",
+           "alfa romeo giulia", "alfa romeo stelvio", "tesla", "mini cooper s", "cupra formentor")
+UTILITARIE = ("panda", "500", "punto", "ypsilon", "yaris", "aygo", "c1", "c3", "clio", "twingo", "polo", "fiesta",
+              "corsa", "up", "i10", "i20", "picanto", "rio", "sandero", "micra", "swift", "ibiza", "fabia", "208", "107", "108")
+_CHIAVI = [("distribuzione", 6), ("cinghia", 6), ("volano", 8), ("frizione", 7), ("tagliando", 0), ("olio", 1),
+           ("dischi", 3), ("pastiglie post", 4), ("pastiglie", 2), ("freni", 2), ("liquido freni", 5), ("batteria", 9),
+           ("ricarica clima", 10), ("aria condizionata", 10), ("clima", 11), ("cambio gomme", 16), ("gomme nuove", 15),
+           ("montaggio gomme", 14), ("convergenza", 17), ("ammortizzatori", 18), ("candele", 19), ("fap", 20),
+           ("dpf", 20), ("antiparticolato", 20), ("egr", 21), ("tergicristall", 22), ("lampadin", 23), ("diagnosi", 24),
+           ("spia", 24), ("lucidatura", 25), ("igienizzazione", 25)]
+
+
+def fascia(auto: str) -> int:
+    t = f" {str(auto or '').lower()} "
+    if any(m in t for m in PREMIUM):
+        return 2
+    if any(re.search(rf"\b{re.escape(m)}\b", t) for m in UTILITARIE):
+        return 0
+    return 1
+
+
+def stima(richiesta: str) -> dict | None:
+    """Il lavoro del listino che la richiesta nomina e la sua forbice per la fascia dell'auto; None se non c'è."""
+    t = str(richiesta or "").lower()
+    for chiave, i in _CHIAVI:
+        if chiave in t and i < len(LISTINO):
+            nome, *forbici = LISTINO[i]
+            f = fascia(t)
+            lo, hi = forbici[f]
+            return {"lavoro": nome, "fascia": ("utilitaria", "media", "premium")[f], "da": lo, "a": hi}
+    return None
+
+
+def bozza_preventivo(richiesta: str, nome_cliente: str | None = None) -> str | None:
+    s = stima(richiesta)
+    if not s:
+        return None
+    ciao = f"Ciao {nome_cliente.split()[0]}! " if nome_cliente else "Ciao! "
+    return (f"{ciao}Per {richiesta.strip().rstrip('.')} il preventivo è di circa {s['da']}-{s['a']} € IVA inclusa, "
+            "ricambi e manodopera. Il prezzo preciso te lo confermiamo quando vediamo l'auto in officina.")

@@ -609,8 +609,11 @@ def _rispondi(conn, did: int, cid: int, nome: str = "", adesso: datetime | None 
         gia = conn.execute("SELECT 1 FROM studio_bot_richieste WHERE dealer_id=%s AND chat_id=%s AND stato='aperta' "
                            "AND tipo='preventivo_officina'", (did, cid)).fetchone()
         if not gia:
+            from . import studio_bot_sapere as SB
+            bozza = SB.bozza_preventivo(po, nome_cl)        # 18/12: bozza pronta col listino, al titolare basta un sì
             _nuova_richiesta(conn, did, cid, "preventivo_officina",
-                             f"{nome_cl or 'Un cliente'} su {canale} chiede un preventivo di officina: {po}", None, None)
+                             f"{nome_cl or 'Un cliente'} su {canale} chiede un preventivo di officina: {po}"
+                             + (" — bozza pronta col listino, dimmi «sì» per mandarla" if bozza else ""), bozza, None)
         out["preventivo_officina"] = True
     if not out.get("appuntamento") and _AFFERMA_RE.search(testo) and not _ha_appuntamento(conn, did, cid, adesso):
         # 15/12: il bot aveva scritto «ti ho segnato per mercoledì alle 14» senza segnare niente. Mai al cliente una cosa
