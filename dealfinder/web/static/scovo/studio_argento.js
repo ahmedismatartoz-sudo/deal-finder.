@@ -27,7 +27,7 @@
  const glyph=(p)=>'<svg width="20" height="20" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.85" viewBox="0 0 24 24" aria-hidden="true"><path d="'+p+'"/></svg>';
  const lens=glyph("M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6");
  const mic=glyph("M9 5a3 3 0 0 1 6 0v7a3 3 0 0 1-6 0zM5 10v2a7 7 0 0 0 14 0v-2M12 19v3");
- brand.innerHTML="WRC Auto <span>Studio</span>";
+ brand.innerHTML="Skovo <span>Studio</span>";
  const bar=node("nav","sx-nav"), account=node("div","sx-account"), menu=node("div","sx-pop");
  const btn=(s,fn)=>{const b=node("button","",s);b.type="button";if(fn)b.onclick=fn;return b};
  const original=k=>by("st-tabs").querySelector('[data-tab="'+k+'"]:not(.sm-via)');
