@@ -1144,7 +1144,13 @@ def _wa_server(conn, user: dict, lid: int, k: dict, testo: str, ct: dict | None 
     spento). None = non collegato o canale non WhatsApp: si usa il WhatsApp Web come prima. Il numero mai nei log."""
     from . import studio_whatsapp_unipile as WU
     did = user["id"]
-    if k.get("canale") != "whatsapp" or not WU.attivo(conn, did):
+    if k.get("canale") != "whatsapp":
+        return None
+    if not WU.attivo(conn, did):
+        # 18/12: «ho collegato ma apre ancora WhatsApp Web»: nei log il perché (niente numeri, niente chiavi)
+        from . import studio_unipile as U
+        log.warning("STUDIO auto: WhatsApp dal server non usato salone=%s (unipile=%s v2=%s account=%s): uso WhatsApp Web",
+                    did, U.disponibile(), U.v2(), WU.account(conn, did) is not None)
         return None
     ct = ct or _contatto_del_sito(user, lid)
     cell = _cell(ct.get("tel"))
