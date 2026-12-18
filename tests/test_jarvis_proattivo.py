@@ -333,14 +333,12 @@ def test_esclusi_e_soppressi_non_si_contattano(db, client, caplog, lid, motivo, 
     _senza_numero(out, caplog.text)
 
 
-def test_avviso_verifica_mai_da_solo_resta_la_finestra(db, client, monkeypatch):
-    for quando in (GIORNO, SERA):                          # l'antitruffa viene prima di tutto, a qualsiasi ora
-        monkeypatch.setattr(SAU, "_adesso", lambda q=quando: q)
-        out = _contatta(client, 312)
-        assert out["ok"] is False and out["motivo"] == "verifica" and out["ripiego"] is True
-        assert "Verificare prima di pagare" in out["frase"] and "non lo contatto io da solo" in out["frase"]
-        assert not B._COMPITI and _n(db, "listing_opens") == 0 and _n(db, "ricerche_salvate") == 0
-        _senza_numero(out)
+def test_avviso_verifica_si_contatta_con_un_piccolo_avviso(db, client, monkeypatch):
+    """18/12 titolare: «togli sta cosa, lascia solo un piccolo avviso: controlla più a fondo prima di pagare»."""
+    monkeypatch.setattr(SAU, "_adesso", lambda: GIORNO)
+    out = _contatta(client, 312)
+    assert out.get("motivo") != "verifica" and "non lo contatto io da solo" not in out["frase"]
+    assert out["avviso"] == "⚠️ Controlla più a fondo prima di pagare." and out["frase"].endswith(out["avviso"])
 
 
 def test_estensione_non_pronta_ripiego_sui_link(db, client):

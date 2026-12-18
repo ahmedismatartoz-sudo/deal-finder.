@@ -369,7 +369,6 @@ def test_numero_non_su_whatsapp_e_riavvio_a_meta(db):
     (204, "non gli interessa"),          # sms_stop
     (206, "venditori esclusi"),          # Officine Mulino nel testo
     (207, "venditori esclusi"),          # commerciante Cosval
-    (208, "truffa"),                     # avviso di truffa
     (209, "non ha un cellulare"),        # fisso e non su Subito
 ])
 def test_soppressi_esclusi_truffa_bloccati(db, caplog, lid, parole):
@@ -653,3 +652,9 @@ def test_giro_vero_chat_subito_finta(browser, sito_finto, monkeypatch):
     assert fine["fine"]["stato"] == "finito" and "Messaggio mandato nella chat di Subito" in fine["fine"]["esito"], (fine, comandi)
     assert inviati == "1" and ultimo == testo
     B._COMPITI.clear(), B._STORICO.clear()
+
+
+def test_avviso_verifica_si_contatta_con_l_avviso(db):
+    """18/12 titolare: niente blocco, solo «controlla più a fondo prima di pagare»."""
+    out, visti = _jarvis(db, "contattalo", [("contatta_venditore", {"auto_id": 208})])
+    assert "Controlla più a fondo prima di pagare" in str(out) + _risultato_strumento(visti)

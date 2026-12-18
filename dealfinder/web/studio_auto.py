@@ -618,7 +618,7 @@ STRUMENTI = [
      [], True),
 ]
 
-PROMPT = """Auto del deal finder (Italia): usa SOLO gli strumenti cerca_affari, dettaglio_auto, avvisami_auto, ricerche_salvate, novita_ricerche, appuntamento_privato, auto_comprata, contatta_venditore (sono il software di Skovo: stesse auto, numeri e regole del sito; mai inventare auto o prezzi). Le schede compaiono da sole sullo schermo: a voce di' quante sono e le 2-3 migliori (nome corto, prezzo, guadagno, voto). "Avvisami quando esce" per l'Italia = avvisami_auto (non salva_caccia, che resta per la Germania). Il numero del venditore non lo sai e non lo dici: di' solo se c'è. «Contattalo» / «scrivigli che...» = contatta_venditore (un'auto per volta): riassumi a chi scrivi e il testo esatto e chiedi il sì; se lo strumento dice di aspettare (fuori dalle 9-20), di venditori esclusi, da non ricontattare o con avviso di truffa, riferiscilo e non insistere. Se un'auto ha avviso_verifica, di' che va verificata prima di pagare."""
+PROMPT = """Auto del deal finder (Italia): usa SOLO gli strumenti cerca_affari, dettaglio_auto, avvisami_auto, ricerche_salvate, novita_ricerche, appuntamento_privato, auto_comprata, contatta_venditore (sono il software di Skovo: stesse auto, numeri e regole del sito; mai inventare auto o prezzi). Le schede compaiono da sole sullo schermo: a voce di' quante sono e le 2-3 migliori (nome corto, prezzo, guadagno, voto). "Avvisami quando esce" per l'Italia = avvisami_auto (non salva_caccia, che resta per la Germania). Il numero del venditore non lo sai e non lo dici: di' solo se c'è. «Contattalo» / «scrivigli che...» = contatta_venditore (un'auto per volta): riassumi a chi scrivi e il testo esatto e chiedi il sì; se lo strumento dice di aspettare (fuori dalle 9-20), di venditori esclusi o da non ricontattare, riferiscilo e non insistere. Se un'auto ha avviso_verifica, contattala pure e aggiungi solo: «controlla più a fondo prima di pagare»."""
 
 SEZIONE = {n: "auto" for n, *_r in STRUMENTI}
 
@@ -1077,9 +1077,7 @@ def _controlli_contatto(conn, user: dict, lid: int, canale=None) -> dict:
         quando = "stamattina alle 9" if t.hour < ORA_PRIVATI[0] else "domattina alle 9"
         raise _no("orario", f"sono le {t:%H:%M}: ai privati scrivo solo dalle 9 alle 20. Ti propongo di aspettare: se vuoi te lo "
                            f"ricordo {quando} (dimmi «ricordamelo {quando}») e glielo mando allora")
-    if c.get("avviso_verifica"):
-        raise _no("verifica", "questo annuncio ha un avviso di possibile truffa: non contatto il venditore. Se vuoi lo "
-                              "guardi tu prima (scheda dell'auto)")
+    # 18/12 titolare: con l'avviso «verificare prima di pagare» si scrive lo stesso, con l'avviso accanto
     riga = _annuncio(conn, lid)
     if _escluso(riga):
         raise _no("escluso", "questo venditore è tra quelli che non contattiamo (venditori esclusi): non gli scrivo")
@@ -1127,7 +1125,8 @@ def prepara_contatto(conn, did: int, a: dict) -> tuple[dict, str]:
             else "nella chat di Subito (col tuo account, nel tuo Chrome)")
     log.info("STUDIO auto: contatto preparato per l'auto %s via %s (tel: %s)", lid, k["canale"], "sì" if k["ha_tel"] else "no")
     return ({"auto_id": lid, "canale": k["canale"], "testo": testo},
-            f"scrivo {dove} al {k['destinatario']} questo messaggio: «{testo}»")
+            f"scrivo {dove} al {k['destinatario']} questo messaggio: «{testo}»"
+            + (f" ({AVVISO_VERIFICA})" if c.get("avviso_verifica") else ""))
 
 
 def _contatto_del_sito(user: dict, lid: int) -> dict:
@@ -1296,11 +1295,21 @@ def contatta_dal_tasto(conn, did: int, a: dict) -> dict:
         raise D.Errore("questa auto non è più disponibile sul sito")
     nome = str(c.get("nome") or "auto")
     base = {"auto_id": lid, "nome": nome}
+    out = _contatta(conn, did, user, lid, c, items, base, nome)
     if c.get("avviso_verifica"):
-        # antitruffa: mai da solo. Resta la finestra con i link (il titolare guarda l'annuncio e decide lui)
-        return {**base, "ok": False, "motivo": "verifica", "ripiego": True,
-                "frase": "Questo annuncio ha l'avviso «Verificare prima di pagare»: per prudenza non lo contatto io da solo. "
-                         "Guardalo prima tu: qui hai i link per chiamarlo o scrivergli a mano."}
+        # 18/12 titolare: «togli sta cosa, lascia solo un piccolo avviso: controlla più a fondo prima di pagare».
+        # Scrivere al venditore non è pagare: si contatta come gli altri, con l'avviso accanto (il filtro antitruffa
+        # resta com'è: gli annunci da scartare non arrivano proprio qui).
+        out["avviso"] = AVVISO_VERIFICA
+        out["frase"] = (str(out.get("frase") or "") + " " + AVVISO_VERIFICA).strip()
+    return out
+
+
+AVVISO_VERIFICA = "⚠️ Controlla più a fondo prima di pagare."
+
+
+def _contatta(conn, did: int, user: dict, lid: int, c: dict, items: list, base: dict, nome: str) -> dict:
+    from . import studio_browser as B
     gia = _contatto_recente(did, lid)
     if gia is not None and not gia.finito():
         return {**base, "ok": True, "gia": True, "canale": gia.copione.get("tipo"), **_vista_contatto(gia),
