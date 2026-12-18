@@ -1106,6 +1106,11 @@ SALONE: list[dict] = [
      "passi": ["Tocca «Collega Gmail» (qui o nella sezione Posta).", "Scegli l'account Google del salone.",
                "Google chiede il permesso di LEGGERE le email (non scrivo né cancello niente): tocca «Consenti».",
                "Se Google dice «app non verificata», tocca «Avanzate» → «Vai a Skovo»: è normale nei primi giorni."]},
+    {"chiave": "prezzi", "ic": "🏷️", "nome": "I tuoi prezzi a Jarvis", "dove": None, "parole": ["prezzi", "listino", "tagliando"],
+     "cosa": "L'assistente dà ai clienti i TUOI prezzi (tagliando, freni, gomme...). Finché non li dai usa i prezzi medi.",
+     "passi": ["Di' a Jarvis i prezzi come ti vengono: «tagliando 250, sulle Mercedes 380, pastiglie davanti 180».",
+               "Jarvis li mette in ordine e li salva: puoi darli tutti insieme o un po' alla volta.",
+               "Per cambiarne uno basta ridirlo: «il cambio gomme adesso lo faccio a 50»."]},
     {"chiave": "notifiche", "ic": "🔔", "nome": "Notifiche sul telefono", "dove": "notifiche", "parole": ["notifiche", "notifica", "avvisi"],
      "cosa": "Promemoria e avvisi all'ora giusta, anche a schermo spento.",
      "passi": ["Apri Studio dal telefono (meglio: «Aggiungi a schermata Home»).", "Apri la sezione «Notifiche» e tocca «Attiva».",
@@ -1577,6 +1582,13 @@ def _stato_salone(conn, did: int) -> dict:
         _annulla(conn)
         out["estensione"] = (False, "", True)
         out["portali"] = (False, "", True)
+    try:                                                  # 18/12: il listino del salone dato a Jarvis
+        from . import studio_bot as SB
+        n = len(SB.prezzi(conn, did))
+        out["prezzi"] = (n > 0, f"{n} prezzi salvati" if n else "Per ora l'assistente usa i prezzi medi", True)
+    except Exception:
+        _annulla(conn)
+        out["prezzi"] = (False, "", True)
     r = _q(conn, "SELECT pin_hash FROM studio_su_misura WHERE dealer_id=%s", (did,))
     out["codice"] = (bool(r and r.get("pin_hash")), "", True)
     return out

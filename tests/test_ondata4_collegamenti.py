@@ -794,7 +794,7 @@ def test_studio_da_completare_nel_browser(browser):
         try:
             pg.wait_for_timeout(500)
             t = pg.inner_text(".st-coll-lista")
-            assert "2 di 12 fatti" in t and "Già fatti: WhatsApp aziendale, Codice del titolare" in t
+            assert "2 di 13 fatti" in t and "Già fatti: WhatsApp aziendale, Codice del titolare" in t
             assert "Li sta preparando Skovo: YouTube" in t and "Da ricollegare" in t
             assert pg.locator(".st-coll").count() == 10                       # 13/12: + «Email del salone» (Unipile)
             pg.locator(".st-coll[data-coll=instagram] summary").click()

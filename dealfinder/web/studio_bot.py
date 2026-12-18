@@ -80,6 +80,65 @@ def sapere(conn, did: int) -> str:
     return str((r or {}).get("sapere") or "")
 
 
+def prezzi(conn, did: int) -> list:
+    """18/12: il listino del salone dettato a Jarvis: [{lavoro, da, a, auto, note}]. [] se non c'è."""
+    try:
+        r = conn.execute("SELECT prezzi FROM studio_bot WHERE dealer_id=%s", (did,)).fetchone()
+    except Exception:
+        conn.rollback()
+        return []
+    v = (r or {}).get("prezzi")
+    return v if isinstance(v, list) else []
+
+
+def _chiave_lavoro(v: dict) -> str:
+    return re.sub(r"\s+", " ", f"{v.get('lavoro') or ''}|{v.get('auto') or ''}".lower()).strip()
+
+
+def salva_prezzi(conn, did: int, voci: list, togli: bool = False) -> list:
+    """Aggiunge o aggiorna (stesso lavoro e stessa auto) le voci; con togli le leva."""
+    prima = {_chiave_lavoro(v): v for v in prezzi(conn, did)}
+    for v in voci or []:
+        if not isinstance(v, dict) or not str(v.get("lavoro") or "").strip():
+            continue
+        lav = re.sub(r"\s+", " ", str(v["lavoro"])).strip()[:120]
+        k = _chiave_lavoro({**v, "lavoro": lav})
+        if togli:
+            prima.pop(k, None)
+            continue
+        da = v.get("da", v.get("prezzo"))
+        a = v.get("a", da)
+        try:
+            da, a = round(float(da)), round(float(a))
+        except (TypeError, ValueError):
+            raise D.Errore(f"manca il prezzo di «{lav}»")
+        if da <= 0 or a < da or a > 100000:
+            raise D.Errore(f"il prezzo di «{lav}» non torna")
+        prima[k] = {"lavoro": lav, "da": da, "a": a, "auto": str(v.get("auto") or "").strip()[:80] or None,
+                    "note": str(v.get("note") or "").strip()[:200] or None}
+    lista = sorted(prima.values(), key=lambda x: x["lavoro"].lower())[:300]
+    conn.execute("INSERT INTO studio_bot (dealer_id, prezzi) VALUES (%s, %s::jsonb) ON CONFLICT (dealer_id) "
+                 "DO UPDATE SET prezzi=EXCLUDED.prezzi, aggiornato=now()", (did, json.dumps(lista, ensure_ascii=False)))
+    conn.commit()
+    return lista
+
+
+def _nei_prezzi(lista: list, testo: str) -> bool:
+    t = str(testo or "").lower()
+    return any(w in t for v in lista for w in re.findall(r"[a-zàèéìòù]{5,}", str(v.get("lavoro") or "").lower())[:1])
+
+
+def t_prezzi(conn, user, a: dict) -> dict:
+    did = user["id"]
+    azione = str(a.get("azione") or "leggi")
+    if azione == "leggi":
+        l = prezzi(conn, did)
+        return {"ok": True, "prezzi": l, "frase": (f"Ho {len(l)} prezzi del salone." if l else
+                "Non mi hai ancora dato prezzi: per ora l'assistente usa i prezzi medi di mercato.")}
+    l = salva_prezzi(conn, did, a.get("voci") or [], togli=(azione == "togli"))
+    return {"ok": True, "prezzi": l, "frase": f"Fatto: l'assistente usa i tuoi prezzi ({len(l)} lavori)."}
+
+
 def salva_sapere(conn, did: int, testo: str, aggiungi: bool = False) -> str:
     testo = re.sub(r"[ \t]+", " ", str(testo or "")).strip()
     if aggiungi:
@@ -292,12 +351,16 @@ titolare e ti rispondo a breve» senza rispondere: è la cosa che il cliente odi
   l'appuntamento è segnato o confermato.
 - Se chiede un preventivo per un'auto in vendita, metti "preventivo": true e "auto_id"; al cliente scrivi che glielo
   prepari e glielo mandi a breve (il preventivo lo approva il titolare).
-- Prezzi di officina e servizi (tagliando, freni, gomme, frizione, clima, revisione, passaggio...): se il salone ha un
-  suo prezzo in "regole_e_info_del_salone" usa quello. Altrimenti dai SUBITO la forbice da "listino_indicativo" per la
+- Prezzi di officina e servizi (tagliando, freni, gomme, frizione, clima, revisione, passaggio...): PRIMA
+  "prezzi_del_salone" (il listino del titolare: usalo così com'è, è il prezzo vero), poi un prezzo scritto in
+  "regole_e_info_del_salone". Altrimenti dai SUBITO la forbice da "listino_indicativo" per la
   fascia giusta (utilitaria / media / premium: es. Mercedes, BMW, Audi = premium), detta come «più o meno 300-500 €»,
   e aggiungi in poche parole che il prezzo preciso dipende dall'auto. Mai un prezzo fuori da quelle forbici. Se vuole
   il preciso, metti in "preventivo_officina" il lavoro e l'auto (es. "Tagliando Mercedes Classe C 2010, 180.000 km") e
   chiedi solo i dati che mancano. Il passo naturale dopo è proporre di portare l'auto in officina (appuntamento).
+- Lavori complessi che non sono in nessun listino (carrozzeria e danni, guasti da capire, restauri, preparazioni,
+  elettronica strana): non dare cifre. Rispondi «Per questo ti passo subito il titolare, così ne parlate a fondo:
+  chiamalo al <salone.telefono>» (senza telefono: «ti richiama lui a breve») e azione "passa".
 - Domande generali (garanzia, documenti, finanziamento, permuta, pagamenti, neopatentati, assicurazione, consegna,
   revisione, passaggio): rispondi con "info_generali" in parole tue e corte; quello che dipende dal salone (es.
   passaggio incluso, garanzie extra) solo se è nelle regole del salone, se no dillo in generale e offri di verificare.
@@ -520,6 +583,7 @@ def _rispondi(conn, did: int, cid: int, nome: str = "", adesso: datetime | None 
     dati = {"adesso": f"{_GIORNI[ora_roma.weekday()]} {ora_roma:%Y-%m-%d %H:%M}",
             "salone": sal, "orari_del_salone": _orari_testo(conn, did), "regole_e_info_del_salone": regole or None,
             "auto_in_vendita": auto, "orari_liberi": liberi, **_sapere_generale(),
+            "prezzi_del_salone": prezzi(conn, did) or None,
             "canale": canale, "nome_cliente_sul_canale": nome or None,
             "conversazione": [{"chi": x["chi"], "testo": x["testo"][:800],
                                "quando": x["t"].astimezone(D.ROMA).strftime("%d/%m %H:%M")} for x in storia[-14:]]}
@@ -546,7 +610,8 @@ def _rispondi(conn, did: int, cid: int, nome: str = "", adesso: datetime | None 
         return {"fatto": "niente"}
     if azione not in ("rispondi", "passa") or (azione == "rispondi" and not testo):
         return _passa(conn, did, cid, canale, nome, ultimo["testo"][:300], aid)
-    ammessi = _ammessi(auto, sal, liberi, clienti, dati["orari_del_salone"]) | _numeri(regole) | _numeri_sapere()
+    ammessi = _ammessi(auto, sal, liberi, clienti, dati["orari_del_salone"]) | _numeri(regole) | _numeri_sapere() | \
+        {int(x) for v in prezzi(conn, did) for x in (v.get("da"), v.get("a")) if x}
     from . import studio_browser as B
     if testo and not numeri_ok(testo, ammessi) and not B.testo_sensibile(testo):
         pulito = togli_numeri_non_veri(testo, ammessi)
@@ -608,12 +673,12 @@ def _rispondi(conn, did: int, cid: int, nome: str = "", adesso: datetime | None 
     if po:                                             # 15/12: il prezzo lo fa il titolare, mai l'assistente
         gia = conn.execute("SELECT 1 FROM studio_bot_richieste WHERE dealer_id=%s AND chat_id=%s AND stato='aperta' "
                            "AND tipo='preventivo_officina'", (did, cid)).fetchone()
-        if not gia:
-            from . import studio_bot_sapere as SB
-            bozza = SB.bozza_preventivo(po, nome_cl)        # 18/12: bozza pronta col listino, al titolare basta un sì
+        from . import studio_bot_sapere as SB
+        # 18/12 titolare: i lavori normali li prezza il bot da solo (listino del salone o prezzi medi): niente richiesta.
+        # Al titolare arrivano solo i lavori che non sono in nessun listino.
+        if not gia and not (SB.stima(po) or _nei_prezzi(prezzi(conn, did), po)):
             _nuova_richiesta(conn, did, cid, "preventivo_officina",
-                             f"{nome_cl or 'Un cliente'} su {canale} chiede un preventivo di officina: {po}"
-                             + (" — bozza pronta col listino, dimmi «sì» per mandarla" if bozza else ""), bozza, None)
+                             f"{nome_cl or 'Un cliente'} su {canale} chiede un preventivo di officina: {po}", None, None)
         out["preventivo_officina"] = True
     if not out.get("appuntamento") and _AFFERMA_RE.search(testo) and not _ha_appuntamento(conn, did, cid, adesso):
         # 15/12: il bot aveva scritto «ti ho segnato per mercoledì alle 14» senza segnare niente. Mai al cliente una cosa
@@ -1242,13 +1307,22 @@ STRUMENTI = [
      "prezzo», «permute solo auto dal 2015»). azione leggi / aggiungi (una riga in più) / sostituisci (tutto il testo). "
      "Quando il titolare dice «l'assistente deve sapere che...» o «di' ai clienti che...» usa aggiungi.",
      {"azione": {"type": "string", "enum": ["leggi", "aggiungi", "sostituisci"]}, "testo": {"type": "string"}}, [], False),
+    ("prezzi_officina", "Il listino del salone per l'assistente clienti (tagliandi, freni, gomme, revisione, lavori...). Il "
+     "titolare li dice in fretta («tagliando 250, Mercedes 380, freni davanti 180»): tu li metti in ordine in voci "
+     "{lavoro, da, a (uguale a da se è un prezzo solo), auto (es. «utilitaria», «Mercedes», vuoto = tutte), note} e "
+     "completi tu quello che è ovvio (stesso lavoro per fasce diverse solo se lui le dice). azione leggi / aggiungi / togli. "
+     "L'assistente li usa al posto dei prezzi medi di mercato.",
+     {"azione": {"type": "string", "enum": ["leggi", "aggiungi", "togli"]},
+      "voci": {"type": "array", "items": {"type": "object", "properties": {
+          "lavoro": {"type": "string"}, "da": {"type": "number"}, "a": {"type": "number"}, "auto": {"type": "string"},
+          "note": {"type": "string"}}, "required": ["lavoro"]}}}, [], False),
     ("numeri_assistente", "I numeri dei clienti che scrivono: contatti arrivati per canale, risposte dell'assistente, tempo "
      "medio di risposta, volte che ha chiesto al titolare, visite fissate (giorni: periodo, di solito 30).",
      {"giorni": {"type": _I}}, [], False),
 ]
 GESTORI = {"assistente_clienti": t_assistente, "richieste_clienti": t_richieste, "rispondi_richiesta": t_rispondi_richiesta,
            "chiudi_richiesta": t_chiudi_richiesta, "numeri_assistente": t_numeri,
-           "sapere_assistente": t_sapere}
+           "sapere_assistente": t_sapere, "prezzi_officina": t_prezzi}
 PREPARA = {"rispondi_richiesta": prepara_risposta_richiesta}
 SEZIONE = {k: "posta" for k in GESTORI}
 CONTROLLI = [("bot_ricontatto", controllo_ricontatto)]
@@ -1258,7 +1332,7 @@ PROMPT = ("Assistente clienti: «rispondi tu ai clienti» = assistente_clienti a
           "cliente e, con la sua risposta, rispondi_richiesta (un sì). Una risposta pronta di Subito si può mandare anche "
           "dal portale con usa_browser (con_invio, un sì) o il titolare chiama il numero. Nel riepilogo della giornata "
           "ricorda le richieste aperte. «Come va l'assistente?» = numeri_assistente. «L'assistente deve sapere che…», regole del "
-          "salone, garanzia, officina, consegna = sapere_assistente (aggiungi). COMMENTI sotto i post (Instagram, Facebook, "
+          "salone, garanzia, officina, consegna = sapere_assistente (aggiungi). Prezzi dei lavori detti dal titolare («il tagliando lo faccio a 250») = prezzi_officina (aggiungi), subito, senza chiedere. COMMENTI sotto i post (Instagram, Facebook, "
           "TikTok, YouTube): con l'assistente acceso li legge e li gestisce DA SOLO tramite il collegamento ufficiale (API, "
           "Zernio), MAI dal Chrome del titolare e senza chiedergli il sì: se c'è un possibile cliente scrive in privato (YouTube: "
           "lo invita in DM su Instagram) e sotto risponde «ti abbiamo scritto in privato»; complimenti ed emoji li lascia; "

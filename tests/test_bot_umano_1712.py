@@ -78,3 +78,16 @@ def test_bozza_preventivo_officina_dal_listino():
     assert b.startswith("Ciao Ismail!") and "300-550 €" in b
     assert SB.stima("dischi e pastiglie Fiat Panda")["da"] == 200
     assert SB.bozza_preventivo("rumore strano non so") is None
+
+
+def test_prezzi_del_salone(conn):  # noqa: F811
+    u = {"id": 1}
+    out = BOT.t_prezzi(conn, u, {"azione": "aggiungi", "voci": [{"lavoro": "Tagliando", "da": 250},
+                                                                  {"lavoro": "Tagliando", "da": 380, "auto": "Mercedes"}]})
+    assert len(out["prezzi"]) == 2 and out["prezzi"][0]["a"] == 250
+    BOT.t_prezzi(conn, u, {"azione": "aggiungi", "voci": [{"lavoro": "tagliando", "da": 270}]})   # aggiorna, non duplica
+    l = BOT.prezzi(conn, 1)
+    assert len(l) == 2 and {v["da"] for v in l} == {270, 380}
+    assert BOT._nei_prezzi(l, "tagliando Golf 2016")
+    from dealfinder.web import studio_collegamenti as SC
+    assert SC._stato_salone(conn, 1)["prezzi"][0] is True
