@@ -246,11 +246,21 @@ def _extra_db(conn, ids: list) -> dict:
         righe = []
         try:
             righe = conn.execute(
-                "SELECT l.id, l.make, l.model, l.fuel, l.year, l.mileage_km, l.seller_type, l.description, v.prima_at "
+                "SELECT l.id, l.make, l.model, l.fuel, l.year, l.mileage_km, l.seller_type, l.description, l.telefono_ok, v.prima_at "
                 "FROM listings l LEFT JOIN ricerche_auto_viste v ON v.listing_id = l.id WHERE l.id = ANY(%s)",
                 (manca,)).fetchall()
         except Exception:
             conn.rollback()
+            righe = []
+        if not righe:
+            try:                                           # senza telefono_ok (database vecchi / di prova)
+                righe = conn.execute(
+                    "SELECT l.id, l.make, l.model, l.fuel, l.year, l.mileage_km, l.seller_type, l.description, v.prima_at "
+                    "FROM listings l LEFT JOIN ricerche_auto_viste v ON v.listing_id = l.id WHERE l.id = ANY(%s)",
+                    (manca,)).fetchall()
+            except Exception:
+                conn.rollback()
+        if not righe:
             try:
                 righe = conn.execute("SELECT id, make, model, fuel, year, mileage_km, seller_type, description, "
                                      "NULL AS prima_at FROM listings WHERE id = ANY(%s)", (manca,)).fetchall()
@@ -268,7 +278,10 @@ def _extra_db(conn, ids: list) -> dict:
             if entrata and entrata.year < 2000:            # 'epoch' = già sul sito al primo giro del registro
                 entrata = None
             nuovi[int(r["id"])] = {
-                "telefono": bool(scovo.find_phone(r.get("description"))),
+                # 18/12 (titolare: «sul deal finder ci sono tutti i sì»): come il sito, numero sì anche quando il
+                # portale mostra il tasto «Mostra numero» (telefono_ok), non solo col numero scritto nel testo
+                "telefono": bool(r.get("telefono_ok") or scovo.find_phone(r.get("description"))),
+                "numero_nel_testo": bool(scovo.find_phone(r.get("description"))),
                 "venditore": "commerciante" if r.get("seller_type") == "commerciante" else "privato",
                 "voto": (rv or {}).get("voto"), "giorni_vendita": (rv or {}).get("giorni_vendita"),
                 "giorni_veloci": (rv or {}).get("giorni_veloci"), "velocita": (rv or {}).get("velocita"),

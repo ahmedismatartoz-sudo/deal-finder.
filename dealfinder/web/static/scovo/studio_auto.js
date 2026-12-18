@@ -258,7 +258,7 @@
     ST().finestra("Contatta il venditore", `<p><b>${esc(nomeCorto(c))}</b> · ${eur(c.prezzo)}</p>
       ${perche ? `<p class="sa-perche">${esc(perche)}</p>` : ""}
       ${r.tel ? `<p class="sa-numero" style="font-size:28px;font-weight:700;margin:6px 0">${esc(String(r.tel))}</p>` : ""}
-      <p class="st-vuoto">${r.tel ? "Il venditore ha scritto il numero nell'annuncio." : c.chat_subito ? "Il venditore non mostra il numero: gli scrivi nella chat di Subito." : "Nessun numero: gli scrivi dall'annuncio."} Qui non mando niente io: tocchi tu.</p>
+      <p class="st-vuoto">${r.tel ? "Il venditore ha scritto il numero nell'annuncio." : c.telefono ? "Il numero è sull'annuncio: aprilo e tocca «Mostra numero»." : c.chat_subito ? "Il venditore non mostra il numero: gli scrivi nella chat di Subito." : "Nessun numero: gli scrivi dall'annuncio."} Qui non mando niente io: tocchi tu.</p>
       <div class="st-azioni sa-contatti">${r.tel ? `<a class="st-btn" href="tel:${esc(String(r.tel).replace(/[^\d+]/g, ""))}">☎ Chiama</a>` : ""}
         ${wa ? `<a class="st-btn wa" href="${sicuro(wa)}" target="_blank" rel="noopener">Scrivi su WhatsApp</a>` : ""}${annuncio}</div>
       ${wa ? `<p class="st-vuoto">Il messaggio è già pronto: lo controlli e lo mandi tu.</p>` : ""}`);
