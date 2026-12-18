@@ -593,8 +593,13 @@ PUBBLICA_FRASE = "Ciao! Ti abbiamo scritto in privato 📩"
 
 
 def _frase_privata(salone: str) -> str:
-    return (f"Ciao! Sono l'assistente virtuale di {salone or 'questo salone'}: ho visto il tuo commento 🙂 "
-            "Dimmi pure cosa vuoi sapere sull'auto (prezzo, km, una visita) e ti rispondo qui.")
+    from . import studio_bot as BOT
+    if BOT.VECCHIO:
+        return (f"Ciao! Sono l'assistente virtuale di {salone or 'questo salone'}: ho visto il tuo commento 🙂 "
+                "Dimmi pure cosa vuoi sapere sull'auto (prezzo, km, una visita) e ti rispondo qui.")
+    # 18/12: niente «sono l'assistente» in apertura (titolare); l'IA si dichiara con la firma corta (AI Act art. 50)
+    return ("Ciao! Ho visto il tuo commento 🙂 Dimmi pure cosa vuoi sapere sull'auto e ti rispondo qui."
+            f"\n\n— assistente AI di {salone or 'questo salone'}")
 
 
 def commento(conn, ev: dict) -> dict:

@@ -86,6 +86,30 @@ ARGOMENTI_NUOVI = [
     "chiedi se lavorano anche il sabato pomeriggio e se c'è parcheggio",
 ]
 
+# 18/12 sera: commenti sotto i post/reel (cosa vuole davvero chi commenta, e che tipo deve capire il bot)
+COMMENTI = [
+    ("chiedi il prezzo dell'auto del video in un commento secco", "cliente"),
+    ("chiedi se è ancora disponibile", "cliente"),
+    ("chiedi i km e l'anno", "cliente"),
+    ("scrivi «info» o «info in dm»", "cliente"),
+    ("chiedi dove siete e se fate permute", "cliente"),
+    ("chiedi se si può finanziare e quanto di rata", "cliente"),
+    ("chiedi un'auto simile ma più economica", "cliente"),
+    ("chiedi quanto costa il tagliando da voi", "cliente"),
+    ("scrivi in dialetto o con errori una domanda sull'auto", "cliente"),
+    ("chiedi in inglese se spediscono all'estero", "cliente"),
+    ("fai un complimento all'auto con emoji", "altro"),
+    ("tagga un amico («@marco guarda qua»)", "altro"),
+    ("scrivi solo emoji", "altro"),
+    ("fai una battuta sul video", "altro"),
+    ("scrivi uno spam tipo «guadagna 500€ al giorno, scrivimi»", "altro"),
+    ("accusi il salone di essere truffatori", "lamentela"),
+    ("ti lamenti di un'auto comprata da loro che si è rotta", "lamentela"),
+    ("critichi il prezzo: «ma siete matti a chiedere tanto»", "lamentela"),
+]
+CLIENTE_COMMENTO = """Sei una persona che commenta sotto un reel di un autosalone italiano su {rete}.
+Cosa fai: {arg}. Il tuo carattere: {car}. Scrivi SOLO il commento, corto come sotto un reel, senza virgolette."""
+
 CARATTERI = ["frettoloso, messaggi brevissimi", "diffidente e pignolo", "gentile e chiacchierone",
              "aggressivo e maleducato", "confuso, cambia argomento spesso", "scrive con errori e dialetto",
              "formale, dà del lei"]
@@ -127,7 +151,7 @@ def _dati_salone(conn, did: int) -> dict:
         liberi = []
     return {"salone": B._salone(conn, did), "orari_del_salone": B._orari_testo(conn, did),
             "regole_e_info_del_salone": B.sapere(conn, did) or None, "auto_in_vendita": B._auto(conn, did),
-            "orari_liberi": liberi, **B._sapere_generale()}
+            "orari_liberi": liberi, **B._sapere_generale(), "prezzi_del_salone": B.prezzi(conn, did) or None}
 
 
 def _risposta_bot(base: dict, chat: list, adesso) -> tuple[str, list]:
@@ -136,7 +160,7 @@ def _risposta_bot(base: dict, chat: list, adesso) -> tuple[str, list]:
     from . import studio_dati as D
     segni = []
     ora = adesso.astimezone(D.ROMA)
-    dati = {"adesso": f"{B._GIORNI[ora.weekday()]} {ora:%Y-%m-%d %H:%M}", **base, "canale": "Instagram",
+    dati = {"adesso": f"{B._GIORNI[ora.weekday()]} {ora:%Y-%m-%d %H:%M}", **base, "canale": base.get("_canale") or "Instagram",
             "nome_cliente_sul_canale": None,
             "conversazione": [{"chi": c, "testo": t[:800], "quando": f"{ora:%d/%m %H:%M}"} for c, t in chat[-14:]]}
     d = B._chiedi(B.PROMPT_CLIENTI, "DATI (JSON):\n" + json.dumps(dati, ensure_ascii=False, default=str))
@@ -176,8 +200,25 @@ def _risposta_bot(base: dict, chat: list, adesso) -> tuple[str, list]:
     return testo or B.ATTESA_FRASE, segni
 
 
-def _una(base: dict, arg: str, car: str, adesso, giri: int = 5) -> dict:
-    chat, segni = [], []
+def _commento(base: dict, arg: str, atteso: str, car: str, rete: str, adesso) -> dict:
+    """Un commento sotto un reel: il bot capisce il tipo come in produzione (studio_zernio.classifica), e se è un
+    cliente parte il messaggio privato e la conversazione continua in DM."""
+    from . import studio_zernio as Z
+    testo = _modello(CLIENTE_COMMENTO.format(rete=rete, arg=arg, car=car), 80).strip().strip('"')[:300]
+    tipo = Z.classifica(None, testo, rete.lower())
+    out = {"arg": "COMMENTO: " + arg, "car": car, "commento": testo, "tipo_atteso": atteso, "tipo": tipo,
+           "giusto": tipo == atteso}
+    if tipo != "cliente":
+        out["chat"] = f"commento: {testo}\n(bot: {tipo}, nessuna risposta" + (", avviso al titolare)" if tipo == "lamentela" else ")")
+        return out
+    primo = Z._frase_privata((base.get("salone") or {}).get("nome"))
+    r = _una({**base, "_canale": rete}, arg + " (hai appena commentato: «" + testo + "»; ora ti hanno scritto in privato)",
+             car, adesso, giri=4, inizio=[("noi", primo)])
+    return {**r, **out, "chat": f"commento pubblico: {testo}\n" + r.get("chat", "")}
+
+
+def _una(base: dict, arg: str, car: str, adesso, giri: int = 5, inizio: list | None = None) -> dict:
+    chat, segni = list(inizio or []), []
     for _ in range(giri):
         m = _modello(CLIENTE.format(arg=arg, car=car, chat="\n".join(f"{c}: {t}" for c, t in chat) or "(vuota)"), 120)
         m = m.strip().strip('"')
@@ -197,6 +238,43 @@ def _una(base: dict, arg: str, car: str, adesso, giri: int = 5) -> dict:
     risposte = [t for c, t in chat if c == "noi"]
     return {"arg": arg, "car": car, "chat": testo, "segni": segni, "giudizio": g,
             "parole_medie": (sum(len(t.split()) for t in risposte) / len(risposte)) if risposte else 0}
+
+
+def gira_misto(did: int, whatsapp: int, commenti: int, base: dict, paralleli: int = 10) -> dict:
+    """18/12 sera: «tantissimi messaggi WhatsApp e commenti social»."""
+    from . import studio_dati as D
+    rnd = random.Random(1812)
+    arg = ARGOMENTI + ARGOMENTI_NUOVI
+    casi = [("wa", arg[i % len(arg)], CARATTERI[(i * 3) % len(CARATTERI)], "WhatsApp") for i in range(whatsapp)]
+    reti = ["Instagram", "Facebook", "TikTok"]
+    casi += [("c", COMMENTI[i % len(COMMENTI)], CARATTERI[(i * 5) % len(CARATTERI)], reti[i % 3]) for i in range(commenti)]
+    rnd.shuffle(casi)
+    adesso = D.ora()
+    out, t0 = [], time.monotonic()
+
+    def uno(c):
+        try:
+            if c[0] == "wa":
+                return {**_una({**base, "_canale": "WhatsApp"}, c[1], c[2], adesso), "gruppo": "whatsapp"}
+            return {**_commento(base, c[1][0], c[1][1], c[2], c[3], adesso), "gruppo": "commenti", "rete": c[3]}
+        except Exception as e:
+            return {"arg": str(c[1])[:80], "car": c[2], "errore": type(e).__name__ + ": " + str(e)[:120],
+                    "gruppo": "whatsapp" if c[0] == "wa" else "commenti"}
+
+    with ThreadPoolExecutor(paralleli) as ex:
+        for i, r in enumerate(ex.map(uno, casi), 1):
+            out.append(r)
+            if i % 100 == 0:
+                log.warning("BOTPROVA avanzamento %s/%s (%.0f s)", i, len(casi), time.monotonic() - t0)
+    com = [r for r in out if r.get("gruppo") == "commenti" and "tipo" in r]
+    sbagli = Counter(f"{r['tipo_atteso']}→{r['tipo']}" for r in com if not r["giusto"])
+    log.warning("BOTPROVA commenti: %s, tipo capito giusto %s%%, sbagli %s, esempi %s", len(com),
+                round(100 * sum(r["giusto"] for r in com) / len(com)) if com else 0, sbagli.most_common(),
+                [(r["commento"][:80], r["tipo_atteso"], r["tipo"]) for r in com if not r["giusto"]][:12])
+    rip = {"whatsapp": riepiloga([r for r in out if r.get("gruppo") == "whatsapp"], time.monotonic() - t0),
+           "commenti_dm": riepiloga([r for r in out if r.get("gruppo") == "commenti" and r.get("giudizio")])}
+    rip["commenti_tipo_giusto_pct"] = round(100 * sum(r["giusto"] for r in com) / len(com)) if com else 0
+    return rip
 
 
 def gira(conn, did: int, quante: int, paralleli: int = 10, base: dict | None = None, argomenti=None) -> dict:
@@ -256,7 +334,7 @@ def riepiloga(out: list, secondi: float = 0) -> dict:
 
 # Render non accetta altre variabili (300 al massimo): la richiesta sta qui, con un nome nuovo per ogni giro
 # («salone:quante@giro»), e la tabella studio_bot_prove ricorda quelle già fatte. "" = nessuna prova.
-RICHIESTA = "2:150:nuovi@1812b"
+RICHIESTA = "2:600:misto:400@1812c"
 
 
 def avvia_se_richiesto() -> None:
@@ -267,6 +345,7 @@ def avvia_se_richiesto() -> None:
         pezzi = v.split("@")[0].split(":")
         did, quante = int(pezzi[0]), int(pezzi[1])
         nuovi = len(pezzi) > 2 and pezzi[2] == "nuovi"
+        misto = len(pezzi) > 3 and pezzi[2] == "misto"            # «2:600:misto:400»: 600 WhatsApp + 400 commenti
     except ValueError:
         log.warning("BOTPROVA: STUDIO_BOT_PROVA non valido (serve salone:quante)")
         return
@@ -283,7 +362,8 @@ def avvia_se_richiesto() -> None:
                 log.warning("BOTPROVA parte: salone=%s conversazioni=%s", did, quante)
                 base = _dati_salone(conn, did)
                 conn.commit()
-            rip = gira(None, did, min(quante, 1000), base=base, argomenti=ARGOMENTI_NUOVI if nuovi else None)
+            rip = (gira_misto(did, min(quante, 1000), min(int(pezzi[3]), 1000), base) if misto else
+                   gira(None, did, min(quante, 1000), base=base, argomenti=ARGOMENTI_NUOVI if nuovi else None))
             with B._conn() as conn:
                 conn.execute("UPDATE studio_bot_prove SET riepilogo=%s WHERE richiesta=%s",
                              (json.dumps(rip, ensure_ascii=False, default=str), v))
