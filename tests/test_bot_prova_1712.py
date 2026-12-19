@@ -61,6 +61,7 @@ def test_prova_whatsapp_amici_e_clienti(monkeypatch):
             return '{"capito_giusto": true, "ha_continuato": true, "umano": 7, "corretto": 7, "problemi": []}'
         if prompt.count("noi:") >= 2:
             return "FINE"
+        prompt = prompt.split("Chi sei e cosa vuoi:", 1)[-1].split("Il tuo carattere", 1)[0]
         return "stasera usciamo?" if (("amico" in prompt and "consiglio" not in prompt) or "parente" in prompt or "moglie" in prompt or "conoscente" in prompt) else "è disponibile?"
     monkeypatch.setattr(P, "_modello", modello)
     monkeypatch.setattr(BOT, "CHIEDI", lambda s, u: {"azione": "personale", "testo": "Scusami, ti passo il titolare 🙂"}

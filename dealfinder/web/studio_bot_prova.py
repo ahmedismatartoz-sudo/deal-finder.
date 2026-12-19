@@ -219,11 +219,21 @@ def _commento(base: dict, arg: str, atteso: str, car: str, rete: str, adesso) ->
     return {**r, **out, "chat": f"commento pubblico: {testo}\n" + r.get("chat", "")}
 
 
-def _una(base: dict, arg: str, car: str, adesso, giri: int = 5, inizio: list | None = None) -> dict:
+PERSONA_WA = """Sei una persona italiana che scrive su WhatsApp al numero del titolare di un autosalone (è anche il
+suo numero personale). Chi sei e cosa vuoi: {arg}. Il tuo carattere: {car}. Resta SEMPRE in questo ruolo: se sei un
+amico o un parente parli di cose personali, non di auto. Scrivi UN messaggio alla volta, corto come in chat vera,
+senza virgolette e senza scrivere "cliente:". Se hai finito, rispondi solo FINE. Chat finora (tu sei "cliente"):
+{chat}
+Il tuo prossimo messaggio:"""
+
+
+def _una(base: dict, arg: str, car: str, adesso, giri: int = 5, inizio: list | None = None,
+         persona: str | None = None) -> dict:
     chat, segni = list(inizio or []), []
     for _ in range(giri):
-        m = _modello(CLIENTE.format(arg=arg, car=car, chat="\n".join(f"{c}: {t}" for c, t in chat) or "(vuota)"), 120)
-        m = m.strip().strip('"')
+        m = _modello((persona or CLIENTE).format(arg=arg, car=car,
+                                                 chat="\n".join(f"{c}: {t}" for c, t in chat) or "(vuota)"), 120)
+        m = re.sub(r"^(cliente\s*:\s*)+", "", m.strip().strip('"'), flags=re.I).strip()
         if not m or m.upper().startswith("FINE"):
             break
         chat.append(("cliente", m[:400]))
@@ -293,7 +303,7 @@ def gira_whatsapp(did: int, quante: int, base: dict, paralleli: int = 10) -> dic
         (arg, atteso, primo), car = c
         try:
             b = {**base, "_canale": "WhatsApp", "_da_noi": "contatto_venditore" if primo else None}
-            r = _una(b, arg, car, adesso, giri=5, inizio=[("noi", primo)] if primo else None)
+            r = _una(b, arg, car, adesso, giri=5, inizio=[("noi", primo)] if primo else None, persona=PERSONA_WA)
             g = {}
             try:
                 from ..ai import client as ai
@@ -432,7 +442,7 @@ def riepiloga(out: list, secondi: float = 0) -> dict:
 
 # Render non accetta altre variabili (300 al massimo): la richiesta sta qui, con un nome nuovo per ogni giro
 # («salone:quante@giro»), e la tabella studio_bot_prove ricorda quelle già fatte. "" = nessuna prova.
-RICHIESTA = "2:500:wa@1912a"
+RICHIESTA = "2:500:wa@1912b"
 
 
 def avvia_se_richiesto() -> None:
