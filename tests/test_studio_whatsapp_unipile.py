@@ -230,7 +230,7 @@ def test_messaggi_in_arrivo_nella_inbox(conn, h):
     out, _d, _m = U.evento_v2(conn, _msg())
     assert out["ricevuto"] and not out["stop"]
     assert U.evento_v2(conn, _msg())[0].get("doppione")                          # Unipile riprova: uno solo
-    assert U.evento_v2(conn, _msg("m2", is_sender=True))[0]["ignorato"] == "nostro"     # eco dei nostri invii
+    assert U.evento_v2(conn, _msg("m2", is_sender=True))[0].get("titolare")       # 19/12: scritto a mano dal titolare
     assert U.evento_v2(conn, _msg("m3", chi="12036@g.us"))[0]["ignorato"] == "gruppo"
     assert U.evento_v2(conn, {**_msg("m4"), "account_id": "acc_sconosciuto"})[0]["ignorato"] == "account"
     assert U.evento_v2(conn, {**_msg("m5"), "account_provider": "LINKEDIN", "payload": {"provider": "linkedin"}})[0]["ignorato"] == "canale"
@@ -361,3 +361,40 @@ def test_modulo_registrato():
     assert nomi["rispondi_cliente"][4] is True and nomi["messaggi_clienti"][4] is False
     assert {r.path for r in WU.ROTTE} == {"/api/studio/whatsapp/collega", "/api/studio/whatsapp/stato", "/api/studio/whatsapp/scollega"}
     assert "message.new" in U.EVENTI_V2
+
+
+
+# ------------------------------------------------------------------ 19/12: stesso WhatsApp per lavoro e per amici
+def test_titolare_scrive_a_mano_e_l_assistente_si_ferma(conn, h):
+    _collega(conn, h)
+    out = U.evento_v2(conn, _msg())[0]
+    cid = out["chat_id"]
+    # eco di un nostro invio (stesso testo già nelle uscite): non conta
+    conn.execute("INSERT INTO studio_connect_uscite (dealer_id, account_id, chat_id, versione, chiave, testo, stato) "
+                 "SELECT dealer_id, account_id, id, 1, 'bot-1', 'Sì, è disponibile!', 'inviata' FROM studio_connect_chat WHERE id=%s",
+                 (cid,))
+    conn.commit()
+    assert U.evento_v2(conn, _msg("e1", testo="Sì, è disponibile!", is_sender=True))[0]["ignorato"] == "nostro"
+    assert not conn.execute("SELECT manuale FROM studio_connect_chat WHERE id=%s", (cid,)).fetchone()["manuale"]
+    # il titolare scrive dal telefono: la chat diventa sua
+    assert U.evento_v2(conn, _msg("e2", testo="Ciao Mario, ti chiamo io dopo", is_sender=True))[0]["titolare"]
+    assert conn.execute("SELECT manuale FROM studio_connect_chat WHERE id=%s", (cid,)).fetchone()["manuale"]
+
+
+def test_chat_vecchia_di_amici_non_la_tocca(conn, h, monkeypatch):
+    _collega(conn, h)
+    monkeypatch.setattr(WU, "chat_vecchia", lambda c, d, p: True)
+    out = U.evento_v2(conn, _msg(chi=f"39{CELL[:-1]}9@s.whatsapp.net", testo="oh bro stasera?"))[0]
+    assert conn.execute("SELECT manuale FROM studio_connect_chat WHERE id=%s", (out["chat_id"],)).fetchone()["manuale"]
+
+
+def test_contatto_dal_server_entra_nella_conversazione(conn, h, monkeypatch):
+    _collega(conn, h)
+    _vecchio(conn)
+    WU.invia(conn, 1, f"39{CELL}", "Ciao! Ho visto la tua auto su Subito, è ancora disponibile?")
+    ch = conn.execute("SELECT c.id, u.chiave FROM studio_connect_chat c JOIN studio_connect_uscite u ON u.chat_id=c.id "
+                      "WHERE c.dealer_id=1").fetchall()
+    assert len(ch) == 1 and ch[0]["chiave"].startswith("contatto-")
+    monkeypatch.setattr(WU, "chat_vecchia", lambda c, d, p: (_ for _ in ()).throw(AssertionError("non va controllata")))
+    out = U.evento_v2(conn, _msg("r1", testo="sì è ancora disponibile"))[0]       # la chat c'era: niente controllo
+    assert out["chat_id"] == ch[0]["id"]

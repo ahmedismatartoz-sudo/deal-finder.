@@ -40,6 +40,7 @@ MODELLO_TIMEOUT_S = 20              # 15/12: mai un giro appeso a una chiamata l
 GIORNI_AGENDA = 14                  # l'assistente segna appuntamenti solo da adesso a 2 settimane
 DURATA_MIN = {"vendita": 45, "officina": 60}
 RISPOSTE_MAX_GIORNO = 20
+PERSONALE_FRASE = "Scusami, ti passo il titolare 🙂"
 NOTTE_FRASE = "Grazie del messaggio! Ti rispondiamo domattina dalle 9."
 # 17/12 titolare: «togli questa cosa che risponde alle 9 del mattino, deve parlare in modo più umano, non dire ciao sono
 # l'assistente». Da qui: risponde anche di notte e l'IA si dichiara (AI Act art. 50) con una firma corta in fondo al
@@ -369,8 +370,20 @@ titolare e ti rispondo a breve» senza rispondere: è la cosa che il cliente odi
 - Se il cliente chiede di parlare con una persona, passa al titolare e dagli il telefono del salone.
 - Nessun link inventato: puoi usare solo il "link" dell'auto se c'è.
 
+CONVERSAZIONI COMINCIATE DA NOI (19/12): se "cominciata_da_noi" è "contatto_venditore", il primo messaggio l'abbiamo
+mandato noi a un privato che VENDE la sua auto: qui il salone è chi compra. Continua tu: rispondi alle sue domande,
+chiedi quello che serve (km veri, tagliandi, difetti, documenti, quando si può vedere) e fissa la visita per vederla.
+Sul prezzo d'acquisto non fare offerte né promesse: «per la cifra ti chiama il titolare» e azione "passa".
+
+WHATSAPP DEL SALONE (19/12: spesso è lo stesso numero che il titolare usa anche per amici e famiglia)
+- Se la chat è su WhatsApp e il cliente scrive cose personali che non c'entrano col salone (amici, parenti, «ci
+  prendiamo un caffè?», «a che ora ci vediamo stasera?», «hai visto la partita?», battute tra amici, vocali/foto
+  personali, chi dà del tu come se conoscesse il titolare da anni senza parlare di auto): azione "personale", testo
+  «Scusami, ti passo il titolare 🙂». Da lì risponde solo lui.
+- Nel dubbio (un «ciao» secco, «sei libero?») chiedi corto se è per un'auto o per l'officina.
+
 Rispondi SOLO con un JSON (niente altro testo):
-{"azione": "rispondi" | "passa" | "niente",
+{"azione": "rispondi" | "passa" | "personale" | "niente",
  "testo": "il messaggio per il cliente (vuoto se niente)",
  "per_il_titolare": "se passa: la domanda del cliente in una riga, chiara, per il titolare",
  "auto_id": numero o null, "preventivo": true/false, "visita": "YYYY-MM-DD HH:MM" o null,
@@ -584,6 +597,8 @@ def _rispondi(conn, did: int, cid: int, nome: str = "", adesso: datetime | None 
             "salone": sal, "orari_del_salone": _orari_testo(conn, did), "regole_e_info_del_salone": regole or None,
             "auto_in_vendita": auto, "orari_liberi": liberi, **_sapere_generale(),
             "prezzi_del_salone": prezzi(conn, did) or None,
+            "cominciata_da_noi": ("contatto_venditore" if storia and storia[0]["chi"] == "noi" and
+                                  str(storia[0].get("chiave") or "").startswith(("contatto", "serie")) else None),
             "canale": canale, "nome_cliente_sul_canale": nome or None,
             "conversazione": [{"chi": x["chi"], "testo": x["testo"][:800],
                                "quando": x["t"].astimezone(D.ROMA).strftime("%d/%m %H:%M")} for x in storia[-14:]]}
@@ -608,6 +623,15 @@ def _rispondi(conn, did: int, cid: int, nome: str = "", adesso: datetime | None 
     aid = d.get("auto_id") if isinstance(d.get("auto_id"), int) else None
     if azione == "niente":
         return {"fatto": "niente"}
+    if azione == "personale":
+        # 19/12: chat personale sul WhatsApp del salone: una frase, poi la chat è solo del titolare
+        ok = _manda(conn, did, cid, testo or PERSONALE_FRASE, f"bot-personale-{ultimo['id']}")
+        conn.execute("UPDATE studio_connect_chat SET manuale=true WHERE dealer_id=%s AND id=%s", (did, cid))
+        conn.commit()
+        _avvisa(conn, did, cid, f"Messaggio personale su {canale}", (nome + ": " if nome else "") + ultimo["testo"][:200],
+                urgente=False)
+        log.warning("BOT salone=%s canale=%s: chat personale, passata al titolare", did, canale)
+        return {"fatto": "personale", "mandato": ok}
     if azione not in ("rispondi", "passa") or (azione == "rispondi" and not testo):
         return _passa(conn, did, cid, canale, nome, ultimo["testo"][:300], aid)
     ammessi = _ammessi(auto, sal, liberi, clienti, dati["orari_del_salone"]) | _numeri(regole) | _numeri_sapere() | \
@@ -1258,6 +1282,27 @@ def r_chiudi(conn, did: int, a: dict) -> dict:
     return t_chiudi_richiesta(conn, {"id": did}, {"richiesta_id": a.get("id")})
 
 
+def t_chat_cliente(conn, user, a: dict) -> dict:
+    """19/12 titolare: «non rispondere più a questo cliente, d'ora in poi ci penso io» (o «riprendi tu con Marco»)."""
+    did = user["id"]
+    chi = re.sub(r"\s+", " ", str(a.get("cliente") or "")).strip()
+    if len(chi) < 2:
+        raise D.Errore("con quale cliente? dimmi il nome")
+    righe = conn.execute(
+        "SELECT c.id, c.nome, c.manuale FROM studio_connect_chat c WHERE c.dealer_id=%s AND c.nome ILIKE %s "
+        "ORDER BY c.aggiornato DESC LIMIT 5", (did, f"%{chi}%")).fetchall()
+    if not righe:
+        raise D.Errore(f"non trovo conversazioni con «{chi}»")
+    if len(righe) > 1 and len({r["nome"] for r in righe}) > 1 and not a.get("tutti"):
+        return {"ok": False, "scegli": [r["nome"] for r in righe],
+                "frase": "Ne trovo più di uno: " + ", ".join(r["nome"] or "?" for r in righe) + ". Quale?"}
+    fermo = str(a.get("azione") or "ferma") != "riprendi"
+    r = righe[0]
+    r_manuale(conn, did, {"id": r["id"], "manuale": fermo})
+    return {"ok": True, "frase": (f"Fatto: con {r['nome']} non rispondo più, ci pensi tu." if fermo else
+                                  f"Fatto: con {r['nome']} riprendo a rispondere io.")}
+
+
 def r_manuale(conn, did: int, a: dict) -> dict:
     from . import studio_connect as C
     if not isinstance(a.get("manuale"), bool):
@@ -1307,6 +1352,10 @@ STRUMENTI = [
      "prezzo», «permute solo auto dal 2015»). azione leggi / aggiungi (una riga in più) / sostituisci (tutto il testo). "
      "Quando il titolare dice «l'assistente deve sapere che...» o «di' ai clienti che...» usa aggiungi.",
      {"azione": {"type": "string", "enum": ["leggi", "aggiungi", "sostituisci"]}, "testo": {"type": "string"}}, [], False),
+    ("chat_cliente", "Ferma o riprende l'assistente su UN cliente: «non rispondere più a Marco, ci penso io» = ferma; "
+     "«riprendi tu con Marco» = riprendi. Lo fa subito, senza chiedere conferma.",
+     {"cliente": {"type": "string", "description": "nome del cliente come appare nella chat"},
+      "azione": {"type": "string", "enum": ["ferma", "riprendi"]}}, ["cliente"], False),
     ("prezzi_officina", "Il listino del salone per l'assistente clienti (tagliandi, freni, gomme, revisione, lavori...). Il "
      "titolare li dice in fretta («tagliando 250, Mercedes 380, freni davanti 180»): tu li metti in ordine in voci "
      "{lavoro, da, a (uguale a da se è un prezzo solo), auto (es. «utilitaria», «Mercedes», vuoto = tutte), note} e "
@@ -1322,7 +1371,7 @@ STRUMENTI = [
 ]
 GESTORI = {"assistente_clienti": t_assistente, "richieste_clienti": t_richieste, "rispondi_richiesta": t_rispondi_richiesta,
            "chiudi_richiesta": t_chiudi_richiesta, "numeri_assistente": t_numeri,
-           "sapere_assistente": t_sapere, "prezzi_officina": t_prezzi}
+           "sapere_assistente": t_sapere, "prezzi_officina": t_prezzi, "chat_cliente": t_chat_cliente}
 PREPARA = {"rispondi_richiesta": prepara_risposta_richiesta}
 SEZIONE = {k: "posta" for k in GESTORI}
 CONTROLLI = [("bot_ricontatto", controllo_ricontatto)]

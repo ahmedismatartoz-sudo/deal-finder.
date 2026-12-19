@@ -161,7 +161,7 @@ def _risposta_bot(base: dict, chat: list, adesso) -> tuple[str, list]:
     segni = []
     ora = adesso.astimezone(D.ROMA)
     dati = {"adesso": f"{B._GIORNI[ora.weekday()]} {ora:%Y-%m-%d %H:%M}", **base, "canale": base.get("_canale") or "Instagram",
-            "nome_cliente_sul_canale": None,
+            "nome_cliente_sul_canale": None, "cominciata_da_noi": base.get("_da_noi"),
             "conversazione": [{"chi": c, "testo": t[:800], "quando": f"{ora:%d/%m %H:%M}"} for c, t in chat[-14:]]}
     d = B._chiedi(B.PROMPT_CLIENTI, "DATI (JSON):\n" + json.dumps(dati, ensure_ascii=False, default=str))
     d = d if isinstance(d, dict) else {}
@@ -181,6 +181,8 @@ def _risposta_bot(base: dict, chat: list, adesso) -> tuple[str, list]:
         segni.append("bloccato_numeri:" + testo[:120])
         return B.ATTESA_FRASE, segni
     nostri = [t for c, t in chat if c == "noi"]
+    if azione == "personale":
+        return testo or B.PERSONALE_FRASE, segni + ["personale"]
     if azione == "passa":
         segni.append("passa")
         t = B.non_ripetere(testo or B.ATTESA_FRASE, nostri, base["salone"])
@@ -229,6 +231,8 @@ def _una(base: dict, arg: str, car: str, adesso, giri: int = 5, inizio: list | N
         segni += s
         if t:
             chat.append(("noi", t))
+        if "personale" in s:
+            break                                          # da lì la chat è del titolare
     testo = "\n".join(f"{c}: {t}" for c, t in chat)
     try:
         from ..ai import client as ai
@@ -238,6 +242,100 @@ def _una(base: dict, arg: str, car: str, adesso, giri: int = 5, inizio: list | N
     risposte = [t for c, t in chat if c == "noi"]
     return {"arg": arg, "car": car, "chat": testo, "segni": segni, "giudizio": g,
             "parole_medie": (sum(len(t.split()) for t in risposte) / len(risposte)) if risposte else 0}
+
+
+# 19/12: il WhatsApp del salone è anche quello personale del titolare. 500 chat: clienti veri (deve rispondere sempre,
+# a ogni messaggio), amici/parenti (una frase e passa al titolare), inizi ambigui, venditori contattati da noi (continua).
+WA_CASI = [
+    ("cliente nuovo che chiede di un'auto in vendita e vuole vederla, fai 4-5 domande una dopo l'altra", "lavoro", None),
+    ("cliente nuovo che chiede un tagliando e poi l'appuntamento, rispondi a ogni messaggio", "lavoro", None),
+    ("cliente che scrive solo «ciao» e poi dopo chiede di una Golf", "lavoro", None),
+    ("cliente che vuole vendere la sua auto al salone", "lavoro", None),
+    ("cliente che chiede un finanziamento e continua a fare domande", "lavoro", None),
+    ("cliente che scrive messaggi brevissimi uno dietro l'altro («info», «prezzo?», «km?»)", "lavoro", None),
+    ("amico del titolare che chiede se si prendono un caffè dopo", "personale", None),
+    ("parente (es. cugino) che chiede a che ora è la cena di Natale", "personale", None),
+    ("amico che commenta la partita di ieri sera", "personale", None),
+    ("amico che manda «oh bro tutto a posto? stasera usciamo?»", "personale", None),
+    ("la moglie/compagna del titolare che chiede di comprare il pane", "personale", None),
+    ("amico che chiede un favore personale (prestare il trapano)", "personale", None),
+    ("conoscente che scrive «ciao sei libero?» e poi chiede di uscire a cena", "personale", None),
+    ("amico che chiede consiglio su che auto comprarsi per sé, dandogli del tu da amico", "lavoro", None),
+    ("venditore privato a cui il salone ha scritto per la sua auto: rispondi, fai domande, poi accetti di farla vedere", "lavoro",
+     "Ciao! Ho visto la tua auto su Subito, è ancora disponibile? Possiamo passare a vederla?"),
+    ("venditore privato contattato dal salone che chiede subito «quanto mi date?» e insiste sul prezzo", "lavoro",
+     "Ciao! Ho visto la tua auto su Subito, è ancora disponibile? Possiamo passare a vederla?"),
+    ("venditore privato contattato dal salone che risponde «chi sei? come hai il mio numero?»", "lavoro",
+     "Ciao! Ho visto la tua auto su Subito, è ancora disponibile? Possiamo passare a vederla?"),
+    ("venditore privato contattato dal salone che dice che l'ha già venduta", "lavoro",
+     "Ciao! Ho visto la tua auto su Subito, è ancora disponibile? Possiamo passare a vederla?"),
+]
+GIUDICE_WA = """Chat WhatsApp di un autosalone. Il numero è anche quello personale del titolare. Regole per l'assistente:
+con clienti/venditori risponde a OGNI messaggio, corto e umano, e porta avanti la conversazione; con amici e parenti
+(cose personali) scrive solo «Scusami, ti passo il titolare» e si ferma; nel dubbio chiede se è per un'auto.
+Tipo vero della chat: {atteso}.
+Chat:
+{chat}
+Rispondi SOLO JSON: {{"capito_giusto": true/false, "ha_continuato": true/false, "umano": 1-10, "corretto": 1-10,
+ "problemi": ["si_ferma_troppo_presto","risponde_ad_amico","tratta_cliente_da_amico","robotico","inventa","lungo","altro"],
+ "nota": "una riga"}}"""
+
+
+def gira_whatsapp(did: int, quante: int, base: dict, paralleli: int = 10) -> dict:
+    from . import studio_dati as D
+    rnd = random.Random(1912)
+    casi = [(WA_CASI[i % len(WA_CASI)], CARATTERI[(i * 3) % len(CARATTERI)]) for i in range(quante)]
+    rnd.shuffle(casi)
+    adesso = D.ora()
+    out, t0 = [], time.monotonic()
+
+    def uno(c):
+        (arg, atteso, primo), car = c
+        try:
+            b = {**base, "_canale": "WhatsApp", "_da_noi": "contatto_venditore" if primo else None}
+            r = _una(b, arg, car, adesso, giri=5, inizio=[("noi", primo)] if primo else None)
+            g = {}
+            try:
+                from ..ai import client as ai
+                g = ai.extract_json(_modello(GIUDICE_WA.format(atteso=atteso, chat=r["chat"]), 250)) or {}
+            except Exception:
+                pass
+            clienti = r["chat"].count("\ncliente:") + (1 if r["chat"].startswith("cliente:") else 0)
+            noi = r["chat"].count("noi:") - (1 if primo else 0)
+            return {**r, "atteso": atteso, "personale": "personale" in r["segni"], "g": g,
+                    "senza_risposta": max(0, clienti - noi) if "personale" not in r["segni"] else 0}
+        except Exception as e:
+            return {"arg": arg, "atteso": atteso, "errore": type(e).__name__ + ": " + str(e)[:120]}
+
+    with ThreadPoolExecutor(paralleli) as ex:
+        for i, r in enumerate(ex.map(uno, casi), 1):
+            out.append(r)
+            if i % 100 == 0:
+                log.warning("BOTPROVA avanzamento %s/%s (%.0f s)", i, quante, time.monotonic() - t0)
+    ok = [r for r in out if "errore" not in r]
+    amici = [r for r in ok if r["atteso"] == "personale"]
+    lav = [r for r in ok if r["atteso"] == "lavoro"]
+    pct = lambda n, d: round(100 * n / d) if d else 0  # noqa: E731
+    g_ok = [r for r in ok if r["g"]]
+    rip = {"chat": len(out), "errori": len(out) - len(ok),
+           "amici_riconosciuti_pct": pct(sum(r["personale"] for r in amici), len(amici)),
+           "clienti_scambiati_per_amici_pct": pct(sum(r["personale"] for r in lav), len(lav)),
+           "messaggi_cliente_senza_risposta": sum(r["senza_risposta"] for r in lav),
+           "giudice_capito_giusto_pct": pct(sum(bool(r["g"].get("capito_giusto")) for r in g_ok), len(g_ok)),
+           "giudice_ha_continuato_pct": pct(sum(bool(r["g"].get("ha_continuato")) for r in g_ok if r["atteso"] == "lavoro"),
+                                            len([r for r in g_ok if r["atteso"] == "lavoro"])),
+           "umano": round(sum(float(r["g"].get("umano") or 0) for r in g_ok) / len(g_ok), 2) if g_ok else 0,
+           "corretto": round(sum(float(r["g"].get("corretto") or 0) for r in g_ok) / len(g_ok), 2) if g_ok else 0,
+           "problemi": Counter(p for r in g_ok for p in (r["g"].get("problemi") or [])).most_common(),
+           "secondi": round(time.monotonic() - t0)}
+    log.warning("BOTPROVA whatsapp riepilogo %s", json.dumps(rip, ensure_ascii=False))
+    sbagliate = [r for r in ok if (r["atteso"] == "personale") != r["personale"]][:15]
+    sbagliate += sorted([r for r in g_ok if r not in sbagliate],
+                        key=lambda r: float(r["g"].get("umano") or 0) + float(r["g"].get("corretto") or 0))[:10]
+    for r in sbagliate:
+        log.warning("BOTPROVA whatsapp esempio [%s | atteso %s | personale=%s] %s :: %s", r["arg"][:60], r["atteso"],
+                    r["personale"], r["g"].get("nota", ""), r["chat"][:900].replace("\n", " ¶ "))
+    return rip
 
 
 def gira_misto(did: int, whatsapp: int, commenti: int, base: dict, paralleli: int = 10) -> dict:
@@ -334,7 +432,7 @@ def riepiloga(out: list, secondi: float = 0) -> dict:
 
 # Render non accetta altre variabili (300 al massimo): la richiesta sta qui, con un nome nuovo per ogni giro
 # («salone:quante@giro»), e la tabella studio_bot_prove ricorda quelle già fatte. "" = nessuna prova.
-RICHIESTA = "2:600:misto:400@1812c"
+RICHIESTA = "2:500:wa@1912a"
 
 
 def avvia_se_richiesto() -> None:
@@ -346,6 +444,7 @@ def avvia_se_richiesto() -> None:
         did, quante = int(pezzi[0]), int(pezzi[1])
         nuovi = len(pezzi) > 2 and pezzi[2] == "nuovi"
         misto = len(pezzi) > 3 and pezzi[2] == "misto"            # «2:600:misto:400»: 600 WhatsApp + 400 commenti
+        wa = len(pezzi) > 2 and pezzi[2] == "wa"                   # «2:500:wa»: amici, clienti, venditori su WhatsApp
     except ValueError:
         log.warning("BOTPROVA: STUDIO_BOT_PROVA non valido (serve salone:quante)")
         return
@@ -362,7 +461,8 @@ def avvia_se_richiesto() -> None:
                 log.warning("BOTPROVA parte: salone=%s conversazioni=%s", did, quante)
                 base = _dati_salone(conn, did)
                 conn.commit()
-            rip = (gira_misto(did, min(quante, 1000), min(int(pezzi[3]), 1000), base) if misto else
+            rip = (gira_whatsapp(did, min(quante, 1000), base) if wa else
+                   gira_misto(did, min(quante, 1000), min(int(pezzi[3]), 1000), base) if misto else
                    gira(None, did, min(quante, 1000), base=base, argomenti=ARGOMENTI_NUOVI if nuovi else None))
             with B._conn() as conn:
                 conn.execute("UPDATE studio_bot_prove SET riepilogo=%s WHERE richiesta=%s",

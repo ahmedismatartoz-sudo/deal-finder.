@@ -91,3 +91,20 @@ def test_prezzi_del_salone(conn):  # noqa: F811
     assert BOT._nei_prezzi(l, "tagliando Golf 2016")
     from dealfinder.web import studio_collegamenti as SC
     assert SC._stato_salone(conn, 1)["prezzi"][0] is True
+
+
+def test_amico_su_whatsapp_passa_al_titolare(nuovo, h, monkeypatch):
+    _arriva(nuovo, h, "oh bro stasera usciamo?", "p1", monkeypatch,
+            {"azione": "personale", "testo": "Scusami, ti passo il titolare 🙂"})
+    assert _inviati(h)[-1].startswith("Scusami, ti passo il titolare")
+    assert nuovo.execute("SELECT bool_and(manuale) AS m FROM studio_connect_chat WHERE dealer_id=1").fetchone()["m"]
+
+
+def test_jarvis_ferma_e_riprende_un_cliente(nuovo, h, monkeypatch):
+    _arriva(nuovo, h, "è disponibile la Golf?", "p2", monkeypatch, {"azione": "rispondi", "testo": "Sì, vuoi vederla?"})
+    nuovo.execute("UPDATE studio_connect_chat SET nome='Marco Rossi' WHERE dealer_id=1")
+    nuovo.commit()
+    assert "non rispondo più" in BOT.t_chat_cliente(nuovo, {"id": 1}, {"cliente": "marco"})["frase"]
+    assert nuovo.execute("SELECT manuale FROM studio_connect_chat WHERE dealer_id=1").fetchone()["manuale"]
+    BOT.t_chat_cliente(nuovo, {"id": 1}, {"cliente": "Marco", "azione": "riprendi"})
+    assert not nuovo.execute("SELECT manuale FROM studio_connect_chat WHERE dealer_id=1").fetchone()["manuale"]

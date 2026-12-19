@@ -50,3 +50,21 @@ def test_misto_whatsapp_e_commenti(monkeypatch):
     r = P.gira_misto(2, 6, 18, base, paralleli=2)
     assert r["whatsapp"]["conversazioni"] == 6 and r["commenti_dm"]["conversazioni"] > 0
     assert 0 < r["commenti_tipo_giusto_pct"] <= 100
+
+
+def test_prova_whatsapp_amici_e_clienti(monkeypatch):
+    base = {"salone": {"nome": "WRC Auto"}, "orari_del_salone": "", "regole_e_info_del_salone": None,
+            "auto_in_vendita": [], "orari_liberi": [], **BOT._sapere_generale()}
+
+    def modello(prompt, max_tokens=300):
+        if prompt.startswith("Chat WhatsApp"):
+            return '{"capito_giusto": true, "ha_continuato": true, "umano": 7, "corretto": 7, "problemi": []}'
+        if prompt.count("noi:") >= 2:
+            return "FINE"
+        return "stasera usciamo?" if (("amico" in prompt and "consiglio" not in prompt) or "parente" in prompt or "moglie" in prompt or "conoscente" in prompt) else "è disponibile?"
+    monkeypatch.setattr(P, "_modello", modello)
+    monkeypatch.setattr(BOT, "CHIEDI", lambda s, u: {"azione": "personale", "testo": "Scusami, ti passo il titolare 🙂"}
+                        if "usciamo" in u else {"azione": "rispondi", "testo": "Sì, c'è. Vuoi vederla?"})
+    monkeypatch.setattr(D, "ora", lambda: datetime(2026, 12, 19, 12, 0, tzinfo=D.ROMA))
+    r = P.gira_whatsapp(2, 36, base, paralleli=2)
+    assert r["chat"] == 36 and r["clienti_scambiati_per_amici_pct"] == 0 and r["messaggi_cliente_senza_risposta"] == 0

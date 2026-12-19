@@ -209,6 +209,7 @@ def invia(conn, did: int, tel, testo, origine: str = "contatto", serie_id=None, 
         if st in (200, 201):
             WW._segna_invio(conn, did, serie_id, WW.impronta(cell), adesso)
             _ULTIMO[did] = _adesso_s()
+            _registra(conn, did, acc, cell, testo, origine, str(j.get("message_id") or j.get("id") or ""))
             log.info("WA unipile inviato salone=%s origine=%s", did, origine)
             return {"ok": True, "mandato": True, "chat_id": str(j.get("chat_id") or "")[:200]}
         if st == 0 or st >= 500:
@@ -372,6 +373,8 @@ def messaggio_nuovo(conn, ev: dict) -> dict:
                      (CANALE, acc)).fetchone()
     if not r:
         return {"ok": True, "ignorato": "account"}
+    if pay.get("is_sender") and not (pay.get("is_event") or pay.get("is_deleted") or pay.get("is_hidden")):
+        return dal_titolare(conn, int(r["dealer_id"]), int(r["id"]), pay)
     if pay.get("is_sender") or pay.get("is_event") or pay.get("is_deleted") or pay.get("is_hidden"):
         return {"ok": True, "ignorato": "nostro"}            # gli echi dei nostri invii e gli eventi di sistema
     chi = _contatto(pay)
@@ -381,6 +384,8 @@ def messaggio_nuovo(conn, ev: dict) -> dict:
     if not testo or not mid:
         return {"ok": True, "ignorato": "vuoto"}
     did, aid = int(r["dealer_id"]), int(r["id"])
+    nuova = not conn.execute("SELECT 1 FROM studio_connect_chat WHERE dealer_id=%s AND account_id=%s AND contatto=%s",
+                             (did, aid, chi)).fetchone()
     out = C.ricevi(conn, did, aid, chi, mid[:255], testo)
     conn.commit()
     if out.get("duplicato"):
@@ -391,6 +396,16 @@ def messaggio_nuovo(conn, ev: dict) -> dict:
     nome = ""
     if isinstance(pay.get("sender"), dict):
         nome = re.sub(r"[\x00-\x1f]", "", str(pay["sender"].get("display_name") or ""))[:60]
+    if nome and out.get("chat_id"):
+        conn.execute("UPDATE studio_connect_chat SET nome=%s WHERE dealer_id=%s AND id=%s AND nome IS NULL",
+                     (nome, did, out["chat_id"]))
+    if nuova and out.get("chat_id") and chat_vecchia(conn, did, pay):
+        # 19/12 titolare: lo stesso WhatsApp serve per lavoro e per amici/famiglia. Chi aveva già una chat col salone
+        # prima del collegamento (amici, parenti, clienti di sempre) lo segue lui: l'assistente risponde alle chat
+        # nuove e a quelle che ha cominciato lui.
+        conn.execute("UPDATE studio_connect_chat SET manuale=true WHERE dealer_id=%s AND id=%s", (did, out["chat_id"]))
+        log.warning("WA unipile salone=%s: chat già esistente prima del collegamento, l'assistente non risponde", did)
+    conn.commit()
     _notifica(did, nome, stop)
     if not stop:                                     # 14/12: l'assistente clienti, se acceso, risponde da solo
         try:
@@ -399,6 +414,79 @@ def messaggio_nuovo(conn, ev: dict) -> dict:
         except Exception as e:
             log.info("WA unipile: assistente non avvisato (%s)", type(e).__name__)
     return {"ok": True, "ricevuto": True, "chat_id": out.get("chat_id"), "stop": stop}
+
+
+def _registra(conn, did: int, acc: dict, cell: str, testo: str, origine: str, esterno: str) -> None:
+    """19/12: il messaggio che mandiamo noi (Contatta, serie) entra nella conversazione dell'Inbox: quando il venditore
+    risponde, l'assistente vede che l'ha cominciata lui e la continua; e l'eco del nostro invio non sembra il titolare."""
+    try:
+        ch = conn.execute(
+            "INSERT INTO studio_connect_chat (dealer_id, account_id, contatto) VALUES (%s,%s,%s) "
+            "ON CONFLICT (dealer_id, account_id, contatto) DO UPDATE SET aggiornato=now() RETURNING id",
+            (did, acc["id"], cell)).fetchone()
+        conn.execute(
+            "INSERT INTO studio_connect_uscite (dealer_id, account_id, chat_id, versione, chiave, testo, stato, esterno) "
+            "VALUES (%s,%s,%s,%s,%s,%s,'inviata',%s) ON CONFLICT DO NOTHING",
+            (did, acc["id"], ch["id"], int(acc.get("versione") or 1), f"{origine}-{int(time.time() * 1000)}"[:120], testo,
+             esterno[:255] or None))
+        conn.commit()
+    except Exception as e:
+        conn.rollback()
+        log.warning("WA unipile salone=%s: invio non segnato nell'Inbox (%s)", did, type(e).__name__)
+
+
+def chat_vecchia(conn, did: int, pay: dict) -> bool:
+    """La chat aveva messaggi da PRIMA del collegamento del WhatsApp? (= contatto che il titolare già conosce)"""
+    from . import studio_unipile as U
+    chat = str(pay.get("chat_id") or "")
+    quando = collegato_da(conn, did)
+    acc = account(conn, did)
+    if not chat or not quando or not acc:
+        return False
+    st, j = U._api("GET", f"/v2/{urllib.parse.quote(acc['acc'])}/chats/{urllib.parse.quote(chat, safe='')}/messages",
+                   q={"limit": 20})
+    if not 200 <= st < 300 or not isinstance(j, dict):
+        log.warning("WA unipile salone=%s: storia della chat non letta (%s), la tratto come nuova", did, st)
+        return False
+    for m in (j.get("items") or j.get("data") or []):
+        t = _quando(m.get("timestamp") or m.get("created_at") or m.get("date"))
+        if t and t < quando - timedelta(minutes=2):
+            return True
+    return False
+
+
+def _quando(v) -> datetime | None:
+    try:
+        return datetime.fromisoformat(str(v).replace("Z", "+00:00")) if v else None
+    except ValueError:
+        return None
+
+
+def dal_titolare(conn, did: int, aid: int, pay: dict) -> dict:
+    """19/12: il titolare ha scritto a mano dal telefono in una chat: da lì quella chat è sua, l'assistente si ferma.
+    Gli echi dei NOSTRI invii (assistente, Studio) non contano: stesso id o stesso testo mandato negli ultimi 15 minuti."""
+    m = re.fullmatch(r"(\d{8,15})@s\.whatsapp\.net", str(pay.get("provider_chat_id") or pay.get("chat_id") or ""))
+    if not m:
+        for at in pay.get("attendees") or []:
+            m = re.fullmatch(r"(\d{8,15})@s\.whatsapp\.net", str((at or {}).get("attendee_provider_id") or ""))
+            if m:
+                break
+    if not m:
+        return {"ok": True, "ignorato": "nostro"}
+    chat = conn.execute("SELECT id, manuale FROM studio_connect_chat WHERE dealer_id=%s AND account_id=%s AND contatto=%s",
+                        (did, aid, m.group(1))).fetchone()
+    if not chat or chat["manuale"]:
+        return {"ok": True, "ignorato": "nostro"}
+    testo, mid = _testo_in_arrivo(pay), str(pay.get("id") or pay.get("message_id") or "")
+    nostro = conn.execute(
+        "SELECT 1 FROM studio_connect_uscite WHERE dealer_id=%s AND chat_id=%s AND (esterno=%s OR "
+        "(testo=%s AND aggiornato > now() - interval '15 minutes')) LIMIT 1", (did, chat["id"], mid or "-", testo)).fetchone()
+    if nostro:
+        return {"ok": True, "ignorato": "nostro"}
+    conn.execute("UPDATE studio_connect_chat SET manuale=true WHERE dealer_id=%s AND id=%s", (did, chat["id"]))
+    conn.commit()
+    log.warning("WA unipile salone=%s: il titolare ha scritto a mano, l'assistente si ferma su quella chat", did)
+    return {"ok": True, "titolare": True, "chat_id": chat["id"]}
 
 
 def sopprimi(conn, tel) -> None:
