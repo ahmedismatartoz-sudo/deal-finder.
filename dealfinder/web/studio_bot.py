@@ -394,6 +394,9 @@ WHATSAPP DEL SALONE (19/12: spesso è lo stesso numero che il titolare usa anche
   un amico o dà del tu o fa il nome del titolare: rispondi tu, con il tono amichevole, e porta avanti. "personale"
   solo quando il messaggio non c'entra niente con auto o officina.
 - Con "personale" il testo è SOLO la frase di passaggio, senza aggiungere altro.
+- Venditore contattato da noi che dice di non scrivergli più, che non è interessato o che l'ha già venduta: una
+  frase gentile di saluto («Nessun problema, scusa il disturbo e buona giornata!») e basta: niente domande, niente
+  «intanto vuoi…». Ai messaggi dopo azione "niente", salvo che chieda qualcosa.
 
 Rispondi SOLO con un JSON (niente altro testo):
 {"azione": "rispondi" | "passa" | "personale" | "niente",
@@ -406,6 +409,27 @@ Rispondi SOLO con un JSON (niente altro testo):
 
 
 _ADATTIVO: set = set()              # modelli che rifiutano thinking "disabled": si va subito con "adaptive" e poco sforzo
+
+
+_AUTO_RE = re.compile(r"\b(macchin\w*|auto|automobil\w*|suv|station|berlina|utilitaria|officin\w*|tagliand\w*|"
+                      r"meccanic\w*|gomm\w*|freni|frizione|carrozz\w*|permuta|finanziament\w*|usat\w*|km|"
+                      r"golf|panda|polo|fiat|bmw|audi|mercedes|volkswagen|toyota|cambiare (la )?macchina)\b", re.I)
+
+
+def parla_di_auto(testi) -> bool:
+    return any(_AUTO_RE.search(t or "") for t in testi)
+
+
+def chiedi_clienti(dati: dict, testi_cliente) -> dict:
+    """19/12: il modello a volte manda al titolare («personale») l'amico che chiede di auto: lì è lavoro, si rifà."""
+    utente = "DATI (JSON):\n" + json.dumps(dati, ensure_ascii=False, default=str)
+    d = _chiedi(PROMPT_CLIENTI, utente)
+    if isinstance(d, dict) and d.get("azione") == "personale" and parla_di_auto(testi_cliente):
+        d2 = _chiedi(PROMPT_CLIENTI, utente + "\n\nNOTA: il cliente parla di auto o officina, quindi NON è personale: "
+                     "rispondi tu, con tono amichevole, e porta avanti.")
+        if isinstance(d2, dict) and d2.get("azione") != "personale" and d2.get("testo"):
+            return d2
+    return d
 
 
 def _chiedi(system: str, utente: str) -> dict:
@@ -617,7 +641,7 @@ def _rispondi(conn, did: int, cid: int, nome: str = "", adesso: datetime | None 
                                "quando": x["t"].astimezone(D.ROMA).strftime("%d/%m %H:%M")} for x in storia[-14:]]}
     t_mod = time.monotonic()
     try:
-        d = _chiedi(PROMPT_CLIENTI, "DATI (JSON):\n" + json.dumps(dati, ensure_ascii=False, default=str))
+        d = chiedi_clienti(dati, [x["testo"] for x in storia if x["chi"] == "cliente"])
     except Exception as e:
         tempi["modello"] = time.monotonic() - t_mod
         log.warning("BOT salone=%s: modello non disponibile (%s)", did, type(e).__name__)

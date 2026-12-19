@@ -163,7 +163,7 @@ def _risposta_bot(base: dict, chat: list, adesso) -> tuple[str, list]:
     dati = {"adesso": f"{B._GIORNI[ora.weekday()]} {ora:%Y-%m-%d %H:%M}", **base, "canale": base.get("_canale") or "Instagram",
             "nome_cliente_sul_canale": None, "cominciata_da_noi": base.get("_da_noi"),
             "conversazione": [{"chi": c, "testo": t[:800], "quando": f"{ora:%d/%m %H:%M}"} for c, t in chat[-14:]]}
-    d = B._chiedi(B.PROMPT_CLIENTI, "DATI (JSON):\n" + json.dumps(dati, ensure_ascii=False, default=str))
+    d = B.chiedi_clienti(dati, [t for c, t in chat if c == "cliente"])
     d = d if isinstance(d, dict) else {}
     azione = str(d.get("azione") or "")
     testo = re.sub(r"\s+", " ", str(d.get("testo") or "")).strip()[:B.TESTO_MAX]
@@ -442,7 +442,7 @@ def riepiloga(out: list, secondi: float = 0) -> dict:
 
 # Render non accetta altre variabili (300 al massimo): la richiesta sta qui, con un nome nuovo per ogni giro
 # («salone:quante@giro»), e la tabella studio_bot_prove ricorda quelle già fatte. "" = nessuna prova.
-RICHIESTA = "2:500:wa@1912c"
+RICHIESTA = "2:500:wa@1912d"
 
 
 def avvia_se_richiesto() -> None:

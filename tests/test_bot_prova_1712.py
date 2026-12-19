@@ -69,3 +69,19 @@ def test_prova_whatsapp_amici_e_clienti(monkeypatch):
     monkeypatch.setattr(D, "ora", lambda: datetime(2026, 12, 19, 12, 0, tzinfo=D.ROMA))
     r = P.gira_whatsapp(2, 36, base, paralleli=2)
     assert r["chat"] == 36 and r["clienti_scambiati_per_amici_pct"] == 0 and r["messaggi_cliente_senza_risposta"] == 0
+
+
+def test_amico_che_parla_di_auto_non_va_al_titolare(monkeypatch):
+    chiamate = []
+
+    def finto(s, u):
+        chiamate.append(u)
+        if "NOTA:" in u:
+            return {"azione": "rispondi", "testo": "Ciao Luca! Dimmi che budget hai e ti consiglio."}
+        return {"azione": "personale", "testo": "Scusami, ti passo il titolare 🙂"}
+    monkeypatch.setattr(BOT, "CHIEDI", finto)
+    d = BOT.chiedi_clienti({}, ["Ciao Marco, sono Luca! devo cambiare macchina, SUV o station?"])
+    assert d["azione"] == "rispondi" and len(chiamate) == 2
+    chiamate.clear()
+    d = BOT.chiedi_clienti({}, ["hai visto la partita ieri?"])
+    assert d["azione"] == "personale" and len(chiamate) == 1
