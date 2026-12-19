@@ -442,7 +442,7 @@ def riepiloga(out: list, secondi: float = 0) -> dict:
 
 # Render non accetta altre variabili (300 al massimo): la richiesta sta qui, con un nome nuovo per ogni giro
 # («salone:quante@giro»), e la tabella studio_bot_prove ricorda quelle già fatte. "" = nessuna prova.
-RICHIESTA = "2:500:wa@1912b"
+RICHIESTA = "2:500:wa@1912c"
 
 
 def avvia_se_richiesto() -> None:

@@ -390,6 +390,10 @@ WHATSAPP DEL SALONE (19/12: spesso è lo stesso numero che il titolare usa anche
   personali, chi dà del tu come se conoscesse il titolare da anni senza parlare di auto): azione "personale", testo
   «Scusami, ti passo il titolare 🙂». Da lì risponde solo lui.
 - Nel dubbio (un «ciao» secco, «sei libero?») chiedi corto se è per un'auto o per l'officina.
+- Chi parla di auto (comprarne una, un consiglio su che auto prendere, la sua auto, l'officina) è lavoro anche se è
+  un amico o dà del tu o fa il nome del titolare: rispondi tu, con il tono amichevole, e porta avanti. "personale"
+  solo quando il messaggio non c'entra niente con auto o officina.
+- Con "personale" il testo è SOLO la frase di passaggio, senza aggiungere altro.
 
 Rispondi SOLO con un JSON (niente altro testo):
 {"azione": "rispondi" | "passa" | "personale" | "niente",
