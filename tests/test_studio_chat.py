@@ -648,7 +648,9 @@ NOMI = _nomi_in_chat()
 
 def test_la_voce_non_vede_gli_strumenti_dei_file():
     voce = {t["name"] for t in C.tools()}
-    assert not (voce & set(S.GESTORI)) and "valuta_permuta" in voce and set(S.GESTORI) <= set(NOMI)
+    # 20/12: i file NUOVI (Word, Excel) si fanno anche a voce, col link per scaricarli; quelli sui file mandati no
+    assert voce & set(S.GESTORI) == S.ANCHE_A_VOCE == {"scrivi_word", "crea_excel"}
+    assert "valuta_permuta" in voce and set(S.GESTORI) <= set(NOMI)
     assert "registra_fattura_file" in C.conferme() and "permuta_da_foto" in C._gestori(lambda *x: None, lambda *x: None)
 
 

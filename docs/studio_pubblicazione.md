@@ -104,7 +104,7 @@ pannello).
 | `FOTO_SALONE_COPIA` | worker video | facoltativa: `da:a` (id dei saloni): copia le 8 inquadrature già fatte su un altro account, senza rigenerarle | |
 | `PORTALI_ORARIO` | web | facoltativa: `giorno` = l'estensione lavora sui portali solo 8-22 (predefinito dal 15/12: a qualsiasi ora) | |
 | `FOTO_AI` | web, worker video | `on` riaccende le foto con l'AI (Nano Banana, Photoroom). Predefinito SPENTO dal 15/12 (scelta del titolare): pulsante del gestionale nascosto, strumenti di Jarvis tolti, nessuna chiamata a Google | |
-| `STUDIO_VELOCE`, `STUDIO_MODEL_VELOCE` | web | velocità di Jarvis: le frasi semplici vanno al modello veloce (predefinito `AI_MODEL_FAST`), le azioni importanti le riprende `STUDIO_MODEL`. `STUDIO_VELOCE=off` = sempre il modello forte | |
+| `STUDIO_VELOCE`, `STUDIO_MODEL_VELOCE` | web | velocità di Jarvis: le frasi semplici vanno al modello veloce (predefinito `AI_MODEL_FAST`), le azioni importanti le riprende `STUDIO_MODEL`. Dal 20/12 le cose da fare che diventano un file o escono dal salone (preventivi, documenti, messaggi ai clienti, pubblicare) e tutte le richieste della voce dal vivo partono direttamente dal modello forte. `STUDIO_VELOCE=off` = sempre il modello forte | |
 | `STUDIO_DIRETTI` | web | `off` spegne i comandi diretti senza modello («apri lo stock», «cerca la Golf nello stock») | |
 | `STUDIO_GERMANIA_TIMEOUT` | web | facoltativa: secondi di attesa di AutoScout24 quando Jarvis cerca in Germania (12); una prova sola, senza le attese della raccolta | |
 | `STUDIO_SI_DOPO_FUORI` | web | facoltativa: `1` = rimette il sì in più dopo file, foto, messaggi e pagine (tolto dal 15/12 per scelta del titolare; le azioni importanti hanno sempre il loro sì) | |
@@ -113,6 +113,7 @@ pannello).
 | `STUDIO_BOT_MODEL` | web | facoltativa: modello dell'assistente clienti (di base quello veloce) | |
 | `STUDIO_RISPOSTA_VELOCE` | web | facoltativa: `0` = dopo le letture la risposta di Jarvis la scrive il modello forte (di base il veloce) | |
 | `STUDIO_PARERE` | web | facoltativa: `off` spegne il «pensa a fondo» di Jarvis (domande da parere: modello forte, parere col perché, controllo dei numeri coi dati); di base acceso | |
+| `STUDIO_RIPROVA` | web | facoltativa: `off` spegne il secondo tentativo di Jarvis (20/12: se risponde «non riesco», fa domande inutili o racconta le auto a memoria senza aver usato strumenti, la frase si rifà una volta col modello forte); di base acceso | |
 | `STUDIO_MODEL_VELOCE` | web | facoltativa: quale modello veloce usa Jarvis | |
 | `STUDIO_MEMORIA`, `STUDIO_MEMORIA_MODEL` | web | facoltative (20/12, migrazione 110): `off` spegne la memoria che Jarvis impara parlando (clienti, decisioni, promesse; quella già imparata resta nel prompt); modello che la estrae (predefinito `AI_MODEL_FAST`, una chiamata solo quando la frase sembra contenere qualcosa da ricordare) | Jarvis ricorda solo i fatti detti con «ricordati che…» |
 | `STUDIO_SOTTOFONDO` | web | `0` = i lavori lunghi della chat (browser, foto) non mostrano più il messaggio «in corso» con la rotellina | |

@@ -312,6 +312,92 @@ def proposta_acquisto(conn, user: dict, a: dict) -> dict:
             "vai": {"url": url, "testo": "Apri la proposta (PDF)"}}
 
 
+# ------------------------------------------------------------------ 20/12: un documento qualsiasi in PDF, anche a voce
+# Titolare, a voce: «preparami un file col preventivo» -> Jarvis: «non riesco a crearlo». La proposta d'acquisto vuole
+# un'auto dello stock e il preventivo d'officina una scheda: per tutto il resto (preventivo al volo per un cliente,
+# lettera, dichiarazione, promemoria da stampare) c'è questo. I conti li fa il codice; gli importi li dà il titolare o
+# uno strumento: una voce senza importo resta «da definire» e il totale non si scrive (mai numeri inventati).
+VOCI_MAX = 40
+TITOLI_DOCUMENTO = {"preventivo": "Preventivo", "lettera": "Lettera", "dichiarazione": "Dichiarazione", "documento": "Documento"}
+
+
+def documento_pdf(conn, user: dict, a: dict) -> dict:
+    did = user["id"]
+    tipo = str(a.get("tipo") or "").strip().lower()
+    tipo = tipo if tipo in TITOLI_DOCUMENTO else ("preventivo" if a.get("voci") else "documento")
+    titolo = D.testo(a.get("titolo"), 120) or TITOLI_DOCUMENTO[tipo]
+    cliente = D.testo(a.get("cliente"), 120)
+    oggetto = D.testo(a.get("oggetto"), 300)
+    testo = str(a.get("testo") or "").strip()[:6000]
+    note = D.testo(a.get("note"), 1500)
+    voci = []
+    for v in (a.get("voci") if isinstance(a.get("voci"), list) else [])[:VOCI_MAX]:
+        if isinstance(v, str):
+            v = {"descrizione": v}
+        if not isinstance(v, dict) or not D.testo(v.get("descrizione"), 200):
+            continue
+        q = _f(v.get("quantita")) or 1.0
+        imp = _f(v.get("importo") if v.get("importo") not in (None, "") else v.get("prezzo"))
+        if q <= 0 or q > 100000 or (imp is not None and not 0 <= imp <= 10_000_000):
+            raise D.Errore(f"quantità o importo non validi per «{D.testo(v.get('descrizione'), 60)}»")
+        voci.append((D.testo(v.get("descrizione"), 200), q, imp))
+    if not (voci or testo or oggetto):
+        raise D.Errore("cosa ci scrivo? dimmi almeno per cosa è (il lavoro, l'auto o il testo)")
+    oggi = date.today().strftime("%d/%m/%Y")
+    blocchi = [("s", _salone_testo(conn, did) + f" · {oggi}")]
+    if cliente or tipo == "preventivo":
+        blocchi += [("h", "Cliente"), ("p", escape(cliente or "____________________________"))]
+    if oggetto:
+        blocchi += [("h", "Oggetto"), ("p", escape(oggetto))]
+    for par in [x.strip() for x in testo.split("\n\n") if x.strip()]:
+        blocchi.append(("p", escape(par).replace("\n", "<br/>")))
+    totale, mancano = None, [d for d, _q, i in voci if i is None]
+    if voci:
+        righe = []
+        for d, q, i in voci:
+            nome = d if q == 1 else f"{d} × {q:g}".replace(".", ",")
+            righe.append([nome, _eur(i * q) if i is not None else "da definire"])
+        if not mancano:
+            somma = sum(i * q for _d, q, i in voci)
+            if a.get("iva_inclusa"):
+                totale = somma
+                righe.append(["Totale IVA inclusa", _eur(totale)])
+            else:
+                aliquota = _f(a.get("iva_pct"))
+                aliquota = 22.0 if aliquota is None else aliquota
+                if not 0 <= aliquota <= 30:
+                    raise D.Errore("aliquota IVA non valida")
+                totale = round(somma * (1 + aliquota / 100), 2)
+                righe += [["Imponibile", _eur(somma)], [f"IVA {aliquota:g}%".replace(".", ","), _eur(totale - somma)],
+                          ["Totale IVA inclusa", _eur(totale)]]
+        blocchi += [("h", "Voci"), ("t", righe, not mancano)]
+    if note:
+        blocchi += [("h", "Note"), ("p", escape(note))]
+    if tipo == "preventivo":
+        giorni = int(_f(a.get("validita_giorni")) or 15)
+        blocchi.append(("s", f"Preventivo valido {max(1, min(giorni, 180))} giorni dalla data indicata. "
+                             "Documento preparato con Skovo Studio: il salone ne verifica il contenuto."))
+    pdf = _pdf(titolo, blocchi, firme=("Il salone", "Il cliente") if tipo in ("preventivo", "dichiarazione") else ())
+    from . import studio_chat as CH
+    nome = D.testo(a.get("nome"), 80) or " ".join(x for x in (titolo, cliente, oggi.replace("/", "-")) if x)
+    f = CH.file_nuovo(conn, user, "pdf", pdf, nome)
+    frase = f"{titolo} pronto" + (f" per {cliente}" if cliente else "")
+    if totale is not None:
+        frase += f": totale {_eur(totale)}" + ("" if a.get("iva_inclusa") else " IVA inclusa")
+    elif mancano:
+        frase += f": {len(mancano)} voc{'e' if len(mancano) == 1 else 'i'} senza prezzo, dimmi gli importi e lo completo"
+    out = {"ok": True, "nome": f["nome"], "file_id": f["file_id"], "documento": f["documento"], "frase": frase + ".",
+           "vai": {"url": f["documento"], "testo": "Scarica il PDF" if tipo != "preventivo" else "Scarica il preventivo (PDF)"}}
+    for k in ("chat_id", "_schermo"):
+        if f.get(k):
+            out[k] = f[k]
+    if totale is not None:
+        out["totale"] = totale
+    if mancano:
+        out["senza_importo"] = mancano[:10]
+    return out
+
+
 def lettera_consegna(conn, user: dict, a: dict) -> dict:
     did = user["id"]
     g = _auto(conn, did, a)
@@ -388,6 +474,20 @@ STRUMENTI = [
       "permuta_valore": {"type": _N}, "permuta_auto": {"type": _S}, "caparra": {"type": _N},
       "tipo_caparra": {"type": _S, "enum": ["confirmatoria", "penitenziale"]}, "finanziamento": {"type": _B},
       "anticipo": {"type": _N}, "durata": {"type": _I}, "consegna": {"type": _S}}, [], False),
+    ("documento_pdf", "Crea SUBITO un file PDF da scaricare, anche a voce: preventivo al volo per un cliente (lavoro, "
+     "ricambi, servizi), lettera, dichiarazione, qualsiasi documento da stampare o mandare. Usalo quando chiede «un "
+     "preventivo», «un file», «un documento», «un PDF» e non c'è una scheda d'officina (lì: preventivo) né un'auto dello "
+     "stock da vendere (lì: proposta_acquisto). Non servono altri dati: metti quello che ha detto, il resto resta in "
+     "bianco. voci = righe {descrizione, quantita, importo}: importo unitario IVA esclusa (iva_inclusa=true se i prezzi "
+     "detti sono già con l'IVA) e SOLO se l'ha detto lui o viene da uno strumento (listino, tariffa, scheda): se non "
+     "lo sai lascialo vuoto, sul foglio esce «da definire». Totale e IVA li calcola lo strumento.",
+     {"tipo": {"type": _S, "enum": ["preventivo", "lettera", "dichiarazione", "documento"]}, "titolo": {"type": _S},
+      "cliente": {"type": _S}, "oggetto": {"type": _S, "description": "per cosa: lavoro, auto, targa"},
+      "voci": {"type": "array", "items": {"type": "object", "properties": {
+          "descrizione": {"type": _S}, "quantita": {"type": _N}, "importo": {"type": _N}}}},
+      "testo": {"type": _S, "description": "testo libero (lettera, condizioni), paragrafi separati da una riga vuota"},
+      "note": {"type": _S}, "iva_inclusa": {"type": _B}, "iva_pct": {"type": _N}, "validita_giorni": {"type": _I},
+      "nome": {"type": _S, "description": "nome del file"}}, [], False),
     ("documenti_vendita", "Cosa serve per vendere un'auto (privato o azienda, con finanziamento o permuta) e se un pagamento "
      "in contanti è sotto il limite di legge.",
      {"azienda": {"type": _B}, "finanziamento": {"type": _B}, "permuta": {"type": _B},
@@ -399,10 +499,16 @@ STRUMENTI = [
 ]
 GESTORI = {"calcola_finanziamento": calcola_finanziamento, "prezzo_minimo": prezzo_minimo, "costi_cliente": costi_cliente,
            "proposta_acquisto": proposta_acquisto, "documenti_vendita": documenti_vendita,
-           "lettera_consegna": lettera_consegna}
+           "lettera_consegna": lettera_consegna, "documento_pdf": documento_pdf}
+REGISTRA = {"documento_pdf": lambda a, o: f"fatto il documento {o.get('nome')}"}
 USA_AUTO = {"calcola_finanziamento", "prezzo_minimo", "costi_cliente", "proposta_acquisto", "lettera_consegna"}
 SEZIONE = {"proposta_acquisto": "stock", "lettera_consegna": "stock"}
 PROMPT = ("Pratiche di vendita: rate e TAEG con calcola_finanziamento (mai calcolati a mente), fin dove scendere con "
           "prezzo_minimo, passaggio e bollo con costi_cliente, proposta d'acquisto e verbale di consegna in PDF con "
           "proposta_acquisto e lettera_consegna, cosa serve per vendere e limite dei contanti con documenti_vendita. "
-          "Al cliente una rata si dice sempre con TAN, TAEG e «salvo approvazione della finanziaria».")
+          "Al cliente una rata si dice sempre con TAN, TAEG e «salvo approvazione della finanziaria». "
+          "«Preparami un preventivo / un file / un documento»: fallo SUBITO, mai «non posso»: auto dello stock = "
+          "proposta_acquisto; scheda d'officina aperta = preventivo; tutto il resto (anche solo «preventivo per Ahmed, "
+          "tagliando Mercedes») = documento_pdf con quello che ha detto, poi di' in una riga cosa hai messo e cosa manca "
+          "(es. i prezzi). Word o Excel = scrivi_word, crea_excel. Il file si scarica dal tasto sullo schermo e arriva "
+          "anche nella Chat («mandamelo in chat» = è già lì, nella conversazione dei file di Jarvis).")

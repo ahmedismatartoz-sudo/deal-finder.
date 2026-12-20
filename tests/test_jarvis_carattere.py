@@ -239,9 +239,12 @@ def test_dalla_voce_dal_vivo_sempre_il_modello_forte(monkeypatch):
     from dealfinder.web.studio_carattere import DA_VOCE_LIVE
     monkeypatch.setenv("STUDIO_VELOCE", "sempre")
     monkeypatch.setenv("STUDIO_MODEL_VELOCE", "veloce-x")
-    assert C.modello_veloce("preparami il preventivo", None, "forte-x") == "veloce-x"
+    # fix-azioni 21/12: «preparami il preventivo» va al forte anche scritto (_FARE_RE); qui una frase che resta veloce
+    assert C.modello_veloce("che appuntamenti ho domani?", None, "forte-x") == "veloce-x"
+    assert C.modello_veloce("preparami il preventivo", None, "forte-x") is None
     t = DA_VOCE_LIVE.set(True)
     try:
+        assert C.modello_veloce("che appuntamenti ho domani?", None, "forte-x") is None
         assert C.modello_veloce("preparami il preventivo", None, "forte-x") is None
     finally:
         DA_VOCE_LIVE.reset(t)
