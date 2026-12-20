@@ -247,7 +247,7 @@ def pagina(request: Request):
     from . import studio_moduli as M
     extra = [cartella / n for n in M.script() if (cartella / n).exists()]
     from . import studio_stile as SS
-    files = [cartella / "studio.html", cartella / "studio.js", cartella / "studio.css", cartella / "app.css", *extra]
+    files = [cartella / "studio.html", cartella / "studio.js", cartella / "studio.css", cartella / "app.css", cartella / "studio_scene.js", cartella / "studio_scene.css", *extra]
     # ondata 3 manuale: la versione copre anche studio_base.css e tutti i file da cui si ricava (cache lunga sicura)
     tutti = list(dict.fromkeys([*files, cartella / SS.FILE, *SS.file_studio(cartella)]))
     tutti = [f for f in tutti if f.exists()]

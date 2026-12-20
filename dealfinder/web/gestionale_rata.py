@@ -33,7 +33,7 @@ import threading
 import time
 from collections import defaultdict
 from html import escape as esc
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlsplit
 
 from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
@@ -468,6 +468,12 @@ async def richiesta(request: Request):
     usa_json = "json" in (request.headers.get("content-type") or "")
     if usa_json:
         data = await A.body(request)
+    elif request.headers.get("content-type", "").split(";", 1)[0].strip().lower() == "application/x-www-form-urlencoded":
+        # Il modulo HTML standard funziona anche senza il parser multipart opzionale.
+        try:
+            data = dict(parse_qsl((await request.body()).decode("utf-8"), keep_blank_values=True, max_num_fields=100))
+        except ValueError:
+            data = {}
     else:
         try:
             data = dict(await request.form())

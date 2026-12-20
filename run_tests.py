@@ -186,6 +186,19 @@ def moduli_di_test() -> list[str]:
     return ["tests." + os.path.basename(p)[:-3] for p in sorted(glob.glob(os.path.join(QUI, "tests", "test_*.py")))]
 
 
+def _pytest_richiesto(fn):
+    """I casi parametrizzati e le fixture richiedono la raccolta nativa di pytest."""
+    import inspect
+    if getattr(fn, "pytestmark", None):
+        return True
+    try:
+        return any(p.name != "monkeypatch" and p.default is inspect.Parameter.empty
+                   and p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD, p.KEYWORD_ONLY)
+                   for p in inspect.signature(fn).parameters.values())
+    except (TypeError, ValueError):
+        return False
+
+
 def esegui(produzione: bool = False, filtro: str | None = None) -> int:
     if produzione:
         os.environ.update(PRODUZIONE)
@@ -202,17 +215,29 @@ def esegui(produzione: bool = False, filtro: str | None = None) -> int:
             _ripristina_env(env_inizio)
             continue
         env_modulo = dict(os.environ)       # impostazioni messe all'import: valgono per i test di questo modulo
+        raccolta = []
         for name in sorted(dir(mod)):
             fn = getattr(mod, name)
             if not (name.startswith("test_") and callable(fn)):
                 continue
             if filtro and filtro not in modname + " " + name:
                 continue
+            if _pytest_richiesto(fn):
+                raccolta.append(mod.__file__ + "::" + name)
+                continue
             moduli_prima = _foto_moduli()
             errore = None
             try:
                 _chiama(fn)
-            except Exception:
+            except BaseException as exc:
+                pytest = sys.modules.get("pytest")
+                if pytest and isinstance(exc, pytest.skip.Exception):
+                    print("SKIP", modname, name, str(exc))
+                    _ripristina_env(env_modulo)
+                    _ripristina_moduli(moduli_prima)
+                    continue
+                if not isinstance(exc, Exception):
+                    raise
                 errore = traceback.format_exc()
             env_cambiati = _ripristina_env(env_modulo)
             mod_cambiati = _ripristina_moduli(moduli_prima)
@@ -231,6 +256,11 @@ def esegui(produzione: bool = False, filtro: str | None = None) -> int:
                 print("FAIL", modname, name)
                 print(errore, end="")
         _ripristina_env(env_inizio)
+        if raccolta:
+            rc = subprocess.call([sys.executable, "-m", "pytest", "-q", "-rs", *raccolta], cwd=QUI)
+            if rc:
+                falliti.append((modname, "<pytest>"))
+                print("FAIL", modname, "pytest", rc)
     modo = "regole di produzione" if produzione else "default del codice"
     print(f"[{modo}] ok: {ok}  falliti: {len(falliti)}  rossi noti: {len(rossi)}")
     for m, n in falliti:
