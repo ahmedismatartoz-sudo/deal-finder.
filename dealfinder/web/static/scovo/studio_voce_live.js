@@ -207,8 +207,10 @@ if (!IN_STUDIO) { carica(); return; }
 api("/api/studio/voce-live/stato").then(v => { V.stato = v; if (v && v.permesso && $("st-voce-live")) $("st-voce-live").hidden = false; }).catch(() => {});
 const usa = () => !!(V.stato && V.stato.permesso && V.stato.attiva && V.stato.chiave);
 const ferma1 = e => { if (!usa()) return; e.stopImmediatePropagation(); e.preventDefault(); };
-["pointerdown", "pointerup", "touchstart", "touchend", "mousedown", "mouseup", "keydown"].forEach(t =>
-  $("st-orb").addEventListener(t, ferma1, true));
-$("st-orb").addEventListener("click", e => { if (!usa()) return; e.stopImmediatePropagation(); e.preventDefault(); V.pc ? ferma() : parti(); }, true);
+/* il cerchio grande e il cerchio piccolo in basso (st-fab); il microfono della barra passa già da orb.click() */
+["st-orb", "st-fab"].map($).filter(Boolean).forEach(el => {
+  ["pointerdown", "pointerup", "touchstart", "touchend", "mousedown", "mouseup"].forEach(t => el.addEventListener(t, ferma1, true));
+  el.addEventListener("click", e => { if (!usa()) return; e.stopImmediatePropagation(); e.preventDefault(); V.pc ? ferma() : parti(); }, true);
+});
 window.VoceLive = {parti, ferma, usa};
 })();

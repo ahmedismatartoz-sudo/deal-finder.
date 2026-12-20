@@ -777,3 +777,6 @@ html[data-theme=light] body.st-body{background:#f6f8fc;color:var(--ink);letter-s
 
 /* 17/12: iPhone più fluido: niente sfocature dietro le barre (pesano a ogni scorrimento). 18/12: spostato qui da studio_wrc.css quando lo Studio è tornato allo stile Skovo */
 @media (hover:none){html:root body.st-body *{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}}
+
+/* 20/12: il tasto della voce di Jarvis solo nella schermata iniziale (in chat finiva sopra l'intestazione) */
+#st .st-main:not(.sj-home) #st-voce-live,#st .sj-home.sj-answer #st-voce-live{display:none!important}
