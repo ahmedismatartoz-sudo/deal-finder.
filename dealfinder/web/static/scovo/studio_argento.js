@@ -257,18 +257,20 @@
  });
  // 14/12: «← Indietro» sempre in alto: torna alla sezione di prima (o chiude la finestra aperta)
  const storia=[];let tornando=false;
- const indietro=node("button","st-btn leggero sx-indietro","← Indietro");indietro.type="button";indietro.hidden=true;
- indietro.setAttribute("aria-label","Torna alla pagina di prima");
- indietro.style.cssText="font-weight:700;margin-right:10px;white-space:nowrap;flex:0 0 auto";
- top.prepend(indietro);
- function mostraIndietro(){indietro.hidden=!storia.length&&!document.querySelector("dialog[open]")}
+ // 21/12: sta dentro la cella del marchio: da solo era un pezzo in più della griglia e mandava l'intestazione su due
+ // righe (telefono e PC). Con una finestra aperta non serve: la finestra blocca il resto e ha la sua ✕.
+ const indietro=node("button","st-btn leggero sx-indietro");indietro.type="button";indietro.hidden=true;
+ indietro.innerHTML='<span aria-hidden="true">←</span><span class="sx-indietro-t">Indietro</span>';
+ indietro.setAttribute("aria-label","Indietro: torna alla pagina di prima");
+ top.querySelector(".st-brand").prepend(indietro);
+ // 21/12 (titolare: «perché non c'è il tasto indietro»): c'è anche nella conversazione con Jarvis aperta su Oggi, dove
+ // riporta alle priorità (come «Torna alle priorità» in fondo)
+ function mostraIndietro(){indietro.hidden=!storia.length&&!(home&&answering)}
  indietro.addEventListener("click",()=>{
-  const d=document.querySelector("dialog[open]");
-  if(d){try{d.close()}catch(e){}mostraIndietro();return}
+  if(home&&answering){back.click();return}
   const prima=storia.pop();mostraIndietro();
   if(prima){tornando=true;go(prima);setTimeout(()=>{tornando=false},4000)}
  });
- new MutationObserver(mostraIndietro).observe(document.body,{subtree:true,attributes:true,attributeFilter:["open"]});
  function page(){
   const tab=panel.dataset.tab;
   if(current!==tab){
@@ -297,13 +299,14 @@
   answering=on;main.classList.toggle("sj-answer",on&&home);
   back.hidden=!home||!chat.children.length;back.textContent=on?"Torna alle priorità":"Riapri conversazione";
   if(on&&home)requestAnimationFrame(()=>{chat.scrollTop=chat.scrollHeight});
+  mostraIndietro();
  }
  back.addEventListener("click",()=>{showAnswer(!answering);if(!answering)jar.classList.remove("aperto");jar.scrollIntoView({block:"start"})});
  function refresh(){
   // la sezione chiesta conta da subito (aria-busy): l'impaginazione cambia al tocco, non quando arrivano i dati (CLS)
   const tab=panel.hasAttribute("aria-busy")&&state.tab?state.tab:panel.dataset.tab;
   const was=home;home=tab==="oggi"&&!state.fuori;lastTab=tab;
-  if(panel.dataset.tab)root.classList.add("sx-pronto");   // impaginazione decisa: la parte centrale si può mostrare (studio_argento.css)
+  if(tab)root.classList.add("sx-pronto");   // impaginazione decisa (la sezione si sa già prima dei dati): la parte centrale si mostra subito, mai pagina vuota mentre il server risponde
   main.classList.toggle('sj-home',home);syncFab();page();
   if(was&&!home&&!chat.querySelector(".st-azione"))jar.classList.remove("aperto");
   if(was!==home)showAnswer(home&&!!chat.children.length&&(!was&&jar.classList.contains("aperto")||!!chat.querySelector(".st-azione")));

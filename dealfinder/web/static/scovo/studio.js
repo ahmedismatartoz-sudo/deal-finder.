@@ -345,8 +345,9 @@ async function chiedi(testo, daVoce) {
   if (J.proposta && !S.azione && (SI.test(testo) || NO.test(testo)) && testo.split(/\s+/).length <= 4) { bolla(testo, "io"); rispostaProposta(!NO.test(testo)); return; }
   fermaParlato();
   if ($("st")) $("st").dataset.da = daVoce ? "voce" : "testo";   /* 14/12: a voce, in Oggi, la chat non si apre (studio_argento) */
-  /* 20/12 sera: scrivendo in chat la scena non parte (portava per due secondi alla schermata iniziale e poi di nuovo in chat) */
-  const token = daVoce ? window.StudioScene?.begin(testo) : undefined;
+  /* 20/12 sera: scrivendo in chat la scena non parte (portava per due secondi alla schermata iniziale e poi di nuovo in chat).
+     21/12: e una scena rimasta aperta da prima si chiude, se no la chat con la risposta scritta resta nascosta dietro */
+  const token = daVoce ? window.StudioScene?.begin(testo) : (window.StudioScene?.close(), undefined);
   bolla(testo, "io");
   S.occupato = true; statoVoce("penso", "Ci penso…");
   let out;

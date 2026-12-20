@@ -65,8 +65,9 @@
  body:has(#st[data-scena] .sj-home) #studio-scena{top:51%;translate:0 -50%;max-height:68dvh}
 }
 @media(max-width:979px){
- #st[data-scena] .sj-home #st-jarvis .sj-head{display:none}
- #st[data-scena] .sj-home #st-jarvis .sj-tile{visibility:hidden;pointer-events:none}
+ /* 21/12 telefono: quello che la scena copre si toglie davvero (display:none), non si rende solo invisibile: prima la
+    pagina restava alta e scorreva vuota sotto il cerchio e la barra fissi («design tagliato», pezzi uno sopra l'altro) */
+ #st[data-scena] .sj-home :is(#st-jarvis :is(.sj-head,.sj-tile),#st-pannello,#st-fratelli){display:none}
  #st[data-scena] .sj-home:not(.sj-answer) #st-jarvis #st-scrivi{
   position:fixed;inset:auto 10px max(12px,env(safe-area-inset-bottom));width:auto;z-index:86;margin:0
  }
@@ -76,10 +77,8 @@
  #studio-scena header{position:sticky;top:-14px;background:white;padding:4px 0;z-index:2}
 }
 @media(max-width:979px){
- #st[data-scena] .sj-home #st-pannello{visibility:hidden}
- #st[data-scena] .sj-home:not(.sj-answer) #st-jarvis .st-orb-wrap{
-  position:fixed;top:max(70px,10dvh);left:50%;translate:-50% 0;width:95vw;margin:0;padding:0;gap:4px
- }
+ /* 21/12: il cerchio resta al suo posto nella pagina (che ora non scorre più): fisso finiva sopra «Riapri conversazione» */
+ #st[data-scena] .sj-home:not(.sj-answer) #st-jarvis .st-orb-wrap{margin:0;padding:0;gap:4px}
  #st[data-scena] .sj-home:not(.sj-answer) #st-jarvis .st-orb-wrap>strong{font-size:19px;margin:6px 0}
  #st[data-scena] .sj-home:not(.sj-answer) #st-jarvis #st-stato{font-size:13px}
  #studio-scena footer{position:static;padding:0;margin:6px 0}

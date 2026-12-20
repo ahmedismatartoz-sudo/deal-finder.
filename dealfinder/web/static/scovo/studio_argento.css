@@ -777,6 +777,34 @@ html[data-theme=light] body.st-body{background:#f6f8fc;color:var(--ink);letter-s
 
 /* 17/12: iPhone più fluido: niente sfocature dietro le barre (pesano a ogni scorrimento). 18/12: spostato qui da studio_wrc.css quando lo Studio è tornato allo stile Skovo */
 @media (hover:none){html:root body.st-body *{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}}
+/* 21/12: senza sfocatura l'intestazione mezza trasparente lasciava vedere quello che ci scorre sotto (fumetti e tasti blu
+   «sopra» il logo e i tasti): sul telefono è piena. E la finestra non sfoca più tutto lo schermo: lo scurisce soltanto */
+@media (hover:none){
+ .st-body:not(.sm-modifica) #st:has(.sx-nav) .st-top{background:#fff}
+ .st-body #st-dlg::backdrop{backdrop-filter:none;-webkit-backdrop-filter:none}
+}
 
 /* 20/12: il tasto della voce di Jarvis solo nella schermata iniziale (in chat finiva sopra l'intestazione) */
 #st .st-main:not(.sj-home) #st-voce-live,#st .sj-home.sj-answer #st-voce-live{display:none!important}
+
+/* 21/12: «Indietro» dentro la cella del marchio (studio_argento.js): l'intestazione resta su una riga */
+.st-brand .sx-indietro{flex:none;font-weight:700;white-space:nowrap;gap:6px;min-height:44px;margin-right:6px}
+@media(max-width:979px){
+ .st-brand .sx-indietro{width:44px;padding:0;justify-content:center;margin-right:0}
+ .st-brand .sx-indietro-t{display:none}
+}
+@media(max-width:479px){.st-body #st .st-brand:has(.sx-indietro:not([hidden])) b{display:none}}
+
+/* 21/12: la parte centrale ora si vede subito (mai pagina vuota mentre il server risponde): sul telefono il testo delle
+   quattro priorità tiene già il posto di due righe, così all'arrivo dei dati («2 ferme da oltre 60 giorni») niente si sposta */
+@media(max-width:979px){.sj-home:not(.sj-answer) #st-jarvis .sj-tile small{min-height:2lh}}
+
+/* 21/12: su Oggi «Indietro» ha posto anche per la parola (in alto c'è solo «Altro») */
+@media(min-width:376px) and (max-width:979px){
+ #st:has(.st-main.sj-home) .st-brand .sx-indietro{width:auto;padding:0 12px}
+ #st:has(.st-main.sj-home) .sx-indietro-t{display:inline}
+}
+/* 21/12: conversazione con Jarvis ancora vuota: non uno schermo bianco, ma due righe su cosa fare e gli esempi da toccare */
+#st .sj-home.sj-answer #st-jarvis #st-chat:empty{display:flex}
+#st .sj-home.sj-answer #st-chat:empty::before{content:"Dimmi o scrivi cosa ti serve: tocca il cerchio e parla, oppure scegli un esempio qui sotto.";margin:auto 18px;text-align:center;color:#5b6270;font-size:16px;line-height:1.5}
+#st .sj-home.sj-answer:has(#st-chat:empty) #st-sugg{display:flex;max-height:108px}
