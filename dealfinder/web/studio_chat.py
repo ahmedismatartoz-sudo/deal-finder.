@@ -2603,7 +2603,10 @@ def _nuova_versione(conn, did: int, da: str, origine: dict | None, genere: str, 
                     mini: bytes | None = None, fatto: list | None = None) -> dict:
     """Un file NUOVO fatto da Jarvis (mai sopra l'originale): versione = quella dell'originale + 1."""
     att = _attuale()
-    if att.get("chat_id") is None:
+    # 20/12 (titolare, a voce: «preparami un file col preventivo» -> «non riesco a crearlo»): i file NUOVI (PDF, Word,
+    # Excel) si fanno anche fuori dalla Chat scritta: restano del salone e dell'apparecchio, senza conversazione, e
+    # tornano con il link per scaricarli. Le versioni nuove di un file mandato restano della Chat (lì c'è l'originale).
+    if att.get("chat_id") is None and (origine or genere == "foto"):
         raise Errore("i file nuovi li faccio nella Chat: aprila e chiedimelo lì")
     letto = estrai(nome_file(nome or (origine or {}).get("nome") or "file", genere), contenuto) if genere != "foto" else None
     if genere == "foto":
@@ -2619,13 +2622,48 @@ def _nuova_versione(conn, did: int, da: str, origine: dict | None, genere: str, 
         versione = 1
     if fatto:
         letto["estratto"] = {**(letto.get("estratto") or {}), "modifiche": fatto[:30]}
-    r = salva_file(conn, did, da, att["chat_id"], letto, "jarvis", (origine or {}).get("id"), versione)
+    fuori = att.get("chat_id") is None
+    cid = _chat_dei_file(conn, did, da) if fuori else att["chat_id"]
+    r = salva_file(conn, did, da, cid, letto, "jarvis", (origine or {}).get("id"), versione)
     if isinstance(att.get("nuovi"), list):
         att["nuovi"].append(r["id"])
     m = _meta(r)
+    if fuori:
+        # chiesto a voce o dal pannello («mandami il preventivo in chat»): il file arriva nella Chat, nella conversazione
+        # dei file di Jarvis di QUESTO apparecchio, come messaggio suo con il file da scaricare; alla pagina il link e
+        # schermo.file (id, nome, genere, byte, url, chat_id, messaggio_id) per mostrarlo subito o aprire quella chat
+        url = f"/api/studio/chat/file/{r['id']}"
+        msg = _salva_messaggio(conn, did, cid, "assistant", f"Ecco il file che mi hai chiesto: {r['nome']}", [r["id"]])
+        return {"ok": True, "file_id": r["id"], "nome": r["nome"], "versione": versione, "documento": url, "chat_id": cid,
+                "nota": "il file è pronto e l'ho messo anche nella Chat (conversazione «" + CHAT_DEI_FILE + "»): sullo "
+                        "schermo c'è il tasto per scaricarlo. Dillo in una frase, senza link",
+                "vai": {"url": url, "testo": f"Scarica {r['nome']}"[:80]}, "fatto": fatto or [],
+                "_schermo": {"file": {"id": r["id"], "nome": r["nome"], "genere": r["genere"], "byte": r["byte"], "url": url,
+                                      "chat_id": cid, "messaggio_id": msg["id"]}}}
     return {"ok": True, "file_id": r["id"], "nome": r["nome"], "versione": versione,
             "nota": "il file è in chat da scaricare (l'originale non è cambiato)", "anteprima": m.get("anteprima"),
             "fatto": fatto or []}
+
+
+CHAT_DEI_FILE = "File preparati da Jarvis"
+
+
+def _chat_dei_file(conn, did: int, da: str) -> int:
+    """La conversazione dove finiscono i file chiesti a voce o dal pannello (una per apparecchio; piena = una nuova)."""
+    r = conn.execute(
+        "SELECT c.id FROM studio_chat c WHERE c.dealer_id=%s AND c.da=%s AND c.titolo=%s AND (SELECT count(*) FROM "
+        "studio_chat_file f WHERE f.dealer_id=c.dealer_id AND f.chat_id=c.id) < %s ORDER BY c.id DESC LIMIT 1",
+        (did, da, CHAT_DEI_FILE, FILE_PER_CHAT)).fetchone()
+    return int(r["id"]) if r else int(nuova_chat(conn, did, da, CHAT_DEI_FILE)["id"])
+
+
+def file_nuovo(conn, user: dict, genere: str, contenuto: bytes, nome: str) -> dict:
+    """20/12: un file fatto da Jarvis da un altro modulo (PDF di studio_pratiche): nella conversazione aperta se c'è,
+    altrimenti del salone e dell'apparecchio. -> come _nuova_versione, sempre con "documento" (l'indirizzo)."""
+    did, da = _ctx(user)
+    out = _nuova_versione(conn, did, da, None, genere, contenuto, nome)
+    out.setdefault("documento", f"/api/studio/chat/file/{out['file_id']}")
+    return out
 
 
 def _ctx(user: dict) -> tuple[int, str]:
@@ -2948,7 +2986,10 @@ STRUMENTI = [
 GESTORI = {"leggi_file": leggi_file, "modifica_excel": modifica_excel, "crea_excel": crea_excel, "modifica_word": modifica_word,
            "scrivi_word": scrivi_word, "modifica_foto": modifica_foto, "confronta_listino": confronta_listino,
            "registra_fattura_file": registra_fattura_file, "permuta_da_foto": permuta_da_foto}
-SOLO_CHAT = frozenset(GESTORI)                   # la voce non li vede (niente file lì): studio_cervello.tools()
+# la voce non vede quelli che lavorano sui file mandati in chat (niente file lì): studio_cervello.tools(). 20/12: i file
+# NUOVI (scrivi_word, crea_excel) li fa anche a voce e dal pannello, col link per scaricarli.
+ANCHE_A_VOCE = frozenset({"scrivi_word", "crea_excel"})
+SOLO_CHAT = frozenset(GESTORI) - ANCHE_A_VOCE
 PREPARA = {"registra_fattura_file": prepara_fattura}
 ESITO = {"registra_fattura_file": esito_fattura}
 SEZIONE = {**{k: "chat" for k in ("leggi_file", "modifica_excel", "crea_excel", "modifica_word", "scrivi_word", "modifica_foto",

@@ -35,7 +35,9 @@ def giro():
           "apri una trattativa con Gialli", "mostrami i lavori di rossi", "apri l'ordine 1", "fammi vedere le auto ferme da 60 giorni",
           "mostrami i clienti che devono pagare", "apri il sito di subito"]
     for f in NO:
-        sim(A, "(non diretto) " + f if False else f, finale="Risposta del modello.", atteso=Q,
+        # 20/12: «fammi vedere le auto…» senza strumenti si rifà (studio_cervello.risposta_pigra): qui il modello legge lo stock
+        sim(A, "(non diretto) " + f if False else f, *([("stock", {"ferme_da_giorni": 60})] if "auto ferme" in f else []),
+            finale="Risposta del modello.", atteso=Q,
             verifica=lambda r: (r.get("risposta") or "").startswith("Risposta del modello") or f"preso come comando diretto: {r.get('risposta')} {r.get('schermo')}")
     for f, n in (("cerca la golf nello stock", 1), ("trovami la jaguar nello stock", 1), ("cerca nello stock la ferrari", 0), ("cerca fx123ab nello stock", 1)):
         sim(A, f, finale="NON DEVE SERVIRE IL MODELLO", verifica=lambda r, n=n: ((r.get("schermo") or {}).get("tab") == "stock" and (("niente" in r["risposta"]) == (n == 0)))
