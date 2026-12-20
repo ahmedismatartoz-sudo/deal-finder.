@@ -1872,7 +1872,6 @@ async function avvio() {
   if (S.tab === "oggi") S.pre = {r: api("/api/studio/riepilogo").catch(e => e), ag: api("/api/studio/agenda?giorno=oggi").catch(e => e)};
   S.avvisiPronti = leggiAvvisi("avvio");
   /* 20/12: voce dal vivo (pagina /studio/voce, stessa app): il tasto compare solo a chi ce l'ha */
-  api("/api/studio/voce-live/stato").then(v => { if (v && v.permesso && $("st-voce-live")) $("st-voce-live").hidden = false; }).catch(() => {});
   try { S.info = (await api("/api/studio/info")) || {}; }
   catch (e) {
     if (S.fuori) return;
