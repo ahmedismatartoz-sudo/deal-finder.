@@ -16,6 +16,7 @@ const V = {stato: null, pc: null, dc: null, mic: null, audio: null, ultimaFrase:
 
 async function api(path, opts = {}) {
   const headers = {"Content-Type": "application/json"};
+  if (path === "/api/studio/chiedi") headers["X-Voce-Live"] = "1";      /* le cose da fare: sempre il cervello forte */
   if (window.StudioScene && (path === "/api/studio/chiedi" || path.startsWith("/api/studio/azioni/"))) headers["X-Studio-Scene"] = "1";
   if (token) headers.Authorization = "Bearer " + token;
   const res = await fetch(path, {method: opts.method || (opts.body ? "POST" : "GET"), headers,
@@ -34,8 +35,11 @@ const STATI_ST = {ascolta: "ascolto", parla: "parla", pensa: "penso"};
 function stato(s, t) {
   if (IN_STUDIO) { if (ST().statoVoce) ST().statoVoce(STATI_ST[s] || "", t); return; }
   if ($("vl-parla")) $("vl-parla").dataset.stato = s || ""; if (t != null && $("vl-stato")) $("vl-stato").textContent = t; }
+/* 20/12 notte: in Studio la conversazione a voce segue lo stesso stato delle domande a voce di sempre (data-da="voce"):
+   senza, i fumetti finivano sopra l'intestazione e coprivano le schede, che non si toccavano più */
+function daVoce() { const st = $("st"); if (st) st.dataset.da = "voce"; }
 function bolla(t, chi) { if (!t) return;
-  if (IN_STUDIO) { if (chi === "io" && ST().bolla) ST().bolla(t, "io"); return; }      /* in Studio la risposta la mostra mostraRisposta */
+  if (IN_STUDIO) { return; }      /* in Studio niente fumetti delle frasi dette: sullo schermo va solo la risposta di Jarvis */      /* in Studio la risposta la mostra mostraRisposta */
   const b = document.createElement("div"); b.className = "vl-bolla " + chi; b.textContent = t;
   const c = $("vl-chat"); if (!c) return; c.prepend(b); while (c.children.length > 30) c.lastChild.remove(); }
 function tasto(on) { const t = $("vl-tasto"); if (!t) return; t.setAttribute("aria-pressed", on ? "true" : "false");
@@ -164,6 +168,7 @@ function ferma() {
   if (V.audio) { V.audio.srcObject = null; }
   V.pc = V.dc = V.mic = null;
   tasto(false);
+  try { if (IN_STUDIO && window.StudioScene?.pending) window.StudioScene.close(); } catch (e) {}
   stato("", IN_STUDIO ? "Tocca il cerchio e parla" : "Tocca e parla");
 }
 function evento(m) {
@@ -201,7 +206,10 @@ async function strumento(o) {
     numeri(out.risposta).forEach(n => V.numeri.add(n));
     V.corretto = 0;
     if (out.azione) { V.azione = out.azione; mostraAzione(out.azione); }
-    if (IN_STUDIO && ST().mostraRisposta) { try { ST().mostraRisposta(out, token); } catch (e) {} }   /* sullo schermo: testo, schede, auto */
+    if (IN_STUDIO) daVoce();
+    if (IN_STUDIO && ST().mostraRisposta) { try { ST().mostraRisposta(out, token); } catch (e) { try { window.StudioScene?.close(); } catch (x) {} } }
+    /* 20/12 notte: una scena rimasta «in attesa» lasciava lo schermo sfocato e bloccato: dopo la risposta si chiude */
+    setTimeout(() => { try { if (window.StudioScene?.pending) window.StudioScene.close(); } catch (e) {} }, 600);
     risultato(o.call_id, {risposta: perLaVoce(out.risposta) || "(nessuna risposta)",
                           come_dirlo: "I numeri sono già scritti in parole: dilli identici. Se è un elenco (auto, clienti, lavori) di' quante sono, poi le prime tre in ordine, una frase ciascuna (modello, anno, chilometri, prezzo), e chiedi se vuole sentire le altre: sono tutte sullo schermo.",
                           azione_da_confermare: out.azione ? (out.azione.riassunto || (out.azione.passi || []).join("; ")) : null});

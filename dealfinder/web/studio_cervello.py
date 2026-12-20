@@ -1838,7 +1838,8 @@ _FORTE_RE = re.compile(
     r"descrizion\w*|annunci\w*|pubblic\w*|scriv\w*|prepar\w*|preventiv\w*|fattur\w*|nota di credito|contratt\w*|web|internet|"
     r"browser|sito|video|social|post|e-?mail|mail|rispond\w*|messagg\w*|whatsapp|b2b|commerciant\w*|margin\w*|"
     r"conto economico|banca|bilanci\w*|germania|su misura|affar\w*|occasion\w*|mercato|import\w*|spieg\w*|"
-    r"non funziona|problema|errore|sbagliat\w*)\b")
+    r"non funziona|problema|errore|sbagliat\w*|file|pdf|document\w*|word|excel|foglio|stamp\w*|scaric\w*|instagram|facebook|messenger|tiktok|"
+    r"mand\w*|invi\w*)\b")
 # strumenti che, anche senza il sì, meritano il modello forte (valutazioni, testi per i clienti, pagine web, aspetto)
 _SOLO_FORTE = frozenset({
     "valuta_permuta", "valuta_vendita", "genera_descrizione", "usa_browser", "cerca_web", "piano_prezzi", "preventivo",
@@ -1937,6 +1938,12 @@ def _foto_per_il_modello() -> list:
 
 
 def frase_semplice(testo: str) -> bool:
+    try:
+        from .studio_carattere import DA_VOCE_LIVE
+        if DA_VOCE_LIVE.get():
+            return False
+    except Exception:
+        pass
     t = str(testo or "").strip()
     return bool(t) and len(t) <= VELOCE_TESTO_MAX and bool(_SEMPLICE_RE.match(t)) and not _FORTE_RE.search(t)
 

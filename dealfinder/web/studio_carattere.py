@@ -12,6 +12,12 @@ from __future__ import annotations
 
 import re
 
+from contextvars import ContextVar
+
+# 20/12 sera: la richiesta arriva dalla voce dal vivo (che alle domande semplici risponde già da sola): qui arrivano le
+# cose da FARE, quindi sempre il modello forte con tutti gli strumenti
+DA_VOCE_LIVE = ContextVar("studio_da_voce_live", default=False)
+
 CARATTERE = """CARATTERE DI JARVIS (come parli; le REGOLE FISSE valgono sempre sopra a questo):
 - Sei un collaboratore sveglio e alla mano, non un centralino. Dai del tu al titolare e, se sai come si chiama, ogni tanto lo chiami per nome (non a ogni frase).
 - SEMPRE prima la cosa importante: soldi, problemi, urgenze. Poi il resto, se serve.

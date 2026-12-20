@@ -190,7 +190,12 @@ def quadro(conn, did: int) -> str:
 def configurazione(salone: str, s: dict, nome: str | None = None, dati: str | None = None) -> dict:
     """La sessione Realtime: istruzioni, voce, velocità, trascrizione in italiano, turni «semantici», strumenti.
     nome: come si chiama il titolare (20/12 carattere: lo chiama per nome), se lo sa."""
-    istr = ISTRUZIONI.format(salone=salone, tono=TONI[s["tono"]])
+    istr = ("LINGUA: il titolare parla ITALIANO. Capisci e rispondi SEMPRE e SOLO in italiano, anche se una parola ti "
+            "sembra spagnola o di un'altra lingua: è italiano. La richiesta che passi a chiedi_a_jarvis scrivila in "
+            "italiano, con le parole del titolare.\n"
+            "Non dire MAI di tua iniziativa «non posso» o «non riesco»: per qualsiasi cosa da fare (mandare un messaggio "
+            "su Instagram o WhatsApp, preparare un preventivo o un file, fissare, cercare) chiama chiedi_a_jarvis con la "
+            "richiesta completa (chi, cosa, quale auto, il testo se l'ha dettato) e riporta quello che risponde.\n") + ISTRUZIONI.format(salone=salone, tono=TONI[s["tono"]])
     if nome:
         istr += f"\nIl titolare si chiama {nome}: chiamalo {nome}."
     if dati:
@@ -202,7 +207,10 @@ def configurazione(salone: str, s: dict, nome: str | None = None, dati: str | No
                  "indovinare e non ripetere quello che hai già detto.\n" + dati)
     return {"type": "realtime", "model": _modello(),
             "instructions": istr,
-            "audio": {"input": {"transcription": {"model": "gpt-4o-mini-transcribe", "language": "it"},
+            "audio": {"input": {"transcription": {"model": "gpt-4o-transcribe", "language": "it",
+                                                  "prompt": "Conversazione in italiano in un autosalone: auto usate, "
+                                                            "preventivo, tagliando, permuta, appuntamento, Golf, Audi, "
+                                                            "Panda, Jarvis."},
                                 "noise_reduction": {"type": "near_field"},
                                 "turn_detection": {"type": "semantic_vad", "eagerness": "low"}},
                       "output": {"voice": s["voce"], "speed": s["velocita"]}},

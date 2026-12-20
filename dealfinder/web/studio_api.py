@@ -300,10 +300,13 @@ async def chiedi(request: Request):
                 pass
             from .studio_scene import attiva
             token_scene = attiva.set(request.headers.get("x-studio-scene") == "1")
+            from .studio_carattere import DA_VOCE_LIVE
+            token_live = DA_VOCE_LIVE.set(request.headers.get("x-voce-live") == "1")
             try:
                 out = C.chiedi(conn, u, testo, _app()._service_gate, _app()._service_log, allegati=allegati or None)
             finally:
                 attiva.reset(token_scene)
+                DA_VOCE_LIVE.reset(token_live)
             _app()._service_log(conn, u, "studio", not out.get("errore"))
             return out
     return _json(await run_in_threadpool(lavoro))
