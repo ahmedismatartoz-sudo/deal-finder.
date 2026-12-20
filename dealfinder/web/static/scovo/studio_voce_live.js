@@ -235,7 +235,13 @@ document.addEventListener("visibilitychange", () => { if (document.visibilitySta
 addEventListener("pagehide", () => { if (V.pc) ferma(); });
 if (!IN_STUDIO) { carica(); return; }
 /* dentro Studio: se la voce dal vivo è accesa, il cerchio di Jarvis usa lei (tocco = parti / basta così) */
-api("/api/studio/voce-live/stato").then(v => { V.stato = v; if (v && v.permesso && $("st-voce-live")) $("st-voce-live").hidden = false; }).catch(() => {});
+const leggiStato = () => api("/api/studio/voce-live/stato").then(v => { V.stato = v;
+  if (v && v.permesso && $("st-voce-live")) $("st-voce-live").hidden = false;
+  if (usa() && window.StudioSpegniMic) { try { window.StudioSpegniMic(); } catch (e) {} stato("", "Tocca il cerchio e parla"); }   /* via l'ascolto della voce vecchia */
+}).catch(() => {});
+leggiStato();
+addEventListener("pageshow", e => { if (e.persisted) leggiStato(); });            /* tornando dalla pagina delle voci */
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && !V.pc) leggiStato(); });
 const usa = () => !!(V.stato && V.stato.permesso && V.stato.attiva && V.stato.chiave);
 const ferma1 = e => { if (!usa()) return; e.stopImmediatePropagation(); e.preventDefault(); };
 /* il cerchio grande e il cerchio piccolo in basso (st-fab); il microfono della barra passa già da orb.click() */
@@ -243,5 +249,5 @@ const ferma1 = e => { if (!usa()) return; e.stopImmediatePropagation(); e.preven
   ["pointerdown", "pointerup", "touchstart", "touchend", "mousedown", "mouseup"].forEach(t => el.addEventListener(t, ferma1, true));
   el.addEventListener("click", e => { if (!usa()) return; e.stopImmediatePropagation(); e.preventDefault(); V.pc ? ferma() : parti(); }, true);
 });
-window.VoceLive = {parti, ferma, usa};
+window.VoceLive = {parti, ferma, usa, attiva: () => !!V.pc};
 })();

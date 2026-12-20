@@ -1,7 +1,8 @@
 /* Studio • presentazione non modale. Le decisioni rimangono nel flusso di Studio. */
 (() => {
   "use strict";
-  if (new URLSearchParams(location.search).get("jarvis") !== "1") return;
+  /* 20/12 (titolare: «falla attivare sempre quando parlo con Jarvis»): sempre accese; ?jarvis=0 le spegne */
+  if (new URLSearchParams(location.search).get("jarvis") === "0") return;
   const st = window.Studio, root = document.getElementById("st");
   if (!st || !root) return;
   const list = a => Array.isArray(a) ? a : [];

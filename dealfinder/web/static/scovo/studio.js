@@ -599,6 +599,7 @@ async function chiudiRegistrazione() {
 
 /* tocca e parla: tocco = inizia, si ferma da solo al silenzio (o con un altro tocco) */
 async function tocco(testoAscolto) {
+  if (window.VoceLive && window.VoceLive.usa()) { window.VoceLive.attiva() ? window.VoceLive.ferma() : window.VoceLive.parti(); return; }   /* barra spaziatrice, microfono della barra */
   if (S.fuori) return;
   if (typeof testoAscolto !== "string") testoAscolto = "";
   /* comodo-jarvis-presente: ascolta già sempre. Il tocco lo ferma se parla, altrimenti apre la conversazione ("parla pure") */
@@ -691,6 +692,8 @@ function legaVoce(el, daFab) {
    (Chrome, Safari) ascolta di continuo, gratis, e si riavvia da solo quando si ferma; senza, rilevamento della voce col
    microfono e trascrizione sul server. Mentre parla non sente se stesso: accetta solo «basta», «aspetta», «ok»... */
 async function maniLibere(on) {
+  /* 20/12 sera: con la voce dal vivo accesa l'ascolto continuo di prima resta spento (se no risponde la voce vecchia) */
+  if (on && window.VoceLive && window.VoceLive.usa()) { J.attivo = false; segnaPresente(); statoVoce("", "Tocca il cerchio e parla"); return; }
   S.libere = on; mem.set("studio.ascolto", on ? "sempre" : "tocco");
   if ($("st-libere")) $("st-libere").checked = on;
   clearInterval(V.timer); clearTimeout(J.tRip);
@@ -1916,7 +1919,7 @@ async function avvio() {
   /* 20/12 (titolare: «su iPhone resta in ascolto anche a schermata chiusa, e quando rientro dice ti ascolto»): fuori
      dall'app il microfono si spegne DAVVERO (riconoscimento, registrazione e flusso del microfono, così sparisce il
      pallino arancione) e la voce si ferma; al rientro non riparte da solo: si tocca il cerchio. */
-  const spegniMicrofono = () => {
+  const spegniMicrofono = window.StudioSpegniMic = () => {
     clearTimeout(J.tRip); clearInterval(V.timer);
     if (V.riconosce) { const r = V.riconosce; V.riconosce = null; try { r.abort(); } catch (e) {} }
     try { if (V.rec && V.rec.state !== "inactive") V.rec.stop(); } catch (e) {}
