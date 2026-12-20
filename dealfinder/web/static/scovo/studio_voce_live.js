@@ -48,6 +48,33 @@ function mostraAzione(az) {
 /* numeri come li scrive la voce: «12.400», «12 400», «12400 €» -> "12400"; i decimali con la virgola restano */
 function numeri(t) { return (String(t || "").match(/\d[\d.\s]*(?:,\d+)?/g) || []).map(n => n.replace(/[.\s]/g, "").replace(/,$/, "")).filter(n => n.length); }
 
+/* 20/12 sera (titolare: «prezzi sballati, dice le cose disordinate»): alla voce i numeri arrivano già in parole
+   (14.000 € -> quattordicimila euro), come fa voce.py sul server, così non li legge storti */
+const UNITA = ["zero", "uno", "due", "tre", "quattro", "cinque", "sei", "sette", "otto", "nove", "dieci", "undici", "dodici", "tredici",
+               "quattordici", "quindici", "sedici", "diciassette", "diciotto", "diciannove"];
+const DECINE = ["", "", "venti", "trenta", "quaranta", "cinquanta", "sessanta", "settanta", "ottanta", "novanta"];
+function sottoMille(n) {
+  if (n < 20) return UNITA[n];
+  if (n < 100) { const d = Math.floor(n / 10), u = n % 10; let p = DECINE[d]; if (u === 1 || u === 8) p = p.slice(0, -1); return p + (u ? UNITA[u] : ""); }
+  const c = Math.floor(n / 100), r = n % 100;
+  return (c === 1 ? "cento" : UNITA[c] + "cento") + (r ? sottoMille(r) : "");
+}
+function inParole(n) {
+  if (n < 1000) return sottoMille(n);
+  if (n < 1e6) { const m = Math.floor(n / 1000), r = n % 1000; let mm = sottoMille(m); if (m > 20 && m % 10 === 1) mm = mm.slice(0, -1);
+    return (m === 1 ? "mille" : mm + "mila") + (r ? sottoMille(r) : ""); }
+  if (n < 1e9) { const m = Math.floor(n / 1e6), r = n % 1e6; return (m === 1 ? "un milione" : sottoMille(m) + " milioni") + (r ? " " + inParole(r) : ""); }
+  return String(n);
+}
+function perLaVoce(t) {
+  t = String(t || "").replace(/https?:\/\/\S+/g, "").replace(/[*_#`|]/g, " ").replace(/€/g, " euro");
+  t = t.replace(/\b(\d{1,2})[:.](\d{2})\b(?!\d)/g, (m, h, mi) => (+h < 24 && +mi < 60) ? inParole(+h) + (mi === "00" ? "" : " e " + inParole(+mi)) : m);
+  t = t.replace(/(?<![\w.,])(\d{1,3}(?:[.\u00a0 ]\d{3})+|\d+)(,\d{1,2})?(?!\w)/g, (m, i, d) => {
+    const n = parseInt(i.replace(/[.\u00a0 ]/g, ""), 10); if (!isFinite(n)) return m;
+    return inParole(n) + (d && +d.slice(1) > 0 ? " virgola " + inParole(+d.slice(1)) : ""); });
+  return t.replace(/\s+/g, " ").trim().slice(0, 2500);
+}
+
 /* ---------- impostazioni ---------- */
 async function carica() {
   if (!token) { avviso("Apri questa pagina da Skovo Studio (tasto «🎙️ Parla dal vivo» sotto il cerchio di Jarvis)."); return; }
@@ -174,7 +201,8 @@ async function strumento(o) {
     V.corretto = 0;
     if (out.azione) { V.azione = out.azione; mostraAzione(out.azione); }
     if (IN_STUDIO && ST().mostraRisposta) { try { ST().mostraRisposta(out, token); } catch (e) {} }   /* sullo schermo: testo, schede, auto */
-    risultato(o.call_id, {risposta: out.risposta || "(nessuna risposta)",
+    risultato(o.call_id, {risposta: perLaVoce(out.risposta) || "(nessuna risposta)",
+                          come_dirlo: "I numeri sono già scritti in parole: dilli identici. Se è un elenco (auto, clienti, lavori) di' quante sono, poi le prime tre in ordine, una frase ciascuna (modello, anno, chilometri, prezzo), e chiedi se vuole sentire le altre: sono tutte sullo schermo.",
                           azione_da_confermare: out.azione ? (out.azione.riassunto || (out.azione.passi || []).join("; ")) : null});
   } else if (o.name === "decidi_azione") {
     if (!V.azione) return risultato(o.call_id, {esito: "Non c'è nessuna azione in attesa."});
