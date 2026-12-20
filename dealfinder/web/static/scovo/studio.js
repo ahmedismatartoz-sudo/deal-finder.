@@ -933,9 +933,10 @@ const attendi = ms => new Promise(r => setTimeout(r, Math.max(0, ms)));
 const oggiQui = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 const TITOLI_GIO = {agenda: "Appuntamenti di oggi", pronte: "Pronte da riconsegnare", rischio: "Consegne a rischio", arrivati: "Ricambi arrivati",
   ferme: "Ferme da più di 60 giorni", fatture: "Da incassare", posta: "Posta", occasioni: "Occasioni sotto mercato", promemoria: "Promemoria",
-  scorta: "Sotto scorta", sito: "Dal tuo sito", b2b: "Vendita ai commercianti", permute: "Permute da chiudere"};   /* unione 12/12: moduli */
+  scorta: "Sotto scorta", sito: "Dal tuo sito", b2b: "Vendita ai commercianti", permute: "Permute da chiudere",   /* unione 12/12: moduli */
+  assistente: "Fatto dall'assistente", decidere: "Aspettano te"};                                                  /* 20/12 priorità */
 const ICONE_GIO = {appuntamento: "🗓️", lavoro: "🔧", rischio: "⚠️", ricambio: "📦", auto: "🚗", fattura: "💶", posta: "✉️", occasione: "🔥",
-  promemoria: "⏰", scorta: "📉", sito: "🌐", b2b: "🤝", permuta: "🔁"};
+  promemoria: "⏰", scorta: "📉", sito: "🌐", b2b: "🤝", permuta: "🔁", assistente: "🤖", decidere: "✋"};
 function apriPalco(d) {
   const g = $("st-gio"); if (!g) return;
   $("st-gio-saluto").textContent = (d.saluto || "Ciao") + (d.nome ? " " + d.nome : "");
@@ -995,11 +996,13 @@ async function giornata(opz = {}) {
   apriPalco(d); G.attiva = true;
   J.proposta = d.domanda && (d.domanda.si || d.domanda.chiama) ? d.domanda : null;
   /* l'audio della frase dopo si chiede mentre dice quella prima: tra una frase e l'altra niente attese */
-  const audio = i => (voce && S.voceServer && d.passi[i]) ? (d.passi[i].__a ||= api("/api/studio/voce", {body: {testo: d.passi[i].frase}, blob: true})) : null;
+  /* 20/12 priorità: i passi con detta=false non si dicono: i loro riquadri compaiono e basta (il dettaglio sullo schermo) */
+  const audio = i => (voce && S.voceServer && d.passi[i] && d.passi[i].detta !== false) ? (d.passi[i].__a ||= api("/api/studio/voce", {body: {testo: d.passi[i].frase}, blob: true})) : null;
   let muto = !voce, i = 0;
   for (; i < d.passi.length; i++) {
     if (mio !== G.giro) break;
     const p = d.passi[i], els = L(p.elementi), visti = new Set();
+    if (p.detta === false) { const g0 = gruppoGio(p); els.forEach(e => elementoGio(g0, e)); continue; }
     mostraFrase(p.frase);
     const grp = gruppoGio(p);
     const rivela = frac => { const pos = frac * String(p.frase).length; els.forEach((e, k) => { if (!visti.has(k) && (Number(e.ancora) || 0) <= pos + 2) { visti.add(k); elementoGio(grp, e); } }); };
@@ -1020,7 +1023,7 @@ async function giornata(opz = {}) {
   }
   if (mio !== G.giro && G.attiva) return false;                /* ne è partita un'altra */
   /* interrotta: niente si perde, il resto compare tutto insieme */
-  for (let k = i; k < d.passi.length; k++) { const p = d.passi[k]; const grp = k === i ? $("st-gio-lista").querySelector(`[data-passo="${CSS.escape(p.chiave || "")}"]`) || gruppoGio(p) : gruppoGio(p);
+  for (let k = i; k < d.passi.length; k++) { const p = d.passi[k]; if (p.detta === false && k > i) { const g0 = gruppoGio(p); L(p.elementi).forEach(e => elementoGio(g0, e)); continue; } const grp = k === i ? $("st-gio-lista").querySelector(`[data-passo="${CSS.escape(p.chiave || "")}"]`) || gruppoGio(p) : gruppoGio(p);
     const gia = grp ? grp.querySelectorAll(".st-gio-el").length : 0; L(p.elementi).slice(gia).forEach(e => elementoGio(grp, e)); }
   G.attiva = false; domandaGio(d.domanda); mostraFrase("");          /* la domanda resta nel riquadro con i tasti */
   bolla(d.risposta || L(d.passi).map(p => p.frase).join(" "), "lui");

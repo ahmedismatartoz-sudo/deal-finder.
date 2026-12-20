@@ -112,6 +112,7 @@ pannello).
 | `STUDIO_SOCIAL_NEL_WORKER` | worker video | facoltativa: `1` = il worker dei video pubblica anche i post social (dal 15/12 li pubblica il sito, che ha le chiavi dei token; al worker servirebbero POSTA_CHIAVE e le chiavi delle piattaforme) | |
 | `STUDIO_BOT_MODEL` | web | facoltativa: modello dell'assistente clienti (di base quello veloce) | |
 | `STUDIO_RISPOSTA_VELOCE` | web | facoltativa: `0` = dopo le letture la risposta di Jarvis la scrive il modello forte (di base il veloce) | |
+| `STUDIO_PARERE` | web | facoltativa: `off` spegne il «pensa a fondo» di Jarvis (domande da parere: modello forte, parere col perché, controllo dei numeri coi dati); di base acceso | |
 | `STUDIO_MODEL_VELOCE` | web | facoltativa: quale modello veloce usa Jarvis | |
 | `STUDIO_MEMORIA`, `STUDIO_MEMORIA_MODEL` | web | facoltative (20/12, migrazione 110): `off` spegne la memoria che Jarvis impara parlando (clienti, decisioni, promesse; quella già imparata resta nel prompt); modello che la estrae (predefinito `AI_MODEL_FAST`, una chiamata solo quando la frase sembra contenere qualcosa da ricordare) | Jarvis ricorda solo i fatti detti con «ricordati che…» |
 | `STUDIO_SOTTOFONDO` | web | `0` = i lavori lunghi della chat (browser, foto) non mostrano più il messaggio «in corso» con la rotellina | |

@@ -25,6 +25,8 @@ from starlette.requests import Request
 from starlette.responses import FileResponse, Response
 from starlette.routing import Route
 
+from .studio_carattere import CARATTERE
+
 log = logging.getLogger("studio")
 
 VOCI = [  # (id, descrizione) — voci di OpenAI Realtime; marin e cedar sono le più naturali
@@ -56,6 +58,8 @@ pezzi naturali, uno dopo l'altro.
 INTERRUZIONI, come una persona vera: se il titolare ti interrompe con un commento breve («sì», «ok», «aha», «vai»,
 «e poi?», «continua») riprendi da dove eri, senza ricominciare. Se dice «ok grazie», «basta così», «va bene così»,
 «ho capito», «a posto» o cambia argomento, fermati e non riprendere. Se fa una domanda nuova, rispondi a quella."""
+# 20/12 carattere: lo stesso carattere del cervello di Jarvis (studio_carattere), sotto alle regole della voce
+ISTRUZIONI += "\n" + CARATTERE.replace("{", "{{").replace("}", "}}")
 
 STRUMENTI = [
     {"type": "function", "name": "chiedi_a_jarvis",
@@ -133,10 +137,22 @@ def _nome_salone(conn, did: int) -> str:
         return "il salone"
 
 
-def configurazione(salone: str, s: dict) -> dict:
-    """La sessione Realtime: istruzioni, voce, velocità, trascrizione in italiano, turni «semantici», strumenti."""
+def _nome_titolare(conn, did: int) -> str | None:
+    try:
+        from . import studio_cervello as C
+        return C.nome_titolare(conn, did)
+    except Exception:
+        return None
+
+
+def configurazione(salone: str, s: dict, nome: str | None = None) -> dict:
+    """La sessione Realtime: istruzioni, voce, velocità, trascrizione in italiano, turni «semantici», strumenti.
+    nome: come si chiama il titolare (20/12 carattere: lo chiama per nome), se lo sa."""
+    istr = ISTRUZIONI.format(salone=salone, tono=TONI[s["tono"]])
+    if nome:
+        istr += f"\nIl titolare si chiama {nome}: chiamalo {nome}."
     return {"type": "realtime", "model": _modello(),
-            "instructions": ISTRUZIONI.format(salone=salone, tono=TONI[s["tono"]]),
+            "instructions": istr,
             "audio": {"input": {"transcription": {"model": "gpt-4o-mini-transcribe", "language": "it"},
                                 "turn_detection": {"type": "semantic_vad"}},
                       "output": {"voice": s["voce"], "speed": s["velocita"]}},
@@ -257,7 +273,7 @@ async def sessione(request: Request):
 
     def lavoro():
         with _app().connect() as conn:
-            return configurazione(_nome_salone(conn, u["id"]), scelte(conn, u["id"]))
+            return configurazione(_nome_salone(conn, u["id"]), scelte(conn, u["id"]), _nome_titolare(conn, u["id"]))
     cfg = await _esegui(lavoro)
     try:
         out = await _esegui(lambda: chiave_usa_e_getta(cfg))

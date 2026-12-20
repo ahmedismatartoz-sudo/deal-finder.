@@ -621,4 +621,4 @@ def test_unione_richieste_dal_sito_nella_giornata():
         assert pr < 2 and "Paolo" in dom_["frase"] and dom_["tasti"] and dom_["chiama"]
         g = C.giornata(db, 1)
         ch = [x["chiave"] for x in g["passi"]]
-        assert ch.index("sito") == ch.index("agenda") + 1
+        assert ch.index("sito") < ch.index("agenda")          # 20/12 priorità: le richieste arrivate da sole prima dell'agenda
