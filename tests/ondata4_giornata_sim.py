@@ -405,12 +405,13 @@ def _giornata(g: Giornata, ids: dict, tmp: str, fino: int):
         d.page.wait_for_selector("#st-gio:not([hidden]) .st-gio-el", timeout=10000)
         d.page.wait_for_timeout(1500)
         _contiene(ris, d.testo("#st-gio-saluto"), "Buongiorno", dove="giornata")
-        _contiene(ris, d.testo("#st-gio"), "appuntament", "Tagliando Punto", dove="giornata")
         d.foto("02_buongiorno_giornata")
         d.page.wait_for_function("() => document.querySelector('#st-gio-frase') && !document.querySelector('#st-gio-frase').textContent",
                                  timeout=60000)
         tutto = d.testo("#st-gio")
         ris["giornata"] = tutto[:1500]
+        # 20/12 priorità: prima i soldi e le urgenze; l'agenda (non detta a voce) compare sullo schermo dopo, coi riquadri
+        _contiene(ris, tutto, "appuntament", "Tagliando Punto", dove="giornata")
         for a in ("Pronte da riconsegnare", "Ferme da più di 60 giorni"):
             _contiene(ris, tutto, a, dove="giornata")
         d.tocca('#st-gio footer [data-gio="chiudi"]', 300)
