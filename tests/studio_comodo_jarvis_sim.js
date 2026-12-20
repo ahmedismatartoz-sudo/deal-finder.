@@ -339,7 +339,11 @@ sc("riavvio-automatico-ascolto", {vp: "tel", giaFatta: true}, async h => {
   await h.page.evaluate(() => { Object.defineProperty(document, "visibilityState", {configurable: true, get: () => "hidden"}); document.dispatchEvent(new Event("visibilitychange")); });
   await vero2(async () => !(await J(h)).attivo, async () => "con la pagina nascosta il microfono resta acceso");
   await h.page.evaluate(() => { Object.defineProperty(document, "visibilityState", {configurable: true, get: () => "visible"}); document.dispatchEvent(new Event("visibilitychange")); });
-  await vero2(async () => (await J(h)).attivo, async () => "tornando sulla pagina non riascolta");
+  /* 20/12: rientrando non riascolta da solo (niente «ti ascolto» a sorpresa): si tocca il cerchio */
+  await h.page.waitForTimeout(600);
+  vero(!(await J(h)).attivo, "tornando sulla pagina riaccende il microfono da solo");
+  await h.page.locator("#st-orb").click();
+  await vero2(async () => (await J(h)).attivo, async () => "toccando il cerchio dopo il rientro non riascolta");
 });
 sc("pausa-mentre-parla-su-iphone", {vp: "tel", giaFatta: true, msLettera: 20}, async h => {
   await h.page.evaluate(() => { window.__iosPrima = IOS; });
@@ -347,6 +351,10 @@ sc("pausa-mentre-parla-su-iphone", {vp: "tel", giaFatta: true, msLettera: 20}, a
   await h.page.addInitScript(() => Object.defineProperty(Navigator.prototype, "userAgent", {get: () => "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Version/17.0 Mobile/15E148 Safari/604.1"}));
   await h.page.reload(); await calma(h, 400);
   vero(await h.page.evaluate(() => IOS), "non riconosce l'iPhone");
+  /* 20/12: su iPhone il microfono parte solo dopo un tocco */
+  await h.page.waitForTimeout(400);
+  vero(!(await J(h)).attivo, "sull'iPhone il microfono parte da solo all'apertura");
+  await h.page.locator("#st-orb").click();
   await vero2(async () => (await J(h)).attivo, async () => "non ascolta");
   await scrivi(h, "Lavori aperti");
   await vero2(async () => (await voce(h)) === "parlo", async () => "non parla");

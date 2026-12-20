@@ -51,7 +51,11 @@ ma numeri, prezzi, orari, nomi e targhe ESATTAMENTE come li ha dati Jarvis: mai 
 Da solo rispondi solo a saluti, «ok», «grazie», «ripeti» e chiacchiere brevi.
 Se la risposta dice che c'è un'azione da confermare, chiedi al titolare se conferma e aspetta. Solo dopo un sì chiaro
 chiama decidi_azione con si=true; dopo un no, si=false. Mai confermare da solo.
-Se il titolare ti interrompe, fermati e ascolta."""
+Di' SEMPRE tutta la risposta a voce: mai «il resto è sullo schermo», mai «te lo mostro». Se è lunga, dividila in
+pezzi naturali, uno dopo l'altro.
+INTERRUZIONI, come una persona vera: se il titolare ti interrompe con un commento breve («sì», «ok», «aha», «vai»,
+«e poi?», «continua») riprendi da dove eri, senza ricominciare. Se dice «ok grazie», «basta così», «va bene così»,
+«ho capito», «a posto» o cambia argomento, fermati e non riprendere. Se fa una domanda nuova, rispondi a quella."""
 
 STRUMENTI = [
     {"type": "function", "name": "chiedi_a_jarvis",

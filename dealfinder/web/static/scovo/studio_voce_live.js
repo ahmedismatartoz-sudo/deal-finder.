@@ -29,8 +29,9 @@ function numeri(t) { return (String(t || "").match(/\d[\d.\s]*(?:,\d+)?/g) || []
 
 /* ---------- impostazioni ---------- */
 async function carica() {
-  if (!token) { avviso("Entra prima in Skovo Studio con il tuo account, poi riapri questa pagina."); return; }
-  try { V.stato = await api("/api/studio/voce-live/stato"); } catch (e) { avviso(e.message); return; }
+  if (!token) { avviso("Apri questa pagina da Skovo Studio (tasto «🎙️ Parla dal vivo» sotto il cerchio di Jarvis)."); return; }
+  try { V.stato = await api("/api/studio/voce-live/stato"); }
+  catch (e) { avviso(e.status === 401 ? "Apri questa pagina da Skovo Studio (tasto «🎙️ Parla dal vivo» sotto il cerchio di Jarvis): da qui non risulti collegato." : e.message); return; }
   if (!V.stato.permesso) { avviso("La voce dal vivo non è ancora attiva per questo account."); return; }
   if (!V.stato.chiave) avviso("Manca la chiave di OpenAI sul server: senza, la voce dal vivo non parte.");
   $("vl-impostazioni").hidden = false;
@@ -170,4 +171,7 @@ async function decidiTasto(si) {
          content: [{type: "input_text", text: `(Ho premuto «${si ? "Conferma" : "Annulla"}». Esito di Jarvis: ${esito})`}]}});
   manda({type: "response.create"});
 }
+/* 20/12: fuori dall'app (schermo spento, altra app) la conversazione si chiude e il microfono si spegne davvero */
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden" && V.pc) ferma(); });
+addEventListener("pagehide", () => { if (V.pc) ferma(); });
 carica();

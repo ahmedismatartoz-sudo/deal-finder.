@@ -196,14 +196,14 @@ sc("conferma-ascolta-da-sola-dopo-domanda-a-voce", {vp: "tel", riconoscimento: t
   await vero2(async () => (await h.page.evaluate(() => window.__q8.riconosciAvviato)) >= 2, async () => "dopo la domanda di conferma non si mette in ascolto del sì/no");
 });
 
-/* 5) risposte lunghe: a voce solo il riassunto, tutto sullo schermo */
+/* 5) risposte lunghe: 20/12 a voce tutta (fino a ~650 caratteri), mai «il resto è sullo schermo» */
 sc("risposta-lunga-riassunta-a-voce", {vp: "pc", over: {"/api/studio/voce": {status: 503, json: {}}, "/api/studio/chiedi": {json: {risposta: LUNGA}}}}, async h => {
   await scrivi(h, "Com'è la situazione?"); await h.page.waitForTimeout(500);
   await vero2(async () => ((await testoChat(h)).includes("tagliando della Panda")), async () => "la risposta intera non è sullo schermo");
   await vero2(async () => ((await detto(h)).length >= 1), async () => "non parla");
   const d = (await detto(h))[0];
-  vero(d.length < 200, "a voce legge tutto (" + d.length + " caratteri): " + d);
-  vero(/schermo/i.test(d), "non dice che il resto è sullo schermo: " + d);
+  vero(d.length <= 660, "a voce oltre il limite (" + d.length + " caratteri): " + d);
+  vero(!/resto è sullo schermo/i.test(d), "dice ancora che il resto è sullo schermo: " + d);
 });
 sc("risposta-breve-letta-intera", {vp: "pc", over: {"/api/studio/voce": {status: 503, json: {}}}}, async h => {
   await scrivi(h, "Lavori aperti"); await h.page.waitForTimeout(400);

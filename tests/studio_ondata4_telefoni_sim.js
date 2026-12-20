@@ -498,6 +498,7 @@ async function microfono(browser, motore) {
   }}, st: conVoce()}));
   await page.goto(BASE + "/studio", {waitUntil: "domcontentloaded"});
   await page.waitForTimeout(2200);
+  await page.locator("#st-orb").tap(); await page.waitForTimeout(800);   /* 20/12: su iPhone il microfono parte dopo un tocco */
   const f = await page.evaluate(() => ({noRic: !!S.noRic, attivo: J.attivo, gum: window.__gum, presente: document.getElementById("st").dataset.presente}));
   ok("riconoscimento del telefono assente: passa alla registrazione col server", f.noRic && f.attivo && f.gum >= 1, f);
   /* tornando dopo ore il microfono spento dall'iPhone si riprende */

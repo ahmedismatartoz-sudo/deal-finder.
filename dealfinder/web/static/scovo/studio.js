@@ -360,18 +360,14 @@ function sentito(testo, parziale) {
   const e = $("st-sentito"); if (!e) return;
   e.hidden = !testo; e.textContent = testo ? "«" + testo + "»" : ""; e.classList.toggle("parziale", !!parziale);
 }
-/* a voce: tutta se è breve; se è lunga la prima frase (o un pezzo) + la domanda finale se c'è, il resto resta sullo schermo */
+/* a voce: 20/12 (titolare: «non dire mai il resto è sullo schermo») tutta, fino a ~650 caratteri tagliati a fine frase */
 function perVoce(testo) {
   let t = String(testo || "").replace(/https?:\/\/\S+/g, "").replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/gu, "").replace(/\s+/g, " ").trim();
-  if (t.length <= 240) return t;
-  const frasi = (t.match(/[^.!?…]+[.!?…]+["»)]?(?=\s|$)|[^.!?…]+$/g) || [t]).map(f => f.trim()).filter(Boolean);
-  let corto = frasi[0];
-  if (corto.length > 150) {
-    const pezzo = corto.slice(0, 150); const k = Math.max(pezzo.lastIndexOf(", "), pezzo.lastIndexOf(": "), pezzo.lastIndexOf("; "));
-    corto = (k > 40 ? pezzo.slice(0, k) : pezzo.replace(/\s+\S*$/, "")) + ".";
-  } else if (frasi[1] && corto.length + frasi[1].length < 150) corto += " " + frasi[1];
-  const dom = frasi[frasi.length - 1].includes("?") && !corto.includes(frasi[frasi.length - 1]) ? " " + frasi[frasi.length - 1] : "";
-  return corto + dom + " Il resto è sullo schermo.";
+  if (t.length <= 650) return t;
+  { const fr = (t.match(/[^.!?…]+[.!?…]+["»)]?(?=\s|$)|[^.!?…]+$/g) || [t]).map(f => f.trim()).filter(Boolean);
+    let out = "";
+    for (const f of fr) { if ((out + " " + f).length > 650) break; out = (out ? out + " " : "") + f; }
+    return out || t.slice(0, 640).replace(/\s+\S*$/, "") + "."; }
 }
 /* 15/12 velocità: prima frase + resto (solo se tutti e due hanno senso da soli), se no un pezzo unico */
 function pezziVoce(testo) {
@@ -597,6 +593,13 @@ async function tocco(testoAscolto) {
   }
   if (S.audio || G.attiva) { interrompi(); if (!S.libere) return; }
   if (S.occupato) return toast("Sto finendo la richiesta precedente.");
+  /* 20/12: ascolto sempre scelto ma spento (iPhone all'apertura, o rientrando nell'app): il tocco lo riaccende per
+     la conversazione, invece di un ascolto singolo */
+  if (S.libere && !J.attivo && !testoAscolto && haAscolto()) {
+    await maniLibere(true);
+    if (J.attivo) { apriFinestra(); vibra(35); statoVoce("ascolto", "Ti ascolto… parla pure"); }
+    return;
+  }
   if ((!S.voceServer || !puoRegistrare()) && riconoscitore()) return ascoltaTelefono(false, false, testoAscolto);
   if (!S.voceServer || !puoRegistrare()) return senzaVoce("assente");
   if (!await microfono()) return;
@@ -1065,7 +1068,7 @@ async function presenza() {
   const serveTocco = (S.libere && haAscolto() && mic !== "granted" && mic !== "denied") || (giornataDovuta() && !audioOk);
   if (S.tab === "oggi") {
     // At entry leave the dashboard visible. Ask for microphone permission only on a voice gesture.
-    if (S.libere && haAscolto() && mic === "granted") maniLibere(true);
+    if (S.libere && haAscolto() && mic === "granted" && !IOS) maniLibere(true);   /* 20/12: su iPhone solo dopo un tocco */
     else if (mic !== "denied") statoVoce("", "Tocca per parlare");
     return;
   }
@@ -1076,7 +1079,7 @@ async function presenza() {
    benvenuto e la guida: la giornata non parte da sola (la si chiede con «buongiorno»); l'ascolto sì */
 const primoUso = () => !!S.oggiVuoto && guidaAttiva();
 async function avviaPresenza(daTocco) {
-  if (S.libere) maniLibere(true);
+  if (S.libere && (daTocco || !IOS)) maniLibere(true);          /* 20/12: su iPhone il microfono parte solo dopo un tocco */
   try { await S.primoGiro; } catch (e) {}
   if (!giornataDovuta() || primoUso()) { if (S.libere) statoVoce("", attesa()); return; }
   if (daTocco || J.audioOk) giornata({auto: true});
@@ -1868,6 +1871,8 @@ async function avvio() {
   S.tab = typeof salvata === "string" && salvata ? salvata : "oggi"; rendiTabs();
   if (S.tab === "oggi") S.pre = {r: api("/api/studio/riepilogo").catch(e => e), ag: api("/api/studio/agenda?giorno=oggi").catch(e => e)};
   S.avvisiPronti = leggiAvvisi("avvio");
+  /* 20/12: voce dal vivo (pagina /studio/voce, stessa app): il tasto compare solo a chi ce l'ha */
+  api("/api/studio/voce-live/stato").then(v => { if (v && v.permesso && $("st-voce-live")) $("st-voce-live").hidden = false; }).catch(() => {});
   try { S.info = (await api("/api/studio/info")) || {}; }
   catch (e) {
     if (S.fuori) return;
@@ -1888,13 +1893,25 @@ async function avvio() {
   /* comodo-jarvis-presente: ascolto sempre acceso e saluto della giornata (vedi presenza) */
   if ($("st-libere")) $("st-libere").checked = S.libere;
   document.addEventListener("click", primoTocco, true); document.addEventListener("keydown", primoTocco, true);
+  /* 20/12 (titolare: «su iPhone resta in ascolto anche a schermata chiusa, e quando rientro dice ti ascolto»): fuori
+     dall'app il microfono si spegne DAVVERO (riconoscimento, registrazione e flusso del microfono, così sparisce il
+     pallino arancione) e la voce si ferma; al rientro non riparte da solo: si tocca il cerchio. */
+  const spegniMicrofono = () => {
+    clearTimeout(J.tRip); clearInterval(V.timer);
+    if (V.riconosce) { const r = V.riconosce; V.riconosce = null; try { r.abort(); } catch (e) {} }
+    try { if (V.rec && V.rec.state !== "inactive") V.rec.stop(); } catch (e) {}
+    V.parlando = false;
+    try { if (V.stream) V.stream.getTracks().forEach(t => t.stop()); } catch (e) {}
+    try { if (V.ctx && V.ctx.close) V.ctx.close().catch(() => {}); } catch (e) {}
+    V.stream = null; V.ctx = null; V.an = null;
+    try { fermaParlato(); } catch (e) {}
+    J.attivo = false; J.finestra = 0; segnaPresente();
+  };
   document.addEventListener("visibilitychange", () => {
-    if (!S.libere || S.fuori) return;
-    if (document.visibilityState === "hidden") {                         /* telefono in tasca o altra scheda: microfono spento */
-      clearTimeout(J.tRip); if (V.riconosce) { const r = V.riconosce; V.riconosce = null; try { r.abort(); } catch (e) {} }
-      clearInterval(V.timer); J.attivo = false; segnaPresente();
-    } else if (!J.attivo && $("st").dataset.mic !== "no") maniLibere(true);
+    if (document.visibilityState === "hidden") { spegniMicrofono(); return; }
+    if (!S.fuori) statoVoce("", "Tocca il cerchio e parla");
   });
+  addEventListener("pagehide", spegniMicrofono);
   document.addEventListener("keydown", e => { if (e.key === "Escape" && $("st-gio") && !$("st-gio").hidden && !$("st-dlg").open) chiudiPalco(); });
   presenza();
   /* barra spaziatrice: premuta e lasciata = tocco; tenuta giù = premi e parla */
