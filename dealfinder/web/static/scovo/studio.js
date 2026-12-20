@@ -934,7 +934,7 @@ const oggiQui = () => { const d = new Date(); return `${d.getFullYear()}-${Strin
 const TITOLI_GIO = {agenda: "Appuntamenti di oggi", pronte: "Pronte da riconsegnare", rischio: "Consegne a rischio", arrivati: "Ricambi arrivati",
   ferme: "Ferme da più di 60 giorni", fatture: "Da incassare", posta: "Posta", occasioni: "Occasioni sotto mercato", promemoria: "Promemoria",
   scorta: "Sotto scorta", sito: "Dal tuo sito", b2b: "Vendita ai commercianti", permute: "Permute da chiudere",   /* unione 12/12: moduli */
-  assistente: "Fatto dall'assistente", decidere: "Aspettano te"};                                                  /* 20/12 priorità */
+  assistente: "Fatto dall'assistente", diario: "Mentre eri fuori", decidere: "Aspettano te"};                                                  /* 20/12 priorità */
 const ICONE_GIO = {appuntamento: "🗓️", lavoro: "🔧", rischio: "⚠️", ricambio: "📦", auto: "🚗", fattura: "💶", posta: "✉️", occasione: "🔥",
   promemoria: "⏰", scorta: "📉", sito: "🌐", b2b: "🤝", permuta: "🔁", assistente: "🤖", decidere: "✋"};
 function apriPalco(d) {
