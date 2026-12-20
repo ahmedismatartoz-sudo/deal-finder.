@@ -982,9 +982,18 @@ def cosa_sai_di_me(conn, user: dict, a: dict | None = None) -> dict:
     return {"come_vuoi_che_risponda": [x["testo"] for x in tutti if x["id"] in pref and not str(x.get("soggetto") or "").startswith("soprannome")],
             "soprannomi": [x["testo"] for x in tutti if str(x.get("soggetto") or "").startswith("soprannome")],
             "cose_che_ricordo": [{"id": x["id"], "testo": x["testo"]} for x in tutti if x["id"] not in pref][:30],
+            "cose_imparate_parlando": _imparate(conn, did),          # 20/12: studio_ricordi (clienti, decisioni, promesse)
             "gusti": GU.riassunto(GU.profilo(conn, did)),
             "ultime_cose_fatte": cosa_ho_fatto(conn, user, {"periodo": "settimana"})["azioni"][:5],
-            "come_dimenticare": "dimmi 'dimentica ...' e lo tolgo (dimentica_fatto o cambia_gusti con togli)"}
+            "come_dimenticare": "dimmi 'dimentica ...' e lo tolgo (dimentica_fatto, anche per le cose imparate parlando, o cambia_gusti con togli)"}
+
+
+def _imparate(conn, did: int) -> list:
+    try:
+        from . import studio_ricordi as RI
+        return RI.elenco(conn, did, 30)
+    except Exception:
+        return []
 
 
 # ------------------------------------------------------------------ contesto per il prompt

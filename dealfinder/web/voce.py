@@ -68,8 +68,63 @@ def _http():
     return httpx.Client(timeout=httpx.Timeout(30, connect=8))
 
 
+_UNITA = ["zero", "uno", "due", "tre", "quattro", "cinque", "sei", "sette", "otto", "nove", "dieci", "undici", "dodici",
+          "tredici", "quattordici", "quindici", "sedici", "diciassette", "diciotto", "diciannove"]
+_DECINE = ["", "", "venti", "trenta", "quaranta", "cinquanta", "sessanta", "settanta", "ottanta", "novanta"]
+
+
+def _sotto_mille(n: int) -> str:
+    if n < 20:
+        return _UNITA[n]
+    if n < 100:
+        d, u = divmod(n, 10)
+        p = _DECINE[d]
+        if u in (1, 8):
+            p = p[:-1]
+        return p + (_UNITA[u] if u else "")
+    c, r = divmod(n, 100)
+    return ("cento" if c == 1 else _UNITA[c] + "cento") + (_sotto_mille(r) if r else "")
+
+
+def in_parole(n: int) -> str:
+    """20/12 (titolare: «14.000 € me lo diceva male»): i numeri si dicono in parole, come una persona."""
+    if n < 1000:
+        return _sotto_mille(n)
+    if n < 1_000_000:
+        m, r = divmod(n, 1000)
+        mm = _sotto_mille(m)
+        mm = mm[:-1] if m > 20 and m % 10 == 1 else mm                 # ventunmila, trentunmila
+        return ("mille" if m == 1 else mm + "mila") + (_sotto_mille(r) if r else "")
+    if n < 1_000_000_000:
+        m, r = divmod(n, 1_000_000)
+        return ("un milione" if m == 1 else _sotto_mille(m) + " milioni") + ((" " + in_parole(r)) if r else "")
+    return str(n)
+
+
+def _numeri_parlati(t: str) -> str:
+    import re
+
+    def intero(m):
+        cifre = m.group(1).replace(".", "").replace(" ", "")
+        dec = m.group(2)
+        try:
+            v = in_parole(int(cifre))
+        except ValueError:
+            return m.group(0)
+        if dec and dec.strip(",") and int(dec.strip(",")) > 0:
+            v += " virgola " + " ".join(in_parole(int(x)) for x in [dec.strip(",")])
+        return v
+    t = re.sub(r"\b(\d{1,2})[:.](\d{2})\b(?=\s*(?:$|[^\d.]))",
+               lambda m: f"{in_parole(int(m.group(1)))}" + ("" if m.group(2) == "00" else f" e {in_parole(int(m.group(2)))}")
+               if int(m.group(1)) < 24 and int(m.group(2)) < 60 else m.group(0), t)       # alle 10:30 -> dieci e trenta
+    # 14.000 / 14 000 / 1.250,50 / 2015 (gli anni restano numeri parlati giusti: duemilaquindici)
+    return re.sub(r"(?<![\w.,])(\d{1,3}(?:[.\u00a0 ]\d{3})+|\d+)(,\d{1,2})?(?![\w])", intero, t)
+
+
 def clean(text: str) -> str:
     t = " ".join(str(text or "").split())
+    t = t.replace("€", " euro").replace("km/h", " chilometri orari")
+    t = _numeri_parlati(t)
     for a, b in (("€", " euro"), ("–", " a "), ("+", " più "), ("km ", "chilometri ")):
         t = t.replace(a, b)
     return t[:MAX_TESTO]

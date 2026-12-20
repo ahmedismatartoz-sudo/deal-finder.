@@ -27,6 +27,7 @@ from datetime import timedelta
 
 from . import studio_carattere as CAR
 from . import studio_dati as D
+from .studio_scene import proietta as _scena, attiva as _scene_attive
 from . import studio_germania as G
 
 log = logging.getLogger("studio")
@@ -156,8 +157,10 @@ STRUMENTI = [
         prendi_dal_magazzino={"type": "boolean"}), [], False),
     ("ricambi_arrivati", "Ricambi arrivati (ordini arrivati) e a quale scheda servivano.",
      _p(periodo=["oggi", "ieri", "settimana", "mese"]), [], False),
-    ("cosa_mi_sono_perso", "Riassunto degli avvisi non ancora letti (promemoria, affari trovati, ricambi, auto ferme...), poi li segna letti.",
-     _p(letti={"type": "boolean"}), [], False),
+    ("cosa_mi_sono_perso", "Riassunto degli avvisi non ancora letti (promemoria, affari trovati, ricambi, auto ferme...), poi li segna letti; "
+     "in mentre_eri_fuori cosa hai fatto da solo mentre era fuori (risposte ai clienti, appuntamenti, chat passate a lui, affari): "
+     "raccontalo come lì, in breve.",
+     _p(letti={"type": "boolean"}, ore=(_INT, "solo le ultime N ore (se le dice)")), [], False),
     ("ricorda_fatto", "Ricorda per sempre un fatto detto dal titolare ('Rossi paga sempre a fine mese', 'il fornitore delle gomme è Pneus Nord').",
      _p(testo=(_STR, "il fatto, in una frase"), soggetto=(_STR, "di chi o di cosa parla")), ["testo"], False),
     ("dimentica_fatto", "Dimentica un fatto ricordato (per id o per le parole).", _p(id=_INT, testo=_STR), [], False),
@@ -897,6 +900,7 @@ def esegui_piano(conn, user: dict, azione: dict, gate=None, log_use=None) -> dic
     arg = azione["argomenti"] if isinstance(azione["argomenti"], dict) else json.loads(azione["argomenti"] or "{}")
     from . import studio_moduli as M
     passi = arg.get("passi") or []
+    scene = []
     esiti, links, sezioni, fallite, schermo = [], [], set(), set(), {}
     for i, p in enumerate(passi, 1):
         if p.get("auto_id") is not None and p["auto_id"] in fallite:
@@ -911,6 +915,9 @@ def esegui_piano(conn, user: dict, azione: dict, gate=None, log_use=None) -> dic
         out = esegui(conn, user, p["strumento"], p.get("argomenti") or {}, gate, log_use, azione["id"], p["riassunto"])
         out, sch = M.estrai_schermo(p["strumento"], out)           # unione 12/12: anche i passi del piano mostrano
         M.unisci_schermo(schermo, sch)
+        vista = _scena(p["strumento"], out)
+        if vista:
+            scene.append(vista)
         ok = not out.get("errore") and out.get("ok") is not False
         if not ok and p.get("auto_id") is not None:
             fallite.add(p["auto_id"])
@@ -933,6 +940,8 @@ def esegui_piano(conn, user: dict, azione: dict, gate=None, log_use=None) -> dic
            "link": taglia_link(links), "aggiorna": sorted(sezioni)}
     if schermo:
         res["schermo"] = schermo
+    if scene:
+        res["scene"] = scene
     return res
 
 
@@ -1000,6 +1009,9 @@ def decidi(conn, user: dict, aid: int, si: bool, gate=None, log_use=None) -> dic
     log.info("STUDIO azione %s %s: %s", r["id"], r["strumento"], stato)
     res = {"risposta": frase_esito(r["strumento"], out), "ok": stato == "fatta", "esito": out,
            "link": link_da(out), "aggiorna": [sezione(r["strumento"])], "azioni_chiuse": [aid]}
+    vista = _scena(r["strumento"], out)
+    if vista:
+        res["scene"] = [vista]
     if isinstance(schermo, dict) and schermo:
         res["schermo"] = schermo
     return res
@@ -1775,6 +1787,8 @@ def _ultima_si_annulla(conn, did: int) -> bool:
 def _unisci_risposte(vuoto: dict, primo: dict, dopo: dict) -> dict:
     """Due risposte della stessa frase ("sì, e poi ..."): una dopo l'altra, link e sezioni insieme."""
     out = {**vuoto, **dopo}
+    if primo.get("scene"):
+        out["scene"] = primo["scene"] + dopo.get("scene", [])
     out["risposta"] = (str(primo.get("risposta") or "").strip() + " " + str(dopo.get("risposta") or "").strip()).strip()
     links = list(primo.get("link") or [])
     for l in dopo.get("link") or []:
@@ -1885,6 +1899,9 @@ def comando_diretto(conn, did: int, testo: str) -> dict | None:
                 return " ".join(pezzi) + (" (bozza)" if x.get("stato") == "bozza" else "")
             frase = (f"Nello stock ho {len(auto)} auto con «{q}»: " if len(auto) > 1 else "Nello stock ho ") + \
                 "; ".join(una(x) for x in auto[:5]) + ("…" if len(auto) > 5 else ".")
+        if _scene_attive.get() and CHAT.get() is None:
+            return {"risposta": frase, "ok": True, "passi": ["stock"],
+                    "scene": [_scena("stock", {"auto": auto})]}
         return {"risposta": frase, "ok": True, "passi": ["stock"], "aggiorna": ["stock"],
                 "schermo": {"tab": "stock", "cerca": q}}
     m = _VAI_RE.match(t)
@@ -1898,6 +1915,11 @@ def comando_diretto(conn, did: int, testo: str) -> dict | None:
     tab = nomi.get(intero) or nomi.get(resto)
     if not tab:
         return None
+    if _scene_attive.get() and CHAT.get() is None and tab == "agenda" and re.match(r"(?i)^\s*(?:jarvis[,:]?\s+)?(?:mostra|fammi vedere|vediamo)", t):
+        giorno = D.agenda(conn, did, {"giorno": "oggi"})
+        n = len(giorno.get("appuntamenti", []))
+        frase = "Oggi non hai appuntamenti." if not n else ("Oggi hai un appuntamento." if n == 1 else f"Oggi hai {n} appuntamenti.")
+        return {"risposta": frase, "ok": True, "passi": ["agenda"], "scene": [_scena("agenda", giorno)]}
     nome = dict(SM.SCHEDE).get(tab) or tab.capitalize()
     return {"risposta": f"Ecco: {nome}.", "ok": True, "passi": ["apri_sezione"], "schermo": {"tab": tab}}
 
@@ -2145,6 +2167,11 @@ def _chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None, al
     if parere:
         nota = (nota + "\n" if nota else "") + CAR.NOTA_PARERE
     fisso, variabile = _parti_system(conn, did, nota, ctx, testo, proposta_prima)
+    if _scene_attive.get() and chat is None:
+        variabile += ("\nNel confronto tra auto del Deal Finder segui l'ordine dei risultati e il numero richiesto. "
+                      "Per ciascuna usa una frase breve con modello e prezzo se disponibili, poi spiega un vantaggio "
+                      "o un rischio documentato. Distingui guadagno stimato da differenza sul mercato. "
+                      "Se una stima manca, non inventarla. Non dire che hai aperto una sezione per mostrare i risultati.")
     cache = _cache_attiva()
     system = ([{"type": "text", "text": fisso, "cache_control": _CACHE}, {"type": "text", "text": variabile}] if cache
               else fisso + "\n" + variabile)
@@ -2157,6 +2184,7 @@ def _chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None, al
         veloce = None                                          # una foto da guardare: sempre il modello forte
     model = veloce or forte
     auto, germania, links, azione, passi, sezioni = [], [], [], None, [], set()
+    scene = []
     schermo: dict = {}                                       # unione 12/12: tutto ciò che va alla pagina e mai al modello
     piano: list = []                                       # azioni importanti della frase: UN solo sì alla fine
     turno: dict = {"strumenti": [], "schede": [], "clienti": [], "caricati": [], "errori": {}}
@@ -2294,6 +2322,9 @@ def _chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None, al
             # unione 12/12: un solo canale per lo schermo (comandi del pannello e riquadri della chat): alla pagina, mai al modello
             out, sch = M.estrai_schermo(b.name, out)
             M.unisci_schermo(schermo, sch)
+            vista = _scena(b.name, out)
+            if vista:
+                scene.append(vista)
             if b.name in ("cerca_affari", "auto_per_me") and isinstance(out, dict):
                 auto = out.get("auto") or auto
             if b.name == "cerca_germania" and isinstance(out, dict):
@@ -2351,6 +2382,12 @@ def _chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None, al
         except Exception as e:
             conn.rollback()
             log.info("STUDIO proattivo dopo il turno: %s", type(e).__name__)
+        try:                                                # 20/12: visita per il diario e memoria imparata parlando
+            from . import studio_ricordi as RI
+            RI.dopo_turno(conn, did, testo, risposta)
+        except Exception as e:
+            conn.rollback()
+            log.info("STUDIO memoria dopo il turno: %s", type(e).__name__)
     if chat is not None:
         chat["ctx_finale"] = ctx                            # chat-jarvis: la memoria di lavoro la tiene la chat
     elif not guasto or passi:
@@ -2359,6 +2396,8 @@ def _chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None, al
            "passi": passi, "aggiorna": sorted(sezioni)}
     if proposta:
         out["proposta"] = proposta["testo"]
+    if scene:
+        out["scene"] = scene
     if schermo:
         out["schermo"] = schermo
     if chiuse:

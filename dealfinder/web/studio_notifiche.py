@@ -1009,6 +1009,11 @@ def _suona(conn, p: dict, adesso: datetime, http, proc: str, prefs: dict) -> str
                       "ON CONFLICT (dealer_id, chiave) DO UPDATE SET push_il=EXCLUDED.push_il RETURNING id",
                       (did, _chiave_avviso(q, p["testo"]), p["testo"], D.J({"promemoria_id": pid}), q, adesso)).fetchone()
     conn.commit()
+    try:                                                   # 20/12 diario «mentre eri fuori»
+        from . import studio_diario as DI
+        DI.promemoria(conn, did, p["testo"], pid)
+    except Exception:
+        pass
     res = {"inviate": 0, "transitori": 0, "dispositivi": 0}
     if prefs["tipi"].get("promemoria", True):
         res = manda(conn, did, {"titolo": "Promemoria", "testo": testo, "tipo": "promemoria", "urgente": True,

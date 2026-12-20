@@ -564,6 +564,12 @@ def controlla_ricerche(conn, did: int, adesso=None, user: dict | None = None) ->
                         quando_=adesso):
                 detti.append({"auto_id": c["id"], "ricerca": r["nome"], "titolo": titolo, "testo": testo})
     conn.commit()
+    try:                                           # 20/12 diario «mentre eri fuori»: dopo il commit, una riga per auto
+        from . import studio_diario as DI
+        for x in detti:
+            DI.affare(conn, did, f"{x['titolo'].replace('È uscita: ', '')} (ricerca «{x['ricerca']}»)", {"auto_id": x["auto_id"]})
+    except Exception:
+        pass
     return detti
 
 

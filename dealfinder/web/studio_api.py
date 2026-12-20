@@ -247,7 +247,7 @@ def pagina(request: Request):
     from . import studio_moduli as M
     extra = [cartella / n for n in M.script() if (cartella / n).exists()]
     from . import studio_stile as SS
-    files = [cartella / "studio.html", cartella / "studio.js", cartella / "studio.css", cartella / "app.css", *extra]
+    files = [cartella / "studio.html", cartella / "studio.js", cartella / "studio.css", cartella / "app.css", cartella / "studio_scene.js", cartella / "studio_scene.css", *extra]
     # ondata 3 manuale: la versione copre anche studio_base.css e tutti i file da cui si ricava (cache lunga sicura)
     tutti = list(dict.fromkeys([*files, cartella / SS.FILE, *SS.file_studio(cartella)]))
     tutti = [f for f in tutti if f.exists()]
@@ -298,7 +298,12 @@ async def chiedi(request: Request):
                 assistente.ELENCO = _app()._elenco_per
             except Exception:
                 pass
-            out = C.chiedi(conn, u, testo, _app()._service_gate, _app()._service_log, allegati=allegati or None)
+            from .studio_scene import attiva
+            token_scene = attiva.set(request.headers.get("x-studio-scene") == "1")
+            try:
+                out = C.chiedi(conn, u, testo, _app()._service_gate, _app()._service_log, allegati=allegati or None)
+            finally:
+                attiva.reset(token_scene)
             _app()._service_log(conn, u, "studio", not out.get("errore"))
             return out
     return _json(await run_in_threadpool(lavoro))
@@ -312,7 +317,12 @@ async def decidi(request: Request):
 
     def lavoro():
         with _app().connect() as conn:
-            out = C.decidi(conn, u, aid, si, _app()._service_gate, _app()._service_log)
+            from .studio_scene import attiva
+            token_scene = attiva.set(request.headers.get("x-studio-scene") == "1")
+            try:
+                out = C.decidi(conn, u, aid, si, _app()._service_gate, _app()._service_log)
+            finally:
+                attiva.reset(token_scene)
             if not out.get("ok") and "niente da confermare" in str(out.get("risposta") or ""):
                 # 14/12: già decisa (dalla chat o con un doppio tocco): niente «niente da confermare» detto a voce
                 g = conn.execute("SELECT stato FROM studio_azioni WHERE id=%s AND dealer_id=%s AND deciso_il > now() - "
