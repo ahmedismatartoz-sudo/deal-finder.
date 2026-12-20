@@ -1964,6 +1964,12 @@ def modello_veloce(testo: str, chat: dict | None, forte: str, con_nota: bool = F
     modo = (os.environ.get("STUDIO_VELOCE") or "sempre").strip().lower()
     if modo in ("off", "0", "no", "false") or _t.time() < _VELOCE_FUORI["fino"]:
         return None
+    try:                                               # 21/12: dalla voce dal vivo arrivano le cose da FARE: sempre il forte
+        from .studio_carattere import DA_VOCE_LIVE      # (col veloce rispondeva «non riesco» in un secondo, senza strumenti)
+        if DA_VOCE_LIVE.get():
+            return None
+    except Exception:
+        pass
     veloce = (os.environ.get("STUDIO_MODEL_VELOCE") or ai.MODEL_FAST or "").strip()
     if not veloce or veloce == forte or con_nota:
         return None
