@@ -602,6 +602,18 @@ def cacce(conn, did: int, a: dict) -> dict:
     return {"cacce": [{**dict(r), "ultimo_giro": str(r["ultimo_giro"])[:16] if r["ultimo_giro"] else None} for r in righe]}
 
 
+def _diario(conn, did: int, trovate: list) -> None:
+    """20/12 diario «mentre eri fuori»: le auto avvisate da questa caccia (dopo il commit, una riga ciascuna)."""
+    if not trovate:
+        return
+    try:
+        from . import studio_diario as DI
+        for t in trovate:
+            DI.affare(conn, did, t)
+    except Exception:
+        pass
+
+
 def _euro(v) -> str:
     return f"{int(v or 0):,}".replace(",", ".")
 
@@ -617,7 +629,7 @@ def giro_cacce(conn, did: int, leggi=None, cerca_it=None, ore: float = 2.0) -> i
                          (did, int(ore * 60))).fetchall()
     for c in righe:
         f = dict(c["filtri"] or {}) if isinstance(c["filtri"], dict) else {}
-        n_caccia = 0
+        n_caccia, trovate = 0, []
         try:
             if c["paese"] == "DE":
                 f.setdefault("guadagno_min", 2000)
@@ -633,6 +645,7 @@ def giro_cacce(conn, did: int, leggi=None, cerca_it=None, ore: float = 2.0) -> i
                                 f"{_euro(x['prezzo_germania'])} € in Germania; in Italia vale {_euro(x.get('prezzo_italia'))} €",
                                 dati=x, urgente=x["guadagno"] >= 4000):
                         n_caccia += 1
+                        trovate.append(f"{x['titolo']} in Germania, guadagno di circa {_euro(x['guadagno'])} €")
             else:
                 res = (cerca_it or _cerca_italia)(conn, did, f)
                 for x in res.get("auto") or []:
@@ -646,12 +659,15 @@ def giro_cacce(conn, did: int, leggi=None, cerca_it=None, ore: float = 2.0) -> i
                                 (f"Guadagno da {_euro(g)} € ({x.get('zona') or ''})" if g else ""), dati=x,
                                 urgente=bool(g and g >= 3000)):
                         n_caccia += 1
+                        trovate.append(f"{x.get('nome') or 'auto'} a {_euro(x.get('prezzo'))} €, sotto mercato")
         except Exception as e:
             conn.rollback()
+            trovate = []                                   # avvisi tornati indietro: niente nel diario
             log.warning("STUDIO caccia %s: %s", c["id"], str(e)[:160])
         nuovi += n_caccia
         conn.execute("UPDATE studio_cacce SET ultimo_giro=now() WHERE id=%s", (c["id"],))
         conn.commit()
+        _diario(conn, did, trovate)
     return nuovi
 
 

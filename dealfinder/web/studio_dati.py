@@ -2811,7 +2811,14 @@ def cosa_mi_sono_perso(conn, did: int, a: dict | None = None) -> dict:
     if nuovi and _si((a or {}).get("letti", True)):
         segna_letti(conn, did, [x["id"] for x in nuovi])
     pronte = conn.execute("SELECT count(*) AS n FROM studio_lavori WHERE dealer_id=%s AND stato='pronto'", (did,)).fetchone()["n"]
-    return {"avvisi": len(nuovi), "per_tipo": per_tipo, "principali": principali, "schede_pronte_da_consegnare": int(pronte or 0)}
+    out = {"avvisi": len(nuovi), "per_tipo": per_tipo, "principali": principali, "schede_pronte_da_consegnare": int(pronte or 0)}
+    try:                                   # 20/12 diario: cosa hanno fatto da soli Jarvis e le automazioni mentre era fuori
+        from . import studio_diario as DI
+        r = DI.t_racconto(conn, did, a)
+        out["mentre_eri_fuori"] = {k: r[k] for k in ("testo", "dal", "conteggi", "voci")}
+    except Exception:
+        conn.rollback()
+    return out
 
 
 # ------------------------------------------------------------------ memoria lunga (fatti detti dal titolare)
@@ -2864,6 +2871,9 @@ def dimentica_fatto(conn, did: int, a: dict) -> dict:
     if not cerca:
         raise Errore("cosa devo dimenticare?")
     cand = [x for x in fatti(conn, did)["fatti"] if cerca <= _radici(f"{x['testo']} {x['soggetto'] or ''}")]
+    imparati = _dimentica_imparati(conn, did, a.get("testo"))   # 20/12: anche le cose imparate parlando (studio_ricordi)
+    if imparati and len(cand) != 1:
+        return {"ok": True, "dimenticato": "; ".join(imparati[:5]), "dimenticati": len(imparati)}
     if not cand:
         raise Errore("non trovo questa cosa tra quelle che ricordo")
     if len(cand) > 1:
@@ -2871,6 +2881,14 @@ def dimentica_fatto(conn, did: int, a: dict) -> dict:
     conn.execute("UPDATE studio_memoria SET attivo=false WHERE id=%s AND dealer_id=%s", (cand[0]["id"], did))
     conn.commit()
     return {"ok": True, "dimenticato": cand[0]["testo"]}
+
+
+def _dimentica_imparati(conn, did: int, testo) -> list[str]:
+    try:
+        from . import studio_ricordi as RI
+        return RI.dimentica(conn, did, str(testo or ""))
+    except Exception:
+        return []
 
 
 def fatti_pertinenti(conn, did: int, frase: str, quanti: int = 8) -> list[dict]:

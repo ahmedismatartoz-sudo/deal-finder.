@@ -567,6 +567,11 @@ def _diario(conn, did: int, cid: int, out: dict, tempi: dict | None = None) -> N
 def rispondi(conn, did: int, cid: int, nome: str = "", adesso: datetime | None = None) -> dict:
     t0, tempi = time.monotonic(), {}
     out = _rispondi(conn, did, cid, nome, adesso, tempi)
+    try:                                       # 20/12 diario «mentre eri fuori»: solo una riga, il bot non cambia
+        from . import studio_diario as DI
+        DI.dal_bot(conn, did, cid, nome, out)
+    except Exception:
+        pass
     tempi["giro"] = time.monotonic() - t0
     if tempi.get("t_messaggio"):
         tempi["dal_messaggio"] = (datetime.now(timezone.utc) - tempi["t_messaggio"]).total_seconds()

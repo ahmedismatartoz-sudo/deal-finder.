@@ -155,8 +155,10 @@ STRUMENTI = [
         prendi_dal_magazzino={"type": "boolean"}), [], False),
     ("ricambi_arrivati", "Ricambi arrivati (ordini arrivati) e a quale scheda servivano.",
      _p(periodo=["oggi", "ieri", "settimana", "mese"]), [], False),
-    ("cosa_mi_sono_perso", "Riassunto degli avvisi non ancora letti (promemoria, affari trovati, ricambi, auto ferme...), poi li segna letti.",
-     _p(letti={"type": "boolean"}), [], False),
+    ("cosa_mi_sono_perso", "Riassunto degli avvisi non ancora letti (promemoria, affari trovati, ricambi, auto ferme...), poi li segna letti; "
+     "in mentre_eri_fuori cosa hai fatto da solo mentre era fuori (risposte ai clienti, appuntamenti, chat passate a lui, affari): "
+     "raccontalo come lì, in breve.",
+     _p(letti={"type": "boolean"}, ore=(_INT, "solo le ultime N ore (se le dice)")), [], False),
     ("ricorda_fatto", "Ricorda per sempre un fatto detto dal titolare ('Rossi paga sempre a fine mese', 'il fornitore delle gomme è Pneus Nord').",
      _p(testo=(_STR, "il fatto, in una frase"), soggetto=(_STR, "di chi o di cosa parla")), ["testo"], False),
     ("dimentica_fatto", "Dimentica un fatto ricordato (per id o per le parole).", _p(id=_INT, testo=_STR), [], False),
@@ -2284,6 +2286,12 @@ def _chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None, al
         except Exception as e:
             conn.rollback()
             log.info("STUDIO proattivo dopo il turno: %s", type(e).__name__)
+        try:                                                # 20/12: visita per il diario e memoria imparata parlando
+            from . import studio_ricordi as RI
+            RI.dopo_turno(conn, did, testo, risposta)
+        except Exception as e:
+            conn.rollback()
+            log.info("STUDIO memoria dopo il turno: %s", type(e).__name__)
     if chat is not None:
         chat["ctx_finale"] = ctx                            # chat-jarvis: la memoria di lavoro la tiene la chat
     elif not guasto or passi:
