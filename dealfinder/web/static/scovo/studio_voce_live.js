@@ -194,6 +194,32 @@ function controllaNumeri(t) {
   manda({type: "response.create", response: {instructions: `Hai appena detto ${strani.join(", ")}, ma Jarvis non ha dato questo numero. ` +
     "Correggiti subito in una frase corta («scusa, correggo: …») usando solo i numeri della risposta di Jarvis."}});
 }
+/* 21/12: il file preparato da Jarvis a voce (preventivo PDF, Word, Excel) si vede SUBITO: una scheda fissa sopra la barra
+   con «Scarica» (il file si legge con l'accesso di Studio, un link semplice non basterebbe) */
+function schedaFile(f) {
+  if (!f || !f.url) return;
+  let box = $("vl-file"); if (box) box.remove();
+  box = document.createElement("div"); box.id = "vl-file";
+  box.setAttribute("style", "position:fixed;left:12px;right:12px;bottom:calc(96px + env(safe-area-inset-bottom));z-index:60;" +
+    "background:#fff;color:#1b1d21;border-radius:18px;box-shadow:0 10px 30px rgba(20,30,60,.25);padding:12px 14px;" +
+    "display:flex;gap:10px;align-items:center;font:600 15px/1.3 system-ui,-apple-system,sans-serif");
+  const nome = document.createElement("span"); nome.style.flex = "1"; nome.style.minWidth = "0"; nome.style.overflowWrap = "anywhere";
+  nome.textContent = "📄 " + (f.nome || "File pronto");
+  const scarica = document.createElement("button"); scarica.type = "button"; scarica.textContent = "Scarica";
+  scarica.setAttribute("style", "border:0;border-radius:12px;padding:10px 16px;min-height:44px;background:#0a6bdc;color:#fff;font:inherit;cursor:pointer");
+  scarica.onclick = async () => {
+    scarica.disabled = true; scarica.textContent = "Scarico…";
+    try { const blob = await api(f.url, {blob: true}); const u = URL.createObjectURL(blob);
+          const a = document.createElement("a"); a.href = u; a.download = f.nome || "file"; document.body.appendChild(a); a.click(); a.remove();
+          setTimeout(() => URL.revokeObjectURL(u), 60000); scarica.textContent = "Scaricato ✓"; }
+    catch (e) { scarica.textContent = "Riprova"; avviso(e.message); }
+    finally { scarica.disabled = false; }
+  };
+  const chiudi = document.createElement("button"); chiudi.type = "button"; chiudi.textContent = "✕"; chiudi.setAttribute("aria-label", "Chiudi");
+  chiudi.setAttribute("style", "border:0;background:#eef1f6;border-radius:50%;width:36px;height:36px;font:inherit;cursor:pointer");
+  chiudi.onclick = () => box.remove();
+  box.append(nome, scarica, chiudi); document.body.appendChild(box);
+}
 async function strumento(o) {
   let a = {}; try { a = JSON.parse(o.arguments || "{}"); } catch (e) {}
   if (o.name === "chiedi_a_jarvis") {
@@ -206,11 +232,13 @@ async function strumento(o) {
     numeri(out.risposta).forEach(n => V.numeri.add(n));
     V.corretto = 0;
     if (out.azione) { V.azione = out.azione; mostraAzione(out.azione); }
+    if (out.schermo && out.schermo.file) schedaFile(out.schermo.file);
     if (IN_STUDIO) daVoce();
     if (IN_STUDIO && ST().mostraRisposta) { try { ST().mostraRisposta(out, token); } catch (e) { try { window.StudioScene?.close(); } catch (x) {} } }
     /* 20/12 notte: una scena rimasta «in attesa» lasciava lo schermo sfocato e bloccato: dopo la risposta si chiude */
     setTimeout(() => { try { if (window.StudioScene?.pending) window.StudioScene.close(); } catch (e) {} }, 600);
     risultato(o.call_id, {risposta: perLaVoce(out.risposta) || "(nessuna risposta)",
+                          file_pronto: out.schermo && out.schermo.file ? "Il file «" + (out.schermo.file.nome || "") + "» è pronto: è comparso sullo schermo in basso con il tasto Scarica, ed è anche nella chat «File preparati da Jarvis». Dillo così." : null,
                           come_dirlo: "I numeri sono già scritti in parole: dilli identici. Se è un elenco (auto, clienti, lavori) di' quante sono, poi le prime tre in ordine, una frase ciascuna (modello, anno, chilometri, prezzo), e chiedi se vuole sentire le altre: sono tutte sullo schermo.",
                           azione_da_confermare: out.azione ? (out.azione.riassunto || (out.azione.passi || []).join("; ")) : null});
   } else if (o.name === "decidi_azione") {
