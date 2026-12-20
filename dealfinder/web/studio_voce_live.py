@@ -269,6 +269,15 @@ async def sessione(request: Request):
     return SA._json(out)
 
 
+async def errore(request: Request):
+    """Il telefono manda qui l'errore di OpenAI (WebRTC): finisce nei log, niente di più."""
+    from . import studio_api as SA
+    u = SA._utente(request)
+    a = SA._valida(await SA._corpo(request))
+    log.warning("VOCELIVE errore salone=%s: %s", u["id"], str(a.get("testo") or "")[:500])
+    return SA._json({"ok": True})
+
+
 def pagina(request: Request):
     return FileResponse(_app().SITE / "studio_voce_live.html", headers={"Cache-Control": "no-cache"})
 
@@ -279,4 +288,5 @@ ROTTE = [
     Route("/api/studio/voce-live/impostazioni", impostazioni, methods=["POST"]),
     Route("/api/studio/voce-live/campione", campione_rotta),
     Route("/api/studio/voce-live/sessione", sessione, methods=["POST"]),
+    Route("/api/studio/voce-live/errore", errore, methods=["POST"]),
 ]

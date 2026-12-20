@@ -93,6 +93,8 @@ document.addEventListener("change", e => {
 document.addEventListener("input", e => { if (e.target.id === "vl-velocita") $("vl-velocita-n").textContent = "×" + Number(e.target.value).toFixed(2); });
 
 /* ---------- conversazione ---------- */
+/* 20/12: l'errore vero di OpenAI va nei log del server (VOCELIVE errore), così si capisce cosa non va */
+function segnala(testo) { api("/api/studio/voce-live/errore", {body: {testo: String(testo || "").slice(0, 500)}}).catch(() => {}); }
 function manda(ev) { if (V.dc && V.dc.readyState === "open") V.dc.send(JSON.stringify(ev)); }
 function risultato(callId, dati) {
   manda({type: "conversation.item.create", item: {type: "function_call_output", call_id: callId, output: JSON.stringify(dati)}});
@@ -112,9 +114,13 @@ async function parti() {
     V.dc.onopen = () => stato("ascolta", "Ti ascolto…");
     pc.onconnectionstatechange = () => { if (["failed", "disconnected"].includes(pc.connectionState) && V.pc === pc) { ferma(); avviso("La connessione si è interrotta: tocca di nuovo per riprendere."); } };
     const offerta = await pc.createOffer(); await pc.setLocalDescription(offerta);
-    const r = await fetch("https://api.openai.com/v1/realtime/calls", {method: "POST", body: offerta.sdp,
-      headers: {Authorization: "Bearer " + s.chiave, "Content-Type": "application/sdp"}});
-    if (!r.ok) throw new Error("La voce dal vivo non risponde: riprova tra poco");
+    let r;
+    try { r = await fetch("https://api.openai.com/v1/realtime/calls?model=" + encodeURIComponent(s.modello || "gpt-realtime"),
+      {method: "POST", body: offerta.sdp, headers: {Authorization: "Bearer " + s.chiave, "Content-Type": "application/sdp"}}); }
+    catch (e) { segnala("rete: " + (e && e.message)); throw new Error("Non riesco a raggiungere la voce dal vivo (rete)"); }
+    if (!r.ok) { let t = ""; try { t = await r.text(); } catch (e) {}
+      segnala("calls " + r.status + ": " + t.slice(0, 400));
+      throw new Error("La voce dal vivo non risponde (" + r.status + "): riprova tra poco"); }
     await pc.setRemoteDescription({type: "answer", sdp: await r.text()});
   } catch (e) {
     ferma();
@@ -141,7 +147,7 @@ function evento(m) {
     case "response.output_audio_transcript.done": case "response.audio_transcript.done":
       bolla(m.transcript, "lui"); controllaNumeri(m.transcript); break;
     case "response.done": ((m.response && m.response.output) || []).filter(o => o.type === "function_call").forEach(strumento); break;
-    case "error": if (m.error && m.error.message) bolla("Errore della voce: " + m.error.message, "nota"); break;
+    case "error": if (m.error && m.error.message) { bolla("Errore della voce: " + m.error.message, "nota"); segnala("evento: " + m.error.message); } break;
   }
 }
 /* la voce non deve inventare numeri: ogni numero detto deve venire da Jarvis o dal titolare (piccoli numeri a parte) */
