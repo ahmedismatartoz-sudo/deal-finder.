@@ -3,7 +3,7 @@ const {test}=require("node:test");
 const assert=require("node:assert/strict");
 const fs=require("node:fs"), vm=require("node:vm");
 class Element {
-  constructor(tag){ this.tag=tag;this.children=[];this.dataset={};this.classList={contains:()=>false}; }
+  constructor(tag){ this.tag=tag;this.children=[];this.dataset={};this.style={setProperty(){}};this.classList={contains:()=>false}; }
   setAttribute(k,v){this[k]=v;}
   append(...items){this.children.push(...items);}
   replaceChildren(...items){this.children=items;}
@@ -69,4 +69,15 @@ test("Keep the Studio section and suppress second search only for inline results
   ctx.mostraRisposta({schermo:{tab:"agenda"}},api.begin());
   assert.equal(calls[1].tab,"agenda");
   assert.equal(ctx.S.tab,"crm");
+});
+test("Show stock, trade and real failure text without a success badge",()=>{
+  const {api,pane}=mount();
+  api.present({scene:[{tipo:"lista",titolo:"Stock",righe:[{marca:"Audi",modello:"Q5",prezzo:20000}]}]},api.begin(),"");
+  assert.match(pane.text(),/Stock.*Audi.*Q5.*20.000/);
+  const x=api.present({schermo:{permuta:8},scene:[{tipo:"permuta",auto:"A3",ripristino:500}]},api.begin(),"");
+  assert.equal(x.handledTrade,true);
+  assert.match(pane.text(),/Ripristino.*500/);
+  api.present({passi:["pubblica_auto"],risposta:"Portale non disponibile",errore:true},api.begin(),"");
+  assert.match(pane.text(),/Portali.*Portale non disponibile/);
+  assert.doesNotMatch(pane.text(),/Pubblicato|Salvato/);
 });

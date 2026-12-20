@@ -157,6 +157,8 @@ function mostraRisposta(out, token) {
   if (L(out.germania).length) { S.dati.germania = {auto: out.germania}; if (S.tab === "germania") rendiTab(); else toast("Auto tedesche nella sezione Germania"); }
   const sch = {...out.schermo};
   if (scena?.handledCars) { delete sch.auto; delete sch.auto_aperta; }
+  if (scena?.handledTrade) delete sch.permuta;
+  if (scena?.handledReports) delete sch.riquadri;
   if (!scena?.stale) mostraSchermo(sch);                                        /* unione 12/12: un solo canale per lo schermo */
   if (!scena?.handledCars && L(out.auto).length && !(window.StudioAuto && window.StudioAuto.mostra(out))) mostraAutoItalia(out.auto);
   L(out.aggiorna).forEach(s => { delete S.dati[s]; });

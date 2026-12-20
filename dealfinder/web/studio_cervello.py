@@ -1897,6 +1897,9 @@ def comando_diretto(conn, did: int, testo: str) -> dict | None:
                 return " ".join(pezzi) + (" (bozza)" if x.get("stato") == "bozza" else "")
             frase = (f"Nello stock ho {len(auto)} auto con «{q}»: " if len(auto) > 1 else "Nello stock ho ") + \
                 "; ".join(una(x) for x in auto[:5]) + ("…" if len(auto) > 5 else ".")
+        if CHAT.get() is None:
+            return {"risposta": frase, "ok": True, "passi": ["stock"],
+                    "scene": [_scena("stock", {"auto": auto})]}
         return {"risposta": frase, "ok": True, "passi": ["stock"], "aggiorna": ["stock"],
                 "schermo": {"tab": "stock", "cerca": q}}
     m = _VAI_RE.match(t)

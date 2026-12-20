@@ -34,3 +34,21 @@ class TestScene(unittest.TestCase):
         self.assertIsNone(scena("fissa_visita", {"ok": True, "agenda_id": None}))
         self.assertIsNone(scena("sposta_appuntamento", {"errore": "passato"}))
         self.assertIsNone(scena("promemoria", {"in_attesa_conferma": True}))
+
+    def test_inventory(self):
+        for name, key, field in (("stock", "auto", "marca"), ("magazzino", "ricambi", "descrizione"),
+                                 ("lavori", "lavori", "cliente"), ("cerca_clienti", "clienti", "nome"),
+                                 ("trattative", "trattative", "auto"), ("spese_auto", "spese", "cosa")):
+            row = {field: "Test", "telefono": "private", "email": "private"}
+            self.assertEqual(scena(name, {key: [row]})["righe"], [{field: "Test"}])
+        self.assertEqual(scena("prossimi_post", {"post": ["21/12"]})["righe"], [{"titolo": "21/12"}])
+
+    def test_consegne(self):
+        r = scena("consegne", {"in_ritardo": [{"veicolo": "A"}],
+                               "calendario": [{"consegne": [{"veicolo": "B"}]}]})
+        self.assertEqual(r["righe"], [{"veicolo": "A"}, {"veicolo": "B"}])
+
+    def test_trade(self):
+        d = {"permuta_id": 4, "auto": "Audi", "offerta_di_partenza": 8000, "nota": "private"}
+        self.assertEqual(scena("valuta_permuta", d), {"tipo": "permuta", "auto": "Audi", "offerta_di_partenza": 8000})
+        self.assertIsNone(scena("valuta_permuta", dict(d, in_attesa_conferma=True)))

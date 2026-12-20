@@ -55,3 +55,41 @@
 #studio-scena .jv-track time{color:#597187;font-size:12px;animation:jv-rise .24s both}
 #studio-scena .jv-track .jv-slot{background:#e3efff;border-radius:12px;color:#114cb3;padding:10px 8px;font-size:19px;animation-delay:.15s}
 #studio-scena .jv-diff{color:#1454a7;font-size:14px}
+#studio-scena .jv-list .jv-row{animation:jv-rise .24s calc(var(--i)*45ms) both}
+#studio-scena .jv-line{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0;border-bottom:1px solid #dfe7ef}
+#studio-scena .jv-line:last-of-type{color:#1454a7}
+#studio-scena .jv-report{overflow:auto}
+#studio-scena .jv-response{font-size:17px;line-height:1.55}
+@media(min-width:980px){
+ #st[data-scena] .sj-home #st-jarvis :is(.sx-1,.sx-3){visibility:hidden;pointer-events:none}
+ body:has(#st[data-scena] .sj-home) #studio-scena{top:51%;translate:0 -50%;max-height:68dvh}
+}
+@media(max-width:979px){
+ #st[data-scena] .sj-home #st-jarvis .sj-head{display:none}
+ #st[data-scena] .sj-home #st-jarvis .sj-tile{visibility:hidden;pointer-events:none}
+ #st[data-scena] .sj-home:not(.sj-answer) #st-jarvis #st-scrivi{
+  position:fixed;inset:auto 10px max(12px,env(safe-area-inset-bottom));width:auto;z-index:86;margin:0
+ }
+ #st[data-scena] .sj-home:not(.sj-answer) #st-jarvis #st-orb{width:min(38vw,19dvh);margin:0}
+ #studio-scena{max-height:50dvh}
+ #studio-scena footer{position:sticky;bottom:-14px;background:white;padding:6px 0}
+ #studio-scena header{position:sticky;top:-14px;background:white;padding:4px 0;z-index:2}
+}
+@media(max-width:979px){
+ #st[data-scena] .sj-home #st-pannello{visibility:hidden}
+ #st[data-scena] .sj-home:not(.sj-answer) #st-jarvis .st-orb-wrap{
+  position:fixed;top:max(70px,10dvh);left:50%;translate:-50% 0;width:95vw;margin:0;padding:0;gap:4px
+ }
+ #st[data-scena] .sj-home:not(.sj-answer) #st-jarvis .st-orb-wrap>strong{font-size:19px;margin:6px 0}
+ #st[data-scena] .sj-home:not(.sj-answer) #st-jarvis #st-stato{font-size:13px}
+ #studio-scena footer{position:static;padding:0;margin:6px 0}
+ #studio-scena .jv-prices{margin-top:7px;gap:7px}
+ #studio-scena .jv-prices>div{padding:7px 10px}
+ #studio-scena h3{margin:6px 0 0}
+ #studio-scena .jv-meta{margin:2px 0}
+ #studio-scena img{height:min(14dvh,155px)}
+ #studio-scena .jv-caption{margin-top:8px;padding-top:8px}
+}
+@media(min-width:980px) and (max-width:1280px){
+ body:has(#st[data-scena] .sj-home) #studio-scena{max-height:58dvh;top:48%}
+}
