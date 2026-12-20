@@ -192,9 +192,9 @@ def _tetto(did: int) -> None:
 
 
 # ------------------------------------------------------------------ rotte
-def _utente(request: Request) -> dict:
+def _utente(request: Request, u: dict | None = None) -> dict:
     from . import studio_api as SA
-    u = SA._utente(request)
+    u = u or SA._utente(request)
     if not permesso(u):
         _app().err(403, "La voce dal vivo non è ancora attiva per questo account")
     return u
@@ -222,8 +222,9 @@ async def stato(request: Request):
 
 async def impostazioni(request: Request):
     from . import studio_api as SA
-    u = _utente(request)
-    a = SA._valida(await SA._corpo(request))
+    u = SA._utente(request)
+    a = SA._valida(await SA._corpo(request))      # prima il JSON (400 chiaro), poi il permesso della voce dal vivo
+    _utente(request, u)
 
     def lavoro():
         with _app().connect() as conn:
@@ -247,7 +248,9 @@ async def campione_rotta(request: Request):
 
 async def sessione(request: Request):
     from . import studio_api as SA
-    u = _utente(request)
+    u = SA._utente(request)
+    SA._valida(await SA._corpo(request))
+    _utente(request, u)
     if not chiave():
         _app().err(503, "Manca la chiave di OpenAI")
     _tetto(u["id"])

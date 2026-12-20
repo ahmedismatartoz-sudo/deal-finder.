@@ -147,6 +147,7 @@ PUBBLICHE = {
     # 14/12 Connect (studio_connect_meta.py)
     "/api/studio/meta/webhook": "webhook dei messaggi Meta: GET col Verify Token, POST firmato X-Hub-Signature-256 (App Secret)",
     "/api/studio/preventivo/{rid:int}": "PDF del preventivo per il cliente: link firmato HMAC (richiesta+salone), vale 30 giorni",
+    "/studio/voce": "20/12 pagina della voce dal vivo: solo HTML, i dati passano dalle API /api/studio/voce-live con accesso",
     "/api/studio/zernio/webhook": "webhook di Zernio (messaggi e account social): POST firmato X-Zernio-Signature (HMAC del nostro segreto)",
 }
 # corpo grezzo (file), non JSON: si provano a parte con il database
