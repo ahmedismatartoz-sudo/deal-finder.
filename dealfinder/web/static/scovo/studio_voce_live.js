@@ -8,7 +8,10 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
 const token = (() => { try { return JSON.parse(localStorage.getItem("scovo.token")); } catch (e) { return null; } })();
 const SI_PAROLA = "(?:s[iìí]+'?|certo|ok|okay|va\\s*bene|vabb?[eèé]'?|vai|fallo|confermo|conferma|procedi|perfetto|esatto)";
-const SI = new RegExp(`^\\s*(?:(?:dai|pure|grazie|jarvis|allora)[\\s.!,]+)*${SI_PAROLA}(?:[\\s.!,]+(?:${SI_PAROLA}|dai|pure|grazie|jarvis|grazie))*[\\s.!,]*$`, "i");
+/* 20/12 sera: «Sì, mandalo.» è un sì (prima valeva solo «sì» secco): inizia con un sì e non contiene un no/aspetta */
+const SI = {test: t => { t = String(t || "").trim().toLowerCase();
+  return new RegExp(`^(?:(?:dai|pure|grazie|jarvis|allora)[\\s.!,]+)*${SI_PAROLA}(?![a-zàèéìòù])`, "i").test(t)
+    && !/\b(no|non|aspetta|ferma|annulla|lascia stare|anzi)\b/.test(t) && t.split(/\s+/).length <= 8; }};
 const V = {stato: null, pc: null, dc: null, mic: null, audio: null, ultimaFrase: "", azione: null, numeri: new Set(), lavori: 0, corretto: 0};
 
 async function api(path, opts = {}) {
@@ -175,7 +178,7 @@ async function strumento(o) {
                           azione_da_confermare: out.azione ? (out.azione.riassunto || (out.azione.passi || []).join("; ")) : null});
   } else if (o.name === "decidi_azione") {
     if (!V.azione) return risultato(o.call_id, {esito: "Non c'è nessuna azione in attesa."});
-    if (a.si && !SI.test(V.ultimaFrase)) return risultato(o.call_id, {esito: "Il titolare non ha detto un sì chiaro: chiediglielo di nuovo e aspetta."});
+    if (a.si && !SI.test(V.ultimaFrase)) return risultato(o.call_id, {esito: "Non ho sentito un sì chiaro: chiedi solo «confermi?» e aspetta la risposta. Non ripetere la spiegazione."});
     risultato(o.call_id, {esito: await decidi(!!a.si)});
   } else {
     risultato(o.call_id, {esito: "Strumento sconosciuto."});
