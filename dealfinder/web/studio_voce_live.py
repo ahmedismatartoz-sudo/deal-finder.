@@ -144,9 +144,10 @@ def configurazione(salone: str, s: dict) -> dict:
 
 
 def _http(metodo: str, url: str, **kw):
-    import requests
-    return requests.request(metodo, url, timeout=20, headers={"Authorization": "Bearer " + os.environ["OPENAI_API_KEY"],
-                                                               **kw.pop("headers", {})}, **kw)
+    import httpx                                   # 20/12: requests non è installato sul server (come voce.py)
+    with httpx.Client(timeout=httpx.Timeout(20, connect=8)) as c:
+        return c.request(metodo, url, headers={"Authorization": "Bearer " + os.environ["OPENAI_API_KEY"],
+                                               **kw.pop("headers", {})}, **kw)
 
 
 def chiave_usa_e_getta(cfg: dict) -> dict:
