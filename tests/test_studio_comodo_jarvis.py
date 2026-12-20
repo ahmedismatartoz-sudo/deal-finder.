@@ -89,8 +89,12 @@ def test_giornata_passi_in_ordine_con_elementi_agganciati(db):
     g = C.giornata(db, 1)
     chiavi = [p["chiave"] for p in g["passi"]]
     assert chiavi[0] == "saluto" and chiavi[-1] == "domanda"
-    assert chiavi.index("agenda") < chiavi.index("pronte") < chiavi.index("ferme")
+    # 20/12 priorità: prima quello che ha trovato il sistema (occasioni), poi quello che aspetta lui, poi il resto
+    assert chiavi.index("occasioni") < chiavi.index("pronte") < chiavi.index("ferme") < chiavi.index("agenda")
     assert {"occasioni", "scorta"} <= set(chiavi)
+    dette = [p["chiave"] for p in g["passi"] if p.get("detta", True)]
+    assert dette == ["saluto", "occasioni", "pronte", "ferme", "domanda"]           # a voce al massimo 3 cose
+    assert "Oggi hai 4 appuntamenti" not in g["risposta"] and "Oggi hai 4 appuntamenti" in g["dettaglio"]
     assert g["passi"][0]["frase"].startswith("Buongiorno")
     ag = next(p for p in g["passi"] if p["chiave"] == "agenda")
     assert ag["frase"].startswith("Oggi hai 4 appuntamenti: alle 10 con Mario, alle 11:30 con Luca, alle 15 con Sara e un altro più tardi.")

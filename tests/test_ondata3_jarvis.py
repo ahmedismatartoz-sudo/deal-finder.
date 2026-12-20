@@ -825,8 +825,9 @@ def test_giornata_modulo_che_fallisce_e_modulo_senza_chiave(db, monkeypatch):
     monkeypatch.setattr(M, "giornata", lambda: [rotto, senza_chiave, dopo_agenda])
     g = C.giornata(db, 1)
     chiavi = [p["chiave"] for p in g["passi"]]
-    assert chiavi[:2] == ["saluto", "incompleta"] and chiavi[2] == "agenda" and chiavi[3:5] == ["test_ondata3_jarvis", "sito"]
-    assert g["passi"][3]["elementi"] == [] and chiavi[-1] == "domanda"
+    # 20/12 priorità: le richieste dal sito (arrivate da sole) prima dell'agenda; i moduli senza gruppo dopo l'agenda
+    assert chiavi[:3] == ["saluto", "incompleta", "sito"] and chiavi[3:5] == ["agenda", "test_ondata3_jarvis"]
+    assert g["passi"][4]["elementi"] == [] and chiavi[-1] == "domanda"
 
 
 def test_giornata_ordine_dei_passi(db):
@@ -839,7 +840,7 @@ def test_giornata_ordine_dei_passi(db):
     auto(db, marca="Fiat", modello="Punto", giorni=80)
     g = C.giornata(db, 1)
     chiavi = [p["chiave"] for p in g["passi"]]
-    assert chiavi.index("agenda") < chiavi.index("pronte") < chiavi.index("ferme") < chiavi.index("scorta")
+    assert chiavi.index("pronte") < chiavi.index("ferme") < chiavi.index("scorta") < chiavi.index("agenda")   # 20/12 priorità
     assert g["domanda"]["frase"].startswith("Vuoi che chiamiamo Anna")              # la più urgente: l'auto pronta
     assert all(isinstance(p["elementi"], list) for p in g["passi"])
 

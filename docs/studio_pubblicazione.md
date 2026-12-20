@@ -112,6 +112,7 @@ pannello).
 | `STUDIO_SOCIAL_NEL_WORKER` | worker video | facoltativa: `1` = il worker dei video pubblica anche i post social (dal 15/12 li pubblica il sito, che ha le chiavi dei token; al worker servirebbero POSTA_CHIAVE e le chiavi delle piattaforme) | |
 | `STUDIO_BOT_MODEL` | web | facoltativa: modello dell'assistente clienti (di base quello veloce) | |
 | `STUDIO_RISPOSTA_VELOCE` | web | facoltativa: `0` = dopo le letture la risposta di Jarvis la scrive il modello forte (di base il veloce) | |
+| `STUDIO_PARERE` | web | facoltativa: `off` spegne il «pensa a fondo» di Jarvis (domande da parere: modello forte, parere col perché, controllo dei numeri coi dati); di base acceso | |
 | `STUDIO_MODEL_VELOCE` | web | facoltativa: quale modello veloce usa Jarvis | |
 | `STUDIO_SOTTOFONDO` | web | `0` = i lavori lunghi della chat (browser, foto) non mostrano più il messaggio «in corso» con la rotellina | |
 | `STUDIO_B2B_LINK_GIORNI` | web | giorni di validità del link della scheda mandata ai commercianti (predefinito 45, ondata 4 sicurezza) | |
