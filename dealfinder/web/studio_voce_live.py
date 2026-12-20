@@ -15,6 +15,7 @@ VOCE_LIVE_SALONI, VOCE_LIVE_GIORNO (sessioni al giorno per salone, predefinito 8
 from __future__ import annotations
 
 import json
+import re
 import logging
 import os
 import threading
@@ -63,7 +64,8 @@ ISTRUZIONI += "\n" + CARATTERE.replace("{", "{{").replace("}", "}}")
 
 STRUMENTI = [
     {"type": "function", "name": "chiedi_a_jarvis",
-     "description": "Passa la richiesta del titolare al cervello di Jarvis (dati veri del salone, strumenti, regole). "
+     "description": "Passa la richiesta del titolare al cervello di Jarvis (dati veri del salone, strumenti, regole): fa preventivi e "
+                    "file PDF/Word/Excel consegnati in chat, messaggi ai clienti, appuntamenti, ricerche, conti. "
                     "Da usare per qualsiasi cosa di lavoro.",
      "parameters": {"type": "object", "properties": {"richiesta": {"type": "string",
                                                                     "description": "la richiesta detta per intero"}},
@@ -203,6 +205,9 @@ def ultimi_discorsi(conn, did: int) -> str:
             if isinstance(c, list):
                 c = " ".join(str(b.get("text") or "") for b in c if isinstance(b, dict) and b.get("type") == "text")
             c = " ".join(str(c or "").split())
+            # i vecchi «non riesco» non si riportano: la voce li ripeteva senza nemmeno provare
+            if c and m["role"] == "assistant" and re.search(r"(?i)\bnon (?:riesco|posso|sono in grado|è possibile)\b", c):
+                continue
             if c:
                 righe.append(("Titolare: " if m["role"] == "user" else "Jarvis: ") + c[:300])
         if not righe:
@@ -225,7 +230,11 @@ def configurazione(salone: str, s: dict, nome: str | None = None, dati: str | No
             "italiano, con le parole del titolare.\n"
             "Non dire MAI di tua iniziativa «non posso» o «non riesco»: per qualsiasi cosa da fare (mandare un messaggio "
             "su Instagram o WhatsApp, preparare un preventivo o un file, fissare, cercare) chiama chiedi_a_jarvis con la "
-            "richiesta completa (chi, cosa, quale auto, il testo se l'ha dettato) e riporta quello che risponde.\n") + ISTRUZIONI.format(salone=salone, tono=TONI[s["tono"]])
+            "richiesta completa (chi, cosa, quale auto, il testo se l'ha dettato) e riporta quello che risponde.\n"
+            "FILE: Jarvis SA creare file (PDF del preventivo, Word, Excel) e li consegna nella chat con il tasto per "
+            "scaricarli. «Passamelo in chat», «mandami il file», «fammi il PDF» = chiama SUBITO chiedi_a_jarvis con "
+            "«prepara il PDF di <cosa> e passamelo in chat», dicendo di quale preventivo o documento si parla (prendilo "
+            "dall'ultima conversazione). Se in passato è stato detto che non si poteva, non vale più.\n") + ISTRUZIONI.format(salone=salone, tono=TONI[s["tono"]])
     if nome:
         istr += f"\nIl titolare si chiama {nome}: chiamalo {nome}."
     if dati:
