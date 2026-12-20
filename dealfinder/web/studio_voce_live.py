@@ -1,0 +1,274 @@
+"""Skovo Studio: la voce dal vivo di Jarvis (20/12, titolare: «il modello più umano, ma che pensi a fondo»).
+
+Strada SEPARATA dalla voce di oggi (studio.js + /api/studio/voce, /api/studio/trascrivi restano come sono):
+  * pagina /studio/voce: scelta della voce (campioni), velocità, tono, interruttore, e il tasto «Parla con Jarvis";
+  * il telefono parla direttamente con OpenAI Realtime (WebRTC) con una chiave usa-e-getta creata qui
+    (POST /api/studio/voce-live/sessione): la chiave vera resta sul server;
+  * la voce fa solo «bocca e orecchie»: per tutto il lavoro chiama lo strumento chiedi_a_jarvis, che la pagina gira a
+    /api/studio/chiedi (il cervello di Jarvis di sempre, con le sue regole e le conferme); le azioni importanti si
+    confermano solo se l'ultima frase trascritta del titolare è un sì (controllo nella pagina) e il server decide;
+  * spenta di partenza: la usa solo l'amministratore finché non si accende per un salone (voce_live.attiva + elenco
+    VOCE_LIVE_SALONI, numeri dei saloni separati da virgole).
+Variabili (gruppo «skovo chiavi»): OPENAI_API_KEY; facoltative VOCE_LIVE_MODEL (predefinito gpt-realtime),
+VOCE_LIVE_SALONI, VOCE_LIVE_GIORNO (sessioni al giorno per salone, predefinito 80).
+"""
+from __future__ import annotations
+
+import json
+import logging
+import os
+import threading
+import time
+from pathlib import Path
+
+from starlette.requests import Request
+from starlette.responses import FileResponse, Response
+from starlette.routing import Route
+
+log = logging.getLogger("studio")
+
+VOCI = [  # (id, descrizione) — voci di OpenAI Realtime; marin e cedar sono le più naturali
+    ("marin", "Femminile, naturale e calda"), ("cedar", "Maschile, naturale e calma"),
+    ("coral", "Femminile, solare"), ("sage", "Femminile, pacata"), ("shimmer", "Femminile, luminosa"),
+    ("ash", "Maschile, decisa"), ("verse", "Maschile, espressiva"), ("echo", "Maschile, morbida"),
+    ("ballad", "Maschile, teatrale"), ("alloy", "Neutra"),
+]
+ID_VOCI = {v for v, _ in VOCI}
+TONI = {"calmo": "Parla con calma, tono rassicurante.", "normale": "Tono naturale e cordiale.",
+        "energico": "Tono energico e positivo, ritmo un po' più vivace."}
+CAMPIONE = "Ciao! Ho guardato l'agenda: domani alle dieci c'è la Golf di Rossi, e la Polo è pronta da consegnare."
+_campioni: dict[str, bytes] = {}
+_lock = threading.Lock()
+_uso: dict[tuple, int] = {}
+
+ISTRUZIONI = """Sei Jarvis, l'assistente vocale di {salone}. Parli in italiano con il titolare, come un collaboratore
+sveglio e simpatico: frasi corte, naturali, mai elenchi letti, una domanda alla volta. {tono}
+REGOLA PIÙ IMPORTANTE: tu sei solo la voce. Per QUALSIASI cosa di lavoro (auto, prezzi, clienti, agenda, officina,
+conti, banca, messaggi, ricerche, consigli, calcoli, documenti) chiami SEMPRE lo strumento chiedi_a_jarvis con la
+richiesta del titolare detta per intero, anche se pensi di saperlo. Prima di chiamarlo di' solo due o tre parole
+naturali («allora, vediamo…», «un attimo che controllo»). Quando arriva la risposta, dilla con parole tue, più corta,
+ma numeri, prezzi, orari, nomi e targhe ESATTAMENTE come li ha dati Jarvis: mai inventarli, mai arrotondarli.
+Da solo rispondi solo a saluti, «ok», «grazie», «ripeti» e chiacchiere brevi.
+Se la risposta dice che c'è un'azione da confermare, chiedi al titolare se conferma e aspetta. Solo dopo un sì chiaro
+chiama decidi_azione con si=true; dopo un no, si=false. Mai confermare da solo.
+Se il titolare ti interrompe, fermati e ascolta."""
+
+STRUMENTI = [
+    {"type": "function", "name": "chiedi_a_jarvis",
+     "description": "Passa la richiesta del titolare al cervello di Jarvis (dati veri del salone, strumenti, regole). "
+                    "Da usare per qualsiasi cosa di lavoro.",
+     "parameters": {"type": "object", "properties": {"richiesta": {"type": "string",
+                                                                    "description": "la richiesta detta per intero"}},
+                    "required": ["richiesta"]}},
+    {"type": "function", "name": "decidi_azione",
+     "description": "Conferma o annulla l'azione in attesa, SOLO dopo che il titolare ha detto chiaramente sì o no.",
+     "parameters": {"type": "object", "properties": {"si": {"type": "boolean"}}, "required": ["si"]}},
+]
+
+
+def _app():
+    from . import app as A
+    return A
+
+
+def _modello() -> str:
+    return (os.environ.get("VOCE_LIVE_MODEL") or "gpt-realtime").strip()
+
+
+def chiave() -> bool:
+    return bool(os.environ.get("OPENAI_API_KEY"))
+
+
+def permesso(u: dict) -> bool:
+    """Solo l'amministratore, più i saloni messi a mano in VOCE_LIVE_SALONI."""
+    if (u or {}).get("role") == "admin":
+        return True
+    saloni = {x.strip() for x in (os.environ.get("VOCE_LIVE_SALONI") or "").split(",") if x.strip()}
+    return str((u or {}).get("id")) in saloni
+
+
+def scelte(conn, did: int) -> dict:
+    from . import studio_dati as D
+    D.impostazioni(conn, did)
+    r = conn.execute("SELECT voce_live FROM studio_impostazioni WHERE dealer_id=%s", (did,)).fetchone()
+    v = (r or {}).get("voce_live") or {}
+    if isinstance(v, str):
+        try:
+            v = json.loads(v)
+        except ValueError:
+            v = {}
+    return pulisci(v)
+
+
+def pulisci(v: dict) -> dict:
+    v = v if isinstance(v, dict) else {}
+    voce = v.get("voce") if v.get("voce") in ID_VOCI else "marin"
+    try:
+        vel = min(1.3, max(0.8, float(v.get("velocita") or 1.0)))
+    except (TypeError, ValueError):
+        vel = 1.0
+    tono = v.get("tono") if v.get("tono") in TONI else "normale"
+    return {"attiva": bool(v.get("attiva")), "voce": voce, "velocita": round(vel, 2), "tono": tono}
+
+
+def salva(conn, did: int, a: dict) -> dict:
+    v = {**scelte(conn, did), **{k: a[k] for k in ("attiva", "voce", "velocita", "tono") if k in a}}
+    v = pulisci(v)
+    conn.execute("UPDATE studio_impostazioni SET voce_live=%s, aggiornato=now() WHERE dealer_id=%s",
+                 (json.dumps(v), did))
+    conn.commit()
+    return v
+
+
+def _nome_salone(conn, did: int) -> str:
+    try:
+        from .studio_social import _info_salone
+        return _info_salone(conn, did).get("nome") or "il salone"
+    except Exception:
+        conn.rollback()
+        return "il salone"
+
+
+def configurazione(salone: str, s: dict) -> dict:
+    """La sessione Realtime: istruzioni, voce, velocità, trascrizione in italiano, turni «semantici», strumenti."""
+    return {"type": "realtime", "model": _modello(),
+            "instructions": ISTRUZIONI.format(salone=salone, tono=TONI[s["tono"]]),
+            "audio": {"input": {"transcription": {"model": "gpt-4o-mini-transcribe", "language": "it"},
+                                "turn_detection": {"type": "semantic_vad"}},
+                      "output": {"voice": s["voce"], "speed": s["velocita"]}},
+            "tools": STRUMENTI, "tool_choice": "auto"}
+
+
+def _http(metodo: str, url: str, **kw):
+    import requests
+    return requests.request(metodo, url, timeout=20, headers={"Authorization": "Bearer " + os.environ["OPENAI_API_KEY"],
+                                                               **kw.pop("headers", {})}, **kw)
+
+
+def chiave_usa_e_getta(cfg: dict) -> dict:
+    r = _http("POST", "https://api.openai.com/v1/realtime/client_secrets",
+              headers={"Content-Type": "application/json"},
+              json={"expires_after": {"anchor": "created_at", "seconds": 600}, "session": cfg})
+    if r.status_code >= 300:
+        log.warning("VOCELIVE sessione rifiutata da OpenAI: %s %s", r.status_code, r.text[:300])
+        raise RuntimeError("OpenAI non ha aperto la sessione")
+    d = r.json()
+    val = d.get("value") or (d.get("client_secret") or {}).get("value")
+    if not val:
+        raise RuntimeError("risposta di OpenAI senza chiave")
+    return {"chiave": val, "scade": d.get("expires_at"), "modello": cfg["model"]}
+
+
+def campione(voce: str) -> bytes:
+    with _lock:
+        if voce in _campioni:
+            return _campioni[voce]
+    r = _http("POST", "https://api.openai.com/v1/audio/speech", headers={"Content-Type": "application/json"},
+              json={"model": "gpt-4o-mini-tts", "voice": voce, "input": CAMPIONE, "response_format": "mp3",
+                    "instructions": "Parla in italiano, tono naturale e cordiale."})
+    if r.status_code >= 300:
+        log.warning("VOCELIVE campione %s: %s %s", voce, r.status_code, r.text[:200])
+        raise RuntimeError("campione non disponibile")
+    with _lock:
+        _campioni[voce] = r.content
+    return r.content
+
+
+def _tetto(did: int) -> None:
+    oggi = time.strftime("%Y%m%d")
+    lim = int(os.environ.get("VOCE_LIVE_GIORNO", "80"))
+    with _lock:
+        for k in [k for k in _uso if k[1] != oggi]:
+            del _uso[k]
+        _uso[(did, oggi)] = _uso.get((did, oggi), 0) + 1
+        n = _uso[(did, oggi)]
+    if n > lim:
+        _app().err(429, "Voce dal vivo: limite di oggi raggiunto")
+
+
+# ------------------------------------------------------------------ rotte
+def _utente(request: Request) -> dict:
+    from . import studio_api as SA
+    u = SA._utente(request)
+    if not permesso(u):
+        _app().err(403, "La voce dal vivo non è ancora attiva per questo account")
+    return u
+
+
+async def _esegui(fn):
+    from starlette.concurrency import run_in_threadpool
+    return await run_in_threadpool(fn)
+
+
+async def stato(request: Request):
+    from . import studio_api as SA
+    u = SA._utente(request)
+    if not permesso(u):
+        return SA._json({"permesso": False})
+
+    def lavoro():
+        with _app().connect() as conn:
+            return scelte(conn, u["id"])
+    s = await _esegui(lavoro)
+    return SA._json({"permesso": True, "chiave": chiave(), "modello": _modello(), **s,
+                     "voci": [{"id": v, "descrizione": d} for v, d in VOCI],
+                     "toni": [{"id": k, "nome": k.capitalize()} for k in TONI]})
+
+
+async def impostazioni(request: Request):
+    from . import studio_api as SA
+    u = _utente(request)
+    a = SA._valida(await SA._corpo(request))
+
+    def lavoro():
+        with _app().connect() as conn:
+            return salva(conn, u["id"], a)
+    return SA._json({"ok": True, **await _esegui(lavoro)})
+
+
+async def campione_rotta(request: Request):
+    _utente(request)
+    voce = request.query_params.get("voce") or ""
+    if voce not in ID_VOCI:
+        _app().err(400, "Voce sconosciuta")
+    if not chiave():
+        _app().err(503, "Manca la chiave di OpenAI")
+    try:
+        audio = await _esegui(lambda: campione(voce))
+    except Exception:
+        _app().err(502, "Il campione di questa voce non è disponibile: provala parlando")
+    return Response(audio, media_type="audio/mpeg", headers={"Cache-Control": "private, max-age=86400"})
+
+
+async def sessione(request: Request):
+    from . import studio_api as SA
+    u = _utente(request)
+    if not chiave():
+        _app().err(503, "Manca la chiave di OpenAI")
+    _tetto(u["id"])
+
+    def lavoro():
+        with _app().connect() as conn:
+            return configurazione(_nome_salone(conn, u["id"]), scelte(conn, u["id"]))
+    cfg = await _esegui(lavoro)
+    try:
+        out = await _esegui(lambda: chiave_usa_e_getta(cfg))
+    except Exception as e:
+        log.warning("VOCELIVE salone=%s: %s", u["id"], str(e)[:200])
+        _app().err(502, "La voce dal vivo non risponde: riprova tra poco")
+    log.warning("VOCELIVE sessione aperta salone=%s modello=%s voce=%s", u["id"], cfg["model"],
+                cfg["audio"]["output"]["voice"])
+    return SA._json(out)
+
+
+def pagina(request: Request):
+    return FileResponse(_app().SITE / "studio_voce_live.html", headers={"Cache-Control": "no-cache"})
+
+
+ROTTE = [
+    Route("/studio/voce", pagina),
+    Route("/api/studio/voce-live/stato", stato),
+    Route("/api/studio/voce-live/impostazioni", impostazioni, methods=["POST"]),
+    Route("/api/studio/voce-live/campione", campione_rotta),
+    Route("/api/studio/voce-live/sessione", sessione, methods=["POST"]),
+]

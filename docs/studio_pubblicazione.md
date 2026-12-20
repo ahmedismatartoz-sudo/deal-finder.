@@ -128,6 +128,7 @@ pannello).
 | `STUDIO_VIDEO_MEMORIA_MIN_MB` | worker | memoria minima del container per fare video (predefinito 1400; `0` toglie il controllo) | |
 | `STUDIO_VIDEO_DOVE`, `STUDIO_VIDEO_GIRO_S`, `STUDIO_VIDEO_PEZZO_KB`, `STUDIO_VIDEO_PRESET`, `STUDIO_VIDEO_SCALA`, `STUDIO_VIDEO_LATO`, `STUDIO_VIDEO_THREADS`, `STUDIO_VIDEO_GIORNI`, `STUDIO_VIDEO_GIORNO`, `STUDIO_VIDEO_TEMPO_S`, `STUDIO_VIDEO_CLIP_MB`, `STUDIO_VIDEO_SPAZIO_MB` | worker | regolazioni dei video (predefiniti giusti; `STUDIO_VIDEO_DOVE=web` solo in locale) | |
 | `OPENAI_API_KEY`, `ELEVENLABS_API_KEY`, `ELEVENLABS_MODEL`, `ELEVENLABS_VOICE_ID`, `VOCE_PROVIDER`, `VOCE_ID`, `VOCE_ISTRUZIONI`, `VOCE_OPENAI`, `VOCE_OPENAI_MODEL`, `VOCE_STT_MODEL`, `CARTESIA_MODEL`, `CARTESIA_STT_MODEL` | web (ci sono già o predefiniti) | voce del sito, invariate | |
+| `VOCE_LIVE_MODEL`, `VOCE_LIVE_SALONI`, `VOCE_LIVE_GIORNO`, `STUDIO_BOT_PROVA`, `STUDIO_BOT_VECCHIO` | web (facoltative, predefinite) | voce dal vivo di Jarvis (/studio/voce: modello, saloni oltre l'admin, sessioni al giorno); prova del bot e frasi vecchie | |
 | `PUBLIC_URL`, `SITO_URL` | web (c'è già) | `https://scovo.onrender.com`; il worker usa lo stesso valore predefinito: se un giorno cambia, metterla anche nel gruppo | |
 
 ### Collegamenti (pagina admin, ondata 4)

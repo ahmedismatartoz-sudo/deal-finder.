@@ -686,6 +686,14 @@ def _rotte_moduli() -> list:
 ROTTE += _rotte_moduli()                # moduli aggiuntivi (studio_moduli.MODULI)
 
 
+def _rotte_voce_live() -> list:
+    from . import studio_voce_live as VL         # 20/12: voce dal vivo, strada separata (/studio/voce)
+    return VL.ROTTE
+
+
+ROTTE += _rotte_voce_live()
+
+
 # ------------------------------------------------------------------ automazioni in sottofondo (avvisi proattivi)
 SOTTOFONDO_S = int(os.environ.get("STUDIO_SOTTOFONDO_S", "300"))
 

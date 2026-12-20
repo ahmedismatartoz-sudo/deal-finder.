@@ -920,6 +920,7 @@ NON_COLLEGAMENTI = {
     # voce: modelli e voci (le chiavi sono nel catalogo: Cartesia, OpenAI, ElevenLabs)
     "CARTESIA_MODEL", "CARTESIA_STT_MODEL", "ELEVENLABS_MODEL", "ELEVENLABS_VOICE_ID", "VOCE_ID", "VOCE_ISTRUZIONI",
     "VOCE_OPENAI", "VOCE_OPENAI_MODEL", "VOCE_PROVIDER", "VOCE_STT_MODEL",
+    "VOCE_LIVE_MODEL", "VOCE_LIVE_SALONI", "VOCE_LIVE_GIORNO",   # 20/12: voce dal vivo di Jarvis (/studio/voce)
     # semplice 13/12: chiave madre dell'archivio cifrato (solo su Render, mai nell'archivio: studio_segreti.py)
     "SEGRETI_CHIAVE_MADRE", "SEGRETI_CHIAVE_MADRE_VECCHIA",
 }

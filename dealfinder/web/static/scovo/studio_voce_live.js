@@ -1,0 +1,173 @@
+/* 20/12 voce dal vivo di Jarvis (studio_voce_live.py). Strada separata da studio.js: qui il telefono parla con OpenAI
+   Realtime (WebRTC) con una chiave usa-e-getta del server; la voce fa solo «bocca e orecchie»: il lavoro lo fa
+   /api/studio/chiedi (il cervello di sempre). Le azioni si confermano solo se l'ultima frase del titolare è un sì
+   (o con il tasto), poi decide il server. I numeri detti dalla voce si controllano contro quelli dati da Jarvis. */
+"use strict";
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+const token = (() => { try { return JSON.parse(localStorage.getItem("scovo.token")); } catch (e) { return null; } })();
+const SI_PAROLA = "(?:s[iìí]+'?|certo|ok|okay|va\\s*bene|vabb?[eèé]'?|vai|fallo|confermo|conferma|procedi|perfetto|esatto)";
+const SI = new RegExp(`^\\s*(?:(?:dai|pure|grazie|jarvis|allora)[\\s.!,]+)*${SI_PAROLA}(?:[\\s.!,]+(?:${SI_PAROLA}|dai|pure|grazie|jarvis|grazie))*[\\s.!,]*$`, "i");
+const V = {stato: null, pc: null, dc: null, mic: null, audio: null, ultimaFrase: "", azione: null, numeri: new Set(), lavori: 0, corretto: 0};
+
+async function api(path, opts = {}) {
+  const headers = {"Content-Type": "application/json"};
+  if (token) headers.Authorization = "Bearer " + token;
+  const res = await fetch(path, {method: opts.method || (opts.body ? "POST" : "GET"), headers,
+                                 body: opts.body ? JSON.stringify(opts.body) : undefined});
+  if (opts.blob && res.ok) return res.blob();
+  let d = null; try { d = await res.json(); } catch (e) {}
+  if (!res.ok) { const x = new Error((d && (d.errore || d.error)) || "Il server non risponde, riprova"); x.status = res.status; throw x; }
+  return d;
+}
+function avviso(t) { const a = $("vl-avviso"); a.textContent = t || ""; a.hidden = !t; }
+function stato(s, t) { $("vl-parla").dataset.stato = s || ""; if (t != null) $("vl-stato").textContent = t; }
+function bolla(t, chi) { if (!t) return; const b = document.createElement("div"); b.className = "vl-bolla " + chi; b.textContent = t;
+  const c = $("vl-chat"); c.prepend(b); while (c.children.length > 30) c.lastChild.remove(); }
+/* numeri come li scrive la voce: «12.400», «12 400», «12400 €» -> "12400"; i decimali con la virgola restano */
+function numeri(t) { return (String(t || "").match(/\d[\d.\s]*(?:,\d+)?/g) || []).map(n => n.replace(/[.\s]/g, "").replace(/,$/, "")).filter(n => n.length); }
+
+/* ---------- impostazioni ---------- */
+async function carica() {
+  if (!token) { avviso("Entra prima in Skovo Studio con il tuo account, poi riapri questa pagina."); return; }
+  try { V.stato = await api("/api/studio/voce-live/stato"); } catch (e) { avviso(e.message); return; }
+  if (!V.stato.permesso) { avviso("La voce dal vivo non è ancora attiva per questo account."); return; }
+  if (!V.stato.chiave) avviso("Manca la chiave di OpenAI sul server: senza, la voce dal vivo non parte.");
+  $("vl-impostazioni").hidden = false;
+  disegna();
+}
+function disegna() {
+  const s = V.stato;
+  $("vl-attiva").checked = !!s.attiva;
+  $("vl-parla").hidden = !s.attiva;
+  $("vl-voci").innerHTML = s.voci.map(v => `<li class="vl-voce${v.id === s.voce ? " scelta" : ""}">
+      <button type="button" class="vl-btn vl-play" data-ascolta="${esc(v.id)}" aria-label="Ascolta ${esc(v.id)}">▶</button>
+      <span><b>${esc(v.id)}</b><small>${esc(v.descrizione)}</small></span>
+      ${v.id === s.voce ? `<span class="vl-nota">In uso</span>` : `<button type="button" class="vl-btn usa" data-usa="${esc(v.id)}">Usa questa</button>`}</li>`).join("");
+  $("vl-velocita").value = s.velocita; $("vl-velocita-n").textContent = "×" + Number(s.velocita).toFixed(2);
+  $("vl-toni").innerHTML = s.toni.map(t => `<button type="button" class="vl-btn" data-tono="${esc(t.id)}" aria-pressed="${t.id === s.tono}">${esc(t.nome)}</button>`).join("");
+}
+async function salva(cambi) {
+  try { const r = await api("/api/studio/voce-live/impostazioni", {body: cambi}); Object.assign(V.stato, r); disegna();
+        if (V.pc && ("voce" in cambi || "velocita" in cambi || "tono" in cambi)) bolla("La voce nuova vale dalla prossima conversazione.", "nota"); }
+  catch (e) { avviso(e.message); }
+}
+let campione = null;
+async function ascolta(voce, btn) {
+  try { if (campione) campione.pause(); btn.disabled = true;
+        const blob = await api("/api/studio/voce-live/campione?voce=" + encodeURIComponent(voce), {blob: true});
+        campione = new Audio(URL.createObjectURL(blob)); await campione.play(); }
+  catch (e) { avviso(e.message); } finally { btn.disabled = false; }
+}
+document.addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  if (b.dataset.ascolta) ascolta(b.dataset.ascolta, b);
+  else if (b.dataset.usa) salva({voce: b.dataset.usa});
+  else if (b.dataset.tono) salva({tono: b.dataset.tono});
+  else if (b.dataset.decidi) decidiTasto(b.dataset.decidi === "si");
+  else if (b.id === "vl-tasto") V.pc ? ferma() : parti();
+});
+document.addEventListener("change", e => {
+  if (e.target.id === "vl-attiva") { if (!e.target.checked && V.pc) ferma(); salva({attiva: e.target.checked}); }
+  if (e.target.id === "vl-velocita") salva({velocita: Number(e.target.value)});
+});
+document.addEventListener("input", e => { if (e.target.id === "vl-velocita") $("vl-velocita-n").textContent = "×" + Number(e.target.value).toFixed(2); });
+
+/* ---------- conversazione ---------- */
+function manda(ev) { if (V.dc && V.dc.readyState === "open") V.dc.send(JSON.stringify(ev)); }
+function risultato(callId, dati) {
+  manda({type: "conversation.item.create", item: {type: "function_call_output", call_id: callId, output: JSON.stringify(dati)}});
+  manda({type: "response.create"});
+}
+async function parti() {
+  avviso(""); stato("pensa", "Mi collego…");
+  $("vl-tasto").setAttribute("aria-pressed", "true"); $("vl-tasto-testo").textContent = "Basta così";
+  try {
+    V.mic = await navigator.mediaDevices.getUserMedia({audio: {echoCancellation: true, noiseSuppression: true, autoGainControl: true}});
+    const s = await api("/api/studio/voce-live/sessione", {method: "POST", body: {}});
+    const pc = new RTCPeerConnection(); V.pc = pc;
+    V.audio = new Audio(); V.audio.autoplay = true;
+    pc.ontrack = ev => { V.audio.srcObject = ev.streams[0]; };
+    V.mic.getTracks().forEach(t => pc.addTrack(t, V.mic));
+    V.dc = pc.createDataChannel("oai-events");
+    V.dc.onmessage = ev => { try { evento(JSON.parse(ev.data)); } catch (e) {} };
+    V.dc.onopen = () => stato("ascolta", "Ti ascolto…");
+    pc.onconnectionstatechange = () => { if (["failed", "disconnected"].includes(pc.connectionState) && V.pc === pc) { ferma(); avviso("La connessione si è interrotta: tocca di nuovo per riprendere."); } };
+    const offerta = await pc.createOffer(); await pc.setLocalDescription(offerta);
+    const r = await fetch("https://api.openai.com/v1/realtime/calls", {method: "POST", body: offerta.sdp,
+      headers: {Authorization: "Bearer " + s.chiave, "Content-Type": "application/sdp"}});
+    if (!r.ok) throw new Error("La voce dal vivo non risponde: riprova tra poco");
+    await pc.setRemoteDescription({type: "answer", sdp: await r.text()});
+  } catch (e) {
+    ferma();
+    avviso(e && e.name === "NotAllowedError" ? "Serve il permesso del microfono: consentilo e riprova." : (e.message || "Non sono riuscito a partire"));
+  }
+}
+function ferma() {
+  try { if (V.dc) V.dc.close(); } catch (e) {}
+  try { if (V.pc) V.pc.close(); } catch (e) {}
+  if (V.mic) V.mic.getTracks().forEach(t => t.stop());
+  if (V.audio) { V.audio.srcObject = null; }
+  V.pc = V.dc = V.mic = null;
+  $("vl-tasto").setAttribute("aria-pressed", "false"); $("vl-tasto-testo").textContent = "Parla con Jarvis";
+  stato("", "Tocca e parla");
+}
+function evento(m) {
+  switch (m.type) {
+    case "input_audio_buffer.speech_started": stato("ascolta", "Ti ascolto…"); break;
+    case "conversation.item.input_audio_transcription.completed":
+      V.ultimaFrase = String(m.transcript || "").trim(); bolla(V.ultimaFrase, "io");
+      numeri(V.ultimaFrase).forEach(n => V.numeri.add(n)); break;
+    case "output_audio_buffer.started": stato("parla", "Jarvis parla… puoi interromperlo"); break;
+    case "output_audio_buffer.stopped": if (!V.lavori) stato("ascolta", "Ti ascolto…"); break;
+    case "response.output_audio_transcript.done": case "response.audio_transcript.done":
+      bolla(m.transcript, "lui"); controllaNumeri(m.transcript); break;
+    case "response.done": ((m.response && m.response.output) || []).filter(o => o.type === "function_call").forEach(strumento); break;
+    case "error": if (m.error && m.error.message) bolla("Errore della voce: " + m.error.message, "nota"); break;
+  }
+}
+/* la voce non deve inventare numeri: ogni numero detto deve venire da Jarvis o dal titolare (piccoli numeri a parte) */
+function controllaNumeri(t) {
+  const strani = numeri(t).filter(n => !V.numeri.has(n) && !(n.length <= 2 && Number(n) <= 31));
+  if (!strani.length || V.corretto > 2) return;
+  V.corretto++;
+  manda({type: "response.create", response: {instructions: `Hai appena detto ${strani.join(", ")}, ma Jarvis non ha dato questo numero. ` +
+    "Correggiti subito in una frase corta («scusa, correggo: …») usando solo i numeri della risposta di Jarvis."}});
+}
+async function strumento(o) {
+  let a = {}; try { a = JSON.parse(o.arguments || "{}"); } catch (e) {}
+  if (o.name === "chiedi_a_jarvis") {
+    V.lavori++; stato("pensa", "Jarvis ci pensa…");
+    let out;
+    try { out = (await api("/api/studio/chiedi", {body: {testo: String(a.richiesta || V.ultimaFrase || "").slice(0, 2000)}})) || {}; }
+    catch (e) { out = {risposta: "Non riesco a raggiungere Jarvis: " + e.message}; }
+    finally { V.lavori--; }
+    numeri(out.risposta).forEach(n => V.numeri.add(n));
+    V.corretto = 0;
+    if (out.azione) { V.azione = out.azione; $("vl-azione-testo").textContent = "Confermi? " + (out.azione.riassunto || (out.azione.passi || []).join(" · ")); $("vl-azione").hidden = false; }
+    risultato(o.call_id, {risposta: out.risposta || "(nessuna risposta)",
+                          azione_da_confermare: out.azione ? (out.azione.riassunto || (out.azione.passi || []).join("; ")) : null});
+  } else if (o.name === "decidi_azione") {
+    if (!V.azione) return risultato(o.call_id, {esito: "Non c'è nessuna azione in attesa."});
+    if (a.si && !SI.test(V.ultimaFrase)) return risultato(o.call_id, {esito: "Il titolare non ha detto un sì chiaro: chiediglielo di nuovo e aspetta."});
+    risultato(o.call_id, {esito: await decidi(!!a.si)});
+  } else {
+    risultato(o.call_id, {esito: "Strumento sconosciuto."});
+  }
+}
+async function decidi(si) {
+  const az = V.azione; if (!az) return "Niente da decidere.";
+  V.azione = null; $("vl-azione").hidden = true;
+  try { const r = await api(`/api/studio/azioni/${encodeURIComponent(az.id)}/${si ? "conferma" : "annulla"}`, {method: "POST", body: {}});
+        numeri(r && r.risposta).forEach(n => V.numeri.add(n));
+        return (r && r.risposta) || (si ? "Fatto." : "Annullato."); }
+  catch (e) { return "Non è andata: " + e.message; }
+}
+async function decidiTasto(si) {
+  const esito = await decidi(si);
+  bolla(esito, "nota");
+  manda({type: "conversation.item.create", item: {type: "message", role: "user",
+         content: [{type: "input_text", text: `(Ho premuto «${si ? "Conferma" : "Annulla"}». Esito di Jarvis: ${esito})`}]}});
+  manda({type: "response.create"});
+}
+carica();
