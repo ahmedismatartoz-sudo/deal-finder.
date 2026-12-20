@@ -2,7 +2,9 @@
 (() => {
   "use strict";
   /* 20/12 (titolare: «falla attivare sempre quando parlo con Jarvis»): sempre accese; ?jarvis=0 le spegne */
-  if (new URLSearchParams(location.search).get("jarvis") === "0") return;
+  /* 20/12 notte: di nuovo solo con ?jarvis=1. Sempre accese lasciavano lo schermo sfocato o bloccato sul telefono:
+     tornano per tutti quando sono provate su uno schermo da iPhone */
+  if (new URLSearchParams(location.search).get("jarvis") !== "1") return;
   const st = window.Studio, root = document.getElementById("st");
   if (!st || !root) return;
   const list = a => Array.isArray(a) ? a : [];
