@@ -274,7 +274,7 @@ async def errore(request: Request):
     from . import studio_api as SA
     u = SA._utente(request)
     a = SA._valida(await SA._corpo(request))
-    log.warning("VOCELIVE errore salone=%s: %s", u["id"], str(a.get("testo") or "")[:500])
+    log.warning("VOCELIVE errore salone=%s: %s", u["id"], " ".join(str(a.get("testo") or "").split())[:500])
     return SA._json({"ok": True})
 
 
