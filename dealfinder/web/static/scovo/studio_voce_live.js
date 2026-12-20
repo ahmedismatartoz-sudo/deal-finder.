@@ -13,6 +13,7 @@ const V = {stato: null, pc: null, dc: null, mic: null, audio: null, ultimaFrase:
 
 async function api(path, opts = {}) {
   const headers = {"Content-Type": "application/json"};
+  if (window.StudioScene && (path === "/api/studio/chiedi" || path.startsWith("/api/studio/azioni/"))) headers["X-Studio-Scene"] = "1";
   if (token) headers.Authorization = "Bearer " + token;
   const res = await fetch(path, {method: opts.method || (opts.body ? "POST" : "GET"), headers,
                                  body: opts.body ? JSON.stringify(opts.body) : undefined});
@@ -155,6 +156,7 @@ async function strumento(o) {
   let a = {}; try { a = JSON.parse(o.arguments || "{}"); } catch (e) {}
   if (o.name === "chiedi_a_jarvis") {
     V.lavori++; stato("pensa", "Jarvis ci pensa…");
+    const token = IN_STUDIO ? window.StudioScene?.begin(a.richiesta || V.ultimaFrase) : undefined;
     let out;
     try { out = (await api("/api/studio/chiedi", {body: {testo: String(a.richiesta || V.ultimaFrase || "").slice(0, 2000)}})) || {}; }
     catch (e) { out = {risposta: "Non riesco a raggiungere Jarvis: " + e.message}; }
@@ -162,7 +164,7 @@ async function strumento(o) {
     numeri(out.risposta).forEach(n => V.numeri.add(n));
     V.corretto = 0;
     if (out.azione) { V.azione = out.azione; mostraAzione(out.azione); }
-    if (IN_STUDIO && ST().mostraRisposta) { try { ST().mostraRisposta(out); } catch (e) {} }   /* sullo schermo: testo, schede, auto */
+    if (IN_STUDIO && ST().mostraRisposta) { try { ST().mostraRisposta(out, token); } catch (e) {} }   /* sullo schermo: testo, schede, auto */
     risultato(o.call_id, {risposta: out.risposta || "(nessuna risposta)",
                           azione_da_confermare: out.azione ? (out.azione.riassunto || (out.azione.passi || []).join("; ")) : null});
   } else if (o.name === "decidi_azione") {
@@ -177,6 +179,9 @@ async function decidi(si) {
   const az = V.azione; if (!az) return "Niente da decidere.";
   V.azione = null; mostraAzione(null);
   try { const r = await api(`/api/studio/azioni/${encodeURIComponent(az.id)}/${si ? "conferma" : "annulla"}`, {method: "POST", body: {}});
+        if (IN_STUDIO && window.StudioScene && ST().mostraRisposta) {
+          try { ST().mostraRisposta(r, window.StudioScene?.begin()); } catch (e) {}
+        }
         numeri(r && r.risposta).forEach(n => V.numeri.add(n));
         return (r && r.risposta) || (si ? "Fatto." : "Annullato."); }
   catch (e) { return "Non è andata: " + e.message; }
