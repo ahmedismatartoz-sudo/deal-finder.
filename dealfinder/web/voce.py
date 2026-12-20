@@ -37,7 +37,9 @@ _cache: "OrderedDict[str, bytes]" = OrderedDict()
 
 def provider(kind: str = "tts") -> str | None:
     want = (os.environ.get("VOCE_PROVIDER") or "").strip().lower()
-    have = [p for p, k in (("openai", "OPENAI_API_KEY"), ("elevenlabs", "ELEVENLABS_API_KEY")) if os.environ.get(k)]
+    # 20/12: la chiave OpenAI serve alla voce nuova di Jarvis; il sito passa a OpenAI solo se VOCE_PROVIDER=openai
+    have = [p for p, k in (("openai", "OPENAI_API_KEY"), ("elevenlabs", "ELEVENLABS_API_KEY"))
+            if os.environ.get(k) and (p != "openai" or want == "openai")]
     if want in have:
         return want
     return have[0] if have else None
