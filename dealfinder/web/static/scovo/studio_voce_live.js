@@ -88,7 +88,7 @@ async function carica() {
 function disegna() {
   const s = V.stato;
   $("vl-attiva").checked = !!s.attiva;
-  $("vl-parla").hidden = !s.attiva;
+  $("vl-parla").hidden = false;
   $("vl-voci").innerHTML = s.voci.map(v => `<li class="vl-voce${v.id === s.voce ? " scelta" : ""}">
       <button type="button" class="vl-btn vl-play" data-ascolta="${esc(v.id)}" aria-label="Ascolta ${esc(v.id)}">▶</button>
       <span><b>${esc(v.id)}</b><small>${esc(v.descrizione)}</small></span>
@@ -242,8 +242,9 @@ const leggiStato = () => api("/api/studio/voce-live/stato").then(v => { V.stato 
 leggiStato();
 addEventListener("pageshow", e => { if (e.persisted) leggiStato(); });            /* tornando dalla pagina delle voci */
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && !V.pc) leggiStato(); });
-const usa = () => !!(V.stato && V.stato.permesso && V.stato.attiva && V.stato.chiave);
-const ferma1 = e => { if (!usa()) return; e.stopImmediatePropagation(); e.preventDefault(); };
+/* 20/12 sera: chi ha la voce dal vivo usa sempre quella (l'interruttore «Accesa» non serve più: la voce di prima non torna) */
+const usa = () => !!(V.stato && V.stato.permesso && V.stato.chiave);
+const ferma1 = e => { if (!usa()) return; e.stopImmediatePropagation(); if (!/^touch/.test(e.type)) e.preventDefault(); };   /* sui touch niente preventDefault: toglierebbe il click */
 /* il cerchio grande e il cerchio piccolo in basso (st-fab); il microfono della barra passa già da orb.click() */
 ["st-orb", "st-fab"].map($).filter(Boolean).forEach(el => {
   ["pointerdown", "pointerup", "touchstart", "touchend", "mousedown", "mouseup"].forEach(t => el.addEventListener(t, ferma1, true));

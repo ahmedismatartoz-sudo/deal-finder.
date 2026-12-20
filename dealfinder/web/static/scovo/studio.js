@@ -345,7 +345,8 @@ async function chiedi(testo, daVoce) {
   if (J.proposta && !S.azione && (SI.test(testo) || NO.test(testo)) && testo.split(/\s+/).length <= 4) { bolla(testo, "io"); rispostaProposta(!NO.test(testo)); return; }
   fermaParlato();
   if ($("st")) $("st").dataset.da = daVoce ? "voce" : "testo";   /* 14/12: a voce, in Oggi, la chat non si apre (studio_argento) */
-  const token = window.StudioScene?.begin(testo);
+  /* 20/12 sera: scrivendo in chat la scena non parte (portava per due secondi alla schermata iniziale e poi di nuovo in chat) */
+  const token = daVoce ? window.StudioScene?.begin(testo) : undefined;
   bolla(testo, "io");
   S.occupato = true; statoVoce("penso", "Ci penso…");
   let out;
@@ -398,6 +399,9 @@ let turnoVoce = 0;
    comodo-jarvis-presente: opz.progresso(0..1) mentre parla (per far comparire le cose nel momento in cui le nomina),
    opz.blob = audio già chiesto al server (la giornata lo chiede in anticipo); mentre parla l'ascolto non lo sente */
 async function parla(testo, opz = {}) {
+  /* 20/12 sera (titolare: «elimina del tutto la voce robotica»): chi ha la voce dal vivo non sente mai la voce di prima;
+     le risposte scritte restano scritte, a voce parla solo la voce dal vivo */
+  if (window.VoceLive && window.VoceLive.usa()) { statoVoce("", "Tocca il cerchio e parla"); return true; }
   testo = opz.intero ? String(testo || "").trim() : perVoce(testo);
   if (!testo || S.fuori) return false;
   fermaParlato();
