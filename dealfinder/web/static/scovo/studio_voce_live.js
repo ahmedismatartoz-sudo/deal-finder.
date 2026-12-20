@@ -182,6 +182,7 @@ function evento(m) {
 }
 /* la voce non deve inventare numeri: ogni numero detto deve venire da Jarvis o dal titolare (piccoli numeri a parte) */
 function controllaNumeri(t) {
+  return;   /* 20/12 sera: spento. I numeri arrivano già in parole e questo controllo faceva ripetere frasi a caso («scusa, correggo…») */
   const strani = numeri(t).filter(n => !V.numeri.has(n) && !(n.length <= 2 && Number(n) <= 31));
   if (!strani.length || V.corretto > 2) return;
   V.corretto++;

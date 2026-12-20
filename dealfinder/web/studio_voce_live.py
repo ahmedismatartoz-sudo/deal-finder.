@@ -145,16 +145,66 @@ def _nome_titolare(conn, did: int) -> str | None:
         return None
 
 
-def configurazione(salone: str, s: dict, nome: str | None = None) -> dict:
+def quadro(conn, did: int) -> str:
+    """20/12 sera (titolare: «il modello voce gestisca un po' tutto in modo fluido, come ChatGPT»): i dati di oggi del
+    salone già dentro la voce, così alle domande semplici risponde subito da sola, senza passare dal cervello."""
+    from .voce import clean
+    righe = []
+    try:
+        from . import studio_bot as B
+        auto = B._auto(conn, did)[:25]
+        if auto:
+            righe.append(f"AUTO IN VENDITA ({len(auto)}): " + "; ".join(
+                " ".join(str(x) for x in (a.get("marca"), a.get("modello"), a.get("anno"),
+                                          f"{a['km']} km" if a.get("km") else None, a.get("carburante"),
+                                          f"{a['prezzo']} euro" if a.get("prezzo") else None) if x) for a in auto))
+        else:
+            righe.append("AUTO IN VENDITA: nessuna.")
+    except Exception:
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+    try:
+        from . import studio_dati as D
+        ag = D.agenda(conn, did, {"da": "oggi", "a": "domani"}).get("appuntamenti") or []
+        if ag:
+            righe.append("AGENDA OGGI E DOMANI: " + "; ".join(
+                " ".join(str(v) for v in (x.get("quando") or x.get("inizio") or x.get("giorno"), x.get("ora"),
+                                          x.get("titolo") or x.get("cosa"), x.get("cliente")) if v)[:120] for x in ag[:12]))
+        else:
+            righe.append("AGENDA OGGI E DOMANI: niente in agenda.")
+    except Exception:
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+    testo = "\n".join(righe)
+    try:
+        testo = "\n".join(clean(r) if len(r) < 650 else r for r in righe)      # numeri in parole dove ci sta
+    except Exception:
+        pass
+    return testo[:6000]
+
+
+def configurazione(salone: str, s: dict, nome: str | None = None, dati: str | None = None) -> dict:
     """La sessione Realtime: istruzioni, voce, velocità, trascrizione in italiano, turni «semantici», strumenti.
     nome: come si chiama il titolare (20/12 carattere: lo chiama per nome), se lo sa."""
     istr = ISTRUZIONI.format(salone=salone, tono=TONI[s["tono"]])
     if nome:
         istr += f"\nIl titolare si chiama {nome}: chiamalo {nome}."
+    if dati:
+        istr += ("\n\nDATI DEL SALONE ADESSO (veri, aggiornati a inizio conversazione). ECCEZIONE alla regola sopra: se la "
+                 "domanda si risponde con questi dati (che auto ho, quanto costa la tale, cosa ho in agenda) rispondi "
+                 "SUBITO tu, senza chiamare chiedi_a_jarvis, in modo naturale e veloce. Per tutto il resto (fare, "
+                 "preparare, mandare, cercare occasioni, clienti, conti, officina, o se il dato qui non c'è) chiama "
+                 "chiedi_a_jarvis. Se non hai capito bene una frase, chiedi «scusa, puoi ripetere?»: non tirare a "
+                 "indovinare e non ripetere quello che hai già detto.\n" + dati)
     return {"type": "realtime", "model": _modello(),
             "instructions": istr,
             "audio": {"input": {"transcription": {"model": "gpt-4o-mini-transcribe", "language": "it"},
-                                "turn_detection": {"type": "semantic_vad"}},
+                                "noise_reduction": {"type": "near_field"},
+                                "turn_detection": {"type": "semantic_vad", "eagerness": "low"}},
                       "output": {"voice": s["voce"], "speed": s["velocita"]}},
             "tools": STRUMENTI, "tool_choice": "auto"}
 
@@ -273,7 +323,8 @@ async def sessione(request: Request):
 
     def lavoro():
         with _app().connect() as conn:
-            return configurazione(_nome_salone(conn, u["id"]), scelte(conn, u["id"]), _nome_titolare(conn, u["id"]))
+            return configurazione(_nome_salone(conn, u["id"]), scelte(conn, u["id"]), _nome_titolare(conn, u["id"]),
+                                  quadro(conn, u["id"]))
     cfg = await _esegui(lavoro)
     try:
         out = await _esegui(lambda: chiave_usa_e_getta(cfg))
