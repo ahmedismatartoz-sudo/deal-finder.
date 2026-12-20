@@ -244,8 +244,13 @@ document.addEventListener("visibilitychange", () => { if (document.visibilitySta
 addEventListener("pagehide", () => { if (V.pc) ferma(); });
 if (!IN_STUDIO) { carica(); return; }
 /* dentro Studio: se la voce dal vivo è accesa, il cerchio di Jarvis usa lei (tocco = parti / basta così) */
+/* 21/12: chi aveva già la voce dal vivo trova il tasto al suo posto da subito (prima compariva dopo la risposta del
+   server e spingeva giù la barra e le schede); il server resta chi decide */
+const RICORDO = "scovo.vocelive.permesso";
+const tastoVoce = on => { const t = $("st-voce-live"); if (t) t.hidden = !on; try { on ? localStorage.setItem(RICORDO, "1") : localStorage.removeItem(RICORDO); } catch (e) {} };
+try { if (token && localStorage.getItem(RICORDO) === "1" && $("st-voce-live")) $("st-voce-live").hidden = false; } catch (e) {}
 const leggiStato = () => api("/api/studio/voce-live/stato").then(v => { V.stato = v;
-  if (v && v.permesso && $("st-voce-live")) $("st-voce-live").hidden = false;
+  tastoVoce(!!(v && v.permesso));
   if (usa() && window.StudioSpegniMic) { try { window.StudioSpegniMic(); } catch (e) {} stato("", "Tocca il cerchio e parla"); }   /* via l'ascolto della voce vecchia */
 }).catch(() => {});
 leggiStato();
