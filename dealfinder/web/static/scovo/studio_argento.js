@@ -319,8 +319,17 @@
   if(rs.every(r=>r.attributeName==="aria-busy")&&(panel.hasAttribute("aria-busy")&&state.tab?state.tab:panel.dataset.tab)===lastTab)return;
   refresh();
  }).observe(panel,{attributes:true,attributeFilter:["data-tab","aria-busy"]});
+ document.addEventListener("studio:conferma-visibile",()=>{
+  jar.classList.add("aperto");
+  if(home)showAnswer(true);else openDock("chat");
+  chat.querySelector(".st-azione")?.scrollIntoView({block:"nearest"});
+ });
  new MutationObserver(records=>{
   if(!records.some(r=>r.addedNodes.length))return;
+  if(window.StudioScene?.pending || root.dataset.scena==="attiva"){
+   if(home){showAnswer(false);jar.classList.remove("aperto")}
+   return;
+  }
   // 14/12: chiesto a voce, Jarvis risponde a voce e basta: la chat non si apre (resta «Riapri conversazione»),
   // salvo una conferma da toccare (Sì/No) o una scheda da vedere
   const nuovi=records.flatMap(r=>[...r.addedNodes]).filter(n=>n.nodeType===1);

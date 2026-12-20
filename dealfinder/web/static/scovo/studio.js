@@ -109,6 +109,7 @@ async function scarica(path, nome) {
 /* ondata4-giornata: il perché arriva dal server («Sei entrato da un altro dispositivo...»): prima il meccanico che entrava
    sul suo telefono buttava fuori il titolare con un generico «Entra in Studio», senza capire cos'era successo */
 function mostraLogin(perche) {
+  window.StudioScene?.close();
   S.token = null; S.fuori = true;
   clearInterval(S.giro); clearInterval(V.timer); fermaParlato(); chiudi();
   if ($("st-fab")) $("st-fab").hidden = true;
@@ -139,8 +140,13 @@ function linkHtml(links) {
     ? `<button class="st-btn pic leggero" data-scarica="${sicuro(l.url)}">Scarica fattura</button>`
     : `<a class="st-btn pic ${l.tipo === "whatsapp" ? "wa" : "leggero"}" href="${sicuro(l.url)}" target="_blank" rel="noopener">${l.tipo === "whatsapp" ? "Manda su WhatsApp" : l.tipo === "apri" ? `Aggiorna a mano su ${esc(l.testo || "portale")}` : l.tipo === "vai" ? esc(l.testo || "Apri") : "Manda email"}</a>`).join("")}</div>`;
 }
-function mostraRisposta(out) {
+function mostraRisposta(out, token) {
   out = out || {};
+  let scena = null;
+  if (token != null && window.StudioScene) {
+    try { scena = window.StudioScene.present(out, token, perVoce(out.risposta), linkHtml(out.link)); }
+    catch (e) { window.StudioScene.close(); }
+  }
   const d = bolla(out.risposta || "", "lui");
   if (L(out.link).length) d.insertAdjacentHTML("beforeend", linkHtml(out.link));
   // azioni chiuse (confermate a voce, annullate o scadute): via i tasti "Sì, fallo" rimasti sullo schermo (q6)
@@ -149,12 +155,18 @@ function mostraRisposta(out) {
   if (L(out.azioni_chiuse).length) document.dispatchEvent(new CustomEvent("studio-azioni-chiuse", {detail: out.azioni_chiuse}));
   if (out.azione) { document.querySelectorAll(".st-azione").forEach(x => x.remove()); mostraAzione(out.azione); }
   if (L(out.germania).length) { S.dati.germania = {auto: out.germania}; if (S.tab === "germania") rendiTab(); else toast("Auto tedesche nella sezione Germania"); }
-  mostraSchermo(out.schermo);                                        /* unione 12/12: un solo canale per lo schermo */
-  if (L(out.auto).length && !(window.StudioAuto && window.StudioAuto.mostra(out))) mostraAutoItalia(out.auto);
+  const sch = {...out.schermo};
+  if (scena?.handledCars) { delete sch.auto; delete sch.auto_aperta; }
+  if (!scena?.stale) mostraSchermo(sch);                                        /* unione 12/12: un solo canale per lo schermo */
+  if (!scena?.handledCars && L(out.auto).length && !(window.StudioAuto && window.StudioAuto.mostra(out))) mostraAutoItalia(out.auto);
   L(out.aggiorna).forEach(s => { delete S.dati[s]; });
   datiVecchi(out);                                                   /* ondata4-giornata: tutte le sezioni, non solo una */
-  if (L(out.aggiorna).includes(S.tab) || S.tab === "oggi" || (["stock", "officina", "agenda", "magazzino"].includes(S.tab) && !S.dati[S.tab])) rendiTab();
-  if (L(out.seguiti).length) seguitiMostra(out.seguiti);            /* 15/12: lavoro lungo partito da qui: riga con la rotellina */
+  // Una risposta laterale non deve ricreare il modulo che il titolare sta compilando.
+  const modifica = $("st-pannello")?.querySelector("input:focus,textarea:focus,select:focus,[contenteditable=true]:focus");
+  if (!(scena && modifica) && (L(out.aggiorna).includes(S.tab) || S.tab === "oggi" ||
+      (!scena && ["stock", "officina", "agenda", "magazzino"].includes(S.tab) && !S.dati[S.tab]))) rendiTab();
+  if (L(out.seguiti).length) seguitiMostra(out.seguiti);
+  return scena;
 }
 function mostraAzione(az) {
   S.azione = az; if ($("st-jarvis")) $("st-jarvis").classList.add("aperto");
@@ -188,14 +200,15 @@ function anteprimaAzione(m) {
   try { return f ? String(f(m) || "") : ""; } catch (e) { return ""; }
 }
 async function decidi(id, si) {
+  const token = window.StudioScene?.begin();
   const corso = si ? st3Piano(id) : null;                       /* ondata3-animazioni: i passi del piano si spuntano uno a uno */
   document.querySelectorAll(`[data-azione="${CSS.escape(id)}"]`).forEach(x => x.remove());
   S.azione = null;
   try {
     const out = await api(`/api/studio/azioni/${encodeURIComponent(id)}/${si ? "conferma" : "annulla"}`, {method: "POST"});
     if (corso) corso.fine(out);
-    mostraRisposta(out); parla(out && out.risposta);
-  } catch (e) { if (corso) corso.fine(null); toast(e.message); }
+    const scena = mostraRisposta(out, token); parla(out && out.risposta, scena || {});
+  } catch (e) { window.StudioScene?.close(); if (corso) corso.fine(null); toast(e.message); }
 }
 /* unione 12/12: un solo canale per lo schermo. Il server manda {comandi del pannello..., riquadri: [...]}:
    i comandi li esegue chi li conosce (Occasioni: auto, auto_aperta, comprata...), i riquadri (conti, fatture) vanno in chat
@@ -329,11 +342,13 @@ async function chiedi(testo, daVoce) {
   if (J.proposta && !S.azione && (SI.test(testo) || NO.test(testo)) && testo.split(/\s+/).length <= 4) { bolla(testo, "io"); rispostaProposta(!NO.test(testo)); return; }
   fermaParlato();
   if ($("st")) $("st").dataset.da = daVoce ? "voce" : "testo";   /* 14/12: a voce, in Oggi, la chat non si apre (studio_argento) */
+  const token = window.StudioScene?.begin(testo);
   bolla(testo, "io");
   S.occupato = true; statoVoce("penso", "Ci penso…");
   let out;
   try { out = (await api("/api/studio/chiedi", {body: {testo}})) || {}; }
   catch (e) {
+    window.StudioScene?.close();
     const b = bolla(e.message, "lui"); statoVoce("", attesa()); vibra(200);
     /* ondata4-telefoni: senza rete la domanda non si perde: torna nel campo (se era scritta) e c'è «Riprova» */
     if (e.rete) { b.insertAdjacentHTML("beforeend", `<div class="st-links st4-riprova"><button type="button" class="st-btn pic leggero" data-st4-richiedi="${esc(testo)}">↻ Riprova</button></div>`);
@@ -341,8 +356,8 @@ async function chiedi(testo, daVoce) {
     return;
   }
   finally { S.occupato = false; }
-  mostraRisposta(out);
-  const finita = out.risposta ? await parla(out.risposta) : (statoVoce("", attesa()), true);
+  const scena = mostraRisposta(out, token);
+  const finita = out.risposta ? await parla(out.risposta, scena || {}) : (statoVoce("", attesa()), true);
   /* conferma chiesta a voce: finita la domanda, ascolta una volta il "sì" o il "no" (il server decide, come sempre) */
   const az = out.azione;
   if (daVoce && finita && az && S.azione && S.azione.id === az.id && S.ascoltatoPer !== az.id && !S.libere && !S.audio && !S.occupato && !S.fuori) {
