@@ -184,7 +184,37 @@ def quadro(conn, did: int) -> str:
         testo = "\n".join(clean(r) if len(r) < 650 else r for r in righe)      # numeri in parole dove ci sta
     except Exception:
         pass
-    return testo[:6000]
+    return (testo + ultimi_discorsi(conn, did))[:8000]
+
+
+def ultimi_discorsi(conn, did: int) -> str:
+    """21/12 (titolare: «sono uscito e rientrato e non sapeva più di che preventivo parlavo»): la voce riparte da capo a
+    ogni conversazione; qui riceve le ultime cose dette con Jarvis (la memoria del cervello), così riprende il filo."""
+    try:
+        r = conn.execute("SELECT messaggi, aggiornato FROM studio_conversazioni WHERE dealer_id=%s", (did,)).fetchone()
+        mess = (r or {}).get("messaggi") or []
+        if isinstance(mess, str):
+            mess = json.loads(mess)
+        righe = []
+        for m in mess[-14:]:
+            if not isinstance(m, dict) or m.get("role") not in ("user", "assistant"):
+                continue
+            c = m.get("content")
+            if isinstance(c, list):
+                c = " ".join(str(b.get("text") or "") for b in c if isinstance(b, dict) and b.get("type") == "text")
+            c = " ".join(str(c or "").split())
+            if c:
+                righe.append(("Titolare: " if m["role"] == "user" else "Jarvis: ") + c[:300])
+        if not righe:
+            return ""
+        return ("\n\nULTIMA CONVERSAZIONE CON IL TITOLARE (poco fa; riprendi da qui: se dice «il preventivo», «quello», "
+                "«mandalo» parla di queste cose, non chiedere di nuovo di cosa si tratta):\n" + "\n".join(righe[-10:]))
+    except Exception:
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+        return ""
 
 
 def configurazione(salone: str, s: dict, nome: str | None = None, dati: str | None = None) -> dict:
