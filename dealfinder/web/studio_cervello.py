@@ -2168,6 +2168,12 @@ def _chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None, al
         nota = (nota + "\n" if nota else "") + CAR.NOTA_PARERE
     fisso, variabile = _parti_system(conn, did, nota, ctx, testo, proposta_prima)
     if _scene_attive.get() and chat is None:
+        # 20/12 sera: le schede animate nascono dal risultato di uno strumento: senza strumento lo schermo resta vuoto
+        variabile += ("\nSCHEDE SULLO SCHERMO: quando il titolare chiede di mostrare, vedere, trovare o elencare auto "
+                      "(stock o Deal Finder), lavori, clienti, agenda, consegne, ricambi o trattative, chiama SEMPRE lo "
+                      "strumento giusto (stock, cerca_affari, lavori, cerca_clienti, agenda, consegne, magazzino, "
+                      "trattative) anche se la risposta la sai già dal contesto: le schede compaiono solo così. "
+                      "«Mostrami due auto» senza altro = cerca_affari (le migliori occasioni) con il numero chiesto.")
         variabile += ("\nNel confronto tra auto del Deal Finder segui l'ordine dei risultati e il numero richiesto. "
                       "Per ciascuna usa una frase breve con modello e prezzo se disponibili, poi spiega un vantaggio "
                       "o un rischio documentato. Distingui guadagno stimato da differenza sul mercato. "
