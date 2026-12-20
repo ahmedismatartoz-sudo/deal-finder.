@@ -2943,6 +2943,13 @@ def giornata(conn, did: int, a: dict | None = None) -> dict:
             passi.insert(i, {**p, "_modulo": True})
     for x in passi:
         x.pop("_modulo", None)
+    # 20/12 unione col diario: «mentre eri fuori…» racconta già le risposte dell'assistente; non si dicono due volte,
+    # i riquadri dell'assistente restano sotto la frase del diario
+    dia = next((x for x in passi if x["chiave"] == "diario"), None)
+    ass = next((x for x in passi if x["chiave"] == "assistente"), None)
+    if dia is not None and ass is not None:
+        dia["elementi"] = list(dia.get("elementi") or []) + [{**e, "ancora": 0} for e in ass.get("elementi") or []]
+        passi.remove(ass)
     passi = per_priorita(passi)                             # 20/12: soldi e urgenze, fatto da solo, da decidere, il resto
     vuota = all(p["chiave"] == "agenda" and not p["elementi"] for p in passi)
     # ondata3-jarvis: se un pezzo non si è potuto leggere (agenda, officina, posta...) non si dice "tutto tranquillo":
@@ -2982,7 +2989,7 @@ def giornata(conn, did: int, a: dict | None = None) -> dict:
 # aspetta una sua decisione, 3 il resto (agenda, ricambi arrivati, posta, promemoria, dritte, moduli nuovi).
 # La parte intera è il gruppo, i decimali l'ordine dentro il gruppo (a parità, l'ordine di prima: b2b resta dopo ferme).
 PRIORITA_GIORNATA = {"incompleta": 0, "rischio": 0, "fatture": 0,
-                     "assistente": 1.0, "sito": 1.1, "occasioni": 1.2,
+                     "diario": 1.0, "assistente": 1.0, "sito": 1.1, "occasioni": 1.2,
                      "decidere": 2.0, "pronte": 2.1, "permute": 2.2, "ferme": 2.3, "b2b": 2.3, "scorta": 2.4}
 VOCE_GIORNATA = 3                                           # passi detti a voce (oltre al saluto e alla domanda)
 

@@ -211,3 +211,24 @@ def test_giornata_senza_tabelle_dei_bot_non_e_incompleta(db_gio, monkeypatch):
     g = C.giornata(db_gio, 1)
     assert "incompleta" not in g and [p["chiave"] for p in g["passi"]] == ["saluto", "agenda", "domanda"]
     assert MATTINA.hour == 8
+
+
+def test_giornata_diario_e_assistente_non_si_ripetono(db_gio):
+    """Unione col diario (main 20/12): «mentre eri fuori…» e «l'assistente ha risposto…» dicono la stessa cosa:
+    resta la frase del diario, nel gruppo «fatto da solo», coi riquadri dell'assistente sotto."""
+    from dealfinder.web import studio_diario as DI
+    db = db_gio
+    acc, chat = _connect(db)
+    try:
+        db.execute("INSERT INTO studio_connect_uscite (dealer_id, account_id, chat_id, versione, chiave, testo, stato) "
+                   "VALUES (1,%s,%s,1,'bot-0','ciao','inviata')", (acc, chat[0]))
+        DI.annota(db, 1, "risposta", "risposto a Rossi", {"chat_id": chat[0]})
+        g = C.giornata(db, 1)
+        chiavi = [p["chiave"] for p in g["passi"]]
+        assert "diario" in chiavi and "assistente" not in chiavi
+        dia = next(p for p in g["passi"] if p["chiave"] == "diario")
+        assert dia["frase"].startswith("Mentre eri fuori") and dia.get("detta", True)
+        assert [e["tipo"] for e in dia["elementi"]] == ["assistente"] and dia["elementi"][0]["ancora"] == 0
+    finally:
+        db.execute("DELETE FROM studio_connect_account WHERE dealer_id=1")
+        db.execute("DELETE FROM studio_diario WHERE dealer_id=1")
