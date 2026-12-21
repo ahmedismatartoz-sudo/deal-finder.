@@ -167,7 +167,7 @@ reg("scrivi_su_whatsapp", async c => {
   mini.forEach((x, i) => c.muovi(x.firstChild, [{opacity: 0, transform: "scale(.2)"}, {opacity: 1, transform: "none"}], 420, {ritardo: 180 + i * 40, curva: c.MOLLA})); await c.entra(s.querySelector(".centro"), 560, {da: "scale(.4)"}); if (!c.vivo()) return;
   if (m) c.conta(s.querySelector(".quanti b"), 0, +m[1], 900); if (!si) { if (!rotto) { s.querySelector(".lancia path").style.opacity = 0; await dice("In attesa del tuo sì"); } return tasti(c); } linea(c, s.querySelector(".lancia path"), n * 190, {curva: "linear"});
   const r = tel.matches ? 140 : 205;
-  for (const [i, x] of mini.entries()) { const a = i / n * 6.283 - 1.571, v = c.el('<i class="nxk-volo"></i>', s); c.muovi(v, [{opacity: 1, transform: "scale(.7)"}, {opacity: 1, transform: `translate(${Math.cos(a) * r}px,${Math.sin(a) * r}px)`}], 260).then(() => v.remove()); if (!(await vai(c, 180))) return; x.classList.add("preso"); c.muovi(x.firstChild, [{transform: "scale(1.24)"}, {transform: "none"}], 340, {curva: c.MOLLA}); }
+  for (const [i, x] of mini.entries()) { const a = i / n * 6.283 - 1.571, v = c.el('<i class="nxk-volo"></i>', s); c.muovi(v, [{opacity: 1, transform: "scale(.7)"}, {opacity: 1, transform: `translate(${Math.cos(a) * r}px,${Math.sin(a) * r}px)`}], 260).then(() => v.remove()); if (!(await vai(c, 180))) return; if (inviato) x.classList.add("preso"); c.muovi(x.firstChild, [{transform: "scale(1.24)"}, {transform: "none"}], 340, {curva: c.MOLLA}); }
   await dice(inviato ? "Inviato" : "In partenza", inviato ? "verde" : ""); return tasti(c);
 });
 /* le notifiche piovono sullo schermo bloccato, il telefono vibra */
