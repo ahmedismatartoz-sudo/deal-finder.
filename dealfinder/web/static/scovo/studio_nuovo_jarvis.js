@@ -203,8 +203,8 @@ const {sin, cos, PI} = Math, tele = [eroe, barra].map((casa, i) => { const c = c
 let en = 0, ult = 0, costo = 4, raf = 0, faseT = 0, mx = 0, my = 0, px = 0, py = 0;
 const punti = [...Array(16)].map((_, k) => ({f: k * 2.4, r: 232 + (k * 37) % 48, v: .16 + (k % 5) * .05, g: 2.4 + (k % 3) * 1.3}));      /* scintille che gli girano attorno */
 function dipingi(t) {
-  for (const {casa, c, g, i} of tele) {
-    if (i ? !casa.classList.contains("su") : casa.hidden || !eroeInVista) continue; if (!c.offsetWidth) continue;
+  for (const x of tele) { const {casa, c, g, i} = x;
+    if (x.vivo ? !x.vivo() : i ? !casa.classList.contains("su") : casa.hidden || !eroeInVista) continue; if (!c.offsetWidth) continue;
     const grande = !i && !tel.matches, righe = i ? 36 : grande ? 104 : 84, passi = i ? 72 : grande ? 150 : 132, giro = 2 * PI, resp = i ? 1 : 1 + .022 * sin(t * 1.1); g.clearRect(-300, -300, 600, 600); g.save();
     if (!i) g.translate(px * 13, py * 13); g.rotate(.17 * sin(t * 1.57) + faseT + (i ? 0 : px * .35)); g.scale(resp, resp); g.lineWidth = i ? 7 : grande ? 1.7 : 2.2;
     for (let k = 0; k < righe; k++) { const p = k / righe * giro + t * .43; g.beginPath();
@@ -223,6 +223,8 @@ function passo(ms) {
     const t0 = performance.now(); dipingi(t); costo = costo * .8 + (performance.now() - t0) * .2; }
   raf = requestAnimationFrame(passo);
 }
+/* altri posti dove compare la sua faccia (il palco): stesso disegno, stessa energia */
+window.StudioVolto = {spinta: n => { spinta = Math.max(spinta, n); }, aggiungi(c, vivo) { const lato = tel.matches ? 420 : 720, g = c.getContext("2d"); if (!g) return; c.width = c.height = lato; g.scale(lato / 600, lato / 600); g.translate(300, 300); tele.push({casa: c, c, g, i: 0, vivo}); }};
 const via = () => { if (fermo.matches) { cancelAnimationFrame(raf); raf = 0; dipingi(0); } else if (!raf) raf = requestAnimationFrame(passo); };
 document.addEventListener("visibilitychange", via); fermo.addEventListener("change", via); via();
 sensi();

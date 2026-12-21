@@ -46,7 +46,7 @@ const ESEMPI = [["⏰", "Ricordami alle 17 l'appuntamento"], ["📦", "Mi sono a
 /* ---------- rete ---------- */
 async function api(path, opts = {}) {
   const headers = {};
-  if (Jarvis.scena.accesa && (path === "/api/studio/chiedi" || path.startsWith("/api/studio/azioni/"))) headers["X-Studio-Scene"] = "1";
+  if ((Jarvis.scena.accesa || window.StudioPalco) && (path === "/api/studio/chiedi" || path.startsWith("/api/studio/azioni/"))) headers["X-Studio-Scene"] = "1";
   if (opts.intestazioni) Object.assign(headers, opts.intestazioni);        /* es. la voce dal vivo: X-Voce-Live */
   if (!opts.raw) headers["Content-Type"] = "application/json";
   if (S.token) headers.Authorization = "Bearer " + S.token;

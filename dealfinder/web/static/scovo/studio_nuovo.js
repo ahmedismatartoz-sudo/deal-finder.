@@ -309,7 +309,7 @@ $("st-jarvis-chiudi").innerHTML = ic("chiudi");
 const statoJ = () => { const su = Jv.foglio; document.body.classList.toggle("nx-j-su", su); suoTasto.setAttribute("aria-expanded", String(su)); if (!tel.matches) jar.inert = !su; else jar.inert = false; };
 Jv.quando(statoJ); new MutationObserver(statoJ).observe(jar, {attributes: true, attributeFilter: ["class"]}); statoJ();
 /* una risposta arrivata col pannello chiuso (domanda dalla ricerca, dai suggerimenti, dalla voce): il pannello si apre */
-new MutationObserver(rs => { if (tel.matches || Jv.foglio || S.fuori) return; if (rs.some(r => [...r.addedNodes].some(n => n.nodeType === 1 && n.matches(".st-msg.io,.st-azione")))) Jv.vai("chat", {foglio: true, perche: "messaggio nuovo"}); }).observe($("st-chat"), {childList: true});
+new MutationObserver(rs => { if (tel.matches || Jv.foglio || S.fuori || window.StudioPalco) return; if (rs.some(r => [...r.addedNodes].some(n => n.nodeType === 1 && n.matches(".st-msg.io,.st-azione")))) Jv.vai("chat", {foglio: true, perche: "messaggio nuovo"}); }).observe($("st-chat"), {childList: true});
 
 /* il volto di Jarvis (il disegno a nastro di sempre) su cerchio, tasto in basso, tasto in alto e giornata */
 const tele = []; const {sin, cos, PI} = Math;

@@ -242,7 +242,8 @@ def api(fn, chiavi_path=()):
 _cache: dict = {}
 
 
-NUOVI = ("studio_nuovo", "studio_nuovo_jarvis", "studio_nuovo_sezioni", "studio_nuovo_comodo", "studio_nuovo_moto")
+NUOVI = ("studio_nuovo", "studio_nuovo_jarvis", "studio_nuovo_sezioni", "studio_nuovo_comodo", "studio_nuovo_moto", "studio_nuovo_palco",
+         "studio_nuovo_guscio", "studio_scene_officina", "studio_scene_auto", "studio_scene_clienti", "studio_scene_vetrina")
 
 
 def aspetto_nuovo(html: str) -> str:
