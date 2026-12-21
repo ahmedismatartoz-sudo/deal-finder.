@@ -1698,16 +1698,22 @@ function st3Piano(id) {
     if (rg) { const tgc = getComputedStyle(guida).translate, tg = parseFloat(String(tgc && tgc !== "none" ? tgc : "0 0").split(" ")[1]) || 0;
       base.l = Math.min(base.l, rg.left + 6); base.r = Math.max(base.r, rg.right - 6);
       base.t = Math.min(base.t, rg.top - tg + 6); base.b = Math.max(base.b, rg.bottom - tg - 6); }
-    const tasti = [...pannello.querySelectorAll("button, a[href], input, select, textarea, [data-lavoro]")]
+    /* 21/12: anche le etichette delle schede auto (Voto, «Si vende in…»): prima «Jarvis» ci finiva sopra */
+    const tasti = [...pannello.querySelectorAll("button, a[href], input, select, textarea, [data-lavoro], .sa-chip")]
       .map(e => e.getBoundingClientRect()).filter(x => x.width && x.height && x.height <= 90 && x.bottom > 0 && x.top < innerHeight);   /* le schede intere (tutte toccabili) no */
     const sotto = dy => tasti.filter(x => x.left < base.r && x.right > base.l && x.top < base.b + dy && x.bottom > base.t + dy);
     let dy = 0;
     for (let i = 0; i < 5; i++) { const o = sotto(dy); if (!o.length) break; dy = Math.min(...o.map(x => x.top)) - 8 - base.b; }
-    if (dy < -220 || sotto(dy).length) dy = 0;
+    /* 21/12 (titolare, iPhone: «Jarvis» e il cerchio coprivano le etichette e «Contatta» della scheda auto): se sopra
+       non c'è un posto libero vicino (schede con tanti tasti uno sotto l'altro) NON restano sopra i tasti: escono in
+       basso e tornano appena, scorrendo, sotto di loro non c'è più niente da toccare */
+    let via = false;
+    if (dy < -220 || sotto(dy).length) { dy = 0; via = sotto(0).length > 0; }
+    if (via) dy = Math.round(innerHeight - base.t + 16);
     const nuovo = dy ? "0px " + Math.round(dy) + "px" : "";
     if (fab.style.translate !== nuovo) fab.style.translate = nuovo;
     if (guida && guida.style.translate !== (rg ? nuovo : "")) guida.style.translate = rg ? nuovo : "";
-    if (dy) fab.dataset.st3Scansa = "1"; else delete fab.dataset.st3Scansa;
+    if (dy) fab.dataset.st3Scansa = via ? "via" : "1"; else delete fab.dataset.st3Scansa;
   }
   function scansaPoi(ms = 140) { clearTimeout(scansaT); scansaT = setTimeout(scansa, ms); }
   addEventListener("scroll", () => scansaPoi(), {passive: true});

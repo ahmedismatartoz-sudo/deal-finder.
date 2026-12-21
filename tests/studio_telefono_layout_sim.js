@@ -441,7 +441,7 @@ sc("nascosta-mentre-ascolta-voce-dal-vivo", {}, async h => {
   await passo(h, "ricarica", {stato: "home"});
   vero(!(await h.page.evaluate(() => window.VoceLive.attiva())), "dopo la ricarica la voce parte da sola");
 });
-sc("voce-classica-per-chi-non-ha-la-voce-dal-vivo", {over: {"/api/studio/voce-live/stato": {json: {permesso: false}}, "/api/studio/chiedi": chiediFinto}, durataAudio: 1500}, async h => {
+sc("voce-classica-per-chi-non-ha-la-voce-dal-vivo", {over: {"/api/studio/voce-live/stato": {json: {permesso: false}}, "/api/studio/chiedi": chiediFinto}, durataAudio: 8000}, async h => {
   vero(!(await h.page.evaluate(() => window.Voce.live)), "senza permesso la voce dal vivo risulta in uso");
   await passo(h, "home", {stato: "home"});
   await h.page.locator("#st-orb").tap();
@@ -461,6 +461,67 @@ sc("voce-classica-per-chi-non-ha-la-voce-dal-vivo", {over: {"/api/studio/voce-li
   await passo(h, "classica_rientro", {stato: "home"});
   const storia = await h.page.evaluate(() => window.Jarvis.storia.flatMap(x => [x.a, x.vista]));
   for (const st of ["ascolto", "pensa", "parla"]) vero(storia.includes(st), "voce classica: mai passati da «" + st + "»: " + storia.join(">"));
+});
+
+/* 7) 21/12 (titolare, iPhone: «le foto non caricano bene», «Jarvis» e il cerchio sopra le etichette e «Contatta»):
+      le schede auto di Occasioni. A ogni scorrimento: la foto di ogni scheda in vista è dipinta per intero (carica,
+      opaca, grande quanto il suo riquadro 16:10 anche se è una foto in verticale, niente sopra) e nessun elemento fisso
+      (tasto «Jarvis», cerchio) sta sopra un tasto o un'etichetta della scheda. */
+const AUTO_PROVA = [["Mercedes-Benz", "CLA", 19500, 3517, 4], ["Volkswagen", "Golf", 12900, 2200, 7], ["BMW", "Serie 1", 13900, 2600, 6], ["Fiat", "Panda", 6900, 1700, 8]].map(([marca, modello, prezzo, gain, voto], i) =>
+  ({id: 201 + i, nome: `${marca} ${modello}`, marca, modello, anno: 2021, km: 101000, carb: "diesel", cambio: "manuale", zona: "Milano (MI)", area: "milano", fonte: "Subito", prezzo,
+    mercato: prezzo + gain + 1500, rip_lo: 0, rip_hi: 0, danno: "nessuno", incidentata: false, pv: {margine: gain, M: prezzo + gain + 1500, R: prezzo + gain + 900, categoria: "opportunita", etichetta: "Sotto il prezzo di mercato"},
+    riv: prezzo + gain + 900, gain, gainMax: gain, guadagno: "+" + gain + " €", foto: `/api/studio/prova-foto/${201 + i}`, n_foto: 4, visto_dal: new Date(Date.now() - 3 * 864e5).toISOString(),
+    entrata: new Date(Date.now() - 3 * 864e5).toISOString(), nuova: false, distanza: 3, telefono: true, venditore: "privato", voto, giorni_vendita: 20, giorni_veloci: 9, velocita: "veloce"}));
+/* una foto in verticale (come quelle fatte col telefono dentro l'auto): deve riempire il riquadro, non allungarlo */
+const FOTO_VERTICALE = `<svg xmlns="http://www.w3.org/2000/svg" width="900" height="1600" viewBox="0 0 900 1600"><rect width="900" height="1600" fill="#3d4f63"/><rect y="700" width="900" height="900" fill="#9fb4c8"/><circle cx="450" cy="800" r="260" fill="#d8bd6b"/></svg>`;
+const OVER_AUTO = {"/api/studio/auto": {json: {totale: AUTO_PROVA.length, auto: AUTO_PROVA, altre: 0, nome: "Tutte le auto", ordina: "margine", filtri: {marche: [], modello: "", max: null, carb: []}, aggiornato: new Date().toISOString()}},
+  "/api/studio/auto/novita": {json: {da_dire: [], silenzio: false}}};
+for (const a of AUTO_PROVA) OVER_AUTO[a.foto] = {body: FOTO_VERTICALE, tipo: "image/svg+xml"};
+sc("schede-auto-foto-intere-e-tasti-liberi", {over: OVER_AUTO}, async h => {
+  await sezione(h, "auto");
+  await vero2(async () => await h.page.locator(".sa-card").count() === AUTO_PROVA.length, async () => "le schede auto non compaiono");
+  await vero2(() => h.page.evaluate(() => [...document.querySelectorAll(".sa-card .photo img")].slice(0, 3).every(i => i.complete && i.naturalWidth > 0)), async () => "le prime foto non si caricano");
+  const alta = await h.page.evaluate(() => document.documentElement.scrollHeight);
+  let viste = 0;
+  for (let y = 0; y < alta - 400; y += 170) {
+    await su(h, y); await h.page.waitForTimeout(520);                 /* il tempo che il cerchio ci mette a scansarsi (.32 s) */
+    const c = await h.page.evaluate(() => {
+      const r = e => e.getBoundingClientRect(), sotto = document.querySelector(".st-top").getBoundingClientRect().bottom, out = {foto: [], coperti: [], n: 0};
+      for (const p of document.querySelectorAll(".sa-card .photo")) {
+        const b = r(p); if (b.bottom < sotto + 30 || b.top > innerHeight - 30) continue;                  /* in vista (almeno un pezzo) */
+        const img = p.querySelector("img"), nome = p.closest(".sa-card").querySelector("h3, .k5-nome, b")?.textContent || "?";
+        if (!img) { out.foto.push(nome + ": manca la foto"); continue; }
+        const q = r(img), s = getComputedStyle(img);
+        out.n++;
+        if (!img.complete || !img.naturalWidth) { out.foto.push(nome + ": foto non caricata"); continue; }
+        if (Math.abs(b.width / b.height - 1.6) > .05) out.foto.push(`${nome}: riquadro ${Math.round(b.width)}x${Math.round(b.height)} (non 16:10)`);
+        if (Math.abs(q.width - b.width) > 2 || Math.abs(q.height - b.height) > 2 || Math.abs(q.top - b.top) > 2) out.foto.push(`${nome}: foto ${Math.round(q.width)}x${Math.round(q.height)} in un riquadro ${Math.round(b.width)}x${Math.round(b.height)}`);
+        if (parseFloat(s.opacity) < .99 || s.visibility !== "visible" || s.display === "none") out.foto.push(`${nome}: foto invisibile (opacità ${s.opacity})`);
+        /* tutta la parte della foto che sta nello schermo è davvero lei: niente sopra (veli, barre, pezzi fissi) */
+        for (const fx of [.12, .5, .88]) for (const fy of [.08, .3, .5, .7, .92]) {
+          const x = b.left + b.width * fx, yy = b.top + b.height * fy; if (yy < sotto + 2 || yy > innerHeight - 2) continue;
+          const e = document.elementFromPoint(x, yy); if (e && !p.contains(e) && !e.closest(".sa-nuova-tag,.sa-via-tag,#st-fab,.sx-assist"))   /* il cerchio di Jarvis che si è scansato può passarci sopra: è piccolo e se ne va scorrendo */ { out.foto.push(`${nome}: sopra la foto c'è ${e.id || String(e.className).slice(0, 30) || e.tagName}`); break; } }
+      }
+      const fissi = [...document.querySelectorAll("#st-fab, .sx-assist")].filter(e => { const s = getComputedStyle(e), b = r(e); return s.display !== "none" && s.visibility !== "hidden" && b.width > 1 && b.top < innerHeight - 4; });
+      for (const t of document.querySelectorAll(".sa-card .sa-tasti button, .sa-card .sa-tasti a, .sa-card .sa-chip")) {
+        const b = r(t); if (!b.width || b.bottom < sotto || b.top > innerHeight) continue;
+        for (const f of fissi) { const q = r(f); if (q.left < b.right - 4 && q.right > b.left + 4 && q.top < b.bottom - 4 && q.bottom > b.top + 4) out.coperti.push(`«${t.textContent.trim().slice(0, 18)}» sotto ${f.id || f.className}`); }
+      }
+      return out; });
+    viste += c.n;
+    vero(!c.foto.length, `[auto a ${y}px] ` + c.foto.join(" ; "));
+    vero(!c.coperti.length, `[auto a ${y}px] un pezzo fisso copre la scheda: ` + [...new Set(c.coperti)].join(" ; "));
+    await passo(h, "auto_" + y, {attesa: 0});
+  }
+  vero(viste >= AUTO_PROVA.length, "foto controllate: " + viste);
+  /* i tasti si toccano davvero: sotto il dito c'è «Contatta», non il cerchio */
+  const sopra = await h.page.evaluate(async () => { const b = document.querySelectorAll(".sa-card .sa-tasti button")[0]; b.scrollIntoView({block: "end"}); await new Promise(r => setTimeout(r, 700));
+    const q = b.getBoundingClientRect(), fuori = []; for (const fx of [.1, .5, .9]) { const e = document.elementFromPoint(q.left + q.width * fx, q.top + q.height / 2); if (e !== b && !b.contains(e)) fuori.push(e ? e.id || String(e.className).slice(0, 30) : "niente"); } return fuori; });
+  vero(!sopra.length, "sopra «Contatta» c'è " + sopra.join(", "));
+  await passo(h, "auto_contatta_in_fondo", {attesa: 0});
+  /* tornando su, dove non c'è niente da coprire, il cerchio di Jarvis c'è di nuovo */
+  await su(h, 0); await h.page.waitForTimeout(700);
+  vero(await h.page.evaluate(() => { const f = document.getElementById("st-fab"), b = f.getBoundingClientRect(); return !f.hidden && b.top < innerHeight - 20; }), "in cima alla pagina il cerchio di Jarvis non torna");
 });
 
 if (process.argv[2] === "--elenco") { process.stdout.write(JSON.stringify(SC.map(s => s.nome))); process.exit(0); }
