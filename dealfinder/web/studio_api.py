@@ -707,6 +707,14 @@ def _rotte_voce_live() -> list:
 ROTTE += _rotte_voce_live()
 
 
+def _rotte_runway() -> list:
+    from . import studio_runway as RW            # 21/12: ponte verso Runway per i video di Skovo (chiave solo sul server)
+    return RW.ROTTE
+
+
+ROTTE += _rotte_runway()
+
+
 # ------------------------------------------------------------------ automazioni in sottofondo (avvisi proattivi)
 SOTTOFONDO_S = int(os.environ.get("STUDIO_SOTTOFONDO_S", "300"))
 

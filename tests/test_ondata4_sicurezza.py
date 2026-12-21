@@ -702,6 +702,8 @@ PUBBLICHE = {
     "/api/studio/meta/webhook",
     "/api/studio/zernio/webhook",
     "/api/studio/preventivo/{rid:int}",
+    # 21/12 ponte verso Runway: vale l'intestazione X-Skovo-Media (SKOVO_MEDIA_TOKEN), spento senza
+    "/api/studio/runway/genera", "/api/studio/runway/compito/{tid}", "/api/studio/runway/scarica/{tid}/{n:int}",
 }
 
 
