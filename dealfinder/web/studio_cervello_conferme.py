@@ -407,7 +407,7 @@ def esegui_piano(conn, user: dict, azione: dict, gate=None, log_use=None) -> dic
     from . import studio_moduli as M
     passi = arg.get("passi") or []
     scene = []
-    esiti, links, sezioni, fallite, schermo = [], [], set(), set(), {}
+    esiti, links, sezioni, fallite, schermo, fatti = [], [], set(), set(), {}, []
     for i, p in enumerate(passi, 1):
         if p.get("auto_id") is not None and p["auto_id"] in fallite:
             try:
@@ -428,6 +428,8 @@ def esegui_piano(conn, user: dict, azione: dict, gate=None, log_use=None) -> dic
         if not ok and p.get("auto_id") is not None:
             fallite.add(p["auto_id"])
         esiti.append({"passo": i, "cosa": p["riassunto"], "ok": ok, "frase": frase_esito(p["strumento"], out)})
+        if ok and p["strumento"] not in fatti:
+            fatti.append(p["strumento"])              # per il palco: una scena per ogni cosa fatta
         for l in link_da(out):
             if l["url"] not in {x["url"] for x in links}:
                 links.append(l)
@@ -443,7 +445,8 @@ def esegui_piano(conn, user: dict, azione: dict, gate=None, log_use=None) -> dic
                      for e in esiti)
     coda = " Se ci ripensi, dimmi \"annulla\" entro 10 minuti." if n_ok else ""
     res = {"risposta": f"{testa} {corpo}{coda}".strip(), "ok": n_ok == len(esiti), "esito": {"passi": esiti},
-           "link": taglia_link(links), "aggiorna": sorted(sezioni)}
+           "link": taglia_link(links), "aggiorna": sorted(sezioni),
+           "strumenti": fatti}
     if schermo:
         res["schermo"] = schermo
     if scene:

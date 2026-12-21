@@ -108,6 +108,7 @@ async function mostra(out, opz) {
   const tg = esiti.filter(x => x.tipo === "targa"); if (tg.length > 1) { const u = Object.assign({}, ...tg); esiti.splice(0, esiti.length, ...esiti.filter(x => x.tipo !== "targa"), u); }      /* targa + prezzo di mercato: una macchina sola */
   for (const s of esiti) { const f = SCENE.get(s.nome || s.tipo) || SCENE.get("@" + s.tipo); if (f) coda.push([f, s]); }
   if (!coda.length && !out.azione) for (const k of [...new Set(nomi)].reverse()) { const f = SCENE.get(k); if (f) { coda.push([f, {nome: k}]); break; } }
+  if (!out.azione) for (const k of L(out.strumenti).filter(k => !esiti.some(x => (x.nome || x.tipo) === k)).slice(0, 3)) { const f = SCENE.get(k); if (f) coda.push([f, {nome: k}]); }      /* un piano appena confermato: una scena per cosa fatta */
   if (out.azione) coda.push([SCENE.get("@conferma"), out.azione]);
   if (!coda.length) { if (testo.length > 260 || L(sch.riquadri).length) { chiudi("testo lungo"); Jv.vai("chat", {foglio: true, perche: "risposta lunga"}); return; } coda.push([SCENE.get("@parola"), {testo}]); }
   const intera = coda.some(x => x[0] !== SCENE.get("@parola")); palco.classList.toggle("mostra", intera); await aspetta(intera ? 260 : 60); if (!vivo(n)) return;
