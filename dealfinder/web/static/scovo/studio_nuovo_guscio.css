@@ -77,3 +77,6 @@
   :root.nx.nxg{--st-barra:74px}
   .nxg .st-altro{z-index:14}.nxg .st-fratelli button[aria-current="true"]{background:#111114}.nxg .st-top::before{background:rgba(240,240,243,.9)}
 }
+
+/* un riquadro che entra di lato non deve far scorrere la pagina */
+html.nx body{overflow-x:clip}
