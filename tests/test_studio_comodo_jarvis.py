@@ -213,7 +213,8 @@ def test_pagina_ha_porta_e_palco():
 
 
 def test_js_storage_protetto_e_notte():
-    js = (STATICO / "studio.js").read_text()
+    # 21/12 riordino: la porta d'ingresso e la voce letta sono della voce classica (studio_voce_classica.js)
+    js = (STATICO / "studio.js").read_text() + (STATICO / "studio_voce_classica.js").read_text()
     assert "sessionStorage" in js and re.search(r"try \{[^}]*sessionStorage", js)
     assert "/api/studio/giornata" in js
     assert re.search(r"silenzio", js)

@@ -247,12 +247,12 @@ def test_app_js_sintassi():
 
 # ================================================================== microfono e audio
 def test_microfono_ripreso_se_il_telefono_lo_spegne():
-    js = _testo("studio.js")
+    js = _testo("studio_voce_classica.js")            # 21/12 riordino: la voce classica ha il suo file
     assert 'V.stream.getAudioTracks().some(t => t.readyState === "live")' in js
 
 
 def test_riconoscimento_assente_passa_alla_registrazione():
-    js = _testo("studio.js")
+    js = _testo("studio_voce_classica.js")
     assert 'tipo === "service-not-allowed" || tipo === "language-not-supported"' in js
     assert "S.noRic = true" in js and "return S.noRic ? null" in js
 
@@ -264,7 +264,7 @@ def test_microfono_bloccato_passi_per_ogni_telefono(pezzo):
 
 
 def test_microfono_bloccato_usa_i_passi_giusti():
-    js = _testo("studio.js")
+    js = _testo("studio_voce_classica.js")
     assert "Il microfono è bloccato. Per parlarmi: ${comeSbloccareMic()}" in js
 
 
