@@ -1,4 +1,8 @@
-/* Studio • presentazione non modale. Le decisioni rimangono nel flusso di Studio. */
+/* Studio • schede animate: SOLO disegno (21/12, riordino). Le decisioni rimangono nel flusso di Studio.
+   Questo file non tiene nessuno stato della pagina: non sa se una domanda è «in attesa», non accende data-scena e non
+   nasconde niente. Lo comanda Jarvis.scena (studio_jarvis_stato.js): disegna(out, opz) riempie il riquadro e dice cosa
+   ha mostrato (o null se non c'era niente da mostrare), pulisci() lo svuota. La ✕, Esc e il cambio di sezione chiedono
+   la chiusura a Jarvis.scena.chiudi(). */
 (() => {
   "use strict";
   /* 20/12 (titolare: «falla attivare sempre quando parlo con Jarvis»): sempre accese; ?jarvis=0 le spegne */
@@ -25,25 +29,19 @@
   pane.hidden = true;
   pane.setAttribute("aria-label", "Risultato di Jarvis");
   document.body.append(pane);
-  let turn = 0, pending = false, requested = 0;
-  function close() {
+  let turn = 0;
+  function pulisci() {
     turn++;
-    pending = false;
     pane.hidden = true;
     pane.replaceChildren();
-    delete root.dataset.scena;
   }
-  function begin(question = "") {
-    requested = /\b(?:due|2)\s+(?:auto|macchine|vetture|audi|bmw|mercedes|occasioni|affari)\b/i.test(question) ? 2 : 0;
-    close();
-    pending = true;
-    return turn;
-  }
+  /* chi chiude davvero è lo stato (spegne anche data-scena e rimette a posto la schermata) */
+  const close = () => { if (window.Jarvis) window.Jarvis.scena.chiudi(); else pulisci(); };
   document.addEventListener("keydown", e => {
     if (e.key === "Escape" && !pane.hidden && !document.querySelector("dialog[open]")) close();
   });
   document.addEventListener("click", e => {
-    if (e.target.closest?.("button[data-tab],.sj-back,.sx-nav button,[data-sx]")) close();
+    if (!pane.hidden && e.target.closest?.("button[data-tab],.sj-back,.sx-nav button,[data-sx]")) close();
   }, true);
   window.addEventListener("pagehide", close);
   const number = n => Number.isFinite(n) ? n.toLocaleString("it-IT") : "—";
@@ -204,9 +202,12 @@
     });
     return hits.sort((x,y)=>x.at-y.at);
   }
-  function present(out, token, spoken, linkHtml) {
-    if (token !== turn || st.S.fuori) return {handledCars:true, stale:true};
-    pending = false;
+  /* opz.parlato = la risposta come la dice la voce (per mostrare l'auto giusta mentre la nomina); opz.link = i tasti
+     della risposta già pronti; opz.domanda = la domanda («due Audi» -> due schede) */
+  function disegna(out, opz = {}) {
+    pulisci();
+    const token = turn, spoken = String(opz.parlato || ""), linkHtml = opz.link || "";
+    const requested = /\b(?:due|2)\s+(?:auto|macchine|vetture|audi|bmw|mercedes|occasioni|affari)\b/i.test(opz.domanda || "") ? 2 : 0;
     const sch = out.schermo || {}, az = out.azione;
     if (sch.tab || document.body.classList.contains("ch-su") || (sch.permuta && !list(out.scene).some(s=>s?.tipo==="permuta")) || az?.mostra || az?.mostra_tutti?.length || az?.passi?.length>1 || document.querySelector("dialog[open]")) return null;
     const cards = list(out.scene).filter(s=>s?.tipo).map(eventCard);
@@ -268,15 +269,14 @@
     }
     if (az?.riassunto) {
       const review=button("Rivedi e conferma",()=>{
-        close();
-        document.dispatchEvent(new CustomEvent("studio:conferma-visibile"));
+        document.dispatchEvent(new CustomEvent("studio:conferma-visibile"));   /* lo stato passa a «conferma» e spegne la scheda */
+        if (!window.Jarvis) pulisci();
       });
       review.className="jv-review";
       pane.append(review);
     }
     const marks=cues(cards,spoken);
     show(cards[0].a && marks.length ? marks[0].i : 0);
-    root.dataset.scena="attiva";
     pane.hidden=false;
     if (cars.length) {
       const ids=cars.map(a=>a.id).join(",");
@@ -308,5 +308,5 @@
         if(hit)show(hit.i);
       }};
   }
-  window.StudioScene={begin, close, present, get pending(){return pending;}};
+  window.StudioScene={disegna, pulisci};
 })();

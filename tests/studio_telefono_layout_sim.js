@@ -16,7 +16,9 @@ const argv = process.argv; process.argv = [argv[0], Q8, "--modulo"];
 mq._compile(sorgente, Q8);
 process.argv = argv;
 const {apri, calma, vero2, reqs, controlliFinali, VP, BASE, STATICO} = mq.exports;
-const {chromium} = require("playwright");
+const pw = require("playwright");
+/* TEL_BROWSER=webkit: lo stesso giro nel motore di Safari (il telefono del titolare è un iPhone) */
+const MOTORE = pw[process.env.TEL_BROWSER || "chromium"] || pw.chromium;
 
 const OUT = process.argv[2] || "-";
 const FOTO = process.argv[3] || "";
@@ -118,7 +120,23 @@ async function passo(h, nome, opt = {}) {
     return {topH: Math.round(tb.height), pezzi, sopra: [...sopra], alfa, sfoca, veli, dlg, fondoSfoca: fondo ? (fondo.backdropFilter || "none") : "none",
       mainVis: getComputedStyle(main).visibility, nVis: visibili.length, basso: Math.round(basso), docH: de.scrollHeight, vh: innerHeight, sw: de.scrollWidth, cw: de.clientWidth,
       gio: !!document.getElementById("st-gio") && !document.getElementById("st-gio").hidden, porta: !!document.getElementById("st-porta") && !document.getElementById("st-porta").hidden,
-      scena: document.getElementById("st").dataset.scena || "", toccoNessuno: getComputedStyle(document.body).pointerEvents === "none"};
+      scena: document.getElementById("st").dataset.scena || "", toccoNessuno: getComputedStyle(document.body).pointerEvents === "none",
+      /* 21/12 riordino: quello che c'è nella pagina deve essere quello che dice lo stato (un solo padrone) */
+      padrone: (() => { const J = window.Jarvis, st = document.getElementById("st"), jar = document.getElementById("st-jarvis"), pane = document.getElementById("studio-scena");
+        if (!J || !jar) return [];
+        const k = [], css = {ascolto: "ascolto", pensa: "penso", parla: "parlo"};
+        if ((st.dataset.voce || "") !== (css[J.voce] || "")) k.push(`data-voce=${st.dataset.voce} ma voce=${J.voce}`);
+        if (main.classList.contains("sj-answer") !== (J.oggi && J.vista !== "home")) k.push(`sj-answer ${main.classList.contains("sj-answer")} ma vista=${J.vista} oggi=${J.oggi}`);
+        if (main.classList.contains("sj-home") !== J.oggi) k.push("sj-home diverso da Jarvis.oggi");
+        if (jar.classList.contains("aperto") !== J.foglio) k.push("«aperto» diverso da Jarvis.foglio");
+        if ((st.dataset.scena === "attiva") !== J.scena.attiva) k.push("data-scena diverso da Jarvis.scena.attiva");
+        if (pane && (pane.hidden === J.scena.attiva)) k.push("riquadro della scheda " + (pane.hidden ? "nascosto con la scena accesa" : "in vista con la scena spenta"));
+        if (pane && pane.hidden && pane.children.length) k.push("riquadro della scheda nascosto ma pieno");
+        if (!J.STATI.includes(J.stato)) k.push("stato sconosciuto " + J.stato);
+        const rif = J.rifiutati.filter(r => r.perche !== "pagina nascosta").map(r => r.stato + ": " + r.perche);
+        if (rif.length) k.push("passaggi rifiutati: " + rif.join(", "));
+        return k; })(),
+      stato: window.Jarvis ? window.Jarvis.stato : ""};
   });
   const e = [], tel = h.phone;
   const riga = c.pezzi.length ? Math.max(...c.pezzi.map(p => p.b)) - Math.min(...c.pezzi.map(p => p.t)) : 0;
@@ -134,6 +152,8 @@ async function passo(h, nome, opt = {}) {
   if (c.docH - Math.max(c.basso, c.vh) > 160) e.push(`design tagliato: sotto l'ultima cosa visibile restano ${c.docH - Math.max(c.basso, c.vh)}px vuoti da scorrere`);
   if (c.sw > c.cw + 1) e.push(`scorrimento di lato ${c.sw}>${c.cw}`);
   if (opt.scena === false && c.scena) e.push("scena rimasta accesa");
+  if (c.padrone.length) e.push("stato e pagina non coincidono: " + c.padrone.join(" ; "));
+  if (opt.stato && c.stato !== opt.stato) e.push(`stato «${c.stato}» invece di «${opt.stato}»`);
   vero(!e.length, `[${nome}] ` + e.join(" ; "));
   return c;
 }
@@ -314,10 +334,207 @@ sc("giro-computer", {vp: "pc1280", over: {"/api/studio/chiedi": chiediFinto}}, a
   await h.page.reload({waitUntil: "domcontentloaded"}); await calma(h); await passo(h, "ricarica");
 });
 
+/* 5) 21/12 riordino: la macchina degli stati, passaggio per passaggio, con la voce dal vivo (finta):
+      home -> ascolto -> pensa -> parla -> ascolto -> (conferma) -> risposta scritta -> home; a ogni passo i controlli
+      del telefono e «stato e pagina coincidono». Con e senza schede animate. La voce di prima non parla mai. */
+const evento = (h, m) => h.page.evaluate(m => window.__pc.dc.onmessage({data: JSON.stringify(m)}), m);
+const statoJ = h => h.page.evaluate(() => window.Jarvis.stato);
+const FILE = {id: 9, nome: "Preventivo Panda.pdf", url: "/api/studio/chat/file/9", chat_id: 4};
+const chiediStati = corpo => { const t = String(corpo.testo || "");
+  if (/preventivo/i.test(t)) return {json: {risposta: "Ho preparato il preventivo.", schermo: {file: FILE}, link: [], aggiorna: []}};
+  return chiediFinto(corpo); };
+const OVER_STATI = {"/api/studio/chiedi": chiediStati, "/api/studio/chat/file/9": {body: "%PDF-1.4 prova", tipo: "application/pdf"}};
+for (const [nome, query] of [["stati-voce-dal-vivo", ""], ["stati-voce-dal-vivo-schede-animate", "?jarvis=1"]]) {
+  sc(nome, {query, over: OVER_STATI}, async h => {
+    const scene = !!query;
+    await passo(h, "home", {stato: "home"});
+    /* tocco sul cerchio: un tocco solo, parte la voce dal vivo (niente voce classica: nessuna registrazione) */
+    await h.page.locator("#st-orb").tap();
+    await vero2(() => h.page.evaluate(() => window.VoceLive.attiva() && !!window.__pc.dc), async () => "il tocco sul cerchio non fa partire la voce dal vivo");
+    await vero2(async () => await statoJ(h) === "ascolto", async () => "dopo il tocco lo stato non è «ascolto» ma " + await statoJ(h));
+    vero(await h.page.evaluate(() => window.__q8.rec) === 0, "con la voce dal vivo è partita anche la registrazione della voce classica");
+    await passo(h, "ascolto", {stato: "ascolto"});
+    /* la domanda: mentre Jarvis lavora lo stato è «pensa» */
+    h.srv.ritardo["/api/studio/chiedi"] = 3000;
+    await evento(h, {type: "input_audio_buffer.speech_started"});
+    await evento(h, {type: "conversation.item.input_audio_transcription.completed", transcript: "che lavori ho oggi"});
+    await evento(h, {type: "response.done", response: {output: [{type: "function_call", name: "chiedi_a_jarvis", call_id: "s1", arguments: JSON.stringify({richiesta: "che lavori ho oggi"})}]}});
+    await vero2(async () => await statoJ(h) === "pensa", async () => "a domanda partita lo stato non è «pensa» ma " + await statoJ(h), 2000);
+    await passo(h, "pensa", {stato: "pensa", attesa: 150});
+    await vero2(() => h.page.evaluate(() => window.__pc.dc.inviati.some(m => m.item && m.item.type === "function_call_output")), async () => "la risposta non torna alla voce");
+    h.srv.ritardo = {};
+    /* arrivata la risposta non resta «ci pensa»: ascolta; poi la voce parla e torna ad ascoltare */
+    await vero2(async () => await statoJ(h) === "ascolto", async () => "a risposta arrivata lo stato resta " + await statoJ(h));
+    await evento(h, {type: "output_audio_buffer.started"});
+    await passo(h, "parla", {stato: "parla", attesa: 200});
+    await evento(h, {type: "output_audio_buffer.stopped"});
+    await passo(h, "ascolto_di_nuovo", {stato: "ascolto", attesa: 200});
+    vero(!/sj-answer/.test(await classi(h)), "una risposta a voce di sole parole ha aperto la conversazione");
+    /* una domanda che chiede conferma: vista «conferma», Sì/No da toccare; il sì toccato passa dal server */
+    await dici(h, "abbassa il prezzo della 500");
+    if (scene) { await passo(h, "conferma_nella_scheda"); await h.page.locator("#studio-scena .jv-review").tap(); await h.page.waitForTimeout(300); }
+    await vero2(() => h.page.locator("#st-chat [data-conferma]").isVisible(), async () => "il «Confermi?» non si vede");
+    vero(await h.page.evaluate(() => window.Jarvis.vista) === "conferma", "con il «Confermi?» la vista non è «conferma»");
+    await passo(h, "conferma", {scena: false});
+    await h.page.locator("#st-chat [data-conferma]").tap();
+    await vero2(async () => reqs(h, /\/azioni\/77\/conferma$/).length === 1, async () => "il sì toccato non arriva al server");
+    await vero2(async () => (await h.page.locator("#st-chat").innerText()).includes("Fatto: prezzo aggiornato"), async () => "l'esito della conferma non si vede");
+    await passo(h, "confermato");
+    /* il file preparato a voce: la scheda nella conversazione, si scarica con l'accesso di Studio, c'è la chat dei file */
+    await dici(h, "preparami il preventivo della Panda");
+    const scheda = h.page.locator("#st-chat .st-file").last();
+    await vero2(() => scheda.isVisible(), async () => "a voce la scheda del file non compare");
+    await passo(h, "file_a_voce", {scena: false});
+    vero(await h.page.locator("#vl-file").count() === 0, "c'è ancora la vecchia scheda fissa del file");
+    const coperto = await scheda.locator("[data-file-scarica]").evaluate(b => { b.scrollIntoView({block: "center"}); const q = b.getBoundingClientRect(), e = document.elementFromPoint(q.x + q.width / 2, q.y + q.height / 2); return e === b || b.contains(e) ? "" : (e && (e.id || e.className)) || "niente"; });
+    vero(!coperto, "«Scarica» è coperto da " + coperto);
+    const [dl] = await Promise.all([h.page.waitForEvent("download", {timeout: 8000}), scheda.locator("[data-file-scarica]").tap()]);
+    vero(dl.suggestedFilename() === FILE.nome, "il file scaricato si chiama " + dl.suggestedFilename());
+    vero(reqs(h, /\/chat\/file\/9$/).some(r => /^Bearer /.test(r.auth)), "il file non è stato chiesto con l'accesso di Studio");
+    vero(await scheda.locator("[data-file-chat]").isVisible() && /File preparati da Jarvis/.test(await scheda.innerText()), "manca il tasto per la chat «File preparati da Jarvis»");
+    await zitto(h);
+    await vero2(async () => await statoJ(h) !== "ascolto", async () => "chiusa la voce lo stato resta «ascolto»");
+    /* lo stesso file chiesto per iscritto: stessa scheda */
+    const prima = await h.page.locator("#st-chat .st-file").count();
+    await su(h, 0); await scriviEControlla(h, "Fammi il preventivo della Panda");
+    await vero2(async () => await h.page.locator("#st-chat .st-file").count() === prima + 1, async () => "scritto, la scheda del file non compare");
+    await passo(h, "file_scritto", {scena: false});
+    vero(["risposta", "chat", "conferma"].includes(await statoJ(h)), "scritto in chat lo stato non è una conversazione: " + await statoJ(h));
+    /* «Indietro»: di nuovo le priorità */
+    await h.page.locator(".st-top .sx-indietro").tap(); await h.page.waitForTimeout(400);
+    await passo(h, "di_nuovo_home", {stato: "home"});
+    await faiSubito(h, "di_nuovo_home");
+    /* in tutto il giro la voce di prima non ha mai parlato (né audio del server, né voce del telefono) */
+    vero(!reqs(h, /\/api\/studio\/(voce|trascrivi)$/).length, "con la voce dal vivo è stata chiesta la voce di prima: " + reqs(h, /\/api\/studio\/(voce|trascrivi)$/).map(r => r.path).join(","));
+    vero(!(await h.page.evaluate(() => window.__q8.detto.filter(t => String(t).trim()).length)), "con la voce dal vivo ha parlato la voce robotica del telefono");
+    const storia = await h.page.evaluate(() => window.Jarvis.storia.flatMap(x => [x.a, x.vista]));
+    for (const st of ["ascolto", "pensa", "parla", "conferma", "risposta", "home"]) vero(storia.includes(st), "nel giro non si è mai passati da «" + st + "»: " + storia.join(">"));
+  });
+}
+
+/* 6) fuori dall'app mentre ascolta: il microfono si spegne davvero, al rientro NON riparte da solo; ricaricando si
+      riparte da «home». Con la voce dal vivo e con la voce classica (account senza voce dal vivo). */
+sc("nascosta-mentre-ascolta-voce-dal-vivo", {}, async h => {
+  await h.page.addInitScript(() => { const gum = navigator.mediaDevices.getUserMedia; window.__tracce = [];
+    Object.defineProperty(Navigator.prototype, "mediaDevices", {configurable: true, get: () => ({getUserMedia: async c => { const s = await gum(c); window.__tracce.push(...s.getTracks()); return s; }})}); });
+  await h.page.reload({waitUntil: "domcontentloaded"}); await calma(h); await h.page.waitForTimeout(300);
+  await h.page.locator("#st-orb").tap();
+  await vero2(async () => await statoJ(h) === "ascolto", async () => "non ascolta");
+  await passo(h, "ascolta", {stato: "ascolto"});
+  const stato = v => h.page.evaluate(v => { Object.defineProperty(document, "visibilityState", {configurable: true, get: () => v});
+    Object.defineProperty(document, "hidden", {configurable: true, get: () => v === "hidden"}); document.dispatchEvent(new Event("visibilitychange")); }, v);
+  await stato("hidden"); await h.page.waitForTimeout(250);
+  const n = await h.page.evaluate(() => ({attiva: window.VoceLive.attiva(), stato: window.Jarvis.stato, pc: window.__pc.connectionState, vive: window.__tracce.filter(t => t.readyState === "live").length, tracce: window.__tracce.length}));
+  vero(!n.attiva && n.pc === "closed" && n.stato !== "ascolto", "a pagina nascosta la voce resta aperta: " + JSON.stringify(n));
+  vero(n.tracce > 0 && n.vive === 0, "a pagina nascosta il microfono resta acceso: " + JSON.stringify(n));
+  /* nascosta, un tentativo di ascolto viene rifiutato dallo stato */
+  vero(await h.page.evaluate(() => window.Jarvis.vai("ascolto") === false && window.Jarvis.stato !== "ascolto"), "a pagina nascosta lo stato accetta «ascolto»");
+  await stato("visible"); await h.page.waitForTimeout(700);
+  const r = await h.page.evaluate(() => ({attiva: window.VoceLive.attiva(), stato: window.Jarvis.stato, frase: document.getElementById("st-stato").textContent}));
+  vero(!r.attiva && r.stato === "home", "al rientro si rimette in ascolto da solo: " + JSON.stringify(r));
+  vero(/Tocca/.test(r.frase), "al rientro la frase sotto il cerchio è «" + r.frase + "»");
+  await passo(h, "rientro", {stato: "home"});
+  await faiSubito(h, "rientro");
+  /* un tocco e riparte */
+  await h.page.evaluate(() => document.getElementById("st-orb").scrollIntoView({block: "center"}));
+  await h.page.locator("#st-orb").tap();
+  await vero2(async () => await statoJ(h) === "ascolto", async () => "dopo il rientro un tocco non fa ripartire la voce");
+  await h.page.reload({waitUntil: "domcontentloaded"}); await calma(h); await h.page.waitForTimeout(400);
+  await passo(h, "ricarica", {stato: "home"});
+  vero(!(await h.page.evaluate(() => window.VoceLive.attiva())), "dopo la ricarica la voce parte da sola");
+});
+sc("voce-classica-per-chi-non-ha-la-voce-dal-vivo", {over: {"/api/studio/voce-live/stato": {json: {permesso: false}}, "/api/studio/chiedi": chiediFinto}, durataAudio: 8000}, async h => {
+  vero(!(await h.page.evaluate(() => window.Voce.live)), "senza permesso la voce dal vivo risulta in uso");
+  await passo(h, "home", {stato: "home"});
+  await h.page.locator("#st-orb").tap();
+  await vero2(async () => await statoJ(h) === "ascolto", async () => "voce classica: dopo il tocco non ascolta (" + await statoJ(h) + ")");
+  vero(!(await h.page.evaluate(() => window.VoceLive.attiva())), "senza permesso è partita la voce dal vivo");
+  await passo(h, "classica_ascolto", {stato: "ascolto"});
+  /* secondo tocco: manda; lo stato passa da pensa e parla (voce letta dal server) e torna a riposo */
+  await h.page.locator("#st-orb").tap();
+  await vero2(async () => reqs(h, /\/trascrivi$/).length === 1 && reqs(h, /\/chiedi$/).length === 1, async () => "voce classica: la frase registrata non arriva a Jarvis");
+  await vero2(async () => await statoJ(h) === "parla", async () => "voce classica: non parla (" + await statoJ(h) + ")");
+  await passo(h, "classica_parla", {stato: "parla", attesa: 100});
+  vero(reqs(h, /\/api\/studio\/voce$/).length === 1, "voce classica: la risposta non è stata letta dal server");
+  /* fuori dall'app: zitta e microfono spento; al rientro non ascolta da sola */
+  await nascondiEMostra(h);
+  const r = await h.page.evaluate(() => ({stato: window.Jarvis.stato, mic: !!window.VoceClassica.V.stream, parla: !!window.Studio.S.audio}));
+  vero(r.stato === "home" && !r.mic && !r.parla, "voce classica: al rientro non è a riposo col microfono spento: " + JSON.stringify(r));
+  await passo(h, "classica_rientro", {stato: "home"});
+  const storia = await h.page.evaluate(() => window.Jarvis.storia.flatMap(x => [x.a, x.vista]));
+  for (const st of ["ascolto", "pensa", "parla"]) vero(storia.includes(st), "voce classica: mai passati da «" + st + "»: " + storia.join(">"));
+});
+
+/* 7) 21/12 (titolare, iPhone: «le foto non caricano bene», «Jarvis» e il cerchio sopra le etichette e «Contatta»):
+      le schede auto di Occasioni. A ogni scorrimento: la foto di ogni scheda in vista è dipinta per intero (carica,
+      opaca, grande quanto il suo riquadro 16:10 anche se è una foto in verticale, niente sopra) e nessun elemento fisso
+      (tasto «Jarvis», cerchio) sta sopra un tasto o un'etichetta della scheda. */
+const AUTO_PROVA = [["Mercedes-Benz", "CLA", 19500, 3517, 4], ["Volkswagen", "Golf", 12900, 2200, 7], ["BMW", "Serie 1", 13900, 2600, 6], ["Fiat", "Panda", 6900, 1700, 8]].map(([marca, modello, prezzo, gain, voto], i) =>
+  ({id: 201 + i, nome: `${marca} ${modello}`, marca, modello, anno: 2021, km: 101000, carb: "diesel", cambio: "manuale", zona: "Milano (MI)", area: "milano", fonte: "Subito", prezzo,
+    mercato: prezzo + gain + 1500, rip_lo: 0, rip_hi: 0, danno: "nessuno", incidentata: false, pv: {margine: gain, M: prezzo + gain + 1500, R: prezzo + gain + 900, categoria: "opportunita", etichetta: "Sotto il prezzo di mercato"},
+    riv: prezzo + gain + 900, gain, gainMax: gain, guadagno: "+" + gain + " €", foto: `/api/studio/prova-foto/${201 + i}`, n_foto: 4, visto_dal: new Date(Date.now() - 3 * 864e5).toISOString(),
+    entrata: new Date(Date.now() - 3 * 864e5).toISOString(), nuova: false, distanza: 3, telefono: true, venditore: "privato", voto, giorni_vendita: 20, giorni_veloci: 9, velocita: "veloce"}));
+/* una foto in verticale (come quelle fatte col telefono dentro l'auto): deve riempire il riquadro, non allungarlo */
+const FOTO_VERTICALE = `<svg xmlns="http://www.w3.org/2000/svg" width="900" height="1600" viewBox="0 0 900 1600"><rect width="900" height="1600" fill="#3d4f63"/><rect y="700" width="900" height="900" fill="#9fb4c8"/><circle cx="450" cy="800" r="260" fill="#d8bd6b"/></svg>`;
+const OVER_AUTO = {"/api/studio/auto": {json: {totale: AUTO_PROVA.length, auto: AUTO_PROVA, altre: 0, nome: "Tutte le auto", ordina: "margine", filtri: {marche: [], modello: "", max: null, carb: []}, aggiornato: new Date().toISOString()}},
+  "/api/studio/auto/novita": {json: {da_dire: [], silenzio: false}}};
+for (const a of AUTO_PROVA) OVER_AUTO[a.foto] = {body: FOTO_VERTICALE, tipo: "image/svg+xml"};
+sc("schede-auto-foto-intere-e-tasti-liberi", {over: OVER_AUTO}, async h => {
+  await sezione(h, "auto");
+  await vero2(async () => await h.page.locator(".sa-card").count() === AUTO_PROVA.length, async () => "le schede auto non compaiono");
+  await vero2(() => h.page.evaluate(() => [...document.querySelectorAll(".sa-card .photo img")].slice(0, 3).every(i => i.complete && i.naturalWidth > 0)), async () => "le prime foto non si caricano");
+  /* il fondo della pagina sta sulla radice, il corpo è trasparente: sull'iPhone il fondo pieno del corpo (alto uno
+     schermo) finiva sopra le schede e la foto restava una striscia in basso (taglio dritto, colore del corpo sopra) */
+  const fondo = await h.page.evaluate(() => ({corpo: getComputedStyle(document.body).backgroundColor, radice: getComputedStyle(document.documentElement).backgroundColor}));
+  vero(/^rgba\(\d+, \d+, \d+, 0\)$|^transparent$/.test(fondo.corpo), "il corpo della pagina ha un fondo pieno (" + fondo.corpo + "): sull'iPhone copre le schede");
+  vero(!/, 0\)$|^transparent$/.test(fondo.radice), "la radice della pagina non ha il fondo (" + fondo.radice + ")");
+  const alta = await h.page.evaluate(() => document.documentElement.scrollHeight);
+  let viste = 0;
+  for (let y = 0; y < alta - 400; y += 170) {
+    await su(h, y); await h.page.waitForTimeout(520);                 /* il tempo che il cerchio ci mette a scansarsi (.32 s) */
+    const c = await h.page.evaluate(() => {
+      const r = e => e.getBoundingClientRect(), sotto = document.querySelector(".st-top").getBoundingClientRect().bottom, out = {foto: [], coperti: [], n: 0};
+      for (const p of document.querySelectorAll(".sa-card .photo")) {
+        const b = r(p); if (b.bottom < sotto + 30 || b.top > innerHeight - 30) continue;                  /* in vista (almeno un pezzo) */
+        const img = p.querySelector("img"), nome = p.closest(".sa-card").querySelector("h3, .k5-nome, b")?.textContent || "?";
+        if (!img) { out.foto.push(nome + ": manca la foto"); continue; }
+        const q = r(img), s = getComputedStyle(img);
+        out.n++;
+        if (!img.complete || !img.naturalWidth) { out.foto.push(nome + ": foto non caricata"); continue; }
+        if (Math.abs(b.width / b.height - 1.6) > .05) out.foto.push(`${nome}: riquadro ${Math.round(b.width)}x${Math.round(b.height)} (non 16:10)`);
+        if (Math.abs(q.width - b.width) > 2 || Math.abs(q.height - b.height) > 2 || Math.abs(q.top - b.top) > 2) out.foto.push(`${nome}: foto ${Math.round(q.width)}x${Math.round(q.height)} in un riquadro ${Math.round(b.width)}x${Math.round(b.height)}`);
+        if (parseFloat(s.opacity) < .99 || s.visibility !== "visible" || s.display === "none") out.foto.push(`${nome}: foto invisibile (opacità ${s.opacity})`);
+        /* tutta la parte della foto che sta nello schermo è davvero lei: niente sopra (veli, barre, pezzi fissi) */
+        for (const fx of [.12, .5, .88]) for (const fy of [.08, .3, .5, .7, .92]) {
+          const x = b.left + b.width * fx, yy = b.top + b.height * fy; if (yy < sotto + 2 || yy > innerHeight - 2) continue;
+          const e = document.elementFromPoint(x, yy); if (e && !p.contains(e) && !e.closest(".sa-nuova-tag,.sa-via-tag,#st-fab,.sx-assist"))   /* il cerchio di Jarvis che si è scansato può passarci sopra: è piccolo e se ne va scorrendo */ { out.foto.push(`${nome}: sopra la foto c'è ${e.id || String(e.className).slice(0, 30) || e.tagName}`); break; } }
+      }
+      const fissi = [...document.querySelectorAll("#st-fab, .sx-assist")].filter(e => { const s = getComputedStyle(e), b = r(e); return s.display !== "none" && s.visibility !== "hidden" && b.width > 1 && b.top < innerHeight - 4; });
+      for (const t of document.querySelectorAll(".sa-card .sa-tasti button, .sa-card .sa-tasti a, .sa-card .sa-chip, .sa-card .k5-soldi")) {
+        const b = r(t); if (!b.width || b.bottom < sotto || b.top > innerHeight) continue;
+        for (const f of fissi) { const q = r(f); if (q.left < b.right - 4 && q.right > b.left + 4 && q.top < b.bottom - 4 && q.bottom > b.top + 4) out.coperti.push(`«${t.textContent.trim().slice(0, 18)}» sotto ${f.id || f.className}`); }
+      }
+      return out; });
+    viste += c.n;
+    vero(!c.foto.length, `[auto a ${y}px] ` + c.foto.join(" ; "));
+    vero(!c.coperti.length, `[auto a ${y}px] un pezzo fisso copre la scheda: ` + [...new Set(c.coperti)].join(" ; "));
+    await passo(h, "auto_" + y, {attesa: 0});
+  }
+  vero(viste >= AUTO_PROVA.length, "foto controllate: " + viste);
+  /* i tasti si toccano davvero: sotto il dito c'è «Contatta», non il cerchio */
+  const sopra = await h.page.evaluate(async () => { const b = document.querySelectorAll(".sa-card .sa-tasti button")[0]; b.scrollIntoView({block: "end"}); await new Promise(r => setTimeout(r, 700));
+    const q = b.getBoundingClientRect(), fuori = []; for (const fx of [.1, .5, .9]) { const e = document.elementFromPoint(q.left + q.width * fx, q.top + q.height / 2); if (e !== b && !b.contains(e)) fuori.push(e ? e.id || String(e.className).slice(0, 30) : "niente"); } return fuori; });
+  vero(!sopra.length, "sopra «Contatta» c'è " + sopra.join(", "));
+  await passo(h, "auto_contatta_in_fondo", {attesa: 0});
+  /* tornando su, dove non c'è niente da coprire, il cerchio di Jarvis c'è di nuovo */
+  await su(h, 0); await h.page.waitForTimeout(700);
+  vero(await h.page.evaluate(() => { const f = document.getElementById("st-fab"), b = f.getBoundingClientRect(); return !f.hidden && b.top < innerHeight - 20; }), "in cima alla pagina il cerchio di Jarvis non torna");
+});
+
 if (process.argv[2] === "--elenco") { process.stdout.write(JSON.stringify(SC.map(s => s.nome))); process.exit(0); }
 (async () => {
   if (FOTO) fs.mkdirSync(FOTO, {recursive: true});
-  const browser = await chromium.launch();
+  const browser = await MOTORE.launch();
   const risultati = [];
   for (const s of SC.filter(s => !SOLO || s.nome.includes(SOLO))) {
     let h = null; const err = [];

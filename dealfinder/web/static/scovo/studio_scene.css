@@ -43,12 +43,6 @@
 @keyframes jv-rise{from{opacity:0;transform:translateY(9px)}to{opacity:1;transform:none}}
 @keyframes jv-open{from{opacity:0;transform:translateX(18px) scale(.97)}to{opacity:1;transform:none}}
 @keyframes jv-tick{from{stroke-dashoffset:28}to{stroke-dashoffset:0}}
-@media(max-width:979px){
- #studio-scena{top:auto;bottom:calc(84px + env(safe-area-inset-bottom));right:10px;left:10px;width:auto;max-height:49dvh;padding:14px 17px;border-radius:23px;animation-name:jv-rise}
- #studio-scena img{height:17dvh}
- #studio-scena header{margin-bottom:5px}
- #studio-scena button{height:44px;min-width:44px}
-}
 @media(prefers-reduced-motion:reduce){#studio-scena,#studio-scena *{animation:none!important;transition:none!important}}
 #studio-scena .jv-track{display:flex;align-items:center;gap:6px;overflow:hidden;font-variant-numeric:tabular-nums}
 #studio-scena .jv-track strong{font-size:15px;margin-right:auto}
@@ -64,29 +58,29 @@
  #st[data-scena] .sj-home #st-jarvis :is(.sx-1,.sx-3){visibility:hidden;pointer-events:none}
  body:has(#st[data-scena] .sj-home) #studio-scena{top:51%;translate:0 -50%;max-height:68dvh}
 }
+/* TELEFONO: un blocco solo (21/12 riordino: prima erano tre, con valori che si correggevano a vicenda) */
 @media(max-width:979px){
- /* 21/12 telefono: quello che la scena copre si toglie davvero (display:none), non si rende solo invisibile: prima la
-    pagina restava alta e scorreva vuota sotto il cerchio e la barra fissi («design tagliato», pezzi uno sopra l'altro) */
+ /* quello che la scena copre si toglie davvero (display:none), non si rende solo invisibile: prima la pagina restava
+    alta e scorreva vuota sotto il cerchio e la barra fissi («design tagliato», pezzi uno sopra l'altro) */
  #st[data-scena] .sj-home :is(#st-jarvis :is(.sj-head,.sj-tile),#st-pannello,#st-fratelli){display:none}
  #st[data-scena] .sj-home:not(.sj-answer) #st-jarvis #st-scrivi{
   position:fixed;inset:auto 10px max(12px,env(safe-area-inset-bottom));width:auto;z-index:86;margin:0
  }
+ /* il cerchio resta al suo posto nella pagina (che ora non scorre più): fisso finiva sopra «Riapri conversazione» */
  #st[data-scena] .sj-home:not(.sj-answer) #st-jarvis #st-orb{width:min(38vw,19dvh);margin:0}
- #studio-scena{max-height:50dvh}
- #studio-scena footer{position:sticky;bottom:-14px;background:white;padding:6px 0}
- #studio-scena header{position:sticky;top:-14px;background:white;padding:4px 0;z-index:2}
-}
-@media(max-width:979px){
- /* 21/12: il cerchio resta al suo posto nella pagina (che ora non scorre più): fisso finiva sopra «Riapri conversazione» */
  #st[data-scena] .sj-home:not(.sj-answer) #st-jarvis .st-orb-wrap{margin:0;padding:0;gap:4px}
  #st[data-scena] .sj-home:not(.sj-answer) #st-jarvis .st-orb-wrap>strong{font-size:19px;margin:6px 0}
  #st[data-scena] .sj-home:not(.sj-answer) #st-jarvis #st-stato{font-size:13px}
- #studio-scena footer{position:static;padding:0;margin:6px 0}
- #studio-scena .jv-prices{margin-top:7px;gap:7px}
- #studio-scena .jv-prices>div{padding:7px 10px}
+ /* la scheda: in basso, sopra la barra per scrivere */
+ #studio-scena{top:auto;bottom:calc(84px + env(safe-area-inset-bottom));right:10px;left:10px;width:auto;max-height:50dvh;padding:14px 17px;border-radius:23px;animation-name:jv-rise}
+ #studio-scena button{height:44px;min-width:44px}
+ #studio-scena header{position:sticky;top:-14px;background:white;margin-bottom:5px;padding:4px 0;z-index:2}
+ #studio-scena footer{position:static;background:white;padding:0;margin:6px 0}
+ #studio-scena img{height:min(14dvh,155px)}
  #studio-scena h3{margin:6px 0 0}
  #studio-scena .jv-meta{margin:2px 0}
- #studio-scena img{height:min(14dvh,155px)}
+ #studio-scena .jv-prices{margin-top:7px;gap:7px}
+ #studio-scena .jv-prices>div{padding:7px 10px}
  #studio-scena .jv-caption{margin-top:8px;padding-top:8px}
 }
 @media(min-width:980px) and (max-width:1280px){

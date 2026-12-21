@@ -585,7 +585,15 @@ html[data-theme=light]{
  --sc-orb:radial-gradient(ellipse at 36% 25%,#fff 2%,#f5fbff 32%,#dceaff 59%,#bdc9fd 76%,#f5faff 95%);
  --sc-glass:inset 0 0 0 1px #ffffffea,0 10px 32px #1b36640c,0 1px 4px #21305c05;
 }
-html[data-theme=light] body.st-body{background:#f6f8fc;color:var(--ink);letter-spacing:-.012em}
+html[data-theme=light] body.st-body{color:var(--ink);letter-spacing:-.012em}
+/* 21/12 (titolare, iPhone: foto delle schede auto «vuote», solo una striscia in basso): il colore di fondo sta sulla
+   radice, il corpo resta trasparente. Il corpo è alto quanto lo schermo (html,body{height:100%}) e la pagina ci scorre
+   oltre; nella foto dell'iPhone tutto ciò che stava nel primo schermo della pagina spariva sotto la tinta piatta del corpo
+   (#f6f8fc, pixel identici) e si vedeva solo quello che sta oltre, sul bianco della radice, con un taglio dritto da un
+   bordo all'altro (Safari ha disegnato il fondo del corpo sopra le schede). Con il corpo trasparente non resta niente
+   che possa coprirle; il colore della pagina non cambia. */
+html[data-theme=light]:has(>body.st-body){background:#f6f8fc}
+html:has(>body.st-body) body.st-body{background:transparent}
 .st-body #st{background:var(--sc-light) top center/100% 100dvh no-repeat;min-height:100dvh}
 .st-body:not(.sm-modifica) #st:has(.sx-nav) .st-top{background:#ffffff80;border-color:#fff9;backdrop-filter:saturate(170%) blur(22px);-webkit-backdrop-filter:saturate(170%) blur(22px);box-shadow:0 1px 0 #334f7408}
 .st-body #st .sx-nav{background:#ffffffb8;box-shadow:var(--sc-glass);padding:5px}

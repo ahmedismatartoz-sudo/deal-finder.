@@ -70,13 +70,21 @@ def test_pagina_ha_i_pezzi_della_voce():
 
 
 def test_js_voce_sicuro():
+    """21/12 riordino: il cuore (studio.js) lega cerchio e tasto in basso a Voce; la voce classica sta nel suo file."""
     js = (STATICO / "studio.js").read_text()
+    classica = (STATICO / "studio_voce_classica.js").read_text()
     assert "navigator.vibrate" in js and re.search(r"if \(navigator\.vibrate\)", js)   # solo dove c'è
     for ev in ("pointerdown", "pointerup", "pointercancel", "contextmenu"):
         assert f'"{ev}"' in js, ev
+    assert "Voce.tocca({clic: true, daFab})" in js and "Voce.premi(e, daFab)" in js
     # le conferme lato server non cambiano: il client manda conferma/annulla solo dai tasti (decidi), il "sì" detto va a /chiedi
-    assert js.count("/api/studio/azioni/") == 1
+    assert js.count("api(`/api/studio/azioni/") == 1 and "/api/studio/azioni/" not in classica
     assert re.search(r"async function decidi\(id, si\)", js)
+    # la voce classica non è più dentro studio.js: registrazione, riconoscimento e voce letta stanno nel suo file
+    for pezzo in ("MediaRecorder", "SpeechRecognition", "speechSynthesis", 'api("/api/studio/trascrivi"', '"/api/studio/voce"'):
+        assert pezzo not in js, pezzo
+        assert pezzo in classica, pezzo
+    assert 'window.Voce.registra("classica"' in classica
 
 
 def test_css_stati_con_colore():

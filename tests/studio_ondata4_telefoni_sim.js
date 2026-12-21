@@ -109,9 +109,8 @@ const altroTasto = page => page.locator(".sx-nav button:text-is('Altro')");
 async function vaiSezione(page, t) {
   if (await page.locator(`.sx-nav [data-sx="${t}"]`).isVisible()) await page.locator(`.sx-nav [data-sx="${t}"]`).tap();
   else {
-    const nome = await page.evaluate(t => document.querySelector(`#st-tabs [data-tab="${t}"]`).textContent.trim(), t);
     await altroTasto(page).tap(); await page.waitForTimeout(200);
-    await page.locator(".sx-pop button").filter({hasText: new RegExp(`^${nome}$`)}).tap();
+    await page.locator(`.sx-pop button[data-key="${t}"]`).tap();      /* 21/12: per chiave, non per nome (il nome può avere un numero accanto) */
   }
   await page.waitForTimeout(500);
 }
@@ -499,14 +498,16 @@ async function microfono(browser, motore) {
   await page.goto(BASE + "/studio", {waitUntil: "domcontentloaded"});
   await page.waitForTimeout(2200);
   await page.locator("#st-orb").tap(); await page.waitForTimeout(800);   /* 20/12: su iPhone il microfono parte dopo un tocco */
-  const f = await page.evaluate(() => ({noRic: !!S.noRic, attivo: J.attivo, gum: window.__gum, presente: document.getElementById("st").dataset.presente}));
-  ok("riconoscimento del telefono assente: passa alla registrazione col server", f.noRic && f.attivo && f.gum >= 1, f);
+  const f = await page.evaluate(() => ({noRic: !!S.noRic, attivo: VoceClassica.J.attivo, gum: window.__gum, presente: document.getElementById("st").dataset.presente}));
+  /* 17/12: l'ascolto sempre acceso usa da subito la registrazione col server (il riconoscimento del telefono non viene
+     nemmeno provato, quindi S.noRic resta com'è): conta che ascolti davvero col microfono */
+  ok("riconoscimento del telefono assente: passa alla registrazione col server", f.attivo && f.gum >= 1 && f.presente === "si", f);
   /* tornando dopo ore il microfono spento dall'iPhone si riprende */
-  const g = await page.evaluate(async () => { V.stream.getTracks().forEach(t => t.stop()); const prima = window.__gum; const okm = await microfono(true); return {ok: okm, prima, dopo: window.__gum, live: V.stream.getAudioTracks().some(t => t.readyState === "live")}; });
+  const g = await page.evaluate(async () => { const {V, microfono} = VoceClassica; V.stream.getTracks().forEach(t => t.stop()); const prima = window.__gum; const okm = await microfono(true); return {ok: okm, prima, dopo: window.__gum, live: V.stream.getAudioTracks().some(t => t.readyState === "live")}; });
   ok("microfono spento dal telefono: si riprende da solo", g.ok && g.dopo === g.prima + 1 && g.live, g);
   /* audio sbloccato dal primo tocco (iPhone) */
   await page.locator(".st-brand").tap(); await page.waitForTimeout(200);
-  ok("audio: il primo tocco lo sblocca", await page.evaluate(() => !!J.sbloccato && !!J.au));
+  ok("audio: il primo tocco lo sblocca", await page.evaluate(() => !!VoceClassica.J.sbloccato && !!VoceClassica.J.au));
   await ctx.close();
 }
 async function pwa(browser, motore) {

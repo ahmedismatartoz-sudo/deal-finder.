@@ -360,7 +360,7 @@ const p95 = a => { const s = a.slice().sort((x, y) => x - y); return s[Math.floo
     const m3 = await muove("parlo");
     metti("parla: il quadrante di Jarvis segue la voce", m3.canvas && m3.cambia && m3.voce === "parlo", m3);
     /* con l'analizzatore del microfono: l'onda segue la voce */
-    await p.evaluate(() => { window.__liv = 0; V.an = {fftSize: 256, getFloatTimeDomainData(b) { for (let i = 0; i < b.length; i++) b[i] = (i % 2 ? 1 : -1) * window.__liv; }}; Studio.statoVoce("ascolto", "Ti ascolto…"); });
+    await p.evaluate(() => { window.__liv = 0; VoceClassica.V.an = {fftSize: 256, getFloatTimeDomainData(b) { for (let i = 0; i < b.length; i++) b[i] = (i % 2 ? 1 : -1) * window.__liv; }}; Studio.statoVoce("ascolto", "Ti ascolto…"); });
     await p.waitForTimeout(150);
     const s0 = await p.evaluate(() => ({vivo: document.querySelector("#st-orb .st3-onda").classList.contains("st3-vivo"), t: document.querySelector("#st-orb .st3-onda").style.transform}));
     await p.evaluate(() => { window.__liv = 0.2; }); await p.waitForTimeout(300);
@@ -639,7 +639,7 @@ const p95 = a => { const s = a.slice().sort((x, y) => x - y); return s[Math.floo
     await p.tap("#st-fab"); await p.waitForTimeout(20);
     const j = await p.evaluate(() => getComputedStyle(document.getElementById("st-jarvis")).transitionDuration);
     metti("riduci movimento: il foglio dell'assistente compare senza scorrere", /^0s/.test(j), j);
-    await p.evaluate(() => { V.an = {fftSize: 64, getFloatTimeDomainData(b) { b.fill(0.3); }}; Studio.statoVoce("ascolto", "Ti ascolto…"); });
+    await p.evaluate(() => { VoceClassica.V.an = {fftSize: 64, getFloatTimeDomainData(b) { b.fill(0.3); }}; Studio.statoVoce("ascolto", "Ti ascolto…"); });
     await p.waitForTimeout(120);
     const o = await p.evaluate(() => { const x = document.querySelector("#st-orb .st3-onda"); return {vivo: x.classList.contains("st3-vivo"), t: x.style.transform, a: x.getAnimations().length}; });
     metti("riduci movimento: il cerchio non si muove (niente onda né respiro)", !o.vivo && !o.t && o.a === 0, o);

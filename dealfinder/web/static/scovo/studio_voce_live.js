@@ -1,23 +1,24 @@
-/* 20/12 voce dal vivo di Jarvis (studio_voce_live.py). Strada separata da studio.js: qui il telefono parla con OpenAI
-   Realtime (WebRTC) con una chiave usa-e-getta del server; la voce fa solo «bocca e orecchie»: il lavoro lo fa
-   /api/studio/chiedi (il cervello di sempre). Le azioni si confermano solo se l'ultima frase del titolare è un sì
-   (o con il tasto), poi decide il server. I numeri detti dalla voce si controllano contro quelli dati da Jarvis. */
+/* 20/12 voce dal vivo di Jarvis (studio_voce_live.py): il telefono parla con OpenAI Realtime (WebRTC) con una chiave
+   usa-e-getta del server; la voce fa solo «bocca e orecchie»: il lavoro lo fa /api/studio/chiedi (il cervello di sempre).
+   Le azioni si confermano solo se l'ultima frase del titolare è un sì (o con il tasto), poi decide il server.
+   21/12, riordino: dentro Studio questa è LA voce di chi ce l'ha. Non si ruba più i tocchi del cerchio: si presenta a
+   Voce (studio_jarvis_stato.js), che la sceglie in Voce.tocca(); lo stato sullo schermo passa da Jarvis.vai(); la
+   risposta, le conferme e il file da scaricare li disegna Studio.mostraRisposta, come per le domande scritte.
+   La stessa conversazione gira anche da sola nella pagina /studio/voce (scelta della voce), con i suoi fumetti. */
 (() => {
 "use strict";
 const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
-const token = (() => { try { return JSON.parse(localStorage.getItem("scovo.token")); } catch (e) { return null; } })();
-const SI_PAROLA = "(?:s[iìí]+'?|certo|ok|okay|va\\s*bene|vabb?[eèé]'?|vai|fallo|confermo|conferma|procedi|perfetto|esatto)";
-/* 20/12 sera: «Sì, mandalo.» è un sì (prima valeva solo «sì» secco): inizia con un sì e non contiene un no/aspetta */
-const SI = {test: t => { t = String(t || "").trim().toLowerCase();
-  return new RegExp(`^(?:(?:dai|pure|grazie|jarvis|allora)[\\s.!,]+)*${SI_PAROLA}(?![a-zàèéìòù])`, "i").test(t)
-    && !/\b(no|non|aspetta|ferma|annulla|lascia stare|anzi)\b/.test(t) && t.split(/\s+/).length <= 8; }};
-const V = {stato: null, pc: null, dc: null, mic: null, audio: null, ultimaFrase: "", azione: null, numeri: new Set(), lavori: 0, corretto: 0};
+const IN_STUDIO = !$("vl-impostazioni") && !!$("st-orb");
+const ST = () => window.Studio || {};
+const Jv = window.Jarvis, token = (() => { try { return JSON.parse(localStorage.getItem("scovo.token")); } catch (e) { return null; } })();
+const V = {stato: null, pc: null, dc: null, mic: null, audio: null, ultimaFrase: "", azione: null, lavori: 0};
 
-async function api(path, opts = {}) {
-  const headers = {"Content-Type": "application/json"};
-  if (path === "/api/studio/chiedi") headers["X-Voce-Live"] = "1";      /* le cose da fare: sempre il cervello forte */
-  if (window.StudioScene && (path === "/api/studio/chiedi" || path.startsWith("/api/studio/azioni/"))) headers["X-Studio-Scene"] = "1";
+/* la rete: dentro Studio è quella di Studio (accesso scaduto, connessione lenta, schede animate); le domande della voce
+   portano X-Voce-Live, così le cose da fare vanno sempre al cervello forte. Nella pagina /studio/voce, che non carica
+   studio.js, una chiamata semplice con lo stesso token. */
+async function apiPagina(path, opts = {}) {
+  const headers = {"Content-Type": "application/json", ...(opts.intestazioni || {})};
   if (token) headers.Authorization = "Bearer " + token;
   const res = await fetch(path, {method: opts.method || (opts.body ? "POST" : "GET"), headers,
                                  body: opts.body ? JSON.stringify(opts.body) : undefined});
@@ -26,20 +27,17 @@ async function api(path, opts = {}) {
   if (!res.ok) { const x = new Error((d && (d.errore || d.error)) || "Il server non risponde, riprova"); x.status = res.status; throw x; }
   return d;
 }
-/* 20/12 sera: la stessa voce dal vivo gira anche DENTRO Studio (il cerchio di Jarvis): lì UI = quella di Studio */
-const IN_STUDIO = !$("vl-impostazioni") && !!$("st-orb");
-const ST = () => window.Studio || {};
+const api = (path, opts = {}) => (IN_STUDIO && ST().api ? ST().api : apiPagina)(path,
+  path === "/api/studio/chiedi" ? {...opts, intestazioni: {"X-Voce-Live": "1"}} : opts);
 function avviso(t) { if (IN_STUDIO) { if (t && ST().toast) ST().toast(t); return; }
   const a = $("vl-avviso"); if (a) { a.textContent = t || ""; a.hidden = !t; } }
-const STATI_ST = {ascolta: "ascolto", parla: "parla", pensa: "penso"};
-function stato(s, t) {
-  if (IN_STUDIO) { if (ST().statoVoce) ST().statoVoce(STATI_ST[s] || "", t); return; }
+/* lo stato sullo schermo: in Studio lo tiene Jarvis (ascolta -> ascolto, pensa, parla, "" -> riposo) */
+const STATI_ST = {ascolta: "ascolto", parla: "parla", pensa: "pensa"};
+function stato(s, t, opz) {
+  if (IN_STUDIO) { Jv.vai(STATI_ST[s] || "riposo", {testo: t, ...(opz || {})}); return; }
   if ($("vl-parla")) $("vl-parla").dataset.stato = s || ""; if (t != null && $("vl-stato")) $("vl-stato").textContent = t; }
-/* 20/12 notte: in Studio la conversazione a voce segue lo stesso stato delle domande a voce di sempre (data-da="voce"):
-   senza, i fumetti finivano sopra l'intestazione e coprivano le schede, che non si toccavano più */
-function daVoce() { const st = $("st"); if (st) st.dataset.da = "voce"; }
-function bolla(t, chi) { if (!t) return;
-  if (IN_STUDIO) { return; }      /* in Studio niente fumetti delle frasi dette: sullo schermo va solo la risposta di Jarvis */      /* in Studio la risposta la mostra mostraRisposta */
+/* i fumetti delle frasi dette ci sono solo nella pagina /studio/voce: in Studio sullo schermo va la risposta di Jarvis */
+function bolla(t, chi) { if (!t || IN_STUDIO) return;
   const b = document.createElement("div"); b.className = "vl-bolla " + chi; b.textContent = t;
   const c = $("vl-chat"); if (!c) return; c.prepend(b); while (c.children.length > 30) c.lastChild.remove(); }
 function tasto(on) { const t = $("vl-tasto"); if (!t) return; t.setAttribute("aria-pressed", on ? "true" : "false");
@@ -49,8 +47,6 @@ function mostraAzione(az) {
   if (!$("vl-azione")) return;
   if (!az) { $("vl-azione").hidden = true; return; }
   $("vl-azione-testo").textContent = "Confermi? " + (az.riassunto || (az.passi || []).join(" · ")); $("vl-azione").hidden = false; }
-/* numeri come li scrive la voce: «12.400», «12 400», «12400 €» -> "12400"; i decimali con la virgola restano */
-function numeri(t) { return (String(t || "").match(/\d[\d.\s]*(?:,\d+)?/g) || []).map(n => n.replace(/[.\s]/g, "").replace(/,$/, "")).filter(n => n.length); }
 
 /* 20/12 sera (titolare: «prezzi sballati, dice le cose disordinate»): alla voce i numeri arrivano già in parole
    (14.000 € -> quattordicimila euro), come fa voce.py sul server, così non li legge storti */
@@ -168,82 +164,44 @@ function ferma() {
   if (V.audio) { V.audio.srcObject = null; }
   V.pc = V.dc = V.mic = null;
   tasto(false);
-  try { if (IN_STUDIO && window.StudioScene?.pending) window.StudioScene.close(); } catch (e) {}
   stato("", IN_STUDIO ? "Tocca il cerchio e parla" : "Tocca e parla");
 }
 function evento(m) {
   switch (m.type) {
     case "input_audio_buffer.speech_started": stato("ascolta", "Ti ascolto…"); break;
     case "conversation.item.input_audio_transcription.completed":
-      V.ultimaFrase = String(m.transcript || "").trim(); bolla(V.ultimaFrase, "io");
-      numeri(V.ultimaFrase).forEach(n => V.numeri.add(n)); break;
+      V.ultimaFrase = String(m.transcript || "").trim(); bolla(V.ultimaFrase, "io"); break;
     case "output_audio_buffer.started": stato("parla", "Jarvis parla… puoi interromperlo"); break;
     case "output_audio_buffer.stopped": if (!V.lavori) stato("ascolta", "Ti ascolto…"); break;
     case "response.output_audio_transcript.done": case "response.audio_transcript.done":
-      bolla(m.transcript, "lui"); controllaNumeri(m.transcript); break;
+      bolla(m.transcript, "lui"); break;
     case "response.done": ((m.response && m.response.output) || []).filter(o => o.type === "function_call").forEach(strumento); break;
     case "error": if (m.error && m.error.message) { bolla("Errore della voce: " + m.error.message, "nota"); segnala("evento: " + m.error.message); } break;
   }
 }
-/* la voce non deve inventare numeri: ogni numero detto deve venire da Jarvis o dal titolare (piccoli numeri a parte) */
-function controllaNumeri(t) {
-  return;   /* 20/12 sera: spento. I numeri arrivano già in parole e questo controllo faceva ripetere frasi a caso («scusa, correggo…») */
-  const strani = numeri(t).filter(n => !V.numeri.has(n) && !(n.length <= 2 && Number(n) <= 31));
-  if (!strani.length || V.corretto > 2) return;
-  V.corretto++;
-  manda({type: "response.create", response: {instructions: `Hai appena detto ${strani.join(", ")}, ma Jarvis non ha dato questo numero. ` +
-    "Correggiti subito in una frase corta («scusa, correggo: …») usando solo i numeri della risposta di Jarvis."}});
-}
-/* 21/12: il file preparato da Jarvis a voce (preventivo PDF, Word, Excel) si vede SUBITO: una scheda fissa sopra la barra
-   con «Scarica» (il file si legge con l'accesso di Studio, un link semplice non basterebbe) */
-function schedaFile(f) {
-  if (!f || !f.url) return;
-  let box = $("vl-file"); if (box) box.remove();
-  box = document.createElement("div"); box.id = "vl-file";
-  box.setAttribute("style", "position:fixed;left:12px;right:12px;bottom:calc(96px + env(safe-area-inset-bottom));z-index:60;" +
-    "background:#fff;color:#1b1d21;border-radius:18px;box-shadow:0 10px 30px rgba(20,30,60,.25);padding:12px 14px;" +
-    "display:flex;gap:10px;align-items:center;font:600 15px/1.3 system-ui,-apple-system,sans-serif");
-  const nome = document.createElement("span"); nome.style.flex = "1"; nome.style.minWidth = "0"; nome.style.overflowWrap = "anywhere";
-  nome.textContent = "📄 " + (f.nome || "File pronto");
-  const scarica = document.createElement("button"); scarica.type = "button"; scarica.textContent = "Scarica";
-  scarica.setAttribute("style", "border:0;border-radius:12px;padding:10px 16px;min-height:44px;background:#0a6bdc;color:#fff;font:inherit;cursor:pointer");
-  scarica.onclick = async () => {
-    scarica.disabled = true; scarica.textContent = "Scarico…";
-    try { const blob = await api(f.url, {blob: true}); const u = URL.createObjectURL(blob);
-          const a = document.createElement("a"); a.href = u; a.download = f.nome || "file"; document.body.appendChild(a); a.click(); a.remove();
-          setTimeout(() => URL.revokeObjectURL(u), 60000); scarica.textContent = "Scaricato ✓"; }
-    catch (e) { scarica.textContent = "Riprova"; avviso(e.message); }
-    finally { scarica.disabled = false; }
-  };
-  const chiudi = document.createElement("button"); chiudi.type = "button"; chiudi.textContent = "✕"; chiudi.setAttribute("aria-label", "Chiudi");
-  chiudi.setAttribute("style", "border:0;background:#eef1f6;border-radius:50%;width:36px;height:36px;font:inherit;cursor:pointer");
-  chiudi.onclick = () => box.remove();
-  box.append(nome, scarica, chiudi); document.body.appendChild(box);
-}
 async function strumento(o) {
   let a = {}; try { a = JSON.parse(o.arguments || "{}"); } catch (e) {}
   if (o.name === "chiedi_a_jarvis") {
-    V.lavori++; stato("pensa", "Jarvis ci pensa…");
-    const token = IN_STUDIO ? window.StudioScene?.begin(a.richiesta || V.ultimaFrase) : undefined;
+    const domanda = String(a.richiesta || V.ultimaFrase || "").slice(0, 2000);
+    V.lavori++; stato("pensa", "Jarvis ci pensa…", {da: "voce", perche: "domanda a voce"});
+    const turno = IN_STUDIO ? Jv.scena.turno() : undefined;      /* la scheda animata di prima si chiude (solo con ?jarvis=1) */
     let out;
-    try { out = (await api("/api/studio/chiedi", {body: {testo: String(a.richiesta || V.ultimaFrase || "").slice(0, 2000)}})) || {}; }
+    try { out = (await api("/api/studio/chiedi", {body: {testo: domanda}})) || {}; }
     catch (e) { out = {risposta: "Non riesco a raggiungere Jarvis: " + e.message}; }
     finally { V.lavori--; }
-    numeri(out.risposta).forEach(n => V.numeri.add(n));
-    V.corretto = 0;
     if (out.azione) { V.azione = out.azione; mostraAzione(out.azione); }
-    if (out.schermo && out.schermo.file) schedaFile(out.schermo.file);
-    if (IN_STUDIO) daVoce();
-    if (IN_STUDIO && ST().mostraRisposta) { try { ST().mostraRisposta(out, token); } catch (e) { try { window.StudioScene?.close(); } catch (x) {} } }
-    /* 20/12 notte: una scena rimasta «in attesa» lasciava lo schermo sfocato e bloccato: dopo la risposta si chiude */
-    setTimeout(() => { try { if (window.StudioScene?.pending) window.StudioScene.close(); } catch (e) {} }, 600);
+    const file = out.schermo && out.schermo.file;
+    /* in Studio la risposta, il «Confermi?» e la scheda del file li disegna Studio, come per le domande scritte */
+    if (IN_STUDIO && ST().mostraRisposta) { try { ST().mostraRisposta(out, {turno, domanda}); } catch (e) { Jv.scena.chiudi(); } }
+    else if (file) bolla("📄 " + (file.nome || "File pronto") + ": lo trovi in Studio, nella chat «File preparati da Jarvis».", "nota");
     risultato(o.call_id, {risposta: perLaVoce(out.risposta) || "(nessuna risposta)",
-                          file_pronto: out.schermo && out.schermo.file ? "Il file «" + (out.schermo.file.nome || "") + "» è pronto: è comparso sullo schermo in basso con il tasto Scarica, ed è anche nella chat «File preparati da Jarvis». Dillo così." : null,
+                          file_pronto: file ? "Il file «" + (file.nome || "") + "» è pronto: è comparso sullo schermo con il tasto Scarica, ed è anche nella chat «File preparati da Jarvis». Dillo così." : null,
                           come_dirlo: "I numeri sono già scritti in parole: dilli identici. Se è un elenco (auto, clienti, lavori) di' quante sono, poi le prime tre in ordine, una frase ciascuna (modello, anno, chilometri, prezzo), e chiedi se vuole sentire le altre: sono tutte sullo schermo.",
                           azione_da_confermare: out.azione ? (out.azione.riassunto || (out.azione.passi || []).join("; ")) : null});
+    if (!V.lavori && V.pc) stato("ascolta", "Ti ascolto…");       /* la risposta è sullo schermo: niente «ci pensa» rimasto acceso */
   } else if (o.name === "decidi_azione") {
     if (!V.azione) return risultato(o.call_id, {esito: "Non c'è nessuna azione in attesa."});
-    if (a.si && !SI.test(V.ultimaFrase)) return risultato(o.call_id, {esito: "Non ho sentito un sì chiaro: chiedi solo «confermi?» e aspetta la risposta. Non ripetere la spiegazione."});
+    if (a.si && !Jv.frasi.siLargo(V.ultimaFrase)) return risultato(o.call_id, {esito: "Non ho sentito un sì chiaro: chiedi solo «confermi?» e aspetta la risposta. Non ripetere la spiegazione."});
     risultato(o.call_id, {esito: await decidi(!!a.si)});
   } else {
     risultato(o.call_id, {esito: "Strumento sconosciuto."});
@@ -253,10 +211,7 @@ async function decidi(si) {
   const az = V.azione; if (!az) return "Niente da decidere.";
   V.azione = null; mostraAzione(null);
   try { const r = await api(`/api/studio/azioni/${encodeURIComponent(az.id)}/${si ? "conferma" : "annulla"}`, {method: "POST", body: {}});
-        if (IN_STUDIO && window.StudioScene && ST().mostraRisposta) {
-          try { ST().mostraRisposta(r, window.StudioScene?.begin()); } catch (e) {}
-        }
-        numeri(r && r.risposta).forEach(n => V.numeri.add(n));
+        if (IN_STUDIO && ST().mostraRisposta) { try { ST().mostraRisposta(r, {turno: Jv.scena.turno()}); } catch (e) {} }
         return (r && r.risposta) || (si ? "Fatto." : "Annullato."); }
   catch (e) { return "Non è andata: " + e.message; }
 }
@@ -271,26 +226,26 @@ async function decidiTasto(si) {
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden" && V.pc) ferma(); });
 addEventListener("pagehide", () => { if (V.pc) ferma(); });
 if (!IN_STUDIO) { carica(); return; }
-/* dentro Studio: se la voce dal vivo è accesa, il cerchio di Jarvis usa lei (tocco = parti / basta così) */
-/* 21/12: chi aveva già la voce dal vivo trova il tasto al suo posto da subito (prima compariva dopo la risposta del
-   server e spingeva giù la barra e le schede); il server resta chi decide */
+/* dentro Studio: chi ha la voce dal vivo usa sempre quella (la voce di prima non torna). Il server è chi decide; chi
+   l'aveva all'ultima visita trova già il tasto al suo posto e la voce classica ferma, in attesa della risposta. */
 const RICORDO = "scovo.vocelive.permesso";
+const ricordata = () => { try { return !!token && localStorage.getItem(RICORDO) === "1"; } catch (e) { return false; } };
+const eraRicordata = ricordata();
+const usa = () => !!(V.stato && V.stato.permesso && V.stato.chiave);
 const tastoVoce = on => { const t = $("st-voce-live"); if (t) t.hidden = !on; try { on ? localStorage.setItem(RICORDO, "1") : localStorage.removeItem(RICORDO); } catch (e) {} };
-try { if (token && localStorage.getItem(RICORDO) === "1" && $("st-voce-live")) $("st-voce-live").hidden = false; } catch (e) {}
+if (ricordata() && $("st-voce-live")) $("st-voce-live").hidden = false;
+let primaLettura = true;
 const leggiStato = () => api("/api/studio/voce-live/stato").then(v => { V.stato = v;
   tastoVoce(!!(v && v.permesso));
-  if (usa() && window.StudioSpegniMic) { try { window.StudioSpegniMic(); } catch (e) {} stato("", "Tocca il cerchio e parla"); }   /* via l'ascolto della voce vecchia */
+  if (usa()) { window.Voce.spegni(); stato("", "Tocca il cerchio e parla"); }          /* via l'ascolto della voce classica */
+  else if (primaLettura && eraRicordata) window.Voce.classica("presenza");            /* non ce l'ha più: riparte la classica */
+  primaLettura = false;
 }).catch(() => {});
 leggiStato();
 addEventListener("pageshow", e => { if (e.persisted) leggiStato(); });            /* tornando dalla pagina delle voci */
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && !V.pc) leggiStato(); });
-/* 20/12 sera: chi ha la voce dal vivo usa sempre quella (l'interruttore «Accesa» non serve più: la voce di prima non torna) */
-const usa = () => !!(V.stato && V.stato.permesso && V.stato.chiave);
-const ferma1 = e => { if (!usa()) return; e.stopImmediatePropagation(); if (!/^touch/.test(e.type)) e.preventDefault(); };   /* sui touch niente preventDefault: toglierebbe il click */
-/* il cerchio grande e il cerchio piccolo in basso (st-fab); il microfono della barra passa già da orb.click() */
-["st-orb", "st-fab"].map($).filter(Boolean).forEach(el => {
-  ["pointerdown", "pointerup", "touchstart", "touchend", "mousedown", "mouseup"].forEach(t => el.addEventListener(t, ferma1, true));
-  el.addEventListener("click", e => { if (!usa()) return; e.stopImmediatePropagation(); e.preventDefault(); V.pc ? ferma() : parti(); }, true);
-});
+/* a giro finito lo schermo torna a quello che la conversazione sta facendo davvero */
+const riposa = () => { if (V.pc) stato(V.lavori ? "pensa" : "ascolta", V.lavori ? "Jarvis ci pensa…" : "Ti ascolto…"); };
+window.Voce.registra("live", {usa, attiva: () => !!V.pc, parti, ferma, ricordata, riposa});
 window.VoceLive = {parti, ferma, usa, attiva: () => !!V.pc};
 })();

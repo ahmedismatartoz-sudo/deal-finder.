@@ -31,9 +31,16 @@ if(width<980)assert.ok((await p.locator("#st-scrivi").boundingBox()).y>=box.y+bo
 await p.getByRole("button",{name:"Successivo",exact:true}).click({timeout:1800});
 assert.match(await panel.innerText(),/A3/);
 reply={risposta:"Ho fissato l’appuntamento con Marco. Hai già una consegna alla stessa ora.",scene:[{tipo:"crea_appuntamento",titolo:"Prova su strada",cliente:"Marco",quando:"21/12 15:00",attenzione:"Sovrapposizione con consegna auto"}]};
-await p.evaluate(()=>Studio.chiedi("Fissa una prova domani",false));await p.waitForTimeout(700);
+await p.evaluate(()=>Studio.chiedi("Fissa una prova domani",true));await p.waitForTimeout(700);
 assert.match(await panel.innerText(),/Fissato/);
 await p.keyboard.press("Escape");assert.ok(!(await panel.isVisible()));
+assert.equal(await p.evaluate(()=>document.getElementById("st").dataset.scena),undefined,"data-scena left on");
+// 20/12: scritta in chat la domanda non accende schede: la risposta si legge nella conversazione, e una scheda aperta si chiude
+await p.evaluate(()=>Studio.chiedi("Fissa una prova domani",true));await p.waitForTimeout(700);assert.ok(await panel.isVisible());
+await p.evaluate(()=>Studio.chiedi("Fissa una prova domani",false));await p.waitForTimeout(700);
+assert.ok(!(await panel.isVisible()),"typed question left the scene open");
+assert.match(await p.locator("#st-chat").innerText(),/Ho fissato/);
+assert.equal(await p.evaluate(()=>Jarvis.scena.attiva),false);
 assert.equal(errs.length,0);
 reply={risposta:"Confermi?",azione:{id:45,riassunto:"Inviare il messaggio a Marco?"}};
 await p.evaluate(()=>Studio.chiedi("Scrivi a Marco",true));

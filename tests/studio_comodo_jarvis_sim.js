@@ -215,7 +215,7 @@ if (FOTO) {
 }
 sc("varianti-del-saluto", {vp: "pc", giaFatta: true, msLettera: 2}, async h => {
   for (const f of ["ciao", "buonasera", "eccomi", "cosa c'è oggi?", "Jarvis"]) {
-    await h.page.evaluate(() => { J.giornataIl = 0; J.finestra = 0; });
+    await h.page.evaluate(() => { G.giornataIl = 0; VoceClassica.J.finestra = 0; });
     const prima = nGio(h);
     await vero2(async () => (await J(h)).attivo && await dici(h, f), async () => "non ascolta prima di: " + f);
     await vero2(async () => nGio(h) === prima + 1, async () => `«${f}» non fa partire la giornata`);
@@ -368,7 +368,7 @@ sc("finestra-conversazione-e-nome", {vp: "pc", giaFatta: true, msLettera: 2}, as
   await dici(h, "quanti lavori aperti ho");
   await vero2(async () => reqs(h, /\/chiedi$/).some(r => r.corpo.testo === "quanti lavori aperti ho"), async () => "subito dopo la giornata non risponde");
   await h.page.waitForTimeout(300);
-  await h.page.evaluate(() => { J.finestra = 0; J.dettoFine = 1; });
+  await h.page.evaluate(() => { VoceClassica.J.finestra = 0; VoceClassica.J.dettoFine = 1; });
   await dici(h, "passami la chiave del dieci"); await h.page.waitForTimeout(300);
   vero(!reqs(h, /\/chiedi$/).some(r => /chiave/.test(r.corpo.testo)), "le chiacchiere dell'officina vanno all'assistente");
   await dici(h, "Jarvis, cerca una Golf diesel");

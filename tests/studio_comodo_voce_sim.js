@@ -70,6 +70,14 @@ async function tieni(h, sel, ms) {
     e.dispatchEvent(new MouseEvent("click", {bubbles: true, clientX: x, clientY: y})); }, [sel, x, y]);
 }
 
+/* 21/12: su «Oggi» (tema Argento) il tasto piccolo in basso c'è solo quando il cerchio grande non si vede: si tocca il
+   tasto della voce che c'è sullo schermo, come fa il titolare (prima queste prove cercavano sempre #st-fab e scadevano) */
+async function toccaVoce(h) {
+  const fab = h.page.locator("#st-fab");
+  if (await fab.isVisible().catch(() => false)) return fab.tap();
+  await h.page.evaluate(() => document.getElementById("st-orb").scrollIntoView({block: "center"}));
+  return h.page.locator("#st-orb").tap();
+}
 const SC = [];
 const sc = (nome, opt, fn) => SC.push({nome, opt, fn});
 const LUNGA = "Hai tre lavori aperti: la Panda di Rossi è in lavorazione da ieri, la Golf di Bianchi è pronta e va avvisata, " +
@@ -115,7 +123,7 @@ sc("tieni-premuto-riconoscimento-telefono", {vp: "tel", riconoscimentoVero: true
 });
 sc("parziali-mostrati-subito", {vp: "tel", riconoscimentoVero: true, ritardoFinale: 700, riconosci: "Quanti lavori aperti ho",
     over: {"/api/studio/info": {json: {salone: "WRC", voce: false, ai: true, impostazioni: {}}}}}, async h => {
-  await h.page.locator("#st-fab").tap(); await h.page.waitForTimeout(250);
+  await toccaVoce(h); await h.page.waitForTimeout(250);
   await vero2(async () => (/Quanti lavori aperti/.test(await sentito(h))), async () => "il testo parziale non si vede mentre parlo: " + await sentito(h), 2000);
   if (FOTO) await h.page.screenshot({path: path.join(FOTO, "voce_parziale_tel.png")});
   await vero2(async () => (reqs(h, /\/chiedi$/).some(r => r.corpo.testo === "Quanti lavori aperti ho")), async () => "domanda non mandata");
@@ -140,8 +148,7 @@ function vero(c, m) { if (!c) throw new Error(m); }
 sc("interrompi-dal-tasto-in-basso", {vp: "tel", durataAudio: 60000}, async h => {
   await scrivi(h, "Lavori aperti"); await h.page.waitForTimeout(300);
   await vero2(async () => (await voce(h) === "parlo"), async () => "non parla");
-  await h.page.locator("#st-jarvis-chiudi").tap(); await h.page.waitForTimeout(400);
-  await h.page.locator("#st-fab").tap(); await h.page.waitForTimeout(300);
+  await toccaVoce(h); await h.page.waitForTimeout(300);
   await vero2(async () => (await voce(h) !== "parlo"), async () => "il tasto in basso non zittisce");
   await vero2(async () => (await h.page.evaluate(() => window.__q8.rec)) === 0, async () => "zittendo è partito anche l'ascolto");
 });
@@ -154,12 +161,12 @@ sc("zitto-tasto-dedicato", {vp: "pc", durataAudio: 60000}, async h => {
 
 /* 3) microfono negato o assente: messaggio chiaro e tastiera pronta */
 sc("microfono-negato-tastiera", {vp: "tel", mic: "negato"}, async h => {
-  await h.page.locator("#st-fab").tap(); await h.page.waitForTimeout(600);
+  await toccaVoce(h); await h.page.waitForTimeout(600);
   await vero2(async () => (/microfono/i.test(await testoChat(h)) && /scriv/i.test(await testoChat(h))), async () => "spiegazione non in chat: " + await testoChat(h));
   await vero2(async () => (await h.page.evaluate(() => document.activeElement && document.activeElement.id)) === "st-testo", async () => "la tastiera non è pronta");
   await vero2(async () => (await voce(h)) === "", async () => "stato sporco");
   if (FOTO) await h.page.screenshot({path: path.join(FOTO, "voce_microfono_negato_tel.png")});
-  await h.page.locator("#st-fab").tap().catch(() => {}); await h.page.waitForTimeout(400);
+  await toccaVoce(h).catch(() => {}); await h.page.waitForTimeout(400);
   await vero2(async () => ((await testoChat(h)).match(/è bloccato/gi) || []).length === 1, async () => "spiegazione ripetuta a ogni tocco");
 });
 sc("microfono-assente-niente-riconoscimento", {vp: "pc", mic: "assente"}, async h => {
@@ -191,7 +198,7 @@ sc("conferma-detta-a-voce-va-al-server", {vp: "tel", riconoscimento: true, ricon
 });
 sc("conferma-ascolta-da-sola-dopo-domanda-a-voce", {vp: "tel", riconoscimento: true, riconosci: "abbassa il prezzo della 500",
     over: {"/api/studio/info": {json: {salone: "WRC", voce: false, ai: true, impostazioni: {}}}}}, async h => {
-  await h.page.locator("#st-fab").tap(); await h.page.waitForTimeout(300);
+  await toccaVoce(h); await h.page.waitForTimeout(300);
   await vero2(async () => (await h.page.locator('#st-chat [data-conferma="77"]').count()) === 1, async () => "manca la conferma");
   await vero2(async () => (await h.page.evaluate(() => window.__q8.riconosciAvviato)) >= 2, async () => "dopo la domanda di conferma non si mette in ascolto del sì/no");
 });

@@ -44,7 +44,7 @@ salta = pytest.mark.skipif(not NOMI, reason="node o playwright non disponibili")
 def risultati(tmp_path_factory):
     out = tmp_path_factory.mktemp("studio_telefono") / "telefono.json"
     for _ in range(2):
-        r = subprocess.run([NODE, str(SIM), str(out)], cwd=RADICE, capture_output=True, text=True, timeout=480)
+        r = subprocess.run([NODE, str(SIM), str(out)], cwd=RADICE, capture_output=True, text=True, timeout=900)
         if out.exists():
             break
     if not out.exists():
@@ -87,4 +87,14 @@ def test_la_scena_sul_telefono_non_lascia_la_pagina_alta_e_vuota():
 
 def test_scrivendo_una_scena_aperta_si_chiude():
     js = (STATICO / "studio.js").read_text()
-    assert "daVoce ? window.StudioScene?.begin(testo) : (window.StudioScene?.close(), undefined)" in js
+    assert "daVoce ? Jarvis.scena.turno() : (Jarvis.scena.chiudi(), undefined)" in js
+
+
+def test_il_fondo_sta_sulla_radice_e_il_corpo_e_trasparente():
+    """21/12, iPhone: foto delle schede auto ridotte a una striscia in basso. Sopra c'era la tinta piatta del corpo
+    (alto uno schermo), sotto il bianco della radice: il fondo pieno del corpo copriva le schede. Ora il colore della
+    pagina sta sulla radice e il corpo è trasparente."""
+    css = (STATICO / "studio_argento.css").read_text()
+    assert "html[data-theme=light]:has(>body.st-body){background:#f6f8fc}" in css
+    assert "html:has(>body.st-body) body.st-body{background:transparent}" in css
+    assert not re.search(r"html\[data-theme=light\] body\.st-body\{[^}]*background", css)

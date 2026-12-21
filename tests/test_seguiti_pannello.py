@@ -235,7 +235,7 @@ def test_pagina_mostra_i_seguiti_e_non_tocca_la_voce():
     js = (RADICE / "dealfinder/web/static/scovo/studio.js").read_text(encoding="utf-8")
     assert "if (L(out.seguiti).length) seguitiMostra(out.seguiti);" in js           # chiedi, sì col tasto, foto: tutti da mostraRisposta
     assert 'api("/api/studio/seguiti")' in js and '"/api/studio/seguiti/visto"' in js and "seguitiGiro(2500, true)" in js
-    assert "const VOCE_A_PEZZI = false;" in js
+    assert "const VOCE_A_PEZZI = false;" in (RADICE / "dealfinder/web/static/scovo/studio_voce_classica.js").read_text(encoding="utf-8")   # 21/12: la voce classica ha il suo file
     corpo = js[js.index("function seguitiMostra"):js.index("/* la domanda: mentre aspetta il server")]
     assert "alert(" not in corpo and corpo.count("toast(") == 1                      # un avviso solo per esito
     css = (RADICE / "dealfinder/web/static/scovo/studio.css").read_text(encoding="utf-8")
