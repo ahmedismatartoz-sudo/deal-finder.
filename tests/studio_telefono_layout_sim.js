@@ -16,7 +16,9 @@ const argv = process.argv; process.argv = [argv[0], Q8, "--modulo"];
 mq._compile(sorgente, Q8);
 process.argv = argv;
 const {apri, calma, vero2, reqs, controlliFinali, VP, BASE, STATICO} = mq.exports;
-const {chromium} = require("playwright");
+const pw = require("playwright");
+/* TEL_BROWSER=webkit: lo stesso giro nel motore di Safari (il telefono del titolare è un iPhone) */
+const MOTORE = pw[process.env.TEL_BROWSER || "chromium"] || pw.chromium;
 
 const OUT = process.argv[2] || "-";
 const FOTO = process.argv[3] || "";
@@ -481,6 +483,11 @@ sc("schede-auto-foto-intere-e-tasti-liberi", {over: OVER_AUTO}, async h => {
   await sezione(h, "auto");
   await vero2(async () => await h.page.locator(".sa-card").count() === AUTO_PROVA.length, async () => "le schede auto non compaiono");
   await vero2(() => h.page.evaluate(() => [...document.querySelectorAll(".sa-card .photo img")].slice(0, 3).every(i => i.complete && i.naturalWidth > 0)), async () => "le prime foto non si caricano");
+  /* il fondo della pagina sta sulla radice, il corpo è trasparente: sull'iPhone il fondo pieno del corpo (alto uno
+     schermo) finiva sopra le schede e la foto restava una striscia in basso (taglio dritto, colore del corpo sopra) */
+  const fondo = await h.page.evaluate(() => ({corpo: getComputedStyle(document.body).backgroundColor, radice: getComputedStyle(document.documentElement).backgroundColor}));
+  vero(/^rgba\(\d+, \d+, \d+, 0\)$|^transparent$/.test(fondo.corpo), "il corpo della pagina ha un fondo pieno (" + fondo.corpo + "): sull'iPhone copre le schede");
+  vero(!/, 0\)$|^transparent$/.test(fondo.radice), "la radice della pagina non ha il fondo (" + fondo.radice + ")");
   const alta = await h.page.evaluate(() => document.documentElement.scrollHeight);
   let viste = 0;
   for (let y = 0; y < alta - 400; y += 170) {
@@ -527,7 +534,7 @@ sc("schede-auto-foto-intere-e-tasti-liberi", {over: OVER_AUTO}, async h => {
 if (process.argv[2] === "--elenco") { process.stdout.write(JSON.stringify(SC.map(s => s.nome))); process.exit(0); }
 (async () => {
   if (FOTO) fs.mkdirSync(FOTO, {recursive: true});
-  const browser = await chromium.launch();
+  const browser = await MOTORE.launch();
   const risultati = [];
   for (const s of SC.filter(s => !SOLO || s.nome.includes(SOLO))) {
     let h = null; const err = [];
