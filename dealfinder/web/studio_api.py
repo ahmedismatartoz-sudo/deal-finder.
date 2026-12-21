@@ -242,13 +242,29 @@ def api(fn, chiavi_path=()):
 _cache: dict = {}
 
 
+NUOVI = ("studio_nuovo", "studio_nuovo_jarvis", "studio_nuovo_sezioni", "studio_nuovo_comodo", "studio_nuovo_moto")
+
+
+def aspetto_nuovo(html: str) -> str:
+    """La stessa pagina con i file studio_nuovo*.css/js al posto di studio_argento.css/js (stessi moduli, stessi dati)."""
+    import re
+    html = html.replace("<html ", '<html class="nx" ', 1)
+    css = re.search(r'<link rel="stylesheet" href="/static/scovo/studio_argento\.css[^>]*>', html)
+    js = re.search(r'<script src="/static/scovo/studio_argento\.js[^>]*></script>', html)
+    for m in (css, js):
+        if m:
+            html = html.replace(m.group(0), "".join(m.group(0).replace("studio_argento", n) for n in NUOVI), 1)
+    return html
+
+
 def pagina(request: Request):
     cartella = _app().SITE
     from . import studio_moduli as M
     extra = [cartella / n for n in M.script() if (cartella / n).exists()]
     from . import studio_stile as SS
     files = [cartella / "studio.html", cartella / "studio.js", cartella / "studio.css", cartella / "app.css", cartella / "studio_scene.js", cartella / "studio_scene.css",
-             *(cartella / n for n in ("studio_jarvis_stato.js", "studio_voce_classica.js", "studio_voce_live.js", "studio_argento.js", "studio_argento.css")), *extra]
+             *(cartella / n for n in ("studio_jarvis_stato.js", "studio_voce_classica.js", "studio_voce_live.js", "studio_argento.js", "studio_argento.css",
+                                       *(f"{n}.{e}" for n in NUOVI for e in ("js", "css")))), *extra]
     # ondata 3 manuale: la versione copre anche studio_base.css e tutti i file da cui si ricava (cache lunga sicura)
     tutti = list(dict.fromkeys([*files, cartella / SS.FILE, *SS.file_studio(cartella)]))
     tutti = [f for f in tutti if f.exists()]
@@ -262,7 +278,14 @@ def pagina(request: Request):
             html = html.replace(f"/static/scovo/{SS.FILE}?v=", "/static/scovo/app.css?v=")
         _cache.update(chiave=chiave, html=html, ver=ver)
         _app().versione_statica(ver)
-    return HTMLResponse(_cache["html"], headers={"Cache-Control": "no-cache", "X-Robots-Tag": "noindex, nofollow"})
+    # aspetto nuovo (21/12): /studio?aspetto=nuovo lo accende su questo dispositivo, ?aspetto=classico torna a quello di prima
+    scelto = request.query_params.get("aspetto")
+    nuovo = scelto == "nuovo" if scelto in ("nuovo", "classico") else request.cookies.get("studio_aspetto") == "nuovo"
+    r = HTMLResponse(aspetto_nuovo(_cache["html"]) if nuovo else _cache["html"],
+                     headers={"Cache-Control": "no-cache", "Vary": "Cookie", "X-Robots-Tag": "noindex, nofollow"})
+    if scelto in ("nuovo", "classico"):
+        r.set_cookie("studio_aspetto", scelto, max_age=365 * 86400, path="/studio", samesite="lax", secure=request.url.scheme == "https", httponly=True)
+    return r
 
 
 # ------------------------------------------------------------------ assistente

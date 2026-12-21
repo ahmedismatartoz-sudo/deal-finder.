@@ -129,6 +129,7 @@ button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid var(-
 .th{position:relative;aspect-ratio:1;border-radius:10px;overflow:hidden;background:var(--photo)}
 .th img{width:100%;height:100%;object-fit:cover;display:block}
 .th button{position:absolute;top:4px;right:4px;width:28px;height:28px;border-radius:14px;border:0;background:rgba(0,0,0,.6);color:#fff;font-size:18px;line-height:1}
+.prices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 .pc{background:var(--card);border-radius:14px;padding:12px 10px;display:flex;flex-direction:column;gap:2px;border:1px solid var(--line);min-width:0}
 .pc b{font:700 21px var(--disp);white-space:nowrap}
 .sum{display:grid;grid-template-columns:1fr 1fr;padding:14px 16px}
@@ -154,6 +155,8 @@ a{color:var(--focus)}
 .talk{border:0;width:100%}
 .checks{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:6px;font-size:15px;color:var(--ink-2)}
 .btn[disabled]{opacity:.6}
+.foot{display:flex;flex-wrap:wrap;gap:6px 16px;justify-content:center;font-size:14px;color:var(--muted);padding-top:4px}
+.foot a{color:var(--muted)}
 .page{max-width:680px;margin:0 auto;padding:20px 16px 48px;display:flex;flex-direction:column;gap:14px}
 .page h1{font:700 34px/1.05 var(--disp);margin:8px 0 4px}
 .page h2{font:700 22px var(--disp);margin:14px 0 0}
@@ -282,6 +285,8 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 .auth h1{margin:12px 0 0;font:var(--t-large);letter-spacing:-.4px}
 .auth .field input{min-height:50px}
 .auth input[type=checkbox]{accent-color:var(--tag)}
+.foot{font:var(--t-foot)}
+.foot a{color:var(--muted);min-height:var(--tap);display:inline-flex;align-items:center}
 .cal{border:0;background:var(--card);border-radius:var(--r-card)}
 @media (min-width:700px){.app{box-shadow:0 0 0 .5px var(--line)}}
 .tabs button{padding:0;letter-spacing:-.25px}
@@ -296,7 +301,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 .tabs button span{overflow:visible;text-overflow:clip}
 .d-body{padding-bottom:calc(96px + env(safe-area-inset-bottom,0px))}
 .seg button{padding:4px 8px;font:500 15px/18px var(--body)}
-.auth .hint a{color:var(--link);text-decoration:none}
+.foot a,.auth .hint a{color:var(--link);text-decoration:none}
 .tabs{background:var(--card);-webkit-backdrop-filter:none;backdrop-filter:none}
 .sub{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .seg button{white-space:nowrap}
