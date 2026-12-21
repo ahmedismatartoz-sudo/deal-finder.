@@ -74,7 +74,7 @@ function applica(testo) {
 function avvisa(prima, perche) {
   const ora = {...m, stato: m.voce || m.vista, perche: perche || ""};
   if (perche !== "messaggio" && ["vista", "voce", "foglio", "scheda", "scena", "oggi", "da"].every(k => prima[k] === ora[k])) return;
-  storia.push({da: prima.voce || prima.vista, a: ora.stato, perche: perche || "", t: Date.now()}); if (storia.length > 60) storia.shift();
+  storia.push({da: prima.voce || prima.vista, a: ora.stato, vista: ora.vista, voce: ora.voce, perche: perche || "", t: Date.now()}); if (storia.length > 60) storia.shift();
   ascoltatori.slice().forEach(fn => { try { fn(ora, prima); } catch (e) {} });
 }
 function rifiuta(stato, perche) { rifiutati.push({stato, perche, t: Date.now()}); if (rifiutati.length > 40) rifiutati.shift(); return false; }

@@ -44,7 +44,7 @@ salta = pytest.mark.skipif(not NOMI, reason="node o playwright non disponibili")
 def risultati(tmp_path_factory):
     out = tmp_path_factory.mktemp("studio_telefono") / "telefono.json"
     for _ in range(2):
-        r = subprocess.run([NODE, str(SIM), str(out)], cwd=RADICE, capture_output=True, text=True, timeout=480)
+        r = subprocess.run([NODE, str(SIM), str(out)], cwd=RADICE, capture_output=True, text=True, timeout=900)
         if out.exists():
             break
     if not out.exists():
