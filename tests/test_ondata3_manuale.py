@@ -63,7 +63,7 @@ def test_regole_fisse_nel_prompt(pezzo):
 
 def test_regole_fisse_corte_e_senza_divieti_inutili():
     regole = C.SYSTEM_FISSO.split("REGOLE FISSE")[1].split("Officina:")[0]
-    assert regole.count("\n") <= 6 and len(regole) < 800                   # 4-5 righe
+    assert regole.count("\n") <= 6 and len(regole) < 950                   # 5 righe (21/12 riordino: la quinta è la regola sui numeri)
     for frase in ("Usalo solo se", "non partono mai da soli", "non scrivi mai tu", "solo se nessun altro strumento"):
         assert frase not in C.SYSTEM_FISSO and frase not in C.MANUALE
 
@@ -447,7 +447,8 @@ def test_voce_provincia_detta_per_nome(db):
 
 def test_strumento_salva_cliente_usa_la_voce():
     assert C._gestori(lambda *x: None, lambda *x: None)["salva_cliente"].__closure__ is not None
-    src = Path(C.__file__).read_text(encoding="utf-8")
+    import inspect                                           # 21/12 riordino: _gestori sta in studio_cervello_strumenti
+    src = inspect.getsource(C._gestori)
     assert '"salva_cliente": D.salva_cliente_voce' in src
 
 

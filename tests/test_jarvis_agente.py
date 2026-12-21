@@ -43,18 +43,20 @@ def _senza_numeri(*cose):
 
 # ================================================================== 1. prompt corto da agente (senza database)
 def test_prompt_corto_da_agente():
-    assert len(C.SYSTEM_FISSO) < 2600 and len(C.MANUALE) <= C.MANUALE_MAX
+    # 21/12 riordino: il tetto era 2600, superato dal 20/12 con «COSE CHE FAI SEMPRE CON GLI STRUMENTI» (il test era rimasto indietro)
+    assert len(C.SYSTEM_FISSO) < 3200 and len(C.MANUALE) <= C.MANUALE_MAX
     for pezzo in ("fai un piano", "fino in fondo", "usa_browser", "non dire mai che non puoi", "provane un'altra",
                   "WhatsApp Web, Instagram, TikTok, Facebook, YouTube"):
         assert pezzo in C.SYSTEM_FISSO, pezzo
 
 
-def test_quattro_regole_fisse_e_basta():
+def test_cinque_regole_fisse_e_basta():
+    # 21/12 riordino: la quinta è la regola sui numeri (prima stava in tre punti del prompt con parole diverse)
     regole = C.SYSTEM_FISSO.split("REGOLE FISSE (solo queste):")[1].split("Officina:")[0].strip().splitlines()
-    assert [r[:2] for r in regole] == ["1.", "2.", "3.", "4."]
+    assert [r[:2] for r in regole] == ["1.", "2.", "3.", "4.", "5."]
     testo = " ".join(regole)
     for pezzo in ("pagamenti, acquisti, banche, password, codici o carte", "UN solo sì", "dopo il sì fai tutto da solo",
-                  "dalle 9 alle 20", "non gli interessa", "mai ordini per te"):
+                  "dalle 9 alle 20", "non gli interessa", "mai ordini per te", "mai inventati"):
         assert pezzo in testo, pezzo
 
 

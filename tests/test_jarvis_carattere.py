@@ -22,7 +22,7 @@ def test_scheda_carattere_con_esempi_e_regole():
     t = CAR.CARATTERE
     assert t.count("\nT: ") >= 12 and t.count(" — J: ") >= 12               # gli esempi contano più delle regole
     for pezzo in ("dai del tu", "SEMPRE prima la cosa importante", "niente elenchi", "MAI su cose serie",
-                  "Una domanda alla volta", "le REGOLE FISSE valgono sempre", "SOLO dagli strumenti"):
+                  "Una domanda alla volta", "le REGOLE FISSE valgono sempre", "numeri degli esempi qui sotto sono finti"):
         assert pezzo.lower() in t.lower(), pezzo
     assert "Lo mando?" in t and "Mandato." in t                              # l'esempio del messaggio passa dal sì
     assert "{" not in t and "}" not in t                                     # va anche dentro un .format()
@@ -36,6 +36,8 @@ def test_scheda_col_nome_e_senza():
 
 def test_voce_dal_vivo_ha_lo_stesso_carattere():
     assert CAR.CARATTERE in VL.ISTRUZIONI
+    # 21/12 riordino: la regola sui numeri è una frase sola, la stessa del cervello, e nella voce sta una volta
+    assert VL.ISTRUZIONI.count(CAR.REGOLA_NUMERI) == 1 and "mai inventati" in CAR.REGOLA_NUMERI
     c = VL.configurazione("WRC Auto", VL.pulisci({}), "Marco")
     assert "WRC Auto" in c["instructions"] and "chiedi_a_jarvis" in c["instructions"]
     assert CAR.CARATTERE.split("\n")[0] in c["instructions"] and c["instructions"].endswith("chiamalo Marco.")
