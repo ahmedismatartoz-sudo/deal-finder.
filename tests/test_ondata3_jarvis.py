@@ -152,7 +152,11 @@ def test_regex_della_pagina():
     prova = r"""
 const fs = require("fs"); const src = fs.readFileSync(process.argv[1], "utf8");
 const get = n => { const m = src.match(new RegExp("^const " + n + " = .*$", "m")); return m[0].replace(/^const /, "var "); };
-for (const n of ["SINO_PAROLA", "SINO", "SI_PAROLA", "SI", "NO", "RIPETI"]) eval(get(n));
+/* 21/12 riordino: le parole del sì e del no stanno in un posto solo, Jarvis.frasi (studio_jarvis_stato.js) */
+var window = {}, document = {readyState: "complete", visibilityState: "visible", getElementById: () => null, querySelector: () => null, addEventListener() {}};
+eval(fs.readFileSync(require("path").join(require("path").dirname(process.argv[1]), "studio_jarvis_stato.js"), "utf8"));
+var Jarvis = window.Jarvis;
+for (const n of ["SINO_PAROLA", "SINO", "SI", "NO", "RIPETI"]) eval(get(n));
 const casi = ["sì", "sì vai", "sí", "si'", "vabbè", "no no", "no grazie", "grazie", "jarvis", "dai", "si è rotta", "simone",
               "ok", "annulla", "non lo fare", "sì dai chiamala", "ripeti", "puoi ripetere?"];
 const out = {};

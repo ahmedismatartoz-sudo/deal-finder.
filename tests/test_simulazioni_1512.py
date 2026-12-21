@@ -164,7 +164,8 @@ def test_voce_un_audio_solo_mai_la_voce_del_telefono():
     import subprocess
     from pathlib import Path
     radice = Path(__file__).resolve().parent.parent
-    js = (radice / "dealfinder/web/static/scovo/studio.js").read_text(encoding="utf-8")
+    # 21/12 riordino: la voce classica (quella che legge l'audio del server) sta nel suo file
+    js = (radice / "dealfinder/web/static/scovo/studio_voce_classica.js").read_text(encoding="utf-8")
     assert "const VOCE_A_PEZZI = false;" in js and "!VOCE_A_PEZZI) ? [testo] : pezziVoce(testo)" in js
     assert "au.onerror = au.onpause = () => termina(false)" not in js
     node = shutil.which("node")
