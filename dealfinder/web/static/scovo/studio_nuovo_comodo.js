@@ -409,7 +409,7 @@ function foglioTasti() {
   const cmd = /Mac|iP(hone|ad)/.test(navigator.platform || "") ? "⌘" : "Ctrl";
   St.finestra("Scorciatoie da tastiera", `<div class="nxc-tasti"><section><h3>Creare</h3>${riga("N", "Auto in officina")}${riga("A", "Appuntamento")}${haTab("crm") ? riga("C", "Cliente in salone") : ""}${haTab("notifiche") ? riga("P", "Promemoria") : ""}${riga("+", "Tutto quello che si può creare")}
     <h3>Righe</h3>${riga("↑ ↓", "Scorri le righe")}${riga("Invio", "Apri")}${riga("M", "Menu della riga (o tasto destro)")}</section>
-    <section><h3>Muoversi</h3>${riga("/", `Cerca (o ${cmd}+K)`)}${riga("Alt ←", "Torna dov'eri")}${riga(cmd + " J", "Jarvis")}${riga("B", "Stringi o allarga la colonna")}${riga("Esc", "Chiudi")}<h3>Sezioni</h3><div class="nxc-sez">${sez.map(([n, t]) => `<p>${k(n)} ${esc(t)}</p>`).join("")}</div></section></div>`);
+    <section><h3>Muoversi</h3>${riga("/", `Cerca (o ${cmd}+K)`)}${riga("Alt ←", "Torna dov'eri")}${riga(cmd + " J", "Jarvis")}${riga("Esc", "Chiudi")}<h3>Sezioni</h3><div class="nxc-sez">${sez.map(([n, t]) => `<p>${k(n)} ${esc(t)}</p>`).join("")}</div></section></div>`);
 }
 const FRECCE = /^Arrow(Up|Down|Left|Right)$/;
 addEventListener("pointerdown", () => { tastiera = false; }, true);
@@ -444,11 +444,10 @@ addEventListener("keydown", e => {
   if (k === "+") { ferma(); return apriNuovo(tel.matches ? nuovoTel : nuovoPc); }
   if (k === "m" && r) { ferma(); menuRiga(r); return; }
   if (k === "a") { ferma(); appuntamento(); return; }
-  if (k === "b" && !tel.matches) { ferma(); stringi(!stretta()); }
 }, true);
 
 /* ---------- colonna a sole icone (scelta ricordata; di suo stretta sotto i 1180 px) ---------- */
-const largo = matchMedia("(min-width: 1080px)"), stretta = () => { const v = mem.get("nxc.colonna"); return v ? v === "stretta" : !largo.matches; };
+const largo = matchMedia("(min-width: 1080px)"), stretta = () => false;   /* 21/12 sera: la colonna è diventata la barra nera di studio_nuovo_guscio.js */
 const tastoCol = document.createElement("button"); tastoCol.type = "button"; tastoCol.className = "st-ico nxc-col"; tastoCol.innerHTML = ic("colonna"); tastoCol.addEventListener("click", e => { e.stopPropagation(); stringi(!stretta()); }); top.prepend(tastoCol);
 function applicaCol() { const s = stretta(); html.classList.toggle("nxc-stretta", s); const t = s ? "Allarga la colonna (B)" : "Stringi la colonna (B)"; tastoCol.title = t; tastoCol.setAttribute("aria-label", t); tastoCol.setAttribute("aria-pressed", String(s)); via(); dispatchEvent(new Event("resize")); }
 function stringi(s) { mem.set("nxc.colonna", s ? "stretta" : "larga"); applicaCol(); }
