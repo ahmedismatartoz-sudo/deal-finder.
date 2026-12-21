@@ -1,0 +1,682 @@
+"""Cervello di Jarvis, gli STRUMENTI: l'elenco, quali chiedono il sì, i gestori e l'esecuzione (esegui), le frasi d'esito.
+
+Diviso da studio_cervello.py il 21/12 (riordino): chi importa studio_cervello trova tutto come prima.
+"""
+from __future__ import annotations
+
+import logging
+import os
+import re
+from contextvars import ContextVar
+
+from . import studio_dati as D
+from . import studio_germania as G
+
+log = logging.getLogger("studio")
+
+
+def _facciata():
+    """studio_cervello, la porta d'ingresso: chi sostituisce lì _gestori, esegui, _problemi_fattura o _tabelle (i test,
+    le simulazioni) deve valere anche per il codice spostato in questo modulo."""
+    from . import studio_cervello as C
+    return C
+
+
+# (nome, descrizione, proprietà, obbligatori, serve conferma)
+_STR = "string"
+
+
+_INT = "integer"
+
+
+_NUM = "number"
+
+
+def _p(**kw):
+    out = {}
+    for k, v in kw.items():
+        if isinstance(v, tuple):
+            out[k] = {"type": v[0], "description": v[1]}
+        elif isinstance(v, list):
+            out[k] = {"type": "string", "enum": v}
+        elif isinstance(v, dict):
+            out[k] = v
+        else:
+            out[k] = {"type": v}
+    return out
+
+
+QUANDO = (_STR, "data e ora 'AAAA-MM-GG HH:MM' (ora italiana)")
+
+
+LAVORO = dict(lavoro_id=(_INT, "numero della scheda"), targa=_STR, cliente=(_STR, "nome del cliente"))
+
+
+STRUMENTI = [
+    # officina
+    ("apri_lavoro", "Apre una scheda di lavoro in officina (accettazione). Crea cliente e veicolo se non esistono.",
+     _p(descrizione=(_STR, "lavoro da fare"), cliente=_STR, telefono=_STR, targa=_STR, marca=_STR, modello=_STR, km=_INT, anno=_INT,
+        auto_salone_id=(_INT, "id di un'auto dello stock del salone, se il lavoro è su un'auto nostra")), ["descrizione"], False),
+    ("lavori", "Elenco delle schede di officina (predefinito: aperte).",
+     _p(stato=["aperti", "tutti", "aperto", "in_lavorazione", "attesa_ricambi", "pronto", "consegnato", "fatturato"], testo=_STR), [], False),
+    ("lavoro", "Dettaglio di una scheda: cliente, veicolo, righe, ore, totali.", _p(**LAVORO), [], False),
+    ("aggiungi_riga", "Aggiunge a una scheda un ricambio (scala dal magazzino se c'è, altrimenti 'da ordinare'), manodopera o altro. "
+     "Prezzi IVA esclusa. Più righe = UNA chiamata sola con righe=[{tipo, descrizione, codice, quantita, prezzo, costo}, ...] "
+     "(mai una chiamata per riga); un prezzo che non sai resta vuoto e NON si corregge dopo da soli.",
+     _p(**LAVORO, tipo=["ricambio", "manodopera", "altro"], descrizione=_STR, codice=_STR, quantita=_NUM,
+        prezzo=(_NUM, "prezzo unitario al cliente IVA esclusa (se non lo sai lascia vuoto)"), costo=(_NUM, "nostro costo unitario"),
+        righe={"type": "array", "description": "tutte le righe da aggiungere insieme", "items": {"type": "object", "properties": _p(
+            tipo=["ricambio", "manodopera", "altro"], descrizione=_STR, codice=_STR, quantita=_NUM, prezzo=_NUM, costo=_NUM)}}), [], False),
+    ("ore_inizia", "Un meccanico inizia a lavorare su una scheda (parte il conteggio delle ore).", _p(**LAVORO, operatore=_STR), [], False),
+    ("ore_ferma", "Ferma il conteggio delle ore (di una scheda e/o di un operatore).", _p(**LAVORO, operatore=_STR), [], False),
+    ("cambia_stato_lavoro", "Cambia lo stato di una scheda. 'pronto' prepara anche il messaggio al cliente.",
+     _p(**LAVORO, stato=["aperto", "in_lavorazione", "attesa_ricambi", "pronto", "consegnato", "annullato"], pagato={"type": "boolean"}), ["stato"], False),
+    ("fattura_lavoro", "Emette la fattura elettronica della scheda (IVA ordinaria). AZIONE IMPORTANTE: chiede conferma.",
+     _p(**LAVORO, pagamento=["contanti", "bonifico", "carta", "assegno"], righe_a_zero={"type": "boolean"}), [], True),  # ondata 3
+    # clienti e segreteria
+    ("cerca_clienti", "Cerca nella rubrica clienti per nome, telefono o targa.", _p(testo=_STR), [], False),
+    ("salva_cliente", "Crea o aggiorna un cliente (anche i dati per la fattura).",
+     _p(id=_INT, nome=_STR, telefono=_STR, email=_STR, codice_fiscale=_STR, piva=_STR, indirizzo=_STR, cap=_STR, comune=_STR,
+        provincia=_STR, codice_destinatario=_STR, pec=_STR, note=_STR), [], False),
+    ("messaggio_cliente", "Prepara un messaggio WhatsApp/email per un cliente (lo invia il titolare con un tocco).",
+     _p(cliente=_STR, telefono=_STR, lavoro_id=_INT, modello=["pronta", "preventivo", "ricambi", "revisione"],
+        testo=(_STR, "testo libero, se non è un modello")), [], False),
+    ("agenda", "Appuntamenti (officina, vendite, visite ai privati) di un giorno o di più giorni.",
+     _p(giorno=(_STR, "'oggi', 'domani' o AAAA-MM-GG"), giorni=(_INT, "quanti giorni da lì, max 31")), [], False),
+    ("crea_appuntamento", "Fissa SUBITO un appuntamento in agenda. Basta il quando («domani alle 12»): tutto il resto è "
+     "facoltativo e NON va chiesto (senza altro: titolo «Appuntamento», un'ora). Metti cliente, targa o titolo solo se li "
+     "ha detti o se ne stavate parlando; poi di' in una riga cosa hai segnato.",
+     _p(quando=QUANDO, tipo=["officina", "vendita", "acquisto", "altro"], titolo=_STR, cliente=_STR, telefono=_STR, targa=_STR,
+        durata_min=_INT, note=_STR, lavoro_id=_INT), ["quando"], False),
+    ("sposta_appuntamento", "Sposta, annulla o segna come fatto un appuntamento (id dall'agenda).",
+     _p(id=_INT, quando=QUANDO, annulla={"type": "boolean"}, fatto={"type": "boolean"}), ["id"], False),
+    ("riepilogo", "Situazione del giorno: appuntamenti, lavori, ricambi, stock, avvisi.", {}, [], False),
+    # magazzino
+    ("magazzino", "Ricambi in magazzino (cerca o solo quelli sotto scorta).", _p(testo=_STR, sotto_scorta={"type": "boolean"}), [], False),
+    ("carica_ricambio", "Carica ricambi in magazzino (arrivo merce; quantità negativa = rettifica; inventario=true = la quantità contata sostituisce quella che c'era).",
+     _p(descrizione=_STR, codice=_STR, quantita=_NUM, costo=_NUM, prezzo=_NUM, fornitore=_STR, scorta_min=_NUM, marca=_STR, ubicazione=_STR,
+        inventario={"type": "boolean"}), [], False),
+    ("prepara_ordine", "Prepara una bozza d'ordine: i ricambi da ordinare di una scheda (o di tutte) o quelli sotto scorta.",
+     _p(**LAVORO, sotto_scorta={"type": "boolean"}, fornitore=_STR), [], False),
+    ("invia_ordine", "Manda l'ordine al fornitore (prepara il messaggio e segna i ricambi come ordinati). AZIONE IMPORTANTE: chiede conferma.",
+     _p(ordine_id=_INT, fornitore=_STR), ["ordine_id"], True),
+    ("ordine_arrivato", "Ordine arrivato: carica i ricambi e sblocca le schede in attesa.", _p(ordine_id=_INT), ["ordine_id"], False),
+    ("ordini", "Ordini ai fornitori.", _p(stato=["bozza", "inviato", "arrivato"]), [], False),
+    # stock e conti
+    ("stock", "Auto del salone: in vendita, vendute o tutte; ferme da N giorni; margini.",
+     _p(stato=["in_vendita", "venduta", "bozza", "tutte"], testo=_STR, ferme_da_giorni=_INT), [], False),
+    ("cambia_prezzo", "Cambia il prezzo di un'auto dello stock. AZIONE IMPORTANTE: chiede conferma.",
+     _p(id=_INT, testo=(_STR, "marca/modello/targa se non sai l'id"), prezzo=_INT), ["prezzo"], True),
+    ("vendi_auto", "Segna venduta un'auto dello stock e la toglie da tutti i portali. AZIONE IMPORTANTE: chiede conferma.",
+     _p(id=_INT, testo=_STR, prezzo_vendita=_INT), [], True),
+    ("conti", "Conti del periodo: auto vendute e margini, officina, ore, lavori aperti, valore dello stock.",
+     _p(periodo=["oggi", "settimana", "mese", "mese_scorso", "anno"]), [], False),
+    # Germania
+    ("cerca_germania", "Cerca auto in Germania (AutoScout24) con il guadagno stimato rivendendo in Italia.",
+     _p(marca=_STR, modello=_STR, anno_min=_INT, anno_max=_INT, km_max=_INT, prezzo_min=_INT, prezzo_max=_INT,
+        carburante=["benzina", "diesel", "gpl", "metano", "ibrida", "elettrica"], cambio=["manuale", "automatico"],
+        venditori=["P", "D", "tutti"], guadagno_min=_INT, limite=_INT), ["marca"], False),
+    ("salva_caccia", "Ricerca continua: ti avviso quando esce un'auto buona (Germania o Italia).",
+     _p(paese=["DE", "IT"], nome=_STR, marca=_STR, modello=_STR, anno_min=_INT, km_max=_INT, prezzo_max=_INT, guadagno_min=_INT,
+        carburante=_STR, cambio=_STR), ["marca"], False),
+    ("cacce", "Ricerche continue attive (togli=id per spegnerne una).", _p(togli=_INT), [], False),
+    ("dettaglio_germania", "Dettaglio di un'auto tedesca dell'ultima ricerca: per posizione nell'elenco ('la seconda' = 2) o per id.",
+     _p(posizione=(_INT, "1 = la prima dell'ultima ricerca"), id=_STR), [], False),
+    # Studio IA 1: correzioni a voce, clienti appena arrivati, ricambi, consegne, fatture, avvisi, memoria lunga
+    ("togli_riga", "Toglie una riga da una scheda (correzione a voce: 'togli le pastiglie'); il pezzo preso dal magazzino ci torna.",
+     _p(**LAVORO, riga_id=_INT, descrizione=(_STR, "cosa togliere, come detto"), codice=_STR), [], False),
+    ("correggi_riga", "Corregge una riga di una scheda: quantità (0 = togli), prezzo, costo, descrizione; prendi_dal_magazzino=true "
+     "quando il pezzo che la scheda aspettava adesso c'è sullo scaffale (la scheda riparte).",
+     _p(**LAVORO, riga_id=_INT, descrizione=(_STR, "la riga da correggere, come detta"), codice=_STR, quantita=_NUM,
+        prezzo=(_NUM, "nuovo prezzo unitario IVA esclusa"), costo=_NUM, nuova_descrizione=_STR,
+        prendi_dal_magazzino={"type": "boolean"}), [], False),
+    ("ricambi_arrivati", "Ricambi arrivati (ordini arrivati) e a quale scheda servivano.",
+     _p(periodo=["oggi", "ieri", "settimana", "mese"]), [], False),
+    ("cosa_mi_sono_perso", "Riassunto degli avvisi non ancora letti (promemoria, affari trovati, ricambi, auto ferme...), poi li segna letti; "
+     "in mentre_eri_fuori cosa hai fatto da solo mentre era fuori (risposte ai clienti, appuntamenti, chat passate a lui, affari): "
+     "raccontalo come lì, in breve.",
+     _p(letti={"type": "boolean"}, ore=(_INT, "solo le ultime N ore (se le dice)")), [], False),
+    ("ricorda_fatto", "Ricorda per sempre un fatto detto dal titolare ('Rossi paga sempre a fine mese', 'il fornitore delle gomme è Pneus Nord').",
+     _p(testo=(_STR, "il fatto, in una frase"), soggetto=(_STR, "di chi o di cosa parla")), ["testo"], False),
+    ("dimentica_fatto", "Dimentica un fatto ricordato (per id o per le parole).", _p(id=_INT, testo=_STR), [], False),
+    ("fatti", "Le cose che ricordi (tutte o quelle su un argomento).", _p(testo=_STR), [], False),
+]
+
+
+_CONFERMA = {n for n, *_r, c in STRUMENTI if c}
+
+
+# ondata4-sicurezza: difesa dalla "prompt injection". Gli strumenti qui sotto riportano al modello testi scritti da FUORI
+# (email, WhatsApp, richieste dal sito, annunci, pagine lette dal browser, causali della banca, offerte dei commercianti,
+# fatture dei fornitori). Dopo che nella stessa frase ne è stato chiamato uno, il turno è "toccato da fuori": ogni
+# strumento che cambia qualcosa, anche quelli che di solito non chiedono il sì (salva_cliente, ricorda_fatto,
+# sposta_appuntamento, usa_browser...), va nel piano e parte solo con il sì del titolare. Restano liberi solo gli
+# strumenti che leggono o preparano (SICURI_DOPO_FUORI). Uno strumento nuovo non elencato chiede il sì: scelta prudente.
+# Solo gli strumenti che portano TESTO LIBERO scritto da altri (non gli elenchi con marca, prezzo, data: "cerca_affari e
+# poi avvisami", "agenda e poi sposta" restano senza sì come prima).
+DA_FUORI = frozenset({
+    "posta", "cosa_e_arrivato", "rispondi", "cosa_mi_sono_perso", "scheda_cliente", "fatture", "sito_richieste",
+    "sito_visite", "risposte_b2b", "dettaglio_auto", "dettaglio_germania", "stato_browser", "usa_browser", "banca",
+    "prezzi_ricambi",
+})
+
+
+SICURI_DOPO_FUORI = frozenset({
+    # leggono
+    "lavori", "lavoro", "cerca_clienti", "agenda", "riepilogo", "magazzino", "ordini", "stock", "conti", "cerca_germania",
+    "dettaglio_germania", "ricambi_arrivati", "fatti", "piano_prezzi", "controlla_stock", "posta", "cosa_e_arrivato",
+    "collega_gmail", "promemoria_elenco", "notifiche_stato", "trattative", "scheda_cliente", "fatture", "scadenze",
+    "stato_video", "consegne", "ricambi_in_arrivo", "primi_orari_liberi", "carico_officina", "agenda_meccanici",
+    "movimenti_magazzino", "scadenze_clienti", "cerca_affari", "dettaglio_auto", "novita_ricerche", "stato_portali",
+    "dove_e_pubblicata", "stato_browser", "conto_economico", "banca", "margine_auto", "importa_estratto_conto",
+    "cosa_posso_cambiare", "cosa_ho_cambiato", "mie_richieste", "foto_auto", "mini_sito", "cosa_sai_di_me", "cosa_ho_fatto",
+    "gusti", "auto_per_me", "calendario_social", "prossimi_post", "statistiche_social", "collega_social", "sito_stato", "sito_anteprima",
+    "sito_storico", "sito_google", "sito_visite", "sito_richieste", "sito_guida", "permute", "commercianti_interessati",
+    "risposte_b2b", "prezzo_mercato", "valuta_vendita", "prezzi_ricambi", "cosa_mi_sono_perso",
+    "collegamenti_stato", "collegamenti_guida", "collegamenti_skovo",   # ondata 4 + semplice: solo letture
+    "stato_preparazione", "spese_auto", "leggi_note", "documenti_auto",  # 13/12 studio_stock: solo letture
+    # preparano soltanto (il titolare manda o conferma dopo con un tocco)
+    "messaggio_cliente", "rispondi", "sollecito", "frase_permuta_cliente", "genera_descrizione", "proponi_b2b",
+    # fermare è sempre sicuro
+    "ferma_browser",
+    # 14/12: leggere un annuncio sul web e caricare l'auto IN BOZZA nel proprio stock non toccano nessuno fuori dal
+    # salone: leggere non chiede il sì (caricare in bozza e migliorare le foto hanno il loro sì, uno solo).
+    "cerca_web",
+})
+
+
+def si_dopo_fuori_attivo() -> bool:
+    """15/12, scelta del titolare («togli a Jarvis tutti questi limiti, deve poter decidere da solo»): il sì in più
+    chiesto quando nel turno c'erano file, foto, messaggi o pagine NON c'è più. Bloccava anche le letture («controlla
+    targa» dopo una foto) e, col sì scritto in chat, rimetteva la stessa richiesta in attesa all'infinito.
+    Restano col loro sì le azioni importanti (conferme()): mandare messaggi, pubblicare, prezzi, vendere, eliminare,
+    fatture. STUDIO_SI_DOPO_FUORI=1 rimette il comportamento di prima."""
+    return (os.environ.get("STUDIO_SI_DOPO_FUORI") or "").strip().lower() in ("1", "si", "sì", "on", "true")
+
+
+def serve_si_dopo_fuori(nome: str) -> bool:
+    """Vero se, in un turno toccato da testi di fuori, lo strumento (che di solito non chiede il sì) deve chiederlo."""
+    return si_dopo_fuori_attivo() and nome not in SICURI_DOPO_FUORI
+
+
+def riassunto_da_fuori(nome: str, a: dict) -> str:
+    """Il riassunto del "Confermi?" per uno strumento senza conferma propria, chiesto dopo testi di fuori: cosa e con
+    quali dati (corti), così il titolare vede se è una cosa che ha chiesto lui."""
+    a = a if isinstance(a, dict) else {}
+    dati = []
+    for k, v in a.items():
+        if str(k).startswith("_") or v in (None, "", [], {}):
+            continue
+        t = re.sub(r"\s+", " ", str(v)).strip()
+        dati.append(f"{str(k).replace('_', ' ')}: {t[:60] + ('…' if len(t) > 60 else '')}")
+        if len(dati) >= 4:
+            break
+    return (f"{nome.replace('_', ' ')}" + (f" ({'; '.join(dati)})" if dati else "")
+            + " — l'ho letto in un messaggio o in una pagina, non me l'hai detto tu")
+
+
+def tutti_strumenti() -> list:
+    """Strumenti di base + quelli dei moduli aggiuntivi (studio_moduli). Ogni nome esiste una volta sola (12/12:
+    promemoria nel modulo notifiche, nuovo_contatto e fatture nel crm, ricambi_in_arrivo e consegne nell'officina; il
+    test test_studio_1212::test_nomi_strumenti_unici lo controlla). Se per sbaglio due moduli usano lo stesso nome vince
+    il primo modulo e lo si scrive nel log."""
+    from . import studio_moduli as M
+    extra, visti = [], set()
+    base = {t[0] for t in STRUMENTI}
+    for t in M.strumenti():
+        if t[0] in visti or t[0] in base:
+            log.warning("STUDIO strumento %s definito due volte: tengo il primo", t[0])
+            continue
+        visti.add(t[0])
+        extra.append(t)
+    return [t for t in STRUMENTI if t[0] not in visti] + extra
+
+
+# 15/12, scelta del titolare («deve poter decidere da solo»): le azioni INTERNE al gestionale, che si correggono con
+# un'altra frase, Jarvis le fa subito senza chiedere il sì. Il sì resta solo dove qualcosa esce dal salone o non si
+# rimette a posto: messaggi a clienti/venditori/fornitori, pubblicare e togliere dai portali/sito/social, prezzi (vanno
+# sui portali), vendere, eliminare, fatture e note di credito. STUDIO_CONFERME=tutte rimette il sì dappertutto.
+DA_SOLO = frozenset({
+    "aggiungi_auto", "modifica_auto", "cambia_foto", "spesa_auto", "segna_pagata", "collega_movimento", "parametri_lavoro",
+    "impostazione_salone", "su_misura", "auto_comprata", "ritira_permuta", "registra_fattura_file", "richiesta_modifica",
+})
+
+
+_CHIEDE_RE = re.compile(r"\s*(?:AZIONE IMPORTANTE: (?:chiede (?:conferma|il sì)[^.]*|parte solo dopo il sì[^.]*)\.?|"
+                        r"Chiede il sì[^.]*\.|Serve la conferma\.|\(chiede il sì\))")
+
+
+def decide_da_solo() -> bool:
+    return (os.environ.get("STUDIO_CONFERME") or "").strip().lower() not in ("tutte", "tutto", "1", "si", "sì", "on")
+
+
+def fa_da_solo(nome: str, a: dict | None = None) -> bool:
+    """Questa azione, con QUESTI argomenti, parte senza sì? aggiungi_auto che deve anche pubblicare tiene il suo sì
+    (pubblicare esce dal salone)."""
+    if nome not in DA_SOLO or not decide_da_solo():
+        return False
+    a = a if isinstance(a, dict) else {}
+    return not (nome == "aggiungi_auto" and (a.get("pubblica") or a.get("migliora_foto") or a.get("portali")))
+
+
+def conferme() -> set:
+    tutte = {n for n, *_r, c in tutti_strumenti() if c}
+    return tutte - DA_SOLO if decide_da_solo() else tutte
+
+
+def tools_skovo() -> list:
+    from . import assistente
+    nostri = {n for n, *_r in tutti_strumenti()}
+    return [t for t in assistente.TOOLS if t["name"] not in nostri]          # mai due strumenti con lo stesso nome
+
+
+# ---------- 15/12: le foto con l'AI sono state tolte dal titolare (integrazioni/foto_ai.attiva, FOTO_AI=on per riaverle).
+# Spente: Jarvis non vede gli strumenti che le fanno, «migliora_foto» sparisce dagli altri strumenti (e se arriva lo
+# stesso vale false), il manuale non le nomina più. Le foto restano sempre gli originali.
+FOTO_AI_STRUMENTI = frozenset({"migliora_foto", "migliora_foto_chat"})
+
+
+FOTO_AI_TOLTE = "le foto con l'AI sono state tolte: le foto restano quelle originali, così come le hai mandate"
+
+
+_FOTO_AI_DESCR = {
+    "prepara_e_pubblica": "Prepara l'annuncio di un'auto ESISTENTE con le foto così come sono (titolo e descrizione dai dati "
+                          "della scheda). solo_bozza=true = sola preparazione, SENZA inviare ai portali; se chiede anche di "
+                          "pubblicare, solo_bozza=false: con UN sì la pubblica sui portali (tutti quelli collegati o quelli "
+                          "detti), da solo fino alla fine, e avvisa quando è online. AZIONE IMPORTANTE: chiede conferma.",
+}
+
+
+_FOTO_AI_NOTA = ("FOTO: il miglioramento delle foto con l'AI è stato TOLTO dal titolare e non esiste più. Le foto degli annunci "
+                 "sono sempre gli originali mandati da lui: non proporlo, non prometterlo, non dire mai che le hai migliorate o "
+                 "sistemate, ignora ogni riga qui sopra che lo nomina. Se lo chiede, di' in una frase che è stato tolto e che "
+                 "l'annuncio parte con le foto così come sono.")
+
+
+_FOTO_AI_PREDEFINITO = frozenset({"prepara_e_pubblica", "aggiungi_auto"})   # senza dirlo le avrebbero migliorate
+
+
+def foto_ai_attive() -> bool:
+    try:
+        from ..integrazioni import foto_ai as FA
+        return FA.attiva()
+    except Exception:
+        return False
+
+
+def _senza_foto_ai(nome: str, a: dict) -> dict:
+    """Con le foto AI spente «migliora_foto» vale sempre false (anche in un piano vecchio o se il modello lo manda)."""
+    if isinstance(a, dict) and ("migliora_foto" in a or nome in _FOTO_AI_PREDEFINITO) and not foto_ai_attive():
+        return {**a, "migliora_foto": False}
+    return a
+
+
+def _tools_senza_foto_ai(lista: list) -> list:
+    out = []
+    for t in lista:
+        if t["name"] in FOTO_AI_STRUMENTI:
+            continue
+        prop = (t.get("input_schema") or {}).get("properties") or {}
+        descr = _FOTO_AI_DESCR.get(t["name"])
+        if descr is None and re.search(r"(?i)miglior\w* (?:con l'ai |le |tutte le )*foto|migliora_foto", t.get("description") or ""):
+            frasi = re.split(r"(?<=[.!?])\s+", t["description"])
+            descr = " ".join(f for f in frasi if not re.search(r"(?i)migliora_foto|miglior\w* (?:con l'ai |le |tutte le )*foto", f))
+        if "migliora_foto" in prop or descr is not None:
+            pulite = {}
+            for k, v in prop.items():
+                if k == "migliora_foto":
+                    continue
+                if isinstance(v, dict) and "miglior" in str(v.get("description") or "").lower():
+                    v = {**v, "description": re.sub(r",? nella versione migliorata| \(o migliorate\)", "", v["description"])}
+                pulite[k] = v
+            t = {**t, "description": descr if descr is not None else t.get("description"),
+                 "input_schema": {**t["input_schema"], "properties": pulite}}
+        out.append(t)
+    return out
+
+
+def tools() -> list:
+    # chat-jarvis: gli strumenti dei file della Chat (SOLO_CHAT dei moduli) non si mostrano al modello della voce: lì
+    # non ci sono file e "valutami questa permuta" deve restare valuta_permuta. Il sì detto a voce li esegue lo stesso.
+    from . import studio_moduli as M
+    nascosti = M.solo_chat() if CHAT.get() is None else set()
+    soli = DA_SOLO if decide_da_solo() else ()                 # 15/12: a queste non si dice più «chiede conferma»
+    out = [{"name": n, "description": _CHIEDE_RE.sub("", d).strip() if n in soli else d,
+            "input_schema": {"type": "object", "properties": p, **({"required": r} if r else {})}}
+           for n, d, p, r, _c in tutti_strumenti() if n not in nascosti] + tools_skovo()
+    return out if foto_ai_attive() else _tools_senza_foto_ai(out)
+
+
+def _gestori(gate, log_use) -> dict:
+    from . import assistente
+    pt = assistente._plate_tools(gate, log_use)
+    g = {
+        "apri_lavoro": D.apri_lavoro, "lavori": D.lavori, "lavoro": D.lavoro, "aggiungi_riga": _aggiungi_righe,
+        "ore_inizia": D.ore_inizia, "ore_ferma": D.ore_ferma, "cambia_stato_lavoro": D.cambia_stato_lavoro,
+        "fattura_lavoro": D.fattura_lavoro, "cerca_clienti": D.cerca_clienti, "salva_cliente": D.salva_cliente_voce,
+        "messaggio_cliente": D.messaggio_cliente, "agenda": D.agenda, "crea_appuntamento": _crea_appuntamento,
+        "sposta_appuntamento": D.sposta_appuntamento, "riepilogo": D.riepilogo,
+        "magazzino": D.magazzino, "carica_ricambio": D.carica_ricambio, "prepara_ordine": D.prepara_ordine,
+        "invia_ordine": D.invia_ordine, "ordine_arrivato": D.ordine_arrivato, "ordini": D.ordini, "stock": D.stock,
+        "cambia_prezzo": D.cambia_prezzo, "vendi_auto": D.vendi_auto, "conti": D.conti,
+        "cerca_germania": G.cerca, "salva_caccia": G.salva_caccia, "cacce": G.cacce, "dettaglio_germania": G.dettaglio,
+        "togli_riga": D.togli_riga_voce, "correggi_riga": D.correggi_riga,
+        "ricambi_arrivati": D.ricambi_arrivati, "cosa_mi_sono_perso": D.cosa_mi_sono_perso, "ricorda_fatto": D.ricorda_fatto,
+        "dimentica_fatto": D.dimentica_fatto, "fatti": D.fatti,
+    }
+    out = {k: (lambda f: (lambda conn, user, a: f(conn, user["id"], a)))(f) for k, f in g.items()}
+    out.update({"cerca_affari": assistente.cerca_affari, "dettaglio_auto": assistente.dettaglio_auto,
+                "prezzo_mercato": assistente.prezzo_mercato, **pt})
+    from . import studio_moduli as M
+    out.update(M.gestori())
+    return out
+
+
+RIGHE_INSIEME = 30
+
+
+def _aggiungi_righe(conn, did: int, a: dict) -> dict:
+    """21/12 (un preventivo a voce: 44 secondi, 11 giri del modello, una riga per giro e poi le correzioni): con
+    righe=[...] tutte le righe della scheda in una chiamata sola. Senza righe è l'aggiungi_riga di sempre."""
+    a = dict(a) if isinstance(a, dict) else {}
+    righe = a.pop("righe", None)
+    if not isinstance(righe, list) or not righe:
+        return D.aggiungi_riga(conn, did, a)
+    scheda = {k: a[k] for k in ("lavoro_id", "targa", "cliente", "_lavoro") if a.get(k) not in (None, "")}
+    if a.get("descrizione"):                                   # una riga detta anche «fuori»: vale come le altre
+        righe = [{k: v for k, v in a.items() if k not in scheda}] + list(righe)
+    fatte, errori, ultimo = [], [], None
+    for r in righe[:RIGHE_INSIEME]:
+        if isinstance(r, str):
+            r = {"descrizione": r}
+        if not isinstance(r, dict):
+            continue
+        try:
+            ultimo = D.aggiungi_riga(conn, did, {**r, **scheda})
+            scheda = {"lavoro_id": ultimo["scheda"]} if ultimo.get("scheda") and not scheda.get("lavoro_id") else scheda
+            fatte.append({k: ultimo[k] for k in ("riga_id", "descrizione", "quantita", "prezzo_unit", "da_ordinare", "attenzione")
+                          if ultimo.get(k) not in (None, False)})
+        except D.Errore as e:
+            conn.rollback()
+            errori.append(f"{str(r.get('descrizione') or r.get('codice') or 'riga')[:60]}: {e}")
+    if not fatte:
+        raise D.Errore("; ".join(errori) or "dimmi cosa aggiungere")
+    out = {"ok": True, "scheda": ultimo["scheda"], "righe": fatte, "totale_scheda": ultimo["totale_scheda"]}
+    if errori:
+        out["non_aggiunte"] = errori
+    senza = [x["descrizione"] for x in fatte if x.get("attenzione")]
+    if senza:
+        out["attenzione"] = ("senza prezzo: " + ", ".join(senza)[:300] + ". Non inventarlo e non correggerlo da solo: vai "
+                             "avanti e dillo al titolare in una riga")
+    return out
+
+
+def _crea_appuntamento(conn, did: int, a: dict) -> dict:
+    """20/12 («mettimi un appuntamento domani alle 12» -> tre domande): detto solo il quando, l'appuntamento è un
+    «Appuntamento» generico di un'ora (non un lavoro d'officina, che occuperebbe il ponte)."""
+    a = dict(a) if isinstance(a, dict) else {}
+    if not any(a.get(k) not in (None, "") for k in ("tipo", "titolo", "lavoro", "targa", "lavoro_id", "_lavoro")):
+        a["tipo"], a["titolo"] = "altro", "Appuntamento"
+    return D.crea_appuntamento(conn, did, a)
+
+
+def _frase_errore(nome: str, e: Exception) -> str:
+    """Un errore imprevisto detto in parole semplici (mai SQL o tracce Python verso il modello o la voce)."""
+    msg = getattr(e, "message", None) or getattr(e, "detail", None)
+    if msg and isinstance(msg, str):                    # HTTPError del sito (limiti, permessi): già una frase
+        return msg
+    if isinstance(e, KeyError):
+        return f"manca un dato ({str(e).strip(chr(39))})"
+    if isinstance(e, (ValueError, TypeError)):
+        return "un dato non è valido (un numero, una data o un id): ricontrollalo"
+    return "c'è stato un problema tecnico, riprova tra poco"
+
+
+IN_SOTTOFONDO = {"migliora_foto": "le foto con l'AI", "migliora_foto_chat": "le foto con l'AI"}
+
+
+def esegui(conn, user: dict, nome: str, a: dict, gate=None, log_use=None, azione_id=None, riassunto: str | None = None) -> dict:
+    """Esegue uno strumento (senza conferma). Errori -> {"errore": frase}.
+    12/12 "tutto": le azioni confermate (riassunto = quello del sì) e gli strumenti che cambiano qualcosa finiscono nel
+    registro leggibile (studio_registro), con quello che serve per annullarle entro 10 minuti ("_annulla" dell'esito,
+    che non esce mai verso il modello)."""
+    from . import studio_moduli as M
+    g = _facciata()._gestori(gate or (lambda *x: None), log_use or (lambda *x: None))
+    if nome not in g:
+        return {"errore": f"strumento sconosciuto {nome}"}
+    a = dict(a) if isinstance(a, dict) else {}
+    if nome in FOTO_AI_STRUMENTI and not foto_ai_attive():
+        return {"errore": FOTO_AI_TOLTE}
+    a = _senza_foto_ai(nome, a)
+    if nome in IN_SOTTOFONDO and os.environ.get("STUDIO_SOTTOFONDO", "1") != "0":
+        from . import studio_chat as CH
+        if CH.in_sfondo_attivo():
+            # 14/12: le foto con l'AI (1-4 minuti) in sottofondo: la chat resta libera, il risultato arriva in chat
+            def lavoro(c2, _f=g[nome], _a=dict(a)):
+                o = _f(c2, user, _a)
+                return M.correggi(c2, user, nome, o)
+
+            def finale(o, _n=nome):
+                if o.get("errore"):
+                    return f"Non ci sono riuscito: {o['errore']}", {}
+                return frase_esito(_n, o) or "Fatto.", {"link": link_da(o)}
+            return CH.avvia_in_sfondo(IN_SOTTOFONDO[nome], lavoro, finale)
+    try:
+        out = g[nome](conn, user, a)
+        out = M.correggi(conn, user, nome, out)              # 12/12 su misura: scelte di QUESTO salone (stime)
+    except D.Errore as e:
+        conn.rollback()
+        out = {"errore": str(e)}
+    except Exception as e:
+        conn.rollback()
+        log.warning("STUDIO strumento %s: %s %s", nome, type(e).__name__, str(e)[:200])
+        out = {"errore": _frase_errore(nome, e)}
+    out = out if isinstance(out, dict) else {"risultato": out}
+    if nome == "usa_browser" and out.get("ok") and out.get("compito") and os.environ.get("STUDIO_SOTTOFONDO", "1") != "0":
+        try:                    # 15/12: in chat il lavoro nel browser si vede (rotellina) e la chat resta libera
+            from . import studio_chat as CH
+            if CH.in_sfondo_attivo():
+                CH.segui_browser(str(out["compito"]), a.get("obiettivo"))
+        except Exception as e:
+            log.info("STUDIO browser in chat non seguito: %s", type(e).__name__)
+    annulla = out.pop("_annulla", None)
+    _nel_registro(conn, user["id"], nome, a, out, annulla, azione_id, riassunto)
+    return out
+
+
+# strumenti di base che cambiano qualcosa senza conferma: nel registro con una frase breve (la memoria lunga no: quello
+# che si fa dimenticare deve sparire davvero, anche dal registro)
+_REGISTRA_BASE = {
+    "apri_lavoro": lambda a, o: f"aperta la scheda {o.get('numero')}" + (f" ({a.get('descrizione')})" if a.get("descrizione") else ""),
+    "aggiungi_riga": lambda a, o: (f"aggiunto {a.get('descrizione') or ', '.join(str(x.get('descrizione')) for x in (o.get('righe') or [])[:6])}"
+                                   f" alla scheda {o.get('scheda') or a.get('lavoro_id') or ''}").strip(),
+    "cambia_stato_lavoro": lambda a, o: f"scheda {o.get('scheda') or a.get('lavoro_id') or ''} {D.NOMI_STATO.get(a.get('stato'), a.get('stato'))}",
+    "crea_appuntamento": lambda a, o: f"appuntamento {o.get('titolo') or ''} {o.get('quando') or a.get('quando') or ''}".strip(),
+    "sposta_appuntamento": lambda a, o: "appuntamento " + ("annullato" if o.get("annullato") else "spostato"),
+    "carica_ricambio": lambda a, o: f"caricato in magazzino {a.get('descrizione') or a.get('codice') or 'un ricambio'}",
+    "salva_cliente": lambda a, o: f"salvato il cliente {a.get('nome') or (o.get('cliente') or {}).get('nome') or ''}".strip(),
+    "togli_riga": lambda a, o: f"tolto {o.get('descrizione') or a.get('descrizione') or 'una riga'} da una scheda",
+    "correggi_riga": lambda a, o: f"corretta la riga {o.get('descrizione') or a.get('descrizione') or ''}".strip(),
+    "ordine_arrivato": lambda a, o: f"ordine {a.get('ordine_id')} arrivato",
+    "salva_caccia": lambda a, o: f"ricerca continua {a.get('marca') or ''} {a.get('modello') or ''}".strip(),
+}
+
+
+def _nel_registro(conn, did: int, nome: str, a: dict, out: dict, annulla, azione_id, riassunto) -> None:
+    ok = not out.get("errore") and out.get("ok") is not False
+    if riassunto is None:
+        from . import studio_moduli as M
+        f = {**_REGISTRA_BASE, **M.registra()}.get(nome)
+        if not f or not ok:
+            return
+        try:
+            riassunto = f(a, out)
+        except Exception:
+            riassunto = nome.replace("_", " ")
+    if ok and nome == "cambia_prezzo" and out.get("prima") and out.get("adesso"):
+        annulla = {"tipo": "prezzo", "auto_id": _int(a.get("id")), "prima": out["prima"], "dopo": out["adesso"]}
+    auto_id = out.get("auto_id") or (a.get("id") if nome in ("vendi_auto", "cambia_prezzo") else None)
+    try:
+        from . import studio_tutto as T
+        T.registra(conn, did, nome, riassunto if ok else f"{riassunto} (non riuscito: {out.get('errore') or out.get('motivo')})",
+                   "fatto" if ok else "errore", azione_id, _int(auto_id) if auto_id else None, annulla if ok else None)
+    except ImportError:
+        pass
+
+
+# ------------------------------------------------------------------ azioni con conferma
+def _eur(v, decimali: bool = False) -> str:
+    """12500 -> '12.500 €'; con decimali 1234.5 -> '1.234,50 €'."""
+    if decimali:
+        return f"{float(v or 0):,.2f} €".replace(",", "_").replace(".", ",").replace("_", ".")
+    return f"{int(round(float(v or 0))):,} €".replace(",", ".")
+
+
+def _frase(s) -> str:
+    """Prima lettera maiuscola (senza toccare il resto: "IVA", "CAP") e un solo punto in fondo."""
+    s = str(s or "").strip().rstrip(".")
+    return (s[:1].upper() + s[1:] + ".") if s else ""
+
+
+def frase_esito(nome: str, out: dict) -> str:
+    if not isinstance(out, dict):
+        return "Fatto."
+    if out.get("errore"):
+        return "Non ci sono riuscito: " + str(out["errore"]).strip().rstrip(".") + "."
+    if out.get("ok") is False:
+        # 15/12 simulazioni: il perché a volte sta in «frase» o «risposta» (portali: «su Subito mancano 3 foto»): prima
+        # dopo il sì si sentiva solo «Non si può fare» e il motivo andava perso
+        return _frase(out.get("motivo") or out.get("frase") or out.get("risposta") or out.get("messaggio") or "non si può fare")
+    from . import studio_moduli as M
+    f = M.esiti().get(nome)
+    if f:
+        return f(out)
+    if nome == "vendi_auto":
+        s = f"Fatto: {out['auto']} venduta"
+        m = out.get("margine")
+        if m is not None:
+            s += f", ci hai guadagnato circa {_eur(m)}" if m >= 0 else f", ci hai rimesso circa {_eur(-m)}"
+        n = out.get("annunci_da_togliere")
+        return s + (f". La tolgo da {n} portal{'e' if n == 1 else 'i'}." if n else ".")
+    if nome == "cambia_prezzo":
+        from . import estensione_prezzi as EP
+        f = EP.frase_portali(out.get("portali") or [])
+        return f"Fatto: {out['auto']} adesso a {_eur(out['adesso'])}." + (f" {f}" if f else "")
+    if nome == "fattura_lavoro":
+        return (f"Fattura {out['numero']} emessa" + (" e inviata allo SDI." if out.get("inviata_sdi") else
+                                                      ": il file è pronto da scaricare sullo schermo."))
+    if nome == "invia_ordine":
+        if out.get("whatsapp") or out.get("email"):
+            return "Ordine pronto: lo mandi al fornitore con un tocco dallo schermo."
+        return "Ordine segnato come inviato, ma non ho il contatto del fornitore: il testo è sullo schermo, mandalo tu."
+    return _dati_letti(nome, out) or "Fatto."
+
+
+def _dati_letti(nome: str, out: dict) -> str:
+    """15/12: una LETTURA confermata col tasto (es. «controlla targa») rispondeva solo «Fatto.» e i dati non si vedevano:
+    sembrava che il tasto non facesse niente. Per gli strumenti che leggono, i dati trovati si dicono."""
+    from . import studio_moduli as M
+    if nome in conferme() or nome in DA_SOLO or nome in _REGISTRA_BASE or nome in M.registra():
+        return ""                                            # un'azione che cambia qualcosa: «Fatto.», non «ho trovato»
+    for k in ("frase", "risposta", "riassunto", "testo"):
+        if isinstance(out.get(k), str) and out[k].strip():
+            return _frase(out[k])
+    pezzi = []
+    for k, v in out.items():
+        if k in ("ok", "id", "dealer_id") or k.startswith("_") or isinstance(v, (dict, list)) or v in (None, "", False):
+            continue
+        pezzi.append(f"{str(k).replace('_', ' ')}: {'sì' if v is True else v}")
+        if len(pezzi) == 10:
+            break
+    return ("Ecco cosa ho trovato: " + ", ".join(pezzi) + ".") if pezzi else ""
+
+
+def sezione(nome: str) -> str:
+    from . import studio_moduli as M
+    if nome in M.sezioni():
+        return M.sezioni()[nome]
+    if nome in ("vendi_auto", "cambia_prezzo", "stock"):
+        return "stock"
+    if nome in ("crea_appuntamento", "sposta_appuntamento", "agenda"):
+        return "agenda"
+    if nome in ("carica_ricambio", "prepara_ordine", "invia_ordine", "ordine_arrivato", "magazzino", "ordini"):
+        return "magazzino"
+    if nome in ("cerca_germania", "salva_caccia", "cacce", "dettaglio_germania"):
+        return "germania"
+    if nome == "ricambi_arrivati":
+        return "magazzino"
+    return "officina"
+
+
+def taglia_link(links: list) -> list:
+    """15/12 simulazioni: i link alla pagina erano al massimo 6 in tutto: «mostrami le foto» di un'auto con 12 foto ne
+    faceva vedere 5. Ora: le foto fino a 40, gli altri link fino a 6."""
+    foto = [l for l in links if isinstance(l, dict) and l.get("tipo") == "foto"][:40]
+    altri = [l for l in links if not (isinstance(l, dict) and l.get("tipo") == "foto")][:6]
+    return altri + foto
+
+
+def link_da(out) -> list:
+    """Link pronti (WhatsApp, email, download) trovati nell'esito di uno strumento (senza doppioni)."""
+    links, visti, foto = [], set(), []
+
+    def metti(tipo, url, testo):
+        if url not in visti:
+            visti.add(url)
+            (foto if tipo == "foto" else links).append({"tipo": tipo, "url": url, "testo": testo})
+
+    def visita(x):
+        if isinstance(x, dict):
+            for k, v in x.items():
+                if k == "foto" and isinstance(v, list):          # 14/12: le foto dell'auto si vedono in chat
+                    for f in v[:40]:
+                        if isinstance(f, dict):
+                            u = f.get("dopo") or f.get("url")
+                            if isinstance(u, str) and (u.startswith(("/salone-foto/", "/gestionale-bozza-foto/",
+                                                                      "/api/studio/video/file/"))
+                                                       or u.startswith("data:image/jpeg;base64,")):
+                                metti("foto", u, f"Foto {f.get('n')}" + (" (copertina)" if f.get("copertina") else ""))
+                            else:
+                                visita(f)
+                    continue
+                if k in ("whatsapp", "email", "scarica") and isinstance(v, str) and v:
+                    metti(k, v, x.get("testo") or x.get("cliente") or x.get("fornitore"))
+                elif k == "vai" and isinstance(v, dict) and isinstance(v.get("url"), str) and \
+                        re.match(r"^(https://|/(?![/\\]))", v["url"]):        # ondata4-sicurezza: niente "/\\sito"
+                    metti("vai", v["url"], v.get("testo") or "Apri")                 # 12/12 "tutto": gestionale, mini-sito
+                elif k == "apri" and isinstance(v, str) and v.startswith("https://"):
+                    metti("apri", v, x.get("nome") or "annuncio")         # 12/12: annuncio da aggiornare a mano
+                elif k == "messaggio_cliente" and isinstance(v, str) and v.startswith("https://wa.me/"):
+                    metti("whatsapp", v, "Promemoria al cliente")
+                else:
+                    visita(v)
+        elif isinstance(x, list):
+            for v in x[:20]:
+                visita(v)
+    visita(out)
+    return links[:6] + foto[:40]
+
+
+def _int(v):
+    try:
+        return int(str(v).strip())
+    except (TypeError, ValueError):
+        return v
+
+
+# ondata3-jarvis: chi sta parlando, per i controlli fatti PRIMA del "Confermi?" (su misura: i parametri di lavoro li
+# cambia solo il titolare; meglio dirlo subito che chiedere un sì che poi non può riuscire)
+UTENTE: ContextVar = ContextVar("studio_utente", default=None)
+
+
+# chat-jarvis (13/12): la Chat scritta (studio_chat) usa QUESTO stesso giro (strumenti, piano a un solo sì, testi di
+# fuori, schermo) con in più: la sua conversazione al posto della memoria della voce (mai mescolate), i blocchi dei file
+# (foto, PDF, testo estratto) nel messaggio, una nota per il modo chat, il turno già "toccato da fuori" quando ci sono
+# file (i file sono DATI), gli strumenti che con i file restano liberi (fanno solo versioni nuove o bozze) e due
+# richiami per la pagina (strumento in corso). Senza CHAT (voce, pagina) non cambia niente.
+# Chiavi: storia, blocchi, ctx, nota, da_fuori, sicuri, max_tokens, testo_max, su_passo; in uscita ctx_finale.
+CHAT: ContextVar = ContextVar("studio_chat", default=None)
+
+
+def _n(n: int, uno: str, tanti: str) -> str:
+    return f"{n} {uno if n == 1 else tanti}"
