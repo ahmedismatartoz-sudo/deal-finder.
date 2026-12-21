@@ -45,7 +45,7 @@ function portaliIn(t) {
   return out;
 }
 /* pezzi di frase brevi, così come li ha detti */
-const frasi = (t, n, len = 46) => t.replace(/^fatto[:.]\s*/i, "").split(/;|\n|\.\s+|:\s+|,\s+(?=\d)|\.$/).map(x => x.trim().replace(/^[-•\d]+[).]\s*/, "")).filter(x => x.length > 3 && x.length <= len && !/\?$/.test(x)).slice(0, n);
+const frasi = (t, n, len = 46) => t.replace(/^fatto[:.]\s*/i, "").split(/;|\n|\.\s+|:\s+|,\s+(?=\d)|\.$/).map(x => x.trim().replace(/^[-•\d]+[).]\s*/, "")).filter(x => x.length > 3 && x.length <= len && !/^ho controllat/i.test(x) && !/\?$/.test(x)).slice(0, n);
 
 /* ---------- oggetti disegnati ---------- */
 const GR = '<defs><linearGradient id="nxag-a" x2="0" y2="1"><stop stop-color="#f3f4f7"/><stop offset=".55" stop-color="#ccd0d8"/><stop offset="1" stop-color="#a4a9b4"/></linearGradient><linearGradient id="nxag-s" x2="0" y2="1"><stop stop-color="#62656d"/><stop offset=".5" stop-color="#34363b"/><stop offset="1" stop-color="#1d1d1f"/></linearGradient></defs>';
@@ -297,7 +297,7 @@ R("cacce", async k => {
 });
 /* dettaglio tedesca: la sbarra si alza, l'auto passa il confine, il conto si compila */
 R("dettaglio_germania", async k => {
-  const D = cartello(k, "D", 14, 30), I = cartello(k, "I", 328, 30); k.da(D, "translateY(-90px)", 420); k.da(I, "translateY(-90px)", 420, {r: 100}); const s = k.px("", 0, 214, 400, 3); s.classList.add("nxa-terra"); const b = k.px("<i></i><s></s>", 196, 104, 16, 110); b.classList.add("nxa-sbarra"); k.da(b, "translateY(60px)", 400); const a = k.px(AUTO(), 12, 144, 180); await k.d(k.guida(a, -260, 700)); k.va(b.querySelector("s"), "rotate(-78deg)", 520, {curva: MO}); await k.w(420); await k.d(k.parti(a, 200, 1000, {curva: LISCIA}));
+  const D = cartello(k, "D", 14, 30), I = cartello(k, "I", 328, 30); k.da(D, "translateY(-90px)", 420); k.da(I, "translateY(-90px)", 420, {r: 100}); const s = k.px("", 0, 214, 400, 3); s.classList.add("nxa-terra"); const b = k.px("<i></i><s></s>", 196, 104, 16, 110); b.classList.add("nxa-sbarra"); k.da(b, "translateY(60px)", 400); const a = k.px(AUTO(), 12, 144, 180); await k.d(k.guida(a, -260, 700)); k.va(b.querySelector("s"), "rotate(78deg)", 520, {curva: MO}); await k.w(420); await k.d(k.parti(a, 200, 1000, {curva: LISCIA}));
   await k.titolo(autoIn(k.t), 236); const v = voci(k.t, [["Prezzo in Germania", "prezzo(?: in germania)?|costa|in germania"], ["Trasporto", "trasporto"], ["Immatricolazione", "immatricolazione|nazionalizzazione"], ["Rivendita in Italia", "rivendita|in italia|si vende"], ["Guadagno stimato", "guadagno|margine"]]).slice(0, 5); for (const [i, x] of v.entries()) { const r = k.px(`<span>${E(x.k)}</span><b class="${/Guad/.test(x.k) && x.v >= 0 ? "su" : ""}">${E(soldi(x.v))}</b>`, 40, 278 + i * 38, 320); r.classList.add("nxa-conto"); k.da(r, "translateX(70px)", 360); await k.w(170); } await k.w(200);
 });
 
