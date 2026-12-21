@@ -1474,7 +1474,7 @@ function viewProfilo(){
     <div class="sec-title">Account</div>
     <div class="plist">
       <button data-act="pwd">${ri("lock", "Cambia password")}${ICON.next}</button>
-      ${u.ha_pagamento ? `<button data-act="portale">${ri("cardp", "Abbonamento: carta, fatture, disdetta")}${ICON.next}</button>` : ""}
+      ${u.ha_pagamento ? `<button data-act="portale">${ri("cardp", "Abbonamento: carta e fatture")}${ICON.next}</button>` : ""}
       <button data-act="az-open">${ri("build", "Dati della tua azienda")}${ICON.next}</button>
       <button data-act="tab" data-v="ricerche"><span class="pl-ic"><i>${BELL}</i>Le mie ricerche</span>${ICON.next}</button></div>
     ${P.open ? `<section class="box form" style="padding:16px">
