@@ -205,7 +205,10 @@ def test_bozza_della_chat():
 # ================================================================== ritorno in primo piano, versione, sessione
 def test_ritorno_dopo_minuti_aggiorna():
     b = _blocco_js()
-    assert "via >= 5 * 60000" in b and "e.persisted" in b and "V.ctx.resume()" in b
+    assert "via >= 5 * 60000" in b and "e.persisted" in b
+    # 21/12 riordino: il microfono fuori dall'app si spegne del tutto (Voce.spegni) e si riprende al tocco (microfono()
+    # della voce classica): qui non c'è più niente da «risvegliare»
+    assert "V.ctx.resume()" not in b and "V.ctx.resume()" in _testo("studio_voce_classica.js")
 
 
 def test_versione_nuova_niente_interruzioni():

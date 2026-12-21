@@ -1698,8 +1698,8 @@ function st3Piano(id) {
     if (rg) { const tgc = getComputedStyle(guida).translate, tg = parseFloat(String(tgc && tgc !== "none" ? tgc : "0 0").split(" ")[1]) || 0;
       base.l = Math.min(base.l, rg.left + 6); base.r = Math.max(base.r, rg.right - 6);
       base.t = Math.min(base.t, rg.top - tg + 6); base.b = Math.max(base.b, rg.bottom - tg - 6); }
-    /* 21/12: anche le etichette delle schede auto (Voto, «Si vende in…»): prima «Jarvis» ci finiva sopra */
-    const tasti = [...pannello.querySelectorAll("button, a[href], input, select, textarea, [data-lavoro], .sa-chip")]
+    /* 21/12: anche le etichette e la riga prezzo/margine delle schede auto: prima «Jarvis» ci finiva sopra */
+    const tasti = [...pannello.querySelectorAll("button, a[href], input, select, textarea, [data-lavoro], .sa-chip, .sa-card .k5-soldi")]
       .map(e => e.getBoundingClientRect()).filter(x => x.width && x.height && x.height <= 90 && x.bottom > 0 && x.top < innerHeight);   /* le schede intere (tutte toccabili) no */
     const sotto = dy => tasti.filter(x => x.left < base.r && x.right > base.l && x.top < base.b + dy && x.bottom > base.t + dy);
     let dy = 0;

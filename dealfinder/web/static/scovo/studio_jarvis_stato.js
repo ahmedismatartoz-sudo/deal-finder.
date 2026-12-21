@@ -53,6 +53,16 @@ const m = {oggi: false, fuori: false, vista: "home", voce: "", da: "", scheda: "
 const ascoltatori = [], storia = [], rifiutati = [];
 const pezzi = () => ({root: $("st"), jar: $("st-jarvis"), main: document.querySelector(".st-main"), chat: $("st-chat")});
 
+/* Un modulo non ancora passato di qui (studio_auto.js apre e chiude il foglio a mano) ha toccato «aperto»: prima di
+   decidere qualunque cosa lo stato si riallinea alla pagina, così il padrone resta uno e non cancella quel gesto. */
+let collegato = false;
+function allinea() {
+  const {jar} = pezzi(); if (!jar || !collegato) return false;
+  const su = jar.classList.contains("aperto"); if (su === m.foglio) return false;
+  m.foglio = su;
+  if (su && m.vista === "home") m.vista = "chat"; else if (!su && !m.oggi && m.vista !== "home") m.vista = "home";
+  return true;
+}
 /* l'unico posto che tocca classi e attributi dello stato */
 function applica(testo) {
   const {root, jar, main} = pezzi();
@@ -84,6 +94,7 @@ function rifiuta(stato, perche) { rifiutati.push({stato, perche, t: Date.now()})
    opz.foglio = true/false per dire a mano se il foglio resta aperto (di suo: home lo chiude, chat e conferma lo aprono,
    risposta lo lascia com'è). Torna true se il cambio è stato fatto. */
 function vai(stato, opz = {}) {
+  allinea();
   const prima = {...m};
   if (stato === "riposo") stato = "";
   if (stato !== "" && !VISTE.includes(stato) && !VOCI.includes(stato)) return rifiuta(stato, "stato sconosciuto");
@@ -108,6 +119,7 @@ function vai(stato, opz = {}) {
 }
 /* dove si è (non è un cambio di stato: lo dice chi disegna le sezioni). oggi = sezione Oggi in vista; fuori = «Entra» */
 function contesto(c = {}) {
+  allinea();
   const prima = {...m};
   if (typeof c.oggi === "boolean") m.oggi = c.oggi;
   if (typeof c.fuori === "boolean") { m.fuori = c.fuori; if (c.fuori) { m.voce = ""; m.vista = "home"; m.foglio = false; spegniScena(); } }
@@ -151,6 +163,7 @@ const DA_VEDERE = ".st-azione,.st-schermo,.st-file";
 const largo = () => !!(window.matchMedia && matchMedia("(min-width:980px)").matches);
 function messaggioNuovo(nuovi) {
   const {jar, chat} = pezzi(); if (!jar || !chat) return;
+  allinea();
   const prima = {...m};
   if (m.scena) { if (m.oggi && m.vista !== "home") vai("home", {perche: "scena accesa"}); return; }
   const daVedere = nuovi.some(n => n.matches(DA_VEDERE) || n.querySelector(DA_VEDERE));
@@ -169,15 +182,11 @@ function messaggioNuovo(nuovi) {
 }
 function collega() {
   const {jar, chat} = pezzi(); if (!jar || !chat) return;
-  m.foglio = jar.classList.contains("aperto"); m.scheda = jar.dataset.view || "";
+  m.foglio = jar.classList.contains("aperto"); m.scheda = jar.dataset.view || ""; collegato = true;
   new MutationObserver(rs => { const nuovi = rs.flatMap(r => [...r.addedNodes]).filter(n => n.nodeType === 1); if (nuovi.length) messaggioNuovo(nuovi); })
     .observe(chat, {childList: true});
-  /* un modulo non ancora passato di qui (studio_auto.js, il gesto «trascina giù») ha toccato «aperto» a mano: lo stato
-     si riallinea alla pagina, così resta uno solo */
-  new MutationObserver(() => { const su = jar.classList.contains("aperto"); if (su === m.foglio) return;
-    const prima = {...m}; m.foglio = su;
-    if (su && m.vista === "home") m.vista = "chat"; else if (!su && !m.oggi && m.vista !== "home") m.vista = "home";
-    applica(); avvisa(prima, "foglio toccato da fuori"); }).observe(jar, {attributes: true, attributeFilter: ["class"]});
+  new MutationObserver(() => { const prima = {...m}; if (allinea()) { applica(); avvisa(prima, "foglio toccato da fuori"); } })
+    .observe(jar, {attributes: true, attributeFilter: ["class"]});
   /* «Rivedi e conferma» della scheda animata (e chi vuole portare in vista il Sì/No) */
   document.addEventListener("studio:conferma-visibile", () => { vai("conferma", {perche: "conferma in vista"});
     const az = chat.querySelector(".st-azione"); if (az) try { az.scrollIntoView({block: "nearest"}); } catch (e) {} });

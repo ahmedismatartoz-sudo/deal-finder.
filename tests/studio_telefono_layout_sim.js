@@ -503,7 +503,7 @@ sc("schede-auto-foto-intere-e-tasti-liberi", {over: OVER_AUTO}, async h => {
           const e = document.elementFromPoint(x, yy); if (e && !p.contains(e) && !e.closest(".sa-nuova-tag,.sa-via-tag,#st-fab,.sx-assist"))   /* il cerchio di Jarvis che si è scansato può passarci sopra: è piccolo e se ne va scorrendo */ { out.foto.push(`${nome}: sopra la foto c'è ${e.id || String(e.className).slice(0, 30) || e.tagName}`); break; } }
       }
       const fissi = [...document.querySelectorAll("#st-fab, .sx-assist")].filter(e => { const s = getComputedStyle(e), b = r(e); return s.display !== "none" && s.visibility !== "hidden" && b.width > 1 && b.top < innerHeight - 4; });
-      for (const t of document.querySelectorAll(".sa-card .sa-tasti button, .sa-card .sa-tasti a, .sa-card .sa-chip")) {
+      for (const t of document.querySelectorAll(".sa-card .sa-tasti button, .sa-card .sa-tasti a, .sa-card .sa-chip, .sa-card .k5-soldi")) {
         const b = r(t); if (!b.width || b.bottom < sotto || b.top > innerHeight) continue;
         for (const f of fissi) { const q = r(f); if (q.left < b.right - 4 && q.right > b.left + 4 && q.top < b.bottom - 4 && q.bottom > b.top + 4) out.coperti.push(`«${t.textContent.trim().slice(0, 18)}» sotto ${f.id || f.className}`); }
       }
