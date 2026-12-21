@@ -1,8 +1,11 @@
-/* Argento: presentation only. Studio retains all navigation, voice, data and confirmation handlers. */
+/* Argento: solo aspetto. Navigazione, dati e conferme restano a studio.js; lo stato del pannello di Jarvis (home,
+   risposta, chat, conferma, voce) lo tiene studio_jarvis_stato.js: qui si chiede un cambio con Jarvis.vai() e si
+   ridisegna quello che dipende dallo stato in drawState(). Nessuna classe di stato si tocca a mano. */
 (() => {
  "use strict";
  const by=id=>document.getElementById(id), root=by("st"), panel=by("st-pannello"), jar=by("st-jarvis"), chat=by("st-chat");
- if (!root || !jar || !panel || !chat || !window.Studio) return;
+ if (!root || !jar || !panel || !chat || !window.Studio || !window.Jarvis) return;
+ const Jv=window.Jarvis;
  if(!location.hash && performance.getEntriesByType('navigation')[0]?.type==='reload'){
   history.scrollRestoration='manual';
   window.scrollTo(0,0);
@@ -141,7 +144,7 @@
   send.innerHTML=voice?mic:glyph("M12 20V4m-7 7 7-7 7 7");send.setAttribute("aria-label",voice?"Parla con Jarvis":"Invia");send.classList.toggle("sx-mic",voice);
  }
  input.addEventListener("input",field);matchMedia("(max-width:499px)").addEventListener("change",field);
- send.addEventListener("click",e=>{if(!input.value.trim()){e.preventDefault();orb.click()}});
+ send.addEventListener("click",e=>{if(!input.value.trim()){e.preventDefault();window.Voce.tocca({clic:true})}});
  form.addEventListener("submit",e=>{
   if(home&&/^[a-z]{2}\s*\d{3}\s*[a-z]{2}$/i.test(input.value.trim())&&by("pg-q")){
    e.preventDefault();e.stopPropagation();search();const q=by("pg-q");q.value=input.value.replace(/\s/g,"");q.dispatchEvent(new Event("input",{bubbles:true}));input.value="";
@@ -265,9 +268,9 @@
  top.querySelector(".st-brand").prepend(indietro);
  // 21/12 (titolare: «perché non c'è il tasto indietro»): c'è anche nella conversazione con Jarvis aperta su Oggi, dove
  // riporta alle priorità (come «Torna alle priorità» in fondo)
- function mostraIndietro(){indietro.hidden=!storia.length&&!(home&&answering)}
+ function mostraIndietro(){indietro.hidden=!storia.length&&!answering()}
  indietro.addEventListener("click",()=>{
-  if(home&&answering){back.click();return}
+  if(answering()){back.click();return}
   const prima=storia.pop();mostraIndietro();
   if(prima){tornando=true;go(prima);setTimeout(()=>{tornando=false},4000)}
  });
@@ -293,23 +296,39 @@
   paths[current].forEach(t=>notes.append(node("li","",t)));
   const help=node("div","sx-help");help.append(toggle,notes);body.prepend(help)
  }).observe(dialog,{childList:true});
- let home=false, answering=false, visible=false;
+ let home=false, visible=false;
+ const answering=()=>home&&Jv.vista!=="home";
  function syncFab(){document.body.classList.toggle("sj-inview",home&&visible)}
- function showAnswer(on){
-  answering=on;main.classList.toggle("sj-answer",on&&home);
+ // Lo stato è cambiato (o è arrivato un messaggio): si ridisegna solo quello che ne dipende.
+ function drawState(now,before){
+  const on=answering();
   back.hidden=!home||!chat.children.length;back.textContent=on?"Torna alle priorità":"Riapri conversazione";
-  if(on&&home)requestAnimationFrame(()=>{chat.scrollTop=chat.scrollHeight});
   mostraIndietro();
+  for(const b of tabs.children){
+   b.hidden=b.dataset.key==="guide"&&!paths[current];
+   b.setAttribute("aria-pressed",String(jar.dataset.view===b.dataset.key));
+  }
+  if(!now||!before)return;
+  const moved=now.vista!==before.vista||now.scheda!==before.scheda;
+  if(moved&&(on||now.scheda==="chat"))requestAnimationFrame(()=>{chat.scrollTop=chat.scrollHeight});
+  if(!home&&desktop.matches&&now.vista!==before.vista&&["chat","conferma"].includes(now.vista))collapsed=false;
+  syncDock();
+  if(now.perche==="messaggio"&&on&&now.foglio&&jar.getBoundingClientRect().bottom<0&&!document.querySelector("dialog[open]"))jar.scrollIntoView({block:"start"});
  }
- back.addEventListener("click",()=>{showAnswer(!answering);if(!answering)jar.classList.remove("aperto");jar.scrollIntoView({block:"start"})});
+ back.addEventListener("click",()=>{Jv.vai(answering()?"home":"risposta",{perche:"tasto priorità/conversazione"});jar.scrollIntoView({block:"start"})});
  function refresh(){
   // la sezione chiesta conta da subito (aria-busy): l'impaginazione cambia al tocco, non quando arrivano i dati (CLS)
   const tab=panel.hasAttribute("aria-busy")&&state.tab?state.tab:panel.dataset.tab;
   const was=home;home=tab==="oggi"&&!state.fuori;lastTab=tab;
   if(tab)root.classList.add("sx-pronto");   // impaginazione decisa (la sezione si sa già prima dei dati): la parte centrale si mostra subito, mai pagina vuota mentre il server risponde
-  main.classList.toggle('sj-home',home);syncFab();page();
-  if(was&&!home&&!chat.querySelector(".st-azione"))jar.classList.remove("aperto");
-  if(was!==home)showAnswer(home&&!!chat.children.length&&(!was&&jar.classList.contains("aperto")||!!chat.querySelector(".st-azione")));
+  Jv.contesto({oggi:home});syncFab();page();
+  if(was!==home){
+   // entrando in Oggi la conversazione si vede solo se era aperta o c'è un «Confermi?»; uscendo resta aperta solo per un «Confermi?»
+   const az=!!chat.querySelector(".st-azione"),su=Jv.foglio;
+   if(home)Jv.vai(chat.children.length&&(su||az)?(az?"conferma":"risposta"):"home",{foglio:su,perche:"sezione"});
+   else Jv.vai(az&&su?"conferma":"home",{foglio:az&&su,perche:"sezione"});
+  }
+  drawState();
   if(!home)return;
   const date=new Date(), hour=date.getHours(), name=state.info?.nome||"";
   today.textContent=date.toLocaleDateString("it-IT",{weekday:"long",day:"numeric",month:"long"});
@@ -322,28 +341,6 @@
   if(rs.every(r=>r.attributeName==="aria-busy")&&(panel.hasAttribute("aria-busy")&&state.tab?state.tab:panel.dataset.tab)===lastTab)return;
   refresh();
  }).observe(panel,{attributes:true,attributeFilter:["data-tab","aria-busy"]});
- document.addEventListener("studio:conferma-visibile",()=>{
-  jar.classList.add("aperto");
-  if(home)showAnswer(true);else openDock("chat");
-  chat.querySelector(".st-azione")?.scrollIntoView({block:"nearest"});
- });
- new MutationObserver(records=>{
-  if(!records.some(r=>r.addedNodes.length))return;
-  if(window.StudioScene?.pending || root.dataset.scena==="attiva"){
-   if(home){showAnswer(false);jar.classList.remove("aperto")}
-   return;
-  }
-  // 14/12: chiesto a voce, Jarvis risponde a voce e basta: la chat non si apre (resta «Riapri conversazione»),
-  // salvo una conferma da toccare (Sì/No) o una scheda da vedere
-  const nuovi=records.flatMap(r=>[...r.addedNodes]).filter(n=>n.nodeType===1);
-  if(root.dataset.da==="voce"&&!nuovi.some(n=>n.matches(".st-azione,.st-schermo")||n.querySelector(".st-azione,.st-schermo"))){
-   if(home){back.hidden=false;if(!answering)back.textContent="Riapri conversazione"}
-   return;
-  }
-  if(!home){if(chat.querySelector(".st-azione")||chat.lastElementChild?.matches(".st-schermo,.io")||jar.classList.contains("aperto"))openDock("chat");else view("chat");return;}
-  showAnswer(true);
-  if(jar.getBoundingClientRect().bottom<0&&jar.classList.contains("aperto")&&!document.querySelector("dialog[open]"))jar.scrollIntoView({block:"start"});
- }).observe(chat,{childList:true});
  if("IntersectionObserver" in window)new IntersectionObserver(es=>{visible=es[0].isIntersecting;syncFab()}).observe(orb);
  by("st-fab")?.addEventListener("click",()=>{if(home)jar.scrollIntoView({block:"start"})});
  // Pannello persistente. Mantieni i controlli originali e lo stato della voce.
@@ -370,12 +367,7 @@
  }
  function view(k){
   if(k==="guide"&&!paths[current])k="chat";
-  jar.dataset.view=k;
-  for(const b of tabs.children){
-   b.hidden=b.dataset.key==="guide"&&!paths[current];
-   b.setAttribute("aria-pressed",String(k===b.dataset.key));
-  }
-  if(k==="chat")requestAnimationFrame(()=>{chat.scrollTop=chat.scrollHeight})
+  Jv.vai(Jv.vista,{scheda:k,foglio:Jv.foglio,perche:"scheda"});drawState();
  }
  function syncDock(){
   const hidden=!home&&(desktop.matches?collapsed:!jar.classList.contains("aperto"));
@@ -388,12 +380,12 @@
  }
  function openDock(k){
   if(desktop.matches){collapsed=false;if(!k||k==="settings")St.mem.set(hideKey,false)}
-  else jar.classList.add("aperto");
-  syncDock();view(k||jar.dataset.view||"guide")
+  let v=k||jar.dataset.view||"guide";if(v==="guide"&&!paths[current])v="chat";
+  Jv.vai("chat",{scheda:v,foglio:desktop.matches?Jv.foglio:true,perche:"apri Jarvis"});syncDock();drawState();
  }
  dismiss.addEventListener("click",()=>{
   if(desktop.matches){collapsed=true;St.mem.set(hideKey,true)}
-  jar.classList.remove("aperto");syncDock();assist.focus({preventScroll:true})
+  St.chiudiFoglio("✕");syncDock();assist.focus({preventScroll:true})
  });
  jar.addEventListener("keydown",e=>{if(!home&&e.key==="Escape"&&!e.defaultPrevented)dismiss.click()});
  new MutationObserver(syncDock).observe(jar,{attributes:true,attributeFilter:["class"]});
@@ -413,6 +405,7 @@
  examples.className="sc-examples-button";examples.setAttribute("aria-expanded","false");
  examples.setAttribute("aria-controls","st-sugg");
  const commands=node("div","sc-commands");commands.append(back,examples);jar.append(commands);
+ Jv.quando(drawState);
  refresh();
  // Decode a local copy of the current TTS blob. Never reroute the player's output.
  let src="",pcm=null, decoding=false;

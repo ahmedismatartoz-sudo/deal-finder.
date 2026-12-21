@@ -7,7 +7,7 @@
    - a voce solo se la voce è attiva e Jarvis è libero; al ricaricamento l'esito compare senza parlare.
    Uso: node tests/studio_seguiti_pannello.js */
 const {chromium} = require("playwright"), assert = require("node:assert/strict");
-const FILE = ["studio", "studio.js", "studio_argento.js", "studio.css", "studio_base.css", "studio_argento.css"];
+const FILE = ["studio", "studio.js", "studio_jarvis_stato.js", "studio_voce_classica.js", "studio_argento.js", "studio.css", "studio_base.css", "studio_argento.css"];
 const S5 = {id: 5, titolo: "pubblico il video su YouTube", stato: "in_corso", avanzamento: "", testo: "", link: []};
 const FINE = {...S5, stato: "finito", testo: "Il video Golf è online su YouTube.",
               link: [{tipo: "link", url: "https://www.youtube.com/shorts/abc", testo: "Apri su YouTube"},

@@ -87,4 +87,4 @@ def test_la_scena_sul_telefono_non_lascia_la_pagina_alta_e_vuota():
 
 def test_scrivendo_una_scena_aperta_si_chiude():
     js = (STATICO / "studio.js").read_text()
-    assert "daVoce ? window.StudioScene?.begin(testo) : (window.StudioScene?.close(), undefined)" in js
+    assert "daVoce ? Jarvis.scena.turno() : (Jarvis.scena.chiudi(), undefined)" in js

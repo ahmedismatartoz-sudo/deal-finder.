@@ -2,14 +2,14 @@ const {chromium}=require("playwright"),assert=require("node:assert/strict"),fs=r
 (async()=>{const b=await chromium.launch({executablePath:process.env.CHROME||undefined,args:['--disable-gpu']});
 try {
 const p=await b.newPage();p.on('pageerror',e=>console.error(e.message));
-await p.route('http://studio.test/**',r=>{const name=r.request().url().split('/').pop().split('?')[0];if(['studio','studio.js','studio_argento.js','studio.css','studio_base.css','studio_argento.css'].includes(name))return r.fulfill({path:'dealfinder/web/static/scovo/'+(name==='studio'?'studio.html':name)});return r.fulfill({json:{}})});
+await p.route('http://studio.test/**',r=>{const name=r.request().url().split('/').pop().split('?')[0];if(['studio','studio.js','studio_jarvis_stato.js','studio_voce_classica.js','studio_argento.js','studio.css','studio_base.css','studio_argento.css'].includes(name))return r.fulfill({path:'dealfinder/web/static/scovo/'+(name==='studio'?'studio.html':name)});return r.fulfill({json:{}})});
 await p.addInitScript(()=>localStorage.setItem('scovo.token',JSON.stringify('test')));await p.goto('http://studio.test/studio');
 const out=await p.evaluate(async()=>{
   const calls=[];let fallback=0;
   S.fuori=false;S.libere=false;S.voceServer=true;
   api=async path=>{if (path.endsWith('voce')||path.endsWith('chiedi')) calls.push(path);return path.endsWith('voce')?new Blob(['audio']):{}};
   window.Audio=class {play(){return Promise.reject(new Error("decode"))}pause(){}};
-  J.au=null;Object.defineProperty(window,"speechSynthesis",{value:{cancel(){},getVoices(){return []},speak(u){fallback++;u.onend()}}});
+  const J=VoceClassica.J,gestisciSentito=VoceClassica.gestisciSentito;J.au=null;Object.defineProperty(window,"speechSynthesis",{value:{cancel(){},getVoices(){return []},speak(u){fallback++;u.onend()}}});
   const audio=await parla('Controllo lo stock');
   J.detto='';S.occupato=true;
   gestisciSentito('Jarvis cambia il prezzo a 15900 euro');

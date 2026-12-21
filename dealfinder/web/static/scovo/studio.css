@@ -1166,3 +1166,8 @@ body.st4-offline .st-toast{top:calc(max(8px,env(safe-area-inset-top)) + 52px)}
 .st-foto-attesa img{width:56px;height:56px;object-fit:cover;border-radius:10px;flex:0 0 auto}
 .st-foto-attesa span{flex:1 1 auto;min-width:0;font-size:14px;line-height:1.3}
 .st-foto-attesa .st-btn{flex:0 0 auto;min-height:44px}
+
+/* 21/12 riordino: la scheda del file preparato da Jarvis (una sola, uguale a voce e scritto: studio.js schedaFile) */
+.st-msg.st-file{display:flex;flex-wrap:wrap;align-items:center;gap:10px;max-width:100%}
+.st-file-nome{flex:1 1 180px;min-width:0;font-weight:600;overflow-wrap:anywhere}
+.st-msg.st-file .st-btn{min-height:44px}

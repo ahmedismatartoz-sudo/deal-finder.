@@ -1,9 +1,11 @@
 // node --test test_studio_scene.cjs — offline, without client data
+// 21/12 riordino: studio_scene.js disegna e basta (disegna/pulisci); quando accenderla e i giri vecchi li decide
+// Jarvis.scena (studio_jarvis_stato.js), provato qui sotto con lo stesso disegnatore.
 const {test}=require("node:test");
 const assert=require("node:assert/strict");
 const fs=require("node:fs"), vm=require("node:vm");
 class Element {
-  constructor(tag){ this.tag=tag;this.children=[];this.dataset={};this.style={setProperty(){}};this.classList={contains:()=>false}; }
+  constructor(tag){ this.tag=tag;this.children=[];this.dataset={};this.style={setProperty(){}};this.classList={contains:()=>false,toggle(){},add(){},remove(){}}; }
   setAttribute(k,v){this[k]=v;}
   append(...items){this.children.push(...items);}
   replaceChildren(...items){this.children=items;}
@@ -17,8 +19,16 @@ function mount() {
     calls.push(url);
     return {auto:[{id:2,foto:"/b.jpg"},{id:1,foto:"/a.jpg"}]};
   }}};
-  vm.runInNewContext(fs.readFileSync(__dirname+"/static/scovo/studio_scene.js","utf8"),{document,window,URLSearchParams,location:{search:"?jarvis=1"}});
-  return {api:window.StudioScene,pane:body.children[0],root,calls};
+  const ctx={document,window,URLSearchParams,location:{search:"?jarvis=1"},MutationObserver:class{observe(){}},matchMedia:()=>({matches:false})};
+  document.readyState="complete";document.visibilityState="visible";
+  vm.createContext(ctx);
+  vm.runInContext(fs.readFileSync(__dirname+"/static/scovo/studio_jarvis_stato.js","utf8"),ctx);
+  vm.runInContext(fs.readFileSync(__dirname+"/static/scovo/studio_scene.js","utf8"),ctx);
+  // lo stesso giro che fa studio.js: turno alla domanda, mostra alla risposta
+  const scena=window.Jarvis.scena;
+  const api={begin:domanda=>({turno:scena.turno(),domanda}),close:()=>scena.chiudi(),
+    present:(out,t,parlato)=>scena.mostra(out,{...t,parlato})};
+  return {api,pane:body.children[0],root,calls,Jarvis:window.Jarvis,disegnatore:window.StudioScene};
 }
 test("Deal Finder: identity, audio cue, manual override and stale turn",async()=>{
   const {api,pane,calls}=mount();
@@ -56,9 +66,9 @@ test("Saved booking, warning, draft and reminder stay separate",()=>{
   assert.match(pane.text(),/Richiama.*solo qui.*Salvato/);
 });
 test("Keep the Studio section and suppress second search only for inline results",()=>{
-  const {api}=mount(), calls=[];
   const source=fs.readFileSync(__dirname+"/static/scovo/studio.js","utf8");
-  const ctx={window:{StudioScene:api,StudioAuto:{mostra(){throw Error("unexpected navigation");}}},
+  const {api,Jarvis}=mount(), calls=[];
+  const ctx={window:{StudioAuto:{mostra(){throw Error("unexpected navigation");}}},Jarvis,
     S:{tab:"crm",dati:{}},L:x=>Array.isArray(x)?x:[],perVoce:t=>t,linkHtml:()=>"",bolla:()=>({}),
     mostraSchermo:s=>calls.push(s),datiVecchi(){},$:()=>null,rendiTab(){throw Error("unexpected rerender");}};
   vm.runInNewContext(source.slice(source.indexOf("function mostraRisposta("),source.indexOf("function mostraAzione(")),ctx);
@@ -80,4 +90,18 @@ test("Show stock, trade and real failure text without a success badge",()=>{
   api.present({passi:["pubblica_auto"],risposta:"Portale non disponibile",errore:true},api.begin(),"");
   assert.match(pane.text(),/Portali.*Portale non disponibile/);
   assert.doesNotMatch(pane.text(),/Pubblicato|Salvato/);
+});
+test("Pure renderer: no pending state, the state owner switches data-scena on and off",()=>{
+  const {api,pane,root,Jarvis,disegnatore}=mount();
+  assert.deepEqual(Object.keys(disegnatore).sort(),["disegna","pulisci"]);
+  const t=api.begin("quanti lavori");
+  assert.equal(root.dataset.scena,undefined);                 // domanda partita: niente acceso, niente «in attesa»
+  assert.equal(api.present({risposta:"Tre."},t,""),null);     // risposta di sole parole: resta spento
+  assert.equal(pane.hidden,true);assert.equal(Jarvis.scena.attiva,false);
+  api.present({scene:[{tipo:"promemoria",testo:"Richiama"}]},api.begin(),"");
+  assert.equal(root.dataset.scena,"attiva");assert.equal(pane.hidden,false);
+  Jarvis.vai("conferma");                                     // la conversazione prende il posto della scheda
+  assert.equal(root.dataset.scena,"attiva");                  // (fuori da Oggi la scheda resta: non copre la conversazione)
+  Jarvis.contesto({oggi:true});Jarvis.vai("risposta");
+  assert.equal(root.dataset.scena,undefined);assert.equal(pane.hidden,true);
 });

@@ -1,7 +1,10 @@
-/* Skovo Studio: assistente a voce (stile Jarvis) + officina, agenda, magazzino, stock, Germania, conti.
-   Accesso con lo stesso token del sito (localStorage "scovo.token"). Voce: registrazione -> /api/studio/trascrivi,
-   risposta letta con /api/studio/voce (Cartesia); se il server non ha la voce, riconoscimento e voce del telefono.
-   Mani libere: ascolta sempre (rilevamento della voce col microfono), si può interrompere mentre parla. */
+/* Skovo Studio: il cuore della pagina (rete, conversazione con Jarvis, sezioni, finestre, eventi, avvio).
+   Accesso con lo stesso token del sito (localStorage "scovo.token").
+   21/12, riordino della schermata di Jarvis: qui NON c'è più la voce né lo stato dello schermo.
+     - stato del pannello (home, risposta, chat, conferma, ascolto, pensa, parla): studio_jarvis_stato.js -> Jarvis.vai()
+     - voce: un solo ingresso, Voce.tocca() / Voce.parla() (studio_jarvis_stato.js), che usa la voce dal vivo
+       (studio_voce_live.js) se l'account ce l'ha, altrimenti la voce classica (studio_voce_classica.js)
+     - aspetto: studio_argento.js; schede animate: studio_scene.js (le accende Jarvis.scena) */
 "use strict";
 
 const mem = {
@@ -19,6 +22,8 @@ const L = x => Array.isArray(x) ? x : [];
    linkOk dice se un link si può mostrare; sicuro() dà il valore già pronto per href/src (escapato, o "#") */
 const linkOk = u => /^(https?:\/\/|mailto:|tel:|\/(?![\/\\]))/i.test(String(u ?? "").trim());  /* ondata4-sicurezza: anche "/\\sito.it" (il browser lo apre come //sito.it) */
 const sicuro = u => { const t = String(u ?? "").trim(); return /^(https?:\/\/|mailto:|tel:|\/(?![\/\\]))/i.test(t) ? esc(t) : "#"; };  /* ondata4-sicurezza: anche "/\\sito.it" (il browser lo apre come //sito.it) */
+const IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+const Jarvis = window.Jarvis, Voce = window.Voce;
 const TABS = [["oggi", "Oggi"], ["officina", "Officina"], ["agenda", "Agenda"], ["magazzino", "Magazzino"], ["stock", "Stock"],
               ["germania", "Germania"], ["conti", "Conti"]];
 const tabValida = t => TABS.some(([k]) => k === t) ? t : "oggi";
@@ -30,16 +35,6 @@ function registraTab(k, etichetta, render) {
 }
 const S = {token: mem.get("token"), tab: tabValida(mem.get("studio.tab")), info: null, avvisi: [], azione: null, occupato: false,
            voceServer: true, libere: mem.get("studio.ascolto") !== "tocco", parola: !!mem.get("studio.parola"), audio: null, dati: {}, fuori: false};
-/* comodo-jarvis-presente: c'è sempre, come una persona. Ascolto sempre acceso appena si apre (il premi-e-parla resta come
-   riserva, togliendo «Ti ascolto sempre»); "finestra" = per un po' dopo che ha parlato (o dopo un saluto o un tocco)
-   ogni frase è per lui; fuori dalla finestra serve «Jarvis» (o un saluto), così le chiacchiere dell'officina non partono. */
-const J = {attivo: false, finestra: 0, detto: "", dettoFine: 0, pausaVoce: false, fermatoPerVoce: false, sordo: false, errori: 0,
-           audioOk: null, audioBloccato: false, au: null, proposta: null, giornataIl: 0, giornataAlTocco: false, partito: false};
-const IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-const aperta = () => Date.now() < J.finestra;
-const attesa = () => !S.libere ? "Tocca o tieni premuto e parla"
-  : !J.attivo ? (J.sordo ? "Tocca il cerchio e parla" : "Tocca o tieni premuto e parla")
-  : aperta() ? "Ti ascolto…" : "Ti ascolto sempre · di' «Jarvis» o «buongiorno»";
 const STATI = {aperto: "Aperto", in_lavorazione: "In lavorazione", attesa_ricambi: "Attesa ricambi", pronto: "Pronto",
                consegnato: "Consegnato", fatturato: "Fatturato", annullato: "Annullato"};
 const SUGG = ["Cosa ho oggi?", "Lavori aperti", "Ricordami alle 17 l'appuntamento", "Mi sono arrivati i ricambi della Panda",
@@ -51,7 +46,8 @@ const ESEMPI = [["⏰", "Ricordami alle 17 l'appuntamento"], ["📦", "Mi sono a
 /* ---------- rete ---------- */
 async function api(path, opts = {}) {
   const headers = {};
-  if (window.StudioScene && (path === "/api/studio/chiedi" || path.startsWith("/api/studio/azioni/"))) headers["X-Studio-Scene"] = "1";
+  if (Jarvis.scena.accesa && (path === "/api/studio/chiedi" || path.startsWith("/api/studio/azioni/"))) headers["X-Studio-Scene"] = "1";
+  if (opts.intestazioni) Object.assign(headers, opts.intestazioni);        /* es. la voce dal vivo: X-Voce-Live */
   if (!opts.raw) headers["Content-Type"] = "application/json";
   if (S.token) headers.Authorization = "Bearer " + S.token;
   let res;
@@ -103,16 +99,16 @@ async function scarica(path, nome) {
   try {
     const blob = await api(path, {blob: true});
     const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = nome;
-    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
-  } catch (e) { toast(umano(e), "errore"); }
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    return true;
+  } catch (e) { toast(umano(e), "errore"); return false; }
 }
 
 /* ondata4-giornata: il perché arriva dal server («Sei entrato da un altro dispositivo...»): prima il meccanico che entrava
    sul suo telefono buttava fuori il titolare con un generico «Entra in Studio», senza capire cos'era successo */
 function mostraLogin(perche) {
-  window.StudioScene?.close();
   S.token = null; S.fuori = true;
-  clearInterval(S.giro); clearInterval(V.timer); fermaParlato(); chiudi();
+  clearInterval(S.giro); Voce.spegni(); Jarvis.contesto({fuori: true}); chiudi();
   if ($("st-fab")) $("st-fab").hidden = true;
   /* unione ondata 4: alla riapertura partono più richieste insieme; la prima dice il perché vero («Sei entrato da un
      altro dispositivo...»), le altre (già senza accesso) solo «Accesso richiesto»: il perché vero resta, il generico no */
@@ -141,13 +137,12 @@ function linkHtml(links) {
     ? `<button class="st-btn pic leggero" data-scarica="${sicuro(l.url)}">Scarica fattura</button>`
     : `<a class="st-btn pic ${l.tipo === "whatsapp" ? "wa" : "leggero"}" href="${sicuro(l.url)}" target="_blank" rel="noopener">${l.tipo === "whatsapp" ? "Manda su WhatsApp" : l.tipo === "apri" ? `Aggiorna a mano su ${esc(l.testo || "portale")}` : l.tipo === "vai" ? esc(l.testo || "Apri") : "Manda email"}</a>`).join("")}</div>`;
 }
-function mostraRisposta(out, token) {
+/* opz.turno = il numero preso con Jarvis.scena.turno() quando è partita la domanda a voce: solo allora la risposta può
+   accendere una scheda animata (scritta in chat, no: si legge nella conversazione) */
+function mostraRisposta(out, opz) {
   out = out || {};
-  let scena = null;
-  if (token != null && window.StudioScene) {
-    try { scena = window.StudioScene.present(out, token, perVoce(out.risposta), linkHtml(out.link)); }
-    catch (e) { window.StudioScene.close(); }
-  }
+  if (opz == null || typeof opz !== "object") opz = {turno: opz};
+  const scena = Jarvis.scena.mostra(out, {turno: opz.turno, domanda: opz.domanda, parlato: perVoce(out.risposta), link: linkHtml(out.link)});
   const d = bolla(out.risposta || "", "lui");
   if (L(out.link).length) d.insertAdjacentHTML("beforeend", linkHtml(out.link));
   // azioni chiuse (confermate a voce, annullate o scadute): via i tasti "Sì, fallo" rimasti sullo schermo (q6)
@@ -172,7 +167,7 @@ function mostraRisposta(out, token) {
   return scena;
 }
 function mostraAzione(az) {
-  S.azione = az; if ($("st-jarvis")) $("st-jarvis").classList.add("aperto");
+  S.azione = az; if (!Jarvis.scena.attiva) Jarvis.vai("conferma", {perche: "confermi?"});   /* con la scheda animata accesa ci si arriva da «Rivedi e conferma» */
   const box = document.createElement("div");
   box.className = "st-azione"; box.dataset.azione = az.id;
   /* comodo-voce: tasti grandi (mani sporche) e si può rispondere a voce: il "sì/no" detto va al server come sempre.
@@ -203,15 +198,15 @@ function anteprimaAzione(m) {
   try { return f ? String(f(m) || "") : ""; } catch (e) { return ""; }
 }
 async function decidi(id, si) {
-  const token = window.StudioScene?.begin();
+  const turno = Jarvis.scena.turno();
   const corso = si ? st3Piano(id) : null;                       /* ondata3-animazioni: i passi del piano si spuntano uno a uno */
   document.querySelectorAll(`[data-azione="${CSS.escape(id)}"]`).forEach(x => x.remove());
   S.azione = null;
   try {
     const out = await api(`/api/studio/azioni/${encodeURIComponent(id)}/${si ? "conferma" : "annulla"}`, {method: "POST"});
     if (corso) corso.fine(out);
-    const scena = mostraRisposta(out, token); parla(out && out.risposta, scena || {});
-  } catch (e) { window.StudioScene?.close(); if (corso) corso.fine(null); toast(e.message); }
+    const scena = mostraRisposta(out, {turno}); parla(out && out.risposta, scena || {});
+  } catch (e) { Jarvis.scena.chiudi(); if (corso) corso.fine(null); toast(e.message); }
 }
 /* unione 12/12: un solo canale per lo schermo. Il server manda {comandi del pannello..., riquadri: [...]}:
    i comandi li esegue chi li conosce (Occasioni: auto, auto_aperta, comprata...), i riquadri (conti, fatture) vanno in chat
@@ -236,8 +231,9 @@ function vaiA(tab, cerca) {
 }
 function mostraSchermo(sch) {
   if (!sch || typeof sch !== "object" || Array.isArray(sch)) return;
-  const {riquadri, tab: vaiTab, cerca: vaiCerca, ...comandi} = sch;
+  const {riquadri, tab: vaiTab, cerca: vaiCerca, file, ...comandi} = sch;
   if (vaiTab) vaiA(vaiTab, vaiCerca);
+  if (file) schedaFile(file);                                   /* 21/12: il file preparato da Jarvis, a voce o scritto */
   if (Object.keys(comandi).length && window.StudioAuto) { try { window.StudioAuto.schermo(comandi); } catch (e) {} }
   /* unione 12/12: gli altri moduli ricevono il loro comando dallo stesso canale: window.StudioSchermi[chiave] = valore => ...
      (permuta: {"permuta": id} apre la scheda della permuta) */
@@ -246,6 +242,19 @@ function mostraSchermo(sch) {
   const dis = window.Studio && window.Studio.schermo;
   if (typeof dis === "function") L(riquadri).forEach(r => { const d = document.createElement("div");
     d.className = "st-msg lui st-schermo"; try { d.innerHTML = dis(r); if (d.innerHTML) inChat(d); } catch (e) {} });
+}
+/* 21/12: il file preparato da Jarvis (preventivo PDF, Word, Excel): UNA scheda sola, nella conversazione, uguale a voce e
+   scritto. «Scarica» legge il file con l'accesso di Studio (un link semplice non basterebbe) e «Apri la chat dei file»
+   porta alla chat «File preparati da Jarvis», dove restano tutti. f = {id, nome, url, chat_id} */
+function schedaFile(f) {
+  if (!f || typeof f !== "object" || !linkOk(f.url) || !/^\//.test(String(f.url))) return null;
+  const nome = String(f.nome || "File pronto");
+  const d = document.createElement("div");
+  d.className = "st-msg lui st-file"; d.dataset.file = String(f.id ?? "");
+  d.innerHTML = `<span class="st-file-nome"><span aria-hidden="true">📄</span> ${esc(nome)}</span>
+    <button type="button" class="st-btn ok" data-file-scarica="${sicuro(f.url)}" data-file-nome="${esc(nome)}">Scarica</button>
+    ${f.chat_id != null && /^\d+$/.test(String(f.chat_id)) ? `<button type="button" class="st-btn pic leggero" data-file-chat="${esc(f.chat_id)}">Apri la chat «File preparati da Jarvis»</button>` : ""}`;
+  return inChat(d);
 }
 function mostraAutoItalia(auto) {
   const html = auto.slice(0, 6).map(a => `<div class="st-riga"><div class="t"><b>${esc(a.nome)}</b><small>${esc(a.anno || "")} · ${num(a.km)} km · ${esc(a.zona || "")}</small></div>
@@ -311,9 +320,8 @@ function seguitoSegnala(s, zitto) {
   toast("Jarvis: " + (frase.length > 110 ? frase.slice(0, 110) + "…" : frase));
   if (document.hidden && SG.titolo == null) { SG.titolo = document.title; document.title = "● Jarvis ha finito · " + SG.titolo; }
   if (zitto) return;
-  const st = $("st");
-  if ((S.libere || (st && st.dataset.da === "voce")) && st && !st.dataset.voce && !S.silenzio && !document.hidden
-      && !S.occupato && !S.audio && !V.parlando && !G.attiva && !S.azione) parla(frase);
+  if ((S.libere || Jarvis.da === "voce") && !Jarvis.voce && !S.silenzio && !document.hidden
+      && !S.occupato && !Voce.occupata && !G.attiva && !S.azione) parla(frase);
   else vibra([60, 80, 60]);
 }
 document.addEventListener("visibilitychange", () => {
@@ -342,37 +350,44 @@ async function chiedi(testo, daVoce) {
   if (RIPETI.test(testo) && S.ultimaVoce) { bolla(testo, "io"); parla(S.ultimaVoce); return; }
   /* comodo-jarvis-presente: «buongiorno», «cosa c'è oggi»... -> la giornata detta e mostrata (anche scritto o col tocco) */
   if (SALUTO.test(testo) || GIORNATA.test(testo)) { bolla(testo, "io"); saluta(GIORNATA.test(testo)); return; }
-  if (J.proposta && !S.azione && (SI.test(testo) || NO.test(testo)) && testo.split(/\s+/).length <= 4) { bolla(testo, "io"); rispostaProposta(!NO.test(testo)); return; }
-  fermaParlato();
-  if ($("st")) $("st").dataset.da = daVoce ? "voce" : "testo";   /* 14/12: a voce, in Oggi, la chat non si apre (studio_argento) */
+  if (G.proposta && !S.azione && (SI.test(testo) || NO.test(testo)) && testo.split(/\s+/).length <= 4) { bolla(testo, "io"); rispostaProposta(!NO.test(testo)); return; }
+  Voce.zitto();
   /* 20/12 sera: scrivendo in chat la scena non parte (portava per due secondi alla schermata iniziale e poi di nuovo in chat).
      21/12: e una scena rimasta aperta da prima si chiude, se no la chat con la risposta scritta resta nascosta dietro */
-  const token = daVoce ? window.StudioScene?.begin(testo) : (window.StudioScene?.close(), undefined);
+  const turno = daVoce ? Jarvis.scena.turno() : (Jarvis.scena.chiudi(), undefined);
+  /* 14/12: a voce, in Oggi, la conversazione non si apre; scritta sì, subito (lo decide lo stato: da = voce | testo) */
+  S.occupato = true; Jarvis.vai("pensa", {testo: "Ci penso…", da: daVoce ? "voce" : "testo", perche: "domanda"});
   bolla(testo, "io");
-  S.occupato = true; statoVoce("penso", "Ci penso…");
   let out;
   try { out = (await api("/api/studio/chiedi", {body: {testo}})) || {}; }
   catch (e) {
-    window.StudioScene?.close();
-    const b = bolla(e.message, "lui"); statoVoce("", attesa()); vibra(200);
+    Jarvis.scena.chiudi();
+    const b = bolla(e.message, "lui"); Voce.riposa(); vibra(200);
     /* ondata4-telefoni: senza rete la domanda non si perde: torna nel campo (se era scritta) e c'è «Riprova» */
     if (e.rete) { b.insertAdjacentHTML("beforeend", `<div class="st-links st4-riprova"><button type="button" class="st-btn pic leggero" data-st4-richiedi="${esc(testo)}">↻ Riprova</button></div>`);
       const i = $("st-testo"); if (!daVoce && i && !i.value) i.value = testo; }
     return;
   }
   finally { S.occupato = false; }
-  const scena = mostraRisposta(out, token);
-  const finita = out.risposta ? await parla(out.risposta, scena || {}) : (statoVoce("", attesa()), true);
+  const scena = mostraRisposta(out, {turno, domanda: testo});
+  const finita = out.risposta ? await parla(out.risposta, scena || {}) : (Voce.riposa(), true);
   /* conferma chiesta a voce: finita la domanda, ascolta una volta il "sì" o il "no" (il server decide, come sempre) */
   const az = out.azione;
-  if (daVoce && finita && az && S.azione && S.azione.id === az.id && S.ascoltatoPer !== az.id && !S.libere && !S.audio && !S.occupato && !S.fuori) {
+  if (daVoce && finita && az && S.azione && S.azione.id === az.id && S.ascoltatoPer !== az.id && !S.libere && !S.audio && !S.occupato && !S.fuori && !Voce.live) {
     S.ascoltatoPer = az.id;
-    tocco("Ti ascolto… di' «sì» o «no»");
+    Voce.classica("tocca", {testo: "Ti ascolto… di' «sì» o «no»"});
   }
 }
 
-/* ---------- voce: parlare ---------- */
-function statoVoce(stato, testo) { if ($("st")) $("st").dataset.voce = stato || ""; if (testo != null && $("st-stato")) $("st-stato").textContent = testo; }
+/* ---------- voce: qui solo i ganci. Chi parla e chi ascolta sta in studio_voce_live.js / studio_voce_classica.js ---------- */
+/* lo stato della voce sullo schermo, con i nomi di sempre ("ascolto" | "penso" | "parlo" | ""): lo cambia Jarvis.vai */
+const STATO_VOCE = {ascolto: "ascolto", penso: "pensa", parlo: "parla"};
+function statoVoce(stato, testo) { Jarvis.vai(STATO_VOCE[stato] || "riposo", {testo}); }
+/* dire una frase: Voce sceglie (con la voce dal vivo la voce di prima non parla mai). true = detta fino in fondo */
+/* chiude il foglio/pannello di Jarvis (✕, Esc, trascinato giù): su Oggi la vista resta quella che è */
+const chiudiFoglio = perche => Jarvis.vai(Jarvis.oggi ? Jarvis.vista : "home", {foglio: false, perche});
+function parla(testo, opz) { return Voce.parla(testo, opz); }
+const attesa = () => Voce.attesa();
 /* comodo-voce: vibrazione (dove c'è), testo capito, risposte lunghe riassunte a voce */
 /* vibra solo dopo un tocco vero: prima Chrome blocca la chiamata e scrive un avviso in console (comodo-jarvis-presente) */
 const vibra = p => { try { if (navigator.userActivation && !navigator.userActivation.hasBeenActive) return; if (navigator.vibrate) navigator.vibrate(p); } catch (e) {} };
@@ -389,524 +404,41 @@ function perVoce(testo) {
     for (const f of fr) { if ((out + " " + f).length > 650) break; out = (out ? out + " " : "") + f; }
     return out || t.slice(0, 640).replace(/\s+\S*$/, "") + "."; }
 }
-/* 15/12 velocità: prima frase + resto (solo se tutti e due hanno senso da soli), se no un pezzo unico */
-function pezziVoce(testo) {
-  const m = String(testo || "").match(/^(.{12,160}?[.!?…]["»)]?)\s+(\S.{24,})$/s);
-  return m ? [m[1], m[2]] : [testo];
-}
-const VOCE_A_PEZZI = false;
-let turnoVoce = 0;
-/* torna true se ha finito di parlare, false se è stata interrotta.
-   comodo-jarvis-presente: opz.progresso(0..1) mentre parla (per far comparire le cose nel momento in cui le nomina),
-   opz.blob = audio già chiesto al server (la giornata lo chiede in anticipo); mentre parla l'ascolto non lo sente */
-async function parla(testo, opz = {}) {
-  /* 20/12 sera (titolare: «elimina del tutto la voce robotica»): chi ha la voce dal vivo non sente mai la voce di prima;
-     le risposte scritte restano scritte, a voce parla solo la voce dal vivo */
-  if (window.VoceLive && window.VoceLive.usa()) { statoVoce("", "Tocca il cerchio e parla"); return true; }
-  testo = opz.intero ? String(testo || "").trim() : perVoce(testo);
-  if (!testo || S.fuori) return false;
-  fermaParlato();
-  S.ultimaVoce = testo; if ($("st-ripeti")) $("st-ripeti").hidden = false;
-  const mio = ++turnoVoce;
-  const prog = typeof opz.progresso === "function" ? opz.progresso : null;
-  J.detto = testo; J.dettoFine = 0; pausaPerVoce(true);
-  const fine = () => { if (mio !== turnoVoce) return false; S.audio = null; J.dettoFine = Date.now(); pausaPerVoce(false);
-    if (S.libere) apriFinestra(); statoVoce("", attesa()); return true; };
-  statoVoce("parlo", S.libere && J.attivo ? "Parlo… di' «basta» o tocca per fermarmi" : "Parlo… tocca il cerchio per fermarmi");
-  if (S.voceServer) {
-    S.audio = {pause() {}};                                     /* si può interrompere anche mentre arriva l'audio */
-    /* un pezzo di audio: true se è arrivato in fondo, false se interrotto o non partito */
-    const suona = (blob, detto) => new Promise(res => {
-      const url = URL.createObjectURL(blob);
-      const au = J.au || new Audio();
-      au.ontimeupdate = au.onended = au.onerror = au.onpause = null;
-      au.volume = 1; au.src = url; S.audio = au; J.audioBloccato = false;   /* J.au: sbloccato dal primo tocco (iPhone) */
-      au.ontimeupdate = () => { if (prog && au.duration > 0 && isFinite(au.duration)) prog(Math.min(1, au.currentTime / au.duration)); };
-      let chiuso = false;
-      const termina = ok => {
-        if (chiuso) return;
-        chiuso = true; clearTimeout(timer);
-        au.ontimeupdate = au.onended = au.onerror = au.onpause = null;
-        URL.revokeObjectURL(url); res(ok);
-      };
-      const timer = setTimeout(() => { termina(false); try { au.pause(); } catch (_) {} }, 10000 + detto.length * 150);
-      au.onended = () => termina(true);
-      au.onerror = () => termina(false);
-      /* 15/12: su iPhone, cambiando audio per il secondo pezzo, arriva una «pausa» che non è un'interruzione: prima
-         faceva ripartire tutta la frase con la voce robotica del telefono. Interrotta = solo se l'ha fermata qualcuno
-         (fermaParlato cambia turnoVoce); una pausa a fine audio vale «finito»; le altre non contano. */
-      au.onpause = () => {
-        if (mio !== turnoVoce) return termina(false);
-        if (au.ended || (au.duration > 0 && isFinite(au.duration) && au.currentTime >= au.duration - 0.3)) termina(true);
-      };
-      try {
-        Promise.resolve(au.play()).then(() => { if (!chiuso && prog) prog(0); }, e => {
-          if (!chiuso && e && e.name === "NotAllowedError") J.audioBloccato = true;
-          termina(false);
-        });
-      } catch (_) { termina(false); }
-    });
-    try {
-      /* 15/12 velocità: la prima frase si chiede da sola (audio corto = arriva prima) e parte appena è pronta; il resto,
-         chiesto insieme, la segue. Con l'audio già pronto (giornata) o il progresso, un pezzo solo come prima. */
-      /* 15/12 (titolare: «la voce è diventata robotica», su telefono e computer): la voce a pezzi è SPENTA, un audio
-         solo come prima: il secondo pezzo non partiva bene e tutta la frase ripartiva con la voce robotica del
-         telefono. VOCE_A_PEZZI resta per riprovarla solo dopo averla provata sui telefoni veri. */
-      const pezzi = (opz.blob || prog || !VOCE_A_PEZZI) ? [testo] : pezziVoce(testo);
-      const audio = pezzi.map((p, k) => (k === 0 && opz.blob) || api("/api/studio/voce", {body: {testo: p}, blob: true, tempo: 9000}));
-      audio.slice(1).forEach(a => { if (a && a.catch) a.catch(() => {}); });
-      let concluso = true;
-      for (let k = 0; k < pezzi.length && concluso; k++) {
-        let blob;
-        try { blob = await audio[k]; }
-        catch (e) { if (k === 0) throw e; break; }               /* il seguito non è arrivato: resta scritto sullo schermo */
-        if (mio !== turnoVoce) return false;
-        const ok = await suona(blob, pezzi[k]);
-        if (mio !== turnoVoce) return false;
-        if (!ok) { if (k === 0) concluso = false; break; }        /* il seguito non parte: resta scritto, mai la voce del telefono a metà frase */
-      }
-      if (concluso) return fine();
-    } catch (e) {
-      if (mio !== turnoVoce) return false;
-      if (e.status === 503) S.voceServer = false;
-    }
-  }
-  let riuscito = false;
-  const sy = window.speechSynthesis;
-  if (sy && window.SpeechSynthesisUtterance) {
-    await new Promise(res => {
-      const u = new SpeechSynthesisUtterance(testo); u.lang = "it-IT"; u.rate = 1.05;
-      const it = (sy.getVoices() || []).find(v => v.lang && v.lang.startsWith("it")); if (it) try { u.voice = it; } catch (e) {}
-      u.onend = () => { riuscito = true; res(); };
-      u.onerror = e => { if (e && e.error === "not-allowed") J.audioBloccato = true; res(); };
-      u.onstart = () => { J.audioBloccato = false; if (prog) prog(0); };
-      u.onboundary = e => { if (prog && e && e.charIndex != null) prog(Math.min(1, e.charIndex / testo.length)); };
-      S.audio = {pause() { sy.cancel(); res(); }};
-      setTimeout(res, 5000 + testo.length * 120);                /* certi telefoni non avvisano mai la fine */
-      try { sy.speak(u); } catch (e) { res(); }
-    });
-  }
-  if (mio !== turnoVoce) return false;
-  fine();
-  if (!riuscito) toast("Audio non disponibile. Leggi la risposta o tocca Ripeti.");
-  return riuscito;
-}
-function fermaParlato() {
-  turnoVoce++;                                                  /* la voce interrotta non tocca più lo stato */
-  if (S.audio) { const a = S.audio; S.audio = null; try { a.pause(); } catch (e) {} }
-  try { if (window.speechSynthesis) window.speechSynthesis.cancel(); } catch (e) {}
-  if (!J.dettoFine) J.dettoFine = Date.now();
-  pausaPerVoce(false);
-}
 
-/* ---------- voce: ascoltare ---------- */
-const V = {stream: null, ctx: null, an: null, rec: null, pezzi: [], parlando: false, silenzioDa: 0, inizio: 0, sopra: 0, timer: null};
-/* si può registrare qui? (microfono + registratore del browser) */
-const puoRegistrare = () => !!(window.MediaRecorder && navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
-/* comodo-voce: microfono negato o assente: lo dice chiaro (una volta in chat), apre la tastiera */
-/* quieto (all'apertura, ascolto sempre acceso): niente avviso a comparsa e niente tastiera che salta su sul telefono */
-function senzaVoce(perche, quieto) {
-  if (!quieto) toast(perche === "negato" ? "Serve il permesso del microfono" : "Qui il telefono non registra la voce: scrivi la domanda");
-  if (!quieto && !S.avvisoMic) {
-    S.avvisoMic = true;
-    bolla(perche === "negato"
-      ? `Il microfono è bloccato. Per parlarmi: ${comeSbloccareMic()}. Intanto scrivi qui sotto: ti rispondo lo stesso.`
-      : "Su questo telefono non riesco a sentirti. Scrivi qui sotto: ti rispondo lo stesso.", "lui");
-  }
-  if ($("st")) $("st").dataset.mic = "no";
-  statoVoce("", perche === "negato" ? "Microfono bloccato · Scrivimi qui sotto" : "Scrivimi qui sotto");
-  if (quieto) return;
-  if ($("st-jarvis")) $("st-jarvis").classList.add("aperto");
-  const i = $("st-testo"); if (i) try { i.focus({preventScroll: true}); } catch (e) {}
-}
-async function microfono(quieto) {
-  /* ondata4-telefoni: tornando dopo ore (o dopo una telefonata) l'iPhone spegne il microfono della pagina: si riprende */
-  if (V.stream && !V.stream.getAudioTracks().some(t => t.readyState === "live")) {
-    try { V.stream.getTracks().forEach(t => t.stop()); } catch (e) {}
-    try { if (V.ctx) V.ctx.close(); } catch (e) {}
-    V.stream = null; V.ctx = null; V.an = null;
-  }
-  if (V.stream) { if (V.ctx && V.ctx.state !== "running") try { V.ctx.resume().catch(() => {}); } catch (e) {} return true; }
-  try {
-    V.stream = await navigator.mediaDevices.getUserMedia({audio: {echoCancellation: true, noiseSuppression: true, autoGainControl: true}});
-    V.ctx = new (window.AudioContext || window.webkitAudioContext)();
-    const src = V.ctx.createMediaStreamSource(V.stream);
-    V.an = V.ctx.createAnalyser(); V.an.fftSize = 1024; src.connect(V.an);
-    if ($("st")) delete $("st").dataset.mic;
-    return true;
-  } catch (e) {
-    V.stream = null; statoVoce("", attesa());
-    senzaVoce(e && (e.name === "NotAllowedError" || e.name === "SecurityError") ? "negato" : "assente", quieto);
-    return false;
-  }
-}
-function livello() {
-  const buf = new Float32Array(V.an.fftSize); V.an.getFloatTimeDomainData(buf);
-  let s = 0; for (const x of buf) s += x * x; return Math.sqrt(s / buf.length);
-}
-function tipoAudio() {
-  for (const t of ["audio/webm;codecs=opus", "audio/mp4", "audio/webm", "audio/ogg"]) if (window.MediaRecorder && MediaRecorder.isTypeSupported(t)) return t;
-  return "";
-}
-function iniziaRegistrazione(testo) {
-  V.pezzi = []; const t = tipoAudio();
-  try { V.rec = new MediaRecorder(V.stream, t ? {mimeType: t} : undefined); } catch (e) { V.rec = new MediaRecorder(V.stream); }
-  V.rec.ondataavailable = e => { if (e.data && e.data.size) V.pezzi.push(e.data); };
-  V.rec.start(250); V.inizio = Date.now(); V.parlando = true; V.silenzioDa = 0;
-  statoVoce("ascolto", testo || "Ti ascolto…"); sentito(""); vibra(35);
-}
-function fineRegistrazione() {
-  return new Promise(res => {
-    if (!V.rec || V.rec.state === "inactive") return res(null);
-    V.rec.onstop = () => res(new Blob(V.pezzi, {type: V.rec.mimeType || "audio/webm"}));
-    V.rec.stop(); V.parlando = false;
-  });
-}
-/* 14/12: frasi che la trascrizione «inventa» sul silenzio o sul rumore (non sono il titolare che parla) */
-const FANTASMA = /^\s*(?:grazie(?:\s+a\s+tutti|\s+per\s+(?:la\s+visione|l'attenzione|aver\s+guardato))?|sottotitoli.*|amara\.org.*|buona\s+visione|ciao|\.+|…)\s*[.!…]*\s*$/i;
-/* "" = non ha sentito niente; null = errore (già spiegato) */
-async function trascrivi(blob) {
-  if (!blob || blob.size < 2500) return "";
-  statoVoce("penso", "Capisco…");
-  try {
-    const out = await api("/api/studio/trascrivi", {raw: blob, method: "POST"});
-    return FANTASMA.test(out.testo || "") ? "" : (out.testo || "");
-  } catch (e) { if (e.status === 503) S.voceServer = false; toast(e.message); return null; }
-}
 /* ondata3-jarvis: anche "sì sì", "sì vai", "sí", "si'", "vabbè", "no no", "no grazie": prima solo una parola, e un "sì vai"
    detto mentre parlava si perdeva (il server decide comunque: SI_RE/NO_RE di studio_cervello) */
 const SINO_PAROLA = "(?:s[iìí]+'?|no+|nono|ok|okay|va\\s*bene|vabb?[eèé]'?|confermo|conferma|certo|esatto|fallo|falla|vai|procedi|annulla|lascia stare|lascia perdere|avanti|perfetto|non farlo|non lo fare)";
 const SINO = new RegExp(`^\\s*(?:(?:dai|pure|grazie|jarvis|allora|ok)[\\s.!,]+)*${SINO_PAROLA}(?:[\\s.!,]+(?:${SINO_PAROLA}|dai|pure|grazie|jarvis|tutto)){0,4}[\\s.!,]*$`, "i");
-function filtraParola(t) {
-  if (!S.parola) return t;
-  if (S.azione && SINO.test(t)) return t;                       /* il "sì/no" a una conferma non ha bisogno di «Jarvis» */
-  const m = t.match(/^\s*(?:ehi\s+|ok\s+)?(jarvis|giarvis|jarvi)[\s,.:!]*(.*)$/i);
-  return m ? m[2] : "";
-}
-/* comodo-voce: fine ascolto (tocco o dito alzato): mostra subito cosa ha capito e chiede; se non ha sentito lo dice */
-let sentitoT;
-function consegna(t) {
-  if (t == null) { statoVoce("", attesa()); return; }
-  t = String(t).trim();
-  if (!t) {
-    sentito(""); vibra([40, 60, 40]); statoVoce("", "Non ho sentito bene: riprova");
-    clearTimeout(sentitoT); sentitoT = setTimeout(() => { if (!$("st").dataset.voce && /Non ho sentito/.test($("st-stato").textContent)) statoVoce("", attesa()); }, 4000);
-    return;
-  }
-  sentito(t); statoVoce("", attesa());
-  chiedi(t, true);
-}
-async function chiudiRegistrazione() {
-  clearInterval(V.timer); V.tieni = false;
-  const b = await fineRegistrazione(); vibra(20);
-  consegna(await trascrivi(b));
-}
-
-/* tocca e parla: tocco = inizia, si ferma da solo al silenzio (o con un altro tocco) */
-async function tocco(testoAscolto) {
-  if (window.VoceLive && window.VoceLive.usa()) { window.VoceLive.attiva() ? window.VoceLive.ferma() : window.VoceLive.parti(); return; }   /* barra spaziatrice, microfono della barra */
-  if (S.fuori) return;
-  if (typeof testoAscolto !== "string") testoAscolto = "";
-  /* comodo-jarvis-presente: ascolta già sempre. Il tocco lo ferma se parla, altrimenti apre la conversazione ("parla pure") */
-  if (S.libere && (J.attivo || J.sordo) && !testoAscolto) {
-    if (S.audio || G.attiva) { interrompi(); return; }
-    if (J.sordo) { J.sordo = false; if (V.riconosce) { J.attivo = true; segnaPresente(); avviaRic(V.riconosce); } else maniLibere(true); }
-    apriFinestra(); vibra(35); statoVoce("ascolto", "Ti ascolto… parla pure");
-    clearTimeout(J.tTocco); J.tTocco = setTimeout(() => { if ($("st").dataset.voce === "ascolto" && !S.occupato && !V.parlando) statoVoce("", attesa()); }, 7000);
-    return;
-  }
-  if (S.audio || G.attiva) { interrompi(); if (!S.libere) return; }
-  if (S.occupato) return toast("Sto finendo la richiesta precedente.");
-  /* 20/12: ascolto sempre scelto ma spento (iPhone all'apertura, o rientrando nell'app): il tocco lo riaccende per
-     la conversazione, invece di un ascolto singolo */
-  if (S.libere && !J.attivo && !testoAscolto && haAscolto()) {
-    await maniLibere(true);
-    if (J.attivo) { apriFinestra(); vibra(35); statoVoce("ascolto", "Ti ascolto… parla pure"); }
-    return;
-  }
-  if ((!S.voceServer || !puoRegistrare()) && riconoscitore()) return ascoltaTelefono(false, false, testoAscolto);
-  if (!S.voceServer || !puoRegistrare()) return senzaVoce("assente");
-  if (!await microfono()) return;
-  if (V.parlando) return chiudiRegistrazione();
-  if (V.ctx.state === "suspended") await V.ctx.resume();
-  iniziaRegistrazione(testoAscolto || "Ti ascolto… tocca di nuovo quando hai finito");
-  /* 14/12: la soglia non sale oltre una voce normale (il rumore misurato mentre Jarvis parlava la alzava troppo e
-     l'ascolto si chiudeva dopo un secondo, prima che il titolare parlasse: al server arrivava silenzio e tornava «Grazie.»).
-     Il silenzio chiude solo DOPO aver sentito la voce; se in 8 secondi non sente niente si ferma e lo dice. */
-  const soglia = Math.min(calibra(), 0.045);
-  let voce = false;
-  clearInterval(V.timer);
-  V.timer = setInterval(async () => {
-    const l = livello(), ora = Date.now();
-    if (l > soglia) { V.silenzioDa = 0; voce = true; } else if (!V.silenzioDa) V.silenzioDa = ora;
-    if (voce && V.silenzioDa && ora - V.silenzioDa > 850 && ora - V.inizio > 1000) chiudiRegistrazione();
-    else if (!voce && ora - V.inizio > 8000) { clearInterval(V.timer); await fineRegistrazione(); consegna(""); }
-    else if (ora - V.inizio > 20000) chiudiRegistrazione();
-  }, 80);
-}
-let rumore = 0.01;
-function calibra() { return Math.max(0.018, rumore * 2.6); }
-
-/* comodo-voce: premi e parla. Dito giù più di un attimo = ascolta finché il dito resta giù (niente stop al silenzio:
-   in officina c'è rumore); dito su = manda. Il tocco breve resta "tocca e parla". */
-const P = {t: null, tieni: false, salta: 0, avvio: null};
-function premi(e, daFab) {
-  if ((e.button || 0) > 0 || S.fuori) return;
-  try { e.currentTarget.setPointerCapture(e.pointerId); } catch (x) {}
-  clearTimeout(P.t); P.tieni = false;
-  P.t = setTimeout(() => { P.tieni = true; P.avvio = iniziaTieni(daFab); }, 380);
-}
-async function rilascia() {
-  clearTimeout(P.t);
-  if (!P.tieni) return;
-  P.tieni = false; P.salta = Date.now();
-  const modo = await P.avvio; P.avvio = null;
-  if (modo === "rec" && V.parlando && V.tieni) await chiudiRegistrazione();
-  else if (modo === "tel" && V.tienePremuto) { const r = V.tienePremuto; try { r.stop(); } catch (x) {} }
-}
-async function iniziaTieni(daFab) {
-  if (daFab && $("st-jarvis")) $("st-jarvis").classList.add("aperto");
-  if (S.audio || G.attiva) interrompi();
-  if (S.occupato || S.libere || S.fuori) return false;
-  const testo = "Ti ascolto… lascia quando hai finito";
-  if (V.parlando) { clearInterval(V.timer); V.tieni = true; statoVoce("ascolto", testo); return "rec"; }
-  const usaRec = S.voceServer && puoRegistrare();
-  if (!usaRec && riconoscitore()) { ascoltaTelefono(false, true, testo); return "tel"; }
-  if (!usaRec) { senzaVoce("assente"); return false; }
-  if (!await microfono()) return false;
-  if (V.ctx.state === "suspended") await V.ctx.resume();
-  iniziaRegistrazione(testo); V.tieni = true;
-  clearInterval(V.timer);
-  V.timer = setInterval(() => { if (Date.now() - V.inizio > 30000) chiudiRegistrazione(); }, 500);   /* al massimo 30 secondi */
-  return "rec";
-}
-function clicVoce(daFab) {
-  if (Date.now() - P.salta < 700) return;                       /* il clic che segue il dito alzato non riparte */
-  if (daFab && $("st-jarvis")) $("st-jarvis").classList.add("aperto");
-  tocco();
-}
-function legaVoce(el, daFab) {
-  if (!el) return;
-  el.addEventListener("pointerdown", e => premi(e, daFab));
-  for (const ev of ["pointerup", "pointercancel"]) el.addEventListener(ev, rilascia);
-  el.addEventListener("contextmenu", e => e.preventDefault());  /* niente menu del telefono tenendo premuto */
-  el.addEventListener("click", () => clicVoce(daFab));
-}
-
-/* mani libere = «Ti ascolto sempre» (comodo-jarvis-presente: acceso di base). Con il riconoscimento del telefono/computer
-   (Chrome, Safari) ascolta di continuo, gratis, e si riavvia da solo quando si ferma; senza, rilevamento della voce col
-   microfono e trascrizione sul server. Mentre parla non sente se stesso: accetta solo «basta», «aspetta», «ok»... */
-async function maniLibere(on) {
-  /* 20/12 sera: con la voce dal vivo accesa l'ascolto continuo di prima resta spento (se no risponde la voce vecchia) */
-  if (on && window.VoceLive && window.VoceLive.usa()) { J.attivo = false; segnaPresente(); statoVoce("", "Tocca il cerchio e parla"); return; }
-  S.libere = on; mem.set("studio.ascolto", on ? "sempre" : "tocco");
-  if ($("st-libere")) $("st-libere").checked = on;
-  clearInterval(V.timer); clearTimeout(J.tRip);
-  if (!on) {
-    J.attivo = false; segnaPresente();
-    if (V.riconosce) { const r = V.riconosce; V.riconosce = null; try { r.abort(); } catch (e) {} }
-    if (V.parlando) await fineRegistrazione(); statoVoce("", attesa()); return;
-  }
-  if (document.visibilityState === "hidden") return;            /* riparte quando si torna sulla pagina */
-  /* 17/12 (titolare: «non mi sente, non capisce, non si ferma», su iPhone, Android e Chrome): l'ascolto sempre acceso
-     usa la registrazione col server (stessa trascrizione per tutti, si ferma quando parli sopra) invece del riconoscimento
-     del browser, che si spegne da solo e sente male. Il riconoscimento del browser resta solo se il server non trascrive
-     (o se lo si sceglie: localStorage studio.ricbrowser = "1"). */
-  if (riconoscitore() && (!S.voceServer || !puoRegistrare() || mem.get("studio.ricbrowser") === "1")) return ascoltaTelefono(true);
-  /* qui non può ascoltare sempre: per questa visita si torna a tocca e parla (la scelta salvata non cambia) */
-  const spegni = () => { J.attivo = false; S.libere = false; if ($("st-libere")) $("st-libere").checked = false; segnaPresente(); statoVoce("", attesa()); };
-  if (!S.voceServer || !puoRegistrare()) { spegni(); return senzaVoce("assente", true); }
-  if (!await microfono(true)) return spegni();
-  /* senza un tocco il browser può tenere l'audio fermo: niente attesa (riparte al primo tocco, vedi sbloccaAudio) */
-  if (V.ctx.state === "suspended") try { V.ctx.resume().catch(() => {}); } catch (e) {}
-  J.attivo = true; segnaPresente(); statoVoce("", attesa());
-  let campioni = [];
-  V.timer = setInterval(async () => {
-    const l = livello(), ora = Date.now();
-    if (V.trascrivendo) return;
-    if (!V.parlando && !S.occupato) {
-      if (campioni.length < 40) { campioni.push(l); rumore = campioni.reduce((a, b) => a + b, 0) / campioni.length; }
-      const parlo = S.audio || G.attiva;
-      const soglia = calibra() * (parlo ? 2.2 : 1);              /* mentre parla serve una voce più forte (eco) */
-      if (l > soglia) V.sopra += 1; else V.sopra = 0;
-      if (V.sopra >= (parlo ? 4 : 2)) {                           /* ~160-320 ms di voce: si registra */
-        V.sopra = 0;
-        /* 17/12 (titolare: «quando dico basta si ferma, altrimenti deve continuare a parlare»): mentre parla non si
-           ferma più per un rumore; ascolta e si ferma solo se senti «basta / stop / fermati» (gestisciSentito) */
-        iniziaRegistrazione();
-      }
-    } else if (V.parlando) {
-      if (l > calibra()) V.silenzioDa = 0; else if (!V.silenzioDa) V.silenzioDa = ora;
-      if ((V.silenzioDa && ora - V.silenzioDa > 900) || ora - V.inizio > 20000) {
-        const sessione = V.timer;
-        V.trascrivendo = true;
-        try {
-          const b = await fineRegistrazione();
-          if (!S.libere || sessione !== V.timer) return;
-          const t = ora - V.inizio < 700 ? "" : await trascrivi(b);
-          if (!S.libere || sessione !== V.timer) return;
-          statoVoce("", attesa());
-          if (t) gestisciSentito(t);
-        } finally { V.trascrivendo = false; }
-      }
-    }
-  }, 80);
-}
-function segnaPresente() { if ($("st")) { if (S.libere && J.attivo) $("st").dataset.presente = "si"; else delete $("st").dataset.presente; } }
-/* la "finestra" della conversazione: per un po' ogni frase è per lui, senza dire «Jarvis» */
-let finestraT;
-function apriFinestra(ms = 30000) {
-  J.finestra = Date.now() + ms;
-  clearTimeout(finestraT);
-  finestraT = setTimeout(() => { if (!S.audio && !S.occupato && !G.attiva && !$("st").dataset.voce) statoVoce("", attesa()); }, ms + 50);
-}
-/* mentre parla: sull'iPhone il riconoscimento si spegne (l'audio del telefono non regge le due cose insieme) e riparte
-   subito dopo; altrove resta acceso ma sente solo le parole per fermarlo (gestisciSentito) */
-function pausaPerVoce(on) {
-  J.pausaVoce = on;
-  if (!IOS || !V.riconosce) return;
-  const r = V.riconosce;
-  if (on) { if (!J.fermatoPerVoce) { J.fermatoPerVoce = true; try { r.abort(); } catch (e) {} } return; }
-  if (!J.fermatoPerVoce) return;
-  J.fermatoPerVoce = false; clearTimeout(J.tRip);
-  J.tRip = setTimeout(() => { if (!J.pausaVoce && V.riconosce === r && S.libere) avviaRic(r); }, 250);
-}
-const parole = t => String(t || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9 ]+/g, " ").split(/\s+/).filter(Boolean);
-/* è la sua voce che torna nel microfono? (gran parte delle parole sono quelle che sta dicendo o ha appena detto) */
-function eco(t) {
-  if (!J.detto || (J.dettoFine && Date.now() - J.dettoFine > 2500)) return false;
-  const p = parole(t).filter(w => w.length >= 3); if (p.length < 2) return false;
-  const d = new Set(parole(J.detto));
-  return p.filter(w => d.has(w)).length / p.length >= 0.6;
-}
-const STOP = /^\s*(?:basta|aspetta|aspett[ao] un attimo|un attimo|un momento|stop|fermo|fermati|ferma|zitto|zitta|silenzio|ok|okay|va bene|grazie|ho capito|capito|perfetto)\b[\s,.!]*(?:grazie|così|cosi|jarvis)?[\s.!]*$/i;
 const SALUTO = /^\s*(?:(?:buon\s*giorno|buon\s*pomeriggio|buona\s*sera|buonasera|ciao|salve|eccomi|ehi|hey|hei|eccoci|sono qui|sono arrivato)(?:\s+(?:jarvis|giarvis|a tutti|ragazzi))?|jarvis|giarvis)\s*[?!.,]*\s*$/i;
 const GIORNATA = /^\s*(?:allora\s+|e\s+)?(?:(?:cosa|che|che cosa)\s+(?:c'è|c è|ce|c'e|abbiamo|ho)\s+(?:di bello\s+|di nuovo\s+|da fare\s+)?oggi|com'è\s+(?:la\s+)?giornata|com'è\s+messa\s+la\s+giornata|(?:fammi|facciamo)\s+il\s+punto|riepilogo(?:\s+di\s+oggi)?|la\s+giornata|novità(?:\s+di\s+oggi)?)\s*[?!.]*\s*$/i;
 /* ondata3-jarvis: un sì alla proposta è fatto SOLO di parole da sì ("sì", "sì dai chiamala"): prima "si è rotto" (3 parole)
-   valeva come sì e partiva la proposta */
-const SI_PAROLA = "(?:s[iìí]+'?|certo|ok|okay|va\\s*bene|vabb?[eèé]'?|vai|fallo|chiamal[aoi]|chiama|volentieri|perfetto|prepara(?:lo|la)?)";
-const SI = new RegExp(`^\\s*(?:(?:dai|pure|grazie|jarvis|allora)[\\s.!,]+)*${SI_PAROLA}(?:[\\s.!,]+(?:${SI_PAROLA}|dai|pure|grazie|jarvis)){0,5}[\\s.!,]*$`, "i");
-const NO = /^\s*(?:no|lascia|annulla|dopo|più tardi|non ora|niente)(?![a-zà-ù])/i;
-/* tutto quello che sente passa di qui (riconoscimento continuo o trascrizione): decide se è per lui */
-function gestisciSentito(t) {
-  t = String(t || "").trim(); if (!t || S.fuori) return;
-  if (S.audio || G.attiva) {                                     /* sta parlando: non sente se stesso */
-    if (eco(t)) return;
-    if (S.azione && SINO.test(t)) { interrompi(); sentito(t); chiedi(t, true); return; }
-    const ordine = t.match(/^\s*(?:(?:ehi|ok|ciao)\s+)?(?:jarvis|giarvis|jarvi|gervis)\b[\s,.:!?]*(.+)$/i);
-    if (ordine && ordine[1].trim() && !STOP.test(ordine[1])) {
-      interrompi(); sentito(ordine[1]); chiedi(ordine[1].trim(), true);
-    } else if (ordine || STOP.test(t) || /^\s*(?:basta|aspetta|stop|fermati|zitto)\b/i.test(t)) interrompi();
-    return;
-  }
-  if (eco(t)) return;
-  const m = t.match(/^\s*(?:ehi\s+|ok\s+|ciao\s+)?(?:jarvis|giarvis|jarvi|gervis)\b[\s,.:!?]*(.*)$/i);
-  const chiamato = !!m, resto = m ? m[1].trim() : t;
-  if (!resto || SALUTO.test(resto)) { sentito(t); return saluta(false); }
-  if (GIORNATA.test(resto)) { sentito(resto); return saluta(true); }
-  const sino = !!(S.azione && SINO.test(resto));
-  if (!sino && J.proposta && (SI.test(resto) || NO.test(resto)) && resto.split(/\s+/).length <= 4) { sentito(resto); bolla(resto, "io"); return rispostaProposta(!NO.test(resto)); }
-  if (!sino && STOP.test(resto)) { J.finestra = 0; J.proposta = null; chiudiPalco(); statoVoce("", attesa()); return; }
-  if (S.parola && !chiamato && !sino) return;
-  if (!chiamato && !aperta() && !sino && !RIPETI.test(resto)) return;   /* chiacchiere dell'officina: non è per me */
-  if (!chiamato && resto.split(/\s+/).length < 2 && !sino && !RIPETI.test(resto)) return;
-  sentito(resto); apriFinestra(); chiedi(resto, true);
-}
+   valeva come sì e partiva la proposta. Le parole del sì stanno in un posto solo (Jarvis.frasi) */
+const SI = Jarvis.frasi.siSecco("chiamal[aoi]|chiama|volentieri|prepara(?:lo|la)?");
+const NO = Jarvis.frasi.NO;
 /* «basta», un tocco o (col rilevamento della voce) una voce forte: smette di parlare; la giornata mostra subito il resto */
 function interrompi() {
-  const g = G.attiva; G.giro++; fermaParlato();
+  const g = G.attiva; G.giro++; Voce.zitto();
   if (g) G.attiva = false;
-  vibra(25); apriFinestra(); statoVoce("", attesa());
+  vibra(25); Voce.classica("finestra"); Voce.riposa();
 }
 /* un saluto: la giornata (la prima volta, o se l'ha chiesta); appena sentita da poco basta un "dimmi" */
 function saluta(chiesta) {
-  if (!chiesta && J.giornataIl && Date.now() - J.giornataIl < 20 * 60000) { apriFinestra(); parla("Ciao! Dimmi pure."); return; }
+  if (!chiesta && G.giornataIl && Date.now() - G.giornataIl < 20 * 60000) { Voce.classica("finestra"); parla("Ciao! Dimmi pure."); return; }
   giornata({});
 }
 /* "Vuoi che chiamiamo Anna?" -> sì / no a voce (o con i tasti) */
 function rispostaProposta(si) {
-  const p = J.proposta; J.proposta = null;
+  const p = G.proposta; G.proposta = null;
   if (!p) return;
-  if (!si) { apriFinestra(); parla("Va bene."); return; }
+  if (!si) { Voce.classica("finestra"); parla("Va bene."); return; }
   if (p.chiama) {                                               /* la chiamata parte solo da un tocco: il tasto verde lampeggia */
     const b = document.querySelector("#st-gio-domanda .st-btn.ok"); if (b) { b.classList.add("lampeggia"); try { b.focus({preventScroll: true}); } catch (e) {} }
-    apriFinestra(); parla("Tocca il tasto verde e parte la chiamata.");
+    Voce.classica("finestra"); parla("Tocca il tasto verde e parte la chiamata.");
     return;
   }
-  if (p.si) { chiudiPalco(); if ($("st-jarvis")) $("st-jarvis").classList.add("aperto"); chiedi(p.si, true); }
+  if (p.si) { chiudiPalco(); Jarvis.vai("chat", {perche: "proposta"}); chiedi(p.si, true); }
 }
 
-/* riconoscimento del telefono (Chrome/Safari). continuo = ascolto sempre acceso; tieni = premi e parla.
-   I risultati parziali si vedono subito sotto il cerchio. */
-function riconoscitore() { return S.noRic ? null : (window.SpeechRecognition || window.webkitSpeechRecognition); }   /* ondata4-telefoni: S.noRic = il servizio del telefono non va */
-function avviaRic(r) { try { r.start(); } catch (e) { /* già acceso */ } }
-function ascoltaTelefono(continuo, tieni, testo) {
-  const R = riconoscitore(); if (!R) { senzaVoce("assente"); return; }
-  if (continuo && V.riconosce) { const v = V.riconosce; V.riconosce = null; try { v.abort(); } catch (e) {} }
-  const r = new R(); r.lang = "it-IT"; r.interimResults = true; r.continuous = !!(continuo || tieni);
-  if (continuo) { V.riconosce = r; J.attivo = true; J.sordo = false; segnaPresente(); }
-  if (tieni) V.tienePremuto = r;
-  let finale = "", errore = false;
-  if (continuo) statoVoce("", attesa()); else { statoVoce("ascolto", testo || "Ti ascolto… parla pure"); sentito(""); vibra(35); }
-  r.onstart = () => { if (continuo) { J.partito = true; } };
-  r.onresult = e => {
-    let parz = "";
-    for (let i = e.resultIndex || 0; i < e.results.length; i++) {
-      const x = e.results[i], t = String((x[0] || {}).transcript || "").trim();
-      if (!t) continue;
-      if (x.isFinal === false) parz += (parz ? " " : "") + t;
-      else if (continuo) { J.errori = 0; gestisciSentito(t); }
-      else finale += (finale ? " " : "") + t;
-    }
-    if (continuo && parz) {
-      if (S.audio || G.attiva) { if (/^\s*(?:basta|aspetta|stop|fermati|zitto)\b/i.test(parz) && !eco(parz)) interrompi(); }
-      else if ((aperta() || /^\s*(?:ehi\s+|ok\s+)?(?:jarvis|giarvis)\b/i.test(parz)) && !eco(parz) && !S.occupato) { sentito(parz, true); statoVoce("ascolto", "Ti ascolto…"); }
-    }
-    if (!continuo && (parz || finale)) sentito((finale + " " + parz).trim(), !!parz);
-  };
-  r.onend = () => {
-    if (V.tienePremuto === r) V.tienePremuto = null;
-    if (continuo) {
-      if (V.riconosce !== r) return;
-      if ($("st").dataset.voce === "ascolto") statoVoce("", attesa());
-      /* si ferma da solo (silenzio, un minuto, rete): riparte subito, se si è ancora sulla pagina */
-      if (S.libere && !J.sordo && !(IOS && J.pausaVoce) && document.visibilityState !== "hidden") {
-        clearTimeout(J.tRip);
-        J.tRip = setTimeout(() => { if (V.riconosce === r && S.libere && !(IOS && J.pausaVoce)) avviaRic(r); }, J.errori ? Math.min(15000, 600 * 2 ** J.errori) : 250);
-      }
-      return;
-    }
-    vibra(20);
-    if (errore) return;
-    consegna(finale);
-  };
-  r.onerror = e => {
-    const tipo = e && e.error;
-    /* ondata4-telefoni: «service-not-allowed» / lingua assente = il riconoscimento del telefono non c'è (Safari dalla schermata
-       Home, telefoni senza servizi Google), il microfono può andare: si passa alla registrazione col server, se c'è */
-    if ((tipo === "service-not-allowed" || tipo === "language-not-supported") && !(continuo && J.partito) && S.voceServer && puoRegistrare()) {
-      errore = true; S.noRic = true;
-      if (V.riconosce === r) V.riconosce = null;
-      if (V.tienePremuto === r) V.tienePremuto = null;
-      J.attivo = false; segnaPresente();
-      if (continuo) maniLibere(true); else statoVoce("", "Tocca il cerchio e parla");
-      return;
-    }
-    if (tipo === "not-allowed" || tipo === "service-not-allowed") {
-      errore = true;
-      if (continuo && J.partito && V.riconosce === r) {         /* era già partito: il browser vuole un tocco per ripartire */
-        J.sordo = true; J.attivo = false; segnaPresente(); statoVoce("", attesa()); return;
-      }
-      if (continuo) { V.riconosce = null; J.attivo = false; S.libere = false; if ($("st-libere")) $("st-libere").checked = false; segnaPresente(); }
-      senzaVoce("negato", continuo); return;
-    }
-    if (tipo === "audio-capture" && continuo) { errore = true; V.riconosce = null; J.attivo = false; S.libere = false; if ($("st-libere")) $("st-libere").checked = false; segnaPresente(); senzaVoce("assente", true); return; }
-    if (tipo === "network") J.errori++;
-    if (tipo === "aborted") { errore = true; }
-    if (!continuo && !S.occupato && !S.audio) statoVoce("", attesa());
-  };
-  avviaRic(r);
-}
 
 /* ---------- avvisi proattivi ---------- */
 async function leggiAvvisi(primo) {
@@ -936,7 +468,9 @@ async function briefing(voce) {
 }
 
 /* ---------- comodo-jarvis-presente: la giornata, detta e mostrata insieme ---------- */
-const G = {giro: 0, attiva: false};
+/* proposta = «Vuoi che chiamiamo Anna?» in attesa di un sì/no; giornataIl = quando è stata detta l'ultima volta;
+   giornataAlTocco = aspetta il primo tocco (audio bloccato dal browser) */
+const G = {giro: 0, attiva: false, proposta: null, giornataIl: 0, giornataAlTocco: false};
 const attendi = ms => new Promise(r => setTimeout(r, Math.max(0, ms)));
 const oggiQui = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 const TITOLI_GIO = {agenda: "Appuntamenti di oggi", pronte: "Pronte da riconsegnare", rischio: "Consegne a rischio", arrivati: "Ricambi arrivati",
@@ -998,14 +532,14 @@ async function giornata(opz = {}) {
   try { d = (await api("/api/studio/giornata")) || {}; }
   catch (e) { if (e.status === 404) briefing(!opz.auto && !opz.muta); else if (!opz.auto) toast(e.message); return false; }   /* server vecchio: il riepilogo di prima */
   if (mio !== G.giro || S.fuori || !L(d.passi).length) return false;
-  mem.set("studio.giornata", oggiQui()); J.giornataIl = Date.now(); J.giornataAlTocco = false;
-  const voce = !opz.muta && !(opz.auto && d.silenzio);
-  fermaParlato(); G.giro = mio;
+  mem.set("studio.giornata", oggiQui()); G.giornataIl = Date.now(); G.giornataAlTocco = false;
+  const voce = !opz.muta && !(opz.auto && d.silenzio) && !Voce.live;      /* con la voce dal vivo la giornata si legge sullo schermo */
+  Voce.zitto(); G.giro = mio;
   apriPalco(d); G.attiva = true;
-  J.proposta = d.domanda && (d.domanda.si || d.domanda.chiama) ? d.domanda : null;
+  G.proposta = d.domanda && (d.domanda.si || d.domanda.chiama) ? d.domanda : null;
   /* l'audio della frase dopo si chiede mentre dice quella prima: tra una frase e l'altra niente attese */
   /* 20/12 priorità: i passi con detta=false non si dicono: i loro riquadri compaiono e basta (il dettaglio sullo schermo) */
-  const audio = i => (voce && S.voceServer && d.passi[i] && d.passi[i].detta !== false) ? (d.passi[i].__a ||= api("/api/studio/voce", {body: {testo: d.passi[i].frase}, blob: true})) : null;
+  const audio = i => (voce && d.passi[i] && d.passi[i].detta !== false) ? (d.passi[i].__a ||= (Voce.classica("audio", d.passi[i].frase) || null)) : null;
   let muto = !voce, i = 0;
   for (; i < d.passi.length; i++) {
     if (mio !== G.giro) break;
@@ -1035,91 +569,21 @@ async function giornata(opz = {}) {
     const gia = grp ? grp.querySelectorAll(".st-gio-el").length : 0; L(p.elementi).slice(gia).forEach(e => elementoGio(grp, e)); }
   G.attiva = false; domandaGio(d.domanda); mostraFrase("");          /* la domanda resta nel riquadro con i tasti */
   bolla(d.risposta || L(d.passi).map(p => p.frase).join(" "), "lui");
-  if (S.libere) apriFinestra(45000);
+  if (S.libere) Voce.classica("finestra", 45000);
   statoVoce(S.audio ? "parlo" : "", S.audio ? null : attesa());
   return true;
 }
 const giornataDovuta = () => !S.silenzio && mem.get("studio.giornata") !== oggiQui() && !primoUso();
 
-/* ---------- comodo-jarvis-presente: apertura. Se l'audio e il microfono sono già permessi parte da solo; se no una
-   schermata "Tocca ovunque per iniziare" (una volta per sessione) sblocca audio e microfono con un tocco. ---------- */
-function wavSilenzio() {
-  const n = 800, b = new ArrayBuffer(44 + n * 2), v = new DataView(b);
-  const w = (o, t) => [...t].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
-  w(0, "RIFF"); v.setUint32(4, 36 + n * 2, true); w(8, "WAVEfmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
-  v.setUint32(24, 8000, true); v.setUint32(28, 16000, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, "data"); v.setUint32(40, n * 2, true);
-  return URL.createObjectURL(new Blob([b], {type: "audio/wav"}));
-}
-/* il browser lascia partire l'audio senza un tocco? (Chrome: app installata o sito usato spesso; iPhone: mai) */
-async function provaAudio() {
-  try {
-    const a = new Audio(wavSilenzio()); a.volume = 0;
-    return await Promise.race([a.play().then(() => { try { a.pause(); } catch (e) {} return true; }, e => !(e && e.name === "NotAllowedError")), attendi(600).then(() => false)]);
-  } catch (e) { return false; }
-}
-async function statoMic() {
-  try { const p = await navigator.permissions.query({name: "microphone"}); return p.state; } catch (e) { return "?"; }
-}
-/* dentro un tocco: l'audio resta sbloccato per tutta la visita (sull'iPhone serve lo stesso elemento audio e una frase vuota) */
-function sbloccaAudio() {
-  if (J.sbloccato) return;
-  J.sbloccato = true; J.audioBloccato = false;
-  try { const a = new Audio(wavSilenzio()); a.volume = 0; const p = a.play(); if (p) p.then(() => a.pause(), () => {}); J.au = a; } catch (e) {}
-  if (IOS) try { const u = new SpeechSynthesisUtterance(" "); u.volume = 0; window.speechSynthesis.speak(u); } catch (e) {}
-  try { if (V.ctx && V.ctx.state === "suspended") V.ctx.resume(); } catch (e) {}
-}
-const sessione = {get(k) { try { return sessionStorage.getItem("scovo." + k); } catch (e) { return null; } },
-                  set(k, v) { try { sessionStorage.setItem("scovo." + k, v); } catch (e) {} }};
-function mostraPorta(mic) {
-  const p = $("st-porta"); if (!p) return false;
-  const h = new Date().getHours();
-  $("st-porta-t").textContent = `${h >= 5 && h < 13 ? "Buongiorno" : h < 18 && h >= 13 ? "Buon pomeriggio" : "Buonasera"}${S.info && S.info.nome ? " " + S.info.nome : ""} 👋`;
-  const giorno = giornataDovuta() ? "Ti dico cosa c'è oggi" : "";
-  $("st-porta-info").textContent = !S.libere || !haAscolto() ? (giorno || "Eccomi") + "."
-    : (giorno ? giorno + ", poi ti ascolto sempre" : "Ti ascolto sempre") + (mic === "granted" ? ": parlami quando vuoi."
-      : ". Il telefono ti chiederà il microfono: tocca «Consenti».");
-  p.hidden = false; sessione.set("porta", "1");
-  const via = () => {
-    p.removeEventListener("click", via); p.removeEventListener("keydown", via);
-    sbloccaAudio(); p.classList.add("via"); setTimeout(() => { p.hidden = true; p.classList.remove("via"); }, 260);
-    avviaPresenza(true);
-  };
-  p.addEventListener("click", via); p.addEventListener("keydown", via);
-  try { p.focus({preventScroll: true}); } catch (e) {}
-  return true;
-}
-const haAscolto = () => !!(riconoscitore() || (S.voceServer && puoRegistrare()));
-async function presenza() {
-  const [audioOk, mic] = await Promise.all([provaAudio(), statoMic(), Promise.resolve(S.primoGiro).catch(() => {})]);
-  if (S.fuori) return;
-  J.audioOk = audioOk;
-  if (S.libere && mic === "denied") { S.libere = false; J.attivo = false; if ($("st-libere")) $("st-libere").checked = false; senzaVoce("negato", true); }
-  const serveTocco = (S.libere && haAscolto() && mic !== "granted" && mic !== "denied") || (giornataDovuta() && !audioOk);
-  if (S.tab === "oggi") {
-    // At entry leave the dashboard visible. Ask for microphone permission only on a voice gesture.
-    if (S.libere && haAscolto() && mic === "granted" && !IOS) maniLibere(true);   /* 20/12: su iPhone solo dopo un tocco */
-    else if (mic !== "denied") statoVoce("", "Tocca per parlare");
-    return;
-  }
-  if (serveTocco && !sessione.get("porta") && mostraPorta(mic)) return;
-  avviaPresenza(false);
-}
 /* unione 12/12: il primo giorno (Oggi vuoto, guida del primo uso non ancora vista) la presentazione la fanno il
    benvenuto e la guida: la giornata non parte da sola (la si chiede con «buongiorno»); l'ascolto sì */
 const primoUso = () => !!S.oggiVuoto && guidaAttiva();
-async function avviaPresenza(daTocco) {
-  if (S.libere && (daTocco || !IOS)) maniLibere(true);          /* 20/12: su iPhone il microfono parte solo dopo un tocco */
-  try { await S.primoGiro; } catch (e) {}
-  if (!giornataDovuta() || primoUso()) { if (S.libere) statoVoce("", attesa()); return; }
-  if (daTocco || J.audioOk) giornata({auto: true});
-  else J.giornataAlTocco = true;                                 /* la farà al primo tocco (o al primo «buongiorno») */
-}
 /* primo tocco della visita: sblocca l'audio; se la giornata aspettava, parte */
 function primoTocco(e) {
   if (S.fuori) return;
-  sbloccaAudio();
-  if (J.giornataAlTocco && giornataDovuta() && !(e && e.target && e.target.closest && e.target.closest("input, textarea, select, dialog, #st-scrivi"))) giornata({auto: true});
-  J.giornataAlTocco = false;
+  Voce.classica("sblocca");
+  if (G.giornataAlTocco && giornataDovuta() && !(e && e.target && e.target.closest && e.target.closest("input, textarea, select, dialog, #st-scrivi"))) giornata({auto: true});
+  G.giornataAlTocco = false;
   document.removeEventListener("click", primoTocco, true); document.removeEventListener("keydown", primoTocco, true);
 }
 
@@ -1763,7 +1227,7 @@ function mostraLinks(el, out) {
 document.addEventListener("click", async e => {
   if (e.target.id === "st-dlg") return chiudi();                      /* tocco fuori dalla finestra */
   /* comodo-voce: toccando la frase capita (o la mia domanda) la si corregge a mano */
-  if (e.target.closest && e.target.closest(".st-gio-orb")) return tocco();   /* il cerchio della giornata: fermati / ti ascolto */
+  if (e.target.closest && e.target.closest(".st-gio-orb")) return Voce.tocca();   /* il cerchio della giornata: fermati / ti ascolto */
   const mia = e.target.closest && e.target.closest("#st-chat .st-msg.io, #st-sentito");
   if (mia && $("st-testo")) { $("st-testo").value = mia.textContent.replace(/^«|»$/g, ""); try { $("st-testo").focus(); } catch (x) {} return; }
   const t = e.target.closest("button, [data-lavoro], [data-tab]");
@@ -1785,14 +1249,16 @@ async function clic(t) {
   if (ds.conferma) return decidi(ds.conferma, true);
   if (ds.annulla) return decidi(ds.annulla, false);
   if (ds.scarica) return scarica(ds.scarica, "fattura.xml");
+  if (ds.fileScarica) { const ok = await scarica(ds.fileScarica, ds.fileNome || "file"); if (ok) t.textContent = "Scaricato ✓"; return; }
+  if (ds.fileChat) { const ch = window.StudioChat; if (ch && typeof ch.apri === "function") return ch.apri(ds.fileChat); return toast("Trovi il file nella sezione Chat, in «File preparati da Jarvis»"); }
   if (ds.stockFoto) {                                                    /* 14/12: le foto dell'annuncio, grandi */
     const a = L((S.dati.stock || {}).auto).find(x => String(x.id) === ds.stockFoto) || {};
     const ff = L(a.foto).filter(u => /^\/salone-foto\//.test(u));
     return finestra(`${esc(a.marca || "")} ${esc(a.modello || "")} · ${ff.length} foto`, `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:10px">${ff.map((u, i) =>
       `<a href="${sicuro(u)}" target="_blank" rel="noopener"><img src="${sicuro(u)}" alt="Foto ${i + 1}" loading="lazy" style="width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:10px;display:block"><small>${i === 0 ? "Copertina" : "Foto " + (i + 1)}</small></a>`).join("")}</div>`);
   }
-  if (ds.sugg) { if ($("st-jarvis")) $("st-jarvis").classList.add("aperto"); return chiedi(ds.sugg); }
-  if (ds.voceAz === "zitto") { if (G.attiva) return interrompi(); fermaParlato(); statoVoce("", attesa()); return; }
+  if (ds.sugg) { Jarvis.vai("chat", {perche: "esempio toccato"}); return chiedi(ds.sugg); }
+  if (ds.voceAz === "zitto") { if (G.attiva) return interrompi(); if (Voce.liveAttiva) return Voce.tocca(); Voce.zitto(); Voce.riposa(); return; }
   if (ds.gio === "basta") return interrompi();
   if (ds.gio === "chiudi") return chiudiPalco();
   if (ds.gio === "si" || ds.gio === "no") return rispostaProposta(ds.gio === "si");
@@ -1882,15 +1348,23 @@ async function invia(f) {
 }
 document.addEventListener("change", e => {
   if (e.target.id === "st-libretto" && e.target.files[0]) { leggiLibretto(e.target.files[0]); e.target.value = ""; }
-  if (e.target.id === "st-libere") maniLibere(e.target.checked);
+  if (e.target.id === "st-libere") Voce.classica("sempre", e.target.checked);
   if (e.target.id === "st-parola") { S.parola = e.target.checked; mem.set("studio.parola", S.parola); }
 });
 
 /* ---------- avvio ---------- */
 async function avvio() {
   if (!S.token) return mostraLogin();
-  legaVoce($("st-orb"), false); legaVoce($("st-fab"), true);                 /* tocco breve o premi e parla */
-  $("st-jarvis-chiudi").addEventListener("click", () => $("st-jarvis").classList.remove("aperto"));
+  /* il cerchio grande e il tasto in basso: un solo ingresso, Voce (tocco breve; tenuto premuto = premi e parla, solo
+     nella voce classica). Niente ascoltatori «in cattura» che si rubano il tocco a vicenda. */
+  for (const [el, daFab] of [[$("st-orb"), false], [$("st-fab"), true]]) {
+    if (!el) continue;
+    el.addEventListener("pointerdown", e => Voce.premi(e, daFab));
+    for (const ev of ["pointerup", "pointercancel"]) el.addEventListener(ev, () => Voce.rilascia());
+    el.addEventListener("contextmenu", e => e.preventDefault());   /* niente menu del telefono tenendo premuto */
+    el.addEventListener("click", () => Voce.tocca({clic: true, daFab}));
+  }
+  $("st-jarvis-chiudi").addEventListener("click", () => chiudiFoglio("✕ del foglio"));
   $("st-sugg").innerHTML = SUGG.map(s => `<button class="st-chip" data-sugg="${esc(s)}">${esc(s)}</button>`).join("");
   $("st-parola").checked = S.parola;
   $("st-toast").addEventListener("click", () => { $("st-toast").hidden = true; });
@@ -1921,53 +1395,30 @@ async function avvio() {
   /* comodo-jarvis-presente: ascolto sempre acceso e saluto della giornata (vedi presenza) */
   if ($("st-libere")) $("st-libere").checked = S.libere;
   document.addEventListener("click", primoTocco, true); document.addEventListener("keydown", primoTocco, true);
-  /* 20/12 (titolare: «su iPhone resta in ascolto anche a schermata chiusa, e quando rientro dice ti ascolto»): fuori
-     dall'app il microfono si spegne DAVVERO (riconoscimento, registrazione e flusso del microfono, così sparisce il
-     pallino arancione) e la voce si ferma; al rientro non riparte da solo: si tocca il cerchio. */
-  const spegniMicrofono = window.StudioSpegniMic = () => {
-    clearTimeout(J.tRip); clearInterval(V.timer);
-    if (V.riconosce) { const r = V.riconosce; V.riconosce = null; try { r.abort(); } catch (e) {} }
-    try { if (V.rec && V.rec.state !== "inactive") V.rec.stop(); } catch (e) {}
-    V.parlando = false;
-    try { if (V.stream) V.stream.getTracks().forEach(t => t.stop()); } catch (e) {}
-    try { if (V.ctx && V.ctx.close) V.ctx.close().catch(() => {}); } catch (e) {}
-    V.stream = null; V.ctx = null; V.an = null;
-    try { fermaParlato(); } catch (e) {}
-    J.attivo = false; J.finestra = 0; segnaPresente();
-  };
+  /* 20/12: fuori dall'app il microfono si spegne DAVVERO (tutte e due le voci, vedi Voce.spegni) e la voce si ferma;
+     al rientro non riparte da solo: si tocca il cerchio. */
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "hidden") { spegniMicrofono(); return; }
-    if (!S.fuori) statoVoce("", "Tocca il cerchio e parla");
+    if (document.visibilityState === "hidden") { Voce.spegni(); return; }
+    if (!S.fuori && !Voce.liveAttiva) statoVoce("", "Tocca il cerchio e parla");
   });
-  addEventListener("pagehide", spegniMicrofono);
+  addEventListener("pagehide", () => Voce.spegni());
   document.addEventListener("keydown", e => { if (e.key === "Escape" && $("st-gio") && !$("st-gio").hidden && !$("st-dlg").open) chiudiPalco(); });
-  presenza();
-  /* barra spaziatrice: premuta e lasciata = tocco; tenuta giù = premi e parla */
-  document.addEventListener("keydown", e => { if (e.code === "Space" && e.target === document.body) { e.preventDefault(); if (!e.repeat) premi({}); } });
-  document.addEventListener("keyup", e => { if (e.code === "Space" && e.target === document.body) { e.preventDefault();
-    if (P.tieni) rilascia(); else if (P.t) { clearTimeout(P.t); P.t = null; tocco(); } } });
+  /* all'apertura: chi ha (o aveva all'ultima visita) la voce dal vivo non fa partire l'ascolto classico; gli altri sì */
+  if (Voce.liveAttesa) statoVoce("", "Tocca il cerchio e parla"); else Voce.classica("presenza");
+  /* barra spaziatrice: premuta e lasciata = tocco; tenuta giù = premi e parla (voce classica) */
+  document.addEventListener("keydown", e => { if (e.code === "Space" && e.target === document.body) { e.preventDefault(); if (!e.repeat) Voce.barra(true); } });
+  document.addEventListener("keyup", e => { if (e.code === "Space" && e.target === document.body) { e.preventDefault(); Voce.barra(false); } });
 }
-window.Studio = {api, esc, eur, eur2, num, toast, finestra, chiudi, bolla, parla, chiedi, rendiTab, registraTab, linkHtml, mem, S, $, mostraRisposta, statoVoce, vaiA};
+window.Studio = {api, esc, eur, eur2, num, toast, finestra, chiudi, bolla, parla, chiedi, rendiTab, registraTab, linkHtml, mem, S, $, mostraRisposta, statoVoce, vaiA, schedaFile, scarica, chiudiFoglio};
 Object.assign(window.Studio, {finestraAccetta, apriLavoro});
 window.Studio.gruppoDi = k => gruppoDi(k)[0];                          /* ondata4-comodita-finale: gruppo di una sezione */
 /* ondata 3 manuale: la fattura bloccata dalla lista (Passaggi) apre la scheda con il mini-modulo dei dati che mancano */
 Object.assign(window.Studio, {cfOk, pivaOk, erroreFiscale, fatturaBloccata: async (lid, o) => { await apriLavoro(lid); if (!moduloFiscale(lid, o || {})) { const b = $("st-lav-out"); if (b) b.textContent = (o && o.motivo) || "Fattura non emessa"; } }});      /* comodo-passaggi: scorciatoie e ricerca unica */
 /* unione 12/12: un modulo propone una cosa ("Vuoi che ti ricordi di comprarli?"): il «sì» detto (o toccato) manda p.si a
    Jarvis, il «no» la lascia cadere. Stesso meccanismo delle proposte della giornata (rispostaProposta). */
-/* chat-jarvis: con la Chat aperta l'ascolto sempre acceso si ferma (quello che si dice in officina non finisce nella
-   conversazione a voce mentre si scrive); chiusa la Chat riparte com'era. Non tocca la scelta salvata («Ti ascolto sempre»). */
-window.Studio.zittisci = on => {
-  if (on) {
-    if (J.zittito) return;
-    J.zittito = {libere: S.libere}; S.libere = false;
-    clearTimeout(J.tRip); if (V.riconosce) { const r = V.riconosce; V.riconosce = null; try { r.abort(); } catch (e) {} }
-    clearInterval(V.timer); J.attivo = false; segnaPresente(); fermaParlato();
-  } else if (J.zittito) {
-    const prima = J.zittito; J.zittito = null; S.libere = prima.libere;
-    if (S.libere && !S.fuori && !J.attivo && $("st") && $("st").dataset.mic !== "no") maniLibere(true);
-  }
-};
-window.Studio.proponi = p => { if (p && p.si) { J.proposta = {si: String(p.si)}; if (S.libere) apriFinestra(45000); } };
+/* chat-jarvis: con la Chat aperta l'ascolto sempre acceso (voce classica) si ferma; chiusa la Chat riparte com'era */
+window.Studio.zittisci = on => { Voce.classica("zittisci", on); };
+window.Studio.proponi = p => { if (p && p.si) { G.proposta = {si: String(p.si)}; if (S.libere) Voce.classica("finestra", 45000); } };
 avvio();
 
 /* comodo-telefono: tastiera giusta per ogni campo (anche nei moduli), finestre sopra la tastiera, scheda scelta in vista */
@@ -2022,7 +1473,7 @@ avvio();
   }, {passive: true});
   document.addEventListener("touchend", e => {
     if (!giu) return; const t = e.changedTouches[0], dy = t.clientY - giu.y, dx = Math.abs(t.clientX - giu.x);
-    if (dy > 70 && dy > dx * 1.5) { if (giu.chi === "dlg") chiudi(); else { const j = document.getElementById("st-jarvis"); if (j) j.classList.remove("aperto"); } }
+    if (dy > 70 && dy > dx * 1.5) { if (giu.chi === "dlg") chiudi(); else chiudiFoglio("trascinato giù"); }
     giu = null;
   }, {passive: true});
   /* foglio «Altro» (telefono): si chiude con Esc o toccando fuori; passando da telefono a PC (o al contrario) la barra si rifà */
@@ -2042,7 +1493,7 @@ avvio();
     .observe(pan, {attributes: true, attributeFilter: ["class"], attributeOldValue: true}); } catch (e) {}
   /* foglio dell'assistente: si chiude anche col tasto indietro / Esc */
   document.addEventListener("keydown", e => { const j = document.getElementById("st-jarvis");
-    if (e.key === "Escape" && j && j.classList.contains("aperto")) j.classList.remove("aperto"); });
+    if (e.key === "Escape" && j && j.classList.contains("aperto")) chiudiFoglio("Esc"); });
 })();
 
 /* ---------- ondata3-animazioni: movimento morbido e vivo (CSS: blocco «ondata3-animazioni» in fondo a studio.css).
@@ -2158,10 +1609,11 @@ function st3Piano(id) {
   /* mentre ascolta, se c'è l'analizzatore del microfono (V.an) l'onda segue la voce; altrimenti respira (CSS) */
   function spegni() { ST3.raf = 0; ST3.liv = 0; ST3.ultimo = -1; onde.forEach(o => { o.classList.remove("st3-vivo"); o.style.transform = ""; o.style.opacity = ""; }); }
   function passo() {
-    if (st.dataset.voce !== "ascolto" || !V.an || st3Riduci()) return spegni();
+    const an = Voce.classica("analizzatore");
+    if (st.dataset.voce !== "ascolto" || !an || st3Riduci()) return spegni();
     try {
-      const n = V.an.fftSize || 1024; if (!ST3.buf || ST3.buf.length !== n) ST3.buf = new Float32Array(n);
-      V.an.getFloatTimeDomainData(ST3.buf);
+      const n = an.fftSize || 1024; if (!ST3.buf || ST3.buf.length !== n) ST3.buf = new Float32Array(n);
+      an.getFloatTimeDomainData(ST3.buf);
       let s = 0; for (let i = 0; i < n; i += 2) s += ST3.buf[i] * ST3.buf[i];
       const x = Math.max(0, Math.min(1, (Math.sqrt(s / (n / 2)) - rumore) / 0.09));
       ST3.liv += (x - ST3.liv) * (x > ST3.liv ? 0.45 : 0.1);
@@ -2173,7 +1625,7 @@ function st3Piano(id) {
     } catch (e) { return spegni(); }
     ST3.raf = requestAnimationFrame(passo);
   }
-  const voce = () => { if (st.dataset.voce === "ascolto" && V.an && !st3Riduci() && !ST3.raf) { onde.forEach(o => o.classList.add("st3-vivo")); ST3.raf = requestAnimationFrame(passo); } };
+  const voce = () => { if (st.dataset.voce === "ascolto" && Voce.classica("analizzatore") && !st3Riduci() && !ST3.raf) { onde.forEach(o => o.classList.add("st3-vivo")); ST3.raf = requestAnimationFrame(passo); } };
   new MutationObserver(voce).observe(st, {attributes: true, attributeFilter: ["data-voce"]});
 
   /* la sezione scelta fa un piccolo saltello nella barra (e una vibrazione leggera se l'ha toccata la mano) */
@@ -2350,7 +1802,7 @@ function st3Piano(id) {
     if (!x || !x.va) return;
     const el = x.el, aperto = () => el === dlg ? dlg.open : el.classList.contains("aperto");
     if (performance.now() - x.t > 120) x.v = 0;                   /* fermo prima di lasciare: non è uno scatto */
-    if (aperto() && x.dy > 24 && x.v > 0.55) { if (el === dlg) chiudi(); else el.classList.remove("aperto"); }   /* scatto veloce */
+    if (aperto() && x.dy > 24 && x.v > 0.55) { if (el === dlg) chiudi(); else chiudiFoglio("trascinato giù"); }   /* scatto veloce */
     if (!aperto()) { st3Aptica("chiudi"); pulisci(el); return; }  /* chiuso: il foglio scende da dove l'ha lasciato il dito */
     el.classList.remove("st3-trascina");
     if (el === dlg && !st3Riduci()) {                             /* torna su con la molla */
@@ -2434,7 +1886,7 @@ const St4 = (function () {
     s.setAttribute("role", "status"); s.hidden = true; document.body.appendChild(s); } return s; };
   function calmo() {
     const d = $("st-dlg"); if (d && d.open) return false;
-    if (S.occupato || S.audio || V.parlando || G.attiva || S.azione) return false;
+    if (S.occupato || Voce.occupata || G.attiva || S.azione) return false;
     const j = $("st-jarvis"); if (j && j.classList.contains("aperto")) return false;
     const t = $("st-testo"); if (t && t.value.trim()) return false;
     const a = document.activeElement; if (a && a.matches && a.matches("input, textarea, select")) return false;
@@ -2493,7 +1945,6 @@ const St4 = (function () {
   let nascostoDa = 0;
   function torna(via) {
     if (S.fuori || !S.token) return;
-    try { if (V.ctx && V.ctx.state !== "running" && V.ctx.state !== "closed") V.ctx.resume().catch(() => {}); } catch (e) {}
     if (via >= 5 * 60000) { ricarica(); controllaVersione(); swAggiorna(); }
     else if (Date.now() - ultimoControllo > 30 * 60000) controllaVersione();
   }
