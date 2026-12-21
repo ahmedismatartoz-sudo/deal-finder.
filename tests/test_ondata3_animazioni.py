@@ -233,7 +233,10 @@ def test_annunci_per_il_lettore():
 
 def test_onda_dal_microfono_senza_allocazioni_per_fotogramma():
     b = _blocco_js()
-    assert "ST3.buf = new Float32Array(n)" in b and "V.an.getFloatTimeDomainData(ST3.buf)" in b
+    # 21/12 riordino: l'analizzatore arriva dalla voce classica (Voce.classica("analizzatore")), e anche il rumore di fondo:
+    # «rumore» vive in studio_voce_classica.js, scritto nudo qui era un ReferenceError e l'onda non seguiva mai la voce
+    assert "ST3.buf = new Float32Array(n)" in b and "an.getFloatTimeDomainData(ST3.buf)" in b
+    assert 'Voce.classica("rumore")' in b and "- rumore)" not in b
     assert "Math.abs(ST3.liv - ST3.ultimo) > 0.008" in b            # si scrive lo stile solo se cambia
 
 

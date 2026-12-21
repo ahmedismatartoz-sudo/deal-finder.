@@ -612,6 +612,7 @@ window.Voce.registra("classica", {
   zittisci,
   sentita: gestisciSentito,
   analizzatore: () => V.an,              /* per l'onda che segue la voce (ondata3) */
+  rumore: () => rumore,                  /* il rumore di fondo misurato, per la stessa onda */
   /* barra spaziatrice: premuta e lasciata = tocco; tenuta giù = premi e parla */
   barra(giu) { if (giu) return premi({}); if (P.tieni) return rilascia(); if (P.t) { clearTimeout(P.t); P.t = null; tocco(); } }
 });

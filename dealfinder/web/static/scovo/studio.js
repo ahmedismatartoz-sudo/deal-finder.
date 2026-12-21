@@ -1615,7 +1615,7 @@ function st3Piano(id) {
       const n = an.fftSize || 1024; if (!ST3.buf || ST3.buf.length !== n) ST3.buf = new Float32Array(n);
       an.getFloatTimeDomainData(ST3.buf);
       let s = 0; for (let i = 0; i < n; i += 2) s += ST3.buf[i] * ST3.buf[i];
-      const x = Math.max(0, Math.min(1, (Math.sqrt(s / (n / 2)) - rumore) / 0.09));
+      const x = Math.max(0, Math.min(1, (Math.sqrt(s / (n / 2)) - (Voce.classica("rumore") || 0.01)) / 0.09));
       ST3.liv += (x - ST3.liv) * (x > ST3.liv ? 0.45 : 0.1);
       if (Math.abs(ST3.liv - ST3.ultimo) > 0.008) {
         ST3.ultimo = ST3.liv;
