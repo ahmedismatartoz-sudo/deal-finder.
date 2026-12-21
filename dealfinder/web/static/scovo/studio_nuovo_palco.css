@@ -1,16 +1,19 @@
 /* Skovo Studio, aspetto nuovo: il palco (vedi studio_nuovo_palco.js) */
-.nxp{position:fixed;inset:0;z-index:60;background:radial-gradient(90% 80% at 30% 40%,#fff,#f5f5f7 62%);display:flex;align-items:center;justify-content:center;overflow:hidden;color:var(--ink)}
-.nxp[hidden]{display:none!important}
-.nxp-x{position:absolute;top:max(18px,env(safe-area-inset-top));right:20px;width:42px;height:42px;border:0;border-radius:50%;background:rgba(118,118,128,.12);color:var(--ink);display:grid;place-items:center;cursor:pointer;font-size:18px;z-index:5;transition:background .2s,scale .4s var(--molla)}.nxp-x:hover{background:rgba(118,118,128,.22)}.nxp-x:active{scale:.9}
-.nxp-lui{position:absolute;left:50%;top:50%;width:min(640px,88vw);translate:-50% -50%;text-align:center;display:flex;flex-direction:column;align-items:center;transition:left .8s var(--esce),width .8s var(--esce),top .8s var(--esce)}
-.nxp-volto{position:relative;width:min(44vh,400px);aspect-ratio:1;transition:width .8s var(--esce)}.nxp-volto canvas{position:absolute;inset:0;width:100%;height:100%}
-.nx .nxp-dom{margin:14px 0 0;font:500 15px/21px var(--body);color:var(--muted);max-width:460px;text-wrap:balance}
-.nx .nxp-dice{margin:8px 0 0;font:600 30px/37px var(--disp);letter-spacing:-.022em;text-wrap:balance;min-height:37px}.nxp-dice span{display:inline-block}.nxp.lungo .nxp-dice{font-size:20px;line-height:28px;font-weight:500}
-.nxp-tasti{display:flex;gap:10px;margin-top:22px;flex-wrap:wrap;justify-content:center}.nx .nxp-tasti .st-btn{min-height:46px;padding:11px 24px;font-size:16px}
-.nxp-scena{position:absolute;left:39%;right:3%;top:64px;bottom:40px;display:grid;place-items:center;pointer-events:none;perspective:1400px}.nxp.mostra .nxp-scena{pointer-events:auto}.nxp-scena>*{grid-area:1/1}
-.nxp.mostra .nxp-lui{left:21%;width:min(36vw,440px)}.nxp.mostra .nxp-volto{width:min(32vh,280px)}
-.nxp.finito::after{content:"";position:absolute;left:0;bottom:0;height:3px;width:100%;background:var(--cta);transform-origin:left;animation:nxp-fine var(--fra) linear forwards;opacity:.5}@keyframes nxp-fine{from{transform:scaleX(0)}}
-body.nxp-su{overflow:hidden}.nx .nxp-su .st-jarvis,.nx .nxp-su .nxj-barra{visibility:hidden!important}
+/* sta nella pagina, mai sopra: .casa = dentro il riquadro di Jarvis (Oggi), .angolo = cartoncino in basso nelle altre sezioni.
+   Le misure (--jx --jy --js lui; --sx --sy --sk la scena, disegnata a --vw x --vh e rimpicciolita; --ty la frase) le mette disponi() */
+.nxp{position:absolute;inset:0;z-index:3;color:var(--ink);pointer-events:none;overflow:visible;transition:left .6s var(--esce),right .6s var(--esce)}
+.nxp[hidden]{display:none!important}.nxp-lui{display:contents}
+.nxp-volto{position:absolute;left:0;top:0;width:var(--d,200px);height:var(--d,200px);transform-origin:0 0;transform:translate(var(--jx,0),var(--jy,0)) scale(var(--js,1));transition:transform .65s cubic-bezier(.3,1.15,.4,1);z-index:2}.nxp-volto canvas{position:absolute;inset:0;width:100%;height:100%}
+.nxp-scena{position:absolute;left:0;top:0;width:var(--vw);height:var(--vh);transform-origin:0 0;transform:translate(var(--sx),var(--sy)) scale(var(--sk));display:grid;place-items:center;perspective:1400px;opacity:0;transition:opacity .25s}.nxp-scena>*{grid-area:1/1}.nxp.mostra .nxp-scena{opacity:1;pointer-events:auto}.nxp.esce .nxp-scena{pointer-events:none}
+.nxp-testi{position:absolute;left:var(--tl,20px);right:var(--tr,20px);width:var(--tw,auto);top:var(--ty,0);text-align:center;pointer-events:auto;transition:top .4s var(--esce)}
+.nx .nxp-dom{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);margin:0}
+.nx .nxp-dice{margin:0 auto;max-width:560px;font:600 24px/31px var(--disp);letter-spacing:-.02em;text-wrap:balance;min-height:31px}.nxp-dice span{display:inline-block}.nxp.lungo .nxp-dice{font:500 17px/24px var(--body);letter-spacing:-.005em;max-height:120px;overflow:auto;overscroll-behavior:contain}
+.nxp-tasti{display:flex;gap:10px;margin-top:14px;flex-wrap:wrap;justify-content:center}.nxp-tasti:empty{display:none}.nx .nxp-tasti .st-btn{min-height:46px;padding:11px 24px;font-size:16px}
+.nxp-x{position:absolute;top:0;right:0;width:34px;height:34px;border:0;border-radius:50%;background:rgba(118,118,128,.12);color:var(--ink);display:grid;place-items:center;cursor:pointer;font-size:15px;z-index:5;pointer-events:auto;transition:background .2s,scale .4s var(--molla)}.nxp-x::after{content:"";position:absolute;inset:-6px}.nxp-x:hover{background:rgba(118,118,128,.22)}.nxp-x:active{scale:.9}
+.nxj-centro{position:relative}.nxj-centro.recita>:is(.nxj-volto,.nxj-saluto,.nxj-frase){opacity:0!important;pointer-events:none;animation:none!important}.nxj-centro.recita>.nxj-campo{position:relative;z-index:4}
+.nxp.angolo{position:fixed;inset:auto auto 26px 50%;width:600px;translate:-50% 0;height:300px;z-index:40;background:#fff;border-radius:30px;box-shadow:0 30px 70px -30px rgba(0,0,0,.45),0 2px 10px rgba(0,0,0,.05);transition:height .35s var(--esce);pointer-events:auto;overflow:hidden}.nxp.angolo .nxp-x{top:12px;right:12px}
+.nx .nxp-su .nxj-barra{visibility:hidden!important}.nxp-su [data-nxj-rivedi]{display:none!important}
+@media (min-width:980px){.nxp.casa .nxp-x{top:18px;right:18px}.nxp.casa.larga{background:#fff;border-radius:28px;box-shadow:0 30px 70px -40px rgba(0,0,0,.35)}.nxj-centro.recita:has(.larga){z-index:5}.nxj-centro.recita:has(.larga)>.nxj-campo{align-self:center}}
 
 /* foglio, graffetta, timbro */
 .nxp-foglio{position:relative;box-sizing:border-box;width:min(100%,470px);background:#fff;border-radius:20px;padding:40px 40px 36px;box-shadow:0 40px 80px -36px rgba(0,30,80,.38),0 2px 6px rgba(0,0,0,.05);transform-style:preserve-3d;isolation:isolate}
@@ -49,9 +52,8 @@ body.nxp-su{overflow:hidden}.nx .nxp-su .st-jarvis,.nx .nxp-su .nxj-barra{visibi
 .nxp-min{display:flex;gap:4px}.nxp-min button{border:0;background:none;padding:8px 3px;cursor:pointer}.nxp-min button::before{content:"";display:block;width:9px;height:9px;border-radius:5px;background:#c7c7cc;transition:width .45s var(--molla),background .3s}.nxp-min .qui::before{width:28px;background:var(--cta)}
 
 @media (max-width:979px){
-  .nxp-scena{left:16px;right:16px;top:36%;bottom:max(20px,env(safe-area-inset-bottom))}.nxp.mostra .nxp-lui{left:50%;top:0;translate:-50% 0;width:88vw;padding-top:max(14px,env(safe-area-inset-top))}.nxp.mostra .nxp-volto{width:15vh}
-  .nx .nxp-dom{margin-top:2px;font-size:14px;line-height:19px}.nx .nxp-dice{font-size:20px;line-height:26px;min-height:26px;margin-top:4px}.nxp.mostra.lungo .nxp-dice{font-size:15px;line-height:21px;max-height:84px;overflow:auto}.nxp:not(.mostra) .nxp-dice{font-size:26px;line-height:33px}
-  .nxp.mostra .nxp-tasti{position:absolute;left:0;right:0;top:calc(100dvh - 70px - env(safe-area-inset-bottom,0px));margin:0;z-index:4;flex-wrap:nowrap}.nxp.mostra .nxp-lui{z-index:4;pointer-events:none}.nxp.mostra .nxp-tasti{pointer-events:auto}.nxp.mostra:has(.nxp-tasti>*) .nxp-scena{bottom:92px}.nxp.mostra .nxp-tasti .st-btn{flex:1}
+  .nxp.angolo{left:10px;right:10px;width:auto;translate:none;bottom:calc(max(10px,env(safe-area-inset-bottom)) + 84px);border-radius:26px;z-index:14}
+  .nxp-testi{left:4px;right:4px}.nxp.angolo .nxp-testi{left:16px;right:16px}.nx .nxp-dice{font-size:19px;line-height:25px;min-height:25px}.nxp.lungo .nxp-dice{font-size:15px;line-height:21px;max-height:105px}.nx .nxp-tasti .st-btn{flex:1}
   .nxp-foglio{padding:30px 24px 28px}.nx .nxp-foglio h3{font-size:23px;line-height:29px;margin-top:10px}.nxp-ora{font-size:44px;line-height:48px}.nxp-quando{padding-left:36px;min-height:48px}.nxp-foglio>.nxp-clip{left:16px!important;width:34px;height:64px}.nxp-righe{gap:8px;margin-top:12px}.nxp-app{padding-bottom:80px!important}.nxp-timbro{right:16px;bottom:16px}
   .nxp-cal{padding:28px 14px 14px}.nxp-gg span{height:40px;font-size:17px}.nxp-luce::before{width:38px;height:38px}
   .nxp-auto{justify-content:flex-start;gap:12px;padding-bottom:64px;box-sizing:border-box}.nxp-pista{width:84%;height:auto;flex:1;min-height:0}.nxp-dati{padding:14px 18px 16px}.nx .nxp-dati h3{font-size:20px;line-height:25px}.nxp-dati p{font-size:14px}.nxp-num{margin-top:8px;gap:22px}.nxp-num b{font-size:25px;line-height:30px}.nxp-km{margin-top:8px}

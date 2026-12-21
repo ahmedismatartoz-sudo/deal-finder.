@@ -55,7 +55,7 @@
     .nxg .nxj-in .nx-metrica:nth-child(1){grid-area:1/1}.nxg .nxj-in .nx-metrica:nth-child(2){grid-area:2/1}.nxg .nxj-in .nx-metrica:nth-child(3){grid-area:1/3}.nxg .nxj-in .nx-metrica:nth-child(4){grid-area:2/3}
   }
   .nxg .nxj-oggi .st-pannello{max-width:1000px!important}
-  .nxg .nxp{inset:16px;left:104px;border-radius:32px;background:#f0f0f3}
+  .nxg .nxp.angolo{left:calc(50% + 44px)}
 }
 @media (min-width:980px) and (max-width:1180px){.nxg .st-fratelli{max-width:calc(100vw - 640px)!important}.nxg .pg-cerca{flex-basis:170px}.nxg #nxc-nuovo span{display:none}}
 
