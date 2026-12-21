@@ -1,6 +1,9 @@
-"""Contract tests for the visual projection. No database or external actions."""
+"""Contract tests for the visual projection. No database or external actions.
+
+21/12 (analisi delle fondamenta): spostato qui da dealfinder/web/test_studio_scene.py, dove nessun controllo lo lanciava
+(i controlli raccolgono solo tests/test_*.py)."""
 import unittest
-from .studio_scene import scena
+from dealfinder.web.studio_scene import scena
 
 
 class TestScene(unittest.TestCase):

@@ -124,7 +124,11 @@ def test_prepara_dal_tasto_una_conferma():
         r = c.post(f"/api/studio/azioni/{o['azione_id']}/conferma")
         assert r.json()["ok"], r.text
         assert db.execute("SELECT prezzo FROM gestionale_auto WHERE id=%s", (golf,)).fetchone()["prezzo"] == 15900
-        assert c.post(f"/api/studio/azioni/{o['azione_id']}/conferma").json()["ok"] is False
+        # 21/12 (analisi delle fondamenta): dal 14/12 (commit 1b8de9d) lo stesso «Sì» toccato due volte non risponde più
+        # «niente da confermare»: risponde ok con gia_decisa e NON rifà l'azione (studio_api.decidi)
+        r2 = c.post(f"/api/studio/azioni/{o['azione_id']}/conferma").json()
+        assert r2.get("gia_decisa") is True and r2["risposta"] == "" and "esito" not in r2, r2
+        assert db.execute("SELECT prezzo FROM gestionale_auto WHERE id=%s", (golf,)).fetchone()["prezzo"] == 15900
         # stessi controlli dell'assistente: stesso prezzo, prezzo assurdo, auto di un altro salone
         assert c.post("/api/studio/passaggi/prepara", json={"strumento": "cambia_prezzo", "id": golf, "prezzo": 15900}).status_code == 400
         assert c.post("/api/studio/passaggi/prepara", json={"strumento": "cambia_prezzo", "id": golf, "prezzo": 5}).status_code == 400

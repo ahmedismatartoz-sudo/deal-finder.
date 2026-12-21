@@ -1165,7 +1165,6 @@ SALONE: list[dict] = [
      "passi": ["Apri la sezione «Su misura».", "Tocca «Metti il codice del titolare» e scegli 4-8 cifre (non la data di nascita).",
                "Da quel telefono resti sbloccato per 12 ore; gli altri telefoni lo chiedono prima di cambiare i parametri."]},
 ]
-PER_CHIAVE = {x["chiave"]: x for x in SALONE}
 
 # ================================================================== area "semplice" (13/12): permessi, procedura guidata
 # (4) Permessi minimi chiesti a ogni fornitore, detti al salone in UNA riga prima del login (Studio → «Da completare»).

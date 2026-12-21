@@ -43,14 +43,18 @@ def _senza_numeri(*cose):
 
 # ================================================================== 1. prompt corto da agente (senza database)
 def test_prompt_corto_da_agente():
-    assert len(C.SYSTEM_FISSO) < 2600 and len(C.MANUALE) <= C.MANUALE_MAX
+    # 21/12 (analisi delle fondamenta): il tetto era 2600; la riga «COSE CHE FAI SEMPRE CON GLI STRUMENTI» aggiunta apposta
+    # il 21/12 (commit 88a4d93: preventivo in PDF anche a voce) porta il testo a 3034. Tetto nuovo 3100: resta un tetto.
+    assert len(C.SYSTEM_FISSO) < 3100 and len(C.MANUALE) <= C.MANUALE_MAX
     for pezzo in ("fai un piano", "fino in fondo", "usa_browser", "non dire mai che non puoi", "provane un'altra",
                   "WhatsApp Web, Instagram, TikTok, Facebook, YouTube"):
         assert pezzo in C.SYSTEM_FISSO, pezzo
 
 
 def test_quattro_regole_fisse_e_basta():
-    regole = C.SYSTEM_FISSO.split("REGOLE FISSE (solo queste):")[1].split("Officina:")[0].strip().splitlines()
+    # 21/12: dopo le 4 regole c'è la riga degli strumenti (non è una regola numerata): le regole finiscono lì
+    regole = (C.SYSTEM_FISSO.split("REGOLE FISSE (solo queste):")[1].split("Officina:")[0]
+              .split("COSE CHE FAI SEMPRE CON GLI STRUMENTI")[0].strip().splitlines())
     assert [r[:2] for r in regole] == ["1.", "2.", "3.", "4."]
     testo = " ".join(regole)
     for pezzo in ("pagamenti, acquisti, banche, password, codici o carte", "UN solo sì", "dopo il sì fai tutto da solo",

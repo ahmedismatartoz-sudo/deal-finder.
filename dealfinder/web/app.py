@@ -2659,7 +2659,6 @@ def _ospiti_id(conn) -> int:
 AZIENDA_CAMPI = [("nome_azienda", "Nome dell'azienda", True), ("indirizzo", "Indirizzo", True), ("comune", "Comune", True),
                  ("provincia", "Provincia", True), ("referente", "Nome e cognome", True),
                  ("cellulare", "Cellulare o WhatsApp", True), ("email", "Email", False)]
-APP_FASCE = {"mattina": "Mattina (9–12)", "pranzo": "Pranzo (12–14)", "pomeriggio": "Pomeriggio (14–18)", "sera": "Sera (18–20)"}
 APP_ORE = [f"{h}:{m}" for h in range(9, 20) for m in ("00", "30")][:-1]       # 9:00 … 19:00
 APP_MAX = 8
 # 12/11: 5 al giorno per account (prima 20): il tasto è aperto a tutti gli account con accesso alle auto

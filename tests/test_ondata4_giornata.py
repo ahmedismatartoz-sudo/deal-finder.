@@ -138,7 +138,8 @@ def test_js_sezioni_valgono_30_secondi():
 
 def test_js_dopo_un_azione_si_rileggono_le_sezioni():
     js = (STATICO / "studio.js").read_text()
-    mostra = js.split("function mostraRisposta(out) {", 1)[1].split("\n}", 1)[0]
+    # 21/12 (analisi delle fondamenta): dal 20/12 la funzione è mostraRisposta(out, token): si cerca qualunque elenco di parametri
+    mostra = re.split(r"function mostraRisposta\([^)]*\) \{", js, maxsplit=1)[1].split("\n}", 1)[0]
     assert "datiVecchi(out);" in mostra
     vecchi = js.split("function datiVecchi(out) {", 1)[1].split("\n}", 1)[0]
     assert 'k !== "germania"' in vecchi and "out.passi" in vecchi and "out.esito" in vecchi

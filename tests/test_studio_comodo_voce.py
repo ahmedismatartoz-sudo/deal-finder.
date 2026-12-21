@@ -75,7 +75,9 @@ def test_js_voce_sicuro():
     for ev in ("pointerdown", "pointerup", "pointercancel", "contextmenu"):
         assert f'"{ev}"' in js, ev
     # le conferme lato server non cambiano: il client manda conferma/annulla solo dai tasti (decidi), il "sì" detto va a /chiedi
-    assert js.count("/api/studio/azioni/") == 1
+    # 21/12 (analisi delle fondamenta): si contano le CHIAMATE (api(`/api/studio/azioni/...`)), non ogni volta che il
+    # percorso è scritto: dal 20/12 lo nomina anche api() per mettere l'intestazione X-Studio-Scene (non è una chiamata)
+    assert js.count("api(`/api/studio/azioni/") == 1
     assert re.search(r"async function decidi\(id, si\)", js)
 
 

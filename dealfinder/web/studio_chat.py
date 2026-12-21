@@ -81,7 +81,6 @@ CHAT_MAX = 200                     # conversazioni elencate
 TITOLO_MAX = 70
 OPERAZIONI_MAX = 30
 TESTO_MAX = 8000
-GENERI = ("foto", "pdf", "excel", "csv", "word", "testo", "xml")
 MIME = {"foto": "image/jpeg", "pdf": "application/pdf",
         "excel": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "csv": "text/csv; charset=utf-8",
         "word": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
