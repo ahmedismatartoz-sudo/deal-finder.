@@ -46,8 +46,8 @@ for (const f of [eroe, barra].map(c => c.querySelector("form"))) {
     e.preventDefault(); e.stopPropagation();                            /* studio.js ascolta tutti i moduli: questo è già gestito */
     const t = i.value.trim(); tornaQui = i;
     if (t && S.occupato) return St.toast("Aspetta la risposta di prima");
-    i.value = ""; tasto(); if (tel.matches) i.blur(); apri(false);
-    if (t) St.chiedi(t);
+    i.value = ""; tasto(); if (tel.matches) i.blur();
+    if (t) St.chiedi(t); else apri(false);      /* la risposta la mostra lui qui, sulla stessa pagina: la conversazione si apre solo col suo tasto */
   });
   i.addEventListener("input", tasto);
   i.addEventListener("keydown", e => { if (e.key !== "Escape" || Jv.foglio) return; e.stopPropagation(); if (i.value) { i.value = ""; tasto(); } else i.blur(); });

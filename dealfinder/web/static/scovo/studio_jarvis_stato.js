@@ -166,6 +166,7 @@ function messaggioNuovo(nuovi) {
   allinea();
   const prima = {...m};
   if (m.scena) { if (m.oggi && m.vista !== "home") vai("home", {perche: "scena accesa"}); return; }
+  if (window.StudioPalco && !m.foglio) return avvisa(prima, "messaggio");      /* aspetto nuovo: la risposta esce accanto a Jarvis, la conversazione non si apre da sola */
   const daVedere = nuovi.some(n => n.matches(DA_VEDERE) || n.querySelector(DA_VEDERE));
   if (!(m.da === "voce" && !daVedere)) {
     const azione = !!chat.querySelector(".st-azione");

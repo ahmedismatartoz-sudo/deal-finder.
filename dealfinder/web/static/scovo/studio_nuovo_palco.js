@@ -12,7 +12,7 @@ const fermo = matchMedia("(prefers-reduced-motion: reduce)"), tel = matchMedia("
 const MOLLA = "cubic-bezier(.3,1.35,.45,1)", ESCE = "cubic-bezier(.2,.8,.2,1)", ENTRA = "cubic-bezier(.5,0,.75,.3)";
 const SCENE = new Map();
 const palco = document.createElement("section"); palco.id = "palco"; palco.className = "nxp"; palco.hidden = true; palco.setAttribute("aria-label", "Jarvis al lavoro");
-palco.innerHTML = `<div class="nxp-lui"><div class="nxp-volto"><canvas aria-hidden="true"></canvas></div><p class="nxp-dom"></p><h2 class="nxp-dice" aria-live="polite"></h2><div class="nxp-tasti"></div></div><div class="nxp-scena"></div><button type="button" class="nxp-x" aria-label="Chiudi">${ic("chiudi")}</button>`;
+palco.innerHTML = `<div class="nxp-lui"><div class="nxp-volto"><canvas aria-hidden="true"></canvas></div><div class="nxp-testi"><p class="nxp-dom"></p><h2 class="nxp-dice" aria-live="polite"></h2><div class="nxp-tasti"></div></div></div><div class="nxp-scena"></div><button type="button" class="nxp-x" aria-label="Chiudi">${ic("chiudi")}</button>`;
 document.body.append(palco);
 const lui = palco.querySelector(".nxp-lui"), scena = palco.querySelector(".nxp-scena"), dice = palco.querySelector(".nxp-dice"), dom = palco.querySelector(".nxp-dom"), tasti = palco.querySelector(".nxp-tasti");
 if (window.StudioVolto) window.StudioVolto.aggiungi(palco.querySelector("canvas"), () => !palco.hidden);
@@ -52,8 +52,10 @@ async function timbro(casa, testo, cl = "") {
   const t = el(`<div class="nxp-timbro ${cl}"><svg viewBox="0 0 24 24" aria-hidden="true"><path pathLength="1" d="M4.500 12.800l4.800 4.700L19.500 6.800"/></svg><b>${esc(testo)}</b></div>`, casa);
   await muovi(t, [{opacity: 0, transform: "scale(2.6) rotate(8deg)"}, {opacity: 1, transform: "scale(.93) rotate(-4deg)", offset: .8}, {transform: "scale(1) rotate(-4deg)"}], 420, {curva: "cubic-bezier(.6,0,.4,1)"});
   spinta(1); muovi(casa, [{transform: "translateY(5px) scale(.992)"}, {transform: "none"}], 420, {curva: MOLLA});
-  const r = t.getBoundingClientRect(), q = scena.getBoundingClientRect(); scintille(r.left - q.left + r.width / 2, r.top - q.top + r.height / 2);
+  const r = t.getBoundingClientRect(), q = scena.getBoundingClientRect(); const k = misura(); scintille((r.left - q.left + r.width / 2) / k, (r.top - q.top + r.height / 2) / k);
 }
+/* le scene sono disegnate a grandezza piena e rimpicciolite accanto a Jarvis: le distanze lette sullo schermo vanno riportate */
+const misura = () => scena.offsetWidth ? scena.getBoundingClientRect().width / scena.offsetWidth || 1 : 1;
 function scintille(x, y, n = 18) {
   if (fermo.matches) return; const o = el(`<i class="nxp-onda" style="left:${x}px;top:${y}px"></i>`, scena); muovi(o, [{opacity: .55, transform: "scale(.3)"}, {opacity: 0, transform: "scale(3.4)"}], 720).then(() => o.remove());
   for (let i = 0; i < n; i++) { const a = i / n * 6.28 + (i % 3) * .2, d = 70 + (i * 47) % 80, p = el(`<i class="nxp-sc c${i % 4}" style="left:${x}px;top:${y}px"></i>`, scena);
@@ -74,22 +76,54 @@ function parole(e, t) {
   e.textContent = t; if (fermo.matches || !t || t.length > 220) return; e.innerHTML = t.split(/(\s+)/).map(x => x.trim() ? `<span>${esc(x)}</span>` : " ").join("");
   [...e.children].forEach((x, i) => muovi(x, [{opacity: 0, transform: "translateY(14px)"}, {opacity: 1, transform: "none"}], 420, {ritardo: i * 42, curva: MOLLA}));
 }
+/* DOVE sta (21/12 notte: «non voglio che apri una pagina nuova»): mai una schermata sopra. Su Oggi vive dentro il riquadro di Jarvis: lui si sposta
+   un po', accanto gli esce la scena in piccolo, sotto la frase; poi torna al suo posto. Nelle altre sezioni è un cartoncino in basso, la pagina resta lì. */
+const casaJ = () => document.querySelector("#nxj-eroe .nxj-centro"), stile = (e, o) => { for (const k in o) e.style.setProperty(k, o[k]); };
+let modo = "", nido = null, larga = false;
+function inCasa() { const e = $("nxj-eroe"), c = casaJ(); if (S.tab !== "oggi" || !e || e.hidden || !c || !c.offsetWidth || document.body.classList.contains("ch-su")) return false; const q = c.querySelector(".nxj-volto").getBoundingClientRect(); return q.top > -q.height * .4 && q.bottom < innerHeight + 40; }
 function apri(domanda) {
-  if (S.fuori || document.querySelector("dialog[open]") || document.body.classList.contains("sm-modifica")) return false;
-  giro++; clearTimeout(timer); const nuovo = palco.hidden; palco.hidden = false; document.body.classList.add("nxp-su"); palco.classList.remove("mostra", "esce", "finito", "lungo"); scena.innerHTML = ""; tasti.innerHTML = "";
-  dom.textContent = domanda ? "«" + domanda.slice(0, 140) + "»" : ""; dice.textContent = "";
-  if (nuovo) { muovi(palco, [{opacity: 0}, {opacity: 1}], 260); muovi(lui, [{opacity: 0, transform: "scale(.7)"}, {opacity: 1, transform: "none"}], 620, {curva: MOLLA}); }
-  if (domanda) entra(dom, 480, {ritardo: 120}); spinta(1);
+  if (S.fuori || (tel.matches && (Jv.foglio || document.body.classList.contains("ch-su"))) || document.querySelector("dialog[open]") || document.body.classList.contains("sm-modifica")) return false;
+  giro++; clearTimeout(timer); pulisci(); modo = inCasa() ? "casa" : "angolo"; larga = false;
+  palco.className = "nxp " + modo; palco.removeAttribute("style"); scena.innerHTML = ""; tasti.innerHTML = ""; dom.textContent = domanda ? "«" + domanda.slice(0, 140) + "»" : ""; dice.textContent = "";
+  if (modo === "casa") {
+    const c = casaJ(), v = c.querySelector(".nxj-volto"), f = c.querySelector(".nxj-campo"); nido = {c, f, top: f.offsetTop, lato: v.offsetWidth, x: v.offsetLeft, y: v.offsetTop, testi: c.querySelector(".nxj-saluto").offsetTop};
+    c.append(palco); c.classList.add("recita"); stile(palco, {"--d": nido.lato + "px", "--jx": nido.x + "px", "--jy": nido.y + "px", "--js": 1, "--ty": nido.testi + "px"});
+  } else { nido = null; document.body.append(palco); }
+  palco.hidden = false; document.body.classList.add("nxp-su"); if (window.StudioSfera) window.StudioSfera.sveglia(); spinta(1);
   return true;
 }
+/* mette Jarvis di lato, la scena accanto e la frase sotto, con le misure di adesso */
+function disponi(conScena, grande) {
+  const T = palco.querySelector(".nxp-testi"), picc = tel.matches, casa = modo === "casa", aria = picc ? 0 : 24;
+  if (casa && !conScena) { stile(palco, {"--ty": nido.testi + "px"}); spazio(nido.testi + T.offsetHeight + 14); return; }
+  if (casa && grande && !picc && !larga) { const g = document.querySelector("#nxj-eroe .nxj-in").getBoundingClientRect(), c = nido.c.getBoundingClientRect(); if (g.width > c.width + 60) { larga = true; stile(palco, {left: c.left - g.left > 0 ? g.left - c.left + "px" : "0px", right: c.right - g.right + "px"}); palco.classList.add("larga"); nido.dx = c.left - g.left; nido.W = g.width; } }
+  const W = casa ? (larga ? nido.W : nido.c.clientWidth) : palco.clientWidth, sotto = grande && picc;
+  if (larga) {      /* le auto: lui e la frase a sinistra, le auto a destra */
+    const alt = nido.top - 34, k = Math.min(alt / 690, W * .6 / 720), col = W * .34, d = Math.min(200, col * .62); stile(palco, {"--tl": "24px", "--tw": col - 24 + "px"}); const h = T.offsetHeight, su = Math.max(10, (nido.top - d - 14 - h) / 2);
+    stile(palco, {"--d": nido.lato + "px", "--jx": 24 + (col - 24 - d) / 2 + "px", "--jy": su + "px", "--js": d / nido.lato, "--sx": col + (W - col - 720 * k) / 2 + "px", "--sy": "17px", "--sk": k, "--vw": "720px", "--vh": "690px", "--ty": su + d + 14 + "px"}); return;
+  }
+  const vw = picc ? innerWidth - 32 : 620, vh = picc ? 430 : 640, h = T.offsetHeight;
+  const d = sotto ? 74 : picc ? 92 : casa ? Math.min(210, W * .3) : 132, x0 = aria + (picc && !casa ? 14 : 0);
+  const sx = sotto ? x0 : x0 + d + (picc ? 8 : 18), lw = W - sx - x0; let k = lw / vw, sy = sotto ? d + 6 : casa && !picc ? 18 : 12;
+  if (casa && !picc) k = Math.min(k, (nido.top - sy - h - 22) / vh); else if (!casa && !picc) k = Math.min(k, .56); else if (sotto) k = Math.min(k, .82);
+  const alta = vh * k, jx = sotto ? (W - d) / 2 : x0, jy = sotto ? 0 : sy + (alta - d) / 2, ty = sy + alta + (picc ? 8 : 12), base = casa ? nido.lato : 200;
+  stile(palco, {"--d": base + "px", "--jx": jx + "px", "--jy": jy + "px", "--js": d / base, "--sx": sx + (lw - vw * k) / 2 + "px", "--sy": sy + "px", "--sk": k, "--vw": vw + "px", "--vh": vh + "px", "--ty": ty + "px"});
+  if (casa) spazio(ty + h + 12); else palco.style.height = ty + h + (picc ? 18 : 24) + "px";
+}
+/* sul telefono il riquadro cresce quanto serve e poi torna com'era; sul computer c'è già posto */
+function spazio(serve) { if (!nido) return; const x = Math.max(0, serve - nido.top); nido.f.style.transition = "margin-top .55s var(--esce)"; nido.f.style.marginTop = x ? `calc(${nido.margine || (nido.margine = getComputedStyle(nido.f).marginTop)} + ${x}px)` : ""; }
+function pulisci() { document.querySelectorAll(".nxj-centro.recita").forEach(c => { c.classList.remove("recita"); const f = c.querySelector(".nxj-campo"); if (f) { f.style.marginTop = ""; } }); }
 function chiudi(perche) {
   if (palco.hidden || palco.classList.contains("esce")) return; giro++; clearTimeout(timer); palco.classList.add("esce"); document.body.classList.remove("nxp-su");
-  const mio = giro, via = () => { if (giro !== mio) return; palco.hidden = true; palco.classList.remove("esce", "mostra"); scena.innerHTML = ""; };
-  if (S.azione && perche !== "deciso") Jv.vai("conferma", {perche: "palco chiuso: il sì resta in attesa"}); else if (Jv.foglio && !S.azione) Jv.vai("home", {foglio: false, perche: "palco chiuso"});
-  if (fermo.matches) return via(); muovi(palco, [{opacity: 1, transform: "none"}, {opacity: 0, transform: "scale(1.02)"}], 260, {resta: false}).then(via);
+  const mio = giro, via = () => { if (giro !== mio) return; pulisci(); palco.hidden = true; palco.classList.remove("esce", "mostra", "larga"); scena.innerHTML = ""; document.body.append(palco); if (window.StudioSfera) window.StudioSfera.sveglia(); };
+  if (fermo.matches || perche === "sezione") return via();
+  if (modo === "casa") {      /* la scena si ritira verso di lui e lui torna al centro */
+    muovi(scena, [{opacity: 1}, {opacity: 0}], 240, {resta: true}).then(() => scena.getAnimations().forEach(a => a.cancel())); muovi(palco.querySelector(".nxp-testi"), [{opacity: 1}, {opacity: 0}], 200, {resta: true}).then(() => aspetta(420)).then(() => palco.querySelector(".nxp-testi").getAnimations().forEach(a => a.cancel()));
+    if (larga) stile(palco, {left: "0px", right: "0px"}); stile(palco, {"--d": nido.lato + "px", "--jx": nido.x + "px", "--jy": nido.y + "px", "--js": 1}); nido.f.style.marginTop = ""; setTimeout(via, 560);
+  } else muovi(palco, [{opacity: 1, transform: "none"}, {opacity: 0, transform: "translateY(40px) scale(.94)"}], 260, {resta: false}).then(via);
 }
-const daSola = ms => { clearTimeout(timer); if (!ms) return; palco.style.setProperty("--fra", ms + "ms"); palco.classList.add("finito"); timer = setTimeout(() => chiudi("finito"), ms); };
-palco.addEventListener("pointermove", () => { if (palco.classList.contains("finito")) { palco.classList.remove("finito"); clearTimeout(timer); timer = setTimeout(() => chiudi("finito"), 9000); } }, {passive: true});
+const daSola = ms => { clearTimeout(timer); if (!ms) return; palco.classList.add("finito"); timer = setTimeout(() => chiudi("finito"), ms); };
+palco.addEventListener("pointermove", () => { if (palco.classList.contains("finito")) { palco.classList.remove("finito"); clearTimeout(timer); timer = setTimeout(() => chiudi("finito"), 5000); } }, {passive: true});
 palco.querySelector(".nxp-x").addEventListener("click", () => chiudi("x"));
 addEventListener("keydown", e => { if (e.key === "Escape" && !palco.hidden && !document.querySelector("dialog[open]")) { e.stopPropagation(); chiudi("esc"); } }, true);
 document.addEventListener("click", e => { if (!palco.hidden && !palco.contains(e.target) && e.target.closest && e.target.closest("[data-tab]")) chiudi("sezione"); }, true);
@@ -98,7 +132,8 @@ palco.addEventListener("click", e => { const b = e.target.closest("[data-conferm
   if (b.dataset.annulla) return setTimeout(() => chiudi("deciso"), 200);
   const f = scena.querySelector(".nxp-foglio"); if (f) muovi(f, [{transform: "none"}, {transform: "translateY(-10px) scale(1.02)"}, {transform: "none"}], 460, {curva: MOLLA}); parole(dice, "Lo faccio…"); });
 
-function pensa(domanda, certo) { if (!(S.occupato || certo) || !apri(domanda)) return; dice.textContent = ""; }
+/* mentre ci pensa basta la sua faccia (home, barra o tasto): qui non si apre niente */
+function pensa() { spinta(1); }
 async function mostra(out, opz) {
   out = out || {}; const n0 = palco.hidden || palco.classList.contains("esce"); if (n0 && !apri(opz && opz.domanda)) return; const n = ++giro; clearTimeout(timer);
   if (opz && opz.domanda && !dom.textContent) { dom.textContent = "«" + String(opz.domanda).slice(0, 140) + "»"; entra(dom, 420); }
@@ -112,8 +147,10 @@ async function mostra(out, opz) {
   if (!out.azione) for (const k of L(out.strumenti).filter(k => !esiti.some(x => (x.nome || x.tipo) === k)).slice(0, 3)) { const f = SCENE.get(k); if (f) coda.push([f, {nome: k}]); }      /* un piano appena confermato: una scena per cosa fatta */
   if (out.azione) coda.push([SCENE.get("@conferma"), out.azione]);
   if (!coda.length) { if (testo.length > 260 || L(sch.riquadri).length) { chiudi("testo lungo"); Jv.vai("chat", {foglio: true, perche: "risposta lunga"}); return; } coda.push([SCENE.get("@parola"), {testo}]); }
-  const intera = coda.some(x => x[0] !== SCENE.get("@parola")); palco.classList.toggle("mostra", intera); await aspetta(intera ? 260 : 60); if (!vivo(n)) return;
-  palco.classList.toggle("lungo", testo.length > 170); parole(dice, testo); let ferma = !!out.azione || !!auto.length;
+  const intera = coda.some(x => x[0] !== SCENE.get("@parola")), grande = !!auto.length;
+  if (!intera && Jv.foglio) return chiudi("la risposta è già nella chat");
+  palco.classList.toggle("lungo", testo.length > 150); parole(dice, testo); disponi(intera, grande); void palco.offsetWidth; palco.classList.toggle("mostra", intera); if (n0 && modo === "angolo") muovi(palco, [{opacity: 0, transform: "translateY(60px) scale(.92)"}, {opacity: 1, transform: "none"}], 480, {curva: MOLLA});
+  await aspetta(intera ? 320 : 40); if (!vivo(n)) return; let ferma = !!out.azione || !!auto.length;
   for (const [f, dati] of coda.slice(0, 4)) {
     if (!f) continue; if (scena.children.length) { await aspetta(700); if (!vivo(n)) return; await Promise.all([...scena.children].map(x => muovi(x, [{opacity: 1, transform: "none"}, {opacity: 0, transform: "translateX(-60px) scale(.9)"}], 300, {curva: ENTRA, resta: true}))); scena.innerHTML = ""; }
     try { const r = await f({scena, dati, out, domanda: opz && opz.domanda, vivo: () => vivo(n), el, muovi, entra, aspetta, scrivi, conta, tabellone, spinta, timbro, scintille, graffetta, ic, esc, num, eur, tasti, L, MOLLA, ESCE}); if (r === "ferma") ferma = true; }
@@ -121,12 +158,13 @@ async function mostra(out, opz) {
     if (!vivo(n)) return;
   }
   /* un documento fatto (PDF, preventivo) o un link: il tasto per aprirlo sta anche qui */
-  const doc = [].concat(sch.file || []).filter(Boolean)[0], colleg = L(out.link).length && typeof linkHtml === "function" ? linkHtml(out.link) : "";
-  if (!tasti.children.length && !out.azione && (doc || colleg)) {
-    if (doc) { const b = el(`<button type="button" class="st-btn">${ic("chat")}Apri il documento</button>`, tasti); b.addEventListener("click", () => { chiudi("documento"); Jv.vai("chat", {foglio: true, perche: "documento"}); }); } else tasti.innerHTML = colleg;
+  const doc = [].concat(sch.file || []).filter(Boolean)[0], quadri = L(sch.riquadri).length, colleg = L(out.link).length && typeof linkHtml === "function" ? linkHtml(out.link) : "";
+  if (!tasti.children.length && !out.azione && (doc || colleg || quadri)) {
+    if (doc || quadri) { const b = el(`<button type="button" class="st-btn">${ic("chat")}${doc ? "Apri il documento" : "Vedi i dettagli"}</button>`, tasti); b.addEventListener("click", () => { chiudi("documento"); Jv.vai("chat", {foglio: true, perche: "documento"}); }); } else tasti.innerHTML = colleg;
     [...tasti.children].forEach((x, i) => entra(x, 420, {ritardo: i * 60})); ferma = true;
   }
-  if (!ferma) daSola(Math.min(9000, 3200 + testo.length * 38));
+  if (tasti.children.length) disponi(intera, grande);
+  if (!ferma) daSola(Math.min(6500, 2400 + testo.length * 26));
 }
 
 /* ---------- aggancio: domanda che parte, risposta che arriva (scritta, detta, o dopo un «sì») ---------- */
@@ -136,7 +174,8 @@ if (typeof mrPrima === "function") St.mostraRisposta = window.mostraRisposta;   
 let ultimaVoce = "";
 Jv.quando((ora, prima) => { if (ora.voce === "pensa" && prima.voce !== "pensa" && ora.perche === "domanda a voce") return pensa("", true);      /* voce dal vivo: la frase arriva con la risposta */
   if (ora.voce === "pensa" && prima.voce !== "pensa" && S.occupato) { const m = [...document.querySelectorAll("#st-chat .st-msg.io")].pop(); setTimeout(() => { const u = [...document.querySelectorAll("#st-chat .st-msg.io")].pop() || m; ultimaVoce = u ? u.textContent.trim() : ""; pensa(ultimaVoce); }, 0); } });
-window.StudioPalco = {registra: (nomi, f) => nomi.trim().split(/\s+/).forEach(k => SCENE.set(k, f)), mostra, apri, chiudi, scene: SCENE, el, muovi, entra, aspetta, scrivi, conta, tabellone, timbro, graffetta, scintille, spinta};
+window.StudioPalco = {registra: (nomi, f) => nomi.trim().split(/\s+/).forEach(k => SCENE.set(k, f)), mostra, apri, chiudi, scene: SCENE, el, muovi, entra, aspetta, scrivi, conta, tabellone, timbro, graffetta, scintille, spinta, misura};
+let largoS = innerWidth; addEventListener("resize", () => { if (innerWidth === largoS) return; largoS = innerWidth; if (!palco.hidden) chiudi("sezione"); }, {passive: true});
 
 /* ========== SCENE ========== */
 /* risposta semplice: le parole di Jarvis bastano */
@@ -151,7 +190,7 @@ SCENE.set("@conferma", async c => {
   for (const p of passi.slice(0, 6)) { if (!c.vivo()) return; const li = c.el("<li></li>", f.querySelector("ol")); await c.scrivi(li, p, passi.length > 2 ? 9 : 15); }
   c.muovi(f.querySelector(".nxp-riga-firma i"), [{transform: "scaleX(0)"}, {transform: "none"}], 500);
   tasti.innerHTML = `<button type="button" class="st-btn" data-conferma="${esc(az.id)}">${ic("spunta")}Sì, ${passi.length > 1 ? "fai tutto" : "fallo"}</button><button type="button" class="st-btn leggero" data-annulla="${esc(az.id)}">No, lascia stare</button>`;
-  [...tasti.children].forEach((b, i) => c.entra(b, 520, {ritardo: i * 90})); return "ferma";
+  [...tasti.children].forEach((b, i) => c.entra(b, 520, {ritardo: i * 90})); disponi(true, false); return "ferma";
 });
 
 /* appuntamento: calendario che si apre, il giorno si illumina, il foglietto esce da lì, si compila, graffetta e timbro */
@@ -185,7 +224,7 @@ async function appuntamento(c) {
   const f = c.el(`<article class="nxp-foglio nxp-app"><div class="nxp-quando"><b class="nxp-ora"></b><span></span></div><h3></h3><div class="nxp-righe"></div></article>`, c.scena);
   if (r) { /* il foglietto nasce dal giorno scelto; il calendario si fa da parte */
     r.cal.classList.add("dietro"); c.muovi(r.cal, [{transform: "none", opacity: 1}, {transform: "translate(-9%,-7%) scale(.8) rotate(-5deg)", opacity: .5}], 720, {resta: true});
-    const a = r.scelto.getBoundingClientRect(), b = f.getBoundingClientRect(); await c.muovi(f, [{opacity: .2, transform: `translate(${a.left + a.width / 2 - b.left - b.width / 2}px,${a.top + a.height / 2 - b.top - b.height / 2}px) scale(.08) rotate(-24deg)`}, {opacity: 1, transform: "translateY(-34px) scale(1.04) rotate(3deg)", offset: .62}, {opacity: 1, transform: "none"}], 860, {curva: "cubic-bezier(.35,.1,.25,1)"}); }
+    const a = r.scelto.getBoundingClientRect(), b = f.getBoundingClientRect(), k = misura(); await c.muovi(f, [{opacity: .2, transform: `translate(${(a.left + a.width / 2 - b.left - b.width / 2) / k}px,${(a.top + a.height / 2 - b.top - b.height / 2) / k}px) scale(.08) rotate(-24deg)`}, {opacity: 1, transform: "translateY(-34px) scale(1.04) rotate(3deg)", offset: .62}, {opacity: 1, transform: "none"}], 860, {curva: "cubic-bezier(.35,.1,.25,1)"}); }
   else await c.entra(f, 620, {da: "translateY(90px) rotate(6deg) scale(.9)"});
   if (!c.vivo()) return; const g = f.querySelector(".nxp-quando span"), o = f.querySelector(".nxp-ora");
   if (q) { g.textContent = q.d.toLocaleDateString("it-IT", {weekday: "long", day: "numeric", month: "long"}); c.entra(g, 420, {da: "translateX(-20px)"}); if (q.ora) await c.tabellone(o, q.ora); else o.remove(); }

@@ -147,7 +147,7 @@ R("vendi_auto", async k => {
   k.va(ch, "translate(74px,4px) rotate(4deg)", 720, {via: [{transform: "translate(36px,-52px) rotate(190deg)", offset: .5}]}); await k.w(720); k.colpo(d); await k.w(120);
   k.va(s, "translateX(-200px)", 420, {op: 0}); k.va(d, "translateX(190px)", 420, {op: 0}); k.va(ch, "translate(270px,4px) rotate(4deg)", 420, {op: 0}); await k.w(260);
   const v = px("<b>Venduta</b>", 104, 52, 196); v.classList.add("nxa-cartello"); v.style.transform = "rotate(-6deg)"; k.m(v, [{transform: "translateY(-260px) rotate(12deg)"}, {transform: "translateY(0) rotate(3deg)", offset: .5}, {transform: "translateY(-16px) rotate(-10deg)", offset: .7}, {transform: "rotate(-6deg)"}], 720, {curva: "ease-in"}); await k.w(370); k.colpo(a);
-  const r = k.box.getBoundingClientRect(), q = k.c.scena.getBoundingClientRect(); k.c.scintille(r.left - q.left + r.width / 2, r.top - q.top + r.height * .2); await k.w(300); await k.titolo(autoIn(k.t), 312);
+  const r = k.box.getBoundingClientRect(), q = k.c.scena.getBoundingClientRect(); { const z = window.StudioPalco.misura(); k.c.scintille((r.left - q.left + r.width / 2) / z, (r.top - q.top + r.height * .2) / z); }; await k.w(300); await k.titolo(autoIn(k.t), 312);
   const u = voci(k.t, COSTI), per = /ci hai guadagnato circa/i.test(k.t) && !u.length ? importi(k.t).slice(0, 1).map(x => ({k: "Margine", v: x.v, e: true})) : u.filter(x => x.k !== "Costo"); per.forEach(x => { if (x.k === "Margine") x.cl = x.v >= 0 && !/rimesso/.test(k.t) ? "su" : ""; }); await k.d(k.cifre(per, 362));
 });
 /* comprata: l'auto esce dall'annuncio e diventa vera */

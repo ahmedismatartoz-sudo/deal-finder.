@@ -156,7 +156,7 @@ function mostraRisposta(out, opz) {
   if (scena?.handledTrade) delete sch.permuta;
   if (scena?.handledReports) delete sch.riquadri;
   if (!scena?.stale) mostraSchermo(sch);                                        /* unione 12/12: un solo canale per lo schermo */
-  if (!scena?.handledCars && L(out.auto).length && !(window.StudioAuto && window.StudioAuto.mostra(out))) mostraAutoItalia(out.auto);
+  if (!scena?.handledCars && !(window.StudioPalco && S.tab === "oggi") && L(out.auto).length && !(window.StudioAuto && window.StudioAuto.mostra(out))) mostraAutoItalia(out.auto);
   L(out.aggiorna).forEach(s => { delete S.dati[s]; });
   datiVecchi(out);                                                   /* ondata4-giornata: tutte le sezioni, non solo una */
   // Una risposta laterale non deve ricreare il modulo che il titolare sta compilando.
@@ -167,7 +167,7 @@ function mostraRisposta(out, opz) {
   return scena;
 }
 function mostraAzione(az) {
-  S.azione = az; if (!Jarvis.scena.attiva) Jarvis.vai("conferma", {perche: "confermi?"});   /* con la scheda animata accesa ci si arriva da «Rivedi e conferma» */
+  S.azione = az; if (!Jarvis.scena.attiva && !(window.StudioPalco && !Jarvis.foglio)) Jarvis.vai("conferma", {perche: "confermi?"});   /* con la scheda animata accesa ci si arriva da «Rivedi e conferma» */
   const box = document.createElement("div");
   box.className = "st-azione"; box.dataset.azione = az.id;
   /* comodo-voce: tasti grandi (mani sporche) e si può rispondere a voce: il "sì/no" detto va al server come sempre.
@@ -362,7 +362,7 @@ async function chiedi(testo, daVoce) {
   try { out = (await api("/api/studio/chiedi", {body: {testo}})) || {}; }
   catch (e) {
     Jarvis.scena.chiudi();
-    const b = bolla(e.message, "lui"); Voce.riposa(); vibra(200);
+    const b = bolla(e.message, "lui"); Voce.riposa(); vibra(200); if (window.StudioPalco) window.StudioPalco.mostra({risposta: e.message}, {domanda: testo});
     /* ondata4-telefoni: senza rete la domanda non si perde: torna nel campo (se era scritta) e c'è «Riprova» */
     if (e.rete) { b.insertAdjacentHTML("beforeend", `<div class="st-links st4-riprova"><button type="button" class="st-btn pic leggero" data-st4-richiedi="${esc(testo)}">↻ Riprova</button></div>`);
       const i = $("st-testo"); if (!daVoce && i && !i.value) i.value = testo; }
@@ -1257,7 +1257,7 @@ async function clic(t) {
     return finestra(`${esc(a.marca || "")} ${esc(a.modello || "")} · ${ff.length} foto`, `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:10px">${ff.map((u, i) =>
       `<a href="${sicuro(u)}" target="_blank" rel="noopener"><img src="${sicuro(u)}" alt="Foto ${i + 1}" loading="lazy" style="width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:10px;display:block"><small>${i === 0 ? "Copertina" : "Foto " + (i + 1)}</small></a>`).join("")}</div>`);
   }
-  if (ds.sugg) { Jarvis.vai("chat", {perche: "esempio toccato"}); return chiedi(ds.sugg); }
+  if (ds.sugg) { if (!(window.StudioPalco && !Jarvis.foglio)) Jarvis.vai("chat", {perche: "esempio toccato"}); return chiedi(ds.sugg); }
   if (ds.voceAz === "zitto") { if (G.attiva) return interrompi(); if (Voce.liveAttiva) return Voce.tocca(); Voce.zitto(); Voce.riposa(); return; }
   if (ds.gio === "basta") return interrompi();
   if (ds.gio === "chiudi") return chiudiPalco();
