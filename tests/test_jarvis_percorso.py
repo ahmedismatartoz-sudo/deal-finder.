@@ -147,6 +147,15 @@ def test_strada_col_modo_auto(frase, modello, motivo, due_modelli, monkeypatch):
     assert (p.modello, p.motivo) == (modello, motivo)
 
 
+def test_senza_studio_veloce_vale_sempre(due_modelli, monkeypatch):
+    """Il predefinito, senza la variabile, è «sempre»: stessa strada e stesso motivo della tabella."""
+    monkeypatch.delenv("STUDIO_VELOCE", raising=False)
+    assert P.modo_veloce() == "sempre"
+    for frase, contesto, modello, motivo in STRADE:
+        p = C.scegli_percorso(frase, contesto)
+        assert (p.modello, p.motivo) == (modello, motivo), frase
+
+
 def test_interruttori_e_guasti(due_modelli, monkeypatch):
     monkeypatch.setenv("STUDIO_VELOCE", "off")
     assert C.scegli_percorso("ciao", PANNELLO).motivo == "veloce_spento"

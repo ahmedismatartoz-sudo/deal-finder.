@@ -138,7 +138,10 @@ def test_letture_e_cose_sicure_subito(nome):
 def test_prompt_personalita():
     s = C.SYSTEM
     # 13/12 agente: prompt corto da agente (piano, fino in fondo, un solo sì), più giri
-    assert len(s) < 5000 and "fai un piano e portalo fino in fondo" in s and "Chiedi solo se manca un dato" in s
+    assert len(s) < 5000 and "fai un piano e portalo fino in fondo" in s
+    # 21/12 riordino: «chiedi solo se manca un dato, UNA domanda» sta una volta sola, nel carattere (sezione del prompt)
+    from dealfinder.web import studio_carattere as CAR
+    assert "chiedi UNA cosa sola e solo se senza quella non puoi proprio partire" in CAR.CARATTERE
     assert "UN solo sì" in s and "provane un'altra" in s
     assert "piano" in T.PROMPT and "auto_per_me" in T.PROMPT and "cosa_sai_di_me" in T.PROMPT
     assert 30 <= C.MAX_PASSI <= 60 and C.PIANO_MAX <= 10
