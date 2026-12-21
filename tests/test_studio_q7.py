@@ -123,6 +123,7 @@ def _concreto(path: str) -> str:
 PUBBLICHE = {
     "/studio-sw.js": "service worker delle notifiche (file statico)",
     "/studio.webmanifest": "manifest per installare Studio sul telefono (file statico)",
+    "/studio/pacco.{tipo:str}": "stile e script della pagina nuova in due file (gli stessi file statici, uniti)",
     "/studio/preventivo/{token}": "il cliente approva il preventivo: vale il link firmato",
     "/studio/b2b/{token}": "scheda riservata ai commercianti (Mi interessa / offerta): vale il link firmato",
     "/studio/b2b/{token}/stop": "disiscrizione del commerciante (anche one-click dal programma di posta): link firmato",
@@ -287,7 +288,8 @@ def test_pagina_versione_e_cache(c, monkeypatch, tmp_path):
     # 21/12: nella versione entrano anche studio_scene.js/.css (commit e8ea083) e gli altri file della schermata di Jarvis
     # (stato, voci, schede animate, aspetto)
     jarvis = {"studio_scene.js", "studio_scene.css", "studio_jarvis_stato.js", "studio_voce_classica.js", "studio_voce_live.js", "studio_argento.js", "studio_argento.css"}
-    for f in {"studio.html", "studio.js", "studio.css", "app.css", SS.FILE, *jarvis, *M.script(), *(x.name for x in SS.file_studio(A.SITE))}:
+    for f in {"studio.html", "studio.js", "studio.css", "app.css", SS.FILE, *jarvis, *M.script(), *(x.name for x in SS.file_studio(A.SITE)),
+              *(f"{n}.{e}" for n in SA.NUOVI for e in ("css", "js"))}:
         (tmp_path / f).write_bytes((A.SITE / f).read_bytes())
     monkeypatch.setattr(A, "SITE", tmp_path)
     assert re.search(r"studio\.js\?v=(\w+)", c.get("/studio").text).group(1) == v1

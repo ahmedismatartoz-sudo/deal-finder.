@@ -15,7 +15,7 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
 const num = n => n == null || n === "" || isNaN(n) ? "–" : String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
 const eur = n => n == null || n === "" || isNaN(n) ? "–" : num(n) + " €";
-const eur2 = n => n == null || n === "" || isNaN(n) ? "–" : Number(n).toFixed(2).replace(".", ",") + " €";
+const eur2 = n => n == null || n === "" || isNaN(n) ? "–" : Number(n).toFixed(2).replace(".", ",").replace(/\B(?=(\d{3})+,)/g, ".") + " €";
 const dec = n => n == null || n === "" || isNaN(n) ? "–" : String(Number(n)).replace(".", ",");
 const L = x => Array.isArray(x) ? x : [];
 /* solo link web, email, telefono o del sito: mai "javascript:" o simili da dati esterni (q7 + q8).
@@ -46,7 +46,7 @@ const ESEMPI = [["⏰", "Ricordami alle 17 l'appuntamento"], ["📦", "Mi sono a
 /* ---------- rete ---------- */
 async function api(path, opts = {}) {
   const headers = {};
-  if (Jarvis.scena.accesa && (path === "/api/studio/chiedi" || path.startsWith("/api/studio/azioni/"))) headers["X-Studio-Scene"] = "1";
+  if ((Jarvis.scena.accesa || window.StudioPalco) && (path === "/api/studio/chiedi" || path.startsWith("/api/studio/azioni/"))) headers["X-Studio-Scene"] = "1";
   if (opts.intestazioni) Object.assign(headers, opts.intestazioni);        /* es. la voce dal vivo: X-Voce-Live */
   if (!opts.raw) headers["Content-Type"] = "application/json";
   if (S.token) headers.Authorization = "Bearer " + S.token;
@@ -222,7 +222,7 @@ function vaiA(tab, cerca) {
   const fatto = Promise.resolve(rendiTab()).catch(() => {});
   if (tab === "stock" && typeof cerca === "string" && cerca.trim()) {
     let giri = 0;
-    const metti = () => { const q = $("pg-stock-q");
+    const metti = () => { const q = $("pg-stock-q") || $("nx-stock-q");
       if (q) { q.value = cerca.trim().slice(0, 60); q.dispatchEvent(new Event("input", {bubbles: true})); }
       else if (++giri < 12) setTimeout(metti, 150); };
     fatto.then(metti);
@@ -688,7 +688,7 @@ function apriAltro() {
   if (!f) { f = document.createElement("div"); f.id = "st-altro"; f.className = "st-altro"; f.setAttribute("role", "dialog");
     f.setAttribute("aria-label", "Altre sezioni"); document.body.appendChild(f); }
   const tasti = [...document.querySelectorAll("#st-tabs button[data-tab]")]
-    .filter(b => !PRINCIPALI.includes(b.dataset.tab) && !b.classList.contains("sm-via"));
+    .filter(b => (!PRINCIPALI.includes(b.dataset.tab) || (b.dataset.tab === "auto" && document.documentElement.classList.contains("nx"))) && !b.classList.contains("sm-via"));   /* aspetto nuovo: al centro della barra c'è Jarvis, Occasioni sta qui */
   /* ondata4-comodita-finale: divise per gruppo, con il titolo del gruppo; dentro, l'ordine della barra */
   f.innerHTML = `<div class="st-altro-in"><h2>Altre sezioni</h2>${GRUPPI.map(g => {
     const t = tasti.filter(b => gruppoDi(b.dataset.tab) === g);
@@ -739,7 +739,7 @@ async function rendiTab() {
   try {
     const base = {oggi: tabOggi, officina: tabOfficina, agenda: tabAgenda, magazzino: tabMagazzino, stock: tabStock, germania: tabGermania,
                   conti: EXTRA.conti || tabConti};                     /* 12/12: il modulo conti estende la scheda Conti */
-    html = await (base[S.tab] || EXTRA[S.tab] || tabOggi)();
+    html = await ((window.Studio.viste || {})[S.tab] || base[S.tab] || EXTRA[S.tab] || tabOggi)();   /* aspetto nuovo: studio_nuovo.js disegna alcune sezioni a modo suo, stessi dati e stessi tasti */
   } catch (e) {    /* comodo-aspetto + comodo-primo-uso: riquadro d'errore riconoscibile, frase semplice, un tasto Riprova */
     html = `<div class="st-card st-errore st-vuoto-box" role="alert"><p>${esc(umano(e))}</p><div class="st-azioni"><button class="st-btn" data-riprova data-tab="${esc(S.tab)}">Riprova</button></div></div>`;
   }

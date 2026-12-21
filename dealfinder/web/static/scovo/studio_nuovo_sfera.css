@@ -1,0 +1,6 @@
+/* Skovo Studio, aspetto nuovo: la sfera di Jarvis (vedi studio_nuovo_sfera.js): solo l'ombra a terra, il resto è disegnato */
+.nx .nxj-centro .nxj-volto::before,.nxp-volto::before{content:"";position:absolute;inset:auto 24% 3% 24%;height:9%;border-radius:50%;background:radial-gradient(closest-side,rgba(10,14,28,.34),rgba(10,14,28,.1) 60%,transparent);opacity:1;animation:nxs-ombra 5.2s ease-in-out infinite;pointer-events:none}
+@keyframes nxs-ombra{50%{transform:scaleX(.86);opacity:.65}}
+.nx .nxj-centro .nxj-volto canvas,.nxp-volto canvas{animation:nxs-galla 5.2s ease-in-out infinite}@keyframes nxs-galla{50%{translate:0 -3.5%}}
+.nx .nxj-centro .nxj-volto::after{display:none}   /* lo stato lo dice la sfera: niente cerchi attorno */
+@media (prefers-reduced-motion:reduce){.nx .nxj-centro .nxj-volto::before,.nxp-volto::before,.nx .nxj-centro .nxj-volto canvas,.nxp-volto canvas{animation:none!important}}

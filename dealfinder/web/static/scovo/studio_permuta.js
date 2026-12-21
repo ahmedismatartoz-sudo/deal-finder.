@@ -345,6 +345,7 @@
       return;
     }
     if (c && (!sub || c.closest(".pg-subito"))) return;
+    if (!sub && document.documentElement.classList.contains("nx")) return;   /* aspetto nuovo: «Fai subito» arriva un attimo dopo e il tasto ce l'ha già */
     if (c) { const card = c.closest(".st-card"); if (card && !card.classList.contains("pg-subito")) card.remove(); else c.remove(); }
     if (sub) sub.insertAdjacentHTML("afterend", TASTO);
     else if (p.querySelector(".st-card") && !p.querySelector(".st-scheletro, .st-skel")) p.insertAdjacentHTML("afterbegin", `<div class="st-card">${TASTO}</div>`);

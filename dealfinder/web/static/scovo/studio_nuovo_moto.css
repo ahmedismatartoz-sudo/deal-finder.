@@ -1,0 +1,80 @@
+/* Skovo Studio, aspetto nuovo: animazioni e movimento. Si carica dopo studio_nuovo.css. Curve comuni: --molla per le cose
+   piccole (tasti, spunte, numeretti), --esce per ciò che scorre o entra. Solo transform/opacity, mai oltre 600 ms. */
+/* ---------- cambio sezione: un movimento solo (la cascata), non due sovrapposti ---------- */
+.nx .st-pannello.st3-entra>*{animation:none}
+.nx .st-scheletro{animation:nxm-appare .2s var(--esce) backwards}@keyframes nxm-appare{from{opacity:0}}
+.nxm-sagoma{position:absolute;z-index:1;pointer-events:none;display:flex;flex-direction:column;gap:16px}.nx .nxm-sagoma .st-scheletro{animation:none}
+.nxm-strato{position:absolute;left:0;top:0;width:0;height:0;z-index:4;pointer-events:none}
+.nxm-strato *,.nxm-strato *::before,.nxm-strato *::after{animation:none!important;transition:none!important}
+.nxm-mossa.st-riga{background:var(--card);position:relative;z-index:1}.nxm-mossa.nx-sch{position:relative;z-index:2}
+.nxm-cifra{display:inline-block}.co-grande.nxm-cifra,.nx-cifra.nxm-cifra{display:block}
+/* il riquadro che si accorcia: la parte in meno rientra da sotto, insieme al riquadro che sale */
+.nxm-accorcia{position:relative;isolation:isolate}
+.nxm-accorcia::after{content:"";position:absolute;z-index:-1;left:0;right:0;bottom:calc(var(--nxm-d)*-1);height:calc(var(--nxm-d) + 20px);transform-origin:0 0;background:inherit;border-radius:0 0 var(--r-card) var(--r-card);pointer-events:none;animation:nxm-coda .4s var(--nxm-a,0ms) var(--esce) both}
+@keyframes nxm-coda{to{transform:scaleY(0)}}
+
+/* ---------- grafici: si disegnano una volta, quando si vedono; se la sezione si aggiorna soltanto restano fermi ---------- */
+.nx .nx-stati button::after{animation:nx-cresce .5s .1s var(--esce) backwards}
+.nx .nx-stati button:nth-child(2)::after{animation-delay:.14s}.nx .nx-stati button:nth-child(3)::after{animation-delay:.18s}.nx .nx-stati button:nth-child(4)::after{animation-delay:.22s}
+.nx .nx-barre u{animation-duration:.5s}
+.nx .nx-gio u{animation:nx-cresce .5s .14s var(--esce) backwards}
+.nx .co-barra .tr i{animation:nx-cresce .5s .08s var(--esce) backwards}
+.nx .co-barra:nth-child(2) .tr i{animation-delay:.11s}.nx .co-barra:nth-child(3) .tr i{animation-delay:.14s}.nx .co-barra:nth-child(4) .tr i{animation-delay:.17s}.nx .co-barra:nth-child(n+5) .tr i{animation-delay:.2s}
+.nx .co-col .b i{animation:nx-sale .5s .06s var(--molla) backwards}.nx .co-col .v{animation:nxm-appare .3s .3s var(--esce) backwards}
+.nx .co-col:nth-child(2) .b i{animation-delay:.11s}.nx .co-col:nth-child(3) .b i{animation-delay:.16s}.nx .co-col:nth-child(n+4) .b i{animation-delay:.21s}
+.nx .nxm-attesa *,.nx .nxm-attesa *::after{animation-play-state:paused!important}
+.nx [data-nxm-stesso] :is(.nx-barre u,.nx-gio u,.co-barra .tr i,.co-col .b i,.co-col .v),.nx [data-nxm-stesso] .nx-stati button::after{animation:none}
+/* sagome piccole: il riflesso scorre con transform, senza ridipingere lo sfondo */
+.nx .nx-osso{position:relative;overflow:hidden;background:var(--fill);animation:none}
+.nx .nx-osso::after{content:"";position:absolute;inset:0;background:linear-gradient(100deg,transparent 20%,rgba(255,255,255,.6) 50%,transparent 80%);transform:translateX(-100%);animation:st3-riflesso 1.4s cubic-bezier(.4,0,.2,1) infinite}
+.nx :is(.sa-card.st3-arriva,.k5-p.st3-lampo)::after{animation-duration:.6s}
+.nx .nx-foto img{transition-duration:.45s}.nx .sa-card .photo img{transition:opacity .3s var(--esce),transform .5s var(--esce)}
+
+/* ---------- finestra: dal tasto o dalla riga toccata (studio_nuovo_moto.js); senza origine resta quella di studio.css ---------- */
+.nx .st-dlg.nxm-apre[open]{animation:none}
+.nx .st-dlg.nxm-morfo{overflow:hidden;transform-origin:0 0;will-change:transform}.nx .nxm-morfo>.in{transform-origin:0 0;will-change:transform,opacity}
+.nx .nxm-attende{opacity:.55;transition:opacity .2s}
+.nx .st-lav-altro.aperto{animation:nx-apri .3s var(--molla)}
+.nx details[open]>:not(summary){animation:nxm-giu .28s var(--esce) backwards}@keyframes nxm-giu{from{opacity:0;transform:translateY(-6px)}}
+
+/* ---------- tasti: lavora, poi fatto ---------- */
+.nx .st-btn[aria-busy="true"]{transition:color .16s .1s}
+.nx .st-btn[aria-busy="true"]::after{animation:st-gira .7s linear infinite,nxm-dentro .16s .1s linear forwards}@keyframes nxm-dentro{to{opacity:1}}
+.nx .st-btn.nxm-ok:not([aria-busy]){position:relative;color:transparent!important}
+.nx .st-btn.nxm-ok:not([aria-busy])>*{opacity:0}
+.nx .st-btn.nxm-ok:not([aria-busy])::after{content:"";position:absolute;inset:0;margin:auto;width:20px;height:20px;background:#fff;-webkit-mask:var(--nxm-v) center/contain no-repeat;mask:var(--nxm-v) center/contain no-repeat;animation:nxm-segna .32s var(--esce) backwards}
+.nx .st-btn.leggero.nxm-ok:not([aria-busy])::after{background:var(--good)}
+.nx{--nxm-v:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.500l4.500 4.500L19 7.500'/%3E%3C/svg%3E")}
+@keyframes nxm-segna{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0)}}
+.nx .nx-fatto{position:relative}.nx .nx-fatto .nx-ic{stroke-width:2.2}
+.nx .nx-fatto:hover:not(.nxm-fatto){background:rgba(52,199,89,.14);color:var(--good);box-shadow:inset 0 0 0 1.5px #34c759}   /* verde pieno solo quando è fatto davvero: la riga che sale sotto il mouse non deve sembrare spuntata */
+.nx .nx-fatto.nxm-fatto{background:#34c759;color:#fff;box-shadow:none;opacity:1;animation:nxm-scatta .36s var(--nxm-i,0ms) var(--molla)}
+.nx .nxm-fatto path{stroke-dasharray:20;animation:nxm-disegna .26s calc(var(--nxm-i,0ms) + 40ms) var(--esce) backwards}@keyframes nxm-disegna{from{stroke-dashoffset:20}}
+@keyframes nxm-scatta{from{transform:scale(.78)}}
+.nx .st-riga .t,.nx .st-riga time{transition:opacity .25s}.nx .nxm-spenta :is(.t,time){opacity:.45}
+@media (hover:none){.nx .nx-fatto:hover:not(.nxm-fatto){background:transparent;color:transparent;box-shadow:inset 0 0 0 1.5px rgba(0,0,0,.16);scale:none}}
+.nx .st-campo{transition:color .2s}.nx .st-campo:focus-within{color:var(--link)}
+
+/* ---------- avviso a comparsa: niente sfocatura mentre si muove, spunta disegnata ---------- */
+.nx .st-toast{background:rgba(29,29,31,.95);backdrop-filter:none;-webkit-backdrop-filter:none}
+.nx .st-toast:is([data-tipo="ok"],[data-tipo="errore"])::before{animation:nxm-scatta .4s .06s var(--molla) backwards}
+.nx .st-toast[data-tipo="ok"]::before{content:"";background:var(--nxm-v) center/16px no-repeat,#34c759}
+
+/* la sezione scelta: scatta l'icona, il nome resta fermo */
+.nx .st-tabs button.st3-scelto{animation:none}.nx .st-tabs button.st3-scelto::before{animation:nxm-balza .44s var(--molla)}@keyframes nxm-balza{from{transform:translateY(2px) scale(.72)}}
+@media (hover:none){.nx .st-click:hover{background:none;margin:0;padding-left:0;padding-right:0}.nx .st-click:hover,.nx .st-click:hover+.st-riga{border-top-color:var(--line)}}
+
+/* ---------- telefono ---------- */
+@media (max-width:979px){
+  .nxm-sagoma{gap:12px}
+  .nx .st-dlg::backdrop{backdrop-filter:none;-webkit-backdrop-filter:none;background:rgba(0,0,0,.32)}
+  .nx .st-dlg[open]{--st3-finestra:420ms}
+  .nx .st-altro:not([hidden]) .st-altro-in{animation:st3-foglio .42s var(--st3-molla) backwards}
+  .nx .st-altro{clip-path:inset(-100vh -60px 0 -60px)}   /* il foglio esce da dietro la barra, non ci passa sopra */
+  .nx .st-pannello.st3-entra{overflow:visible}.nx .st-main{overflow-x:clip}                          /* la sezione che entra di lato non allarga mai la pagina */
+  .nx .st-altro:not([hidden]) .st-altro-g{animation:nxm-su .34s .1s var(--esce) backwards}.nx .st-altro:not([hidden]) .st-altro-g:nth-of-type(n+2){animation-delay:.14s}@keyframes nxm-su{from{opacity:0;transform:translateY(16px)}}
+}
+@media (prefers-reduced-motion:reduce){.nx *,.nx *::before,.nx *::after{animation-delay:0s!important;transition-delay:0s!important}}
+
+/* elenchi lunghi: le righe fuori dallo schermo non si disegnano finché non servono */
+.nx .nx-auto{content-visibility:auto;contain-intrinsic-size:auto 74px}
