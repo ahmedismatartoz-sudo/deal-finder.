@@ -213,4 +213,19 @@ function passo(ms) {
 const via = () => { if (fermo.matches) { cancelAnimationFrame(raf); raf = 0; dipingi(0); } else if (!raf) raf = requestAnimationFrame(passo); };
 document.addEventListener("visibilitychange", via); fermo.addEventListener("change", via); via();
 sensi();
+
+/* Oggi al computer: sotto Jarvis si scende una cosa per volta; ogni argomento compare quando ci arrivi (la prima volta) */
+const scendi = document.createElement("button"); scendi.type = "button"; scendi.className = "nxj-giu"; scendi.innerHTML = `<span>La tua giornata</span>${ic("freccia")}`; eroe.append(scendi);
+scendi.addEventListener("click", () => { const b = pan.querySelector(".nx-blocco"); if (b) scrollTo({top: b.getBoundingClientRect().top + scrollY - 96, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth"}); });
+let svelati = new Set();
+const occhio = window.IntersectionObserver && new IntersectionObserver(v => v.forEach(x => { if (!x.isIntersecting) return; const e = x.target; occhio.unobserve(e); svelati.add(e.dataset.nxjK); e.classList.add("nxj-ecco"); e.classList.remove("nxj-dopo"); setTimeout(() => e.classList.remove("nxj-ecco"), 800); }), {rootMargin: "0px 0px -12% 0px"});
+function svela() {
+  if (S.tab !== "oggi") { svelati = new Set(); return; }
+  if (!occhio || tel.matches || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  pan.querySelectorAll(".nx-blocco,.pg-subito,:scope>.st-card:not(.nx-vista)").forEach(e => { if (e.dataset.nxjK) return; e.dataset.nxjK = (e.querySelector("h2") || e).textContent.slice(0, 40); if (svelati.has(e.dataset.nxjK)) return; e.classList.add("nxj-dopo"); occhio.observe(e); });
+}
+new MutationObserver(svela).observe(pan, {childList: true}); svela();
+
+/* colonna calma: di base si vedono i gruppi, aperto solo quello in cui sei; chi li apre a mano li ritrova aperti */
+if (!Array.isArray(St.mem.get("studio.gruppi_chiusi")) && typeof sistemaGruppi === "function") { S.grProvato = true; S.grAuto = ["oggi", "officina", "auto", "clienti", "marketing", "altro"]; sistemaGruppi(); dispatchEvent(new Event("resize")); }
 })();
