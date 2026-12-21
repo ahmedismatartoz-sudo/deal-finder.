@@ -5,7 +5,7 @@
 "use strict";
 const St = window.Studio, Nx = window.StudioNuovo, $ = id => document.getElementById(id), nav = $("st-tabs"), pan = $("st-pannello");
 if (!St || !Nx || !nav || !document.documentElement.classList.contains("nx")) return;
-const {S, mem, esc, num, eur} = St, {ic} = Nx, L = x => Array.isArray(x) ? x : [], N = x => Number(x) || 0;
+const {S, mem, esc, num, eur} = St, {ic} = Nx, L = x => Array.isArray(x) ? x.filter(y => y != null) : [], N = x => Number(x) || 0;
 const fermo = matchMedia("(prefers-reduced-motion: reduce)"), tel = matchMedia("(max-width: 979px)"), MOLLA = "cubic-bezier(.3,1.35,.45,1)", ESCE = "cubic-bezier(.2,.8,.2,1)";
 document.documentElement.classList.add("nxg"); document.documentElement.classList.remove("nxc-stretta");
 const muovi = (e, k, ms, o = {}) => { if (!e || fermo.matches || !e.animate) return; e.animate(k, {duration: ms, delay: o.d || 0, easing: o.c || ESCE, fill: "backwards"}); };

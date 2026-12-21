@@ -272,11 +272,11 @@ def impacca(html: str, cartella, ver: str) -> tuple[str, dict]:
     if not css or "studio.js" not in js:
         return html, {}
     foglio = "\n".join(re.sub(r"/\*.*?\*/", "", (cartella / n).read_text(), flags=re.S) for n in css)
-    pezzi = ['"use strict";']
+    pezzi, dopo = ['"use strict";'], ['"use strict";']          # dopo: le animazioni del palco, un file a parte che la pagina non aspetta
     for n in js:
         t = (cartella / n).read_text()
-        pezzi.append(f"/* {n} */\n{t}" if n == "studio.js" else f"/* {n} */\ntry {{\n{t}\n}} catch (e) {{ setTimeout(() => {{ throw e; }}); }}")
-    dentro = {"css": foglio.encode(), "js": "\n;\n".join(pezzi).encode()}
+        (dopo if n.startswith("studio_scene_") else pezzi).append(f"/* {n} */\n{t}" if n == "studio.js" else f"/* {n} */\ntry {{\n{t}\n}} catch (e) {{ setTimeout(() => {{ throw e; }}); }}")
+    dentro = {"css": foglio.encode(), "js": "\n;\n".join(pezzi).encode(), "scene": "\n;\n".join(dopo).encode()}
     primo = {"css": True, "js": True}
 
     def uno(tipo, tag):
@@ -287,7 +287,7 @@ def impacca(html: str, cartella, ver: str) -> tuple[str, dict]:
             return tag + "\n"
         return f
     html = re.sub(_LINK_CSS, uno("css", f'<link rel="preload" href="/static/scovo/studio-inter.woff2" as="font" type="font/woff2" crossorigin><link rel="stylesheet" href="/studio/pacco.css?v={ver}">'), html)
-    html = re.sub(_TAG_JS, uno("js", f'<script src="/studio/pacco.js?v={ver}" defer></script>'), html)
+    html = re.sub(_TAG_JS, uno("js", f'<script src="/studio/pacco.js?v={ver}" defer></script>\n<script src="/studio/pacco.scene?v={ver}" defer fetchpriority="low"></script>'), html)
     return html, {k: (v, gzip.compress(v, 9)) for k, v in dentro.items()}
 
 

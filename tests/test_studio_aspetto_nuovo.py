@@ -42,9 +42,10 @@ def test_stessi_moduli_nelle_due_versioni():
     assert r.status_code == 200 and "immutable" in r.headers["cache-control"] and r.headers["content-encoding"] == "gzip"
     dentro = [x for x in re.findall(r"^/\* (studio[\w]*\.js) \*/$", r.text, flags=re.M) if not x.startswith(("studio_nuovo", "studio_scene_"))]
     assert dentro == js and len(js) > 20
-    assert "/static/scovo/studio.js" not in nuova and nuova.count("<script src=") == 1
+    assert "/static/scovo/studio.js" not in nuova and nuova.count("<script src=") == 2
     css = c.get(re.search(r'/studio/pacco\.css\?v=\w+', nuova).group(0))
     assert css.status_code == 200 and ".nxg" in css.text and "immutable" not in c.get("/studio/pacco.css?v=vecchia").headers["cache-control"]
+    assert "studio_scene_auto.js" in c.get("/studio/pacco.scene").text and "studio_scene_auto.js" not in r.text
     assert c.get("/studio/pacco.exe").status_code == 404
 
 

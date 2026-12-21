@@ -7,7 +7,7 @@
 "use strict";
 const St = window.Studio, Jv = window.Jarvis, Nx = window.StudioNuovo;
 if (!St || !Jv || !Nx || !document.documentElement.classList.contains("nx")) return;
-const {esc, num, eur, S} = St, {ic} = Nx, L = x => Array.isArray(x) ? x : [], $ = id => document.getElementById(id);
+const {esc, num, eur, S} = St, {ic} = Nx, L = x => Array.isArray(x) ? x.filter(y => y != null) : [], $ = id => document.getElementById(id);
 const fermo = matchMedia("(prefers-reduced-motion: reduce)"), tel = matchMedia("(max-width: 979px)");
 const MOLLA = "cubic-bezier(.3,1.35,.45,1)", ESCE = "cubic-bezier(.2,.8,.2,1)", ENTRA = "cubic-bezier(.5,0,.75,.3)";
 const SCENE = new Map();

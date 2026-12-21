@@ -123,6 +123,7 @@ def _concreto(path: str) -> str:
 PUBBLICHE = {
     "/studio-sw.js": "service worker delle notifiche (file statico)",
     "/studio.webmanifest": "manifest per installare Studio sul telefono (file statico)",
+    "/studio/pacco.{tipo:str}": "stile e script della pagina nuova in due file (gli stessi file statici, uniti)",
     "/studio/preventivo/{token}": "il cliente approva il preventivo: vale il link firmato",
     "/studio/b2b/{token}": "scheda riservata ai commercianti (Mi interessa / offerta): vale il link firmato",
     "/studio/b2b/{token}/stop": "disiscrizione del commerciante (anche one-click dal programma di posta): link firmato",
@@ -282,7 +283,6 @@ def test_pagina_versione_e_cache(c, monkeypatch, tmp_path):
     v1 = re.search(r"studio\.js\?v=(\w+)", r.text).group(1)
     assert c.get("/studio").text == r.text                         # dalla memoria
     from dealfinder.web import studio_moduli as M
-    from dealfinder.web import studio_api as SA
     from dealfinder.web import studio_stile as SS
     # ondata 3 manuale: la versione copre anche studio_base.css e tutti i file di Studio da cui si ricava
     # 21/12: nella versione entrano anche studio_scene.js/.css (commit e8ea083) e gli altri file della schermata di Jarvis

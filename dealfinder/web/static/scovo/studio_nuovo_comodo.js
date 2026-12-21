@@ -11,7 +11,7 @@
 "use strict";
 const St = window.Studio, Nu = window.StudioNuovo, html = document.documentElement;
 if (!St || !Nu || !html.classList.contains("nx") || !document.getElementById("st-pannello")) return;
-const {api, esc, toast, mem, S} = St, $ = id => document.getElementById(id), L = x => Array.isArray(x) ? x : [];
+const {api, esc, toast, mem, S} = St, $ = id => document.getElementById(id), L = x => Array.isArray(x) ? x.filter(y => y != null) : [];
 const pan = $("st-pannello"), nav = $("st-tabs"), top = document.querySelector(".st-top"), dlg = $("st-dlg"), jar = $("st-jarvis"), testa = document.querySelector(".nx-testa");
 const tel = matchMedia("(max-width: 979px)"), fermo = matchMedia("(prefers-reduced-motion: reduce)"), dita = matchMedia("(hover: none)");
 const MIE = {copia: "M9 9h10a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V10a1 1 0 0 1 1-1M4 15V5a1 1 0 0 1 1-1h10", colonna: "M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2M9.500 4v16",
