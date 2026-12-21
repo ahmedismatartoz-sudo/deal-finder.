@@ -82,3 +82,4 @@
 html.nx body{overflow-x:clip}
 .nx #st-pannello .st-tag{max-width:100%;overflow:hidden;text-overflow:ellipsis}
 .nx .st-main{overflow-x:clip}
+@media (max-width:979px){html.nxg,.nxg body.st-body{background:#f0f0f3}}
