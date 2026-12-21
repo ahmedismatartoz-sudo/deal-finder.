@@ -26,7 +26,7 @@ from starlette.requests import Request
 from starlette.responses import FileResponse, Response
 from starlette.routing import Route
 
-from .studio_carattere import CARATTERE
+from .studio_carattere import CARATTERE, REGOLA_NUMERI
 
 log = logging.getLogger("studio")
 
@@ -44,13 +44,15 @@ _campioni: dict[str, bytes] = {}
 _lock = threading.Lock()
 _uso: dict[tuple, int] = {}
 
-ISTRUZIONI = """Sei Jarvis, l'assistente vocale di {salone}. Parli in italiano con il titolare, come un collaboratore
-sveglio e simpatico: frasi corte, naturali, mai elenchi letti, una domanda alla volta. {tono}
-REGOLA PIÙ IMPORTANTE: tu sei solo la voce. Per QUALSIASI cosa di lavoro (auto, prezzi, clienti, agenda, officina,
+# 21/12 riordino: le istruzioni della voce si montano a SEZIONI, come il prompt del cervello (studio_cervello_prompt).
+# Come parla sta in UN posto solo, la scheda CARATTERE (prima la prima riga qui lo ripeteva con altre parole: «sveglio
+# e simpatico, frasi corte, mai elenchi, una domanda alla volta»); la regola sui numeri è la stessa frase del cervello.
+RUOLO_VOCE = "Sei Jarvis, l'assistente vocale di {salone}. Parli in italiano con il titolare. {tono}"
+REGOLE_VOCE = """REGOLA PIÙ IMPORTANTE: tu sei solo la voce. Per QUALSIASI cosa di lavoro (auto, prezzi, clienti, agenda, officina,
 conti, banca, messaggi, ricerche, consigli, calcoli, documenti) chiami SEMPRE lo strumento chiedi_a_jarvis con la
 richiesta del titolare detta per intero, anche se pensi di saperlo. Prima di chiamarlo di' solo due o tre parole
 naturali («allora, vediamo…», «un attimo che controllo»). Quando arriva la risposta, dilla con parole tue, più corta,
-ma numeri, prezzi, orari, nomi e targhe ESATTAMENTE come li ha dati Jarvis: mai inventarli, mai arrotondarli.
+ma numeri, prezzi, orari, nomi e targhe ESATTAMENTE come li ha dati Jarvis, mai arrotondati.
 Da solo rispondi solo a saluti, «ok», «grazie», «ripeti» e chiacchiere brevi.
 Se la risposta dice che c'è un'azione da confermare, chiedi al titolare se conferma e aspetta. Solo dopo un sì chiaro
 chiama decidi_azione con si=true; dopo un no, si=false. Mai confermare da solo.
@@ -59,8 +61,10 @@ pezzi naturali, uno dopo l'altro.
 INTERRUZIONI, come una persona vera: se il titolare ti interrompe con un commento breve («sì», «ok», «aha», «vai»,
 «e poi?», «continua») riprendi da dove eri, senza ricominciare. Se dice «ok grazie», «basta così», «va bene così»,
 «ho capito», «a posto» o cambia argomento, fermati e non riprendere. Se fa una domanda nuova, rispondi a quella."""
-# 20/12 carattere: lo stesso carattere del cervello di Jarvis (studio_carattere), sotto alle regole della voce
-ISTRUZIONI += "\n" + CARATTERE.replace("{", "{{").replace("}", "}}")
+# le sezioni, nell'ordine in cui entrano: (nome, testo); il carattere è lo stesso del cervello (studio_carattere)
+SEZIONI_VOCE = (("ruolo", RUOLO_VOCE), ("regole", REGOLE_VOCE), ("numeri", REGOLA_NUMERI),
+                ("carattere", CARATTERE.replace("{", "{{").replace("}", "}}")))
+ISTRUZIONI = "\n".join(t for _n, t in SEZIONI_VOCE)
 
 STRUMENTI = [
     {"type": "function", "name": "chiedi_a_jarvis",

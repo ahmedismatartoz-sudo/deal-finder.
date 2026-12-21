@@ -56,7 +56,10 @@ def test_niente_nomi_doppi():
                                    "UN solo sì", "confermi?", "mai inventati", "niente elenchi", "storpiate",
                                    "memoria di lavoro", "una cosa utile collegata", "dai del tu"])
 def test_prompt_dice_come_comportarsi(pezzo):
-    assert pezzo in C.SYSTEM
+    # 21/12 riordino: come parla («dai del tu», «niente elenchi», una domanda alla volta) sta nel carattere, che è una
+    # sezione fissa del prompt (studio_cervello_prompt), e non più anche nel testo di base
+    from dealfinder.web import studio_carattere as CAR
+    assert pezzo.lower() in (C.SYSTEM + "\n" + CAR.CARATTERE).lower()
 
 
 def test_prompt_fisso_senza_ora_per_la_cache():

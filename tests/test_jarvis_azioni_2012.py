@@ -175,7 +175,7 @@ def test_strumenti_a_voce_per_le_cinque_richieste():
     assert "rispondi_cliente" in si and not {"documento_pdf", "scrivi_word", "crea_excel", "crea_appuntamento"} & si
     assert {"rispondi_cliente", "messaggio_cliente", "rispondi"} <= C._SOLO_FORTE
     fisso = C.SYSTEM_FISSO
-    assert "mai «non riesco»" in fisso and "documento_pdf" in fisso and "chiedi UN solo sì" in fisso
+    assert "non dire mai che non puoi" in fisso and "mai a memoria" in fisso and "documento_pdf" in fisso and "chiedi UN solo sì" in fisso
 
 
 # ================================================================== 2. con il database: le cinque richieste

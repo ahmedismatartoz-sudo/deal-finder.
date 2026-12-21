@@ -114,9 +114,7 @@ pannello).
 | `STUDIO_RISPOSTA_VELOCE` | web | facoltativa: `0` = dopo le letture la risposta di Jarvis la scrive il modello forte (di base il veloce) | |
 | `STUDIO_PARERE` | web | facoltativa: `off` spegne il «pensa a fondo» di Jarvis (domande da parere: modello forte, parere col perché, controllo dei numeri coi dati); di base acceso | |
 | `STUDIO_RIPROVA` | web | facoltativa: `off` spegne il secondo tentativo di Jarvis (20/12: se risponde «non riesco», fa domande inutili o racconta le auto a memoria senza aver usato strumenti, la frase si rifà una volta col modello forte); di base acceso | |
-| `STUDIO_MODEL_VELOCE` | web | facoltativa: quale modello veloce usa Jarvis | |
 | `STUDIO_MEMORIA`, `STUDIO_MEMORIA_MODEL` | web | facoltative (20/12, migrazione 110): `off` spegne la memoria che Jarvis impara parlando (clienti, decisioni, promesse; quella già imparata resta nel prompt); modello che la estrae (predefinito `AI_MODEL_FAST`, una chiamata solo quando la frase sembra contenere qualcosa da ricordare) | Jarvis ricorda solo i fatti detti con «ricordati che…» |
-| `STUDIO_SOTTOFONDO` | web | `0` = i lavori lunghi della chat (browser, foto) non mostrano più il messaggio «in corso» con la rotellina | |
 | `STUDIO_B2B_LINK_GIORNI` | web | giorni di validità del link della scheda mandata ai commercianti (predefinito 45, ondata 4 sicurezza) | |
 | `GOOGLE_SITE_VERIFICATION` | web | Search Console → «Tag HTML»: solo il codice dentro `content="..."` (sito Skovo; i saloni lo mettono da Studio) | il sito Skovo non è verificato in Search Console |
 | `STUDIO_BROWSER_SPESA_GIORNO`, `STUDIO_BROWSER_PASSI`, `STUDIO_BROWSER_STRUMENTI`, `STUDIO_BROWSER_LOCALE` | web | tetti dell'assistente nel browser (10 $ al giorno, 80 passi dal 13/12); `STUDIO_BROWSER_LOCALE` solo per prove | |
@@ -126,7 +124,7 @@ pannello).
 | `STUDIO_LIMITE_GIORNO`, `STUDIO_VOCE_GIORNO`, `STUDIO_LIBRETTO_GIORNO`, `STUDIO_GERMANIA_GIORNO` | web | tetti al giorno (400 domande, 600 voci, 80 libretti, 120 ricerche in Germania) | |
 | `STUDIO_CHAT_FILE_MB`, `STUDIO_CHAT_SALONE_MB`, `STUDIO_CHAT_FILE_GIORNO`, `STUDIO_CHAT_FILE_GIORNI` | web | Chat di Jarvis (migrazione 094): un file al massimo 10 MB, 500 MB di file per salone, 300 file caricati al giorno, i file scadono dopo 30 giorni (le conversazioni restano) | |
 | `STUDIO_CACHE` | web | `off` spegne la cache del prompt (non serve) | |
-| `STUDIO_SOTTOFONDO`, `STUDIO_SOTTOFONDO_S`, `STUDIO_NOTIFICHE`, `STUDIO_NOTIFICHE_S` | web | interruttori: `0` spegne il giro degli avvisi / delle notifiche; ogni quanti secondi (300 / 30) | |
+| `STUDIO_SOTTOFONDO`, `STUDIO_SOTTOFONDO_S`, `STUDIO_NOTIFICHE`, `STUDIO_NOTIFICHE_S` | web | interruttori: `0` spegne il giro degli avvisi / delle notifiche; ogni quanti secondi (300 / 30). `STUDIO_SOTTOFONDO=0` toglie anche il messaggio «in corso» con la rotellina dei lavori lunghi di Jarvis (browser, foto) | |
 | `STUDIO_VIDEO_WORKER` | worker | `0` spegne il filo dei video nel worker (predefinito `1`) | |
 | `STUDIO_VIDEO_MEMORIA_MIN_MB` | worker | memoria minima del container per fare video (predefinito 1400; `0` toglie il controllo) | |
 | `STUDIO_VIDEO_DOVE`, `STUDIO_VIDEO_GIRO_S`, `STUDIO_VIDEO_PEZZO_KB`, `STUDIO_VIDEO_PRESET`, `STUDIO_VIDEO_SCALA`, `STUDIO_VIDEO_LATO`, `STUDIO_VIDEO_THREADS`, `STUDIO_VIDEO_GIORNI`, `STUDIO_VIDEO_GIORNO`, `STUDIO_VIDEO_TEMPO_S`, `STUDIO_VIDEO_CLIP_MB`, `STUDIO_VIDEO_SPAZIO_MB` | worker | regolazioni dei video (predefiniti giusti; `STUDIO_VIDEO_DOVE=web` solo in locale) | |
@@ -235,6 +233,11 @@ In ordine di velocità (dettagli in `REGOLE_DEPLOY.md`, sezione 5):
 Rimettere online dopo un rollback: si rifà dal passo 3 (le migrazioni sono già fatte: `nessuna (già aggiornato)`).
 
 ## Note
+
+- **Cervello di Jarvis (riordino 21/12).** Le variabili lette dal cervello sono in un elenco solo, `MANOPOLE` in
+  `dealfinder/web/studio_cervello.py` (dove si legge, valore se manca, a cosa serve): nessuna tolta, nessuna nuova. Il
+  codice è diviso in `studio_cervello_percorso.py` (modello e strumenti), `_prompt.py`, `_strumenti.py`, `_conferme.py`,
+  `_memoria.py`, `_giornata.py`; nel log `STUDIO_TEMPI` c'è anche `motivo=` (perché la frase ha preso quella strada).
 
 - Lo spazio dei video sta nel database (`studio_video_pezzi`, al massimo `STUDIO_VIDEO_SPAZIO_MB` per salone, si
   cancellano dopo 30 giorni): guardare la dimensione del database nelle prime settimane.
