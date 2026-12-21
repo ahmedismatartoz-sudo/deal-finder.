@@ -1,0 +1,56 @@
+# Prove di Studio/Jarvis ROSSE NOTE al 21/12/2026 (ramo analisi-codice, docs/analisi_fondamenta_2112.md, sezione 2).
+# Formato: <file>::<prova>  # classe e motivo. Serve da riferimento: un rosso che NON è in questo elenco è un guasto nuovo.
+# Regola: l'elenco può solo accorciarsi. Chi ripara una prova toglie la sua riga; chi ne aggiunge una scrive perché e fino a quando.
+# Non è ancora letto da nessun controllo automatico (tappa 1 del piano): per ora è la fotografia della base rossa.
+# Non conclusi in 9 minuti (due tentativi, macchina carica), quindi NON classificati: tests/test_studio_q3.py, tests/test_studio_q8.py,
+# tests/test_studio_q9.py, tests/test_studio_comodo_telefono.py.
+tests/test_ondata4_giornata.py::test_passo_della_giornata[04-Accettazione da libretto]  # C da verificare: bug vero oppure prova superata (rossa dopo il 20/12)
+tests/test_ondata4_giornata.py::test_passo_della_giornata[14-Come vado e Conti]  # C da verificare: bug vero oppure prova superata (rossa dopo il 20/12)
+tests/test_ondata4_giornata.py::test_passo_della_giornata[15-Tagliando dal sito confermato]  # C da verificare: bug vero oppure prova superata (rossa dopo il 20/12)
+tests/test_ondata4_giornata.py::test_passo_della_giornata[18-Su misura: tasto e stime]  # C da verificare: bug vero oppure prova superata (rossa dopo il 20/12)
+tests/test_ondata4_giornata.py::test_passo_della_giornata[22-Fine giornata: sezioni = database]  # C da verificare: bug vero oppure prova superata (rossa dopo il 20/12)
+tests/test_ondata4_giornata.py::test_tempi_di_risposta  # D instabile: dipende dal carico della macchina
+tests/test_ondata4_giornata.py::test_tutte_le_frasi_capite  # C da verificare: bug vero oppure prova superata (rossa dopo il 20/12)
+tests/test_ondata4_giornata.py::test_conferme_su_ogni_azione_importante  # C da verificare: bug vero oppure prova superata (rossa dopo il 20/12)
+tests/test_ondata4_telefoni.py::test_browser[service worker]  # C da verificare: bug vero oppure prova superata (rossa dopo il 20/12)
+tests/test_ondata4_telefoni.py::test_browser[notifiche]  # C da verificare: bug vero oppure prova superata (rossa dopo il 20/12)
+tests/test_ondata4_telefoni.py::test_browser[riconoscimento del telefono assente]  # C da verificare: bug vero oppure prova superata (rossa dopo il 20/12)
+tests/test_ondata4_telefoni.py::test_browser_tutto_verde_e_motore_detto  # C da verificare: bug vero oppure prova superata (rossa dopo il 20/12)
+tests/test_studio_chat.py::test_pagina_scena[PC: stock in tabella]  # C da verificare: bug vero oppure prova superata (rossa dopo il 20/12)
+tests/test_studio_comodo_aspetto.py::test_nel_browser[la pagina non prende il riquadro .st di app.css]  # B superata dal restyling Argento (13/12): da riscrivere sulla navigazione di oggi
+tests/test_studio_comodo_aspetto.py::test_nel_browser[ogni stato ha un segno oltre al colore]  # B superata dal restyling Argento (13/12): da riscrivere sulla navigazione di oggi
+tests/test_studio_comodo_aspetto.py::test_nel_browser[i segni urgenti hanno il bordo]  # B superata dal restyling Argento (13/12): da riscrivere sulla navigazione di oggi
+tests/test_studio_comodo_aspetto.py::test_nel_browser[il tasto mostra subito che lavora]  # B superata dal restyling Argento (13/12): da riscrivere sulla navigazione di oggi
+tests/test_studio_comodo_aspetto.py::test_nel_browser[avviso di errore riconoscibile (\u2715, ruolo alert)]  # B superata dal restyling Argento (13/12): da riscrivere sulla navigazione di oggi
+tests/test_studio_comodo_aspetto.py::test_nel_browser[avviso ok con \u2713]  # B superata dal restyling Argento (13/12): da riscrivere sulla navigazione di oggi
+tests/test_studio_comodo_aspetto.py::test_nel_browser[avviso normale senza segno]  # B superata dal restyling Argento (13/12): da riscrivere sulla navigazione di oggi
+tests/test_studio_comodo_aspetto.py::test_nel_browser[nessun errore JavaScript (stati)]  # B superata dal restyling Argento (13/12): da riscrivere sulla navigazione di oggi
+tests/test_studio_comodo_aspetto.py::test_nel_browser[sezione non caricata: frase chiara e tasto Riprova]  # B superata dal restyling Argento (13/12): da riscrivere sulla navigazione di oggi
+tests/test_studio_comodo_aspetto.py::test_nel_browser[contrasto AA light telefono (Oggi, Officina)]  # B superata dal restyling Argento (13/12): da riscrivere sulla navigazione di oggi
+tests/test_studio_comodo_aspetto.py::test_nel_browser[contrasto AA light computer (Oggi, Officina)]  # B superata dal restyling Argento (13/12): da riscrivere sulla navigazione di oggi
+tests/test_studio_comodo_aspetto.py::test_nel_browser[contrasto AA dark telefono (Oggi, Officina)]  # B superata dal restyling Argento (13/12): da riscrivere sulla navigazione di oggi
+tests/test_studio_comodo_aspetto.py::test_nel_browser[contrasto AA dark computer (Oggi, Officina)]  # B superata dal restyling Argento (13/12): da riscrivere sulla navigazione di oggi
+tests/test_studio_comodo_conti.py::test_pagina_conti_nel_browser  # B superata dal restyling Argento (13/12): da riscrivere sulla navigazione di oggi
+tests/test_studio_comodo_jarvis.py::test_scenario[saluto-automatico-una-volta-al-giorno]  # C da verificare: bug vero oppure prova superata (rossa dopo il 20/12)
+tests/test_studio_comodo_jarvis.py::test_scenario[audio-bloccato-schermata-ingresso]  # C da verificare: bug vero oppure prova superata (rossa dopo il 20/12)
+tests/test_studio_comodo_jarvis.py::test_scenario[audio-bloccato-giornata-al-primo-tocco]  # C da verificare: bug vero oppure prova superata (rossa dopo il 20/12)
+tests/test_studio_comodo_jarvis.py::test_scenario[microfono-negato-tastiera-pc]  # C da verificare: bug vero oppure prova superata (rossa dopo il 20/12)
+tests/test_studio_comodo_jarvis.py::test_scenario[microfono-negato-al-primo-ascolto-tel]  # C da verificare: bug vero oppure prova superata (rossa dopo il 20/12)
+tests/test_studio_comodo_jarvis.py::test_scenario[riserva-premi-e-parla]  # C da verificare: bug vero oppure prova superata (rossa dopo il 20/12)
+tests/test_studio_comodo_jarvis.py::test_scenario[tocco-apre-la-conversazione]  # C da verificare: bug vero oppure prova superata (rossa dopo il 20/12)
+tests/test_studio_comodo_jarvis_modifica.py::test_browser_tocco_toglilo_annulla  # C da verificare: bug vero oppure prova superata (rossa dopo il 20/12)
+tests/test_studio_comodo_passaggi.py::test_browser_compiti_quotidiani  # B superata dal restyling Argento (13/12): da riscrivere sulla navigazione di oggi
+tests/test_studio_comodo_permuta.py::test_browser_flusso_telefono  # B superata dal restyling Argento (13/12): da riscrivere sulla navigazione di oggi
+tests/test_studio_comodo_portali.py::test_pagina_portali_nel_browser  # B superata dal restyling Argento (13/12): da riscrivere sulla navigazione di oggi
+tests/test_studio_comodo_primo_uso.py::test_tocca_ovunque_poi_benvenuto_e_guida  # B superata dal restyling Argento (13/12): da riscrivere sulla navigazione di oggi
+tests/test_studio_comodo_primo_uso.py::test_stati_vuoti_di_ogni_sezione  # B superata dal restyling Argento (13/12): da riscrivere sulla navigazione di oggi
+tests/test_studio_comodo_primo_uso.py::test_memoria_del_browser_rotta  # B superata dal restyling Argento (13/12): da riscrivere sulla navigazione di oggi
+tests/test_studio_comodo_primo_uso.py::test_errori_in_parole_semplici  # B superata dal restyling Argento (13/12): da riscrivere sulla navigazione di oggi
+tests/test_studio_comodo_voce.py::test_scenario[parziali-mostrati-subito]  # C da verificare: bug vero oppure prova superata (rossa dopo il 20/12)
+tests/test_studio_comodo_voce.py::test_scenario[interrompi-dal-tasto-in-basso]  # C da verificare: bug vero oppure prova superata (rossa dopo il 20/12)
+tests/test_studio_comodo_voce.py::test_scenario[microfono-negato-tastiera]  # C da verificare: bug vero oppure prova superata (rossa dopo il 20/12)
+tests/test_studio_comodo_voce.py::test_scenario[conferma-ascolta-da-sola-dopo-domanda-a-voce]  # C da verificare: bug vero oppure prova superata (rossa dopo il 20/12)
+tests/test_studio_jarvis_stock.py::test_prepara_e_pubblica_un_si_poi_da_solo  # C da verificare: bug vero oppure prova superata (rossa dopo il 20/12)
+tests/test_studio_jarvis_stock.py::test_aggiungi_auto_con_pubblica_nello_stesso_si  # B superata dal restyling Argento (13/12): da riscrivere sulla navigazione di oggi
+tests/test_studio_jarvis_stock.py::test_chat_foto_migliorate_poi_pubblica_fino_all_avviso  # C da verificare: bug vero oppure prova superata (rossa dopo il 20/12)
+tests/test_studio_jarvis_stock.py::test_chat_pubblica_auto_gia_nello_stock_con_le_foto_nuove  # C da verificare: bug vero oppure prova superata (rossa dopo il 20/12)

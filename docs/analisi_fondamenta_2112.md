@@ -34,9 +34,9 @@ La prima tappa è rimettere in funzione l'allarme: senza quello ogni altro lavor
 **Cosa NON va toccato:** il motore che trova gli affari, le regole di prezzo e margine, i filtri anti-truffa, i
 pagamenti (sezione 6). Funzionano e hanno già le loro protezioni.
 
-**Cosa è già stato fatto in questo ramo** (sezione 8): tolti 5 pezzi di codice morto, riparate 4 prove superate,
-recuperata una prova che nessuno lanciava, aggiunto `scripts/controllo_prima_del_deploy.sh` (controllo veloce che
-stampa OK o NO).
+**Cosa è già stato fatto in questo ramo** (sezione 8): tolti 5 pezzi di codice morto, riparate 8 prove superate,
+recuperata una prova che nessuno lanciava, scritto l'elenco delle 50 prove rosse note (`tests/rosso_noto_studio.txt`),
+aggiunto `scripts/controllo_prima_del_deploy.sh` (controllo veloce che stampa OK o NO: oggi dice OK).
 
 ---
 
@@ -63,7 +63,7 @@ stampa OK o NO).
 | **Cervello** (prompt, strumenti, giro col modello, conferme, memoria della conversazione, scelta del modello, giornata) | `studio_cervello.py` | Fa 8 mestieri in un file: prompt (`SYSTEM_FISSO` :43, `MANUALE` :57), elenco strumenti (`STRUMENTI` :87, `tools()` :403), esecuzione (`esegui` :503), piano con un solo sì (:842), memoria (:1234, :1303), scelta veloce/forte (:1876–2060), comandi diretti (:1945), domanda (`_chiedi` :2197, **387 righe**), briefing (:2633), giornata (`giornata` :2771, **390 righe**) |
 | Carattere, «pensa a fondo» | `studio_carattere.py` (173 righe) | Qui vive anche l'interruttore `DA_VOCE_LIVE` (:19) usato dal cervello |
 | Rotte `/api/studio/*` | `studio_api.py` (46 rotte) | Mette i ContextVar a ogni richiesta (:301–323) |
-| **Chat** (file, Word/Excel/PDF, seguiti) | `studio_chat.py` | Ha un suo stato (`ATTUALE` :102, `PANNELLO` :2139) e chiama il cervello |
+| **Chat** (file, Word/Excel/PDF, seguiti) | `studio_chat.py` | Ha un suo stato (`ATTUALE` :101, `PANNELLO` :2138) e chiama il cervello |
 | **Voce di prima** (trascrizione e sintesi) | `voce.py` + rotte `/api/studio/voce`, `/api/studio/trascrivi` (`studio_api.py:651-652`) | |
 | **Voce dal vivo** (OpenAI Realtime) | `studio_voce_live.py` | Ha le **sue** istruzioni (`ISTRUZIONI` :47) e i **suoi** strumenti (`STRUMENTI` :65); il lavoro lo passa a `/api/studio/chiedi` |
 | **Bot clienti** | `studio_bot.py` + `studio_bot_email.py`, `studio_bot_preventivo.py`, `studio_bot_sapere.py`, `studio_bot_prova.py` | Ben separato dal resto; prove verdi |
@@ -88,7 +88,7 @@ stampa OK o NO).
 
 **Non esiste un proprietario dello stato del pannello.** Gli stati reali sono: casa, risposta, chat, ascolto, parlo,
 penso, conferma, scena. Oggi sono sparsi in: `data-voce`, `data-da`, `data-presente`, `data-scena`, `data-mic` su `#st`;
-classe `aperto` su `#st-jarvis` (messa e tolta da 4 file: `studio.js`, `studio_argento.js`, `studio_auto.js`,
+classe `aperto` (messa e tolta da 4 file: `studio.js`, `studio_argento.js`, `studio_auto.js`,
 `studio_browser.js`); `hidden` (55 scritture nei 5 file); classi su `body` (`ch-su`, `sj-inview`, `st-gio-su`,
 `st-altro-su`, `st-guida-orb`, `stb-on`). I file si parlano **guardando il DOM degli altri** (23 `MutationObserver`
 tra `studio.js` e `studio_argento.js`) invece di chiamarsi. È la ricetta esatta per «sistemo qui, si rompe là».
@@ -152,12 +152,12 @@ sbagliato perché un tasto «non faccia niente».
   `studio_social.py`, `studio_video.py`, `studio_notifiche.py`…): il programma si comporta in un modo quando è sotto
   prova e in un altro quando è online.
 - Interruttori che cambiano il comportamento di Jarvis e hanno un valore nelle prove diverso dalla produzione
-  (`tests/conftest.py:9-17`): `STUDIO_VELOCE` (prove `off`, codice `sempre`), `STUDIO_CONFERME` (prove `tutte`),
+  (`tests/conftest.py:8-17`): `STUDIO_VELOCE` (prove `off`, codice `sempre`), `STUDIO_CONFERME` (prove `tutte`),
   `STUDIO_BOT_VECCHIO` (prove `1`), `STUDIO_SI_DOPO_FUORI` (prove `1`), `PORTALI_ORARIO` (prove `giorno`),
   `FOTO_AI` (prove `on`, produzione `off`).
 - Stato «nascosto» passato tra moduli con `ContextVar`: 7 (`UTENTE` e `CHAT` in `studio_cervello.py:1874, 2183`;
   `DA_VOCE_LIVE` in `studio_carattere.py:19`; `attiva` in `studio_scene.py:4`; `ALLEGATI` in `studio_tutto.py:40`;
-  `ATTUALE` e `PANNELLO` in `studio_chat.py:102, 2139`). Istruzioni `global`: solo 4 in tutto `web/` (bene).
+  `ATTUALE` e `PANNELLO` in `studio_chat.py:101, 2138`). Istruzioni `global`: solo 4 in tutto `web/` (bene).
   I `ContextVar` vanno bene in sé; il difetto è che decidono cose importanti (quale modello, se la voce è dal vivo)
   senza comparire nella firma delle funzioni: chi chiama `chiedi()` da un posto nuovo non sa di doverli mettere.
 
@@ -189,7 +189,93 @@ sovrapposizione, non l'abbandono.
 
 ## 2. Prove che falliscono oggi su questo ramo (la «base rossa»)
 
-@@PROVE@@
+### 2.1 Cosa è stato lanciato
+
+71 file di prova (quelli che toccano Studio, Jarvis, voce, chat, bot, telefoni, giornata) su 283, uno alla volta, con
+pytest, 9 minuti al massimo per file. Gli altri 212 (motore degli affari, sito, gestionale) **non** sono stati lanciati.
+
+| Esito (primo giro, prima delle riparazioni) | File | Prove |
+|---|---|---|
+| Verdi | 50 | 5.366 passate |
+| Rossi | 17 | **58 fallite**, 3.200 circa passate negli stessi file |
+| Non conclusi in 9 minuti (due tentativi) | 4 | `test_studio_q3` (arrivata oltre il 91% senza errori), `test_studio_q9` (oltre il 61% senza errori), `test_studio_q8`, `test_studio_comodo_telefono` (ferme nelle simulazioni col browser) |
+
+In più, fuori dalla cartella delle prove: `dealfinder/web/test_studio_scene_browser.cjs` è **rossa** (cerca la parola
+«Fissato» in una scheda che oggi non la scrive) e nessun controllo la lancia.
+
+Attenzione sul metodo: la macchina era condivisa con altri lavori (carico tra 5 e 10 su 2 processori). I 4 file non
+conclusi e i fallimenti «tempo scaduto» vanno riletti su una macchina libera prima di chiamarli bug.
+
+### 2.2 Le 58 prove fallite, classificate
+
+**A. Prove superate, certe — 8, tutte riparate in questo ramo** (il codice è cambiato apposta, la prova no):
+
+| Prova | Perché era rossa | Commit che ha cambiato il codice |
+|---|---|---|
+| `test_jarvis_agente::test_prompt_corto_da_agente` | il testo fisso è 3.034 caratteri, il tetto era 2.600 | 88a4d93 (21/12) |
+| `test_jarvis_agente::test_quattro_regole_fisse_e_basta` | dopo le 4 regole c'è la riga nuova degli strumenti | 88a4d93 |
+| `test_studio_comodo_voce::test_js_voce_sicuro` | contava quante volte è scritto `/api/studio/azioni/`, non le chiamate | e8ea083 (20/12) |
+| `test_ondata4_giornata::test_js_dopo_un_azione_si_rileggono_le_sezioni` | cercava `mostraRisposta(out)`, ora è `(out, token)` | e8ea083 |
+| `test_studio_q7::test_pagina_versione_e_cache` | la versione della pagina ora copre anche `studio_scene.js/.css` | e8ea083 |
+| `test_studio_comodo_passaggi::test_prepara_dal_tasto_una_conferma` | il secondo «Sì» ora risponde ok con `gia_decisa` (senza rifare) | 1b8de9d (14/12) |
+| `test_studio_unipile::test_invio_dopo_il_si` | idem | 1b8de9d |
+| `test_studio_comodo_b2b::test_controllo_del_mattino_e_buongiorno_propongono_l_auto_ferma` | data fissa 14/12: dal 19/12 l'auto «ferma da 64 giorni» risultava ferma da meno di 60 | (nessuno: è scaduta da sola) |
+
+**B. Prove superate dal restyling «Argento» (13/12), molto probabile — 22, non riparate.**
+Navigano con la barra di prima (`#st-tabs`, `[data-tab=…]`), che `studio_argento.css:130` nasconde; i file di queste
+prove non sono più stati toccati dal 12–13/12. Rosse **uguali** anche al secondo giro.
+
+| File | Fallite | Segno |
+|---|---|---|
+| `test_studio_comodo_aspetto` | 13 | la prima («la pagina non prende il riquadro .st») ferma la simulazione, le altre 12 sono «controllo non eseguito» |
+| `test_studio_comodo_primo_uso` | 4 | `#st-tabs` non visibile, clic su `[data-tab=officina]` scaduto |
+| `test_studio_comodo_permuta`, `_portali`, `_passaggi` (browser), `_conti` | 4 | stesso segno (`#st-tabs [data-tab=…]`, `.co-grande` mai visibile) |
+| `test_studio_jarvis_stock::test_aggiungi_auto_con_pubblica_nello_stesso_si` | 1 | frase attesa «sui portali collegati da solo», il codice dal 13/12 (8faa164) dice «su tutti i portali collegati» |
+
+Vanno riscritte sulla navigazione di oggi (meglio: dopo la tappa 3, sul modulo unico del pannello). Finché non lo
+sono, **ogni schermata di sezione sul telefono è senza rete**.
+
+**C. Da verificare: bug vero oppure prova superata — 27, non toccate.** Sono le prove del pannello di Jarvis, della
+voce e dei telefoni; i loro file sono stati aggiornati il 20/12, quindi il rosso è nato **dopo**: è esattamente la zona
+dei bug di questi giorni. Non sono state dichiarate «bug vero» perché non è stato possibile riprodurle a mano.
+
+| File | Fallite | Cosa dice |
+|---|---|---|
+| `test_studio_comodo_jarvis` | 7 | «la giornata non parte da sola all'apertura», «manca la schermata d'ingresso» (2), «non spiega il microfono bloccato», tocco sul cerchio e sulla riserva «premi e parla» scaduti (2), «al primo tocco la giornata non parte» |
+| `test_studio_comodo_voce` | 4 | tocchi scaduti: parziali mostrati subito, interrompi dal tasto in basso, microfono negato, conferma a voce |
+| `test_ondata4_telefoni` | 4 | «service worker nuovo: resta in attesa» (`waiting:true`), «riconoscimento del telefono assente: non passa alla registrazione col server» (`noRic:false`), menu «Notifiche» non trovato, più il riepilogo |
+| `test_ondata4_giornata` | 7 | 5 passi fermi (voci di menu «Oggi», «Conti», «Il tuo sito» non visibili in `.sx-pop`; tasto «Altro» della barra in basso **non toccabile**; targa mancante in Officina) e 2 conseguenze (frasi capite 19 su 20, conferme 6 su 8) |
+| `test_studio_comodo_jarvis_modifica` | 1 | clic su `#sm-modifica-btn` scaduto |
+| `test_studio_chat::test_pagina_scena[PC: stock in tabella]` | 1 | «lo stock non è in tabella» |
+| `test_studio_jarvis_stock` | 3 | lo stato dell'azione è `errore`; nel registro c'è un tentativo di collegarsi a un database fuori da quello di prova (`127.0.0.1:5432`, rifiutato): il codice apre una connessione sua. Uguale anche rilanciata da sola |
+
+Le più sospette di essere bug veri sul telefono: il tasto «Altro» della barra in basso che non si riesce a toccare
+(qualcosa lo copre o lo sposta: è il sintomo «schermo bloccato»), la schermata d'ingresso che non compare, il
+passaggio alla registrazione quando il riconoscimento del telefono manca.
+
+**D. Instabile — 1.** `test_ondata4_giornata::test_tempi_di_risposta` (7,2 secondi contro un tetto di 6, a macchina carica).
+
+**Totale: 58 = 8 superate certe (riparate) + 22 superate dal restyling + 27 da verificare + 1 instabile.**
+Bug veri **dimostrati**: nessuno. Candidati seri: quelli del gruppo C.
+
+### 2.2 bis Secondo giro dei file rossi (stessa macchina, ancora carica)
+
+Rilanciati dopo le riparazioni 12 dei 13 file ancora rossi (`test_studio_comodo_portali`: 1 rossa, uguale;
+`test_studio_jarvis_stock` rilanciato da solo: uguale).
+
+- **Gruppo B: identico** (aspetto 13, primo uso 4, permuta 1, conti 1, passaggi 1). Non dipende dal carico: è rotto fisso.
+- **Gruppo C: il nucleo si ripete** (pannello di Jarvis 7 su 7, voce 4 su 4, modifica 1 su 1, chat «stock in tabella»), ma
+  intorno ci sono prove che cambiano esito da un giro all'altro: `test_studio_comodo_jarvis` 12 rosse invece di 7 (5 in
+  più, tutte «la giornata non finisce»); `test_ondata4_telefoni` 5 invece di 4 («service worker» questa volta verde,
+  «rete» e «versione» rosse); `test_studio_chat` 2 invece di 1; `test_ondata4_giornata` non conclusa in 9 minuti.
+- Quindi le prove col browser hanno anche un problema di **stabilità** sotto carico (tempi massimi di 10–30 secondi,
+  porta fissa): circa 8 prove hanno cambiato esito tra i due giri. È un motivo in più per cui nessuno si fida del rosso.
+
+### 2.3 Perché la base rossa è essa stessa una causa
+
+Con 50 prove rosse «note» in 13 file, una prova rossa in più non si nota: chi lancia la suite vede rosso prima e rosso
+dopo. È quello che è successo dal 13/12 (restyling) al 20/12 (voce dal vivo): le prove del telefono erano già rosse,
+quindi i guasti nuovi del telefono non hanno fatto scattare niente. Il rimedio è nella sezione 4.
 
 ---
 
@@ -211,7 +297,7 @@ Ordinate per quanto pesano. Ognuna: prova (file:riga) e rimedio concreto.
   (`scripts/test_a_lotti.sh`) di notte. `run_tests.py` resta solo per `--impronta`.
 
 ### 2. Le prove non provano la configurazione di produzione
-- **Prova.** `tests/conftest.py:9-17` forza `STUDIO_VELOCE=off`, `STUDIO_CONFERME=tutte`, `STUDIO_BOT_VECCHIO=1`,
+- **Prova.** `tests/conftest.py:12-17` forza `STUDIO_VELOCE=off`, `STUDIO_CONFERME=tutte`, `STUDIO_BOT_VECCHIO=1`,
   `STUDIO_SI_DOPO_FUORI=1`, `PORTALI_ORARIO=giorno` «perché le prove di prima recitano a copione». In produzione il
   default del codice è `STUDIO_VELOCE=sempre` (`studio_cervello.py:2036`). Il bug del 20/12 («dalla voce dal vivo
   partiva comunque il modello veloce», commit a407fb2) stava esattamente nel ramo che le prove tengono spento.
@@ -225,7 +311,7 @@ Ordinate per quanto pesano. Ognuna: prova (file:riga) e rimedio concreto.
   lo osservano; `studio_argento.js:328-345` decide se mostrare la risposta guardando i nodi aggiunti alla chat e
   `data-da`/`data-scena` scritti da altri tre file (`studio.js:347`, `studio_voce_live.js:40`, `studio_scene.js:279`);
   `studio_argento.js:174` clicca un bottone finto per far partire una funzione di `studio.js`; la classe `aperto` è
-  gestita da 4 file; `studio_argento.css:130` nasconde con `:has()` la navigazione di `studio.css`.
+  messa e tolta da 4 file; `studio_argento.css:130` nasconde con `:has()` la navigazione di `studio.css`.
   Il tasto indietro («perché non c'è il tasto indietro») è `back` in `studio_argento.js:16-17`: nasce `hidden`, e la
   sua visibilità è decisa in due soli punti: `showAnswer` (:298, `back.hidden = !home || !chat.children.length`:
   **fuori dalla vista «casa» è nascosto per costruzione**, quindi in Chat, nelle sezioni e con una scheda aperta non
@@ -254,7 +340,8 @@ Ordinate per quanto pesano. Ognuna: prova (file:riga) e rimedio concreto.
   frase (`_al_forte` :2351, `_da_forte` :2166, risposta «pigra» :2114). Gli stessi nomi sono riletti in
   `studio_ricerca_web.py:104-105`, `studio_browser.py:413`, `studio_zernio.py:718`, `studio_collegamenti.py:121`.
   Sette interruttori (`STUDIO_VELOCE`, `STUDIO_MODEL`, `STUDIO_MODEL_VELOCE`, `STUDIO_RISPOSTA_VELOCE`,
-  `STUDIO_PARERE`, `STUDIO_DIRETTI`, `STUDIO_RIPROVA`) = 2⁷ combinazioni possibili, provate: una (quella con veloce spento).
+  `STUDIO_PARERE`, `STUDIO_DIRETTI`, `STUDIO_RIPROVA`) si combinano tra loro; le prove generali girano con una sola
+  combinazione (veloce spento, `tests/conftest.py:12`); solo `tests/test_studio_velocita.py` lo accende.
 - **Rimedio (tappa 2).** Una funzione pura `scegli_modello(frase, origine, ha_allegati, ha_foto, parere, chat, impostazioni)
   -> ("veloce"|"forte", motivo)` in un modulo `studio_modelli.py`, che è l'**unico** a leggere quelle variabili (una
   volta, in un oggetto `Impostazioni`). Prova a tabella con 30–40 righe prese dai casi veri («mandami il preventivo in
@@ -262,7 +349,7 @@ Ordinate per quanto pesano. Ognuna: prova (file:riga) e rimedio concreto.
   vede subito con quale modello e perché.
 
 ### 6. File e funzioni troppo grandi, toccati da tutti
-- **Prova.** `app.py`: la funzione `_tempo_reale` va da riga 4128 a 7940 (**3.813 righe**, 94 funzioni annidate,
+- **Prova.** `app.py`: la funzione `_tempo_reale` va da riga 4127 a 7939 (**3.813 righe**, 94 funzioni annidate,
   92 thread). `studio_cervello._chiedi` 387 righe, `giornata` 390. `studio.js` 2.514 righe in un'unica chiusura.
   Sono anche i file più modificati (85, 69, 50 commit in 14 giorni): ogni modifica è un conflitto potenziale con
   quella di un altro.
@@ -323,8 +410,8 @@ Ordinate per quanto pesano. Ognuna: prova (file:riga) e rimedio concreto.
 ## 4. Come arrivare al verde (proposta per la base rossa)
 
 1. **Oggi (fatto):** controllo veloce verde e separato (`scripts/controllo_prima_del_deploy.sh`).
-2. **Congelare il rosso noto:** l'elenco della sezione 2 diventa `tests/rosso_noto_studio.txt` (file, prova, classe,
-   data). Il controllo lungo fallisce solo per un rosso **nuovo**; un rosso noto che torna verde va tolto dall'elenco
+2. **Congelare il rosso noto:** l'elenco della sezione 2 è già in `tests/rosso_noto_studio.txt` (50 righe: prova e
+   classe); manca solo farlo leggere al controllo lungo. Il controllo lungo fallisce solo per un rosso **nuovo**; un rosso noto che torna verde va tolto dall'elenco
    (il meccanismo esiste già in `run_tests.py:171-183` per le regole: si riusa l'idea con pytest, `--deselect`).
 3. **Svuotare l'elenco in ordine di classe:** prima le prove superate dal restyling (si riscrivono sulla navigazione
    di oggi, o meglio sul modulo unico del pannello della tappa 3), poi i bug veri (uno per commit, con la prova che
@@ -362,13 +449,13 @@ Funziona, è protetto da prove proprie, e un errore lì costa soldi veri:
 
 - **Motore degli affari** (`dealfinder/pipeline/`, raccolta e tempo reale, worker): non spostare logica; al massimo,
   nella tappa 6, spostare i thread di `app.py` **senza cambiarne una riga**.
-- **Regole di prezzo e margine** (`dealfinder/regole.py`, `web/scovo.py`, `web/sito_regole.py`, `policy_v2`): protette
+- **Regole di prezzo e margine** (`dealfinder/regole.py`, `web/scovo.py`, `web/sito_regole.py`, `pricing/policy_v2.py`): protette
   dall'impronta (`regole_impronta.json`, `run_tests.py --impronta`, commit `REGOLE:`). È l'unico pezzo con un
   cancello che funziona davvero: va preso a modello, non toccato. (Anche il codice morto trovato lì,
   `scovo.py:364-387`, resta dov'è finché non lo decide chi segue le regole.)
 - **Filtri anti-truffa e controllo foto** (`controllo_foto.py`, filtri degli annunci, telefono/trattativa).
 - **Pagamenti e abbonamenti** (`abbonamento.py`, Stripe, `tests/pg_vero_pagamenti.py`).
-- **Bot clienti** (`studio_bot*.py`): separato bene, prove verdi (700 simulazioni): non unirlo al cervello di Jarvis.
+- **Bot clienti** (`studio_bot*.py`): separato bene, prove verdi: non unirlo al cervello di Jarvis.
 - **Moduli di settore di Studio** (officina, CRM, conti, prezzi, posta, notifiche): le loro prove sono verdi
   (es. `test_studio_officina` 352, `test_studio_crm` 286, `test_studio_prezzi` 350, `test_studio_posta` 293,
   `test_studio_notifiche` 345). Il disordine è nel **pannello** e nel **cervello**, non lì.
@@ -395,4 +482,22 @@ Funziona, è protetto da prove proprie, e un errore lì costa soldi veri:
 
 ## 8. Cosa è stato fatto in questo ramo (fase 2: solo pulizie sicure)
 
-@@FATTO@@
+Nessun comportamento del programma è cambiato. Niente in `dealfinder/web/static/scovo/`, niente in
+`studio_cervello.py` né in `studio_voce_live.py`.
+
+1. **Codice morto tolto** (5 nomi, 10 righe; ognuno compariva una sola volta in tutto il progetto):
+   `app.APP_FASCE`, `studio_chat.GENERI`, `studio_collegamenti.PER_CHIAVE`, `studio_crm.COLONNE_FATTURE_PESANTI`,
+   `studio_su_misura.stima_mercato()`.
+2. **Prove superate riparate** (8 prove in 7 file, elenco nella sezione 2.2 A). Nessun controllo vero è stato
+   allentato: dove il comportamento è cambiato apposta la prova ora controlla il comportamento nuovo (es. il secondo
+   «Sì» deve rispondere `gia_decisa` **e** non rifare l'azione); il tetto del testo fisso resta un tetto (3.100).
+3. **Prova recuperata:** `dealfinder/web/test_studio_scene.py` (8 prove, verdi) stava dentro il programma, dove nessun
+   controllo la raccoglieva; ora è `tests/test_studio_scene_contratto.py`.
+4. **`scripts/controllo_prima_del_deploy.sh`** (nuovo): sintassi di tutto il Python, sintassi dei 36 JavaScript di
+   `static/scovo` (`node --check`), prove delle schede animate (`node --test`), impronta delle regole di business,
+   15 file di prove veloci di Jarvis/Studio. Stampa una riga per passo e alla fine **OK** o **NO**.
+   Risultato del 21/12 su questo ramo: **OK** (5 passi su 5, circa 2 minuti).
+
+Non fatto apposta (da decidere con chi segue quei pezzi): le 22 prove del gruppo B (vanno riscritte, non «sistemate»),
+le 27 del gruppo C (prima va capito se è il codice a essere rotto), `filtraParola()` e `studio_wrc.css` (cartella di un
+altro agente), il codice morto in `scovo.py` (regole di prezzo), gli 11 nomi usati solo dalle prove.

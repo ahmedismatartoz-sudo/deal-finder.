@@ -24,12 +24,13 @@ TEMPO="${TEMPO:-540}"
 LOG="$(mktemp -d "${TMPDIR:-/tmp}/controllo_deploy.XXXXXX")"
 STATICO="dealfinder/web/static/scovo"
 
-# Prove veloci e critiche (tutte verdi il 21/12; insieme circa 2 minuti su una macchina libera).
+# Prove veloci e critiche (tutte verdi il 21/12; insieme 2-3 minuti su una macchina libera).
 PROVE=(
     tests/test_jarvis_agente.py            # il testo fisso e le regole di Jarvis
     tests/test_jarvis_azioni_2012.py       # le azioni: preventivo, messaggi, appuntamenti
     tests/test_jarvis_carattere.py         # come parla e quando usa il modello forte dalla voce
     tests/test_ondata3_jarvis.py           # le frasi di tutti i giorni
+    tests/test_studio_velocita.py          # scelta tra modello veloce e forte
     tests/test_studio_voce_live.py         # voce dal vivo
     tests/test_studio_scene_contratto.py   # schede animate: cosa può arrivare alla pagina
     tests/test_chat_subito.py              # la chat risponde subito
