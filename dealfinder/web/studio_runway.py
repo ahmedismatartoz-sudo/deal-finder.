@@ -3,8 +3,9 @@
 Serve a Claude per generare voce, musica, effetti sonori, immagini e scene video (video pubblicitari di Jarvis/Skovo)
 SENZA che la chiave di Runway esca dal server:
   * la chiave vera è RUNWAYML_API_SECRET nel gruppo «skovo chiavi» di Render e non viene mai restituita;
-  * chi chiama deve mandare l'intestazione X-Skovo-Media uguale a SKOVO_MEDIA_TOKEN (gettone nostro, separato, che si
-    cambia quando si vuole); senza SKOVO_MEDIA_TOKEN sul server il ponte è spento (404);
+  * chi chiama deve mandare l'intestazione X-Skovo-Media con il gettone nostro: qui c'è solo la sua impronta SHA-256
+    (IMPRONTA, pubblicabile; il servizio web ha già 300 variabili, il massimo di Render). SKOVO_MEDIA_TOKEN, se c'è,
+    vale al suo posto. Per cambiare gettone si cambia IMPRONTA. Senza RUNWAYML_API_SECRET il ponte è spento (404);
   * si possono chiamare solo le generazioni dell'elenco PERCORSI (niente progetti, chiavi, avatar o altro);
   * si scarica solo un file che è nell'uscita di un compito Runway (niente indirizzi a scelta di chi chiama);
   * tetto: RUNWAY_GIORNO generazioni al giorno (predefinito 60).
@@ -33,20 +34,25 @@ VERSIONE = "2024-11-06"
 PERCORSI = {"text_to_video", "image_to_video", "video_to_video", "text_to_image", "image_upscale", "video_upscale",
             "sound_effect", "video_to_audio", "text_to_speech", "speech_to_speech", "text_to_music",
             "voice_isolation"}
+IMPRONTA = "d744ebef7627d06d9a4954505d6d84b76c8afb919f2b2fb712f90d3f489b1d3c"
 _ID = re.compile(r"^[0-9a-fA-F-]{8,64}$")
 _lock = threading.Lock()
 _uso: dict[str, int] = {}
 
 
 def _acceso() -> bool:
-    return bool(os.environ.get("SKOVO_MEDIA_TOKEN")) and bool(os.environ.get("RUNWAYML_API_SECRET"))
+    return bool(os.environ.get("RUNWAYML_API_SECRET")) and os.environ.get("SKOVO_MEDIA_TOKEN", "x") != ""
 
 
 def _controlla(request: Request) -> JSONResponse | None:
     if not _acceso():
         return JSONResponse({"errore": "non trovato"}, status_code=404)
+    import hashlib
     dato = request.headers.get("x-skovo-media", "")
-    if not hmac.compare_digest(dato.encode(), os.environ["SKOVO_MEDIA_TOKEN"].encode()):
+    tok = os.environ.get("SKOVO_MEDIA_TOKEN")
+    ok = (hmac.compare_digest(dato.encode(), tok.encode()) if tok
+          else hmac.compare_digest(hashlib.sha256(dato.encode()).hexdigest(), IMPRONTA))
+    if not dato or not ok:
         return JSONResponse({"errore": "non autorizzato"}, status_code=401)
     return None
 

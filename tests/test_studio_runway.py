@@ -22,8 +22,19 @@ class _R:
         return self._d
 
 
-def test_spento_senza_gettone():
-    with mock.patch.dict(os.environ, {"SKOVO_MEDIA_TOKEN": "", "RUNWAYML_API_SECRET": "rk"}):
+def test_impronta_senza_variabile():
+    import hashlib
+    with mock.patch.dict(os.environ, {"RUNWAYML_API_SECRET": "rk"}), mock.patch.object(RW, "IMPRONTA", hashlib.sha256(b"abc").hexdigest()), \
+            mock.patch.object(RW, "_http", lambda *a, **k: _R(200, {"id": "x"})):
+        os.environ.pop("SKOVO_MEDIA_TOKEN", None)
+        c = _client()
+        assert c.get("/api/studio/runway/compito/abcdef12", headers={"X-Skovo-Media": "abd"}).status_code == 401
+        assert c.get("/api/studio/runway/compito/abcdef12").status_code == 401
+        assert c.get("/api/studio/runway/compito/abcdef12", headers={"X-Skovo-Media": "abc"}).status_code == 200
+
+
+def test_spento_senza_chiave_runway():
+    with mock.patch.dict(os.environ, {"SKOVO_MEDIA_TOKEN": "x", "RUNWAYML_API_SECRET": ""}):
         r = _client().post("/api/studio/runway/genera", json={"percorso": "text_to_speech", "corpo": {}})
     assert r.status_code == 404
 
