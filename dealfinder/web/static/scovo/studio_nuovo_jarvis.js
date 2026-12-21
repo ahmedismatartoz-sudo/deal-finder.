@@ -110,7 +110,7 @@ function metti(el, html) { if (el._nxj === html) return false; el._nxj = html; e
 
 /* ---------- lo stato: uno solo, uguale su eroe, barra, cerchio del telefono ---------- */
 const NOMI = {ascolto: "Ti ascolto…", pensa: "Ci penso…", parla: "Sto parlando", conferma: "Mi serve il tuo sì"};
-let stato = "", eroeInVista = true;
+let stato = "", eroeInVista = true, spinta = 1;
 function scrivi() {
   if (S.fuori || !eroe.isConnected) { corpo.classList.remove("nxj-oggi", "nxj-c"); barra.classList.remove("su"); barra.inert = true; delete corpo.dataset.nxj; return; }
   const oggi = S.tab === "oggi", az = attesaSi(), voce = Jv.voce;
@@ -124,12 +124,19 @@ function scrivi() {
     const sentito = $("st-sentito"), capito = sentito && !sentito.hidden ? sentito.textContent : "", ultimo = [...chat.querySelectorAll(".st-msg.lui")].map(x => x.textContent.trim()).filter(Boolean).pop();
     const t = stato === "conferma" ? NOMI.conferma + (fatto ? ": " + fatto : "") : stato === "ascolto" ? capito || NOMI.ascolto : stato === "pensa" ? NOMI.pensa
       : stato === "parla" ? taglia(ultimo, 170) || NOMI.parla : detto || fraseOggi();
-    if (frase.textContent !== t) { frase.textContent = t; if (!fermo.matches && frase.animate) frase.animate([{opacity: 0, transform: "translateY(6px)"}, {opacity: 1, transform: "none"}], {duration: 380, easing: "cubic-bezier(.22,.8,.2,1)"}); }
-    metti(eroe.querySelector(".nxj-mosse"), stato === "conferma" ? '<button type="button" class="nxj-mossa si" data-nxj-rivedi><span>Rivedi e rispondi</span></button>' : htmlMosse(mosse("oggi")));
+    if (frase.textContent !== t) dilla(t);
+    const spunta = metti(eroe.querySelector(".nxj-mosse"), stato === "conferma" ? '<button type="button" class="nxj-mossa si" data-nxj-rivedi><span>Rivedi e rispondi</span></button>' : htmlMosse(mosse("oggi")));
+    if (spunta && !fermo.matches) [...eroe.querySelectorAll(".nxj-mosse>*")].forEach((b, i) => b.animate([{opacity: 0, transform: "translateY(18px) scale(.86)"}, {opacity: 1, transform: "none"}], {duration: 560, delay: 380 + i * 90, easing: "cubic-bezier(.32,1.28,.45,1)", fill: "backwards"}));
   } else metti(barra.querySelector(".nxj-mosse"), htmlMosse(mosse(S.tab)));
   if (oggi) metti(barra.querySelector(".nxj-mosse"), htmlMosse(mosse("oggi").slice(0, 2)));
   dice.firstChild.textContent = stato ? NOMI[stato] : ""; dice.lastChild.textContent = stato === "conferma" ? fatto : ""; dice.title = stato === "conferma" ? fatto : ""; dice.setAttribute("aria-label", stato === "conferma" ? `${NOMI.conferma}: ${fatto}. Rivedi e rispondi` : (NOMI[stato] || "") + " Apri la conversazione");
   posto(); if (fermo.matches) dipingi(0);
+}
+function dilla(t) {                                                     /* le parole arrivano una dopo l'altra, come se la dicesse */
+  frase.textContent = t; if (fermo.matches || t.length > 160) return;
+  frase.innerHTML = t.split(/(\s+)/).map(x => x.trim() ? `<span>${esc(x)}</span>` : " ").join("");
+  [...frase.children].forEach((x, i) => x.animate([{opacity: 0, transform: "translateY(16px) scale(.94)"}, {opacity: 1, transform: "none"}], {duration: 520, delay: 160 + i * 55, easing: "cubic-bezier(.32,1.28,.45,1)", fill: "backwards"}));
+  if (S.tab === "oggi") spinta = Math.max(spinta, .55);
 }
 /* dove si vede: la barra c'è se non c'è l'eroe e niente le sta sopra (pannello, finestre, «Modifica la pagina», Chat grande, foglio Altro, giornata) */
 function posto() {
@@ -178,10 +185,12 @@ function sensi() {
 new MutationObserver(sensi).observe(pan, {childList: true});
 new MutationObserver(sensi).observe(pan, {attributes: true, attributeFilter: ["data-tab"]});
 function tira() {                                                       /* dal numero alla faccia: orizzontale, curva stretta nel corridoio, orizzontale */
-  const q = eroe.firstChild.getBoundingClientRect(), f = eroe.querySelector(".nxj-volto").getBoundingClientRect(), c = eroe.querySelector(".nxj-centro").getBoundingClientRect();
+  /* misure senza le animazioni in corso (offset, non rettangoli): i fili non si spostano mentre i riquadri entrano o si inclinano */
+  const casa = eroe.firstChild, mis = e => { let l = 0, t = 0; const width = e.offsetWidth, height = e.offsetHeight; for (let x = e; x && x !== casa; x = x.offsetParent) { l += x.offsetLeft; t += x.offsetTop; } return {left: l, top: t, right: l + width, bottom: t + height, width, height}; };
+  const q = {left: 0, top: 0, width: casa.offsetWidth}, f = mis(eroe.querySelector(".nxj-volto")), c = mis(eroe.querySelector(".nxj-centro"));
   if (!q.width || getComputedStyle(fili).display === "none") return metti(fili, "");
   const cy = f.top + f.height / 2 - q.top, R = 14;
-  metti(fili, [...eroe.querySelectorAll(".nx-metrica")].map(m => { const k = m.getBoundingClientRect(); if (!k.width) return "";
+  metti(fili, [...eroe.querySelectorAll(".nx-metrica")].map(m => { const k = mis(m); if (!k.width) return "";
     const sx = k.left < f.left, x0 = Math.round((sx ? k.right : k.left) - q.left), ym = k.top + k.height / 2 - q.top, y0 = Math.round(Math.abs(ym - cy) < k.height / 2 - 14 ? cy : ym), xg = Math.round((sx ? (k.right + c.left) / 2 : (c.right + k.left) / 2) - q.left), x1 = Math.round((sx ? f.left - 10 : f.right + 10) - q.left);
     const d = sx ? 1 : -1, dy = Math.round(cy) - y0, v = Math.sign(dy), rr = Math.min(R, Math.abs(dy) / 2);
     const p = `M${x0} ${y0}` + (rr < 1 ? `H${x1}` : `H${xg - d * rr}Q${xg} ${y0} ${xg} ${y0 + v * rr}V${Math.round(cy) - v * rr}Q${xg} ${Math.round(cy)} ${xg + d * rr} ${Math.round(cy)}H${x1}`);
@@ -190,29 +199,53 @@ function tira() {                                                       /* dal n
 if (window.ResizeObserver) { const o = new ResizeObserver(() => requestAnimationFrame(tira)); o.observe(eroe); o.observe(eroe.querySelector(".nxj-centro")); }
 
 /* ---------- la faccia: lo stesso nastro di studio_nuovo.js, su un canvas suo. Il ritmo si adatta a quanto costa disegnarla ---------- */
-const {sin, cos, PI} = Math, tele = [eroe, barra].map((casa, i) => { const c = casa.querySelector("canvas"), lato = i ? 112 : 360, g = c.getContext("2d"); c.width = c.height = lato; if (g) { g.scale(lato / 600, lato / 600); g.translate(300, 300); } return {casa, c, g, i}; }).filter(x => x.g);
-let en = 0, ult = 0, costo = 4, raf = 0, faseT = 0;
+const {sin, cos, PI} = Math, tele = [eroe, barra].map((casa, i) => { const c = casa.querySelector("canvas"), lato = i ? 112 : tel.matches ? 420 : 720, g = c.getContext("2d"); c.width = c.height = lato; if (g) { g.scale(lato / 600, lato / 600); g.translate(300, 300); } return {casa, c, g, i}; }).filter(x => x.g);
+let en = 0, ult = 0, costo = 4, raf = 0, faseT = 0, mx = 0, my = 0, px = 0, py = 0;
+const punti = [...Array(16)].map((_, k) => ({f: k * 2.4, r: 232 + (k * 37) % 48, v: .16 + (k % 5) * .05, g: 2.4 + (k % 3) * 1.3}));      /* scintille che gli girano attorno */
 function dipingi(t) {
   for (const {casa, c, g, i} of tele) {
     if (i ? !casa.classList.contains("su") : casa.hidden || !eroeInVista) continue; if (!c.offsetWidth) continue;
-    const righe = i ? 36 : 84, passi = i ? 72 : 132, giro = 2 * PI; g.clearRect(-300, -300, 600, 600); g.save(); g.rotate(.17 * sin(t * 1.57) + faseT); g.lineWidth = i ? 7 : 2.2;
+    const grande = !i && !tel.matches, righe = i ? 36 : grande ? 104 : 84, passi = i ? 72 : grande ? 150 : 132, giro = 2 * PI, resp = i ? 1 : 1 + .022 * sin(t * 1.1); g.clearRect(-300, -300, 600, 600); g.save();
+    if (!i) g.translate(px * 13, py * 13); g.rotate(.17 * sin(t * 1.57) + faseT + (i ? 0 : px * .35)); g.scale(resp, resp); g.lineWidth = i ? 7 : grande ? 1.7 : 2.2;
     for (let k = 0; k < righe; k++) { const p = k / righe * giro + t * .43; g.beginPath();
-      for (let j = 0; j < passi; j++) { const a = j / passi * giro, q = 191 + 17 * cos(a * 2 - t * 2) + (42 + 22 * en) * cos(3 * a + t + p) + 23 * sin(p * 2 - 2 * a + t * 2); g.lineTo(q * cos(a), q * sin(a) * .96); }
+      for (let j = 0; j < passi; j++) { const a = j / passi * giro, q = 184 + 17 * cos(a * 2 - t * 2) + (42 + 26 * en) * cos(3 * a + t + p) + 23 * sin(p * 2 - 2 * a + t * 2) + (i ? 0 : 15 * (px * cos(a) + py * sin(a))); g.lineTo(q * cos(a), q * sin(a) * .96); }
       g.closePath(); g.strokeStyle = `rgba(${i ? "0,98,230" : "10,92,235"},${.32 + .28 * sin(p)})`; g.stroke(); }
     g.restore();
+    if (!i) for (const k of punti) { const a = k.f + t * k.v * (1 + en), q = k.r + 9 * sin(t * .9 + k.f) + 16 * en, luce = .28 + .34 * sin(t * 1.3 + k.f * 2); if (luce <= 0) continue; g.beginPath(); g.arc(q * cos(a) + px * 20, q * sin(a) + py * 20, k.g, 0, giro); g.fillStyle = `rgba(0,113,227,${luce})`; g.fill(); }
   }
 }
 function passo(ms) {
   raf = 0; if (document.hidden) return;
-  const attivo = Jv.voce, ogni = Math.min(200, Math.max(attivo ? 30 : 48, costo * 5));
+  const attivo = Jv.voce, ogni = Math.min(200, Math.max(tel.matches ? (attivo ? 30 : 48) : 15, costo * 3.5));
   if (ms - ult >= ogni) { const dt = Math.min(.2, (ms - ult) / 1000); ult = ms; const t = ms / 1000;
-    const liv = attivo === "ascolto" && typeof ST3 !== "undefined" && ST3.liv ? ST3.liv : attivo === "parla" ? .5 + .4 * sin(11 * t) : attivo ? .25 : 0; en += (liv - en) * .35; if (attivo === "pensa") faseT += dt * 1.1;
+    const liv = attivo === "ascolto" && typeof ST3 !== "undefined" && ST3.liv ? ST3.liv : attivo === "parla" ? .5 + .4 * sin(11 * t) : attivo ? .25 : 0;
+    spinta *= Math.pow(.18, dt); en += (Math.max(liv, spinta) - en) * Math.min(1, dt * 9); px += (mx - px) * Math.min(1, dt * 5); py += (my - py) * Math.min(1, dt * 5); if (attivo === "pensa") faseT += dt * 1.1; else faseT += dt * .5 * spinta;
     const t0 = performance.now(); dipingi(t); costo = costo * .8 + (performance.now() - t0) * .2; }
   raf = requestAnimationFrame(passo);
 }
 const via = () => { if (fermo.matches) { cancelAnimationFrame(raf); raf = 0; dipingi(0); } else if (!raf) raf = requestAnimationFrame(passo); };
 document.addEventListener("visibilitychange", via); fermo.addEventListener("change", via); via();
 sensi();
+
+/* vivo anche da fermo (computer): segue il mouse, i riquadri si inclinano, ogni tanto un numero gli manda un impulso */
+const tuttoFermo = () => fermo.matches || tel.matches || eroe.hidden || !eroeInVista || document.hidden;
+eroe.addEventListener("pointermove", e => {
+  if (e.pointerType !== "mouse" || tuttoFermo()) return; const r = eroe.getBoundingClientRect(); mx = (e.clientX - r.left) / r.width * 2 - 1; my = (e.clientY - r.top) / r.height * 2 - 1;
+  const m = e.target.closest(".nx-metrica"); if (!m) return; const q = m.getBoundingClientRect(); m.style.setProperty("--rx", ((e.clientY - q.top) / q.height - .5) * -9 + "deg"); m.style.setProperty("--ry", ((e.clientX - q.left) / q.width - .5) * 9 + "deg");
+}, {passive: true});
+eroe.addEventListener("pointerleave", () => { mx = my = 0; });
+eroe.addEventListener("pointerout", e => { const m = e.target.closest(".nx-metrica"); if (m && !m.contains(e.relatedTarget)) { m.style.removeProperty("--rx"); m.style.removeProperty("--ry"); } });
+eroe.querySelector(".nxj-volto").addEventListener("pointerdown", () => { spinta = 1; });
+function impulso(n) {
+  const c = fili.querySelectorAll(".corre")[n], m = eroe.querySelectorAll(".nx-metrica")[n]; if (!c || !m || !c.animate) return;
+  c.animate([{opacity: 1, strokeDashoffset: .13}, {opacity: 1, strokeDashoffset: -.95}, {opacity: 0, strokeDashoffset: -1.02}], {duration: 900, easing: "cubic-bezier(.4,0,.3,1)"});
+  const b = m.querySelector("b"); if (b) b.animate([{transform: "none"}, {transform: "scale(1.07)"}, {transform: "none"}], {duration: 520, easing: "cubic-bezier(.32,1.28,.45,1)"}); setTimeout(() => { spinta = Math.max(spinta, .42); }, 780);
+}
+eroe.addEventListener("pointerover", e => { const m = e.target.closest(".nx-metrica"); if (!m || (e.relatedTarget && m.contains(e.relatedTarget)) || tuttoFermo()) return; impulso([...eroe.querySelectorAll(".nx-metrica")].indexOf(m)); });
+let turnoI = 0; setInterval(() => { if (!tuttoFermo() && !Jv.voce && scrollY < 40) impulso([0, 3, 1, 2][turnoI++ % 4]); }, 3600);
+/* scendendo: lui rimpicciolisce e i riquadri si aprono ai lati */
+let dentro = false;
+addEventListener("scroll", () => { if (dentro || tel.matches || fermo.matches || eroe.hidden) return; dentro = true; requestAnimationFrame(() => { dentro = false; const k = Math.min(1, Math.max(0, scrollY / (innerHeight * .75))); eroe.style.setProperty("--k", k.toFixed(3)); eroe.classList.toggle("scende", k > .005); if (k < .005) tira(); }); }, {passive: true});
 
 /* Oggi al computer: sotto Jarvis si scende una cosa per volta; ogni argomento compare quando ci arrivi (la prima volta) */
 const scendi = document.createElement("button"); scendi.type = "button"; scendi.className = "nxj-giu"; scendi.innerHTML = `<span>La tua giornata</span>${ic("freccia")}`; eroe.append(scendi);
