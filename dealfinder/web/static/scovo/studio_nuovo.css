@@ -81,7 +81,11 @@
 /* ---------- titolo ---------- */
 .nx-testa{display:flex;align-items:flex-end;justify-content:space-between;padding:10px 2px 2px;min-height:44px}
 .nx-testa h1{margin:0;font:600 32px/38px var(--disp);letter-spacing:-.024em}.nx-testa p{margin:0 0 2px;font:500 14px/20px var(--body);color:var(--muted)}
-.nx-testa p[hidden]{display:none}
+.nx-testa p[hidden]{display:none}.nx-testa>div{min-width:0}.nx-testa h1{overflow-wrap:anywhere}.nx-due-t{display:flex;align-items:center;gap:18px}.nx .nx-riep{gap:5px}.nx .nx-riep .nx-ic{width:15px;height:15px;transform:none!important}.nx-posto{height:38px}.nx .pg-subito~.nx-posto{display:none}.nx .st-altro-in .nx-modp{width:100%;justify-content:center;margin-top:20px;background:#fff}
+.nx .sm-sub b{min-width:0;overflow-wrap:break-word;font:600 14px/18px var(--body);letter-spacing:-.02em}.nx .sm-sub i{position:absolute;top:-7px;right:-7px}
+.nx .st-guida .st-azioni{margin-top:12px}.nx .st-coll-passi summary{color:var(--link)}
+/* fuori dall'account: resta solo «Entra» (barra, ricerca e Jarvis non servono) */
+.nx .nx-fuori :is(.st-tabs,.pg-cerca,.st-top-r,.st-fratelli),.nx .nx-fuori #nx-jarvis,.nx .nx-fuori .st-fab{display:none!important}.nx .nx-fuori .st-main{margin:0 auto!important}.nx .nx-fuori .st-login{max-width:420px;margin:10vh auto;box-sizing:border-box}
 
 /* ---------- Oggi ---------- */
 .nx .st-card.nx-vista{background:none;padding:0;border-radius:0;display:flex;flex-direction:column;gap:16px}
@@ -99,7 +103,7 @@
 .nx-oggi{container-type:inline-size}@container (max-width:860px){.nx-due{grid-template-columns:minmax(0,1fr)!important}}
 .nx [hidden]{display:none!important}.nx .nx-pronta .t{flex:1 1 150px}.nx .nx-pronta{flex-wrap:wrap;row-gap:6px}
 .nx-due>div{display:flex;flex-direction:column;gap:16px;min-width:0}
-.nx-bt{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}.nx .nx-bt h2{margin:0}
+.nx-bt .nx-tasto{white-space:nowrap}.nx-bt{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}.nx .nx-bt h2{margin:0}
 .nx .nx-blocco{padding:18px 22px 12px}
 .nx-blocco .nx-bt+.st-riga{border-top:0}
 .nx-punto{width:8px;height:8px;border-radius:50%;background:#c7c7cc;flex:none}.nx-punto.rosso{background:#ff3b30}
@@ -112,6 +116,7 @@
 .nx-adesso{height:0;position:relative;border-top:1.5px solid #ff3b30;z-index:1}.nx-adesso+.nx-app{border-top:0}
 .nx-adesso span{position:absolute;left:0;top:-9px;background:#ff3b30;color:#fff;font:600 11px/17px var(--body);padding:0 6px;border-radius:9px;font-variant-numeric:tabular-nums}
 .nx-stati{display:flex;flex-direction:column;margin-bottom:8px}
+.nx-scorta{display:grid;grid-template-columns:18px 1fr auto 14px;align-items:center;gap:10px;width:100%;border:0;border-top:1px solid var(--line);background:none;padding:11px 0;font:400 15px/20px var(--body);color:var(--warn);cursor:pointer;text-align:left}.nx-scorta b{font-weight:500;font-variant-numeric:tabular-nums}.nx-scorta .nx-ic{width:18px;height:18px}.nx-scorta .nx-ic:last-child{width:14px;height:14px;color:var(--muted)}
 .nx-stati button{position:relative;display:grid;grid-template-columns:8px 1fr auto;align-items:center;gap:10px;border:0;background:none;padding:9px 0;font:400 15px/20px var(--body);color:var(--ink);cursor:pointer;text-align:left}
 .nx-stati button b{font-weight:500;font-variant-numeric:tabular-nums}
 .nx-stati button i{width:8px;height:8px;border-radius:50%}
@@ -135,7 +140,9 @@
 .nx .pg-g:hover{background:#fff!important;box-shadow:0 0 0 1px var(--line)}
 .nx .pg-g b{font:500 14px/20px var(--body);white-space:nowrap}.nx .pg-g span{font-size:15px;color:var(--cta);line-height:1;display:inline-flex}
 .nx .pg-g[data-pg-extra]{display:none}.nx .sm-modifica .pg-g[data-pg-extra]{display:inline-flex}
-.nx .pg-consegne{display:none}
+/* consegne di oggi: dopo i riquadri della giornata, solo se ce n'è almeno una */
+.nx .pg-consegne{order:1}.nx .st-pannello>.st-lista{order:2}.nx .pg-consegne:not(:has(.st-riga)),.nx .st-pannello>.st-card:has(>.pm-grande:only-child){display:none}
+.nx .pg-consegne>.st-riga:first-of-type{border-top:0}.nx .pg-consegne .st-azioni{margin-top:10px}
 
 /* ---------- segmenti ---------- */
 .nx-seg{position:relative;display:inline-flex;background:var(--fill);border-radius:10px;padding:2px;isolation:isolate}
@@ -171,7 +178,7 @@
 .nx-ev:hover{scale:1.03;box-shadow:0 10px 22px -10px rgba(0,0,0,.28);z-index:2}
 .nx-ev time{font-weight:400;opacity:.8}.nx-ev b{display:block;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.nx-ev small{display:block;font:400 12px/15px var(--body);opacity:.85;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .nx-ev.officina{--e:#e3f0fe;--f:#00499c}.nx-ev.vendita{--e:#e4f7e9;--f:#0c5c25}.nx-ev.acquisto{--e:#fff0dc;--f:#8a3f00}.nx-ev.consegna{--e:#f5e8fb;--f:#6d2a93}
-.nx-ev .nx-fatto{position:absolute;top:5px;right:5px;width:22px;height:22px;opacity:0;background:#fff;color:#8e8e93}.nx-ev:hover .nx-fatto,.nx-ev .nx-fatto:focus-visible{opacity:1}.nx-ev .nx-fatto:hover{background:#34c759;color:#fff}
+.nx-ev .nx-fatto{position:absolute;top:5px;right:5px;width:22px;height:22px;opacity:0;background:#fff;color:#8e8e93}.nx-ev:hover .nx-fatto,.nx-ev .nx-fatto:focus-visible{opacity:1}.nx-ev .nx-fatto:hover{background:#34c759;color:#fff}@media (hover:none){.nx-ev .nx-fatto{opacity:1;width:28px;height:28px}}
 .nx-ora{position:absolute;left:0;right:0;height:0;border-top:1.5px solid #ff3b30;z-index:3}.nx-ora::before{content:"";position:absolute;left:-5px;top:-5.5px;width:10px;height:10px;border-radius:50%;background:#ff3b30}
 
 /* ---------- Stock ---------- */
@@ -182,6 +189,8 @@
 .nx-ord{display:flex;align-items:center;justify-content:flex-end;gap:10px;font:var(--t-foot);color:var(--muted);padding-bottom:8px}.nx-ord .nx-seg button{padding:4px 12px;font-size:12px;line-height:16px}
 .nx .nx-auto{display:grid;grid-template-columns:72px minmax(0,1fr) 128px 92px 92px 158px;align-items:center;gap:18px;padding:11px 0}.nx .nx-auto[hidden]{display:none}
 .nx-foto{width:72px;height:50px;border-radius:9px;background:var(--soft);display:grid;place-items:center;overflow:hidden;border:0;padding:0;color:#aeaeb2;font-size:20px}.nx-foto img{width:100%;height:100%;object-fit:cover;transition:transform .6s var(--esce)}button.nx-foto{cursor:pointer}button.nx-foto:hover img{transform:scale(1.07)}
+button.nx-foto{position:relative}.nx-foto i{position:absolute;right:4px;bottom:4px;padding:0 5px;border-radius:7px;background:rgba(0,0,0,.6);color:#fff;font:500 11px/15px var(--body);font-style:normal}
+.nx-gest{padding:0 4px}.nx-gest a{color:var(--link)}.nx-colonna>.nx-tasto{margin:8px 8px 0}.nx-fermo *{animation:none!important}
 .nx-gio{font:var(--t-foot);color:var(--muted)}.nx-gio b{font:500 14px/20px var(--body);color:var(--ink);font-variant-numeric:tabular-nums}.nx-gio i{display:block;height:4px;border-radius:2px;background:var(--fill);margin-top:5px;overflow:hidden}
 .nx-gio u{display:block;height:100%;width:calc(var(--w)*100%);border-radius:2px;background:#aeaeb2;animation:nx-cresce .9s .2s var(--esce) backwards;transform-origin:left}.nx-gio.medio u{background:#ffb340}.nx-gio.fermo u{background:#ff9500}.nx-gio.fermo b{color:var(--warn)}
 .nx-mar,.nx-pre{text-align:right;font:500 14px/20px var(--body);font-variant-numeric:tabular-nums;white-space:nowrap}.nx-mar{color:var(--good)}.nx-mar small{display:block;font:400 12px/15px var(--body);color:var(--muted)}.nx-pre{font-size:16px}
@@ -260,7 +269,7 @@
   .nx .st-brand{position:absolute;left:calc(var(--st-side)*-1);top:0;height:60px;width:var(--st-side);padding:0 20px;box-sizing:border-box;transform:none;z-index:2}
   .nx .st-brand b{font:600 16px/20px var(--disp);letter-spacing:-.02em}.nx .st-brand small{font:400 12px/15px var(--body)}
   .nx .st-dot{width:26px;height:26px;border-radius:8px;background:var(--ink) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 26 26'%3E%3Cpath d='M10 7h11l-2 3H8zM8.500 11.500h11l-2 3h-11zM7 16h11l-2 3H5z' fill='%23fff'/%3E%3C/svg%3E") center/contain;box-shadow:none}
-  .nx .st-tabs{position:absolute;left:calc(var(--st-side)*-1);top:60px;bottom:auto;height:calc(100vh - 60px);width:var(--st-side);background:none;box-shadow:none;padding:4px 12px 24px;gap:1px;scrollbar-width:none}
+  .nx .st-tabs{position:absolute;left:calc(var(--st-side)*-1);top:60px;bottom:auto;height:calc(100vh - 60px);height:calc(100dvh - 60px);width:var(--st-side);background:none;box-shadow:none;padding:4px 12px 24px;gap:1px;scrollbar-width:none}
   .nx .st-tabs button[data-tab]{position:relative;z-index:1;font:400 14px/18px var(--body);color:var(--ink);padding:6px 10px 6px 38px;min-height:32px;border-radius:9px;background:none!important;transition:color .25s,scale .45s var(--molla)}
   .nx .st-tabs button[data-tab]::before{content:"";position:absolute;left:11px;top:50%;width:18px;height:18px;margin-top:-9px;background:var(--muted);-webkit-mask:var(--ic) center/contain no-repeat;mask:var(--ic) center/contain no-repeat;transition:background .25s}
   .nx .st-tabs button[data-tab]::after{content:"";position:absolute;inset:0;border-radius:9px;z-index:-1;background:var(--fill);opacity:0;transition:opacity .2s}
@@ -311,7 +320,7 @@
   .nx-cerca{flex:1 1 150px}.nx-cerca input,.nx-cerca input:focus{width:100%;min-height:42px}.nx-barra .st-azioni{flex-wrap:wrap;width:100%}
   .nx-ord{justify-content:space-between}
   /* barra in basso: icona e nome, Jarvis al centro */
-  .nx .st-tabs{display:grid!important;grid-template-columns:1fr 1fr 74px 1fr 1fr;gap:0;padding:6px 8px max(6px,env(safe-area-inset-bottom));min-height:0;background:rgba(250,250,252,.84);backdrop-filter:saturate(1.8) blur(24px);-webkit-backdrop-filter:saturate(1.8) blur(24px);box-shadow:0 -.5px 0 rgba(0,0,0,.16);-webkit-mask-image:none;mask-image:none;overflow:visible}
+  .nx .st-tabs{display:grid!important;grid-template-columns:1fr 1fr 74px 1fr 1fr;gap:0;padding:6px max(8px,env(safe-area-inset-right)) max(6px,env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left));min-height:0;background:rgba(250,250,252,.84);backdrop-filter:saturate(1.8) blur(24px);-webkit-backdrop-filter:saturate(1.8) blur(24px);box-shadow:0 -.5px 0 rgba(0,0,0,.16);-webkit-mask-image:none;mask-image:none;overflow:visible}
   .nx .st-tabs>*{display:none;order:0!important}
   .nx .st-tabs :is([data-tab="oggi"],[data-tab="officina"],[data-tab="stock"],[data-altro]):not(.sm-via){display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;background:none!important;color:var(--muted);font:500 11px/13px var(--body);padding:4px 0;min-height:48px;border-radius:12px;transition:color .25s,scale .45s var(--molla)}
   .nx .st-tabs [data-tab="oggi"]{grid-column:1}.nx .st-tabs [data-tab="officina"]{grid-column:2}.nx .st-tabs [data-tab="stock"]{grid-column:4}.nx .st-tabs [data-altro]{grid-column:5}.nx .st-tabs>*{grid-row:1}
@@ -328,5 +337,8 @@
   .nx .st-num>:is(div,button){flex-basis:40%;padding:4px 12px}.nx .st-num>:nth-child(odd){padding-left:0;box-shadow:none}.nx .st-num b{font-size:22px!important}
   .nx .co-grande{font-size:38px;line-height:44px}.nx .co-kpi div{flex-basis:28%;padding:0 10px}.nx .co-kpi b{font-size:17px;line-height:24px}.nx .co-kpi small{font-size:12px}
   .nx .st-dlg{border-radius:22px 22px 0 0}
+  .nx .nx-bt .nx-tasto{min-height:40px;margin-block:-9px}.nx .nx-due-t{gap:14px}
 }
+/* iPhone e iPad: sotto i 16 px il telefono ingrandisce la pagina quando si tocca un campo (anche i menu a scelta) */
+@media (max-width:979px),(pointer:coarse){.nx body.st-body :is(input:not([type=checkbox],[type=radio],[type=range]),select,textarea){font-size:16px!important}}
 @media (prefers-reduced-motion:reduce){.nx *,.nx *::before,.nx *::after{animation-duration:.01ms!important;transition-duration:.01ms!important}}
