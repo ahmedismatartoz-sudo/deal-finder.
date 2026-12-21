@@ -138,7 +138,7 @@ def test_js_sezioni_valgono_30_secondi():
 
 def test_js_dopo_un_azione_si_rileggono_le_sezioni():
     js = (STATICO / "studio.js").read_text()
-    mostra = js.split("function mostraRisposta(out) {", 1)[1].split("\n}", 1)[0]
+    mostra = js.split("function mostraRisposta(out, opz) {", 1)[1].split("\n}", 1)[0]   # 21/12: opz.turno per le schede animate
     assert "datiVecchi(out);" in mostra
     vecchi = js.split("function datiVecchi(out) {", 1)[1].split("\n}", 1)[0]
     assert 'k !== "germania"' in vecchi and "out.passi" in vecchi and "out.esito" in vecchi
