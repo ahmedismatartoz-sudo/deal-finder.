@@ -43,16 +43,19 @@ def _senza_numeri(*cose):
 
 # ================================================================== 1. prompt corto da agente (senza database)
 def test_prompt_corto_da_agente():
-    # 21/12 riordino: il tetto era 2600, superato dal 20/12 con «COSE CHE FAI SEMPRE CON GLI STRUMENTI» (il test era rimasto indietro)
-    assert len(C.SYSTEM_FISSO) < 3200 and len(C.MANUALE) <= C.MANUALE_MAX
+    # 21/12: il tetto era 2600; la riga «COSE CHE FAI SEMPRE CON GLI STRUMENTI» (commit 88a4d93: preventivo in PDF anche a voce)
+    # e la quinta regola sui numeri (riordino) portano il testo a ~3050. Tetto nuovo 3100: resta un tetto.
+    assert len(C.SYSTEM_FISSO) < 3100 and len(C.MANUALE) <= C.MANUALE_MAX
     for pezzo in ("fai un piano", "fino in fondo", "usa_browser", "non dire mai che non puoi", "provane un'altra",
                   "WhatsApp Web, Instagram, TikTok, Facebook, YouTube"):
         assert pezzo in C.SYSTEM_FISSO, pezzo
 
 
 def test_cinque_regole_fisse_e_basta():
-    # 21/12 riordino: la quinta è la regola sui numeri (prima stava in tre punti del prompt con parole diverse)
-    regole = C.SYSTEM_FISSO.split("REGOLE FISSE (solo queste):")[1].split("Officina:")[0].strip().splitlines()
+    # 21/12 riordino: la quinta è la regola sui numeri (prima stava in tre punti del prompt con parole diverse).
+    # 21/12 (analisi): se la riga degli strumenti segue le regole non è una regola numerata: le regole finiscono lì
+    regole = (C.SYSTEM_FISSO.split("REGOLE FISSE (solo queste):")[1].split("Officina:")[0]
+              .split("COSE CHE FAI SEMPRE CON GLI STRUMENTI")[0].strip().splitlines())
     assert [r[:2] for r in regole] == ["1.", "2.", "3.", "4.", "5."]
     testo = " ".join(regole)
     for pezzo in ("pagamenti, acquisti, banche, password, codici o carte", "UN solo sì", "dopo il sì fai tutto da solo",

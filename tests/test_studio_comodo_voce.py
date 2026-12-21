@@ -78,6 +78,8 @@ def test_js_voce_sicuro():
         assert f'"{ev}"' in js, ev
     assert "Voce.tocca({clic: true, daFab})" in js and "Voce.premi(e, daFab)" in js
     # le conferme lato server non cambiano: il client manda conferma/annulla solo dai tasti (decidi), il "sì" detto va a /chiedi
+    # 21/12 (analisi delle fondamenta): si contano le CHIAMATE (api(`/api/studio/azioni/...`)), non ogni volta che il
+    # percorso è scritto: dal 20/12 lo nomina anche api() per mettere l'intestazione X-Studio-Scene (non è una chiamata)
     assert js.count("api(`/api/studio/azioni/") == 1 and "/api/studio/azioni/" not in classica
     assert re.search(r"async function decidi\(id, si\)", js)
     # la voce classica non è più dentro studio.js: registrazione, riconoscimento e voce letta stanno nel suo file

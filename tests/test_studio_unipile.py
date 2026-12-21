@@ -478,7 +478,9 @@ def test_invio_dopo_il_si(cliente, _ambiente):
     p = db.execute("SELECT stato, bozza FROM studio_posta WHERE id=%s", (m["id"],)).fetchone()
     assert p["stato"] == "gestito" and p["bozza"]["inviata"]
     # di nuovo lo stesso sì, un altro «Invia»: niente parte due volte
-    assert not c.post(f"/api/studio/azioni/{out['azione_id']}/conferma", json={}).json()["ok"]
+    # 21/12 (analisi delle fondamenta): dal 14/12 (commit 1b8de9d) il secondo «Sì» risponde ok con gia_decisa, senza rifare
+    r2 = c.post(f"/api/studio/azioni/{out['azione_id']}/conferma", json={}).json()
+    assert r2.get("gia_decisa") is True and r2["risposta"] == "" and "esito" not in r2, r2
     r = c.post(f"/api/studio/posta/{m['id']}/invia", json={})
     assert r.status_code == 400 and "già risposto" in r.json()["error"]
     assert len(_invii(_ambiente)) == 1

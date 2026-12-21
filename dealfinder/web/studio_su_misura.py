@@ -999,12 +999,6 @@ def correggi_schede(conn, did: int, schede: list) -> tuple[list, int, int]:
     return out, tolte, pct
 
 
-def stima_mercato(conn, did: int, valori: list) -> list:
-    """Prezzi di mercato dello stock (Prezzi, Stock) con la prudenza del salone."""
-    pct = parametri(conn, did).get("prudenza_stime_pct")
-    return [stima(v, pct) if v else v for v in valori] if pct else valori
-
-
 # ------------------------------------------------------------------ livello 2: richieste di modifica
 def _pulito(v, massimo: int) -> str | None:
     t = D.testo(v, massimo * 2)

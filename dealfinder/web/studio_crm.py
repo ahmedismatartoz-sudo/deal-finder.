@@ -827,7 +827,6 @@ COLONNE_ELENCO_FATTURE = (
     "cliente_id, lavoro_id, pratica_id, ordine_id, imponibile, iva, totale, ritenuta, netto, residuo, scadenza, pagata, "
     "pagata_il, scadenze, controllo, chiave, provider_id, solleciti, sollecitata_il, note, creato, aggiornato, "
     "(xml IS NOT NULL) AS xml")
-COLONNE_FATTURE_PESANTI = ("xml", "righe", "riepilogo")
 
 
 def _riga_fattura(r, oggi: date | None = None, completa: bool = False) -> dict:

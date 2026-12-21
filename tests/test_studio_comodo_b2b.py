@@ -308,8 +308,12 @@ def test_controllo_del_mattino_e_buongiorno_propongono_l_auto_ferma():
     if db is None:
         return
     _pulisci(db)
-    _auto(db, marca="Fiat", modello="Panda", prezzo=7400, comprata=5500, giorni=64)
-    _auto(db, giorni=10)                                                            # fresca: non si propone
+    # 21/12 (analisi delle fondamenta): GIORNO è una data fissa (14/12) e i giorni fermi si contano sul giorno simulato:
+    # dal 19/12 la Panda "ferma da 64 giorni" risultava ferma da meno di 60 e la prova falliva da sola. Ora i giorni si
+    # mettono rispetto a GIORNO (64 e 10 in quel giorno), in qualunque data giri la prova.
+    scarto = (D.ora().date() - GIORNO.date()).days
+    _auto(db, marca="Fiat", modello="Panda", prezzo=7400, comprata=5500, giorni=64 + scarto)
+    _auto(db, giorni=10 + scarto)                                                   # fresca: non si propone
     for i in range(3):
         db.execute("INSERT INTO lead_contatti (dominio, nome, comune, prov, origine, email) VALUES (%s,%s,'Monza','MB','maps',%s)",
                    (f"f{i}.it", f"Fiat Point {i}", [f"info@f{i}.it"]))
@@ -319,7 +323,7 @@ def test_controllo_del_mattino_e_buongiorno_propongono_l_auto_ferma():
     assert B.controllo(db, 1, GIORNO) == 1
     av = db.execute("SELECT titolo FROM studio_avvisi WHERE tipo='b2b'").fetchone()["titolo"]
     # 4: i 3 Fiat Point (trattano Fiat) e l'altro iscritto a Skovo (budget); giorni contati sul giorno simulato
-    giorni = (GIORNO.date() - D.ora().date()).days + 64
+    giorni = 64
     assert av == f"La Fiat Panda è ferma da {giorni} giorni: vuoi che la proponga a 4 commercianti in zona a 6.500 €?"
     assert B.controllo(db, 1, GIORNO) == 0                                         # una volta sola (per settimana)
     assert "proponga a 4 commercianti" in C.briefing(db, 1)["risposta"]
