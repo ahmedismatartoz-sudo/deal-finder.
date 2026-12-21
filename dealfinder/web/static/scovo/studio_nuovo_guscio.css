@@ -83,3 +83,7 @@ html.nx body{overflow-x:clip}
 .nx #st-pannello .st-tag{max-width:100%;overflow:hidden;text-overflow:ellipsis}
 .nx .st-main{overflow-x:clip}
 @media (max-width:979px){html.nxg,.nxg body.st-body{background:#f0f0f3}}
+/* chi apre senza essere entrato: solo «Entra», al centro (gli script della grafica partono dopo l'accesso) */
+.nx body:has(.st-login) :is(.st-tabs,.pg-cerca,.st-top-r,.st-fratelli,.st-fab,.st-jarvis,#st-jarvis,#nx-jarvis,.nxg-barra,.nxg-cornice){display:none!important}
+.nx body:has(.st-login){background:#f0f0f3}.nx body:has(.st-login) .st-main{margin:0 auto!important;float:none}
+.nx .st-main>.st-login{max-width:440px;margin:16vh auto 0;padding:44px 36px;border-radius:30px;text-align:center;box-shadow:none}.nx .st-login h2{font:600 28px/34px var(--disp);letter-spacing:-.022em;margin:0 0 10px;text-align:center}.nx .st-login p{text-align:center;text-wrap:balance;margin:0 0 24px}.nx .st-login .st-btn{background:#0d0d10;min-height:50px;padding:12px 34px;font-size:17px;border-radius:999px}
