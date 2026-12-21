@@ -168,16 +168,29 @@ function ferma() {
 }
 function evento(m) {
   switch (m.type) {
-    case "input_audio_buffer.speech_started": stato("ascolta", "Ti ascolto…"); break;
+    case "input_audio_buffer.speech_started": V.fresca = false; stato("ascolta", "Ti ascolto…"); break;
     case "conversation.item.input_audio_transcription.completed":
-      V.ultimaFrase = String(m.transcript || "").trim(); bolla(V.ultimaFrase, "io"); break;
+      V.ultimaFrase = String(m.transcript || "").trim(); V.fresca = true; bolla(V.ultimaFrase, "io");
+      if (palco() && !V.azione && !V.detta) palco().anticipa(V.ultimaFrase); break;      /* si muove appena ha capito, senza aspettare la risposta */
     case "output_audio_buffer.started": stato("parla", "Jarvis parla… puoi interromperlo"); break;
     case "output_audio_buffer.stopped": if (!V.lavori) stato("ascolta", "Ti ascolto…"); break;
     case "response.output_audio_transcript.done": case "response.audio_transcript.done":
-      bolla(m.transcript, "lui"); break;
-    case "response.done": ((m.response && m.response.output) || []).filter(o => o.type === "function_call").forEach(strumento); break;
+      V.detta = String(m.transcript || "").trim(); bolla(m.transcript, "lui"); break;
+    case "response.done": { const f = ((m.response && m.response.output) || []).filter(o => o.type === "function_call"), detta = V.detta; V.detta = ""; f.forEach(strumento); if (!f.length && detta && !V.lavori) daSola(detta); break; }
     case "error": if (m.error && m.error.message) { bolla("Errore della voce: " + m.error.message, "nota"); segnala("evento: " + m.error.message); } break;
   }
+}
+/* ha risposto da sola, senza passare dal cervello. Se era una cosa da FARE non è successo niente: la si manda al cervello per forza
+   (mai un «fatto» finto). Se era una domanda coi dati che ha già, la scena parte lo stesso. */
+const palco = () => IN_STUDIO && window.StudioPalco && window.StudioPalco.daVoce ? window.StudioPalco : null;
+const DA_FARE = /\b(?:ricorda(?:mi|rmi)|promemoria|fissa(?:mi|re)?|segna(?:mi|re)?|aggiungi|metti(?:mi)?|manda(?:gli|le|mi|re)?|invia(?:gli|le|re)?|scrivi(?:gli|le)?|pubblica(?:re)?|abbassa(?:re)?|alza(?:re)?|ribassa|cambia(?:re)?|togli(?:ere)?|elimina(?:re)?|cancella(?:re)?|sposta(?:re)?|crea(?:re)?|prepara(?:mi|re)?|controlla la targa)\b/i;
+const DICE_FATTO = /\b(?:fatto|messo|messa|segnat[oa]|fissat[oa]|aggiunt[oa]|inviat[oa]|mandat[oa]|preparat[oa]|pubblicat[oa]|spostat[oa]|cambiat[oa]|abbassat[oa]|alzat[oa]|tolt[oa]|eliminat[oa]|te lo ricordo|ti ricord(?:o|er[òo])|ci penso|lo faccio|provvedo|va bene|certo|subito|un attimo|vediamo)\b/i;
+async function daSola(detta) {
+  for (let i = 0; i < 12 && !V.fresca; i++) await new Promise(r => setTimeout(r, 120));      /* la trascrizione di chi parla può arrivare dopo */
+  const frase = V.fresca ? V.ultimaFrase : ""; if (!frase) return;
+  if (DA_FARE.test(frase) && DICE_FATTO.test(detta) && !/\?/.test(detta) && !V.azione && V.forzata !== frase) { V.forzata = frase;
+    return manda({type: "response.create", response: {tool_choice: {type: "function", name: "chiedi_a_jarvis"}}}); }
+  if (palco()) palco().daVoce(frase, detta);
 }
 async function strumento(o) {
   let a = {}; try { a = JSON.parse(o.arguments || "{}"); } catch (e) {}
