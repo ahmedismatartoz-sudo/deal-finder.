@@ -33,23 +33,23 @@ new MutationObserver(() => requestAnimationFrame(segna)).observe(nav, {childList
 /* ---------- la pagina si costruisce: sagome vuote una dopo l'altra, poi il contenuto prende forma ---------- */
 let costruita = "";
 const sfoca = !tel.matches;
-function parole(h, d = 0) { if (!h || fermo.matches) return; const t = h.textContent; if (!t || t.length > 60 || h.children.length) return; h.innerHTML = t.split(/(\s+)/).map(x => x.trim() ? `<span>${esc(x)}</span>` : " ").join(""); [...h.children].forEach((x, i) => { x.style.display = "inline-block"; muovi(x, [{opacity: 0, filter: sfoca ? "blur(12px)" : "none", transform: "translateX(-8px)"}, {opacity: 1, filter: "none", transform: "none"}], 460, {d: d + i * 90}); }); setTimeout(() => { if (h.isConnected && h.textContent === t) h.textContent = t; }, d + 1600); }
+function parole(h, d = 0) { if (!h || fermo.matches) return; const t = h.textContent; if (!t || t.length > 60 || h.children.length) return; h.innerHTML = t.split(/(\s+)/).map(x => x.trim() ? `<span>${esc(x)}</span>` : " ").join(""); [...h.children].forEach((x, i) => { x.style.display = "inline-block"; muovi(x, [{opacity: 0, filter: sfoca ? "blur(12px)" : "none", transform: "translateX(-8px)"}, {opacity: 1, filter: "none", transform: "none"}], 380, {d: d + i * 45}); }); setTimeout(() => { if (h.isConnected && h.textContent === t) h.textContent = t; }, d + 1100); }
 function costruisci() {
   if (fermo.matches || costruita === S.tab) return; costruita = S.tab;
   const u = mem.get("nxg.ultimo") || {}; u[gruppo(S.tab)] = S.tab; mem.set("nxg.ultimo", u);
   const vista = r => r.width > 40 && r.top < innerHeight && r.bottom > 0;
   const casse = [...document.querySelectorAll("#nxj-eroe:not([hidden]) :is(.nx-metrica,.nxj-centro), #st-pannello :is(.st-card:not(.nx-vista):not(.pg-subito),.nx-strip>*,.nx-colonna,.nx-sett,.nxs-col>*,.sa-card)")].filter(e => !e.classList.contains("nxj-dopo") && vista(e.getBoundingClientRect()) && !e.parentElement.closest(".st-card:not(.nx-vista),.nx-colonna")).slice(0, 14);
   casse.map(e => [e, e.getBoundingClientRect()]).sort((a, b) => (a[1].top - b[1].top) * 1.2 + (a[1].left - b[1].left) * .5).forEach(([e], i) => {
-    const d = 60 + i * 62; e.getAnimations().forEach(a => { if (!(a instanceof CSSTransition)) a.cancel(); });
-    muovi(e, [{opacity: 0, transform: "scale(.94,.88)"}, {opacity: 1, transform: "none"}], 420, {d, c: ESCE});
-    [...e.children].slice(0, 9).forEach((x, j) => muovi(x, [{opacity: 0, filter: sfoca && x.offsetHeight < 420 ? "blur(9px)" : "none", transform: "translateY(7px)"}, {opacity: 1, filter: "none", transform: "none"}], 440, {d: d + 230 + j * 48})); });
+    const d = 20 + i * 34; e.getAnimations().forEach(a => { if (!(a instanceof CSSTransition)) a.cancel(); });
+    muovi(e, [{opacity: 0, transform: "scale(.94,.88)"}, {opacity: 1, transform: "none"}], 340, {d, c: ESCE});
+    [...e.children].slice(0, 9).forEach((x, j) => muovi(x, [{opacity: 0, filter: sfoca && x.offsetHeight < 80 ? "blur(7px)" : "none", transform: "translateY(7px)"}, {opacity: 1, filter: "none", transform: "none"}], 340, {d: d + 110 + j * 26})); });
   parole(document.querySelector(".nx-testa h1"), 40);
   document.querySelectorAll(".st-fratelli button").forEach((b, i) => muovi(b, [{opacity: 0, transform: "translateY(-8px)"}, {opacity: 1, transform: "none"}], 320, {d: 40 + i * 34}));
 }
 new MutationObserver(() => { if (!pan.querySelector(".st-wait") && !pan.hasAttribute("aria-busy")) requestAnimationFrame(() => requestAnimationFrame(costruisci)); }).observe(pan, {childList: true, attributes: true, attributeFilter: ["aria-busy"]});
 new MutationObserver(() => { if (pan.dataset.tab !== costruita) costruita = ""; segna(); }).observe(pan, {attributes: true, attributeFilter: ["data-tab"]});
 /* apertura: la barra scende, le icone si accendono una a una */
-if (!fermo.matches) { muovi(barra, [{clipPath: "inset(0 0 100% 0 round 34px)"}, {clipPath: "inset(0 0 0% 0 round 34px)"}], 760, {d: 80, c: "cubic-bezier(.6,0,.2,1)"}); barra.querySelectorAll("button,.nxg-palla").forEach((b, i) => muovi(b, [{opacity: 0, transform: "scale(.4)"}, {opacity: 1, transform: b.className === "nxg-palla" ? b.style.transform || "none" : "none"}], 420, {d: 380 + i * 55, c: MOLLA})); }
+if (!fermo.matches) { muovi(barra, [{clipPath: "inset(0 0 100% 0 round 34px)"}, {clipPath: "inset(0 0 0% 0 round 34px)"}], 520, {d: 0, c: "cubic-bezier(.6,0,.2,1)"}); barra.querySelectorAll("button,.nxg-palla").forEach((b, i) => muovi(b, [{opacity: 0, transform: "scale(.4)"}, {opacity: 1, transform: b.className === "nxg-palla" ? b.style.transform || "none" : "none"}], 380, {d: 180 + i * 34, c: MOLLA})); }
 
 /* ---------- i quattro riquadri di Oggi: un piccolo disegno coi dati veri sotto il numero ---------- */
 const giorno = d => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");

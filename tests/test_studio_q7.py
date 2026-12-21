@@ -282,12 +282,14 @@ def test_pagina_versione_e_cache(c, monkeypatch, tmp_path):
     v1 = re.search(r"studio\.js\?v=(\w+)", r.text).group(1)
     assert c.get("/studio").text == r.text                         # dalla memoria
     from dealfinder.web import studio_moduli as M
+    from dealfinder.web import studio_api as SA
     from dealfinder.web import studio_stile as SS
     # ondata 3 manuale: la versione copre anche studio_base.css e tutti i file di Studio da cui si ricava
     # 21/12: nella versione entrano anche studio_scene.js/.css (commit e8ea083) e gli altri file della schermata di Jarvis
     # (stato, voci, schede animate, aspetto)
     jarvis = {"studio_scene.js", "studio_scene.css", "studio_jarvis_stato.js", "studio_voce_classica.js", "studio_voce_live.js", "studio_argento.js", "studio_argento.css"}
-    for f in {"studio.html", "studio.js", "studio.css", "app.css", SS.FILE, *jarvis, *M.script(), *(x.name for x in SS.file_studio(A.SITE))}:
+    for f in {"studio.html", "studio.js", "studio.css", "app.css", SS.FILE, *jarvis, *M.script(), *(x.name for x in SS.file_studio(A.SITE)),
+              *(f"{n}.{e}" for n in SA.NUOVI for e in ("css", "js"))}:
         (tmp_path / f).write_bytes((A.SITE / f).read_bytes())
     monkeypatch.setattr(A, "SITE", tmp_path)
     assert re.search(r"studio\.js\?v=(\w+)", c.get("/studio").text).group(1) == v1

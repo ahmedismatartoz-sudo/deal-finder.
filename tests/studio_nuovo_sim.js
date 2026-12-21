@@ -7,7 +7,7 @@ const fs = require("fs"), path = require("path");
 const W = path.resolve(__dirname, ".."), ST = W + "/dealfinder/web/static/scovo", BASE = "http://studio.test";
 const Dati = require(W + "/docs/anteprima_nuovo/dati.js");
 const MOD = ["studio_prezzi", "studio_posta", "studio_notifiche", "studio_crm", "studio_video", "studio_officina", "studio_passaggi", "studio_auto", "studio_portali", "studio_browser", "studio_conti", "studio_su_misura", "studio_tutto", "studio_social", "studio_sito", "studio_permuta", "studio_b2b", "studio_chat", "studio_proattivo", "studio_assistente", "studio_planner", "studio_inbox"];
-const NUOVI = ["studio_nuovo", "studio_nuovo_jarvis", "studio_nuovo_sezioni", "studio_nuovo_comodo", "studio_nuovo_moto"];
+const NUOVI = ["studio_nuovo_sfera", "studio_nuovo", "studio_nuovo_jarvis", "studio_nuovo_sezioni", "studio_nuovo_comodo", "studio_nuovo_moto", "studio_nuovo_palco", "studio_nuovo_guscio", "studio_scene_officina", "studio_scene_auto", "studio_scene_clienti", "studio_scene_vetrina"];
 const TIPI = {".js": "application/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2"};
 const XSS = '<img src=x onerror="window.__xss=1"><script>window.__xss=1</script>', LUNGO = "Sostituzione-completa-della-frizione-e-del-volano-bimassa " + "con revisione generale ".repeat(12);
 const VP = {pc: {viewport: {width: 1440, height: 900}}, pc1024: {viewport: {width: 1024, height: 768}}, tel: {viewport: {width: 390, height: 844}, isMobile: true, hasTouch: true}, tel360: {viewport: {width: 360, height: 740}, isMobile: true, hasTouch: true}};

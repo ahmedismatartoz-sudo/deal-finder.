@@ -15,7 +15,7 @@ SITE = Path(studio_api.__file__).parent / "static" / "scovo"
 
 
 def _client():
-    return TestClient(Starlette(routes=[Route("/studio", studio_api.pagina)]))
+    return TestClient(Starlette(routes=[Route("/studio", studio_api.pagina), Route("/studio/pacco.{tipo:str}", studio_api.pacco)]))
 
 
 def test_di_base_resta_quello_di_prima():
@@ -26,17 +26,26 @@ def test_di_base_resta_quello_di_prima():
 def test_nuovo_si_accende_resta_e_si_spegne():
     c = _client()
     r = c.get("/studio?aspetto=nuovo")
-    assert "studio_nuovo.css" in r.text and "studio_nuovo.js" in r.text and "studio_argento" not in r.text and 'class="nx"' in r.text
-    assert "studio_nuovo.js" in c.get("/studio").text                       # ricordato su questo dispositivo
+    assert "/studio/pacco.css" in r.text and "/studio/pacco.js" in r.text and "studio_argento" not in r.text and 'class="nx"' in r.text
+    assert "/studio/pacco.js" in c.get("/studio").text                       # ricordato su questo dispositivo
     assert "studio_argento.js" in c.get("/studio?aspetto=classico").text
-    assert "studio_nuovo" not in c.get("/studio").text
+    assert "/studio/pacco" not in c.get("/studio").text
 
 
 def test_stessi_moduli_nelle_due_versioni():
+    """I due file unici contengono, nello stesso ordine, tutti i file della pagina classica (tolto l'aspetto vecchio)."""
     c = _client()
     import re
-    f = lambda q: {x for x in re.findall(r"/static/scovo/([\w.]+)\?", c.get("/studio?aspetto=" + q).text) if "argento" not in x and "nuovo" not in x}
-    assert f("nuovo") == f("classico") and len(f("nuovo")) > 20
+    classica, nuova = c.get("/studio?aspetto=classico").text, c.get("/studio?aspetto=nuovo").text
+    js = [x for x in re.findall(r"/static/scovo/([\w.]+\.js)\?", classica) if "argento" not in x]
+    r = c.get(re.search(r'/studio/pacco\.js\?v=\w+', nuova).group(0))
+    assert r.status_code == 200 and "immutable" in r.headers["cache-control"] and r.headers["content-encoding"] == "gzip"
+    dentro = [x for x in re.findall(r"^/\* (studio[\w]*\.js) \*/$", r.text, flags=re.M) if not x.startswith(("studio_nuovo", "studio_scene_"))]
+    assert dentro == js and len(js) > 20
+    assert "/static/scovo/studio.js" not in nuova and nuova.count("<script src=") == 1
+    css = c.get(re.search(r'/studio/pacco\.css\?v=\w+', nuova).group(0))
+    assert css.status_code == 200 and ".nxg" in css.text and "immutable" not in c.get("/studio/pacco.css?v=vecchia").headers["cache-control"]
+    assert c.get("/studio/pacco.exe").status_code == 404
 
 
 def test_pagina_senza_richiesta_resta_classica():

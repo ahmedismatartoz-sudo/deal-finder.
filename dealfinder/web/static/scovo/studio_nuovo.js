@@ -338,41 +338,13 @@ Jv.quando(statoJ); new MutationObserver(statoJ).observe(jar, {attributes: true, 
 /* una risposta arrivata col pannello chiuso (domanda dalla ricerca, dai suggerimenti, dalla voce): il pannello si apre */
 new MutationObserver(rs => { if (tel.matches || Jv.foglio || S.fuori || window.StudioPalco) return; if (rs.some(r => [...r.addedNodes].some(n => n.nodeType === 1 && n.matches(".st-msg.io,.st-azione")))) Jv.vai("chat", {foglio: true, perche: "messaggio nuovo"}); }).observe($("st-chat"), {childList: true});
 
-/* il volto di Jarvis (il disegno a nastro di sempre) su cerchio, tasto in basso, tasto in alto e giornata */
-const tele = []; const {sin, cos, PI} = Math;
+/* il volto di Jarvis (la sfera di studio_nuovo_sfera.js) su cerchio, tasto in basso, tasto in alto e giornata */
 function volto(casa) {
-  if (!casa || casa.querySelector("canvas")) return; const c = document.createElement("canvas"); c.setAttribute("aria-hidden", "true"); const g = c.getContext("2d"); if (!g) return;
-  const lato = casa.matches("#st-orb,.st-porta-orb,.st-gio-orb") ? 420 : 168; c.width = c.height = lato; g.scale(lato / 600, lato / 600); g.translate(300, 300); casa.append(c); casa.classList.add("nx-volto"); tele.push({casa, g, lato});
-}
-function disegna(c, t, modo, e, piccolo) {
-  c.clearRect(-300, -300, 600, 600); c.save();
-  const giro = 2 * PI, su = modo === "parlo" || modo === "ascolto" ? Math.min(1, e) : 0, righe = piccolo ? 40 : 120, passi = piccolo ? 80 : 180, gira = .17 * sin(t * 1.57) + (modo === "penso" ? t * .83 : 0);
-  c.rotate(gira);
-  for (let i = 0; i < righe; i++) { const p = i / righe * giro + t * .43; c.beginPath();
-    for (let j = 0; j < passi; j++) { const a = j / passi * giro, r = 191 + 17 * cos(a * 2 - t * 2) + (42 + 14 * su) * cos(3 * a + t + p) + 23 * sin(p * 2 - 2 * a + t * 2); c.lineTo(r * cos(a), r * sin(a) * .96); }
-    c.closePath(); c.strokeStyle = `rgba(${piccolo ? "0,98,230" : "10,92,235"},${.3 + .26 * sin(p)})`; c.lineWidth = piccolo ? 6 : 1.9; c.stroke(); }
-  c.restore();
+  if (!casa || !window.StudioSfera || casa.querySelector("canvas")) return; const c = document.createElement("canvas"); c.setAttribute("aria-hidden", "true");
+  casa.append(c); casa.classList.add("nx-volto"); window.StudioSfera.aggiungi(c, {piccolo: !casa.matches("#st-orb,.st-porta-orb,.st-gio-orb"), vivo: () => !S.fuori || casa.matches(".st-porta-orb")});
 }
 [$("st-orb"), $("st-fab"), document.querySelector(".st-gio-orb"), document.querySelector(".st-porta-orb"), suoTasto.firstChild].forEach(volto);
-const lento = /iP(hone|ad|od)|Android/i.test(navigator.userAgent) || (navigator.hardwareConcurrency || 8) <= 4; let ult = -999, en = 0, raf = 0;
-/* un disegno alla volta e solo se si vede: a riposo un timer lento (niente giri a 60 al secondo per disegnarne 4), con la voce ogni fotogramma;
-   pannello chiuso, pagina nascosta o uscita dall'account = fermo. Riparte da solo quando qualcosa torna in vista. */
-let sveglia = 0;
-const inVista = c => { if (!c.isConnected) return 0; const r = c.getBoundingClientRect(); return r.width && r.bottom > 0 && r.top < innerHeight && r.left < innerWidth && r.right > 0 && getComputedStyle(c).visibility !== "hidden" ? r.width : 0; };
-function giro(ms) {
-  raf = 0; if (document.hidden || S.fuori) return; const modo = root.dataset.voce || "", ogni = modo ? (lento ? 60 : 32) : (lento ? 250 : 66);
-  if (fermo.matches || ms - ult >= ogni - 4) { ult = ms; const t = fermo.matches ? 0 : ms / 1000;
-    const liv = modo === "ascolto" && typeof ST3 !== "undefined" && ST3.liv ? ST3.liv : modo ? .45 + .3 * sin(13 * t) : 0; en = en * .6 + .4 * liv; let visti = 0;
-    for (const x of tele) { const w = inVista(x.casa); if (w) { visti++; disegna(x.g, t, modo, en, x.lato < 300 || w < 100); } }
-    if (!visti || fermo.matches) return; }
-  if (modo) raf = requestAnimationFrame(giro); else sveglia = setTimeout(() => { sveglia = 0; if (!raf) raf = requestAnimationFrame(giro); }, Math.max(0, ogni - 16));
-}
-riparti = () => { clearTimeout(sveglia); sveglia = 0; ult = -999; if (!raf && !document.hidden) raf = requestAnimationFrame(giro);
-  if (fermo.matches) setTimeout(() => { if (!raf) raf = requestAnimationFrame(giro); }, 200); };   /* disegno fermo: un secondo passaggio, a pannello aperto davvero */
-document.addEventListener("visibilitychange", riparti); addEventListener("pageshow", riparti); addEventListener("resize", riparti, {passive: true}); fermo.addEventListener("change", riparti);
-addEventListener("scroll", () => { if (!raf && !sveglia) riparti(); }, {passive: true});
-new MutationObserver(riparti).observe(root, {attributes: true, attributeFilter: ["data-voce"]});
-document.querySelectorAll(".st-gio, .st-porta").forEach(x => new MutationObserver(riparti).observe(x, {attributes: true, attributeFilter: ["hidden"]}));
+riparti = () => window.StudioSfera && window.StudioSfera.sveglia();
 jar.addEventListener("transitionend", e => { if (e.target === jar) riparti(); }); riparti();
 
 /* ---------- barra in alto ---------- */

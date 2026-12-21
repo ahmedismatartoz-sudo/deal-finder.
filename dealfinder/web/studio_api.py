@@ -242,7 +242,7 @@ def api(fn, chiavi_path=()):
 _cache: dict = {}
 
 
-NUOVI = ("studio_nuovo", "studio_nuovo_jarvis", "studio_nuovo_sezioni", "studio_nuovo_comodo", "studio_nuovo_moto", "studio_nuovo_palco",
+NUOVI = ("studio_nuovo_sfera", "studio_nuovo", "studio_nuovo_jarvis", "studio_nuovo_sezioni", "studio_nuovo_comodo", "studio_nuovo_moto", "studio_nuovo_palco",
          "studio_nuovo_guscio", "studio_scene_officina", "studio_scene_auto", "studio_scene_clienti", "studio_scene_vetrina")
 
 
@@ -256,6 +256,55 @@ def aspetto_nuovo(html: str) -> str:
         if m:
             html = html.replace(m.group(0), "".join(m.group(0).replace("studio_argento", n) for n in NUOVI), 1)
     return html
+
+
+_LINK_CSS = r'<link rel="stylesheet" href="/static/scovo/([\w.]+\.css)\?v=[^"]*">\n?'
+_TAG_JS = r'<script src="/static/scovo/([\w.]+\.js)\?v=[^"]*" defer></script>\n?'
+
+
+def impacca(html: str, cartella, ver: str) -> tuple[str, dict]:
+    """21/12 "rendi il sito molto più veloce": tutti i CSS e tutti gli script della pagina nuova in due file soli, nello stesso ordine e
+    già compressi (una quarantina di richieste in meno a ogni prima apertura). Un modulo che si rompe non ferma gli altri: ognuno sta
+    nel suo try, tranne studio.js che dichiara i nomi comuni a tutti."""
+    import gzip
+    import re
+    css, js = re.findall(_LINK_CSS, html), re.findall(_TAG_JS, html)
+    if not css or "studio.js" not in js:
+        return html, {}
+    foglio = "\n".join(re.sub(r"/\*.*?\*/", "", (cartella / n).read_text(), flags=re.S) for n in css)
+    pezzi = ['"use strict";']
+    for n in js:
+        t = (cartella / n).read_text()
+        pezzi.append(f"/* {n} */\n{t}" if n == "studio.js" else f"/* {n} */\ntry {{\n{t}\n}} catch (e) {{ setTimeout(() => {{ throw e; }}); }}")
+    dentro = {"css": foglio.encode(), "js": "\n;\n".join(pezzi).encode()}
+    primo = {"css": True, "js": True}
+
+    def uno(tipo, tag):
+        def f(_m):
+            if not primo[tipo]:
+                return ""
+            primo[tipo] = False
+            return tag + "\n"
+        return f
+    html = re.sub(_LINK_CSS, uno("css", f'<link rel="preload" href="/static/scovo/studio-inter.woff2" as="font" type="font/woff2" crossorigin><link rel="stylesheet" href="/studio/pacco.css?v={ver}">'), html)
+    html = re.sub(_TAG_JS, uno("js", f'<script src="/studio/pacco.js?v={ver}" defer></script>'), html)
+    return html, {k: (v, gzip.compress(v, 9)) for k, v in dentro.items()}
+
+
+def pacco(request: Request):
+    """/studio/pacco.css e /studio/pacco.js: vedi impacca()."""
+    from starlette.responses import Response
+    pagina(None)                                                     # prepara (o aggiorna) la memoria
+    tipo = request.path_params["tipo"]
+    v = (_cache.get("pacco") or {}).get(tipo)
+    if not v:
+        return Response(status_code=404)
+    zip_ok = "gzip" in (request.headers.get("accept-encoding") or "")
+    giusta = request.query_params.get("v") == _cache.get("ver")      # versione di un altro rilascio: mai tenuta per un anno
+    h = {"Cache-Control": "public, max-age=31536000, immutable" if giusta else "no-cache", "Vary": "Accept-Encoding"}
+    if zip_ok:
+        h["Content-Encoding"] = "gzip"
+    return Response(v[1] if zip_ok else v[0], media_type="text/css" if tipo == "css" else "text/javascript", headers=h)
 
 
 def pagina(request: Request):
@@ -277,12 +326,13 @@ def pagina(request: Request):
         if not SS.aggiornato(cartella):         # studio_base.css non rigenerato dopo un cambio: app.css intero (giusto)
             log.warning("STUDIO %s non aggiornato: carico app.css intero (python -m dealfinder.web.studio_stile)", SS.FILE)
             html = html.replace(f"/static/scovo/{SS.FILE}?v=", "/static/scovo/app.css?v=")
-        _cache.update(chiave=chiave, html=html, ver=ver)
+        nuova, pacchi = impacca(aspetto_nuovo(html), cartella, ver)
+        _cache.update(chiave=chiave, html=html, ver=ver, nuova=nuova, pacco=pacchi)
         _app().versione_statica(ver)
     # aspetto nuovo (21/12): /studio?aspetto=nuovo lo accende su questo dispositivo, ?aspetto=classico torna a quello di prima
     scelto = request.query_params.get("aspetto") if request else None          # le prove chiamano pagina(None)
     nuovo = scelto == "nuovo" if scelto in ("nuovo", "classico") else bool(request) and request.cookies.get("studio_aspetto") == "nuovo"
-    r = HTMLResponse(aspetto_nuovo(_cache["html"]) if nuovo else _cache["html"],
+    r = HTMLResponse(_cache["nuova"] if nuovo else _cache["html"],
                      headers={"Cache-Control": "no-cache", "Vary": "Cookie", "X-Robots-Tag": "noindex, nofollow"})
     if scelto in ("nuovo", "classico"):
         r.set_cookie("studio_aspetto", scelto, max_age=365 * 86400, path="/studio", samesite="lax", secure=request.url.scheme == "https", httponly=True)
@@ -663,6 +713,7 @@ def fattura_xml(request: Request):
 
 ROTTE = [
     Route("/studio", pagina),
+    Route("/studio/pacco.{tipo:str}", pacco),
     Route("/api/studio/info", api(_info)),
     Route("/api/studio/chiedi", chiedi, methods=["POST"]),
     Route("/api/studio/azioni/{id:int}/conferma", decidi, methods=["POST"]),
