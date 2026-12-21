@@ -8,7 +8,7 @@
 "use strict";
 const St = window.Studio, Jv = window.Jarvis, $ = id => document.getElementById(id);
 if (!St || !Jv || !$("st") || !$("st-jarvis")) return;
-const {api, esc, eur, eur2, num, toast, mem, S} = St, L = x => Array.isArray(x) ? x : [], N = x => Number(x) || 0;
+const {api, esc, eur, eur2, num, toast, mem, S} = St, L = x => Array.isArray(x) ? x.filter(y => y != null) : [], N = x => Number(x) || 0;
 const root = $("st"), jar = $("st-jarvis"), pan = $("st-pannello"), top = document.querySelector(".st-top");
 document.documentElement.classList.add("nx");
 const fermo = matchMedia("(prefers-reduced-motion: reduce)"), tel = matchMedia("(max-width: 979px)");
@@ -45,16 +45,17 @@ document.head.append(foglio);
 
 /* le emoji rimaste nei testi dei moduli: icona se ne esiste una, altrimenti via */
 const EMO = {"🔧": "officina", "📅": "agenda", "🙋": "utente_piu", "🚘": "permuta", "🚗": "stock", "🏷": "prezzi", "⏰": "orologio", "📷": "camera", "🔊": "voce", "💬": "chat", "✏": "matita", "🔔": "notifiche", "📦": "magazzino", "💶": "euro",
-  "🏦": "banca", "🎙": "mic", "🎤": "mic", "📣": "social", "🌐": "sito", "🤝": "commercianti", "📎": "graffetta", "📧": "posta", "✉": "posta", "⏱": "orologio", "📱": "video", "📞": "telefono", "☎": "telefono", "🧩": "portali", "🔍": "cerca", "🔎": "cerca", "📄": "fatture", "📊": "conti", "🎬": "video", "🛒": "magazzino"};
+  "🏦": "banca", "🎙": "mic", "🎤": "mic", "📣": "social", "🌐": "sito", "🤝": "commercianti", "📎": "graffetta", "📧": "posta", "✉": "posta", "⏱": "orologio", "📱": "video", "📞": "telefono", "☎": "telefono", "🧩": "portali", "🔍": "cerca", "🔎": "cerca", "📄": "fatture", "📊": "conti", "🎬": "video", "🛒": "magazzino", "🇩": "germania"};
 const EMOJI = /^\s*((?:[\u{1F000}-\u{1FAFF}]|[⏰⏱⏳✅✏✉☀⚙⚠☎])\uFE0F?(?:\u200D[\u{1F000}-\u{1FAFF}]\uFE0F?)*)\s*/u;
 function pulisci(da) {
   if (da.nodeType === 3) da = da.parentElement;
-  if (!da || !da.isConnected || da.closest("#st-chat, #ch, input, textarea, script, style")) return;
+  if (!da || !da.isConnected || da.closest("#st-chat, #ch, input, textarea, script, style, svg")) return;
   const w = document.createTreeWalker(da, NodeFilter.SHOW_TEXT), nodi = [];
   while (w.nextNode()) if (EMOJI.test(w.currentNode.data)) nodi.push(w.currentNode);
   for (const t of nodi) {
     const casa = t.parentElement && t.parentElement.closest("button,a,h2,h3,h4,label,summary,.st-tag,.st-lista-ic,.st-guida-ic,.st-coll-perm,th,p,span,small");
-    if (!casa) continue;
+    /* i nomi scelti dal salone (Su misura li riscriverebbe: giro senza fine) e le parole dei clienti restano come sono */
+    if (!casa || casa.closest("[data-sm-orig],.ib-t,.ib-chi,.ib-bolla,pre,.crm-msg,.ss-testo")) continue;
     const e = EMOJI.exec(t.data)[1].replace(/\uFE0F/g, ""), k = EMO[[...e][0]];
     t.data = t.data.replace(EMOJI, "");
     if (k && casa.closest("button,a,label,summary,.st-lista-ic,.st-guida-ic,.pm-grande") && !casa.matches(".st-tag")) { const s = document.createElement("template"); s.innerHTML = ic(k); t.before(s.content); }
@@ -64,13 +65,14 @@ function pulisci(da) {
 /* ---------- movimento ---------- */
 const anima = (el, da, a, o) => { if (fermo.matches || !el || !el.animate) return null; return el.animate([da, a], {duration: 420, easing: ESCE, fill: "backwards", ...o}); };
 function conta(el) {                                                   /* i numeri salgono fino al valore, con le stesse cifre finali */
-  if (fermo.matches || el.dataset.nxC) return; el.dataset.nxC = "1";
-  const fine = el.textContent, m = /-?[\d.]+(?:,\d+)?/.exec(fine); if (!m) return;
+  if (fermo.matches || el.dataset.nxC || !el.firstChild || el.childNodes.length > 1 || el.firstChild.nodeType !== 3) return;
+  const nodo = el.firstChild, fine = nodo.data, m = /-?\d[\d.]*(?:,\d+)?/.exec(fine); if (!m) return; el.dataset.nxC = "1";
   const v = Number(m[0].replace(/\./g, "").replace(",", ".")); if (!isFinite(v) || !v) return;
   const dec = (m[0].split(",")[1] || "").length, t0 = performance.now(), dur = 650;
   const scrivi = x => { const [i, d] = Math.abs(x).toFixed(dec).split("."); return i.replace(/\B(?=(\d{3})+(?!\d))/g, ".") + (d ? "," + d : ""); };
-  const passo = t => { if (!el.isConnected) return; const k = Math.min(1, (t - t0) / dur), e = 1 - Math.pow(1 - k, 4);
-    el.textContent = k < 1 ? fine.replace(m[0], (v < 0 ? "-" : "") + scrivi(v * e)) : fine; if (k < 1) requestAnimationFrame(passo); };
+  let scritto = fine;                                                  /* si scrive nel nodo di testo: nessun modulo si rimette al lavoro a ogni cifra */
+  const passo = t => { if (nodo.data !== scritto || nodo.parentNode !== el) return; const k = Math.min(1, (t - t0) / dur), e = 1 - Math.pow(1 - k, 4);
+    nodo.data = scritto = k < 1 ? fine.replace(m[0], (v < 0 ? "-" : "") + scrivi(v * e)) : fine; if (k < 1) requestAnimationFrame(passo); };
   requestAnimationFrame(passo);
 }
 let sezVista = "";
@@ -92,14 +94,16 @@ document.addEventListener("pointerdown", e => {
 /* ---------- colonna: la pillola scorre dalla sezione di prima a quella nuova ---------- */
 const nav = $("st-tabs"); let yPrima = null, pillola = null;
 function muoviPillola() {
-  const b = nav.querySelector('button[data-tab][aria-current="true"]:not(.st-gr-via)'); if (!b || tel.matches) { yPrima = null; return; }
-  const y = b.offsetTop, h = b.offsetHeight; if (!h) return;
+  const b = nav.querySelector('button[data-tab][aria-current="true"]:not(.st-gr-via)'); if (tel.matches) { yPrima = null; return; }
+  const y = b ? b.offsetTop : 0, h = b ? b.offsetHeight : 0; if (!h) { if (pillola) pillola.style.height = "0"; yPrima = null; return; }
   if (!pillola || pillola.parentNode !== nav) { pillola = document.createElement("i"); pillola.className = "nx-pillola"; pillola.setAttribute("aria-hidden", "true"); nav.prepend(pillola); }
   pillola.style.height = h + "px"; pillola.style.transform = `translateY(${y}px)`;
   if (yPrima != null && yPrima !== y) anima(pillola, {transform: `translateY(${yPrima}px)`}, {transform: `translateY(${y}px)`}, {duration: 480, easing: MOLLA});
   yPrima = y;
 }
-new MutationObserver(rs => { if (rs.every(r => [...r.addedNodes, ...r.removedNodes].every(n => n === pillola))) return; muoviPillola(); }).observe(nav, {childList: true});
+let giroP = 0;                                                         /* anche quando Su misura toglie o sposta una sezione e quando un gruppo si chiude */
+new MutationObserver(rs => { if (rs.every(r => r.type === "childList" && [...r.addedNodes, ...r.removedNodes].every(n => n === pillola))) return; cancelAnimationFrame(giroP); giroP = requestAnimationFrame(muoviPillola); })
+  .observe(nav, {childList: true, subtree: true, attributes: true, attributeFilter: ["class", "hidden", "aria-current"]});
 addEventListener("resize", () => { yPrima = null; muoviPillola(); });
 nav.addEventListener("click", () => requestAnimationFrame(muoviPillola));
 
@@ -112,7 +116,7 @@ function titolo() {
   const t = oggi ? (h < 5 || h >= 18 ? "Buonasera" : h < 13 ? "Buongiorno" : "Buon pomeriggio") + (chi ? ", " + chi : "") : nome;
   const p = oggi ? maiusc(new Date().toLocaleDateString("it-IT", {weekday: "long", day: "numeric", month: "long"})) : "";
   const h1 = testa.querySelector("h1"), sotto = testa.querySelector("p");
-  sotto.textContent = p; sotto.hidden = !p;
+  if (sotto.textContent !== p) sotto.textContent = p; sotto.hidden = !p;
   if (h1.textContent !== t) { h1.textContent = t; anima(testa, {opacity: 0, transform: "translateY(10px)"}, {opacity: 1, transform: "none"}, {duration: 460}); }
   /* il titolo grande c'è già: quello uguale dentro il primo riquadro non si ripete */
   const c = pan.querySelector(".st-card:not(.pg-subito) > h2");
@@ -120,14 +124,15 @@ function titolo() {
 }
 
 /* ---------- pezzi comuni ---------- */
-const ora = s => { const m = /T(\d{2}:\d{2})/.exec(String(s || "")); return m ? m[1] : ""; };
+const ora = s => { const m = /^\d{4}-\d{2}-\d{2}[T ](\d{2}:\d{2})/.exec(String(s || "")); return m ? m[1] : ""; };
 const giorno = d => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
 const linkOk = u => /^(https?:\/\/|mailto:|tel:|\/(?![\/\\]))/i.test(String(u ?? "").trim()), sicuro = u => linkOk(u) ? esc(String(u).trim()) : "#";
 const STATI = [["aperto", "Da iniziare"], ["in_lavorazione", "In lavorazione"], ["attesa_ricambi", "Attesa ricambi"], ["pronto", "Pronte"]];
 const nomeStato = k => (STATI.find(x => x[0] === k) || [k, maiusc(String(k || "").replace(/_/g, " "))])[1];
+const sottoApp = a => esc([a.cliente, [a.marca, a.modello, a.targa].filter(Boolean).join(" ")].filter(Boolean).join(" · "));
 const veic = l => [l.marca, l.modello].filter(Boolean).join(" ") || l.veicolo || "Veicolo";
 const vuoto = (t, b = "") => `<div class="nx-vuoto"><p>${esc(t)}</p>${b}</div>`;
-const blocco = (cl, t, corpo, link) => `<section class="st-card nx-blocco nx-entra ${cl}"><div class="nx-bt"><h2>${esc(t)}</h2>${link || ""}</div>${corpo}</section>`;
+const blocco = (cl, t, corpo, link, punto) => `<section class="st-card nx-blocco nx-entra ${cl}"${punto ? ` data-sm-punto="${punto}"` : ""}><div class="nx-bt"><h2>${esc(t)}</h2>${link || ""}</div>${corpo}</section>`;
 const vai = (tab, t) => `<button type="button" class="nx-tasto" data-tab="${tab}">${esc(t)}${ic("freccia")}</button>`;
 const metrica = (id, tab, et, v, sotto, tono, extra = "") => `<button type="button" class="nx-metrica" id="nx-m-${id}" data-tab="${tab}" ${extra}><small>${esc(et)}</small><b class="nx-cifra">${v}</b><span class="${tono || ""}">${sotto}</span></button>`;
 
@@ -141,12 +146,12 @@ async function vistaOggi() {
   const av = L(S.avvisi), app = L(ag.appuntamenti), pronte = L(r.lavori_pronti_da_avvisare).length, attesa = L(r.lavori_in_attesa_ricambi).length;
   const niente = !N(r.lavori_aperti) && !N(r.auto_in_vendita) && !app.length && !L(r.appuntamenti_oggi).length && !av.length;
   if (niente) { S.pre = {r: Promise.resolve(r), ag: Promise.resolve(ag)}; return tabOggi(); }         /* primo giorno: resta l'accoglienza di sempre */
-  S.oggiVuoto = false;
+  S.oggiVuoto = false; const scorta = N(r.ricambi_sotto_scorta);
   const [lista, lavori] = await Promise.all([daCompletare(), attesaLavori]);
   dispatchEvent(new CustomEvent("studio:today", {detail: r}));
   const lav = L((lavori || {}).lavori), adesso = new Date().toTimeString().slice(0, 5);
   const prossimo = app.find(a => ora(a.inizio) >= adesso);
-  const strip = `<div class="nx-strip nx-entra">
+  const strip = `<div class="nx-strip nx-entra" data-sm-punto="oggi.numeri">
     ${metrica("app", "agenda", "Appuntamenti", num(app.length || L(r.appuntamenti_oggi).length), prossimo ? `Prossimo alle ${esc(ora(prossimo.inizio))}` : "Nessun altro oggi")}
     ${metrica("off", "officina", "In officina", num(r.lavori_aperti), pronte ? `${num(pronte)} ${pronte === 1 ? "pronta" : "pronte"} da consegnare` : attesa ? `${num(attesa)} in attesa di ricambi` : "Tutto in corso", pronte ? "verde" : "")}
     ${metrica("stk", "stock", "In vendita", num(r.auto_in_vendita), N(r.auto_ferme_oltre_60) ? `${num(r.auto_ferme_oltre_60)} ferme da 60 giorni` : "Nessuna ferma", N(r.auto_ferme_oltre_60) ? "arancio" : "")}
@@ -158,32 +163,33 @@ async function vistaOggi() {
       <button class="nx-fatto" data-letto="${esc(a.id)}" aria-label="Segna come visto" title="Segna come visto">${ic("spunta")}</button></div></div>`; }).join("");
   const passati = app.filter(a => ora(a.inizio) && ora(a.inizio) < adesso).length;
   const linea = app.map((a, i) => `${i === passati && passati ? `<div class="nx-adesso" aria-hidden="true"><span>${esc(adesso)}</span></div>` : ""}<div class="st-riga nx-app ${i < passati ? "fatto" : ""}"><time>${esc(ora(a.inizio) || "–")}</time><i class="nx-tipo ${esc(a.tipo || "")}"></i><div class="t"><b>${esc(a.titolo)}</b>
-      <small>${esc([a.cliente, a.targa].filter(Boolean).join(" · "))}</small></div><div class="n">${a.fonte === "studio" ? `<button class="nx-fatto" data-app-fatto="${esc(a.id)}" aria-label="Segna fatto" title="Segna fatto">${ic("spunta")}</button>` : ""}</div></div>`).join("");
+      <small>${sottoApp(a)}</small></div><div class="n">${a.fonte === "studio" ? `<button class="nx-fatto" data-app-fatto="${esc(a.id)}" aria-label="Segna fatto" title="Segna fatto">${ic("spunta")}</button>` : ""}</div></div>`).join("");
   const n = Object.fromEntries(STATI.map(([k]) => [k, lav.filter(l => l.stato === k).length])), tot = Math.max(1, Object.values(n).reduce((a, b) => a + b, 0));
-  const officina = `<div class="nx-stati">${STATI.map(([k, t]) => `<button type="button" data-tab="officina" style="--q:${n[k] / tot}"><i class="s-${k}"></i><span>${esc(t)}</span><b class="nx-cifra">${num(n[k])}</b></button>`).join("")}</div>
+  const officina = `<div class="nx-stati">${STATI.map(([k, t]) => `<button type="button" data-tab="officina" style="--q:${n[k] / tot}"><i class="s-${k}"></i><span>${esc(t)}</span><b class="nx-cifra">${num(n[k])}</b></button>`).join("")}</div>${scorta ? `<button type="button" class="nx-scorta" data-tab="magazzino">${ic("magazzino")}<span>Ricambi sotto scorta</span><b>${num(scorta)}</b>${ic("freccia")}</button>` : ""}
     ${lav.filter(l => l.stato === "pronto").slice(0, 3).map(l => `<div class="st-riga st-click nx-pronta" data-lavoro="${esc(l.id)}"><div class="t"><b>${esc(veic(l))}</b><small>${esc([l.cliente, l.descrizione].filter(Boolean).join(" · "))}</small></div><div class="n"><span class="st-tag pronto" hidden>Pronto</span></div></div>`).join("")}`;
   setTimeout(riempiSoldi, 0);
-  return `${guidaHtml()}<div class="nx-vista nx-oggi">${strip}<div class="nx-due"><div>
-      ${blocco("nx-dafare", "Da fare", fare || vuoto("Niente in sospeso. Promemoria, ricambi arrivati e clienti da richiamare compaiono qui."), av.length > 1 ? '<button type="button" class="nx-tasto" data-pg-tutti>Tutti visti</button>' : "")}
-      ${blocco("", "Agenda di oggi", app.length ? `<div class="nx-linea">${linea}</div>` : vuoto("Niente in agenda oggi.", '<button class="st-btn leggero" data-az="nuovo-app">Nuovo appuntamento</button>'), vai("agenda", "Settimana"))}
+  return `${subito || '<div class="nx-posto" aria-hidden="true"></div>'}${guidaHtml()}<div class="nx-vista nx-oggi">${strip}<div class="nx-due"><div>
+      ${blocco("nx-dafare", "Da fare", fare || vuoto("Niente in sospeso. Promemoria, ricambi arrivati e clienti da richiamare compaiono qui."), av.length > 1 ? '<button type="button" class="nx-tasto" data-pg-tutti>Tutti visti</button>' : "", "oggi.avvisi")}
+      ${blocco("", "Agenda di oggi", app.length ? `<div class="nx-linea">${linea}</div>` : vuoto("Niente in agenda oggi.", '<button class="st-btn leggero" data-az="nuovo-app">Nuovo appuntamento</button>'), `<div class="nx-due-t"><button type="button" class="nx-tasto nx-riep" data-az="briefing" data-sm-punto="oggi.riepilogo_voce" aria-label="Riepilogo a voce">${ic("voce")}<span>${tel.matches ? "Ascolta" : "Riepilogo a voce"}</span></button>${vai("agenda", "Settimana")}</div>`, "oggi.agenda")}
     </div><div>
-      ${lavori ? blocco("", "Officina", officina, vai("officina", "Bacheca")) : ""}
+      ${lavori || scorta ? blocco("", "Officina", lavori ? officina : officina.replace(/^<div class="nx-stati">[\s\S]*?<\/div>/, ""), vai("officina", "Bacheca")) : ""}
       <section class="st-card nx-blocco nx-entra nx-mese" id="nx-mese"><div class="nx-bt"><h2>Questo mese</h2>${vai("conti", "Conti")}</div><i class="nx-osso l"></i><i class="nx-osso"></i></section>
     </div></div></div>${lista}`;
 }
+let subito = "";                                                       /* «Fai subito» di prima: Oggi si ridisegna senza saltare (il modulo la rimette solo se manca) */
 async function riempiSoldi() {
-  const [sc, c] = await Promise.all([api("/api/studio/crm/scadenze?periodo=settimana").catch(() => null), api("/api/studio/conti/riepilogo?periodo=mese").catch(() => null)]);
-  for (let i = 0; i < 40 && !$("nx-m-inc"); i++) await new Promise(x => setTimeout(x, 50));
+  const gia = [S.dati.nx_scadenze, S.dati.nx_mese].every(x => x) && Date.now() - ((S.datiAt || {}).nx_scadenze || 0) < 30000;
+  const [sc, c] = gia ? [S.dati.nx_scadenze, S.dati.nx_mese] : await Promise.all([prendi("nx_scadenze", "/api/studio/crm/scadenze?periodo=settimana").catch(() => null), prendi("nx_mese", "/api/studio/conti/riepilogo?periodo=mese").catch(() => null)]);
   const m = $("nx-m-inc"), q = $("nx-mese");
   if (m) { const a = (sc || {}).da_incassare || {}, b = m.querySelector("b"), s = m.querySelector("span");
     if (a.totale == null) { m.hidden = true; m.parentElement.classList.add("tre"); }
-    else { b.textContent = eur(a.totale); conta(b); s.textContent = N(a.scaduto) ? eur(a.scaduto) + " già scaduti" : "Questa settimana"; s.className = N(a.scaduto) ? "rosso" : ""; } }
+    else { b.textContent = eur(a.totale); if (!gia) conta(b); s.textContent = N(a.scaduto) ? eur(a.scaduto) + " già scaduti" : "Questa settimana"; s.className = N(a.scaduto) ? "rosso" : ""; } }
   if (!q) return;
   if (!c || c.utile == null) { q.hidden = true; return; }
   const v = [["Auto", (c.salone || {}).margine], ["Officina", (c.officina || {}).margine], ["Spese", -N((c.spese || {}).totale || Object.values((c.spese || {}).per_categoria || {}).reduce((a, b) => a + N(b), 0))]], max = Math.max(1, ...v.map(x => Math.abs(N(x[1]))));
   q.innerHTML = `<div class="nx-bt"><h2>Questo mese</h2>${vai("conti", "Conti")}</div><div class="nx-utile"><b class="nx-cifra">${eur(c.utile)}</b>${Math.abs(N(c.differenza)) >= 1 ? `<span class="${N(c.differenza) > 0 ? "verde" : "rosso"}">${N(c.differenza) > 0 ? "+" : "−"}${eur(Math.abs(c.differenza))}</span>` : ""}<small>utile prima delle tasse</small></div>
     <div class="nx-barre">${v.map(([t, x], i) => `<div><span>${t}</span><i><u class="${N(x) < 0 ? "meno" : ""}" style="--w:${Math.abs(N(x)) / max};--d:${i * 90}ms"></u></i><b>${N(x) < 0 ? "−" : ""}${eur(Math.abs(N(x)))}</b></div>`).join("")}</div>`;
-  q.querySelectorAll(".nx-cifra").forEach(conta);
+  if (gia) q.classList.add("nx-fermo"); else q.querySelectorAll(".nx-cifra").forEach(conta);
 }
 
 /* ---------- Officina: bacheca (si trascina da una colonna all'altra) o elenco ---------- */
@@ -205,22 +211,31 @@ async function vistaOfficina() {
 }
 /* trascinare: stesso cambio di stato del menu dentro la scheda; se il server dice di no la scheda torna indietro */
 let presa = null;
-document.addEventListener("dragstart", e => { const s = e.target.closest && e.target.closest(".nx-sch"); if (!s) return; presa = s; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", s.dataset.lavoro); requestAnimationFrame(() => s.classList.add("presa")); });
+document.addEventListener("dragstart", e => { const s = e.target.closest && e.target.closest(".nx-sch[draggable=true]"); if (!s || !s.dataset.lavoro || !e.dataTransfer) return; presa = s; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", s.dataset.lavoro); requestAnimationFrame(() => s.classList.add("presa")); });
 document.addEventListener("dragend", () => { if (presa) presa.classList.remove("presa"); presa = null; document.querySelectorAll(".nx-colonna.sopra").forEach(c => c.classList.remove("sopra")); });
 document.addEventListener("dragover", e => { const c = presa && e.target.closest && e.target.closest(".nx-colonna"); document.querySelectorAll(".nx-colonna.sopra").forEach(x => x !== c && x.classList.remove("sopra")); if (c) { e.preventDefault(); c.classList.add("sopra"); } });
 document.addEventListener("drop", async e => {
   const c = presa && e.target.closest && e.target.closest(".nx-colonna"); if (!c) return; e.preventDefault();
   const s = presa, da = s.closest(".nx-colonna"), stato = c.dataset.stato; if (da === c) return;
   const posti = [...document.querySelectorAll(".nx-sch")].map(x => [x, x.getBoundingClientRect()]);
-  const metti = col => { col.querySelector("div").prepend(s); document.querySelectorAll(".nx-colonna").forEach(k => { k.querySelector("h3 span").textContent = k.querySelectorAll(".nx-sch").length; });
+  const segna = k => { const t = s.querySelector(".n .st-tag"); t.className = "st-tag " + k; t.textContent = nomeStato(k); };
+  const metti = col => { col.querySelector(":scope > div").prepend(s); segna(col.dataset.stato); document.querySelectorAll(".nx-colonna").forEach(k => { k.querySelector("h3 span").textContent = k.querySelectorAll(".nx-sch").length; });
     posti.forEach(([x, r]) => { if (x === s) return; const q = x.getBoundingClientRect(); if (r.top !== q.top) anima(x, {transform: `translateY(${r.top - q.top}px)`}, {transform: "none"}, {duration: 420, easing: MOLLA}); });
     anima(s, {transform: "scale(1.05)"}, {transform: "none"}, {duration: 420, easing: MOLLA}); };
-  metti(c);
+  metti(c); s.draggable = false;                                       /* finché il server non risponde la scheda non si riprende */
   try { const o = (await api(`/api/studio/lavori/${encodeURIComponent(s.dataset.lavoro)}/stato`, {body: {stato}})) || {}; if (o.ok === false) throw new Error(o.motivo || "Non si può fare");
-    delete S.dati.officina; const t = s.querySelector(".st-tag"); t.className = "st-tag " + stato; t.textContent = nomeStato(stato); s.querySelector(".pg-tasti")?.remove(); toast(`${s.querySelector("b").textContent}: ${nomeStato(stato).toLowerCase()}`); }
-  catch (x) { metti(da); toast(x.message); }
+    delete S.dati.officina; s.querySelector(".pg-tasti")?.remove(); toast(`${s.querySelector(".t b").textContent}: ${nomeStato(stato).toLowerCase()}`, "ok"); }
+  catch (x) { delete S.dati.officina; metti(da); toast(x.message, "errore"); }
+  finally { s.draggable = true; }
 });
-document.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.classList && e.target.classList.contains("nx-sch")) e.target.click(); });
+/* il tasto «Pronta» sulla scheda cambia lo stato ma non la colonna: la scheda va dov'è giusto, con i suoi tasti */
+function rimettiColonne() {
+  let mosse = 0;
+  pan.querySelectorAll(".nx-officina .nx-sch").forEach(s => { const t = s.querySelector(".n > .st-tag"), da = s.closest(".nx-colonna"), k = t && STATI.find(([x]) => t.classList.contains(x)), a = k && da && k[0] !== da.dataset.stato && pan.querySelector(`.nx-officina .nx-colonna[data-stato="${k[0]}"]`);
+    if (!a) return; mosse++; a.querySelector(":scope > div").prepend(s); anima(s, {transform: "scale(1.05)"}, {transform: "none"}, {duration: 420, easing: MOLLA}); });
+  if (mosse) pan.querySelectorAll(".nx-officina .nx-colonna").forEach(k => { k.querySelector("h3 span").textContent = k.querySelectorAll(".nx-sch").length; });
+}
+document.addEventListener("keydown", e => { if (e.key === "Enter" && !e.repeat && e.target.classList && e.target.classList.contains("nx-sch")) e.target.click(); });
 document.addEventListener("click", e => {
   const b = e.target.closest && e.target.closest("[data-nx-seg] button"); if (!b) return;
   const s = b.parentElement, prima = s.querySelector('[aria-pressed="true"]'); if (prima === b) return;
@@ -239,28 +254,31 @@ function muoviSeg() {
 async function vistaAgenda() {
   const d = await prendi("agenda", "/api/studio/agenda?giorno=oggi&giorni=7"), app = L(d.appuntamenti);
   const oggi = new Date(), gg = [...Array(7)].map((_, i) => { const x = new Date(oggi); x.setDate(x.getDate() + i); return x; });
-  const di = x => app.filter(a => String(a.inizio || "").slice(0, 10) === giorno(x)), senza = app.filter(a => !a.inizio);
+  const di = x => app.filter(a => String(a.inizio || "").slice(0, 10) === giorno(x)), chiavi = gg.map(giorno), senza = app.filter(a => !ora(a.inizio) || !chiavi.includes(String(a.inizio).slice(0, 10)));   /* senza ora o fuori dai 7 giorni: sotto, mai spariti */
   const bar = `<div class="nx-barra nx-entra"><div class="st-azioni"><button class="st-btn" data-az="nuovo-app">${ic("piu")}Appuntamento</button></div><p class="nx-nota">${app.length === 1 ? "1 appuntamento" : num(app.length) + " appuntamenti"} nei prossimi 7 giorni</p></div>`;
   const fatto = a => a.fonte === "studio" ? `<button class="nx-fatto" data-app-fatto="${esc(a.id)}" aria-label="Segna fatto" title="Segna fatto">${ic("spunta")}</button>` : "";
-  if (tel.matches) return `<div class="st-card nx-vista nx-agenda">${bar}${gg.filter((x, i) => i === 0 || di(x).length).map(x => blocco("", maiusc(x.toLocaleDateString("it-IT", {weekday: "long", day: "numeric", month: "long"})),
-    di(x).map(a => `<div class="st-riga nx-app"><time>${esc(ora(a.inizio) || "–")}</time><i class="nx-tipo ${esc(a.tipo || "")}"></i><div class="t"><b>${esc(a.titolo)}</b><small>${esc([a.cliente, a.targa].filter(Boolean).join(" · "))}</small></div><div class="n">${fatto(a)}</div></div>`).join("") || vuoto("Libera."))).join("")}</div>`;
+  const data = a => { const x = new Date(String(a.inizio || "").slice(0, 10) + "T12:00"); return isNaN(x) ? "" : maiusc(x.toLocaleDateString("it-IT", {weekday: "short", day: "numeric", month: "short"})); };
+  const resto = senza.length ? blocco("", "Senza orario", senza.map(e => `<div class="st-riga"><div class="t"><b>${esc(e.titolo)}</b><small>${[data(e), ora(e.inizio)].filter(Boolean).join(" ") || "Data da fissare"}${sottoApp(e) ? " · " + sottoApp(e) : ""}</small></div><div class="n">${fatto(e)}</div></div>`).join("")) : "";
+  if (tel.matches) return `<div class="st-card nx-vista nx-agenda">${bar}${gg.filter((x, i) => i === 0 || di(x).some(a => ora(a.inizio))).map(x => blocco("", maiusc(x.toLocaleDateString("it-IT", {weekday: "long", day: "numeric", month: "long"})),
+    di(x).filter(a => ora(a.inizio)).map(a => `<div class="st-riga nx-app"><time>${esc(ora(a.inizio) || "–")}</time><i class="nx-tipo ${esc(a.tipo || "")}"></i><div class="t"><b>${esc(a.titolo)}</b><small>${sottoApp(a)}</small></div><div class="n">${fatto(a)}</div></div>`).join("") || vuoto("Libera."))).join("")}${resto}</div>`;
   const ore = app.map(a => parseInt(ora(a.inizio), 10)).filter(x => !isNaN(x)), da = Math.min(8, ...ore), a = Math.max(19, ...ore.map(x => x + 1)), H = 58;
   const pos = t => (N(t.slice(0, 2)) + N(t.slice(3, 5)) / 60 - da) * H, adesso = pos(oggi.toTimeString().slice(0, 5));
   const col = x => { const v = di(x).filter(e => ora(e.inizio)).sort((p, q) => ora(p.inizio) < ora(q.inizio) ? -1 : 1); let fine = -1, cor = 0;
     return v.map(e => { const y = pos(ora(e.inizio)), h = Math.max(40, (N(e.durata_min) || 60) / 60 * H - 4); cor = y < fine ? cor + 1 : 0; fine = Math.max(fine, y + h);
-      return `<div class="nx-ev ${esc(e.tipo || "")}" style="top:${y}px;height:${h}px;${cor ? `left:${Math.min(cor, 2) * 28}%;` : ""}" title="${esc([ora(e.inizio), e.titolo, e.cliente, e.targa].filter(Boolean).join(" · "))}"><time>${esc(ora(e.inizio))}</time><b>${esc(e.titolo)}</b><small>${esc(e.cliente || "")}</small>${fatto(e)}</div>`; }).join(""); };
+      return `<div class="nx-ev ${esc(e.tipo || "")}" style="top:${y}px;height:${h}px;${cor ? `left:${Math.min(cor, 2) * 28}%;` : ""}" title="${esc([ora(e.inizio), e.titolo, e.cliente, [e.marca, e.modello, e.targa].filter(Boolean).join(" ")].filter(Boolean).join(" · "))}"><time>${esc(ora(e.inizio))}</time><b>${esc(e.titolo)}</b><small>${sottoApp(e)}</small>${fatto(e)}</div>`; }).join(""); };
   return `<div class="st-card nx-vista nx-agenda">${bar}<section class="nx-sett nx-entra"><div class="nx-gg"><span></span>${gg.map((x, i) => `<div class="${i ? "" : "oggi"}"><small>${esc(x.toLocaleDateString("it-IT", {weekday: "short"}))}</small><b>${x.getDate()}</b></div>`).join("")}</div>
     <div class="nx-ore-g" style="--h:${H}px;height:${(a - da) * H}px"><div class="nx-ore-c">${[...Array(a - da)].map((_, i) => `<span style="top:${i * H}px">${i ? String(da + i).padStart(2, "0") + ":00" : ""}</span>`).join("")}</div>
-      ${gg.map((x, i) => `<div class="nx-g">${col(x)}${!i && adesso > 0 && adesso < (a - da) * H ? `<i class="nx-ora" style="top:${adesso}px"></i>` : ""}</div>`).join("")}</div></section>
-    ${senza.length ? blocco("", "Senza orario", senza.map(e => rigaApp(e)).join("")) : ""}</div>`;
+      ${gg.map((x, i) => `<div class="nx-g">${col(x)}${!i && adesso > 0 && adesso < (a - da) * H ? `<i class="nx-ora" data-da="${da}" data-h="${H}" style="top:${adesso}px"></i>` : ""}</div>`).join("")}</div></section>
+    ${resto}</div>`;
 }
 /* ---------- Stock: una riga per auto, tasti sulla riga ---------- */
 async function vistaStock() {
   const d = await prendi("stock", "/api/studio/stock"), auto = L(d.auto); if (!auto.length) return tabStock();
-  const fil = mem.get("nx.stock") || "tutte", ord = mem.get("nx.stock_ordine") || "giorni", ferme = auto.filter(a => N(a.giorni) > 60), bozze = auto.filter(a => a.stato === "bozza");
+  const ferme = auto.filter(a => N(a.giorni) > 60), bozze = auto.filter(a => a.stato === "bozza"), ord = mem.get("nx.stock_ordine") || "giorni";
+  let fil = mem.get("nx.stock") || "tutte"; if (fil === "bozze" && !bozze.length) fil = "tutte";       /* l'ultima bozza è andata in vendita: niente elenco vuoto senza un tasto acceso */
   const v = (fil === "ferme" ? ferme : fil === "bozze" ? bozze : auto).slice().sort((a, b) => N(b[ord === "margine" ? "margine_previsto" : ord]) - N(a[ord === "margine" ? "margine_previsto" : ord]));
   const mg = auto.reduce((s, a) => s + N(a.margine_previsto), 0);
-  const foto = a => L(a.foto).length && /^\/salone-foto\//.test(a.foto[0]) ? `<button type="button" class="nx-foto" data-stock-foto="${esc(a.id)}" title="Vedi le ${esc(L(a.foto).length)} foto"><img src="${sicuro(a.foto[0])}" alt="Foto di ${esc(veic(a))}" loading="lazy"></button>` : `<span class="nx-foto" title="Questa auto non ha ancora foto">${ic("stock")}</span>`;
+  const foto = a => L(a.foto).length && /^\/salone-foto\//.test(a.foto[0]) ? `<button type="button" class="nx-foto" data-stock-foto="${esc(a.id)}" title="Vedi le ${esc(L(a.foto).length)} foto"><img src="${sicuro(a.foto[0])}" alt="Foto di ${esc(veic(a))}" loading="lazy">${L(a.foto).length > 1 ? `<i>${num(L(a.foto).length)}</i>` : ""}</button>` : `<span class="nx-foto" title="Questa auto non ha ancora foto">${ic("stock")}</span>`;
   const riga = a => { const g = N(a.giorni), nome = veic(a);
     return `<div class="st-riga nx-auto" data-pg-auto="${esc(a.id)}" data-pg-prezzo="${esc(a.prezzo ?? "")}" data-pg-nome="${esc(nome)}" data-pg-targa="${esc(a.targa || "")}" data-nx-q="${esc((nome + " " + (a.targa || "")).toLowerCase())}">
       ${foto(a)}<div class="t"><b>${esc(nome)}</b><small>${esc([a.anno, a.km != null ? num(a.km) + " km" : "", a.targa].filter(Boolean).join(" · "))}</small>${portaliPrezzo(a.portali)}</div>
@@ -269,11 +287,18 @@ async function vistaStock() {
       <div class="nx-az"><button type="button" class="st-btn pic leggero" data-pg-apri="prezzo">Prezzo</button><button type="button" class="st-btn pic leggero" data-pg-apri="venduta">Venduta</button></div></div>`; };
   return `<div class="st-card nx-vista nx-stock"><div class="nx-strip tre nx-entra nx-ferma"><div class="nx-metrica"><small>In vendita</small><b class="nx-cifra">${num(d.totale ?? auto.length)}</b></div><div class="nx-metrica"><small>Valore a listino</small><b class="nx-cifra">${eur(d.valore_vendita)}</b></div><div class="nx-metrica"><small>Margine previsto</small><b class="nx-cifra">${eur(mg)}</b></div></div>
     <div class="nx-barra nx-entra">${seg("stock", fil, [["tutte", "Tutte", auto.length], ["ferme", "Ferme da 60 giorni", ferme.length], ...(bozze.length ? [["bozze", "Bozze", bozze.length]] : [])])}
-      <div class="st-azioni"><label class="nx-cerca pg-stock-r"><input type="search" id="nx-stock-q" placeholder="Modello o targa" aria-label="Cerca nello stock"></label>${ferme.length ? '<button class="st-btn leggero" data-tab="prezzi">Rivedi prezzi</button>' : ""}<a class="st-btn" href="/gestionale#aggiungi">${ic("piu")}Auto nuova</a></div></div>
-    <section class="st-card nx-entra nx-lista"><div class="nx-ord"><span>Ordina per</span>${seg("stock_ordine", ord, [["giorni", "Giorni"], ["prezzo", "Prezzo"], ["margine", "Margine"]])}</div>${v.map(riga).join("") || vuoto("Nessuna auto qui.")}</section></div>`;
+      <div class="st-azioni"><label class="nx-cerca pg-stock-r"><input type="search" id="pg-stock-q" value="${esc(cercaStock)}" enterkeyhint="search" placeholder="Modello o targa" aria-label="Cerca nello stock"></label>${ferme.length ? '<button class="st-btn leggero" data-tab="prezzi">Rivedi prezzi</button>' : ""}<a class="st-btn" href="/gestionale#aggiungi">${ic("piu")}Auto nuova</a></div></div>
+    <section class="st-card nx-entra nx-lista"><div class="nx-ord"><span>Ordina per</span>${seg("stock_ordine", ord, [["giorni", "Giorni"], ["prezzo", "Prezzo"], ["margine", "Margine"]])}</div>${v.map(riga).join("") || vuoto("Nessuna auto qui.")}<p class="nx-nota nx-niente" hidden>Nessuna auto con questo nome o targa.</p></section>
+    <p class="nx-nota nx-gest">Foto, annunci e dati dell'auto si cambiano nel <a href="/gestionale">gestionale</a>.</p></div>`;
 }
-document.addEventListener("input", e => { if (e.target.id !== "nx-stock-q") return; const q = e.target.value.toLowerCase().trim(), t = q.replace(/\s/g, "");
-  pan.querySelectorAll(".nx-auto").forEach(r => { r.hidden = !!q && !r.dataset.nxQ.includes(q) && !r.dataset.nxQ.replace(/\s/g, "").includes(t); }); });
+/* la ricerca si chiama come nella pagina classica (pg-stock-q): la riempie anche Jarvis con «cerca la Golf nello stock»; resta dopo un cambio di prezzo */
+let cercaStock = "";
+function filtraStock() {
+  const q = cercaStock.toLowerCase().trim(), t = q.replace(/\s/g, ""), righe = [...pan.querySelectorAll(".nx-auto")];
+  righe.forEach(r => { const via = !!q && !r.dataset.nxQ.includes(q) && !r.dataset.nxQ.replace(/\s/g, "").includes(t); r.hidden = via; const f = r.nextElementSibling; if (f && f.classList.contains("pg-form-box")) f.hidden = via; });
+  const n = pan.querySelector(".nx-niente"); if (n) n.hidden = !q || !righe.length || righe.some(r => !r.hidden);
+}
+document.addEventListener("input", e => { if (e.target.id !== "pg-stock-q") return; cercaStock = e.target.value; filtraStock(); });
 
 /* ---------- Clienti: le trattative, dal nuovo contatto alla vendita ---------- */
 const TRAT = [["nuovo", "Nuove"], ["in_corso", "In corso"], ["preventivo", "Preventivo"], ["vinto", "Vinte"]];
@@ -290,11 +315,12 @@ async function vistaClienti() {
   const filtri = [["aperte", "Aperte"], ["da_richiamare", "Da richiamare"], ["scadute", "In ritardo"], ["vinto", "Vinte"], ["perso", "Perse"], ["tutte", "Tutte"]];
   return `<div class="st-card nx-vista nx-clienti"><div class="nx-barra nx-entra"><div class="st-azioni"><button class="st-btn" data-crm-az="nuovo">${ic("utente_piu")}È arrivato un cliente</button>
       <form class="nx-cerca" id="crm-cerca" autocomplete="off"><input name="testo" type="search" value="${esc(testo)}" placeholder="Cliente o auto" aria-label="Cerca cliente o auto"></form></div>${tel.matches ? "" : seg("clienti", modo, [["bacheca", "Bacheca"], ["elenco", "Elenco"]])}</div>
-    ${bacheca ? `<div class="nx-bacheca">${TRAT.map(([k, t]) => { const v = tt.filter(x => x.stato === k), tot = v.reduce((s, x) => s + N(x.valore), 0); return `<section class="nx-colonna nx-entra"><h3><i class="t-${k}"></i>${t}<span>${num(c[k] ?? v.length)}</span></h3>${tot ? `<p class="nx-tot">${eur(tot)}</p>` : ""}<div>${v.slice(0, 30).map(carta).join("")}</div></section>`; }).join("")}</div>`
+    ${bacheca ? `<div class="nx-bacheca">${TRAT.map(([k, t]) => { const v = tt.filter(x => x.stato === k), tot = v.reduce((s, x) => s + N(x.valore), 0), quante = testo ? v.length : Math.max(v.length, N(c[k])); return `<section class="nx-colonna nx-entra"><h3><i class="t-${k}"></i>${t}<span>${num(quante)}</span></h3>${tot ? `<p class="nx-tot">${eur(tot)}</p>` : ""}<div>${v.slice(0, 30).map(carta).join("")}</div>${quante > Math.min(30, v.length) ? `<button type="button" class="nx-tasto" data-nx-tutte="${k === "vinto" ? "vinto" : "aperte"}">Vedi tutte in elenco</button>` : ""}</section>`; }).join("")}</div>`
       : `<div class="st-azioni nx-entra nx-scorre">${filtri.map(([k, t]) => `<button class="st-chip" data-crm-filtro="${k}" aria-pressed="${k === f}">${t}</button>`).join("")}</div><section class="st-card nx-entra">${tt.map(riga).join("") || vuoto("Nessuna trattativa qui.")}</section>`}</div>`;
 }
+document.addEventListener("click", e => { const b = e.target.closest && e.target.closest("[data-nx-tutte]"); if (!b) return; mem.set("crm.filtro", b.dataset.nxTutte); mem.set("nx.clienti", "elenco"); St.rendiTab(); });
 St.viste = {oggi: vistaOggi, officina: vistaOfficina, agenda: vistaAgenda, stock: vistaStock, crm: vistaClienti};
-tel.addEventListener("change", () => { if (St.viste[S.tab] && !S.fuori) St.rendiTab(); });
+tel.addEventListener("change", () => { statoJ(); muoviPillola(); if (St.viste[S.tab] && !S.fuori) St.rendiTab(); });
 
 /* ---------- Jarvis: pannello a destra (PC) o foglio (telefono) ---------- */
 const suoTasto = document.createElement("button"); suoTasto.type = "button"; suoTasto.id = "nx-jarvis"; suoTasto.innerHTML = '<span class="nx-orb"></span><b>Jarvis</b>'; suoTasto.setAttribute("aria-controls", "st-jarvis");
@@ -306,7 +332,8 @@ const intest = document.createElement("div"); intest.className = "nx-jt"; intest
 const inv = $("st-scrivi").querySelector("button[type=submit]"), campo = $("st-testo");
 inv.innerHTML = ic("invia"); inv.setAttribute("aria-label", "Invia"); campo.placeholder = "Chiedi a Jarvis";
 $("st-jarvis-chiudi").innerHTML = ic("chiudi");
-const statoJ = () => { const su = Jv.foglio; document.body.classList.toggle("nx-j-su", su); suoTasto.setAttribute("aria-expanded", String(su)); if (!tel.matches) jar.inert = !su; else jar.inert = false; };
+let riparti = () => {};
+const statoJ = () => { const su = Jv.foglio && !S.fuori; document.body.classList.toggle("nx-j-su", su); document.body.classList.toggle("nx-fuori", !!S.fuori); suoTasto.setAttribute("aria-expanded", String(su)); if (!tel.matches) jar.inert = !su; else jar.inert = false; riparti(); };
 Jv.quando(statoJ); new MutationObserver(statoJ).observe(jar, {attributes: true, attributeFilter: ["class"]}); statoJ();
 /* una risposta arrivata col pannello chiuso (domanda dalla ricerca, dai suggerimenti, dalla voce): il pannello si apre */
 new MutationObserver(rs => { if (tel.matches || Jv.foglio || S.fuori) return; if (rs.some(r => [...r.addedNodes].some(n => n.nodeType === 1 && n.matches(".st-msg.io,.st-azione")))) Jv.vai("chat", {foglio: true, perche: "messaggio nuovo"}); }).observe($("st-chat"), {childList: true});
@@ -328,19 +355,70 @@ function disegna(c, t, modo, e, piccolo) {
 }
 [$("st-orb"), $("st-fab"), document.querySelector(".st-gio-orb"), document.querySelector(".st-porta-orb"), suoTasto.firstChild].forEach(volto);
 const lento = /iP(hone|ad|od)|Android/i.test(navigator.userAgent) || (navigator.hardwareConcurrency || 8) <= 4; let ult = -999, en = 0, raf = 0;
+/* un disegno alla volta e solo se si vede: a riposo un timer lento (niente giri a 60 al secondo per disegnarne 4), con la voce ogni fotogramma;
+   pannello chiuso, pagina nascosta o uscita dall'account = fermo. Riparte da solo quando qualcosa torna in vista. */
+let sveglia = 0;
+const inVista = c => { if (!c.isConnected) return 0; const r = c.getBoundingClientRect(); return r.width && r.bottom > 0 && r.top < innerHeight && r.left < innerWidth && r.right > 0 && getComputedStyle(c).visibility !== "hidden" ? r.width : 0; };
 function giro(ms) {
-  raf = 0; if (document.hidden) return; const modo = root.dataset.voce || "";
-  if (fermo.matches || ms - ult >= (modo ? (lento ? 60 : 32) : (lento ? 250 : 66))) { ult = ms; const t = fermo.matches ? 0 : ms / 1000;
-    const liv = modo === "ascolto" && typeof ST3 !== "undefined" && ST3.liv ? ST3.liv : modo ? .45 + .3 * sin(13 * t) : 0; en = en * .6 + .4 * liv;
-    for (const x of tele) { const r = x.casa.getBoundingClientRect(); if (r.width && r.bottom > 0 && r.top < innerHeight && r.left < innerWidth) disegna(x.g, t, modo, en, x.lato < 300 || r.width < 100); } }
-  if (!fermo.matches) raf = requestAnimationFrame(giro);
+  raf = 0; if (document.hidden || S.fuori) return; const modo = root.dataset.voce || "", ogni = modo ? (lento ? 60 : 32) : (lento ? 250 : 66);
+  if (fermo.matches || ms - ult >= ogni - 4) { ult = ms; const t = fermo.matches ? 0 : ms / 1000;
+    const liv = modo === "ascolto" && typeof ST3 !== "undefined" && ST3.liv ? ST3.liv : modo ? .45 + .3 * sin(13 * t) : 0; en = en * .6 + .4 * liv; let visti = 0;
+    for (const x of tele) { const w = inVista(x.casa); if (w) { visti++; disegna(x.g, t, modo, en, x.lato < 300 || w < 100); } }
+    if (!visti || fermo.matches) return; }
+  if (modo) raf = requestAnimationFrame(giro); else sveglia = setTimeout(() => { sveglia = 0; if (!raf) raf = requestAnimationFrame(giro); }, Math.max(0, ogni - 16));
 }
-const riparti = () => { if (!raf) raf = requestAnimationFrame(giro); }; document.addEventListener("visibilitychange", riparti); riparti();
+riparti = () => { clearTimeout(sveglia); sveglia = 0; ult = -999; if (!raf && !document.hidden) raf = requestAnimationFrame(giro);
+  if (fermo.matches) setTimeout(() => { if (!raf) raf = requestAnimationFrame(giro); }, 200); };   /* disegno fermo: un secondo passaggio, a pannello aperto davvero */
+document.addEventListener("visibilitychange", riparti); addEventListener("pageshow", riparti); addEventListener("resize", riparti, {passive: true}); fermo.addEventListener("change", riparti);
+addEventListener("scroll", () => { if (!raf && !sveglia) riparti(); }, {passive: true});
+new MutationObserver(riparti).observe(root, {attributes: true, attributeFilter: ["data-voce"]});
+document.querySelectorAll(".st-gio, .st-porta").forEach(x => new MutationObserver(riparti).observe(x, {attributes: true, attributeFilter: ["hidden"]}));
+jar.addEventListener("transitionend", e => { if (e.target === jar) riparti(); }); riparti();
 
 /* ---------- barra in alto ---------- */
 document.querySelectorAll(".st-top-r .st-ico, #st-avvisi-btn").forEach(pulisci);
 addEventListener("scroll", () => top.classList.toggle("nx-giu", scrollY > 12), {passive: true});
 document.addEventListener("keydown", e => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { const q = $("pg-q"); if (q) { e.preventDefault(); q.focus(); q.select(); } } });
+
+/* la campanella porta agli avvisi: qui il riquadro si chiama «Da fare» (il modulo cerca un titolo «Avvisi») */
+let versoAvvisi = false;
+const mostraAvvisi = () => { const a = pan.querySelector(".nx-dafare"); if (!a || !versoAvvisi || S.tab !== "oggi" || pan.dataset.tab !== "oggi") return; versoAvvisi = false; const y = a.getBoundingClientRect().top; if (y < 60 || y > innerHeight * .6) scrollTo({top: scrollY + y - 76, behavior: fermo.matches ? "auto" : "smooth"}); };
+$("st-avvisi-btn").addEventListener("click", () => { versoAvvisi = true; setTimeout(mostraAvvisi, 60); });
+
+/* pagina lasciata aperta: la riga dell'ora cammina; cambiato il giorno (o tornati dopo un po') Oggi e Agenda si rileggono,
+   mai mentre si sta scrivendo, trascinando o con una finestra aperta */
+let giornoVisto = giorno(new Date()), lasciata = 0;
+const occupato = () => S.fuori || document.hidden || presa || ($("st-dlg") || {}).open || document.body.classList.contains("sm-modifica") || pan.querySelector(".pg-form-box") || (pan.contains(document.activeElement) && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) || pan.hasAttribute("aria-busy");
+function battito(tornato) {
+  const d = new Date(), g = giorno(d), hm = d.toTimeString().slice(0, 5);
+  if (S.fuori || document.hidden) return;
+  if (g !== giornoVisto || tornato) {
+    if (occupato()) return;
+    if (g !== giornoVisto) { giornoVisto = g; Object.keys(S.dati).forEach(k => { if (k !== "germania") delete S.dati[k]; }); }
+    if (St.viste[S.tab]) St.rendiTab(); titolo(); return;
+  }
+  const s = pan.querySelector(".nx-adesso span"), o = pan.querySelector(".nx-ora"); if (s) s.textContent = hm;
+  if (o) o.style.top = (d.getHours() + d.getMinutes() / 60 - N(o.dataset.da)) * N(o.dataset.h) + "px";
+  titolo();
+}
+setInterval(battito, 30000);
+document.addEventListener("visibilitychange", () => { if (document.hidden) lasciata = Date.now(); else battito(!!lasciata && Date.now() - lasciata > 60000); });
+
+/* le istruzioni del primo giorno parlano della pagina classica: qui il cerchio è in alto a destra (PC) o al centro in basso (telefono) */
+function doveSono() {
+  pan.querySelectorAll(".st-guida p, .st-benv > p").forEach(p => { const n = [...p.childNodes].find(x => x.nodeType === 3); if (!n) return;
+    const t = n.data.replace(/il cerchio (?:in basso a destra|qui a sinistra|a sinistra)/g, tel.matches ? "il cerchio al centro, in basso" : "«Jarvis» in alto a destra")
+      .replace("Nella barra in basso trovi Oggi, Officina, Stock e Occasioni; tutte le altre sono in «Altro»", "Nella barra in basso trovi Oggi, Officina e Stock; tutte le altre sono in «Altro»");
+    if (t !== n.data) n.data = t; });
+  /* «Occasioni» nella barra del telefono non c'è: si accende «Altro», come per le altre sezioni */
+  const a = nav.querySelector("[data-altro]"); if (a && S.tab === "auto" && !a.classList.contains("qui")) { a.classList.add("qui"); a.setAttribute("aria-label", "Altro: " + ((nav.querySelector('[data-tab="auto"]') || {}).textContent || "Occasioni")); }
+}
+
+/* telefono: la matita non sta nella barra in alto; «Modifica la pagina» sta in fondo ad «Altro» */
+document.addEventListener("click", e => {
+  if (e.target.closest && e.target.closest("#st-tabs [data-altro]")) return void setTimeout(() => { const a = document.querySelector("#st-altro:not([hidden]) .st-altro-in"); if (a && $("sm-modifica-btn") && !a.querySelector(".nx-modp")) a.insertAdjacentHTML("beforeend", `<button type="button" class="st-btn leggero nx-modp">${ic("matita")}Modifica la pagina «${esc(((nav.querySelector(`[data-tab="${CSS.escape(S.tab)}"]`) || {}).textContent || "Oggi").trim().slice(0, 24))}»</button>`); }, 0);
+  if (e.target.closest && e.target.closest(".nx-modp")) { chiudiAltro(); $("sm-modifica-btn").click(); }
+});
 
 /* Occasioni: in vista i filtri che si usano sempre, gli altri (e quelli già scelti) dietro un tasto */
 function filtriOccasioni() {
@@ -355,15 +433,21 @@ function filtriOccasioni() {
 }
 
 /* ---------- dopo ogni disegno ---------- */
+const ricordaSubito = () => { const s = pan.querySelector(":scope > .pg-subito"); if (!s || document.body.classList.contains("sm-modifica")) return; const c = s.cloneNode(true); c.removeAttribute("style"); c.querySelectorAll("*").forEach(x => { x.removeAttribute("style"); x.removeAttribute("disabled"); }); subito = c.outerHTML; };
 let in_corso = false;
 function dopo(rs) {
   if (in_corso) return; in_corso = true;
-  try { for (const r of rs) for (const n of r.addedNodes) pulisci(n); if (rs.some(r => r.target === pan)) { if (!pan.querySelector(".st-wait")) { titolo(); muoviSeg(); filtriOccasioni(); entra(); } } }
+  try { if (S.fuori && !document.body.classList.contains("nx-fuori")) statoJ();
+    for (const r of rs) for (const n of r.addedNodes) pulisci(n); if (rs.some(r => r.target === pan)) { if (!pan.querySelector(".st-wait")) { titolo(); muoviSeg(); filtriOccasioni(); doveSono(); if (cercaStock && S.tab === "stock") filtraStock(); entra(); if (versoAvvisi) setTimeout(mostraAvvisi, 120); } }
+    if (S.tab === "officina" && !presa && rs.some(r => r.target !== pan && pan.contains(r.target))) rimettiColonne();
+    if (S.tab === "oggi" && rs.some(r => pan.contains(r.target))) ricordaSubito(); }
   finally { in_corso = false; }
 }
 new MutationObserver(dopo).observe(document.body, {childList: true, subtree: true});
-new MutationObserver(() => { Jv.contesto({oggi: false}); titolo(); }).observe(pan, {attributes: true, attributeFilter: ["data-tab"]});
+new MutationObserver(() => { Jv.contesto({oggi: false}); if (S.tab !== "stock") cercaStock = ""; if (S.tab !== "oggi") { delete S.dati.nx_scadenze; delete S.dati.nx_mese; } titolo(); }).observe(pan, {attributes: true, attributeFilter: ["data-tab"]});
 pulisci(document.body); titolo(); muoviPillola();
 if (pan.dataset.tab === "oggi" && !pan.querySelector(".nx-vista") && !pan.hasAttribute("aria-busy")) St.rendiTab();
+document.addEventListener("click", e => { if (e.target.closest && e.target.closest("[data-guida]")) setTimeout(doveSono, 0); });
+doveSono();
 window.StudioNuovo = {conta, pulisci, ic};
 })();

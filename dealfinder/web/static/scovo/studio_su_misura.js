@@ -52,6 +52,8 @@
   /* ---------- applicare le scelte alla pagina ---------- */
   function trova(p) {
     try {
+      /* aspetto nuovo (studio_nuovo.js): i riquadri di Oggi sono fatti in un altro modo e portano il nome del loro punto */
+      const nx = document.querySelectorAll(`[data-sm-punto="${CSS.escape(p.id)}"]`); if (nx.length) return [...nx];
       if (p.sel) return [...document.querySelectorAll(p.sel)];
       if (p.titolo) {
         const pan = $("st-pannello");

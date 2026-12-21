@@ -1,6 +1,10 @@
 """Aspetto nuovo di Studio (21/12): si accende con ?aspetto=nuovo, resta sul dispositivo, e non cambia nulla a chi non lo chiede."""
+import json
+import shutil
+import subprocess
 from pathlib import Path
 
+import pytest
 from starlette.applications import Starlette
 from starlette.routing import Route
 from starlette.testclient import TestClient
@@ -33,3 +37,41 @@ def test_stessi_moduli_nelle_due_versioni():
     import re
     f = lambda q: {x for x in re.findall(r"/static/scovo/([\w.]+)\?", c.get("/studio?aspetto=" + q).text) if "argento" not in x and "nuovo" not in x}
     assert f("nuovo") == f("classico") and len(f("nuovo")) > 20
+
+
+def test_pagina_senza_richiesta_resta_classica():
+    assert b"studio_argento.js" in studio_api.pagina(None).body
+
+
+# ---------------------------------------------------------------- giro nel browser (tests/studio_nuovo_sim.js)
+SIM = Path(__file__).with_name("studio_nuovo_sim.js")
+NODE = shutil.which("node")
+
+
+def _elenco():
+    try:
+        if not NODE or subprocess.run([NODE, "-e", "require('playwright')"], cwd=SIM.parent.parent, capture_output=True, timeout=60).returncode:
+            return []
+        return json.loads(subprocess.run([NODE, str(SIM), "--elenco"], capture_output=True, text=True, timeout=60).stdout)
+    except Exception:
+        return []
+
+
+NOMI = _elenco()
+
+
+@pytest.fixture(scope="module")
+def giro(tmp_path_factory):
+    out = tmp_path_factory.mktemp("nuovo") / "ris.json"
+    r = subprocess.run([NODE, str(SIM), str(out)], capture_output=True, text=True, timeout=1500)
+    if not out.exists():
+        if "Executable doesn't exist" in r.stderr + r.stdout:
+            pytest.skip("Chromium per playwright non installato")
+        pytest.fail(r.stderr[-1500:])
+    return {x["nome"]: x for x in json.loads(out.read_text())["scenari"]}
+
+
+@pytest.mark.skipif(not NOMI, reason="node o playwright non disponibili")
+@pytest.mark.parametrize("nome", NOMI)
+def test_nel_browser(giro, nome):
+    assert giro[nome]["ok"], giro[nome]["errore"]

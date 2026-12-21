@@ -279,8 +279,8 @@ def pagina(request: Request):
         _cache.update(chiave=chiave, html=html, ver=ver)
         _app().versione_statica(ver)
     # aspetto nuovo (21/12): /studio?aspetto=nuovo lo accende su questo dispositivo, ?aspetto=classico torna a quello di prima
-    scelto = request.query_params.get("aspetto")
-    nuovo = scelto == "nuovo" if scelto in ("nuovo", "classico") else request.cookies.get("studio_aspetto") == "nuovo"
+    scelto = request.query_params.get("aspetto") if request else None          # le prove chiamano pagina(None)
+    nuovo = scelto == "nuovo" if scelto in ("nuovo", "classico") else bool(request) and request.cookies.get("studio_aspetto") == "nuovo"
     r = HTMLResponse(aspetto_nuovo(_cache["html"]) if nuovo else _cache["html"],
                      headers={"Cache-Control": "no-cache", "Vary": "Cookie", "X-Robots-Tag": "noindex, nofollow"})
     if scelto in ("nuovo", "classico"):
