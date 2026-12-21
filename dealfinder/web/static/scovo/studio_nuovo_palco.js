@@ -75,7 +75,7 @@ function parole(e, t) {
   [...e.children].forEach((x, i) => muovi(x, [{opacity: 0, transform: "translateY(14px)"}, {opacity: 1, transform: "none"}], 420, {ritardo: i * 42, curva: MOLLA}));
 }
 function apri(domanda) {
-  if (S.fuori || document.querySelector("dialog[open]") || document.body.classList.contains("ch-su") || document.body.classList.contains("sm-modifica")) return false;
+  if (S.fuori || document.querySelector("dialog[open]") || document.body.classList.contains("sm-modifica")) return false;
   giro++; clearTimeout(timer); const nuovo = palco.hidden; palco.hidden = false; document.body.classList.add("nxp-su"); palco.classList.remove("mostra", "esce", "finito", "lungo"); scena.innerHTML = ""; tasti.innerHTML = "";
   dom.textContent = domanda ? "«" + domanda.slice(0, 140) + "»" : ""; dice.textContent = "";
   if (nuovo) { muovi(palco, [{opacity: 0}, {opacity: 1}], 260); muovi(lui, [{opacity: 0, transform: "scale(.7)"}, {opacity: 1, transform: "none"}], 620, {curva: MOLLA}); }
@@ -98,9 +98,10 @@ palco.addEventListener("click", e => { const b = e.target.closest("[data-conferm
   if (b.dataset.annulla) return setTimeout(() => chiudi("deciso"), 200);
   const f = scena.querySelector(".nxp-foglio"); if (f) muovi(f, [{transform: "none"}, {transform: "translateY(-10px) scale(1.02)"}, {transform: "none"}], 460, {curva: MOLLA}); parole(dice, "Lo faccio…"); });
 
-function pensa(domanda) { if (!S.occupato || !apri(domanda)) return; dice.textContent = ""; }
+function pensa(domanda, certo) { if (!(S.occupato || certo) || !apri(domanda)) return; dice.textContent = ""; }
 async function mostra(out, opz) {
   out = out || {}; const n0 = palco.hidden || palco.classList.contains("esce"); if (n0 && !apri(opz && opz.domanda)) return; const n = ++giro; clearTimeout(timer);
+  if (opz && opz.domanda && !dom.textContent) { dom.textContent = "«" + String(opz.domanda).slice(0, 140) + "»"; entra(dom, 420); }
   const nomi = [...L(out.passi), out.strumento].filter(x => typeof x === "string"), esiti = L(out.scene).filter(x => x && x.tipo), auto = L(out.auto), testo = String(out.risposta || "").trim();
   const sch = out.schermo || {}; if (sch.tab) return chiudi("va alla sezione");                              /* «apri lo stock»: ci si va e basta */
   const coda = [];
@@ -131,8 +132,10 @@ async function mostra(out, opz) {
 /* ---------- aggancio: domanda che parte, risposta che arriva (scritta, detta, o dopo un «sì») ---------- */
 const mrPrima = window.mostraRisposta;
 if (typeof mrPrima === "function") window.mostraRisposta = function (out, opz) { const r = mrPrima.apply(this, arguments); try { mostra(out, opz && typeof opz === "object" ? opz : {}); } catch (e) {} return r; };
+if (typeof mrPrima === "function") St.mostraRisposta = window.mostraRisposta;      /* la voce dal vivo e i moduli chiamano Studio.mostraRisposta: stessa strada, stesse scene */
 let ultimaVoce = "";
-Jv.quando((ora, prima) => { if (ora.voce === "pensa" && prima.voce !== "pensa" && S.occupato) { const m = [...document.querySelectorAll("#st-chat .st-msg.io")].pop(); setTimeout(() => { const u = [...document.querySelectorAll("#st-chat .st-msg.io")].pop() || m; ultimaVoce = u ? u.textContent.trim() : ""; pensa(ultimaVoce); }, 0); } });
+Jv.quando((ora, prima) => { if (ora.voce === "pensa" && prima.voce !== "pensa" && ora.perche === "domanda a voce") return pensa("", true);      /* voce dal vivo: la frase arriva con la risposta */
+  if (ora.voce === "pensa" && prima.voce !== "pensa" && S.occupato) { const m = [...document.querySelectorAll("#st-chat .st-msg.io")].pop(); setTimeout(() => { const u = [...document.querySelectorAll("#st-chat .st-msg.io")].pop() || m; ultimaVoce = u ? u.textContent.trim() : ""; pensa(ultimaVoce); }, 0); } });
 window.StudioPalco = {registra: (nomi, f) => nomi.trim().split(/\s+/).forEach(k => SCENE.set(k, f)), mostra, apri, chiudi, scene: SCENE, el, muovi, entra, aspetta, scrivi, conta, tabellone, timbro, graffetta, scintille, spinta};
 
 /* ========== SCENE ========== */
