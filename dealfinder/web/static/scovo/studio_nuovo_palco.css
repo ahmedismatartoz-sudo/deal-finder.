@@ -54,7 +54,7 @@
 
 @media (max-width:979px){
   .nxp.angolo{left:10px;right:10px;width:auto;translate:none;bottom:calc(max(10px,env(safe-area-inset-bottom)) + 84px);border-radius:26px;z-index:14}
-  .nxp-testi{left:4px;right:4px}.nxp.angolo .nxp-testi{left:16px;right:16px}.nx .nxp-dice{font-size:19px;line-height:25px;min-height:25px}.nxp.lungo .nxp-dice{font-size:15px;line-height:21px;max-height:105px}.nx .nxp-tasti .st-btn{flex:1}
+  .nxp-x{background:rgba(255,255,255,.94);box-shadow:0 2px 8px rgba(0,0,0,.16)}.nxp-testi{left:4px;right:4px}.nxp.angolo .nxp-testi{left:16px;right:16px}.nx .nxp-dice{font-size:19px;line-height:25px;min-height:25px}.nxp.lungo .nxp-dice{font-size:15px;line-height:21px;max-height:105px}.nx .nxp-tasti .st-btn{flex:1}
   .nxp-foglio{padding:30px 24px 28px}.nx .nxp-foglio h3{font-size:23px;line-height:29px;margin-top:10px}.nxp-ora{font-size:44px;line-height:48px}.nxp-quando{padding-left:36px;min-height:48px}.nxp-foglio>.nxp-clip{left:16px!important;width:34px;height:64px}.nxp-righe{gap:8px;margin-top:12px}.nxp-app{padding-bottom:80px!important}.nxp-timbro{right:16px;bottom:16px}
   .nxp-cal{padding:28px 14px 14px}.nxp-gg span{height:40px;font-size:17px}.nxp-luce::before{width:38px;height:38px}
   .nxp-auto{justify-content:flex-start;gap:12px;padding-bottom:64px;box-sizing:border-box}.nxp-pista{width:84%;height:auto;flex:1;min-height:0}.nxp-dati{padding:14px 18px 16px}.nx .nxp-dati h3{font-size:20px;line-height:25px}.nxp-dati p{font-size:14px}.nxp-num{margin-top:8px;gap:22px}.nxp-num b{font-size:25px;line-height:30px}.nxp-km{margin-top:8px}
