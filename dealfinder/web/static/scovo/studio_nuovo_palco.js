@@ -101,7 +101,7 @@ palco.addEventListener("click", e => { const b = e.target.closest("[data-conferm
 function pensa(domanda) { if (!S.occupato || !apri(domanda)) return; dice.textContent = ""; }
 async function mostra(out, opz) {
   out = out || {}; const n0 = palco.hidden || palco.classList.contains("esce"); if (n0 && !apri(opz && opz.domanda)) return; const n = ++giro; clearTimeout(timer);
-  const nomi = L(out.passi).filter(x => typeof x === "string"), esiti = L(out.scene).filter(x => x && x.tipo), auto = L(out.auto), testo = String(out.risposta || "").trim();
+  const nomi = [...L(out.passi), out.strumento].filter(x => typeof x === "string"), esiti = L(out.scene).filter(x => x && x.tipo), auto = L(out.auto), testo = String(out.risposta || "").trim();
   const sch = out.schermo || {}; if (sch.tab) return chiudi("va alla sezione");                              /* «apri lo stock»: ci si va e basta */
   const coda = [];
   if (auto.length) coda.push([SCENE.get("@auto"), {auto}]);

@@ -514,7 +514,8 @@ def decidi(conn, user: dict, aid: int, si: bool, gate=None, log_use=None) -> dic
     conn.commit()
     log.info("STUDIO azione %s %s: %s", r["id"], r["strumento"], stato)
     res = {"risposta": frase_esito(r["strumento"], out), "ok": stato == "fatta", "esito": out,
-           "link": link_da(out), "aggiorna": [sezione(r["strumento"])], "azioni_chiuse": [aid]}
+           "link": link_da(out), "aggiorna": [sezione(r["strumento"])], "azioni_chiuse": [aid],
+           "strumento": r["strumento"]}
     vista = _scena(r["strumento"], out)
     if vista:
         res["scene"] = [vista]
