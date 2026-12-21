@@ -448,7 +448,7 @@ addEventListener("keydown", e => {
 }, true);
 
 /* ---------- colonna a sole icone (scelta ricordata; di suo stretta sotto i 1180 px) ---------- */
-const largo = matchMedia("(min-width: 1180px)"), stretta = () => { const v = mem.get("nxc.colonna"); return v ? v === "stretta" : !largo.matches; };
+const largo = matchMedia("(min-width: 1080px)"), stretta = () => { const v = mem.get("nxc.colonna"); return v ? v === "stretta" : !largo.matches; };
 const tastoCol = document.createElement("button"); tastoCol.type = "button"; tastoCol.className = "st-ico nxc-col"; tastoCol.innerHTML = ic("colonna"); tastoCol.addEventListener("click", e => { e.stopPropagation(); stringi(!stretta()); }); top.prepend(tastoCol);
 function applicaCol() { const s = stretta(); html.classList.toggle("nxc-stretta", s); const t = s ? "Allarga la colonna (B)" : "Stringi la colonna (B)"; tastoCol.title = t; tastoCol.setAttribute("aria-label", t); tastoCol.setAttribute("aria-pressed", String(s)); via(); dispatchEvent(new Event("resize")); }
 function stringi(s) { mem.set("nxc.colonna", s ? "stretta" : "larga"); applicaCol(); }

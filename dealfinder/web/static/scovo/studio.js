@@ -222,7 +222,7 @@ function vaiA(tab, cerca) {
   const fatto = Promise.resolve(rendiTab()).catch(() => {});
   if (tab === "stock" && typeof cerca === "string" && cerca.trim()) {
     let giri = 0;
-    const metti = () => { const q = $("pg-stock-q");
+    const metti = () => { const q = $("pg-stock-q") || $("nx-stock-q");
       if (q) { q.value = cerca.trim().slice(0, 60); q.dispatchEvent(new Event("input", {bubbles: true})); }
       else if (++giri < 12) setTimeout(metti, 150); };
     fatto.then(metti);
