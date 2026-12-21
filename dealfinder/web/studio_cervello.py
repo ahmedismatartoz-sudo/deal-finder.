@@ -32,6 +32,28 @@ from . import studio_germania as G
 
 log = logging.getLogger("studio")
 
+# 21/12 riordino: TUTTE le variabili d'ambiente lette dal cervello di Jarvis, in un elenco solo (dove si legge, cosa
+# vale se manca, a cosa serve). Nessuna era morta: ognuna è letta in UN punto. tests/test_jarvis_manopole.py controlla
+# che il codice non ne legga altre e che ognuna stia nel runbook e nell'elenco di studio_collegamenti.
+MANOPOLE = {
+    "ANTHROPIC_API_KEY": ("studio_cervello", "", "la chiave AI: senza, Jarvis dice che non è attivo"),
+    "STUDIO_MODEL": ("studio_cervello_percorso", "AI_MODEL_DEEP", "il modello forte di Jarvis"),
+    "STUDIO_MODEL_VELOCE": ("studio_cervello_percorso", "AI_MODEL_FAST", "il modello veloce di Jarvis"),
+    "STUDIO_VELOCE": ("studio_cervello_percorso", "sempre", "sempre / auto / off: quando parte il modello veloce"),
+    "STUDIO_RISPOSTA_VELOCE": ("studio_cervello_percorso", "1", "0 = dopo le letture la risposta la scrive il forte"),
+    "STUDIO_PARERE": ("studio_cervello_percorso", "on", "off = niente «pensa a fondo» (parere e controllo dei numeri)"),
+    "STUDIO_RIPROVA": ("studio_cervello_percorso", "on", "off = niente secondo tentativo dopo una risposta pigra"),
+    "STUDIO_DIRETTI": ("studio_cervello_percorso", "on", "off = niente comandi diretti senza modello"),
+    "STUDIO_CACHE": ("studio_cervello_prompt", "on", "off = niente cache del prompt"),
+    "STUDIO_CONFERME": ("studio_cervello_strumenti", "", "tutte = il sì anche sulle azioni interne"),
+    "STUDIO_SI_DOPO_FUORI": ("studio_cervello_strumenti", "", "1 = il sì in più dopo file, foto, messaggi e pagine"),
+    "STUDIO_SOTTOFONDO": ("studio_cervello_strumenti", "1", "0 = niente lavori lunghi in sottofondo"),
+    "OPENAI_API_KEY": ("studio_voce_live", "", "la chiave della voce dal vivo"),
+    "VOCE_LIVE_MODEL": ("studio_voce_live", "gpt-realtime", "il modello della voce dal vivo"),
+    "VOCE_LIVE_SALONI": ("studio_voce_live", "", "i saloni (oltre all'amministratore) con la voce dal vivo"),
+    "VOCE_LIVE_GIORNO": ("studio_voce_live", "80", "sessioni di voce dal vivo al giorno per salone"),
+}
+
 from .studio_cervello_strumenti import (  # noqa: F401
     CHAT, DA_FUORI, DA_SOLO, FOTO_AI_STRUMENTI, FOTO_AI_TOLTE, IN_SOTTOFONDO, LAVORO, QUANDO, RIGHE_INSIEME, SICURI_DOPO_FUORI, STRUMENTI, UTENTE, _CHIEDE_RE, _CONFERMA, _FOTO_AI_DESCR, _FOTO_AI_NOTA, _FOTO_AI_PREDEFINITO, _INT, _NUM, _REGISTRA_BASE, _STR, _aggiungi_righe, _crea_appuntamento, _dati_letti, _eur, _frase, _frase_errore, _gestori, _int, _n, _nel_registro, _p, _senza_foto_ai, _tools_senza_foto_ai, conferme, decide_da_solo, esegui, fa_da_solo, foto_ai_attive, frase_esito, link_da, riassunto_da_fuori, serve_si_dopo_fuori, sezione, si_dopo_fuori_attivo, taglia_link, tools, tools_skovo, tutti_strumenti)
 from .studio_cervello_memoria import (  # noqa: F401
