@@ -75,3 +75,6 @@
   .nx .st-altro:not([hidden]) .st-altro-g{animation:nxm-su .34s .1s var(--esce) backwards}.nx .st-altro:not([hidden]) .st-altro-g:nth-of-type(n+2){animation-delay:.14s}@keyframes nxm-su{from{opacity:0;transform:translateY(16px)}}
 }
 @media (prefers-reduced-motion:reduce){.nx *,.nx *::before,.nx *::after{animation-delay:0s!important;transition-delay:0s!important}}
+
+/* elenchi lunghi: le righe fuori dallo schermo non si disegnano finché non servono */
+.nx .nx-auto{content-visibility:auto;contain-intrinsic-size:auto 74px}

@@ -81,3 +81,4 @@
 /* un riquadro che entra di lato non deve far scorrere la pagina */
 html.nx body{overflow-x:clip}
 .nx #st-pannello .st-tag{max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.nx .st-main{overflow-x:clip}

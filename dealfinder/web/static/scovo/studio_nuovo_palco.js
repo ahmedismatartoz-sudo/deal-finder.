@@ -84,7 +84,7 @@ function apri(domanda) {
 }
 function chiudi(perche) {
   if (palco.hidden || palco.classList.contains("esce")) return; giro++; clearTimeout(timer); palco.classList.add("esce"); document.body.classList.remove("nxp-su");
-  const via = () => { palco.hidden = true; palco.classList.remove("esce", "mostra"); scena.innerHTML = ""; };
+  const mio = giro, via = () => { if (giro !== mio) return; palco.hidden = true; palco.classList.remove("esce", "mostra"); scena.innerHTML = ""; };
   if (S.azione && perche !== "deciso") Jv.vai("conferma", {perche: "palco chiuso: il sì resta in attesa"}); else if (Jv.foglio && !S.azione) Jv.vai("home", {foglio: false, perche: "palco chiuso"});
   if (fermo.matches) return via(); muovi(palco, [{opacity: 1, transform: "none"}, {opacity: 0, transform: "scale(1.02)"}], 260, {resta: false}).then(via);
 }
@@ -100,7 +100,7 @@ palco.addEventListener("click", e => { const b = e.target.closest("[data-conferm
 
 function pensa(domanda) { if (!S.occupato || !apri(domanda)) return; dice.textContent = ""; }
 async function mostra(out, opz) {
-  out = out || {}; const n0 = palco.hidden; if (n0 && !apri(opz && opz.domanda)) return; const n = ++giro; clearTimeout(timer);
+  out = out || {}; const n0 = palco.hidden || palco.classList.contains("esce"); if (n0 && !apri(opz && opz.domanda)) return; const n = ++giro; clearTimeout(timer);
   const nomi = L(out.passi).filter(x => typeof x === "string"), esiti = L(out.scene).filter(x => x && x.tipo), auto = L(out.auto), testo = String(out.risposta || "").trim();
   const sch = out.schermo || {}; if (sch.tab) return chiudi("va alla sezione");                              /* «apri lo stock»: ci si va e basta */
   const coda = [];
@@ -117,6 +117,12 @@ async function mostra(out, opz) {
     try { const r = await f({scena, dati, out, domanda: opz && opz.domanda, vivo: () => vivo(n), el, muovi, entra, aspetta, scrivi, conta, tabellone, spinta, timbro, scintille, graffetta, ic, esc, num, eur, tasti, L, MOLLA, ESCE}); if (r === "ferma") ferma = true; }
     catch (e) { if (window.console) console.warn("palco", e); }
     if (!vivo(n)) return;
+  }
+  /* un documento fatto (PDF, preventivo) o un link: il tasto per aprirlo sta anche qui */
+  const doc = [].concat(sch.file || []).filter(Boolean)[0], colleg = L(out.link).length && typeof linkHtml === "function" ? linkHtml(out.link) : "";
+  if (!tasti.children.length && !out.azione && (doc || colleg)) {
+    if (doc) { const b = el(`<button type="button" class="st-btn">${ic("chat")}Apri il documento</button>`, tasti); b.addEventListener("click", () => { chiudi("documento"); Jv.vai("chat", {foglio: true, perche: "documento"}); }); } else tasti.innerHTML = colleg;
+    [...tasti.children].forEach((x, i) => entra(x, 420, {ritardo: i * 60})); ferma = true;
   }
   if (!ferma) daSola(Math.min(9000, 3200 + testo.length * 38));
 }
