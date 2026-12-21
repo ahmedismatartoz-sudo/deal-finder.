@@ -405,7 +405,7 @@ def _senza_chiavi():
 
 def test_avvio_senza_chiavi_tutti_i_moduli_caricati():
     a = _senza_chiavi()
-    assert a["moduli"] == ["studio_" + m for m in a["attesi"]] and len(a["moduli"]) == 33   # 33: + planner, inbox; 31: + bot_preventivo, 30: + ricerca_web, 29: + bot, 28: + zernio, 27: + connect_vendite, 26: + connect_meta, 25: + whatsapp_unipile, 24: + connect (14/12); 23: + proattivo (13/12); 22: + whatsapp_web (13/12 agente); 18: + collegamenti (ondata4); 19: + chat (chat-jarvis); 20-21: + unipile, stock (13/12)
+    assert a["moduli"] == ["studio_" + m for m in a["attesi"]] and len(a["moduli"]) == 36   # 36: + pratiche, diario, ricordi (21/12 riordino: il conto era rimasto indietro); 33: + planner, inbox; 31: + bot_preventivo, 30: + ricerca_web, 29: + bot, 28: + zernio, 27: + connect_vendite, 26: + connect_meta, 25: + whatsapp_unipile, 24: + connect (14/12); 23: + proattivo (13/12); 22: + whatsapp_web (13/12 agente); 18: + collegamenti (ondata4); 19: + chat (chat-jarvis); 20-21: + unipile, stock (13/12)
     assert "non caricato" not in a["log"] and "Traceback" not in a["log"]
 
 
