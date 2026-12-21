@@ -1383,9 +1383,15 @@ def _contatta(conn, did: int, user: dict, lid: int, c: dict, items: list, base: 
             return out
     pr = B.prontezza(conn, did)
     if pr["stato"] != "pronta":
-        frase, tasto, url = B.FRASI_NON_PRONTA[pr["stato"]]
-        return {**base, "ok": False, "motivo": "estensione", "estensione": pr["stato"], "ripiego": True,
-                "frase": frase, "vai": {"url": url, "testo": tasto}}
+        # 21/12 (titolare: «quando schiaccio Contatta va direttamente su WhatsApp»): senza il Chrome del salone pronto
+        # non si parla più dell'estensione. Col cellulare nell'annuncio si apre WhatsApp col messaggio già scritto
+        # (lo manda il titolare); senza cellulare si dice perché e si propongono le simili che il numero ce l'hanno.
+        if k["canale"] == "whatsapp":
+            return {**base, "ok": False, "motivo": "whatsapp_telefono", "ripiego": True, "apri_wa": True,
+                    "frase": "Ti apro WhatsApp con il messaggio già pronto: controlli e tocchi Invia."}
+        return {**base, "ok": False, "motivo": "senza_numero", "ripiego": True, "simili": simili_con_numero(conn, user, c, items),
+                "frase": "Questo venditore il numero non lo scrive nell'annuncio: lo mostra solo su Subito, dietro "
+                         "«Mostra numero», e io non lo leggo. Aprilo e scrivigli da lì, oppure guarda le simili col numero."}
     if B.testo_sensibile(testo):
         raise D.Errore("il messaggio standard non si può mandare così: scrivigli tu dalla scheda")
     canale = k["canale"]

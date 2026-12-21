@@ -246,7 +246,7 @@
   }
   /* la finestra con i link per farlo a mano (annunci da verificare, estensione non pronta, WhatsApp Web col QR):
      stessa apertura di "Parla col venditore" del sito (conta per il massimo di commercianti per auto) */
-  async function aMano(id, perche, soloAnnuncio) {
+  async function aMano(id, perche, soloAnnuncio, apriWa) {
     const c = cardDi(id);
     const r = (await ST().api(`/api/affari/${encodeURIComponent(id)}/contatto`, {method: "POST"})) || {};
     c.aperta = true;
@@ -255,6 +255,7 @@
     const annuncio = /^https?:\/\//i.test(String(r.url || "")) ? `<a class="st-btn leggero" href="${sicuro(r.url)}" target="_blank" rel="noopener">Apri l'annuncio${c.fonte ? " su " + esc(c.fonte) : ""}</a>` : "";
     if (soloAnnuncio) return ST().finestra(nomeCorto(c), `<p>L'annuncio originale si apre in una scheda nuova.</p><div class="st-azioni">${annuncio || "<p>Link non disponibile.</p>"}</div>`);
     const wa = r.tel ? waDa(r.tel, msg) : null;
+    if (apriWa && wa) { try { window.location.href = wa; } catch (e) { /* resta il tasto qui sotto */ } }   /* 21/12: WhatsApp subito, il titolare tocca Invia */
     ST().finestra("Contatta il venditore", `<p><b>${esc(nomeCorto(c))}</b> · ${eur(c.prezzo)}</p>
       ${perche ? `<p class="sa-perche">${esc(perche)}</p>` : ""}
       ${r.tel ? `<p class="sa-numero" style="font-size:28px;font-weight:700;margin:6px 0">${esc(String(r.tel))}</p>` : ""}
@@ -330,7 +331,7 @@
     const b = rigaContatto(r);
     if (r.ok && r.compito && r.attivo !== false) segui(b, r.compito, Number(id));
     if (b && r.via === "unipile") b.classList.add(r.mandato ? "sa-c-ok" : "sa-c-no");   /* 14/12: dal WhatsApp collegato col QR */
-    if (r.ripiego) return aMano(id, r.frase);
+    if (r.ripiego) return aMano(id, r.frase, false, !!r.apri_wa);
   }
   function filtriAuto(c) {
     const carb = String(c.carb || "").toLowerCase().startsWith("ibrid") ? "ibrida" : String(c.carb || "").toLowerCase();

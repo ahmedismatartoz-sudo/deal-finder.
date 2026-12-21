@@ -342,10 +342,12 @@ def test_avviso_verifica_si_contatta_con_un_piccolo_avviso(db, client, monkeypat
 
 
 def test_estensione_non_pronta_ripiego_sui_link(db, client):
+    """21/12 titolare: «quando schiaccio Contatta va direttamente su WhatsApp»: senza estensione pronta e col cellulare
+    nell'annuncio si apre WhatsApp col messaggio pronto (lo manda lui); dell'estensione non si parla più."""
     B._ESTENSIONE.clear()
     out = _contatta(client, 301)
-    assert out["ok"] is False and out["motivo"] == "estensione" and out["ripiego"] is True
-    assert "estensione" in out["frase"].lower() and out["vai"]["url"].startswith("/estensione")
+    assert out["ok"] is False and out["motivo"] == "whatsapp_telefono" and out["ripiego"] is True and out["apri_wa"] is True
+    assert "estensione" not in out["frase"].lower() and "browser" not in out["frase"].lower() and "WhatsApp" in out["frase"]
     assert not B._COMPITI and _n(db, "listing_opens") == 0
     _senza_numero(out)
 
