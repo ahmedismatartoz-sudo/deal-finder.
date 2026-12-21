@@ -335,15 +335,16 @@ def _tools_senza_foto_ai(lista: list) -> list:
     return out
 
 
-def tools() -> list:
-    # chat-jarvis: gli strumenti dei file della Chat (SOLO_CHAT dei moduli) non si mostrano al modello della voce: lì
-    # non ci sono file e "valutami questa permuta" deve restare valuta_permuta. Il sì detto a voce li esegue lo stesso.
-    from . import studio_moduli as M
-    nascosti = M.solo_chat() if CHAT.get() is None else set()
+def tools(ammessi=None) -> list:
+    """Gli strumenti come li vede il modello. Quali (per nome) lo decide studio_cervello_percorso.strumenti_ammessi, il
+    solo posto con le regole per contesto (Chat scritta, voce, foto con l'AI); qui si scrivono soltanto."""
+    if ammessi is None:
+        from .studio_cervello_percorso import strumenti_ammessi
+        ammessi = strumenti_ammessi()
     soli = DA_SOLO if decide_da_solo() else ()                 # 15/12: a queste non si dice più «chiede conferma»
     out = [{"name": n, "description": _CHIEDE_RE.sub("", d).strip() if n in soli else d,
             "input_schema": {"type": "object", "properties": p, **({"required": r} if r else {})}}
-           for n, d, p, r, _c in tutti_strumenti() if n not in nascosti] + tools_skovo()
+           for n, d, p, r, _c in tutti_strumenti() if n in ammessi] + [t for t in tools_skovo() if t["name"] in ammessi]
     return out if foto_ai_attive() else _tools_senza_foto_ai(out)
 
 

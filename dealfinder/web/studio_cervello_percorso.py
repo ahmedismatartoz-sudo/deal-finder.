@@ -8,11 +8,12 @@ import json
 import logging
 import os
 import re
+from dataclasses import dataclass, replace
 
 from . import studio_carattere as CAR
 from . import studio_dati as D
 from .studio_scene import proietta as _scena, attiva as _scene_attive
-from .studio_cervello_strumenti import (CHAT, DA_SOLO, conferme)
+from .studio_cervello_strumenti import (CHAT, DA_SOLO, FOTO_AI_STRUMENTI, conferme, foto_ai_attive, tools_skovo, tutti_strumenti)
 
 log = logging.getLogger("studio")
 
@@ -168,56 +169,157 @@ def _foto_per_il_modello() -> list:
         return []
 
 
-def da_voce_live() -> bool:
-    try:
-        from .studio_carattere import DA_VOCE_LIVE
-        return bool(DA_VOCE_LIVE.get())
-    except Exception:
-        return False
-
-
-def frase_semplice(testo: str) -> bool:
-    if da_voce_live():
-        return False
-    t = str(testo or "").strip()
-    return bool(t) and len(t) <= VELOCE_TESTO_MAX and bool(_SEMPLICE_RE.match(t)) and not _FORTE_RE.search(t)
-
-
+# ------------------------------------------------------------------ 21/12 riordino: UN solo posto che sceglie
+# Prima la scelta «veloce o forte» stava in sette posti che si contraddicevano (modello_veloce, frase_semplice, la voce
+# dal vivo letta due volte, il parere e la foto decisi dentro _chiedi, gli strumenti nascosti dentro tools()): una
+# correzione in un posto non cambiava niente. Adesso: `contesto_adesso` legge DOVE siamo (una volta), `scegli_percorso`
+# decide modello, motivo e strumenti; il giro di _chiedi lo segue e basta. Il motivo finisce nel log STUDIO_TEMPI.
 LETTURE_RISPOSTA_VELOCE = frozenset({
     "controlla_targa", "valuta_vendita", "prezzo_mercato", "prezzi_ricambi", "cerca_stock", "cerca_auto", "dettaglio_auto",
     "stato_portali", "stato_video", "calendario_social", "agenda", "cerca_affari", "cerca_clienti", "cerca_germania",
 })
+_NO = ("off", "0", "no", "false")
 
 
-def modello_veloce(testo: str, chat: dict | None, forte: str, con_nota: bool = False) -> str | None:
-    """Il modello veloce per questa frase, o None (va il forte): frase semplice, niente file né testi di fuori, nessuna
-    conferma appena saltata (lì serve capire bene cosa voleva)."""
-    import time as _t
-    from ..ai import client as ai
-    # 16/12 (titolare: «in generale è molto lento in tutto»): di base TUTTE le frasi partono col modello veloce; le
-    # azioni importanti e i lavori da pensare passano da sole al forte (_da_forte). STUDIO_VELOCE=auto = solo le frasi semplici
+@dataclass(frozen=True)
+class Contesto:
+    """Da dove arriva la frase. Tutto falso = il pannello di Jarvis (voce o scritto), senza allegati."""
+    chat: bool = False          # la Chat scritta (studio_chat): ha anche gli strumenti dei file
+    file: bool = False          # nella Chat ci sono file o testi di fuori (blocchi, da_fuori)
+    foto: bool = False          # foto mandata dal pannello con la frase: il modello la deve guardare
+    voce_live: bool = False     # la frase arriva dalla voce dal vivo (lì arrivano le cose da FARE)
+    si_saltato: bool = False    # c'era un «Confermi?» e il titolare ha detto altro: serve capire bene cosa voleva
+    scene: bool = False         # schede animate accese (pannello): gli strumenti servono anche per mostrare
+
+
+@dataclass(frozen=True)
+class Percorso:
+    """La strada di una frase: quale modello parte, perché, e quali strumenti vede."""
+    modello: str                            # "veloce" o "forte"
+    motivo: str                             # una parola per il log (STUDIO_TEMPI motivo=...)
+    strumenti_ammessi: frozenset            # i nomi degli strumenti che il modello vede
+    nome_modello: str = ""                  # il modello vero con cui parte la frase
+    forte: str = ""                         # il modello forte (dove si sale se serve)
+    risposta_veloce: str = ""               # modello che scrive la risposta dopo un giro di sole letture ("" = no)
+    parere: bool = False                    # domanda da parere: nota del parere e controllo dei numeri alla fine
+
+    @property
+    def veloce(self) -> bool:
+        return self.modello == "veloce"
+
+
+def da_voce_live() -> bool:
+    return bool(CAR.DA_VOCE_LIVE.get())
+
+
+def contesto_adesso(chat: dict | None = None, si_saltato: bool = False) -> Contesto:
+    """Il contesto della frase in corso, letto UNA volta (Chat scritta, file, foto del pannello, voce dal vivo, scene)."""
+    return Contesto(chat=chat is not None, file=bool(chat and (chat.get("blocchi") or chat.get("da_fuori"))),
+                    foto=chat is None and bool(_foto_per_il_modello()), voce_live=da_voce_live(),
+                    si_saltato=bool(si_saltato), scene=chat is None and bool(_scene_attive.get()))
+
+
+def modo_veloce() -> str:
+    """STUDIO_VELOCE: «sempre» (predefinito: tutto parte dal veloce, tranne le cose da fare), «auto» (solo le frasi
+    semplici), «off» (sempre il forte)."""
     modo = (os.environ.get("STUDIO_VELOCE") or "sempre").strip().lower()
-    if modo in ("off", "0", "no", "false") or _t.time() < _VELOCE_FUORI["fino"]:
-        return None
-    try:                                               # 21/12: dalla voce dal vivo arrivano le cose da FARE: sempre il forte
-        from .studio_carattere import DA_VOCE_LIVE      # (col veloce rispondeva «non riesco» in un secondo, senza strumenti)
-        if DA_VOCE_LIVE.get():
-            return None
-    except Exception:
-        pass
-    veloce = (os.environ.get("STUDIO_MODEL_VELOCE") or ai.MODEL_FAST or "").strip()
-    if not veloce or veloce == forte or con_nota:
-        return None
-    if chat and (chat.get("blocchi") or chat.get("da_fuori")):
-        return None
-    if modo == "sempre":
-        return None if _FARE_RE.search(str(testo or "")) else veloce
-    return veloce if frase_semplice(testo) else None
+    return "off" if modo in _NO else ("sempre" if modo == "sempre" else "auto")
+
+
+def modello_forte() -> str:
+    from ..ai import client as ai
+    return os.environ.get("STUDIO_MODEL", ai.MODEL_DEEP)
+
+
+def modello_rapido() -> str:
+    from ..ai import client as ai
+    return (os.environ.get("STUDIO_MODEL_VELOCE") or ai.MODEL_FAST or "").strip()
 
 
 def parere_attivo() -> bool:
     """20/12: STUDIO_PARERE=off spegne il percorso «pensa a fondo» (modello forte, parere, controllo dei numeri)."""
-    return (os.environ.get("STUDIO_PARERE") or "on").strip().lower() not in ("off", "0", "no", "false")
+    return (os.environ.get("STUDIO_PARERE") or "on").strip().lower() not in _NO
+
+
+def veloce_fuori_uso() -> bool:
+    """Il modello veloce non ha risposto negli ultimi 10 minuti: per ora solo il forte."""
+    import time as _t
+    return _t.time() < _VELOCE_FUORI["fino"]
+
+
+def segna_veloce_fuori_uso() -> None:
+    import time as _t
+    _VELOCE_FUORI["fino"] = _t.time() + 600
+
+
+def _semplice(testo: str) -> bool:
+    t = str(testo or "").strip()
+    return bool(t) and len(t) <= VELOCE_TESTO_MAX and bool(_SEMPLICE_RE.match(t)) and not _FORTE_RE.search(t)
+
+
+def frase_semplice(testo: str) -> bool:
+    """Frase da modello veloce col modo «auto» (dalla voce dal vivo mai: lì arrivano le cose da fare)."""
+    return not da_voce_live() and _semplice(testo)
+
+
+def strumenti_ammessi(c: Contesto | None = None) -> frozenset:
+    """I nomi degli strumenti che il modello vede in questo contesto. Le uniche due regole: gli strumenti dei file della
+    Chat (SOLO_CHAT dei moduli) non si mostrano fuori dalla Chat (lì non ci sono file e «valutami questa permuta» deve
+    restare valuta_permuta; il sì detto a voce li esegue lo stesso); le foto con l'AI, se tolte, non si vedono."""
+    from . import studio_moduli as M
+    c = c or contesto_adesso(CHAT.get())
+    nomi = {n for n, *_r in tutti_strumenti()} | {t["name"] for t in tools_skovo()}
+    if not c.chat:
+        nomi -= set(M.solo_chat())
+    if not foto_ai_attive():
+        nomi -= FOTO_AI_STRUMENTI
+    return frozenset(nomi)
+
+
+def _veloce_o_forte(testo: str, c: Contesto, forte: str, rapido: str) -> tuple[bool, str]:
+    """(parte dal veloce?, motivo). Le regole in ordine: vale la prima che scatta."""
+    modo = modo_veloce()
+    if modo == "off":
+        return False, "veloce_spento"
+    if veloce_fuori_uso():
+        return False, "veloce_fuori_uso"
+    if c.voce_live:                 # 21/12: col veloce rispondeva «non riesco» in un secondo, senza strumenti
+        return False, "voce_dal_vivo"
+    if not rapido or rapido == forte:
+        return False, "un_solo_modello"
+    if c.si_saltato:
+        return False, "si_saltato"
+    if c.file:
+        return False, "file"
+    if c.foto:
+        return False, "foto"
+    if modo == "sempre":            # 16/12 «è lento in tutto»: tutto dal veloce; 20/12: le cose da FARE dal forte
+        return (False, "cosa_da_fare") if _FARE_RE.search(str(testo or "")) else (True, "frase_qualsiasi")
+    return (True, "frase_semplice") if _semplice(testo) else (False, "frase_non_semplice")
+
+
+def scegli_percorso(testo: str, contesto: Contesto | None = None, forte: str | None = None) -> Percorso:
+    """L'UNICO posto che decide con quale modello parte una frase e quali strumenti vede. Dopo, dentro il giro, si può
+    solo SALIRE dal veloce al forte (sali_al_forte: azione importante, troppi giri, risposta pigra, veloce giù)."""
+    c = contesto or contesto_adesso(CHAT.get())
+    forte = forte or modello_forte()
+    rapido = modello_rapido()
+    ammessi = strumenti_ammessi(c)
+    if parere_attivo() and CAR.e_parere(testo):          # 20/12 pensa a fondo: legge i dati, poi il parere; tutto il forte
+        return Percorso("forte", "parere", ammessi, forte, forte, "", True)
+    dopo_letture = "" if (os.environ.get("STUDIO_RISPOSTA_VELOCE") or "1").strip().lower() in ("0", "off", "no") else rapido
+    if dopo_letture == forte:
+        dopo_letture = ""
+    veloce, motivo = _veloce_o_forte(testo, c, forte, rapido)
+    return Percorso("veloce" if veloce else "forte", motivo, ammessi, rapido if veloce else forte, forte, dopo_letture, False)
+
+
+def modello_veloce(testo: str, chat: dict | None, forte: str, con_nota: bool = False) -> str | None:
+    """Com'era prima del riordino (lo usano test e simulazioni): il modello veloce per questa frase, o None (va il
+    forte). Guarda solo la velocità: il parere e la foto del pannello li conta scegli_percorso."""
+    c = replace(contesto_adesso(chat, con_nota), foto=False)
+    rapido = modello_rapido()
+    return rapido if _veloce_o_forte(testo, c, forte, rapido)[0] else None
 
 
 _PARERE_VUOTO = "Su questo non ho numeri sicuri nei dati: dimmi cosa vuoi che controlli e ci guardo."
