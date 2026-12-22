@@ -119,7 +119,7 @@ GUIDE = {
         "desc": "Quanto costa il passaggio di proprietà di un'auto usata, quali documenti servono e come si fa tra privati o con un commerciante, spiegato in modo semplice.",
         "testo": [
             ("Cos'è", "Il passaggio di proprietà trasferisce l'auto dal venditore al compratore al PRA e sulla carta di circolazione (il Documento Unico)."),
-            ("Quanto costa", "Il costo cambia con la potenza dell'auto e la provincia: c'è l'IPT (imposta provinciale di trascrizione), gli emolumenti ACI, i diritti della Motorizzazione e le marche da bollo. Per un'utilitaria si parte da circa 150–200 €; per chi compra per rivendere esiste la minivoltura, più economica. Su Scovo nel conto del guadagno mettiamo al massimo 200 € di costi fissi del commerciante (tagliando e pulizia) più i pezzi."),
+            ("Quanto costa", "Il costo cambia con la potenza dell'auto e la provincia: c'è l'IPT (imposta provinciale di trascrizione), gli emolumenti ACI, i diritti della Motorizzazione e le marche da bollo. A Milano si parte da circa 297 € per un'auto fino a 53 kW; per chi compra per rivendere esiste la minivoltura, più economica. Su Scovo nel conto del guadagno mettiamo al massimo 200 € di costi fissi del commerciante (tagliando e pulizia) più i pezzi."),
             ("Documenti", "Documento Unico dell'auto, documenti di identità e codice fiscale di venditore e compratore. Si fa presso un'agenzia di pratiche auto, l'ACI o la Motorizzazione."),
         ],
     },

@@ -93,6 +93,11 @@ def main() -> None:
     (OUT / "sitemap.xml").write_text('<?xml version="1.0" encoding="UTF-8"?><urlset '
                                      'xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' + urls + "</urlset>")
     (OUT / "robots.txt").write_text(f"User-agent: *\nAllow: /\nSitemap: {DOMINIO}/sitemap.xml\n")
+    import importlib.util   # 22/12: testata, font, anteprime e controlli finali
+    sp = importlib.util.spec_from_file_location("migliora", ROOT / "landing" / "migliora.py")
+    m = importlib.util.module_from_spec(sp)
+    sp.loader.exec_module(m)
+    m.main()
     print("pagine:", sum(1 for _ in OUT.rglob("index.html")))
 
 

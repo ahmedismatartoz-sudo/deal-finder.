@@ -1,0 +1,170 @@
+"""Ultimo passaggio su landing/public (22/12): testata e fondo uguali in ogni pagina, font dal nostro dominio,
+anteprime social, titoli e descrizioni della lunghezza giusta, dati strutturati, sitemap e pagina 404.
+Si può rilanciare quante volte si vuole: non aggiunge mai due volte la stessa cosa.
+
+    python landing/migliora.py"""
+from __future__ import annotations
+
+import html
+import json
+import re
+from pathlib import Path
+
+D = "https://scovo.online"
+APP = "https://scovo.onrender.com/#/entra"
+P = Path(__file__).resolve().parent / "public"
+OGGI = "2026-12-22"   # data dell'ultima modifica vera ai testi: aggiornarla solo quando i testi cambiano
+LOGO = ('<svg width="32" height="32" viewBox="0 0 48 48" aria-hidden="true"><rect width="48" height="48" rx="13" fill="#007AFF"/>'
+        '<circle cx="21" cy="21" r="10.5" fill="none" stroke="#fff" stroke-width="4.2"/><path d="M29 29l8.5 8.5" stroke="#fff" '
+        'stroke-width="4.6" stroke-linecap="round"/><path d="M24.6 16.6a5.6 5.6 0 1 0 0 8.8M14.6 19.6h7.2M14.6 22.6h7.2" fill="none" '
+        'stroke="#fff" stroke-width="2.1" stroke-linecap="round"/></svg>')
+TESTATA = f"""<!--sx-top--><header class="sx-top"><div class="sx"><a class="sx-logo" href="/">{LOGO}<span>scovo</span></a>
+<nav class="sx-nav" aria-label="Sezioni"><a href="/auto-per-commercianti">Per commercianti</a><a href="/guide/vendere-auto-subito">Vendere l'auto</a><a href="/guide">Guide</a><a href="/calcolo-passaggio-di-proprieta">Calcolo passaggio</a></nav>
+<a class="sx-in" href="{APP}">Entra</a></div></header><!--/sx-top-->"""
+
+
+def _a(v): return "".join(f'<a href="{u}">{t}</a>' for u, t in v)
+
+
+FONDO = ("""<!--sx-foot--><footer class="sx-foot"><div class="sx"><div><b>Commercianti</b>""" + _a([
+    ("/auto-per-commercianti", "Auto per commercianti"), ("/auto-sotto-prezzo-milano", "Auto sotto prezzo a Milano"),
+    ("/calcolo-margine-auto-usata", "Calcolo del margine"), ("/assistente-ai-concessionarie", "Assistente AI")])
+    + "</div><div><b>Vendere l'auto</b>" + _a([
+        ("/guide/vendere-auto-subito", "Vendere subito"), ("/guide/quanto-vale-la-mia-auto", "Quanto vale la mia auto"),
+        ("/guide/documenti-per-vendere-auto", "Documenti"), ("/guide/truffe-vendita-auto", "Truffe da evitare")])
+    + "</div><div><b>Strumenti e guide</b>" + _a([
+        ("/calcolo-passaggio-di-proprieta", "Calcolo passaggio di proprietà"),
+        ("/guide/passaggio-di-proprieta-costo", "Costi del passaggio"), ("/guide", "Tutte le guide")])
+    + "</div><div><b>Scovo</b>" + _a([
+        ("/chi-siamo", "Chi siamo"), ("/privacy", "Privacy"), ("/condizioni", "Condizioni d'uso"),
+        ("https://www.youtube.com/@scovo.online", "YouTube"),
+        ("https://www.facebook.com/profile.php?id=61597981287355", "Facebook"),
+        ("https://www.tiktok.com/@skovo.milano", "TikTok")]) + "</div></div></footer><!--/sx-foot-->")
+RIGA_HOME = ('  <p><b>Strumenti gratuiti:</b> <a href="/calcolo-passaggio-di-proprieta">Calcolo passaggio di proprietà</a> · '
+             '<a href="/calcolo-margine-auto-usata">Calcolo del margine</a> · <a href="/guide">Tutte le guide</a></p>\n')
+# titolo e descrizione per le pagine in cui erano troppo lunghi (Google li taglia)
+TESTI = {
+    "": ("Scovo · Auto usate da privati sotto prezzo, per commercianti",
+         "Ogni giorno le auto usate dei privati sotto prezzo a Milano e in Lombardia, con pezzi, rivendita e guadagno già stimati. Per commercianti."),
+    "auto-economiche-sotto-1000-euro-milano": ("Auto usate sotto 1.000 € a Milano e in Lombardia · Scovo", None),
+    "auto-sotto-prezzo-milano": ("Auto usate sotto prezzo a Milano e Lombardia · Scovo", None),
+    "comprare-auto-da-privati-per-rivendere": ("Comprare auto da privati per rivenderle · Scovo", None),
+    "valutazione-auto-usata-gratis": ("Valutazione auto usata dalla targa a Milano · Scovo", None),
+    "auto-per-commercianti": ("Auto per commercianti direttamente dai privati · Scovo", None),
+    "guide/come-trovare-auto-sotto-prezzo": ("Come trovare auto usate sotto prezzo · Scovo", None),
+    "guide/foto-annuncio-auto": ("Foto per vendere l'auto: le 15 da fare · Scovo", None),
+    "guide/vendere-auto-incidentata": ("Vendere un'auto incidentata: come fare · Scovo", None),
+    "chi-siamo": ("Chi siamo · Scovo, auto usate per commercianti", None),
+}
+
+
+def descrizione(d: str) -> str:
+    """Entro 158 caratteri, tagliata a fine frase o a fine parola."""
+    if len(d) <= 158:
+        return d
+    t = d[:158]
+    punto = max(t.rfind(". "), t.rfind(": ") if t.rfind(". ") < 90 else -1)
+    if t.rfind(". ") >= 90:
+        return t[:t.rfind(". ") + 1]
+    v = t.rfind(",")
+    return (t[:v] if v >= 90 else t[:t.rfind(" ")]).rstrip(" ,:") + "."
+
+
+def meta(s: str, attr: str, nome: str, val: str) -> str:
+    tag = f'<meta {attr}="{nome}" content="{html.escape(val)}">'
+    r = re.compile(rf'<meta {attr}="{re.escape(nome)}" content="[^"]*">')
+    return r.sub(lambda _: tag, s, count=1) if r.search(s) else s.replace("</head>", tag + "\n</head>", 1)
+
+
+def pagina(f: Path) -> None:
+    s = f.read_text()
+    k = str(f.parent.relative_to(P)).strip(".")
+    home, url = k == "", f"{D}/{k}"
+    s = re.sub(r'<link rel="preconnect" href="https://fonts[^>]*>\n?', "", s)
+    s = re.sub(r'<link rel="stylesheet" href="https://fonts\.googleapis[^>]*>\n?', "", s)
+    s = re.sub(r'<meta name="keywords"[^>]*>\n?', "", s)
+    if "/static/font/font.css" not in s:
+        pre = "archivo" if home else "barlow-sc-800"
+        s = s.replace('<link rel="stylesheet" href="/static/scovo/app.css">',
+                      f'<link rel="preload" href="/static/font/{pre}.woff2" as="font" type="font/woff2" crossorigin>\n'
+                      '<link rel="stylesheet" href="/static/font/font.css">\n<link rel="stylesheet" href="/static/scovo/app.css">', 1)
+    tit, des = TESTI.get(k, (None, None))
+    if tit:
+        s = re.sub(r"<title>.*?</title>", lambda _: f"<title>{html.escape(tit, quote=False)}</title>", s, count=1)
+    m = re.search(r'<meta name="description" content="([^"]*)"', s)
+    d = des or descrizione(html.unescape(m[1]) if m else "")
+    s = meta(s, "name", "description", d)
+    if 'rel="canonical"' not in s:
+        s = s.replace("</head>", f'<link rel="canonical" href="{url}">\n</head>', 1)
+    t = html.unescape(re.search(r"<title>(.*?)</title>", s)[1])
+    if 'property="og:title"' not in s:
+        s = meta(s, "property", "og:title", t)
+    s = meta(s, "property", "og:url", url)
+    s = meta(s, "property", "og:description", d)
+    img = (k.replace("/", "-") or "home") + ".jpg"
+    img = f"{D}/og/{img if (P / 'og' / img).exists() else 'home.jpg'}"
+    s = meta(s, "property", "og:image", img)
+    s = meta(s, "property", "og:image:width", "1200")
+    s = meta(s, "property", "og:image:height", "630")
+    s = meta(s, "name", "twitter:card", "summary_large_image")
+    if k in ("privacy", "condizioni") and "Bozza" in s:   # finché sono bozze non devono uscire su Google
+        s = meta(s, "name", "robots", "noindex,follow")
+    if home:
+        s = s.replace('<a href="#domande">Domande</a></nav>', '<a href="#domande">Domande</a><a href="/guide">Guide</a></nav>', 1)
+        s = re.sub(r'<div class="hm-stage".*?</section>', lambda m: re.sub(r'<(/?)h3>', r'<\1h2>', m[0]), s, count=1, flags=re.S)   # ordine dei titoli
+        if "Strumenti gratuiti:" not in s:
+            s = s.replace("  <p><b>Per i commercianti:</b>", RIGA_HOME + "  <p><b>Per i commercianti:</b>", 1)
+        s = s.replace("</head>", "<style>.hm{--muted:#566579}.hm .hm-seo,.hm .hm-seo p,.hm .hm-seo a{color:#44546a;opacity:1}.hm-links{white-space:nowrap}.hm .hm-card h2{margin-top:14px;font-weight:700;font-size:19px;line-height:1.2;letter-spacing:-.01em}</style>\n</head>", 1) if "--muted:#566579" not in s else s
+    else:
+        if "/static/pagine.css" not in s:
+            s = s.replace("</head>", '<link rel="stylesheet" href="/static/pagine.css">\n</head>', 1)
+        s = re.sub(r"<!--sx-top-->.*?<!--/sx-top-->\n?", "", s, flags=re.S)
+        s = re.sub(r"\n?<!--sx-foot-->.*?<!--/sx-foot-->", "", s, flags=re.S)
+        s = re.sub(r'<nav class="foot".*?</nav>\n?', "", s, flags=re.S)
+        s = re.sub(r'<a class="back" href="/">.*?</a>\n?', "", s, flags=re.S)
+        s = s.replace("<body>", "<body>\n" + TESTATA, 1).replace("</main>", "</main>\n" + FONDO, 1)
+        if k.startswith("guide/"):
+            if "sx-agg" not in s:
+                s = s.replace("</h1>", f'</h1><!--agg--><p class="sx-agg">A cura di Scovo · Aggiornato il 22 dicembre 2026</p>', 1)
+                s = re.sub(r'(</h1>)(<!--agg-->.*?</p>)(<p>.*?</p>)', r"\1\3\2", s, count=1, flags=re.S)   # dopo la risposta
+            if '"@type": "Article"' not in s:
+                h1 = html.unescape(re.sub("<[^>]+>", "", re.search(r"<h1>(.*?)</h1>", s, re.S)[1]))
+                ld = {"@context": "https://schema.org", "@type": "Article", "headline": h1, "description": d, "image": img,
+                      "inLanguage": "it-IT", "datePublished": OGGI, "dateModified": OGGI, "mainEntityOfPage": url,
+                      "author": {"@type": "Organization", "name": "Scovo", "url": f"{D}/chi-siamo"},
+                      "publisher": {"@type": "Organization", "name": "Scovo",
+                                    "logo": {"@type": "ImageObject", "url": f"{D}/static/scovo/icon-512.png"}}}
+                s = s.replace("</head>", f'<script type="application/ld+json">{json.dumps(ld, ensure_ascii=False)}</script>\n</head>', 1)
+    f.write_text(s)
+
+
+def sitemap() -> None:
+    f = P / "sitemap.xml"
+    s = f.read_text()
+    for h in sorted(P.rglob("index.html")):
+        k = str(h.parent.relative_to(P)).strip(".")
+        loc = f"<loc>{D}/{k}</loc>"
+        if "noindex" in h.read_text():
+            s = re.sub(rf"<url>{re.escape(loc)}.*?</url>", "", s, flags=re.S)
+        elif loc not in s:
+            s = s.replace("</urlset>", f"<url>{loc}<lastmod>{OGGI}</lastmod></url></urlset>")
+    f.write_text(s)
+
+
+def quattrocentoquattro() -> None:
+    s = (P / "guide" / "index.html").read_text()
+    s = re.sub(r"<main.*?</main>", """<main class="page"><h1>Questa pagina non c'è</h1><p>L'indirizzo è sbagliato o la pagina è stata spostata. Prova da qui:</p><ul class="sx-hub"><li><a href="/"><b>Pagina iniziale</b><span>Cos'è Scovo</span></a></li><li><a href="/guide"><b>Guide</b><span>Vendere e comprare auto usate</span></a></li><li><a href="/calcolo-passaggio-di-proprieta"><b>Calcolo passaggio</b><span>Costo per kW e provincia</span></a></li></ul></main>""", s, flags=re.S)
+    s = re.sub(r"<title>.*?</title>", "<title>Pagina non trovata · Scovo</title>", s)
+    s = re.sub(r'<script type="application/ld\+json">.*?</script>\n?|<link rel="canonical"[^>]*>\n?', "", s, flags=re.S)
+    (P / "404.html").write_text(meta(s, "name", "robots", "noindex"))
+
+
+def main() -> None:
+    for f in sorted(P.rglob("index.html")):
+        pagina(f)
+    sitemap()
+    quattrocentoquattro()
+
+
+if __name__ == "__main__":
+    main()
