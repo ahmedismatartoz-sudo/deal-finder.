@@ -97,7 +97,7 @@
 
 @media (max-width:979px){
   .nxo-b{gap:12px;align-self:start;margin-top:14px}.nxo-gri{grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.nxo-r{padding:9px 14px;min-height:44px;font-size:15px;line-height:20px}.nxo-r>b{font-size:16px;line-height:20px}.nxo-grande{font-size:36px;line-height:42px;min-height:42px}
-  .nxo-tav{padding:36px 11px 11px;align-self:start;margin-top:10px}.nxo-carta{padding:26px 18px 66px;min-height:300px}.nxo-carta header b,.nxo-dentro header b,.nxo-fat header b,.nxo-lista header b,.nxo-verb header b{font-size:21px;line-height:26px}.nxo-dis{max-width:150px}.nxo-rr{gap:4px;margin-top:8px}
+  .nxo-tav{padding:36px 11px 11px;align-self:start;margin-top:10px}.nxo-carta{padding:26px 18px 66px;min-height:300px}.nxo-carta header b,.nxo-dentro header b,.nxo-fat header b,.nxo-lista header b,.nxo-verb header b{font-size:21px;line-height:26px}.nxo-dis{max-width:150px}.nxo-rr{gap:4px;margin-top:8px}.nxo-tav .nxo-r.con{padding:4px 2px}.nxo-r.con .nxo-cas{width:36px;height:36px}.nxo-r.con .nxo-pz{width:28px;height:28px}
   .nxo-appese{padding-top:10px}.nxo-appese article{min-height:148px;padding:20px 13px 11px}.nxo-appese article>b{font-size:17px;line-height:21px}
   .nxo-dentro{padding:18px 18px 20px;min-height:290px}.nxo-linea{padding-left:112px}.nxo-bin{left:119px;top:36px;bottom:36px}.nxo-nav{width:100px}.nxo-fer{height:72px;gap:16px}.nxo-fer b{font-size:18px}.nxo-fer.qui b{font-size:22px}
   .nxo-sopra,.nxo-sopra .nxo-carta{height:210px}.nxo-bocca{height:60px}.nxo-strisce{height:120px}.nxo-gr{grid-template-rows:repeat(6,36px)}.nxo-tab{padding:12px 14px 16px}
