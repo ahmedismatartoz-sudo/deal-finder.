@@ -226,7 +226,17 @@ def ultimi_discorsi(conn, did: int) -> str:
         return ""
 
 
-def configurazione(salone: str, s: dict, nome: str | None = None, dati: str | None = None) -> dict:
+# 22/12 (titolare: «non prende ordini»): il modello decideva da solo se passare la frase al cervello, e spesso non lo faceva.
+# Con turni="pagina" OpenAI non risponde da sola: la pagina manda la frase trascritta al cervello e poi chiede di dirla.
+# La pagina lo chiede nella richiesta: una pagina vecchia rimasta aperta continua con i turni di prima.
+TURNI_PAGINA = """
+
+CHI PASSA LE RICHIESTE: di solito la richiesta del titolare la passa a Jarvis direttamente l'app. Quando trovi un messaggio
+«RISPOSTA DI JARVIS da dire adesso», quella è la risposta all'ultima richiesta: dilla al titolare con le regole di sopra,
+senza chiamare strumenti e senza dire «un attimo». Se ce n'è più di una non ancora detta, dille tutte."""
+
+
+def configurazione(salone: str, s: dict, nome: str | None = None, dati: str | None = None, turni_pagina: bool = False) -> dict:
     """La sessione Realtime: istruzioni, voce, velocità, trascrizione in italiano, turni «semantici», strumenti.
     nome: come si chiama il titolare (20/12 carattere: lo chiama per nome), se lo sa."""
     istr = ("LINGUA: il titolare parla ITALIANO. Capisci e rispondi SEMPRE e SOLO in italiano, anche se una parola ti "
@@ -248,6 +258,11 @@ def configurazione(salone: str, s: dict, nome: str | None = None, dati: str | No
                  "preparare, mandare, cercare occasioni, clienti, conti, officina, o se il dato qui non c'è) chiama "
                  "chiedi_a_jarvis. Se non hai capito bene una frase, chiedi «scusa, puoi ripetere?»: non tirare a "
                  "indovinare e non ripetere quello che hai già detto.\n" + dati)
+    # «low» poteva aspettare fino a 8 secondi di silenzio prima di chiudere la frase (sembrava muto); «auto» al massimo 4
+    turni = {"type": "semantic_vad", "eagerness": "auto"}
+    if turni_pagina:
+        istr += TURNI_PAGINA
+        turni.update(create_response=False, interrupt_response=True)
     return {"type": "realtime", "model": _modello(),
             "instructions": istr,
             "audio": {"input": {"transcription": {"model": "gpt-4o-transcribe", "language": "it",
@@ -255,7 +270,7 @@ def configurazione(salone: str, s: dict, nome: str | None = None, dati: str | No
                                                             "preventivo, tagliando, permuta, appuntamento, Golf, Audi, "
                                                             "Panda, Jarvis."},
                                 "noise_reduction": {"type": "near_field"},
-                                "turn_detection": {"type": "semantic_vad", "eagerness": "low"}},
+                                "turn_detection": turni},
                       "output": {"voice": s["voce"], "speed": s["velocita"]}},
             "tools": STRUMENTI, "tool_choice": "auto"}
 
@@ -366,7 +381,7 @@ async def campione_rotta(request: Request):
 async def sessione(request: Request):
     from . import studio_api as SA
     u = SA._utente(request)
-    SA._valida(await SA._corpo(request))
+    a = SA._valida(await SA._corpo(request))
     _utente(request, u)
     if not chiave():
         _app().err(503, "Manca la chiave di OpenAI")
@@ -375,7 +390,7 @@ async def sessione(request: Request):
     def lavoro():
         with _app().connect() as conn:
             return configurazione(_nome_salone(conn, u["id"]), scelte(conn, u["id"]), _nome_titolare(conn, u["id"]),
-                                  quadro(conn, u["id"]))
+                                  quadro(conn, u["id"]), a.get("turni") == "pagina")
     cfg = await _esegui(lavoro)
     try:
         out = await _esegui(lambda: chiave_usa_e_getta(cfg))
@@ -396,6 +411,26 @@ async def errore(request: Request):
     return SA._json({"ok": True})
 
 
+def _parola(v) -> str:
+    """Solo parole singole minuscole (stati, codici): nei log dei turni non può finire una frase detta."""
+    v = str(v or "")
+    return v if re.fullmatch(r"[a-z_-]{1,30}", v) else "?"
+
+
+async def turno(request: Request):
+    """Una riga di log per ogni passo della voce (aperta, turno, ripiego, chiusa): connessione, canale, parlato rilevato,
+    trascrizione, strumento, stato della risposta, audio partito, millisecondi. Mai il testo detto."""
+    from . import studio_api as SA
+    u = SA._utente(request)
+    a = SA._valida(await SA._corpo(request))
+    ms = a.get("ms")
+    log.warning("VOCELIVE turno salone=%s %s ms=%s", u["id"],
+                " ".join([f"{k}={_parola(a.get(k))}" for k in ("fase", "conn", "canale", "strumento", "stato")]
+                         + [f"{k}={'si' if a.get(k) is True else 'no'}" for k in ("parlato", "trascritto", "audio")]),
+                int(ms) if isinstance(ms, (int, float)) and 0 <= ms < 1e7 else "?")
+    return SA._json({"ok": True})
+
+
 def pagina(request: Request):
     return FileResponse(_app().SITE / "studio_voce_live.html", headers={"Cache-Control": "no-cache"})
 
@@ -407,4 +442,5 @@ ROTTE = [
     Route("/api/studio/voce-live/campione", campione_rotta),
     Route("/api/studio/voce-live/sessione", sessione, methods=["POST"]),
     Route("/api/studio/voce-live/errore", errore, methods=["POST"]),
+    Route("/api/studio/voce-live/turno", turno, methods=["POST"]),
 ]

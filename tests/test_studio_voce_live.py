@@ -32,6 +32,26 @@ def test_configurazione_sessione(monkeypatch):
     assert c["audio"]["input"]["transcription"]["language"] == "it"
 
 
+def test_turni_decisi_dalla_pagina():
+    """22/12 «non prende ordini»: con la pagina nuova OpenAI non risponde da sola; una pagina vecchia aperta continua come prima."""
+    s = VL.pulisci({})
+    turni = lambda c: c["audio"]["input"]["turn_detection"]      # noqa: E731
+    nuova, vecchia = VL.configurazione("WRC", s, turni_pagina=True), VL.configurazione("WRC", s)
+    assert turni(nuova)["create_response"] is False and turni(nuova)["interrupt_response"] is True
+    assert "RISPOSTA DI JARVIS" in nuova["instructions"]
+    assert "create_response" not in turni(vecchia) and "RISPOSTA DI JARVIS" not in vecchia["instructions"]
+
+
+def test_riga_del_turno_senza_testo(monkeypatch, caplog):
+    c = _client(monkeypatch)
+    r = c.post("/api/studio/voce-live/turno", json={"fase": "turno", "conn": "connected", "canale": "open", "parlato": True, "trascritto": True,
+                                                    "strumento": "manda un messaggio a Marco", "stato": "completed", "audio": False, "ms": 812.4})
+    assert r.status_code == 200
+    riga = [x.getMessage() for x in caplog.records if "VOCELIVE turno" in x.getMessage()][0]
+    assert "conn=connected canale=open" in riga and "trascritto=si" in riga and "audio=no" in riga and "ms=812" in riga
+    assert "Marco" not in riga
+
+
 def _client(monkeypatch, role="admin"):
     monkeypatch.setattr(SA, "_utente", lambda request: {"id": 1, "role": role})
     return TestClient(Starlette(routes=list(VL.ROTTE), exception_handlers={A.HTTPError: A.http_error}))
@@ -68,7 +88,8 @@ def test_sessione_chiave_usa_e_getta(monkeypatch):
         visto.update(url=url, corpo=kw.get("json"))
         return R()
     monkeypatch.setattr(VL, "_http", http)
-    r = _client(monkeypatch).post("/api/studio/voce-live/sessione", json={})
+    r = _client(monkeypatch).post("/api/studio/voce-live/sessione", json={"turni": "pagina"})
+    assert visto["corpo"]["session"]["audio"]["input"]["turn_detection"]["create_response"] is False
     assert r.status_code == 200 and r.json()["chiave"] == "ek_usaegetta"
     assert "sk-vera" not in r.text
     assert visto["url"].endswith("/v1/realtime/client_secrets") and visto["corpo"]["session"]["audio"]["output"]["voice"] == "marin"

@@ -233,7 +233,7 @@ window.Voce = {
   get liveAttesa() { return !!(voci.live && (voci.live.usa() || (voci.live.ricordata && voci.live.ricordata()))); },
   get liveAttiva() { return !!(voci.live && voci.live.attiva()); },
   /* tocco sul cerchio (o barra spaziatrice, microfono della barra): parla / basta così */
-  tocca(opz) { if (this.live) return voci.live.attiva() ? voci.live.ferma() : voci.live.parti(); return classica("tocca", opz); },
+  tocca(opz) { if (this.live) return voci.live.tocca(); return classica("tocca", opz); },
   /* dito giù / dito su: «tieni premuto e parla» c'è solo nella voce classica */
   premi(e, daFab) { if (!this.live) classica("premi", e, daFab); },
   rilascia() { if (!this.live) return classica("rilascia"); },
@@ -245,6 +245,8 @@ window.Voce = {
     if (this.live || !voci.classica) { this.riposa(); return Promise.resolve(true); }
     return Promise.resolve(classica("parla", testo, opz));
   },
+  /* la voce dal vivo non è riuscita a parlare: questa risposta (e solo questa) la dice la classica */
+  ripiego(testo) { return Promise.resolve(classica("parla", testo)); },
   /* finito un giro (risposta arrivata, errore): lo schermo torna a riposo; se la conversazione dal vivo è aperta
      decide lei cosa mostrare (sta ancora ascoltando) */
   riposa() { if (this.liveAttiva && voci.live.riposa) voci.live.riposa(); else vai("riposo", {testo: this.attesa()}); },

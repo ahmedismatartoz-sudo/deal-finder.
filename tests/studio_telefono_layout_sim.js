@@ -73,20 +73,19 @@ async function foto(h, nome) {
   h.n++; await h.page.waitForTimeout(350);
   await h.page.screenshot({path: path.join(FOTO, `${h.nomeScenario}_${String(h.n).padStart(2, "0")}_${nome}.png`)});
 }
-/* una domanda detta alla voce dal vivo: il modello «sente», chiama chiedi_a_jarvis, Studio mostra la risposta */
+/* una domanda detta alla voce dal vivo: OpenAI trascrive, la pagina la manda a Jarvis, Studio mostra la risposta */
 async function dici(h, frase) {
   if (!await h.page.evaluate(() => window.VoceLive.attiva())) {
     await h.page.evaluate(() => { const o = document.getElementById("st-orb"); o.scrollIntoView({block: "center"}); });
     await h.page.locator("#st-orb").tap();
-    await vero2(() => h.page.evaluate(() => window.VoceLive.attiva() && !!window.__pc && !!window.__pc.dc), async () => "la voce dal vivo non parte toccando il cerchio");
+    await vero2(() => h.page.evaluate(() => window.VoceLive.attiva() && !!window.__pc && window.__pc.connectionState !== "closed" && window.Jarvis.voce === "ascolto"), async () => "la voce dal vivo non parte toccando il cerchio");
   }
   const prima = reqs(h, /\/chiedi$/).length;
   await h.page.evaluate(f => { const dc = window.__pc.dc, ev = m => dc.onmessage({data: JSON.stringify(m)});
     ev({type: "input_audio_buffer.speech_started"});
-    ev({type: "conversation.item.input_audio_transcription.completed", transcript: f});
-    ev({type: "response.done", response: {output: [{type: "function_call", name: "chiedi_a_jarvis", call_id: "c" + Date.now(), arguments: JSON.stringify({richiesta: f})}]}}); }, frase);
+    ev({type: "conversation.item.input_audio_transcription.completed", transcript: f}); }, frase);
   await vero2(async () => reqs(h, /\/chiedi$/).length > prima, async () => "la domanda a voce non arriva a Jarvis");
-  await vero2(() => h.page.evaluate(() => (window.__pc.dc.inviati || []).some(m => m.type === "conversation.item.create" && m.item && m.item.type === "function_call_output")),
+  await vero2(() => h.page.evaluate(() => (window.__pc.dc.inviati || []).some(m => m.type === "conversation.item.create")),
     async () => "la risposta di Jarvis non torna alla voce");
   await h.page.waitForTimeout(900);            /* disegno della risposta e chiusura di una scena rimasta in attesa (600 ms) */
 }
@@ -358,10 +357,9 @@ for (const [nome, query] of [["stati-voce-dal-vivo", ""], ["stati-voce-dal-vivo-
     h.srv.ritardo["/api/studio/chiedi"] = 3000;
     await evento(h, {type: "input_audio_buffer.speech_started"});
     await evento(h, {type: "conversation.item.input_audio_transcription.completed", transcript: "che lavori ho oggi"});
-    await evento(h, {type: "response.done", response: {output: [{type: "function_call", name: "chiedi_a_jarvis", call_id: "s1", arguments: JSON.stringify({richiesta: "che lavori ho oggi"})}]}});
     await vero2(async () => await statoJ(h) === "pensa", async () => "a domanda partita lo stato non è «pensa» ma " + await statoJ(h), 2000);
     await passo(h, "pensa", {stato: "pensa", attesa: 150});
-    await vero2(() => h.page.evaluate(() => window.__pc.dc.inviati.some(m => m.item && m.item.type === "function_call_output")), async () => "la risposta non torna alla voce");
+    await vero2(() => h.page.evaluate(() => window.__pc.dc.inviati.some(m => m.type === "conversation.item.create")), async () => "la risposta non torna alla voce");
     h.srv.ritardo = {};
     /* arrivata la risposta non resta «ci pensa»: ascolta; poi la voce parla e torna ad ascoltare */
     await vero2(async () => await statoJ(h) === "ascolto", async () => "a risposta arrivata lo stato resta " + await statoJ(h));

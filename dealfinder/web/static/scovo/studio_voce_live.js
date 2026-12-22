@@ -12,7 +12,8 @@ const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&": "&am
 const IN_STUDIO = !$("vl-impostazioni") && !!$("st-orb");
 const ST = () => window.Studio || {};
 const Jv = window.Jarvis, token = (() => { try { return JSON.parse(localStorage.getItem("scovo.token")); } catch (e) { return null; } })();
-const V = {stato: null, pc: null, dc: null, mic: null, audio: null, ultimaFrase: "", azione: null, lavori: 0};
+const V = {stato: null, pc: null, dc: null, mic: null, audio: null, ultimaFrase: "", azione: null, lavori: 0, giro: 0, avvio: 0, tocco: 0,
+  sentito: -1, parlando: false, audioPartito: false, haChiesto: false, riprovata: false, turno: null, prima: null, inCorso: null, coda: [], risposte: [], fila: Promise.resolve(), segnalati: new Set()};
 
 /* la rete: dentro Studio è quella di Studio (accesso scaduto, connessione lenta, schede animate); le domande della voce
    portano X-Voce-Live, così le cose da fare vanno sempre al cervello forte. Nella pagina /studio/voce, che non carica
@@ -114,7 +115,7 @@ document.addEventListener("click", e => {
   else if (b.dataset.usa) salva({voce: b.dataset.usa});
   else if (b.dataset.tono) salva({tono: b.dataset.tono});
   else if (b.dataset.decidi) decidiTasto(b.dataset.decidi === "si");
-  else if (b.id === "vl-tasto") V.pc ? ferma() : parti();
+  else if (b.id === "vl-tasto") tocca();
 });
 document.addEventListener("change", e => {
   if (e.target.id === "vl-attiva") { if (!e.target.checked && V.pc) ferma(); salva({attiva: e.target.checked}); }
@@ -122,122 +123,305 @@ document.addEventListener("change", e => {
 });
 document.addEventListener("input", e => { if (e.target.id === "vl-velocita") $("vl-velocita-n").textContent = "×" + Number(e.target.value).toFixed(2); });
 
-/* ---------- conversazione ---------- */
-/* 20/12: l'errore vero di OpenAI va nei log del server (VOCELIVE errore), così si capisce cosa non va */
-function segnala(testo) { api("/api/studio/voce-live/errore", {body: {testo: String(testo || "").slice(0, 500)}}).catch(() => {}); }
-function manda(ev) { if (V.dc && V.dc.readyState === "open") V.dc.send(JSON.stringify(ev)); }
-function risultato(callId, dati) {
-  manda({type: "conversation.item.create", item: {type: "function_call_output", call_id: callId, output: JSON.stringify(dati)}});
-  manda({type: "response.create"});
+/* ---------- conversazione ----------
+   22/12 (titolare: «non prende ordini», «resta muto»): prima decideva il modello della voce se passare la frase al cervello, e un suo
+   rifiuto (quota, limite) spariva in silenzio. Adesso OpenAI ascolta, trascrive e parla (turni con create_response:false): appena
+   arriva la trascrizione è la PAGINA che manda la frase vera a /api/studio/chiedi. Il modello risponde da solo soltanto a saluti e
+   chiacchiere, ai «sì» poco chiari con un'azione in attesa, e se la trascrizione non arriva. Ogni guasto si dice sullo schermo e va
+   nei log; se la voce dal vivo non parla, la risposta si vede scritta e la dice la voce classica. */
+const ATTESA_FRASE = 2500, ATTESA_MUTO = 12000, ATTESA_CANALE = 8000, ATTESA_RETE = 6000, ATTESA_RISPOSTA = 8000;
+const pausa = ms => new Promise(r => setTimeout(r, ms));
+/* l'errore vero va nei log del server (VOCELIVE errore), così si capisce cosa non va; lo stesso errore una volta sola per collegamento */
+function segnala(testo) { testo = String(testo || "").slice(0, 500); if (V.segnalati.has(testo)) return; V.segnalati.add(testo);
+  api("/api/studio/voce-live/errore", {body: {testo}}).catch(() => {}); }
+/* una riga nei log per ogni passo (aperta, turno, chiusa) con lo stato di tutto: MAI il testo detto */
+function registra(fase, extra) {
+  api("/api/studio/voce-live/turno", {body: {fase, conn: (V.pc && V.pc.connectionState) || "", canale: (V.dc && V.dc.readyState) || "", parlato: V.sentito === V.giro, audio: V.audioPartito, ...extra}}).catch(() => {}); }
+function chiudiTurno(T, strumento, esito) { if (!T || T.chiuso) return; T.chiuso = true; registra("turno", {trascritto: !!T.frase, strumento, stato: esito, ms: Date.now() - (T.fine || T.inizio)}); }
+/* il palco (le scene) non deve mai fermare la voce, nemmeno se lancia un errore */
+const palco = () => IN_STUDIO && window.StudioPalco && window.StudioPalco.anticipa ? window.StudioPalco : null;
+function sicuro(cosa, fn) { const ko = e => { segnala("eccezione " + cosa + ": " + (e && e.message)); };
+  try { const r = fn(); if (r && typeof r.catch === "function") r.catch(ko); return r; } catch (e) { ko(e); } }
+function manda(ev) { if (!V.dc || V.dc.readyState !== "open") return false; V.dc.send(JSON.stringify(ev)); return true; }
+
+/* --- collegarsi e chiudere --- */
+const inUso = () => !!(V.pc || V.avvio);
+/* il tocco: un doppio tocco vale uno; mentre si collega non apre una seconda conversazione */
+function tocca() {
+  const ora = Date.now(); if (ora - V.tocco < 700) return; V.tocco = ora;
+  if (V.avvio && ora - V.avvio < 4000) return avviso("Mi sto collegando, un attimo…");
+  if (inUso()) return ferma();
+  V.riprovata = false; return parti();
 }
+/* iPhone: l'audio si crea e si sblocca DENTRO il tocco (un istante di silenzio), prima di ogni attesa; poi si riusa sempre lo stesso */
+function preparaAudio() {
+  if (!V.audio) { const a = V.audio = document.createElement("audio"); a.autoplay = true; a.setAttribute("playsinline", ""); a.hidden = true; document.body.append(a);
+    a.addEventListener("playing", () => { if (a.srcObject) V.audioPartito = true; }); }
+  try { if (navigator.audioSession) navigator.audioSession.type = "play-and-record"; } catch (e) {}
+  try { const b = new Uint8Array(844), d = new DataView(b.buffer), w = (o, t) => [...t].forEach((c, i) => { b[o + i] = c.charCodeAt(0); });      /* 50 ms di silenzio (wav) */
+    w(0, "RIFF"); d.setUint32(4, 836, true); w(8, "WAVEfmt "); d.setUint32(16, 16, true); d.setUint16(20, 1, true); d.setUint16(22, 1, true); d.setUint32(24, 8000, true); d.setUint32(28, 16000, true); d.setUint16(32, 2, true); d.setUint16(34, 16, true); w(36, "data"); d.setUint32(40, 800, true);
+    V.audio.srcObject = null; V.audio.src = URL.createObjectURL(new Blob([b], {type: "audio/wav"})); const x = V.audio.play(); if (x) x.catch(() => {}); } catch (e) {}
+}
+function suona() { let x; try { x = V.audio.play(); } catch (e) {} if (!x) return;
+  x.catch(e => { if (!e || e.name !== "NotAllowedError") return; segnala("audio bloccato dal telefono"); avviso("Tocca lo schermo per sentire la voce");
+    document.addEventListener("pointerdown", () => { try { V.audio.play().catch(() => {}); } catch (x) {} }, {once: true, capture: true}); }); }
 async function parti() {
-  avviso(""); stato("pensa", "Mi collego…"); tasto(true);
+  if (inUso()) return;
+  if (IN_STUDIO) window.Voce.spegni();      /* un microfono solo: la voce classica lascia il suo, se no su iPhone la nostra traccia resta muta */
+  const giro = ++V.giro, vivo = () => giro === V.giro;      /* ferma() cambia il giro: un avvio annullato si ferma al primo passo */
+  V.avvio = Date.now(); V.segnalati.clear(); V.audioPartito = false;
+  avviso(""); stato("pensa", "Mi collego…"); tasto(true); preparaAudio();
   try {
-    V.mic = await navigator.mediaDevices.getUserMedia({audio: {echoCancellation: true, noiseSuppression: true, autoGainControl: true}});
-    const s = await api("/api/studio/voce-live/sessione", {method: "POST", body: {}});
+    const mic = await navigator.mediaDevices.getUserMedia({audio: {echoCancellation: true, noiseSuppression: true, autoGainControl: true}});
+    if (!vivo()) return mic.getTracks().forEach(t => t.stop());
+    V.mic = mic;
+    const s = await api("/api/studio/voce-live/sessione", {method: "POST", body: {turni: "pagina"}}); if (!vivo()) return;
     const pc = new RTCPeerConnection(); V.pc = pc;
-    V.audio = new Audio(); V.audio.autoplay = true;
-    pc.ontrack = ev => { V.audio.srcObject = ev.streams[0]; };
-    V.mic.getTracks().forEach(t => pc.addTrack(t, V.mic));
-    V.dc = pc.createDataChannel("oai-events");
-    V.dc.onmessage = ev => { try { evento(JSON.parse(ev.data)); } catch (e) {} };
-    V.dc.onopen = () => stato("ascolta", "Ti ascolto…");
-    pc.onconnectionstatechange = () => { if (["failed", "disconnected"].includes(pc.connectionState) && V.pc === pc) { ferma(); avviso("La connessione si è interrotta: tocca di nuovo per riprendere."); } };
-    const offerta = await pc.createOffer(); await pc.setLocalDescription(offerta);
+    V.tCanale = setTimeout(() => { if (vivo() && V.avvio) riparti("canale non aperto", "Non riesco a collegare la voce"); }, ATTESA_CANALE);
+    pc.ontrack = ev => { if (!vivo()) return; V.audio.removeAttribute("src"); V.audio.srcObject = ev.streams[0]; suona(); };
+    mic.getTracks().forEach(t => { pc.addTrack(t, mic); t.onended = () => { if (vivo()) riparti("microfono chiuso dal telefono", "Il microfono si è spento"); }; });
+    const dc = V.dc = pc.createDataChannel("oai-events");
+    dc.onmessage = ev => { if (vivo()) sicuro("evento", () => evento(JSON.parse(ev.data))); };
+    dc.onopen = () => { if (!vivo()) return; V.avvio = 0; clearTimeout(V.tCanale); stato("ascolta", "Ti ascolto…"); registra("aperta"); V.tMuto = setTimeout(silenzio, ATTESA_MUTO); };
+    /* «disconnected» sull'iPhone è spesso un attimo (cambio di rete): si aspetta, e si chiude solo se non torna */
+    pc.onconnectionstatechange = () => { if (!vivo()) return; clearTimeout(V.tRete);
+      if (pc.connectionState === "failed") riparti("connessione failed", "La connessione si è interrotta");
+      else if (pc.connectionState === "disconnected") V.tRete = setTimeout(() => { if (vivo()) riparti("connessione disconnected", "La connessione si è interrotta"); }, ATTESA_RETE); };
+    const offerta = await pc.createOffer(); await pc.setLocalDescription(offerta); if (!vivo()) return;
     let r;
     try { r = await fetch("https://api.openai.com/v1/realtime/calls?model=" + encodeURIComponent(s.modello || "gpt-realtime"),
       {method: "POST", body: offerta.sdp, headers: {Authorization: "Bearer " + s.chiave, "Content-Type": "application/sdp"}}); }
-    catch (e) { segnala("rete: " + (e && e.message)); throw new Error("Non riesco a raggiungere la voce dal vivo (rete)"); }
+    catch (e) { throw new Error("Non riesco a raggiungere la voce dal vivo (rete)"); }
     if (!r.ok) { let t = ""; try { t = await r.text(); } catch (e) {}
-      segnala("calls " + r.status + ": " + t.slice(0, 400));
-      throw new Error("La voce dal vivo non risponde (" + r.status + "): riprova tra poco"); }
-    await pc.setRemoteDescription({type: "answer", sdp: await r.text()});
+      if (vivo()) segnala("calls " + r.status + ": " + t.slice(0, 400));
+      throw new Error(QUOTA.test(t) ? CREDITO : "La voce dal vivo non risponde (" + r.status + "): riprova tra poco"); }
+    const sdp = await r.text(); if (!vivo()) return;
+    await pc.setRemoteDescription({type: "answer", sdp});
   } catch (e) {
-    ferma();
-    avviso(e && e.name === "NotAllowedError" ? "Serve il permesso del microfono: consentilo e riprova." : (e.message || "Non sono riuscito a partire"));
+    if (!vivo()) return;
+    segnala("avvio: " + (e && (e.name + " " + e.message))); ferma();
+    avviso(e && e.name === "NotAllowedError" ? "Serve il permesso del microfono: consentilo e riprova." : (e && e.message || "Non sono riuscito a partire"));
   }
 }
 function ferma() {
+  if (V.pc) registra("chiusa");
+  V.giro++; V.avvio = 0; for (const k of ["tFrase", "tMuto", "tRete", "tCanale", "tBloccata", "tRisposta"]) clearTimeout(V[k]);
   try { if (V.dc) V.dc.close(); } catch (e) {}
   try { if (V.pc) V.pc.close(); } catch (e) {}
-  if (V.mic) V.mic.getTracks().forEach(t => t.stop());
-  if (V.audio) { V.audio.srcObject = null; }
-  V.pc = V.dc = V.mic = null;
+  if (V.mic) V.mic.getTracks().forEach(t => { t.onended = null; t.stop(); });
+  if (V.audio) { try { V.audio.pause(); } catch (e) {} V.audio.srcObject = null; }
+  try { if (navigator.audioSession) navigator.audioSession.type = "auto"; } catch (e) {}
+  V.pc = V.dc = V.mic = V.turno = V.prima = V.inCorso = null; V.parlando = false; V.coda = []; V.risposte = [];
   tasto(false);
   stato("", IN_STUDIO ? "Tocca il cerchio e parla" : "Tocca e parla");
 }
+/* com'è messo il collegamento, per i log */
+async function diagnosi() {
+  const t = V.mic && V.mic.getTracks()[0], d = {conn: V.pc && V.pc.connectionState, ice: V.pc && V.pc.iceConnectionState, canale: V.dc && V.dc.readyState, mic: t && t.readyState, muto: !!(t && t.muted), inviati: null};
+  try { (await V.pc.getStats()).forEach(x => { if (x.type === "outbound-rtp") d.inviati = x.bytesSent; if (x.type === "media-source" && x.audioLevel != null) d.livello = Number(x.audioLevel).toFixed(3); }); } catch (e) {}
+  return d;
+}
+/* qualcosa si è rotto: si riprova UNA volta da soli, poi si dice di toccare di nuovo */
+async function riparti(motivo, frase) {
+  const giro = V.giro, d = await diagnosi(); if (giro !== V.giro) return;
+  segnala(motivo + " " + JSON.stringify(d)); ferma();
+  if (V.riprovata || document.visibilityState === "hidden") return avviso(frase + ": tocca di nuovo, oppure scrivimi.");
+  V.riprovata = true; avviso(frase + ": mi ricollego…"); await parti(); if (inUso()) avviso(frase + ": mi sono ricollegato, ripeti pure.");
+}
+/* collegati, ma non si sente nessuno: o il titolare non ha ancora parlato, o il microfono è muto */
+async function silenzio() {
+  const giro = V.giro, d = await diagnosi(); if (giro !== V.giro || V.sentito === giro) return;
+  if (d.muto || d.inviati === 0) return riparti("microfono muto", "Il microfono non mandava niente");
+  segnala("nessuna voce sentita " + JSON.stringify(d)); avviso("Non ti sento: parla vicino al telefono, o tocca il cerchio e riprova.");
+}
+
+/* --- quello che arriva da OpenAI --- */
+const nuovoTurno = item => ({item, inizio: Date.now(), fine: 0, frase: "", mandata: false, libera: false, risposto: false, chiuso: false});
 function evento(m) {
   switch (m.type) {
-    case "input_audio_buffer.speech_started": V.fresca = false; stato("ascolta", "Ti ascolto…"); break;
-    case "conversation.item.input_audio_transcription.completed":
-      V.ultimaFrase = String(m.transcript || "").trim(); V.fresca = true; bolla(V.ultimaFrase, "io");
-      if (palco() && !V.azione && !V.detta) palco().anticipa(V.ultimaFrase); break;      /* si muove appena ha capito, senza aspettare la risposta */
-    case "output_audio_buffer.started": stato("parla", "Jarvis parla… puoi interromperlo"); break;
-    case "output_audio_buffer.stopped": if (!V.lavori) stato("ascolta", "Ti ascolto…"); break;
-    case "response.output_audio_transcript.done": case "response.audio_transcript.done":
-      V.detta = String(m.transcript || "").trim(); bolla(m.transcript, "lui"); break;
-    case "response.done": { const f = ((m.response && m.response.output) || []).filter(o => o.type === "function_call"), detta = V.detta; V.detta = ""; f.forEach(strumento); if (!f.length && detta && !V.lavori) daSola(detta); break; }
-    case "error": if (m.error && m.error.message) { bolla("Errore della voce: " + m.error.message, "nota"); segnala("evento: " + m.error.message); } break;
+    case "input_audio_buffer.speech_started":
+      clearTimeout(V.tFrase); clearTimeout(V.tMuto); V.sentito = V.giro; V.parlando = true; V.prima = V.turno; V.turno = nuovoTurno(m.item_id);
+      stato("ascolta", "Ti ascolto…"); break;
+    case "input_audio_buffer.speech_stopped": case "input_audio_buffer.committed": finitoDiParlare(m.item_id); break;
+    case "conversation.item.input_audio_transcription.completed": trascritta(m.item_id, m.transcript); break;
+    case "conversation.item.input_audio_transcription.failed": {
+      const e = m.error || {}, T = turnoDi(m.item_id); clearTimeout(V.tMuto); guasto("trascrizione", e);
+      if (T === V.turno) { clearTimeout(V.tFrase); V.parlando = false; } if (!T.frase && !T.libera) libera(T); break; }
+    case "output_audio_buffer.started": { stato("parla", "Jarvis parla… puoi interromperlo"); const giro = V.giro;
+      setTimeout(() => { if (giro === V.giro && V.audio.paused) { segnala("la voce arriva ma l'audio del telefono è fermo"); suona(); } }, 600); break; }
+    case "output_audio_buffer.stopped": case "output_audio_buffer.cleared": if (!V.lavori && !V.parlando) stato("ascolta", "Ti ascolto…"); break;
+    case "response.output_audio_transcript.done": case "response.audio_transcript.done": bolla(m.transcript, "lui"); break;
+    case "response.created": clearTimeout(V.tMuto); clearTimeout(V.tRisposta); if (!V.inCorso) V.inCorso = {tipo: "altro"}; break;
+    case "response.done": finita(m.response || {}); break;
+    case "error": erroreEvento(m.error || {}); break;
   }
 }
-/* ha risposto da sola, senza passare dal cervello. Se era una cosa da FARE non è successo niente: la si manda al cervello per forza
-   (mai un «fatto» finto). Se era una domanda coi dati che ha già, la scena parte lo stesso. */
-const palco = () => IN_STUDIO && window.StudioPalco && window.StudioPalco.daVoce ? window.StudioPalco : null;
-const DA_FARE = /\b(?:ricorda(?:mi|rmi)|promemoria|fissa(?:mi|re)?|segna(?:mi|re)?|aggiungi|metti(?:mi)?|manda(?:gli|le|mi|re)?|invia(?:gli|le|re)?|scrivi(?:gli|le)?|pubblica(?:re)?|abbassa(?:re)?|alza(?:re)?|ribassa|cambia(?:re)?|togli(?:ere)?|elimina(?:re)?|cancella(?:re)?|sposta(?:re)?|crea(?:re)?|prepara(?:mi|re)?|controlla la targa)\b/i;
-const DICE_FATTO = /\b(?:fatto|messo|messa|segnat[oa]|fissat[oa]|aggiunt[oa]|inviat[oa]|mandat[oa]|preparat[oa]|pubblicat[oa]|spostat[oa]|cambiat[oa]|abbassat[oa]|alzat[oa]|tolt[oa]|eliminat[oa]|te lo ricordo|ti ricord(?:o|er[òo])|ci penso|lo faccio|provvedo|va bene|certo|subito|un attimo|vediamo)\b/i;
-async function daSola(detta) {
-  for (let i = 0; i < 12 && !V.fresca; i++) await new Promise(r => setTimeout(r, 120));      /* la trascrizione di chi parla può arrivare dopo */
-  const frase = V.fresca ? V.ultimaFrase : ""; if (!frase) return;
-  if (DA_FARE.test(frase) && DICE_FATTO.test(detta) && !/\?/.test(detta) && !V.azione && V.forzata !== frase) { V.forzata = frase;
-    return manda({type: "response.create", response: {tool_choice: {type: "function", name: "chiedi_a_jarvis"}}}); }
-  if (palco()) palco().daVoce(frase, detta);
+const turnoDi = item => [V.turno, V.prima].find(t => t && (!item || !t.item || t.item === item)) || nuovoTurno(item);
+function finitoDiParlare(item) {
+  const T = turnoDi(item); if (T !== V.turno || T.fine) return;
+  T.fine = Date.now(); V.parlando = false; stato("pensa", "Ho sentito, un attimo…");
+  clearTimeout(V.tFrase); clearTimeout(V.tMuto);
+  V.tFrase = setTimeout(() => { const prima = V.coda.splice(0).join(" "); if (prima) smista(Object.assign(nuovoTurno(), {frase: prima})); libera(T); }, ATTESA_FRASE);
+  V.tMuto = setTimeout(() => riparti("nessuna trascrizione e nessuna risposta", "Non mi è arrivata la tua frase"), ATTESA_MUTO);
 }
-async function strumento(o) {
+/* con il silenzio la trascrizione a volte ripete il suggerimento che le abbiamo dato: non è una frase del titolare */
+const ECO = /^conversazione in italiano in un autosalone/i;
+function trascritta(item, testo) {
+  const T = turnoDi(item), t = String(testo || "").trim(), frase = ECO.test(t) ? "" : t; clearTimeout(V.tMuto); if (T.frase) return;
+  if (frase) V.riprovata = false;
+  if (T.libera) { T.frase = frase; if (frase) V.ultimaFrase = frase; bolla(frase, "io"); if (T.risposto) recupera(T); return; }      /* in ritardo: sta già rispondendo il modello */
+  if (T !== V.turno && V.parlando) { if (frase) V.coda.push(frase); return; }      /* ha ripreso a parlare: la frase si unisce a quella che sta dicendo */
+  if (T === V.turno) { clearTimeout(V.tFrase); V.parlando = false; T.fine = T.fine || Date.now(); }
+  T.frase = [...V.coda.splice(0), frase].filter(Boolean).join(" ");
+  if (!T.frase) { chiudiTurno(T, "nessuno", "vuota"); avviso("Non ho capito: ripeti pure."); if (!V.lavori) stato("ascolta", "Ti ascolto…"); return avanti(); }
+  V.ultimaFrase = T.frase; bolla(T.frase, "io"); smista(T); avanti();
+}
+
+/* --- dove va la frase --- */
+const CHIACCHIERE = new RegExp("^[\\s.,!?…]*(?:(?:ciao|salve|hey|ehi|buongiorno|buonasera|buonanotte|buona giornata|grazie(?: mille| tante)?|ok|okay|va bene|perfetto|bene|benissimo|ottimo|bravo|a posto|ho capito|capito|basta|cos[iì]|niente|nulla|come va|come stai|tutto bene|tutto|per ora|ripeti|puoi ripetere|ridimmelo|continua|vai|avanti|e poi|aha|ah|eh|mh+|jarvis|a dopo|arrivederci|ci sei|mi senti|prego|scusa|fermo|fermati|zitto|stop|un attimo|aspetta|s[iì]|certo|no|dai|pure|allora)(?![a-zàèéìòù])[\\s.,!?…]*){1,6}$", "i");
+const SI_NO = /^[\s.,!]*(?:s[iì]|no|certo|ok|okay|va bene|dai|vai|perfetto|esatto)(?![a-zàèéìòù])/i;
+/* un'azione parte solo con un sì fatto di sole parole da sì («ok mostrami le auto» non è un sì) */
+const SI_CHIARO = Jv.frasi.siSecco("mandal[oaie]|mandagliel[oa]|inviala|invialo|invia|manda|fissal[oa]|pubblical[oa]|pubblica|fai tutto|fai|confermal[oa]");
+const NO_CHIARO = /^[\s.,!]*(?:(?:no|annulla(?:l[oa])?|lascia(?:l[oa])?(?: stare| perdere)?|non ora|per ora)(?![a-zàèéìòù])[\s.,!]*(?:grazie[\s.,!]*)?(?:jarvis[\s.,!]*)?){1,4}$/i;
+const Stu = () => IN_STUDIO ? ST().S : null;
+const attesa = () => Stu() ? Stu().azione || null : V.azione;      /* in Studio l'azione in attesa la tiene Studio: vale anche se la tocca o la scrive */
+const ordine = f => !CHIACCHIERE.test(f) || (V.haChiesto && SI_NO.test(f));      /* «sì» a una domanda del cervello è una risposta per lui */
+function smista(T) {
+  const f = T.frase, az = attesa();
+  if (az && SI_CHIARO.test(f)) return decidiVoce(T, true);
+  if (az && NO_CHIARO.test(f)) return decidiVoce(T, false);
+  if (az && Jv.frasi.siLargo(f)) return libera(T);
+  return ordine(f) ? alCervello(T) : libera(T);
+}
+/* risponde il modello, con i suoi strumenti */
+function libera(T) { T.libera = true; chiediRisposta({tipo: "libera", T}); }
+/* il modello ha risposto senza passare l'ordine: lo si manda adesso (mai un «fatto» finto) */
+function recupera(T) { if (T.mandata) return; if (T.frase && ordine(T.frase)) alCervello(T); else chiudiTurno(T, "nessuno", T.esito || "completed"); }
+
+/* --- le risposte: una per volta (OpenAI ne rifiuta due insieme) e mai sopra il titolare che parla --- */
+let numero = 0;
+function chiediRisposta(r) {
+  if (r.tipo === "riempi" && (V.inCorso || V.parlando || V.risposte.length)) return;
+  const gia = r.tipo === "esito" && V.risposte.find(x => x.tipo === "esito"); if (gia) { gia.testo += " " + r.testo; return; }      /* due risposte pronte: le dice insieme */
+  V.risposte.push(r); avanti();
+}
+function avanti() {
+  if (!V.risposte.length || V.parlando) return;
+  if (V.inCorso) { const c = V.inCorso; clearTimeout(V.tBloccata); V.tBloccata = setTimeout(() => { if (V.inCorso === c) { manda({type: "response.cancel"}); V.inCorso = null; avanti(); } }, 15000); return; }
+  const r = V.risposte.shift(); r.id = "skovo_" + (++numero); V.inCorso = r;
+  if (!manda({type: "response.create", event_id: r.id, ...(r.corpo ? {response: r.corpo} : {})})) { V.inCorso = null; return nonDetta(r, "canale_chiuso"); }
+  clearTimeout(V.tRisposta); V.tRisposta = setTimeout(() => { if (V.inCorso !== r) return; V.inCorso = null; segnala("nessuna risposta dalla voce (" + r.tipo + ")"); nonDetta(r, "nessuna_risposta"); avanti(); }, ATTESA_RISPOSTA);
+}
+/* la voce dal vivo non ha parlato: l'ordine va al cervello lo stesso, e una risposta già pronta la dice la voce classica */
+function nonDetta(r, esito) {
+  if (r.T) { r.T.risposto = true; r.T.esito = esito; return recupera(r.T); }
+  if (r.tipo === "esito" && r.testo) ripiego(r.testo);
+}
+async function ripiego(testo) {
+  if (!IN_STUDIO || !window.Voce.ripiego) return;
+  const giro = V.giro, tracce = V.mic ? V.mic.getTracks() : []; registra("ripiego");
+  tracce.forEach(t => { t.enabled = false; });      /* il microfono tace mentre parla, se no Jarvis sente se stesso */
+  try { await window.Voce.ripiego(testo); } catch (e) { segnala("ripiego: " + (e && e.message)); }
+  tracce.forEach(t => { t.enabled = true; }); if (giro === V.giro && !V.lavori) stato("ascolta", "Ti ascolto…");
+}
+function finita(risp) {
+  const r = V.inCorso || {}, T = r.T, st = risp.status || "completed", det = risp.status_details || {}, chiamate = (risp.output || []).filter(o => o.type === "function_call");
+  V.inCorso = null; clearTimeout(V.tMuto); clearTimeout(V.tRisposta);
+  if (st === "failed" || st === "incomplete") guasto("risposta " + st, det.error || {code: det.reason});
+  if (T && chiamate.length && st !== "cancelled") { T.risposto = true; T.esito = st; chiamate.forEach(o => { strumento(o, T).catch(e => segnala("strumento: " + (e && e.message))); }); }
+  else if (T) { T.risposto = true; T.esito = st; if (st !== "cancelled" || T.frase) recupera(T); }
+  else if (st === "failed") nonDetta(r, st);
+  if (!V.lavori && !V.parlando && Jv.voce === "pensa") stato("ascolta", "Ti ascolto…");
+  avanti();
+}
+const QUOTA = /quota|billing|credit/i, CREDITO = "OpenAI rifiuta la voce: il credito o il limite di spesa è finito. Gli ordini scritti funzionano.";
+function guasto(cosa, e) {
+  const c = [e.code, e.type, e.message].filter(Boolean).join(" ");
+  segnala(cosa + ": " + (c || "senza motivo"));
+  avviso(QUOTA.test(c) ? CREDITO : /rate.?limit/i.test(c) ? "OpenAI ha messo in pausa la voce per troppe richieste: aspetta un minuto, oppure scrivimi." : "La voce ha avuto un problema: se non mi senti, leggi qui o scrivimi.");
+}
+function erroreEvento(e) {
+  const r = V.inCorso;
+  if (e.code === "conversation_already_has_active_response") { if (r && r.tipo !== "altro") { clearTimeout(V.tRisposta); V.inCorso = {tipo: "altro"}; if (r.tipo !== "riempi") V.risposte.unshift(r); avanti(); } return; }
+  if (e.code === "response_cancel_not_active") return;
+  bolla("Errore della voce: " + (e.message || ""), "nota");
+  if (r && e.event_id && e.event_id === r.id) { clearTimeout(V.tRisposta); V.inCorso = null; guasto("rifiutata", e); nonDetta(r, "failed"); return avanti(); }
+  if (QUOTA.test(e.code + " " + e.type)) return guasto("evento", e);
+  segnala("evento: " + (e.message || e.code));
+}
+
+/* --- il lavoro: sempre al cervello di sempre (/api/studio/chiedi), un ordine dopo l'altro --- */
+async function strumento(o, T) {
   let a = {}; try { a = JSON.parse(o.arguments || "{}"); } catch (e) {}
   if (o.name === "chiedi_a_jarvis") {
-    const domanda = String(a.richiesta || V.ultimaFrase || "").slice(0, 2000);
-    V.lavori++; stato("pensa", "Jarvis ci pensa…", {da: "voce", perche: "domanda a voce"});
-    const turno = IN_STUDIO ? Jv.scena.turno() : undefined;      /* la scheda animata di prima si chiude (solo con ?jarvis=1) */
-    let out;
-    try { out = (await api("/api/studio/chiedi", {body: {testo: domanda}})) || {}; }
-    catch (e) { out = {risposta: "Non riesco a raggiungere Jarvis: " + e.message}; }
-    finally { V.lavori--; }
-    if (out.azione) { V.azione = out.azione; mostraAzione(out.azione); }
-    const file = out.schermo && out.schermo.file;
-    /* in Studio la risposta, il «Confermi?» e la scheda del file li disegna Studio, come per le domande scritte */
-    if (IN_STUDIO && ST().mostraRisposta) { try { ST().mostraRisposta(out, {turno, domanda}); } catch (e) { Jv.scena.chiudi(); } }
-    else if (file) bolla("📄 " + (file.nome || "File pronto") + ": lo trovi in Studio, nella chat «File preparati da Jarvis».", "nota");
-    risultato(o.call_id, {risposta: perLaVoce(out.risposta) || "(nessuna risposta)",
-                          file_pronto: file ? "Il file «" + (file.nome || "") + "» è pronto: è comparso sullo schermo con il tasto Scarica, ed è anche nella chat «File preparati da Jarvis». Dillo così." : null,
-                          come_dirlo: "I numeri sono già scritti in parole: dilli identici. Se è un elenco (auto, clienti, lavori) di' quante sono, poi le prime tre in ordine, una frase ciascuna (modello, anno, chilometri, prezzo), e chiedi se vuole sentire le altre: sono tutte sullo schermo.",
-                          azione_da_confermare: out.azione ? (out.azione.riassunto || (out.azione.passi || []).join("; ")) : null});
-    if (!V.lavori && V.pc) stato("ascolta", "Ti ascolto…");       /* la risposta è sullo schermo: niente «ci pensa» rimasto acceso */
-  } else if (o.name === "decidi_azione") {
-    if (!V.azione) return risultato(o.call_id, {esito: "Non c'è nessuna azione in attesa."});
-    if (a.si && !Jv.frasi.siLargo(V.ultimaFrase)) return risultato(o.call_id, {esito: "Non ho sentito un sì chiaro: chiedi solo «confermi?» e aspetta la risposta. Non ripetere la spiegazione."});
-    risultato(o.call_id, {esito: await decidi(!!a.si)});
-  } else {
-    risultato(o.call_id, {esito: "Strumento sconosciuto."});
+    if (T.mandata) return risultato(o.call_id, {esito: "Già passata a Jarvis: la risposta arriva tra poco."});
+    T.mandata = true; for (let i = 0; i < 10 && !T.frase; i++) await pausa(120);      /* meglio la frase vera di quella riscritta dal modello */
+    if (!T.frase && !String(a.richiesta || "").trim()) { chiudiTurno(T, "chiedi_a_jarvis", "vuota"); return risultato(o.call_id, {esito: "Non ho sentito la richiesta: chiedi di ripetere."}); }
+    return alCervello(T, String(a.richiesta || ""), o.call_id);
   }
+  if (o.name === "decidi_azione") {
+    if (!attesa()) { chiudiTurno(T, "decidi_azione", "niente_in_attesa"); return risultato(o.call_id, {esito: "Non c'è nessuna azione in attesa."}); }
+    if (a.si && !Jv.frasi.siLargo(T.frase)) { chiudiTurno(T, "decidi_azione", "si_non_chiaro"); return risultato(o.call_id, {esito: "Non ho sentito un sì chiaro: chiedi solo «confermi?» e aspetta la risposta. Non ripetere la spiegazione."}); }
+    T.mandata = true; const esito = await decidi(!!a.si); chiudiTurno(T, "decidi_azione", "completed"); return risultato(o.call_id, {esito}, esito);
+  }
+  risultato(o.call_id, {esito: "Strumento sconosciuto."});
+}
+/* quello che la voce deve dire: come risultato dello strumento se l'ha chiamato il modello, se no come messaggio di sistema */
+function risultato(callId, dati, testo) {
+  manda({type: "conversation.item.create", item: callId ? {type: "function_call_output", call_id: callId, output: JSON.stringify(dati)}
+    : {type: "message", role: "system", content: [{type: "input_text", text: "RISPOSTA DI JARVIS da dire adesso al titolare: " + JSON.stringify(dati)}]}});
+  chiediRisposta({tipo: "esito", testo: testo || "", corpo: {tool_choice: "none"}});
+}
+function alCervello(T, detta, callId) {
+  const domanda = String(T.frase || detta || V.ultimaFrase || "").slice(0, 2000), giro = V.giro; T.mandata = true;
+  V.lavori++; stato("pensa", "Jarvis ci pensa…", {da: "voce", perche: "domanda a voce"});
+  if (palco()) sicuro("palco", () => palco().anticipa(domanda));      /* si muove appena ha capito, senza aspettare la risposta */
+  const lavoro = Promise.race([V.fila, pausa(25000)]).then(() => chiama(T, domanda, callId, giro));
+  V.fila = lavoro.catch(e => segnala("ordine: " + (e && e.message))); return V.fila;
+}
+async function chiama(T, domanda, callId, giro) {
+  const turno = IN_STUDIO ? Jv.scena.turno() : undefined;      /* la scheda animata di prima si chiude (solo con ?jarvis=1) */
+  const tRiempi = setTimeout(() => { if (giro === V.giro) chiediRisposta({tipo: "riempi", corpo: {tool_choice: "none", instructions: "Parla in italiano. Di' SOLO due o tre parole naturali per dire che stai controllando, come «un attimo che controllo». Nient'altro: la risposta arriva dopo."}}); }, 1500);
+  let out, esito = "completed";
+  try { out = (await api("/api/studio/chiedi", {body: {testo: domanda}})) || {}; }
+  catch (e) { esito = "errore_server"; out = {risposta: "Non riesco a raggiungere Jarvis: " + e.message}; }
+  finally { V.lavori--; clearTimeout(tRiempi); }
+  V.haChiesto = /\?\s*$/.test(String(out.risposta || ""));
+  chiudiTurno(T, "chiedi_a_jarvis", esito);
+  if (out.azione) { V.azione = out.azione; mostraAzione(out.azione); }
+  const file = out.schermo && out.schermo.file;
+  /* in Studio la risposta, il «Confermi?» e la scheda del file li disegna Studio, come per le domande scritte */
+  if (IN_STUDIO && ST().mostraRisposta) { try { ST().mostraRisposta(out, {turno, domanda}); } catch (e) { segnala("eccezione risposta: " + e.message); if (out.azione && Stu()) Stu().azione = out.azione; Jv.scena.chiudi(); avviso(out.risposta); } }
+  else if (file) bolla("📄 " + (file.nome || "File pronto") + ": lo trovi in Studio, nella chat «File preparati da Jarvis».", "nota");
+  if (giro !== V.giro) return;      /* conversazione chiusa nel frattempo: la risposta è sullo schermo */
+  risultato(callId, {risposta: perLaVoce(out.risposta) || "(nessuna risposta)",
+                     file_pronto: file ? "Il file «" + (file.nome || "") + "» è pronto: è comparso sullo schermo con il tasto Scarica, ed è anche nella chat «File preparati da Jarvis». Dillo così." : null,
+                     come_dirlo: "I numeri sono già scritti in parole: dilli identici. Se è un elenco (auto, clienti, lavori) di' quante sono, poi le prime tre in ordine, una frase ciascuna (modello, anno, chilometri, prezzo), e chiedi se vuole sentire le altre: sono tutte sullo schermo.",
+                     azione_da_confermare: out.azione ? (out.azione.riassunto || (out.azione.passi || []).join("; ")) : null}, out.risposta);
+  if (!V.lavori && !V.parlando) stato("ascolta", "Ti ascolto…");       /* la risposta è sullo schermo: niente «ci pensa» rimasto acceso */
+}
+async function decidiVoce(T, si) {
+  T.mandata = true; const giro = V.giro; V.lavori++; stato("pensa", si ? "Lo faccio…" : "Annullo…");
+  let esito; try { esito = await decidi(si); } finally { V.lavori--; }
+  chiudiTurno(T, "decidi_azione", "completed"); if (giro !== V.giro) return;
+  risultato(null, {esito}, esito); if (!V.lavori && !V.parlando) stato("ascolta", "Ti ascolto…");
 }
 async function decidi(si) {
-  const az = V.azione; if (!az) return "Niente da decidere.";
-  V.azione = null; mostraAzione(null);
+  const az = attesa(); if (!az) return "Niente da decidere.";
+  V.azione = null; if (Stu()) Stu().azione = null; mostraAzione(null); V.haChiesto = false;
   try { const r = await api(`/api/studio/azioni/${encodeURIComponent(az.id)}/${si ? "conferma" : "annulla"}`, {method: "POST", body: {}});
-        if (IN_STUDIO && ST().mostraRisposta) { try { ST().mostraRisposta(r, {turno: Jv.scena.turno()}); } catch (e) {} }
+        if (IN_STUDIO) document.querySelectorAll(`[data-azione="${CSS.escape(String(az.id))}"]`).forEach(x => x.remove());
+        if (IN_STUDIO && ST().mostraRisposta) sicuro("risposta", () => { ST().mostraRisposta(r, {turno: Jv.scena.turno()}); });
         return (r && r.risposta) || (si ? "Fatto." : "Annullato."); }
   catch (e) { return "Non è andata: " + e.message; }
 }
 async function decidiTasto(si) {
   const esito = await decidi(si);
-  bolla(esito, "nota");
-  manda({type: "conversation.item.create", item: {type: "message", role: "user",
-         content: [{type: "input_text", text: `(Ho premuto «${si ? "Conferma" : "Annulla"}». Esito di Jarvis: ${esito})`}]}});
-  manda({type: "response.create"});
+  bolla(esito, "nota"); risultato(null, {esito: `Il titolare ha premuto «${si ? "Conferma" : "Annulla"}». ${esito}`}, esito);
 }
 /* 20/12: fuori dall'app (schermo spento, altra app) la conversazione si chiude e il microfono si spegne davvero */
-document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden" && V.pc) ferma(); });
-addEventListener("pagehide", () => { if (V.pc) ferma(); });
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden" && inUso()) ferma(); });
+addEventListener("pagehide", () => { if (inUso()) ferma(); });
 if (!IN_STUDIO) { carica(); return; }
 /* dentro Studio: chi ha la voce dal vivo usa sempre quella (la voce di prima non torna). Il server è chi decide; chi
    l'aveva all'ultima visita trova già il tasto al suo posto e la voce classica ferma, in attesa della risposta. */
@@ -250,15 +434,15 @@ if (ricordata() && $("st-voce-live")) $("st-voce-live").hidden = false;
 let primaLettura = true;
 const leggiStato = () => api("/api/studio/voce-live/stato").then(v => { V.stato = v;
   tastoVoce(!!(v && v.permesso));
-  if (usa()) { window.Voce.spegni(); stato("", "Tocca il cerchio e parla"); }          /* via l'ascolto della voce classica */
+  if (usa()) { if (!inUso()) { window.Voce.spegni(); stato("", "Tocca il cerchio e parla"); } }          /* via l'ascolto della voce classica, senza chiudere una conversazione appena aperta */
   else if (primaLettura && eraRicordata) window.Voce.classica("presenza");            /* non ce l'ha più: riparte la classica */
   primaLettura = false;
 }).catch(() => {});
 leggiStato();
 addEventListener("pageshow", e => { if (e.persisted) leggiStato(); });            /* tornando dalla pagina delle voci */
-document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && !V.pc) leggiStato(); });
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && !inUso()) leggiStato(); });
 /* a giro finito lo schermo torna a quello che la conversazione sta facendo davvero */
 const riposa = () => { if (V.pc) stato(V.lavori ? "pensa" : "ascolta", V.lavori ? "Jarvis ci pensa…" : "Ti ascolto…"); };
-window.Voce.registra("live", {usa, attiva: () => !!V.pc, parti, ferma, ricordata, riposa});
-window.VoceLive = {parti, ferma, usa, attiva: () => !!V.pc};
+window.Voce.registra("live", {usa, attiva: inUso, tocca, parti, ferma, ricordata, riposa});
+window.VoceLive = {parti, ferma, tocca, usa, attiva: inUso};
 })();

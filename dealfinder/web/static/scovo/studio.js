@@ -369,7 +369,9 @@ async function chiedi(testo, daVoce) {
     return;
   }
   finally { S.occupato = false; }
-  const scena = mostraRisposta(out, {turno, domanda: testo});
+  let scena = null;
+  try { scena = mostraRisposta(out, {turno, domanda: testo}); }
+  catch (e) { console.warn("risposta", e); Jarvis.scena.chiudi(); toast(out.risposta || "Risposta arrivata: è nella chat"); }      /* un disegno rotto non blocca Jarvis */
   const finita = out.risposta ? await parla(out.risposta, scena || {}) : (Voce.riposa(), true);
   /* conferma chiesta a voce: finita la domanda, ascolta una volta il "sì" o il "no" (il server decide, come sempre) */
   const az = out.azione;

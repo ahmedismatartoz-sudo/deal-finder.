@@ -125,6 +125,8 @@ function chiudi(perche) {
 const daSola = ms => { clearTimeout(timer); if (!ms) return; palco.classList.add("finito"); const fine = () => { if (Jv.voce === "parla") { timer = setTimeout(fine, 900); return; } chiudi("finito"); }; timer = setTimeout(fine, ms); };
 palco.addEventListener("pointermove", () => { if (palco.classList.contains("finito")) { palco.classList.remove("finito"); clearTimeout(timer); timer = setTimeout(() => chiudi("finito"), 5000); } }, {passive: true});
 palco.querySelector(".nxp-x").addEventListener("click", () => chiudi("x"));
+/* 22/12: durante una scena il volto di sempre è nascosto e Jarvis è questo: si tocca per parlare o fermarlo come l'altro */
+{ const v = palco.querySelector(".nxp-volto"), Vo = window.Voce; v.addEventListener("pointerdown", e => Vo.premi(e, false)); for (const k of ["pointerup", "pointercancel"]) v.addEventListener(k, () => Vo.rilascia()); v.addEventListener("contextmenu", e => e.preventDefault()); v.addEventListener("click", () => Vo.tocca({clic: true, daFab: false})); }
 addEventListener("keydown", e => { if (e.key === "Escape" && !palco.hidden && !document.querySelector("dialog[open]")) { e.stopPropagation(); chiudi("esc"); } }, true);
 document.addEventListener("click", e => { if (!palco.hidden && !palco.contains(e.target) && e.target.closest && e.target.closest("[data-tab]")) chiudi("sezione"); }, true);
 /* il sì e il no toccati qui: li raccoglie studio.js come sempre (data-conferma / data-annulla) */
@@ -142,21 +144,6 @@ function anticipa(frase) {
   const f = el(`<article class="nxp-foglio nxp-attesa"><header>${ic(t[1])}</header><i></i><i></i><i></i></article>`, scena); parole(dice, "Un attimo…"); disponi(true, false); void palco.offsetWidth; palco.classList.add("mostra");
   if (modo === "angolo") muovi(palco, [{opacity: 0, transform: "translateY(60px) scale(.92)"}, {opacity: 1, transform: "none"}], 420, {curva: MOLLA}); entra(f, 480, {da: "translateX(-90px) scale(.4) rotate(-12deg)", ritardo: 120});
   timer = setTimeout(() => { if (giro === n) chiudi("nessuna risposta"); }, 60000); return true;
-}
-/* la risposta che la voce dà da sola, coi dati che ha già (auto in vendita, agenda): stessa scena, dati veri della pagina. Solo cose da
-   guardare: un'azione passa sempre dal cervello, qui non si mette mai «fatto» */
-async function daVoce(frase, risposta) {
-  const t = tema(frase), k = t && t[0], out = {risposta, passi: [], scene: []}, opz = {domanda: frase}, basso = s => String(s || "").toLowerCase();
-  try {
-    if (k === "agenda") {
-      const d = await prendi("agenda", "/api/studio/agenda?giorno=oggi&giorni=7"), g = n => { const x = new Date(); x.setDate(x.getDate() + n); return x.getFullYear() + "-" + String(x.getMonth() + 1).padStart(2, "0") + "-" + String(x.getDate()).padStart(2, "0"); }, solo = /domani/i.test(frase) ? g(1) : /settimana|prossim/i.test(frase) ? "" : g(0);
-      const righe = L(d && d.appuntamenti).filter(a => !solo || String(a.inizio || "").slice(0, 10) === solo); if (righe.length) out.scene.push({tipo: "agenda", totale: righe.length, righe});
-    } else if (k === "auto" || k === "prezzo") {
-      const d = await prendi("stock", "/api/studio/stock"), tutte = L(d && d.auto).filter(a => !a.stato || a.stato === "in_vendita"), dette = tutte.filter(a => a.modello && basso(risposta + " " + frase).includes(basso(a.modello).split(" ")[0])), quante = {una: 1, un: 1, due: 2, tre: 3, quattro: 4, cinque: 5}, m = /\b(una?|due|tre|quattro|cinque|\d)\b/i.exec(frase);
-      const v = (dette.length ? dette : tutte).slice(0, m ? quante[m[1].toLowerCase()] || Number(m[1]) || 6 : 6); if (v.length) { opz.stock = true; out.auto = v.map(a => ({id: a.id, modello: a.modello, nome: [a.marca, a.modello].filter(Boolean).join(" "), anno: a.anno, km: a.km, prezzo: a.prezzo, foto: L(a.foto)[0], zona: a.giorni != null ? a.giorni + " giorni in vendita" : ""})); }
-    }
-  } catch (e) {}
-  if (palco.hidden && !inCasa() && !out.auto && !out.scene.length) return; return mostra(out, opz);
 }
 /* domanda scritta: si parte subito anche qui */
 function pensa(domanda) { anticipa(domanda); }
@@ -200,7 +187,7 @@ if (typeof mrPrima === "function") St.mostraRisposta = window.mostraRisposta;   
 let ultimaVoce = "";
 Jv.quando((ora, prima) => { if (ora.voce === "pensa" && prima.voce !== "pensa" && ora.perche === "domanda a voce") return palco.hidden ? spinta(1) : undefined;      /* voce dal vivo: la frase arriva con la risposta */
   if (ora.voce === "pensa" && prima.voce !== "pensa" && S.occupato) { const m = [...document.querySelectorAll("#st-chat .st-msg.io")].pop(); setTimeout(() => { const u = [...document.querySelectorAll("#st-chat .st-msg.io")].pop() || m; ultimaVoce = u ? u.textContent.trim() : ""; pensa(ultimaVoce); }, 0); } });
-window.StudioPalco = {registra: (nomi, f) => nomi.trim().split(/\s+/).forEach(k => SCENE.set(k, f)), mostra, apri, chiudi, scene: SCENE, el, muovi, entra, aspetta, scrivi, conta, tabellone, timbro, graffetta, scintille, spinta, misura, anticipa, daVoce, tema};
+window.StudioPalco = {registra: (nomi, f) => nomi.trim().split(/\s+/).forEach(k => SCENE.set(k, f)), mostra, apri, chiudi, scene: SCENE, el, muovi, entra, aspetta, scrivi, conta, tabellone, timbro, graffetta, scintille, spinta, misura, anticipa, tema};
 let largoS = innerWidth; addEventListener("resize", () => { if (innerWidth === largoS) return; largoS = innerWidth; if (!palco.hidden) chiudi("sezione"); }, {passive: true});
 
 /* ========== SCENE ========== */
