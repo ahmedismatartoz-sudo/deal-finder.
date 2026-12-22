@@ -52,6 +52,20 @@ def scrivi(path: str, html: str) -> None:
     f.write_text(html)
 
 
+RIGA_EXTRA = """  <p><b>Vendere l'auto:</b> <a href="/guide/vendere-auto-subito">Vendere l'auto subito</a> · <a href="/guide/vendere-auto-incidentata">Vendere un'auto incidentata</a> · <a href="/guide/vendere-auto-a-commerciante">Vendere a un commerciante</a> · <a href="/guide/quanto-vale-la-mia-auto">Quanto vale la mia auto</a></p>
+  <p><b>Per i commercianti:</b> <a href="/auto-per-commercianti">Auto per commercianti</a> · <a href="/assistente-ai-concessionarie">Assistente AI per autosaloni</a></p>
+</div></footer>"""
+
+
+def extra() -> list[str]:
+    """Pagine SEO scritte a mano in landing/extra (22/12): copiate così come sono, più i link in fondo alla home."""
+    d = ROOT / "landing" / "extra"
+    shutil.copytree(d, OUT, dirs_exist_ok=True)
+    f = OUT / "index.html"
+    f.write_text(f.read_text().replace("</div></footer>", RIGA_EXTRA))
+    return sorted("/" + str(p.parent.relative_to(d)) for p in d.rglob("index.html"))
+
+
 def main() -> None:
     from dealfinder.web import seo
     if OUT.exists():
@@ -73,7 +87,8 @@ def main() -> None:
         h = seo.pagina_guida(k)
         if h:
             scrivi(f"/guide/{k}", collega_app(h))
-    urls = "".join(f"<url><loc>{DOMINIO}{p}</loc><lastmod>{seo.OGGI}</lastmod></url>" for p in seo.tutti_gli_indirizzi())
+    in_piu = extra()
+    urls = "".join(f"<url><loc>{DOMINIO}{p}</loc><lastmod>{seo.OGGI}</lastmod></url>" for p in seo.tutti_gli_indirizzi() + in_piu)
     (OUT / "sitemap.xml").write_text('<?xml version="1.0" encoding="UTF-8"?><urlset '
                                      'xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' + urls + "</urlset>")
     (OUT / "robots.txt").write_text(f"User-agent: *\nAllow: /\nSitemap: {DOMINIO}/sitemap.xml\n")
