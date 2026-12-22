@@ -36,7 +36,8 @@ def home() -> str:
     h = (SITE / "index.html").read_text()
     h = re.sub(r'<script src="/static/scovo/app.js[^>]*></script>\n?', "", h)
     h = h.replace("?v=__V__", "").replace('<link rel="manifest" href="/manifest.webmanifest">\n', "")
-    verif = os.environ.get("GOOGLE_SITE_VERIFICATION")
+    # codice pubblico di Search Console per scovo.online (22/12): va lasciato, altrimenti la verifica decade
+    verif = os.environ.get("GOOGLE_SITE_VERIFICATION") or "tIN-2YlUZIMwAj3vYMopq2FFr8D1f4ap34Y6lA_AQNw"
     testa = (f'<link rel="canonical" href="{DOMINIO}/">'
              + (f'<meta name="google-site-verification" content="{verif}">' if verif else "") + seo.jsonld_home())
     h = h.replace("<!--SEO-->", testa)
