@@ -52,7 +52,7 @@ def scrivi(path: str, html: str) -> None:
     f.write_text(html)
 
 
-RIGA_EXTRA = """  <p><b>Vendere l'auto:</b> <a href="/guide/vendere-auto-subito">Vendere l'auto subito</a> · <a href="/guide/vendere-auto-incidentata">Vendere un'auto incidentata</a> · <a href="/guide/vendere-auto-a-commerciante">Vendere a un commerciante</a> · <a href="/guide/quanto-vale-la-mia-auto">Quanto vale la mia auto</a></p>
+RIGA_EXTRA = """  <p><b>Vendere l'auto:</b> <a href="/guide/vendere-auto-subito">Vendere l'auto subito</a> · <a href="/guide/vendere-auto-incidentata">Vendere un'auto incidentata</a> · <a href="/guide/vendere-auto-a-commerciante">Vendere a un commerciante</a> · <a href="/guide/quanto-vale-la-mia-auto">Quanto vale la mia auto</a> · <a href="/guide/documenti-per-vendere-auto">Documenti</a> · <a href="/guide/vendere-auto-fermo-amministrativo">Fermo amministrativo</a> · <a href="/guide/vendere-auto-con-finanziamento">Finanziamento in corso</a> · <a href="/guide/truffe-vendita-auto">Truffe da evitare</a> · <a href="/guide/foto-annuncio-auto">Le 15 foto</a></p>
   <p><b>Per i commercianti:</b> <a href="/auto-per-commercianti">Auto per commercianti</a> · <a href="/assistente-ai-concessionarie">Assistente AI per autosaloni</a></p>
 </div></footer>"""
 
