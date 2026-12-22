@@ -20,6 +20,9 @@ from pathlib import Path
 log = logging.getLogger("seo")
 
 BASE = os.environ.get("PUBLIC_URL", "https://scovo.onrender.com").rstrip("/")
+# 22/12: le pagine pubbliche valgono per Google solo su scovo.online (prima erano doppie anche su onrender.com).
+# Cambia solo il canonical: link, accessi e siti dei saloni restano su BASE.
+CANONICO = os.environ.get("SEO_URL", "https://scovo.online").rstrip("/")
 OGGI = time.strftime("%Y-%m-%d")
 
 # ---------------------------------------------------------------- città
@@ -215,7 +218,7 @@ CSS_EXTRA = """
 
 
 def _pagina(path: str, titolo: str, desc: str, corpo: str, jsonld: list[dict], breadcrumb: list[tuple[str, str]]) -> str:
-    url = BASE + path
+    url = CANONICO + path
     bc = {"@context": "https://schema.org", "@type": "BreadcrumbList",
           "itemListElement": [{"@type": "ListItem", "position": i + 1, "name": n, "item": BASE + p}
                               for i, (n, p) in enumerate(breadcrumb)]}

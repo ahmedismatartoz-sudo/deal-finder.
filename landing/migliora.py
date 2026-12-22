@@ -19,7 +19,7 @@ LOGO = ('<svg width="32" height="32" viewBox="0 0 48 48" aria-hidden="true"><rec
         'stroke-width="4.6" stroke-linecap="round"/><path d="M24.6 16.6a5.6 5.6 0 1 0 0 8.8M14.6 19.6h7.2M14.6 22.6h7.2" fill="none" '
         'stroke="#fff" stroke-width="2.1" stroke-linecap="round"/></svg>')
 TESTATA = f"""<!--sx-top--><header class="sx-top"><div class="sx"><a class="sx-logo" href="/">{LOGO}<span>scovo</span></a>
-<nav class="sx-nav" aria-label="Sezioni"><a href="/auto-per-commercianti">Per commercianti</a><a href="/guide/vendere-auto-subito">Vendere l'auto</a><a href="/guide">Guide</a><a href="/calcolo-passaggio-di-proprieta">Calcolo passaggio</a></nav>
+<nav class="sx-nav" aria-label="Sezioni"><a href="/auto-per-commercianti">Per commercianti</a><a href="/guide/vendere-auto-subito">Vendere l'auto</a><a href="/guide">Guide</a><a href="/modelli">Difetti per modello</a><a href="/calcolo-passaggio-di-proprieta">Calcolo passaggio</a></nav>
 <a class="sx-in" href="{APP}">Entra</a></div></header><!--/sx-top-->"""
 
 
@@ -28,20 +28,23 @@ def _a(v): return "".join(f'<a href="{u}">{t}</a>' for u, t in v)
 
 FONDO = ("""<!--sx-foot--><footer class="sx-foot"><div class="sx"><div><b>Commercianti</b>""" + _a([
     ("/auto-per-commercianti", "Auto per commercianti"), ("/auto-sotto-prezzo-milano", "Auto sotto prezzo a Milano"),
-    ("/calcolo-margine-auto-usata", "Calcolo del margine"), ("/assistente-ai-concessionarie", "Assistente AI")])
+    ("/calcolo-margine-auto-usata", "Calcolo del margine"), ("/guide/regime-del-margine-auto-usate", "Regime del margine"),
+    ("/guide/garanzia-auto-usata-commerciante", "Garanzia sull'usato"), ("/assistente-ai-concessionarie", "Assistente AI")])
     + "</div><div><b>Vendere l'auto</b>" + _a([
         ("/guide/vendere-auto-subito", "Vendere subito"), ("/guide/quanto-vale-la-mia-auto", "Quanto vale la mia auto"),
         ("/guide/documenti-per-vendere-auto", "Documenti"), ("/guide/truffe-vendita-auto", "Truffe da evitare")])
     + "</div><div><b>Strumenti e guide</b>" + _a([
         ("/calcolo-passaggio-di-proprieta", "Calcolo passaggio di proprietà"),
-        ("/guide/passaggio-di-proprieta-costo", "Costi del passaggio"), ("/guide", "Tutte le guide")])
+        ("/calcolo-bollo-auto-lombardia", "Calcolo bollo Lombardia"),
+        ("/dati/costo-ricambi-auto-usate", "Costo dei ricambi"), ("/modelli", "Difetti per modello"), ("/guide", "Tutte le guide")])
     + "</div><div><b>Scovo</b>" + _a([
         ("/chi-siamo", "Chi siamo"), ("/privacy", "Privacy"), ("/condizioni", "Condizioni d'uso"),
         ("https://www.youtube.com/@scovo.online", "YouTube"),
         ("https://www.facebook.com/profile.php?id=61597981287355", "Facebook"),
         ("https://www.tiktok.com/@skovo.milano", "TikTok")]) + "</div></div></footer><!--/sx-foot-->")
 RIGA_HOME = ('  <p><b>Strumenti gratuiti:</b> <a href="/calcolo-passaggio-di-proprieta">Calcolo passaggio di proprietà</a> · '
-             '<a href="/calcolo-margine-auto-usata">Calcolo del margine</a> · <a href="/guide">Tutte le guide</a></p>\n')
+             '<a href="/calcolo-bollo-auto-lombardia">Calcolo bollo Lombardia</a> · <a href="/calcolo-margine-auto-usata">Calcolo del margine</a> · '
+             '<a href="/dati/costo-ricambi-auto-usate">Costo dei ricambi</a> · <a href="/modelli">Difetti per modello</a> · <a href="/guide">Tutte le guide</a></p>\n')
 # titolo e descrizione per le pagine in cui erano troppo lunghi (Google li taglia)
 TESTI = {
     "": ("Scovo · Auto usate da privati sotto prezzo, per commercianti",
@@ -112,7 +115,8 @@ def pagina(f: Path) -> None:
     if home:
         s = s.replace('<a href="#domande">Domande</a></nav>', '<a href="#domande">Domande</a><a href="/guide">Guide</a></nav>', 1)
         s = re.sub(r'<div class="hm-stage".*?</section>', lambda m: re.sub(r'<(/?)h3>', r'<\1h2>', m[0]), s, count=1, flags=re.S)   # ordine dei titoli
-        if "Strumenti gratuiti:" not in s:
+        s = re.sub(r'  <p><b>Strumenti gratuiti:.*?</p>\n', "", s)
+        if True:
             s = s.replace("  <p><b>Per i commercianti:</b>", RIGA_HOME + "  <p><b>Per i commercianti:</b>", 1)
         s = s.replace("</head>", "<style>.hm{--muted:#566579}.hm .hm-seo,.hm .hm-seo p,.hm .hm-seo a{color:#44546a;opacity:1}.hm-links{white-space:nowrap}.hm .hm-card h2{margin-top:14px;font-weight:700;font-size:19px;line-height:1.2;letter-spacing:-.01em}</style>\n</head>", 1) if "--muted:#566579" not in s else s
     else:

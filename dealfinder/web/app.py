@@ -3388,7 +3388,7 @@ def index(request: Request):
         ver = hashlib.sha256(b"".join(f.read_bytes() for f in files[1:])).hexdigest()[:10]
         from . import seo
         verif = os.environ.get("GOOGLE_SITE_VERIFICATION")
-        testa = (f'<link rel="canonical" href="{seo.BASE}/">'
+        testa = (f'<link rel="canonical" href="{seo.CANONICO}/">'
                  + (f'<meta name="google-site-verification" content="{verif}">' if verif else "") + seo.jsonld_home())
         _index_cache.update(key=key, html=files[0].read_text().replace("__V__", ver).replace("<!--SEO-->", testa))
         versione_statica(ver)
