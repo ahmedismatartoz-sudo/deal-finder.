@@ -371,7 +371,8 @@ def tutti_gli_indirizzi() -> list[str]:
 def jsonld_home() -> str:
     """Dati strutturati della pagina iniziale: organizzazione, sito, servizio con prezzo."""
     org = {"@context": "https://schema.org", "@type": "Organization", "name": "Scovo", "url": BASE + "/",
-           "logo": BASE + "/static/scovo/icon-512.png", "areaServed": ["Milano", "Lombardia"]}
+           "logo": BASE + "/static/scovo/icon-512.png", "areaServed": ["Milano", "Lombardia"],
+           "sameAs": ["https://www.youtube.com/@scovo.online", "https://www.facebook.com/profile.php?id=61597981287355", "https://www.tiktok.com/@skovo.milano"]}
     site = {"@context": "https://schema.org", "@type": "WebSite", "name": "Scovo", "url": BASE + "/", "inLanguage": "it-IT"}
     app = {"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "Scovo",
            "applicationCategory": "BusinessApplication", "operatingSystem": "Web, iOS, Android",
