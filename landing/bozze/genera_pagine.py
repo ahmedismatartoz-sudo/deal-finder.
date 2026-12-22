@@ -83,6 +83,48 @@ G = [
 ]
 for g in G: pagina(*g, nome=g[3])
 
+
+# ---- 22/12 pomeriggio: secondo pacchetto privati (fonti controllate: ACI, Polizia di Stato, Quattroruote)
+G2 = [
+("guide/documenti-per-vendere-auto", "Documenti per vendere l'auto: la lista completa", "Quali documenti servono per vendere un'auto usata, chi autentica la firma, il termine dei 60 giorni e cosa controllare dopo la vendita.", "Documenti per vendere l'auto",
+ "Servono i documenti dell'auto, i tuoi e un atto di vendita con la tua firma autenticata. Preparali prima dell'annuncio: chi compra decide più in fretta.",
+ [("Cosa preparare", ["Documento Unico, oppure carta di circolazione e certificato di proprietà (anche digitale)", "Documento d'identità valido e codice fiscale", "Se l'auto è cointestata, i documenti di tutti gli intestatari", "Data dell'ultima revisione e fatture dei tagliandi", "Tutte le chiavi"]),
+  ("La firma", "La tua firma sull'atto di vendita va autenticata. Si fa agli sportelli abilitati, per esempio al PRA o in un'agenzia di pratiche auto. Se la fai allo sportello del PRA, il passaggio si chiede subito, nello stesso momento."),
+  ("Il termine dei 60 giorni", "Il passaggio va richiesto entro 60 giorni dall'autentica della firma. Oltre si può ancora fare, ma con sanzioni. Per chi vende è meglio chiudere tutto lo stesso giorno: finché il passaggio non è registrato, multe e bollo possono arrivare ancora a te."),
+  ("Dopo la vendita", ["Chiedi una copia dell'atto", "Controlla che l'auto non risulti più intestata a te", "Avvisa l'assicurazione per sospendere, trasferire o chiudere la polizza", "Togli Telepass, permessi e account collegati all'auto"])],
+ [("Chi paga il passaggio di proprietà?", "Di solito chi compra, ma si può concordare diversamente. Scrivetelo nell'accordo."), ("Ho perso il libretto: posso vendere?", "Prima va chiesto il duplicato. Rivolgiti a un'agenzia di pratiche auto o allo sportello competente.")]),
+("guide/vendere-auto-fermo-amministrativo", "Vendere un'auto con fermo amministrativo: si può?", "Si può vendere un'auto con fermo amministrativo? Cosa comporta per chi compra, come verificare il fermo con la visura PRA e come toglierlo.", "Vendere un'auto con fermo amministrativo",
+ "Sì, si può vendere, ma il fermo resta sull'auto e chi compra non può usarla finché non viene tolto. Va detto prima, per iscritto.",
+ [("Cosa significa in pratica", ["L'auto non può circolare", "Non può restare parcheggiata su strada: va tenuta in uno spazio privato", "Il vincolo passa con l'auto, anche se cambia proprietario", "Per demolirla o esportarla, chiedi prima al PRA cosa è permesso nel tuo caso"]),
+  ("Come controllare", "Fai una visura al PRA con la targa: costa circa 6 euro e si può chiedere online sul sito ACI o in agenzia. Mostra anche ipoteche e altri vincoli."),
+  ("Come toglierlo", "Si paga il debito all'ente che lo ha chiesto, oppure si concorda una rateizzazione. Dopo il pagamento verifica con una nuova visura che il fermo sia stato davvero cancellato."),
+  ("Se vuoi vendere subito", "Scrivi nell'annuncio che c'è il fermo e l'importo del debito. Un accordo possibile è usare parte del prezzo per chiudere il debito il giorno della vendita. In questo caso fatti seguire da un'agenzia di pratiche auto.")],
+ [("Posso non dirlo a chi compra?", "No. Il fermo si vede con una visura e nasconderlo può portare a richieste di rimborso o all'annullamento della vendita."), ("Un commerciante la compra lo stesso?", "Alcuni sì, scalando il debito dal prezzo. Altri chiedono di togliere prima il fermo.")]),
+("guide/vendere-auto-con-finanziamento", "Vendere un'auto con finanziamento in corso: come fare", "Come vendere un'auto con il finanziamento ancora aperto: cosa controllare nel contratto, conteggio estintivo e vincoli da cancellare.", "Vendere un'auto con il finanziamento in corso",
+ "Spesso si può, ma dipende dal contratto. La prima cosa da capire è se l'auto è libera o se la finanziaria ha un vincolo sulla proprietà.",
+ [("I tre casi", ["<b>Prestito senza vincoli sull'auto:</b> puoi vendere e continuare a pagare le rate", "<b>Ipoteca o riserva di proprietà:</b> di solito va chiuso il debito e cancellato il vincolo", "<b>Leasing:</b> l'auto è della società di leasing finché non la riscatti"]),
+  ("I passi", ["Rileggi il contratto e cerca ipoteca o riserva di proprietà", "Fai una visura al PRA per vedere i vincoli registrati", "Chiedi alla finanziaria il conteggio estintivo, per iscritto", "Confronta la cifra con il prezzo che puoi ottenere", "Chiudi il debito e verifica la cancellazione del vincolo"]),
+  ("Muoviti in anticipo", "Il conteggio estintivo può richiedere giorni o settimane. Chiedilo prima di mettere l'annuncio, così non perdi il compratore."),
+  ("Se il debito supera il prezzo", "La differenza la devi mettere tu. Valuta se conviene aspettare qualche rata in più.")],
+ [("Chi compra può prendersi il mio finanziamento?", "Solo se la finanziaria accetta. Un accordo privato non ti libera dalle rate."), ("C'è una penale per chiudere prima?", "Può esserci: è indicata nel contratto e nel conteggio estintivo.")]),
+("guide/truffe-vendita-auto", "Truffe quando vendi l'auto: come riconoscerle", "Assegni circolari falsi, finti acquirenti, link per false visure: le truffe più comuni a chi vende l'auto e come evitarle.", "Le truffe a chi vende l'auto",
+ "La regola che ne blocca la maggior parte è una: auto, chiavi e firma solo quando i soldi sono verificati dalla tua banca.",
+ [("L'assegno circolare falso", "È la truffa più nota: sembra vero e te ne accorgi quando la banca lo rifiuta. Fattelo emettere davanti a te in filiale, oppure chiama la banca emittente a un numero cercato da te, non quello scritto sull'assegno."),
+  ("Il finto acquirente", ["Non tratta sul prezzo e non vuole vedere l'auto", "Dice di essere all'estero e manda un corriere", "Ti chiede di pagare spese o documenti in anticipo", "Offre più del dovuto e chiede indietro la differenza"]),
+  ("Il link per la visura", "Qualcuno ti chiede di comprare un rapporto sull'auto da un sito che ti manda lui. Non inserire i dati della carta: la visura si fa dal sito ACI o in agenzia."),
+  ("Codici e password", "Per ricevere un bonifico basta l'IBAN. Nessun compratore ha bisogno di codici, password o foto della tua carta."),
+  ("Se è già successo", "Chiama subito la banca e fai denuncia. Conserva messaggi, numeri, annuncio e copia dell'assegno.")],
+ [("Il bonifico istantaneo è sicuro?", "Controlla l'accredito dalla tua app, mai dalla schermata che ti mostra l'altra persona."), ("Posso far provare l'auto?", "Sì, ma sali anche tu, controlla la patente e verifica prima cosa copre la tua assicurazione.")]),
+("guide/foto-annuncio-auto", "Foto per vendere l'auto: le 15 da fare con il telefono", "Le 15 foto che servono per vendere l'auto più in fretta, fatte con il telefono: ordine, luce, difetti e errori da evitare.", "Le 15 foto per vendere l'auto",
+ "Bastano un telefono, la luce del giorno e 15 minuti. Le foto complete riducono le domande inutili e le visite a vuoto.",
+ [("Prima di iniziare", ["Lava l'auto e svuota l'abitacolo", "Cerca uno sfondo pulito e luce uniforme, senza sole diretto", "Tieni il telefono in orizzontale, all'altezza dei fari", "Pulisci l'obiettivo"]),
+  ("Le 15 foto, in ordine", ["Tre quarti davanti, lato guida", "Davanti", "Lato guida", "Tre quarti dietro, lato passeggero", "Dietro", "Lato passeggero", "Una ruota da vicino, con il battistrada", "Posto guida", "Cruscotto acceso, con i chilometri", "Schermo e comandi", "Sedili davanti", "Sedili dietro", "Bagagliaio", "Vano motore", "Il difetto più evidente"]),
+  ("I difetti vanno mostrati", "Una foto da vicino e una da lontano per ogni graffio o ammaccatura. Chi arriva sa già cosa trova e la trattativa parte da un prezzo realistico."),
+  ("Cosa non pubblicare", "Copri la targa, se preferisci, e non mostrare libretto, indirizzo di casa o documenti. Evita filtri e foto prese da internet.")],
+ [("Serve un video?", "Aiuta: 30 secondi con motore acceso e un giro attorno all'auto bastano."), ("Qual è la foto più importante?", "La prima, tre quarti davanti: è quella che si vede nell'elenco degli annunci.")]),
+]
+for g in G2: pagina(*g, nome=g[3])
+
 # ------------------------------------------------ Pronto Intervento Cyber (sito separato)
 TEL, TELV = "+393482425633", "348 242 5633"
 def cyber(slug, titolo, desc, h1, intro, passi_t, passi, sez, faq):
