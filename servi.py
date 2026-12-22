@@ -1,5 +1,6 @@
 """Macchina temporanea per i fotogrammi 3D del film: riceve i file, rende, restituisce. Tutto con chiave."""
 import os,json,io,tarfile,subprocess,threading,time,queue,hmac
+import urllib.request as U,re
 from http.server import ThreadingHTTPServer,BaseHTTPRequestHandler
 K=os.environ["CHIAVE"];N=int(os.environ.get("INSIEME","4"));W="/w";os.makedirs(W,exist_ok=True);Q=queue.Queue();IN={};ER=[];FA=[0];VIA=time.time()
 def lavora(i):
@@ -20,15 +21,24 @@ class H(BaseHTTPRequestHandler):
     def ok(s):
         if hmac.compare_digest(s.headers.get("X-K",""),K): return True
         s.dai(b"no",403);return False
+    def inoltra(s,b=None):
+        # /m/<n>/... : gira la richiesta alle altre macchine del film sulla rete privata
+        m=re.fullmatch(r"/m/([2-9])(/[a-z]+)",s.path)
+        if not m: return False
+        try: r=U.urlopen(U.Request(f"http://film-resa-{m[1]}:10000{m[2]}",data=b,headers={"X-K":K}),timeout=600).read();s.dai(r)
+        except Exception as e: s.dai(str(e)[:200].encode(),502)
+        return True
     def do_GET(s):
         if s.path=="/healthz": return s.dai(b"ok")
         if not s.ok(): return
+        if s.inoltra(): return
         if s.path=="/stato": return s.dai(dict(coda=Q.qsize(),in_corso=IN,fatti=FA[0],errori=ER[-6:],cpu=os.cpu_count(),da=round(time.time()-VIA)))
         if s.path=="/lista": return s.dai([os.path.relpath(os.path.join(d,f),W+"/resa") for d,_,F in os.walk(W+"/resa") for f in F if ".tmp" not in f])
         s.dai(b"?",404)
     def do_POST(s):
         if not s.ok(): return
         b=s.rfile.read(int(s.headers.get("Content-Length",0)))
+        if s.inoltra(b): return
         if s.path=="/file": tarfile.open(fileobj=io.BytesIO(b)).extractall(W,filter="data");return s.dai(b"ok")
         if s.path=="/via": [Q.put(j) for j in json.loads(b)];return s.dai(dict(coda=Q.qsize()))
         if s.path=="/svuota":
