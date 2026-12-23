@@ -168,6 +168,14 @@ def sitemap() -> None:
             s = s.replace("</urlset>", f"<url>{loc}<lastmod>{DATE.get(k, (OGGI, OGGI))[1]}</lastmod></url></urlset>")
         elif k in DATE:
             s = re.sub(rf"({re.escape(loc)}<lastmod>)[^<]*", rf"\g<1>{DATE[k][1]}", s)
+    for h in P.rglob("index.html"):   # i video delle pagine, letti dai dati strutturati
+        t = h.read_text()
+        loc = f"<loc>{D}/{str(h.parent.relative_to(P)).strip('.')}</loc>"
+        for b in re.findall(r'<script type="application/ld\+json">(.*?)</script>', t, re.S) if "VideoObject" in t else []:
+            v = json.loads(b)
+            if isinstance(v, dict) and v.get("@type") == "VideoObject" and v["contentUrl"] not in s:
+                e = html.escape
+                s = re.sub(rf"({re.escape(loc)}<lastmod>[^<]*</lastmod>)", lambda m: m[1] + f"<video:video><video:thumbnail_loc>{v['thumbnailUrl'][0]}</video:thumbnail_loc><video:title>{e(v['name'])}</video:title><video:description>{e(v['description'])}</video:description><video:content_loc>{v['contentUrl']}</video:content_loc><video:duration>{int(re.sub('[^0-9]', '', v['duration']))}</video:duration></video:video>", s)
     f.write_text(s)
 
 
