@@ -337,7 +337,7 @@ def test_voce_scritta_dai_dati_veri():
 def test_punti_forti_senza_dotazioni():
     p = M.punti_auto({"cambio": "automatico", "potenza_kw": 110, "carburante": "ibrida"})
     assert p == ["Cambio automatico", "110 kW (150 CV)", "Ibrida"]
-    assert M.punti_auto({"dotazioni": json.dumps(["navi", "NAVI", "led"])}) == ["Navi", "Led", "Garanzia e tagliando fatti"]
+    assert M.punti_auto({"dotazioni": json.dumps(["navi", "NAVI", "led"])}) == ["Navi", "Led"]      # 23/12: niente frasi inventate
 
 
 # ================================================================== 4. piano scritto dal modello (finto)

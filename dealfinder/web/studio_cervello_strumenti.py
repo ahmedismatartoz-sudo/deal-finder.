@@ -481,6 +481,11 @@ def esegui(conn, user: dict, nome: str, a: dict, gate=None, log_use=None, azione
         except Exception as e:
             log.info("STUDIO browser in chat non seguito: %s", type(e).__name__)
     annulla = out.pop("_annulla", None)
+    try:                        # 23/12 crea: i numeri letti in questo turno si possono scrivere su una locandina, quelli inventati no
+        from . import studio_crea as CR
+        CR.segna_letto(nome, out)
+    except Exception as e:
+        log.info("STUDIO letto non segnato: %s", type(e).__name__)
     _nel_registro(conn, user["id"], nome, a, out, annulla, azione_id, riassunto)
     return out
 

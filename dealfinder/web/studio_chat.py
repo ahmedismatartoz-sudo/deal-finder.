@@ -84,8 +84,12 @@ TESTO_MAX = 8000
 MIME = {"foto": "image/jpeg", "pdf": "application/pdf",
         "excel": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "csv": "text/csv; charset=utf-8",
         "word": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        "testo": "text/plain; charset=utf-8", "xml": "application/xml"}
-ESTENSIONE = {"foto": ".jpg", "pdf": ".pdf", "excel": ".xlsx", "csv": ".csv", "word": ".docx", "testo": ".txt", "xml": ".xml"}
+        "testo": "text/plain; charset=utf-8", "xml": "application/xml", "audio": "audio/mpeg"}
+ESTENSIONE = {"foto": ".jpg", "pdf": ".pdf", "excel": ".xlsx", "csv": ".csv", "word": ".docx", "testo": ".txt", "xml": ".xml",
+              "audio": ".mp3"}
+# 23/12: vocali e registrazioni (WhatsApp manda .opus/.ogg, iPhone .m4a, Android .m4a o .aac)
+AUDIO = {".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".ogg": "audio/ogg", ".oga": "audio/ogg", ".opus": "audio/ogg", ".wav": "audio/wav",
+         ".webm": "audio/webm", ".aac": "audio/aac"}
 VIETATE = (".exe", ".bat", ".cmd", ".com", ".msi", ".sh", ".js", ".vbs", ".ps1", ".jar", ".apk", ".dll", ".scr", ".html",
            ".htm", ".svg", ".svgz", ".xhtml", ".php", ".py", ".hta")
 
@@ -156,6 +160,8 @@ def nome_file(nome, genere: str | None = None) -> str:
             giusta = ext.lower()
         if genere == "xml" and ext.lower() in (".xml", ".p7m"):
             giusta = ".xml"
+        if genere == "audio" and ext.lower() in AUDIO:
+            giusta = ext.lower()
         n = (base or "file")[:110] + giusta
     return n
 
@@ -215,7 +221,7 @@ def riconosci(nome: str, raw: bytes) -> str:
     if not raw:
         raise Errore("il file è vuoto")
     if ext in VIETATE:
-        raise Errore("questo tipo di file non lo apro: mandami foto, PDF, Excel, CSV, Word o testo")
+        raise Errore("questo tipo di file non lo apro: mandami foto, audio, PDF, Excel, CSV, Word o testo")
     testa = raw[:16]
     if testa[:3] == b"\xff\xd8\xff" or testa[:8] == b"\x89PNG\r\n\x1a\n" or testa[:6] in (b"GIF87a", b"GIF89a") \
             or (testa[:4] == b"RIFF" and raw[8:12] == b"WEBP"):
@@ -224,6 +230,12 @@ def riconosci(nome: str, raw: bytes) -> str:
         return "foto"
     if b"%PDF-" in raw[:1024]:
         return "pdf"
+    from .studio_video import riconosci as _media               # 23/12: audio dai primi byte
+    m = _media(raw[:64])
+    if m and (m["genere"] == "audio" or (m["genere"] == "video" and ext in AUDIO)):       # i registratori Android fanno .m4a «mp42»
+        return "audio"
+    if m and m["genere"] == "video":
+        raise Errore("è un video: caricalo nella sezione Video, da lì lo monto; qui mandami foto, audio, PDF, Excel, Word o testo")
     if testa[:8] == b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1":
         raise Errore("è un file Office vecchio (.xls o .doc): aprilo e salvalo come .xlsx o .docx, poi rimandamelo")
     if testa[:4] == b"PK\x03\x04":
@@ -238,10 +250,10 @@ def riconosci(nome: str, raw: bytes) -> str:
         return "xml"
     t = _decodifica(raw)
     if t is None:
-        raise Errore("questo tipo di file non lo so aprire: mandami foto, PDF, Excel, CSV, Word o testo")
+        raise Errore("questo tipo di file non lo so aprire: mandami foto, audio, PDF, Excel, CSV, Word o testo")
     inizio = t.lstrip()[:400].lower()
     if inizio.startswith("<svg") or "<svg" in inizio[:200] or inizio.startswith(("<!doctype html", "<html")):
-        raise Errore("questo tipo di file non lo apro: mandami foto, PDF, Excel, CSV, Word o testo")
+        raise Errore("questo tipo di file non lo apro: mandami foto, audio, PDF, Excel, CSV, Word o testo")
     if ext == ".xml" or inizio.startswith("<?xml") or re.match(r"<(\w+:)?fatturaelettronica", inizio):
         return "xml"
     if ext in (".csv", ".tsv"):
@@ -707,6 +719,12 @@ def estrai(nome: str, raw: bytes) -> dict:
     if genere == "foto":
         contenuto, mini, info = prepara_foto(raw)
         estr = {"anteprima": {"tipo": "foto", **info}}
+    elif genere == "audio":
+        from .studio_video import riconosci as _media
+        ext = "." + (_media(raw[:64]) or {"ext": "mp3"})["ext"]
+        if os.path.splitext(str(nome or "").lower())[1] not in AUDIO:
+            nome = os.path.splitext(str(nome or "audio"))[0] + (ext if ext in AUDIO else ".m4a")
+        estr = {"testo": "", "anteprima": {"tipo": "audio"}}
     elif genere == "pdf":
         p = leggi_pdf(raw)
         estr = {"pagine": p.get("pagine"), "testo": p.get("testo") or "",
@@ -768,6 +786,8 @@ def testo_per_modello(f: dict, da_riga: int = 0, foglio: str | None = None) -> s
     elif g == "foto":
         a = e.get("anteprima") or {}
         corpo = f"foto {a.get('larghezza')}x{a.get('altezza')}"
+    elif g == "audio":
+        corpo = ("Quello che si sente:\n" + e["testo"]) if e.get("testo") else "(audio non ancora ascoltato: per sapere cosa dice usa trascrivi_audio)"
     else:
         corpo = e.get("testo") or ""
     corpo = corpo[:TESTO_FILE_MAX] + ("\n(… troncato)" if len(corpo) > TESTO_FILE_MAX else "")
@@ -1708,6 +1728,12 @@ def pulisci_scaduti(conn, did: int | None = None) -> int:
     return len(r)
 
 
+def _mime(genere: str, nome: str) -> str:
+    if genere == "audio":
+        return AUDIO.get(os.path.splitext(str(nome).lower())[1], MIME["audio"])
+    return MIME.get(genere, "application/octet-stream")
+
+
 def salva_file(conn, did: int, da: str, chat_id, letto: dict, fatto_da: str = "utente", da_file: int | None = None,
                versione: int = 1) -> dict:
     """Salva un file già controllato (estrai o una versione nuova). Controlla lo spazio del salone."""
@@ -1722,7 +1748,7 @@ def salva_file(conn, did: int, da: str, chat_id, letto: dict, fatto_da: str = "u
         "INSERT INTO studio_chat_file (dealer_id, chat_id, da, nome, genere, mime, byte, contenuto, miniatura, estratto, "
         "da_file, versione, fatto_da, scade) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s, now() + make_interval(days => %s)) "
         f"RETURNING {_COLONNE_FILE}",
-        (did, chat_id, da, letto["nome"], letto["genere"], MIME[letto["genere"]], len(letto["contenuto"]), letto["contenuto"],
+        (did, chat_id, da, letto["nome"], letto["genere"], _mime(letto["genere"], letto["nome"]), len(letto["contenuto"]), letto["contenuto"],
          letto.get("miniatura"), D.J(json.loads(json.dumps(letto.get("estratto") or {}, default=str))), da_file, versione,
          fatto_da, GIORNI)).fetchone()
     conn.commit()
@@ -1777,7 +1803,7 @@ def titolo_da(testo: str, files: list[dict] | None = None) -> str:
     if files:
         f = files[0]
         return {"foto": "Foto", "pdf": "PDF", "excel": "Excel", "csv": "CSV", "word": "Word", "testo": "File",
-                "xml": "Fattura"}.get(f["genere"], "File") + f": {f['nome']}"[:TITOLO_MAX]
+                "xml": "Fattura", "audio": "Audio"}.get(f["genere"], "File") + f": {f['nome']}"[:TITOLO_MAX]
     return "Nuova conversazione"
 
 
@@ -1947,6 +1973,8 @@ def avvia_in_sfondo(titolo: str, lavoro, finale) -> dict:
 
     def corri():
         testo, extra = None, {}
+        mio = {**att, "nuovi": [], "dopo": None}              # 23/12: i file fatti qui vanno in QUESTO messaggio, non nella risposta di prima
+        ATTUALE.set(mio)
         try:
             with SA._app().connect() as conn:
                 out = lavoro(conn)
@@ -1958,6 +1986,8 @@ def avvia_in_sfondo(titolo: str, lavoro, finale) -> dict:
             with SA._app().connect() as conn:
                 conn.execute("UPDATE studio_chat_messaggi SET testo=%s, extra=%s WHERE id=%s AND dealer_id=%s",
                              (testo, D.J(json.loads(json.dumps({**extra, "finito": True}, default=str))), m["id"], did))
+                if mio["nuovi"]:
+                    conn.execute("UPDATE studio_chat_messaggi SET file_ids=%s WHERE id=%s AND dealer_id=%s", (D.J(mio["nuovi"]), m["id"], did))
                 conn.execute("UPDATE studio_chat SET aggiornato=now() WHERE id=%s AND dealer_id=%s", (cid, did))
                 conn.commit()
             log.warning("STUDIO_SFONDO finito: %s (messaggio %s)", titolo, m["id"])
@@ -2351,6 +2381,7 @@ STRUMENTI_LIBERI_CON_FILE = frozenset({
     "leggi_file", "modifica_excel", "crea_excel", "modifica_word", "scrivi_word", "modifica_foto", "confronta_listino",
     "permuta_da_foto", "valuta_permuta", "aggiorna_permuta", "aggiungi_foto",
     "migliora_foto_chat",                                   # 13/12 studio_stock: versioni nuove, gli originali restano
+    "crea_immagine", "crea_audio", "crea_video", "ritocca_creazione", "trascrivi_audio", "ritrova_creazione",      # 23/12 studio_crea
 })
 
 ETICHETTE = {"leggi_file": "Rileggo il file", "modifica_excel": "Preparo l'Excel nuovo", "crea_excel": "Preparo l'Excel",
@@ -2361,7 +2392,9 @@ ETICHETTE = {"leggi_file": "Rileggo il file", "modifica_excel": "Preparo l'Excel
              "cerca_affari": "Cerco nel deal finder", "cerca_germania": "Cerco in Germania", "agenda": "Guardo l'agenda",
              "fatture": "Guardo le fatture", "conti": "Faccio i conti", "prezzi_ricambi": "Cerco i prezzi dei ricambi",
              "cerca_clienti": "Cerco nei clienti", "aggiungi_riga": "Preparo la riga", "apri_lavoro": "Preparo la scheda",
-             "carica_ricambio": "Preparo il carico", "cambia_prezzo": "Preparo il prezzo", "prezzo_mercato": "Guardo il mercato"}
+             "carica_ricambio": "Preparo il carico", "cambia_prezzo": "Preparo il prezzo", "prezzo_mercato": "Guardo il mercato",
+             "crea_immagine": "Disegno l'immagine", "crea_audio": "Registro la voce", "crea_video": "Preparo il video",
+             "ritocca_creazione": "Faccio il ritocco", "trascrivi_audio": "Ascolto l'audio", "ritrova_creazione": "Cerco quello che ho fatto"}
 
 
 def _schede_aperte(conn, did: int) -> str:
@@ -2599,13 +2632,13 @@ def _attuale() -> dict:
 
 
 def _nuova_versione(conn, did: int, da: str, origine: dict | None, genere: str, contenuto: bytes, nome: str | None,
-                    mini: bytes | None = None, fatto: list | None = None) -> dict:
+                    mini: bytes | None = None, fatto: list | None = None, anche_fuori: bool = False) -> dict:
     """Un file NUOVO fatto da Jarvis (mai sopra l'originale): versione = quella dell'originale + 1."""
     att = _attuale()
     # 20/12 (titolare, a voce: «preparami un file col preventivo» -> «non riesco a crearlo»): i file NUOVI (PDF, Word,
     # Excel) si fanno anche fuori dalla Chat scritta: restano del salone e dell'apparecchio, senza conversazione, e
     # tornano con il link per scaricarli. Le versioni nuove di un file mandato restano della Chat (lì c'è l'originale).
-    if att.get("chat_id") is None and (origine or genere == "foto"):
+    if att.get("chat_id") is None and (origine or genere == "foto") and not anche_fuori:
         raise Errore("i file nuovi li faccio nella Chat: aprila e chiedimelo lì")
     letto = estrai(nome_file(nome or (origine or {}).get("nome") or "file", genere), contenuto) if genere != "foto" else None
     if genere == "foto":
@@ -2619,6 +2652,8 @@ def _nuova_versione(conn, did: int, da: str, origine: dict | None, genere: str, 
             letto["nome"] = f"{base} (v{versione}){ext}"
     else:
         versione = 1
+    if genere == "audio" and att.get("chat_id") is None and not anche_fuori:
+        raise Errore("gli audio li faccio nella Chat: aprila e chiedimelo lì")
     if fatto:
         letto["estratto"] = {**(letto.get("estratto") or {}), "modifiche": fatto[:30]}
     fuori = att.get("chat_id") is None
@@ -3122,7 +3157,7 @@ def _file_risposta(request: Request, mini: bool):
                                                                             "X-Content-Type-Options": "nosniff"})
     from urllib.parse import quote
     ascii_ = re.sub(r"[^A-Za-z0-9._ ()-]", "_", nome)
-    return Response(bytes(r["dati"]), media_type=MIME.get(r["genere"], "application/octet-stream"),
+    return Response(bytes(r["dati"]), media_type=_mime(r["genere"], nome),
                     headers={"Content-Disposition": f"attachment; filename=\"{ascii_}\"; filename*=UTF-8''{quote(nome)}",
                              "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "sandbox",
                              "Cache-Control": "private, no-store"})

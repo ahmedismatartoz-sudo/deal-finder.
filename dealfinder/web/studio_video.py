@@ -395,7 +395,7 @@ def crea_lavoro(conn, did: int, a: dict) -> dict:
     """Mette in coda un video (auto o montaggio). Controlla limiti, auto e file del salone."""
     from . import studio_video_servizi as SVS
     lim = limiti(conn, did)
-    tipo = "clip" if (a.get("tipo") == "clip" or a.get("clip")) else ("avatar" if a.get("tipo") == "avatar" else "auto")
+    tipo = "clip" if (a.get("tipo") == "clip" or a.get("clip")) else (a["tipo"] if a.get("tipo") in ("avatar", "libero") else "auto")
     richiesta = M.pulisci_testo(a.get("richiesta"), 1500)
     scelte = _scelte(a)
     if tipo == "avatar" and not SVS.SERVIZI["heygen"].attivo():
@@ -424,6 +424,11 @@ def crea_lavoro(conn, did: int, a: dict) -> dict:
         titolo = M.pulisci_testo(a.get("titolo"), 60) or f"{len(buone)} auto nuove"
         if scelte.get("sottotitoli"):
             scelte["voce"] = True                         # i sottotitoli di un video di foto sono quelli della voce
+    elif tipo == "libero":                                 # 23/12 (studio_crea.crea_video): immagini e testi già controllati lì
+        if not isinstance(a.get("libero"), dict):
+            raise D.Errore("dimmi cosa mettere nel video")
+        scelte = {"libero": a["libero"], **({"formati": scelte["formati"]} if scelte.get("formati") else {})}
+        titolo = M.pulisci_testo(a.get("titolo") or a["libero"].get("titolo"), 60) or "Video"
     elif tipo in ("auto", "avatar"):
         x = trova_auto(conn, did, a)
         if not foto_auto(conn, did, x["id"]):
@@ -654,7 +659,8 @@ def tts_studio(conn, did: int):
     if not prov:
         return None
     voce_id = (D.impostazioni(conn, did) or {}).get("voce")
-    return lambda testo: V.tts(testo, prov, voce_id)
+    from .studio_crea import testo_parlato                # 23/12: il telefono si detta cifra per cifra («tre quattro otto»)
+    return lambda testo: V.tts(testo_parlato(testo), prov, voce_id, massimo=V.MAX_TESTO * 4)
 
 
 def stt_studio():
@@ -682,6 +688,9 @@ def prepara_piano(conn, r: dict, chiedi=None) -> tuple[dict, str, list, dict, di
     sal = salone(conn, did)
     auto, ctx = None, {"tipo": r["tipo"], "musica_ids": [x["id"] for x in file_tipo(conn, did, "musica")]}
     lim = limiti(conn, did)
+    if r["tipo"] == "libero":
+        from . import studio_crea as CR
+        return CR.piano_libero(conn, did, scelte, sal), "tasti", list(scelte.get("note") or []), {}, sal
     if r["tipo"] == "auto" and scelte.get("vetrina"):
         piano, auto = piano_vetrina(conn, did, scelte, sal)
         M.completa_voce(piano, auto, sal)
@@ -852,8 +861,13 @@ def esegui_lavoro(connetti, r: dict, chiedi=None, tts=None, trascrivi=None, lato
                         voce_mp3 = tts(piano["voce"]["testo"])
                     except Exception as e:
                         note.append(f"voce non riuscita ({type(e).__name__}): video senza voce")
-            foto = []
-            if r["tipo"] == "auto" and scelte_di(r).get("vetrina"):
+            foto, intere = [], ()
+            if r["tipo"] == "libero":
+                from . import studio_crea as CR
+                foto, intere = CR.immagini_libero(conn, did, scelte_di(r)["libero"], note)
+                if not foto:
+                    raise M.VideoErrore("le immagini del video non ci sono più: rimandamele")
+            elif r["tipo"] == "auto" and scelte_di(r).get("vetrina"):
                 for x in auto_vetrina(conn, did, scelte_di(r)["vetrina"]):
                     foto += contenuti_foto(conn, did, x["id"], x["foto_ids"], FOTO_PER_AUTO_VETRINA)
                 if not foto:
@@ -871,8 +885,8 @@ def esegui_lavoro(connetti, r: dict, chiedi=None, tts=None, trascrivi=None, lato
             with connetti() as conn:
                 _fase(conn, lid, f"montaggio {formato}")
             out = os.path.join(cartella, f"uscita_{formato.replace(':', 'x')}.mp4")
-            if r["tipo"] == "auto":
-                inf = rend.auto(piano, foto, formato, out, logo, voce_mp3, file_musica)
+            if r["tipo"] in ("auto", "libero"):
+                inf = rend.auto(piano, foto, formato, out, logo, voce_mp3, file_musica, intere)
             else:
                 inf = rend.clip(piano, file_clip, formato, out, logo, file_musica, trascrivi, lim["durata_max_s"], info)
             uscite.append((out, inf))

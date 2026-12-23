@@ -176,7 +176,7 @@ async function mostra(out, opz) {
   /* un documento fatto (PDF, preventivo) o un link: il tasto per aprirlo sta anche qui */
   const doc = [].concat(sch.file || []).filter(Boolean)[0], quadri = L(sch.riquadri).length, colleg = L(out.link).length && typeof linkHtml === "function" ? linkHtml(out.link) : "";
   if (!tasti.children.length && !out.azione && (doc || colleg || quadri)) {
-    if (doc || quadri) { const b = el(`<button type="button" class="st-btn">${ic("chat")}${doc ? "Apri il documento" : "Vedi i dettagli"}</button>`, tasti); b.addEventListener("click", () => { chiudi("documento"); Jv.vai("chat", {foglio: true, perche: "documento"}); }); } else tasti.innerHTML = colleg;
+    if (doc || quadri) { const b = el(`<button type="button" class="st-btn">${ic("chat")}${doc ? ({foto: "Guarda l'immagine", audio: "Ascolta l'audio"}[doc.genere] || "Apri il documento") : "Vedi i dettagli"}</button>`, tasti); b.addEventListener("click", () => { chiudi("documento"); Jv.vai("chat", {foglio: true, perche: "documento"}); }); } else tasti.innerHTML = colleg;
     [...tasti.children].forEach((x, i) => entra(x, 420, {ritardo: i * 60})); ferma = true;
   }
   if (tasti.children.length) disponi(intera, grande);

@@ -90,11 +90,11 @@
   const TEL = () => window.matchMedia("(max-width: 899px)").matches;
   const TOCCO = () => window.matchMedia("(pointer: coarse)").matches;
   const C = {aperta: false, chat: null, titolo: "", messaggi: [], allegati: [], invio: false, elenco: [], cerca: "",
-             mini: new Map(), controllo: null, rec: null, pezzi: [], storia: false};
-  const ACCETTA = "image/*,.heic,.heif,application/pdf,.pdf,.xlsx,.xlsm,.csv,.tsv,.docx,.txt,.md,.json,.xml,.p7m,text/plain,text/csv," +
+             mini: new Map(), audio: new Map(), controllo: null, rec: null, pezzi: [], storia: false};
+  const ACCETTA = "image/*,audio/*,.opus,.ogg,.oga,.m4a,.mp3,.aac,.wav,.heic,.heif,application/pdf,.pdf,.xlsx,.xlsm,.csv,.tsv,.docx,.txt,.md,.json,.xml,.p7m,text/plain,text/csv," +
     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.openxmlformats-officedocument.wordprocessingml.document";
   const MAX_MB = 10, MAX_N = 10;
-  const ICONA = {foto: "🖼️", pdf: "📄", excel: "📊", csv: "📊", word: "📝", testo: "📃", xml: "🧾"};
+  const ICONA = {foto: "🖼️", pdf: "📄", excel: "📊", csv: "📊", word: "📝", testo: "📃", xml: "🧾", audio: "🎧"};
   const ESEMPI = [["📷", "Foto di un pezzo: cos'è e cosa devo fare?", "Ti mando la foto di un pezzo: cos'è e cosa devo fare?", "foto"],
                   ["🚗", "Valutami questa permuta", "Ti mando le foto: valutamela in permuta", "foto"],
                   ["🧾", "Leggimi questa fattura del fornitore", "Leggimi questa fattura e dimmi se registrarla", "file"],
@@ -281,6 +281,18 @@ body.ch-su .st-fab{display:none}
       document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 8000);
     } catch (e) { toast(umano(e), "errore"); }
   }
+  /* 23/12: gli audio (vocali mandati, mp3 fatti da Jarvis) si ascoltano qui: il file si legge con l'accesso di Studio */
+  async function ascolta(t, f) {
+    const box = t.closest(".ch-audio"); if (!box) return;
+    t.disabled = true;
+    try {
+      if (!C.audio.has(f.id)) C.audio.set(f.id, URL.createObjectURL(await api(`/api/studio/chat/file/${encodeURIComponent(f.id)}`, {blob: true})));
+      box.innerHTML = `<audio controls preload="auto" style="width:100%;height:40px" src="${esc(C.audio.get(f.id))}"></audio>`;
+      const p = box.firstChild.play(); if (p && p.catch) p.catch(() => {});
+    } catch (e) { t.disabled = false; toast(umano(e), "errore"); }
+  }
+  const htmlAudio = f => `<div class="ch-audio" style="padding:6px 0">${C.audio.has(f.id) ? `<audio controls preload="metadata" style="width:100%;height:40px" src="${esc(C.audio.get(f.id))}"></audio>`
+    : `<button type="button" class="ch-scarica" data-ch="ascolta" data-id="${esc(f.id)}">▶ Ascolta${f.anteprima && f.anteprima.secondi ? ` (${esc(Math.round(f.anteprima.secondi))} s)` : ""}</button>`}</div>`;
   async function guardaFoto(f) {
     const lb = document.createElement("div"); lb.className = "ch-lb"; lb.setAttribute("role", "dialog"); lb.setAttribute("aria-label", "Foto");
     lb.innerHTML = `<img alt="${esc(f.nome || "Foto")}"><button class="ch-ico" data-ch="lb-chiudi" aria-label="Chiudi">✕</button><button class="ch-scarica" data-ch="lb-scarica">Scarica</button>`;
@@ -474,6 +486,7 @@ body.ch-su .st-fab{display:none}
     if (f.scaduto) return `<div class="ch-f"><span class="ic">⌛</span><span class="t"><b>File scaduto</b><small>Non è più disponibile</small></span></div>`;
     if (f.genere === "foto") return `<button type="button" class="ch-foto" data-ch="guarda" data-id="${esc(f.id)}" aria-label="Apri la foto ${esc(f.nome)}"><img data-mini="${esc(f.id)}" alt="${esc(f.nome)}"></button>`;
     const a = f.anteprima || {};
+    if (f.genere === "audio") return `<div class="ch-f" style="display:block"><b>${ICONA.audio} ${esc(f.nome)}</b>${htmlAudio(f)}</div>`;
     const info = f.genere === "pdf" && a.pagine ? `${a.pagine} pagin${a.pagine === 1 ? "a" : "e"}` : (f.genere === "excel" || f.genere === "csv") && a.totale_righe != null ? `${a.totale_righe} righe` : peso(f.byte);
     return `<button type="button" class="ch-f" data-ch="scarica" data-id="${esc(f.id)}" title="Scarica"><span class="ic" aria-hidden="true">${ICONA[f.genere] || "📎"}</span><span class="t"><b>${esc(f.nome)}</b><small>${esc(info)}</small></span></button>`;
   }
@@ -485,6 +498,7 @@ body.ch-su .st-fab{display:none}
         + (a.totale_righe > 6 ? `<p class="ch-ant-t">…e altre ${esc(a.totale_righe - 6)} righe</p>` : "");
     }
     if (a.tipo === "testo" && a.testo) return `<p class="ch-ant-t">${esc(String(a.testo).slice(0, 400))}</p>`;
+    if (f && f.genere === "audio") return htmlAudio(f) + (a.testo ? `<p class="ch-ant-t">${esc(String(a.testo).slice(0, 400))}</p>` : "");
     if (f && f.genere === "foto") return `<img class="ch-ant-img" data-mini="${esc(f.id)}" alt="Anteprima di ${esc(f.nome)}">`;
     return "";
   }
@@ -956,6 +970,7 @@ body.ch-su .st-fab{display:none}
     else if (az === "foto") qui("#ch-cam").click();
     else if (az === "mic") mic();
     else if (az === "togli") { C.allegati = C.allegati.filter(a => a.chiave !== t.dataset.k); disegnaPendenti(); pronto(); }
+    else if (az === "ascolta") { const f = trovaFile(t.dataset.id); if (f) ascolta(t, f); }
     else if (az === "scarica") { const f = trovaFile(t.dataset.id); if (f) scarica(f); }
     else if (az === "guarda") { const f = trovaFile(t.dataset.id); if (f) guardaFoto(f); }
     else if (az === "si" || az === "no") decidi(t.dataset.az, az === "si");

@@ -255,10 +255,20 @@ function schedaFile(f) {
   const nome = String(f.nome || "File pronto");
   const d = document.createElement("div");
   d.className = "st-msg lui st-file"; d.dataset.file = String(f.id ?? "");
-  d.innerHTML = `<span class="st-file-nome"><span aria-hidden="true">📄</span> ${esc(nome)}</span>
+  d.innerHTML = `<span class="st-file-nome"><span aria-hidden="true">${f.genere === "foto" ? "🖼️" : f.genere === "audio" ? "🎧" : "📄"}</span> ${esc(nome)}</span>
     <button type="button" class="st-btn ok" data-file-scarica="${sicuro(f.url)}" data-file-nome="${esc(nome)}">Scarica</button>
     ${f.chat_id != null && /^\d+$/.test(String(f.chat_id)) ? `<button type="button" class="st-btn pic leggero" data-file-chat="${esc(f.chat_id)}">Apri la chat «File preparati da Jarvis»</button>` : ""}`;
-  return inChat(d);
+  const g = f.genere, sch = inChat(d);
+  /* 23/12: un'immagine o un audio fatto da Jarvis si vede e si ascolta subito, non solo si scarica */
+  if ((g === "foto" || g === "audio") && f.id != null) (async () => {
+    try {
+      const u = URL.createObjectURL(await api(f.url, {blob: true})), x = document.createElement(g === "foto" ? "img" : "audio");
+      x.src = u; x.style.cssText = "display:block;width:100%;margin:8px 0;border-radius:12px" + (g === "foto" ? ";max-height:420px;object-fit:contain" : "");
+      if (g === "foto") x.alt = nome; else x.controls = true;
+      d.querySelector(".st-file-nome").after(x);
+    } catch (e) {}
+  })();
+  return sch;
 }
 function mostraAutoItalia(auto) {
   const html = auto.slice(0, 6).map(a => `<div class="st-riga"><div class="t"><b>${esc(a.nome)}</b><small>${esc(a.anno || "")} · ${num(a.km)} km · ${esc(a.zona || "")}</small></div>
