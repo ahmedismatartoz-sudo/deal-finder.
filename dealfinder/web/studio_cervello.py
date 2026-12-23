@@ -64,6 +64,7 @@ from .studio_cervello_prompt import (  # noqa: F401
     CONTESTO_MODULO_MAX, GIORNI, MANUALE, MANUALE_MAX, SYSTEM, SYSTEM_FISSO, SYSTEM_ORA, _CACHE, _FOTO_AI_PULIZIA, _blocco, _cache_attiva, _messaggi_con_cache, _parti_system, _prompt_senza_foto_ai, _taglia_righe, system_per, testo_system, IDENTITA, COME_LAVORI, COME_PARLI, SEMPRE_STRUMENTI, REGOLA_PAGAMENTI, REGOLA_SI, REGOLA_PRIVATI, REGOLA_TESTI_FUORI, REGOLA_NUMERI, REGOLE_SICUREZZA, REGOLE_FISSE, OFFICINA, SEZIONI_FISSE, SEZIONI_VARIABILI, ORDINE_SEZIONI, RIPOSO, NOTA_FOTO, NOTA_SCENE, nota_si_saltato, note_di_percorso, sezioni_system, _pulisci_foto_ai)
 from .studio_cervello_percorso import (  # noqa: F401
     LETTURE_RISPOSTA_VELOCE, VELOCE_GIRI_MAX, VELOCE_TESTO_MAX, _APPUNTAMENTO_RE, _CERCA_STOCK_RE, _DOCUMENTO_RE, _FARE_RE, _FORTE_RE, _MOSTRA_AUTO_RE, _NOTE_PIGRA, _PARERE_VUOTO, _QUANDO_DETTO, _RIFIUTO_RE, _SEMPLICE_RE, _SOLO_FORTE, _VAI_RE, _VAI_RIEMPITIVI, _VAI_SINONIMI, _VELOCE_FUORI, _da_forte, _foto_per_il_modello, _numeri_controllati, comando_diretto, da_voce_live, frase_semplice, modello_veloce, parere_attivo, risposta_pigra, _AUTO_GENERICHE_RE, _FANTASMA_RE, _auto_subito, DOCUMENTI_A_RICHIESTA, documento_chiesto, Contesto, Percorso, contesto_adesso, modello_forte, modello_rapido, modo_veloce, scegli_percorso, segna_veloce_fuori_uso, strumenti_ammessi, veloce_fuori_uso, _semplice, _veloce_o_forte)
+from .studio_cervello_verita import verifica
 from .studio_cervello_giornata import (  # noqa: F401
     Frase, MESI, PRIORITA_GIORNATA, VOCE_GIORNATA, _Frase, _NOMI_PEZZI, _da_dire, _elenco_voce, _modello, _ora_voce, _pezzo, _q, _tabelle, briefing, giornata, per_priorita)
 
@@ -224,11 +225,11 @@ def _chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None, al
     # anche senza il modello; se non c'è niente qui (magari era un cambio "su misura") decide il modello
     if not att and ANNULLA_RE.match(testo) and _ultima_si_annulla(conn, did):
         out = esegui(conn, user, "annulla_ultima_azione", {}, gate, log_use)
-        if out.get("ok"):
+        if out.get("ok") or out.get("provato"):             # 23/12: provato e non riuscito: si dice subito, col perché
             out, sch = M.estrai_schermo("annulla_ultima_azione", out)
             risposta = frase_esito("annulla_ultima_azione", out)
             _salva_scambio(conn, did, testo, risposta)
-            res = {**vuoto, "risposta": risposta, "ok": True, "passi": ["annulla_ultima_azione"],
+            res = {**vuoto, "risposta": risposta, "ok": bool(out.get("ok")), "passi": ["annulla_ultima_azione"],
                    "aggiorna": sorted({"stock", "officina"} | {sezione("annulla_ultima_azione")})}
             if sch:
                 res["schermo"] = sch
@@ -483,6 +484,10 @@ def _chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None, al
                 json.dumps(dict(sorted(tempi["per_strumento"].items(), key=lambda x: -x[1])[:6]), ensure_ascii=False))
     if piano:
         azione = salva_piano(conn, did, piano)
+    if not guasto:
+        # 23/12 (titolare: «dice fatto e non l'ha fatto»): la risposta si confronta con gli esiti veri degli strumenti
+        risposta = verifica(risposta, testo=testo, msgs=msgs, turno=turno, crea=crea, modello=forte, system=system, strumenti=strumenti,
+                            chat=chat, registra=lambda m, r: _registra_uso(conn, m, r), senza_modello=lambda: _budget_finito(conn))
     if guasto:
         risposta = ("Mi sono interrotto a metà: guarda sullo schermo cosa ho già fatto e ridimmi il resto." if passi else
                     "Adesso non riesco a pensare, riprova tra un attimo.")

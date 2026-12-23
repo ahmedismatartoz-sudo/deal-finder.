@@ -427,7 +427,8 @@ def esegui_piano(conn, user: dict, azione: dict, gate=None, log_use=None) -> dic
         ok = not out.get("errore") and out.get("ok") is not False
         if not ok and p.get("auto_id") is not None:
             fallite.add(p["auto_id"])
-        esiti.append({"passo": i, "cosa": p["riassunto"], "ok": ok, "frase": frase_esito(p["strumento"], out)})
+        esiti.append({"passo": i, "cosa": p["riassunto"], "ok": ok, "frase": frase_esito(p["strumento"], out),
+                      **({"partito": True} if ok and out.get("compito") else {})})
         if ok and p["strumento"] not in fatti:
             fatti.append(p["strumento"])              # per il palco: una scena per ogni cosa fatta
         for l in link_da(out):
@@ -606,14 +607,15 @@ def _nota_fatto(strumento: str, arg: dict, out: dict, cosa: str) -> str:
     if strumento != "piano":
         if not out.get("ok"):
             return ""
-        return partita if strumento in SOLO_PARTITI else f"[FATTO adesso, non va rifatto: {cosa}] "
+        # 23/12: anche il messaggio al venditore che passa dal Chrome del salone è solo partito, non «FATTO»
+        return partita if strumento in SOLO_PARTITI or (out.get("esito") or {}).get("compito") else f"[FATTO adesso, non va rifatto: {cosa}] "
     passi = arg.get("passi") or []
     esiti = (out.get("esito") or {}).get("passi") or []
     nomi = {i: p.get("strumento") for i, p in enumerate(passi, 1)}
     si = [e for e in esiti if e.get("ok")]
     if not si:
         return ""
-    in_corso = [e for e in si if nomi.get(e.get("passo")) in SOLO_PARTITI]
+    in_corso = [e for e in si if nomi.get(e.get("passo")) in SOLO_PARTITI or e.get("partito")]
     if len(si) == len(esiti):
         return partita if in_corso else f"[FATTO adesso, non va rifatto: {cosa}] "
 

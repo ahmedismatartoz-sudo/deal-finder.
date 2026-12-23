@@ -1038,11 +1038,12 @@ def test_strumento_sconosciuto(db):
     assert "non esiste" in m.r()["errore"] and out["passi"] == ["vola"]
 
 
-@pytest.mark.parametrize("passi,atteso", [(("",), "Fatto."), (("   ",), "Fatto."),
-                                          (([("lavori", {})], ""), "Fatto.")])
+# 23/12 («dice fatto e non l'ha fatto»): il modello non scrive niente e non ha fatto niente: prima usciva «Fatto.»
+@pytest.mark.parametrize("passi,atteso", [(("",), "Non l'ho ancora fatto"), (("   ",), "Non l'ho ancora fatto"),
+                                          (([("lavori", {})], ""), "Ho guardato, ma")])
 def test_risposta_senza_testo(db, passi, atteso):
     out, m = parla(db, "fai", *passi)
-    assert out["risposta"] == atteso
+    assert out["risposta"].startswith(atteso) and "Fatto" not in out["risposta"]
 
 
 def test_tool_use_senza_blocchi_non_si_blocca(db):

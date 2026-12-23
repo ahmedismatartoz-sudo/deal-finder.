@@ -618,6 +618,20 @@ def _euro(v) -> str:
     return f"{int(v or 0):,}".replace(",", ".")
 
 
+def cacce_voce(conn, did: int, a: dict) -> dict:
+    """23/12: «togli la ricerca della Golf» con un numero che non c'è non toglieva niente e tornava l'elenco come se fosse
+    andata bene: Jarvis diceva «tolta» e gli avvisi continuavano ad arrivare."""
+    a = a or {}
+    if a.get("togli") in (None, "", 0):
+        return cacce(conn, did, a)
+    prima = {r["id"]: r["nome"] for r in cacce(conn, did, {})["cacce"]}
+    n = _n(a.get("togli"))
+    if n not in prima:
+        return {"errore": "non trovo quella ricerca continua, non ho tolto niente. Attive: "
+                          + ("; ".join(f"{i}: {x}" for i, x in list(prima.items())[:10]) or "nessuna")}
+    return {"ok": True, **cacce(conn, did, a), "tolta": prima[n]}
+
+
 def giro_cacce(conn, did: int, leggi=None, cerca_it=None, ore: float = 2.0) -> int:
     """Una passata sulle ricerche continue del salone (al massimo ogni `ore`): avvisi nuovi, uno per auto.
     Si guardano tutte le auto buone (non solo le prime 5): un'auto nuova sotto quelle già avvisate deve arrivare

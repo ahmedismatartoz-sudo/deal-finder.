@@ -136,7 +136,14 @@ def t_prezzi(conn, user, a: dict) -> dict:
         l = prezzi(conn, did)
         return {"ok": True, "prezzi": l, "frase": (f"Ho {len(l)} prezzi del salone." if l else
                 "Non mi hai ancora dato prezzi: per ora l'assistente usa i prezzi medi di mercato.")}
-    l = salva_prezzi(conn, did, a.get("voci") or [], togli=(azione == "togli"))
+    prima = prezzi(conn, did)
+    voci = [v for v in a.get("voci") or [] if isinstance(v, dict) and str(v.get("lavoro") or "").strip()]
+    if not voci:                                              # 23/12: diceva «Fatto» senza aver cambiato niente
+        raise D.Errore("dimmi quale lavoro" + ("" if azione == "togli" else " e a che prezzo"))
+    l = salva_prezzi(conn, did, voci, togli=(azione == "togli"))
+    if azione == "togli" and len(l) == len(prima):
+        raise D.Errore("non trovo quel lavoro nel listino, non ho tolto niente. Ci sono: "
+                       + (", ".join(x["lavoro"] for x in l[:15]) or "nessun prezzo"))
     return {"ok": True, "prezzi": l, "frase": f"Fatto: l'assistente usa i tuoi prezzi ({len(l)} lavori)."}
 
 

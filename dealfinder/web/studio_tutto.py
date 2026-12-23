@@ -105,19 +105,23 @@ def aggiungi_foto(conn, user: dict, a: dict) -> dict:
         raise D.Errore("non mi è arrivata nessuna foto: tocca la graffetta, scegli la foto e dimmi di che auto è")
     g = _auto(conn, did, a)
     G = _G()
-    nuove = []
+    nuove, perche = [], ""
     for jpg in allegati[:ALLEGATI_MAX]:
         try:
             nuove.append(G.aggiungi_foto(conn, did, g["id"], jpg))
         except Exception as e:
             conn.rollback()
             if nuove:
+                perche = str(_errore_http(e))
                 break
             raise _errore_http(e)
     ids = _foto_ids(conn, did, g["id"])
     return {"ok": True, "auto_id": g["id"], "auto": _nome(g), "aggiunte": len(nuove),
             "posizioni": [ids.index(f) + 1 for f in nuove if f in ids], "totale": len(ids),
             "nota": "messe in fondo: se ne vuoi una come copertina usa cambia_foto",
+            # 23/12: con 5 foto mandate e 2 salvate diceva solo «ok»: le altre si perdevano senza saperlo
+            **({"non_aggiunte": f"{len(allegati) - len(nuove)} foto su {len(allegati)}" + (f" ({perche})" if perche else "")}
+               if len(nuove) < len(allegati) else {}),
             "_annulla": {"tipo": "foto_aggiunte", "auto_id": g["id"], "ids": nuove}}
 
 
@@ -782,6 +786,10 @@ def cosa_ho_fatto(conn, user: dict, a: dict) -> dict:
     return {"azioni": out[:30], "totale": len(out), "periodo": per}
 
 
+# le frasi di _annulla_uno che vogliono dire: non è tornato indietro niente
+_NON_ANNULLATE = frozenset({"il prezzo era già stato cambiato di nuovo", "l'auto è già venduta: la lascio", "non si può annullare"})
+
+
 def _annulla_uno(conn, did: int, x: dict) -> str:
     G = _G()
     tipo, aid = x.get("tipo"), x.get("auto_id")
@@ -858,19 +866,25 @@ def annulla_ultima_azione(conn, user: dict, a: dict | None = None) -> dict:
                              "AND annullato_il IS NULL AND esito='fatto' ORDER BY id DESC", (did, ultimo["azione_id"])).fetchall()
     else:
         righe = conn.execute("SELECT id, riassunto, annulla FROM studio_registro WHERE id=%s", (ultimo["id"],)).fetchall()
-    fatti = []
+    fatti, no = [], []
     for r in righe:
         x = r["annulla"] if isinstance(r["annulla"], dict) else json.loads(r["annulla"] or "{}")
         try:
             esito = _annulla_uno(conn, did, x)
-        except Exception as e:
+        except Exception as e:                    # 23/12: prima era «annullata» lo stesso, e non si poteva più riprovare
             conn.rollback()
-            esito = "non ci sono riuscito: " + str(_errore_http(e))
+            no.append(f"{r['riassunto']}: non ci sono riuscito, {_errore_http(e)}")
+            continue
         conn.execute("UPDATE studio_registro SET annullato_il=now() WHERE id=%s", (r["id"],))
         conn.commit()
-        fatti.append({"cosa": r["riassunto"], "esito": esito})
+        if esito in _NON_ANNULLATE:
+            no.append(f"{r['riassunto']}: {esito}")
+        else:
+            fatti.append({"cosa": r["riassunto"], "esito": esito})
+    if not fatti:                                 # 23/12: niente è tornato indietro: mai «Annullato»
+        return {"ok": False, "provato": True, "motivo": "non ho annullato niente: " + "; ".join(no)}
     registra(conn, did, "annulla_ultima_azione", "annullato: " + "; ".join(f["cosa"] for f in fatti))
-    return {"ok": True, "annullate": fatti}
+    return {"ok": True, "annullate": fatti, **({"non_riuscite": no} if no else {})}
 
 
 def esito_annulla(out: dict) -> str:
@@ -878,7 +892,8 @@ def esito_annulla(out: dict) -> str:
         return out["risposta"]
     if not out.get("ok"):
         return str(out.get("motivo") or "Niente da annullare.")
-    return "Annullato: " + "; ".join(f"{x['cosa']} ({x['esito']})" for x in out.get("annullate") or []) + "."
+    return "Annullato: " + "; ".join(f"{x['cosa']} ({x['esito']})" for x in out.get("annullate") or []) + "." + (
+        " Non annullato: " + "; ".join(out["non_riuscite"]) + "." if out.get("non_riuscite") else "")
 
 
 # ------------------------------------------------------------------ gusti
