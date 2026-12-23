@@ -748,5 +748,5 @@ ESITO = {"scrivi_su_whatsapp": lambda out: str((out or {}).get("frase") or (out 
 SEZIONE = {"scrivi_su_whatsapp": "browser", "serie_whatsapp": "browser"}
 PROMPT = ("WhatsApp a tanti: «scrivi a tutti questi numeri», «manda questo messaggio ai clienti / ai venditori di queste "
           "auto» = scrivi_su_whatsapp (un solo sì, poi parte da sola dal WhatsApp Web del salone). Un solo venditore "
-          "o una chat da leggere: usa_browser. «Come vanno i messaggi?», «riprendi», «fermali» = serie_whatsapp. I "
+          "= contatta_venditore; leggere cosa scrivono i clienti = messaggi_clienti. «Come vanno i messaggi?», «riprendi», «fermali» = serie_whatsapp. I "
           "numeri non li dici mai: di' quanti e a chi.")

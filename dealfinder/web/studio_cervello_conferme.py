@@ -571,6 +571,46 @@ SI_E_ALTRO_RE = re.compile(r"^\s*(?:s[iìí]+'?|ok+|okay|va\s+bene|certo|conferm
                            r"[\s,.!;:]+(?:e\s+poi|e\s+anche|e\s+intanto|e|poi|dopo|intanto)[\s,]+(?=\S)", re.I)
 
 
+# 23/12: «ok, poi vediamo», «sì, dopo ci penso», «ok e se invece lo mandiamo domani?» confermavano (e il messaggio al cliente
+# partiva): non sono un sì, li legge il modello con la nota che NON è stato fatto niente.
+_RIMANDA_RE = re.compile(
+    r"^(?:(?:poi|dopo|magari|semmai)\s+)*(?:(?:vediamo|vedo|vedremo|vediamoci|guardiamo)(?=\s*(?:$|[.,!?]|se\b|cosa\b|come\b|un\s+po|domani|dopo|poi|insieme))|"
+    r"(?:ci|me\s+lo)\s+(?:penso|pensiamo|penser\w+|guardo|ragiono|studio)|(?:te\s+l[oae]|ti|vi)\s+(?:dico|dir\w+|faccio\s+sapere|chiamo|richiamo|avviso|conferm\w+)|"
+    r"ne\s+(?:ri)?parl\w+|decid\w+|aspett\w+|(?:lo|la|li|le|ci)\s+(?:faccio|mando|scrivo|chiamo|sento|penso)\b|"
+    r"se\b|invece\b|però\b|pero'?\b|ma\b|no\b|non\b|nel\s+frattempo\s+(?:aspett|ferm))", re.I)
+_DOMANDA_RE = re.compile(r"\?|^(?:quant\w+|quando|come|dove|chi|perch[eé]|che\s+cosa|cosa|qual\w*)\b", re.I)
+_QUANDO_ALTRO_RE = re.compile(r"^(?:mand|invi|pubblic|spedi|scriv)\w*l[oaie]\b.*\b(?:domani|domattina|dopodomani|stasera|più\s+tardi|dopo|"
+                              r"luned\w+|marted\w+|mercoled\w+|gioved\w+|venerd\w+|sabato|domenica|alle\s+\d|tra\s+\w+)", re.I)
+
+
+def si_e_altro(testo: str):
+    """«sì, e poi mandagli il messaggio»: il pezzo del sì (match) o None se non è un sì sicuro all'azione in attesa."""
+    m = SI_E_ALTRO_RE.match(testo)
+    resto = testo[m.end():].strip() if m else ""
+    if not resto or _RIMANDA_RE.match(resto) or _QUANDO_ALTRO_RE.match(resto):
+        return None
+    if _DOMANDA_RE.search(resto) and not re.match(r"\s*(?:s[iìí]|confermo|certo)", testo, re.I):
+        return None                                           # «ok e quanto costa la Golf?»: quell'«ok» non è un sì
+    legame = re.split(r"[\s,.!;:]+", m.group(0).strip(" ,.!;:").lower())
+    dopo = re.sub(r"^dopo\s+", "", resto, flags=re.I)
+    if (legame[-1] in ("poi", "dopo", "intanto") and "e" not in legame) or dopo != resto:
+        from .studio_cervello_percorso import _ORDINE_RE      # «sì, dopo pranzo» non è un sì adesso; «sì, poi apri l'agenda» sì
+        if not _ORDINE_RE.match(dopo):
+            return None
+    return m
+
+
+_CHIEDE_CONFERMA_RE = re.compile(
+    r"(?i)\b(?:conferm\w*|proced\w*|vado|vai|parto|part[ei]|posso|faccio|fare\s+tutto|mando|mandi|invio|invii|pubblico|pubblichi|scrivo|"
+    r"cambio|abbasso|alzo|porto|metto|segno|emetto|tolgo|elimino|cancello|registro|va\s+bene|vanno\s+bene|ok|okay|sì|si|"
+    r"d'accordo|così|cosi|giusto|tutto\s+a\s+posto)\b")
+
+
+def chiede_conferma(risposta: str) -> bool:
+    """C'è una domanda che chiede il sì per l'azione pronta? (non una domanda qualsiasi)"""
+    return any(_CHIEDE_CONFERMA_RE.search(d) for d in re.findall(r"[^!?\n]*?\?", re.sub(r"(?<!\d)\.\s", "\n", str(risposta or ""))))
+
+
 # ondata3-jarvis: "annulla" detto da solo (senza niente in attesa) = torna indietro sull'ultima azione, entro 10 minuti
 ANNULLA_RE = re.compile(r"^\s*(?:jarvis[\s,]+)?(?:annulla|annullala|annullalo|annulla\s+tutto|annulla\s+l'ultima(?:\s+cosa)?|"
                         r"torna\s+indietro|rimetti(?:la|lo)?\s+come\s+(?:prima|era)|ho\s+sbagliato[\s,]+annulla)[\s,.!]*$", re.I)

@@ -55,11 +55,11 @@ MANOPOLE = {
 }
 
 from .studio_cervello_strumenti import (  # noqa: F401
-    CHAT, DA_FUORI, DA_SOLO, FOTO_AI_STRUMENTI, FOTO_AI_TOLTE, IN_SOTTOFONDO, LAVORO, QUANDO, RIGHE_INSIEME, SICURI_DOPO_FUORI, STRUMENTI, UTENTE, _CHIEDE_RE, _CONFERMA, _FOTO_AI_DESCR, _FOTO_AI_NOTA, _FOTO_AI_PREDEFINITO, _INT, _NUM, _REGISTRA_BASE, _STR, _aggiungi_righe, _crea_appuntamento, _dati_letti, _eur, _frase, _frase_errore, _gestori, _int, _n, _nel_registro, _p, _senza_foto_ai, _tools_senza_foto_ai, conferme, decide_da_solo, esegui, fa_da_solo, foto_ai_attive, frase_esito, link_da, riassunto_da_fuori, serve_si_dopo_fuori, sezione, si_dopo_fuori_attivo, taglia_link, tools, tools_skovo, tutti_strumenti)
+    CHAT, DA_FUORI, DA_SOLO, FOTO_AI_STRUMENTI, FOTO_AI_TOLTE, IN_SOTTOFONDO, LAVORO, QUANDO, RIGHE_INSIEME, SICURI_DOPO_FUORI, STRUMENTI, UTENTE, _CHIEDE_RE, _CONFERMA, _FOTO_AI_DESCR, _FOTO_AI_NOTA, _FOTO_AI_PREDEFINITO, _INT, _NUM, _REGISTRA_BASE, _STR, _aggiungi_righe, _crea_appuntamento, _dati_letti, _eur, _frase, _frase_errore, _gestori, _int, _n, _nel_registro, _p, _senza_foto_ai, _tools_senza_foto_ai, conferme, decide_da_solo, cambia_qualcosa, esegui, fa_da_solo, foto_ai_attive, frase_esito, link_da, riassunto_da_fuori, risultato_json, serve_si_dopo_fuori, sezione, si_dopo_fuori_attivo, taglia_link, tools, tools_skovo, tutti_strumenti)
 from .studio_cervello_memoria import (  # noqa: F401
-    ELENCO_MAX, FATTO_MAX, MEMORIA_MESSAGGI, MEMORIA_ORE, _CHIAMAMI_RE, _CHIAVI_SCHEDA, _NOME_RE, _NON_NOMI, _alterna, _cliente_ctx, _elenco, _grezzi, _ha_scheda, _metti, _salva_scambio, _scheda_ctx, _scheda_da_argomenti, _stesso_cliente, _testo_fatti, _testo_memoria, _usa_auto, aggiorna_contesto, completa, contesto, dimentica, memoria, nome_titolare, ricorda)
+    ELENCO_MAX, FATTO_MAX, MEMORIA_MESSAGGI, MEMORIA_ORE, _CHIAMAMI_RE, _CHIAVI_SCHEDA, _NOME_RE, _NON_NOMI, _alterna, _cliente_ctx, _elenco, _grezzi, _ha_scheda, _metti, _salva_scambio, _scheda_ctx, _scheda_da_argomenti, _stesso_cliente, _testo_fatti, _testo_memoria, _usa_auto, aggiorna_contesto, completa, contesto, dimentica, discorsi_altrove, memoria, nome_titolare, ricorda)
 from .studio_cervello_conferme import (  # noqa: F401
-    ANNULLA_RE, CONFERMA_MIN, NO_E_ALTRO_RE, NO_RE, PIANO_MAX, SI_E_ALTRO_RE, SI_RE, _CHIAVI_BERSAGLIO, _CONTORNO, _DA_SQL, _NO_FORTE, _SEP, _SI_FORTE, _attesa_scaduta, _auto_del_passo, _bersaglio, _chiudi_attesa, _coi_seguiti, _importo, _passo_testo, _prepara_argomenti, _problemi_fattura, _salva_azione, _si_confermato, _solo, _togli_fatto, _ultima_si_annulla, _unisci_risposte, apparecchio, azione_in_attesa, decidi, decidi_da_tasto, esegui_piano, fai_da_solo, metti_nel_piano, metti_nel_piano_da_fuori, prepara_azione, prepara_passo, prepara_passo_mostra, riassunto_azione, riassunto_piano, salva_piano)
+    ANNULLA_RE, CONFERMA_MIN, NO_E_ALTRO_RE, NO_RE, PIANO_MAX, SI_E_ALTRO_RE, SI_RE, _CHIAVI_BERSAGLIO, _CONTORNO, _DA_SQL, _NO_FORTE, _SEP, _SI_FORTE, _attesa_scaduta, _auto_del_passo, _bersaglio, _chiudi_attesa, _coi_seguiti, _importo, _passo_testo, _prepara_argomenti, _problemi_fattura, _salva_azione, _si_confermato, _solo, _togli_fatto, _ultima_si_annulla, _unisci_risposte, apparecchio, azione_in_attesa, decidi, decidi_da_tasto, esegui_piano, fai_da_solo, metti_nel_piano, metti_nel_piano_da_fuori, prepara_azione, prepara_passo, prepara_passo_mostra, riassunto_azione, riassunto_piano, salva_piano, chiede_conferma, si_e_altro)
 from .studio_cervello_prompt import (  # noqa: F401
     CONTESTO_MODULO_MAX, GIORNI, MANUALE, MANUALE_MAX, SYSTEM, SYSTEM_FISSO, SYSTEM_ORA, _CACHE, _FOTO_AI_PULIZIA, _blocco, _cache_attiva, _messaggi_con_cache, _parti_system, _prompt_senza_foto_ai, _taglia_righe, system_per, testo_system, IDENTITA, COME_LAVORI, COME_PARLI, SEMPRE_STRUMENTI, REGOLA_PAGAMENTI, REGOLA_SI, REGOLA_PRIVATI, REGOLA_TESTI_FUORI, REGOLA_NUMERI, REGOLE_SICUREZZA, REGOLE_FISSE, OFFICINA, SEZIONI_FISSE, SEZIONI_VARIABILI, ORDINE_SEZIONI, RIPOSO, NOTA_FOTO, NOTA_SCENE, nota_si_saltato, note_di_percorso, sezioni_system, _pulisci_foto_ai)
 from .studio_cervello_percorso import (  # noqa: F401
@@ -125,6 +125,11 @@ FRETTA = ("sei al sesto giro per una frase sola: non ricontrollare e non corregg
           "QUESTO giro, tutti insieme, gli strumenti che mancano davvero e poi rispondi con cosa hai fatto e cosa manca")
 
 
+# 23/12: una risposta più lunga del tetto arriva TAGLIATA (stop_reason max_tokens): lo strumento a metà si buttava via e il
+# titolare sentiva «Fatto.». Adesso lo stesso giro si rifà una volta con più spazio.
+GETTONI_RISPOSTA, GETTONI_LUNGA = 1200, 8000
+
+
 MAX_CHIAMATE = 80          # strumenti al massimo per frase (13/12 agente: era 30; resta il tetto di spesa del giorno)
 
 
@@ -158,6 +163,32 @@ def chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None, all
         UTENTE.reset(tok_u)
 
 
+def _aspetta_ancora(att: dict | None) -> str:
+    """Dopo una risposta pronta (comando diretto) il sì in attesa resta: lo si dice, se no un «perfetto» lo fa partire."""
+    return f" E aspetta ancora il tuo sì: {' '.join(str(att['riassunto']).split())[:200]}." if att else ""
+
+
+def _domanda_aperta(conn, did: int, chat: dict | None, altra: dict) -> bool:
+    """Il «sì» risponde a una domanda che Jarvis ha appena fatto QUI (non al «Confermi?» di un altro telefono)?"""
+    ctx = (chat.get("ctx") or {}) if chat is not None else contesto(conn, did)
+    if isinstance(ctx, dict) and ctx.get("proposta"):
+        return True
+    storia = (chat.get("storia") or []) if chat is not None else memoria(conn, did)
+    ultima = next((m.get("content") for m in reversed(storia) if m.get("role") == "assistant"), "")
+    ultima = ultima if isinstance(ultima, str) else ""
+    return "?" in ultima and not chiede_conferma(ultima) and str(altra.get("riassunto") or "")[:40] not in ultima
+
+
+def _auto_di_prima(conn, did: int, testo: str) -> bool:
+    """«mostrami LE auto» subito dopo averne cercate (Germania, stock, una ricerca precisa): vuole quelle, non le migliori."""
+    if not re.search(r"(?i)\b(?:le|quelle)\s+(?:auto|automobili|macchine|vetture)[\s.!?]*$", testo):
+        return False
+    ctx = contesto(conn, did)
+    k = (ctx.get("ultimi") or [""])[0]
+    return k == "germania" or (k == "italia" and bool(ctx.get("italia_mirata"))) or \
+        (k == "elenco" and (ctx.get("elenco") or {}).get("tipo") == "auto del salone")
+
+
 def _chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None, allegati=None) -> dict:
     from . import studio_moduli as M
     if allegati:
@@ -173,7 +204,7 @@ def _chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None, al
                 T.ALLEGATI.reset(tok)
     did = user["id"]
     chat = CHAT.get()                                       # chat-jarvis: None = voce/pagina come prima
-    testo = str(testo or "").strip()[:int(chat.get("testo_max") or 8000) if chat else 2000]
+    testo = str(testo or "").strip()[:int(chat.get("testo_max") or 8000) if chat else 8000]
     vuoto = {"auto": [], "germania": [], "link": [], "azione": None, "passi": [], "aggiorna": []}
     if not testo:
         return {**vuoto, "risposta": "Dimmi pure."}
@@ -184,7 +215,7 @@ def _chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None, al
             out = _si_confermato(conn, user, att, testo, gate, log_use)
             return {**vuoto, **out}
         altra = azione_in_attesa(conn, did) if da else None
-        if altra:                                           # aperta su un altro telefono o PC: da qui non si conferma
+        if altra and not _domanda_aperta(conn, did, chat, altra):   # aperta su un altro telefono o PC: da qui non si conferma
             risposta = (f"Qui non c'è niente da confermare. «{altra['riassunto'][:160]}» aspetta il sì sull'altro "
                         "telefono o computer: si conferma da lì.")
             return {**vuoto, "risposta": risposta, "ok": False}
@@ -200,24 +231,33 @@ def _chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None, al
         return {**vuoto, **out}
     if chat is None and _FANTASMA_RE.match(testo):                           # 23/12: il rumore trascritto non è un ordine
         return {**vuoto, "risposta": "", "ok": True, "passi": []}
-    if chat is None and _AUTO_GENERICHE_RE.match(testo):
+    di_prima = chat is None and bool(_AUTO_GENERICHE_RE.match(testo)) and _auto_di_prima(conn, did, testo)
+    if chat is None and _AUTO_GENERICHE_RE.match(testo) and not di_prima:
         # 23/12 (titolare: «gli chiedo mostrami delle auto, dice ecco a te e non mostra niente»): apriva solo la sezione,
         # con i filtri vecchi o la scheda di prima. Adesso le cerca davvero e la pagina riceve proprio quelle.
         pronte = _auto_subito(conn, user, gate, log_use)
         if pronte:
-            if att:                                         # il sì in attesa resta, e lo si dice
-                pronte["risposta"] += f" E aspetta ancora il tuo sì: {' '.join(str(att['riassunto']).split())[:200]}."
+            pronte["risposta"] += _aspetta_ancora(att)      # il sì in attesa resta, e lo si dice
             _salva_scambio(conn, did, testo, pronte["risposta"])
             return {**vuoto, **pronte}
     # 15/12 velocità: «apri lo stock», «cerca la Golf nello stock»: subito, senza modello (e senza toccare un sì in attesa)
-    diretto = None if (chat is None and _foto_per_il_modello()) else comando_diretto(conn, did, testo)
+    diretto = None if di_prima or (chat is None and _foto_per_il_modello()) else comando_diretto(conn, did, testo)
     if diretto:
-        _salva_scambio(conn, did, testo, diretto["risposta"])
+        # 23/12: le auto trovate così sono «quella», «la seconda» della frase dopo (prima «abbassala» prendeva l'auto di prima)
+        ctx = dict(chat["ctx"]) if chat and isinstance(chat.get("ctx"), dict) else contesto(conn, did)
+        ctx.pop("proposta", None)
+        letto = diretto.pop("_letto", None)
+        if letto:
+            aggiorna_contesto(conn, did, ctx, letto[0], {}, letto[1])
+        diretto["risposta"] += _aspetta_ancora(att)
+        if chat is not None:
+            chat["ctx_finale"] = ctx
+        _salva_scambio(conn, did, testo, diretto["risposta"], ctx=ctx)
         log.warning("STUDIO_TEMPI totale=0.0s modello=0.0s giri=0 strumenti=0.0s percorso=diretto motivo=comando_diretto {}")
         return {**vuoto, **diretto}
     # ondata3-jarvis: "sì, e poi mandagli il messaggio": prima l'azione confermata, poi il resto come frase nuova
-    m = SI_E_ALTRO_RE.match(testo) if att else None
-    if m and testo[m.end():].strip():
+    m = si_e_altro(testo) if att else None
+    if m:
         primo = _si_confermato(conn, user, att, testo[:m.end()].strip(" ,"), gate, log_use)
         dopo = _chiedi(conn, user, testo[m.end():].strip(), gate, log_use, crea)
         return _unisci_risposte(vuoto, primo, dopo)
@@ -240,7 +280,7 @@ def _chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None, al
     nota, chiuse = "", []
     if att:
         chiuse = _chiudi_attesa(conn, did, "annullata" if NO_E_ALTRO_RE.match(testo) else "scaduta", da)
-        nota = nota_si_saltato(att["riassunto"])
+        nota = nota_si_saltato(att["riassunto"], att)
     elif _attesa_scaduta(conn, did, da):
         # ondata3-jarvis: una conferma rimasta appesa oltre i 15 minuti si chiude alla frase dopo; prima restava lì e il
         # "sì" detto più tardi a una proposta nuova rispondeva "è passato troppo tempo" su quella vecchia
@@ -277,6 +317,8 @@ def _chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None, al
     # 21/12 riordino: il prompt lo monta UN costruttore (studio_cervello_prompt), a sezioni in ordine fisso; qui si dice
     # solo quali note di percorso servono a questa frase (sì saltato, Chat, foto, parere, schede animate)
     nota = note_di_percorso(nota, (chat or {}).get("nota") or "", dove.foto, parere, dove.scene)
+    altrove = discorsi_altrove(conn, did, da, chat)         # detto a voce e continuato in Chat (e viceversa), o ieri sera
+    nota = "\n".join(x for x in (altrove, nota) if x)
     fisso, variabile = _parti_system(conn, did, nota, ctx, testo, proposta_prima)
     cache = _cache_attiva()
     system = ([{"type": "text", "text": fisso, "cache_control": _CACHE}, {"type": "text", "text": variabile}] if cache
@@ -290,7 +332,7 @@ def _chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None, al
     scene = []
     schermo: dict = {}                                       # unione 12/12: tutto ciò che va alla pagina e mai al modello
     piano: list = []                                       # azioni importanti della frase: UN solo sì alla fine
-    turno: dict = {"strumenti": [], "schede": [], "clienti": [], "caricati": [], "errori": {}}
+    turno: dict = {"strumenti": [], "schede": [], "clienti": [], "caricati": [], "errori": {}, "provati": {}}
     sicuri_chat = frozenset(chat.get("sicuri") or ()) if chat else frozenset()
     if chat and chat.get("da_fuori"):
         turno["da_fuori"] = str(chat["da_fuori"])          # chat-jarvis: i file sono testi di fuori (DATI)
@@ -320,7 +362,15 @@ def _chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None, al
     # dati (targa, prezzo, stock…) il giro che scrive la risposta lo fa il modello veloce: i dati sono già lì
     risposta_veloce = percorso.risposta_veloce            # "" = la scrive il forte (parere, STUDIO_RISPOSTA_VELOCE=0)
     ultimi_letti, niente_veloce = False, not risposta_veloce
-    riprovata = False
+    riprovata, vuota, tagliata = False, False, False
+    gettoni = int((chat or {}).get("max_tokens") or GETTONI_RISPOSTA)
+
+    def _da_capo() -> None:                                   # la chat butta il testo già arrivato a pezzi
+        if chat and callable(chat.get("ricomincia")):
+            try:
+                chat["ricomincia"]()
+            except Exception:
+                pass
     for _ in range(MAX_PASSI):
         if _budget_finito(conn):
             guasto = True
@@ -332,7 +382,7 @@ def _chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None, al
             giro_modello = risposta_veloce
         try:
             _t0 = _tm.time()
-            resp = crea(model=giro_modello, max_tokens=int(chat.get("max_tokens") or 1200) if chat else 1200, system=system, tools=strumenti,
+            resp = crea(model=giro_modello, max_tokens=gettoni, system=system, tools=strumenti,
                         messages=_messaggi_con_cache(msgs) if cache else list(msgs))
             tempi["modello"] += _tm.time() - _t0
             tempi["giri"] += 1
@@ -362,8 +412,22 @@ def _chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None, al
             if pesante:                                     # le azioni importanti e i lavori «da pensare» li decide il forte
                 _al_forte(pesante)
                 continue
+        if resp.stop_reason == "max_tokens":
+            if gettoni < GETTONI_LUNGA:
+                log.warning("STUDIO risposta tagliata a %d token: rifaccio il giro con più spazio", gettoni)
+                gettoni = GETTONI_LUNGA
+                _da_capo()
+                continue
+            if chiamate:                                    # lo strumento è a metà anche così: mai eseguirlo, mai «fatto»
+                tagliata = True
+                break
         if resp.stop_reason != "tool_use" or not chiamate:
             risposta = "".join(getattr(b, "text", "") or "" for b in contenuto if getattr(b, "type", "") == "text").strip()
+            if not risposta and not piano and not vuota:
+                # 23/12: nemmeno una parola: diventava «Fatto.» anche se non aveva fatto niente. Una volta sola si richiede
+                vuota, niente_veloce = True, True
+                msgs[-1] = _con_nota(msgs[-1], _NOTA_VUOTA)
+                continue
             pigra = None if (passi or riprovata) else risposta_pigra(testo, risposta)
             if pigra:
                 # 20/12: «non riesco», domande inutili o auto a memoria senza aver usato strumenti: una volta sola si
@@ -402,8 +466,8 @@ def _chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None, al
             firma = _firma(b.name, a)
             if len(passi) > MAX_CHIAMATE:
                 out = {"errore": "troppi passi per una frase sola: chiudi qui, riassumi cosa hai fatto e cosa resta"}
-            elif firma in turno["errori"]:
-                out = {"errore": f"l'hai già provato così e non va ({turno['errori'][firma]}): prova un'altra strada o "
+            elif firma in turno["provati"]:
+                out = {"errore": f"l'hai già provato così e non va ({turno['provati'][firma]}): prova un'altra strada o "
                                   "chiedi al titolare il dato che manca"}
             elif b.name in DOCUMENTI_A_RICHIESTA and not (chat and chat.get("blocchi")) and not documento_chiesto(testo, storia):
                 # (nella Chat con un file mandato adesso si parla di quel file: «correggi» basta)
@@ -437,10 +501,16 @@ def _chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None, al
                 aggiorna_contesto(conn, did, ctx, b.name, a, out, turno)
                 if isinstance(out, dict) and not out.get("errore"):
                     turno["riusciti"] = turno.get("riusciti", 0) + 1
+                    if cambia_qualcosa(b.name) and out.get("ok") is not False:
+                        # 23/12: salvato il dato che mancava, la stessa cosa si può riprovare («l'hai già provato» restava
+                        # anche dopo aver messo il codice fiscale, e la fattura non si faceva)
+                        turno["cambiati"] = turno.get("cambiati", 0) + 1
+                        turno["provati"].clear()
             else:
                 out = {"errore": f"lo strumento {b.name} non esiste: usa solo quelli dell'elenco"}
-            if isinstance(out, dict) and out.get("errore") and firma not in turno["errori"]:
-                turno["errori"][firma] = str(out["errore"])[:200]
+            if isinstance(out, dict) and out.get("errore"):
+                turno["errori"].setdefault(firma, str(out["errore"])[:200])
+                turno["provati"].setdefault(firma, str(out["errore"])[:200])
             if b.name in DA_FUORI and not turno.get("da_fuori"):
                 turno["da_fuori"] = b.name                            # ondata4-sicurezza: da qui in poi, il sì
                 if isinstance(out, dict) and not out.get("errore"):
@@ -461,7 +531,7 @@ def _chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None, al
             if dedotto and isinstance(out, dict) and not out.get("errore"):
                 out = {**out, "dalla_memoria": dedotto}
             risultati.append({"type": "tool_result", "tool_use_id": b.id,
-                              "content": json.dumps(out, ensure_ascii=False, default=str)[:14000]})
+                              "content": risultato_json(out)})
             # 15/12: il tempo di OGNI strumento a parte (prima un giro con tre strumenti era un numero solo)
             tempi["per_strumento"][b.name] = round(tempi["per_strumento"].get(b.name, 0) + _tm.time() - _tb, 2)
         if tempi["giri"] >= GIRI_FRETTA and risultati and not tempi.get("fretta"):
@@ -471,7 +541,7 @@ def _chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None, al
                 ultimo_r = json.loads(risultati[-1]["content"])
                 if isinstance(ultimo_r, dict):
                     ultimo_r["_fretta"] = FRETTA
-                    risultati[-1]["content"] = json.dumps(ultimo_r, ensure_ascii=False, default=str)[:14000]
+                    risultati[-1]["content"] = risultato_json(ultimo_r)
             except ValueError:
                 pass
         msgs.append({"role": "user", "content": risultati})
@@ -484,13 +554,18 @@ def _chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None, al
                 json.dumps(dict(sorted(tempi["per_strumento"].items(), key=lambda x: -x[1])[:6]), ensure_ascii=False))
     if piano:
         azione = salva_piano(conn, did, piano)
-    if not guasto:
+    if not guasto and not tagliata:
         # 23/12 (titolare: «dice fatto e non l'ha fatto»): la risposta si confronta con gli esiti veri degli strumenti
         risposta = verifica(risposta, testo=testo, msgs=msgs, turno=turno, crea=crea, modello=forte, system=system, strumenti=strumenti,
                             chat=chat, registra=lambda m, r: _registra_uso(conn, m, r), senza_modello=lambda: _budget_finito(conn))
+    if guasto and proposta_prima and not passi:
+        ctx["proposta"] = proposta_prima                    # il «sì» alla proposta non è stato nemmeno letto: vale ancora
     if guasto:
         risposta = ("Mi sono interrotto a metà: guarda sullo schermo cosa ho già fatto e ridimmi il resto." if passi else
                     "Adesso non riesco a pensare, riprova tra un attimo.")
+    elif tagliata:
+        risposta = ("È troppo lunga da fare in un colpo solo" + (": una parte l'ho fatta, la vedi sullo schermo" if turno.get("cambiati")
+                    else " e non ho fatto niente") + ". Dimmela in due pezzi.")
     elif risposta is None:
         # ondata3-jarvis: finiti i giri (MAX_PASSI). Se intanto qualcosa è stato fatto o preparato non si dice
         # "chiedimelo più semplice" (sembrava che non avesse fatto niente, e poi chiedeva "confermi?")
@@ -500,10 +575,11 @@ def _chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None, al
             risposta = "Ci ho girato troppo intorno: chiedimelo in modo più semplice."
     if azione:
         # mai "fatto" su un'azione che aspetta il sì: se il modello non l'ha chiesto, la domanda la aggiungo io
-        if "?" not in risposta:
+        # (23/12: anche se la domanda c'è ma è un'altra, «vuoi anche rifare le foto?»: il suo «sì» farebbe partire questa)
+        if not chiede_conferma(risposta):
             r = azione["riassunto"]
             risposta = (risposta + " " if risposta else "") + f"{r[:1].upper()}{r[1:]}: confermi?"
-    risposta = risposta or "Fatto."
+    risposta = risposta or ("Fatto." if turno.get("cambiati") else "Non mi è venuta la risposta: ridimmelo in un altro modo.")
     proposta = None
     if not guasto and not azione and "?" not in risposta and not D.in_silenzio():
         p = proposte(conn, did, ctx, turno) if passi else []
@@ -530,8 +606,8 @@ def _chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None, al
             log.info("STUDIO memoria dopo il turno: %s", type(e).__name__)
     if chat is not None:
         chat["ctx_finale"] = ctx                            # chat-jarvis: la memoria di lavoro la tiene la chat
-    elif not guasto or passi:
-        _salva_scambio(conn, did, testo, risposta, storia, ctx)
+    else:                                                   # anche dopo un guasto: «riprova» deve sapere cosa riprovare
+        _salva_scambio(conn, did, testo, risposta, ctx=ctx)
     out = {"risposta": risposta, "auto": auto, "germania": germania, "link": taglia_link(links), "azione": azione,
            "passi": passi, "aggiorna": sorted(sezioni)}
     if proposta:
@@ -545,6 +621,16 @@ def _chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None, al
     if guasto:
         out["errore"] = True
     return out
+
+
+_NOTA_VUOTA = ("(nota del sistema, non del titolare: non hai scritto niente. Rispondi adesso al titolare in una o due frasi; se "
+               "manca ancora qualcosa da fare, falla con gli strumenti.)")
+
+
+def _con_nota(messaggio: dict, nota: str) -> dict:
+    """L'ultimo messaggio con una nota in coda (mai due «user» di fila)."""
+    c = messaggio["content"]
+    return {**messaggio, "content": (list(c) if isinstance(c, list) else [{"type": "text", "text": c}]) + [{"type": "text", "text": nota}]}
 
 
 def _budget_finito(conn) -> bool:
