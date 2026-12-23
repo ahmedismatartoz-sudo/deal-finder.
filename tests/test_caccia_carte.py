@@ -161,7 +161,7 @@ def test_caparra_conto_vendita_incarico_procura(db, audi, rossi):
 
 
 def test_ricevuta(db, audi, rossi):
-    r = CA.contratto_auto(db, U1, {"tipo": "ricevuta", "id": audi, "cliente": "Mario Rossi", "importo": 1828, "pagamento": "bonifico"})
+    r = CA.contratto_auto(db, U1, {"tipo": "ricevuta", "id": audi, "cliente": "Mario Rossi", "importo": 1828, "prezzo": 20000, "pagamento": "bonifico"})
     t = testo_pdf(contenuto(db, r))
     assert "euro milleottocentoventotto/00" in t and "€ 18.172,00" in t and "Audi Q5" in t and not r.get("da_professionista")
     with pytest.raises(D.Errore, match="contanti"):
@@ -261,8 +261,7 @@ def test_ritrova(db, audi, rossi):
     assert CA.ritrova_documento(db, U1, {"cerca": "il contratto di Rossi"})["file_id"] == v["file_id"]
     assert "Bianchi" in CA.ritrova_documento(db, U1, {"giorno": "oggi"})["nome"]
     assert CA.ritrova_documento(db, U1, {"giorno": "ieri"})["ok"] is False
-    altro = {**U1, "sessione": "telefono-del-meccanico"} if "sessione" in U1 else None
-    assert CA.ritrova_documento(db, {"id": 2}, {"cerca": "contratto"})["ok"] is False and altro is None or altro
+    assert CA.ritrova_documento(db, {"id": 2}, {"cerca": "contratto"})["ok"] is False          # mai quelli di un altro salone
 
 
 # ================================================================== la risposta di Jarvis
@@ -273,7 +272,8 @@ def test_coda_professionista_e_buchi_garantiti(db, audi, rossi):
     m = Modello([("contratto_auto", {"tipo": "vendita", "id": audi, "cliente": "Mario Rossi", "prezzo": 1})],
                 "Pronto. Manca il documento e il pagamento. Fallo vedere al tuo avvocato.")
     out = C.chiedi(db, U1, "rifammi il contratto a un euro", crea=m)
-    assert out["risposta"] == "Pronto. Manca il documento e il pagamento. Fallo vedere al tuo avvocato."
+    assert out["risposta"].startswith("Pronto. Manca il documento e il pagamento. Fallo vedere al tuo avvocato.")
+    assert CA.AVVISO not in out["risposta"] and "In bianco" not in out["risposta"]              # detto una volta sola
 
 
 def test_contratto_non_chiesto_non_parte(db, audi):

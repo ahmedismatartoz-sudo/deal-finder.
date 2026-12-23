@@ -204,7 +204,7 @@ def _doc(titolo: str, blocchi: list, firme: tuple = ("Il venditore", "L'acquiren
                 cl.append({"chiave": f"s{len(cl) + 1}", "titolo": "", "testo": []})
             cl[-1].update({"tabella": [[str(c) for c in r] for r in b[1]], "totale": len(b) > 2 and bool(b[2]), "soldi": True})
         else:
-            if b[0] == "s" or not cl:
+            if b[0] == "s" or not cl or not cl[-1]["titolo"]:     # senza titolo ogni paragrafo sta da solo: si corregge uno alla volta
                 cl.append({"chiave": f"s{len(cl) + 1}", "titolo": "", "testo": [], "piccolo": b[0] == "s"})
             cl[-1].setdefault("dopo" if cl[-1].get("tabella") else "testo", []).append(b[1])
     ruoli = ("venditore", "acquirente")

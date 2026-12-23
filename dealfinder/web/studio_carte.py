@@ -641,7 +641,7 @@ def correggi_documento(conn, user: dict, a: dict) -> dict:
         # solo lettura: così corregge partendo dalle parole che ci sono scritte
         if a.get("clausola") in (None, ""):
             return {"ok": True, "solo_letto": True, "file_id": f["id"], "nome": f["nome"], "clausole": [
-                {"n": i + 1, "titolo": c.get("titolo"), "testo": MO.testo_clausola(c)[:900]} for i, c in enumerate(doc["clausole"])],
+                {"n": i + 1, "titolo": c.get("titolo"), "testo": MO.testo_clausola(c)[:600]} for i, c in enumerate(doc["clausole"])],
                 "nota": "NON hai cambiato niente: per correggere richiama lo strumento con clausola e testo (o campi)"}
         i = _quale(doc, a["clausola"])
         return {"ok": True, "solo_letto": True, "file_id": f["id"], "nome": f["nome"], "clausola": i + 1, "titolo": doc["clausole"][i].get("titolo"),
@@ -649,7 +649,8 @@ def correggi_documento(conn, user: dict, a: dict) -> dict:
     avviso = None
     if campi:
         if not dati:
-            raise D.Errore("questo documento si corregge a clausole: dimmi quale e il testo nuovo")
+            raise D.Errore("questo documento si corregge a paragrafi (clausola e testo); per voci, prezzi e totali rifallo con lo strumento di prima, "
+                           "così i conti tornano")
         chi = D.testo(campi.get("cliente"), 160)
         if chi and set(re.findall(r"\w+", chi.lower())) - set(re.findall(r"\w+", CM.nome_di(dati["cliente"]).lower())):
             # un'altra persona: i SUOI dati, mai il nome nuovo con il codice fiscale di quello di prima
