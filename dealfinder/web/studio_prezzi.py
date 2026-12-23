@@ -673,7 +673,10 @@ def annulla_ultimo_piano(conn, user: dict, a: dict | None = None) -> dict:
     conn.commit()
     agg = _da_aggiornare(conn, did, {x["auto_id"]: {"prezzo": x["prima"], "titolo": x["titolo"]} for x in tornate})
     log.info("STUDIO prezzi: salone %s piano %s annullato, %d auto tornate", did, p["id"], len(tornate))
-    return {"ok": True, "piano_id": p["id"], "tornate": len(tornate),
+    # 23/12: se nessun prezzo è tornato indietro (tutti cambiati di nuovo o venduti) non è «annullato»
+    return {"ok": bool(tornate) or not lasciate, "piano_id": p["id"], "tornate": len(tornate),
+            **({"motivo": "non ho rimesso nessun prezzo: sono stati cambiati di nuovo dopo il piano o le auto sono vendute"}
+               if lasciate and not tornate else {}),
             "auto": [{k: x[k] for k in ("auto_id", "titolo", "prima", "dopo")} for x in tornate],
             "lasciate": [{"titolo": x["titolo"], "perche": "il prezzo è stato cambiato di nuovo dopo il piano o l'auto è venduta"}
                          for x in lasciate],

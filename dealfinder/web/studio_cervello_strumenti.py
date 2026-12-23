@@ -360,7 +360,7 @@ def _gestori(gate, log_use) -> dict:
         "magazzino": D.magazzino, "carica_ricambio": D.carica_ricambio, "prepara_ordine": D.prepara_ordine,
         "invia_ordine": D.invia_ordine, "ordine_arrivato": D.ordine_arrivato, "ordini": D.ordini, "stock": D.stock,
         "cambia_prezzo": D.cambia_prezzo, "vendi_auto": D.vendi_auto, "conti": D.conti,
-        "cerca_germania": G.cerca, "salva_caccia": G.salva_caccia, "cacce": G.cacce, "dettaglio_germania": G.dettaglio,
+        "cerca_germania": G.cerca, "salva_caccia": G.salva_caccia, "cacce": G.cacce_voce, "dettaglio_germania": G.dettaglio,
         "togli_riga": D.togli_riga_voce, "correggi_riga": D.correggi_riga,
         "ricambi_arrivati": D.ricambi_arrivati, "cosa_mi_sono_perso": D.cosa_mi_sono_perso, "ricorda_fatto": D.ricorda_fatto,
         "dimentica_fatto": D.dimentica_fatto, "fatti": D.fatti,
