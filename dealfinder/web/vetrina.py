@@ -97,6 +97,29 @@ def _auto(it: dict) -> dict | None:
             "nuova": str(det.get("calendar") or "").strip() in ("", "- (Prima immatricolazione)", "Nuovo") and (l.mileage_km or 0) < 100}
 
 
+_info: dict = {}
+
+
+def _scheda_salone(dati) -> dict | None:
+    """23/12: i dati pubblici del salone dalla sua pagina AutoScout24 (nome, indirizzo, voto, recensioni, presentazione,
+    orari) per i siti di anteprima. Niente numeri di telefono e niente email."""
+    d = (((dati or {}).get("props") or {}).get("pageProps") or {}).get("dealerInfoPage")
+    if not isinstance(d, dict):
+        return None
+    ind, voti = d.get("customerAddress") or {}, d.get("ratings") or {}
+    senza = lambda t: re.sub(r"(?:\+39)?[\s./-]*\d(?:[\s./-]?\d){7,}", "", re.sub(r"\S+@\S+", "", str(t or ""))).strip()
+    rec = []
+    for r in voti.get("reviews") or []:
+        t = senza(r.get("reviewText"))
+        if r.get("stars") == 5 and 12 <= len(t) <= 220:
+            rec.append({"nome": str(r.get("name") or "").strip().split(" ")[0][:20], "data": r.get("created"), "testo": t})
+    return {"nome": d.get("customerName"), "via": ind.get("street"), "cap": ind.get("zipCode"), "citta": ind.get("city"),
+            "contatto": str(d.get("contactName") or "")[:60] or None, "sito": d.get("homepageUrl"),
+            "voto": voti.get("ratingAverage"), "recensioni": voti.get("ratingCount"),
+            "consigliato": voti.get("recommendPercentage"), "commenti": rec[:6], "presentazione": senza(d.get("aboutUs"))[:1500],
+            "orari": d.get("openingHours") or None, "servizi": d.get("additionalServices") or None}
+
+
 def leggi(slug: str) -> list:
     import httpx
     from ..collectors.autoscout import BASE, UA
@@ -109,7 +132,13 @@ def leggi(slug: str) -> list:
                 log.warning("VETRINA %s pagina %d: HTTP %s", slug, pag, r.status_code)
                 break
             nuovi = 0
-            lista = _annunci(next_data(r.text) or {})
+            dati = next_data(r.text) or {}
+            if pag == 1:
+                try:
+                    _info[slug] = _scheda_salone(dati)
+                except Exception as e:
+                    log.warning("VETRINA %s scheda del salone non letta: %s", slug, str(e)[:120])
+            lista = _annunci(dati)
             for it in lista:
                 a = _auto(it)
                 if a and a["id"] not in visti:
@@ -180,9 +209,32 @@ def _leggi_uno(slug: str) -> list:
 VETRINA_SEMPRE = {"sr-auto-srl", "astro-srl-milano-mi"}     # 3/11: SR AUTO (Osio Sopra, BG); 5/11: Astro srl (Milano)
 
 
+def _anteprime() -> set:
+    """23/12: saloni con un sito di anteprima su scovo.online/anteprima (web/anteprime.json, solo gli slug)."""
+    global _ANTEPRIME
+    if _ANTEPRIME is None:
+        import json
+        from pathlib import Path
+        try:
+            _ANTEPRIME = {str(x) for x in json.loads((Path(__file__).with_name("anteprime.json")).read_text())}
+        except Exception:
+            _ANTEPRIME = set()
+    return _ANTEPRIME
+
+
+_ANTEPRIME: set | None = None
+
+
+def _breve(slug: str, auto: list) -> dict:
+    """Riassunto corto (?breve=1): scheda del salone e una riga per auto, senza foto."""
+    return {"salone": _info.get(slug), "quante": len(auto),
+            "auto": [" | ".join(str(x) for x in (a.get("marca"), a.get("modello"), a.get("versione"), a.get("prezzo"), a.get("anno"),
+                                                 a.get("km"), a.get("carrozzeria"), len(a.get("foto") or []))) for a in auto[:60]]}
+
+
 async def api_vetrina(request):
     slug = request.path_params["slug"]
-    ammessi = {s.strip() for s in os.environ.get("VETRINA_SLUG", "auto-grandi-srl").split(",") if s.strip()} | VETRINA_SEMPRE
+    ammessi = {s.strip() for s in os.environ.get("VETRINA_SLUG", "auto-grandi-srl").split(",") if s.strip()} | VETRINA_SEMPRE | _anteprime()
     h = {"Access-Control-Allow-Origin": "*", "Cache-Control": "public, max-age=300"}
     if slug not in ammessi:
         return JSONResponse({"errore": "non disponibile"}, status_code=404, headers=h)
@@ -198,7 +250,9 @@ async def api_vetrina(request):
             log.warning("VETRINA %s non letta: %s", slug, str(e)[:200])
             if not c:
                 return JSONResponse({"errore": "non disponibile ora"}, status_code=503, headers=h)
-    return JSONResponse({"aggiornato": int(c["t"]), "auto": c["auto"]}, headers=h)
+    if request.query_params.get("breve") == "1":
+        return JSONResponse(_breve(slug, c["auto"]), headers=h)
+    return JSONResponse({"aggiornato": int(c["t"]), "salone": _info.get(slug), "auto": c["auto"]}, headers=h)
 
 
 def _preriscalda():
