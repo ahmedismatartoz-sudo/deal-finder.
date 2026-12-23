@@ -269,3 +269,25 @@ def test_lo_stesso_pdf_non_si_rifa(db_q6):  # noqa: F811
         assert "gia_pronto" not in PR.documento_pdf(db, U1, dict(PREV)) and _quanti_file(db) == 3
     finally:
         C.UTENTE.reset(tok)
+
+
+# ------------------------------------------------------------------ caccia ai difetti (23/12 sera)
+@pytest.mark.parametrize("frase, risposta, attesa", [
+    ("mandagli il messaggio", "Fatto, gliel'ho mandato.", "ordine"), ("fissa per domani alle 10", "Ok, fissato.", "ordine"),
+    ("scrivi a Luca che è pronta", "Gli ho scritto.", "ordine"), ("abbassa la Golf", "A quanto la metto?", None),
+    ("scrivimi l'annuncio della Golf", "Golf 1.6 del 2018, unico proprietario.", None), ("ok perfetto", "Bene", None),
+    ("e la Panda?", "La Panda è a 6.900.", None)])
+def test_un_ordine_senza_strumenti_si_rifa(frase, risposta, attesa):
+    assert C.risposta_pigra(frase, risposta) == attesa
+
+
+@pytest.mark.parametrize("frase, forte", [
+    ("fallo", True), ("ok vai", True), ("riprova", True), ("la seconda", True), ("no, quella rossa", True), ("quella di prima", True),
+    ("hai scritto ad Ahmed?", True), ("gli hai già risposto?", True), ("e lui cosa ha risposto?", True), ("cosa abbiamo fatto oggi", True),
+    ("sposta la visita a giovedì", False),
+    ("ciao", False), ("mostrami delle auto", False), ("aprimi l'inbox", False), ("quanto costa la golf", False), ("chi mi ha scritto oggi", False)])
+def test_i_seguiti_li_prende_il_forte(frase, forte, monkeypatch):
+    from dealfinder.web import studio_cervello_percorso as P
+    monkeypatch.setattr(P, "modo_veloce", lambda: "sempre")
+    monkeypatch.setattr(P, "veloce_fuori_uso", lambda: False)
+    assert P._veloce_o_forte(frase, P.Contesto(), "F", "V")[0] is (not forte)

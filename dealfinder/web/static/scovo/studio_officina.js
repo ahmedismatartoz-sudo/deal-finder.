@@ -82,9 +82,9 @@
       <div class="n">${x.messaggio_cliente ? linkHtml([{tipo: "whatsapp", url: x.messaggio_cliente.whatsapp}]) : ""}</div></div>`).join("")
       : '<p class="st-vuoto">Nessun preventivo in attesa.</p>'}</div>`;
     const gi = L((k || {}).giorni);
-    h += `<div class="st-card"><h2>Meccanici</h2>${err(k)}<div style="overflow-x:auto"><table class="st-tab"><tr><th></th>${gi.map(g => `<th>${esc(g.nome)}</th>`).join("")}</tr>`
+    h += `<div class="st-card"><h2>Meccanici</h2>${err(k)}<div style="overflow-x:auto"><table class="st-tab"><tr><th></th>${gi.map(g => `<th>${esc(String(g.nome || "").replace(/^([a-zà-ù]{3})[a-zà-ù]+/i, "$1"))}</th>`).join("")}</tr>`
       + (gi[0] ? L(gi[0].meccanici).map((m, i) => `<tr><th>${esc(m.meccanico || "Officina")}</th>${gi.map(g => { const x = L(g.meccanici)[i] || {};
-          return `<td>${g.aperto ? `${dec(x.libere)} h libere<br><small>${esc(x.percentuale)}%</small>` : "<small>chiuso</small>"}</td>`; }).join("")}</tr>`).join("") : "")
+          return `<td>${g.aperto ? `${dec(x.libere)} h<br><small>libere</small>` : "<small>chiuso</small>"}</td>`; }).join("")}</tr>`).join("") : "")
       + `</table></div>${L((k || {}).arretrato).length ? `<h3>Da pianificare</h3>${L(k.arretrato).map(x => `<div class="st-riga"><div class="t"><b>#${esc(x.numero)} ${esc(x.descrizione)}</b>
           <small>${esc(x.meccanico || "nessun meccanico")} · ${dec(x.ore_da_pianificare)} h</small></div><div class="n"><button class="st-btn pic leggero" data-of-pianifica="${esc(x.id)}">Pianifica</button></div></div>`).join("")}` : ""}
       <form class="st-form" id="st-of-liberi"><label class="st-campo">Ore di lavoro<input name="ore" type="number" step="0.5" min="0.5" value="2" required></label>

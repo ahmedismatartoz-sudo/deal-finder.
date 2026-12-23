@@ -143,7 +143,7 @@ PIGRE = [
     ("trovami tre occasioni", "Te ne propongo tre.", "memoria"),
     ("ciao", "Ciao! Dimmi pure.", None),
     ("mettimi un appuntamento", "Per quando?", None),                              # il quando manca davvero: si chiede
-    ("mettimi un appuntamento domani alle 12", "Fatto, domani alle 12.", None),
+    ("mettimi un appuntamento domani alle 12", "Fatto, domani alle 12.", "ordine"),   # 23/12: «fatto» senza strumenti = finto
     ("come stai?", "Benone, e tu?", None),
     ("grazie", "Figurati.", None),
     ("che ore sono?", "Sono le dieci.", None),

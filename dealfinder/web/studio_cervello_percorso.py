@@ -331,6 +331,17 @@ def strumenti_ammessi(c: Contesto | None = None) -> frozenset:
     return frozenset(nomi)
 
 
+# 23/12 (titolare: «non si ricorda, non fa quello che gli chiedo»; nei registri 5 risposte in 1,5 secondi senza strumenti):
+# «fallo», «ok vai», «riprova», «la seconda», «hai scritto ad Ahmed?» si capiscono solo guardando cosa si è detto e fatto prima;
+# le prende il forte. «Mostrami…», «sposta…», «quanto costa…» restano veloci (se poi agiscono sale da solo il forte).
+_SEGUITO_RE = re.compile(
+    r"(?i)^\s*(?:(?:ok|sì|si|no|e|ma|dai|jarvis|allora|perfetto|bene)[\s,.!]+)*(?:"
+    r"(?:fallo|falla|falli|falle|fai\s+(?:tu|pure|così|quello|la\s+stessa)|vai(?:\s+pure)?|procedi|riprova\w*|rifallo|rifalla|di\s+nuovo|ancora|continua)\b.{0,25}$"
+    r"|(?:la|il|quell[aeo]|quest[aeo])\s+(?:prim[ao]|second[ao]|terz[ao]|ultim[ao]|altr[ao]|di\s+prima|ross\w+|ner\w+|bianc\w+|grig\w+|blu)\b.{0,25}$"
+    r"|(?:(?:che\s+)?cosa\s+|gli\s+|le\s+|l['’]|lo\s+|la\s+)?(?:hai|abbiamo)\s+(?:già\s+)?(?:mandat|scritt|inviat|fatt|rispost|avvisat|fissat|chiamat|contattat|pubblicat|cambiat|mess)\w*"
+    r"|(?:e\s+)?(?:lui|lei|loro)\b.{0,60}(?:rispost|scritt|dett)\w*)")
+
+
 def _veloce_o_forte(testo: str, c: Contesto, forte: str, rapido: str) -> tuple[bool, str]:
     """(parte dal veloce?, motivo). Le regole in ordine: vale la prima che scatta."""
     modo = modo_veloce()
@@ -349,7 +360,10 @@ def _veloce_o_forte(testo: str, c: Contesto, forte: str, rapido: str) -> tuple[b
     if c.foto:
         return False, "foto"
     if modo == "sempre":            # 16/12 «è lento in tutto»: tutto dal veloce; 20/12: le cose da FARE dal forte
-        return (False, "cosa_da_fare") if _FARE_RE.search(str(testo or "")) else (True, "frase_qualsiasi")
+        t = str(testo or "")
+        if _FARE_RE.search(t):
+            return False, "cosa_da_fare"
+        return (False, "seguito") if _SEGUITO_RE.search(t) else (True, "frase_qualsiasi")
     return (True, "frase_semplice") if _semplice(testo) else (False, "frase_non_semplice")
 
 
@@ -477,6 +491,10 @@ _NOTE_PIGRA = {
                "(appuntamento: crea_appuntamento con il quando detto, senza altro; preventivo o documento: documento_pdf "
                "con quello che ha detto, i prezzi che non sai restano vuoti) e di' in una riga cosa hai messo tu. Niente "
                "numeri inventati. Una domanda solo se manca il dato senza cui non si parte proprio.",
+    "ordine": "RIPROVA (nota del sistema, non del titolare): ti ha dato un ordine e hai risposto senza usare NESSUNO strumento, quindi "
+              "non è successo niente. Fallo ADESSO con lo strumento giusto (guarda la conversazione per capire di chi o di cosa "
+              "parla). Se manca un dato indispensabile fai UNA domanda. Se era già stato fatto prima, dillo con l'ora. Mai «fatto» "
+              "se non l'hai fatto.",
     "finta": "RIPROVA (nota del sistema, non del titolare): hai detto che gli mostri qualcosa, ma senza usare uno strumento sullo "
              "schermo non compare NIENTE. Chiama adesso lo strumento giusto con gli stessi criteri di prima (auto: cerca_affari o "
              "stock; clienti: cerca_clienti; schede: lavori; appuntamenti: agenda) e rispondi con quello che trovi.",
@@ -484,6 +502,15 @@ _NOTE_PIGRA = {
                "chiama adesso stock (le auto del salone) o cerca_affari (le occasioni del deal finder) con il numero chiesto "
                "e rispondi con quelle.",
 }
+
+
+# 23/12 (titolare: «a volte non fa quello che gli chiedo»): un ORDINE («mandagli…», «fissa…», «abbassa…», «aggiungi…») a cui si
+# risponde senza aver usato nessuno strumento e senza una domanda: quasi sempre un «fatto» finto. Si riprova una volta col forte.
+_ORDINE_RE = re.compile(
+    r"(?i)^\s*(?:(?:ok|ehi|hey|senti|allora|dai|jarvis|e|poi|adesso|ora|sì|si)[\s,.!]+)*(?:mi\s+)?(?:puoi\s+|potresti\s+)?"
+    r"(?:mand\w+|invi[ao]\w*|scrivi(?:gli|le|loro)|scrivi\s+(?:a|al|alla|ad)|rispond\w+|avvis\w+|contatt\w+|chiama(?!mi)\w*|fiss\w+|prenot\w+|mett\w+|segn\w+|spost\w+|annull\w+|"
+    r"cambi\w+|abbass\w+|alz\w+|aggiung\w+|togli\w*|cancell\w+|elimin\w+|pubblic\w+|ricorda(?:mi|glielo)\w*|crea\w*|apri\w*|"
+    r"chiud\w+|ordin\w+|carica\w*|salva\w*|aggiorn\w+|controll\w+|cerca\w*|trova\w*|mostra\w*|fammi\s+vedere|vendi\w*|registr\w+)\b")
 
 
 def risposta_pigra(testo: str, risposta: str) -> str | None:
@@ -499,6 +526,8 @@ def risposta_pigra(testo: str, risposta: str) -> str | None:
         return "domanda"
     if _MOSTRA_AUTO_RE.search(t):
         return "memoria"
+    if len(t.split()) >= 2 and "?" not in r and _ORDINE_RE.match(t):
+        return "ordine"
     if _FINTA_RE.search(r) and not re.search(r"(?i)\b(?:apri|tocca|premi)\b", r):
         return "finta"
     return None

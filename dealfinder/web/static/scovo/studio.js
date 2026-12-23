@@ -579,7 +579,9 @@ async function giornata(opz = {}) {
   statoVoce(S.audio ? "parlo" : "", S.audio ? null : attesa());
   return true;
 }
-const giornataDovuta = () => !S.silenzio && mem.get("studio.giornata") !== oggiQui() && !primoUso();
+/* 23/12 (titolare: «a volte parte la schermata da sola»): nel design nuovo la giornata non si apre più da sola né al primo tocco:
+   è già scritta su Oggi, e parte solo con «Riepilogo a voce» o «buongiorno» */
+const giornataDovuta = () => !document.documentElement.classList.contains("nx") && !S.silenzio && mem.get("studio.giornata") !== oggiQui() && !primoUso();
 
 /* unione 12/12: il primo giorno (Oggi vuoto, guida del primo uso non ancora vista) la presentazione la fanno il
    benvenuto e la guida: la giornata non parte da sola (la si chiede con «buongiorno»); l'ascolto sì */
@@ -1387,7 +1389,11 @@ async function avvio() {
   $("st-toast").addEventListener("click", () => { $("st-toast").hidden = true; });
   /* comodo-aspetto: le sezioni si vedono subito (niente salto quando arrivano) e i dati di "Oggi" e gli avvisi partono
      insieme a /info: un solo giro di attesa invece di due, e "Oggi" si disegna una volta sola */
-  const salvata = "oggi";
+  /* 23/12 (titolare: «ogni volta che aggiorno mi fa tornare a Jarvis»): aprendo Studio si parte da Oggi con Jarvis; ricaricando
+     (o tornando indietro da un'altra pagina) si resta nella sezione in cui si era */
+  const rientro = (() => { try { return ["reload", "back_forward"].includes(performance.getEntriesByType("navigation")[0].type); } catch (e) { return false; } })();
+  const dovEro = () => { const t = rientro ? tabValida(mem.get("studio.tab")) : "oggi"; return t === "chat" ? "oggi" : t; };
+  const salvata = dovEro();
   S.tab = typeof salvata === "string" && salvata ? salvata : "oggi"; rendiTabs();
   if (S.tab === "oggi") S.pre = {r: api("/api/studio/riepilogo").catch(e => e), ag: api("/api/studio/agenda?giorno=oggi").catch(e => e)};
   S.avvisiPronti = leggiAvvisi("avvio");
@@ -1400,7 +1406,7 @@ async function avvio() {
     return;
   }
   $("st-salone").textContent = S.info.salone || "";
-  S.tab = "oggi";                            /* ora ci sono anche le schede dei moduli */
+  S.tab = dovEro();                          /* ora ci sono anche le schede dei moduli */
   S.voceServer = !!S.info.voce;
   if (!S.info.ai) bolla("L'assistente non è ancora attivo: le sezioni funzionano già.", "lui");
   if (S.tab !== "oggi") S.pre = null;
