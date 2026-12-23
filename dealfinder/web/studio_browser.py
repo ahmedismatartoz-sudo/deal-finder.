@@ -692,7 +692,46 @@ def _chiudi(c: Compito, stato: str, motivo: str = "", esito: str = "") -> None:
             WW.chiusa(c)
         except Exception as e:
             log.warning("STUDIO browser: serie non salvata (%s)", type(e).__name__)
+    else:
+        _ricorda_fine(c)
     _avvia_coda(c.dealer_id)                                  # 13/12 agente: tocca al prossimo in fila
+
+
+def _ricorda_fine(c: Compito) -> None:
+    """23/12 (titolare: «l'ha mandato, glielo chiedo due minuti dopo e dice che non è stato mandato»): i compiti stavano solo
+    in memoria e un riavvio del server li cancellava. Com'è finito resta nel registro di Jarvis (studio_registro)."""
+    try:
+        from . import studio_tutto as T
+        from . import studio_whatsapp_web as WW
+        conn = WW._conn()
+        if conn is None:
+            return
+        try:
+            fatto = c.stato == "finito"
+            T.registra(conn, c.dealer_id, "browser_fine", _corto(("FATTO: " if fatto else "NON FINITO: ") + c.obiettivo, 260)
+                       + " | " + _corto((c.esito if fatto else c.motivo) or c.esito or "", 200), "fatto" if fatto else "errore")
+        finally:
+            WW._chiudi_conn(conn)
+    except Exception as e:
+        log.info("STUDIO browser: fine del compito non registrata (%s)", type(e).__name__)
+
+
+def ultimi_fatti(conn, did: int) -> list:
+    """Gli ultimi lavori e messaggi degli ultimi 3 giorni dal registro: resistono ai riavvii del server."""
+    if conn is None:
+        return []
+    try:
+        righe = conn.execute("SELECT strumento, riassunto, esito, creato FROM studio_registro WHERE dealer_id=%s AND creato > now() - "
+                             "interval '3 days' AND strumento = ANY(%s) ORDER BY creato DESC, id DESC LIMIT 12",
+                             (did, ["browser_fine", "usa_browser", "scrivi_su_whatsapp", "contatta_venditore", "rispondi_cliente",
+                                    "rispondi", "messaggio_cliente", "sollecito"])).fetchall()
+    except Exception as e:
+        conn.rollback()
+        log.info("STUDIO browser: registro non letto (%s)", type(e).__name__)
+        return []
+    from . import studio_tutto as T
+    return [{"quando": T._quando(r["creato"]), "cosa": r["riassunto"], "esito": r["esito"],
+             **({"nota": "partito con il sì del titolare"} if r["strumento"] in ("usa_browser", "scrivi_su_whatsapp") else {})} for r in righe]
 
 
 def nuovo_compito(did: int, obiettivo: str, siti: list, sito: str | None = None, automatico: bool = False,
@@ -2428,9 +2467,11 @@ def stato_browser(conn, user: dict, a: dict) -> dict:
                 "passi": v["passi"], "conferma": v.get("conferma"), "domanda": v.get("domanda"),
                 **({"in_coda": coda} if coda else {}), **({"serie": v["serie"]} if v.get("serie") else {})}
     ult = next((compito(x) for x in _STORICO.get(did, []) if compito(x)), None)
+    fatti = ultimi_fatti(conn, did)
     if not ult:
-        return {"in_corso": False, "frase": "Non ho usato il browser di recente."}
-    return {"in_corso": False, "ultimo": {"obiettivo": ult.obiettivo, "stato": TESTI_STATO.get(ult.stato), "esito": ult.esito,
+        return {"in_corso": False, "ultimi": fatti, "frase": "L'ultimo lavoro è il primo dell'elenco."} if fatti else \
+            {"in_corso": False, "frase": "Non ho traccia di lavori nel browser negli ultimi 3 giorni."}
+    return {"in_corso": False, **({"ultimi": fatti} if fatti else {}), "ultimo": {"obiettivo": ult.obiettivo, "stato": TESTI_STATO.get(ult.stato), "esito": ult.esito,
                                           "motivo": ult.motivo}}
 
 
@@ -2464,7 +2505,8 @@ STRUMENTI = [
                   "description": "auto (di solito): siti pubblici nel browser di Jarvis nel cloud, account del salone nel "
                                  "suo Chrome; estensione se il titolare dice «dal mio Chrome», cloud se dice «dal tuo browser»"}},
      ["obiettivo"], False),
-    ("stato_browser", "A che punto è il lavoro di Jarvis nel browser del salone (o com'è finito l'ultimo, e cosa c'è in coda).", {}, [], False),
+    ("stato_browser", "A che punto è il lavoro di Jarvis nel browser del salone, com'è finito l'ultimo e i messaggi mandati negli ultimi "
+                      "giorni. Da usare SEMPRE per «l'hai mandato?», «è partito il messaggio?», «hai scritto a...?».", {}, [], False),
     ("ferma_browser", "Ferma subito il lavoro di Jarvis nel browser del salone (anche quelli in coda).", {}, [], False),
 ]
 GESTORI = {"usa_browser": usa_browser, "stato_browser": stato_browser, "ferma_browser": ferma_browser}
@@ -2477,7 +2519,9 @@ PROMPT = ("Browser: usa_browser fa qualsiasi cosa sul web con l'obiettivo comple
           "per cercare, confrontare o leggere siti pubblici il SUO browser nel cloud («lo cerco io dal mio browser»); per "
           "account del salone, social, WhatsApp Web, portali, carrello e aree riservate il Chrome del salone («uso il tuo "
           "Chrome»). Caricare un video o una foto (fatti in Studio o mandati in chat): file + con_invio, la didascalia e gli "
-          "hashtag li scrivi tu. Ripeti la frase dello strumento; «a che punto sei?» = stato_browser, «fermati» = "
+          "hashtag li scrivi tu. Ripeti la frase dello strumento; «a che punto sei?», «l'hai mandato?», «hai scritto a...?» = "
+          "stato_browser: se lì risulta fatto o partito rispondi sì con l'ora; se non c'è traccia dì che non ti risulta e di "
+          "guardare la chat, mai «non è stato mandato» e mai rimandarlo da solo. «Fermati» = "
           "ferma_browser. Nel carrello sì, comprare e pagare mai: finito, proponi il promemoria per completare l'acquisto.")
 
 

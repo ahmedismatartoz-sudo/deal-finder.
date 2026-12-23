@@ -499,6 +499,9 @@ _REGISTRA_BASE = {
     "togli_riga": lambda a, o: f"tolto {o.get('descrizione') or a.get('descrizione') or 'una riga'} da una scheda",
     "correggi_riga": lambda a, o: f"corretta la riga {o.get('descrizione') or a.get('descrizione') or ''}".strip(),
     "ordine_arrivato": lambda a, o: f"ordine {a.get('ordine_id')} arrivato",
+    # 23/12: «l'hai mandato ad Ahmed?»: il messaggio preparato lo invia il titolare con un tocco, e si deve sapere
+    "messaggio_cliente": lambda a, o: f"preparato il messaggio per {o.get('cliente') or a.get('cliente') or 'il cliente'} "
+                                      "(lo invia il titolare con un tocco: se l'ha toccato è partito)",
     "salva_caccia": lambda a, o: f"ricerca continua {a.get('marca') or ''} {a.get('modello') or ''}".strip(),
 }
 
