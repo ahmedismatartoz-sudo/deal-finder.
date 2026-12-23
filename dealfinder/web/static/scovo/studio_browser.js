@@ -14,6 +14,12 @@
   const {api, esc, toast, S} = St;
   const L = x => Array.isArray(x) ? x : [];
   const B = {stato: null, timer: 0, visto: "", aperto: null, detto: {}, finiti: new Set(), est: null, inviata: false, occupato: false, qui: "", quiT: 0};
+  /* 23/12 (caccia): cosa è già stato detto e chiuso resta anche ricaricando la pagina: prima, per 10 minuti, ogni
+     ricarica ripeteva a voce e in chat «ha finito» e riapriva il pannello chiuso */
+  const memo = k => { try { return L(JSON.parse(localStorage.getItem("scovo." + k) || "[]")); } catch (e) { return []; } };
+  const ricorda = (k, id) => { try { localStorage.setItem("scovo." + k, JSON.stringify([id].concat(memo(k).filter(x => x !== id)).slice(0, 30))); } catch (e) {} };
+  memo("stb.detti").forEach(x => { B.detto["f" + x] = true; });
+  memo("stb.chiusi").forEach(x => B.finiti.add(x));
 
   /* ---------- estensione nello stesso Chrome (ponte.js) ---------- */
   const allEstensione = (tipo, extra) => { try { window.postMessage({skovo: "skovo-gestionale", tipo, ...(extra || {})}, location.origin); } catch (e) {} };
@@ -72,7 +78,8 @@
   async function giro() {
     if (document.hidden) return prossimo(4000);
     const st = await leggi();
-    disegna(st);
+    /* 23/12: una lettura saltata (rete, sito in pubblicazione) non fa sparire il pannello con lo STOP */
+    if (st || S.fuori || !S.token) disegna(st);
     prossimo(st && st.attivo ? 1500 : 5000);
   }
   document.addEventListener("visibilitychange", () => { if (!document.hidden) prossimo(50); });
@@ -122,6 +129,7 @@
     if (dom) diUnaVolta("d" + c.id + dom.testo, (dom.tipo === "login" ? "Serve te: " : "") + dom.testo);
     if (!attivo && !B.detto["f" + c.id]) {
       B.detto["f" + c.id] = true;
+      ricorda("stb.detti", c.id);
       const testo = c.stato === "finito" ? (c.esito || "Finito.") : `${c.stato_testo}: ${c.motivo || c.esito || ""}`;
       /* unione 12/12: cose nel carrello -> propone il promemoria ("sì" a voce o il tasto: la frase va a Jarvis, che usa
          lo strumento promemoria); l'acquisto lo completa sempre il titolare */
@@ -162,7 +170,7 @@
     const testa = `<div class="stb-testa">
         <button class="stb-apri" data-stb="apri" aria-expanded="${B.aperto ? "true" : "false"}">
           <span class="stb-pallino ${attivo ? "on" : ""}" aria-hidden="true"></span>
-          <span class="stb-tit"><b>${attivo ? (cloud ? "Jarvis cerca dal suo browser" : "Jarvis sta usando il tuo browser") : c.estensione_manca ? "Non trovo l'estensione" : "Jarvis ha finito nel browser"}</b>
+          <span class="stb-tit"><b>${attivo ? (cloud ? "Jarvis cerca dal suo browser" : "Jarvis sta usando il tuo browser") : c.estensione_manca ? "Non trovo l'estensione" : c.stato === "finito" ? "Jarvis ha finito nel browser" : "Jarvis si è fermato nel browser"}</b>
           <small>${esc(attivo ? (conf ? "Aspetta il tuo sì" : dom ? "Serve te" : c.adesso || c.stato_testo) : (c.stato === "finito" ? c.esito || c.stato_testo : `${c.stato_testo}: ${c.motivo || ""}`))}</small></span></button>
         ${attivo ? `<button class="st-btn stb-stop" data-stb="stop" data-id="${esc(c.id)}">■ STOP</button>` : `<button class="st-btn leggero pic" data-stb="chiudi" data-id="${esc(c.id)}">Chiudi</button>`}
       </div>`;
@@ -174,7 +182,7 @@
           ${c.sito ? `<span class="st-tag">${esc(c.sito)}</span>` : ""}
           <span class="stb-passo">Passo ${esc(c.passi)} di massimo ${esc(c.passi_max)}</span>
           <span class="stb-adesso">${esc(c.adesso || "")}</span></div></div>`}
-        ${!attivo && c.esito ? `<p class="stb-esito">${esc(c.esito)}</p>` : ""}${!attivo && c.motivo && c.stato !== "finito" && !c.estensione_manca ? `<p class="stb-avv">${esc(c.motivo)}</p>` : ""}
+        ${!attivo && c.esito && c.esito !== c.motivo ? `<p class="stb-esito">${esc(c.esito)}</p>` : ""}${!attivo && c.motivo && c.stato !== "finito" && !c.estensione_manca ? `<p class="stb-avv">${esc(c.motivo)}</p>` : ""}
         ${sospetti}${registroHtml(c, false)}</div>`;
     const html = testa + corpo;
     const firma = html.replace(/src="data:[^"]{40,}"/g, m => m.length + m.slice(-40));
@@ -201,13 +209,13 @@
     try {
       if (d.stb === "apri") { B.aperto = !B.aperto; return disegna(B.stato); }
       if (d.stb === "consenti") { apriConsenti(); toast("Sul PC del salone si apre la pagina di Skovo: tocca «Consenti»"); return; }
-      if (d.stb === "chiudi") { B.finiti.add(d.id); return disegna(B.stato); }
+      if (d.stb === "chiudi") { B.finiti.add(d.id); ricorda("stb.chiusi", d.id); return disegna(B.stato); }
       if (B.occupato) return;
       B.occupato = true;
       if (d.stb === "stop") {
         allEstensione("browser_stop");
         t.textContent = "Fermo…";
-        await api("/api/studio/browser/ferma", {body: {id: d.id}});
+        await api("/api/studio/browser/ferma", {body: {id: d.id, tutti: true}});   /* 23/12: anche la fila, se no partiva subito il prossimo */
         toast("Fermato");
       } else if (d.stb === "si" || d.stb === "no") {
         await api("/api/studio/browser/decidi", {body: {id: d.id, si: d.stb === "si", conferma: d.conf}});

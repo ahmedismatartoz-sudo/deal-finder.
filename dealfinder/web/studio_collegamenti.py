@@ -526,7 +526,7 @@ def _conta(sql: str) -> int:
         return 0
 
 
-VERSIONE_ESTENSIONE = "1.4.4"     # zero-passi: si collega da sola, Jarvis acceso, permesso all'installazione
+VERSIONE_ESTENSIONE = "1.4.5"     # zero-passi: si collega da sola, Jarvis acceso, permesso all'installazione
 
 
 # ================================================================== il catalogo (admin)

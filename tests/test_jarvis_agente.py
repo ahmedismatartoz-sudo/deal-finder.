@@ -151,7 +151,7 @@ def test_si_gia_dato_conferma_da_solo_invia_ma_mai_acquisti(br):
     c.pendente = {"id": "t9", "nome": "left_click", "comando": {"azione": "left_click", "target": {"ref": "ref_7"}}, "toolset": B.TOOLSET}
     seen = {}
     def crea2(**kw):
-        seen["msg"] = kw["messages"][-1]
+        seen.setdefault("msg", kw["messages"][-1])      # 23/12: una frase senza strumenti si richiede una volta
         return _risp(_Blocco(type="text", text="Fatto"))
     _passo(c, crea2, {"serve_conferma": {"elemento": "Acquista ora"}, "url": "https://www.amazon.it/"})
     assert "MAI" in json.dumps(seen["msg"], ensure_ascii=False) and c.preauto_usate == 1
@@ -169,7 +169,7 @@ def test_prompt_del_browser_dice_se_il_si_e_gia_dato(br):
     crea = lambda **kw: visti.append(kw["system"][0]["text"]) or _risp(_Blocco(type="text", text="ok"))
     _passo(B.nuovo_compito(1, "Pubblica il reel", ["*"], preautorizzato=True), crea)
     _passo(B.nuovo_compito(2, "Cerca le pastiglie", ["*"]), crea)
-    assert B.CONFERME_GIA_DATE in visti[0] and B.CONFERME_NORMALI in visti[1]
+    assert B.CONFERME_GIA_DATE in visti[0] and B.CONFERME_NORMALI in visti[-1]
     assert "Hai al massimo 80 azioni" in visti[0] and "file_upload" in visti[0]
 
 
@@ -532,7 +532,7 @@ def test_estensione_preme_pubblica_solo_con_il_si():
     assert "MAI_SOLDI" in mot and "isTrusted" in mot                              # soldi mai, clic finti ancora bloccati
     man = json.loads((est / "manifest.json").read_text(encoding="utf-8"))
     scheda = json.loads((est / "store" / "scheda.json").read_text(encoding="utf-8"))
-    assert man["version"] == "1.4.4" and "dopo il tuo sì in Studio" in man["description"]
+    assert man["version"] == "1.4.5" and "dopo il tuo sì in Studio" in man["description"]
     assert "Non preme mai «Pubblica»" not in scheda["lunga"] and "hai detto sì in Studio" in scheda["lunga"]
     from dealfinder.web import estensione_pagina as EP
-    assert "versione 1.4.4" in EP.PRIVACY and "a cui il salone ha detto sì in Studio" in EP.PRIVACY
+    assert "versione 1.4.5" in EP.PRIVACY and "a cui il salone ha detto sì in Studio" in EP.PRIVACY
