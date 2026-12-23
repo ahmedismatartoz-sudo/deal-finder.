@@ -278,9 +278,9 @@ def test_intero_e_vero():
 def test_pagina_versione_e_cache(c, monkeypatch, tmp_path):
     monkeypatch.setattr(SA, "_cache", {})
     r = c.get("/studio")
-    assert r.status_code == 200 and "__V__" not in r.text and "studio.js?v=" in r.text
+    assert r.status_code == 200 and "__V__" not in r.text and "pacco.js?v=" in r.text
     assert r.headers["cache-control"] == "no-cache" and "noindex" in r.headers["x-robots-tag"]
-    v1 = re.search(r"studio\.js\?v=(\w+)", r.text).group(1)
+    v1 = re.search(r"pacco\.js\?v=(\w+)", r.text).group(1)
     assert c.get("/studio").text == r.text                         # dalla memoria
     from dealfinder.web import studio_moduli as M
     from dealfinder.web import studio_stile as SS
@@ -292,10 +292,10 @@ def test_pagina_versione_e_cache(c, monkeypatch, tmp_path):
               *(f"{n}.{e}" for n in SA.NUOVI for e in ("css", "js"))}:
         (tmp_path / f).write_bytes((A.SITE / f).read_bytes())
     monkeypatch.setattr(A, "SITE", tmp_path)
-    assert re.search(r"studio\.js\?v=(\w+)", c.get("/studio").text).group(1) == v1
+    assert re.search(r"pacco\.js\?v=(\w+)", c.get("/studio").text).group(1) == v1
     (tmp_path / "studio.js").write_text((A.SITE / "studio.js").read_text() + "\n// cambiato\n")
     os.utime(tmp_path / "studio.js", ns=(1, 2))
-    v2 = re.search(r"studio\.js\?v=(\w+)", c.get("/studio").text).group(1)
+    v2 = re.search(r"pacco\.js\?v=(\w+)", c.get("/studio").text).group(1)
     assert v2 != v1                                                # file cambiato: versione nuova
 
 
