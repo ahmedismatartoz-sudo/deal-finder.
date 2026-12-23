@@ -182,6 +182,7 @@ SICURI_DOPO_FUORI = frozenset({
     # 14/12: leggere un annuncio sul web e caricare l'auto IN BOZZA nel proprio stock non toccano nessuno fuori dal
     # salone: leggere non chiede il sì (caricare in bozza e migliorare le foto hanno il loro sì, uno solo).
     "cerca_web",
+    "manuale_mestiere",                                                  # 23/12: legge il manuale del mestiere
 })
 
 
