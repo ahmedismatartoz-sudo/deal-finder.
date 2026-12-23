@@ -1,0 +1,1 @@
+import {scena} from './scena.js';window.fai=async(o)=>{document.querySelector('canvas')?.remove();const c=document.createElement('canvas');c.style.cssText='width:100%;height:100%;display:block';document.querySelector('div').append(c);window.S=await scena(c,{...o,base:'./m/',intro:false,scritta:null})}
