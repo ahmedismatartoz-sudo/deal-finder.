@@ -154,7 +154,8 @@ def _auto_subito(conn, user: dict, gate=None, log_use=None) -> dict | None:
 
     def una(x):
         prezzo = f"{int(x['prezzo']):,} €".replace(",", ".") if x.get("prezzo") else ""
-        return " ".join(str(v) for v in (x.get("nome"), x.get("anno")) if v) + (f" a {prezzo}" if prezzo else "")
+        return " ".join(str(v) for v in (x.get("nome"), x.get("anno")) if v) + (f" a {prezzo}" if prezzo else "") + \
+            (" (già contattata)" if x.get("gia_contattata") else "")
     n = int(out.get("totale") or len(out["auto"]))
     frase = f"Ecco {n} auto, dalla più conveniente. Le prime: " + "; ".join(una(x) for x in out["auto"][:3]) + "."
     return {"risposta": frase, "ok": True, "passi": ["cerca_affari"], "auto": out["auto"], "schermo": sch}

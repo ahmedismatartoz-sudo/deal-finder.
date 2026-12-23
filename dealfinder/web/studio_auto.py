@@ -40,7 +40,10 @@ EXTRA_TTL = 600                  # dati dal database per scheda (voto, tempo di 
 NOVITA_OGNI_S = 45               # controllo delle ricerche salvate dalla pagina al massimo ogni 45 secondi per salone
 ORDINI = ("margine", "voto", "prezzo", "km", "nuove", "vicine")
 ZONE_DETTE = {"lombardia": "milano", "milano": "milano", "piemonte": "torino", "torino": "torino", "novara": "novara",
-              "romagna": "ravenna", "emilia romagna": "ravenna", "emilia-romagna": "ravenna", "ravenna": "ravenna"}
+              "romagna": "ravenna", "emilia romagna": "ravenna", "emilia-romagna": "ravenna", "ravenna": "ravenna",
+              "lazio": "roma", "roma": "roma", "roma e dintorni": "roma", "piemonte e dintorni": "torino",
+              "milano e dintorni": "milano", "torino e dintorni": "torino"}
+SEPARA_MARCHE = re.compile(r"\s*(?:[,;/+]|\boppure\b|\bo\b|\be\b|\bed\b)\s*", re.I)      # "BMW, Audi", "BMW o Audi"
 CANALI = ("whatsapp", "subito")            # contatta_venditore: WhatsApp Web del salone o chat di Subito
 SEZIONI = {"incidentate": "incidentate", "incidentata": "incidentate", "danneggiate": "incidentate",
            "economiche": "economiche", "sotto 3000": "economiche", "trattare": "trattare", "da trattare": "trattare",
@@ -160,59 +163,130 @@ def _marca(testo, items: list) -> str | None:
         return t
 
 
+def _marca_e_resto(testo, items: list) -> tuple[str | None, str]:
+    """La marca all'inizio di un testo, anche di più parole ("Alfa Romeo Giulietta" -> "Alfa Romeo" + "Giulietta",
+    "Land Rover" -> "Land Rover" + "", "Fiat Panda" -> "Fiat" + "Panda"); senza una marca nota -> (None, testo)."""
+    from . import assistente, scovo
+    from ..core.vehicles import MAKES
+    parole = str(testo or "").split()
+    nomi = {_norm(c.get("marca")): c.get("marca") for c in items if c.get("marca")}
+    for k in range(min(3, len(parole)), 0, -1):
+        p = " ".join(parole[:k])
+        sl = MAKES.get(p.lower()) or assistente.MAKES.get(p.lower())
+        nome = nomi.get(_norm(p)) or (nomi.get(_norm(scovo.make_name(sl))) or scovo.make_name(sl) if sl else None)
+        if nome:
+            resto = parole[k:]
+            if len(resto) >= k and _norm(" ".join(resto[:k])) == _norm(p) and \
+                    _norm(" ".join(resto)) not in {_norm(c.get("modello")) for c in items if c.get("marca") == nome}:
+                resto = resto[k:]                                     # marca ripetuta nel modello: "Fiat" + "Fiat Panda"
+            return nome, " ".join(resto)
+    return None, " ".join(parole)
+
+
 def _modello(testo, marca: str | None, items: list) -> tuple[str | None, str | None]:
-    """(marca, modello) come li scrive il sito: il modello deve essere UGUALE a quello delle auto (regola di app.js),
-    quindi si cerca tra i modelli in elenco ("golf" -> "Golf", "serie1" -> "Serie 1"); senza marca la si deduce."""
+    """(marca, modello) come li scrive il sito (vedi _modello_e_versione)."""
+    return _modello_e_versione(testo, marca, items)[:2]
+
+
+def _modello_e_versione(testo, marca: str | None, items: list) -> tuple[str | None, str | None, str]:
+    """(marca, modello, versione) come li scrive il sito: il modello deve essere UGUALE a quello delle auto (regola di
+    app.js), quindi si cerca tra i modelli in elenco ("golf" -> "Golf", "serie1" -> "Serie 1"); senza marca la si deduce.
+    Quello che resta è la versione ("Golf GTI" -> Golf + GTI, "320d" -> Serie 3 + 320d): prima finiva nel modello e la
+    ricerca dava zero auto anche con le auto sul sito."""
     t = _norm(testo)
     if not t:
-        return marca, None
+        return marca, None, ""
     cand = {}
     for c in items:
         if c.get("modello") and (not marca or c.get("marca") == marca):
             cand.setdefault(c["modello"], c.get("marca"))
-    for prova in (lambda m: _norm(m) == t, lambda m: _norm(m).startswith(t), lambda m: t in _norm(m)):
-        trovati = [m for m in cand if prova(m)]
-        if trovati:
-            m = sorted(trovati, key=len)[0]
-            return marca or cand[m], m
-    return marca, str(testo).strip()
+    parole = str(testo).split()
+
+    def trova(prova):
+        return next(iter(sorted((m for m in cand if prova(_norm(m))), key=len)), None)
+    m = trova(lambda n: n == t) or trova(lambda n: n.startswith(t))
+    if m:
+        return marca or cand[m], m, ""
+    for k in range(len(parole) - 1, 0, -1):
+        inizio = _norm(" ".join(parole[:k]))
+        m = trova(lambda n: n == inizio) if inizio else None
+        if m:
+            return marca or cand[m], m, " ".join(parole[k:])
+    m = trova(lambda n: t in n)
+    if m:
+        return marca or cand[m], m, ""
+    # sigle del motore al posto del modello: "320d" = Serie 3, "A 180" = Classe A
+    from . import scovo
+    from ..servizi.vendi import canonical
+    from ..core.normalize import slug
+    sigla = re.search(r"\d{3}[a-z]{0,2}\b", str(testo).lower())
+    di = marca or ("BMW" if re.match(r"[1-8]\d\d(?:d|i|e|xd|xi|ci|cd)\b", str(testo).strip().lower()) else
+                   "Mercedes-Benz" if re.match(r"[abceg] ?(?:1[5-9]0|2[0-9]0|3[0-9]0)\b", str(testo).strip().lower()) else None)
+    if di and sigla and _norm(di) in ("bmw", "mercedesbenz", "mercedes"):
+        fam = canonical({"make": di, "model": str(testo)})[1] or ""
+        if fam.startswith(("serie-", "classe-")):
+            nome = scovo.model_name(fam)
+            return di, next((m for m in cand if _norm(m) == _norm(nome)), nome), sigla.group(0)
+    # modello che adesso non è sul sito: scritto come lo scriverebbe il sito ("serie 3" -> "Serie 3"), così l'avviso
+    # salvato combacia quando l'auto esce
+    return marca, scovo.model_name(slug(str(testo))) or str(testo).strip(), ""
 
 
 def filtri_da(a: dict, items: list) -> dict:
     """Parametri (Jarvis, pagina) -> filtri del sito (le chiavi di S in app.js e di ricerche_salvate.pulisci_filtri)."""
     a = a if isinstance(a, dict) else {}
     marche = a.get("marche") if isinstance(a.get("marche"), list) else []
-    marca = _marca(a.get("marca"), items) if a.get("marca") else None
-    testo_mod = a.get("modello")
-    if marca and marca not in {c.get("marca") for c in items}:
+    testo_marca, testo_mod = a.get("marca"), a.get("modello")
+    if isinstance(testo_marca, str) and SEPARA_MARCHE.search(testo_marca):
+        # "BMW o Audi": tutte e due (prima diventava una marca sola che non esiste: zero auto)
+        pezzi = [x for x in SEPARA_MARCHE.split(testo_marca) if x.strip()]
+        nomi = [(_marca_e_resto(x, items) if len(x) > 1 else (None, x)) for x in pezzi]
+        nomi = [n if n and not resto else _marca_simile(x, items) for (n, resto), x in zip(nomi, pezzi)]
+        if len(nomi) > 1 and all(nomi):
+            marche, testo_marca = list(dict.fromkeys(nomi)), None
+            if len(marche) == 1:
+                testo_marca = marche[0]
+    # marca di più parole o attaccata al modello ("Alfa" + "Romeo Giulietta", "Land Rover", "Fiat Panda" come modello)
+    intero = " ".join(str(x).strip() for x in (testo_marca, testo_mod) if x)
+    trovata, resto = _marca_e_resto(intero, items) if not (len(marche) > 1) else (None, "")
+    if trovata:
+        testo_marca, testo_mod = trovata, resto
+    marca = _marca(testo_marca, items) if testo_marca else None
+    if marca and not trovata and marca not in {c.get("marca") for c in items}:
         # "golf" scritto come marca (casella unica della pagina, o voce): se è un modello del sito vale come modello
-        prova = " ".join(str(x) for x in (a.get("marca"), a.get("modello")) if x)
+        prova = " ".join(str(x) for x in (testo_marca, testo_mod) if x)
         m2, mod2 = _modello(prova, None, items)
-        if m2 and mod2 and mod2 in {c.get("modello") for c in items}:
-            marca, testo_mod = m2, mod2
+        if m2 and mod2:
+            marca, testo_mod = m2, prova
         else:
-            marca = _marca_simile(a.get("marca"), items) or marca      # ondata 3: "mercedes", "volksvagen"
-    marca, modello = _modello(testo_mod, marca, items)
+            marca = _marca_simile(testo_marca, items) or marca         # ondata 3: "mercedes", "volksvagen"
+    marca, modello, versione = _modello_e_versione(testo_mod, marca, items)
+    versione = " ".join(x for x in versione.split() if _norm(x) != _norm(modello))
+    if len(versione) < 2:                                              # "Golf 7": il «7» non si cerca nel nome
+        versione = ""
     if marca:
         marche = [marca]
+    elif modello and not marche:
+        # modello senza marca e che adesso non è sul sito ("Giulia"): senza una marca il filtro del modello si perdeva e
+        # uscivano TUTTE le auto. Così la ricerca dà zero; la marca vera la mette _marca_dal_mercato
+        marche = [modello]
     carb = a.get("carb") if isinstance(a.get("carb"), list) else []
     c = str(a.get("carburante") or "").strip().lower()
     if c:
-        c = {"gasolio": "diesel", "ibrido": "ibrida", "hybrid": "ibrida", "elettrico": "elettrica", "metano": "metano",
-             "gas": "gpl"}.get(c, c)
-        carb = [c]
+        from ..core.normalize import norm_fuel              # "ibrida plug-in", "full electric", "turbodiesel"
+        carb = [{"gas": "gpl"}.get(c) or norm_fuel(c)]
     zona = str(a.get("zona") or a.get("regione") or "").strip().lower()
     sez = str(a.get("sezione") or "").strip().lower()
     stato = str(a.get("stato") or "").strip().lower()
     stato = {"sana": "sane", "senza danni": "sane", "danneggiate": "danni", "con danni": "danni"}.get(stato, stato)
-    cambio = str(a.get("cambio") or "").strip().lower()
+    cambio = re.sub(r"^cambio\s+", "", str(a.get("cambio") or "").strip().lower())
     cambio = ("automatico" if re.match(r"(?:auto|dsg|dct|robotizz|sequenzial|tiptronic|cvt)", cambio) else
               "manuale" if cambio.startswith("manual") else cambio)                     # ondata 3: "automatica", "dsg"
     f = {
         "sezione": SEZIONI.get(sez, "affari"),
         "marche": marche,
         "modello": modello or "",
-        "versione": a.get("versione") or "",
+        "versione": a.get("versione") or versione,
         "min": _euro(a.get("prezzo_min", a.get("min"))), "max": _euro(a.get("prezzo_max", a.get("max"))),
         "kmMin": _kmv(a.get("km_min", a.get("kmMin"))), "kmMax": _kmv(a.get("km_max", a.get("kmMax"))),
         "annoMin": _n(a.get("anno_min", a.get("annoMin"))), "annoMax": _n(a.get("anno_max", a.get("annoMax"))),
@@ -228,6 +302,67 @@ def filtri_da(a: dict, items: list) -> dict:
         if f[lo] is not None and f[hi] is not None and f[lo] > f[hi]:
             f[lo], f[hi] = f[hi], f[lo]
     return _rs().pulisci_filtri(f)
+
+
+_dal_mercato: dict = {}                    # testo -> (quando, (marca, modello, versione) | None), un'ora
+
+
+def _marca_dal_mercato(conn, f: dict, items: list) -> dict:
+    """Il nome vero dagli annunci raccolti quando il modello adesso non è sul sito: la marca di «Giulia» scritto o detto
+    da solo, e «C3 Aircross» che non è una C3 con la versione Aircross. Così la ricerca (e soprattutto «Avvisami quando
+    esce») combacia con l'auto quando esce; prima si salvava la marca «Giulia» e l'avviso non sarebbe arrivato mai."""
+    from . import scovo
+    from ..core.normalize import slug
+    from ..core.vehicles import MAKES
+    marche = f.get("marche") or []
+    if len(marche) != 1:
+        return f
+    nota = marche[0] in {c.get("marca") for c in items} or slug(marche[0]) in set(MAKES.values())
+    if nota:
+        if not (f.get("modello") and f.get("versione")):
+            return f
+        parole, salta = f"{f['modello']} {f['versione']}".split(), len(f["modello"].split())
+    else:
+        parole, salta = str(marche[0] if f.get("modello") in ("", marche[0]) else f"{marche[0]} {f['modello']}").split(), 0
+    chiave = (slug(marche[0]) if nota else "", " ".join(parole).lower())
+    v = _dal_mercato.get(chiave)
+    if not v or time.time() - v[0] > 3600:
+        trovato = None
+        try:
+            prove = {slug(" ".join(parole[:k])): k for k in range(salta + 1, min(4, len(parole)) + 1)}
+            righe = conn.execute("SELECT make, model, count(*) AS n FROM listings WHERE (model = ANY(%s) OR make = %s) "
+                                 "AND make IS NOT NULL GROUP BY make, model", (list(prove), slug(marche[0]))).fetchall()
+            sue = [r for r in righe if r["make"] == slug(marche[0])]
+            # con la marca nota solo i suoi modelli; una marca vera fuori elenco (Ferrari) resta com'è
+            righe = sue if nota else [] if sue else righe
+            righe = sorted((r for r in righe if r["model"] in prove), key=lambda r: (-prove[r["model"]], -int(r["n"])))
+            if righe:
+                trovato = (marche[0] if nota else scovo.make_name(righe[0]["make"]), scovo.model_name(righe[0]["model"]),
+                           " ".join(parole[prove[righe[0]["model"]]:]))
+        except Exception as e:
+            conn.rollback()
+            log.info("STUDIO auto: modello non cercato negli annunci (%s)", type(e).__name__)
+        if len(_dal_mercato) > 500:
+            _dal_mercato.clear()
+        v = _dal_mercato[chiave] = (time.time(), trovato)
+    if not v[1]:
+        return f
+    return _rs().pulisci_filtri({**f, "marche": [v[1][0]], "modello": v[1][1], "versione": v[1][2] or (f.get("versione") if not nota else "")})
+
+
+def non_applicati(a: dict, f: dict) -> list[str]:
+    """Quello che è stato chiesto ma che il filtro non sa fare ("a Bergamo", "idrogeno"): prima spariva in silenzio e si
+    mostravano come giuste auto di ogni zona. Jarvis lo deve dire."""
+    fuori = []
+    zona = str(a.get("zona") or a.get("regione") or "").strip()
+    if zona and zona.lower() not in ("tutte", "tutta", "italia", "tutta italia") and f.get("zona") == "tutte":
+        fuori.append(f"zona {zona}")
+    for k, nome, dove in (("carburante", "carburante", "carb"), ("cambio", "cambio", "cambio"), ("prezzo_max", "prezzo massimo", "max"),
+                          ("prezzo_min", "prezzo minimo", "min"), ("km_max", "km massimi", "kmMax"), ("anno_min", "anno minimo", "annoMin"),
+                          ("anno_max", "anno massimo", "annoMax")):
+        if a.get(k) not in (None, "", 0) and f.get(dove) in (None, "", []):
+            fuori.append(f"{nome} {a[k]}")
+    return fuori
 
 
 # ------------------------------------------------------------------ dati per scheda (voto, tempo di vendita, contatto)
@@ -384,7 +519,7 @@ def _scelte(items: list, f: dict, centro) -> dict:
     senza = dict(f, marche=[], modello="")
     base = RS.filtra(items, senza, centro, RS.soglie_sito(), 10, RS.costi_sito())
     marche, modelli = {}, {}
-    scelta = (f.get("marche") or [None])[0]
+    scelta = f["marche"][0] if len(f.get("marche") or []) == 1 else None      # due marche insieme: nessuna da sola
     for c in base:
         m = c.get("marca")
         if m:
@@ -409,11 +544,11 @@ def cerca(conn, user: dict, a: dict) -> dict:
         f = RS.pulisci_filtri({})
         trovate = [c for c in items if c.get("id") in voluti]
     else:
-        f = filtri_da(a, items)
+        f = _marca_dal_mercato(conn, filtri_da(a, items), items)
         trovate = RS.filtra(items, f, centro, RS.soglie_sito(), 10, RS.costi_sito())
     scelte = _scelte(items, f, centro) if not ids else None
     ordina = a.get("ordina") if a.get("ordina") in ORDINI else "margine"
-    extra = _extra_db(conn, [c["id"] for c in trovate[:600]])
+    extra = _extra_db(conn, [c["id"] for c in trovate])      # tutte: oltre le 600 «nuove di oggi» e voto si perdevano
     schede = [scheda(c, extra.get(c["id"]), centro) for c in trovate]
     ore = _n(a.get("nuove_ore"))
     if ore:
@@ -580,7 +715,7 @@ def _controllo_automazioni(conn, did: int, adesso) -> int:
 
 # ------------------------------------------------------------------ strumenti di Jarvis
 _FILTRI_P = {
-    "marca": {"type": "string", "description": "es. Volkswagen, Fiat, BMW"},
+    "marca": {"type": "string", "description": "es. Volkswagen, Fiat; più marche in UNA ricerca sola: 'BMW, Audi'"},
     "modello": {"type": "string", "description": "es. Golf, Panda, Serie 1"},
     "versione": {"type": "string", "description": "parola dell'allestimento, es. GTI, Sport"},
     "prezzo_min": {"type": "integer"}, "prezzo_max": {"type": "integer"},
@@ -590,8 +725,8 @@ _FILTRI_P = {
     "stato": {"type": "string", "enum": ["tutte", "sane", "danni"]},
     "sezione": {"type": "string", "enum": ["affari", "trattare", "incidentate", "economiche"],
                 "description": "affari = tutte quelle col margine; trattare = da trattare; economiche = sotto 3.000 €"},
-    "zona": {"type": "string", "enum": ["tutte", "milano", "torino", "novara", "ravenna"],
-             "description": "milano = Lombardia e dintorni"},
+    "zona": {"type": "string", "enum": ["tutte", "milano", "torino", "novara", "ravenna", "roma"],
+             "description": "milano = Lombardia e dintorni, roma = Lazio"},
     "raggio": {"type": "integer", "description": "km dalla sede del salone"},
     "guadagno_min": {"type": "integer"},
 }
@@ -651,6 +786,7 @@ def _compatta(s: dict) -> dict:
             "voto": s.get("voto"), "giorni_vendita": s.get("giorni_vendita"), "ha_numero": bool(s.get("telefono")),
             "venditore": s.get("venditore"), "nuova": s.get("nuova"), "verificare": bool(s.get("avviso_verifica")),
             "danni": s.get("danno") if s.get("rip_hi") else None,
+            **({"gia_contattata": True} if s.get("aperta") else {}),
             **({"quanto_ti_piace": s["gusti"].get("punti"), "perche": s["gusti"].get("perche")}
                if isinstance(s.get("gusti"), dict) else {})}
 
@@ -670,9 +806,13 @@ def t_cerca(conn, user: dict, a: dict) -> dict:
     r = cerca(conn, user, a)
     _ultima[user["id"]] = r["filtri"]
     _registra_ricerca(conn, user["id"], "chat", a, r["filtri"])
-    extra = {}
+    extra: dict = {}
     if r.get("stime_del_salone"):
         extra["stime_del_salone"] = f"stime di rivendita {r['stime_del_salone']}% più basse, come ha chiesto il salone (già applicate)"
+    fuori = non_applicati(a, r["filtri"]) if not a.get("ids") else []
+    if fuori:
+        extra["non_filtrato"] = ("NON ho potuto filtrare per: " + ", ".join(fuori) + ". Le auto qui sotto non tengono conto "
+                                 "di questo: dillo al titolare")
     if r.get("nascoste_dalle_tue_scelte"):
         extra["nascoste_dalle_tue_scelte"] = r["nascoste_dalle_tue_scelte"]
     return {"totale": r["totale"], "ricerca": r["nome"], "ordina": r["ordina"], "filtri": r["filtri"], **extra,
@@ -745,7 +885,9 @@ def t_avvisami(conn, user: dict, a: dict) -> dict:
                        "anno_min": anno - 1 if anno else None, "anno_max": anno + 1 if anno else None,
                        "prezzo_max": int(round((c.get("prezzo") or 0) * 1.15, -2)) or None}, items)
     else:
-        f = filtri_da(a, items)
+        f = _marca_dal_mercato(conn, filtri_da(a, items), items)
+        if f["marche"] and f["marche"][0] == f["modello"]:
+            raise D.Errore(f"non riconosco «{f['modello']}»: dimmi anche la marca, così l'avviso scatta davvero")
     if not (f["marche"] or f["max"] or f["sezione"] != "affari" or f["guadagno_min"]):
         raise D.Errore("dimmi almeno la marca o il prezzo massimo dell'auto da cercare")
     try:
@@ -1118,8 +1260,9 @@ def _controlli_contatto(conn, user: dict, lid: int, canale=None) -> dict:
     if canale == "subito" and not subito:
         raise D.Errore("questo annuncio non è su Subito: la chat del portale non c'è")
     if canale is None:
-        raise _no("canale", "il venditore non ha un cellulare nell'annuncio e l'annuncio non è su Subito: va chiamato o "
-                            "contattato dalla scheda")
+        raise _no("canale", "il venditore non ha un cellulare nel testo dell'annuncio e l'annuncio non è su Subito: "
+                            + ("tocca «Contatta» sulla scheda dell'auto, lì prendo il numero da AutoScout24 e ti apro WhatsApp"
+                               if "autoscout24." in str(riga.get("url") or "").lower() else "va chiamato o contattato dalla scheda"))
     privato = not c.get("commerciante") and riga.get("seller_type") != "commerciante"
     return {"auto": c, "canale": canale, "ha_tel": bool(cell),
             "destinatario": f"{'venditore privato' if privato else 'venditore'} {_della(c.get('nome'))}"}
@@ -1129,11 +1272,12 @@ def prepara_contatto(conn, did: int, a: dict) -> tuple[dict, str]:
     from . import studio_browser as B
     user = _utente(conn, did)
     lid = _id_da(conn, did, {"id": a.get("auto_id") or a.get("id"), "posizione": a.get("posizione")})
-    att = B.attivo_di(did)
+    k = _controlli_contatto(conn, user, lid, a.get("canale"))
+    server = k["canale"] == "whatsapp" and _wa_collegato(conn, did)      # il messaggio parte dal server: Chrome non c'entra
+    att = None if server else B.attivo_di(did)
     if att:
         raise D.Errore(f"sto già usando il browser per «{B._corto(att.obiettivo, 80)}»: aspetta che finisca (un messaggio per volta)")
-    k = _controlli_contatto(conn, user, lid, a.get("canale"))
-    pr = B.prontezza(conn, did)
+    pr = {"stato": "pronta"} if server else B.prontezza(conn, did)
     if pr["stato"] != "pronta":
         raise D.Errore(B.FRASI_NON_PRONTA[pr["stato"]][0])
     c = k["auto"]
@@ -1141,12 +1285,24 @@ def prepara_contatto(conn, did: int, a: dict) -> tuple[dict, str]:
     s = B.testo_sensibile(testo)
     if s:
         raise D.Errore(f"il messaggio contiene {s}: non lo mando")
-    dove = ("su WhatsApp (dal WhatsApp Web del salone, nel tuo Chrome)" if k["canale"] == "whatsapp"
+    dove = ("su WhatsApp (dal numero del salone)" if server else
+            "su WhatsApp (dal WhatsApp Web del salone, nel tuo Chrome)" if k["canale"] == "whatsapp"
             else "nella chat di Subito (col tuo account, nel tuo Chrome)")
     log.info("STUDIO auto: contatto preparato per l'auto %s via %s (tel: %s)", lid, k["canale"], "sì" if k["ha_tel"] else "no")
     return ({"auto_id": lid, "canale": k["canale"], "testo": testo},
             f"scrivo {dove} al {k['destinatario']} questo messaggio: «{testo}»"
+            + (" (gli ho già scritto oggi: è un secondo messaggio)" if _contatto_recente(did, lid) is not None else "")
             + (f" ({AVVISO_VERIFICA})" if c.get("avviso_verifica") else ""))
+
+
+def _wa_collegato(conn, did: int) -> bool:
+    """Il WhatsApp del salone è collegato al server (QR, Unipile)?"""
+    from . import studio_whatsapp_unipile as WU
+    try:
+        return bool(WU.attivo(conn, did))
+    except Exception:
+        conn.rollback()
+        return False
 
 
 def _contatto_del_sito(user: dict, lid: int) -> dict:
@@ -1218,6 +1374,7 @@ def t_contatta(conn, user: dict, a: dict) -> dict:
     else:
         url = str(ct.get("url") or "")
     c = B.nuovo_invio(did, canale, url, testo, k["destinatario"], B.siti_del_salone(conn, did), _nome_salone(conn, did))
+    c.copione["auto_id"] = lid                  # il tasto «Contatta» sa che gli si è già scritto a voce: mai due messaggi
     log.info("STUDIO auto: contatto venditore dell'auto %s via %s (tel: %s), compito %s", lid, canale,
              "sì" if k["ha_tel"] else "no", c.id)
     dove = "WhatsApp Web" if canale == "whatsapp" else "la chat di Subito"
@@ -1355,7 +1512,7 @@ def _contatta(conn, did: int, user: dict, lid: int, c: dict, items: list, base: 
                     "promemoria": {"testo": f"Ricordamelo {quando}",
                                    "si": f"ricordami {quando} di contattare il venditore {_della(nome)}"}}
         if motivo == "canale":
-            tel = _numero_autoscout(_annuncio(conn, lid).get("url"))
+            tel, letta = _telefono_autoscout(_annuncio(conn, lid).get("url"))
             if tel and soppresso(conn, tel):
                 return {**base, "ok": False, "motivo": "soppresso",
                         "frase": "Questo venditore ha già detto che non gli interessa: non gli scrivo."}
@@ -1365,6 +1522,11 @@ def _contatta(conn, did: int, user: dict, lid: int, c: dict, items: list, base: 
             if tel:
                 return {**base, "ok": False, "motivo": "solo_fisso", "ripiego": True, "tel": tel,
                         "frase": "Questo venditore ha solo il numero fisso, niente WhatsApp: chiamalo da qui."}
+            if letta is False:
+                # la pagina non si è letta: dire «non c'è un cellulare» era falso, il numero può esserci
+                return {**base, "ok": False, "motivo": "canale", "ripiego": True, "simili": simili_con_numero(conn, user, c, items),
+                        "frase": "AutoScout24 adesso non mi fa leggere il numero: apri l'annuncio qui sotto e tocca «Mostra "
+                                 "numero», oppure riprova tra qualche minuto."}
             return {**base, "ok": False, "motivo": "canale", "ripiego": True, "simili": simili_con_numero(conn, user, c, items),
                     "frase": "Nell'annuncio non c'è un cellulare e non è un annuncio di Subito: non posso scrivergli io. "
                              "Qui hai i link per contattarlo a mano."}
@@ -1379,6 +1541,9 @@ def _contatta(conn, did: int, user: dict, lid: int, c: dict, items: list, base: 
             try:
                 wa = _wa_server(conn, user, lid, k, testo, ct)
             except D.Errore as e:
+                if getattr(e, "motivo", "") == "gia_scritto":         # niente finestra per riscrivergli a mano
+                    return {**base, "ok": False, "motivo": "gia_scritto",
+                            "frase": "Gli ho già scritto nelle ultime 24 ore: un messaggio solo, adesso aspetto che risponda."}
                 return {**base, "ok": False, "motivo": "whatsapp", "ripiego": True, "frase": _frase(e)}
             out = {**base, **wa, "messaggio": testo, "attivo": False, "mandato": wa.get("mandato") is not False,
                    "numero": _numero_leggibile(ct.get("tel"))}
@@ -1445,16 +1610,25 @@ def _contatta(conn, did: int, user: dict, lid: int, c: dict, items: list, base: 
     return out
 
 
+AUTOSCOUT_ATTESA_S = 10
+
+
 def _numero_autoscout(url) -> str | None:
+    return _telefono_autoscout(url)[0]
+
+
+def _telefono_autoscout(url) -> tuple[str | None, bool | None]:
     """23/12 (titolare: «quando schiaccio Contatta apri WhatsApp da lì, il numero c'è»): il numero che AutoScout24 mostra
     a chiunque nella pagina dell'annuncio, letto SOLO al tocco del titolare e per quella sola auto. Non si salva e non va
-    nei log. Prima un cellulare; se non c'è, il fisso. None = pagina non letta o venditore senza numero."""
+    nei log. Prima un cellulare; se non c'è, il fisso. -> (numero o None, pagina letta: sì / no / None = non è AutoScout24)."""
     p = urlsplit(str(url or ""))
     if p.scheme != "https" or not re.fullmatch(r"(www\.)?autoscout24\.it", (p.hostname or "").lower()):
-        return None
+        return None, None
     from ..pipeline import tempo_reale as TR
     try:
         with TR._client_as() as cl:
+            if hasattr(cl, "timeout"):
+                cl.timeout = AUTOSCOUT_ATTESA_S          # il titolare sta guardando lo schermo: non 25 secondi
             stato, det, motivo = TR._as_esito(cl, str(url))
     except Exception as e:
         stato, det, motivo = "errore", None, type(e).__name__
@@ -1465,7 +1639,7 @@ def _numero_autoscout(url) -> str | None:
         if n and len(re.sub(r"\D", "", str(n))) >= 6:
             numeri.append(str(n))
     log.info("STUDIO auto: numero dalla pagina AutoScout24: %s (%s)", "sì" if numeri else "no", motivo or stato)
-    return next((n for n in numeri if _cell(n)), numeri[0] if numeri else None)
+    return next((n for n in numeri if _cell(n)), numeri[0] if numeri else None), bool(numeri or stato != "errore")
 
 
 def numero_annuncio(conn, did: int, a: dict) -> dict:
@@ -1508,6 +1682,8 @@ def _esito_comprata(out: dict) -> str:
 def _esito_contatto(out: dict) -> str:
     if out.get("ok") is False and out.get("errore"):
         return out["errore"]
+    if out.get("via") == "unipile":                 # già partito dal server: niente «apro WhatsApp Web nel tuo Chrome»
+        return out["frase"]
     dove = "WhatsApp Web" if out.get("canale") == "whatsapp" else "la chat di Subito"
     return (f"Partito: apro {dove} nel tuo Chrome e mando il messaggio, lo vedi sul pannello. Se WhatsApp Web non è "
             "collegato te lo dico e non mando niente." if out.get("canale") == "whatsapp" else
@@ -1519,8 +1695,29 @@ CONTROLLI = [("ricerche_auto", _controllo_automazioni)]
 
 
 # ------------------------------------------------------------------ rotte della pagina
+def _vista_pagina(conn, did: int, auto: list) -> None:
+    """L'elenco appena filtrato a mano entra nella memoria di lavoro di Jarvis al posto dell'ultima ricerca detta: prima
+    «contatta la seconda» prendeva la seconda di una ricerca vecchia, un'altra auto. Mai un errore per la pagina."""
+    import json as _j
+    from . import studio_cervello as C
+    try:
+        voce = [{"id": s["id"], "titolo": s.get("nome"), "prezzo": s.get("prezzo")} for s in auto[:10]]
+        conn.execute("SELECT 1 FROM studio_conversazioni WHERE dealer_id=%s FOR UPDATE", (did,)).fetchone()
+        ctx = C.contesto(conn, did)
+        if not voce or _j.dumps(ctx.get("italia"), default=str) == _j.dumps(voce, default=str):
+            conn.rollback()
+            return
+        C._metti(ctx, "italia", voce)
+        C.ricorda(conn, did, C.memoria(conn, did), ctx)
+    except Exception as e:
+        conn.rollback()
+        log.info("STUDIO auto: elenco della pagina non ricordato (%s)", type(e).__name__)
+
+
 def _r_cerca(conn, did, a):
     r = cerca(conn, _utente(conn, did), a)
+    if D._si(a.get("vista")):                       # filtri cambiati a mano: «la seconda» è la seconda di QUESTO elenco
+        _vista_pagina(conn, did, r["auto"])
     if D._si(a.get("mossa")):                       # filtri appena toccati dal titolare (non il giro ogni 45 s)
         _registra_ricerca(conn, did, "filtri", a, r["filtri"])
     return r
