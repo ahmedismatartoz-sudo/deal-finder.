@@ -106,6 +106,15 @@ _CERCA_STOCK_RE = re.compile(
 
 
 # 23/12: «mostrami delle auto», «fammi vedere qualche macchina», «dammi le auto migliori»: senza altro da capire
+# «cerca clienti per la Golf in stock», «cerca le diesel in stock», «sotto i 10.000»: non sono marca e modello, decide il modello
+# (la ricerca diretta guarda solo marca, modello, anno, colore e targa: rispondeva «non ho niente» e non era vero)
+_NON_UN_AUTO_RE = re.compile(
+    r"(?i)\b(?:per|client\w*|comprator\w*|acquirent\w*|foto\w*|simil\w*|come|prezz\w*|chi|document\w*|annunc\w*|quest\w*|quell\w*|"
+    r"prim[ao]|second[ao]|altr\w*|più|meno|sotto|sopra|entro|ferm[aeio]|euro|mila|diesel|benzina|gpl|metano|ibrid\w*|elettric\w*|"
+    r"automatic\w*|manual\w*|suv|berlin\w*|station|wagon|cabrio\w*|furgon\w*|neopatentat\w*|famigliar\w*|economic\w*|"
+    r"vendut\w*|bozz\w*|km|chilometri|posti|porte)\b")
+
+
 _AUTO_GENERICHE_RE = re.compile(
     r"(?i)^\s*(?:(?:ciao|ehi|hey|ok|senti|allora|dai|jarvis)[\s,.!]+)*(?:(?:mi\s+)?(?:puoi|potresti|riesci\s+a)\s+)?"
     r"(?:mostra(?:mi|rmi|re)?|fa(?:mmi|cci|rmi|i)?\s+vedere|(?:voglio|vorrei|vediamo|vedere)(?:\s+vedere)?|trova(?:mi|rmi)?|cerca(?:mi|rmi)?|"
@@ -149,6 +158,7 @@ def _auto_subito(conn, user: dict, gate=None, log_use=None) -> dict | None:
         return None
     out, sch = M.estrai_schermo("cerca_affari", out)
     ctx = C.contesto(conn, user["id"])
+    ctx.pop("proposta", None)                                # valeva solo per la frase subito dopo
     C.aggiorna_contesto(conn, user["id"], ctx, "cerca_affari", {}, out, {})
     C.ricorda(conn, user["id"], C.memoria(conn, user["id"]), ctx)
 
@@ -170,6 +180,8 @@ def comando_diretto(conn, did: int, testo: str) -> dict | None:
     m = _CERCA_STOCK_RE.match(t)
     if m:
         q = (m.group("dopo") or m.group("prima") or "").strip()
+        if _NON_UN_AUTO_RE.search(q):
+            return None
         try:
             auto = (D.stock(conn, did, {"testo": q, "stato": "visibili"}) or {}).get("auto") or []
         except Exception:
@@ -189,9 +201,9 @@ def comando_diretto(conn, did: int, testo: str) -> dict | None:
                 "; ".join(una(x) for x in auto[:5]) + ("…" if len(auto) > 5 else ".")
         if _scene_attive.get() and CHAT.get() is None:
             return {"risposta": frase, "ok": True, "passi": ["stock"],
-                    "scene": [_scena("stock", {"auto": auto})]}
+                    "scene": [_scena("stock", {"auto": auto})], "_letto": ("stock", {"auto": auto})}
         return {"risposta": frase, "ok": True, "passi": ["stock"], "aggiorna": ["stock"],
-                "schermo": {"tab": "stock", "cerca": q}}
+                "schermo": {"tab": "stock", "cerca": q}, "_letto": ("stock", {"auto": auto})}
     m = _VAI_RE.match(t)
     if not m:
         return None
@@ -207,7 +219,8 @@ def comando_diretto(conn, did: int, testo: str) -> dict | None:
         giorno = D.agenda(conn, did, {"giorno": "oggi"})
         n = len(giorno.get("appuntamenti", []))
         frase = "Oggi non hai appuntamenti." if not n else ("Oggi hai un appuntamento." if n == 1 else f"Oggi hai {n} appuntamenti.")
-        return {"risposta": frase, "ok": True, "passi": ["agenda"], "scene": [_scena("agenda", giorno)]}
+        return {"risposta": frase, "ok": True, "passi": ["agenda"], "scene": [_scena("agenda", giorno)],
+                "_letto": ("agenda", giorno)}
     nome = dict(SM.SCHEDE).get(tab) or tab.capitalize()
     return {"risposta": f"Ecco: {nome}.", "ok": True, "passi": ["apri_sezione"], "schermo": {"tab": tab}}
 

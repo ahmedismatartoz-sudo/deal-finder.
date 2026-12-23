@@ -250,9 +250,12 @@ def aggiorna_contesto(conn, did: int, ctx: dict, nome: str, a: dict, out, turno:
                                       "guadagno": x.get("guadagno")} for x in (out.get("auto") or [])[:10]])
         elif nome == "dettaglio_germania" and a.get("id"):
             _metti(ctx, "auto_germania", {"id": a["id"], "titolo": out.get("titolo")})
-        elif nome == "cerca_affari":
+        elif nome in ("cerca_affari", "auto_per_me"):         # 23/12: anche «quelle che mi piacciono» sono l'ultima ricerca
+            ctx["italia_mirata"] = any(v not in (None, "", False) for k, v in a.items() if k not in ("ordina", "limite", "quante"))
             _metti(ctx, "italia", [{"id": x.get("id"), "titolo": x.get("nome"), "prezzo": x.get("prezzo")}
                                    for x in (out.get("auto") or [])[:10]])
+        elif nome == "dettaglio_auto" and out.get("id"):
+            _metti(ctx, "auto_italia", {"id": out["id"], "titolo": out.get("nome")})
         elif nome == "carica_ricambio" and isinstance(out.get("ricambio"), dict):
             turno.setdefault("caricati", []).append(out["ricambio"]["id"])
             _metti(ctx, "ricambio", {"id": out["ricambio"]["id"], "descrizione": out["ricambio"].get("descrizione")})
@@ -275,12 +278,28 @@ def _stesso_cliente(detto, nome) -> bool:
     return bool(p) and p <= set(D._parole(nome))
 
 
+_SUPERATI = {"schede": ("scheda", "riga"), "clienti": ("cliente",), "appuntamenti": ("appuntamento",), "ordini": ("ordine",),
+             "auto del salone": ("auto",)}
+
+
+def _senza_superati(ctx: dict) -> dict:
+    """23/12: dopo un ELENCO («che BMW ho?» → due) l'auto di cui si parlava prima non è più «quella»: «abbassala» prendeva la
+    Panda di dieci minuti prima. La cosa singola più vecchia dell'elenco dello stesso tipo non completa più gli argomenti:
+    lo strumento chiede quale."""
+    u = list(ctx.get("ultimi") or [])
+    if "elenco" not in u or not isinstance(ctx.get("elenco"), dict):
+        return ctx
+    vecchi = [k for k in _SUPERATI.get(ctx["elenco"].get("tipo"), ()) if k in u and u.index(k) > u.index("elenco")]
+    return {k: v for k, v in ctx.items() if k not in vecchi} if vecchi else ctx
+
+
 def completa(conn, did: int, nome: str, a: dict, ctx: dict, turno: dict | None = None) -> tuple[dict, str | None]:
     """Le cose sottintese ("aggiungici le pastiglie", "mandagli il messaggio", "spostalo a domani", "e la seconda?"):
     se allo strumento manca di CHI o di COSA si parla, lo si prende dalla memoria di lavoro. Ritorna gli argomenti
     completati e una nota per il modello (None se non è servito niente)."""
     a = dict(a or {})
     turno = turno if turno is not None else {}
+    ctx = _senza_superati(ctx)
     sch = ctx.get("scheda") or {}
     nota = None
 
@@ -302,6 +321,8 @@ def completa(conn, did: int, nome: str, a: dict, ctx: dict, turno: dict | None =
             nota = usa_scheda()                               # la scheda sì, la riga no: trova_riga chiede quale
     elif nome == "messaggio_cliente" and not any(a.get(k) for k in ("cliente", "telefono", "lavoro_id", "cliente_id", "_id")):
         for k in ctx.get("ultimi", []):
+            if k == "elenco" and (ctx.get(k) or {}).get("tipo") in ("clienti", "schede"):
+                break                                         # appena visti più clienti: quale? (mai quello di prima)
             if k == "scheda" and sch.get("cliente_id"):
                 nota = usa_scheda()
                 break
@@ -347,6 +368,21 @@ def completa(conn, did: int, nome: str, a: dict, ctx: dict, turno: dict | None =
         elif not a.get("id") and ctx.get("auto_germania"):
             a["id"] = ctx["auto_germania"]["id"]
         a.pop("posizione", None)
+    elif nome in ("dettaglio_auto", "contatta_venditore"):
+        # 23/12: la posizione si leggeva dalla memoria SALVATA: «cerca le Golf e scrivi alla prima» scriveva al venditore della
+        # prima della ricerca di IERI, e nella Chat a quella cercata a voce. Conta l'ultima ricerca di QUESTA conversazione.
+        campo = "id" if nome == "dettaglio_auto" else "auto_id"
+        if a.get(campo) in (None, "", 0) and a.get("id") in (None, "", 0):
+            pos, lista = a.pop("posizione", None), ctx.get("italia") or []
+            u = ctx.get("ultimi") or []
+            if pos not in (None, "", 0):
+                i = _int(pos)
+                if isinstance(i, int) and 0 < i <= len(lista):
+                    a[campo] = lista[i - 1].get("id")
+                    nota = f"è la numero {i} dell'ultima ricerca"
+            elif ctx.get("auto_italia") and not ("italia" in u and u.index("italia") < u.index("auto_italia")):
+                a[campo] = ctx["auto_italia"]["id"]
+                nota = f"uso la {ctx['auto_italia'].get('titolo') or 'auto'} di cui si parlava"
     elif nome == "crea_appuntamento" and a.get("lavoro_id") in (None, "") and turno.get("aperta"):
         s = turno["aperta"]                                   # scheda aperta in questa stessa frase: si collegano
         if not a.get("cliente") or (s.get("cliente") and _stesso_cliente(a["cliente"], s["cliente"])):
@@ -397,6 +433,8 @@ def _testo_memoria(ctx: dict, proposta: dict | None = None) -> str:
                             + (f", guadagno {_eur(x['guadagno'])}" if x.get("guadagno") is not None else ""))
         elif k == "auto_germania":
             righe.append(f"- auto tedesca guardata: {v.get('titolo') or v.get('id')}")
+        elif k == "auto_italia":
+            righe.append(f"- auto da comprare guardata: id {v['id']} {v.get('titolo') or ''}".rstrip())
         elif k == "italia":
             lista("ultima ricerca in Italia", v, lambda x: f"id {x.get('id')} {x.get('titolo')}, {_eur(x.get('prezzo') or 0)}")
         elif k == "elenco":
@@ -424,11 +462,17 @@ def _testo_fatti(conn, did: int, frase: str) -> str:
 FATTO_MAX = 300                 # caratteri di un fatto ricordato nel prompt
 
 
-def _salva_scambio(conn, did: int, domanda: str, risposta: str, storia: list | None = None, ctx: dict | None = None) -> None:
+_LUCCHETTO = 231226              # due risposte insieme nello stesso salone: si salvano una dopo l'altra
+
+
+def _salva_scambio(conn, did: int, domanda: str, risposta: str, ctx: dict | None = None) -> None:
+    """In coda alla conversazione com'è ADESSO. 23/12: si riscriveva quella letta all'inizio della frase: un «Sì» toccato col
+    dito mentre Jarvis lavorava spariva dalla memoria, e la cosa già fatta veniva riproposta."""
     if CHAT.get() is not None:                              # chat-jarvis: la chat ha la sua conversazione
         return
     try:
-        st = memoria(conn, did) if storia is None else storia
+        conn.execute("SELECT pg_advisory_xact_lock(%s, %s)", (_LUCCHETTO, int(did)))     # fino al commit di ricorda
+        st = memoria(conn, did)
         ricorda(conn, did, st + [{"role": "user", "content": domanda}, {"role": "assistant", "content": risposta}], ctx)
     except Exception:
         conn.rollback()
