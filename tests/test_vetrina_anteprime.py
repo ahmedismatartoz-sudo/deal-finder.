@@ -36,3 +36,35 @@ def test_annuncio_asm():
     assert a["prezzo"] == 9500 and a["km"] == 45989 and a["immatricolazione"] == "11/2019" and a["potenza"] == "51 kW (69 CV)"
     assert a["foto"] == ["https://cdn.autosupermarket.it/photos/prod/1/a.jpg"] and "333" not in str(a)
     assert V._auto_asm("<html></html>", "x-1") is None
+
+
+def test_elenco_saloni(monkeypatch, tmp_path):
+    """24/12: dall'annuncio al salone; riga nei log senza numeri; salvati solo i saloni senza sito e con abbastanza auto."""
+    import json
+    from dealfinder.web import vetrina_elenco as E
+    assert E.slug_da_annuncio('a /concessionari/rossi-auto" b /concessionari/rossi-auto?x /concessionari/altro') == "rossi-auto"
+    assert E.slug_da_annuncio("") is None
+    f = tmp_path / "e.json"
+    f.write_text(json.dumps({"versione": "p", "saloni": [[0, ["uno"], None], [1, ["due"], None], [2, ["tre"], "https://www.autoscout24.it/annunci/x"]]}))
+    monkeypatch.setattr(E, "FILE", f)
+    monkeypatch.setattr(E, "PAUSA", 0)
+    monkeypatch.setattr(E, "gia_letti", dict)
+    fin = []
+    monkeypatch.setattr(E, "_salva", lambda v: fin.append(json.loads(json.dumps(v))))
+    monkeypatch.setattr(E, "riassunto", lambda s, d: {"slug": s, "sito": "x.it" if s == "due" else None, "quante": 9})
+    import httpx
+
+    class R:
+        status_code, text = 200, "pagina /concessionari/tre-srl"
+
+    class C:
+        def __init__(self, **k): pass
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def get(self, u): return R()
+    monkeypatch.setattr(httpx, "Client", C)
+    E.leggi_tutti()
+    assert fin[-1]["slug"] == ["uno", "tre-srl"] and fin[-1]["finito"] and fin[-1]["fatti"] == 3
+    R.status_code = 429
+    E.leggi_tutti()
+    assert fin[-1]["fatti"] == 0 and not fin[-1]["finito"]

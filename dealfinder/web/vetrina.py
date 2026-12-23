@@ -18,6 +18,7 @@ from starlette.responses import JSONResponse
 
 log = logging.getLogger("vetrina")
 _cache: dict = {}
+CACHE_MAX = 60
 _lock = threading.Lock()
 
 
@@ -291,6 +292,11 @@ def _anteprime() -> set:
             _ANTEPRIME = {str(x) for x in json.loads((Path(__file__).with_name("anteprime.json")).read_text())}
         except Exception:
             _ANTEPRIME = set()
+        try:                              # 24/12: anche i saloni trovati da vetrina_elenco (archivio, non file)
+            from .vetrina_elenco import gia_letti
+            _ANTEPRIME |= {str(x) for x in gia_letti().get("slug") or []}
+        except Exception:
+            pass
     return _ANTEPRIME
 
 
@@ -318,6 +324,8 @@ async def api_vetrina(request):
             auto = await anyio.to_thread.run_sync(_leggi_uno, slug)
             if auto or not c:
                 c = _cache[slug] = {"t": now, "auto": auto}
+                while len(_cache) > CACHE_MAX:      # 24/12: 200 saloni non stanno tutti in memoria: via il più vecchio
+                    _cache.pop(min((k for k in _cache if k != slug), key=lambda k: _cache[k]["t"]), None)
         except Exception as e:
             log.warning("VETRINA %s non letta: %s", slug, str(e)[:200])
             if not c:
@@ -339,6 +347,13 @@ def _preriscalda():
                         a.get("carburante"), len(a.get("foto") or [])) for a in _cache[slug]["auto"]][:40])
         except Exception as e:
             log.warning("VETRINA preriscaldo %s: %s", slug, str(e)[:200])
+    try:                                  # 24/12: elenco dei saloni per i siti di anteprima, una volta sola
+        from . import vetrina_elenco
+        vetrina_elenco.leggi_tutti()
+        global _ANTEPRIME
+        _ANTEPRIME = None
+    except Exception as e:
+        log.warning("SALONE_ELENCO: %s", str(e)[:200])
 
 
 def _sotto_pytest() -> bool:
