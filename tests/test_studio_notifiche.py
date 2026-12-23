@@ -463,7 +463,7 @@ def test_interpreta_la_sera_e_la_notte(adesso, detto, atteso, esplicita):
     (R(2026, 3, 28, 12, 0), "domani alle 9", "2026-03-29T07:00"),       # primo giorno dell'ora legale: UTC+2
     (R(2026, 3, 28, 12, 0), "alle 15", "2026-03-28T14:00"),             # ancora ora solare: UTC+1
     (R(2026, 3, 29, 1, 0), "tra 2 ore", "2026-03-29T02:00"),            # a cavallo del cambio: 2 ore vere
-    (R(2026, 3, 28, 12, 0), "domani alle 2:30", "2026-03-29T01:30"),    # le 2:30 non esistono: 3:30
+    (R(2026, 3, 28, 12, 0), "domani alle 2:30 di notte", "2026-03-29T01:30"),    # le 2:30 non esistono: 3:30
     (R(2026, 10, 24, 12, 0), "domani alle 9", "2026-10-25T08:00"),      # torna l'ora solare
     (R(2026, 10, 25, 1, 30), "tra 2 ore", "2026-10-25T01:30"),          # 2 ore vere anche quando l'ora si ripete
 ])

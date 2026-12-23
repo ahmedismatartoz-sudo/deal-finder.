@@ -176,13 +176,13 @@ def orari_officina(orari) -> dict:
             continue
         if 1 <= k <= 7 and isinstance(v, dict):
             per[k] = _giornata(v, base)
-    return {"giorni": giorni or {1, 2, 3, 4, 5, 6}, "base": base, "per_giorno": per}
+    return {"giorni": giorni or {1, 2, 3, 4, 5, 6}, "base": base, "per_giorno": per, "festivi": D.vero(o.get("festivi_aperti"))}
 
 
 def fasce(g: date, O: dict) -> list[tuple[datetime, datetime]]:
     """Gli intervalli di lavoro di un giorno (pausa esclusa), con il fuso di Roma. Giorno di chiusura: []."""
     iso = g.isoweekday()
-    if iso not in O["giorni"]:
+    if iso not in O["giorni"] or (D.festivo(g) and not O.get("festivi")):    # 23/12 caccia: chiusi anche nelle feste
         return []
     apre, chiude, pausa = O["per_giorno"].get(iso, O["base"])
     t = lambda hm: datetime(g.year, g.month, g.day, hm[0], hm[1], tzinfo=ROMA)
@@ -870,7 +870,7 @@ def imposta_consegna(conn, did: int, a: dict) -> dict:
     nuova = None
     if a.get("quando") not in (None, ""):
         chiude = O["base"][1]
-        nuova = D.quando(a["quando"], default_ora=f"{chiude[0]:02d}:{chiude[1]:02d}")
+        nuova = D.non_passato(a["quando"], D.quando(a["quando"], default_ora=f"{chiude[0]:02d}:{chiude[1]:02d}"))
         if prima and abs((nuova - prima).total_seconds()) < 60:
             nuova = None                          # la stessa: niente messaggio "spostata"
             out["consegna_il"], out["quando"] = _iso(prima), _quando_txt(prima)
@@ -881,7 +881,8 @@ def imposta_consegna(conn, did: int, a: dict) -> dict:
             if nuova < adesso:
                 attenzione.append("la data è già passata")
             if not aperto_il(nuova.astimezone(ROMA).date(), O):
-                attenzione.append(f"{D.GIORNI_SETTIMANA[nuova.astimezone(ROMA).weekday()]} l'officina è chiusa")
+                festa = D.festivo(nuova.astimezone(ROMA).date())
+                attenzione.append(f"{D.GIORNI_SETTIMANA[nuova.astimezone(ROMA).weekday()]} l'officina è chiusa" + (f" ({festa})" if festa else ""))
     if not sets and "consegna_il" not in out:
         raise Errore("dimmi la data di consegna (o le ore stimate, o il meccanico)")
     if sets:
@@ -921,7 +922,12 @@ def ricambi_in_arrivo(conn, did: int, a: dict) -> dict:
     oggi = adesso.astimezone(ROMA).date()
     imp = D.impostazioni(conn, did)
     O = orari_officina(imp.get("orari"))
-    _, ordini = _ordini_aperti(conn, did)
+    per_riga, ordini = _ordini_aperti(conn, did)
+    # 23/12 caccia: «i ricambi della scheda 5 arrivano venerdì» si scrive sulla riga della scheda: vale anche qui (prima
+    # l'elenco degli arrivi li dava «in ritardo» con la data stimata, mentre la consegna diceva venerdì)
+    dette = {int(x["id"]): x["arrivo_previsto"] for x in conn.execute(
+        "SELECT id, arrivo_previsto FROM studio_righe WHERE dealer_id=%s AND id = ANY(%s::bigint[]) AND arrivo_previsto IS NOT NULL",
+        (did, list(per_riga))).fetchall()} if per_riga else {}
     gruppi = {"in_ritardo": [], "oggi": [], "domani": [], "prossimi": [], "senza_data": []}
     for o in ordini:
         if o["stato"] != "inviato":
@@ -930,6 +936,9 @@ def ricambi_in_arrivo(conn, did: int, a: dict) -> dict:
             if not isinstance(r, dict) or _rimasto(r) <= 0:
                 continue
             prev, stima = _arrivo_di(o, r, O)
+            sua = _data(dette.get(D._intero(r.get("riga_id")) or 0))
+            if sua:
+                prev, stima = sua, False
             x = {"ordine_id": o["id"], "riga": i, "fornitore": o.get("fornitore"), "descrizione": r.get("descrizione"),
                  "codice": r.get("codice"), "quantita": _rimasto(r), "arrivati": _f(r.get("arrivata")),
                  "scheda": r.get("scheda"), "arrivo_previsto": prev.isoformat() if prev else None, "stimato": stima}
@@ -1796,6 +1805,23 @@ def _immatricolazione(dati) -> date | None:
     return None
 
 
+def _e_revisione(desc) -> bool:
+    """La revisione di legge, non «revisione del cambio» (23/12 caccia: quella faceva partire una scadenza inventata)."""
+    return bool(re.search(r"revision[ei]\b(?!\s+(?:(?:del|della|dello|dei|delle|al|alla)\s+)?(?:cambio|motore|fren|turb|testat|pinz|"
+                          r"pomp|iniett|alternat|sospens|sterz|frizion|differenz|motorin))", str(desc or ""), re.I))
+
+
+def _superata(scritta: date, fatte: list, giorni: int) -> bool:
+    """23/12 caccia: la scadenza scritta sul veicolo è quella vecchia, se il lavoro è stato fatto da poco prima (o dopo)."""
+    return bool(fatte) and (scritta - max(fatte)).days < giorni
+
+
+def revisione_fatta(conn, did: int, veicolo_id: int, entro) -> bool:
+    righe = conn.execute("SELECT descrizione, consegnato_il, fattura_data, pronto_il, aperto_il FROM studio_lavori WHERE dealer_id=%s "
+                         "AND veicolo_id=%s AND stato IN ('pronto','consegnato','fatturato')", (did, veicolo_id)).fetchall()
+    return _superata(_data(entro), [_data_lavoro(s) for s in righe if _e_revisione(s["descrizione"]) and _data_lavoro(s)], 365)
+
+
 def calcola_scadenze(v: dict, schede: list[dict], oggi: date) -> list[dict]:
     """Revisione e tagliando di un veicolo. Revisione: la data scritta sul veicolo; altrimenti 2 anni dopo l'ultima
     revisione fatta in officina (entro fine mese); altrimenti dall'immatricolazione (prima a 4 anni, poi ogni 2).
@@ -1804,12 +1830,12 @@ def calcola_scadenze(v: dict, schede: list[dict], oggi: date) -> list[dict]:
     out = []
     finite = [s for s in schede if s.get("stato") in ("pronto", "consegnato", "fatturato") and _data_lavoro(s)]
     rev = _data(v.get("revisione_entro"))
-    if rev:
+    rev_fatte = sorted(_data_lavoro(s) for s in finite if _e_revisione(s.get("descrizione")))
+    if rev and not _superata(rev, rev_fatte, 365):
         out.append({"tipo": "revisione", "entro": rev, "stimata": False, "da": "veicolo"})
     else:
-        fatte = sorted((_data_lavoro(s) for s in finite if re.search(r"revision", str(s.get("descrizione") or ""), re.I)))
-        if fatte:
-            out.append({"tipo": "revisione", "entro": _fine_mese(_mesi(fatte[-1], 24)), "stimata": True, "da": "ultima revisione"})
+        if rev_fatte:
+            out.append({"tipo": "revisione", "entro": _fine_mese(_mesi(rev_fatte[-1], 24)), "stimata": True, "da": "ultima revisione"})
         else:
             imm = _immatricolazione(v.get("dati"))
             if imm:
@@ -1818,7 +1844,7 @@ def calcola_scadenze(v: dict, schede: list[dict], oggi: date) -> list[dict]:
                     d = _fine_mese(_mesi(d, 24))
                 out.append({"tipo": "revisione", "entro": d, "stimata": True, "da": "immatricolazione"})
     tag = _data(v.get("tagliando_entro"))
-    if tag:
+    if tag and not _superata(tag, [_data_lavoro(s) for s in finite if re.search(r"tagliand", str(s.get("descrizione") or ""), re.I)], 120):
         out.append({"tipo": "tagliando", "entro": tag, "stimata": False, "da": "veicolo"})
     else:
         tagl = sorted(((_data_lavoro(s), s) for s in finite if re.search(r"tagliand", str(s.get("descrizione") or ""), re.I)),

@@ -20,6 +20,7 @@ import hashlib
 import io
 import json
 import logging
+import re
 from datetime import date
 from html import escape
 
@@ -44,6 +45,8 @@ def _eur(v) -> str:
 def _f(v, vuoto=None):
     if v in (None, ""):
         return vuoto
+    if isinstance(v, str) and re.fullmatch(r"\s*€?\s*\d{1,3}(?:\.\d{3})+\s*€?\s*", v):
+        v = re.sub(r"\D", "", v)                          # 23/12 caccia: "15.000" sono quindicimila, non 15 euro
     try:
         return float(str(v).replace("€", "").replace(" ", "").replace(".", "").replace(",", ".")) \
             if isinstance(v, str) and "," in v else float(v)

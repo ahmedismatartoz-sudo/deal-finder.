@@ -525,7 +525,7 @@ _ORA_SOLA_RE = re.compile(
 
 def _norm(s) -> str:
     s = D._senza_accenti(str(s or "").lower()).replace("’", "'").replace("`", "'")
-    s = re.sub(r"\s+", " ", s).strip(" .,!;")
+    s = D.ore_in_cifre(re.sub(r"\s+", " ", s).strip(" .,!;"))             # 23/12 caccia: anche "all'una"
     s = re.sub(r"\bdomattina\b", "domani mattina", s)
     s = re.sub(r"\bstamane\b", "stamattina", s)
     s = re.sub(r"\bl'?una\b", "13" if re.search(r"pomeriggio", s) else "1", s)
@@ -742,7 +742,7 @@ def interpreta(quando, ripeti=None, adesso: datetime | None = None) -> dict:
     s2 = s.replace("t", " ", 1) if re.match(r"\d{4}-\d{2}-\d{2}t", s) else s
     d, resto = D._data_a_voce(s2, oggi)
     solo_ora = d is None
-    settimana = bool(re.match(r"(?:(?:per|di|il|la|questo|questa|prossimo|prossima)\s+)*(?:" + "|".join(_SETT) + r")\b", s2))
+    settimana = bool(re.match(r"(?:(?:per|di|il|la|questo|questa|prossimo|prossima)\s+)*(?:" + "|".join(_SETT) + r")\b(?!\s*,?\s*\d{1,2}(?:\s+[a-z]|[/\-]))", s2))
     if d is None:
         if _ORA_SOLA_RE.fullmatch(s2) or re.fullmatch(r"(?:in )?(?:mattinata|mattina|pomeriggio|serata|sera)", s2):
             d, resto = oggi, s2
@@ -770,7 +770,8 @@ def interpreta(quando, ripeti=None, adesso: datetime | None = None) -> dict:
             if 1 <= h <= 7 and not mattina and _utc(locale(d, h + 12, mi)) > _utc(adesso):
                 q = locale(d, h + 12, mi)
             else:
-                q = locale(d + timedelta(days=1), h, mi)
+                # 23/12 caccia: "alle 3" detto alle 16 è domani alle 15, non una sveglia alle 3 di notte
+                q = locale(d + timedelta(days=1), h + 12 if 1 <= h <= 4 and not mattina and not re.search(r"nott|alba|\b0\d", s2) else h, mi)
         elif settimana:
             q = locale(d + timedelta(days=7), h, mi)
     return _con_ripetizione(q, rip_param, f"{q.hour:02d}:{q.minute:02d}", esplicita, adesso)
@@ -1004,7 +1005,11 @@ def _suona(conn, p: dict, adesso: datetime, http, proc: str, prefs: dict) -> str
     testo = p["testo"]
     if _utc(adesso) - _utc(q) > timedelta(minutes=10):
         testo += f" (era per le {q.astimezone(D.ROMA).strftime('%H:%M')})"
-    av = conn.execute("INSERT INTO studio_avvisi (dealer_id, tipo, chiave, titolo, testo, dati, quando, urgente, push_il) "
+    # 23/12 caccia: l'avviso di questo promemoria c'è già con un'altra chiave (visite segnate dall'assistente dei clienti):
+    # si usa quello, se no lo stesso promemoria compariva due volte
+    av = conn.execute("UPDATE studio_avvisi SET push_il=%s WHERE id=(SELECT id FROM studio_avvisi WHERE dealer_id=%s AND tipo='promemoria' "
+                      "AND dati->>'promemoria_id'=%s AND quando=%s ORDER BY id LIMIT 1) RETURNING id", (adesso, did, str(pid), q)).fetchone() \
+        or conn.execute("INSERT INTO studio_avvisi (dealer_id, tipo, chiave, titolo, testo, dati, quando, urgente, push_il) "
                       "VALUES (%s, 'promemoria', %s, 'Promemoria', %s, %s, %s, true, %s) "
                       "ON CONFLICT (dealer_id, chiave) DO UPDATE SET push_il=EXCLUDED.push_il RETURNING id",
                       (did, _chiave_avviso(q, p["testo"]), p["testo"], D.J({"promemoria_id": pid}), q, adesso)).fetchone()
@@ -1090,7 +1095,7 @@ def giro(conn, adesso: datetime | None = None, http=None, processo: str | None =
                 continue
             try:
                 titolo = {"agenda": "Appuntamento tra poco", "ore": "Ore ancora accese", "affari": "Auto con buon margine",
-                          "contatti": "Contatto da richiamare", "promemoria": "Promemoria"}[cat]
+                          "contatti": "Contatto da richiamare", "promemoria": "Promemoria", "online": "Auto online"}[cat]
                 testo = (av.get("testo") or av.get("titolo") if cat == "promemoria" else
                          " — ".join(x for x in (av.get("titolo"), av.get("testo")) if x))
                 r = manda(conn, did, {"titolo": titolo, "testo": testo, "tipo": cat, "tag": str(av.get("chiave") or "")[:80],
