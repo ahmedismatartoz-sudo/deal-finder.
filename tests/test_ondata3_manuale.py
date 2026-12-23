@@ -613,7 +613,7 @@ def test_estensione_1_3_0_ovunque():
 
 def test_mani_versione_alzata_e_invio_non_perde_l_acquisto_vietato():
     m = (EST / "lib" / "mani.js").read_text(encoding="utf-8")
-    assert "versione: 6" in m and "versione === 6" in m          # 1.4.3: file_upload
+    assert "versione: 7" in m and "versione === 7" in m          # 1.4.5
     assert "if (r.serve_conferma || r.acquisto_vietato || r.campo_protetto || r.errore) return r;" in m
 
 
