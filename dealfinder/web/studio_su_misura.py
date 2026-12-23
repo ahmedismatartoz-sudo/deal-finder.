@@ -58,7 +58,7 @@ SCHEDE = (("oggi", "Oggi"), ("officina", "Officina"), ("agenda", "Agenda"), ("ma
           ("consegne", "Consegne"), ("auto", "Occasioni"), ("portali", "Portali"), ("browser", "Browser"),
           ("social", "Social"), ("sito", "Il tuo sito"), ("permuta", "Permute"), ("commercianti", "Vendita commercianti"),
           ("memoria", "Memoria"), ("su_misura", "Su misura"), ("chat", "Chat"), ("assistente", "Assistente"), ("inbox", "Inbox"),
-          ("planner", "Calendario"))   # chat-jarvis: anche «Chat»; ondata 3: anche «Memoria» (studio_tutto.js)     # unione 12/12: anche le sezioni dei moduli nuovi (auto, portali, browser, conti,
+          ("planner", "Calendario"), ("collegamenti", "Collegamenti"))   # chat-jarvis: anche «Chat»; ondata 3: anche «Memoria» (studio_tutto.js)     # unione 12/12: anche le sezioni dei moduli nuovi (auto, portali, browser, conti,
 #                                           social, sito, permute, vendita a commercianti: la chiave è quella di registraTab)
 GRUPPI_ORDINE = ("schede", "oggi", "subito")
 TUTTO = frozenset({"nascondi", "rinomina", "sposta"})

@@ -236,5 +236,4 @@ function svela() {
 new MutationObserver(svela).observe(pan, {childList: true}); svela();
 
 /* colonna calma: di base si vedono i gruppi, aperto solo quello in cui sei; chi li apre a mano li ritrova aperti */
-if (!Array.isArray(St.mem.get("studio.gruppi_chiusi")) && typeof sistemaGruppi === "function") { S.grProvato = true; S.grAuto = ["oggi", "officina", "auto", "clienti", "marketing", "altro"]; sistemaGruppi(); dispatchEvent(new Event("resize")); }
 })();

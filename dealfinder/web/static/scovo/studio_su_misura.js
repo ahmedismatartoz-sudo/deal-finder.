@@ -150,7 +150,7 @@
   /* ---------- modalità modifica ---------- */
   function tastoModifica() {
     const box = document.querySelector(".st-top-r");
-    if (!box || $("sm-modifica-btn")) return;
+    if (!box || $("sm-modifica-btn") || document.documentElement.classList.contains("nx")) return;   /* 23/12 (titolare: «togli subito questa funzione»): nel design nuovo la modifica a tocco non c'è */
     box.insertAdjacentHTML("afterbegin", '<button class="st-ico sm-matita" id="sm-modifica-btn" type="button" aria-pressed="false" aria-label="Modifica la pagina" title="Modifica la pagina"><span aria-hidden="true">✏️</span></button>');
   }
   tastoModifica();
@@ -170,16 +170,17 @@
         : !vietato(p, "nascondi") ? '<button type="button" class="st-btn pic" data-sm-az="nascondi">Togli</button>' : "",
         p.testo != null && !vietato(p, "rinomina") ? '<button type="button" class="st-btn pic leggero" data-sm-az="rinomina">Rinomina</button>' : "",
         ["schede", "oggi", "subito"].includes(p.gruppo) ? '<button type="button" class="st-btn pic leggero" data-sm-az="su" aria-label="Sposta prima">▲</button><button type="button" class="st-btn pic leggero" data-sm-az="giu" aria-label="Sposta dopo">▼</button>' : ""].join("");
-      html = `<p class="sm-b-t">Hai scelto <b>${esc(nome)}</b>. Cosa ne faccio?</p>
+      html = `<p class="sm-b-t"><b>Stai modificando la pagina:</b> hai scelto <b>${esc(nome)}</b>.${p.gruppo === "schede" ? " Toccala di nuovo per aprirla." : ""}</p>
         <form class="sm-b-form" id="sm-b-form" autocomplete="off"><input id="sm-b-testo" name="testo" enterkeyhint="send" placeholder="Es. «toglilo», «chiamalo Scheda»" aria-label="Cosa ne faccio"><button class="st-btn" type="submit">Invia</button></form>
-        <div class="sm-b-tasti">${tasti}<button type="button" class="st-btn pic leggero" data-sm="fine">Fine</button></div>`;
+        <div class="sm-b-tasti">${tasti}<button type="button" class="st-btn pic leggero" data-sm="fine">Esci dalla modifica</button></div>`;
     } else {
-      html = `<p class="sm-b-t"><b>✏️ Modifica la pagina</b> Tocca un tasto, un riquadro o una sezione, poi dimmi cosa farne. Valgono solo per il tuo salone.</p>
-        <div class="sm-b-tasti"><button type="button" class="st-btn pic leggero" data-sm="annulla">↶ Annulla l'ultimo</button><button type="button" class="st-btn pic" data-sm="fine">Fine</button></div>`;
+      html = `<p class="sm-b-t"><b>✏️ Modifica la pagina</b> Tocca un tasto, un riquadro o una sezione, poi dimmi cosa farne. Finché è accesa i tasti non si aprono.</p>
+        <div class="sm-b-tasti"><button type="button" class="st-btn pic leggero" data-sm="annulla">↶ Annulla l'ultimo</button><button type="button" class="st-btn pic" data-sm="fine">Esci dalla modifica</button></div>`;
     }
     b.innerHTML = html;
   }
   function modo(on) {
+    if (on && document.documentElement.classList.contains("nx")) return;
     SM.modo = !!on; SM.scelto = null; SM.proposta = null; SM.anteprima = null;
     document.body.classList.toggle("sm-modifica", SM.modo);
     const t = $("sm-modifica-btn"); if (t) t.setAttribute("aria-pressed", String(SM.modo));
@@ -195,6 +196,8 @@
     const t = e.target;
     if (!t.closest || t.closest("#sm-barra, #sm-modifica-btn, #st-dlg, .st-azione, #st-scrivi, .st-jarvis-chiudi, [data-sm]")) return;
     const el = t.closest("[data-su-misura]");
+    /* 23/12 (titolare: «non mi apre più nulla»): la barra dei gruppi, e la sezione già scelta toccata di nuovo, si aprono e la modifica finisce */
+    if (t.closest(".nxg-barra") || (el && !SM.proposta && el.dataset.suMisura.startsWith("scheda.") && SM.scelto === el.dataset.suMisura)) { modo(false); return; }
     e.preventDefault(); e.stopPropagation();
     if (!el) { toast("Questo da qui non si cambia. Dimmelo a voce: se serve lo mando come richiesta a Skovo."); return; }
     const p = punto(el.dataset.suMisura);
@@ -202,6 +205,8 @@
     if (L(p.vietato).length >= 3 || el.matches(VIETATO_SEMPRE)) { toast(`${p.nome.charAt(0).toUpperCase() + p.nome.slice(1)}: non si tocca, ${p.perche || "serve per la sicurezza"}.`); return; }
     scegli(p.id);
   }, true);
+
+  document.addEventListener("keydown", e => { if (e.key === "Escape" && SM.modo) modo(false); });
 
   async function rispondi(r, daVoce) {
     r = r || {};
@@ -355,8 +360,8 @@
         <form class="st-form" id="sm-pin-form" autocomplete="off"><label class="st-campo">Codice nuovo<input name="pin" type="password" inputmode="numeric" maxlength="8"></label>
         <div class="st-campo st-tasti"><button type="button" class="st-btn leggero" data-sm="pin">Salva codice</button>${c.pin ? '<button type="button" class="st-btn leggero" data-sm="blocca">Blocca questo telefono</button>' : ""}</div></form></details>` : "";
     return `<div class="st-card sm-testa"><h2>Su misura</h2>
-        <p>Studio come piace a te. Dillo a Jarvis («togli il tasto Promemoria», «le stime sono troppo alte», «metti Officina per prima») oppure tocca ✏️ e poi il tasto da cambiare.</p>
-        <div class="st-azioni"><button type="button" class="st-btn" data-sm="modifica">✏️ Modifica la pagina</button><button type="button" class="st-btn leggero" data-sm="annulla">↶ Annulla l'ultimo cambio</button></div></div>
+        <p>Studio come piace a te. Dillo a Jarvis («togli il tasto Promemoria», «le stime sono troppo alte», «metti Officina per prima»).</p>
+        <div class="st-azioni">${document.documentElement.classList.contains("nx") ? "" : `<button type="button" class="st-btn" data-sm="modifica">✏️ Modifica la pagina</button>`}<button type="button" class="st-btn leggero" data-sm="annulla">↶ Annulla l'ultimo cambio</button></div></div>
       ${cartaSubito()}
       <div class="st-card"><h2>Cosa hai cambiato</h2>${st.length ? st.map(x => `<div class="st-riga"><div class="t"><b>${esc(x.cosa)}</b><small>${esc(x.quando)} · ${esc({voce: "a voce", pagina: "dalla pagina", modifica: "toccando"}[x.origine] || x.origine)}</small></div>
           <div class="n">${x.annullato ? '<span class="st-tag">annullato</span>' : ""}</div></div>`).join("")

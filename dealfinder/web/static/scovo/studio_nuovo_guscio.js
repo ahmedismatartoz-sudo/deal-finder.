@@ -13,7 +13,7 @@ const muovi = (e, k, ms, o = {}) => { if (!e || fermo.matches || !e.animate) ret
 /* ---------- barra nera ---------- */
 const GR = [["oggi", "Oggi", "oggi"], ["officina", "Officina", "officina"], ["auto", "Auto", "stock"], ["clienti", "Clienti", "crm"], ["marketing", "Marketing", "social"], ["altro", "Altro", "su_misura"]];
 const barra = document.createElement("nav"); barra.className = "nxg-barra"; barra.setAttribute("aria-label", "Gruppi di sezioni");
-barra.innerHTML = `<button type="button" class="nxg-logo" data-g="oggi" aria-label="Skovo, torna a Oggi"><svg viewBox="0 0 26 26" aria-hidden="true"><path d="M10 7h11l-2 3H8zM8.500 11.500h11l-2 3h-11zM7 16h11l-2 3H5z"/></svg></button><div class="nxg-voci"><i class="nxg-palla"></i>${GR.map(([k, t, i]) => `<button type="button" data-g="${k}" aria-label="${t}">${ic(i)}</button>`).join("")}</div><button type="button" class="nxg-fondo" data-nxg="modifica" aria-label="Modifica la pagina">${ic("matita")}</button>`;
+barra.innerHTML = `<button type="button" class="nxg-logo" data-g="oggi" aria-label="Skovo, torna a Oggi"><svg viewBox="0 0 26 26" aria-hidden="true"><path d="M10 7h11l-2 3H8zM8.500 11.500h11l-2 3h-11zM7 16h11l-2 3H5z"/></svg></button><div class="nxg-voci"><i class="nxg-palla"></i>${GR.map(([k, t, i]) => `<button type="button" data-g="${k}" aria-label="${t}">${ic(i)}</button>`).join("")}</div>`;
 const targhetta = document.createElement("span"); targhetta.className = "nxg-nome"; targhetta.setAttribute("aria-hidden", "true"); const cornice = document.createElement("i"); cornice.className = "nxg-cornice"; cornice.setAttribute("aria-hidden", "true");
 document.body.append(cornice, barra, targhetta);
 const gruppo = k => St.gruppoDi ? St.gruppoDi(k) : "oggi", tastiDi = g => [...nav.querySelectorAll("button[data-tab]:not(.sm-via)")].filter(b => gruppo(b.dataset.tab) === g).sort((a, b) => N(a.style.getPropertyValue("--st-o")) - N(b.style.getPropertyValue("--st-o")));
@@ -23,7 +23,7 @@ function segna() {
   barra.querySelectorAll(".nxg-voci button").forEach(b => { b.hidden = !tastiDi(b.dataset.g).length; b.setAttribute("aria-current", String(b.dataset.g === g)); if (b.dataset.g === g && b.offsetHeight) { const y = b.offsetTop; palla.style.transform = `translateY(${y}px)`; if (yPalla != null && yPalla !== y) muovi(palla, [{transform: `translateY(${yPalla}px)`}, {transform: `translateY(${(y * 3 + yPalla) / 4}px) scale(.8,1.25)`, offset: .45}, {transform: `translateY(${y}px)`}], 520, {c: MOLLA}); yPalla = y; } });
 }
 barra.addEventListener("click", e => {
-  const b = e.target.closest("button"); if (!b) return; if (b.dataset.nxg) { const m = $("sm-modifica-btn"); if (m) m.click(); return; }
+  const b = e.target.closest("button"); if (!b) return; 
   const g = b.dataset.g, tt = tastiDi(g), ultimo = mem.get("nxg.ultimo") || {}, t = g === "oggi" ? tt.find(x => x.dataset.tab === "oggi") : tt.find(x => x.dataset.tab === ultimo[g]) || tt[0]; if (t && t.dataset.tab !== S.tab) t.click(); else scrollTo({top: 0, behavior: "smooth"});
 });
 const mostraNome = b => { if (!b || tel.matches || !b.dataset.g || b.classList.contains("nxg-logo")) { targhetta.classList.remove("su"); return; } const r = b.getBoundingClientRect(); targhetta.textContent = b.getAttribute("aria-label"); targhetta.style.top = r.top + r.height / 2 + "px"; targhetta.style.left = r.right + 16 + "px"; targhetta.classList.add("su"); };

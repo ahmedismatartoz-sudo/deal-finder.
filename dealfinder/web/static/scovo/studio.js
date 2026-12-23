@@ -607,7 +607,7 @@ const GRUPPI = [["oggi", "Oggi", "☀️", ["oggi", "chat", "agenda", "notifiche
                 ["auto", "Auto", "🚗", ["stock", "auto", "permuta", "prezzi", "commercianti", "portali", "germania"]],
                 ["clienti", "Clienti", "🙋", ["inbox", "assistente", "crm", "posta", "fatture", "conti"]],
                 ["marketing", "Marketing", "📣", ["planner", "social", "video", "sito"]],
-                ["altro", "Altro", "⚙️", ["su_misura", "memoria", "browser"]]];
+                ["altro", "Altro", "⚙️", ["collegamenti", "su_misura", "memoria", "browser"]]];
 const gruppoDi = k => GRUPPI.find(g => g[3].includes(k)) || GRUPPI[GRUPPI.length - 1];
 const posTab = k => { const g = gruppoDi(k), i = g[3].indexOf(k); return GRUPPI.indexOf(g) * 100 + (i < 0 ? 50 : i); };
 function rendiTabs() {
@@ -634,7 +634,9 @@ function rendiTabs() {
 }
 /* i gruppi chiusi nella colonna del PC: scelti a mano (memoria) o, se la colonna non ci sta, chiusi da soli dal fondo
    (mai quello della sezione aperta) */
-const gruppiChiusi = () => { const m = mem.get("studio.gruppi_chiusi"); return Array.isArray(m) ? m : (S.grAuto || []); };
+/* 23/12: nel design nuovo il menu del PC mostra SEMPRE tutte le pagine (scorre), si chiude solo il gruppo toccato a mano */
+const nxMenu = () => document.documentElement.classList.contains("nx"), chiaveGruppi = () => nxMenu() ? "studio.gruppi_chiusi_nx" : "studio.gruppi_chiusi";
+const gruppiChiusi = () => { const m = mem.get(chiaveGruppi()); return Array.isArray(m) ? m : (S.grAuto || []); };
 function sistemaGruppi() {
   const n = $("st-tabs"); if (!n) return;
   /* l'ordine visto: gruppo per gruppo, e dentro il gruppo l'ordine dei tasti nella barra (anche quello di Su misura) */
@@ -656,7 +658,7 @@ function sistemaGruppi() {
   /* misura stimata (righe da 30 px, titoli da 29, margini 24): uguale con o senza caratteri già caricati, niente salti */
   const stima = () => 24 + n.querySelectorAll(".st-gr:not([hidden])").length * 29 +
     [...n.querySelectorAll("button[data-tab]")].filter(b => !b.classList.contains("st-gr-via") && !b.classList.contains("sm-via")).length * 30;
-  if (!telefono() && !Array.isArray(mem.get("studio.gruppi_chiusi")) && !S.grProvato && n.clientHeight > 100 && stima() > n.clientHeight) {
+  if (!nxMenu() && !telefono() && !Array.isArray(mem.get("studio.gruppi_chiusi")) && !S.grProvato && n.clientHeight > 100 && stima() > n.clientHeight) {
     S.grProvato = true;                                                   /* non ci sta: si chiudono Altro, poi Marketing */
     const auto = [];
     for (const g of ["altro", "marketing", "clienti"]) { if (g === att) continue; auto.push(g); S.grAuto = auto.slice(); sistemaGruppi(); if (stima() <= n.clientHeight) break; }
@@ -666,7 +668,7 @@ function sistemaGruppi() {
 function apriGruppo(g) {
   const c = gruppiChiusi().slice(), i = c.indexOf(g);
   if (i >= 0) c.splice(i, 1); else c.push(g);
-  mem.set("studio.gruppi_chiusi", c); S.grAuto = null; sistemaGruppi();
+  mem.set(chiaveGruppi(), c); S.grAuto = null; sistemaGruppi();
 }
 /* in cima alla sezione: le sezioni dello stesso gruppo (telefono), copiate dai tasti della barra (nomi e tolte di Su misura) */
 function fratelli() {
@@ -844,7 +846,16 @@ function passoGuida(cosa) {
 /* ondata4-collegamenti: TUTTI i collegamenti del salone (WhatsApp, Gmail, notifiche, banca, social, dominio, Search Console,
    estensione, portali, codice del titolare) da /api/studio/collegamenti, con i passi «Come si fa» e «Chiedilo a Jarvis».
    Se il server non ha il modulo (o non risponde) resta la lista di prima, qui sotto. */
-function listaCollegamenti(d) {
+/* 23/12: pagina «Collegamenti» nel menu, sempre lì: quelli da fare e quelli già fatti, ognuno col suo tasto */
+registraTab("collegamenti", "Collegamenti", async () => {
+  const d = await api("/api/studio/collegamenti"); S.collTutti = {t: Date.now(), d};
+  const fatti = L(d.righe).filter(x => x.fatto), manca = listaCollegamenti(d, true);
+  const h = `${manca || '<div class="st-card"><h2>Tutto collegato</h2><p class="st-vuoto">Non manca niente.</p></div>'}
+    ${fatti.length ? `<div class="st-card st-lista"><h2>Già collegati <small>${num(fatti.length)}</small></h2>${fatti.map(x => `<div class="st-riga"><span class="st-lista-ic" aria-hidden="true">${esc(x.ic)}</span>
+      <div class="t"><b>${esc(x.nome)}</b><small>${esc(x.cosa)}</small></div><div class="n"><span class="st-tag pronto">Collegato</span> ${x.dove ? `<button class="st-btn pic leggero" data-vai="${esc(x.dove)}">Apri</button>` : ""}</div></div>`).join("")}</div>` : ""}`;
+  return h;
+});
+function listaCollegamenti(d, pagina) {
   const righe = L(d.righe), fatti = righe.filter(x => x.fatto), manca = righe.filter(x => !x.fatto);
   if (!righe.length || !manca.length) return "";
   const conPosta = TABS.some(([k]) => k === "posta");
@@ -862,10 +873,10 @@ function listaCollegamenti(d) {
           <ol>${L(x.passi).map(p => `<li>${esc(p)}</li>`).join("")}</ol>
           <button class="st-btn pic leggero" data-sugg="${esc(x.chiedi)}">🎙️ Guidami tu, un passo alla volta</button></details></div>
       <div class="n">${x.nota ? `<span class="st-tag urg">${esc(x.nota)}</span> ` : ""}${tasto(x)}</div></div>`).join("")}
-    ${fatti.length ? `<p class="st-coll-fatti"><span aria-hidden="true">✓</span> Già fatti: ${esc(fatti.map(x => x.nome).join(", "))}</p>` : ""}
+    ${fatti.length && !pagina ? `<p class="st-coll-fatti"><span aria-hidden="true">✓</span> Già fatti: ${esc(fatti.map(x => x.nome).join(", "))}</p>` : ""}
     ${L(d.in_preparazione).length ? `<p class="st-vuoto">Li sta preparando Skovo: ${esc(L(d.in_preparazione).map(x => x.nome).join(", "))}.</p>` : ""}
     <div class="st-azioni"><button class="st-btn pic leggero" data-sugg="Cosa manca da collegare?">Chiedi a Jarvis cosa manca</button>
-      <button class="st-btn pic leggero" data-checklist-via>Lo faccio dopo: nascondi</button></div></div>`;
+      ${pagina ? "" : '<button class="st-btn pic leggero" data-checklist-via>Lo faccio dopo: nascondi</button>'}</div></div>`;
 }
 /* la sezione Oggi si ridisegna da sola (giornata, avvisi): «Come si fa» aperto resta aperto */
 document.addEventListener("toggle", e => {
