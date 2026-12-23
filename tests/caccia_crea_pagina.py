@@ -36,8 +36,9 @@ def gioca(prova: Prova, cartella: str) -> dict:
             for nome, tipo in (("titolare_pc", PC), ("titolare_tel", TEL)):
                 d = g.nuovo(nome, tipo, {"studio.giornata": OROLOGIO().date().isoformat(), "studio.ascolto": "tocco"})
                 d.apri()
-                d.tocca("#ch-tasto", 600)
                 p = d.page
+                p.evaluate("() => StudioChat.apri()")
+                p.wait_for_selector("#ch-testo", state="visible")
 
                 def locandina(sc, d=d, p=p, nome=nome):
                     S.CREA = ModelloCopione([("crea_immagine", {"tipo": "locandina", "auto_id": auto["id"]})], "Ecco la locandina.")
@@ -73,6 +74,7 @@ def gioca(prova: Prova, cartella: str) -> dict:
                 def pannello(sc, d=d, p=p, nome=nome):
                     f = g.uno("SELECT f.id, f.nome, f.genere, f.chat_id FROM studio_creazioni c JOIN studio_chat_file f ON f.id=c.file_id WHERE c.tipo='immagine' "
                               "AND c.da=(SELECT da FROM studio_creazioni ORDER BY id DESC LIMIT 1) ORDER BY c.id DESC LIMIT 1")
+                    p.evaluate("() => StudioChat.chiudi && StudioChat.chiudi()")
                     p.evaluate("f => { schedaFile({...f, url: '/api/studio/chat/file/' + f.id}); }", dict(f))
                     p.wait_for_function("() => { const i = document.querySelector('.st-file img'); return i && i.naturalWidth > 100; }", timeout=8000)
                 scene.append(esegui(g, d, nome + ": scheda nel pannello con l'immagine", pannello))
