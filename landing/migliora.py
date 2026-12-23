@@ -16,9 +16,9 @@ P = Path(__file__).resolve().parent / "public"
 OGGI = "2026-12-22"   # data dell'ultima modifica vera ai testi: aggiornarla solo quando i testi cambiano
 # pagine nate o cambiate dopo il 22/12: percorso -> (pubblicata, modificata)
 DATE = {**{k: ("2026-12-23", "2026-12-23") for k in ("guide/esenzione-bollo-auto-2027", "guide/bollo-auto-venduta-chi-paga", "guide/assicurazione-auto-venduta",
-                                                    "guide/vizi-occulti-auto-usata", "calcolo-iva-regime-del-margine")},
+                                                    "guide/vizi-occulti-auto-usata", "guide/chilometri-scalati-auto-usata", "calcolo-iva-regime-del-margine")},
         **{k: (OGGI, "2026-12-23") for k in ("guide", "calcolo-bollo-auto-lombardia", "calcolo-margine-auto-usata", "guide/minivoltura", "guide/regime-del-margine-auto-usate",
-                                            "guide/garanzia-auto-usata-commerciante", "guide/vendere-auto-ereditata", "guide/documenti-per-vendere-auto",
+                                            "guide/garanzia-auto-usata-commerciante", "guide/vendere-auto-ereditata", "guide/vendere-auto-senza-revisione", "guide/documenti-per-vendere-auto",
                                             "guide/vendere-auto-fermo-amministrativo", "guide/vendere-auto-subito")}}
 MESI = "gennaio febbraio marzo aprile maggio giugno luglio agosto settembre ottobre novembre dicembre".split()
 
