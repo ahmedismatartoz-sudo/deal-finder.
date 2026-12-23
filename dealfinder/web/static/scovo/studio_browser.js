@@ -215,7 +215,7 @@
       if (d.stb === "stop") {
         allEstensione("browser_stop");
         t.textContent = "Fermo…";
-        await api("/api/studio/browser/ferma", {body: {}});       /* 23/12: anche la fila, se no partiva subito il prossimo */
+        await api("/api/studio/browser/ferma", {body: {id: d.id, tutti: true}});   /* 23/12: anche la fila, se no partiva subito il prossimo */
         toast("Fermato");
       } else if (d.stb === "si" || d.stb === "no") {
         await api("/api/studio/browser/decidi", {body: {id: d.id, si: d.stb === "si", conferma: d.conf}});

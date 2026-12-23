@@ -2850,7 +2850,7 @@ def _r_siti(conn, did, a):
 
 
 def _r_ferma(conn, did, a):
-    return ferma(did, a.get("id"))
+    return ferma(did, None if D.vero(a.get("tutti")) else a.get("id"))      # tutti: lo STOP grande ferma anche la fila
 
 
 def _r_decidi(conn, did, a):

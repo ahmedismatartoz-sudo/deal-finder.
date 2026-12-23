@@ -178,6 +178,9 @@ def test_stop_dal_browser_ferma_anche_la_fila(br):
     b = B.nuovo_compito(1, "secondo lavoro", ["*"])
     passo(a, fermato=True)
     assert a.stato == b.stato == "fermato"
+    c, d = B.nuovo_compito(1, "terzo lavoro", ["*"]), B.nuovo_compito(1, "quarto lavoro", ["*"])
+    B._r_ferma(None, 1, {"id": c.id, "tutti": True})         # il tasto STOP del pannello
+    assert c.stato == d.stato == "fermato"
 
 
 def test_finito_a_studio_chiuso_si_dice_alla_prima_apertura_e_poi_basta(br):
