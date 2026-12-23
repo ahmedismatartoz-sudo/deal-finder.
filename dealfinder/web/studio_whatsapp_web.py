@@ -688,14 +688,15 @@ def passo_serie(c, r: dict | None, adesso: datetime | None = None) -> dict:
     if s["fase"] == "verifica":
         if azione != "read_page":
             return _manda(c, {"azione": "read_page", "filter": None, "depth": 40}, "Controllo che sia partito…")
-        if not _trova(testo, INVIA_RE):
+        from . import studio_browser as B
+        if not _trova(testo, INVIA_RE) and B._chat_aperta(testo, s["msg"]):       # 23/12: pagina bianca o QR non è «mandato»
             _esito_contatto(c, "inviato", adesso=adesso)
             if not any(x.get("stato") == "da_fare" for x in s["contatti"]):
                 return _fine_serie(c, "finito", "")
             return _pausa(c)
         s["verifiche"] += 1
         if s["verifiche"] >= VERIFICHE:
-            _esito_contatto(c, "da_controllare", "ho premuto Invia ma il messaggio sembra ancora nella casella", adesso)
+            _esito_contatto(c, "da_controllare", "ho premuto Invia ma non vedo il messaggio partito: guarda la chat", adesso)
             return _pausa(c)
         return _manda(c, {"azione": "wait", "duration": 2}, "Controllo che sia partito…")
     return _fine_serie(c, "errore", "Mi sono perso.")

@@ -342,6 +342,22 @@ def test_stop_mentre_preme_invia_il_messaggio_non_riparte(br):
     assert c.finito() and [x["stato"] for x in br.serie[9]] == ["da_controllare", "da_fare"]
 
 
+@pytest.mark.parametrize("dopo, mandato", [('textbox "Scrivi un messaggio" [ref_7]', True), ("(nessun elemento visibile)", False),
+                                           ('text "Scansiona il codice QR"', False)])
+def test_mandato_solo_se_la_chat_si_vede_ancora(br, monkeypatch, dopo, mandato):
+    c = B.nuovo_invio(1, "whatsapp", B.url_whatsapp("393450000011", "Buongiorno"), "Buongiorno", "venditore", ["*"])
+    c.copione.update(fase="verifica", premuto=True, verifiche=0)
+    c.pendente = {"id": "x", "nome": "read_page", "comando": {"azione": "read_page", "passo": 1}}
+    c.stato = "in_corso"
+    out = passo(c, None, {"testo": dopo, "url": "https://web.whatsapp.com/"})
+    for _ in range(8):
+        if "fine" in out:
+            break
+        out = passo(c, None, {"testo": dopo, "url": "https://web.whatsapp.com/"})
+    assert (out["fine"]["stato"] == "finito") is mandato, out
+    assert mandato or "non so se è partito" in out["fine"]["motivo"]
+
+
 # ================================================================== estensione e pannello
 def test_estensione_js():
     if not shutil.which("node"):

@@ -1965,6 +1965,7 @@ INVIA_RE = re.compile(r"\s*(?:invia(?:\s+(?:il\s+)?messaggio)?|manda(?:\s+messag
 # righe di read_page: ruolo "nome" ... [ref_N]
 _RIGA_RE = re.compile(r'^\s*([\w()]+)\s+"([^"\n]*)"([^\n]*?)\[(ref_\d+)\]\s*$', re.M)
 _COMPOSER_WA_RE = re.compile(r"scrivi\s+un\s+messaggio|digita\s+un\s+messaggio|type\s+a\s+message", re.I)
+_VOCALE_RE = re.compile(r"\s*(?:(?:invia\s+)?messaggio\s+vocale|registra.*|voice\s+message|microfono)\s*", re.I)   # al posto di «Invia» quando la casella è vuota
 _USA_QUI_RE = re.compile(r"\s*(?:usa\s+qui|use\s+here)\s*", re.I)
 _APRI_CHAT_RE = re.compile(r"\s*(?:contatta(?:\s+il\s+venditore)?|chatta(?:\s+con\s+il\s+venditore)?|"
                            r"scrivi(?:\s+al\s+venditore|\s+un\s+messaggio)?|messaggio|chat|rispondi\s+all['’]\s*annuncio)\s*", re.I)
@@ -2006,6 +2007,13 @@ def _casella_giusta(testo_pagina: str, messaggio: str) -> bool:
         if ruolo == "textbox" and m and re.sub(r"\s+", " ", m.group(1)).strip().startswith(inizio):
             return True
     return False
+
+
+def _chat_aperta(testo_pagina: str, messaggio: str) -> bool:
+    """23/12 (caccia): dopo «Invia» la chat si vede ancora (la casella vuota o il messaggio partito)? Su una pagina bianca o
+    col QR il tasto «Invia» manca lo stesso, e passava per «mandato»."""
+    inizio = re.sub(r"\s+", " ", messaggio).strip()[:40]
+    return bool(_trova(testo_pagina, _COMPOSER_WA_RE, ("textbox",)) or _trova(testo_pagina, _VOCALE_RE)) or inizio in re.sub(r"\s+", " ", str(testo_pagina or ""))
 
 
 def nuovo_invio(did: int, tipo: str, url: str, testo: str, destinatario: str, siti: list, salone: str = "il salone",
@@ -2177,13 +2185,15 @@ def _wa(c: Compito, cp: dict, azione: str | None, r: dict) -> dict:
     if cp["fase"] == "verifica":
         if azione != "read_page":
             return _leggi(c, "Controllo che sia partito…")
-        if not _trova(testo, INVIA_RE):
+        invia = _trova(testo, INVIA_RE)
+        if not invia and _chat_aperta(testo, cp["testo"]):
             return _mandato(c, f"Messaggio mandato su WhatsApp al {cp['destinatario']}: «{_corto(cp['testo'], 200)}». "
                                "Le risposte le vedi su WhatsApp.")
         cp["verifiche"] += 1
         if cp["verifiche"] >= COPIONE_VERIFICHE:
-            return _non_mandato(c, "Ho premuto Invia ma il messaggio sembra ancora nella casella: guarda la chat in WhatsApp "
-                                   "Web. Non lo rimando, per non mandarlo due volte.")
+            return _non_mandato(c, ("Ho premuto Invia ma il messaggio sembra ancora nella casella: guarda la chat in WhatsApp "
+                                    "Web." if invia else "Ho premuto Invia ma non vedo più la chat, quindi non so se è partito: "
+                                    "guarda WhatsApp Web.") + " Non lo rimando, per non mandarlo due volte.")
         return _aspetta(c, 2, "Controllo che sia partito…")
     return _non_mandato(c, "Mi sono perso: non ho mandato niente.", "errore")
 
@@ -2233,9 +2243,11 @@ def _subito(c: Compito, cp: dict, azione: str | None, r: dict) -> dict:
         if azione != "get_page_text":
             return _manda(c, {"azione": "get_page_text"}, "Controllo che sia partito…")
         visto = _corto(cp["testo"], 40).rstrip("…") in re.sub(r"\s+", " ", testo)
-        return _mandato(c, (f"Messaggio mandato nella chat di Subito al {cp['destinatario']}: «{_corto(cp['testo'], 200)}»."
-                            if visto else f"Ho premuto «Invia» nella chat di Subito per il {cp['destinatario']}: dai "
-                                          "un'occhiata alla chat per sicurezza.") + " Le risposte arrivano su Subito.")
+        if not visto:                                     # 23/12: senza vederlo nella chat non è «Fatto»
+            return _non_mandato(c, f"Ho premuto «Invia» nella chat di Subito per il {cp['destinatario']}, ma il messaggio lì non "
+                                   "lo vedo: dai un'occhiata alla chat. Non lo rimando, per non mandarlo due volte.")
+        return _mandato(c, f"Messaggio mandato nella chat di Subito al {cp['destinatario']}: «{_corto(cp['testo'], 200)}». "
+                           "Le risposte arrivano su Subito.")
     return _non_mandato(c, "Mi sono perso: non ho mandato niente.", "errore")
 
 
