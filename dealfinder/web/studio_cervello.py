@@ -59,11 +59,11 @@ from .studio_cervello_strumenti import (  # noqa: F401
 from .studio_cervello_memoria import (  # noqa: F401
     ELENCO_MAX, FATTO_MAX, MEMORIA_MESSAGGI, MEMORIA_ORE, _CHIAMAMI_RE, _CHIAVI_SCHEDA, _NOME_RE, _NON_NOMI, _alterna, _cliente_ctx, _elenco, _grezzi, _ha_scheda, _metti, _salva_scambio, _scheda_ctx, _scheda_da_argomenti, _stesso_cliente, _testo_fatti, _testo_memoria, _usa_auto, aggiorna_contesto, completa, contesto, dimentica, memoria, nome_titolare, ricorda)
 from .studio_cervello_conferme import (  # noqa: F401
-    ANNULLA_RE, CONFERMA_MIN, NO_E_ALTRO_RE, NO_RE, PIANO_MAX, SI_E_ALTRO_RE, SI_RE, _CHIAVI_BERSAGLIO, _CONTORNO, _DA_SQL, _NO_FORTE, _SEP, _SI_FORTE, _attesa_scaduta, _auto_del_passo, _bersaglio, _chiudi_attesa, _coi_seguiti, _importo, _passo_testo, _prepara_argomenti, _problemi_fattura, _salva_azione, _si_confermato, _solo, _togli_fatto, _ultima_si_annulla, _unisci_risposte, apparecchio, azione_in_attesa, decidi, esegui_piano, fai_da_solo, metti_nel_piano, metti_nel_piano_da_fuori, prepara_azione, prepara_passo, prepara_passo_mostra, riassunto_azione, riassunto_piano, salva_piano)
+    ANNULLA_RE, CONFERMA_MIN, NO_E_ALTRO_RE, NO_RE, PIANO_MAX, SI_E_ALTRO_RE, SI_RE, _CHIAVI_BERSAGLIO, _CONTORNO, _DA_SQL, _NO_FORTE, _SEP, _SI_FORTE, _attesa_scaduta, _auto_del_passo, _bersaglio, _chiudi_attesa, _coi_seguiti, _importo, _passo_testo, _prepara_argomenti, _problemi_fattura, _salva_azione, _si_confermato, _solo, _togli_fatto, _ultima_si_annulla, _unisci_risposte, apparecchio, azione_in_attesa, decidi, decidi_da_tasto, esegui_piano, fai_da_solo, metti_nel_piano, metti_nel_piano_da_fuori, prepara_azione, prepara_passo, prepara_passo_mostra, riassunto_azione, riassunto_piano, salva_piano)
 from .studio_cervello_prompt import (  # noqa: F401
     CONTESTO_MODULO_MAX, GIORNI, MANUALE, MANUALE_MAX, SYSTEM, SYSTEM_FISSO, SYSTEM_ORA, _CACHE, _FOTO_AI_PULIZIA, _blocco, _cache_attiva, _messaggi_con_cache, _parti_system, _prompt_senza_foto_ai, _taglia_righe, system_per, testo_system, IDENTITA, COME_LAVORI, COME_PARLI, SEMPRE_STRUMENTI, REGOLA_PAGAMENTI, REGOLA_SI, REGOLA_PRIVATI, REGOLA_TESTI_FUORI, REGOLA_NUMERI, REGOLE_SICUREZZA, REGOLE_FISSE, OFFICINA, SEZIONI_FISSE, SEZIONI_VARIABILI, ORDINE_SEZIONI, RIPOSO, NOTA_FOTO, NOTA_SCENE, nota_si_saltato, note_di_percorso, sezioni_system, _pulisci_foto_ai)
 from .studio_cervello_percorso import (  # noqa: F401
-    LETTURE_RISPOSTA_VELOCE, VELOCE_GIRI_MAX, VELOCE_TESTO_MAX, _APPUNTAMENTO_RE, _CERCA_STOCK_RE, _DOCUMENTO_RE, _FARE_RE, _FORTE_RE, _MOSTRA_AUTO_RE, _NOTE_PIGRA, _PARERE_VUOTO, _QUANDO_DETTO, _RIFIUTO_RE, _SEMPLICE_RE, _SOLO_FORTE, _VAI_RE, _VAI_RIEMPITIVI, _VAI_SINONIMI, _VELOCE_FUORI, _da_forte, _foto_per_il_modello, _numeri_controllati, comando_diretto, da_voce_live, frase_semplice, modello_veloce, parere_attivo, risposta_pigra, Contesto, Percorso, contesto_adesso, modello_forte, modello_rapido, modo_veloce, scegli_percorso, segna_veloce_fuori_uso, strumenti_ammessi, veloce_fuori_uso, _semplice, _veloce_o_forte)
+    LETTURE_RISPOSTA_VELOCE, VELOCE_GIRI_MAX, VELOCE_TESTO_MAX, _APPUNTAMENTO_RE, _CERCA_STOCK_RE, _DOCUMENTO_RE, _FARE_RE, _FORTE_RE, _MOSTRA_AUTO_RE, _NOTE_PIGRA, _PARERE_VUOTO, _QUANDO_DETTO, _RIFIUTO_RE, _SEMPLICE_RE, _SOLO_FORTE, _VAI_RE, _VAI_RIEMPITIVI, _VAI_SINONIMI, _VELOCE_FUORI, _da_forte, _foto_per_il_modello, _numeri_controllati, comando_diretto, da_voce_live, frase_semplice, modello_veloce, parere_attivo, risposta_pigra, _AUTO_GENERICHE_RE, _FANTASMA_RE, _auto_subito, DOCUMENTI_A_RICHIESTA, documento_chiesto, Contesto, Percorso, contesto_adesso, modello_forte, modello_rapido, modo_veloce, scegli_percorso, segna_veloce_fuori_uso, strumenti_ammessi, veloce_fuori_uso, _semplice, _veloce_o_forte)
 from .studio_cervello_giornata import (  # noqa: F401
     Frase, MESI, PRIORITA_GIORNATA, VOCE_GIORNATA, _Frase, _NOMI_PEZZI, _da_dire, _elenco_voce, _modello, _ora_voce, _pezzo, _q, _tabelle, briefing, giornata, per_priorita)
 
@@ -100,11 +100,11 @@ def proposte(conn, did: int, ctx: dict, turno: dict) -> list[dict]:
                     break
         for cid in turno.get("clienti", []):
             r = conn.execute(
-                "SELECT l.numero, c.nome, v.marca, v.modello FROM studio_lavori l JOIN studio_clienti c ON c.id=l.cliente_id "
+                "SELECT l.numero, l.pronto_il, c.nome, v.marca, v.modello FROM studio_lavori l JOIN studio_clienti c ON c.id=l.cliente_id "
                 "LEFT JOIN studio_veicoli v ON v.id=l.veicolo_id WHERE l.dealer_id=%s AND l.cliente_id=%s AND l.stato='pronto' "
                 "AND NOT (l.numero = ANY(%s::int[])) ORDER BY l.pronto_il LIMIT 1",
                 (did, cid, list(turno.get("schede", [])) or [0])).fetchone()
-            if r:
+            if r and not D.gia_avvisato(conn, did, r["nome"], r["pronto_il"]):
                 auto = " ".join(x for x in (r["marca"], r["modello"]) if x) or "auto"
                 out.append({"testo": f"Tra l'altro {D._saluto(r['nome']) or r['nome']} ha la {auto} pronta da ritirare "
                                      f"(scheda {r['numero']}): gli preparo il messaggio?",
@@ -197,6 +197,17 @@ def _chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None, al
         out = decidi(conn, user, att["id"], False)
         _salva_scambio(conn, did, testo, out["risposta"])
         return {**vuoto, **out}
+    if chat is None and _FANTASMA_RE.match(testo):                           # 23/12: il rumore trascritto non è un ordine
+        return {**vuoto, "risposta": "", "ok": True, "passi": []}
+    if chat is None and _AUTO_GENERICHE_RE.match(testo):
+        # 23/12 (titolare: «gli chiedo mostrami delle auto, dice ecco a te e non mostra niente»): apriva solo la sezione,
+        # con i filtri vecchi o la scheda di prima. Adesso le cerca davvero e la pagina riceve proprio quelle.
+        pronte = _auto_subito(conn, user, gate, log_use)
+        if pronte:
+            if att:                                         # il sì in attesa resta, e lo si dice
+                pronte["risposta"] += f" E aspetta ancora il tuo sì: {' '.join(str(att['riassunto']).split())[:200]}."
+            _salva_scambio(conn, did, testo, pronte["risposta"])
+            return {**vuoto, **pronte}
     # 15/12 velocità: «apri lo stock», «cerca la Golf nello stock»: subito, senza modello (e senza toccare un sì in attesa)
     diretto = None if (chat is None and _foto_per_il_modello()) else comando_diretto(conn, did, testo)
     if diretto:
@@ -393,6 +404,11 @@ def _chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None, al
             elif firma in turno["errori"]:
                 out = {"errore": f"l'hai già provato così e non va ({turno['errori'][firma]}): prova un'altra strada o "
                                   "chiedi al titolare il dato che manca"}
+            elif b.name in DOCUMENTI_A_RICHIESTA and not (chat and chat.get("blocchi")) and not documento_chiesto(testo, storia):
+                # (nella Chat con un file mandato adesso si parla di quel file: «correggi» basta)
+                # 23/12 (titolare: «prepara preventivi da solo»): un documento parte solo se lo chiede lui, adesso
+                out = {"errore": "il titolare in questa frase NON ha chiesto un documento o un preventivo: non prepararlo. "
+                                 "Rispondi a quello che ha chiesto; se pensi che serva, proponilo con una domanda"}
             elif b.name in FOTO_AI_STRUMENTI and not foto_ai_attive():
                 out = {"errore": FOTO_AI_TOLTE}
             elif b.name in conferme() or M.chiede_si(b.name, a) or (b.name in DA_SOLO and not fa_da_solo(b.name, a)):

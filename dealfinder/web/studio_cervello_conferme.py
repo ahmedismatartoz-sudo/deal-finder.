@@ -574,10 +574,12 @@ ANNULLA_RE = re.compile(r"^\s*(?:jarvis[\s,]+)?(?:annulla|annullala|annullalo|an
                         r"torna\s+indietro|rimetti(?:la|lo)?\s+come\s+(?:prima|era)|ho\s+sbagliato[\s,]+annulla)[\s,.!]*$", re.I)
 
 
-def _si_confermato(conn, user: dict, att: dict, testo: str, gate=None, log_use=None) -> dict:
+def _si_confermato(conn, user: dict, att: dict, testo: str, gate=None, log_use=None, cosa: str = "") -> dict:
     """Il "sì" all'azione (o al piano) in attesa: la fa, aggiorna la memoria di lavoro e salva lo scambio."""
     did = user["id"]
     out = decidi(conn, user, att["id"], True, gate, log_use)
+    if not out.get("ok") and not out.get("azioni_chiuse"):      # doppio tocco: l'ha già presa l'altro sì, qui non è successo niente
+        return out
     ctx = contesto(conn, did)
     arg = att["argomenti"] if isinstance(att["argomenti"], dict) else json.loads(att["argomenti"] or "{}")
     if att["strumento"] == "piano":
@@ -589,7 +591,62 @@ def _si_confermato(conn, user: dict, att: dict, testo: str, gate=None, log_use=N
     else:
         aggiorna_contesto(conn, did, ctx, att["strumento"], arg, out.get("esito"))
     ctx.pop("proposta", None)
-    _salva_scambio(conn, did, testo, out["risposta"], ctx=ctx)
+    nota = _nota_fatto(att["strumento"], arg, out, cosa) if cosa else ""
+    _salva_scambio(conn, did, testo, nota + str(out.get("risposta") or ""), ctx=ctx)
+    return out
+
+
+# dopo il sì questi sono solo PARTITI: come è andata si sa dopo (stato_browser)
+SOLO_PARTITI = frozenset({"usa_browser", "scrivi_su_whatsapp"})
+
+
+def _nota_fatto(strumento: str, arg: dict, out: dict, cosa: str) -> str:
+    """La riga vera per la memoria dopo un sì col dito: fatto, solo partito, o fatto a metà (cosa sì e cosa no)."""
+    partita = "[Il sì è già stato dato e l'azione è partita: non riproporla, l'esito è in stato_browser] "
+    if strumento != "piano":
+        if not out.get("ok"):
+            return ""
+        return partita if strumento in SOLO_PARTITI else f"[FATTO adesso, non va rifatto: {cosa}] "
+    passi = arg.get("passi") or []
+    esiti = (out.get("esito") or {}).get("passi") or []
+    nomi = {i: p.get("strumento") for i, p in enumerate(passi, 1)}
+    si = [e for e in esiti if e.get("ok")]
+    if not si:
+        return ""
+    in_corso = [e for e in si if nomi.get(e.get("passo")) in SOLO_PARTITI]
+    if len(si) == len(esiti):
+        return partita if in_corso else f"[FATTO adesso, non va rifatto: {cosa}] "
+
+    def elenco(righe):
+        return "; ".join(str(e.get("cosa") or "")[:120] for e in righe)
+    fatti = [e for e in si if e not in in_corso]
+    return ("[Piano riuscito a metà. " + (f"FATTO, non va rifatto: {elenco(fatti)}. " if fatti else "")
+            + (f"PARTITO, l'esito è in stato_browser: {elenco(in_corso)}. " if in_corso else "")
+            + f"NON riuscito: {elenco([e for e in esiti if not e.get('ok')])}] ")
+
+
+def decidi_da_tasto(conn, user: dict, aid: int, si: bool, gate=None, log_use=None) -> dict:
+    """23/12 (titolare: «gli chiedo se l'ha mandato e dice di no, e me lo propone ancora»): il sì premuto col dito (o preso
+    dalla voce dal vivo) faceva l'azione ma non finiva nella conversazione. Jarvis ricordava solo «confermi?», pensava di
+    non averla fatta e la riproponeva: ad Ahmed lo stesso messaggio è partito tre volte. Ora vale come il sì detto."""
+    did = user["id"]
+    att = None
+    try:
+        r = conn.execute("SELECT id, strumento, argomenti, riassunto FROM studio_azioni WHERE id=%s AND dealer_id=%s AND stato='attesa'",
+                         (int(aid), did)).fetchone()
+        att = dict(r) if r else None
+    except Exception:
+        conn.rollback()
+    if not att:
+        return decidi(conn, user, aid, si, gate, log_use)
+    cosa = " ".join(str(att.get("riassunto") or "").split())[:500]
+    if si:
+        return _si_confermato(conn, user, att, f"Sì, confermo: {cosa}", gate, log_use, cosa=cosa or str(att["strumento"]))
+    out = decidi(conn, user, aid, False, gate, log_use)
+    if out.get("ok"):
+        ctx = contesto(conn, did)
+        ctx.pop("proposta", None)
+        _salva_scambio(conn, did, f"No, lascia stare: {cosa}", out["risposta"] + " Non te lo ripropongo.", ctx=ctx)
     return out
 
 

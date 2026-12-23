@@ -266,8 +266,10 @@ function finitoDiParlare(item) {
 }
 /* con il silenzio la trascrizione a volte ripete il suggerimento che le abbiamo dato: non è una frase del titolare */
 const ECO = /^conversazione in italiano in un autosalone/i;
+/* 23/12: col silenzio, la radio o il rumore la trascrizione inventa queste frasi (come _FANTASMA_RE sul server): non sono ordini */
+const RUMORE = /^\s*(?:sottotitoli\s+(?:creati|a\s+cura|e\s+revisione)(?![a-zàèéìòù]).*|.*amara\.org.*|grazie\s+(?:a\s+tutti\s+)?per\s+(?:la\s+visione|aver\s+guardato)(?:\s+il\s+video)?.*|buona\s+visione|iscriviti\s+al\s+canale.*|[\s.…,!?-]+)\s*[.!…]*\s*$/i;
 function trascritta(item, testo) {
-  const T = turnoDi(item), t = String(testo || "").trim(), frase = ECO.test(t) ? "" : t; clearTimeout(V.tMuto); if (T.frase) return;
+  const T = turnoDi(item), t = String(testo || "").trim(), frase = ECO.test(t) || RUMORE.test(t) ? "" : t; clearTimeout(V.tMuto); if (T.frase) return;
   if (frase) V.riprovata = false;
   if (T.libera) { T.frase = frase; if (frase) V.ultimaFrase = frase; bolla(frase, "io"); if (T.risposto) recupera(T); return; }      /* in ritardo: sta già rispondendo il modello */
   if (T !== V.turno && V.parlando) { if (frase) V.coda.push(frase); return; }      /* ha ripreso a parlare: la frase si unisce a quella che sta dicendo */
@@ -394,6 +396,10 @@ async function chiama(T, domanda, callId, giro) {
   if (IN_STUDIO && ST().mostraRisposta) { try { ST().mostraRisposta(out, {turno, domanda}); } catch (e) { segnala("eccezione risposta: " + e.message); if (out.azione && Stu()) Stu().azione = out.azione; Jv.scena.chiudi(); avviso(out.risposta); } }
   else if (file) bolla("📄 " + (file.nome || "File pronto") + ": lo trovi in Studio, nella chat «File preparati da Jarvis».", "nota");
   if (giro !== V.giro) return;      /* conversazione chiusa nel frattempo: la risposta è sullo schermo */
+  if (!String(out.risposta || "").trim() && !out.azione && !file) {      /* 23/12: niente da dire = zitto */
+    if (callId) manda({type: "conversation.item.create", item: {type: "function_call_output", call_id: callId, output: "{}"}});
+    if (!V.lavori && !V.parlando) stato("ascolta", "Ti ascolto…"); return;
+  }
   risultato(callId, {risposta: perLaVoce(out.risposta) || "(nessuna risposta)",
                      file_pronto: file ? "Il file «" + (file.nome || "") + "» è pronto: è comparso sullo schermo con il tasto Scarica, ed è anche nella chat «File preparati da Jarvis». Dillo così." : null,
                      come_dirlo: "I numeri sono già scritti in parole: dilli identici. Se è un elenco (auto, clienti, lavori) di' quante sono, poi le prime tre in ordine, una frase ciascuna (modello, anno, chilometri, prezzo), e chiedi se vuole sentire le altre: sono tutte sullo schermo.",

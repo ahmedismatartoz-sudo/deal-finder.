@@ -396,7 +396,7 @@ async def decidi(request: Request):
             from .studio_scene import attiva
             token_scene = attiva.set(request.headers.get("x-studio-scene") == "1")
             try:
-                out = C.decidi(conn, u, aid, si, _app()._service_gate, _app()._service_log)
+                out = C.decidi_da_tasto(conn, u, aid, si, _app()._service_gate, _app()._service_log)
             finally:
                 attiva.reset(token_scene)
             if not out.get("ok") and "niente da confermare" in str(out.get("risposta") or ""):

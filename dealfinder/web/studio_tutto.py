@@ -739,7 +739,7 @@ def registra(conn, did: int, strumento: str, riassunto: str, esito: str = "fatto
 _PERIODI = {"oggi": 0, "ieri": 1, "settimana": 7, "mese": 31}
 _PASSATO = {"metto": "messo", "cambio": "cambiato", "tolgo": "tolto", "miglioro": "migliorato", "segno": "segnato",
             "emetto": "emesso", "mando": "mandato", "riscrivo": "riscritto", "aggiungo": "aggiunto", "sposto": "spostato",
-            "preparo": "preparato", "faccio": "fatto"}
+            "preparo": "preparato", "faccio": "fatto", "rispondo": "risposto", "scrivo": "scritto", "annullo": "annullato"}
 
 
 def passato(t: str) -> str:

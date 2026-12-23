@@ -38,6 +38,9 @@ function rimetti(t, conScorri) {
   const va = () => { if (mio === giroScorri && S.tab === t) scrollTo({top: y, behavior: "instant"}); };
   va(); [60, 250, 700].forEach(ms => setTimeout(va, ms)); setTimeout(() => { if (mio === giroScorri) tornando = null; }, 760);
 }
+/* 23/12: le auto che mostra Jarvis partono dall'alto: si dimentica dov'era rimasta la sezione (e le riprove in corso) */
+function dallAlto(t) { posti.delete(t); giroScorri++; tornando = null; if (S.tab === t) scrollTo({top: 0, behavior: "instant"}); }
+St.dallAlto = dallAlto;
 /* sezione già aperta toccata di nuovo: si torna in cima e la ricerca si svuota (come nelle app del telefono) */
 addEventListener("click", e => {
   const b = e.target.closest && e.target.closest("#st-tabs [data-tab], #st-fratelli [data-tab]"); if (!b || b.dataset.tab !== S.tab || pan.hasAttribute("aria-busy")) return;
@@ -66,8 +69,10 @@ addEventListener("popstate", e => {
   if (location.hash === "#chat") return;
   const st = e.state || {}, t = st.tab || "oggi", daChat = eraChat; eraChat = false;
   if (daChat && !chatSu() && S.tab !== "oggi" && S.tab !== "chat") return;    /* dalla Chat si è andati in un'altra sezione: resta quella */
-  if (t === S.tab) return freccia();
-  torna = t; if (!St.vaiA(t)) torna = null;
+  const SA = window.StudioAuto;      /* 23/12: la scheda di un'auto ha la sua voce: Indietro torna all'elenco, non a Jarvis */
+  if (t === S.tab) { if (t === "auto" && SA && SA.daStoria) SA.daStoria(st.auto || null); return freccia(); }
+  if (SA && SA.elenco) SA.elenco();
+  torna = t; if (!St.vaiA(t)) torna = null; else if (t === "auto" && st.auto && SA) SA.daStoria(st.auto);
 });
 let torna = null;
 const indietro = document.createElement("button"); indietro.type = "button"; indietro.className = "nxc-indietro"; indietro.hidden = true; indietro.innerHTML = ic("indietro");
@@ -83,6 +88,11 @@ function dopo() {
     if (t === "chat") { qui = t; return freccia(); }                    /* la Chat ha già la sua voce di cronologia */
     if (torna !== t && !(st.nxc && st.tab === t && !st.su)) { const v = {nxc: 1, tab: t, n: (st.n || 0) + 1, da: qui}; scriviSt(!st.su, v); }
     torna = null; qui = t; ultima = null;
+  }
+  if (t === "auto" && window.StudioAuto) {      /* 23/12: scheda aperta = una voce in più nella cronologia; chiusa in altro modo = la voce torna l'elenco */
+    const id = window.StudioAuto.stato.aperta || null, s = stato();
+    if (id && s.auto !== id) scriviSt(!s.su, {nxc: 1, tab: "auto", n: (s.n || 0) + 1, da: "auto", auto: id});
+    else if (!id && s.auto && !s.su) scriviSt(false, {nxc: 1, tab: "auto", n: s.n, da: s.da});
   }
   vesti(); freccia(); scansaPoi(); setTimeout(scansa, 750);   /* e a righe ferme */
   if (cerca_auto) mostraAuto(); else rimetti(t, nuova);

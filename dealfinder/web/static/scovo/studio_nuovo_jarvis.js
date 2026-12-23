@@ -65,7 +65,7 @@ const attesaSi = () => S.azione && chat.querySelector(".st-azione") ? S.azione :
 async function schede() {
   const c = S.dati.officina, fresco = c && Date.now() - ((S.datiAt || {}).officina || 0) < 30000;
   let d = c; if (!fresco) { try { d = (await St.api("/api/studio/lavori")) || {}; S.dati.officina = d; (S.datiAt = S.datiAt || {}).officina = Date.now(); } catch (e) { d = c || {}; } }
-  pronte = L(d.lavori).filter(l => l.stato === "pronto");
+  pronte = L(d.lavori).filter(l => l.stato === "pronto").sort((a, b) => !!a.avvisato - !!b.avvisato);
 }
 addEventListener("studio:today", async e => { r = e.detail || {}; scrivi(); await schede(); scrivi(); });
 
@@ -90,7 +90,7 @@ const urgente = () => L(S.avvisi).find(a => a.urgente && !/^(officina|lavoro|age
 const mossa = (icona, testo, attr) => ({icona, testo, attr});
 const chiede = (icona, testo, domanda) => mossa(icona, testo, `data-sugg="${esc(domanda || testo)}"`);
 const M = {
-  pronta: () => { const p = pronte[0]; return p && p.cliente ? chiede("chat", `Avvisa ${primoNome(p.cliente)}: la ${auto(p)} è pronta`, `Prepara il messaggio per ${taglia(p.cliente, 60)}: la ${taglia([p.marca, p.modello, p.targa].filter(Boolean).join(" "), 60)} è pronta`) : null; },
+  pronta: () => { const p = pronte.find(x => !x.avvisato);   /* 23/12: chi è già stato avvisato non si ripropone */ return p && p.cliente ? chiede("chat", `Avvisa ${primoNome(p.cliente)}: la ${auto(p)} è pronta`, `Prepara il messaggio per ${taglia(p.cliente, 60)}: la ${taglia([p.marca, p.modello, p.targa].filter(Boolean).join(" "), 60)} è pronta`) : null; },
   urgente: () => { const u = urgente(); return u ? chiede("notifiche", taglia(u.titolo, 44), `Aiutami con questo avviso: ${taglia(u.titolo, 140)}`) : null; },
   ferme: () => { const n = N((r || {}).auto_ferme_oltre_60); return n && haTab("prezzi") ? mossa("prezzi", n === 1 ? "Rivedi il prezzo dell'auto ferma" : `Rivedi i prezzi di ${num(n)} auto ferme`, 'data-tab="prezzi"') : null; },
   scorta: () => { const n = N((r || {}).ricambi_sotto_scorta); return n ? chiede("magazzino", n === 1 ? "Ordina il ricambio sotto scorta" : `Ordina i ${num(n)} ricambi sotto scorta`, "Prepara l'ordine dei ricambi sotto scorta") : null; },

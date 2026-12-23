@@ -136,7 +136,7 @@ palco.addEventListener("click", e => { const b = e.target.closest("[data-conferm
 
 /* ---------- si muove SUBITO: appena capisce di cosa si parla si sposta e prepara il foglio, poi arriva la scena vera ---------- */
 const TEMI = [["promemoria", "orologio", /\bpromemoria|ricorda(?:mi|rmi|ti)\b/i], ["targa", "stock", /\btarga\b/i], ["sociale", "social", /\b(?:post|instagram|tik ?tok|facebook|social|storia|reel)\b/i], ["messaggio", "chat", /\bwhats ?app|messaggi|\bscriv\w*|\b(?:manda|invia)(?:gli|le|lo|re)?\b|\bemail|\bmail\b/i],
-  ["agenda", "agenda", /\bagenda|appuntament|impegn|\bvisit[ae]\b|cosa (?:ho|c.è|abbiamo)\b.*\b(?:oggi|domani|settimana)|\b(?:oggi|domani) cosa/i], ["preventivo", "fatture", /preventiv|\bpdf\b|fattur|document|contratt/i], ["officina", "officina", /officin|\blavor[io]\b|\bscheda\b|tagliand|meccanic|ricamb|riparaz/i],
+  ["agenda", "agenda", /\bagenda|appuntament|impegn|\bvisit[ae]\b|cosa (?:ho|c.è|abbiamo)\b.*\b(?:oggi|domani|settimana)|\b(?:oggi|domani) cosa/i], ["preventivo", "fatture", /^(?!.*\b(?:non|senza|niente|nessun)\b.{0,30}\b(?:preventiv|document|pdf|fattur|contratt)).*(?:\bpreventiv[oi]\b|\bpdf\b|\bfattur(?:a|e|are|ala|ale)\b|\bdocument[oi]\b|\bcontratt[oi]\b)/is], ["officina", "officina", /officin|\blavor[io]\b|\bscheda\b|tagliand|meccanic|ricamb|riparaz/i],
   ["conti", "conti", /\bconti\b|incass|guadagn|\bmargin|spes[ae]|\bsoldi|fatturato/i], ["prezzo", "prezzi", /\bprezz|abbass|\balz[ao]|ribass|quanto (?:cost|chied|val)/i], ["auto", "stock", /\bauto\b|macchin|\bstock\b|occasion|\bvettur|\b(?:golf|polo|panda|punto|500|yaris|audi|bmw|mercedes|fiat|ford|renault|peugeot|opel|toyota|jeep|volkswagen|citro[eë]n|smart|alfa|lancia|dacia|nissan|kia|hyundai|skoda|seat|volvo|mini)\b/i], ["clienti", "crm", /\bclient|trattativ|contatt/i]];
 const tema = t => TEMI.find(x => x[2].test(String(t || "")));
 function anticipa(frase) {
@@ -148,19 +148,22 @@ function anticipa(frase) {
 /* domanda scritta: si parte subito anche qui */
 function pensa(domanda) { anticipa(domanda); }
 async function mostra(out, opz) {
-  out = out || {}; const n0 = palco.hidden || palco.classList.contains("esce"); if (n0 && !apri(opz && opz.domanda)) return; const n = ++giro; clearTimeout(timer);
+  out = out || {}; if (St.senzaNiente && St.senzaNiente(out)) { if (scena.querySelector(".nxp-attesa")) chiudi("sezione"); return; }      /* 23/12: rumore, niente da dire: niente riquadri */
+  const n0 = palco.hidden || palco.classList.contains("esce"); if (n0 && !apri(opz && opz.domanda)) return; const n = ++giro; clearTimeout(timer);
   if (opz && opz.domanda && !dom.textContent) { dom.textContent = "«" + String(opz.domanda).slice(0, 140) + "»"; entra(dom, 420); }
   const nomi = [...L(out.passi), out.strumento].filter(x => typeof x === "string"), esiti = L(out.scene).filter(x => x && x.tipo), auto = L(out.auto), testo = String(out.risposta || "").trim();
   const sch = out.schermo || {}; if (sch.tab) return chiudi("va alla sezione");                              /* «apri lo stock»: ci si va e basta */
+  /* 23/12: le auto sono già nella pagina (Occasioni): il riquadro non le copre */
+  const inPagina = !!(auto.length && sch.auto && S.tab === "auto"); if (inPagina && !out.azione) return chiudi("sezione");
   const coda = [];
-  if (auto.length) coda.push([SCENE.get("@auto"), {auto, stock: !!(opz && opz.stock)}]);
+  if (auto.length && !inPagina) coda.push([SCENE.get("@auto"), {auto, stock: !!(opz && opz.stock)}]);
   const tg = esiti.filter(x => x.tipo === "targa"); if (tg.length > 1) { const u = Object.assign({}, ...tg); esiti.splice(0, esiti.length, ...esiti.filter(x => x.tipo !== "targa"), u); }      /* targa + prezzo di mercato: una macchina sola */
   for (const s of esiti) { const f = SCENE.get(s.nome || s.tipo) || SCENE.get("@" + s.tipo); if (f) coda.push([f, s]); }
   if (!coda.length && !out.azione) for (const k of [...new Set(nomi)].reverse()) { const f = SCENE.get(k); if (f) { coda.push([f, {nome: k}]); break; } }
   if (!out.azione) for (const k of L(out.strumenti).filter(k => !esiti.some(x => (x.nome || x.tipo) === k)).slice(0, 3)) { const f = SCENE.get(k); if (f) coda.push([f, {nome: k}]); }      /* un piano appena confermato: una scena per cosa fatta */
   if (out.azione) coda.push([SCENE.get("@conferma"), out.azione]);
   if (!coda.length) { if (testo.length > 260 || L(sch.riquadri).length) { chiudi("testo lungo"); Jv.vai("chat", {foglio: true, perche: "risposta lunga"}); return; } coda.push([SCENE.get("@parola"), {testo}]); }
-  const intera = coda.some(x => x[0] !== SCENE.get("@parola")), grande = !!auto.length;
+  const intera = coda.some(x => x[0] !== SCENE.get("@parola")), grande = !!auto.length && !inPagina;
   if (!intera && Jv.foglio) return chiudi("la risposta è già nella chat");
   palco.classList.toggle("lungo", testo.length > 150); parole(dice, testo); disponi(intera, grande); void palco.offsetWidth; palco.classList.toggle("mostra", intera); if (n0 && modo === "angolo") muovi(palco, [{opacity: 0, transform: "translateY(60px) scale(.92)"}, {opacity: 1, transform: "none"}], 480, {curva: MOLLA});
   await aspetta(intera ? 320 : 40); if (!vivo(n)) return; let ferma = !!out.azione || !!auto.length;
@@ -186,7 +189,7 @@ if (typeof mrPrima === "function") window.mostraRisposta = function (out, opz) {
 if (typeof mrPrima === "function") St.mostraRisposta = window.mostraRisposta;      /* la voce dal vivo e i moduli chiamano Studio.mostraRisposta: stessa strada, stesse scene */
 let ultimaVoce = "";
 Jv.quando((ora, prima) => { if (ora.voce === "pensa" && prima.voce !== "pensa" && ora.perche === "domanda a voce") return palco.hidden ? spinta(1) : undefined;      /* voce dal vivo: la frase arriva con la risposta */
-  if (ora.voce === "pensa" && prima.voce !== "pensa" && S.occupato) { const m = [...document.querySelectorAll("#st-chat .st-msg.io")].pop(); setTimeout(() => { const u = [...document.querySelectorAll("#st-chat .st-msg.io")].pop() || m; ultimaVoce = u ? u.textContent.trim() : ""; pensa(ultimaVoce); }, 0); } });
+  if (ora.voce === "pensa" && prima.voce !== "pensa" && S.occupato) { const m = [...document.querySelectorAll("#st-chat .st-msg.io")].pop(); setTimeout(() => { const u = [...document.querySelectorAll("#st-chat .st-msg.io")].pop() || m; ultimaVoce = u ? u.textContent.trim() : ""; if (S.occupato) pensa(ultimaVoce); }, 0); } });
 window.StudioPalco = {registra: (nomi, f) => nomi.trim().split(/\s+/).forEach(k => SCENE.set(k, f)), mostra, apri, chiudi, scene: SCENE, el, muovi, entra, aspetta, scrivi, conta, tabellone, timbro, graffetta, scintille, spinta, misura, anticipa, tema};
 let largoS = innerWidth; addEventListener("resize", () => { if (innerWidth === largoS) return; largoS = innerWidth; if (!palco.hidden) chiudi("sezione"); }, {passive: true});
 

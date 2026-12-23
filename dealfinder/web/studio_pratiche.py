@@ -16,7 +16,9 @@ Valori fiscali e di legge indicativi, da verificare: lo dicono anche i documenti
 """
 from __future__ import annotations
 
+import hashlib
 import io
+import json
 import logging
 from datetime import date
 from html import escape
@@ -377,11 +379,15 @@ def documento_pdf(conn, user: dict, a: dict) -> dict:
         giorni = int(_f(a.get("validita_giorni")) or 15)
         blocchi.append(("s", f"Preventivo valido {max(1, min(giorni, 180))} giorni dalla data indicata. "
                              "Documento preparato con Skovo Studio: il salone ne verifica il contenuto."))
-    pdf = _pdf(titolo, blocchi, firme=("Il salone", "Il cliente") if tipo in ("preventivo", "dichiarazione") else ())
+    firme = ("Il salone", "Il cliente") if tipo in ("preventivo", "dichiarazione") else ()
     from . import studio_chat as CH
     nome = D.testo(a.get("nome"), 80) or " ".join(x for x in (titolo, cliente, oggi.replace("/", "-")) if x)
-    f = CH.file_nuovo(conn, user, "pdf", pdf, nome)
-    frase = f"{titolo} pronto" + (f" per {cliente}" if cliente else "")
+    # 23/12: lo stesso documento chiesto due volte non si rifà. L'impronta è di quello che c'è SCRITTO (dati del salone,
+    # voci, note…): cambia una virgola e il documento è nuovo
+    impronta = hashlib.sha256(json.dumps([nome, titolo, blocchi, firme], ensure_ascii=False, default=str).encode()).hexdigest()
+    gia = CH.file_gia_fatto(conn, user, "pdf", impronta)
+    f = gia or CH.file_nuovo(conn, user, "pdf", _pdf(titolo, blocchi, firme=firme), nome, impronta)
+    frase = f"{titolo} " + ("era già pronto" if gia else "pronto") + (f" per {cliente}" if cliente else "")
     if totale is not None:
         frase += f": totale {_eur(totale)}" + ("" if a.get("iva_inclusa") else " IVA inclusa")
     elif mancano:
@@ -391,6 +397,9 @@ def documento_pdf(conn, user: dict, a: dict) -> dict:
     for k in ("chat_id", "_schermo"):
         if f.get(k):
             out[k] = f[k]
+    if gia:
+        out["gia_pronto"] = D.fmt_ora(gia["creato"])
+        out["nota"] = "identico a quello già fatto a quell'ora: NON l'hai rifatto, di' che è già pronto e che lo trova sullo schermo"
     if totale is not None:
         out["totale"] = totale
     if mancano:

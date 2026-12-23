@@ -2656,13 +2656,36 @@ def _chat_dei_file(conn, did: int, da: str) -> int:
     return int(r["id"]) if r else int(nuova_chat(conn, did, da, CHAT_DEI_FILE)["id"])
 
 
-def file_nuovo(conn, user: dict, genere: str, contenuto: bytes, nome: str) -> dict:
+def file_nuovo(conn, user: dict, genere: str, contenuto: bytes, nome: str, impronta: str | None = None) -> dict:
     """20/12: un file fatto da Jarvis da un altro modulo (PDF di studio_pratiche): nella conversazione aperta se c'è,
-    altrimenti del salone e dell'apparecchio. -> come _nuova_versione, sempre con "documento" (l'indirizzo)."""
+    altrimenti del salone e dell'apparecchio. -> come _nuova_versione, sempre con "documento" (l'indirizzo).
+    23/12: impronta = il contenuto in breve, per riconoscere lo stesso file chiesto due volte (file_gia_fatto)."""
     did, da = _ctx(user)
     out = _nuova_versione(conn, did, da, None, genere, contenuto, nome)
+    if impronta:
+        conn.execute("UPDATE studio_chat_file SET estratto = COALESCE(estratto, '{}'::jsonb) || jsonb_build_object('impronta', %s::text) "
+                     "WHERE id=%s AND dealer_id=%s", (impronta, out["file_id"], did))
+        conn.commit()
     out.setdefault("documento", f"/api/studio/chat/file/{out['file_id']}")
     return out
+
+
+def file_gia_fatto(conn, user: dict, genere: str, impronta: str, ore: int = 24) -> dict | None:
+    """23/12: lo stesso file (stesso nome e contenuto) fatto da Jarvis da poco su questo apparecchio, o None."""
+    did, da = _ctx(user)
+    r = conn.execute(
+        "SELECT id, nome, genere, byte, chat_id, creato FROM studio_chat_file WHERE dealer_id=%s AND da=%s AND genere=%s AND "
+        "fatto_da='jarvis' AND estratto->>'impronta'=%s AND creato > now() - make_interval(hours => %s) "
+        "AND (scade IS NULL OR scade > now()) ORDER BY id DESC LIMIT 1", (did, da, genere, impronta, ore)).fetchone()
+    if not r:
+        return None
+    att = _attuale()
+    if isinstance(att.get("nuovi"), list) and r["id"] not in att["nuovi"]:      # nella Chat: allegato anche a questa risposta
+        att["nuovi"].append(r["id"])
+    url = f"/api/studio/chat/file/{r['id']}"
+    return {"ok": True, "file_id": r["id"], "nome": r["nome"], "documento": url, "chat_id": r["chat_id"], "creato": r["creato"],
+            "_schermo": {"file": {"id": r["id"], "nome": r["nome"], "genere": r["genere"], "byte": r["byte"], "url": url,
+                                  "chat_id": r["chat_id"]}}}
 
 
 def _ctx(user: dict) -> tuple[int, str]:

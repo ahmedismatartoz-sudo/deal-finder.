@@ -105,6 +105,61 @@ _CERCA_STOCK_RE = re.compile(
     r"(?P<dopo>[\w .'\-]{2,40}?)|(?:la |il |lo |l'|una |un )?(?P<prima>[\w .'\-]{2,40}?)\s+(?:nello|nel mio|in)\s+stock)\s*[.!?]*\s*$")
 
 
+# 23/12: «mostrami delle auto», «fammi vedere qualche macchina», «dammi le auto migliori»: senza altro da capire
+_AUTO_GENERICHE_RE = re.compile(
+    r"(?i)^\s*(?:(?:ciao|ehi|hey|ok|senti|allora|dai|jarvis)[\s,.!]+)*(?:(?:mi\s+)?(?:puoi|potresti|riesci\s+a)\s+)?"
+    r"(?:mostra(?:mi|rmi|re)?|fa(?:mmi|cci|rmi|i)?\s+vedere|(?:voglio|vorrei|vediamo|vedere)(?:\s+vedere)?|trova(?:mi|rmi)?|cerca(?:mi|rmi)?|"
+    r"dammi|apri(?:mi)?|proponi(?:mi)?)\s+(?:un\s+po'?\s+(?:di\s+)?|adesso\s+|ora\s+)?(?:delle|le|qualche|alcune|"
+    r"tutte\s+le)?\s*(?:(?:migliori|nuove|belle|buone|ultime)\s+)?(?:auto|automobili|macchine|macchina|"
+    r"vetture|occasioni|affari)(?:\s+(?:migliori|nuove|belle|buone|da\s+(?:comprare|vedere|guardare)|di\s+oggi|interessanti|"
+    r"per\s+me|disponibili|in\s+occasione|sotto\s+mercato))*(?:[\s,]+(?:per\s+favore|grazie|dai|jarvis))*\s*[.!?]*\s*$")
+
+# la trascrizione, col silenzio o la musica, inventa queste frasi: non sono ordini
+_FANTASMA_RE = re.compile(r"(?i)^\s*(?:sottotitoli\s+(?:creati|a\s+cura|e\s+revisione)\b.*|.*amara\.org.*|"
+                          r"grazie\s+(?:a\s+tutti\s+)?per\s+(?:la\s+visione|aver\s+guardato)(?:\s+il\s+video)?.*|buona\s+visione|"
+                          r"iscriviti\s+al\s+canale.*|[\s.…,!?-]+)\s*[.!…]*\s*$")
+
+DOCUMENTI_A_RICHIESTA = frozenset({"documento_pdf", "proposta_acquisto", "preventivo", "scrivi_word", "crea_excel", "lettera_consegna"})
+_PAROLE_DOCUMENTO = re.compile(r"(?i)\b(?:preventiv\w*|document\w*|pdf|file|word|excel|fogli\w*|tabell\w*|propost\w*|contratt\w*|"
+                               r"letter\w*|dichiarazion\w*|verbal\w*|stamp\w*|scaric\w*|modul\w*|ricevut\w*|elenc\w*|list\w*|"
+                               r"quotazion\w*|offert\w*|(?:fa\w*|prepar\w*)\s+(?:il|un|i)\s+cont[oi]|(?:in\s+mano|(?:da|per)\s+(?:dargli|darglielo|firmare)))\b")
+# il seguito di un documento appena fatto: «120 e 45», «rifallo con lo sconto», «aggiungi l'olio»
+_SEGUITO_DOCUMENTO = re.compile(r"(?i)\b(?:rif\w+|cambi\w*|aggiung\w*|mett\w*|togli\w*|corregg\w*|complet\w*|modific\w*|euro|"
+                                r"import\w*|prezz\w*|scont\w*|iva|totale)\b|€|^\W*\d+(?:[.,]\d+)?(?:\s*(?:e|,|più|poi)\s*\d+(?:[.,]\d+)?)*\W*$")
+
+
+def documento_chiesto(testo: str, storia: list | None) -> bool:
+    """Il titolare lo vuole ADESSO? Lo nomina in questa frase, o risponde a Jarvis che nell'ultima battuta ne parlava con
+    una domanda («vuoi il preventivo?» «sì, con olio e filtri»)."""
+    if _PAROLE_DOCUMENTO.search(str(testo or "")):
+        return True
+    ultima = next((str(m.get("content") or "") for m in reversed(storia or []) if m.get("role") == "assistant"), "")
+    if "?" not in ultima:
+        return bool(_PAROLE_DOCUMENTO.search(ultima) and _SEGUITO_DOCUMENTO.search(str(testo or "")))
+    prima = next((str(m.get("content") or "") for m in reversed(storia or []) if m.get("role") == "user"), "")
+    return bool(_PAROLE_DOCUMENTO.search(ultima) or _PAROLE_DOCUMENTO.search(prima))
+
+
+def _auto_subito(conn, user: dict, gate=None, log_use=None) -> dict | None:
+    """Le occasioni migliori adesso, senza modello: frase, schede e comando per la pagina. None = decide il modello."""
+    from . import studio_cervello as C
+    from . import studio_moduli as M
+    out = C.esegui(conn, user, "cerca_affari", {"ordina": "margine"}, gate, log_use)
+    if not isinstance(out, dict) or out.get("errore") or not out.get("auto"):
+        return None
+    out, sch = M.estrai_schermo("cerca_affari", out)
+    ctx = C.contesto(conn, user["id"])
+    C.aggiorna_contesto(conn, user["id"], ctx, "cerca_affari", {}, out, {})
+    C.ricorda(conn, user["id"], C.memoria(conn, user["id"]), ctx)
+
+    def una(x):
+        prezzo = f"{int(x['prezzo']):,} €".replace(",", ".") if x.get("prezzo") else ""
+        return " ".join(str(v) for v in (x.get("nome"), x.get("anno")) if v) + (f" a {prezzo}" if prezzo else "")
+    n = int(out.get("totale") or len(out["auto"]))
+    frase = f"Ecco {n} auto, dalla più conveniente. Le prime: " + "; ".join(una(x) for x in out["auto"][:3]) + "."
+    return {"risposta": frase, "ok": True, "passi": ["cerca_affari"], "auto": out["auto"], "schermo": sch}
+
+
 def comando_diretto(conn, did: int, testo: str) -> dict | None:
     """La risposta pronta a un comando che non ha bisogno del modello, o None."""
     if (os.environ.get("STUDIO_DIRETTI") or "on").strip().lower() in ("off", "0", "no", "false"):
@@ -403,6 +458,13 @@ _MOSTRA_AUTO_RE = re.compile(
     r"dammi|proponimi|tira\w*\s+fuori)\b.{0,40}?\b(?:auto|automobil\w+|macchin\w+|vettur\w+|occasion\w+|affar\w+)\b", re.S)
 
 
+# «ecco a te», «eccole», «sono sullo schermo» detti senza aver usato strumenti: sullo schermo non c'è niente
+_FINTA_RE = re.compile(r"(?i)\becco(?:le|li|la|lo|ti)\b|\becco\s+(?:a\s+te|qua|qui)\b|"
+                       r"\becco\s+(?:le|i|delle|alcune|alcuni)\b[^.:!?]{0,40}?\b(?:auto|macchine|occasioni|clienti|lavori|schede|appuntamenti|fatture)\b|"
+                       r"\b(?:sullo|sul)\s+schermo\b|"
+                       r"\bte\s+l[eaio]\s+(?:mostro|faccio\s+vedere)\b")
+
+
 _NOTE_PIGRA = {
     "rifiuto": "RIPROVA (nota del sistema, non del titolare): hai risposto che non puoi senza usare nessuno strumento, ma quasi "
                "sempre lo strumento c'è. Preventivi, file, documenti: documento_pdf (o proposta_acquisto, preventivo, "
@@ -415,6 +477,9 @@ _NOTE_PIGRA = {
                "(appuntamento: crea_appuntamento con il quando detto, senza altro; preventivo o documento: documento_pdf "
                "con quello che ha detto, i prezzi che non sai restano vuoti) e di' in una riga cosa hai messo tu. Niente "
                "numeri inventati. Una domanda solo se manca il dato senza cui non si parte proprio.",
+    "finta": "RIPROVA (nota del sistema, non del titolare): hai detto che gli mostri qualcosa, ma senza usare uno strumento sullo "
+             "schermo non compare NIENTE. Chiama adesso lo strumento giusto con gli stessi criteri di prima (auto: cerca_affari o "
+             "stock; clienti: cerca_clienti; schede: lavori; appuntamenti: agenda) e rispondi con quello che trovi.",
     "memoria": "RIPROVA (nota del sistema, non del titolare): hai risposto a memoria. Le auto si mostrano SOLO dai dati veri: "
                "chiama adesso stock (le auto del salone) o cerca_affari (le occasioni del deal finder) con il numero chiesto "
                "e rispondi con quelle.",
@@ -434,6 +499,8 @@ def risposta_pigra(testo: str, risposta: str) -> str | None:
         return "domanda"
     if _MOSTRA_AUTO_RE.search(t):
         return "memoria"
+    if _FINTA_RE.search(r) and not re.search(r"(?i)\b(?:apri|tocca|premi)\b", r):
+        return "finta"
     return None
 
 

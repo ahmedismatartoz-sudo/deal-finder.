@@ -90,11 +90,16 @@
     if (A.mossa) p.set("mossa", "1");                   /* filtri appena toccati da te (non il giro ogni 45 s): Jarvis impara cosa cerchi */
     return p.toString();
   }
+  /* 23/12: una richiesta tua (filtri, «mostrami le auto») non si perde più se intanto gira l'aggiornamento da solo: vale
+     sempre l'ultima, e una risposta arrivata in ritardo non copre quella nuova */
+  let giroC = 0;
   async function carica(silenzioso) {
-    if (A.carica) return;
+    if (A.carica && silenzioso) return;
+    const mio = ++giroC;
     A.carica = true;
     try {
       const d = (await ST().api("/api/studio/auto?" + query())) || {};
+      if (mio !== giroC) return;
       const prima = A.prezzi;
       const ora = new Map(L(d.auto).map(c => [c.id, c.prezzo]));
       if (prima && silenzioso) {                       /* tempo reale: cosa è cambiato dall'ultima volta */
@@ -108,8 +113,8 @@
         }
       }
       A.prezzi = ora; A.dati = d; A.err = ""; A.ultimo = Date.now();
-    } catch (e) { A.err = e.message; if (!silenzioso) A.dati = A.dati || null; }
-    finally { A.carica = false; A.mossa = false; }
+    } catch (e) { if (mio === giroC) { A.err = e.message; if (!silenzioso) A.dati = null; } }      /* mai le auto di prima spacciate per quelle nuove */
+    finally { if (mio === giroC) { A.carica = false; A.mossa = false; } }
   }
 
   /* ---------- vista: elenco ---------- */
@@ -221,7 +226,7 @@
   }
   async function apri(id) {
     id = Number(id); if (!id) return;
-    if (!A.aperta) A.scrollY = window.scrollY;
+    if (!A.aperta) A.scrollY = ST().S.tab === "auto" ? window.scrollY : 0;
     A.aperta = id; A.dett[id] = A.dett[id] || {};
     const card0 = A.dati && L(A.dati.auto).find(c => c.id === id);
     if (card0) A.dett[id].card = card0;
@@ -383,14 +388,35 @@
     }, () => { t.disabled = false; ST().toast && ST().toast("Posizione non concessa: la puoi attivare dalle impostazioni del browser"); },
     {enableHighAccuracy: false, timeout: 15000, maximumAge: 600000});
   }
-  function vai() { const S = ST().S; if (S.tab !== "auto") { S.tab = "auto"; ST().mem.set("studio.tab", "auto"); } ST().rendiTab(); }
+  function vai() {
+    const ch = window.StudioChat;      /* la Chat grande copriva le auto: si chiude, come per le altre sezioni */
+    if (ch && ch.stato && ch.stato.aperta && typeof ch.chiudi === "function") { try { ch.chiudi(); } catch (e) {} }
+    const S = ST().S; if (S.tab !== "auto") { S.tab = "auto"; ST().mem.set("studio.tab", "auto"); } return ST().rendiTab();
+  }
+  /* dalla scheda all'elenco, dov'eri rimasto */
+  async function chiudiScheda() {
+    A.aperta = null; await ST().rendiTab(); const y = A.scrollY || 0, mio = giroC;
+    window.scrollTo(0, y); [60, 250].forEach(ms => setTimeout(() => { if (mio === giroC && !A.aperta && ST().S.tab === "auto") window.scrollTo(0, y); }, ms));
+  }
+  /* la cronologia del browser (studio_nuovo_comodo.js): id = la scheda che c'era, null = l'elenco */
+  function daStoria(id) {
+    if (id) { if (Number(id) !== A.aperta) return apri(id, true); return; }
+    if (A.aperta) return chiudiScheda();
+  }
+  /* «Occasioni» toccato nel menu, o cambio di sezione: si riparte dall'elenco, mai dalla scheda aperta tempo fa */
+  document.addEventListener("click", e => {
+    const b = e.target.closest && e.target.closest("[data-tab]"); if (!b || b.id === "st-pannello" || b.classList.contains("sa-det")) return;
+    if (b.tagName !== "BUTTON" || !A.aperta) return;
+    if (b.dataset.tab !== "auto" || ST().S.tab !== "auto") { A.aperta = null; return; }
+    e.preventDefault(); e.stopPropagation(); if ((history.state || {}).auto) history.back(); else chiudiScheda();
+  }, true);
   async function clic(e) {
     const t = e.target.closest("[data-sa-apri],[data-sa-indietro],[data-sa-contatta],[data-sa-numero],[data-sa-pos],[data-sa-ferma],[data-sa-chiedi],[data-sa-annuncio],[data-sa-avvisa],[data-sa-avvisa-filtri],[data-sa-comprata],[data-sa-app],[data-sa-ricarica],[data-sa-rapido],[data-sa-azzera]");
     if (!t || !ST()) return;
     const ds = t.dataset;
     try {
       if (ds.saApri) return await apri(ds.saApri);
-      if (ds.saIndietro) { A.aperta = null; await ST().rendiTab(); window.scrollTo(0, A.scrollY || 0); return; }
+      if (ds.saIndietro) { if ((history.state || {}).auto) return history.back(); return await chiudiScheda(); }      /* 23/12: un solo «indietro»: tasto, freccia e browser */
       if (ds.saContatta) return await contatta(ds.saContatta);
       if (ds.saNumero) return await aMano(ds.saNumero, "");
       if (ds.saPos) return posizione(t);        /* 18/12: il numero sulla schermata, come sul sito */
@@ -509,10 +535,10 @@
       }
       if (x.ordina) A.ordina = x.ordina;
       A.prezzi = null; A.nuove = new Set(); A.cambiate = {}; A.sparite = {};
-      await carica(false);
+      A.dati = null; A.err = ""; const arrivano = carica(false), su = () => ST().dallAlto ? ST().dallAlto("auto") : window.scrollTo(0, 0); su(); vai();                                 /* subito nella sezione («Carico le auto…»), poi l'elenco */
+      await arrivano;
       if (window.matchMedia("(max-width:979px)").matches && document.getElementById("st-jarvis")) document.getElementById("st-jarvis").classList.remove("aperto");
-      vai();
-      window.scrollTo({top: 0, behavior: "smooth"});
+      su(); await vai(); su();
     }
     if (sch.auto_aperta) {
       if (window.matchMedia("(max-width:979px)").matches && document.getElementById("st-jarvis")) document.getElementById("st-jarvis").classList.remove("aperto");
@@ -532,12 +558,13 @@
 
   async function tab() {
     if (A.aperta) return vistaDettaglio(A.aperta);
+    if (!A.dati && A.carica) return vistaElenco();
     if (!A.dati || Date.now() - A.ultimo > OGNI_MS) await carica(!!A.dati);
     return vistaElenco();
   }
   function daIndirizzo() { const m = location.hash.match(/auto=(\d+)/); if (m && ST()) apri(m[1]); }
   window.addEventListener("hashchange", daIndirizzo);
-  window.StudioAuto = {schermo, mostra, apri, carica, giro, contatta, stato: A};
+  window.StudioAuto = {schermo, mostra, daStoria, elenco: () => { A.aperta = null; }, apri, carica, giro, contatta, stato: A};
   if (window.Studio && window.Studio.registraTab) window.Studio.registraTab("auto", "Occasioni", tab);
   else (window.StudioEstensioni = window.StudioEstensioni || []).push({tab: "auto", etichetta: "Occasioni", render: tab});
   avviaGiro();

@@ -139,8 +139,11 @@ function linkHtml(links) {
 }
 /* opz.turno = il numero preso con Jarvis.scena.turno() quando è partita la domanda a voce: solo allora la risposta può
    accendere una scheda animata (scritta in chat, no: si legge nella conversazione) */
+/* 23/12: il server risponde vuoto quando la «frase» era rumore: niente fumetti, riquadri o voce */
+const senzaNiente = out => !String((out || {}).risposta || "").trim() && !["azione", "esito", "schermo"].some(k => out && out[k] && Object.keys(out[k]).length)
+  && !["auto", "link", "germania", "scene", "azioni_chiuse", "passi"].some(k => L((out || {})[k]).length);
 function mostraRisposta(out, opz) {
-  out = out || {};
+  out = out || {}; if (senzaNiente(out)) return null;
   if (opz == null || typeof opz !== "object") opz = {turno: opz};
   const scena = Jarvis.scena.mostra(out, {turno: opz.turno, domanda: opz.domanda, parlato: perVoce(out.risposta), link: linkHtml(out.link)});
   const d = bolla(out.risposta || "", "lui");
@@ -218,6 +221,7 @@ function vaiA(tab, cerca) {
   const ch = window.StudioChat;
   if (tab !== "chat" && ch && ch.stato && ch.stato.aperta && typeof ch.chiudi === "function") { try { ch.chiudi(); } catch (e) {} }
   try { chiudiAltro(); } catch (e) {}
+  if (window.StudioAuto && window.StudioAuto.elenco) window.StudioAuto.elenco();      /* 23/12: «mostrami le occasioni» = l'elenco, non la scheda rimasta aperta */
   S.tab = tab; mem.set("studio.tab", tab); try { window.scrollTo(0, 0); } catch (e) {}
   const fatto = Promise.resolve(rendiTab()).catch(() => {});
   if (tab === "stock" && typeof cerca === "string" && cerca.trim()) {
@@ -1422,7 +1426,7 @@ async function avvio() {
   document.addEventListener("keydown", e => { if (e.code === "Space" && e.target === document.body) { e.preventDefault(); if (!e.repeat) Voce.barra(true); } });
   document.addEventListener("keyup", e => { if (e.code === "Space" && e.target === document.body) { e.preventDefault(); Voce.barra(false); } });
 }
-window.Studio = {api, esc, eur, eur2, num, toast, finestra, chiudi, bolla, parla, chiedi, rendiTab, registraTab, linkHtml, mem, S, $, mostraRisposta, statoVoce, vaiA, schedaFile, scarica, chiudiFoglio};
+window.Studio = {api, esc, eur, eur2, num, toast, finestra, chiudi, bolla, parla, chiedi, rendiTab, registraTab, linkHtml, mem, S, $, mostraRisposta, senzaNiente, statoVoce, vaiA, schedaFile, scarica, chiudiFoglio};
 Object.assign(window.Studio, {finestraAccetta, apriLavoro});
 window.Studio.gruppoDi = k => gruppoDi(k)[0];                          /* ondata4-comodita-finale: gruppo di una sezione */
 /* ondata 3 manuale: la fattura bloccata dalla lista (Passaggi) apre la scheda con il mini-modulo dei dati che mancano */

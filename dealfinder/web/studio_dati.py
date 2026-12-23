@@ -1285,6 +1285,30 @@ def apri_lavoro(conn, did: int, a: dict) -> dict:
 APERTI_SQL = "l.stato NOT IN ('consegnato','fatturato','annullato')"
 
 
+def messaggi_partiti(conn, did: int) -> list:
+    """I messaggi «la macchina è pronta» partiti negli ultimi 7 giorni, dal registro di Jarvis: [(quando, testo minuscolo)]."""
+    try:
+        return [(r["creato"], str(r["riassunto"] or "").lower()) for r in conn.execute(
+            "SELECT creato, riassunto FROM studio_registro WHERE dealer_id=%s AND esito='fatto' AND annullato_il IS NULL AND "
+            "strumento = ANY(%s) AND creato > now() - interval '7 days' AND riassunto ~* '\\mpront[aoie]\\M' ORDER BY id DESC LIMIT 200",
+            (did, ["rispondi_cliente", "scrivi_su_whatsapp", "browser_fine", "invia_email"])).fetchall()]
+    except Exception:
+        conn.rollback()
+        return []
+
+
+def gia_avvisato(conn, did: int, cliente, dal=None, partiti: list | None = None) -> str | None:
+    """23/12: l'ora dell'ultimo «è pronta» partito per questo cliente (dal = solo dopo quel momento), o None. Serve a non
+    riproporre «lo avviso?» quando è già stato avvisato."""
+    nome = next(iter(re.findall(r"[^\W\d_]{3,}", str(cliente or "").lower())), None)
+    if not nome:
+        return None
+    for quando, t in (messaggi_partiti(conn, did) if partiti is None else partiti):
+        if re.search(r"\b" + re.escape(nome) + r"\b", t) and (dal is None or dt(quando) >= dt(dal)):
+            return fmt_ora(quando)
+    return None
+
+
 def lavori(conn, did: int, a: dict) -> dict:
     stati = testo(a.get("stato"), 40)
     if stati in (None, "", "aperti"):
@@ -1308,10 +1332,15 @@ def lavori(conn, did: int, a: dict) -> dict:
     # q9: i totali di tutte le schede in 3 query (prima: 3 query PER scheda, 600 per 200 schede)
     tot = totali_molti(conn, did, [r["id"] for r in righe])
     out = []
+    partiti = messaggi_partiti(conn, did) if any(r["stato"] == "pronto" for r in righe) else []
     for r in righe:
         x = _riga(r)
         x["stato_testo"] = NOMI_STATO.get(x["stato"], x["stato"])
         x["totale"] = tot[r["id"]]["totale"]
+        if r["stato"] == "pronto" and r.get("cliente"):
+            quando = gia_avvisato(conn, did, r["cliente"], r.get("pronto_il"), partiti)
+            if quando:
+                x["avvisato"] = quando
         out.append(x)
     return {"lavori": out}
 

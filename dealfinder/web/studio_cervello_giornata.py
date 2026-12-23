@@ -203,7 +203,10 @@ def giornata(conn, did: int, a: dict | None = None) -> dict:
             for r in righe[1:5]:
                 f.coda(_el_lav(r, tot, False))
         f.piu(" da riconsegnare.")
-        if chi:
+        avvisato = D.gia_avvisato(conn, did, p.get("cliente"), p.get("pronto_il")) if chi else None
+        if avvisato:
+            f.piu(f" {chi} è già stato avvisato.")
+        elif chi:
             tel = D._telefono(p.get("telefono")) if p.get("telefono") else None
             tasti = []
             if tel:

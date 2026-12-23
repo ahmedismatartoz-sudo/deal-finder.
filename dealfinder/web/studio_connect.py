@@ -271,12 +271,14 @@ def messaggi(conn, user, a):
     canale = {"messenger": "facebook", "ig": "instagram", "wa": "whatsapp"}.get(canale, canale)
     chi = str(a.get("chi") or "").strip()[:60] or None     # 20/12: «manda un messaggio su Instagram a Luca»
     righe = conn.execute(
-        """SELECT c.id, c.manuale, a.canale, a.nome AS profilo, COALESCE(cl.nome, c.nome) AS cliente, e.testo, e.creato,
+        """SELECT c.id, c.manuale, a.canale, a.nome AS profilo, COALESCE(cl.nome, c.nome) AS cliente, e.testo, e.creato, u.nostra, u.nostra_il,
                   (SELECT count(*) FROM studio_connect_eventi x WHERE x.dealer_id=c.dealer_id AND x.chat_id=c.id) AS messaggi
            FROM studio_connect_chat c JOIN studio_connect_account a ON a.id=c.account_id AND a.dealer_id=c.dealer_id
            LEFT JOIN studio_clienti cl ON cl.id=c.cliente_id
            JOIN LATERAL (SELECT testo, creato FROM studio_connect_eventi WHERE dealer_id=c.dealer_id AND chat_id=c.id
                          ORDER BY id DESC LIMIT 1) e ON true
+           LEFT JOIN LATERAL (SELECT testo AS nostra, aggiornato AS nostra_il FROM studio_connect_uscite WHERE dealer_id=c.dealer_id
+                         AND chat_id=c.id AND stato IN ('inviata','incerta') ORDER BY aggiornato DESC, id DESC LIMIT 1) u ON true
            WHERE c.dealer_id=%s AND a.attivo AND (%s::text IS NULL OR a.canale=%s)
              AND (%s::text IS NULL OR COALESCE(cl.nome, c.nome) ILIKE %s)
            ORDER BY c.aggiornato DESC, c.id DESC LIMIT %s""",
@@ -287,6 +289,10 @@ def messaggi(conn, user, a):
         out.append({"conversazione_id": r["id"], "canale": NOMI_CANALI.get(r["canale"], r["canale"]),
                     "chi": r["cliente"] or "contatto senza nome", "messaggi": r["messaggi"], "la_segui_tu": r["manuale"],
                     "ultimo": t.astimezone(D.ROMA).strftime("%d/%m %H:%M"), "ultimo_messaggio_del_cliente": r["testo"][:300]})
+        if r.get("nostra"):                          # 23/12: senza la nostra risposta il cliente sembrava sempre da richiamare
+            n = r["nostra_il"] if r["nostra_il"].tzinfo else r["nostra_il"].replace(tzinfo=timezone.utc)
+            out[-1].update(nostra_ultima_risposta=r["nostra"][:300], risposto_il=n.astimezone(D.ROMA).strftime("%d/%m %H:%M"),
+                           gia_risposto=n >= t)
     canali = [NOMI_CANALI.get(x["canale"], x["canale"]) for x in conn.execute(
         "SELECT DISTINCT canale FROM studio_connect_account WHERE dealer_id=%s AND attivo AND 'lettura'=ANY(permessi)",
         (did,)).fetchall()]
@@ -314,6 +320,30 @@ def _chat_canale(conn, did, cid) -> dict:
     return dict(r)
 
 
+RIPETUTO_ORE = 24
+
+
+def _gia_mandato(conn, did, cid, testo) -> str | None:
+    """L'ora dell'ultimo messaggio quasi uguale mandato in questa conversazione nelle ultime 24 ore, o None."""
+    from datetime import timezone
+    from difflib import SequenceMatcher
+    import re as _re
+
+    def piatto(x):
+        return " ".join(_re.sub(r"[^\w\s]", " ", str(x or "").lower()).split())
+    nuovo = piatto(testo)
+    for r in conn.execute("SELECT testo, aggiornato FROM studio_connect_uscite WHERE dealer_id=%s AND chat_id=%s AND stato IN "
+                          "('inviata','incerta','in_corso') AND aggiornato > now() - make_interval(hours => %s) "
+                          "ORDER BY aggiornato DESC LIMIT 5", (did, cid, RIPETUTO_ORE)).fetchall():
+        v = piatto(r["testo"])
+        # uguale, un pezzo (non corto) di quello già mandato, o quasi uguale. Mai «il vecchio sta nel nuovo»: un messaggio
+        # che aggiunge una notizia non è un doppione, e un «ciao» sta dentro a tutto
+        if v and nuovo and (v == nuovo or (len(nuovo) >= 20 and nuovo in v) or SequenceMatcher(None, v, nuovo).ratio() >= 0.80):
+            t = r["aggiornato"] if r["aggiornato"].tzinfo else r["aggiornato"].replace(tzinfo=timezone.utc)
+            return t.astimezone(D.ROMA).strftime("%H:%M del %d/%m")
+    return None
+
+
 def prepara_risposta(conn, did, a):
     """PREPARA di rispondi_cliente: la bozza (chiave nuova) e la frase del «Confermi?» con canale e testo esatto."""
     import secrets
@@ -329,6 +359,10 @@ def prepara_risposta(conn, did, a):
         raise D.Errore(f"il messaggio contiene {sens}: non lo mando")
     u = bozza(conn, did, c["id"], "jarvis-" + secrets.token_hex(8), testo)
     nome = NOMI_CANALI.get(c["canale"], c["canale"])
+    gia = None if D._si(a.get("di_nuovo")) else _gia_mandato(conn, did, c["id"], testo)
+    if gia:
+        raise D.Errore(f"questo messaggio l'hai GIÀ MANDATO su {nome} alle {gia}: non riproporlo, di' al titolare che è già "
+                       "partito e a che ora. Solo se lui chiede apposta di rimandarlo: di_nuovo=true")
     return ({"conversazione_id": c["id"], "uscita_id": int(u["id"]), "testo": u["testo"]},
             f"rispondo su {nome} con questo messaggio: «{u['testo'][:400]}»", {"tipo": "risposta_cliente", "canale": nome,
                                                                               "testo": u["testo"]})
@@ -402,7 +436,9 @@ STRUMENTI = [
     ("rispondi_cliente", "Risponde a una conversazione (conversazione_id da messaggi_clienti) sullo stesso canale. Scrivi "
      "tu il testo se non lo detta il titolare: solo dati veri dell'auto, niente sconti o promesse non dette. AZIONE "
      "IMPORTANTE: mostra il testo e chiede un sì.",
-     {"conversazione_id": {"type": _I}, "testo": {"type": "string"}}, ["conversazione_id", "testo"], True),
+     {"conversazione_id": {"type": _I}, "testo": {"type": "string"},
+      "di_nuovo": {"type": "boolean", "description": "true SOLO se il titolare chiede apposta di rimandare un messaggio già partito"}},
+     ["conversazione_id", "testo"], True),
     (
         "riepilogo_connect",
         ("Conteggio delle conversazioni della nuova Inbox Connect per profilo. "
