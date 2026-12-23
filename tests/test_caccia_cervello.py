@@ -354,3 +354,10 @@ def test_la_mattina_dopo_sa_ancora_di_cosa_si_parlava(senza_chat):
     m = Modello("Vuoi così?")
     C.chiedi(db, U1, "accorcialo", crea=m)
     assert "la Golf è pronta" in _prompt(m.chiamate[0]) and "12 ore fa" in _prompt(m.chiamate[0])
+
+
+@pytest.mark.parametrize("v,m", [("Alfa Romeo Giulia AB123CD", "Giulia"), ("Mercedes Classe A", "Classe A"), ("Fiat Panda AB123CD", "Panda"),
+                                 ("Golf AB123CD", "Golf"), ("AB123CD", ""), (None, "")])
+def test_la_consegna_della_giulia_non_della_romeo(v, m):
+    from dealfinder.web.studio_cervello_giornata import _solo_modello
+    assert _solo_modello(v) == m
