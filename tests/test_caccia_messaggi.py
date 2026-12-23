@@ -23,10 +23,10 @@ U1 = {"id": 1}
 
 
 @pytest.fixture(autouse=True)
-def pulito():
+def pulito(request):
     """Il database dei test è di tutti i file: niente caselle collegate lasciate lì."""
     yield
-    if _dsn():
+    if "conn" in request.fixturenames and _dsn():
         with _connetti() as c:
             for t in ("studio_posta_invii", "studio_posta", "studio_posta_collegamenti"):
                 c.execute(f"DELETE FROM {t}")
@@ -342,14 +342,22 @@ def test_auto_online_diventa_notifica(conn, h, monkeypatch):  # noqa: F811
     assert N.giro(conn, ora)["errori"] == 0 and [m["tipo"] for m in mandate] == ["online"]
 
 
-def test_contatto_della_notte_avvisato_alle_8(conn, h):  # noqa: F811
-    conn.execute("DELETE FROM gestionale_richieste")
-    for nome, t in (("Sera", "2026-12-22 22:30+01"), ("Notte", "2026-12-23 01:00+01"), ("Vecchio", "2026-12-22 15:00+01")):
-        conn.execute("INSERT INTO gestionale_richieste (dealer_id, tipo, nome, stato, creato, telefono, "
-                     "consenso_il) VALUES (1,'visita',%s,'nuova',%s,'3331112222', now())", (nome, t))
-    ora = datetime(2026, 12, 23, 8, 2, tzinfo=D.ROMA)
-    assert N.contatti_nuovi(conn, 1, ora) == 2
-    assert N.contatti_nuovi(conn, 1, ora + timedelta(minutes=10)) == 0
+def test_contatto_della_notte_avvisato_alle_8(monkeypatch):
+    """Di notte i controlli non girano: alle 8 si guardano le richieste arrivate da ieri sera, non le ultime 2 ore."""
+    righe = [{"id": i, "tipo": "visita", "nome": n, "auto_titolo": None, "creato": datetime.fromisoformat(t)} for i, (n, t) in enumerate(
+        (("Pomeriggio", "2026-12-22T15:00+01:00"), ("Sera", "2026-12-22T22:30+01:00"), ("Notte", "2026-12-23T01:00+01:00")))]
+
+    class Finta:
+        def execute(self, q, p):
+            self.r = [x for x in righe if p[1] < x["creato"] <= p[2]]
+            return self
+
+        def fetchall(self):
+            return self.r
+    detti = []
+    monkeypatch.setattr(D, "avviso", lambda c, did, tipo, chiave, titolo, *a, **k: detti.append(titolo.split()[0]) or True)
+    assert N.contatti_nuovi(Finta(), 1, datetime(2026, 12, 23, 8, 2, tzinfo=D.ROMA)) == 2 and detti == ["Sera", "Notte"]
+    assert N.contatti_nuovi(Finta(), 1, datetime(2026, 12, 23, 11, 0, tzinfo=D.ROMA)) == 0
 
 
 def test_dm_instagram_con_assistente_spento_suona_sul_telefono(conn, h, monkeypatch):  # noqa: F811
