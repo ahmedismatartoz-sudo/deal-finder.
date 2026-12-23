@@ -130,7 +130,7 @@ palco.querySelector(".nxp-x").addEventListener("click", () => chiudi("x"));
 addEventListener("keydown", e => { if (e.key === "Escape" && !palco.hidden && !document.querySelector("dialog[open]")) { e.stopPropagation(); chiudi("esc"); } }, true);
 document.addEventListener("click", e => { if (!palco.hidden && !palco.contains(e.target) && e.target.closest && e.target.closest("[data-tab]")) chiudi("sezione"); }, true);
 /* il sì e il no toccati qui: li raccoglie studio.js come sempre (data-conferma / data-annulla) */
-palco.addEventListener("click", e => { const b = e.target.closest("[data-conferma],[data-annulla]"); if (!b) return; tasti.querySelectorAll("button").forEach(x => { x.disabled = true; });
+palco.addEventListener("click", e => { if (e.target.closest("[data-st4-richiedi]")) return chiudi("sezione"); const b = e.target.closest("[data-conferma],[data-annulla]"); if (!b) return; tasti.querySelectorAll("button").forEach(x => { x.disabled = true; });
   if (b.dataset.annulla) return setTimeout(() => chiudi("deciso"), 200);
   const f = scena.querySelector(".nxp-foglio"); if (f) muovi(f, [{transform: "none"}, {transform: "translateY(-10px) scale(1.02)"}, {transform: "none"}], 460, {curva: MOLLA}); parole(dice, "Lo faccio…"); });
 
@@ -149,6 +149,8 @@ function anticipa(frase) {
 function pensa(domanda) { anticipa(domanda); }
 async function mostra(out, opz) {
   out = out || {}; if (St.senzaNiente && St.senzaNiente(out)) { if (scena.querySelector(".nxp-attesa")) chiudi("sezione"); return; }      /* 23/12: rumore, niente da dire: niente riquadri */
+  /* un sì con l'anteprima (il video del post, i commercianti a cui va la proposta): si vede prima di dire sì, nella conversazione; qui c'erano solo i tasti */
+  const az = out.azione; if (az && (az.mostra || L(az.mostra_tutti).length)) { chiudi("sezione"); document.dispatchEvent(new CustomEvent("studio:conferma-visibile")); return; }
   const n0 = palco.hidden || palco.classList.contains("esce"); if (n0 && !apri(opz && opz.domanda)) return; const n = ++giro; clearTimeout(timer);
   if (opz && opz.domanda && !dom.textContent) { dom.textContent = "«" + String(opz.domanda).slice(0, 140) + "»"; entra(dom, 420); }
   const nomi = [...L(out.passi), out.strumento].filter(x => typeof x === "string"), esiti = L(out.scene).filter(x => x && x.tipo), auto = L(out.auto), testo = String(out.risposta || "").trim();
@@ -173,6 +175,7 @@ async function mostra(out, opz) {
     catch (e) { if (window.console) console.warn("palco", e); }
     if (!vivo(n)) return;
   }
+  if (out.riprova && !tasti.children.length) { tasti.innerHTML = `<button type="button" class="st-btn" data-st4-richiedi="${esc(out.riprova)}">Riprova</button>`; ferma = true; }      /* rete o server: si riprova da qui */
   /* un documento fatto (PDF, preventivo) o un link: il tasto per aprirlo sta anche qui */
   const doc = [].concat(sch.file || []).filter(Boolean)[0], quadri = L(sch.riquadri).length, colleg = L(out.link).length && typeof linkHtml === "function" ? linkHtml(out.link) : "";
   if (!tasti.children.length && !out.azione && (doc || colleg || quadri)) {
