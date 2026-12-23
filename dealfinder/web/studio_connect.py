@@ -122,22 +122,29 @@ def operatore(conn, did, a):
     return {"ok": True, "manuale": manuale}
 
 
-def chat_attiva(conn, did, cid):
+def chat_attiva(conn, did, cid, del_titolare=False):
+    """«Presa in carico» ferma l'assistente e Jarvis, mai il titolare che scrive dall'Inbox (del_titolare)."""
     r = conn.execute(
         """SELECT c.*,a.versione,a.canale FROM studio_connect_chat c JOIN studio_connect_account a
         ON a.id=c.account_id AND a.dealer_id=c.dealer_id WHERE c.dealer_id=%s AND c.id=%s
-        AND NOT c.manuale AND a.attivo AND 'risposta'=ANY(a.permessi)
+        AND (NOT c.manuale OR %s) AND a.attivo AND 'risposta'=ANY(a.permessi)
         AND (a.scadenza IS NULL OR a.scadenza>now()) FOR UPDATE OF c FOR SHARE OF a""",
-        (did, cid),
+        (did, cid, bool(del_titolare)),
     ).fetchone()
     if not r:
         raise D.Errore("Conversazione in pausa o account da ricollegare")
     return r
 
 
+def _del_titolare(conn, did, uid) -> bool:
+    """La bozza l'ha scritta lui nell'Inbox (chiave «titolare-…»)."""
+    r = conn.execute("SELECT chiave FROM studio_connect_uscite WHERE dealer_id=%s AND id=%s", (did, uid)).fetchone()
+    return str((r or {}).get("chiave") or "").startswith("titolare-")
+
+
 def bozza(conn, did, cid, chiave, testo):
     with conn.transaction():
-        c = chat_attiva(conn, did, cid)
+        c = chat_attiva(conn, did, cid, str(chiave).startswith("titolare-"))
         return conn.execute(
             """INSERT INTO studio_connect_uscite AS u
             (dealer_id,account_id,chat_id,versione,chiave,testo) VALUES (%s,%s,%s,%s,%s,%s)
@@ -150,7 +157,7 @@ def bozza(conn, did, cid, chiave, testo):
 def autorizza(conn, did, cid, uid, testo):
     """Solo dopo approvazione del testo esatto. Nessun invio in questa versione."""
     with conn.transaction():
-        c = chat_attiva(conn, did, cid)
+        c = chat_attiva(conn, did, cid, _del_titolare(conn, did, uid))
         r = conn.execute(
             """UPDATE studio_connect_uscite SET stato='pronta',aggiornato=now()
             WHERE dealer_id=%s AND chat_id=%s AND id=%s AND versione=%s AND stato='bozza'
@@ -179,12 +186,23 @@ def prendi(conn, did):
         ).fetchone()
 
 
-def esito(conn, did, uid, esterno=None):
+# 23/12: il canale ha detto NO (scollegato, fuori dalle 24 ore, richiesta rifiutata): il messaggio di sicuro non è partito.
+# Resta 'annullata' con questo segno in «esterno»; prima finiva tra le «incerte», che per tutti valgono come mandate.
+RIFIUTATA = "non_partita"
+
+
+def rifiuto_certo(st) -> bool:
+    """Risposta HTTP del servizio che vuol dire «non l'ho mandato» (0, 408 e 5xx no: potrebbe essere partito)."""
+    return 400 <= int(st or 0) < 500 and int(st) != 408
+
+
+def esito(conn, did, uid, esterno=None, rifiutata=False):
     with conn.transaction():
         conn.execute(
             """UPDATE studio_connect_uscite SET stato=%s,esterno=%s,aggiornato=now()
                         WHERE dealer_id=%s AND id=%s AND stato IN ('in_corso','incerta')""",
-            ("inviata" if esterno else "incerta", esterno, did, uid),
+            ("inviata" if esterno else "annullata" if rifiutata else "incerta",
+             esterno or (RIFIUTATA if rifiutata else None), did, uid),
         )
 
 
@@ -271,13 +289,13 @@ def messaggi(conn, user, a):
     canale = {"messenger": "facebook", "ig": "instagram", "wa": "whatsapp"}.get(canale, canale)
     chi = str(a.get("chi") or "").strip()[:60] or None     # 20/12: «manda un messaggio su Instagram a Luca»
     righe = conn.execute(
-        """SELECT c.id, c.manuale, a.canale, a.nome AS profilo, COALESCE(cl.nome, c.nome) AS cliente, e.testo, e.creato, u.nostra, u.nostra_il,
+        """SELECT c.id, c.manuale, a.canale, a.nome AS profilo, COALESCE(cl.nome, c.nome) AS cliente, e.testo, e.creato, u.nostra, u.nostra_il, u.nostra_stato,
                   (SELECT count(*) FROM studio_connect_eventi x WHERE x.dealer_id=c.dealer_id AND x.chat_id=c.id) AS messaggi
            FROM studio_connect_chat c JOIN studio_connect_account a ON a.id=c.account_id AND a.dealer_id=c.dealer_id
            LEFT JOIN studio_clienti cl ON cl.id=c.cliente_id
            JOIN LATERAL (SELECT testo, creato FROM studio_connect_eventi WHERE dealer_id=c.dealer_id AND chat_id=c.id
                          ORDER BY id DESC LIMIT 1) e ON true
-           LEFT JOIN LATERAL (SELECT testo AS nostra, aggiornato AS nostra_il FROM studio_connect_uscite WHERE dealer_id=c.dealer_id
+           LEFT JOIN LATERAL (SELECT testo AS nostra, aggiornato AS nostra_il, stato AS nostra_stato FROM studio_connect_uscite WHERE dealer_id=c.dealer_id
                          AND chat_id=c.id AND stato IN ('inviata','incerta') ORDER BY aggiornato DESC, id DESC LIMIT 1) u ON true
            WHERE c.dealer_id=%s AND a.attivo AND (%s::text IS NULL OR a.canale=%s)
              AND (%s::text IS NULL OR COALESCE(cl.nome, c.nome) ILIKE %s)
@@ -293,6 +311,9 @@ def messaggi(conn, user, a):
             n = r["nostra_il"] if r["nostra_il"].tzinfo else r["nostra_il"].replace(tzinfo=timezone.utc)
             out[-1].update(nostra_ultima_risposta=r["nostra"][:300], risposto_il=n.astimezone(D.ROMA).strftime("%d/%m %H:%M"),
                            gia_risposto=n >= t)
+            if r.get("nostra_stato") == "incerta":
+                out[-1]["risposta_da_verificare"] = ("il servizio non ha confermato l'invio di questa risposta: non dire che è "
+                                                     "arrivata, fai controllare la chat al titolare")
     canali = [NOMI_CANALI.get(x["canale"], x["canale"]) for x in conn.execute(
         "SELECT DISTINCT canale FROM studio_connect_account WHERE dealer_id=%s AND attivo AND 'lettura'=ANY(permessi)",
         (did,)).fetchall()]
@@ -321,6 +342,10 @@ def _chat_canale(conn, did, cid) -> dict:
 
 
 RIPETUTO_ORE = 24
+DOPPIO_TOCCO_S = 120                 # Inbox: lo stesso testo esatto entro 2 minuti è lo stesso «Invia» toccato di nuovo
+_CONTANO = set("""non no sì si mai già ancora oggi domani dopodomani ieri stamattina stasera mattina mattino pomeriggio sera
+    mezzogiorno lunedì martedì mercoledì giovedì venerdì sabato domenica una due tre quattro cinque sei sette otto nove dieci
+    undici dodici prima dopo aperti chiusi aperto chiuso""".split())
 
 
 def _gia_mandato(conn, did, cid, testo) -> str | None:
@@ -331,6 +356,10 @@ def _gia_mandato(conn, did, cid, testo) -> str | None:
 
     def piatto(x):
         return " ".join(_re.sub(r"[^\w\s]", " ", str(x or "").lower()).split())
+
+    def cambia_il_senso(x, y):
+        """«passa alle 15» e «passa alle 16» si somigliano ma sono due messaggi diversi (una correzione deve partire)."""
+        return any(p in _CONTANO or any(c.isdigit() for c in p) for p in set(x.split()) ^ set(y.split()))
     nuovo = piatto(testo)
     for r in conn.execute("SELECT testo, aggiornato FROM studio_connect_uscite WHERE dealer_id=%s AND chat_id=%s AND stato IN "
                           "('inviata','incerta','in_corso') AND aggiornato > now() - make_interval(hours => %s) "
@@ -338,7 +367,8 @@ def _gia_mandato(conn, did, cid, testo) -> str | None:
         v = piatto(r["testo"])
         # uguale, un pezzo (non corto) di quello già mandato, o quasi uguale. Mai «il vecchio sta nel nuovo»: un messaggio
         # che aggiunge una notizia non è un doppione, e un «ciao» sta dentro a tutto
-        if v and nuovo and (v == nuovo or (len(nuovo) >= 20 and nuovo in v) or SequenceMatcher(None, v, nuovo).ratio() >= 0.80):
+        if v and nuovo and (v == nuovo or (len(nuovo) >= 20 and nuovo in v) or (SequenceMatcher(None, v, nuovo).ratio() >= 0.80
+                                                                                      and not cambia_il_senso(v, nuovo))):
             t = r["aggiornato"] if r["aggiornato"].tzinfo else r["aggiornato"].replace(tzinfo=timezone.utc)
             return t.astimezone(D.ROMA).strftime("%H:%M del %d/%m")
     return None
@@ -360,12 +390,85 @@ def prepara_risposta(conn, did, a):
     u = bozza(conn, did, c["id"], "jarvis-" + secrets.token_hex(8), testo)
     nome = NOMI_CANALI.get(c["canale"], c["canale"])
     gia = None if D._si(a.get("di_nuovo")) else _gia_mandato(conn, did, c["id"], testo)
+    if gia and _incerta(conn, did, c["id"], testo):
+        raise D.Errore(f"questo messaggio l'ho già provato a mandare su {nome} alle {gia}, ma il servizio non ha confermato: non "
+                       "dire né che è arrivato né che non è partito, fai guardare la chat al titolare. Solo se lì non c'è e lui "
+                       "chiede di rimandarlo: di_nuovo=true")
     if gia:
         raise D.Errore(f"questo messaggio l'hai GIÀ MANDATO su {nome} alle {gia}: non riproporlo, di' al titolare che è già "
                        "partito e a che ora. Solo se lui chiede apposta di rimandarlo: di_nuovo=true")
-    return ({"conversazione_id": c["id"], "uscita_id": int(u["id"]), "testo": u["testo"]},
-            f"rispondo su {nome} con questo messaggio: «{u['testo'][:400]}»", {"tipo": "risposta_cliente", "canale": nome,
-                                                                              "testo": u["testo"]})
+    chi = _a_chi(conn, did, c["id"])
+    return ({"conversazione_id": c["id"], "uscita_id": int(u["id"]), "testo": u["testo"],
+             **({"di_nuovo": True} if D._si(a.get("di_nuovo")) else {})},
+            f"rispondo su {nome}{chi} con questo messaggio: «{u['testo'][:400]}»", {"tipo": "risposta_cliente", "canale": nome,
+                                                                                   "testo": u["testo"]})
+
+
+def _a_chi(conn, did, cid) -> str:
+    """« a Luca Rossi» per il «Confermi?»: prima il titolare diceva sì senza vedere a chi andava. Con più clienti dallo
+    stesso nome, anche cosa ha scritto quello scelto."""
+    try:
+        r = conn.execute(
+            """SELECT COALESCE(cl.nome, c.nome) AS nome, (SELECT testo FROM studio_connect_eventi e WHERE e.dealer_id=c.dealer_id
+                      AND e.chat_id=c.id ORDER BY e.id DESC LIMIT 1) AS ultimo,
+                      (SELECT count(*) FROM studio_connect_chat x LEFT JOIN studio_clienti y ON y.id=x.cliente_id
+                       WHERE x.dealer_id=c.dealer_id AND lower(COALESCE(y.nome, x.nome))=lower(COALESCE(cl.nome, c.nome))) AS uguali
+               FROM studio_connect_chat c LEFT JOIN studio_clienti cl ON cl.id=c.cliente_id WHERE c.dealer_id=%s AND c.id=%s""",
+            (did, cid)).fetchone()
+    except Exception:
+        conn.rollback()
+        return ""
+    if not r:
+        return ""
+    scritto = f"ha scritto «{' '.join(str(r['ultimo']).split())[:80]}»" if r["ultimo"] else ""
+    if not r["nome"]:
+        return f" al cliente che {scritto}" if scritto else ""
+    return f" a {r['nome']}" + (f" (quello che {scritto})" if scritto and int(r["uguali"] or 0) > 1 else "")
+
+
+def _incerta(conn, did, cid, testo) -> bool:
+    r = conn.execute("SELECT stato FROM studio_connect_uscite WHERE dealer_id=%s AND chat_id=%s AND testo=%s AND stato IN "
+                     "('inviata','incerta','in_corso') ORDER BY id DESC LIMIT 1", (did, cid, testo)).fetchone()
+    return bool(r and r["stato"] == "incerta")
+
+
+def _prendi_in_carico(conn, did, c, uid, testo, di_nuovo=False) -> bool:
+    """La bozza approvata passa 'in_corso' e si SALVA prima di chiamare il servizio. Prima restava dentro la transazione: un
+    riavvio a metà la faceva tornare «da mandare», e l'eco del nostro invio non la trovava e sembrava scritta dal titolare
+    (l'assistente si fermava su quella chat). Nello stesso momento, con la chat bloccata, si ricontrolla che lo stesso
+    messaggio non sia già partito da un altro sì o da un secondo tocco: False = già partita."""
+    with conn.transaction():
+        c2 = chat_attiva(conn, did, c["id"], _del_titolare(conn, did, uid))
+        u = conn.execute("SELECT chiave FROM studio_connect_uscite WHERE dealer_id=%s AND id=%s", (did, uid)).fetchone()
+        k = str((u or {}).get("chiave") or "")
+        gia = None
+        if k.startswith("jarvis-") and not di_nuovo:
+            gia = _gia_mandato(conn, did, c["id"], testo)
+        elif k.startswith("titolare-"):
+            gia = conn.execute("SELECT 1 FROM studio_connect_uscite WHERE dealer_id=%s AND chat_id=%s AND testo=%s AND stato IN "
+                               "('inviata','incerta','in_corso') AND aggiornato > now() - make_interval(secs => %s) LIMIT 1",
+                               (did, c["id"], testo, DOPPIO_TOCCO_S)).fetchone()
+        r = conn.execute("UPDATE studio_connect_uscite SET stato=%s, aggiornato=now() WHERE dealer_id=%s AND id=%s AND versione=%s "
+                         "AND stato='pronta' RETURNING id", ("annullata" if gia else "in_corso", did, uid, c2["versione"])).fetchone()
+    conn.commit()
+    if not r:
+        raise D.Errore("questa risposta è già partita o è stata annullata")
+    return not gia
+
+
+def richieste_risolte(conn, did, cid) -> None:
+    """Il titolare ha risposto a questo cliente (Jarvis, Inbox o dal telefono): le domande rimaste aperte su quella chat
+    sono risolte. Prima restavano e Jarvis le riproponeva («un cliente aspetta una tua risposta»). I preventivi no."""
+    try:
+        with conn.transaction():
+            chiuse = [str(r["id"]) for r in conn.execute(
+                "UPDATE studio_bot_richieste SET stato='risolta', risolta_il=now() WHERE dealer_id=%s AND chat_id=%s AND stato='aperta' "
+                "AND tipo IN ('domanda','da_mandare') RETURNING id", (did, cid)).fetchall()]
+            conn.execute("UPDATE studio_avvisi SET letto_il=now() WHERE dealer_id=%s AND letto_il IS NULL AND dati->>'chat_id'=%s AND "
+                         "(tipo='messaggio' OR (tipo='cliente' AND dati->>'richiesta_id' = ANY(%s::text[])))", (did, str(cid), chiuse))
+    except Exception as e:
+        import logging
+        logging.getLogger("studio").info("CONNECT richieste non chiuse (%s)", type(e).__name__)
 
 
 def rispondi(conn, user, a):
@@ -375,17 +478,21 @@ def rispondi(conn, user, a):
     c = _chat_canale(conn, did, a.get("conversazione_id"))
     uid, testo = int(a.get("uscita_id") or 0), str(a.get("testo") or "")
     autorizza(conn, did, c["id"], uid, testo)
-    r = conn.execute("UPDATE studio_connect_uscite SET stato='in_corso', aggiornato=now() WHERE dealer_id=%s AND id=%s "
-                     "AND stato='pronta' RETURNING id", (did, uid)).fetchone()
-    if not r:
-        raise D.Errore("questa risposta è già partita o è stata annullata")
+    if not _prendi_in_carico(conn, did, c, uid, testo, D._si(a.get("di_nuovo"))):
+        if _incerta(conn, did, c["id"], testo):
+            return {"ok": False, "frase": "L'ho già provato a mandare e il servizio non ha confermato: guarda la chat prima di "
+                                          "rimandarlo. Adesso non l'ho mandato di nuovo."}
+        return {"ok": True, "gia_mandato": True, "frase": "Questo messaggio era già partito: non l'ho mandato di nuovo."}
+    c["uscita"] = uid
     try:
         ok, esterno, frase = _adattatore(c["canale"])(conn, did, c, testo)
     except Exception as e:
         import logging
         logging.getLogger("studio").warning("CONNECT consegna %s: %s", c["canale"], type(e).__name__)
         ok, esterno, frase = False, None, "Non ho la conferma che sia partita: controlla prima di riscrivere."
-    esito(conn, did, uid, esterno if ok else None)
+    esito(conn, did, uid, esterno if ok else None, rifiutata=not ok and esterno == RIFIUTATA)
+    if ok:
+        richieste_risolte(conn, did, c["id"])
     return {"ok": ok, "frase": frase}
 
 
@@ -400,17 +507,15 @@ def invia_automatico(conn, did, cid, chiave, testo) -> tuple[bool, str]:
     if u["stato"] != "bozza":
         return False, "già mandata"
     autorizza(conn, did, c["id"], int(u["id"]), u["testo"])
-    r = conn.execute("UPDATE studio_connect_uscite SET stato='in_corso', aggiornato=now() WHERE dealer_id=%s AND id=%s "
-                     "AND stato='pronta' RETURNING id", (did, int(u["id"]))).fetchone()
-    if not r:
-        return False, "già mandata"
+    _prendi_in_carico(conn, did, c, int(u["id"]), u["testo"])
+    c["uscita"] = int(u["id"])
     try:
         ok, esterno, frase = _adattatore(c["canale"])(conn, did, c, u["testo"])
     except Exception as e:
         import logging
         logging.getLogger("studio").warning("CONNECT invio automatico %s: %s", c["canale"], type(e).__name__)
         ok, esterno, frase = False, None, "esito incerto"
-    esito(conn, did, int(u["id"]), esterno if ok else None)
+    esito(conn, did, int(u["id"]), esterno if ok else None, rifiutata=not ok and esterno == RIFIUTATA)
     return ok, frase
 
 

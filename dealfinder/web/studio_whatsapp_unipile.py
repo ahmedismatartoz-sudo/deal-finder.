@@ -216,6 +216,7 @@ def invia(conn, did: int, tel, testo, origine: str = "contatto", serie_id=None, 
             # esito incerto (rete, Unipile giù): si conta come mandato, così nessuno lo rimanda per sbaglio
             WW._segna_invio(conn, did, serie_id, WW.impronta(cell), adesso)
             _ULTIMO[did] = _adesso_s()
+            _registra(conn, did, acc, cell, testo, origine, "", stato="incerta")
             log.warning("WA unipile esito incerto salone=%s (%s)", did, st)
             return {"ok": True, "mandato": None, "incerto": True}
     log.warning("WA unipile rifiutato salone=%s (%s): %s", did, st, _senza_numeri(U._motivo_api(j)))
@@ -314,7 +315,7 @@ def _giro(did: int, sid: int, stato: dict) -> None:
                     out = invia(conn, did, x["cell"], WW.personalizza(s["testo"], x), origine="serie", serie_id=sid)
                     x["stato"] = "inviato" if out.get("mandato") is not False else "saltato"
                     if out.get("incerto"):
-                        x["motivo"] = "esito incerto: non lo rimando"
+                        x["stato"], x["motivo"] = "da_controllare", "esito incerto: non lo rimando"
                 except D.Errore as e:
                     m = getattr(e, "motivo", "")
                     if m == "pausa":                  # un messaggio singolo (tasto Contatta) è appena partito: si aspetta
@@ -416,7 +417,7 @@ def messaggio_nuovo(conn, ev: dict) -> dict:
     return {"ok": True, "ricevuto": True, "chat_id": out.get("chat_id"), "stop": stop}
 
 
-def _registra(conn, did: int, acc: dict, cell: str, testo: str, origine: str, esterno: str) -> None:
+def _registra(conn, did: int, acc: dict, cell: str, testo: str, origine: str, esterno: str, stato: str = "inviata") -> None:
     """19/12: il messaggio che mandiamo noi (Contatta, serie) entra nella conversazione dell'Inbox: quando il venditore
     risponde, l'assistente vede che l'ha cominciata lui e la continua; e l'eco del nostro invio non sembra il titolare."""
     try:
@@ -426,9 +427,9 @@ def _registra(conn, did: int, acc: dict, cell: str, testo: str, origine: str, es
             (did, acc["id"], cell)).fetchone()
         conn.execute(
             "INSERT INTO studio_connect_uscite (dealer_id, account_id, chat_id, versione, chiave, testo, stato, esterno) "
-            "VALUES (%s,%s,%s,%s,%s,%s,'inviata',%s) ON CONFLICT DO NOTHING",
+            "VALUES (%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING",
             (did, acc["id"], ch["id"], int(acc.get("versione") or 1), f"{origine}-{int(time.time() * 1000)}"[:120], testo,
-             esterno[:255] or None))
+             stato, esterno[:255] or None))
         conn.commit()
     except Exception as e:
         conn.rollback()
@@ -473,19 +474,38 @@ def dal_titolare(conn, did: int, aid: int, pay: dict) -> dict:
                 break
     if not m:
         return {"ok": True, "ignorato": "nostro"}
-    chat = conn.execute("SELECT id, manuale FROM studio_connect_chat WHERE dealer_id=%s AND account_id=%s AND contatto=%s",
-                        (did, aid, m.group(1))).fetchone()
-    if not chat or chat["manuale"]:
-        return {"ok": True, "ignorato": "nostro"}
+    cerca = lambda: conn.execute("SELECT id, manuale FROM studio_connect_chat WHERE dealer_id=%s AND account_id=%s AND contatto=%s",
+                                 (did, aid, m.group(1))).fetchone()
+    chat = cerca()
+    if not chat:
+        # 23/12: ha scritto lui per primo a un numero nuovo: la chat nasce sua. Prima si ignorava e, quando quello
+        # rispondeva, l'assistente si metteva in mezzo. Se invece stiamo mandando noi (Contatta, serie), si aspetta che
+        # l'invio finisca e si registri: quella chat la continua l'assistente.
+        conn.commit()
+        with _lucchetto(did):
+            chat = cerca()
+            if not chat:
+                chat = conn.execute("INSERT INTO studio_connect_chat (dealer_id, account_id, contatto, manuale) VALUES (%s,%s,%s,true) "
+                                    "ON CONFLICT (dealer_id, account_id, contatto) DO UPDATE SET contatto=excluded.contatto "
+                                    "RETURNING id, manuale", (did, aid, m.group(1))).fetchone()
+                conn.commit()
+                return {"ok": True, "titolare": True, "chat_id": chat["id"]}
     testo, mid = _testo_in_arrivo(pay), str(pay.get("id") or pay.get("message_id") or "")
     nostro = conn.execute(
         "SELECT 1 FROM studio_connect_uscite WHERE dealer_id=%s AND chat_id=%s AND (esterno=%s OR "
         "(testo=%s AND aggiornato > now() - interval '15 minutes')) LIMIT 1", (did, chat["id"], mid or "-", testo)).fetchone()
     if nostro:
         return {"ok": True, "ignorato": "nostro"}
-    conn.execute("UPDATE studio_connect_chat SET manuale=true WHERE dealer_id=%s AND id=%s", (did, chat["id"]))
+    if testo and mid:         # 23/12: la sua risposta entra nella conversazione: prima il cliente restava «da rispondere»
+        from . import studio_connect as C
+        conn.execute("INSERT INTO studio_connect_uscite (dealer_id, account_id, chat_id, versione, chiave, testo, stato, esterno) "
+                     "SELECT dealer_id, id, %s, versione, %s, %s, 'inviata', %s FROM studio_connect_account WHERE dealer_id=%s AND id=%s "
+                     "ON CONFLICT DO NOTHING", (chat["id"], f"telefono-{mid}"[:255], testo[:8000], mid[:255], did, aid))
+        C.richieste_risolte(conn, did, chat["id"])
+    conn.execute("UPDATE studio_connect_chat SET manuale=true, aggiornato=now() WHERE dealer_id=%s AND id=%s", (did, chat["id"]))
     conn.commit()
-    log.warning("WA unipile salone=%s: il titolare ha scritto a mano, l'assistente si ferma su quella chat", did)
+    if not chat["manuale"]:
+        log.warning("WA unipile salone=%s: il titolare ha scritto a mano, l'assistente si ferma su quella chat", did)
     return {"ok": True, "titolare": True, "chat_id": chat["id"]}
 
 
@@ -517,7 +537,7 @@ def _notifica(did: int, nome: str, stop: bool) -> None:
                 N.manda(conn, did, {"titolo": "WhatsApp", "tipo": "whatsapp", "tag": "wa",
                                     "testo": (f"{nome or 'Un contatto'} ha risposto: non gli interessa (non lo ricontatto)" if stop
                                               else f"Nuovo messaggio da {nome or 'un contatto'}"),
-                                    "url": "/studio#social"})
+                                    "url": "/studio?vai=inbox"})
         except Exception as e:
             log.info("WA unipile: notifica non mandata (%s)", type(e).__name__)
     threading.Thread(target=manda, daemon=True).start()
@@ -528,17 +548,22 @@ def consegna(conn, did: int, chat: dict, testo: str) -> tuple[bool, str | None, 
     """Adattatore di Connect per le risposte: -> (partita, riferimento esterno, frase). Una risposta a chi ci ha scritto:
     niente orario né tetto (non è un messaggio a uno sconosciuto), ma solo con il WhatsApp collegato."""
     from . import studio_unipile as U
+    from .studio_connect import RIFIUTATA, rifiuto_certo
     acc = account(conn, did)
     if not acc:
-        return False, None, "Il WhatsApp del salone non è collegato: Studio -> Posta -> «Collega WhatsApp»."
+        return False, RIFIUTATA, "Il WhatsApp del salone non è collegato: Studio -> Posta -> «Collega WhatsApp»."
     if not re.fullmatch(r"\d{8,15}", str(chat.get("contatto") or "")):
-        return False, None, "Non trovo il numero di questa conversazione."
+        return False, RIFIUTATA, "Non trovo il numero di questa conversazione."
     st, j = U._api("POST", f"/v2/{urllib.parse.quote(acc['acc'])}/chats/send",
                    json_={"users_ids": _wa_id(chat["contatto"]), "text": testo})
     if st in (200, 201):
         log.info("WA unipile risposta inviata salone=%s", did)
         return True, str(j.get("message_id") or j.get("id") or j.get("chat_id") or "inviata")[:255], "Risposta mandata su WhatsApp."
     log.warning("WA unipile risposta non partita salone=%s (%s)", did, st)
+    if rifiuto_certo(st):
+        return False, RIFIUTATA, ("Il WhatsApp del salone va ricollegato (Studio -> Posta -> «Collega WhatsApp»): il messaggio non è "
+                                  "partito." if st in (401, 403, 409, 422) else
+                                  f"WhatsApp ha rifiutato il messaggio ({st}): non è partito.")
     return False, None, "WhatsApp non ha confermato l'invio: controlla dal telefono prima di riscrivere."
 
 

@@ -1180,7 +1180,8 @@ def _wa_server(conn, user: dict, lid: int, k: dict, testo: str, ct: dict | None 
     log.info("STUDIO auto: contatto venditore dell'auto %s via whatsapp del salone (unipile)", lid)
     try:
         from . import studio_tutto as T
-        T.registra(conn, did, "contatta_venditore", f"scritto su WhatsApp al {k['destinatario']}")
+        T.registra(conn, did, "contatta_venditore", (f"scritto su WhatsApp al {k['destinatario']}" if out.get("mandato") else
+                                                     f"WhatsApp al {k['destinatario']}: invio senza conferma, da controllare"))
     except Exception as e:
         log.info("STUDIO auto: contatto non messo nel registro (%s)", type(e).__name__)
     frase = ("Ho scritto al venditore su WhatsApp dal numero del salone." if out.get("mandato")

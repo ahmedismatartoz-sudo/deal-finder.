@@ -300,7 +300,8 @@ def _auto_del_passo(nome: str, a: dict):
     return None
 
 
-_CHIAVI_BERSAGLIO = ("lavoro_id", "ordine_id", "cliente_id", "id", "permuta_id", "auto_id", "punto", "azione")
+# conversazione_id (23/12): «a Luca di' sì, a Marco di' domani»: due clienti, due messaggi (prima il secondo cancellava il primo)
+_CHIAVI_BERSAGLIO = ("conversazione_id", "lavoro_id", "ordine_id", "cliente_id", "id", "permuta_id", "auto_id", "punto", "azione")
 
 
 def _bersaglio(nome: str, a: dict, auto_id) -> str:

@@ -221,8 +221,18 @@ def _storia(conn, did: int, cid: int) -> list[dict]:
     us = conn.execute("SELECT id, testo, aggiornato AS creato, chiave FROM studio_connect_uscite WHERE dealer_id=%s AND chat_id=%s "
                       "AND stato IN ('inviata','incerta','in_corso') ORDER BY id DESC LIMIT 20", (did, cid)).fetchall()
     tutto = [{"chi": "cliente", "testo": r["testo"], "t": _utc(r["creato"]), "id": r["id"]} for r in ev]
-    tutto += [{"chi": "noi", "testo": r["testo"], "t": _utc(r["creato"]), "chiave": r["chiave"]} for r in us]
+    for r in us:
+        t = _utc(r["creato"])
+        # 23/12: la chiave dell'assistente dice a quale messaggio risponde. Se il cliente ne ha scritto un altro mentre la
+        # risposta partiva, la nostra viene PRIMA: se no sembrava «già risposto» e la seconda domanda restava senza risposta
+        m = _RISPONDE_A_RE.match(str(r["chiave"] or ""))
+        dopo = [x["t"] for x in tutto if x["chi"] == "cliente" and m and x["id"] > int(m.group(1)) and x["t"] <= t]
+        tutto.append({"chi": "noi", "testo": r["testo"], "t": min(dopo) - timedelta(microseconds=1) if dopo else t,
+                      "chiave": r["chiave"]})
     return sorted(tutto, key=lambda x: x["t"])
+
+
+_RISPONDE_A_RE = re.compile(r"bot-(?:[a-z]+-)?(\d+)$")
 
 
 def _utc(t):
@@ -483,7 +493,12 @@ def _manda(conn, did: int, cid: int, testo: str, chiave: str) -> bool:
             _nuova_richiesta(conn, did, cid, "da_mandare", f"Risposta pronta per {contatto_leggibile(conn, did, ch)}: "
                              "il canale non permette l'invio automatico, mandala tu (copia o chiama).", testo, None)
         return False
-    ok, _frase = C.invia_automatico(conn, did, cid, chiave, testo)
+    ok, frase = C.invia_automatico(conn, did, cid, chiave, testo)
+    if not ok and frase != "già mandata" and not chiave.startswith(("bot-notte", "bot-attesa", "bot-ricontatto")):
+        # 23/12: il canale ha rifiutato (o non ha confermato): prima lo sapevano solo i log e il cliente restava senza risposta
+        ch = C._chat_canale(conn, did, cid)
+        _nuova_richiesta(conn, did, cid, "da_mandare", f"La risposta a {contatto_leggibile(conn, did, ch)} non risulta partita. "
+                         f"{frase}", testo, None)
     return ok
 
 
@@ -1120,6 +1135,11 @@ RICONTATTO_ORE = {"instagram": (20, 23), "facebook": (20, 23), "tiktok": (20, 23
 RICONTATTO_ALTRI = (24, 72)
 
 
+_NON_PIU_RE = re.compile(r"\b(non\s+(?:mi|ci)\s+interess\w*|non\s+(?:sono|siamo)\s+(?:più\s+)?interessat\w*|"
+                         r"(?:ho|abbiamo)\s+(?:già\s+)?(?:comprat|acquistat|pres|trovat|vendut)\w*|l'?\s?ho\s+(?:già\s+)?(?:vendut|pres|"
+                         r"comprat)\w*|no,?\s+grazie|lascia(?:mo)?\s+(?:stare|perdere)|non\s+scriv\w+)\b", re.I)
+
+
 def controllo_ricontatto(conn, did: int, adesso: datetime) -> int:
     """Una volta sola per conversazione: il cliente ha chiesto, l'assistente ha risposto, il cliente non si è più fatto
     sentire. Solo dalle 9 alle 20, mai se c'è una richiesta aperta per il titolare o se la conversazione è sua."""
@@ -1149,6 +1169,10 @@ def controllo_ricontatto(conn, did: int, adesso: datetime) -> int:
             continue
         clienti = [x for x in storia if x["chi"] == "cliente"]
         if not clienti or not C.puo_rispondere(conn, did, r["id"]):
+            continue
+        # 23/12: mai «sei ancora interessato?» a chi ha già la visita fissata, a chi ha detto di no o al privato che VENDE
+        if str(storia[0].get("chiave") or "").startswith(("contatto", "serie")) or _NON_PIU_RE.search(clienti[-1]["testo"] or "") \
+                or _ha_appuntamento(conn, did, r["id"], adesso - timedelta(days=7)):
             continue
         da, a = RICONTATTO_ORE.get(r["canale"], RICONTATTO_ALTRI)
         ore = (ora - ultima["t"]).total_seconds() / 3600
@@ -1338,8 +1362,11 @@ def t_chat_cliente(conn, user, a: dict) -> dict:
     if len(chi) < 2:
         raise D.Errore("con quale cliente? dimmi il nome")
     righe = conn.execute(
-        "SELECT c.id, c.nome, c.manuale FROM studio_connect_chat c WHERE c.dealer_id=%s AND c.nome ILIKE %s "
-        "ORDER BY c.aggiornato DESC LIMIT 5", (did, f"%{chi}%")).fetchall()
+        "SELECT c.id, c.nome, c.manuale, a.canale FROM studio_connect_chat c JOIN studio_connect_account a ON a.id=c.account_id "
+        "AND a.dealer_id=c.dealer_id WHERE c.dealer_id=%s AND c.nome ILIKE %s ORDER BY (lower(c.nome)=lower(%s)) DESC, "
+        "c.aggiornato DESC LIMIT 20", (did, f"%{chi}%", chi)).fetchall()
+    esatti = [r for r in righe if str(r["nome"]).strip().lower() == chi.lower()]
+    righe = esatti or righe                       # «Luca» detto intero vince su «Gianluca»: prima chiedeva «quale?» per sempre
     if not righe:
         raise D.Errore(f"non trovo conversazioni con «{chi}»")
     if len(righe) > 1 and len({r["nome"] for r in righe}) > 1 and not a.get("tutti"):
@@ -1347,7 +1374,19 @@ def t_chat_cliente(conn, user, a: dict) -> dict:
                 "frase": "Ne trovo più di uno: " + ", ".join(r["nome"] or "?" for r in righe) + ". Quale?"}
     fermo = str(a.get("azione") or "ferma") != "riprendi"
     r = righe[0]
-    r_manuale(conn, did, {"id": r["id"], "manuale": fermo})
+    if fermo:            # 23/12: lo stesso nome su due canali (o due persone): ci si ferma su tutte, mai rispondere «per sbaglio»
+        for x in righe:
+            r_manuale(conn, did, {"id": x["id"], "manuale": True})
+    else:
+        r = next((x for x in righe if x["manuale"]), r)
+        r_manuale(conn, did, {"id": r["id"], "manuale": False})
+    if len(righe) > 1:
+        from . import studio_connect as C
+        n = lambda x: C.NOMI_CANALI.get(x["canale"], x["canale"])
+        if fermo:
+            return {"ok": True, "frase": f"Fatto: con {r['nome']} non rispondo più, ci pensi tu ({len(righe)} conversazioni: "
+                                         f"{', '.join(n(x) for x in righe)})."}
+        return {"ok": True, "frase": f"Fatto: con {r['nome']} su {n(r)} riprendo a rispondere io."}
     return {"ok": True, "frase": (f"Fatto: con {r['nome']} non rispondo più, ci pensi tu." if fermo else
                                   f"Fatto: con {r['nome']} riprendo a rispondere io.")}
 

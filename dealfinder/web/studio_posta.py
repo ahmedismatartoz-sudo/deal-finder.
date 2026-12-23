@@ -908,7 +908,8 @@ def elenco(conn, did: int, a: dict) -> dict:
     lim = max(1, min(D._intero(a.get("limite")) or 50, 200))
     # 13/12 Unipile: la risposta già partita dalla casella del salone (studio_posta_invii) e lo stato della casella
     # collegata arrivano con le stesse 2 query di prima (niente query in più per l'elenco)
-    righe = conn.execute(f"SELECT p.*, (SELECT i.stato FROM studio_posta_invii i WHERE i.posta_id=p.id) AS invio_stato, "
+    righe = conn.execute(f"SELECT p.*, (SELECT CASE WHEN i.stato='in_corso' AND i.creato < now() - interval '10 minutes' "
+                         f"THEN 'incerto' ELSE i.stato END FROM studio_posta_invii i WHERE i.posta_id=p.id) AS invio_stato, "
                          f"(SELECT i.inviato_il FROM studio_posta_invii i WHERE i.posta_id=p.id) AS invio_il "
                          f"FROM studio_posta p WHERE {filtro} ORDER BY ricevuto DESC, id DESC LIMIT %s", par + [lim]).fetchall()
     n = conn.execute("SELECT count(*) FILTER (WHERE importante AND stato='nuovo') AS da_gestire, "
