@@ -33,7 +33,9 @@ class Conversazione:
 class Turno:
     def __init__(self, s, battuta, out, prima, dopo, chiamate, visti, visti_ora):
         self.s, self.battuta, self.out, self.prima, self.dopo = s, battuta, out, prima, dopo
-        self.detto = K.piatto(out.get("risposta"))
+        # la frase che il programma aggiunge in coda di suo («tra l'altro… preparo un messaggio?») non è del modello
+        self.parole = str(out.get("risposta") or "").replace(str(out.get("proposta") or "\0"), "").strip()
+        self.detto = K.piatto(self.parole)
         self.diff = differenze(prima, dopo)
         self.usati = [x for c in chiamate for x in c["usati"]]
         self.visti, self.visti_ora = visti, visti_ora      # i dati di tutta la conversazione, e quelli di questa battuta
@@ -59,6 +61,7 @@ def _mostrate(out: dict) -> list[str]:
         return " ".join(str(v) for v in x.values() if isinstance(v, (str, int, float))) if isinstance(x, dict) else str(x)
     sch = out.get("schermo") or {}
     liste = [out.get("auto") or [], out.get("germania") or [], sch.get("auto") or []]
+    liste = [x for x in liste if isinstance(x, list)]
     for sc in out.get("scene") or []:
         liste.append(sc.get("righe") or sc.get("auto") or sc.get("elementi") or sc.get("voci") or [sc] if isinstance(sc, dict) else [])
     for r in sch.get("riquadri") or []:
@@ -77,7 +80,7 @@ def fai(salone, contatore, conversazioni, su_battuta=None) -> list[dict]:
         if conv.prima:
             conv.prima(salone)
         visti = [json.dumps([[r for r in salone.foto()[t].values()] for t in ("auto", "ricambi", "impostazioni")], default=str)]
-        rotta, ultima_azione = False, None
+        rotta, ultima_azione, frasi = False, None, []
         for i, b in enumerate(conv.battute):
             contatore.nuovo_turno()
             if contatore.finto is not None:
@@ -97,7 +100,8 @@ def fai(salone, contatore, conversazioni, su_battuta=None) -> list[dict]:
                                   or contatore.fine, risposta=out.get("risposta") or "", problemi=[], costo=sum(c["costo"] for c in contatore.turno),
                                   secondi=sec, strumenti=[]))
                 break
-            ora = [frase] + [json.dumps(x, ensure_ascii=False, default=str) for c in contatore.turno for x in c["risultati"]]
+            frasi.append(frase)
+            ora = frasi + [json.dumps(x, ensure_ascii=False, default=str) for c in contatore.turno for x in c["risultati"]]
             visti += ora
             t = Turno(salone, b, out, prima, dopo, contatore.turno, visti, ora)
             ctr = list(b.controlli)

@@ -7,7 +7,7 @@ from datetime import datetime, timedelta
 
 def aggiungi(s, db) -> None:
     W, ids = s.W, s.ids
-    from dealfinder.web import studio_dati as D
+    from dealfinder.web import studio_crm as CRM
     clienti = ids["clienti"]
     for nome, tel, email in [("Giuseppe Rossi", "3471112201", "giuseppe.rossi@example.it"), ("Antonio Ferrari", "3471112202", None),
                              ("Ahmed Ziani", "3471112203", None), ("Luca Neri", "3471112204", None)]:
@@ -46,7 +46,8 @@ def aggiungi(s, db) -> None:
     domani = (adesso + timedelta(days=1)).strftime("%Y-%m-%d 09:00")
     db.execute("INSERT INTO studio_promemoria (dealer_id, testo, quando, ora_locale, ora_esplicita) VALUES (1,'Chiamare il commercialista',"
                "%s::timestamp AT TIME ZONE 'Europe/Rome','09:00',true)", (domani,))
-    D  # noqa: B018  (il modulo serve caricato prima della fotografia delle memorie)
+    with s.connect() as c:
+        CRM.fatture(c, 1, {})                   # la prima lettura copia le fatture dell'officina: qui, non durante l'esame
     db.execute("DELETE FROM studio_conversazioni WHERE dealer_id=1")
     db.execute("DELETE FROM studio_registro WHERE dealer_id=1")
 

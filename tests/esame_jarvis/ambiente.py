@@ -175,6 +175,7 @@ TABELLE = {     # nome breve -> (tabella, colonne che contano)
     "ordini": ("studio_ordini", "id, fornitore, stato, righe"),
     "messaggi": ("studio_connect_uscite", "id, chat_id, testo, stato"),
     "documenti": ("studio_chat_file", "id, nome, genere, fatto_da"),
+    "contratti": ("gestionale_pratica_documenti", "id, tipo"),
     "ricordi": ("studio_memoria", "id, testo, soggetto, attivo"),
     "ricerche": ("ricerche_salvate", "id, nome, filtri, attiva"),
     "portali": ("gestionale_canali", "id, auto_id, portale, stato, prezzo"),
@@ -406,6 +407,9 @@ class Salone:
     def q(self, sql: str, *p) -> list[dict]:
         with self.apri(autocommit=True) as c:
             return c.execute(sql, p or None).fetchall()
+
+    def contatto(self, chi: str) -> str:
+        return self.q("SELECT contatto FROM studio_connect_chat WHERE id=%s", self.ids["chat"][chi])[0]["contatto"]
 
     def foto(self) -> dict:
         out = {}

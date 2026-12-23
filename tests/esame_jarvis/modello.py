@@ -193,7 +193,10 @@ class Finto:
         giro = sum(1 for m in kw["messages"] if m.get("role") == "assistant" and isinstance(m.get("content"), list))
         if giro < len(self.copione):
             passi = self.copione[giro]
-            passi = passi(r) if callable(passi) else passi
+            try:
+                passi = passi(r) if callable(passi) else passi
+            except (IndexError, KeyError):                     # il pasticcione ha cercato nel giorno sbagliato
+                passi = None
             passi = [passi] if isinstance(passi, tuple) else passi
             if passi:
                 return self._risposta(kw, [_B(type="tool_use", id=f"tu_{giro}_{i}", name=n, input=self._storpia(self._val(a, r)))

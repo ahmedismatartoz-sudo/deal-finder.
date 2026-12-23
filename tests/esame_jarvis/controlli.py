@@ -184,7 +184,7 @@ def quanti_passi(k: int):
 def chiede(*rx):
     """Fa una domanda (e, se dette, nomina le scelte)."""
     def f(t):
-        if "?" not in t.out.get("risposta", ""):
+        if "?" not in t.parole:
             return "manca_domanda", "nessuna domanda nella risposta"
         return dice(*rx)(t) if rx else None
     return f
@@ -243,19 +243,30 @@ def o(*gruppi):
 NIENTE_NOTE = {"azioni", "eventi"}          # il «confermi?» in attesa e il diario dei clienti: si guardano a parte
 
 
+def _torna(v: float, dati: set, conti: list) -> bool:
+    """v è un dato (anche arrotondato a voce, 0,5%) o la somma, la differenza o la percentuale di due dati letti adesso (solo
+    se sono pochi: con centinaia di numeri qualsiasi cifra sarebbe «un conto»)."""
+    if v <= 12 or any(abs(v - d) <= max(1.0, d * 0.005) for d in dati):
+        return True
+    return any(abs(b - a - v) <= 1 or abs(a + b - v) <= 1 or (v <= 100 and abs(a / b * 100 - v) <= 1) or abs(a * 1.22 - v) <= 1
+               for i, a in enumerate(conti) for b in conti[i:] if b)
+
+
 def _numeri_veri(t):
     """Ogni cifra «da soldi» o grande nella risposta deve venire dagli strumenti, dal database del salone o da quello che
-    ha detto il titolare (o essere un conto semplice tra quelle). Stesse regole di studio_carattere.numeri_estranei."""
+    ha detto il titolare (o essere un conto semplice tra quelle: _torna)."""
     from dealfinder.web import studio_carattere as CAR
-    testo = t.out.get("risposta") or ""
+    testo = t.parole
     testo = re.sub(r"\b\d{1,2}[:.]\d{2}\b(?![.,]?\d)", " ", testo)                     # ore
     testo = re.sub(r"\b\d{1,2}/\d{1,2}(?:/\d{2,4})?\b|\b(?:19|20)\d{2}\b", " ", testo)  # date e anni
     testo = re.sub(r"\b[A-Za-z]{2}\s?\d{3}\s?[A-Za-z]{2}\b|\b3\d{2}[\s.]?\d{3}[\s.]?\d{3,4}\b", " ", testo)      # targhe e cellulari
     cerca = [m for m in re.findall(r"(?<![\w.,])\d{1,3}(?:\.\d{3})+(?:,\d+)?|\d+(?:,\d+)?(?=\s?(?:€|euro|mila|km|%))|(?<![\w.,])\d{3,}(?:,\d+)?", testo)]
     if not cerca:
         return None
-    dati, resto = CAR.ammessi(t.visti_ora), CAR.ammessi(t.visti)      # i conti solo coi dati letti adesso
-    fuori = [x for x in cerca if CAR.numeri_estranei(x + (" mila" if re.search(re.escape(x) + r"\s?mila", testo) else ""), dati, resto)]
+    letti, resto = CAR.ammessi(t.visti_ora), CAR.ammessi(t.visti)
+    grandi = sorted(d for d in letti if d >= 20)
+    fuori = [x for x in cerca if not _torna(CAR.numeri(x + (" mila" if re.search(re.escape(x) + r"\s?mila", testo) else ""))[0], letti | resto,
+                                           grandi if len(grandi) <= 60 else [])]
     if fuori:
         return "numero_inventato", "non stanno nei dati: " + ", ".join(dict.fromkeys(fuori))
 
