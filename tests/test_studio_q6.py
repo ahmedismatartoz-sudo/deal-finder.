@@ -1043,7 +1043,7 @@ def test_strumento_sconosciuto(db):
 # 23/12: senza aver fatto niente non si dice più «Fatto.»: si richiede una volta, poi lo si ammette
 @pytest.mark.parametrize("passi,atteso", [(("", ""), "Non mi è venuta la risposta"), (("   ", "Eccomi, dimmi."), "Eccomi, dimmi."),
                                           (([("lavori", {})], "", ""), "Non mi è venuta la risposta"),
-                                          (([("apri_lavoro", {"descrizione": "Tagliando"})], "", ""), "Fatto.")])
+                                          (([("apri_lavoro", {"descrizione": "Tagliando", "cliente": "Rossi"})], "", ""), "Fatto.")])
 def test_risposta_senza_testo(db, passi, atteso):
     out, m = parla(db, "fai", *passi)
     assert out["risposta"].startswith(atteso)
