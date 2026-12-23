@@ -2091,6 +2091,8 @@ def importo_auto(v) -> float | None:
     if m:
         s, molt = m.group(1).strip(), 1000
     s = s.replace(" ", "").replace(" ", "").replace("'", "")
+    if re.fullmatch(r"-?\d+e\d+", s):                          # 23/12: "9 e 5" diventava 9e5 = 900.000 (vedi prezzo_detto)
+        return None
     if re.fullmatch(r"-?\d{1,3}(\.\d{3})+(,\d{1,2})?", s):         # 13.500 / 1.234.567 / 13.500,00
         s = s.replace(".", "").replace(",", ".")
     elif re.fullmatch(r"-?\d{1,3}(,\d{3})+", s) and molt == 1:     # 13,500 (all'inglese)
@@ -2170,8 +2172,22 @@ def numero_parlato(v, prezzo: bool = False) -> int | None:
     return n if gettoni else None
 
 
-def prezzo_auto_valido(v, cosa: str = "prezzo") -> int:
+def prezzo_detto(v) -> float | None:
+    """23/12: il prezzo di un'AUTO come si dice in salone: "undici e nove", "11 e 9", "12.9", "12,9", "dodici e mezzo" sono
+    11.900, 12.900 e 12.500 (nessuna auto costa 12 euro e 90). Il resto come importo_auto."""
+    m = re.fullmatch(r"([a-z]+|\d{1,2})\s+e\s+([a-z]+|\d)",
+                     _senza_accenti(str(v or "").strip().lower().replace("euro", "").replace("€", "").strip()))
+    if m:
+        migliaia = int(m[1]) if m[1].isdigit() else numero_parlato(m[1])
+        cento = 5 if m[2] in ("mezzo", "mezza") else int(m[2]) if m[2].isdigit() else numero_parlato(m[2])
+        if migliaia and cento and 1 <= migliaia <= 99 and 1 <= cento <= 9:
+            return float(migliaia * 1000 + cento * 100)
     p = importo_auto(v)
+    return float(round(p * 1000)) if p is not None and 1 <= p < 300 and p != int(p) else p
+
+
+def prezzo_auto_valido(v, cosa: str = "prezzo") -> int:
+    p = prezzo_detto(v)
     if p is None or p < PREZZO_MIN or p > PREZZO_MAX:
         raise Errore(f"{cosa} non valido")
     return int(round(p))
@@ -2293,6 +2309,19 @@ def stock(conn, did: int, a: dict) -> dict:
             "ferme_oltre_60": sum(1 for x in out if x["stato"] == "in_vendita" and (x["giorni"] or 0) >= U.FERMA_GIORNI[1])}
 
 
+def nome_distinto(conn, did: int, g: dict) -> str:
+    """23/12: «Volkswagen Golf»; se nello stock ce n'è un'altra uguale, anche anno, colore, km e targa: nel «Confermi?»
+    si deve capire QUALE delle due (il riassunto resta al titolare, non va nei log)."""
+    nome = " ".join(str(x) for x in (g.get("marca"), g.get("modello")) if x)
+    if not conn.execute("SELECT 1 AS x FROM gestionale_auto WHERE dealer_id=%s AND id<>%s AND stato<>'venduta' AND "
+                        "lower(marca)=lower(%s) AND lower(modello)=lower(%s) LIMIT 1",
+                        (did, g["id"], str(g.get("marca") or ""), str(g.get("modello") or ""))).fetchone():
+        return nome
+    km = f"{int(g['km']):,} km".replace(",", ".") if g.get("km") else None
+    segni = [str(x) for x in (g.get("anno"), g.get("colore"), km, g.get("targa")) if x]
+    return nome + (f" ({', '.join(segni)})" if segni else "")
+
+
 def _auto_salone(conn, did: int, a: dict) -> dict:
     """Auto dello stock per id (anche venduta) o per testo (marca, modello, anno, colore, targa; mai le vendute).
     Più auto per lo stesso testo: errore con l'elenco, così il titolare sceglie."""
@@ -2405,6 +2434,11 @@ def vendi_auto(conn, did: int, a: dict) -> dict:
     out = {"ok": True, "auto": f"{g['marca']} {g['modello']}", "venduta_a": venduta_a, "annunci_da_togliere": len(lista)}
     if gia:
         out["gia_venduta"] = True
+    # 23/12: segnata pubblicata senza il link dell'annuncio: la coda non può toglierla, va detto (prima: silenzio)
+    senza = conn.execute("SELECT portale FROM gestionale_canali WHERE auto_id=%s AND dealer_id=%s AND stato='pubblicato' "
+                         "AND url IS NULL ORDER BY portale", (g["id"], did)).fetchall()
+    if senza:
+        out["togli_a_mano"] = [GC.NOMI.get(r["portale"], r["portale"]) for r in senza]
     if venduta_a and g.get("comprata_a"):
         out["margine"] = int(venduta_a - g["comprata_a"] - costo_lavori(conn, did, g["id"]))
     _segui_portali(conn, did, out, "vendi", g["id"], [x["portale"] for x in lista])
@@ -2530,7 +2564,7 @@ def riepilogo(conn, did: int, a: dict | None = None) -> dict:
     oggi = agenda(conn, did, {"giorno": "oggi"})["appuntamenti"]
     lav = conn.execute(f"SELECT numero, stato FROM studio_lavori l WHERE dealer_id=%s AND {APERTI_SQL} ORDER BY numero",
                        (did,)).fetchall()
-    st = conn.execute("SELECT count(*) AS n, count(*) FILTER (WHERE in_stock_dal < %s) AS ferme FROM gestionale_auto "
+    st = conn.execute("SELECT count(*) AS n, count(*) FILTER (WHERE in_stock_dal <= %s) AS ferme FROM gestionale_auto "
                       "WHERE dealer_id=%s AND stato='in_vendita'", (adesso.date() - timedelta(days=60), did)).fetchone()
     scorta = conn.execute("SELECT count(*) AS n FROM studio_ricambi WHERE dealer_id=%s AND quantita <= scorta_min AND scorta_min > 0",
                           (did,)).fetchone()["n"]

@@ -174,6 +174,9 @@ def leggi_comando(a: dict) -> dict:
     t = D.testo(a.get("testo") or a.get("auto"), 200)
     if t:
         out["testo"] = t
+    if a.get("id") not in (None, ""):                   # 23/12: una sola auto precisa (due uguali nello stock)
+        out["id"] = D.intero(a["id"], "auto")
+        out.pop("testo", None)
     g = a.get("giorni_min", a.get("ferme_da_giorni"))
     if g not in (None, ""):
         out["giorni_min"] = D.intero_voce(g, "giorni", 0, 10_000)
@@ -245,6 +248,9 @@ def consiglia(a: dict, cmd: dict, regole: dict, scaglione_fatto: int = 0) -> dic
         motivo = f"{'-' if cmd['euro'] > 0 else '+'}{eur(abs(cmd['euro']))} come chiesto"
     giu = target < prima
     dopo = int(round(target)) if modo == "importo" else commerciale(target)
+    if modo == "percentuale" and not giu and dopo <= prima:
+        # 23/12: «alza del 3%» su 12.900 (13.287) si arrotondava di nuovo a 12.900 e la risposta era «già a posto»
+        dopo = int(round(target / 50) * 50)
     note = []
     if giu and mn is None and not esplicito:
         # senza prezzo d'acquisto: un ribasso automatico per periodo (0-29, 30-59, 60-89, 90+ giorni), al massimo
@@ -383,14 +389,16 @@ def _titolo(r: dict) -> str:
     return " ".join(str(x) for x in (r.get("marca"), r.get("modello"), r.get("anno")) if x)
 
 
-def _stock(conn, did: int, oggi=None, testo: str | None = None) -> list:
+def _stock(conn, did: int, oggi=None, testo: str | None = None, auto_id: int | None = None) -> list:
     """Auto in vendita del salone con quello che serve al piano e al controllo (una query)."""
     filtro, par = "", []
     if testo:
         f, p = D._filtro_testo(testo)
         filtro, par = " AND " + f, p
+    if auto_id:
+        filtro, par = filtro + " AND g.id=%s", par + [auto_id]
     righe = conn.execute(
-        "SELECT g.id, g.marca, g.modello, g.versione, g.anno, g.km, g.prezzo, g.comprata_a, g.mercato, g.descrizione, "
+        "SELECT g.id, g.marca, g.modello, g.versione, g.anno, g.km, g.colore, g.targa, g.prezzo, g.comprata_a, g.mercato, g.descrizione, "
         "g.testo_annuncio, (%s::date - g.in_stock_dal) AS giorni, "
         f"{D._COSTO_LAVORI} AS costo_lavori, "
         "(SELECT count(*) FROM gestionale_foto f WHERE f.auto_id = g.id) AS foto "
@@ -444,11 +452,15 @@ def _aggiorna_mercato(conn, did: int, gruppi: int | None = None) -> None:
 def calcola_piano(conn, did: int, a: dict, oggi=None, gruppi: int | None = None) -> dict:
     cmd = leggi_comando(a)
     _aggiorna_mercato(conn, did, gruppi)
-    st = _stock(conn, did, oggi, cmd.get("testo"))
+    st = _stock(conn, did, oggi, cmd.get("testo"), cmd.get("id"))
+    if cmd.get("id") and not st:
+        raise D.Errore("quell'auto non è in vendita nel tuo stock")
     if cmd.get("testo") and not st:
         raise D.Errore(f"non trovo auto in vendita con \"{cmd['testo']}\"")
     if cmd["modo"] == "importo" and cmd.get("testo") and len(st) > 1:
-        quali = "; ".join(x["titolo"] for x in st[:5])
+        # 23/12: due Golf 2019 si elencavano identiche: adesso anche colore, km e targa
+        quali = "; ".join(" ".join(str(v) for v in (x["titolo"], x.get("colore"), f"{int(x['km']):,} km".replace(",", ".")
+                                                    if x.get("km") else None, x.get("targa")) if v) for x in st[:5])
         raise D.Errore(f"ci sono più auto con questo nome ({quali}): dimmi quale")
     piano = piano_da_stock(st, cmd, regole(conn, did), _fatti(conn, did))
     piano["auto_in_vendita"] = len(st)
@@ -503,8 +515,19 @@ def _carica_piano(conn, did: int, pid) -> dict:
 
 
 # ------------------------------------------------------------------ strumenti dell'assistente
+def _quale(a: dict) -> None:
+    """23/12: «abbassala di 500» senza dire a chi preparava -500 € su TUTTO lo stock. Un importo fisso vale per un'auto:
+    per tutte va detto."""
+    if a.get("piano_id") in (None, "") and str(a.get("_origine") or "") != "pagina" and leggi_comando(a)["modo"] == "importo" \
+            and not any(a.get(k) not in (None, "") for k in ("id", "testo", "auto", "giorni_min", "ferme_da_giorni")) \
+            and not D._si(a.get("tutte")):
+        raise D.Errore("su quale auto? Se ne stavate parlando passa il suo id; se vuole lo stesso importo su tutto lo stock "
+                       "passa tutte=true")
+
+
 def piano_prezzi(conn, user: dict, a: dict) -> dict:
     """Prepara (e mostra) il piano: nessun prezzo cambia. Per applicarlo: applica_piano con il piano_id (chiede il sì)."""
+    _quale(a)
     piano = crea_piano(conn, user["id"], a, "assistente")
     out = _uscita_piano(piano)
     out["come_applicare"] = ("per cambiarli davvero usa applica_piano con questo piano_id: chiede il sì una volta sola"
@@ -524,6 +547,7 @@ def prepara_applica(conn, did: int, a: dict) -> tuple[dict, str]:
         piano = {"righe": p["righe"], "differenza": int(p["totale_dopo"]) - int(p["totale_prima"])}
         pid = p["id"]
     else:
+        _quale(a)
         piano = crea_piano(conn, did, a, str(a.get("_origine") or "assistente"))
         pid = piano.get("piano_id")
     if not piano["righe"]:
@@ -836,6 +860,8 @@ _COMANDO = {"modo": {"type": _S, "enum": list(MODI),
                                     "mercato = al prezzo di mercato; percentuale; importo"},
             "percentuale": {"type": _N, "description": "per modo percentuale: 3 = abbassa del 3% (negativo = alza)"},
             "euro": {"type": _N, "description": "per modo importo: 500 = abbassa di 500 € (negativo = alza)"},
+            "id": {"type": _I, "description": "solo quest'auto (id dello stock): per «abbassala» è l'auto di cui si parla"},
+            "tutte": {"type": "boolean", "description": "importo: true solo se lo vuole su tutto lo stock"},
             "testo": {"type": _S, "description": "solo le auto con questo marca/modello/targa (es. 'golf')"},
             "giorni_min": {"type": _I, "description": "solo le auto in stock da almeno N giorni"}}
 STRUMENTI = [

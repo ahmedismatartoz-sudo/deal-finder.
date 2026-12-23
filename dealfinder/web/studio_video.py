@@ -562,6 +562,9 @@ def rifai(conn, did: int, a: dict) -> dict:
     if isinstance(sc, str):
         sc = json.loads(sc or "{}")
     nuovo = {**sc, "tipo": r["tipo"], "richiesta": a.get("richiesta") or r.get("richiesta") or "", "auto_id": r.get("auto_id")}
+    if sc.get("testo"):                                  # 23/12: le parole dettate per il presentatore si perdevano
+        nuovo.pop("testo")
+        nuovo["testo_presentatore"] = sc["testo"]
     if isinstance(nuovo.get("musica"), str) and nuovo["musica"] == "generata":
         nuovo["musica"] = True
     return crea_lavoro(conn, did, nuovo)
@@ -1511,9 +1514,17 @@ PROMPT = ("Video (sezione Video): crea_video_auto fa il video di un'auto dello s
 JS = "studio_video.js"
 
 
+CODA_FERMA_MIN = 45
+
+
 def _controllo_video(conn, did: int, adesso) -> int:
     """Avviso una volta per video pronto o non riuscito."""
     n = 0
+    # 23/12: aveva detto «pochi minuti, ti avviso»: se il server dei video è fermo la coda non si muove e nessuno lo diceva
+    for r in conn.execute("SELECT id, titolo FROM studio_video_lavori WHERE dealer_id=%s AND stato='in_coda' AND "
+                          "creato < now() - make_interval(mins => %s) ORDER BY id LIMIT 5", (did, CODA_FERMA_MIN)).fetchall():
+        n += int(bool(D.avviso(conn, did, "video", f"video:{r['id']}:coda", f"Il video {r['titolo'] or 'video'} è ancora in coda",
+                               "Il server dei video è in ritardo: parte appena si libera, non serve richiederlo.", quando_=adesso)))
     righe = conn.execute("SELECT id, titolo, stato, errore FROM studio_video_lavori WHERE dealer_id=%s AND NOT avvisato "
                          "AND stato IN ('pronto','errore') ORDER BY id LIMIT 20", (did,)).fetchall()
     for r in righe:

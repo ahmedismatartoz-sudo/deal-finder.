@@ -92,7 +92,7 @@ def _prepara_argomenti(conn, did: int, nome: str, a: dict) -> dict:
                 raise D.Errore("dimmi il prezzo nuovo")
             a.pop(campo, None)
         else:
-            p = _importo(a[campo])
+            p = D.prezzo_detto(a[campo])
             if p is None or p < 300 or p > 2_000_000:
                 raise D.Errore(f"il prezzo {a[campo]} non mi torna: ridimmelo")
             a[campo] = int(round(p))
@@ -179,14 +179,14 @@ def riassunto_azione(conn, did: int, nome: str, a: dict) -> str:
     try:
         if nome == "vendi_auto":                       # stessi controlli dell'esecuzione: l'errore si dice subito
             g, p = D.prepara_vendita(conn, did, a)
-            return f"segno venduta la {g['marca']} {g['modello']}" + (f" a {_eur(p)}" if p else "") + \
+            return f"segno venduta la {D.nome_distinto(conn, did, g)}" + (f" a {_eur(p)}" if p else "") + \
                 " e la tolgo da tutti i portali"
         if nome == "cambia_prezzo":
             g, p = D.prepara_cambio_prezzo(conn, did, a)
             # ondata4-giornata: «abbassala a 16.900» detto quando il piano del mattino l'aveva già portata a 16.500 era
             # un AUMENTO e nel «Confermi?» non si capiva: ora si dice
             su = f" (+{_eur(p - int(g['prezzo']))}: è un aumento)" if g.get("prezzo") and p > int(g["prezzo"]) else ""
-            return f"cambio il prezzo della {g['marca']} {g['modello']} da {_eur(g['prezzo'] or 0)} a {_eur(p)}{su}"
+            return f"cambio il prezzo della {D.nome_distinto(conn, did, g)} da {_eur(g['prezzo'] or 0)} a {_eur(p)}{su}"
         if nome == "fattura_lavoro":
             l = D.trova_lavoro(conn, did, a)
             t = D.totali(conn, did, l["id"])
