@@ -154,7 +154,7 @@ _SOLDI = re.compile(rf"(?i)€\s*({_NUM})(\s*mila)?|({_NUM})(\s*mila)?\s*(?:€|
 _MISURE = re.compile(rf"(?i)({_NUM})(\s*mila)?\s*(%|per cento|km\b|chilometri|mesi|mese\b|anni\b|cv\b|kw\b|cavalli|rate\b|giorni|posti\b)")
 _TEL = re.compile(r"(?<![\d.,])(?:(?:\+|00)39[\s.-]?)?(?:3\d{2}|0\d{1,3}|800|199)(?:[\s./-]?\d){5,8}(?![\d])")
 _DATA = re.compile(r"\b\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}\b")
-_PROMESSE = (("garanzia", r"garanzi|garantit"), ("unico proprietario", r"(?:unic|sol)[oa] propr|unipropr"), ("tagliandi", r"tagliand"),
+_PROMESSE = (("garanzia", r"garanzi|garantit"), ("unico proprietario", r"(?:unic|sol)[oa] propr|unipropr"), ("tagliandi", r"tagliand\w* (?:certif|regolar|fatt|esegu|docum|uffic)|tagliandat"),
              ("certificata", r"certificat"), ("finanziamento o tasso", r"finanziam|tasso|\btan\b|\btaeg\b|anticipo zero|zero anticipo"),
              ("gratis o omaggio", r"gratis|gratuit|omaggi|in regalo"), ("sconto", r"scont|ribassat|promozion"),
              ("mai incidentata", r"incident"), ("IVA esposta", r"iva espost|iva detraib"), ("neopatentati", r"neopatent"),
