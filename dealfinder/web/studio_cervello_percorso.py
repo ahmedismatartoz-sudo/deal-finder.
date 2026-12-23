@@ -275,9 +275,10 @@ def contesto_adesso(chat: dict | None = None, si_saltato: bool = False) -> Conte
 
 
 def modo_veloce() -> str:
-    """STUDIO_VELOCE: «sempre» (predefinito: tutto parte dal veloce, tranne le cose da fare), «auto» (solo le frasi
-    semplici), «off» (sempre il forte)."""
-    modo = (os.environ.get("STUDIO_VELOCE") or "sempre").strip().lower()
+    """STUDIO_VELOCE: «off» (predefinito dal 23/12: sempre il forte), «auto» (dal veloce solo le frasi semplici), «sempre»
+    (tutto parte dal veloce, tranne le cose da fare: com'era dal 16/12). I comandi diretti («apri lo stock») non usano modelli.
+    23/12, titolare: «voglio renderlo una super intelligenza, non voglio più errori»: prima la qualità, poi i secondi."""
+    modo = (os.environ.get("STUDIO_VELOCE") or "off").strip().lower()
     return "off" if modo in _NO else ("sempre" if modo == "sempre" else "auto")
 
 
@@ -376,7 +377,7 @@ def scegli_percorso(testo: str, contesto: Contesto | None = None, forte: str | N
     ammessi = strumenti_ammessi(c)
     if parere_attivo() and CAR.e_parere(testo):          # 20/12 pensa a fondo: legge i dati, poi il parere; tutto il forte
         return Percorso("forte", "parere", ammessi, forte, forte, "", True)
-    dopo_letture = "" if (os.environ.get("STUDIO_RISPOSTA_VELOCE") or "1").strip().lower() in ("0", "off", "no") else rapido
+    dopo_letture = "" if (os.environ.get("STUDIO_RISPOSTA_VELOCE") or "0").strip().lower() in ("0", "off", "no") else rapido
     if dopo_letture == forte:
         dopo_letture = ""
     veloce, motivo = _veloce_o_forte(testo, c, forte, rapido)

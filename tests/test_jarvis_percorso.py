@@ -20,17 +20,18 @@ FOTO, VOCE, SALTATO = K(foto=True), K(voce_live=True), K(si_saltato=True)
 
 @pytest.fixture
 def due_modelli(monkeypatch):
-    monkeypatch.setenv("STUDIO_VELOCE", "sempre")           # com'è in produzione
+    monkeypatch.setenv("STUDIO_VELOCE", "sempre")           # la via veloce (23/12: in produzione è «off», sempre il forte)
+    monkeypatch.setenv("STUDIO_RISPOSTA_VELOCE", "1")
     monkeypatch.setenv("STUDIO_MODEL", "forte-x")
     monkeypatch.setenv("STUDIO_MODEL_VELOCE", "veloce-x")
-    for k in ("STUDIO_PARERE", "STUDIO_RISPOSTA_VELOCE"):
+    for k in ("STUDIO_PARERE",):
         monkeypatch.delenv(k, raising=False)
     C._VELOCE_FUORI["fino"] = 0.0
     yield
     C._VELOCE_FUORI["fino"] = 0.0
 
 
-# (frase, contesto, modello, motivo) — STUDIO_VELOCE=sempre, il predefinito
+# (frase, contesto, modello, motivo) — STUDIO_VELOCE=sempre
 STRADE = [
     # --- due chiacchiere e domande: il veloce
     ("ciao Jarvis", PANNELLO, "veloce", "frase_qualsiasi"),
@@ -147,13 +148,14 @@ def test_strada_col_modo_auto(frase, modello, motivo, due_modelli, monkeypatch):
     assert (p.modello, p.motivo) == (modello, motivo)
 
 
-def test_senza_studio_veloce_vale_sempre(due_modelli, monkeypatch):
-    """Il predefinito, senza la variabile, è «sempre»: stessa strada e stesso motivo della tabella."""
+def test_di_serie_sempre_il_forte(due_modelli, monkeypatch):
+    """23/12 (titolare: «una super intelligenza, non voglio più errori»): senza variabili pensa e risponde sempre il forte."""
     monkeypatch.delenv("STUDIO_VELOCE", raising=False)
-    assert P.modo_veloce() == "sempre"
-    for frase, contesto, modello, motivo in STRADE:
+    monkeypatch.delenv("STUDIO_RISPOSTA_VELOCE", raising=False)
+    assert P.modo_veloce() == "off"
+    for frase, contesto, _m, _mo in STRADE:
         p = C.scegli_percorso(frase, contesto)
-        assert (p.modello, p.motivo) == (modello, motivo), frase
+        assert p.modello == "forte" and p.nome_modello == "forte-x" and not p.risposta_veloce, frase
 
 
 def test_interruttori_e_guasti(due_modelli, monkeypatch):
