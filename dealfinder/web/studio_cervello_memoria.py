@@ -326,7 +326,8 @@ def completa(conn, did: int, nome: str, a: dict, ctx: dict, turno: dict | None =
         a["ordine_id"] = ctx["ordine"]["id"]
         nota = f"uso l'ordine {ctx['ordine']['id']} di cui si parlava"
     elif (nome in ("vendi_auto", "cambia_prezzo") or nome in _usa_auto()) and a.get("id") in (None, "") \
-            and not a.get("testo") and ctx.get("auto"):
+            and not a.get("testo") and ctx.get("auto") and not (nome == "contratto_auto" and (   # 23/12 carte: la diffida a Rossi o
+                a.get("testo_auto") or a.get("auto") or a.get("tipo") not in ("vendita", "caparra"))):  # l'acquisto da un privato non sono la Golf di prima
         a["id"] = ctx["auto"]["id"]
         nota = f"uso la {ctx['auto'].get('nome') or 'auto'} di cui si parlava"
     elif nome == "dettaglio_germania":

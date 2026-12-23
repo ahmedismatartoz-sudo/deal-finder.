@@ -140,8 +140,9 @@ def test_contratto_pdf_con_i_campi():
                    "Luca Bianchini", CF, "WVWZZZ1KZAW000001", "FZ123AB", "80.000 km", "€ 15.000,00",
                    "€ 1.000,00", "caparra confirmatoria", "€ 2.000,00", "Fiat Punto", "€ 12.000,00", "bonifico",
                    "art. 133, comma 4", "12 mesi", "D.Lgs. 170/2021", "artt. 1341 e 1342", "66-bis",
-                   "da far verificare al proprio legale", "Sportello Telematico", "CA1234567"):
+                   "D.Lgs. 176/2026", "133, comma 1-bis", "Sportello Telematico", "CA1234567"):
         assert atteso in t, atteso
+    assert "da far verificare" not in t and "proprio legale" in P.PDF.NOTA_LEGALE     # 23/12: lo dice la pagina, non il contratto al cliente
     ruoli = sorted(f["ruolo"] for f in firme)
     assert ruoli == ["acquirente", "acquirente_clausole", "venditore"]
     assert all(f["pagina"] >= 1 and 0 < f["x"] < 595 and 0 < f["y"] < 842 for f in firme)

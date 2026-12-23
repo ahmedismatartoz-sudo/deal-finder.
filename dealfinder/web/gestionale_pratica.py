@@ -38,6 +38,7 @@ from starlette.routing import Route
 from ..integrazioni import fattura_sdi as SDI
 from ..integrazioni import firma as FIRMA
 from . import gestionale as G
+from . import carte_modelli as MODELLI
 from . import gestionale_pratica_pdf as PDF
 from .auth import _secret
 
@@ -48,7 +49,9 @@ DOC_PER_PRATICA = 30              # oltre, si tolgono le versioni vecchie più a
 GARANZIA_MIN, GARANZIA_MAX = 12, 24
 TIPI_DOC = {"contratto": "Contratto da firmare", "contratto_firmato": "Contratto firmato",
             "fattura_xml": "Fattura elettronica (XML)", "ricevuta_sdi": "Ricevuta SDI",
-            "proposta": "Proposta d'acquisto", "consegna": "Verbale di consegna"}       # 18/12: da Jarvis (studio_pratiche)
+            "proposta": "Proposta d'acquisto", "consegna": "Scheda di consegna",        # 18/12: da Jarvis (studio_pratiche)
+            "contratto_bozza": "Contratto preparato da Jarvis", "caparra": "Prenotazione con caparra", "acquisto": "Contratto di acquisto",
+            "conto_vendita": "Conto vendita o incarico", "procura": "Procura a vendere", "ricevuta": "Ricevuta"}   # 23/12: studio_carte
 
 # Passaggio di proprietà (costi indicativi, da verificare sul sito ACI/STA prima di comunicarli):
 COSTI_FISSI = (("Imposta di bollo per la trascrizione al PRA", Decimal("32.00")),
@@ -400,8 +403,7 @@ def dati_contratto(sal: dict, auto: dict, p: dict, privati: dict) -> dict:
             "garanzia_mesi": c.get("garanzia_mesi") or GARANZIA_MAX, "passaggio_carico": c.get("passaggio_carico"),
             "costo_passaggio": pp["totale"], "stato_note": c.get("stato_note"), "clausole_extra": c.get("clausole_extra"),
             "foro": c.get("foro"), "regime": regime,
-            "dicitura_iva": ("operazione in regime del margine, art. 36 DL 41/1995: IVA non esposta" if regime == "margine"
-                             else "IVA 22% compresa")}
+            "dicitura_iva": MODELLI.dicitura_iva(regime, c.get("data_contratto") or str(oggi()))}
 
 
 def mancanze_contratto(c: dict) -> list[str]:

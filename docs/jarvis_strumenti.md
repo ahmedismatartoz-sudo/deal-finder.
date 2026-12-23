@@ -60,9 +60,9 @@ Chrome del salone e compila); quando l'estensione rimanda la ricevuta «pubblica
   potrebbe valere come quel clic, ma è una scelta del titolare e va cambiata nell'estensione: per ora non è toccata.
   Dove c'è la chiave ufficiale (mobile.de) o un feed (mini-sito, Google, Meta) la pubblicazione è già tutta automatica.
 
-- **Contratto, fattura di vendita, firma, invio allo SDI** (`/pratica/contratto`, `/pratica/fattura`, `/pratica/firma`,
-  `/pratica/fattura/invia`): documenti legali e fiscali con dati privati dell'acquirente; Jarvis li legge
-  (`documenti_auto`) e apre la pratica, ma generarli/inviarli resta un tocco del titolare.
+- **Fattura di vendita, firma elettronica, invio allo SDI** (`/pratica/fattura`, `/pratica/firma`, `/pratica/fattura/invia`):
+  restano un tocco del titolare. Il **contratto** dal 23/12 lo prepara anche Jarvis (sotto): esce come «Contratto preparato
+  da Jarvis» nei documenti dell'auto, senza numero progressivo e senza toccare la pratica né la firma elettronica.
 - **Importazione dello stock** dalla pagina pubblica del salone (`/api/gestionale/import`) e **esportazioni** CSV/XML.
 - **Impostazioni**: dati del salone e mini-sito (`/api/gestionale/salone`, in parte coperti da `sito_impostazioni`),
   logo, sfondo dello showroom, pubblicità (Google/Meta), simulatore della rata, chiavi dei portali e feed
@@ -80,3 +80,15 @@ Chrome del salone e compila); quando l'estensione rimanda la ricevuta «pubblica
 - Foto vere: l'AI sistema sfondo, luce, inquadratura; graffi, ammaccature e danni non si nascondono e non si ritoccano.
 - Niente messaggi mandati da soli ai clienti (solo link pronti), niente pagamenti, tutto filtrato per `dealer_id`,
   la targa e i telefoni dei privati mai nei log.
+
+## 23/12: i documenti (`studio_carte.py`, `carte_modelli.py`, `carte_motore.py`, `carte_pptx.py`)
+
+- **contratto_auto**: vendita dell'usato (garanzia legale, permuta), acquisto da privato, prenotazione con caparra, conto
+  vendita, incarico, procura, ricevuta, sollecito, diffida, lettera. PDF o Word. I dati vengono da stock, pratica, clienti,
+  permute, officina e fatture aperte; quello che manca resta in bianco ed è elencato in `in_bianco`.
+- **correggi_documento**: il documento è salvato a pezzi (`studio_chat_file.estratto->'carta'`), quindi «correggi la clausola 3»
+  cambia solo quella; `campi` cambia un dato e tiene le clausole già corrette a mano. Sempre una versione nuova.
+- **ritrova_documento**, **crea_presentazione** (.pptx), **crea_excel** con `dati` (stock, vendute, magazzino, fatture, clienti).
+- Le norme e la data in cui sono state rilette stanno in testa a `carte_modelli.py`: quando cambia una legge si cambia lì.
+  Il contratto della pagina «Contratto e documenti» usa lo stesso testo.
+- Che va fatto vedere a un professionista lo aggiunge il server in fondo alla risposta (`studio_carte.coda`), mai il documento.

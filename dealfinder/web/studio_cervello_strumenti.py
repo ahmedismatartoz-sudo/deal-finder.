@@ -517,6 +517,8 @@ def _nel_registro(conn, did: int, nome: str, a: dict, out: dict, annulla, azione
             riassunto = f(a, out)
         except Exception:
             riassunto = nome.replace("_", " ")
+        if not riassunto:                                    # 23/12: riletto soltanto (correggi_documento): niente nel registro
+            return
     if ok and nome == "cambia_prezzo" and out.get("prima") and out.get("adesso"):
         annulla = {"tipo": "prezzo", "auto_id": _int(a.get("id")), "prima": out["prima"], "dopo": out["adesso"]}
     auto_id = out.get("auto_id") or (a.get("id") if nome in ("vendi_auto", "cambia_prezzo") else None)
