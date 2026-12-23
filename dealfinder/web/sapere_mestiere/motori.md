@@ -183,3 +183,11 @@ scade: 2027-12-31
 grado: autorevole
 fonte: tucson, sportage
 In generale affidabili. Eccezioni: 1.6 CRDi ibrido leggero dal 2019, iniettori che cedono nei primi km (di solito cambiati in garanzia: chiedi la prova). 1.7 CRDi manuale dei primi due anni: strappi della frizione. Diesel fino al 2017: vibrazioni ai pedali per i tubi del gasolio, si sistema fissandoli.
+
+## tagliando-intervalli | Ogni quanto si fa il tagliando
+cerca: cambio olio, ogni quanti km, manutenzione, LongLife, service, saltato il tagliando, un anno, due anni, 15.000, 30.000
+verificata: 2026-12-23
+scade: 2027-12-31
+grado: indicativo
+fonte: tagliandi
+Conta il primo che arriva tra km e tempo. Valori tipici: Fiat 12 mesi o 15.000 km benzina, 20.000 diesel; Volkswagen e Audi 12 mesi o 15.000 km, oppure LongLife fino a 2 anni o 30.000 km; Ford 12 mesi o 20.000 km, dal 2018 circa anche 2 anni o 29.000; Renault 12 mesi o 29.000 km; Peugeot e Citroën 12 mesi o 20.000-25.000 km; Toyota e Kia 12 mesi o 15.000 km; BMW 2 anni o 30.000 km; Mercedes 12 mesi o 25.000 km circa. Sono piani inglesi convertiti: vince il libretto italiano dell'auto. Comprando un usato guarda le date, non solo i km: un'auto ferma con l'olio di tre anni è fuori tagliando.

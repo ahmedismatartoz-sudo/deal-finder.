@@ -17,12 +17,12 @@ fonte: margine-dealcar, margine-circolare
 Margine = prezzo di vendita − (prezzo d'acquisto + riparazioni e spese accessorie, IVA compresa). L'IVA è già dentro: si fa margine × 22 / 122. Esempio: comprata a 8.000 €, 500 € di carrozzeria, venduta a 10.000 €: margine 1.500 €, IVA 270,49 €. Con l'IVA ordinaria su 10.000 € sarebbero 1.803,28 €. Se vendi sotto costo l'IVA è zero.
 
 ## margine-metodi | Metodo globale o analitico
-cerca: analitico, globale, forfetario, vendita in perdita, credito di margine, compensare
+cerca: analitico, globale, forfetario, vendita in perdita, credito di margine, compensare, quadro VO
 verificata: 2026-12-23
 scade: 2027-02-28
 grado: autorevole
-fonte: margine-fiscomania, margine-circolare, margine-dealcar
-Globale: si confrontano tutte le vendite e tutti gli acquisti con le spese del mese o trimestre; se il periodo va in negativo, il margine passa al successivo. Secondo Fiscomania per i veicoli è il metodo naturale. Analitico: conto auto per auto, scelto per tutta l'attività con l'opzione in dichiarazione; una vendita in perdita non abbassa l'IVA delle altre. Il globale chiede due registri dedicati, acquisti entro 15 giorni e vendite entro il giorno feriale dopo. La scelta si fa col commercialista.
+fonte: margine-fiscomania, margine-circolare, margine-fiscal
+Globale: si confrontano tutte le vendite e tutti gli acquisti con le spese del mese o trimestre; se il periodo va in negativo, il margine passa al successivo. È il metodo previsto per chi commercia veicoli usati di mestiere. Analitico: conto auto per auto, scelto con l'opzione nel quadro VO della dichiarazione IVA, che vincola almeno due anni; una vendita in perdita non abbassa l'IVA delle altre. Il globale chiede due registri, acquisti entro 15 giorni e vendite entro il giorno feriale dopo. La scelta si fa col commercialista.
 
 ## margine-fattura | Cosa scrivere nella fattura a margine
 cerca: natura N5, dicitura, fattura elettronica, codice, articolo 36, riferimento normativo, IVA non separata
@@ -52,9 +52,9 @@ Se hai comprato l'auto con IVA detraibile (azienda, noleggio, acquisto UE senza 
 cerca: ditta che ha scaricato l'IVA, comprata da una ditta, IVA scaricata in parte, IVA al 40, imponibile ridotto, società vende auto, N2.2, auto aziendale usata
 verificata: 2026-12-23
 scade: 2027-02-28
-grado: indicativo
-fonte: iva-aziendale
-Di solito l'azienda fattura con IVA solo sul 40% del prezzo. Esempio: 10.000 € → imponibile 4.000 €, IVA 880 €, 6.000 € fuori campo, totale 10.880 €. Secondo Fiscomania un'auto comprata così NON entra nel regime del margine: la rivendita segue le regole IVA ordinarie. È un caso in cui si sbaglia facile: chiedi al commercialista prima di fare il prezzo.
+grado: autorevole
+fonte: iva-aziendale, iva-40-rivendita
+L'azienda di solito fattura con IVA solo sul 40% del prezzo. Esempio: 10.000 € → imponibile 4.000 €, IVA 880 €, 6.000 € fuori campo, totale 10.880 €. Un'auto comprata così NON entra nel regime del margine: lo dice la circolare 8/E del 2009 dell'Agenzia delle Entrate, citata da due fonti. La rivendi con IVA ordinaria calcolata secondo quanto hai detratto tu (art. 13, comma 5, DPR 633/72). Caso in cui si sbaglia facile: commercialista prima di fare il prezzo.
 
 ## fattura-tempi | Entro quando si manda la fattura elettronica
 cerca: 12 giorni, SDI, scartata, scarto, invio, fattura immediata, differita, quando emettere
@@ -89,12 +89,12 @@ fonte: contanti
 Fino a 4.999,99 € in totale per la vendita. Da 5.000 € in su serve un pagamento tracciabile (bonifico, assegno circolare). Spezzare lo stesso prezzo in più pagamenti in contanti è vietato, e vengono puniti sia chi paga sia chi incassa. Dal 10 luglio 2027 arriva il tetto europeo di 10.000 €, ma non alza quello italiano, che resta 5.000 €.
 
 ## registro-usato | Registro delle auto usate (art. 128 TULPS)
-cerca: carico e scarico, registro di pubblica sicurezza, questura, vidimato, polizia, controlli in salone
+cerca: carico e scarico, registro di pubblica sicurezza, questura, vidimato, polizia, controlli in salone, conto vendita, conto terzi, agenzia d'affari
 verificata: 2026-12-23
 scade: 2027-06-30
-grado: indicativo
-fonte: registro-usato, registro-comune
-Chi commercia cose usate tiene un registro delle operazioni di ogni giorno: dati e documento di chi vende o compra, auto, prezzo. Si segnano anche le permute. Va mostrato alla polizia se lo chiede. Comune o Questura dicono se va vidimato e se può essere digitale: le regole pratiche cambiano da posto a posto, quindi chiedi al tuo SUAP.
+grado: autorevole
+fonte: registro-usato, registro-comune, registro-parere
+Chi commercia cose usate tiene un registro delle operazioni di ogni giorno: dati e documento di chi vende o compra, auto, prezzo, permute comprese. Resta obbligatorio anche dopo il 2016: lo dicono il Consiglio di Stato (parere 545 del 2018) e una circolare del Ministero dell'Interno del 21 marzo 2018. Si tiene in salone, vidimato dal Comune, e si mostra alla polizia. Se vendi auto che restano di altri (conto vendita) è intermediazione: serve anche la pratica di agenzia d'affari (art. 115 TULPS). Sul formato digitale chiedi al tuo SUAP.
 
 ## manovra-2027 | Cosa cambia per le auto con la manovra 2027
 cerca: legge di bilancio, novità 2027, bollo, superbollo, targhe personalizzate, agenti di commercio

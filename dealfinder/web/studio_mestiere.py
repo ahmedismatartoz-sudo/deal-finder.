@@ -119,6 +119,7 @@ def _piano(t: str) -> str:
     t = re.sub(r"(?<=\d)\.(?=\d{3}(?!\d))", "", t)                      # 5.000 -> 5000
     t = re.sub(r"(?<=\d),(?=\d)", ".", t)                                # 1,2 -> 1.2
     t = re.sub(r"\beuro ?([0-6])\b(?![.,]?\d)", r"euro\1", t)            # euro 5 (la classe) -> euro5
+    t = re.sub(r"\b(?:in )?conto ?vendita\b", "contovendita", t)
     return re.sub(r"\bmini[ -]?(voltur|passagg)", r"mini\1", t).replace("minipassagg", "minivoltura ")
 
 

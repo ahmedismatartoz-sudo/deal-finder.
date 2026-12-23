@@ -45,7 +45,7 @@ cerca: mini voltura, mini passaggio, intestare al salone, ritiro usato, acquisto
 verificata: 2026-12-23
 scade: 2027-01-31
 grado: autorevole
-fonte: minivoltura, qr-passaggio, ipt-formula
+fonte: minivoltura, aci-minivoltura, qr-passaggio, ipt-formula
 È il passaggio a nome del commerciante che compra l'auto per rivenderla. È esente da IPT (art. 56, comma 6, d.lgs. 446/1997). Costi di legge 2026: 87,70 €, cioè 13,50 € di emolumenti ACI (la metà del normale), 64 € di bolli e 10,20 € di diritti della Motorizzazione, più il compenso dell'agenzia. La può fare solo chi commercia veicoli di mestiere, non un privato. Quando si rivende al cliente finale serve il passaggio normale, con IPT.
 
 ## minivoltura-bollo | Bollo sospeso sulle auto in stock

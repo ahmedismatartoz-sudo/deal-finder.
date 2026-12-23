@@ -79,3 +79,11 @@ scade: 2027-12-31
 grado: indicativo
 fonte: toyota
 Sopra 100.000 km fai fare il controllo della batteria di trazione: una diagnosi indipendente costa circa 50-100 €. Toyota copre i componenti ibridi 5 anni o 100.000 km e i programmi di assistenza possono allungare la copertura con i controlli periodici: tagliandi in rete ufficiale = valore in più. Molti falsi allarmi vengono dalla batterietta da 12 V scarica (150-300 €). Controlla i richiami col telaio.
+
+## ipoteca | Auto con ipoteca o finanziamento ancora aperto
+cerca: ritirare un'auto ancora finanziata, permuta finanziata, gravami, ipoteca, riservato dominio, finanziata, debito residuo, conteggio estintivo, banca, cancellare ipoteca, liberatoria
+verificata: 2026-12-23
+scade: 2027-12-31
+grado: autorevole
+fonte: ipoteca, permuta, visura
+L'ipoteca segue l'auto: chi la compra se la tiene, e il creditore può farla vendere all'asta. Si vede con la visura PRA. Dura al massimo 5 anni e si può rinnovare una volta prima della scadenza. Per toglierla serve l'atto di assenso del creditore con firma autenticata, poi la cancellazione al PRA, che è esente da IPT. In pratica: conteggio di estinzione dalla finanziaria, paghi tu direttamente a loro una parte del prezzo, aspetti la cancellazione e solo dopo saldi il venditore. Non si può radiare per l'estero finché c'è.

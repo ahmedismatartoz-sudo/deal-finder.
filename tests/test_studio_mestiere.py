@@ -120,6 +120,10 @@ DOMANDE = [
 ]
 # seconda serie: scritta dopo aver messo a punto la ricerca, per misurarla su frasi mai viste
 DOMANDE_NUOVE = [
+    ("ogni quanto va fatto il tagliando", "tagliando-intervalli"),
+    ("la macchina è ancora finanziata, posso ritirarla", "ipoteca"),
+    ("ha un'ipoteca al pra", "ipoteca"),
+    ("tengo auto in conto vendita di privati, cosa mi serve", "registro-usato"),
     ("sono in ritardo di due mesi con un trapasso cosa rischio", "passaggio-termini"),
     ("l'ipt di una 150 kw quanto viene", "ipt-calcolo"),
     ("la mini voltura la può fare anche mio cugino che non ha il salone", "minivoltura"),

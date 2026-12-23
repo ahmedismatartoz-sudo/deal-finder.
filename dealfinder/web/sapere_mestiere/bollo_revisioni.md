@@ -4,9 +4,9 @@
 cerca: esenzione, 80 kW, 109 cavalli, abolito, non si paga, auto piccole, prima auto
 verificata: 2026-12-23
 scade: 2027-01-02
-grado: autorevole
-fonte: bollo-27, bollo-imprese, qr-manovra
-Per le scadenze dal 1° gennaio al 31 dicembre 2027 non paga chi è persona fisica, per una sola auto fino a 80 kW (circa 109 CV) a benzina, gasolio o ibrida (D.L. 162/2026, legge 209/2026). Con più auto vale per quella con meno kW. Sopra 80 kW si paga tutto. Le società pagano su tutte le auto. La manovra 2027, approvata dalla Camera e non ancora dal Senato al 23 dicembre, la rende stabile per l'auto assicurata. È un argomento di vendita: scrivi i kW nell'annuncio.
+grado: ufficiale
+fonte: bollo-aci, bollo-27, qr-manovra
+Per le scadenze dal 1° gennaio al 31 dicembre 2027 non paga chi è persona fisica, per una sola auto fino a 80 kW (circa 109 CV) a benzina, gasolio o ibrida, in regola con l'assicurazione (D.L. 162/2026, legge 209/2026). Con più auto vale per quella con meno kW. Sopra 80 kW si paga tutto. Società e imprese pagano su tutte le auto. La manovra 2027, approvata dalla Camera e non ancora dal Senato al 23 dicembre, la rende stabile per l'auto assicurata. È un argomento di vendita: scrivi i kW nell'annuncio.
 
 ## bollo-calcolo | Quanto costa il bollo
 cerca: euro a kW, tariffa, calcolo, classe Euro, Lombardia, domiciliazione, sconto, elettrica, ibrida, GPL, storica
