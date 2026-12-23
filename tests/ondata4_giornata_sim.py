@@ -191,7 +191,7 @@ class Dispositivo:
         """Sul telefono: il foglio dell'assistente è aperto bene? (niente spazio vuoto sotto il campo, cerchio in vista)"""
         if not self.tel:
             return None
-        # tema Argento: su «Oggi» l'assistente sta nella pagina (non è un foglio): niente da misurare
+        # foglio chiuso: niente da misurare
         return self.page.evaluate("""() => { const j = document.getElementById('st-jarvis'); if (!j.classList.contains('aperto')) return null;
           if (document.querySelector('.st-main.sj-home')) return null;
           const r = j.getBoundingClientRect(), f = document.getElementById('st-scrivi').getBoundingClientRect(),

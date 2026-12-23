@@ -166,21 +166,16 @@ def test_errore_mentre_si_salva_si_legge_sopra_la_finestra(pagina, tipo, stato):
 def test_scheda_toccata_due_volte_con_la_rete_lenta_non_si_svuota(pagina):
     d = pagina("tel").apri()
     d.vai("officina")
-    import time
-    n = []
-
-    def lenta(r):
-        n.append(1)
-        time.sleep(0.9)
-        r.continue_()
-    d.p.route(re.compile(r"/api/studio/lavori/\d+$"), lenta)
-    riga = d.p.locator(".st-riga[data-lavoro] .t").first
-    riga.tap()
-    d.p.wait_for_timeout(450)                                  # il titolare di fretta ritocca
-    riga.tap(force=True)
+    ferme = []
+    d.p.route(re.compile(r"/api/studio/lavori/\d+$"), lambda r: ferme.append(r))
+    riga = ".st-riga[data-lavoro] .t"
+    d.tocca(riga, 900)
+    assert "Apro la scheda" in d.js(AVVISO)                    # si vede che sta lavorando
+    d.js("s => document.querySelector(s).click()", riga)       # il titolare di fretta ritocca
+    d.p.wait_for_timeout(300)
+    assert len(ferme) == 1, "due letture: la seconda riapriva la scheda sopra se stessa, svuotando quello che si scriveva"
+    ferme[0].continue_()
     d.p.wait_for_function(APERTA, timeout=8000)
-    d.p.wait_for_timeout(1500)
-    assert len(n) - 1 <= 1, f"la scheda è stata riaperta sopra se stessa ({len(n)} letture)"
 
 
 # ================================================================== si scrive e intanto succede altro
@@ -414,9 +409,7 @@ def test_doppio_tocco_su_invia_non_apre_la_conversazione(pagina):
     n = []
     d.p.on("request", lambda r: n.append(r.url) if r.url.endswith("/api/studio/chiedi") else None)
     d.p.fill("#nxj-testo-oggi", "Come vado questo mese?")
-    b = d.p.locator("#nxj-eroe .nxj-invia")
-    b.tap()
-    b.tap(force=True)
+    d.js("() => { const b = document.querySelector('#nxj-eroe .nxj-invia'); b.click(); b.click(); }")
     d.p.wait_for_timeout(700)
     assert len(n) == 1 and not d.js("() => window.Jarvis.foglio"), "il secondo tocco ha aperto la conversazione sopra la risposta"
 
@@ -425,9 +418,7 @@ def test_chat_doppio_tocco_su_manda_non_ferma_la_risposta(pagina):
     d = pagina("tel").apri()
     _chat(d)
     d.p.fill("#ch-testo", "Come vado questo mese?")
-    b = d.p.locator("#ch-invia")
-    b.tap()
-    b.tap(force=True)
+    d.js("() => { const b = document.getElementById('ch-invia'); b.click(); b.click(); }")
     d.p.wait_for_selector("#ch-col .ch-m.assistant[data-mid]", timeout=15000)
     assert d.p.locator(".ch-errore").count() == 0 and "Fermato" not in d.js("() => document.getElementById('ch').textContent")
 
@@ -463,3 +454,25 @@ def test_tastiera_del_telefono_non_copre_il_campo(pagina, sez):
         if (!e || !(f.contains(e) || e.contains(f))) o.push(`${f.name || f.id} sotto ${e ? e.tagName + '.' + e.className : 'lo schermo'}`); f.blur(); }
       return o; }""")
     assert not coperti, coperti
+
+
+def test_al_computer_si_risponde_a_jarvis_senza_chiudere_il_cartoncino(pagina):
+    d = pagina("pc").apri()
+    d.vai("officina")
+    d.js("() => window.mostraRisposta({risposta: 'Ecco il piano: dimmi «applicalo».', passi: ['lavori'], schermo: {riquadri: [{titolo: 'Piano'}]}}, {domanda: 'fammi un piano'})")
+    d.p.wait_for_selector("#palco .nxp-tasti button", timeout=12000)
+    d.p.wait_for_timeout(600)
+    assert d.in_cima("#nxj-testo-barra"), "la barra per scrivergli è nascosta o coperta"
+    d.p.fill("#nxj-testo-barra", "va bene così")
+    d.p.keyboard.press("Enter")
+    d.p.wait_for_timeout(1500)
+    assert d.p.locator("#palco .nxp-tasti button", has_text="dettagli").count() == 0, "i tasti della risposta di prima restano sotto quella nuova"
+
+
+def test_avviso_del_browser_non_copre_la_x_del_foglio(pagina):
+    d = pagina("tel").apri()
+    d.js("""() => { window.Jarvis.vai('chat', {foglio: true}); let s = document.getElementById('stb');
+        if (!s) { s = document.createElement('div'); s.id = 'stb'; s.className = 'stb'; document.body.append(s); }
+        s.hidden = false; s.innerHTML = '<div style="height:70px">Jarvis ha finito nel browser</div>'; }""")
+    d.p.wait_for_timeout(700)
+    assert d.in_cima("#st-jarvis-chiudi")

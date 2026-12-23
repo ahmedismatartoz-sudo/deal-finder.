@@ -72,6 +72,7 @@
 /* ---------- telefono ---------- */
 @media (max-width:979px){
   .nx #st-pannello :is(input,textarea,select){scroll-margin:84px 0 110px}      /* con la tastiera aperta il campo toccato non finisce sotto la barra */
+  .nx body:has(.st-jarvis.aperto) .stb{left:10px;right:66px;width:auto}      /* «Jarvis ha finito nel browser» non copre la ✕ del foglio */
   .nxc-piu{display:none}.nxc-indietro{width:40px;height:40px;margin:0 0 -2px -4px;font-size:19px}
   /* due segni soli in alto a destra della barra: qui, sopra «Altro», dove arriva il pollice; il centro è di Jarvis */
   #nxc-nuovo-tel{display:grid;place-items:center;position:fixed;z-index:14;right:14px;bottom:calc(var(--st-barra) + max(6px,env(safe-area-inset-bottom)) + 14px);width:52px;height:52px;border:0;box-sizing:border-box;border-radius:50%;padding:0;background:var(--cta);color:#fff;font-size:22px;box-shadow:0 8px 20px -6px rgba(0,60,160,.55);transition:transform .22s ease-out,opacity .22s;-webkit-tap-highlight-color:transparent}
@@ -95,3 +96,6 @@
   .nx .st-dlg .st-form .largo>.st-btn[type=submit]{width:100%;min-height:46px;justify-content:center}
   .nxc-tel{padding:12px 4px}.nxc-targa{min-height:36px}.nxc-tasti{grid-template-columns:1fr}
 }
+/* telefono girato, o tastiera aperta su Android: studio.css rende l'intestazione «static» e il suo velo (::before, inset:0) copriva
+   tutta la pagina: campi e tasti non si toccavano più */
+@media (max-width:979px) and (max-height:500px){.nx .st-top{position:relative}}

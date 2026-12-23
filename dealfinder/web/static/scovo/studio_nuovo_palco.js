@@ -146,12 +146,12 @@ function anticipa(frase) {
   timer = setTimeout(() => { if (giro === n) chiudi("nessuna risposta"); }, 60000); return true;
 }
 /* domanda scritta: si parte subito anche qui */
-function pensa(domanda) { anticipa(domanda); }
+function pensa(domanda) { if (!anticipa(domanda) && !palco.hidden) chiudi("sezione"); }      /* la risposta di prima, coi suoi tasti, non resta lì sotto la domanda nuova */
 async function mostra(out, opz) {
   out = out || {}; if (St.senzaNiente && St.senzaNiente(out)) { if (scena.querySelector(".nxp-attesa")) chiudi("sezione"); return; }      /* 23/12: rumore, niente da dire: niente riquadri */
   /* un sì con l'anteprima (il video del post, i commercianti a cui va la proposta): si vede prima di dire sì, nella conversazione; qui c'erano solo i tasti */
   const az = out.azione; if (az && (az.mostra || L(az.mostra_tutti).length)) { chiudi("sezione"); document.dispatchEvent(new CustomEvent("studio:conferma-visibile")); return; }
-  const n0 = palco.hidden || palco.classList.contains("esce"); if (n0 && !apri(opz && opz.domanda)) return; const n = ++giro; clearTimeout(timer);
+  const n0 = palco.hidden || palco.classList.contains("esce"); if (n0 && !apri(opz && opz.domanda)) return; const n = ++giro; clearTimeout(timer); tasti.innerHTML = "";      /* i tasti della risposta di prima (o il «Sì» già toccato) */
   if (opz && opz.domanda && !dom.textContent) { dom.textContent = "«" + String(opz.domanda).slice(0, 140) + "»"; entra(dom, 420); }
   const nomi = [...L(out.passi), out.strumento].filter(x => typeof x === "string"), esiti = L(out.scene).filter(x => x && x.tipo), auto = L(out.auto), testo = String(out.risposta || "").trim();
   const sch = out.schermo || {}; if (sch.tab) return chiudi("va alla sezione");                              /* «apri lo stock»: ci si va e basta */
