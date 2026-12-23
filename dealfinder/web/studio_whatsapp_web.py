@@ -460,13 +460,20 @@ def serie_whatsapp(conn, user: dict, a: dict) -> dict:
     conta = _conta(s["contatti"])
     return {"frase": f"Messaggi su WhatsApp: {conta['inviati']} mandati su {conta['totale']}"
                      + (f", {conta['da_fare']} ancora da mandare" if conta["da_fare"] else "")
-                     + (f", {conta['saltati']} saltati" if conta["saltati"] else "") + ".", **conta, "stato": s["stato"]}
+                     + (f", {conta['saltati']} saltati" if conta["saltati"] else "") + _frase_dubbi(conta) + ".",
+            **conta, "stato": s["stato"]}
 
 
 def _conta(contatti: list) -> dict:
     st = [c.get("stato") for c in contatti]
-    return {"totale": len(st), "inviati": st.count("inviato"), "da_fare": st.count("da_fare"),
-            "saltati": len(st) - st.count("inviato") - st.count("da_fare")}
+    dubbi = st.count("da_controllare")      # 23/12: forse partiti: prima erano detti «saltati» e il titolare li rimandava
+    return {"totale": len(st), "inviati": st.count("inviato"), "da_fare": st.count("da_fare"), "da_controllare": dubbi,
+            "saltati": len(st) - st.count("inviato") - st.count("da_fare") - dubbi}
+
+
+def _frase_dubbi(conta: dict) -> str:
+    n = conta.get("da_controllare")
+    return f", {n} senza conferma (guarda la chat prima di riscrivere)" if n else ""
 
 
 def vista_serie(c) -> dict:
@@ -547,9 +554,10 @@ def _esito_contatto(c, stato: str, motivo: str = "", adesso=None) -> None:
         x["motivo"] = motivo
     conn = _conn()
     try:
+        if stato in ("inviato", "da_controllare"):     # 23/12: anche l'incerto conta come scritto: un'altra serie (o
+            _segna_invio(conn, c.dealer_id, s["id"], x["imp"], adesso)      # «Contatta») non gli rimanda lo stesso messaggio
         if stato == "inviato":
             s["inviati"] += 1
-            _segna_invio(conn, c.dealer_id, s["id"], x["imp"], adesso)
         _salva(conn, s["id"], s["contatti"])
     finally:
         _chiudi_conn(conn)
@@ -564,7 +572,7 @@ def _fine_serie(c, stato: str, motivo: str) -> dict:
     c.pendente = None
     conta = _conta(c.serie["contatti"])
     riass = f"Messaggi su WhatsApp: {conta['inviati']} mandati su {conta['totale']}" + (
-        f", {conta['saltati']} saltati" if conta["saltati"] else "") + "."
+        f", {conta['saltati']} saltati" if conta["saltati"] else "") + _frase_dubbi(conta) + "."
     if stato == "finito":
         B._chiudi(c, "finito", esito=(riass + (" " + motivo if motivo else "")).strip())
     else:

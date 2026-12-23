@@ -48,7 +48,7 @@ LEFT JOIN LATERAL (
       (SELECT testo, aggiornato AS t, 'noi' AS chi FROM studio_connect_uscite o WHERE o.dealer_id=c.dealer_id AND o.chat_id=c.id
        AND o.stato IN ('inviata','incerta','in_corso') ORDER BY o.id DESC LIMIT 1)
     ) x ORDER BY t DESC LIMIT 1) u ON true
-WHERE c.dealer_id=%(did)s
+WHERE c.dealer_id=%(did)s AND u.t IS NOT NULL
   AND (%(canale)s::text IS NULL OR a.canale=%(canale)s)
   AND (%(q)s::text IS NULL OR c.nome ILIKE %(q)s OR c.contatto ILIKE %(q)s OR EXISTS (
        SELECT 1 FROM studio_connect_eventi e2 WHERE e2.dealer_id=c.dealer_id AND e2.chat_id=c.id AND e2.testo ILIKE %(q)s))
@@ -95,8 +95,10 @@ def apri(conn, did: int, a: dict) -> dict:
     r = conn.execute("SELECT nome, contatto, manuale FROM studio_connect_chat WHERE dealer_id=%s AND id=%s", (did, cid)).fetchone()
     ev = conn.execute("SELECT id, testo, creato FROM studio_connect_eventi WHERE dealer_id=%s AND chat_id=%s ORDER BY id DESC LIMIT 80",
                       (did, cid)).fetchall()
-    us = conn.execute("SELECT id, testo, aggiornato, chiave, stato FROM studio_connect_uscite WHERE dealer_id=%s AND chat_id=%s "
-                      "AND stato IN ('inviata','incerta','in_corso','errore') ORDER BY id DESC LIMIT 80", (did, cid)).fetchall()
+    us = conn.execute("SELECT id, testo, aggiornato, chiave, CASE WHEN stato='annullata' THEN 'errore' WHEN stato='in_corso' AND "
+                      "aggiornato < now() - interval '5 minutes' THEN 'incerta' ELSE stato END AS stato FROM studio_connect_uscite "
+                      "WHERE dealer_id=%s AND chat_id=%s AND (stato IN ('inviata','incerta','in_corso') OR (stato='annullata' AND "
+                      "esterno=%s)) ORDER BY id DESC LIMIT 80", (did, cid, C.RIFIUTATA)).fetchall()
     msg = [{"chi": "cliente", "testo": x["testo"], "t": BOT._utc(x["creato"])} for x in ev]
     for x in us:
         k = str(x["chiave"] or "")

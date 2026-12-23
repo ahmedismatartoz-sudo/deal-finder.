@@ -1090,7 +1090,7 @@ def giro(conn, adesso: datetime | None = None, http=None, processo: str | None =
                 continue
             try:
                 titolo = {"agenda": "Appuntamento tra poco", "ore": "Ore ancora accese", "affari": "Auto con buon margine",
-                          "contatti": "Contatto da richiamare", "promemoria": "Promemoria"}[cat]
+                          "contatti": "Contatto da richiamare", "promemoria": "Promemoria", "online": "Auto online"}[cat]
                 testo = (av.get("testo") or av.get("titolo") if cat == "promemoria" else
                          " — ".join(x for x in (av.get("titolo"), av.get("testo")) if x))
                 r = manda(conn, did, {"titolo": titolo, "testo": testo, "tipo": cat, "tag": str(av.get("chiave") or "")[:80],
@@ -1110,9 +1110,13 @@ def giro(conn, adesso: datetime | None = None, http=None, processo: str | None =
 # ================================================================== controllo: contatti nuovi da richiamare
 def contatti_nuovi(conn, did: int, adesso: datetime) -> int:
     """Richieste arrivate dal sito (visita, prova, finanziamento) ancora da gestire: un avviso urgente per contatto."""
+    da = adesso.astimezone(D.ROMA) - timedelta(hours=2)
+    if D.in_silenzio(da):       # 23/12: di notte i controlli non girano: alle 8 si guarda da ieri sera (prima chi scriveva
+        g = da.date() if da.hour >= D.SILENZIO_DA else da.date() - timedelta(days=1)         # all'una non lo sapeva nessuno)
+        da = locale(g, D.SILENZIO_DA, 0) - timedelta(hours=1)
     righe = conn.execute("SELECT id, tipo, nome, auto_titolo FROM gestionale_richieste WHERE dealer_id=%s AND stato='nuova' "
                          "AND creato > %s AND creato <= %s ORDER BY creato",
-                         (did, _utc(adesso) - timedelta(hours=2), _utc(adesso) + timedelta(minutes=1))).fetchall()
+                         (did, _utc(da), _utc(adesso) + timedelta(minutes=1))).fetchall()
     n = 0
     cosa = {"visita": "vuole venire a vedere", "prova": "vuole provare", "finanziamento": "chiede il finanziamento per"}
     for r in righe:

@@ -167,8 +167,8 @@ def _notifica(did: int, canale: str) -> None:
             from . import studio_notifiche as N
             from .studio_posta import _app
             with _app().connect() as conn:
-                N.manda(conn, did, {"titolo": "Instagram" if canale == "instagram" else "Messenger", "tipo": "messaggio",
-                                    "tag": "dm-" + canale, "testo": "Nuovo messaggio di un cliente", "url": "/studio#social"})
+                N.manda(conn, did, {"titolo": {"instagram": "Instagram", "tiktok": "TikTok"}.get(canale, "Messenger"), "tipo": "messaggio",
+                                    "tag": "dm-" + canale, "testo": "Nuovo messaggio di un cliente", "url": "/studio?vai=inbox"})
         except Exception as e:
             log.info("META dm: notifica non mandata (%s)", type(e).__name__)
     threading.Thread(target=manda, daemon=True).start()
@@ -176,6 +176,7 @@ def _notifica(did: int, canale: str) -> None:
 
 # ------------------------------------------------------------------ risposte (adattatore di Connect)
 def consegna(conn, did: int, chat: dict, testo: str) -> tuple[bool, str | None, str]:
+    from .studio_connect import RIFIUTATA, rifiuto_certo
     from .studio_posta import Cifra
     S = _S()
     nome = "Instagram" if chat["canale"] == "instagram" else "Messenger"
@@ -186,17 +187,17 @@ def consegna(conn, did: int, chat: dict, testo: str) -> tuple[bool, str | None, 
         from . import studio_zernio as ZE
         return ZE.consegna(conn, did, chat, testo, cred)
     if not cred.get("page_token") or not cred.get("page_id"):
-        return False, None, f"{nome} va ricollegato da Social."
+        return False, RIFIUTATA, f"{nome} va ricollegato da Social."
     ultimo = conn.execute("SELECT max(creato) AS t FROM studio_connect_eventi WHERE dealer_id=%s AND chat_id=%s",
                           (did, chat["id"])).fetchone()
     t = ultimo["t"] if ultimo else None
     if t is not None and t.tzinfo is None:
         t = t.replace(tzinfo=timezone.utc)
     if not t or datetime.now(timezone.utc) - t > timedelta(hours=FINESTRA_ORE):
-        return False, None, (f"Su {nome} si può rispondere solo entro 24 ore dall'ultimo messaggio del cliente (regola di "
+        return False, RIFIUTATA, (f"Su {nome} si può rispondere solo entro 24 ore dall'ultimo messaggio del cliente (regola di "
                              "Meta): scrivigli tu dall'app.")
     if chat["canale"] == "instagram" and len(testo.encode()) > TESTO_MAX_BYTE:
-        return False, None, "Su Instagram il messaggio dev'essere più corto: accorcialo."
+        return False, RIFIUTATA, "Su Instagram il messaggio dev'essere più corto: accorcialo."
     st, b, _h = S.HTTP("POST", f"{S.GRAFO}/{S._ver()}/{cred['page_id']}/messages",
                        {"Authorization": f"Bearer {cred['page_token']}", "Content-Type": "application/json"},
                        json.dumps({"recipient": {"id": chat["contatto"]}, "message": {"text": testo},
@@ -207,7 +208,9 @@ def consegna(conn, did: int, chat: dict, testo: str) -> tuple[bool, str | None, 
         return True, str(j["message_id"])[:255], f"Risposta mandata su {nome}."
     log.warning("META dm risposta non partita salone=%s canale=%s (%s)", did, chat["canale"], st)
     if st in (401, 403) or (j.get("error") or {}).get("code") in (190, 200, 10):
-        return False, None, f"{nome} non mi lascia rispondere: ricollegalo da Social (servono i permessi dei messaggi)."
+        return False, RIFIUTATA, f"{nome} non mi lascia rispondere: ricollegalo da Social (servono i permessi dei messaggi)."
+    if rifiuto_certo(st):
+        return False, RIFIUTATA, f"{nome} ha rifiutato il messaggio ({st}): non è partito."
     return False, None, f"{nome} non ha confermato l'invio: controlla dall'app prima di riscrivere."
 
 

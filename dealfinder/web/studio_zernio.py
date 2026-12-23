@@ -437,20 +437,39 @@ def _cifra():
 def consegna(conn, did: int, chat: dict, testo: str, credenziali: dict) -> tuple[bool, str | None, str]:
     nome = {"instagram": "Instagram", "facebook": "Messenger", "tiktok": "TikTok"}.get(chat["canale"], chat["canale"])
     aid, conv = str(credenziali.get("zernio") or ""), str(chat.get("contatto") or "")
-    if not aid or not conv:
-        return False, None, f"{nome} va ricollegato da Social."
+    from .studio_connect import RIFIUTATA, rifiuto_certo
+    if not aid or not conv or not disponibile():
+        return False, RIFIUTATA, f"{nome} va ricollegato da Social."
     st, j = _api("POST", f"/inbox/conversations/{urllib.parse.quote(conv)}/messages",
-                 corpo={"accountId": aid, "message": testo}, idem=f"skovo-msg-{chat['id']}-{hashlib.sha256(testo.encode()).hexdigest()[:16]}")
+                 corpo={"accountId": aid, "message": testo}, idem=_idem_messaggio(conn, did, chat, testo))
     d = (j.get("data") or j) if isinstance(j, dict) else {}
     if st in (200, 201):
         log.info("ZERNIO risposta inviata salone=%s canale=%s", did, chat["canale"])
         return True, str(d.get("messageId") or "inviata")[:255], f"Risposta mandata su {nome}."
     log.warning("ZERNIO risposta non partita salone=%s canale=%s (%s)", did, chat["canale"], st)
     if st == 409:
-        return False, None, f"{nome} va ricollegato da Social."
+        return False, RIFIUTATA, f"{nome} va ricollegato da Social."
     if st in (400, 403) and "window" in json.dumps(j).lower():
-        return False, None, f"Su {nome} si può rispondere solo entro 24 ore dall'ultimo messaggio del cliente: scrivigli dall'app."
+        return False, RIFIUTATA, f"Su {nome} si può rispondere solo entro 24 ore dall'ultimo messaggio del cliente: scrivigli dall'app."
+    if rifiuto_certo(st):
+        return False, RIFIUTATA, f"{nome} ha rifiutato il messaggio ({st}): non è partito."
     return False, None, f"{nome} non ha confermato l'invio: controlla dall'app prima di riscrivere."
+
+
+def _idem_messaggio(conn, did: int, chat: dict, testo: str) -> str:
+    """Una chiave per OGNI messaggio approvato. Prima era fatta con il testo: «rimandaglielo» (o la stessa frase giorni dopo)
+    aveva la stessa chiave, Zernio ridava la risposta di prima senza mandare niente e noi dicevamo «mandata». La chiave si
+    riusa solo per ritentare un invio rimasto senza conferma: se era arrivato, non arriva due volte."""
+    uid = chat.get("uscita")
+    if not uid:
+        return f"skovo-msg-{chat['id']}-{hashlib.sha256(testo.encode()).hexdigest()[:16]}"
+    for r in conn.execute("SELECT id, stato FROM studio_connect_uscite WHERE dealer_id=%s AND chat_id=%s AND testo=%s AND id<%s "
+                          "AND stato IN ('inviata','incerta') AND aggiornato > now() - interval '24 hours' ORDER BY id DESC LIMIT 10",
+                          (did, chat["id"], testo, uid)).fetchall():
+        if r["stato"] != "incerta":
+            break
+        uid = r["id"]
+    return f"skovo-msg-{chat['id']}-u{uid}"
 
 
 # ------------------------------------------------------------------ webhook
@@ -574,10 +593,17 @@ def _messaggio(conn, ev: dict) -> dict:
         log.info("ZERNIO doppione: salone=%s canale=%s evento=messaggio", did, rete)
         return {"ok": True, "doppione": True}
     mit = m.get("sender") if isinstance(m.get("sender"), dict) else {}
-    nome = str(mit.get("name") or c.get("participantName") or "")[:60]
+    nome = str(mit.get("name") or c.get("participantName") or mit.get("username") or "").strip()[:60]
+    if nome:        # 23/12: il nome non si salvava: su Instagram erano tutti «senza nome» e «scrivi ad Ahmed» non lo trovava
+        conn.execute("UPDATE studio_connect_chat SET nome=%s WHERE dealer_id=%s AND id=%s AND COALESCE(nome, '')=''",
+                     (nome, did, out["chat_id"]))
+        conn.commit()
     log.warning("ZERNIO ricevuto: salone=%s canale=%s evento=messaggio (passa all'assistente)", did, rete)
     try:
         from . import studio_bot as BOT
+        if out.get("manuale") or not BOT.stato(conn, did)["attivo"]:       # risponde il titolare: glielo si dice sul telefono
+            from . import studio_connect_meta as CM                        # (come WhatsApp e Meta diretto; mai tra le 22 e le 8)
+            CM._notifica(did, rete)
         BOT.nuovo_messaggio(did, out["chat_id"], nome)
     except Exception as e:
         log.warning("BOT non risponde: salone=%s canale=%s evento=messaggio motivo=assistente non partito (%s)", did, rete,
