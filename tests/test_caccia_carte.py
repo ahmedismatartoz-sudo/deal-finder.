@@ -22,12 +22,12 @@ CF = "RSSMRA80A01H501U"
 PIVA = "01234567897"
 
 
-def testo_pdf(raw: bytes) -> str:
+def leggi_pdf(raw: bytes) -> str:
     from pypdf import PdfReader
     return " ".join(" ".join(p.extract_text() for p in PdfReader(io.BytesIO(raw)).pages).split())
 
 
-def testo_docx(raw: bytes) -> str:
+def leggi_docx(raw: bytes) -> str:
     import docx
     d = docx.Document(io.BytesIO(raw))
     return "\n".join([p.text for p in d.paragraphs] + [p.text for t in d.tables for r in t.rows for c in r.cells for p in c.paragraphs])
@@ -70,7 +70,7 @@ def carta(db, out) -> dict:
 # ================================================================== contratto di vendita
 def test_vendita_con_dati_veri_e_buchi_detti(db, audi, rossi):
     out = CA.contratto_auto(db, U1, {"tipo": "vendita", "id": audi, "cliente": "Mario Rossi"})
-    t = testo_pdf(contenuto(db, out))
+    t = leggi_pdf(contenuto(db, out))
     for x in ("CONTRATTO DI VENDITA DI AUTOVEICOLO USATO", "WRC Auto S.r.l.", PIVA, "Mario Rossi", CF, "Via Verdi 3, 20100 Milano (MI)", "Audi Q5 40 TDI",
               "GA123BC", "WAUZZZFY5M2000001", "03/2021", "112.000 km", "€ 20.000,00", "artt. 128 e seguenti", "D.Lgs. 176/2026", "133, comma 1-bis", "66-bis"):
         assert x in t, x
@@ -88,7 +88,7 @@ def test_vendita_permuta_12_mesi_e_difetti_con_firma_a_parte(db, audi, rossi):
     out = CA.contratto_auto(db, U1, {"tipo": "vendita", "id": audi, "cliente": "Rossi", "prezzo": "19.500", "caparra": 1000, "tipo_caparra": "confirmatoria",
                                      "pagamento": "bonifico", "garanzia_mesi": 12, "difetti": "graffio sul paraurti",
                                      "permuta": {"marca": "Fiat", "modello": "Punto", "targa": "ab 123 cd", "km": 145000, "valore": 3000}})
-    t = testo_pdf(contenuto(db, out))
+    t = leggi_pdf(contenuto(db, out))
     for x in ("€ 19.500,00", "€ 15.500,00", "Fiat Punto", "AB123CD", "145.000 km", "€ 3.000,00", "art. 133, comma 4", "12 mesi", "art. 130, comma 4",
               "graffio sul paraurti", "artt. 1341 e 1342", "art. 1385"):
         assert x in t, x
@@ -109,7 +109,7 @@ def test_vendita_errori_che_non_si_firmano(db, audi, rossi, campi, frase):
 
 def test_vendita_ad_azienda_niente_codice_del_consumo(db, audi):
     out = CA.contratto_auto(db, U1, {"tipo": "vendita", "id": audi, "cliente_dati": {"denominazione": "Noleggi S.r.l.", "piva": PIVA}, "garanzia_mesi": 6})
-    t = testo_pdf(contenuto(db, out))
+    t = leggi_pdf(contenuto(db, out))
     assert "artt. 1490 e seguenti" in t and "art. 135" not in t and "Foro di Monza" in t and "partita IVA dell'acquirente" not in out["in_bianco"]
 
 
@@ -122,7 +122,7 @@ def test_due_clienti_con_lo_stesso_nome_si_chiede(db, audi, rossi):
 def test_codice_fiscale_sbagliato_in_scheda_resta_in_bianco(db, audi):
     db.execute("INSERT INTO studio_clienti (dealer_id, nome, codice_fiscale) VALUES (1,'Anna Bianchi','AAAAAA80A01H501A')")
     out = CA.contratto_auto(db, U1, {"tipo": "vendita", "id": audi, "cliente": "Anna Bianchi"})
-    assert "codice fiscale dell'acquirente" in out["in_bianco"] and "AAAAAA80" not in testo_pdf(contenuto(db, out))
+    assert "codice fiscale dell'acquirente" in out["in_bianco"] and "AAAAAA80" not in leggi_pdf(contenuto(db, out))
 
 
 def test_auto_di_un_altro_salone_mai(db):
@@ -139,7 +139,7 @@ def test_regime_del_margine_cambia_articolo_nel_2027():
 def test_acquisto_da_privato_auto_gia_vista_in_officina(db, rossi):
     db.execute("INSERT INTO studio_veicoli (dealer_id, cliente_id, targa, telaio, marca, modello, km) VALUES (1,%s,'FZ123AB','WVWZZZ1KZAW000001','Volkswagen','Golf',80000)", (rossi,))
     out = CA.contratto_auto(db, U1, {"tipo": "acquisto", "cliente": "Mario Rossi", "auto": {"targa": "FZ123AB"}, "prezzo": 6500, "pagamento": "bonifico"})
-    t = testo_pdf(contenuto(db, out))
+    t = leggi_pdf(contenuto(db, out))
     for x in ("CONTRATTO DI ACQUISTO DI AUTOVEICOLO USATO DA PRIVATO", "Volkswagen Golf", "WVWZZZ1KZAW000001", "80.000 km", "€ 6.500,00", "otto giorni", "art. 1495"):
         assert x in t, x
     assert "Codice del consumo" not in t and "difetti e danni dichiarati dal venditore" in out["in_bianco"]
@@ -147,22 +147,22 @@ def test_acquisto_da_privato_auto_gia_vista_in_officina(db, rossi):
 
 def test_caparra_conto_vendita_incarico_procura(db, audi, rossi):
     a = CA.contratto_auto(db, U1, {"tipo": "caparra", "id": audi, "cliente": "Mario Rossi", "caparra": 1500, "pagamento": "carta", "entro": "2027-01-15"})
-    t = testo_pdf(contenuto(db, a))
+    t = leggi_pdf(contenuto(db, a))
     assert "€ 1.500,00 (euro millecinquecento/00)" in t and "€ 18.500,00" in t and "doppio della caparra" in t and "15/01/2027" in t
     b = CA.contratto_auto(db, U1, {"tipo": "conto vendita", "id": audi, "cliente": "Mario Rossi", "prezzo_minimo": 18000, "compenso": "5%"})
-    t = testo_pdf(contenuto(db, b))
+    t = leggi_pdf(contenuto(db, b))
     assert "1703 e 1704" in t and "€ 18.000,00" in t and "5%" in t and "C-149/15" in t and "scadenza dell'incarico" in b["in_bianco"]
     c = CA.contratto_auto(db, U1, {"tipo": "incarico", "id": audi, "cliente": "Mario Rossi", "compenso": 800})
-    t = testo_pdf(contenuto(db, c))
+    t = leggi_pdf(contenuto(db, c))
     assert "€ 800,00" in t and "prove su strada" not in t
     p = CA.contratto_auto(db, U1, {"tipo": "procura", "id": audi, "cliente": "Mario Rossi"})
-    t = testo_pdf(contenuto(db, p))
+    t = leggi_pdf(contenuto(db, p))
     assert "PROCURA SPECIALE A VENDERE" in t and "notaio" in t and "notaio" in p["nota"] and "luogo di nascita del proprietario" in p["in_bianco"]
 
 
 def test_ricevuta(db, audi, rossi):
     r = CA.contratto_auto(db, U1, {"tipo": "ricevuta", "id": audi, "cliente": "Mario Rossi", "importo": 1828, "prezzo": 20000, "pagamento": "bonifico"})
-    t = testo_pdf(contenuto(db, r))
+    t = leggi_pdf(contenuto(db, r))
     assert "euro milleottocentoventotto/00" in t and "€ 18.172,00" in t and "Audi Q5" in t and not r.get("da_professionista")
     with pytest.raises(D.Errore, match="contanti"):
         CA.contratto_auto(db, U1, {"tipo": "ricevuta", "cliente": "Mario Rossi", "importo": 5000, "pagamento": "contanti"})
@@ -178,17 +178,17 @@ def test_sollecito_con_le_fatture_vere(db, rossi):
     _fattura(db, rossi, "18/2026", 1200, "2026-11-02")
     _fattura(db, rossi, "19/2026", 99, "2026-11-02", pagata=True)
     s = CA.contratto_auto(db, U1, {"tipo": "sollecito", "cliente": "Mario Rossi"})
-    t = testo_pdf(contenuto(db, s))
+    t = leggi_pdf(contenuto(db, s))
     assert "12/2026" in t and "18/2026" in t and "19/2026" not in t and "€ 1.550,50" in t and "1219" in t and "1224" in t and "231/2002" not in t
     d = CA.contratto_auto(db, U1, {"tipo": "diffida", "cliente": "Mario Rossi", "motivo": "ritiro dell'auto", "giorni": 7})
-    t = testo_pdf(contenuto(db, d))
+    t = leggi_pdf(contenuto(db, d))
     assert "1454" in t and "15 giorni" in t and "7 giorni" not in t and "di quale contratto si parla (data e oggetto)" in d["in_bianco"]
 
 
 def test_la_scheda_di_consegna_non_dichiara_cose_non_dette(db, audi, rossi):
     """Prima: «2 chiavi», «libretto sì», «danni: nessuno» anche se non l'aveva detto nessuno, in un foglio da firmare."""
     out = PR.lettera_consegna(db, U1, {"id": audi, "cliente": "Mario Rossi", "km": 112050})
-    t = testo_pdf(contenuto(db, out))
+    t = leggi_pdf(contenuto(db, out))
     assert "112.050 km" in t and "nessuno" not in t
     assert {"numero di chiavi", "difetti e danni visibili", "documento unico o libretto"} <= set(out["in_bianco"])
 
@@ -207,16 +207,16 @@ def test_correggi_la_clausola_3_cambia_solo_quella(db, audi, rossi):
     prima, dopo = _clausole(db, v1), _clausole(db, v2)
     assert list(prima) == list(dopo) and [k for k in prima if prima[k] != dopo[k]] == ["consegna"]
     assert dopo["consegna"]["testo"] == ["La consegna avverrà a Monza il 10 gennaio 2027 alle 15."]
-    a, b = testo_pdf(contenuto(db, v1)), testo_pdf(contenuto(db, v2))
+    a, b = leggi_pdf(contenuto(db, v1)), leggi_pdf(contenuto(db, v2))
     assert "10 gennaio 2027" in b and "rischi del Veicolo" not in b and "10 gennaio 2027" not in a             # l'originale resta
     # poi un dato: cambia il prezzo, la clausola corretta a mano resta corretta
     v3 = CA.correggi_documento(db, U1, {"campi": {"prezzo": 18900, "auto": {"telaio": "WAUZZZFY5M2000002"}}})
     terzo = _clausole(db, v3)
     assert sorted(k for k in dopo if dopo[k] != terzo[k]) == ["oggetto", "prezzo"] and terzo["consegna"] == dopo["consegna"]
-    assert "€ 18.900,00" in testo_pdf(contenuto(db, v3)) and v3["nome"].endswith("(v3).pdf")
+    assert "€ 18.900,00" in leggi_pdf(contenuto(db, v3)) and v3["nome"].endswith("(v3).pdf")
     # «in Word»: stesse parole
     w = CA.correggi_documento(db, U1, {"formato": "word"})
-    tw = testo_docx(contenuto(db, w))
+    tw = leggi_docx(contenuto(db, w))
     assert w["nome"].endswith("(v4).docx") and "10 gennaio 2027" in tw and "€ 18.900,00" in tw and w["cambiate"] == []
 
 
@@ -232,10 +232,10 @@ def test_togli_e_aggiungi_rinumera_e_avvisa(db, audi, rossi):
     CA.contratto_auto(db, U1, {"tipo": "vendita", "id": audi, "cliente": "Mario Rossi", "garanzia_mesi": 12})
     v = CA.correggi_documento(db, U1, {"azione": "aggiungi", "clausola": 3, "titolo": "Gomme invernali", "testo": "Il Venditore consegna anche quattro gomme invernali."})
     assert v["cambiate"] == ["Art. 4 – Gomme invernali"]
-    t = testo_pdf(contenuto(db, v))
+    t = leggi_pdf(contenuto(db, v))
     assert "Art. 4 – Gomme invernali" in t and "approvare specificamente l'art. 6 (garanzia legale di conformità)" in t
     v = CA.correggi_documento(db, U1, {"azione": "togli", "clausola": "gomme"})
-    assert v["cambiate"] == ["tolta «Gomme invernali»"] and "specificamente l'art. 5 (garanzia" in testo_pdf(contenuto(db, v))
+    assert v["cambiate"] == ["tolta «Gomme invernali»"] and "specificamente l'art. 5 (garanzia" in leggi_pdf(contenuto(db, v))
     v = CA.correggi_documento(db, U1, {"clausola": "garanzia", "testo": "L'auto è venduta vista e provata, senza garanzia."})
     assert "nullo" in v["attenzione"] and "135-sexies" in v["frase"]
 
@@ -304,7 +304,7 @@ def test_importo_scritto_con_il_punto_non_vale_dodici_euro(db, audi):
 
 def test_proposta_si_vede_in_chat_e_senza_scritte_di_skovo(db, audi, rossi):
     out = PR.proposta_acquisto(db, U1, {"id": audi, "cliente": "Mario Rossi", "passaggio": 450, "permuta_valore": 3000, "caparra": 1000})
-    t = testo_pdf(contenuto(db, out))
+    t = leggi_pdf(contenuto(db, out))
     assert out["totale"] == 17450 and "€ 17.450,00" in t and CF in t and "consulente" not in t and "Skovo" not in t
     assert out["_schermo"]["file"]["id"] == out["file_id"] and out["da_professionista"]
     with pytest.raises(D.Errore, match="supera"):
@@ -313,10 +313,10 @@ def test_proposta_si_vede_in_chat_e_senza_scritte_di_skovo(db, audi, rossi):
 
 def test_lettera_ha_la_forma_di_una_lettera(db, rossi):
     out = PR.documento_pdf(db, U1, {"tipo": "lettera", "cliente": "Mario Rossi", "oggetto": "richiamo airbag", "testo": "Buongiorno <signor> Rossi,\n\nla aspettiamo & grazie."})
-    t = testo_pdf(contenuto(db, out))
+    t = leggi_pdf(contenuto(db, out))
     assert "Oggetto: richiamo airbag" in t and "Via Verdi 3" in t and "<signor>" in t and "& grazie" in t and "Monza, " in t
     v = CA.correggi_documento(db, U1, {"clausola": 2, "testo": "La aspettiamo lunedì."})
-    t = testo_pdf(contenuto(db, v))
+    t = leggi_pdf(contenuto(db, v))
     assert "lunedì" in t and "Buongiorno" in t and "& grazie" not in t
 
 
@@ -418,8 +418,8 @@ def test_word_e_pdf_dicono_le_stesse_cose():
          "data_contratto": "2026-12-23"}
     for tipo in ("vendita", "acquisto", "caparra", "conto_vendita", "incarico", "procura", "consegna", "ricevuta", "sollecito", "diffida", "lettera"):
         doc = CA.costruisci(tipo, dict(d))
-        w = testo_docx(MO.docx(doc))
-        p = re.sub(r"\s+", "", testo_pdf(MO.pdf(doc)[0]))
+        w = leggi_docx(MO.docx(doc))
+        p = re.sub(r"\s+", "", leggi_pdf(MO.pdf(doc)[0]))
         assert doc["mancano"], tipo
         for c in doc["clausole"]:
             for x in c.get("testo") or []:
@@ -446,14 +446,14 @@ def test_riscritta_la_clausola_non_dice_piu_che_li_manca_qualcosa(db, audi, ross
 def test_cambiando_cliente_mai_il_codice_fiscale_di_prima(db, audi, rossi):
     CA.contratto_auto(db, U1, {"tipo": "vendita", "id": audi, "cliente": "Mario Rossi"})
     v = CA.correggi_documento(db, U1, {"campi": {"cliente": "Luigi Verdi"}})
-    t = testo_pdf(contenuto(db, v))
+    t = leggi_pdf(contenuto(db, v))
     assert "Luigi Verdi" in t and CF not in t and "Via Verdi 3" not in t and "codice fiscale dell'acquirente" in v["in_bianco"]
 
 
 def test_contratto_di_un_auto_gia_segnata_venduta(db, audi, rossi):
     db.execute("UPDATE gestionale_auto SET stato='venduta', venduta_a=19000, venduta_il=now() WHERE id=%s", (audi,))
     v = CA.contratto_auto(db, U1, {"tipo": "vendita", "testo_auto": "audi q5", "cliente": "Mario Rossi"})
-    assert v["auto_id"] == audi and "€ 19.000,00" in testo_pdf(contenuto(db, v)) and "di vendita" in v["frase"]
+    assert v["auto_id"] == audi and "€ 19.000,00" in leggi_pdf(contenuto(db, v)) and "di vendita" in v["frase"]
     with pytest.raises(D.Errore, match="non trovata"):
         CA.contratto_auto(db, U1, {"tipo": "vendita", "testo_auto": "lamborghini"})
 
@@ -462,15 +462,15 @@ def test_permuta_dal_gestionale_mai_il_prezzo_massimo(db, audi, rossi):
     db.execute("INSERT INTO studio_permute (dealer_id, stato, cliente_id, targa, veicolo, offerta, prezzo_max) VALUES "
                "(1,'valutata',%s,'AB123CD',%s,2800,3600)", (rossi, json.dumps({"marca": "Fiat", "modello": "Punto", "km": 145000})))
     v = CA.contratto_auto(db, U1, {"tipo": "vendita", "id": audi, "cliente": "Mario Rossi", "permuta": {}})
-    t = testo_pdf(contenuto(db, v))
+    t = leggi_pdf(contenuto(db, v))
     assert "Fiat Punto" in t and "€ 2.800,00" in t and "3.600" not in t + json.dumps(v)
 
 
 def test_proposta_con_finanziamento_mai_un_tan_d_esempio(db, audi):
     out = PR.proposta_acquisto(db, U1, {"id": audi, "finanziamento": True})
-    assert "NON c'è" in out["frase"] and "TAN" not in testo_pdf(contenuto(db, out))
+    assert "NON c'è" in out["frase"] and "TAN" not in leggi_pdf(contenuto(db, out))
     out = PR.proposta_acquisto(db, U1, {"id": audi, "finanziamento": True, "tan": 7.9, "durata": 48})
-    assert "TAN 7,90%" in testo_pdf(contenuto(db, out)) and "NON c'è" not in out["frase"]
+    assert "TAN 7,90%" in leggi_pdf(contenuto(db, out)) and "NON c'è" not in out["frase"]
 
 
 def test_migrazione_del_genere_dopo_quella_dell_audio(db):
