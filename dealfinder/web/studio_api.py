@@ -631,12 +631,13 @@ def _accetta(conn, did, a):
     conn.commit()
     out = {"cliente": c and c["nome"], "veicolo": D.nome_veicolo(v)}
     if a.get("descrizione"):
-        out["lavoro"] = D.apri_lavoro(conn, did, {"descrizione": a["descrizione"], "cliente": c and c["nome"],
+        out["lavoro"] = D.apri_lavoro(conn, did, {"descrizione": a["descrizione"], "cliente": c and c["nome"], "_cliente_id": c and c["id"],
                                                   "telefono": a.get("telefono"), "targa": d.get("targa"), "km": a.get("km")})
     if a.get("quando"):
         out["appuntamento"] = D.crea_appuntamento(conn, did, {"quando": a["quando"], "tipo": "officina",
                                                               "titolo": a.get("descrizione") or "Officina",
-                                                              "cliente": c and c["nome"], "targa": d.get("targa"),
+                                                              "cliente": c and c["nome"], "_cliente_id": c and c["id"],
+                                                              "targa": d.get("targa"),
                                                               "_lavoro": (out.get("lavoro") or {}).get("id")})
     return out
 

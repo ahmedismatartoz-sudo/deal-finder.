@@ -330,12 +330,26 @@ def _contratto(p: dict | None) -> dict:
 
 
 def prossimo_numero(conn, dealer_id: int, cosa: str, anno: int) -> int:
-    r = conn.execute(
-        "INSERT INTO gestionale_pratica_numeri (dealer_id, cosa, anno, ultimo) VALUES (%s, %s, %s, 1) "
-        "ON CONFLICT (dealer_id, cosa, anno) DO UPDATE SET ultimo = gestionale_pratica_numeri.ultimo + 1 "
-        "RETURNING ultimo", (dealer_id, cosa, anno)).fetchone()
+    for _ in range(5000):
+        r = conn.execute(
+            "INSERT INTO gestionale_pratica_numeri (dealer_id, cosa, anno, ultimo) VALUES (%s, %s, %s, 1) "
+            "ON CONFLICT (dealer_id, cosa, anno) DO UPDATE SET ultimo = gestionale_pratica_numeri.ultimo + 1 "
+            "RETURNING ultimo", (dealer_id, cosa, anno)).fetchone()
+        n = int(r["ultimo"])
+        if cosa != "fattura" or not _numero_usato(conn, dealer_id, anno, n):
+            break
     conn.commit()
-    return int(r["ultimo"])
+    return n
+
+
+def _numero_usato(conn, dealer_id: int, anno: int, n: int) -> bool:
+    """Il numero è già di una fattura emessa fatta con un altro programma e caricata in Studio (XML o a mano)? Prima la
+    fattura dell'officina usciva con lo stesso numero (doppia, scartata dallo SDI)."""
+    c = conn.execute("SELECT to_regclass('studio_fatture') IS NOT NULL AS c").fetchone()
+    if not c or not c["c"]:                              # un sito senza le tabelle di Studio: si numera come prima
+        return False
+    return bool(conn.execute("SELECT 1 FROM studio_fatture WHERE dealer_id=%s AND chiave=%s LIMIT 1",
+                             (dealer_id, f"E:{n}:{anno}:F")).fetchone())
 
 
 def imposta_partenza(conn, dealer_id: int, cosa: str, anno: int, prossimo: int) -> None:

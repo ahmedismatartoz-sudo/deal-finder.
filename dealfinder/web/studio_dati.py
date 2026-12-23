@@ -514,7 +514,10 @@ def _quale_cliente(conn, did: int, nome: str, trovati: list[dict]) -> Errore:
     for c in trovati[:5]:
         v = conn.execute("SELECT targa, marca, modello FROM studio_veicoli WHERE dealer_id=%s AND cliente_id=%s ORDER BY id LIMIT 1",
                          (did, c["id"])).fetchone()
-        nomi.append(c["nome"] + (f" ({nome_veicolo(dict(v))})" if v else ""))
+        # due «Mario Rossi» senza auto: prima «Mario Rossi, Mario Rossi. Quale?» (impossibile rispondere)
+        segno = nome_veicolo(dict(v)) if v else (f"telefono che finisce per {c['telefono'][-4:]}" if c.get("telefono") else
+                                                 c.get("comune") or c.get("email") or f"cliente n. {c['id']}")
+        nomi.append(f"{c['nome']} ({segno})")
     return Errore(f"ho {len(trovati)} clienti che si chiamano «{nome.strip()}»: {', '.join(nomi)}. Quale?")
 
 
@@ -549,8 +552,16 @@ def cliente(conn, did: int, nome: str | None, telefono: str | None = None, crea:
     distingua: Errore con i nomi (mai un doppione 'Rossi' creato al buio)."""
     nome = testo(nome, 200)
     extra = {k: testo(v, 300) for k, v in extra.items()}
-    c = trova_cliente(conn, did, nome, telefono, errore_se_ambiguo=True)
     tel = _telefono(telefono)
+    try:
+        c = trova_cliente(conn, did, nome, telefono, errore_se_ambiguo=True)
+    except Errore:
+        # più omonimi, ma il codice fiscale / la P.IVA (libretto, fattura) dice già quale
+        c = cliente_per_recapiti(conn, did, {**extra, "nome": nome})
+        if not c:
+            raise
+    if c and _altra_persona(c, nome, tel, extra):
+        c = None
     if not c:
         c = cliente_per_recapiti(conn, did, {**extra, "nome": nome})   # ondata 3: stessa email / P.IVA / CF = stesso cliente
     if c:
@@ -567,6 +578,28 @@ def cliente(conn, did: int, nome: str | None, telefono: str | None = None, crea:
     r = conn.execute(f"INSERT INTO studio_clienti (dealer_id, {', '.join(campi)}) VALUES (%s, {', '.join(['%s'] * len(campi))}) "
                      "RETURNING *", [did] + list(campi.values())).fetchone()
     return dict(r)
+
+
+def _altra_persona(c: dict, nome: str | None, tel: str | None, extra: dict) -> bool:
+    """Il cliente trovato PER NOME è un'altra persona? Prima «Mario, 333 111» finiva sulla scheda di Mario Rossi (348 222):
+    il numero nuovo si perdeva e il benvenuto partiva verso il numero di Mario Rossi. Codice fiscale o P.IVA diversi, o
+    solo un pezzo del nome con un altro numero = un'altra persona. Nome e cognome uguali con un altro numero: non si può
+    sapere, si chiede."""
+    solo = lambda v: re.sub(r"[^A-Z0-9]", "", re.sub(r"^\s*IT(?=\s*\d)", "", str(v or "").upper()))
+    for k in ("codice_fiscale", "piva"):
+        if solo(extra.get(k)) and solo(c.get(k)):
+            return solo(extra[k]) != solo(c[k])
+    suo = _telefono(c.get("telefono"))
+    if not tel or not suo or suo == tel:
+        return False
+    if _spazi((extra.get("email") or "").lower()) and (extra.get("email") or "").lower() == (c.get("email") or "").lower():
+        return False
+    detto = _parole(nome)
+    if len(detto) >= 2 and sorted(detto) == sorted(_parole(c["nome"])):
+        raise Errore(f"ho già {c['nome']} con un altro numero (finisce per {suo[-4:]}): è la stessa persona con un numero nuovo "
+                     f"(allora aggiorno il telefono sulla sua scheda) o è un altro? Se è un altro ridimmelo con qualcosa che "
+                     f"lo distingua, per esempio «{c['nome']} Monza»")
+    return True
 
 
 def cliente_per_recapiti(conn, did: int, a: dict, escludi: int | None = None) -> dict | None:
@@ -742,8 +775,13 @@ def salva_fiscali(conn, did: int, a: dict) -> dict:
 def salva_cliente(conn, did: int, a: dict) -> dict:
     # None (null dal JSON) resta vuoto: str(None) salvava "None" come codice fiscale e la fattura era scartata
     campi = {k: _spazi(testo(a[k], 300)) for k in CAMPI_CLIENTE if k in a}
+    if "note" in campi:                              # le note sono tante righe datate: tagliate a 300 lettere si perdevano
+        campi["note"] = testo(a["note"], 20_000)
     if "telefono" in campi:
-        campi["telefono"] = _telefono(campi["telefono"])
+        scritto = campi["telefono"]
+        campi["telefono"] = _telefono(scritto)
+        if scritto and not campi["telefono"]:       # «34» scritto per sbaglio cancellava il numero buono, senza dirlo
+            raise Errore("il telefono non è valido: ricontrolla il numero")
     # ondata 3 manuale: i dati fiscali detti a voce ("r s s m r a ...", "Milano") si scrivono puliti; se non tornano
     # si salvano lo stesso (lo dice la fattura) ma lo strumento lo fa sapere subito
     fisc, sbagliati = controlla_fiscali({k: campi[k] for k in ("codice_fiscale", "piva", "cap", "provincia") if k in campi})
@@ -793,13 +831,49 @@ def salva_cliente_voce(conn, did: int, a: dict) -> dict:
             if len(trovati) > 1:
                 raise _quale_cliente(conn, did, str(a["nome"]), trovati)
             c = trovati[0] if trovati else None
+        elif c and _spazi(testo(a.get("nome"), 200)) and (c["nome"] or "").strip().lower() != "cliente" \
+                and not _nomi_compatibili(a["nome"], c["nome"]):
+            # il numero di casa: «salva Lucia Bianchi, 333…» ribattezzava Mario Rossi (schede e fatture comprese)
+            raise Errore(f"quel numero è già di {c['nome']}: è la stessa persona o un altro cliente? Se è un altro dammi un altro "
+                         "numero o salvalo senza")
         if c:
             a["id"] = c["id"]
+            a = _senza_vuoti(a)
             if _spazi(testo(a.get("nome"), 200)) and set(_parole(a["nome"])) <= set(_parole(c["nome"])):
                 a.pop("nome")                         # "Rossi" non diventa il nome di Mario Rossi
             if tel and c.get("telefono") == tel:
                 a.pop("telefono", None)
+            elif tel and c.get("telefono"):          # numero cambiato: quello vecchio resta scritto nelle note
+                nota = f"telefono di prima: {c['telefono']}"
+                a["note"] = f"{a['note']}\n{nota}" if a.get("note") else nota
+                a = _note_in_coda(a, c)
+                out = salva_cliente(conn, did, a)
+                out["cambiato"] = f"a {c['nome']} ho cambiato il telefono (quello di prima è nelle note)"
+                return out
+            a = _note_in_coda(a, c)
+    elif a.get("id") not in (None, "", 0):
+        a = _note_in_coda(_senza_vuoti(a), trova_cliente(conn, did, cliente_id=a["id"]))
     return salva_cliente(conn, did, a)
+
+
+def _note_in_coda(a: dict, c: dict | None) -> dict:
+    """«Segna che Rossi paga in contanti» AGGIUNGE la nota: prima le note già scritte (contatti datati, accordi) sparivano."""
+    nuova, vecchia = str(a.get("note") or "").strip(), str((c or {}).get("note") or "").strip()
+    if nuova and vecchia:
+        if vecchia in nuova or nuova in vecchia.split("\n"):
+            nuova = nuova if vecchia in nuova else vecchia
+        else:
+            nuova = f"{vecchia}\n{nuova}"
+        return {**a, "note": nuova}
+    return a
+
+
+def _senza_vuoti(a: dict) -> dict:
+    """I campi vuoti che il modello manda insieme a quello detto («la mail di Rossi è …» con telefono "" e note null)
+    non cancellano i dati buoni. Solo campi vuoti = «togli la mail di Rossi»: quello si fa."""
+    campi = [k for k in CAMPI_CLIENTE if k in a and k != "nome"]
+    pieni = [k for k in campi if testo(a[k], 300)]
+    return {k: v for k, v in a.items() if k not in campi or k in pieni} if pieni else a
 
 
 def cerca_clienti(conn, did: int, a: dict) -> dict:
@@ -1026,7 +1100,8 @@ def crea_appuntamento(conn, did: int, a: dict) -> dict:
     ini = quando_con_ora(a.get("quando") or a.get("inizio"))
     tipo = str(a.get("tipo") or "").strip().lower()
     tipo = tipo if tipo in TIPI_AGENDA else "officina"
-    c = cliente(conn, did, a.get("cliente"), a.get("telefono")) if (a.get("cliente") or a.get("telefono")) else None
+    c = trova_cliente(conn, did, cliente_id=a["_cliente_id"]) if a.get("_cliente_id") else None
+    c = c or (cliente(conn, did, a.get("cliente"), a.get("telefono")) if (a.get("cliente") or a.get("telefono")) else None)
     v = veicolo(conn, did, a.get("targa"), c["id"] if c else None, marca=a.get("marca"), modello=a.get("modello")) \
         if targa_pulita(a.get("targa")) else None
     if v and not c and v.get("cliente_id"):                  # solo la targa: il cliente è il proprietario in rubrica
@@ -1262,7 +1337,8 @@ def apri_lavoro(conn, did: int, a: dict) -> dict:
         v = veicolo(conn, did, g.get("targa") or None, None, marca=g["marca"], modello=g["modello"], km=g.get("km"),
                     anno=g.get("anno"), gestionale_auto_id=g["id"])
     else:
-        c = cliente(conn, did, a.get("cliente"), a.get("telefono"))
+        c = (trova_cliente(conn, did, cliente_id=a["_cliente_id"]) if a.get("_cliente_id") else None) \
+            or cliente(conn, did, a.get("cliente"), a.get("telefono"))
         v = veicolo(conn, did, a.get("targa"), c["id"] if c else None, marca=a.get("marca"), modello=a.get("modello"),
                     km=km, anno=a.get("anno"))
         if not (c or v):
@@ -1585,6 +1661,13 @@ def _si_no(v) -> bool | None:
     return bool(v)
 
 
+def _riapri_fattura(conn, did: int, l: dict, pagato: bool) -> None:
+    if not pagato and l.get("fattura_numero"):       # «non è pagata»: anche in Fatture torna da incassare
+        from . import studio_crm as CRM
+        if CRM._ha_tabella(conn, "studio_fatture"):
+            CRM.riapri_scheda(conn, did, l["id"])
+
+
 def cambia_stato_lavoro(conn, did: int, a: dict) -> dict:
     l = trova_lavoro(conn, did, a)
     st = a.get("stato")
@@ -1592,6 +1675,7 @@ def cambia_stato_lavoro(conn, did: int, a: dict) -> dict:
     pagato = _si_no(a.get("pagato"))
     if st is None and pagato is not None:              # "segna pagata la scheda 3": solo il pagamento
         conn.execute("UPDATE studio_lavori SET pagato=%s WHERE id=%s AND dealer_id=%s", (pagato, l["id"], did))
+        _riapri_fattura(conn, did, l, pagato)
         conn.commit()
         return {"ok": True, "scheda": l["numero"], "stato": NOMI_STATO.get(l["stato"], l["stato"]), "pagato": pagato}
     if st not in STATI_LAVORO or st == "fatturato":
@@ -1607,6 +1691,7 @@ def cambia_stato_lavoro(conn, did: int, a: dict) -> dict:
     conn.execute(f"UPDATE studio_lavori SET stato=%s{extra} WHERE id=%s", (st, l["id"]))
     if pagato is not None:
         conn.execute("UPDATE studio_lavori SET pagato=%s WHERE id=%s", (pagato, l["id"]))
+        _riapri_fattura(conn, did, l, pagato)
     conn.commit()
     out = {"ok": True, "scheda": l["numero"], "stato": NOMI_STATO[st]}
     if st == "pronto" and l.get("cliente_id"):

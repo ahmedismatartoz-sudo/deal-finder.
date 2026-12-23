@@ -237,6 +237,11 @@ def periodo(a: dict, oggi: date | None = None) -> dict:
 def _conto(conn, did: int, iban: str | None, nome: str | None = None) -> dict:
     if iban:
         r = conn.execute("SELECT * FROM studio_conti_banca WHERE dealer_id=%s AND iban=%s", (did, iban)).fetchone()
+        if r and not r["attivo"]:
+            # banca scollegata, poi il file dello stesso conto: i movimenti entravano in un conto spento («caricati 40
+            # movimenti» e la pagina diceva «non ho ancora i movimenti»)
+            r = conn.execute("UPDATE studio_conti_banca SET attivo=true, origine='file' WHERE id=%s AND dealer_id=%s RETURNING *",
+                             (r["id"], did)).fetchone()
         if r:
             return dict(r)
     else:
@@ -265,6 +270,7 @@ def salva_movimenti(conn, did: int, conto: dict, movimenti: list[dict], origine:
         occ = visti.get(base, 0)
         visti[base] = occ + 1
         righe.append((m, _chiave_mov(conto["id"], m, occ)))
+    righe = _senza_gia_letti(conn, did, conto, righe, origine)
     regole = {r["chiave"]: r["categoria"] for r in conn.execute(
         "SELECT chiave, categoria FROM studio_conti_regole WHERE dealer_id=%s", (did,)).fetchall()}
     nuovi: list[int] = []
@@ -281,6 +287,35 @@ def salva_movimenti(conn, did: int, conto: dict, movimenti: list[dict], origine:
                            " ON CONFLICT (dealer_id, chiave) DO NOTHING RETURNING id", par).fetchall()
         nuovi += [r["id"] for r in out]
     return nuovi
+
+
+def _senza_gia_letti(conn, did: int, conto: dict, righe: list, origine: str) -> list:
+    """Lo stesso conto letto in due modi (collegamento con la banca E file, CSV E CBI): le descrizioni cambiano e ogni
+    movimento entrava due volte, spese e saldo doppi. Stesso giorno e stesso importo già presenti da un'ALTRA origine
+    = lo stesso movimento, contati uno a uno (due caffè uguali nello stesso giorno restano due)."""
+    if not righe:
+        return righe
+    giorni = [str(m["data"])[:10] for m, _k in righe]
+    liberi: dict = {}
+    chiavi = {k for _m, k in righe}
+    for r in conn.execute("SELECT data, importo, chiave FROM studio_conti_movimenti WHERE dealer_id=%s AND conto_id=%s AND origine <> %s "
+                          "AND data >= %s::date AND data <= %s::date", (did, conto["id"], origine, min(giorni), max(giorni))).fetchall():
+        if r["chiave"] not in chiavi:                      # quelli con la stessa chiave li salta già il database
+            k = (str(r["data"])[:10], round(float(r["importo"]), 2))
+            liberi[k] = liberi.get(k, 0) + 1
+    if not liberi:
+        return righe
+    presenti = {r["chiave"] for r in conn.execute("SELECT chiave FROM studio_conti_movimenti WHERE dealer_id=%s AND conto_id=%s AND "
+                                                  "data >= %s::date AND data <= %s::date",
+                                                  (did, conto["id"], min(giorni), max(giorni))).fetchall()}
+    out = []
+    for m, chiave in righe:
+        k = (str(m["data"])[:10], round(float(m["importo"]), 2))
+        if chiave not in presenti and liberi.get(k):
+            liberi[k] -= 1
+            continue
+        out.append((m, chiave))
+    return out
 
 
 def categorizza(m: dict, regole: dict) -> tuple[str, str]:
@@ -433,9 +468,11 @@ def _numero_nel_testo(numero: str, testo: str) -> bool:
 
 
 def _nome_nel_testo(nome: str, testo: str) -> bool:
-    parole = [w for w in _parole(nome) if len(w) >= 4]
+    """Il nome c'è TUTTO. Prima bastava una parola: il bonifico di Marco Bianchi (revisione, 79,02 come tutte) segnava
+    incassata la fattura di Marco Rossi. Con una parola sola resta una proposta, decide il titolare."""
+    parole = [w for w in _parole(nome) if len(w) >= 4] or _parole(nome)
     t = _norm(testo)
-    return bool(parole) and any(re.search(rf"\b{re.escape(w)}\b", t) for w in parole)
+    return bool(parole) and all(re.search(rf"\b{re.escape(w)}\b", t) for w in parole)
 
 
 def _candidati_fatture(conn, did: int, m: dict) -> list[dict]:
@@ -528,13 +565,21 @@ def _cat_fattura(f: dict, imp: float) -> str | None:
     return None
 
 
+def _e_acconto(m: dict, f: dict) -> bool:
+    """Il movimento copre solo una parte di quello che manca (oltre 1 € di arrotondamento)."""
+    return not f["pagata"] and abs(_f(f["residuo"])) - abs(_f(m["importo"])) > 1
+
+
 def collega_fattura(conn, did: int, m: dict, f: dict, rata) -> None:
     from . import studio_crm as CRM
     a = {"fattura_id": f["id"], "data": str(_g(m["data"]))}
-    if rata not in (None, "tutta"):
+    if rata not in (None, "tutta", "acconto"):
         a["rata"] = int(rata)
     try:
-        CRM.segna_pagata(conn, did, a)
+        if rata == "acconto":
+            CRM.acconto(conn, did, f["id"], abs(_f(m["importo"])), a["data"])
+        else:
+            CRM.segna_pagata(conn, did, a)
     except D.Errore:
         pass                                               # già pagata a mano: il collegamento resta
     cat = _cat_fattura(f, _f(m["importo"]))
@@ -738,6 +783,10 @@ def _auto_vendute(conn, did: int, dal: date, al: date, testo: str | None = None)
         if acq is not None and r.get("fattura_regime") == "margine":
             base = inc - acq                                   # regime del margine: (vendita - acquisto) x 22/122 (pricing/netto)
             iva = round(base * N.COSTI_NETTO["iva"] / (100 + N.COSTI_NETTO["iva"]), 2) if base > 0 else 0.0
+        elif acq is not None and r.get("fattura_regime") == "ordinaria":
+            # IVA esposta (prezzo "IVA 22% compresa", acquisto con la sua IVA che si recupera): l'IVA non è guadagno.
+            # Prima il margine la teneva tutta: 12.200 - 9.760 = 2.440 invece di 2.000
+            iva = round((inc - acq) * N.COSTI_NETTO["iva"] / (100 + N.COSTI_NETTO["iva"]), 2)
         v, s = _g(r["venduta_il"]), _g(r["in_stock_dal"])
         out.append({"id": r["id"], "auto": " ".join(x for x in (r["marca"], r["modello"]) if x), "targa": r.get("targa"),
                     "anno": r.get("anno"), "venduta_il": v.isoformat() if v else None, "incasso": inc, "acquisto": acq,
@@ -795,7 +844,7 @@ def _iva(conn, did: int, dal: date, al: date, auto: list[dict]) -> dict:
     r = {x["direzione"]: _f(x["iva"]) for x in conn.execute(
         "SELECT direzione, COALESCE(sum(iva), 0) AS iva FROM studio_fatture WHERE dealer_id=%s AND data >= %s::date "
         "AND data <= %s::date GROUP BY direzione", (did, dal.isoformat(), al.isoformat())).fetchall()}
-    margine = round(sum(a["iva_margine"] or 0 for a in auto), 2)
+    margine = round(sum(a["iva_margine"] or 0 for a in auto if a["regime"] == "margine"), 2)    # l'ordinaria è già nelle fatture
     senza = sum(1 for a in auto if a["iva_margine"] is None and a["regime"] != "ordinaria")
     debito = round(r.get("emessa", 0) + margine, 2)
     credito = round(r.get("ricevuta", 0), 2)
@@ -873,11 +922,13 @@ def rispetto(prima: str) -> str:
 
 def salva_saldo(conn, did: int, a: dict) -> dict:
     """"In banca oggi ho 12.400 €": il saldo di oggi di un conto caricato da file (che non sempre ha il saldo)."""
-    s = D.importo(a.get("saldo"), "saldo")
+    from .studio_crm import cifra_it
+    s = D.importo(cifra_it(a.get("saldo")), "saldo")
     if s is None:
         raise D.Errore("scrivi il saldo di oggi")
     cid = D.intero(a.get("conto_id"), "conto") if a.get("conto_id") not in (None, "") else None
-    r = conn.execute("SELECT id FROM studio_conti_banca WHERE dealer_id=%s" + (" AND id=%s" if cid else "") + " ORDER BY id LIMIT 1",
+    # solo i conti accesi: su quello di una banca scollegata il saldo si salvava («Fatto») e non si vedeva da nessuna parte
+    r = conn.execute("SELECT id FROM studio_conti_banca WHERE dealer_id=%s AND attivo" + (" AND id=%s" if cid else "") + " ORDER BY id LIMIT 1",
                      (did, cid) if cid else (did,)).fetchone()
     conto = r["id"] if r else _conto(conn, did, None)["id"]
     conn.execute("UPDATE studio_conti_banca SET saldo=%s, saldo_il=%s WHERE id=%s AND dealer_id=%s",
@@ -886,12 +937,17 @@ def salva_saldo(conn, did: int, a: dict) -> dict:
     return {"ok": True, "saldo": round(s, 2)}
 
 
+def _scadute(conn, did: int, oggi: date) -> dict:
+    from . import studio_crm as CRM
+    s, n = CRM.scaduti(conn, did, oggi)["emessa"]
+    return {"n": n, "s": s}
+
+
 def avvisi_pagina(conn, did: int, c: dict, oggi: date) -> list[dict]:
     out = []
     if c["periodo"] == "questo mese" and c["utile"] < 0:
         out.append({"tipo": "perdita", "testo": f"Questo mese sei in perdita di {_eur0(-c['utile'])} per ora", "grave": True})
-    sc = conn.execute("SELECT count(*) AS n, COALESCE(sum(residuo), 0) AS s FROM studio_fatture WHERE dealer_id=%s AND "
-                      "direzione='emessa' AND NOT pagata AND residuo > 0 AND scadenza < %s::date", (did, oggi.isoformat())).fetchone()
+    sc = _scadute(conn, did, oggi)
     if sc["n"]:
         out.append({"tipo": "scadute", "testo": (f"1 fattura scaduta da incassare per {_eur0(sc['s'])}" if sc['n'] == 1 else f"{sc['n']} fatture scadute da incassare per {_eur0(sc['s'])}"), "grave": True,
                     "apri": "fatture"})
@@ -1031,7 +1087,7 @@ def margine_auto(conn, did: int, a: dict) -> dict:
         else:
             frase = (f"Con la {x['auto']} hai guadagnato {_eur0(x['margine_netto'])}: venduta a {_eur0(x['incasso'])}, "
                      f"comprata a {_eur0(x['acquisto'])}" + (f", lavori {_eur0(x['lavori'])}" if x["lavori"] else "") +
-                     (f", IVA sul margine {_eur0(x['iva_margine'])}" if x["iva_margine"] else "") + ".")
+                     (f", {'IVA' if x['regime'] == 'ordinaria' else 'IVA sul margine'} {_eur0(x['iva_margine'])}" if x["iva_margine"] else "") + ".")
     else:
         frase = f"{len(auto)} auto vendute {nome}: margine totale {_eur0(tot)}" + \
             (f" ({len(auto) - len(con)} senza prezzo d'acquisto)" if len(con) < len(auto) else "") + "."
@@ -1139,6 +1195,9 @@ def prepara_collega(conn, did: int, a: dict) -> tuple[dict, str]:
     if f["direzione"] != giusta:
         raise D.Errore("un'entrata va con una fattura emessa, un'uscita con una fattura di un fornitore")
     paga = "" if f["pagata"] else (" e la segno incassata" if giusta == "emessa" else " e la segno pagata")
+    if _e_acconto(m, f):                                   # prima 500 € su 2.000 segnavano incassata tutta la fattura
+        resta = abs(_f(f["residuo"])) - abs(_f(m["importo"]))
+        paga = f" come acconto: restano da {'incassare' if giusta == 'emessa' else 'pagare'} {_eur(resta)}"
     return ({"movimento_id": m["id"], "fattura_id": f["id"]},
             f"collego {_eur(abs(_f(m['importo'])))} del {_dt(m['data'])} alla {_testo_fattura(f)}{paga}")
 
@@ -1153,7 +1212,7 @@ def collega_movimento(conn, did: int, a: dict) -> dict:
         rata = "tutta"
         if not f["pagata"]:
             cand = [x for x in _candidati_fatture(conn, did, m) if x["id"] == f["id"]]
-            rata = cand[0]["rata"] if cand else "tutta"
+            rata = cand[0]["rata"] if cand else ("acconto" if _e_acconto(m, f) else "tutta")
         collega_fattura(conn, did, m, dict(f), rata)
     conn.commit()
     return {"ok": True, "movimento_id": m["id"], "frase": "Fatto: " + riassunto + "."}
@@ -1305,8 +1364,7 @@ def controllo_conti(conn, did: int, adesso: datetime) -> int:
                           f"Questo mese sei in perdita di {_eur0(-nn['utile'])} per ora",
                           f"Auto {_eur0(nn['salone']['margine'])}, officina {_eur0(nn['officina']['margine'])}, "
                           f"spese {_eur0(nn['spese']['totale'])}. {NOTA_INDICATIVA}", dati={"link": "/studio"}, quando_=adesso)
-    sc = conn.execute("SELECT count(*) AS n, COALESCE(sum(residuo), 0) AS s FROM studio_fatture WHERE dealer_id=%s AND "
-                      "direzione='emessa' AND NOT pagata AND residuo > 0 AND scadenza < %s::date", (did, oggi.isoformat())).fetchone()
+    sc = _scadute(conn, did, oggi)
     if sc["n"] >= 2:
         n += D.avviso(conn, did, "conti", f"conti:scadute:{oggi.isocalendar()[0]}-{oggi.isocalendar()[1]}",
                       (f"1 fattura scaduta da incassare per {_eur0(sc['s'])}" if sc['n'] == 1 else f"{sc['n']} fatture scadute da incassare per {_eur0(sc['s'])}"), "Chiedi a Jarvis: «chi mi deve soldi?»",
