@@ -1658,7 +1658,7 @@ def aggiungi_riga(conn, did: int, a: dict) -> dict:
             uguali = [x for x in cand if str(x["descrizione"]).strip().lower() == desc.lower()]
             # 23/12 caccia: "olio" scalava un «Filtro olio» (contiene la parola) e fra tre «Filtro olio ...» ne prendeva
             # uno a caso. La prima parola del ricambio deve essere fra quelle dette; se restano più pezzi diversi si chiede
-            capo = [x for x in cand if (_parole(x["descrizione"]) or [""])[0][:4] in {w[:4] for w in _parole(desc)}]
+            capo = [x for x in cand if next((w for w in _parole(x["descrizione"]) if w not in ("kit", "set", "coppia", "serie")), "")[:4] in {w[:4] for w in _parole(desc)}]
             giusti = uguali or capo
             if len({(str(x["descrizione"]).strip().lower(), str(x.get("codice") or "").upper()) for x in giusti}) > 1:
                 raise Errore("in magazzino ci sono più ricambi così: " + ", ".join(
@@ -1799,6 +1799,8 @@ def cambia_stato_lavoro(conn, did: int, a: dict) -> dict:
         return {"ok": True, "scheda": l["numero"], "stato": NOMI_STATO.get(l["stato"], l["stato"]), "pagato": pagato}
     if st not in STATI_LAVORO or st == "fatturato":
         raise Errore("stato non valido")
+    if l.get("fattura_numero") and st != "consegnato":   # fatturata: si può solo consegnare (mai riaprire e rifatturare)
+        raise Errore(f"la scheda {l['numero']} è già fatturata: si può solo segnare consegnata")
     if st == "annullato":
         # 23/12 caccia: annullata da qui la scheda teneva i ricambi (mai tornati a magazzino), le ore correvano e i
         # blocchi restavano in agenda. Un solo modo di annullare: quello del modulo officina
@@ -1809,8 +1811,6 @@ def cambia_stato_lavoro(conn, did: int, a: dict) -> dict:
     elif l["stato"] == "annullato":
         # riaprirla lascerebbe sulla scheda pezzi già tornati sullo scaffale (e un secondo annullo li caricherebbe due volte)
         raise Errore(f"la scheda {l['numero']} è annullata: per rifare il lavoro apri una scheda nuova")
-    if l.get("fattura_numero") and st != "consegnato":   # fatturata: si può solo consegnare (mai riaprire e rifatturare)
-        raise Errore(f"la scheda {l['numero']} è già fatturata: si può solo segnare consegnata")
     extra = ""
     if st in ("pronto", "consegnato"):
         # 23/12 caccia: anche consegnata senza passare da «pronta» le ore si fermano (prima correvano per giorni e il
