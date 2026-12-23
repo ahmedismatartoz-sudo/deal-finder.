@@ -139,6 +139,13 @@ def cerca_affari(conn, user: dict, a: dict) -> dict:
             continue
         if a.get("km_max") and it["km"] and it["km"] > int(a["km_max"]):
             continue
+        # ricerche continue di Studio: anche carburante, cambio e anno massimo (prima si perdevano e l'avviso era sbagliato)
+        if a.get("anno_max") and (it["anno"] or 0) > int(a["anno_max"]):
+            continue
+        if a.get("carburante") and str(it.get("carb") or "").lower() != str(a["carburante"]).lower():
+            continue
+        if a.get("cambio") and str(it.get("cambio") or "").lower() != str(a["cambio"]).lower():
+            continue
         if a.get("fonte") and a["fonte"].lower() not in (it["fonte"] or "").lower():
             continue
         out.append({**it, "riv": riv, "guadagno_da": g_lo, "guadagno_a": g_hi})

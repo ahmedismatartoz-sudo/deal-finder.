@@ -741,6 +741,10 @@ def crea_proposta(conn, did: int, a: dict, origine: str = "assistente") -> dict:
     cont: dict = {}
     lista = interessati(conn, did, auto, prezzo, cont)
     ogg, testo, chi = scrivi_email(auto, prezzo, sal)
+    # chi il titolare ha tolto dalla bozza resta tolto anche se cambia il prezzo (prima tornava nella lista da mandare)
+    tolti = {r["email_hash"] for r in conn.execute(
+        "SELECT d.email_hash FROM studio_b2b_destinatari d JOIN studio_b2b_proposte p ON p.id=d.proposta_id WHERE p.dealer_id=%s "
+        "AND p.auto_id=%s AND p.stato='bozza' AND d.stato='tolto'", (did, auto["id"])).fetchall()}
     conn.execute("UPDATE studio_b2b_proposte SET stato='chiusa', chiusa_il=now() WHERE dealer_id=%s AND auto_id=%s "
                  "AND stato='bozza'", (did, auto["id"]))
     pid = conn.execute("INSERT INTO studio_b2b_proposte (dealer_id, auto_id, prezzo_b2b, prezzo_pubblico, costo, oggetto, "
@@ -752,6 +756,9 @@ def crea_proposta(conn, did: int, a: dict, origine: str = "assistente") -> dict:
                      "km, punteggio, perche) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING",
                      (pid, did, c["fonte"], c["nome"] or "", c["email"], c["email_hash"], c.get("tel"), c.get("comune"),
                       c["km"], c["punteggio"], c["perche"]))
+    if tolti:
+        conn.execute("UPDATE studio_b2b_destinatari SET stato='tolto' WHERE proposta_id=%s AND dealer_id=%s AND email_hash = ANY(%s)",
+                     (pid, did, list(tolti)))
     conn.commit()
     log.info("STUDIO b2b: salone %s proposta %s, %d destinatari", did, pid, len(lista))
     return proposta(conn, did, pid)
@@ -978,7 +985,10 @@ def esito_invio(out: dict) -> str:
     if out.get("saltate"):
         s += f" {out['saltate']} saltate: si erano disiscritti."
     if out.get("errori"):
-        s += f" {out['errori']} non partite: riprovo io."
+        # nessuno le rimanda da solo (potrebbero essere arrivate lo stesso): «riprovo io» non era vero
+        s += f" {out['errori']} non {'è partita' if out['errori'] == 1 else 'sono partite'}: il servizio delle email non le ha prese."
+        if not out.get("inviate") and not out.get("in_coda"):
+            return s.replace("Proposta confermata.", "Non è partita nessuna email.", 1)
     return s + " Ti avviso appena qualcuno è interessato."
 
 
@@ -1412,8 +1422,10 @@ async def _stop(request):
 # ------------------------------------------------------------------ rotte della scheda "Commercianti"
 def _pagina(conn, did: int, a: dict) -> dict:
     ferme = da_proporre(conn, did)
+    # una bozza col prezzo al pubblico di prima non si riprende: l'email direbbe una cifra vecchia
     bozze = {r["auto_id"]: r["id"] for r in conn.execute(
-        "SELECT auto_id, max(id) AS id FROM studio_b2b_proposte WHERE dealer_id=%s AND stato='bozza' GROUP BY auto_id",
+        "SELECT p.auto_id, max(p.id) AS id FROM studio_b2b_proposte p JOIN gestionale_auto g ON g.id=p.auto_id WHERE "
+        "p.dealer_id=%s AND p.stato='bozza' AND p.prezzo_pubblico IS NOT DISTINCT FROM g.prezzo GROUP BY p.auto_id",
         (did,)).fetchall()}
     return {"regole": regole(conn, did), "invio_automatico": canale_email(),
             "ferme": [{"auto_id": x["id"], "titolo": x["titolo"], "giorni": x["giorni"], "prezzo": x["prezzo"],
