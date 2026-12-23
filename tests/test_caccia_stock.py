@@ -196,6 +196,14 @@ def test_ferme_uguali_in_oggi_e_stock(pg):
     assert D.riepilogo(db, 1)["auto_ferme_oltre_60"] == D.stock(db, 1, {})["ferme_oltre_60"] == 1
 
 
+def test_in_vendita_uguali_in_oggi_e_stock_con_una_bozza(pg):
+    db = pg["db"]
+    _auto(db)
+    _auto(db, marca="Fiat", modello="Panda", targa="CC111CC", stato="bozza")
+    st = D.stock(db, 1, {"stato": "visibili"})
+    assert st["totale"] == 2 and st["in_vendita"] == D.riepilogo(db, 1)["auto_in_vendita"] == 1
+
+
 def test_preparazione_interrotta_dal_riavvio_si_chiude_e_avvisa(pg):
     db = pg["db"]
     db.execute("DELETE FROM studio_preparazioni")

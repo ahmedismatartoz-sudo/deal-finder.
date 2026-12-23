@@ -2304,7 +2304,8 @@ def stock(conn, did: int, a: dict) -> dict:
         except Exception as e:
             conn.rollback()
             log.info("STUDIO stock: foto non lette (%s)", type(e).__name__)
-    return {"auto": out, "totale": len(out),
+    # 23/12: "in_vendita" senza le bozze: con una bozza la scheda Stock diceva 14 in vendita e Oggi 13
+    return {"auto": out, "totale": len(out), "in_vendita": sum(1 for x in out if x["stato"] == "in_vendita"),
             "valore_vendita": sum(int(x.get("prezzo") or 0) for x in out if x["stato"] == "in_vendita"),
             "ferme_oltre_60": sum(1 for x in out if x["stato"] == "in_vendita" and (x["giorni"] or 0) >= U.FERMA_GIORNI[1])}
 
