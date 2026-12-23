@@ -26,6 +26,7 @@ import re
 import threading
 import time
 from datetime import datetime, timedelta, timezone
+from urllib.parse import urlsplit
 
 from starlette.routing import Route
 
@@ -1354,6 +1355,16 @@ def _contatta(conn, did: int, user: dict, lid: int, c: dict, items: list, base: 
                     "promemoria": {"testo": f"Ricordamelo {quando}",
                                    "si": f"ricordami {quando} di contattare il venditore {_della(nome)}"}}
         if motivo == "canale":
+            tel = _numero_autoscout(_annuncio(conn, lid).get("url"))
+            if tel and soppresso(conn, tel):
+                return {**base, "ok": False, "motivo": "soppresso",
+                        "frase": "Questo venditore ha già detto che non gli interessa: non gli scrivo."}
+            if _cell(tel):
+                return {**base, "ok": False, "motivo": "whatsapp_telefono", "ripiego": True, "apri_wa": True, "tel": tel,
+                        "frase": "Ti apro WhatsApp con il messaggio già pronto: controlli e tocchi Invia."}
+            if tel:
+                return {**base, "ok": False, "motivo": "solo_fisso", "ripiego": True, "tel": tel,
+                        "frase": "Questo venditore ha solo il numero fisso, niente WhatsApp: chiamalo da qui."}
             return {**base, "ok": False, "motivo": "canale", "ripiego": True, "simili": simili_con_numero(conn, user, c, items),
                     "frase": "Nell'annuncio non c'è un cellulare e non è un annuncio di Subito: non posso scrivergli io. "
                              "Qui hai i link per contattarlo a mano."}
@@ -1434,6 +1445,41 @@ def _contatta(conn, did: int, user: dict, lid: int, c: dict, items: list, base: 
     return out
 
 
+def _numero_autoscout(url) -> str | None:
+    """23/12 (titolare: «quando schiaccio Contatta apri WhatsApp da lì, il numero c'è»): il numero che AutoScout24 mostra
+    a chiunque nella pagina dell'annuncio, letto SOLO al tocco del titolare e per quella sola auto. Non si salva e non va
+    nei log. Prima un cellulare; se non c'è, il fisso. None = pagina non letta o venditore senza numero."""
+    p = urlsplit(str(url or ""))
+    if p.scheme != "https" or not re.fullmatch(r"(www\.)?autoscout24\.it", (p.hostname or "").lower()):
+        return None
+    from ..pipeline import tempo_reale as TR
+    try:
+        with TR._client_as() as cl:
+            stato, det, motivo = TR._as_esito(cl, str(url))
+    except Exception as e:
+        stato, det, motivo = "errore", None, type(e).__name__
+    v = (det or {}).get("seller") if isinstance(det, dict) else None
+    numeri = []
+    for ph in ((v or {}).get("phones") or []) if isinstance(v, dict) else []:
+        n = (ph.get("callTo") or ph.get("formattedNumber")) if isinstance(ph, dict) else ph if isinstance(ph, str) else None
+        if n and len(re.sub(r"\D", "", str(n))) >= 6:
+            numeri.append(str(n))
+    log.info("STUDIO auto: numero dalla pagina AutoScout24: %s (%s)", "sì" if numeri else "no", motivo or stato)
+    return next((n for n in numeri if _cell(n)), numeri[0] if numeri else None)
+
+
+def numero_annuncio(conn, did: int, a: dict) -> dict:
+    """GET /api/studio/auto/<id>/numero: per il tasto «Numero» quando il numero non è scritto nel testo."""
+    user = _utente(conn, did)
+    accesso_auto(conn, user)
+    lid = _n(a.get("id"))
+    if not lid or not any(x.get("id") == lid for x in _app()._items_affari(user)):
+        raise D.Errore("questa auto non è più disponibile sul sito")
+    riga = _annuncio(conn, lid)
+    tel = None if _escluso(riga) else _numero_autoscout(riga.get("url"))
+    return {"tel": None if tel and soppresso(conn, tel) else tel}
+
+
 def stato_contatto(conn, did: int, a: dict) -> dict:
     """GET /api/studio/auto/contatto?compito=<id>: come sta andando l'invio (per la riga con il tasto «Ferma»)."""
     from . import studio_browser as B
@@ -1504,4 +1550,5 @@ def _rotta(fn, chiavi_path=()):
 ROTTE = [Route("/api/studio/auto", _rotta(_r_cerca)),
          Route("/api/studio/auto/novita", _rotta(_r_novita)),
          Route("/api/studio/auto/contatto", _rotta(stato_contatto)),
+         Route("/api/studio/auto/{id:int}/numero", _rotta(numero_annuncio, ("id",))),
          Route("/api/studio/auto/{id:int}/contatta", _rotta(contatta_dal_tasto, ("id",)), methods=["POST"])]

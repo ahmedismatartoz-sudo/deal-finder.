@@ -329,13 +329,11 @@ def pagina(request: Request):
         nuova, pacchi = impacca(aspetto_nuovo(html), cartella, ver)
         _cache.update(chiave=chiave, html=html, ver=ver, nuova=nuova, pacco=pacchi)
         _app().versione_statica(ver)
-    # aspetto nuovo (21/12): /studio?aspetto=nuovo lo accende su questo dispositivo, ?aspetto=classico torna a quello di prima
-    scelto = request.query_params.get("aspetto") if request else None          # le prove chiamano pagina(None)
-    nuovo = scelto == "nuovo" if scelto in ("nuovo", "classico") else bool(request) and request.cookies.get("studio_aspetto") == "nuovo"
+    # 23/12 (titolare: «cancella quello vecchio, lascia solo il design nuovo»): la pagina è sempre quella nuova, per tutti.
+    # Il parametro ?aspetto= dei vecchi collegamenti non cambia più nulla. Senza richiesta (prove interne) resta la base.
+    nuovo = request is not None
     r = HTMLResponse(_cache["nuova"] if nuovo else _cache["html"],
-                     headers={"Cache-Control": "no-cache", "Vary": "Cookie", "X-Robots-Tag": "noindex, nofollow"})
-    if scelto in ("nuovo", "classico"):
-        r.set_cookie("studio_aspetto", scelto, max_age=365 * 86400, path="/studio", samesite="lax", secure=request.url.scheme == "https", httponly=True)
+                     headers={"Cache-Control": "no-cache", "X-Robots-Tag": "noindex, nofollow"})
     return r
 
 

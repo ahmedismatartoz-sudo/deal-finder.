@@ -237,8 +237,11 @@ def leggi_asm(conc: str) -> list:
     from ..collectors.autoscout import UA
     out, link = [], []
     with httpx.Client(timeout=30, follow_redirects=True, headers={"User-Agent": UA, "Accept-Language": "it-IT,it;q=0.9"}) as c:
+        base = f"{ASM}/concessionari/{conc}/annunci"
         for pag in range(1, 8):
-            r = c.get(f"{ASM}/concessionari/{conc}/annunci" + (f"?page={pag}" if pag > 1 else ""))
+            r = c.get(base + (f"?page={pag}" if pag > 1 else ""))
+            if pag == 1:
+                base = str(r.url).split("?")[0]      # il sito rimanda a /lombardia/milano/...: lì la pagina 2 funziona
             if r.status_code != 200:
                 log.warning("VETRINA_ASM %s pagina %d: HTTP %s", conc, pag, r.status_code)
                 break

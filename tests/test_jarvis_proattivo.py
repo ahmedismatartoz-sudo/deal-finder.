@@ -12,6 +12,7 @@ Sul Postgres vero (tests/pg_vero; senza Postgres i test col database si saltano)
 I numeri sono FINTI (345 000 xxxx)."""
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import types
@@ -780,3 +781,37 @@ def test_invio_in_fila_non_parte_fuori_orario(monkeypatch):
     B._chiudi(quarto, "finito", esito="mandato")
     assert quinto.stato == "in_attesa_estensione"
     B._chiudi(quinto, "fermato", "fine prova")
+
+
+# ------------------------------------------------------------------ 23/12: numero mostrato da AutoScout24
+def _pagina_as(monkeypatch, telefoni, stato="attivo"):
+    from dealfinder.pipeline import tempo_reale as TR
+    det = {"seller": {"phones": [{"callTo": t, "formattedNumber": t} for t in telefoni]}} if stato == "attivo" else None
+    monkeypatch.setattr(TR, "_client_as", lambda: contextlib.nullcontext())
+    monkeypatch.setattr(TR, "_as_esito", lambda cl, url: (stato, det, None))
+
+
+def test_contatta_autoscout_apre_whatsapp(db, client, monkeypatch, caplog):
+    caplog.set_level(logging.DEBUG)
+    _pagina_as(monkeypatch, ["+39021234567", "+393450000001"])
+    out = _contatta(client, 315)
+    assert out["ok"] is False and out["motivo"] == "whatsapp_telefono" and out["apri_wa"] is True and out["tel"] == "+393450000001"
+    assert "3450000001" not in caplog.text
+    assert client.get("/api/studio/auto/315/numero").json()["tel"] == "+393450000001"
+
+
+def test_contatta_autoscout_fisso_soppresso_e_pagina_bloccata(db, client, monkeypatch):
+    _pagina_as(monkeypatch, ["+39021234567"])
+    out = _contatta(client, 315)
+    assert out["motivo"] == "solo_fisso" and out["tel"] == "+39021234567" and "apri_wa" not in out
+    _pagina_as(monkeypatch, ["+393450000002"])
+    out = _contatta(client, 315)
+    assert out["motivo"] == "soppresso" and "tel" not in out
+    assert client.get("/api/studio/auto/315/numero").json()["tel"] is None
+    _pagina_as(monkeypatch, [], "errore")
+    assert _contatta(client, 315)["motivo"] == "canale"
+
+
+def test_numero_solo_da_autoscout():
+    assert SAU._numero_autoscout("https://www.subito.it/auto/x.htm") is None
+    assert SAU._numero_autoscout("https://autoscout24.it.finto.com/annunci/1") is None

@@ -246,20 +246,26 @@
   }
   /* la finestra con i link per farlo a mano (annunci da verificare, estensione non pronta, WhatsApp Web col QR):
      stessa apertura di "Parla col venditore" del sito (conta per il massimo di commercianti per auto) */
-  async function aMano(id, perche, soloAnnuncio, apriWa) {
+  async function aMano(id, perche, soloAnnuncio, apriWa, tel) {
     const c = cardDi(id);
     const r = (await ST().api(`/api/affari/${encodeURIComponent(id)}/contatto`, {method: "POST"})) || {};
     c.aperta = true;
+    /* 23/12: numero non scritto nel testo ma mostrato da AutoScout24: lo legge il server al tocco, solo per questa auto */
+    if (!r.tel && tel) r.tel = tel;
+    if (!r.tel && !soloAnnuncio && !perche && /autoscout24\.it/i.test(String(r.url || "")))
+      r.tel = ((await ST().api(`/api/studio/auto/${encodeURIComponent(id)}/numero`).catch(() => null)) || {}).tel || null;
     const msg = ((A.dett[id] || {}).d || {}).trattativa && A.dett[id].d.trattativa.messaggio
       || `Buongiorno, ho visto la sua ${nomeCorto(c)} su ${c.fonte || "Subito"}. È ancora disponibile? Sono un commerciante: posso venire a vederla in giornata.`;
     const annuncio = /^https?:\/\//i.test(String(r.url || "")) ? `<a class="st-btn leggero" href="${sicuro(r.url)}" target="_blank" rel="noopener">Apri l'annuncio${c.fonte ? " su " + esc(c.fonte) : ""}</a>` : "";
     if (soloAnnuncio) return ST().finestra(nomeCorto(c), `<p>L'annuncio originale si apre in una scheda nuova.</p><div class="st-azioni">${annuncio || "<p>Link non disponibile.</p>"}</div>`);
     const wa = r.tel ? waDa(r.tel, msg) : null;
-    if (apriWa && wa) { try { window.location.href = wa; } catch (e) { /* resta il tasto qui sotto */ } }   /* 21/12: WhatsApp subito, il titolare tocca Invia */
+    if (apriWa && wa) {   /* 21/12: WhatsApp subito, il titolare tocca Invia; dal computer in una scheda a parte, Jarvis resta aperto */
+      try { if (/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)) window.location.href = wa; else window.open(wa, "_blank", "noopener"); } catch (e) { /* resta il tasto qui sotto */ }
+    }
     ST().finestra("Contatta il venditore", `<p><b>${esc(nomeCorto(c))}</b> · ${eur(c.prezzo)}</p>
       ${perche ? `<p class="sa-perche">${esc(perche)}</p>` : ""}
       ${r.tel ? `<p class="sa-numero" style="font-size:28px;font-weight:700;margin:6px 0">${esc(String(r.tel))}</p>` : ""}
-      <p class="st-vuoto">${r.tel ? "Il venditore ha scritto il numero nell'annuncio." : c.telefono ? "Il numero è sull'annuncio: aprilo e tocca «Mostra numero»." : c.chat_subito ? "Il venditore non mostra il numero: gli scrivi nella chat di Subito." : "Nessun numero: gli scrivi dall'annuncio."} Qui non mando niente io: tocchi tu.</p>
+      <p class="st-vuoto">${r.tel ? "Il numero del venditore è nell'annuncio." : c.telefono ? "Il numero è sull'annuncio: aprilo e tocca «Mostra numero»." : c.chat_subito ? "Il venditore non mostra il numero: gli scrivi nella chat di Subito." : "Nessun numero: gli scrivi dall'annuncio."} Qui non mando niente io: tocchi tu.</p>
       <div class="st-azioni sa-contatti">${r.tel ? `<a class="st-btn" href="tel:${esc(String(r.tel).replace(/[^\d+]/g, ""))}">☎ Chiama</a>` : ""}
         ${wa ? `<a class="st-btn wa" href="${sicuro(wa)}" target="_blank" rel="noopener">Scrivi su WhatsApp</a>` : ""}${annuncio}</div>
       ${wa ? `<p class="st-vuoto">Il messaggio è già pronto: lo controlli e lo mandi tu.</p>` : ""}`);
@@ -331,7 +337,7 @@
     const b = rigaContatto(r);
     if (r.ok && r.compito && r.attivo !== false) segui(b, r.compito, Number(id));
     if (b && r.via === "unipile") b.classList.add(r.mandato ? "sa-c-ok" : "sa-c-no");   /* 14/12: dal WhatsApp collegato col QR */
-    if (r.ripiego) return aMano(id, r.frase, false, !!r.apri_wa);
+    if (r.ripiego) return aMano(id, r.frase, false, !!r.apri_wa, r.tel);
   }
   function filtriAuto(c) {
     const carb = String(c.carb || "").toLowerCase().startsWith("ibrid") ? "ibrida" : String(c.carb || "").toLowerCase();

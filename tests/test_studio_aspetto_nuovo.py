@@ -1,4 +1,4 @@
-"""Aspetto nuovo di Studio (21/12): si accende con ?aspetto=nuovo, resta sul dispositivo, e non cambia nulla a chi non lo chiede."""
+"""Aspetto nuovo di Studio (21/12), dal 23/12 l'unico servito."""
 import json
 import shutil
 import subprocess
@@ -18,25 +18,21 @@ def _client():
     return TestClient(Starlette(routes=[Route("/studio", studio_api.pagina), Route("/studio/pacco.{tipo:str}", studio_api.pacco)]))
 
 
-def test_di_base_resta_quello_di_prima():
-    h = _client().get("/studio").text
-    assert "studio_argento.css" in h and "studio_argento.js" in h and "studio_nuovo" not in h
-
-
-def test_nuovo_si_accende_resta_e_si_spegne():
-    c = _client()
-    r = c.get("/studio?aspetto=nuovo")
-    assert "/studio/pacco.css" in r.text and "/studio/pacco.js" in r.text and "studio_argento" not in r.text and 'class="nx"' in r.text
-    assert "/studio/pacco.js" in c.get("/studio").text                       # ricordato su questo dispositivo
-    assert "studio_argento.js" in c.get("/studio?aspetto=classico").text
-    assert "/studio/pacco" not in c.get("/studio").text
+def test_esiste_solo_il_design_nuovo():
+    """23/12: niente più versione vecchia, neanche con i collegamenti o il cookie di prima."""
+    for via, cookie in (("/studio", None), ("/studio?aspetto=nuovo", None), ("/studio?aspetto=classico", None), ("/studio", "classico")):
+        c = _client()
+        if cookie:
+            c.cookies.set("studio_aspetto", cookie)
+        h = c.get(via).text
+        assert "/studio/pacco.css" in h and "/studio/pacco.js" in h and "studio_argento" not in h and 'class="nx"' in h
 
 
 def test_stessi_moduli_nelle_due_versioni():
     """I due file unici contengono, nello stesso ordine, tutti i file della pagina classica (tolto l'aspetto vecchio)."""
     c = _client()
     import re
-    classica, nuova = c.get("/studio?aspetto=classico").text, c.get("/studio?aspetto=nuovo").text
+    classica, nuova = studio_api.pagina(None).body.decode(), c.get("/studio").text
     js = [x for x in re.findall(r"/static/scovo/([\w.]+\.js)\?", classica) if "argento" not in x]
     r = c.get(re.search(r'/studio/pacco\.js\?v=\w+', nuova).group(0))
     assert r.status_code == 200 and "immutable" in r.headers["cache-control"] and r.headers["content-encoding"] == "gzip"
