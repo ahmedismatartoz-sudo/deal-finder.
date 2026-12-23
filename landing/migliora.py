@@ -14,6 +14,18 @@ D = "https://scovo.online"
 APP = "https://scovo.onrender.com/#/entra"
 P = Path(__file__).resolve().parent / "public"
 OGGI = "2026-12-22"   # data dell'ultima modifica vera ai testi: aggiornarla solo quando i testi cambiano
+# pagine nate o cambiate dopo il 22/12: percorso -> (pubblicata, modificata)
+DATE = {**{k: ("2026-12-23", "2026-12-23") for k in ("guide/esenzione-bollo-auto-2027", "guide/bollo-auto-venduta-chi-paga", "guide/assicurazione-auto-venduta",
+                                                    "guide/vizi-occulti-auto-usata", "calcolo-iva-regime-del-margine")},
+        **{k: (OGGI, "2026-12-23") for k in ("guide", "calcolo-bollo-auto-lombardia", "calcolo-margine-auto-usata", "guide/minivoltura", "guide/regime-del-margine-auto-usate",
+                                            "guide/garanzia-auto-usata-commerciante", "guide/vendere-auto-ereditata", "guide/documenti-per-vendere-auto",
+                                            "guide/vendere-auto-fermo-amministrativo", "guide/vendere-auto-subito")}}
+MESI = "gennaio febbraio marzo aprile maggio giugno luglio agosto settembre ottobre novembre dicembre".split()
+
+
+def a_parole(d): return f"{int(d[8:])} {MESI[int(d[5:7]) - 1]} {d[:4]}"
+
+
 LOGO = ('<svg width="32" height="32" viewBox="0 0 48 48" aria-hidden="true"><rect width="48" height="48" rx="13" fill="#007AFF"/>'
         '<circle cx="21" cy="21" r="10.5" fill="none" stroke="#fff" stroke-width="4.2"/><path d="M29 29l8.5 8.5" stroke="#fff" '
         'stroke-width="4.6" stroke-linecap="round"/><path d="M24.6 16.6a5.6 5.6 0 1 0 0 8.8M14.6 19.6h7.2M14.6 22.6h7.2" fill="none" '
@@ -28,14 +40,14 @@ def _a(v): return "".join(f'<a href="{u}">{t}</a>' for u, t in v)
 
 FONDO = ("""<!--sx-foot--><footer class="sx-foot"><div class="sx"><div><b>Commercianti</b>""" + _a([
     ("/auto-per-commercianti", "Auto per commercianti"), ("/auto-sotto-prezzo-milano", "Auto sotto prezzo a Milano"),
-    ("/calcolo-margine-auto-usata", "Calcolo del margine"), ("/guide/regime-del-margine-auto-usate", "Regime del margine"),
+    ("/calcolo-margine-auto-usata", "Calcolo del margine"), ("/calcolo-iva-regime-del-margine", "Calcolo IVA sul margine"), ("/guide/regime-del-margine-auto-usate", "Regime del margine"),
     ("/guide/garanzia-auto-usata-commerciante", "Garanzia sull'usato"), ("/assistente-ai-concessionarie", "Assistente AI")])
     + "</div><div><b>Vendere l'auto</b>" + _a([
         ("/guide/vendere-auto-subito", "Vendere subito"), ("/guide/quanto-vale-la-mia-auto", "Quanto vale la mia auto"),
         ("/guide/documenti-per-vendere-auto", "Documenti"), ("/guide/truffe-vendita-auto", "Truffe da evitare")])
     + "</div><div><b>Strumenti e guide</b>" + _a([
         ("/calcolo-passaggio-di-proprieta", "Calcolo passaggio di proprietà"),
-        ("/calcolo-bollo-auto-lombardia", "Calcolo bollo Lombardia"),
+        ("/calcolo-bollo-auto-lombardia", "Calcolo bollo Lombardia"), ("/guide/esenzione-bollo-auto-2027", "Esenzione bollo 2027"),
         ("/dati/costo-ricambi-auto-usate", "Costo dei ricambi"), ("/modelli", "Difetti per modello"), ("/guide", "Tutte le guide")])
     + "</div><div><b>Scovo</b>" + _a([
         ("/chi-siamo", "Chi siamo"), ("/privacy", "Privacy"), ("/condizioni", "Condizioni d'uso"),
@@ -86,6 +98,7 @@ def pagina(f: Path) -> None:
     s = re.sub(r'<link rel="preconnect" href="https://fonts[^>]*>\n?', "", s)
     s = re.sub(r'<link rel="stylesheet" href="https://fonts\.googleapis[^>]*>\n?', "", s)
     s = re.sub(r'<meta name="keywords"[^>]*>\n?', "", s)
+    s = re.sub(r'<link rel="manifest"[^>]*>\n?', "", s)   # il file non esiste su scovo.online
     if "/static/font/font.css" not in s:
         pre = "archivo" if home else "barlow-sc-800"
         s = s.replace('<link rel="stylesheet" href="/static/scovo/app.css">',
@@ -128,13 +141,14 @@ def pagina(f: Path) -> None:
         s = re.sub(r'<a class="back" href="/">.*?</a>\n?', "", s, flags=re.S)
         s = s.replace("<body>", "<body>\n" + TESTATA, 1).replace("</main>", "</main>\n" + FONDO, 1)
         if k.startswith("guide/"):
-            if "sx-agg" not in s:
-                s = s.replace("</h1>", f'</h1><!--agg--><p class="sx-agg">A cura di Scovo · Aggiornato il 22 dicembre 2026</p>', 1)
+            nata, agg = DATE.get(k, (OGGI, OGGI))
+            if "<!--agg-->" not in s and ("sx-agg" not in s or k in DATE):
+                s = s.replace("</h1>", f'</h1><!--agg--><p class="sx-agg">A cura di Scovo · Aggiornato il {a_parole(agg)}</p>', 1)
                 s = re.sub(r'(</h1>)(<!--agg-->.*?</p>)(<p>.*?</p>)', r"\1\3\2", s, count=1, flags=re.S)   # dopo la risposta
             if '"@type": "Article"' not in s:
                 h1 = html.unescape(re.sub("<[^>]+>", "", re.search(r"<h1>(.*?)</h1>", s, re.S)[1]))
                 ld = {"@context": "https://schema.org", "@type": "Article", "headline": h1, "description": d, "image": img,
-                      "inLanguage": "it-IT", "datePublished": OGGI, "dateModified": OGGI, "mainEntityOfPage": url,
+                      "inLanguage": "it-IT", "datePublished": nata, "dateModified": agg, "mainEntityOfPage": url,
                       "author": {"@type": "Organization", "name": "Scovo", "url": f"{D}/chi-siamo"},
                       "publisher": {"@type": "Organization", "name": "Scovo",
                                     "logo": {"@type": "ImageObject", "url": f"{D}/static/scovo/icon-512.png"}}}
@@ -151,7 +165,9 @@ def sitemap() -> None:
         if "noindex" in h.read_text():
             s = re.sub(rf"<url>{re.escape(loc)}.*?</url>", "", s, flags=re.S)
         elif loc not in s:
-            s = s.replace("</urlset>", f"<url>{loc}<lastmod>{OGGI}</lastmod></url></urlset>")
+            s = s.replace("</urlset>", f"<url>{loc}<lastmod>{DATE.get(k, (OGGI, OGGI))[1]}</lastmod></url></urlset>")
+        elif k in DATE:
+            s = re.sub(rf"({re.escape(loc)}<lastmod>)[^<]*", rf"\g<1>{DATE[k][1]}", s)
     f.write_text(s)
 
 

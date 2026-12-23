@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Calcolo IVA regime del margine auto usate · Scovo</title>
+<meta name="description" content="Calcola l&#x27;IVA sul margine di un&#x27;auto usata: scrivi acquisto, vendita e riparazioni. Vedi margine netto e prezzo da chiedere. Gratis, per commercianti.">
+<link rel="canonical" href="https://scovo.online/calcolo-iva-regime-del-margine">
+<meta name="robots" content="index,follow,max-image-preview:large">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Scovo">
+<meta property="og:locale" content="it_IT">
+<meta property="og:title" content="Calcolo IVA nel regime del margine">
+<meta property="og:url" content="https://scovo.online/calcolo-iva-regime-del-margine">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="/static/scovo/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/static/scovo/apple-touch-icon.png">
+<link rel="stylesheet" href="/static/scovo/app.css">
+<style>
+.page{max-width:760px}
+.seo-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:14px 0}
+.seo-stats div{background:var(--card);border-radius:14px;padding:12px 14px}
+.seo-stats b{display:block;font:800 24px/1.1 var(--disp)}
+.seo-stats span{font-size:13px;color:var(--muted)}
+.seo-tab{width:100%;border-collapse:collapse;font-size:15px;margin:8px 0}
+.seo-tab th,.seo-tab td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line)}
+.seo-tab td:last-child,.seo-tab th:last-child{text-align:right}
+.seo-links{display:flex;flex-wrap:wrap;gap:8px;padding:0;list-style:none}
+.seo-links a{display:inline-block;padding:7px 12px;border-radius:999px;background:var(--card);text-decoration:none;color:var(--ink);font-size:14px}
+.seo-cta{display:inline-block;margin:10px 0;padding:14px 20px;border-radius:12px;background:var(--tag);color:#fff!important;font-weight:700;text-decoration:none}
+.seo-faq details{background:var(--card);border-radius:12px;padding:12px 14px;margin:8px 0}
+.seo-faq summary{font-weight:700;cursor:pointer}
+</style>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Scovo", "item": "https://scovo.online/"}, {"@type": "ListItem", "position": 2, "name": "Calcolo IVA nel regime del margine", "item": "https://scovo.online/calcolo-iva-regime-del-margine"}]}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "L'IVA si calcola sul prezzo di vendita?", "acceptedAnswer": {"@type": "Answer", "text": "No. Si calcola sulla differenza tra vendita e costi dell'auto, e si ricava dal margine dividendo per 1,22."}}, {"@type": "Question", "name": "Posso detrarre l'IVA delle riparazioni?", "acceptedAnswer": {"@type": "Answer", "text": "Nel regime del margine analitico no. La spesa si somma al costo dell'auto, IVA compresa, e così abbassa il margine."}}]}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Calcolo IVA regime del margine", "url": "https://scovo.online/calcolo-iva-regime-del-margine", "applicationCategory": "FinanceApplication", "operatingSystem": "Web", "inLanguage": "it-IT", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "EUR"}}</script>
+</head>
+<body>
+<main class="page">
+<nav aria-label="Percorso" style="font-size:14px;margin-bottom:8px"><a href="/">Scovo</a> › <a href="/calcolo-iva-regime-del-margine">Calcolo IVA nel regime del margine</a></nav>
+<h1>Calcolo IVA nel regime del margine</h1><p>Scrivi quanto hai pagato l'auto, le spese e il prezzo di vendita: vedi l'IVA da versare su quell'auto e quanto resta. Vale per il <b>metodo analitico</b>, auto per auto.</p>
+<form class="sx-calc" id="c" onsubmit="return false"><div class="sx-due"><label>Prezzo di vendita (€)<input id="v" type="number" inputmode="decimal" min="0" value="6660"></label><label>Prezzo pagato al privato (€)<input id="a" type="number" inputmode="decimal" min="0" value="4300"></label><label>Riparazioni, IVA compresa (€)<input id="r" type="number" inputmode="decimal" min="0" value="550"></label><label>Altre spese accessorie, IVA compresa (€)<input id="s" type="number" inputmode="decimal" min="0" value="0"></label><label>Margine netto che vuoi (€)<input id="w" type="number" inputmode="decimal" min="0" value="1500"></label></div>
+<div class="sx-out" aria-live="polite"><span>IVA da versare</span><b class="sx-tot" id="tot">326,39 €</b><dl><dt>Margine lordo</dt><dd id="ml">1.810,00 €</dd><dt>Margine senza IVA</dt><dd id="mn">1.483,61 €</dd><dt>Prezzo da chiedere per il margine che vuoi</dt><dd id="pc">6.680,00 €</dd></dl></div><noscript><p>Per usare il calcolatore attiva JavaScript.</p></noscript></form>
+<script>(function(){var g=function(i){return document.getElementById(i)},n=function(i){return Math.max(0,parseFloat(g(i).value)||0)},f=function(x){var t=Math.abs(x).toFixed(2).split(".");return(x<=-.005?"−":"")+t[0].replace(/\B(?=(\d{3})+$)/g,".")+","+t[1]+" €"};function c(){var k=n("a")+n("r")+n("s"),m=n("v")-k,i=m>0?Math.round(m*22/122*100)/100:0;g("tot").textContent=f(i);g("ml").textContent=f(m);g("mn").textContent=f(m-i);g("pc").textContent=f(k+n("w")*1.22)}g("c").addEventListener("input",c);c()})()</script><h2>La formula</h2><p>Margine lordo = vendita − acquisto − riparazioni e spese accessorie. L'IVA è già dentro il margine: si divide per 1,22 e si prende la differenza. Non si aggiunge il 22% sopra.</p><h2>Tre auto a confronto</h2><div class='sx-tab'><table><thead><tr><th>Voce</th><th>Auto A</th><th>Auto B</th><th>Auto C</th></tr></thead><tbody><tr><td>Vendita</td><td>6.660 €</td><td>10.000 €</td><td>8.200 €</td></tr><tr><td>Acquisto</td><td>4.300 €</td><td>8.000 €</td><td>8.000 €</td></tr><tr><td>Riparazioni</td><td>550 €</td><td>500 €</td><td>500 €</td></tr><tr><td>Margine lordo</td><td>1.810 €</td><td>1.500 €</td><td>−300 €</td></tr><tr><td>IVA</td><td>326,39 €</td><td>270,49 €</td><td>0 €</td></tr></tbody></table></div><p>Sull'auto C sei in perdita: non c'è IVA, ma con il metodo analitico i 300 € persi <b>non riducono</b> l'IVA delle altre due.</p><h2>Gli errori che costano</h2><ul><li>Detrarre l'IVA della carrozzeria: nel regime del margine non si detrae, entra nel costo dell'auto</li><li>Esporre l'IVA in fattura: va indicato solo il totale, con il riferimento al regime del margine e natura N5</li><li>Dimenticare il registro di carico e scarico, con acquisto, spese e vendita di ogni auto</li><li>Usare questo regime per un'auto comprata con IVA detraibile: chiedi prima al commercialista</li></ul><h2>Cosa manca ancora</h2><p>Il margine senza IVA non è il tuo guadagno finale. Togli tasse, garanzia e costi fissi. Per capire fino a quanto offrire usa il <a href='/calcolo-margine-auto-usata'>calcolo del margine</a>. Per le regole complete leggi la guida sul <a href='/guide/regime-del-margine-auto-usate'>regime del margine</a>.</p><p><a class='seo-cta' href='/auto-per-commercianti'>Trova auto da privati con Scovo</a></p><div class='sx-fonti'><b>Fonti</b><ul><li><a href='https://www.ecnews.it/fiscale/fisco-e-patrimonio/iva/commercio-beni-usati-regime-del-margine/' rel='noopener'>Euroconference: il commercio di beni usati e il regime del margine</a></li><li><a href='https://leggeinchiaro.it/regime-del-margine-beni-usati/' rel='noopener'>Legge in Chiaro: regime del margine sui beni usati</a></li><li><a href='https://www.partitaiva.it/regime-del-margine/' rel='noopener'>PartitaIva.it: regime del margine</a></li></ul></div><p class='sx-agg'>Informazioni generali, non una consulenza fiscale.</p><h2>Domande frequenti</h2><div class='seo-faq'><details><summary>L&#x27;IVA si calcola sul prezzo di vendita?</summary><p>No. Si calcola sulla differenza tra vendita e costi dell&#x27;auto, e si ricava dal margine dividendo per 1,22.</p></details><details><summary>Posso detrarre l&#x27;IVA delle riparazioni?</summary><p>Nel regime del margine analitico no. La spesa si somma al costo dell&#x27;auto, IVA compresa, e così abbassa il margine.</p></details></div>
+</main>
+</body>
+</html>
