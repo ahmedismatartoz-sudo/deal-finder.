@@ -208,7 +208,7 @@ function anteprimaAzione(m) {
 /* il titolare sta scrivendo nella sezione aperta? (cursore in un campo, o testo già scritto e non mandato) */
 function scriveNelPannello() {
   const p = $("st-pannello"), a = document.activeElement; if (!p) return false;
-  if (a && p.contains(a) && a.matches("input:not([type=checkbox]):not([type=radio]),textarea,select,[contenteditable=true]")) return true;
+  if (a && p.contains(a) && a.matches("input:not([type=checkbox]):not([type=radio]),textarea,[contenteditable=true]")) return true;
   return [...p.querySelectorAll("input,textarea")].some(i => !/^(checkbox|radio|file|hidden|search)$/i.test(i.type || "") && i.value && i.value !== i.defaultValue);
 }
 let tLibero = 0;

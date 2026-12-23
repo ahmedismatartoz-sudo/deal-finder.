@@ -188,8 +188,17 @@ async function mostra(out, opz) {
 
 /* ---------- aggancio: domanda che parte, risposta che arriva (scritta, detta, o dopo un «sì») ---------- */
 const mrPrima = window.mostraRisposta;
-if (typeof mrPrima === "function") window.mostraRisposta = function (out, opz) { const r = mrPrima.apply(this, arguments); try { mostra(out, opz && typeof opz === "object" ? opz : {}); } catch (e) {} return r; };
+if (typeof mrPrima === "function") window.mostraRisposta = function (out, opz) { const occupata = document.querySelector("dialog[open]"), r = mrPrima.apply(this, arguments); if (occupata && occupata.open && dopoFinestra(occupata, out, opz)) return r; try { mostra(out, opz && typeof opz === "object" ? opz : {}); } catch (e) {} return r; };
 if (typeof mrPrima === "function") St.mostraRisposta = window.mostraRisposta;      /* la voce dal vivo e i moduli chiamano Studio.mostraRisposta: stessa strada, stesse scene */
+/* la risposta arrivata con una finestra già aperta (domanda fatta, poi aperta una scheda) non si vedeva da nessuna parte: si dice subito
+   in un avviso e, chiusa la finestra, compare al suo posto (solo l'ultima, e un «Confermi?» solo se è ancora da decidere) */
+let rimasta = null;
+function dopoFinestra(d, out, opz) {
+  const testo = String((out || {}).risposta || "").replace(/\s+/g, " ").trim(); if (!testo || (out.schermo || {}).tab) return false;
+  St.toast("Jarvis: " + (testo.length > 110 ? testo.slice(0, 110) + "…" : testo)); const mia = rimasta = {};
+  d.addEventListener("close", () => setTimeout(() => { if (rimasta !== mia || S.occupato || document.querySelector("dialog[open]") || (out.azione && !(S.azione && String(S.azione.id) === String(out.azione.id)))) return; rimasta = null; try { mostra(out, opz && typeof opz === "object" ? opz : {}); } catch (e) {} }, 260), {once: true});
+  return true;
+}
 let ultimaVoce = "";
 Jv.quando((ora, prima) => { if (ora.voce === "pensa" && prima.voce !== "pensa" && ora.perche === "domanda a voce") return palco.hidden ? spinta(1) : undefined;      /* voce dal vivo: la frase arriva con la risposta */
   if (ora.voce === "pensa" && prima.voce !== "pensa" && S.occupato) { const m = [...document.querySelectorAll("#st-chat .st-msg.io")].pop(); setTimeout(() => { const u = [...document.querySelectorAll("#st-chat .st-msg.io")].pop() || m; ultimaVoce = u ? u.textContent.trim() : ""; if (S.occupato) pensa(ultimaVoce); }, 0); } });

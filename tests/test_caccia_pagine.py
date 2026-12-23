@@ -194,7 +194,7 @@ def test_risposta_di_jarvis_non_cancella_il_prezzo_che_si_scrive(pagina):
     assert d.p.locator(".pg-form input[name=v]").count() == 1 and d.p.input_value(".pg-form input[name=v]") == "123"
     # finito di scrivere («No»), la sezione si aggiorna da sola coi dati nuovi
     d.js("() => { window.__segno = document.querySelector('.nx-auto'); }")
-    d.tocca("[data-pg-via]", 0)
+    d.js("() => document.querySelector('[data-pg-via]').click()")
     d.p.wait_for_function("() => !window.__segno.isConnected", timeout=8000)
 
 
@@ -333,7 +333,11 @@ def test_chat_senza_rete_lo_dice_in_italiano(pagina):
 
 
 def _conversazione(d):
-    return d.db.execute("INSERT INTO studio_chat (dealer_id, titolo) VALUES (1, 'Fattura gomme') RETURNING id").fetchone()["id"]
+    from dealfinder.web import auth
+    from dealfinder.web import studio_cervello as C
+    token = d.js("() => window.Studio.S.token")
+    return d.db.execute("INSERT INTO studio_chat (dealer_id, da, titolo) VALUES (1, %s, 'Fattura gomme') RETURNING id",
+                        (C.apparecchio({"id": 1, "sid": auth.read_token(token)["sid"]}),)).fetchone()["id"]
 
 
 def test_chat_lenta_ad_aprirsi_non_cancella_quello_che_si_scrive(pagina):
@@ -426,3 +430,36 @@ def test_chat_doppio_tocco_su_manda_non_ferma_la_risposta(pagina):
     b.tap(force=True)
     d.p.wait_for_selector("#ch-col .ch-m.assistant[data-mid]", timeout=15000)
     assert d.p.locator(".ch-errore").count() == 0 and "Fermato" not in d.js("() => document.getElementById('ch').textContent")
+
+
+# ================================================================== «risposte che non mostrano niente»
+def test_risposta_arrivata_con_una_scheda_aperta_si_vede(pagina):
+    """Domanda a Jarvis, e mentre pensa si apre una scheda: la risposta restava solo nella conversazione chiusa."""
+    d = pagina("pc").apri()
+    in_attesa = []
+    d.p.route("**/api/studio/chiedi", lambda r: in_attesa.append(r))
+    d.p.fill("#nxj-testo-oggi", "Come vado questo mese?")
+    d.p.keyboard.press("Enter")
+    d.p.wait_for_timeout(500)
+    _finestra(d)
+    in_attesa.pop(0).continue_()
+    d.p.wait_for_function("() => /^Jarvis: .*utile/i.test(document.getElementById('st-toast').textContent)", timeout=8000)
+    assert d.js(APERTA)
+    d.js("() => window.Studio.chiudi()")
+    d.p.wait_for_function("() => /utile/i.test(document.querySelector('#palco:not([hidden]) .nxp-dice')?.textContent || '') || window.Jarvis.foglio", timeout=5000)
+
+
+@pytest.mark.parametrize("sez", ["germania", "su_misura", "prezzi", "planner"])
+def test_tastiera_del_telefono_non_copre_il_campo(pagina, sez):
+    d = pagina("tel").apri()
+    d.vai(sez)
+    d.p.set_viewport_size({"width": 390, "height": 470})        # Android: la tastiera accorcia la pagina
+    d.p.wait_for_timeout(200)
+    coperti = d.js(r"""async () => { const o = [];
+      for (const f of [...document.querySelectorAll('#st-pannello input, #st-pannello textarea, #st-pannello select')].slice(0, 25)) {
+        if (/hidden|file|checkbox|radio|range/.test(f.type) || f.disabled || !f.checkVisibility({contentVisibilityAuto: true})) continue;
+        scrollTo({top: 0, behavior: 'instant'}); f.focus(); await new Promise(r => setTimeout(r, 80));
+        const r = f.getBoundingClientRect(), e = document.elementFromPoint(r.left + r.width / 2, r.top + Math.min(r.height / 2, 30));
+        if (!e || !(f.contains(e) || e.contains(f))) o.push(`${f.name || f.id} sotto ${e ? e.tagName + '.' + e.className : 'lo schermo'}`); f.blur(); }
+      return o; }""")
+    assert not coperti, coperti
