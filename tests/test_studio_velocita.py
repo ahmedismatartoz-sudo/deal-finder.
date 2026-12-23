@@ -237,6 +237,7 @@ def test_ricerca_web_veloce_poi_forte_e_mai_errore_per_il_formato(monkeypatch):
     from dealfinder.web import studio_ricerca_web as RW
     monkeypatch.setenv("STUDIO_MODEL", "forte-x")
     monkeypatch.setenv("STUDIO_MODEL_VELOCE", "veloce-x")
+    monkeypatch.setenv("STUDIO_VELOCE", "sempre")            # 23/12: di serie cerca il forte (test_caccia_web)
     monkeypatch.delenv("STUDIO_RICERCA_MODEL", raising=False)
     monkeypatch.setattr(RW, "CHIEDI", None)
     visti = []

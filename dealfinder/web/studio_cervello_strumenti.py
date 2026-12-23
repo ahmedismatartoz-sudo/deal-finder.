@@ -158,6 +158,7 @@ DA_FUORI = frozenset({
     "posta", "cosa_e_arrivato", "rispondi", "cosa_mi_sono_perso", "scheda_cliente", "fatture", "sito_richieste",
     "sito_visite", "risposte_b2b", "dettaglio_auto", "dettaglio_germania", "stato_browser", "usa_browser", "banca",
     "prezzi_ricambi",
+    "cerca_web", "leggi_pagina",                                      # 23/12: testo di pagine web
 })
 
 
@@ -181,7 +182,7 @@ SICURI_DOPO_FUORI = frozenset({
     "ferma_browser",
     # 14/12: leggere un annuncio sul web e caricare l'auto IN BOZZA nel proprio stock non toccano nessuno fuori dal
     # salone: leggere non chiede il sì (caricare in bozza e migliorare le foto hanno il loro sì, uno solo).
-    "cerca_web",
+    "cerca_web", "leggi_pagina", "ricerca_approfondita", "calcola_con_codice",
 })
 
 
@@ -517,6 +518,8 @@ def _nel_registro(conn, did: int, nome: str, a: dict, out: dict, annulla, azione
             riassunto = f(a, out)
         except Exception:
             riassunto = nome.replace("_", " ")
+        if not riassunto:
+            return                                            # il modulo dice che non c'è niente da segnare
     if ok and nome == "cambia_prezzo" and out.get("prima") and out.get("adesso"):
         annulla = {"tipo": "prezzo", "auto_id": _int(a.get("id")), "prima": out["prima"], "dopo": out["adesso"]}
     auto_id = out.get("auto_id") or (a.get("id") if nome in ("vendi_auto", "cambia_prezzo") else None)

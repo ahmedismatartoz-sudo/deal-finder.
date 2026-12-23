@@ -2361,7 +2361,9 @@ ETICHETTE = {"leggi_file": "Rileggo il file", "modifica_excel": "Preparo l'Excel
              "cerca_affari": "Cerco nel deal finder", "cerca_germania": "Cerco in Germania", "agenda": "Guardo l'agenda",
              "fatture": "Guardo le fatture", "conti": "Faccio i conti", "prezzi_ricambi": "Cerco i prezzi dei ricambi",
              "cerca_clienti": "Cerco nei clienti", "aggiungi_riga": "Preparo la riga", "apri_lavoro": "Preparo la scheda",
-             "carica_ricambio": "Preparo il carico", "cambia_prezzo": "Preparo il prezzo", "prezzo_mercato": "Guardo il mercato"}
+             "carica_ricambio": "Preparo il carico", "cambia_prezzo": "Preparo il prezzo", "prezzo_mercato": "Guardo il mercato",
+             "cerca_web": "Cerco sul web", "leggi_pagina": "Leggo la pagina", "ricerca_approfondita": "Avvio la ricerca",
+             "calcola_con_codice": "Faccio i conti col codice"}
 
 
 def _schede_aperte(conn, did: int) -> str:
