@@ -423,8 +423,11 @@ def stato(conn, did: int, a: dict | None = None) -> dict:
                           "stile": c.get("stile") or {}, "promo": SC.promo_attive(c), "pagine": c.get("pagine") or [],
                           "articoli": [{"titolo": x["titolo"], "slug": x["slug"]} for x in c.get("articoli") or []][:10],
                           "spente": c.get("spente") or [], "colori": SC.COLORI, "sfondi": list(SC.SFONDI)}
-    out["risposta"] = (f"Il sito è online ({out['link']}) con {len(vendita)} auto e {len(voci)} pagine nel sitemap. "
-                       f"{stato_ind} {v['risposta']} {ric['risposta']}")
+    # 23/12: col sito spento (o il nuovo non ancora pubblicato) diceva lo stesso «Il sito è online»
+    out["risposta"] = (f"Il sito è spento: chi apre {out['link']} non trova niente. Si riaccende dalla scheda Salone del gestionale. "
+                       if not sal.get("sito_attivo") else stato_ind_prima + " " if stato_ind_prima else
+                       f"Il sito è online ({out['link']}) con {len(vendita)} auto e {len(voci)} pagine nel sitemap. {stato_ind} ") \
+        + f"{v['risposta']} {ric['risposta']}"
     return out
 
 
@@ -829,7 +832,8 @@ def pubblica(conn, did: int, a: dict | None = None) -> dict:
     log.info("STUDIO sito: pubblicato, salone %s", did)
     s = SS.Sito(sal, _cfg(conn, did))
     return {"ok": True, "link": s.assoluto("/"),
-            "risposta": "Pubblicato: il sito è aggiornato." + ("" if sal.get("indicizzabile") else
+            "risposta": ("Pubblicato: il sito è aggiornato." if sal.get("sito_attivo") else "Modifiche salvate, ma il sito è spento e "
+                         "nessuno lo vede: si riaccende dalla scheda Salone del gestionale.") + ("" if sal.get("indicizzabile") else
                                                                  " Ricorda: è ancora nascosto a Google (\"fatti trovare su Google\").")}
 
 

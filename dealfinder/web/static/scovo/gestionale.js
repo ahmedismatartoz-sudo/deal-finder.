@@ -357,7 +357,10 @@ const AZIONI = {
     try { await api(`/api/gestionale/auto/${el.dataset.id}/venduta`, {method: "POST"}); carica(); } catch (e) { toast(e.message); }
   },
   async elimina(el) {
-    if (!confirm("Elimino l'auto e le sue foto? Non si può annullare.")) return;
+    /* 23/12: eliminata con l'annuncio online, poi nessuno lo toglieva più dal portale */
+    const su = Object.entries((auto(el.dataset.id) || {}).canali || {}).filter(([k, c]) => k !== "google" && c && ["pubblicato", "da_aggiornare", "da_togliere"].includes(c.stato)).map(([k]) => k);
+    if (!confirm(su.length ? `Attenzione: l'annuncio è ancora online su ${su.join(", ")} e dopo non lo posso più togliere. Meglio prima «Venduta» o toglierla dai portali. Elimino lo stesso?`
+      : "Elimino l'auto e le sue foto? Non si può annullare.")) return;
     try { await api(`/api/gestionale/auto/${el.dataset.id}`, {method: "DELETE"}); carica(); } catch (e) { toast(e.message); }
   },
   async proponi(el) {

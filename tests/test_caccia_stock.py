@@ -387,3 +387,26 @@ def test_video_fermo_in_coda_si_avvisa_una_volta(db):  # noqa: F811
                "(1,'auto','Golf','in_coda', now() - interval '2 hours'), (1,'auto','Panda','in_coda', now())")
     assert SV._controllo_video(db, 1, D.ora()) == 1
     assert SV._controllo_video(db, 1, D.ora()) == 0
+
+
+def test_sito_spento_non_si_dice_online(pg):
+    from dealfinder.web import studio_sito as ST
+    db = pg["db"]
+    db.execute("DELETE FROM studio_sito")
+    assert "non è ancora online" in ST.stato(db, 1)["risposta"]
+    ST.pubblica(db, 1)
+    assert "Il sito è online" in ST.stato(db, 1)["risposta"]
+    db.execute("UPDATE gestionale_saloni SET sito_attivo=false WHERE dealer_id=1")
+    r = ST.stato(db, 1)["risposta"]
+    assert "spento" in r and "Il sito è online" not in r
+
+
+def test_venduta_dal_gestionale_toglie_gli_annunci(pg):
+    db = pg["db"]
+    aid = _auto(db)
+    db.execute("INSERT INTO gestionale_canali (auto_id, dealer_id, portale, stato, url, prezzo) VALUES "
+               "(%s,1,'subito','pubblicato','https://www.subito.it/a.htm',14900)", (aid,))
+    assert pg["c"].post(f"/api/gestionale/auto/{aid}/venduta").status_code == 200
+    db.execute("UPDATE gestionale_auto SET togli_ovunque_dal=togli_ovunque_dal - interval '11 minutes' WHERE id=%s", (aid,))
+    ann = pg["c"].get(f"/api/gestionale/estensione/coda?k={GC.chiave_estensione(1)}").json()["annunci"]
+    assert [x["portale"] for x in ann] == ["subito"]
