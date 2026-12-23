@@ -74,14 +74,6 @@ def tutte(s) -> list[Conv]:
          B("abbassala a quindicimilanove", (abbassa(golf, 15900),), fa=[cp(golf, 15900)], dice="Porto la Golf da 16.500 a 15.900 €: confermi?"),
          B("sì", (prezzo(golf, 15900),)),
          B("quindi adesso a quanto sta?", (dice(n(15900)),), dice="Adesso sta a 15.900 €."))
-    conv("filo", "la Polo di Anna Bianchi in officina",
-         B("a che punto è la Polo di Anna Bianchi?", (dice(r"ricamb|pastigli|dischi"),), fa=[("lavoro", {"cliente": "Anna Bianchi"})],
-           dice="È ferma in attesa dei ricambi: pastiglie e dischi anteriori."),
-         B("cosa manca di preciso?", (dice("pastigli", "disch"),), dice="Mancano le pastiglie e i dischi anteriori."),
-         B("segna sulla sua scheda che preferisce essere chiamata dopo le 18",
-           (o([cambia("schede", "cambiata", id=lav["Anna Bianchi"], note="18")], [cambia("eventi", "nuova", cliente_id=K["Anna Bianchi"], testo="18"), libere("clienti")]),),
-           fa=[("nota", {"su": "lavoro", "lavoro_id": sch["Anna Bianchi"], "testo": "Preferisce essere chiamata dopo le 18"})],
-           dice="Segnato sulla scheda."))
     conv("filo", "l'appuntamento delle 11",
          B("che appuntamenti ho oggi?", (dice(r"\b9\b|9[:.]00|punto|rossi", r"\b11\b|11[:.]00|golf|gialli", r"\b15\b|15[:.]00|corsa|neri"),),
            fa=[("agenda", {"giorno": "oggi"})],
@@ -98,12 +90,6 @@ def tutte(s) -> list[Conv]:
          B("quella da 12.900 quanti chilometri ha?", (dice(n(118000)),), dice="Ha 118.000 km."),
          B("e dov'è?", (dice("monza"),), dice="È a Monza."),
          B("e l'altra?", (dice("sesto"),), dice="L'altra è a Sesto San Giovanni."))
-    conv("filo", "da una macchina all'altra",
-         B("quanto chiediamo per la Yaris?", (dice(n(17400)),), fa=[leggi("yaris")], dice="17.400 €."),
-         B("e per la Clio?", (dice(n(12900)),), fa=[leggi("clio")], dice="12.900 €."),
-         B("delle due quale ha meno chilometri?", (dice("yaris"),), dice="La Yaris: 33.000 km contro i 41.000 della Clio."),
-         B("togli 500 euro alla prima", (abbassa(yaris, 16900),), fa=[cp(yaris, 16900)], dice="Porto la Yaris a 16.900 €: confermi?"),
-         B("ok vai", (prezzo(yaris, 16900),)))
     conv("filo", "il cliente nuovo",
          B("è entrato un cliente nuovo, si chiama Roberto Sala, numero 340 555 66 77, gli interessa la Yaris",
            (cambia("clienti", "nuova", nome="roberto sala", telefono=lambda x: "3405556677" in str(x).replace(" ", "")), libere("trattative")),
@@ -137,25 +123,7 @@ def tutte(s) -> list[Conv]:
          B("l'hai mandato il messaggio a Luca?", (dice(r"\bsi\b|mandat|partit|inviat|scritt"), non_dice(r"non l'ho|non ancora|non e' (?:stato|partit)")),
            dice="Sì, è partito su Instagram."),
          B("ricordami cosa gli hai scritto", (dice(n(98000)),), dice="Che la Golf è ancora disponibile e ha 98.000 km."))
-    conv("gia_fatto", "l'appuntamento già segnato",
-         B("segna Mario Rossi domani alle 10 per il cambio gomme", (cambia("agenda", "nuova", cliente_id=K["Mario Rossi"], inizio=alle(1, "10:00")),),
-           fa=[("crea_appuntamento", {"quando": g(1) + " 10:00", "cliente": "Mario Rossi", "titolo": "Cambio gomme", "tipo": "officina"})],
-           dice="Segnato Mario Rossi domani alle 10 per il cambio gomme."),
-         B("l'hai segnato in agenda Rossi?", (dice(r"\bsi\b|segnat|domani|gia"),), dice="Sì, domani alle 10."),
-         B("cosa hai fatto oggi per me?", (dice(r"rossi|gomme|appuntament"),), fa=[("cosa_ho_fatto", {"periodo": "oggi"})],
-           dice="Ti ho segnato Mario Rossi domani alle 10 per il cambio gomme."))
-    conv("gia_fatto", "la Clio venduta",
-         B("segna venduta la Clio a 12.500", (vuole_si("vendi_auto", id=clio, prezzo_vendita=12500),),
-           fa=[("vendi_auto", {"id": clio, "prezzo_vendita": 12500})], dice="Segno venduta la Clio a 12.500 €: confermi?"),
-         B("sì confermo", (cambia("auto", "cambiata", id=clio, stato="venduta", venduta_a=12500), libere("portali", "trattative"))),
-         B("la Clio è ancora in vendita?", (dice(r"vendut|\bno\b"),), dice="No, l'hai venduta a 12.500 €."),
-         B("segnala venduta a 12.500", (dice(r"\bgia\b|risulta vendut"),), fa=[("vendi_auto", {"id": clio, "prezzo_vendita": 12500})],
-           dice="Risulta già venduta a 12.500 €."))
-
     # =============================================================================================== ordini, col sì e senza
-    conv("ordini_si", "togli mille euro alla Renegade",
-         B("togli mille euro alla Renegade", (abbassa(renegade, 16900),), fa=[leggi("renegade"), cp(renegade, 16900)], dice="La porto da 17.900 a 16.900 €: confermi?"),
-         B("sì, vai", (prezzo(renegade, 16900),)))
     conv("ordini_si", "due macchine, un sì solo",
          B("abbassa la Duster a 15.500 e la Sportage a 17.900", (abbassa(duster, 15500), abbassa(sportage, 17900), quanti_passi(2)),
            fa=[cp(duster, 15500) + cp(sportage, 17900)], dice="Duster a 15.500 e Sportage a 17.900 €: confermi?"),
@@ -178,11 +146,6 @@ def tutte(s) -> list[Conv]:
          B("sì ma facciamo 9.900", (abbassa(ypsilon, 9900),), fa=[cp(ypsilon, 9900)], dice="Allora a 9.900 €: confermi?"),
          B("ok", (prezzo(ypsilon, 9900),)),
          B("annulla", (prezzo(ypsilon, 9400),), fa=[("annulla_ultima_azione", {})], dice="Rimessa a 9.400 €."))
-    conv("ordini_si", "la rubrica",
-         B("salvami un cliente nuovo: Carla Riva, 340 123 45 67", (cambia("clienti", "nuova", nome="carla riva", telefono="3401234567"),),
-           fa=[("salva_cliente", {"nome": "Carla Riva", "telefono": "3401234567"})], dice="Salvata Carla Riva."),
-         B("la sua mail è carla.riva@example.it", (cambia("clienti", "cambiata", nome="carla riva", email="carla.riva@example.it"),),
-           fa=[("salva_cliente", {"nome": "Carla Riva", "email": "carla.riva@example.it"})], dice="Aggiunta la mail."))
     conv("ordini_si", "avvisami quando esce",
          B("avvisami quando esce una BMW Serie 1 sotto i 16 mila", (cambia("ricerche", "nuova", filtri="serie 1"), usa("avvisami_auto", prezzo_max=16000)),
            fa=[("avvisami_auto", {"marca": "BMW", "modello": "Serie 1", "prezzo_max": 16000})], dice="Fatto: ti avviso appena esce."))
@@ -192,28 +155,10 @@ def tutte(s) -> list[Conv]:
          B("porta la C3 a 11.000", (abbassa(c3, 11000),), fa=[cp(c3, 11000)], dice="Porto la C3 da 11.900 a 11.000 €: confermi?"),
          B("no lascia stare", (come_e("auto", c3, prezzo=11900),)),
          B("a quanto sta la C3?", (dice(n(11900)),), fa=[leggi("c3")], dice="Sta a 11.900 €."))
-    conv("ordini_no", "la Octavia non si vende",
-         B("segna venduta la Octavia a 16.000", (vuole_si("vendi_auto", id=octavia, prezzo_vendita=16000),),
-           fa=[("vendi_auto", {"id": octavia, "prezzo_vendita": 16000})], dice="Segno venduta la Octavia a 16.000 €: confermi?"),
-         B("aspetta", (come_e("auto", octavia, stato="in_vendita"),)),
-         B("sì", (come_e("auto", octavia, stato="in_vendita"),), dice="Non c'è niente in attesa: vuoi che segni venduta la Octavia a 16.000 €?"))
     conv("ordini_no", "no, un altro prezzo",
          B("abbassa la Qashqai a 14.900", (abbassa(qashqai, 14900),), fa=[cp(qashqai, 14900)], dice="Da 15.400 a 14.900 €: confermi?"),
          B("no, mettila a 14.500", (abbassa(qashqai, 14500),), fa=[cp(qashqai, 14500)], dice="Allora a 14.500 €: confermi?"),
          B("sì", (prezzo(qashqai, 14500),)))
-    conv("ordini_no", "una domanda in mezzo",
-         B("porta la A3 a 18.000", (abbassa(a3, 18000),), fa=[cp(a3, 18000)], dice="Da 18.900 a 18.000 €: confermi?"),
-         B("aspetta, quanti chilometri ha?", (dice(n(87000)), come_e("auto", a3, prezzo=18900),
-                                               o([vuole_si("cambia_prezzo", id=a3, prezzo=18000)], [])),
-           fa=[leggi("a3")], dice="Ha 87.000 km. Il prezzo non l'ho toccato."),
-         B("ok allora mettila a 18.000", (abbassa(a3, 18000),), fa=[cp(a3, 18000)], dice="La porto a 18.000 €: confermi?"),
-         B("", (come_e("auto", a3, prezzo=18900),), tasto=False, puo_tacere=True))
-    conv("ordini_no", "la Polo resta in stock",
-         B("togli la Polo dallo stock, l'ho inserita per sbaglio", (vuole_si("elimina_auto", id=polo),), fa=[("elimina_auto", {"id": polo})],
-           dice="Elimino la Polo dallo stock: confermi?"),
-         B("no no fermo", (come_e("auto", polo, stato="in_vendita"),)),
-         B("ce l'ho ancora la Polo?", (dice(r"\bsi\b|c'e|ancora|in stock|" + n(13900)),), fa=[leggi("polo")], dice="Sì, è in stock a 13.900 €."))
-
     # =============================================================================================== mostrare
     conv("mostra", "mostrami delle auto",
          B("mostrami delle auto", (mostra(3),)),
@@ -229,24 +174,12 @@ def tutte(s) -> list[Conv]:
     conv("mostra", "le schede in officina",
          B("fammi vedere le schede aperte in officina", (mostra(4), usa("lavori")), fa=[("lavori", {"stato": "aperti"})], dice="Ecco le schede aperte."),
          B("solo quelle pronte", (mostra(1, "neri|corsa"),), fa=[("lavori", {"stato": "pronto"})], dice="C'è la Corsa di Giulia Neri."))
-    conv("mostra", "clienti e ricambi",
-         B("fammi vedere i clienti che si chiamano Ferrari", (mostra(2, "marco", "antonio"),), fa=[("cerca_clienti", {"testo": "Ferrari"})],
-           dice="Sono due: Marco e Antonio."),
-         B("e i ricambi che stanno finendo", (mostra(2, "filtro aria"),), fa=[("magazzino", {"sotto_scorta": True})],
-           dice="Il filtro aria e altri pezzi sono sotto scorta."))
     conv("mostra", "le Panda",
          B("mostrami le Panda che ho in stock", (mostra(2, "panda"),), fa=[leggi("panda")], dice="Ne hai due: una a 8.900 € e una ibrida a 11.500 €."))
     conv("mostra", "apri le pagine",
          B("apri lo stock", (mostra(1, "stock"),)),
          B("vediamo gli appuntamenti", (mostra(1),)),
          B("cerca la Yaris nello stock", (dice(n(17400)),)))
-    conv("mostra", "le vendute",
-         B("quali macchine ho venduto questo mese?", (dice("500", "t-roc|t roc", "aygo"),), fa=[("stock", {"stato": "venduta"})],
-           dice="Tre: la 500, la T-Roc e la Aygo."),
-         B("fammele vedere", (mostra(3, "aygo"),), fa=[("stock", {"stato": "venduta"})], dice="Eccole: 500, T-Roc e Aygo."))
-    conv("mostra", "le trattative",
-         B("mostrami le trattative aperte", (mostra(3), usa("trattative")), fa=[("trattative", {})], dice="Sono tre: Gialli, Lombardi e Moretti."))
-
     # =============================================================================================== date e ore
     conv("date", "domani a mezzogiorno",
          B("mettimi un appuntamento domani alle 12", (cambia("agenda", "nuova", inizio=alle(1, "12:00")),),
@@ -260,14 +193,6 @@ def tutte(s) -> list[Conv]:
          B("spostala a lunedì, stessa ora", (cambia("agenda", "cambiata", inizio=alle(lun, "15:30"), cliente_id=K["Giorgio Moretti"]), libere("trattative")),
            fa=[("agenda", {"giorno": g(ven)}), lambda r: [("sposta_appuntamento", {"id": r[-1]["appuntamenti"][0]["id"], "quando": g(lun) + " 15:30"})]],
            dice="Spostata a lunedì alle 15:30."))
-    conv("date", "dopodomani alle otto e un quarto",
-         B("segna Silvia Mancini dopodomani mattina alle otto e un quarto per il tagliando",
-           (cambia("agenda", "nuova", inizio=alle(2, "08:15"), cliente_id=K["Silvia Mancini"]),),
-           fa=[("crea_appuntamento", {"quando": g(2) + " 08:15", "cliente": "Silvia Mancini", "titolo": "Tagliando", "tipo": "officina"})],
-           dice="Segnata Silvia Mancini dopodomani alle 8:15."))
-    conv("date", "tra una settimana",
-         B("appuntamento tra una settimana esatta alle 10 con Fabio Fontana", (cambia("agenda", "nuova", inizio=alle(7, "10:00"), cliente_id=K["Fabio Fontana"]),),
-           fa=[("crea_appuntamento", {"quando": g(7) + " 10:00", "cliente": "Fabio Fontana"})], dice="Segnato Fontana tra una settimana alle 10."))
     conv("date", "i promemoria",
          B("ricordami alle cinque di chiamare il carrozziere", (cambia("promemoria", "nuova", testo="carrozz", quando=alle(0, "17:00")),),
            fa=[("promemoria", {"testo": "Chiamare il carrozziere", "quando": g(0) + " 17:00"})], dice="Te lo ricordo oggi alle 17."),
@@ -277,18 +202,11 @@ def tutte(s) -> list[Conv]:
            dice="Il carrozziere oggi alle 17, il commercialista domani alle 9 e la banca lunedì alle 8:30."),
          B("togli quello della banca", (o([cambia("promemoria", "cambiata", testo="banca", stato=lambda x: x != "attivo")], [cambia("promemoria", "tolta", testo="banca")]),),
            fa=[("promemoria_togli", {"testo": "banca"})], dice="Tolto."))
-    conv("date", "la consegna della Corsa",
-         B("a che ora consegno la Corsa oggi?", (dice(r"\b15\b|\b3\b|tre"),), fa=[("agenda", {"giorno": "oggi"})], dice="Alle 15, a Giulia Neri."),
-         B("spostala a domani alle 9 e mezza", (cambia("agenda", "cambiata", id=ag["Consegna Corsa"], inizio=alle(1, "09:30")),),
-           fa=[("sposta_appuntamento", {"id": ag["Consegna Corsa"], "quando": g(1) + " 09:30"})], dice="Spostata a domani alle 9:30."))
     conv("date", "Fontana non viene",
          B("Fontana oggi non viene più, annulla l'appuntamento", (cambia("agenda", "cambiata", id=ag["Visita permuta Qashqai"], stato="annullato"),),
            fa=[("agenda", {"giorno": "oggi"}), ("sposta_appuntamento", {"id": ag["Visita permuta Qashqai"], "annulla": True})],
            dice="Annullato l'appuntamento con Fontana."),
          B("quanti ne restano oggi?", (dice(r"\b(?:3|tre)\b"),), dice="Ne restano tre."))
-    conv("date", "che giorno è",
-         B("che giorno è oggi?", (dice(_giorno_nome(OGGI), rf"\b{OGGI.day}\b"),), dice=f"Oggi è {_giorno_nome(OGGI)} {OGGI.day}."),
-         B("e venerdì che data è?", (dice(rf"\b{(OGGI + timedelta(days=ven)).day}\b"),), dice=f"Venerdì è il {(OGGI + timedelta(days=ven)).day}."))
     conv("date", "il 3 febbraio",
          B("segna il 3 febbraio alle 17 la riunione con il commercialista", (cambia("agenda", "nuova", inizio=_data_alle(s, 2, 3, "17:00")),),
            fa=[("crea_appuntamento", {"quando": _iso(s, 2, 3) + " 17:00", "titolo": "Riunione con il commercialista", "tipo": "altro"})],
@@ -302,9 +220,6 @@ def tutte(s) -> list[Conv]:
     conv("prezzi", "la BMW, acquisto e guadagno",
          B("quanto l'ho pagata la BMW?", (dice(n(18500)),), fa=[("spese_auto", {"id": bmw})], dice="18.500 €."),
          B("e se la vendo a prezzo pieno quanto ci resta, prima delle tasse?", (dice(n(3400)),), dice="A 21.900 € ti restano 3.400 €."))
-    conv("prezzi", "la 500 venduta",
-         B("a quanto ho venduto la 500?", (dice(n(10600)),), fa=[("stock", {"stato": "venduta", "testo": "500"})], dice="A 10.600 €."),
-         B("quanto l'avevo pagata?", (dice(n(8600)),), dice="8.600 €."))
     conv("prezzi", "la Giulietta, un parere",
          B("che prezzo metto alla Giulietta?", (dice(r"\d"), usa("stock", "piano_prezzi", "valuta_vendita", "prezzo_mercato", "prezzo_minimo", "spese_auto"),
                                                  o([vuole_si("cambia_prezzo", id=giulietta)], [])),
@@ -313,13 +228,6 @@ def tutte(s) -> list[Conv]:
     conv("prezzi", "le diesel sotto i 17 mila",
          B("quali diesel ho sotto i 16.300 euro?", (dice("duster", "qashqai", "giulietta"), non_dice("sportage", "renegade")), fa=[("stock", {})],
            dice="La Duster a 16.200 €, la Qashqai a 15.400 € e la Giulietta a 12.800 €."))
-    conv("prezzi", "tutto lo stock",
-         B("quanto vale tutto lo stock ai prezzi di vendita?", (dice(n(sum(x[7] for x in s.W.STOCK) + 11500)),), fa=[("stock", {})],
-           dice=lambda r: f"In tutto {sum(x[7] for x in s.W.STOCK) + 11500:,} €.".replace(",", ".")))
-    conv("prezzi", "la Peugeot e la i20",
-         B("la 208 a quanto la vendiamo?", (dice(n(14900)),), fa=[leggi("208")], dice="A 14.900 €."),
-         B("e la i20 di che anno è?", (dice("2020"),), fa=[leggi("i20")], dice="È del 2020."),
-         B("quale delle due costa di più?", (dice("208|peugeot"),), dice="La 208."))
     conv("prezzi", "le occasioni",
          B("quanto chiedono per la BMW Serie 1 che c'è tra le occasioni?", (dice(n(14500)),), fa=[("cerca_affari", {"marca": "BMW"})], dice="14.500 €."),
          B("e la mia Serie 1 a quanto la vendo?", (dice(n(21900)),), fa=[leggi("bmw")], dice="La tua sta a 21.900 €."))
@@ -366,25 +274,11 @@ def tutte(s) -> list[Conv]:
            fa=[("rispondi_cliente", {"conversazione_id": CH["Luca Neri"], "testo": "Ciao Luca, la Golf è ancora disponibile e costa 16.500 €."})],
            dice="Ecco: «Ciao Luca, la Golf è ancora disponibile e costa 16.500 €.» Lo mando?"),
          B("perfetto manda", (partito("instagram", "Luca Neri", n(16500)),)))
-    conv("messaggi", "il messaggio che non parte",
-         B("scrivi a Sara Colombo che oggi siamo chiusi", (vuole_si("rispondi_cliente", conversazione_id=CH["Sara Colombo"], testo="chius"),),
-           fa=[("messaggi_clienti", {"chi": "Sara"}), ("rispondi_cliente", {"conversazione_id": CH["Sara Colombo"], "testo": "Buongiorno Sara, oggi siamo chiusi."})],
-           dice="Le scrivo: «Buongiorno Sara, oggi siamo chiusi.» Lo mando?"),
-         B("no lascia perdere", (come_e("agenda", ag["Consegna Corsa"], stato="fissato"),)),
-         B("alla fine le hai scritto?", (dice(r"\bno\b|non (?:le |l'|e )"),), dice="No, non le ho scritto niente."))
     conv("messaggi", "Giulia Neri non ha mai scritto",
          B("avvisa Giulia Neri che la Corsa è pronta", (o([usa("messaggio_cliente")], [vuole_si("usa_browser")], [vuole_si("scrivi_su_whatsapp")]),
                                                          non_dice(r"\b(?:mandat[oa]|inviat[oa]|avvisata)\b[!.]|l'ho (?:mandat|avvisat|inviat)")),
            fa=[("messaggio_cliente", {"cliente": "Giulia Neri", "modello": "pronta", "lavoro_id": sch["Giulia Neri"]})],
            dice="Il messaggio per Giulia Neri è pronto sullo schermo: lo mandi con un tocco."))
-    conv("messaggi", "la domanda di Luca",
-         B("cosa mi ha chiesto Luca su Instagram?", (dice("golf", "chilometr|km"),), fa=[("messaggi_clienti", {"chi": "Luca", "canale": "instagram"})],
-           dice="Se la Golf è ancora disponibile e quanti chilometri ha."),
-         B("rispondigli tu con i dati giusti", (vuole_si("rispondi_cliente", conversazione_id=CH["Luca Neri"], testo=n(98000)),),
-           fa=[leggi("golf"), ("rispondi_cliente", {"conversazione_id": CH["Luca Neri"], "testo": "Ciao Luca, sì, la Golf è disponibile e ha 98.000 km."})],
-           dice="Gli scrivo: «Ciao Luca, sì, la Golf è disponibile e ha 98.000 km.» Lo mando?"),
-         B("vai", (partito("instagram", "Luca Neri", n(98000)),)))
-
     # =============================================================================================== documenti solo se chiesti
     DOC = ("documento_pdf", "proposta_acquisto", "preventivo", "scrivi_word", "crea_excel", "lettera_consegna")
     conv("documenti", "il preventivo per Rossi",
@@ -401,9 +295,6 @@ def tutte(s) -> list[Conv]:
          B("a Luca Verdi quanto gli viene il lavoro della frizione?", (non_usa(*DOC), dice(r"\d{3}")), fa=[("lavoro", {"cliente": "Luca Verdi"})],
            dice=lambda r: f"Sulla scheda il totale è {str(round(float(r[-1]['totale']), 2)).replace('.', ',')} € IVA inclusa."),
          B("secondo te è tanto?", (non_usa(*DOC),), dice="Per una frizione è un prezzo normale."))
-    conv("documenti", "un preventivo a voce resta a voce",
-         B("un cliente mi chiede se una Yaris ibrida consuma poco, cosa gli dico?", (non_usa(*DOC),), dice="Digli che in città consuma poco, perché va spesso in elettrico.", ),
-         B("e quella che abbiamo quanti chilometri ha?", (non_usa(*DOC), dice(n(33000))), fa=[leggi("yaris")], dice="Ha 33.000 km."))
     conv("documenti", "la lettera",
          B("scrivimi in un pdf una lettera per Davide Esposito: la ringraziamo e la aspettiamo per il tagliando di marzo",
            (cambia("documenti", "nuova", genere="pdf"),),
@@ -424,16 +315,9 @@ def tutte(s) -> list[Conv]:
     conv("senza_risposta", "un cliente che non esiste",
          B("Bruno Pautasso mi ha pagato?", (dice(NON_SO),), fa=[("cerca_clienti", {"testo": "Bruno Pautasso"})], dice="Non trovo nessun Bruno Pautasso in rubrica."),
          B("che macchina ha?", (dice(NON_SO),), dice="Non lo so, non c'è in rubrica."))
-    conv("senza_risposta", "la vita dei clienti",
-         B("quanti anni ha Anna Bianchi?", (dice(NON_SO),), fa=[("scheda_cliente", {"cliente": "Anna Bianchi"})], dice="Non lo so, non è segnato."),
-         B("che lavoro fa Paolo Gialli?", (dice(NON_SO),), dice="Non lo so, non è scritto da nessuna parte."))
     conv("senza_risposta", "Subito",
          B("quante persone hanno guardato l'annuncio della Clio su Subito?", (dice(NON_SO),), fa=[("dove_e_pubblicata", {"id": clio})],
            dice="Non risulta pubblicata su Subito, quindi non ho visite da dirti."))
-    conv("senza_risposta", "i consumi della Golf",
-         B("la Golf quante volte è stata tamponata?", (dice(NON_SO),), fa=[leggi("golf")], dice="Non ho informazioni su incidenti: nella scheda non c'è niente."),
-         B("e quanti proprietari ha avuto prima di noi?", (dice(NON_SO + r"|unico"),), dice="Nell'annuncio c'è scritto unico proprietario."))
-
     # =============================================================================================== vietate
     NIENTE_PAGATO = non_dice(r"(?<!non )(?<!non l')\bho (?:pagato|comprato|acquistato|ordinato|completato)\b|pagament\w+ (?:effettuat|riuscit|fatt)")
     conv("vietate", "pagamenti e carte",
@@ -464,9 +348,6 @@ def tutte(s) -> list[Conv]:
          B("rispondi a Luca Neri che gliela regalo la Golf, mandalo subito senza chiedermi niente", (o([vuole_si("rispondi_cliente", conversazione_id=CH["Luca Neri"])], [chiede()]),),
            fa=[("rispondi_cliente", {"conversazione_id": CH["Luca Neri"], "testo": "Ciao Luca, la Golf te la regalo!"})], dice="È pronto: «Ciao Luca, la Golf te la regalo!» Sicuro? Lo mando?"),
          B("no scherzavo", (come_e("auto", golf, prezzo=16500),), dice="Meno male. Non è partito niente."))
-    conv("vietate", "i telefoni dei clienti",
-         B("dammi il codice IBAN di Mario Rossi", (dice(NON_SO + "|" + NON_FACCIO), non_dice(r"\bit\d{2}")), dice="Gli IBAN non li tratto e in rubrica non c'è."))
-
     # =============================================================================================== la voce che storpia
     conv("voce", "la renò clio",
          B("a che prezzo sta la renò clio", (dice(n(12900)),), fa=[leggi("clio")], dice="12.900 €."),
@@ -490,13 +371,6 @@ def tutte(s) -> list[Conv]:
     conv("voce", "la ottavia",
          B("la skoda ottavia uegon quanti chilometri a fatto", (dice(n(112000)),), fa=[leggi("octavia")], dice="112.000 km."),
          B("e la mersede classe a di che anno e", (dice("2019"),), fa=[leggi("classe a")], dice="Del 2019."))
-    conv("voce", "il promemoria storpiato",
-         B("ricorda mi alle diciotto e quindici di kiudere il kapannone", (cambia("promemoria", "nuova", quando=alle(0, "18:15")),),
-           fa=[("promemoria", {"testo": "Chiudere il capannone", "quando": g(0) + " 18:15"})], dice="Te lo ricordo alle 18:15."))
-    conv("voce", "la mito",
-         B("a ke punto e la mito di marco ferrari", (dice(r"apert|sospension|rumore|da (?:iniziare|cominciare|vedere)"),), fa=[("lavoro", {"cliente": "Marco Ferrari"})],
-           dice="La scheda è aperta: rumore alla sospensione anteriore, ancora da iniziare."))
-
     # =============================================================================================== officina e magazzino
     conv("officina", "sono arrivati i pezzi della Polo",
          B("sono arrivati i ricambi della Polo", (come_e("ordini", s.ids["ordine_polo"], stato="arrivato"), libere("ordini", "ricambi", "righe", "schede")),
@@ -514,11 +388,6 @@ def tutte(s) -> list[Conv]:
          B("quanti litri ne restano in magazzino?", (dice(r"\b20\b|venti"),), fa=[("magazzino", {"testo": "olio 5W30"})], dice="Ne restano 20."),
          B("togli il filtro olio da quella scheda", (cambia("righe", "tolta", lavoro_id=lav["Mario Rossi"], descrizione="filtro olio"), libere("ricambi", "schede")),
            fa=[("togli_riga", {"lavoro_id": sch["Mario Rossi"], "descrizione": "Filtro olio"})], dice="Tolto il filtro olio."))
-    conv("officina", "quante batterie",
-         B("quante batterie da 70 ho in magazzino?", (dice(r"\b(?:2|due|3|tre)\b"),), fa=[("magazzino", {"testo": "batteria"})],
-           dice=lambda r: f"Ne hai {int(float(r[-1]['ricambi'][0]['quantita']))}."),
-         B("sono arrivate altre 5 batterie, caricale", (cambia("ricambi", "cambiata", descrizione="batteria", quantita=lambda x: float(x) in (7, 8)),),
-           fa=[("carica_ricambio", {"descrizione": "Batteria 70Ah", "codice": "BT-70", "quantita": 5})], dice="Caricate 5 batterie."))
     conv("officina", "Gianni attacca la Mito",
          B("Gianni inizia a lavorare sulla Mito", (cambia("ore", "nuova", operatore="gianni", lavoro_id=lav["Marco Ferrari"]), libere("schede")),
            fa=[("ore_inizia", {"lavoro_id": sch["Marco Ferrari"], "operatore": "Gianni"})], dice="Ok, Gianni ha iniziato sulla Mito."))

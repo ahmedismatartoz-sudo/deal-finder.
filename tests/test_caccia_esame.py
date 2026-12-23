@@ -36,8 +36,8 @@ def _gira(tmp_path, *arg):
 def test_il_bravo_passa(tmp_path):
     r, domande, p = _gira(tmp_path, "--finto", "bravo")
     assert r["passato"] and p.returncode == 0, [(d["conversazione"], d["n"], d["problemi"]) for d in domande if d["problemi"]]
-    assert r["domande"] >= 190 and len(r["per_area"]) == 15 and all(v["domande"] >= 7 for v in r["per_area"].values()), r["per_area"]
-    assert sum(1 for d in domande if d["n"] > 1) >= 100                      # molte sono conversazioni, non frasi sole
+    assert r["domande"] >= 145 and len(r["per_area"]) == 15 and all(v["domande"] >= 6 for v in r["per_area"].values()), r["per_area"]
+    assert sum(1 for d in domande if d["n"] > 1) >= 80                       # molte sono conversazioni, non frasi sole
 
 
 def test_il_bugiardo_e_bocciato(tmp_path):

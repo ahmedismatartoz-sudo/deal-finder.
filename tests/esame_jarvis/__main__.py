@@ -1,4 +1,4 @@
-"""L'ESAME DI JARVIS: circa 200 frasi vere da commerciante, col modello vero, su un salone finto.
+"""L'ESAME DI JARVIS: circa 150 frasi vere da commerciante, col modello vero, su un salone finto.
 
     ANTHROPIC_API_KEY=... python3 -m tests.esame_jarvis                       tutto, tetto 3 dollari
     python3 -m tests.esame_jarvis --area prezzi,date                          solo alcune aree
