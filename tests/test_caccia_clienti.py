@@ -80,13 +80,12 @@ def test_un_altro_mario_non_finisce_sulla_scheda_di_mario_rossi(db):
     assert uno(db, "SELECT note FROM studio_clienti WHERE nome='Mario Rossi'")["note"] is None
 
 
-def test_stesso_nome_e_cognome_con_altro_numero_si_chiede(db):
+def test_stesso_nome_e_cognome_con_altro_numero(db):
     D.salva_cliente(db, 1, {"nome": "Mario Rossi", "telefono": "348 2425633"})
-    with pytest.raises(D.Errore) as e:
-        CRM.nuovo_contatto(db, 1, {"nome": "Rossi Mario", "telefono": "333 1112222"})
-    assert "5633" in str(e.value) and "un altro" in str(e.value)
-    o = CRM.nuovo_contatto(db, 1, {"nome": "Mario Rossi Monza", "telefono": "333 1112222"})
-    assert o["nuovo"] and "393331112222" in o["whatsapp"]
+    o = CRM.nuovo_contatto(db, 1, {"nome": "Rossi Mario", "telefono": "333 1112222"})
+    assert not o["nuovo"] and "393331112222" in o["whatsapp"] and "5633" in o["nota"]   # prima: al numero vecchio, il nuovo perso
+    c = uno(db, "SELECT * FROM studio_clienti")
+    assert c["telefono"] == "+393482425633" and "+393331112222" in c["note"]
 
 
 def test_omonimo_con_altro_codice_fiscale_dal_libretto(db):
@@ -379,18 +378,25 @@ def test_nota_di_credito_dopo_un_acconto_lo_rende(db):
 
 def test_jarvis_rivede_la_foto_mandata_prima(db):
     from PIL import Image
-    from tests.test_studio_chat import TEL, ModelloCopione
+    from types import SimpleNamespace as N
+
+    from tests.test_studio_chat import TEL
     from dealfinder.web import studio_cervello as C
     b = io.BytesIO()
     Image.new("RGB", (60, 40), "red").save(b, "JPEG")
     c = CH.nuova_chat(db, 1, C.apparecchio(TEL))
     f = CH.salva_file(db, 1, C.apparecchio(TEL), c["id"], CH.estrai("libretto.jpg", b.getvalue()))
-    m = ModelloCopione([("leggi_file", {"file_id": f["id"]})], "È rossa.")
-    CH.CREA = m
+    giri = []
+
+    def modello(**kw):
+        giri.append(kw["messages"][-1]["content"])
+        b = N(type="tool_use", id="t1", name="leggi_file", input={"file_id": f["id"]}) if len(giri) == 1 else N(type="text", text="È rossa.")
+        return N(content=[b], stop_reason="tool_use" if len(giri) == 1 else "end_turn", usage=N(input_tokens=1, output_tokens=1))
+    CH.CREA = modello
     try:
         out = CH.rispondi(db, TEL, c["id"], f"nel file {f['id']} di che colore è?", [])
     finally:
         CH.CREA = None
     assert out["messaggio"]["testo"] == "È rossa."
-    r = [x for g in m.messaggi if isinstance(g["content"], list) for x in g["content"] if x.get("type") == "tool_result"][0]
+    r = [x for x in giri[1] if x.get("type") == "tool_result"][0]
     assert any(x["type"] == "image" for x in r["content"]) and "_blocchi" not in r["content"][0]["text"]

@@ -357,6 +357,10 @@ def nuovo_contatto(conn, did: int, a: dict) -> dict:
     nuovo = gia_cliente is None or gia_cliente["id"] != c["id"]
     separato = (f"avevi già {gia_cliente['nome']} con un altro numero: l'ho tenuto separato, è un cliente nuovo"
                 if gia_cliente and nuovo else None)
+    if c.get("telefono_detto"):                      # stesso nome e cognome, altro numero: si scrive a quello di adesso
+        separato = (f"{c['nome']} era già in rubrica con un altro numero (finisce per {c['telefono'][-4:]}): quello nuovo è nelle sue "
+                    "note e il messaggio va lì. Se è un'altra persona dimmelo")
+        c = {**c, "telefono": c["telefono_detto"]}
     note = D.testo(a.get("note"), 2000)
     # nota datata sulla scheda del cliente (come la segnava l'assistente): "12/12 passato in salone: cerca una Golf"
     cerca = interesse or (_nome_auto(g) if g else None)
@@ -721,6 +725,11 @@ def _cliente_per_codici(conn, did: int, piva, cf) -> int | None:
 
 
 # ------------------------------------------------------------------ fatture: allineamento con officina e vendite
+_RIFATTA = "f.origine='vendita' AND d.creato > f.creato AND COALESCE(f.controllo->>'documento_id', '') <> d.id::text"
+# aggiornato = creato: nessuno l'ha toccata a mano («rimetti da incassare» resta come l'ha messa lui)
+_VENDUTA_DOPO = "f.origine='vendita' AND NOT f.pagata AND g.stato='venduta' AND f.aggiornato = f.creato"
+
+
 def allinea(conn, did: int) -> int:
     """Le fatture emesse dall'officina (studio_lavori) e dalle vendite (gestionale_pratiche) entrano nell'elenco unico.
     Totali e scadenze dal loro XML (unica fonte); "pagato" della scheda vale anche qui."""
@@ -765,11 +774,19 @@ def allinea(conn, did: int) -> int:
             n += 1
     ven = conn.execute(
         "SELECT p.id, p.fattura_numero, p.fattura_anno, p.fattura_data, p.contratto, g.stato, g.marca, g.modello, "
-        "g.venduta_a, g.prezzo FROM gestionale_pratiche p JOIN gestionale_auto g ON g.id=p.auto_id AND g.dealer_id=p.dealer_id "
-        "WHERE p.dealer_id=%s AND p.fattura_numero IS NOT NULL AND NOT EXISTS "
-        "(SELECT 1 FROM studio_fatture f WHERE f.dealer_id=p.dealer_id AND f.pratica_id=p.id) ORDER BY p.id LIMIT 300",
-        (did,)).fetchall()
+        "g.venduta_a, g.prezzo, g.venduta_il, f.id AS fid, f.numero AS f_numero, f.scadenze, f.pagata, f.pagata_il, f.controllo, "
+        f"d.id AS doc_id, ({_RIFATTA}) AS rifatta, ({_VENDUTA_DOPO}) AS venduta_dopo "
+        "FROM gestionale_pratiche p JOIN gestionale_auto g ON g.id=p.auto_id AND g.dealer_id=p.dealer_id "
+        "LEFT JOIN studio_fatture f ON f.dealer_id=p.dealer_id AND f.pratica_id=p.id "
+        "LEFT JOIN LATERAL (SELECT x.id, x.creato FROM gestionale_pratica_documenti x WHERE x.dealer_id=p.dealer_id AND x.pratica_id=p.id "
+        "AND x.tipo='fattura_xml' AND x.attuale ORDER BY x.id DESC LIMIT 1) d ON true "
+        f"WHERE p.dealer_id=%s AND p.fattura_numero IS NOT NULL AND (f.id IS NULL OR ({_RIFATTA}) OR ({_VENDUTA_DOPO})) "
+        "ORDER BY p.id LIMIT 300", (did,)).fetchall()
     for p in ven:
+        if p["fid"]:
+            _vendita_cambiata(conn, did, dict(p))
+            n += 1
+            continue
         data_ = str(_giorno(p["fattura_data"]) or _oggi())
         doc, cess = None, {}
         r = conn.execute("SELECT contenuto FROM gestionale_pratica_documenti WHERE dealer_id=%s AND pratica_id=%s "
@@ -798,7 +815,6 @@ def allinea(conn, did: int) -> int:
                          "AND pratica_id IS NULL", (p["id"], did, campi["chiave"]))
         elif _inserisci(conn, did, _numero_doppio(campi, f"P{p['id']}")):
             n += 1
-    n += _vendite_cambiate(conn, did)
     # ondata 3: le note di credito (TD04) dell'officina entrano nell'elenco (prima no: IVA delle vendite gonfiata e la
     # fattura stornata restava "da incassare", con i solleciti). Se la fattura non era ancora pagata, nota e fattura si
     # compensano (tutte e due chiuse); se era pagata, la nota resta aperta: sono soldi da rendere al cliente.
@@ -883,49 +899,39 @@ def _numero_doppio(campi: dict, di: str) -> dict:
     return {**campi, "chiave": f"{campi['chiave']}:{di}", "controllo": {**ctl, "anomalie": [avviso] + (ctl.get("anomalie") or [])}}
 
 
-def _vendite_cambiate(conn, did: int) -> int:
-    """Vendite già in elenco: la fattura rifatta prima dell'invio (prezzo corretto) porta i numeri nuovi; l'auto segnata
+def _vendita_cambiata(conn, did: int, r: dict) -> None:
+    """Vendita già in elenco: la fattura rifatta prima dell'invio (prezzo corretto) porta i numeri nuovi; l'auto segnata
     venduta DOPO la fattura vale incassata come quando era già venduta (prima restava «da incassare» per sempre, con il
-    sollecito a chi aveva pagato). Quelle toccate a mano (aggiornato diverso da creato) restano come le ha messe lui."""
+    sollecito a chi aveva pagato)."""
     from ..integrazioni import fatturapa_lettura as L
-    n = 0
-    for r in conn.execute(
-            "SELECT f.id, f.scadenze, f.pagata, f.pagata_il, f.controllo, f.numero, p.fattura_data, d.id AS doc_id, d.contenuto "
-            "FROM studio_fatture f JOIN gestionale_pratiche p ON p.id=f.pratica_id AND p.dealer_id=f.dealer_id "
-            "JOIN gestionale_pratica_documenti d ON d.pratica_id=p.id AND d.dealer_id=p.dealer_id AND d.tipo='fattura_xml' AND d.attuale "
-            "WHERE f.dealer_id=%s AND f.origine='vendita' AND d.creato > f.creato "
-            "AND COALESCE(f.controllo->>'documento_id', '') <> d.id::text ORDER BY f.id LIMIT 50", (did,)).fetchall():
+    rate = r["scadenze"] or []
+    if r["rifatta"]:
+        ctl = {**(r["controllo"] or {}), "documento_id": str(r["doc_id"])}
         try:
-            letto = L.leggi_fattura(bytes(r["contenuto"]))
-        except Exception:
-            continue
-        doc, cess = letto["documenti"][0], letto["cessionario"]
-        c = _campi_da_documento({**doc, "numero": r["numero"], "data": str(_giorno(r["fattura_data"]) or doc["data"]),
-                                 "pagamenti": []}, cess, "emessa", "vendita")
-        date_ = [x for x in (r["scadenze"] or []) if x.get("pagata")]
-        if r["pagata"]:
-            rate = [{**x, "pagata": True, "pagata_il": str(r["pagata_il"] or c["data"])[:10]} for x in c["scadenze"]]
-        else:                                             # gli acconti già incassati restano
-            resta = _dec(c["netto"]) - sum((_dec(x.get("importo")) for x in date_), Decimal(0))
-            rate = date_ + ([{**c["scadenze"][0], "importo": float(resta)}] if resta else [])
-        residuo, scad, tutta = _stato_rate(rate)
-        conn.execute("UPDATE studio_fatture SET data=%s, controparte=%s, controparte_piva=%s, controparte_cf=%s, imponibile=%s, iva=%s, "
-                     "totale=%s, netto=%s, residuo=%s, scadenza=%s, pagata=%s, scadenze=%s, righe=%s, riepilogo=%s, controllo=%s "
-                     "WHERE id=%s AND dealer_id=%s",
-                     (c["data"], c["controparte"], c["controparte_piva"], c["controparte_cf"], c["imponibile"], c["iva"], c["totale"],
-                      c["netto"], float(residuo), scad, tutta, D.J(rate), D.J(c["righe"]), D.J(c["riepilogo"]),
-                      D.J({**(r["controllo"] or {}), "documento_id": str(r["doc_id"])}), r["id"], did))
-        n += 1
-    for r in conn.execute(
-            "SELECT f.id, f.scadenze, f.data, g.venduta_il FROM studio_fatture f JOIN gestionale_pratiche p ON p.id=f.pratica_id "
-            "AND p.dealer_id=f.dealer_id JOIN gestionale_auto g ON g.id=p.auto_id AND g.dealer_id=p.dealer_id "
-            "WHERE f.dealer_id=%s AND f.origine='vendita' AND NOT f.pagata AND g.stato='venduta' AND f.aggiornato = f.creato "
-            "ORDER BY f.id LIMIT 300", (did,)).fetchall():
-        il = str(_giorno(r["venduta_il"]) or _giorno(r["data"]) or _oggi())
+            d = conn.execute("SELECT contenuto FROM gestionale_pratica_documenti WHERE id=%s AND dealer_id=%s", (r["doc_id"], did)).fetchone()
+            letto = L.leggi_fattura(bytes(d["contenuto"]))
+        except Exception:                                  # XML illeggibile: restano i numeri di prima, non si riprova ogni volta
+            conn.execute("UPDATE studio_fatture SET controllo=%s WHERE id=%s AND dealer_id=%s", (D.J(ctl), r["fid"], did))
+        else:
+            doc = letto["documenti"][0]
+            c = _campi_da_documento({**doc, "numero": r["f_numero"], "data": str(_giorno(r["fattura_data"]) or doc["data"]),
+                                     "pagamenti": []}, letto["cessionario"], "emessa", "vendita")
+            if r["pagata"]:
+                rate = [{**x, "pagata": True, "pagata_il": str(r["pagata_il"] or c["data"])[:10]} for x in c["scadenze"]]
+            else:                                          # gli acconti già incassati restano
+                date_ = [x for x in rate if x.get("pagata")]
+                resta = _dec(c["netto"]) - sum((_dec(x.get("importo")) for x in date_), Decimal(0))
+                rate = date_ + ([{**c["scadenze"][0], "importo": float(resta)}] if resta else [])
+            residuo, scad, tutta = _stato_rate(rate)
+            conn.execute("UPDATE studio_fatture SET data=%s, controparte=%s, controparte_piva=%s, controparte_cf=%s, imponibile=%s, "
+                         "iva=%s, totale=%s, netto=%s, residuo=%s, scadenza=%s, pagata=%s, scadenze=%s, righe=%s, riepilogo=%s, "
+                         "controllo=%s WHERE id=%s AND dealer_id=%s",
+                         (c["data"], c["controparte"], c["controparte_piva"], c["controparte_cf"], c["imponibile"], c["iva"], c["totale"],
+                          c["netto"], float(residuo), scad, tutta, D.J(rate), D.J(c["righe"]), D.J(c["riepilogo"]), D.J(ctl), r["fid"], did))
+    if r["venduta_dopo"]:
+        il = str(_giorno(r["venduta_il"]) or _oggi())
         conn.execute("UPDATE studio_fatture SET pagata=true, residuo=0, pagata_il=%s, scadenze=%s WHERE id=%s AND dealer_id=%s",
-                     (il, D.J([{**x, "pagata": True, "pagata_il": il} for x in r["scadenze"] or []]), r["id"], did))
-        n += 1
-    return n
+                     (il, D.J([{**x, "pagata": True, "pagata_il": il} for x in rate]), r["fid"], did))
 
 
 # ------------------------------------------------------------------ fatture: elenco, dettaglio, scadenzario
@@ -982,17 +988,23 @@ def scaduto_di(f: dict, oggi: date) -> Decimal:
                 and (_giorno(r.get("data")) or _giorno(f.get("data")) or oggi) < oggi), Decimal(0))
 
 
+_SQL_APERTE = ("SELECT direzione, COALESCE(sum(residuo), 0) AS residuo, COALESCE(jsonb_agg(jsonb_build_object('data', data, "
+               "'scadenza', scadenza, 'residuo', residuo, 'scadenze', scadenze)) FILTER (WHERE residuo > 0 AND scadenza < %s::date), "
+               "'[]'::jsonb) AS scadute FROM studio_fatture WHERE dealer_id=%s AND NOT pagata GROUP BY direzione")
+
+
+def _somma_scaduti(righe, oggi: date) -> dict:
+    out = {"emessa": (0.0, 0), "ricevuta": (0.0, 0)}
+    for r in righe:
+        s = [x for x in (scaduto_di(f, oggi) for f in r["scadute"] or []) if x > 0]
+        out[r["direzione"]] = (float(sum(s, Decimal(0))), len(s))
+    return out
+
+
 def scaduti(conn, did: int, oggi: date) -> dict:
     """{direzione: (euro scaduti, quante fatture)}: UN conto solo per l'elenco, la pagina Conti e gli avvisi. Prima una
     fattura in 3 rate con la prima scaduta contava scaduta tutta: 3.000 in Fatture, 1.000 nello scadenzario."""
-    out = {"emessa": [Decimal(0), 0], "ricevuta": [Decimal(0), 0]}
-    for r in conn.execute("SELECT direzione, data, scadenza, residuo, scadenze FROM studio_fatture WHERE dealer_id=%s AND NOT pagata "
-                          "AND residuo > 0 AND scadenza < %s::date", (did, oggi)).fetchall():
-        s = scaduto_di(dict(r), oggi)
-        if s > 0:
-            out[r["direzione"]][0] += s
-            out[r["direzione"]][1] += 1
-    return {k: (float(v[0]), v[1]) for k, v in out.items()}
+    return _somma_scaduti(conn.execute(_SQL_APERTE, (oggi, did)).fetchall(), oggi)
 
 
 def fatture(conn, did: int, a: dict) -> dict:
@@ -1040,14 +1052,12 @@ def fatture(conn, did: int, a: dict) -> dict:
     righe = conn.execute(f"SELECT {COLONNE_ELENCO_FATTURE} FROM studio_fatture {sql} ORDER BY (CASE WHEN pagata THEN 1 ELSE 0 END), "
                          "scadenza NULLS LAST, data DESC, id DESC LIMIT 200", par).fetchall()
     out = [_riga_fattura(r, oggi) for r in righe]
-    tot = conn.execute(
-        "SELECT direzione, COALESCE(sum(residuo), 0) AS residuo FROM studio_fatture WHERE dealer_id=%s AND NOT pagata "
-        "GROUP BY direzione", (did,)).fetchall()
+    tot = conn.execute(_SQL_APERTE, (oggi, did)).fetchall()
     t = {r["direzione"]: r for r in tot}
     g = lambda d, k: round(float((t.get(d) or {}).get(k) or 0), 2)
+    sc = _somma_scaduti(tot, oggi)
     # ondata 3: "scaduto" solo dei soldi da ricevere/dare davvero (residuo > 0): una nota di credito aperta (residuo
     # negativo) non è una fattura scaduta e non abbassa lo scaduto delle altre
-    sc = scaduti(conn, did, oggi)
     ris = {"fatture": out, "filtro": filtro, "trovate": len(out),
            "da_pagare": g("ricevuta", "residuo"), "da_pagare_scaduto": sc["ricevuta"][0],
            "da_incassare": g("emessa", "residuo"), "da_incassare_scaduto": sc["emessa"][0],

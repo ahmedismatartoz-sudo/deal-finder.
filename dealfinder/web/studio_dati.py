@@ -570,6 +570,11 @@ def cliente(conn, did: int, nome: str | None, telefono: str | None = None, crea:
             conn.execute(f"UPDATE studio_clienti SET {', '.join(k + '=%s' for k in upd)} WHERE id=%s",
                          list(upd.values()) + [c["id"]])
             c.update(upd)
+        if tel and c.get("telefono") and _telefono(c["telefono"]) != tel:
+            if tel not in str(c.get("note") or ""):
+                c["note"] = "\n".join(x for x in (str(c.get("note") or "").strip(), f"altro telefono: {tel}") if x)
+                conn.execute("UPDATE studio_clienti SET note=%s WHERE id=%s", (c["note"], c["id"]))
+            c["telefono_detto"] = tel
         return c
     if not crea or not ((nome or "").strip() or tel):
         return None
@@ -583,8 +588,8 @@ def cliente(conn, did: int, nome: str | None, telefono: str | None = None, crea:
 def _altra_persona(c: dict, nome: str | None, tel: str | None, extra: dict) -> bool:
     """Il cliente trovato PER NOME è un'altra persona? Prima «Mario, 333 111» finiva sulla scheda di Mario Rossi (348 222):
     il numero nuovo si perdeva e il benvenuto partiva verso il numero di Mario Rossi. Codice fiscale o P.IVA diversi, o
-    solo un pezzo del nome con un altro numero = un'altra persona. Nome e cognome uguali con un altro numero: non si può
-    sapere, si chiede."""
+    solo un pezzo del nome con un altro numero = un'altra persona. Nome e cognome uguali con un altro numero: è lo
+    stesso cliente (il numero nuovo va nelle note, non si perde)."""
     solo = lambda v: re.sub(r"[^A-Z0-9]", "", re.sub(r"^\s*IT(?=\s*\d)", "", str(v or "").upper()))
     for k in ("codice_fiscale", "piva"):
         if solo(extra.get(k)) and solo(c.get(k)):
@@ -595,11 +600,7 @@ def _altra_persona(c: dict, nome: str | None, tel: str | None, extra: dict) -> b
     if _spazi((extra.get("email") or "").lower()) and (extra.get("email") or "").lower() == (c.get("email") or "").lower():
         return False
     detto = _parole(nome)
-    if len(detto) >= 2 and sorted(detto) == sorted(_parole(c["nome"])):
-        raise Errore(f"ho già {c['nome']} con un altro numero (finisce per {suo[-4:]}): è la stessa persona con un numero nuovo "
-                     f"(allora aggiorno il telefono sulla sua scheda) o è un altro? Se è un altro ridimmelo con qualcosa che "
-                     f"lo distingua, per esempio «{c['nome']} Monza»")
-    return True
+    return not (len(detto) >= 2 and sorted(detto) == sorted(_parole(c["nome"])))
 
 
 def cliente_per_recapiti(conn, did: int, a: dict, escludi: int | None = None) -> dict | None:
@@ -1122,7 +1123,7 @@ def crea_appuntamento(conn, did: int, a: dict) -> dict:
     if attenzione:
         out["attenzione"] = "; ".join(attenzione)
     if c and c.get("telefono"):
-        out["messaggio_cliente"] = link_whatsapp(c["telefono"], testo_promemoria(titolo, ini, v, tipo))
+        out["messaggio_cliente"] = link_whatsapp(c.get("telefono_detto") or c["telefono"], testo_promemoria(titolo, ini, v, tipo))
     return out
 
 
