@@ -22,7 +22,7 @@ var SkovoJarvis = (function () {
   /* 1.4.3 (13/12 agente): file da caricare (foto e video di Studio) per file_upload: scaricati da Skovo (indirizzo
      firmato del compito) e passati alla pagina a pezzi (executeScript ha un limite per messaggio) */
   const CARICO_MAX = 200 * 1024 * 1024, PEZZO = 6 * 1024 * 1024, DOCUMENTO_RE = /^\/api\/studio\/browser\/documento\/[0-9a-f]{6,32}\/doc_\d{1,2}\?f=[0-9a-f]{20,64}$/;
-  const BLOCCATI = /(^|[.-])(banca|banche|bank|banking|banco|bancoposta|poste|postepay|paypal|nexi|satispay|stripe|klarna|scalapay|intesasanpaolo|isybank|unicredit|bnl|fineco|mediolanum|bper|credem|hype|n26|revolut|widiba|webank|chebanca|mps|bancobpm|bpm|creval|carige|sella|credit-agricole|creditagricole|deutsche-bank|bancaditalia|amex|americanexpress|mastercard|visa|spid|agenziaentrate|inps|pagopa|hbank|homebanking|ibanking|wise|pay|nexipay|ubibanca|bancaetica|bancagenerali|bancamediolanum|bancasella|bancaintesa|finecobank|posteitaliane|ilmiobanco|inbank)([.-]|$)|^ing\.[a-z]{2,3}$|(^|[.-])[a-z0-9]*(?:banca|bank|banking|postepay|paypal|homebank)[a-z0-9]*([.-]|$)/i;
+  const BLOCCATI = /(^|[.-])(banca|banche|bank|banking|banco|bancoposta|poste|postepay|paypal|nexi|satispay|stripe|klarna|scalapay|intesasanpaolo|isybank|unicredit|bnl|fineco|mediolanum|bper|credem|hype|n26|revolut|widiba|webank|chebanca|mps|bancobpm|bpm|creval|carige|sella|credit-agricole|creditagricole|deutsche-bank|bancaditalia|amex|americanexpress|mastercard|visa|spid|agenziaentrate|inps|pagopa|hbank|homebanking|ibanking|wise|pay|nexipay|bbva|illimity|iccrea|hsbc|barclays|sumup|skrill|moneygram|westernunion|cartasi|mooney|bcc[a-z]*|ubibanca|bancaetica|bancagenerali|bancamediolanum|bancasella|bancaintesa|finecobank|posteitaliane|ilmiobanco|inbank)([.-]|$)|^ing\.[a-z]{2,3}$|(^|[.-])[a-z0-9]*(?:banca|bank|banking|postepay|paypal|homebank)[a-z0-9]*([.-]|$)/i;
   /* ondata 3 (come studio_browser.PERCORSI_ACQUISTO): indirizzi che comprano da soli, mai aperti */
   const ACQUISTO_URL = /(?:^|[/?&=._-])(?:buy-?now|buynow|1-?click|one-?click|place-?order|placeorder|acquista-?ora|compra-?ora|paga-?ora|pay-?now|submit-?order|confirm-?(?:order|payment)|conferma-?(?:pagamento|acquisto)|gp\/buy)(?:$|[/?&=._-])/i;
   const PAGINA = new Set(["read_page", "find", "get_page_text", "left_click", "double_click", "triple_click", "hover", "type", "key",
@@ -157,6 +157,31 @@ var SkovoJarvis = (function () {
     if (!L.schede[L.attiva]) L.attiva = Object.keys(L.schede)[0] || null;
     out.forEach(x => { x.active = x.tab_id === L.attiva; });
     return out;
+  }
+  /* 1.4.5: la scheda di Jarvis su cui lavorare. Se il titolare l'ha chiusa se ne usa un'altra SUA o se ne apre una nuova:
+     prima, senza scheda, chrome.tabs.update(undefined) cambiava la pagina che il titolare stava guardando */
+  async function schedaMia(L) {
+    await schede(L);
+    if (L.attiva) return L.schede[L.attiva];
+    const t = await chrome.tabs.create({windowId: L.finestra, url: chrome.runtime.getURL("jarvis.html"), active: false});
+    const k = "tab-" + (L.prossimo++);
+    L.schede[k] = t.id; L.attiva = k;
+    await nelGruppo(L, t.id);
+    return t.id;
+  }
+  /* 1.4.5: un clic su un link «in una scheda nuova» apre la pagina lì: si segue quella (prima Jarvis restava sulla vecchia e
+     ricliccava lo stesso link) */
+  async function seguiNuove(L, da) {
+    try {
+      const mie = new Set(Object.values(L.schede));
+      for (const t of await chrome.tabs.query({})) {
+        if (t.openerTabId !== da || mie.has(t.id)) continue;
+        const k = "tab-" + (L.prossimo++);
+        L.schede[k] = t.id; L.attiva = k;
+        await nelGruppo(L, t.id);
+        await caricata(t.id);
+      }
+    } catch (e) {}
   }
   function caricata(id, ms) {
     return new Promise(ok => {
@@ -308,7 +333,7 @@ var SkovoJarvis = (function () {
     const a = cmd.azione;
     if (!(await finestraViva(L))) await apriFinestra(L);
     if (cmd.tab_id && L.schede[cmd.tab_id] && !["switch_tab", "close_tab"].includes(a)) L.attiva = cmd.tab_id;
-    let id = tabId(L, L.attiva);
+    let id = await schedaMia(L);
     let r = {};
     if (a === "navigate") {
       const u = String(cmd.url || "");
@@ -356,6 +381,7 @@ var SkovoJarvis = (function () {
           await dormi(500);
           const t2 = await chrome.tabs.get(id);
           if (t2.status === "loading") await caricata(id);
+          await seguiNuove(L, id);
         }
       }
     } else {
@@ -387,9 +413,19 @@ var SkovoJarvis = (function () {
         await scriviL({jarvis_lavoro: {c, origine, finestra: L.finestra, schede: L.schede, prossimo: L.prossimo, attiva: L.attiva, gruppo: L.gruppo ?? null, quando: Date.now()}});
         let r;
         try { r = await chiama(origine + c.ritorno, {id: c.id, firma: c.firma, ...invio}); }
-        catch (e) { if (++guasti > 5) { await nota("Skovo non risponde: mi fermo"); break; } await dormi(2000 * guasti); continue; }
+        catch (e) { r = {ok: false, status: 0}; }
+        /* 1.4.5: anche 502/503 (Skovo in pubblicazione) si riprovano, per un paio di minuti: prima il lavoro moriva lì */
+        if (!r.ok && (r.status === 0 || r.status === 429 || r.status >= 500)) {
+          if (++guasti > 14) { await nota("Skovo non risponde: mi fermo"); avvisa("Jarvis si è fermato", "Skovo non risponde: " + c.obiettivo); break; }
+          await dormi(Math.min(10000, 2000 * guasti));
+          continue;
+        }
         guasti = 0;
-        if (!r.ok) { await nota("Compito non più valido (" + r.status + ")"); break; }
+        if (!r.ok) {
+          await nota("Compito non più valido (" + r.status + ")");
+          if (!J.fermo) avvisa("Jarvis si è fermato", "Skovo si è riavviato mentre lavoravo: controlla com'è rimasto e richiedimelo. " + c.obiettivo);
+          break;
+        }
         const d = r.dati || {};
         if (d.fine) {
           const f = d.fine;
@@ -423,6 +459,7 @@ var SkovoJarvis = (function () {
           let ris;
           try { ris = await esegui(L, d.comando); }
           catch (e) { ris = {errore: "Non riuscito nel browser: " + String(e && e.message || e).slice(0, 200)}; }
+          if (Number.isInteger(d.comando.passo)) ris.passo = d.comando.passo;   // 1.4.5: di quale comando è l'esito
           invio = {risultato: ris};
           continue;
         }

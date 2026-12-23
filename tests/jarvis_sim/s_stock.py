@@ -9,7 +9,7 @@ def auto(k, col="*"): return sql(f"SELECT {col} FROM gestionale_auto WHERE id=%s
 def canali(k): return {r["portale"]: r["stato"] for r in sql("SELECT portale, stato FROM gestionale_canali WHERE auto_id=%s", (IDS[k],), uno=False)}
 
 
-def estensione(minuti=0, versione="1.4.4", did=1):
+def estensione(minuti=0, versione="1.4.5", did=1):
     sql("INSERT INTO gestionale_estensione (dealer_id, prezzi_visto_il, versione) VALUES (%s, now() - make_interval(mins => %s), %s) "
         "ON CONFLICT (dealer_id) DO UPDATE SET prezzi_visto_il=EXCLUDED.prezzi_visto_il, versione=EXCLUDED.versione", (did, minuti, versione))
     sql("INSERT INTO studio_posta_collegamenti (dealer_id, tipo, stato, ultimo_giro) VALUES (%s, 'portale:estensione', 'attivo', "
