@@ -304,6 +304,18 @@ def test_relazione_con_fonti_solo_vere():
     assert pdf.startswith(b"%PDF") and b"https://www.aci.it/bollo" in pdf
 
 
+def test_nella_chat_le_fonti_si_toccano():
+    import shutil
+    import subprocess
+    if not shutil.which("node"):
+        pytest.skip("node non disponibile")
+    t = RW.componi(RELAZIONE)["testo"] + "\n\n## Fonti\n1. " + RW._md_link("ACI [bollo]", P1) + "\n2. " + RW._md_link("Norma", P2)
+    r = subprocess.run(["node", "-e", "const m=require(process.argv[1]);console.log(m.md(process.argv[2]))",
+                        CH.__file__.replace("studio_chat.py", "static/scovo/studio_chat.js"), t], capture_output=True, text=True, timeout=20)
+    assert r.stdout.count(f'href="{P1}"') == 2 and r.stdout.count('href="https://www.mit.gov.it/norma_%282026%29"') == 2, r.stdout + r.stderr
+    assert "](" not in r.stdout and "<ol><li><a" in r.stdout
+
+
 def test_approfondita_senza_sottofondo_si_fa_adesso(monkeypatch):
     ch = modello(monkeypatch, risposta(*RELAZIONE, n=4))
     monkeypatch.setenv("STUDIO_SOTTOFONDO", "0")
