@@ -1,0 +1,2 @@
+Modelli 3D: OpenX Assets (Persival GmbH, Dogan Ulus e altri), MPL-2.0 e CC BY 4.0, modificati (materiali uniti, ombre calcolate, compressione). https://github.com/Persival-GmbH/asam-openx-assets
+Motore 3D: three.js, MIT. Caratteri: SIL Open Font License 1.1.

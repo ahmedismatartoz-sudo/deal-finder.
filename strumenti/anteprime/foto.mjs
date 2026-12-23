@@ -1,0 +1,4 @@
+import {createRequire} from 'module';import http from 'http';import fs from 'fs';import path from 'path';const require=createRequire(import.meta.url);const {chromium}=require('playwright');
+const root=path.resolve('..');const T={'.html':'text/html','.js':'text/javascript','.css':'text/css','.webp':'image/webp','.glb':'model/gltf-binary','.jpg':'image/jpeg','.woff2':'font/woff2'};
+export const srv=http.createServer((q,s)=>{const f=path.join(root,decodeURIComponent(q.url.split('?')[0]));fs.readFile(f,(e,b)=>{if(e){s.writeHead(404);return s.end()}s.writeHead(200,{'content-type':T[path.extname(f)]||'application/octet-stream'});s.end(b)})}).listen(8123);
+export const B=await chromium.launch({args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});export const U='http://127.0.0.1:8123/v20/';

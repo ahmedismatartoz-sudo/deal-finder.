@@ -1,0 +1,1 @@
+import {scena} from './scena.js';import {S3} from './siti.js';const q=new URLSearchParams(location.search);const n=q.get('s');window.S=await scena(document.querySelector('canvas'),{...S3[n],base:'./m/',intro:false});for(const p of (q.get('p')||'0').split(',')){}window.fatto=1
