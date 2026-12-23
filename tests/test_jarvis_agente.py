@@ -151,7 +151,7 @@ def test_si_gia_dato_conferma_da_solo_invia_ma_mai_acquisti(br):
     c.pendente = {"id": "t9", "nome": "left_click", "comando": {"azione": "left_click", "target": {"ref": "ref_7"}}, "toolset": B.TOOLSET}
     seen = {}
     def crea2(**kw):
-        seen["msg"] = kw["messages"][-1]
+        seen.setdefault("msg", kw["messages"][-1])      # 23/12: una frase senza strumenti si richiede una volta
         return _risp(_Blocco(type="text", text="Fatto"))
     _passo(c, crea2, {"serve_conferma": {"elemento": "Acquista ora"}, "url": "https://www.amazon.it/"})
     assert "MAI" in json.dumps(seen["msg"], ensure_ascii=False) and c.preauto_usate == 1
