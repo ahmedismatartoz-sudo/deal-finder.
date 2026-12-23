@@ -198,8 +198,77 @@ def leggi_qr(conc: str) -> list:
     return out
 
 
+ASM = "https://autosupermarket.it"
+_asm_auto: dict = {}          # annuncio -> (quando, auto): si rilegge solo il nuovo, e il resto ogni 6 ore
+
+
+def _auto_asm(t: str, link: str) -> dict | None:
+    """23/12: un annuncio AutoSuperMarket dai suoi dati strutturati (schema.org Car). Solo dati dell'auto."""
+    import json
+    for m in re.findall(r'<script type="application/ld\+json"[^>]*>(.*?)</script>', t, re.S):
+        try:
+            d = json.loads(m)
+        except ValueError:
+            continue
+        if not isinstance(d, dict) or "Car" not in str(d.get("@type")):
+            continue
+        val = lambda k: ((d.get(k) or {}).get("value") if isinstance(d.get(k), dict) else None)
+        mot = d.get("vehicleEngine") or []
+        mot = (mot[0] if isinstance(mot, list) and mot else mot) or {}
+        kw = (mot.get("enginePower") or {}).get("value")
+        marca = (d.get("brand") or {}).get("name") or ""
+        imm = str(d.get("dateVehicleFirstRegistered") or "")[:7]
+        prezzo = (d.get("offers") or {}).get("price")
+        foto = [f for f in (d.get("image") or []) if isinstance(f, str) and f.startswith("https://cdn.autosupermarket.it/")]
+        return {"id": link.rsplit("-", 1)[-1], "marca": marca, "modello": d.get("model") or "",
+                "versione": d.get("vehicleConfiguration") or "", "titolo": d.get("name"),
+                "prezzo": int(float(prezzo)) if prezzo else None, "anno": int(imm[:4]) if imm[:4].isdigit() else None,
+                "immatricolazione": f"{imm[5:7]}/{imm[:4]}" if len(imm) == 7 else "", "km": val("mileageFromOdometer"),
+                "carburante": mot.get("fuelType") or "", "cambio": d.get("vehicleTransmission") or "",
+                "potenza": f"{round(kw)} kW ({round(kw * 1.35962)} CV)" if kw else "", "kw": kw,
+                "carrozzeria": d.get("bodyType") or "", "foto": foto[:30], "link": ASM + "/annunci/" + link,
+                "nuova": "New" in str(d.get("itemCondition"))}
+    return None
+
+
+def leggi_asm(conc: str) -> list:
+    """23/12: concessionari senza AutoScout24, letti dalla loro pagina pubblica su AutoSuperMarket."""
+    import httpx
+    from ..collectors.autoscout import UA
+    out, link = [], []
+    with httpx.Client(timeout=30, follow_redirects=True, headers={"User-Agent": UA, "Accept-Language": "it-IT,it;q=0.9"}) as c:
+        for pag in range(1, 8):
+            r = c.get(f"{ASM}/concessionari/{conc}/annunci" + (f"?page={pag}" if pag > 1 else ""))
+            if r.status_code != 200:
+                log.warning("VETRINA_ASM %s pagina %d: HTTP %s", conc, pag, r.status_code)
+                break
+            nuovi = [x for x in dict.fromkeys(re.findall(r"/annunci/([a-z0-9-]+-[0-9a-f]{12,})", r.text)) if x not in link]
+            link += nuovi
+            if not nuovi:
+                break
+            time.sleep(0.5)
+        for x in link[:120]:
+            v = _asm_auto.get(x)
+            if not v or time.time() - v[0] > 21600:
+                try:
+                    a = _auto_asm(c.get(f"{ASM}/annunci/{x}").text, x)
+                    if a:
+                        v = _asm_auto[x] = (time.time(), a)
+                    time.sleep(0.25)
+                except Exception as e:
+                    log.warning("VETRINA_ASM annuncio non letto: %s", str(e)[:120])
+            if v and v[1]["foto"]:
+                out.append(v[1])
+    for x in [x for x in _asm_auto if x not in link and link]:
+        _asm_auto.pop(x, None)
+    log.warning("VETRINA_ASM %s: %d auto", conc, len(out))
+    return out
+
+
 def _leggi_uno(slug: str) -> list:
     with _lock:
+        if slug.startswith("asm-"):
+            return leggi_asm(slug[4:])
         if slug.startswith("qr-"):
             return leggi_qr(slug[3:])
         return leggi(slug)
@@ -260,7 +329,7 @@ def _preriscalda():
     time.sleep(20)
     if _sotto_pytest():
         return
-    for slug in [s.strip() for s in (os.environ.get("VETRINA_PRERISCALDA") or "").split(",") if s.strip()] + ["astro-srl-milano-mi"]:
+    for slug in [s.strip() for s in (os.environ.get("VETRINA_PRERISCALDA") or "").split(",") if s.strip()] + ["astro-srl-milano-mi", "asm-grandolfo-auto-srl"]:
         try:
             _cache[slug] = {"t": time.time(), "auto": _leggi_uno(slug)}
             log.warning("VETRINA_ELENCO %s %s", slug, [(a.get("titolo"), a.get("prezzo"), a.get("anno"), a.get("km"),
