@@ -409,7 +409,7 @@ function gestisciSentito(t) {
   if (eco(t)) return;
   const m = t.match(/^\s*(?:ehi\s+|ok\s+|ciao\s+)?(?:jarvis|giarvis|jarvi|gervis)\b[\s,.:!?]*(.*)$/i);
   const chiamato = !!m, resto = m ? m[1].trim() : t;
-  if (!resto || SALUTO.test(resto)) { sentito(t); return saluta(false); }
+  if (!resto || SALUTO.test(resto)) { sentito(t); return saluta(false, resto); }
   if (GIORNATA.test(resto)) { sentito(resto); return saluta(true); }
   const sino = !!(S.azione && SINO.test(resto));
   if (!sino && G.proposta && (SI.test(resto) || NO.test(resto)) && resto.split(/\s+/).length <= 4) { sentito(resto); bolla(resto, "io"); return rispostaProposta(!NO.test(resto)); }

@@ -196,9 +196,16 @@ def quadro(conn, did: int) -> str:
 def ultimi_discorsi(conn, did: int) -> str:
     """21/12 (titolare: «sono uscito e rientrato e non sapeva più di che preventivo parlavo»): la voce riparte da capo a
     ogni conversazione; qui riceve le ultime cose dette con Jarvis (la memoria del cervello), così riprende il filo."""
+    from datetime import timedelta
+    from . import studio_dati as D
     try:
         r = conn.execute("SELECT messaggi, aggiornato FROM studio_conversazioni WHERE dealer_id=%s", (did,)).fetchone()
         mess = (r or {}).get("messaggi") or []
+        # 23/12: come la memoria del cervello (8 ore): il discorso di ieri non è «poco fa», «mandalo» non parla di quello
+        from .studio_cervello_memoria import MEMORIA_ORE
+        quando = (r or {}).get("aggiornato")
+        if quando and D.dt(quando) < D.ora() - timedelta(hours=MEMORIA_ORE):
+            return ""
         if isinstance(mess, str):
             mess = json.loads(mess)
         righe = []

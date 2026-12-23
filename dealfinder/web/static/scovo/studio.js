@@ -146,7 +146,8 @@ function mostraRisposta(out, opz) {
   out = out || {}; if (senzaNiente(out)) return null;
   if (opz == null || typeof opz !== "object") opz = {turno: opz};
   const scena = Jarvis.scena.mostra(out, {turno: opz.turno, domanda: opz.domanda, parlato: perVoce(out.risposta), link: linkHtml(out.link)});
-  const d = bolla(out.risposta || "", "lui");
+  if (String(out.risposta || "").trim()) S.haChiesto = /\?[^?]{0,60}$/.test(String(out.risposta).trim()) ? Date.now() : 0;      /* 23/12: ha fatto una domanda: il «sì» detto a voce è la risposta */
+  const d = bolla(out.risposta || "", "lui"); if (!d.textContent && !L(out.link).length) d.remove();      /* sì già dato: niente fumetto vuoto */
   if (L(out.link).length) d.insertAdjacentHTML("beforeend", linkHtml(out.link));
   // azioni chiuse (confermate a voce, annullate o scadute): via i tasti "Sì, fallo" rimasti sullo schermo (q6)
   if (out.esito && L(out.esito.passi).length) L(out.azioni_chiuse).forEach(id => { const c = st3Piano(id); if (c) c.fine(out); });   /* ondata3: «sì» detto a voce */
@@ -351,9 +352,9 @@ async function chiedi(testo, daVoce) {
   if (window.StudioSuMisura && window.StudioSuMisura.prendi(testo, daVoce)) return;   /* su misura: frase su un tasto toccato */
   if (!daVoce) sentito("");
   /* comodo-voce: "ripeti" lo fa il telefono, senza server (e senza annullare una conferma in attesa) */
-  if (RIPETI.test(testo) && S.ultimaVoce) { bolla(testo, "io"); parla(S.ultimaVoce); return; }
+  if (RIPETI.test(testo) && S.ultimaVoce && !Voce.live) { bolla(testo, "io"); parla(S.ultimaVoce); return; }
   /* comodo-jarvis-presente: «buongiorno», «cosa c'è oggi»... -> la giornata detta e mostrata (anche scritto o col tocco) */
-  if (SALUTO.test(testo) || GIORNATA.test(testo)) { bolla(testo, "io"); saluta(GIORNATA.test(testo)); return; }
+  if (SALUTO.test(testo) || GIORNATA.test(testo)) { bolla(testo, "io"); saluta(GIORNATA.test(testo), testo); return; }
   if (G.proposta && !S.azione && (SI.test(testo) || NO.test(testo)) && testo.split(/\s+/).length <= 4) { bolla(testo, "io"); rispostaProposta(!NO.test(testo)); return; }
   Voce.zitto();
   /* 20/12 sera: scrivendo in chat la scena non parte (portava per due secondi alla schermata iniziale e poi di nuovo in chat).
@@ -428,8 +429,12 @@ function interrompi() {
   vibra(25); Voce.classica("finestra"); Voce.riposa();
 }
 /* un saluto: la giornata (la prima volta, o se l'ha chiesta); appena sentita da poco basta un "dimmi" */
-function saluta(chiesta) {
-  if (!chiesta && G.giornataIl && Date.now() - G.giornataIl < 20 * 60000) { Voce.classica("finestra"); parla("Ciao! Dimmi pure."); return; }
+/* 23/12: nel design nuovo la schermata della giornata si apre solo se chiesta o con «buongiorno»: «ciao» o «Jarvis» no; e la
+   risposta si vede (con la voce dal vivo «Dimmi pure» non si sentiva e non si leggeva) */
+function saluta(chiesta, testo) {
+  const nx = document.documentElement.classList.contains("nx");
+  if (!chiesta && ((nx && !/^\s*buon/i.test(testo || "")) || (G.giornataIl && Date.now() - G.giornataIl < 20 * 60000))) {
+    const t = "Ciao! Dimmi pure."; Voce.classica("finestra"); if (nx) { bolla(t, "lui"); if (window.StudioPalco) window.StudioPalco.mostra({risposta: t}); } parla(t); return; }
   giornata({});
 }
 /* "Vuoi che chiamiamo Anna?" -> sì / no a voce (o con i tasti) */

@@ -148,7 +148,7 @@ function anticipa(frase) {
 /* domanda scritta: si parte subito anche qui */
 function pensa(domanda) { anticipa(domanda); }
 async function mostra(out, opz) {
-  out = out || {}; if (St.senzaNiente && St.senzaNiente(out)) { if (scena.querySelector(".nxp-attesa")) chiudi("sezione"); return; }      /* 23/12: rumore, niente da dire: niente riquadri */
+  out = out || {}; if (out.gia_decisa || (St.senzaNiente && St.senzaNiente(out))) { if (scena.querySelector(".nxp-attesa")) chiudi("sezione"); return; }      /* 23/12: rumore, niente da dire: niente riquadri */
   const n0 = palco.hidden || palco.classList.contains("esce"); if (n0 && !apri(opz && opz.domanda)) return; const n = ++giro; clearTimeout(timer);
   if (opz && opz.domanda && !dom.textContent) { dom.textContent = "«" + String(opz.domanda).slice(0, 140) + "»"; entra(dom, 420); }
   const nomi = [...L(out.passi), out.strumento].filter(x => typeof x === "string"), esiti = L(out.scene).filter(x => x && x.tipo), auto = L(out.auto), testo = String(out.risposta || "").trim();
