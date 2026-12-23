@@ -57,7 +57,7 @@ MANOPOLE = {
 from .studio_cervello_strumenti import (  # noqa: F401
     CHAT, DA_FUORI, DA_SOLO, FOTO_AI_STRUMENTI, FOTO_AI_TOLTE, IN_SOTTOFONDO, LAVORO, QUANDO, RIGHE_INSIEME, SICURI_DOPO_FUORI, STRUMENTI, UTENTE, _CHIEDE_RE, _CONFERMA, _FOTO_AI_DESCR, _FOTO_AI_NOTA, _FOTO_AI_PREDEFINITO, _INT, _NUM, _REGISTRA_BASE, _STR, _aggiungi_righe, _crea_appuntamento, _dati_letti, _eur, _frase, _frase_errore, _gestori, _int, _n, _nel_registro, _p, _senza_foto_ai, _tools_senza_foto_ai, conferme, decide_da_solo, cambia_qualcosa, esegui, fa_da_solo, foto_ai_attive, frase_esito, link_da, riassunto_da_fuori, risultato_json, serve_si_dopo_fuori, sezione, si_dopo_fuori_attivo, taglia_link, tools, tools_skovo, tutti_strumenti)
 from .studio_cervello_memoria import (  # noqa: F401
-    ELENCO_MAX, FATTO_MAX, MEMORIA_MESSAGGI, MEMORIA_ORE, _CHIAMAMI_RE, _CHIAVI_SCHEDA, _NOME_RE, _NON_NOMI, _alterna, _cliente_ctx, _elenco, _grezzi, _ha_scheda, _metti, _salva_scambio, _scheda_ctx, _scheda_da_argomenti, _stesso_cliente, _testo_fatti, _testo_memoria, _usa_auto, aggiorna_contesto, completa, contesto, dimentica, memoria, nome_titolare, ricorda)
+    ELENCO_MAX, FATTO_MAX, MEMORIA_MESSAGGI, MEMORIA_ORE, _CHIAMAMI_RE, _CHIAVI_SCHEDA, _NOME_RE, _NON_NOMI, _alterna, _cliente_ctx, _elenco, _grezzi, _ha_scheda, _metti, _salva_scambio, _scheda_ctx, _scheda_da_argomenti, _stesso_cliente, _testo_fatti, _testo_memoria, _usa_auto, aggiorna_contesto, completa, contesto, dimentica, discorsi_altrove, memoria, nome_titolare, ricorda)
 from .studio_cervello_conferme import (  # noqa: F401
     ANNULLA_RE, CONFERMA_MIN, NO_E_ALTRO_RE, NO_RE, PIANO_MAX, SI_E_ALTRO_RE, SI_RE, _CHIAVI_BERSAGLIO, _CONTORNO, _DA_SQL, _NO_FORTE, _SEP, _SI_FORTE, _attesa_scaduta, _auto_del_passo, _bersaglio, _chiudi_attesa, _coi_seguiti, _importo, _passo_testo, _prepara_argomenti, _problemi_fattura, _salva_azione, _si_confermato, _solo, _togli_fatto, _ultima_si_annulla, _unisci_risposte, apparecchio, azione_in_attesa, decidi, decidi_da_tasto, esegui_piano, fai_da_solo, metti_nel_piano, metti_nel_piano_da_fuori, prepara_azione, prepara_passo, prepara_passo_mostra, riassunto_azione, riassunto_piano, salva_piano, chiede_conferma, si_e_altro)
 from .studio_cervello_prompt import (  # noqa: F401
@@ -316,6 +316,8 @@ def _chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None, al
     # 21/12 riordino: il prompt lo monta UN costruttore (studio_cervello_prompt), a sezioni in ordine fisso; qui si dice
     # solo quali note di percorso servono a questa frase (sì saltato, Chat, foto, parere, schede animate)
     nota = note_di_percorso(nota, (chat or {}).get("nota") or "", dove.foto, parere, dove.scene)
+    altrove = discorsi_altrove(conn, did, da, chat)         # detto a voce e continuato in Chat (e viceversa), o ieri sera
+    nota = "\n".join(x for x in (altrove, nota) if x)
     fisso, variabile = _parti_system(conn, did, nota, ctx, testo, proposta_prima)
     cache = _cache_attiva()
     system = ([{"type": "text", "text": fisso, "cache_control": _CACHE}, {"type": "text", "text": variabile}] if cache

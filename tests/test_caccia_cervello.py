@@ -304,3 +304,53 @@ def test_le_istruzioni_non_chiedono_il_si_per_le_cose_che_fa_da_solo(monkeypatch
     assert "Un solo venditore = contatta_venditore" in t
     monkeypatch.setenv("STUDIO_CONFERME", "tutte")
     assert "segna_pagata (chiede conferma)" in P._senza_si_vecchi(M.prompt())
+
+
+# ================================================================== da una sezione all'altra
+def _chat(db, *righe, da=""):
+    cid = uno(db, "INSERT INTO studio_chat (dealer_id, da) VALUES (1, %s) RETURNING id", da)["id"]
+    for ruolo, testo in righe:
+        db.execute("INSERT INTO studio_chat_messaggi (chat_id, dealer_id, ruolo, testo) VALUES (%s, 1, %s, %s)", (cid, ruolo, testo))
+
+
+@pytest.fixture
+def senza_chat(db):  # noqa: F811
+    db.execute("DELETE FROM studio_chat")
+    yield db
+    db.execute("DELETE FROM studio_chat")
+
+
+def test_detto_a_voce_e_continuato_in_chat(senza_chat):
+    db = senza_chat
+    C.ricorda(db, 1, [{"role": "user", "content": "scrivi due righe per Ahmed"}, {"role": "assistant", "content": "«Ciao Ahmed, la Golf è pronta»"}])
+    for storia, atteso in (([], True), ([{"role": "user", "content": "ciao"}, {"role": "assistant", "content": "Ciao"}], False)):
+        m = Modello("Lo mando ad Ahmed, va bene?")
+        tok = C.CHAT.set({"storia": storia})
+        try:
+            C.chiedi(db, U1, "accorcialo", crea=m)
+        finally:
+            C.CHAT.reset(tok)
+        assert ("la Golf è pronta" in _prompt(m.chiamate[0])) is atteso
+
+
+def test_detto_in_chat_e_continuato_a_voce_solo_dallo_stesso_apparecchio(senza_chat):
+    db = senza_chat
+    u = {**U1, "sid": "tel"}
+    _chat(db, ("user", "scrivi due righe per Ahmed"), ("assistant", "«Ciao Ahmed, la Golf è pronta»"), da=C.apparecchio(u))
+    m = Modello("Vuoi così?")
+    C.chiedi(db, {**U1, "sid": "altro"}, "accorcialo", crea=m)
+    assert "la Golf è pronta" not in _prompt(m.chiamate[0])
+    db.execute("DELETE FROM studio_conversazioni")
+    m = Modello("Vuoi così?", "Vuoi così?")
+    C.chiedi(db, u, "accorcialo", crea=m)
+    C.chiedi(db, u, "ancora di più", crea=m)
+    assert "la Golf è pronta" in _prompt(m.chiamate[0]) and "la Golf è pronta" not in _prompt(m.chiamate[1])
+
+
+def test_la_mattina_dopo_sa_ancora_di_cosa_si_parlava(senza_chat):
+    db = senza_chat
+    C.ricorda(db, 1, [{"role": "user", "content": "scrivi due righe per Ahmed"}, {"role": "assistant", "content": "«Ciao Ahmed, la Golf è pronta»"}])
+    db.execute("UPDATE studio_conversazioni SET aggiornato = now() - interval '12 hours'")
+    m = Modello("Vuoi così?")
+    C.chiedi(db, U1, "accorcialo", crea=m)
+    assert "la Golf è pronta" in _prompt(m.chiamate[0]) and "12 ore fa" in _prompt(m.chiamate[0])

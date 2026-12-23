@@ -85,6 +85,42 @@ def ricorda(conn, did: int, messaggi: list, ctx: dict | None = None) -> None:
     conn.commit()
 
 
+def _righe_discorso(m: list) -> str:
+    return "\n".join(("Titolare: " if x["role"] == "user" else "Tu: ") + " ".join(str(x["content"]).split())[:500] for x in m[-6:])
+
+
+def discorsi_altrove(conn, did: int, da: str | None, chat: dict | None) -> str:
+    """23/12 («non si ricorda»): voce/pannello e Chat hanno due conversazioni separate, e dopo 8 ore quella della voce si azzera:
+    detto a voce «prepara il testo per Ahmed», poi in Chat «mandalo», o la mattina dopo, e non sapeva di cosa si parlava.
+    Le ultime battute dette DALL'ALTRA PARTE (stesso apparecchio), solo se sono più recenti di quelle di qui."""
+    try:
+        r = conn.execute("SELECT messaggi, aggiornato, extract(epoch FROM now() - aggiornato) / 3600 AS ore "
+                         "FROM studio_conversazioni WHERE dealer_id=%s", (did,)).fetchone()
+        ore = float(r["ore"]) if r else None
+        if chat is not None:
+            if chat.get("storia") or ore is None or ore > MEMORIA_ORE:
+                return ""
+            dove, m = "a voce o nel pannello", _alterna(json.loads(r["messaggi"]) if isinstance(r["messaggi"], str) else r["messaggi"] or [])
+        else:
+            righe = conn.execute(
+                "SELECT m.ruolo, m.testo, extract(epoch FROM now() - m.creato) / 3600 AS ore FROM studio_chat_messaggi m JOIN studio_chat c "
+                "ON c.id=m.chat_id WHERE m.dealer_id=%s AND c.da=%s AND m.creato > now() - make_interval(hours => %s) ORDER BY m.id DESC LIMIT 6",
+                (did, da or "", MEMORIA_ORE)).fetchall()
+            if righe and (ore is None or float(righe[0]["ore"]) < ore):
+                dove, m = "nella Chat scritta", _alterna([{"role": x["ruolo"], "content": x["testo"]} for x in reversed(righe)])
+            elif ore is not None and MEMORIA_ORE <= ore <= 48:
+                dove, m = f"circa {round(ore)} ore fa", _alterna(json.loads(r["messaggi"]) if isinstance(r["messaggi"], str) else r["messaggi"] or [])
+            else:
+                return ""
+        if not m:
+            return ""
+        return (f"ULTIME COSE DETTE COL TITOLARE {dove} (per capire «mandalo», «quello», «come dicevamo»; sono già state dette: non "
+                "ripeterle e non rifarle da solo):\n" + _righe_discorso(m))
+    except Exception:
+        conn.rollback()
+        return ""
+
+
 def dimentica(conn, did: int) -> None:
     conn.execute("DELETE FROM studio_conversazioni WHERE dealer_id=%s", (did,))
     conn.commit()
