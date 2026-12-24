@@ -63,7 +63,8 @@ def grande(t):
     if len(R)>1:   # si va a capo dove respira la frase, se le righe ci stanno
         L_=[[]]
         for p in P: L_[-1].append(p);(p[-1] in '.,!?:' and p is not P[-1]) and L_.append([])
-        if 1<len(L_)<=3 and max(sum(largo(p,f) for p in l)+.30*n*(len(l)-1) for l in L_)<=LARGO: R=[righe(l,f,LARGO*2)[0] for l in L_];im=Image.new('RGBA',(LARGO+160,al*len(R)+160));from PIL import ImageFilter as IF
+        if 1<len(L_)<=3 and max(sum(largo(p,f) for p in l)+.30*n*(len(l)-1) for l in L_)<=LARGO: R=[righe(l,f,LARGO*2)[0] for l in L_]
+    im=Image.new('RGBA',(LARGO+160,al*len(R)+160));from PIL import ImageFilter as IF
     om=Image.new('RGBA',im.size);do=ImageDraw.Draw(om);d=ImageDraw.Draw(im)
     for j,r in enumerate(R):
         x=im.width/2-(sum(q[2] for q in r)+.30*n*(len(r)-1))/2
