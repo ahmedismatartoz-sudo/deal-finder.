@@ -45,7 +45,8 @@ def _senza_numeri(*cose):
 def test_prompt_corto_da_agente():
     # 21/12: il tetto era 2600; la riga «COSE CHE FAI SEMPRE CON GLI STRUMENTI» (commit 88a4d93: preventivo in PDF anche a voce)
     # e la quinta regola sui numeri (riordino) portano il testo a ~3050. Tetto nuovo 3100: resta un tetto.
-    assert len(C.SYSTEM_FISSO) < 3100 and len(C.MANUALE) <= C.MANUALE_MAX
+    # 24/12: unite le parti mestiere, web e carte (una riga l'una): 3145. Tetto 3200.
+    assert len(C.SYSTEM_FISSO) < 3200 and len(C.MANUALE) <= C.MANUALE_MAX
     for pezzo in ("fai un piano", "fino in fondo", "usa_browser", "non dire mai che non puoi", "provane un'altra",
                   "WhatsApp Web, Instagram, TikTok, Facebook, YouTube"):
         assert pezzo in C.SYSTEM_FISSO, pezzo

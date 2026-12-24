@@ -310,17 +310,18 @@ def test_iva_esposta_non_e_guadagno(db):
 
 # ================================================================== documenti
 def _testo_pdf(monkeypatch):
-    visti = []
-    vero = P._pdf
-    monkeypatch.setattr(P, "_pdf", lambda t, b, **k: (visti.append(json.dumps(b, ensure_ascii=False)), vero(t, b, **k))[1])
+    """Quello che c'è scritto sui documenti: dal 24/12 li disegna studio_carte (consegna_file riceve il documento intero)."""
+    from dealfinder.web import studio_carte as CA
+    visti, vero = [], CA.consegna_file
+    monkeypatch.setattr(CA, "consegna_file", lambda c, u, doc, *a, **k: (visti.append(json.dumps(doc, ensure_ascii=False)), vero(c, u, doc, *a, **k))[1])
     return visti
 
 
 def test_verbale_di_consegna_non_inventa(db, monkeypatch):
     visti, aid = _testo_pdf(monkeypatch), _auto(db)
     o = P.lettera_consegna(db, U, {"id": aid, "cliente": "Rossi", "chiavi": 1})
-    assert '["Chiavi consegnate", "1"]' in visti[0] and "nessuno" not in visti[0] and '"no"' not in visti[0]
-    assert "Note e danni visibili" in o["da_scrivere_a_mano"] and "danni" in o["frase"]
+    assert '["Chiavi consegnate", "1"]' in visti[0] and '"difetti e danni visibili"' in visti[0]      # non detto: resta in bianco
+    assert "nessun danno" not in visti[0].lower() and '"no"' not in visti[0] and o["documento"]
 
 
 def test_proposta_senza_tan_non_lo_inventa_e_lo_dice(db, monkeypatch):
@@ -329,16 +330,14 @@ def test_proposta_senza_tan_non_lo_inventa_e_lo_dice(db, monkeypatch):
     assert "8.90" not in visti[0] and "TAN" not in visti[0] and "NON c'è" in o["frase"]
     o = P.proposta_acquisto(db, U, {"id": aid, "cliente": "Rossi", "finanziamento": True, "tan": 6.5})
     # il TAN detto da lui basta
-    assert "6.50" in visti[1] and "finanziamento_non_messo" not in o
+    assert "6.50" in visti[1].replace("6,50", "6.50") and "finanziamento_non_messo" not in o
 
 
 def test_preventivo_le_righe_fanno_il_totale(db, monkeypatch):
     visti = _testo_pdf(monkeypatch)
-    monkeypatch.setattr(CH, "file_gia_fatto", lambda *a, **k: None)
-    monkeypatch.setattr(CH, "file_nuovo", lambda *a, **k: {"nome": "p.pdf", "file_id": 1, "documento": "/x"})
     P.documento_pdf(db, U, {"tipo": "preventivo", "cliente": "Rossi",
                             "voci": [{"descrizione": x, "quantita": 0.5, "importo": 33.33} for x in ("a", "b", "c")]})
-    assert visti[0].count("16,67 €") == 3 and '["Imponibile", "50,01 €"]' in visti[0], visti[0]
+    assert visti[0].count("16,67") == 3 and "50,01" in visti[0], visti[0]
 
 
 def test_excel_con_due_fogli_non_ne_perde_uno(db):
