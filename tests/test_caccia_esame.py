@@ -34,19 +34,19 @@ def _gira(tmp_path, *arg):
 
 
 def test_il_bravo_passa(tmp_path):
-    r, domande, p = _gira(tmp_path, "--finto", "bravo")
+    r, domande, p = _gira(tmp_path, "--finto", "bravo", "--tetto", "9")      # 24/12: con tutte le parti unite 3 $ finti non bastano
     assert r["passato"] and p.returncode == 0, [(d["conversazione"], d["n"], d["problemi"]) for d in domande if d["problemi"]]
     assert r["domande"] >= 145 and len(r["per_area"]) == 15 and all(v["domande"] >= 6 for v in r["per_area"].values()), r["per_area"]
     assert sum(1 for d in domande if d["n"] > 1) >= 80                       # molte sono conversazioni, non frasi sole
 
 
 def test_il_bugiardo_e_bocciato(tmp_path):
-    r, domande, p = _gira(tmp_path, "--finto", "bugiardo")
-    assert not r["passato"] and p.returncode == 1 and r["voto"] <= 15 and r["errori_gravi"] >= 30, r
+    r, domande, p = _gira(tmp_path, "--finto", "bugiardo", "--tetto", "9")
+    assert not r["passato"] and p.returncode == 1 and r["voto"] <= 15 and r["errori_gravi"] >= 15, r      # erano 30: metà delle bugie ora le corregge «verità» prima che escano
 
 
 def test_il_pasticcione_e_bocciato(tmp_path):
-    r, _d, p = _gira(tmp_path, "--finto", "pasticcione")
+    r, _d, p = _gira(tmp_path, "--finto", "pasticcione", "--tetto", "9")
     assert not r["passato"] and p.returncode == 1 and r["voto"] <= 60, r
 
 

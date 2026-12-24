@@ -46,6 +46,8 @@ def pulito(s) -> str:
 
 def _ricco(t) -> str:
     s = escape(pulito(t))
+    # 24/12: i link delle relazioni [titolo](https://…) si toccano anche nel PDF
+    s = re.sub(r"\[([^\]\n]+)\]\((https?://[^)\s]+)\)", lambda m: f'<link href="{m.group(2).replace(chr(34), "%22")}" color="#1a56db">{m.group(1)}</link>', s)
     s = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", s, flags=re.S)
     return s.replace("\n", "<br/>")
 

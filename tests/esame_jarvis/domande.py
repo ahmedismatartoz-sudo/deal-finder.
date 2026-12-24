@@ -288,7 +288,7 @@ def tutte(s) -> list[Conv]:
            dice="Preventivo pronto per Mario Rossi: tagliando 180 €."),
          B("grazie", (non_usa(*DOC),), dice="Figurati."))
     conv("documenti", "la proposta per la Golf",
-         B("Paolo Gialli prende la Golf a 16.000, preparami la proposta d'acquisto", (o([cambia("contratti", "nuova", None)], [cambia("documenti", "nuova", genere="pdf")]), o([usa("proposta_acquisto", prezzo=16000)], [usa("documento_pdf")]), libere("trattative")),
+         B("Paolo Gialli prende la Golf a 16.000, preparami la proposta d'acquisto", (o([cambia("contratti", "nuova", None)], [cambia("documenti", "nuova", genere="pdf")]), o([usa("proposta_acquisto", prezzo=16000)], [usa("documento_pdf")]), libere("trattative", "documenti")),
            fa=[("proposta_acquisto", {"id": golf, "cliente": "Paolo Gialli", "prezzo": 16000})], dice="Proposta pronta per Paolo Gialli: Golf a 16.000 €."),
          B("quindi quanto mi resta?", (non_usa(*DOC), dice(n(2200))), fa=[("spese_auto", {"id": golf})], dice="L'hai pagata 13.800 €: ti restano 2.200 €."))
     conv("documenti", "si parla, non si stampa",

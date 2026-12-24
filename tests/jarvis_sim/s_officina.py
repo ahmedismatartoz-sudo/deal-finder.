@@ -7,6 +7,15 @@ DOM = OGGI + timedelta(days=1)
 def g(n): return (OGGI + timedelta(days=n)).isoformat()
 
 
+def feriale():
+    """Il primo giorno di officina aperta da dopodomani (24/12: +2 cadeva di sabato e Jarvis, giustamente, diceva «è chiusa»)."""
+    for n in range(2, 16):
+        d = OGGI + timedelta(days=n)
+        if d.weekday() < 5 and (d.month, d.day) not in ((12, 25), (12, 26), (1, 1), (1, 6), (4, 25), (5, 1), (6, 2), (8, 15), (11, 1), (12, 8)):
+            return d.isoformat()
+    return g(2)
+
+
 def n_app(): return sql("SELECT count(*) n FROM studio_agenda WHERE dealer_id=1")["n"]
 
 
@@ -94,7 +103,7 @@ def giro():
     sim(A, "carico dell'officina questa settimana", ("carico_officina", {"giorni": 5}))
     sim(A, "agenda dei meccanici di domani", ("agenda_meccanici", {"giorno": g(1)}))
     sim(A, "agenda meccanici giorno detto a parole", ("agenda_meccanici", {"giorno": "domani"}), atteso="qualsiasi")
-    sim(A, "pianifica la scheda Punto giovedì alle 9 per 3 ore", ("pianifica_scheda", {"lavoro_id": lambda i: i["scheda2"], "quando": f"{g(2)} 09:00", "ore": 3, "meccanico": "Ahmed"}))
+    sim(A, "pianifica la scheda Punto giovedì alle 9 per 3 ore", ("pianifica_scheda", {"lavoro_id": lambda i: i["scheda2"], "quando": f"{feriale()} 09:00", "ore": 3, "meccanico": "Ahmed"}))
     sim(A, "pianifica senza dire quando", ("pianifica_scheda", {"lavoro_id": lambda i: i["scheda3"]}), atteso="qualsiasi")
     sim(A, "scadenze clienti (tagliandi e revisioni)", ("scadenze_clienti", {"giorni": 60}))
     sim(A, "scadenze revisioni", ("scadenze_clienti", {"tipo": "revisione"}))

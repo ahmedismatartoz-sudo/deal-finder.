@@ -583,13 +583,8 @@ def pdf_relazione(titolo: str, testo: str) -> bytes:
     from .studio_pratiche import _pdf
 
     def riga(s: str) -> str:
-        s = "".join(c if c.encode("cp1252", "ignore") else {"→": "->", "≥": ">=", "≤": "<=", "✓": "sì", "−": "-"}.get(c, "") for c in s)
-        parti, i = [], 0
-        for m in re.finditer(r"\[([^\]]+)\]\((https?://[^)\s]+)\)", s):
-            parti += [_html.escape(s[i:m.start()]), f'<link href="{_html.escape(m.group(2), quote=True)}" color="#1a56db">{_html.escape(m.group(1))}</link>']
-            i = m.end()
-        t = "".join(parti) + _html.escape(s[i:])
-        return re.sub(r"\*\*([^*<>]+)\*\*", r"<b>\1</b>", t).replace("**", "")
+        # link e grassetto li disegna carte_motore (_ricco), che toglie da solo i caratteri che il PDF non sa scrivere
+        return "".join({"→": "->", "≥": ">=", "≤": "<=", "✓": "sì", "−": "-"}.get(c, c) for c in s)
     blocchi = [("s", f"Ricerca sul web del {D.ora():%d/%m/%Y %H:%M} · preparata da Jarvis: controlla le fonti prima di decidere")]
     for r in testo.split("\n"):
         r = r.strip()
