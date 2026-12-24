@@ -2,11 +2,11 @@
 import datetime as T,json
 from fab import memoria as M
 def piano(g=None):
-    """tutti i video del giorno: tre per account, di tipo diverso fra loro"""
+    """i dieci video del giorno: uno per account (lo stesso numero di account su ogni piattaforma), tutti di tipo diverso"""
     import datetime as T;g=g or T.date.today();n=M.R['pubblicazione']['video_al_giorno_per_account'];O=[]
     oggi={}
     for k in range(n):
-        for p in turno(g,k,oggi): O.append(dict(p,id=p['id']+'abc'[k],turno=k));oggi.setdefault(p['account'],[]).append(p['base'])
+        for p in turno(g,k,oggi): O.append(dict(p,id=p['id']+('abc'[k] if n>1 else ''),turno=k));oggi.setdefault(p['account'],[]).append(p['base'])
     return sorted(O,key=lambda x:(x['account'],x['turno']))
 def turno(g,k=0,oggi={}):
     import numpy as np;from scipy.optimize import linear_sum_assignment as asse
@@ -18,7 +18,8 @@ def turno(g,k=0,oggi={}):
 FESTE={(1,1),(1,6),(4,25),(5,1),(6,2),(8,15),(11,1),(12,8),(12,25),(12,26)}
 def orario(g,account,turno):
     """orario giusto per giorno e turno; gli account escono a qualche minuto di distanza, mai tutti insieme, e il minuto cambia ogni giorno"""
-    P=M.R['pubblicazione'];h=P['orari']['festivi' if g.weekday()==6 or (g.month,g.day) in FESTE else 'feriali'][turno];b=T.datetime.combine(g,T.time(*map(int,h.split(':'))));return b+T.timedelta(minutes=(account-1)*P['scarto_minuti_fra_account']+(g.toordinal()*7+account*3)%4)
+    P=M.R['pubblicazione'];turno=turno if P['video_al_giorno_per_account']>1 else (account+g.toordinal())%3   # un post al giorno: gli account si dividono le tre fasce e cambiano fascia ogni giorno
+    h=P['orari']['festivi' if g.weekday()==6 or (g.month,g.day) in FESTE else 'feriali'][turno];b=T.datetime.combine(g,T.time(*map(int,h.split(':'))));return b+T.timedelta(minutes=(account-1)*P['scarto_minuti_fra_account']+(g.toordinal()*7+account*3)%4)
 def uscite(g=None):
-    """ogni account pubblica i SUOI tre video, uno per orario; lo stesso video va sulle tre reti di quell'account e da nessun'altra parte"""
+    """10 video x 3 piattaforme: il video dell'account n va sull'account n di Instagram, di TikTok e di YouTube, una volta sola, e da nessun'altra parte"""
     g=g or T.date.today();return [dict(video=p['id'],account=p['account'],rete=r,quando=orario(g,p['account'],p['turno']).isoformat()) for p in piano(g) for r in M.R['pubblicazione']['reti']]

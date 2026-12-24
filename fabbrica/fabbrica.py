@@ -2,7 +2,7 @@
 """fabbrica.py · la fabbrica dei video di Skovo
   stato                 che cosa c'e' in libreria e che cosa manca
   cerca «parole»        ricerca in italiano nella libreria
-  piano [AAAA-MM-GG]    i video del giorno: tre per account, con gli orari
+  piano [AAAA-MM-GG]    i dieci video del giorno, uno per account, con gli orari
   controlla file.json   il copione rispetta le regole?
   fai file.json [--solo testi]   dal copione al video finito, controllato e messo in coda (mai pubblicato da solo)
   giorno [AAAA-MM-GG]   scrive (OpenAI) e produce tutti i video del giorno

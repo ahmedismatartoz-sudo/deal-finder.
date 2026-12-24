@@ -413,9 +413,9 @@
   }
  ],
  "pubblicazione": {
-  "fonte": "titolare, 24/12/2026: 3 video al giorno per ogni account, mai lo stesso video due volte sullo stesso account, orari giusti, sempre titolo e descrizione inerenti",
+  "fonte": "titolare, 24/12/2026: 10 video al giorno; 10 account per ogni piattaforma, 3 piattaforme; ogni video esce una volta su ogni piattaforma (10x3 = 30 uscite). Mai lo stesso video due volte sullo stesso account, orari giusti, sempre titolo e descrizione inerenti",
   "automatica": false,
-  "video_al_giorno_per_account": 3,
+  "video_al_giorno_per_account": 1,
   "reti": [
    "instagram",
    "tiktok",
