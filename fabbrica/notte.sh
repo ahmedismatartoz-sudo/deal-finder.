@@ -2,7 +2,7 @@
 # notte.sh : porta a casa le riprese 3D per la libreria. NON monta video: lo fa solo con VIDEO=si (lo ha chiesto lui, 24/12 21:55)
 cd "$(dirname "$0")"; export RIPRESE=${RIPRESE:?} OPERAI=${OPERAI:-2}
 while [ ! -f fermati ]; do
-  timeout 900 python3 gira/remoto/cli.py giu 2>&1 | tail -1; python3 fabbrica.py stato | tr -d '\n '; echo " $(date +%H:%M)"; manca=0
+  timeout 900 python3 gira/remoto/cli.py giu 2>&1 | tail -1; python3 gira/ritocca.py "$RIPRESE"; python3 fabbrica.py stato | tr -d '\n '; echo " $(date +%H:%M)"; manca=0
   [ "${VIDEO:-no}" = si ] || { sleep 240; continue; }
   for f in copioni/v1_*.json; do i=$(basename $f .json); [ -f libreria/23_READY_TO_PUBLISH/$i/video.mp4 ] && continue; manca=1; [ -f libreria/22_USED_VIDEOS/$i/respinto ] && continue
     python3 - $f <<'P' || continue
