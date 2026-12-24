@@ -388,6 +388,7 @@ async def foto_vetrina(request):
     c = _foto_cache.get(chiave)
     if not c:
         import httpx
+        from ..collectors.autoscout import UA          # 24/12: mancava, ogni foto rispondeva 502
         try:
             async with httpx.AsyncClient(timeout=20, follow_redirects=False, headers={"User-Agent": UA}) as cl:
                 async with cl.stream("GET", f"https://{host}{pu.path}") as r:
