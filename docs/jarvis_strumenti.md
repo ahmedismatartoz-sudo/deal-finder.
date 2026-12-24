@@ -43,6 +43,14 @@ Notifica «online»: nuovo tipo `online` nelle notifiche sul telefono (`studio_n
 - Clienti e trattative, officina, magazzino, ordini, fatture, conti, permute, b2b, social, sito, video: strumenti dei
   rispettivi moduli.
 
+## Creare immagini, audio e video (23/12, `studio_crea.py` + `studio_crea_grafica.py`)
+
+- `crea_immagine`: locandina, volantino (anche 2-6 auto), post, storia, cartello prezzo, PDF da stampare. Le scritte le stampa il
+  server; prezzo e dati dallo stock. `crea_audio`: mp3 parlato. `trascrivi_audio`: vocali mandati in chat. `crea_video`: video
+  non legati a un'auto (coda di `studio_video`). `ritocca_creazione`: cambia una cosa sola. `ritrova_creazione`: «rimandami quella di ieri».
+- Prezzi, sconti, garanzie e telefoni che non risultano da nessuna parte vengono rifiutati (`controlla_fatti`).
+- Sfondi con l'AI: seguono `FOTO_AI` (spento); solo per le locandine `STUDIO_CREA_SFONDO_AI=on`.
+
 ## Il caso della Chat (end-to-end, `tests/test_studio_jarvis_stock.py::test_chat_foto_migliorate_poi_pubblica_fino_all_avviso`)
 
 1. Il salone manda le foto in chat. 2. «Sistemale» → `migliora_foto_chat`: versioni nuove (sfondo e luce), gli
