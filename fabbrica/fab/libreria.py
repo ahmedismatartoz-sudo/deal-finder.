@@ -32,7 +32,11 @@ def db():
     create table if not exists video(id text primary key,creato text,account text,tema text,tipo text,copione text,scaletta text,impronta text,stato text,controllo text,file text,durata real,uscita text,classe text);
     create table if not exists usi(video text,cosa text,chi text,posto int,account text,quando text);
     create table if not exists risultati(video text,rete text,quando text,viste int,sec3 real,completamento real,condivisioni int,salvataggi int,commenti int,clic int);
-    create index if not exists i_usi on usi(cosa,chi,quando);""");return c
+    create index if not exists i_usi on usi(cosa,chi,quando);""")
+    h={r[1] for r in c.execute("pragma table_info(risultati)")}
+    for k in("contatti","vendite"):
+        if k not in h: c.execute(f"alter table risultati add column {k} int")
+    return c
 def registra():
     """rilegge cartelle e riprese e aggiorna la tabella: lo stato e' quello che c'e' davvero sul disco"""
     import sys;sys.path[:0]=[Q,Q+'/dati'];import sequenze as Z;pianta();c=db()
