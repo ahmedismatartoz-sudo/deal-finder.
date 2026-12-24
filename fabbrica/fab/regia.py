@@ -61,9 +61,23 @@ def scrivi(compito,tentativi=3):
     """compito = {id,account,tema,tipo,durata:[a,b],cat:[..],tono}. Scrive, controlla le regole, fa riscrivere finche' passano."""
     from fab import controllo as K
     c=L.db();E=[dict(r) for r in c.execute(f"select id,titolo,descrizione,usi from sequenze where stato='pronta' and cat in({','.join(map(str,compito['cat']))}) order by usi,random() limit 24")];V=[json.loads(r['copione'])['hook']['parlato'] for r in c.execute("select copione from video order by creato desc limit 60")]
-    parole=[round(x*2.45) for x in compito['durata']];u=f"Video: {compito['tipo']}. Tema dell'account: {compito['tema']}. Tono {compito['tono']}. Durata {compito['durata'][0]}-{compito['durata'][1]} secondi: fra {parole[0]} e {parole[1]} parole in tutto, da {max(4,parole[0]//12)} a {max(6,parole[1]//8)} scene.\nSEQUENZE DISPONIBILI:\n"+'\n'.join(f"- {e['id']}: {e['titolo']}. {e['descrizione']}" for e in E)+"\nAMBIENTI: ufficio_sera, ufficio_notte, bar_esterno, camera_notte, officina_banco, officina_auto, salone, studio_nero, studio_bianco, studio_tunnel\nHOOK GIA' USATI, da non ripetere:\n"+'\n'.join(V)+"\nCosa sta funzionando: "+json.dumps(M.rendimento(),ensure_ascii=False)[:2500];note=''
+    parole=[round(x*2.45) for x in compito['durata']];u=f"Video: {compito['tipo']}. Tema dell'account: {compito['tema']}. Tono {compito['tono']}. Durata {compito['durata'][0]}-{compito['durata'][1]} secondi: fra {parole[0]} e {parole[1]} parole in tutto, da {max(4,parole[0]//12)} a {max(6,parole[1]//8)} scene.\nSEQUENZE DISPONIBILI:\n"+'\n'.join(f"- {e['id']}: {e['titolo']}. {e['descrizione']}" for e in E)+"\nAMBIENTI: ufficio_sera, ufficio_notte, bar_esterno, camera_notte, officina_banco, officina_auto, salone, studio_nero, studio_bianco, studio_tunnel\nHOOK GIA' USATI, da non ripetere:\n"+'\n'.join(V)+("\nIDEA DI PARTENZA scelta dal direttore creativo: "+json.dumps(compito['idea'],ensure_ascii=False) if compito.get('idea') else '')+"\nCosa sta funzionando: "+json.dumps(M.rendimento(),ensure_ascii=False)[:2500];note=''
     for n in range(tentativi):
         C=_ia(sistema(),u+note);C.update({k:compito[k] for k in('id','account','tema','tipo','tono','durata')});g=[x for x in K.copione(C) if x['grave']]
         if not g: return C
         note='\nLa versione di prima aveva questi errori, riscrivi tutto da capo senza ripeterli:\n'+'\n'.join('- '+x['cosa'] for x in g)
     raise SystemExit('copione respinto: '+'; '.join(x['cosa'] for x in g))
+# ───────── fase 1: risultati + tendenze -> dieci idee diverse, una per account
+def tendenze(giorni=1):
+    """che cosa sta funzionando fuori, cercato sul web da OpenAI; vale un giorno e resta scritto con le fonti"""
+    import time;f=L.Q+'/dati/tendenze.json'
+    if os.path.exists(f) and time.time()-os.path.getmtime(f)<giorni*86400: return json.load(open(f))
+    k=os.environ.get('OPENAI_API_KEY')
+    if not k: return dict(testo='',quando=None)
+    q=urllib.request.Request('https://api.openai.com/v1/responses',json.dumps(dict(model=os.environ.get('FABBRICA_MODELLO','gpt-4o'),tools=[dict(type='web_search')],input="Quali formati di video brevi, aperture e suoni stanno funzionando questa settimana su TikTok, Instagram Reels e YouTube Shorts in Italia per auto, piccole imprese e intelligenza artificiale? Dieci punti concreti, con la fonte. Solo formati da reinventare, mai contenuti da copiare.")).encode(),{'Authorization':'Bearer '+k,'Content-Type':'application/json'})
+    try: j=json.load(urllib.request.urlopen(q,timeout=240));t=' '.join(c.get('text','') for o in j.get('output',[]) for c in o.get('content',[]) or [])
+    except Exception as e: return dict(testo='',quando=None,errore=str(e)[:120])
+    x=dict(testo=t[:6000],quando=M.ora());json.dump(x,open(f,'w'),ensure_ascii=False,indent=1);return x
+def idee(piano):
+    """dieci idee diverse fra loro in una chiamata sola: cosi' il direttore creativo vede la giornata intera"""
+    r=_ia(sistema()+'\nADESSO non scrivere i copioni: rispondi {"idee":[{account,idea,hook,storyboard,regia,perche}]}, una per account, tutte diverse per idea, apertura, ambiente, forma e tono.',"I dieci video di oggi:\n"+json.dumps(piano,ensure_ascii=False)+"\nRisultati veri finora:\n"+json.dumps(M.rendimento(),ensure_ascii=False)[:3500]+"\nTendenze:\n"+tendenze()['testo'][:3500]);return {int(x['account']):x for x in r['idee']}

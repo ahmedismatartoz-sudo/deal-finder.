@@ -86,7 +86,7 @@ def monta(C,larghezza=1080,solo=None):
     if C['scene'][-1].get('sequenza') is None: V[-1]['a']=max(V[-1]['a'],V[-1]['da']+2.8)
     s_=d+'/scaletta.json';D=[round(o['a']-o['da'],3) for o in V]
     if os.path.exists(s_) and json.load(open(s_))['D']==D and json.load(open(s_))['scene']==C['scene']: S=json.load(open(s_))['S']
-    else: S=regia.scaletta(C,D);json.dump(dict(D=D,scene=C['scene'],S=S),open(s_,'w'),ensure_ascii=False,indent=1)
+    else: S=regia.scaletta(C,D,C['id']+str(C.get('giro','')));json.dump(dict(D=D,scene=C['scene'],S=S),open(s_,'w'),ensure_ascii=False,indent=1)
     film(d,S,schermate(d,S));dur=S[-1]['a']
     if solo is None or not os.path.exists(d+'/immagini.mp4'):
         r=subprocess.run([sys.executable,d+'/monta.py','0',str(dur),d+'/immagini.mp4',str(FPS),str(larghezza)],cwd=d,env=dict(os.environ,PROF='1',COMPATTO='1',OPERAI=os.environ.get('OPERAI','2'),CRF='15',PRESET='veryfast'),capture_output=True,text=True)

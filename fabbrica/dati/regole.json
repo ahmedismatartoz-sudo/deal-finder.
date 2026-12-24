@@ -1,6 +1,6 @@
 {
  "versione": "1.0",
- "fonte": "tre documenti del titolare del 24/12/2026: libreria, regole master, psicologia dei video",
+ "fonte": "documenti/1..4 del titolare, 24/12/2026",
  "formato": {
   "larghezza": 1080,
   "altezza": 1920,
@@ -375,5 +375,55 @@
  "audio": {
   "musica": false,
   "nota": "24/12: il titolare vuole solo voce ed effetti sonori, niente musica"
- }
+ },
+ "ciclo": [
+  {
+   "n": 1,
+   "fase": "direttore creativo",
+   "chi": "OpenAI",
+   "fa": "risultati, tendenze, 10 idee con hook, script, storyboard e regia diversi"
+  },
+  {
+   "n": 2,
+   "fase": "libreria cinematografica",
+   "obiettivo": {
+    "minuti": 60,
+    "sequenze": 360,
+    "ambienti": 60,
+    "auto": 30,
+    "movimenti": 30,
+    "personaggi": 15,
+    "suoni": 200
+   }
+  },
+  {
+   "n": 3,
+   "fase": "produzione",
+   "chi": "agente",
+   "fa": "scene, voce ElevenLabs, sincronia, montaggio"
+  },
+  {
+   "n": 4,
+   "fase": "controllo qualita'",
+   "rielabora_volte": 2
+  },
+  {
+   "n": 5,
+   "fase": "pubblicazione",
+   "account": 10,
+   "automatica": false,
+   "nota": "diventa vera solo quando il titolare lo dice, con gli account collegati"
+  },
+  {
+   "n": 6,
+   "fase": "analisi",
+   "misure": [
+    "viste",
+    "completamento",
+    "condivisioni",
+    "contatti",
+    "vendite"
+   ]
+  }
+ ]
 }
