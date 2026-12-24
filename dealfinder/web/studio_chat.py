@@ -2002,8 +2002,9 @@ def segui_browser(compito_id: str, obiettivo: str, attesa_s: float = 2.0) -> int
             log.info("STUDIO_SFONDO browser: messaggio non aggiornato (%s)", type(e).__name__)
 
     def corri():
-        fine, ultimo = _t.time() + IN_SFONDO_MAX_MIN * 60, ""
-        while _t.time() < fine:
+        inizio, ultimo, lungo = _t.time(), "", False
+        while _t.time() < inizio + 3 * 3600:
+            B.attivo_di(did)                       # 23/12: chiude il compito se il PC non risponde più, anche a pagina chiusa
             c = B.compito(compito_id)
             if c is None:
                 return scrivi("Il lavoro nel browser non c'è più (riavvio del sito): chiedimelo di nuovo.", {"finito": True})
@@ -2016,7 +2017,11 @@ def segui_browser(compito_id: str, obiettivo: str, attesa_s: float = 2.0) -> int
             adesso = ("serve il tuo sì: guarda la sezione Browser" if c.stato == "attesa_conferma" else
                       "serve una tua risposta: guarda la sezione Browser" if c.stato == "attesa_utente" else
                       re.sub(r"\s+", " ", str(c.adesso_fa or B.TESTI_STATO.get(c.stato) or "sto lavorando")).strip()[:80])
-            if adesso != ultimo:
+            if not lungo and _t.time() > inizio + (IN_SFONDO_MAX_MIN - 1) * 60:
+                # 23/12 (caccia): oltre i 20 minuti si smetteva di guardare e la fine non la diceva più nessuno
+                lungo = True
+                scrivi(f"Nel browser ci sto mettendo più del previsto ({cosa}): appena finisco te lo scrivo qui.", {"finito": True})
+            elif not lungo and adesso != ultimo:
                 ultimo = adesso
                 scrivi(None, {"in_corso": f"nel browser · {adesso}"})
             _t.sleep(attesa_s)

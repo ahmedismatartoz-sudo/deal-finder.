@@ -315,7 +315,7 @@ def test_invia_ordine_mai_premuto_nemmeno_con_il_si(pagina, sito):
     out, attese = gira(c, pacco, Estensione(pagina, c.siti), f, lambda o, comp: B.decidi(1, comp.id, True))
     assert attese == [] and stato_pagina(pagina, "ordine_inviato") is None
     assert "non lo preme MAI" in vista[0] and "Invia ordine" in vista[0]
-    assert out["fine"]["stato"] == "finito" and c.acquisto_fermo == "Invia ordine"
+    assert out["fine"]["stato"] == "errore" and c.acquisto_fermo == "Invia ordine"      # 23/12: esito non_riuscito non è «Finito»
 
 
 def test_conferma_negata_la_richiesta_non_parte(pagina, sito):
@@ -325,7 +325,7 @@ def test_conferma_negata_la_richiesta_non_parte(pagina, sito):
     out, attese = gira(c, pacco, Estensione(pagina, c.siti), f, lambda o, comp: B.decidi(1, comp.id, False))
     assert len(attese) == 1 and stato_pagina(pagina, "richiesta_inviata") is None
     assert "NON ha confermato" in vista[0]
-    assert out["fine"]["stato"] == "finito" and "Non ho inviato" in out["fine"]["esito"]
+    assert out["fine"]["stato"] == "errore" and "Non ho inviato" in out["fine"]["esito"]
     assert any("Hai detto no" in x["testo"] for x in c.registro)
 
 
@@ -910,7 +910,7 @@ def test_prove_js_estensione(script):
 
 def test_manifest_1_2_0_permessi_minimi():
     man = json.loads((EST / "manifest.json").read_text(encoding="utf-8"))
-    assert man["version"] == "1.4.4" and 'versione: "1.4.4"' in (EST / "config.js").read_text(encoding="utf-8")   # zero passi
+    assert man["version"] == "1.4.5" and 'versione: "1.4.5"' in (EST / "config.js").read_text(encoding="utf-8")   # zero passi
     assert set(man["permissions"]) == {"storage", "scripting", "alarms", "notifications", "debugger", "tabGroups"}   # 1.4.0: clic veri
     assert "<all_urls>" in man["host_permissions"] and "optional_host_permissions" not in man      # 1.4.0: all'installazione
     assert not {"tabs", "cookies", "history", "webRequest"} & set(man["permissions"])

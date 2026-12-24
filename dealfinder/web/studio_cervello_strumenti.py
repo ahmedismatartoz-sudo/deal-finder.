@@ -4,6 +4,7 @@ Diviso da studio_cervello.py il 21/12 (riordino): chi importa studio_cervello tr
 """
 from __future__ import annotations
 
+import json
 import logging
 import os
 import re
@@ -199,6 +200,65 @@ def serve_si_dopo_fuori(nome: str) -> bool:
     return si_dopo_fuori_attivo() and nome not in SICURI_DOPO_FUORI
 
 
+def cambia_qualcosa(nome: str) -> bool:
+    """Lo strumento cambia dei dati (non legge e non prepara soltanto)."""
+    from . import studio_moduli as M
+    return nome not in SICURI_DOPO_FUORI or nome in _REGISTRA_BASE or nome in M.registra()
+
+
+RISULTATO_MAX = 14000
+
+
+def risultato_json(out, massimo: int = RISULTATO_MAX) -> str:
+    """L'esito di uno strumento per il modello, entro `massimo` caratteri e SEMPRE JSON intero. 23/12: si tagliava la stringa
+    a 14.000 caratteri: elenco rotto a metà di una riga, totali in fondo spariti, e il modello credeva che le auto fossero
+    solo quelle. Ora si accorcia la cosa più grossa (elenco o testo) e si dice quante voci mancano (_tagliato)."""
+    def dump(x):
+        return json.dumps(x, ensure_ascii=False, default=str)
+    t = dump(out)
+    if len(t) <= massimo:
+        return t
+    dati = json.loads(t)
+    if not isinstance(dati, dict):
+        dati = {"risultato": dati}
+    tolte: dict = {}
+    spazio = massimo - 600                                    # per dire cosa manca
+    for _ in range(80):
+        eccesso = len(dump(dati)) - spazio
+        if eccesso <= 0:
+            break
+        padre, chiave, nodo, nome = None, None, dati, "risultato"
+        while isinstance(nodo, (dict, list)) and nodo:        # si scende verso la parte più pesante
+            figli = [(len(dump(v)), k) for k, v in (nodo.items() if isinstance(nodo, dict) else enumerate(nodo))]
+            peso, k = max(figli, key=lambda x: x[0])
+            if isinstance(nodo, list) and len(nodo) > 1 and peso < 0.6 * sum(p for p, _k in figli):
+                break
+            if not isinstance(nodo[k], (dict, list, str)) or peso < 200:
+                break
+            padre, chiave, nodo = nodo, k, nodo[k]
+            nome = str(k) if isinstance(k, str) else nome
+        peso = len(dump(nodo))
+        resta = max(0.05, (peso - eccesso) / peso * 0.97) if peso else 0
+        if isinstance(nodo, str) and padre is not None:
+            padre[chiave] = nodo[:max(80, int(len(nodo) * resta))] + "… (testo tagliato)"
+            tolte.setdefault(nome[:40], "testo tagliato")
+        elif isinstance(nodo, list) and len(nodo) > 1:
+            n = max(1, min(len(nodo) - 1, int(len(nodo) * resta)))
+            gia = tolte.get(nome[:40])
+            tolte[nome[:40]] = (gia if isinstance(gia, int) else 0) + len(nodo) - n
+            del nodo[n:]
+        elif isinstance(nodo, dict) and len(nodo) > 1:
+            for k in list(nodo)[max(1, int(len(nodo) * resta)):]:
+                del nodo[k]
+            tolte.setdefault(nome[:40], "alcune voci tolte")
+        else:
+            break
+    dati["_tagliato"] = {"voci_non_mostrate": dict(list(tolte.items())[:8]),
+                         "nota": "risultato troppo lungo: qui ne vedi solo una parte; per il resto restringi la ricerca"}
+    t = dump(dati)
+    return t if len(t) <= massimo else dump({"_tagliato": "risultato troppo lungo: restringi la ricerca", "inizio": t[:massimo // 3]})
+
+
 def riassunto_da_fuori(nome: str, a: dict) -> str:
     """Il riassunto del "Confermi?" per uno strumento senza conferma propria, chiesto dopo testi di fuori: cosa e con
     quali dati (corti), così il titolare vede se è una cosa che ha chiesto lui."""
@@ -360,7 +420,7 @@ def _gestori(gate, log_use) -> dict:
         "magazzino": D.magazzino, "carica_ricambio": D.carica_ricambio, "prepara_ordine": D.prepara_ordine,
         "invia_ordine": D.invia_ordine, "ordine_arrivato": D.ordine_arrivato, "ordini": D.ordini, "stock": D.stock,
         "cambia_prezzo": D.cambia_prezzo, "vendi_auto": D.vendi_auto, "conti": D.conti,
-        "cerca_germania": G.cerca, "salva_caccia": G.salva_caccia, "cacce": G.cacce, "dettaglio_germania": G.dettaglio,
+        "cerca_germania": G.cerca, "salva_caccia": G.salva_caccia, "cacce": G.cacce_voce, "dettaglio_germania": G.dettaglio,
         "togli_riga": D.togli_riga_voce, "correggi_riga": D.correggi_riga,
         "ricambi_arrivati": D.ricambi_arrivati, "cosa_mi_sono_perso": D.cosa_mi_sono_perso, "ricorda_fatto": D.ricorda_fatto,
         "dimentica_fatto": D.dimentica_fatto, "fatti": D.fatti,

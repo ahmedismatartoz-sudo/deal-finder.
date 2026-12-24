@@ -22,7 +22,7 @@
   const KM = [10000, 20000, 30000, 50000, 75000, 100000, 125000, 150000, 180000];
   const CARB = ["benzina", "diesel", "gpl", "metano", "ibrida", "elettrica"];
   const RAGGI = [20, 50, 100, 200, 500];
-  const ZONE = [["milano", "Milano"], ["torino", "Torino"], ["novara", "Novara"], ["roma", "Roma"]];
+  const ZONE = [["milano", "Milano"], ["torino", "Torino"], ["novara", "Novara"], ["ravenna", "Ravenna"], ["roma", "Roma"]];
   const STATI = [["sane", "Senza danni"], ["danni", "Con danni"]];
   const CAMBI = [["manuale", "Manuale"], ["automatico", "Automatico"]];
   const CAMPI = ["marca", "modello", "prezzo_min", "prezzo_max", "km_min", "km_max", "anno_min", "anno_max", "carburante", "cambio", "raggio", "zona", "stato"];
@@ -52,6 +52,14 @@
   const votoCls = v => v >= 8 ? "su" : v >= 5 ? "" : "giu";
   function contattoTxt(c) { return c.telefono ? "Numero nell'annuncio" : c.chat_subito ? "Solo chat di Subito" : "Scrivi dall'annuncio"; }
 
+  const CONTATTATA = '<span class="sa-chip sa-gia">Già contattata</span>';
+  /* appena contattata: il segno compare subito sulla scheda, non al prossimo aggiornamento */
+  function segnaContattata(id) {
+    const c = cardDi(id); c.aperta = true;
+    const k = document.querySelector(`.sa-card[data-sa-card="${Number(id)}"]`), i = k && k.querySelector(".sa-info");
+    if (i && !k.querySelector(".k5-sg.seen,.sa-gia")) i.insertAdjacentHTML("beforeend", CONTATTATA);
+  }
+
   /* ---------- scheda (card) ---------- */
   function card(c, i) {
     const zona = c.zona ? String(c.zona).replace(/\s*\([A-Z]{2}\)\s*$/, "") : "";
@@ -61,6 +69,7 @@
       c.voto ? `<span class="sa-chip voto ${votoCls(c.voto)}" title="Quanto si vende in fretta">Voto ${esc(c.voto)}/10</span>` : "",
       c.giorni_vendita ? `<span class="sa-chip">Si vende in ~${esc(c.giorni_vendita)} gg</span>` : "",
       c.telefono ? '<span class="sa-chip ok">☎ Numero: sì</span>' : c.chat_subito ? "" : '<span class="sa-chip">Numero: no</span>',
+      c.aperta && !(sg && sg.cls === "seen") ? CONTATTATA : "",      /* con danni o da verificare l'etichetta era un'altra e «già contattata» non si vedeva */
       c.distanza != null ? `<span class="sa-chip">${num(c.distanza)} km</span>` : "",
       era != null ? `<span class="sa-chip cambio">Prezzo cambiato: era ${eur(era)}</span>` : ""].join("");
     return `<article class="card k5 sa-card${nuova ? " sa-nuova" : ""}${via ? " sa-via" : ""}" data-sa-card="${esc(c.id)}">
@@ -87,6 +96,7 @@
     if (A.ids) p.set("ids", A.ids.join(","));
     else for (const [k, v] of Object.entries(A.f)) if (v !== "" && v != null && v !== false) p.set(k, v);
     p.set("ordina", A.ordina);
+    if (A.vista) p.set("vista", "1");                   /* elenco cambiato da te: «contatta la seconda» è la seconda di questo */
     if (A.mossa) p.set("mossa", "1");                   /* filtri appena toccati da te (non il giro ogni 45 s): Jarvis impara cosa cerchi */
     return p.toString();
   }
@@ -101,26 +111,32 @@
       const d = (await ST().api("/api/studio/auto?" + query())) || {};
       if (mio !== giroC) return;
       const prima = A.prezzi;
+      if (!silenzioso) { A.nuove = new Set(); A.cambiate = {}; A.sparite = {}; }     /* elenco nuovo: via le «non più disponibili» di quello di prima */
+      /* elenco tagliato (più di 200 auto) o «nuove di oggi»: un'auto può uscirne e essere ancora in vendita */
+      const intero = !d.altre && !(A.dati && A.dati.altre) && !A.f.nuove_ore;
       const ora = new Map(L(d.auto).map(c => [c.id, c.prezzo]));
       if (prima && silenzioso) {                       /* tempo reale: cosa è cambiato dall'ultima volta */
         for (const c of L(d.auto)) {
-          if (!prima.has(c.id)) A.nuove.add(c.id);
+          if (!prima.has(c.id)) { if (intero || c.nuova) A.nuove.add(c.id); delete A.sparite[c.id]; }
           else if (prima.get(c.id) !== c.prezzo) A.cambiate[c.id] = prima.get(c.id);
         }
-        for (const [id] of prima) if (!ora.has(id) && A.dati) {
+        if (intero) for (const [id] of prima) if (!ora.has(id) && A.dati) {
           const vecchia = L(A.dati.auto).find(x => x.id === id);
           if (vecchia) A.sparite[id] = vecchia;
         }
       }
       A.prezzi = ora; A.dati = d; A.err = ""; A.ultimo = Date.now();
     } catch (e) { if (mio === giroC) { A.err = e.message; if (!silenzioso) A.dati = null; } }      /* mai le auto di prima spacciate per quelle nuove */
-    finally { if (mio === giroC) { A.carica = false; A.mossa = false; } }
+    finally { if (mio === giroC) { A.carica = false; A.mossa = false; A.vista = false; } }
   }
 
   /* ---------- vista: elenco ---------- */
   function filtriHtml() {
     const f = A.f, sc = (A.dati && A.dati.scelte) || {};
-    const opt = (lista, cur, vuoto, fmt) => `<option value="">${vuoto}</option>` + lista.map(v => `<option value="${esc(v)}" ${String(cur) === String(v) ? "selected" : ""}>${esc(fmt(v))}</option>`).join("");
+    /* un valore che non è tra quelli della tendina («sotto 18.000» detto a voce) si aggiunge: prima la tendina restava
+       vuota e al primo filtro toccato il limite spariva */
+    const con = (lista, cur) => cur == null || cur === "" || lista.some(v => String(v) === String(cur)) || isNaN(cur) ? lista : lista.concat(Number(cur)).sort((a, b) => lista[0] > lista[lista.length - 1] ? b - a : a - b);
+    const opt = (lista, cur, vuoto, fmt) => `<option value="">${vuoto}</option>` + con(lista, cur).map(v => `<option value="${esc(v)}" ${String(cur) === String(v) ? "selected" : ""}>${esc(fmt(v))}</option>`).join("");
     const coppie = (lista, cur, vuoto) => `<option value="">${vuoto}</option>` + lista.map(([v, t]) => `<option value="${esc(v)}" ${String(cur) === String(v) ? "selected" : ""}>${esc(t)}</option>`).join("");
     const sel = (nome, etichetta, inner, cur) => `<select name="${nome}" aria-label="${etichetta}" class="${cur !== undefined && cur !== "" && cur != null ? "on" : ""}">${inner}</select>`;
     const marca = sc.marca || f.marca || "", modello = sc.modello || f.modello || "";
@@ -228,6 +244,7 @@
     id = Number(id); if (!id) return;
     if (!A.aperta) A.scrollY = ST().S.tab === "auto" ? window.scrollY : 0;
     A.aperta = id; A.dett[id] = A.dett[id] || {};
+    A.dett[id].err = A.dett[id].dErr = "";                  /* un errore di prima (rete) non resta per sempre sulla scheda */
     const card0 = A.dati && L(A.dati.auto).find(c => c.id === id);
     if (card0) A.dett[id].card = card0;
     vai(); window.scrollTo(0, 0);
@@ -244,9 +261,11 @@
 
   /* ---------- tasti ---------- */
   function waDa(tel, testo) {
+    const estero = /^\s*(\+|00)/.test(String(tel || ""));
     let n = String(tel || "").replace(/\D/g, "");
     if (n.startsWith("00")) n = n.slice(2);
     if (/^3\d{8,9}$/.test(n)) n = "39" + n;
+    if (!/^393\d{8,9}$/.test(n) && (!estero || n.startsWith("39"))) return null;      /* numero fisso: su WhatsApp non c'è */
     return n ? "https://wa.me/" + n + "?text=" + encodeURIComponent(testo || "") : null;
   }
   /* la finestra con i link per farlo a mano (annunci da verificare, estensione non pronta, WhatsApp Web col QR):
@@ -254,7 +273,7 @@
   async function aMano(id, perche, soloAnnuncio, apriWa, tel) {
     const c = cardDi(id);
     const r = (await ST().api(`/api/affari/${encodeURIComponent(id)}/contatto`, {method: "POST"})) || {};
-    c.aperta = true;
+    segnaContattata(id);
     /* 23/12: numero non scritto nel testo ma mostrato da AutoScout24: lo legge il server al tocco, solo per questa auto */
     if (!r.tel && tel) r.tel = tel;
     if (!r.tel && !soloAnnuncio && !perche && /autoscout24\.it/i.test(String(r.url || "")))
@@ -330,15 +349,24 @@
     if (b) { b.dataset.fermo = "1"; const st = b.querySelector(".sa-c-stato"); if (st) st.textContent = "Fermato: non mando niente."; b.classList.add("sa-c-no"); }
     t.remove();
   }
+  /* un tocco solo per volta: AutoScout24 può metterci qualche secondo e il secondo tocco mandava un'altra richiesta */
+  const inViaggio = new Set();
+  async function unaVolta(id, t, scritta, fai) {
+    id = String(id); if (inViaggio.has(id)) return;
+    inViaggio.add(id);
+    const era = t && t.innerHTML;
+    if (t) { t.disabled = true; t.setAttribute("aria-busy", "true"); t.textContent = scritta; }
+    try { return await fai(); }
+    finally { inViaggio.delete(id); if (t) { t.disabled = false; t.removeAttribute("aria-busy"); t.innerHTML = era; } }
+  }
   async function contatta(id, soloAnnuncio) {
     if (soloAnnuncio) return aMano(id, "", true);
-    const c = cardDi(id);
     const j = document.getElementById("st-jarvis");
     let r;
     try { r = (await ST().api(`/api/studio/auto/${encodeURIComponent(id)}/contatta`, {method: "POST", body: {}})) || {}; }
     catch (e) { if (j) j.classList.add("aperto"); ST().bolla(e.message, "lui"); return; }
     if (j) j.classList.add("aperto");
-    if (r.ok) c.aperta = true;
+    if (r.ok) segnaContattata(id);
     const b = rigaContatto(r);
     if (r.ok && r.compito && r.attivo !== false) segui(b, r.compito, Number(id));
     if (b && r.via === "unipile") b.classList.add(r.mandato ? "sa-c-ok" : "sa-c-no");   /* 14/12: dal WhatsApp collegato col QR */
@@ -417,22 +445,26 @@
     try {
       if (ds.saApri) return await apri(ds.saApri);
       if (ds.saIndietro) { if ((history.state || {}).auto) return history.back(); return await chiudiScheda(); }      /* 23/12: un solo «indietro»: tasto, freccia e browser */
-      if (ds.saContatta) return await contatta(ds.saContatta);
-      if (ds.saNumero) return await aMano(ds.saNumero, "");
+      if (ds.saContatta) return await unaVolta(ds.saContatta, t, "Un attimo…", () => contatta(ds.saContatta));
+      if (ds.saNumero) return await unaVolta(ds.saNumero, t, "Cerco…", () => aMano(ds.saNumero, ""));
       if (ds.saPos) return posizione(t);        /* 18/12: il numero sulla schermata, come sul sito */
       if (ds.saFerma) return await ferma(t);
       if (ds.saChiedi) { t.disabled = true; return ST().chiedi(ds.saChiedi); }
       if (ds.saAnnuncio) return await contatta(ds.saAnnuncio, true);
       if (ds.saAvvisa) return await avvisa(filtriAuto(cardDi(ds.saAvvisa)));
-      if (ds.saAvvisaFiltri) return await avvisa((A.dati && A.dati.filtri) || {});
+      if (ds.saAvvisaFiltri) {
+        /* elenco di auto scelte: non ha filtri, e salvarlo voleva dire un avviso per OGNI auto che entra */
+        if (A.ids) return ST().toast("Questo è un elenco di auto scelte: tocca «Avvisami» sull'auto che ti interessa");
+        return await avvisa((A.dati && A.dati.filtri) || {});
+      }
       if (ds.saComprata) return comprata(ds.saComprata);
       if (ds.saApp) return appuntamento(ds.saApp);
       if (ds.saRicarica) { await carica(false); return ST().rendiTab(); }
-      if (ds.saAzzera) { A.f = {}; A.ids = null; A.titolo = null; mem.set("f", A.f); await carica(false); return ST().rendiTab(); }
+      if (ds.saAzzera) { A.f = {}; A.ids = null; A.titolo = null; A.vista = true; mem.set("f", A.f); await carica(false); return ST().rendiTab(); }
       if (ds.saRapido) {
         const k = ds.saRapido, val = {nuove_ore: 24, stato: "sane", zona: "milano", sezione: "trattare"}[k];
         if (A.f[k]) delete A.f[k]; else A.f[k] = val;
-        A.ids = null; A.titolo = null; mem.set("f", A.f); await carica(false); return ST().rendiTab();
+        A.ids = null; A.titolo = null; A.vista = true; mem.set("f", A.f); await carica(false); return ST().rendiTab();
       }
     } catch (err) { ST().toast(err.message); }
   }
@@ -464,15 +496,18 @@
   async function filtra(f, cambiato) {
     const d = Object.fromEntries(new FormData(f).entries());
     const nf = {};
-    for (const k of ["nuove_ore", "sezione"]) if (A.f[k]) nf[k] = A.f[k];
+    for (const k of ["nuove_ore", "sezione", "guadagno_min", "che_mi_piacciono"]) if (A.f[k]) nf[k] = A.f[k];      /* detti a voce: restano finché li togli */
     for (const k of CAMPI) if (d[k]) nf[k] = d[k];
     if (cambiato === "marca") delete nf.modello;                 /* marca nuova: i modelli sono altri */
     const testo = String(d.testo || "").trim();
     if (cambiato === "marca" || cambiato === "modello") { /* scelta dalla tendina: la casella di testo si svuota */ }
-    else if (testo) { nf.testo = testo; const w = testo.split(/\s+/); nf.marca = w[0]; if (w.length > 1) nf.modello = w.slice(1).join(" "); else delete nf.modello; }
+    else if (testo && testo === A.f.testo) { for (const k of ["testo", "marca", "modello", "versione"]) { if (A.f[k]) nf[k] = A.f[k]; else delete nf[k]; } }
+    /* la divide il server, che conosce marche e modelli: qui «Alfa Romeo Giulietta» diventava Alfa + «Romeo Giulietta» = zero auto */
+    else if (testo) { nf.testo = testo; nf.marca = testo; delete nf.modello; }
+    else if (A.f.testo && !cambiato) { delete nf.marca; delete nf.modello; }      /* casella svuotata: via marca e modello */
     A.ordina = d.ordina || A.ordina; mem.set("ordina", A.ordina);
     A.f = nf; A.ids = null; A.titolo = null; mem.set("f", A.f);
-    A.mossa = !!(nf.marca || nf.modello);
+    A.mossa = !!(nf.marca || nf.modello); A.vista = true;
     await carica(false);
     ST().rendiTab();
   }
@@ -518,7 +553,7 @@
       A.aperta = null; A.titolo = x.titolo || null; A.ids = L(x.ids).length ? x.ids : null;
       if (!A.ids) {
         const f = x.filtri || {}, nf = {};
-        if (L(f.marche).length) nf.marca = f.marche[0];
+        if (L(f.marche).length) nf.marca = f.marche.join(", ");
         if (f.modello) nf.modello = f.modello;
         if (f.versione) nf.versione = f.versione;
         for (const [k, q] of [["min", "prezzo_min"], ["max", "prezzo_max"], ["kmMax", "km_max"], ["kmMin", "km_min"], ["annoMin", "anno_min"], ["annoMax", "anno_max"], ["raggio", "raggio"], ["guadagno_min", "guadagno_min"]]) if (f[k]) nf[q] = f[k];
@@ -529,7 +564,7 @@
         if (f.sezione && f.sezione !== "affari") nf.sezione = f.sezione;
         if (x.nuove_ore) nf.nuove_ore = x.nuove_ore;
         if (x.che_mi_piacciono) nf.che_mi_piacciono = 1;
-        nf.testo = [nf.marca, nf.modello].filter(Boolean).join(" ");
+        nf.testo = [nf.marca, nf.modello, nf.versione].filter(Boolean).join(" ");
         if (!nf.testo) delete nf.testo;
         A.f = nf; mem.set("f", A.f);
       }

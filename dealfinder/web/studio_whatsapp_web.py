@@ -460,13 +460,20 @@ def serie_whatsapp(conn, user: dict, a: dict) -> dict:
     conta = _conta(s["contatti"])
     return {"frase": f"Messaggi su WhatsApp: {conta['inviati']} mandati su {conta['totale']}"
                      + (f", {conta['da_fare']} ancora da mandare" if conta["da_fare"] else "")
-                     + (f", {conta['saltati']} saltati" if conta["saltati"] else "") + ".", **conta, "stato": s["stato"]}
+                     + (f", {conta['saltati']} saltati" if conta["saltati"] else "") + _frase_dubbi(conta) + ".",
+            **conta, "stato": s["stato"]}
 
 
 def _conta(contatti: list) -> dict:
     st = [c.get("stato") for c in contatti]
-    return {"totale": len(st), "inviati": st.count("inviato"), "da_fare": st.count("da_fare"),
-            "saltati": len(st) - st.count("inviato") - st.count("da_fare")}
+    dubbi = st.count("da_controllare")      # 23/12: forse partiti: prima erano detti «saltati» e il titolare li rimandava
+    return {"totale": len(st), "inviati": st.count("inviato"), "da_fare": st.count("da_fare"), "da_controllare": dubbi,
+            "saltati": len(st) - st.count("inviato") - st.count("da_fare") - dubbi}
+
+
+def _frase_dubbi(conta: dict) -> str:
+    n = conta.get("da_controllare")
+    return f", {n} senza conferma (guarda la chat prima di riscrivere)" if n else ""
 
 
 def vista_serie(c) -> dict:
@@ -477,6 +484,10 @@ def vista_serie(c) -> dict:
 def chiusa(c) -> None:
     """Il compito della serie è finito (fine, STOP, interrotto): si salva com'è andata."""
     s = c.serie or {}
+    i, tutti = s.get("cur"), s.get("contatti") or []
+    if s.get("fase") in ("invio", "verifica") and i is not None and tutti[i].get("stato") == "da_fare":
+        # 23/12 (caccia): STOP o PC spento con «Invia» già premuto: forse è partito, «riprendi» non deve rimandarlo
+        tutti[i].update(stato="da_controllare", motivo="mi sono fermato mentre mandavo: guarda la chat")
     conn = _conn()
     try:
         _salva(conn, s.get("id"), s.get("contatti") or [],
@@ -547,9 +558,10 @@ def _esito_contatto(c, stato: str, motivo: str = "", adesso=None) -> None:
         x["motivo"] = motivo
     conn = _conn()
     try:
+        if stato in ("inviato", "da_controllare"):     # 23/12: anche l'incerto conta come scritto: un'altra serie (o
+            _segna_invio(conn, c.dealer_id, s["id"], x["imp"], adesso)      # «Contatta») non gli rimanda lo stesso messaggio
         if stato == "inviato":
             s["inviati"] += 1
-            _segna_invio(conn, c.dealer_id, s["id"], x["imp"], adesso)
         _salva(conn, s["id"], s["contatti"])
     finally:
         _chiudi_conn(conn)
@@ -559,12 +571,25 @@ def _esito_contatto(c, stato: str, motivo: str = "", adesso=None) -> None:
     B._nota(c, testo, "azione" if stato == "inviato" else "avviso")
 
 
+def _in_partenza(c) -> None:
+    """23/12 (caccia): prima di premere Invia, nel database questo contatto è «da controllare». Se il sito si riavvia tra il
+    clic e il controllo la serie riprende dal prossimo: prima restava «da fare» e il messaggio partiva due volte."""
+    s = c.serie
+    copia = [dict(x) for x in s["contatti"]]
+    copia[s["cur"]].update(stato="da_controllare", motivo="il sito si è riavviato mentre mandavo: guarda la chat")
+    conn = _conn()
+    try:
+        _salva(conn, s["id"], copia)
+    finally:
+        _chiudi_conn(conn)
+
+
 def _fine_serie(c, stato: str, motivo: str) -> dict:
     from . import studio_browser as B
     c.pendente = None
     conta = _conta(c.serie["contatti"])
     riass = f"Messaggi su WhatsApp: {conta['inviati']} mandati su {conta['totale']}" + (
-        f", {conta['saltati']} saltati" if conta["saltati"] else "") + "."
+        f", {conta['saltati']} saltati" if conta["saltati"] else "") + _frase_dubbi(conta) + "."
     if stato == "finito":
         B._chiudi(c, "finito", esito=(riass + (" " + motivo if motivo else "")).strip())
     else:
@@ -637,6 +662,7 @@ def passo_serie(c, r: dict | None, adesso: datetime | None = None) -> dict:
         invia = _trova(testo, INVIA_RE)
         if invia:
             s["fase"], s["confermato"] = "invio", False
+            _in_partenza(c)                               # 23/12: se il sito si riavvia adesso, «riprendi» non lo rimanda
             return _manda(c, {"azione": "left_click", "target": {"ref": invia}}, f"Premo Invia ({_numero(c)})…")
         if QR_RE.search(testo) and not _trova(testo, _COMPOSER_RE, ("textbox",)):
             return _fine_serie(c, "fermato", "WhatsApp Web non è collegato nel tuo Chrome: aprilo e inquadra il QR col "
@@ -670,14 +696,15 @@ def passo_serie(c, r: dict | None, adesso: datetime | None = None) -> dict:
     if s["fase"] == "verifica":
         if azione != "read_page":
             return _manda(c, {"azione": "read_page", "filter": None, "depth": 40}, "Controllo che sia partito…")
-        if not _trova(testo, INVIA_RE):
+        from . import studio_browser as B
+        if not _trova(testo, INVIA_RE) and B._chat_aperta(testo, s["msg"]):       # 23/12: pagina bianca o QR non è «mandato»
             _esito_contatto(c, "inviato", adesso=adesso)
             if not any(x.get("stato") == "da_fare" for x in s["contatti"]):
                 return _fine_serie(c, "finito", "")
             return _pausa(c)
         s["verifiche"] += 1
         if s["verifiche"] >= VERIFICHE:
-            _esito_contatto(c, "da_controllare", "ho premuto Invia ma il messaggio sembra ancora nella casella", adesso)
+            _esito_contatto(c, "da_controllare", "ho premuto Invia ma non vedo il messaggio partito: guarda la chat", adesso)
             return _pausa(c)
         return _manda(c, {"azione": "wait", "duration": 2}, "Controllo che sia partito…")
     return _fine_serie(c, "errore", "Mi sono perso.")
@@ -740,5 +767,5 @@ ESITO = {"scrivi_su_whatsapp": lambda out: str((out or {}).get("frase") or (out 
 SEZIONE = {"scrivi_su_whatsapp": "browser", "serie_whatsapp": "browser"}
 PROMPT = ("WhatsApp a tanti: «scrivi a tutti questi numeri», «manda questo messaggio ai clienti / ai venditori di queste "
           "auto» = scrivi_su_whatsapp (un solo sì, poi parte da sola dal WhatsApp Web del salone). Un solo venditore "
-          "o una chat da leggere: usa_browser. «Come vanno i messaggi?», «riprendi», «fermali» = serie_whatsapp. I "
+          "= contatta_venditore; leggere cosa scrivono i clienti = messaggi_clienti. «Come vanno i messaggi?», «riprendi», «fermali» = serie_whatsapp. I "
           "numeri non li dici mai: di' quanti e a chi.")

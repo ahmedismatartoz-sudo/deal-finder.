@@ -82,7 +82,7 @@
         della zona con un prezzo riservato. Scelgo chi tratta auto simili, entro ${num(r.raggio_km || 50)} km. Nessuna email parte senza il tuo sì.</p>
         ${ferme.length ? ferme.map(x => `<div class="st-riga"><div class="t"><b>${esc(x.titolo)}</b>
           <small>${x.al_minimo ? "prezzo già al minimo" : `ferma da ${num(x.giorni)} giorni`} · al pubblico ${eur(x.prezzo)} · ai commercianti ${eur(x.prezzo_b2b)}${x.costo ? ` · margine ${eur(x.prezzo_b2b - x.costo)}` : ""}</small></div>
-          <div class="n"><button class="st-btn pic" data-b2b-proponi="${esc(x.auto_id)}">${x.bozza ? "Riprendi" : "Proponi"}</button></div></div>`).join("")
+          <div class="n"><button class="st-btn pic" data-b2b-proponi="${esc(x.auto_id)}"${x.bozza ? ` data-b2b-bozza="${esc(x.bozza)}"` : ""}>${x.bozza ? "Riprendi" : "Proponi"}</button></div></div>`).join("")
         : '<p class="st-vuoto">Nessuna auto ferma da proporre: bene così!</p>'}</div>
       ${corpo}${vistaRisposte(d.proposte)}
       <div class="st-card"><h2>Regole</h2><form class="st-form" id="b2b-regole">
@@ -101,7 +101,10 @@
     try {
       if (ds.b2bProponi) {
         B.esito = B.azione = null;
-        t.disabled = true; t.textContent = "Cerco i commercianti…";
+        t.disabled = true;
+        /* «Riprendi» riapre la bozza lasciata a metà (prezzo e commercianti scelti): prima ne faceva una nuova da capo */
+        if (ds.b2bBozza) { B.prop = (await ST().api("/api/studio/b2b/proposta/" + encodeURIComponent(ds.b2bBozza))) || null; return ST().rendiTab(); }
+        t.textContent = "Cerco i commercianti…";
         B.prop = (await ST().api("/api/studio/b2b/proponi", {body: {auto_id: Number(ds.b2bProponi)}})) || null;
         return ST().rendiTab();
       }

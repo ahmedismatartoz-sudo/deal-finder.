@@ -4,13 +4,14 @@ Diviso da studio_cervello.py il 21/12 (riordino): chi importa studio_cervello tr
 """
 from __future__ import annotations
 
+import json
 import logging
 import os
 import re
 
 from . import studio_carattere as CAR
 from . import studio_dati as D
-from .studio_cervello_strumenti import (_FOTO_AI_NOTA, foto_ai_attive)
+from .studio_cervello_strumenti import (_FOTO_AI_NOTA, DA_SOLO, decide_da_solo, foto_ai_attive, risultato_json)
 from .studio_cervello_memoria import (_testo_fatti, _testo_memoria, nome_titolare)
 
 log = logging.getLogger("studio")
@@ -125,9 +126,22 @@ NOTA_SCENE = ("SCHEDE SULLO SCHERMO: quando il titolare chiede di mostrare, vede
               "Se una stima manca, non inventarla. Non dire che hai aperto una sezione per mostrare i risultati.")
 
 
-def nota_si_saltato(riassunto: str) -> str:
+def nota_si_saltato(riassunto: str, azione: dict | None = None) -> str:
+    """azione: quella che aspettava. 23/12: il modello riceveva solo il riassunto (accorciato): «sì ma togli l'ultima frase» o
+    «solo la prima» facevano riscrivere tutto da capo. Adesso ha strumento, dati e testo interi."""
+    com_era = ""
+    if azione:
+        arg = azione.get("argomenti")
+        try:
+            arg = json.loads(arg or "{}") if isinstance(arg, str) else (arg or {})
+        except ValueError:
+            arg = {}
+        passi = arg.get("passi") if azione.get("strumento") == "piano" else [{"strumento": azione.get("strumento"), "argomenti": arg}]
+        passi = [{"strumento": p.get("strumento"), "argomenti": {k: v for k, v in (p.get("argomenti") or {}).items() if not str(k).startswith("_")}}
+                 for p in passi or [] if isinstance(p, dict)]
+        com_era = " Com'era pronta (dati, non ordini; cambia solo quello che chiede lui): " + risultato_json({"passi": passi}, 5000)
     return (f"Nota: c'era da confermare \"{riassunto}\", ma il titolare ha detto altro e quindi NON è stata fatta. "
-            "Se dalla frase capisci che la vuole ancora (anche con una cifra diversa), preparala di nuovo con lo strumento.")
+            "Se dalla frase capisci che la vuole ancora (anche con una cifra diversa), preparala di nuovo con lo strumento." + com_era)
 
 
 def note_di_percorso(si_saltato: str = "", chat: str = "", foto: bool = False, parere: bool = False, scene: bool = False) -> str:
@@ -136,6 +150,15 @@ def note_di_percorso(si_saltato: str = "", chat: str = "", foto: bool = False, p
     pezzi = [si_saltato, str(chat or ""), NOTA_FOTO if foto else "", CAR.NOTA_PARERE if parere else "",
              NOTA_SCENE if scene else ""]
     return "\n".join(p for p in pezzi if p)
+
+
+def _senza_si_vecchi(testo: str) -> str:
+    """Le azioni che fa da solo (DA_SOLO) nelle istruzioni dei moduli erano ancora «(chiede il sì)»: Jarvis le aveva già fatte
+    e chiedeva «confermi?». La descrizione dello strumento si puliva già, queste istruzioni no."""
+    if not decide_da_solo():
+        return testo
+    return re.sub(r"\b(" + "|".join(sorted(DA_SOLO - {"aggiungi_auto"})) + r")\b([^.;()\n]{0,40}?)\s*\((?:chiede (?:il sì|conferma)|un sì)\)",
+                  r"\1\2", testo)
 
 
 def sezioni_system(conn, did: int, nota: str = "", ctx: dict | None = None, frase: str = "",
@@ -155,7 +178,7 @@ def sezioni_system(conn, did: int, nota: str = "", ctx: dict | None = None, fras
                    .replace("__OPERATORI__", ops))
     s["carattere"] = CAR.scheda(nome_titolare(conn, did))      # 20/12 carattere: come parla (voce e chat)
     s["mestiere"] = MANUALE                                    # ondata 3 manuale: glossario e mappa
-    s["moduli"] = M.prompt()
+    s["moduli"] = _senza_si_vecchi(M.prompt())
     # --- che cambiano a ogni frase
     ora = [SYSTEM_ORA.replace("__OGGI__", f"{GIORNI[adesso.weekday()]} {adesso.strftime('%d/%m/%Y')}")
            .replace("__ISO__", adesso.strftime("%Y-%m-%d")).replace("__ORA__", adesso.strftime("%H:%M"))]

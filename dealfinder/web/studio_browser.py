@@ -82,6 +82,11 @@ ESTENSIONE_ID_MANO = "hiphebmabchkanmidfeingicbgpinnfc"   # ID fisso (campo "key
 SENTITA_S = 900                         # battito da spento/senza permesso: vale 15 minuti
 TUTTI_I_SITI = "*"                      # zero-passi: «tutti i siti tranne banche e pagamenti» (scelta del salone in Studio)
 SILENZIO_MAX_S = 150                    # estensione muta durante il compito: interrotto
+# 23/12 (caccia): un video da caricare (fino a 200 MB) o il modello che ci pensa non sono «Chrome chiuso»
+SILENZIO_FILE_S, SILENZIO_MODELLO_S = 900, 900
+RIPARTITO_S = 150                       # sito appena riavviato: l'estensione non ha ancora avuto il tempo di farsi sentire
+ANNUNCIO_MAX_S = 24 * 3600              # un compito finito che il titolare non ha ancora visto si dice entro un giorno
+UGUALI_AVVISO, UGUALI_MAX = 4, 7        # la stessa azione con la stessa pagina davanti: avviso al modello, poi stop
 CONFERMA_MAX_S = 600                    # la conferma vale 10 minuti, poi è un "no"
 UTENTE_MAX_S = 900                      # login dell'utente: 15 minuti
 GIRI_INTERNI = 8                        # chiamate al modello per un passo (strumenti nostri, comandi rifiutati) (13/12: era 4)
@@ -118,8 +123,17 @@ ACQUISTO_RE = re.compile(
     # ondata 3 (unione): anche «Invia ordine», «Conferma ordine», «Conferma acquisto», «Procedi con l'ordine» sui siti dei
     # fornitori: Jarvis prepara carrello e ordine, l'ordine lo manda SEMPRE il titolare (prima bastava il sì)
     r"invia\s+(?:l['’]\s*|il\s+)?ordine|conferma\s+(?:l['’]\s*|il\s+)?ordine|"
-    r"(?:submit|send|confirm)\s+(?:your\s+|the\s+)?order|confirm\s+(?:your\s+|the\s+)?purchase)\b",
+    r"(?:submit|send|confirm)\s+(?:your\s+|the\s+)?order|confirm\s+(?:your\s+|the\s+)?purchase|"
+    # 23/12 (caccia): «Ordina ora», «Conferma il tuo ordine», «Concludi l'ordine», «Compralo Subito» (eBay) e i tasti
+    # tedeschi e francesi dei ricambisti passavano con il solo sì
+    r"(?:invia|conferma|inoltra|trasmetti|concludi|finalizza|termina|completa|effettua|procedi\s+con)\s+(?:l['’]\s*|il\s+|un\s+)?"
+    r"(?:(?:tuo|mio|nostro|vostro|suo)\s+)?(?:ordine|acquisto|pagamento)|"
+    r"ordina\s+(?:ora|adesso|subito|con\s+(?:obbligo|pagamento))|conferma\s+e\s+(?:ordina|acquista)|compral[oaie]|acquistal[oaie]|"
+    r"order\s+now|jetzt\s+(?:kaufen|bestellen|bezahlen)|(?:zahlungs|kosten)pflichtig\s+bestellen|"
+    r"bestellung\s+(?:absenden|abschicken|aufgeben)|acheter|payer|(?:valider|passer)\s+(?:la\s+|ma\s+)?commande)\b",
     re.I)
+# 23/12 (caccia): «Ordina» da solo può essere «manda l'ordine» o «ordina per prezzo»: mai con il sì dato al piano, si chiede
+ORDINA_RE = re.compile(r"^\s*ordina(?!\s+per\b)", re.I)
 PROMEMORIA_ORA = "domani alle 9"
 
 
@@ -134,6 +148,8 @@ BLOCCATI = re.compile(
     r"intesasanpaolo|isybank|unicredit|bnl|fineco|mediolanum|bper|credem|hype|n26|revolut|widiba|webank|chebanca|"
     r"mps|bancobpm|bpm|creval|carige|sella|credit-agricole|creditagricole|deutsche-bank|bancaditalia|amex|"
     r"americanexpress|mastercard|visa|spid|agenziaentrate|inps|pagopa|hbank|homebanking|ibanking|wise|pay|nexipay|"
+    # 23/12 (caccia): banche e pagamenti che si aprivano
+    r"bbva|illimity|iccrea|hsbc|barclays|sumup|skrill|moneygram|westernunion|cartasi|mooney|bcc[a-z]*|"
     r"bancaditalia|ubibanca|bancaetica|bancagenerali|bancamediolanum|bancasella|bancaintesa|finecobank|"
     r"posteitaliane|bancoposta|ilmiobanco|inbank|bancobpm)([.-]|$)|^ing\.[a-z]{2,3}$|"
     # ondata 3: i nomi attaccati sfuggivano (bancamediolanum.it, finecobank.com, posteitaliane.it, bancasella.it):
@@ -559,6 +575,16 @@ class Compito:
     avvio: object = None                 # compito in coda nel cloud: si fa partire quando tocca a lui
     errori_modello: int = 0
     ripartenze: int = 0
+    # 23/12 (caccia)
+    attesa_presa: float = ESTENSIONE_NON_TROVATA_S   # quanto aspettare l'estensione (di più se il sito è appena ripartito)
+    premuti: int = 0                     # pulsanti che mandano/pubblicano/cancellano premuti dopo un sì
+    da_guardare: str = ""                # premuto e non ancora riguardata la pagina: il «fatto» non ha ancora la prova
+    richiamato: bool = False             # «guarda la pagina prima di dire fatto» detto una volta
+    muto: bool = False                   # il modello ha risposto senza strumenti: gli si è già chiesto di chiudere bene
+    ripetute: list = field(default_factory=list)     # impronte delle ultime azioni (giri a vuoto sulla stessa pagina)
+    annunciato: float = 0.0              # quando Studio l'ha mostrato finito
+    partito_detto: bool = False          # nel database c'è scritto che il lavoro è cominciato
+    motivo_stop: str = ""                # giro a vuoto: si chiude al prossimo passo
 
     def finito(self) -> bool:
         return self.stato in STATI_FINE
@@ -569,7 +595,9 @@ _STORICO: dict[int, list] = {}           # dealer -> ultimi compiti (id), più r
 _ESTENSIONE: dict[int, dict] = {}        # dealer -> {"visto": t, "versione": "1.2.0"}
 _QUI: dict[int, dict] = {}               # semplice: Studio aperto nel browser con l'estensione -> {"visto", "versione", "jarvis"}
 _SPESA: dict[int, tuple] = {}            # dealer -> (giorno di Roma, dollari)
-_G = threading.Lock()
+_G = threading.RLock()                   # rientrante: chiudere un compito dentro il lucchetto può leggere i compiti aperti
+_CODA = threading.RLock()                # 23/12 (caccia): un compito alla volta anche se due fili guardano la coda insieme
+_AVVIATO = time.time()
 
 
 def _giorno(adesso: datetime | None = None) -> str:
@@ -611,6 +639,11 @@ def _ora_roma() -> int:
 
 def _avvia_coda(did: int) -> None:
     """Finito un compito, parte il primo in coda (se il salone non ha già un compito al lavoro)."""
+    with _CODA:
+        _avvia_coda_sola(did)
+
+
+def _avvia_coda_sola(did: int) -> None:
     if attivo_di(did):
         return
     for c in coda_di(did):
@@ -637,7 +670,7 @@ def _avvia_coda(did: int) -> None:
 
 def _controlla_silenzio(c: Compito) -> None:
     t = _adesso_s()
-    if c.stato == "in_attesa_estensione" and t - c.creato > ESTENSIONE_NON_TROVATA_S \
+    if c.stato == "in_attesa_estensione" and t - c.creato > c.attesa_presa \
             and not estensione_viva(c.dealer_id)["viva"]:
         # semplice 13/12: prima il pannello restava 3 minuti su «Aspetto il browser del salone…» anche senza estensione
         c.manca_estensione = True
@@ -647,9 +680,137 @@ def _controlla_silenzio(c: Compito) -> None:
         _chiudi(c, "interrotto", "Il browser del salone non ha risposto: apri Chrome sul PC del salone e richiedimelo.")
     elif c.stato == "avvio_cloud" and t - c.creato > PRESA_MAX_S:          # ondata4-browser-cloud
         _chiudi(c, "interrotto", "Il mio browser nel cloud non è partito: riprova tra poco.")
-    elif c.stato in ("in_corso", "attesa_conferma", "attesa_utente") and c.visto and t - c.visto > SILENZIO_MAX_S:
+    elif c.stato in ("in_corso", "attesa_conferma", "attesa_utente") and c.visto and t - c.visto > _silenzio_max(c):
         _chiudi(c, "interrotto", "Il mio browser nel cloud ha smesso di rispondere: riprova tra poco." if c.braccio == "cloud"
                 else "Il browser del salone ha smesso di rispondere (Chrome chiuso o PC spento?).")
+
+
+def _silenzio_max(c: Compito) -> float:
+    if c.lock.locked():                                  # il passo è qui: è il modello che ci pensa, non il PC spento
+        return SILENZIO_MODELLO_S
+    return SILENZIO_FILE_S if ((c.pendente or {}).get("comando") or {}).get("azione") == "file_upload" else SILENZIO_MAX_S
+
+
+# ------------------------------------------------------------------ 23/12 (caccia): sentinella e riavvii del sito
+_SENT: dict = {"filo": None}
+
+
+def _aperti() -> set:
+    return {c.dealer_id for c in list(_COMPITI.values()) if not c.finito()}
+
+
+def controlla_aperti() -> int:
+    """Un giro della sentinella: chiude chi non risponde più e fa partire chi è in fila. -> saloni con lavori aperti.
+    Prima lo faceva solo la pagina di Studio aperta: a PC spento e pagina chiusa il compito (e la fila) restava lì per
+    sempre, senza che nessuno lo dicesse in chat o nel registro."""
+    did = _aperti()
+    for d in did:
+        try:
+            if attivo_di(d) is None:
+                _avvia_coda(d)
+        except Exception as e:
+            log.warning("STUDIO browser: sentinella %s", type(e).__name__)
+    return len(did)
+
+
+def _sentinella() -> None:
+    if os.environ.get("PYTEST_CURRENT_TEST"):
+        return
+
+    def giro():
+        while True:
+            time.sleep(5)
+            if controlla_aperti():
+                continue
+            with _G:
+                if not _aperti():
+                    _SENT["filo"] = None
+                    return
+    with _G:
+        if _SENT["filo"] is None:
+            _SENT["filo"] = threading.Thread(target=giro, daemon=True, name="jarvis-browser-sentinella")
+            _SENT["filo"].start()
+
+
+_RECUPERATI: set = set()                 # saloni di cui si è già letto cosa era aperto prima del riavvio
+
+
+def _chiave_aperti(did: int) -> str:
+    return f"studio_browser_aperti:{int(did)}"
+
+
+def _con_conn(fn):
+    """fn(conn) con una connessione sua; None se il database non c'è (mai un errore verso il compito)."""
+    try:
+        from . import studio_whatsapp_web as WW
+        conn = WW._conn()
+        if conn is None:
+            return None
+        try:
+            return fn(conn)
+        except Exception as e:
+            _annulla(conn)
+            log.info("STUDIO browser: compiti aperti non letti o salvati (%s)", type(e).__name__)
+            return None
+        finally:
+            WW._chiudi_conn(conn)
+    except Exception:
+        return None
+
+
+def _segna_aperti(did: int) -> None:
+    """Nel database i compiti ancora aperti (titolo e se era partito): dopo un riavvio si può dire com'è rimasto."""
+    recupera(did)
+    aperti = [{"id": c.id, "ob": c.obiettivo, "partito": bool(c.preso), "serie": c.serie is not None, "braccio": c.braccio}
+              for c in (compito(x) for x in list(_STORICO.get(did, []))) if c and not c.finito()]
+
+    def scrivi(conn):
+        conn.execute("INSERT INTO sito_impostazioni (chiave, valore, da) VALUES (%s, %s::jsonb, %s) "
+                     "ON CONFLICT (chiave) DO UPDATE SET valore=EXCLUDED.valore, aggiornato=now(), da=EXCLUDED.da",
+                     (_chiave_aperti(did), json.dumps({"compiti": aperti}, ensure_ascii=False), f"studio:{int(did)}"))
+        conn.commit()
+    _con_conn(scrivi)
+
+
+def recupera(did: int) -> int:
+    """Una volta per processo: i compiti rimasti aperti quando il sito si è riavviato diventano «interrotto», detti sul
+    pannello, a voce e nel registro. MAI rifatti da soli: un messaggio potrebbe essere già partito."""
+    if did in _RECUPERATI:
+        return 0
+
+    def leggi(conn):
+        r = conn.execute("SELECT valore FROM sito_impostazioni WHERE chiave=%s", (_chiave_aperti(did),)).fetchone()
+        v = (r or {}).get("valore") if r else None
+        v = json.loads(v) if isinstance(v, str) else v
+        return [x for x in ((v or {}).get("compiti") or []) if isinstance(x, dict) and x.get("id")]
+    vecchi = _con_conn(leggi)
+    if vecchi is None:
+        return 0                                          # database muto: si riprova alla prossima
+    with _G:
+        if did in _RECUPERATI:
+            return 0
+        _RECUPERATI.add(did)
+    n = 0
+    for x in reversed(vecchi):
+        cid = str(x["id"])[:32]
+        if cid in _COMPITI:
+            continue
+        c = Compito(id=cid, dealer_id=did, obiettivo=_corto(x.get("ob"), 600), siti=[], preso=1.0 if x.get("partito") else 0.0,
+                    braccio="cloud" if x.get("braccio") == "cloud" else "estensione")
+        with _G:
+            _COMPITI[cid] = c
+            _STORICO.setdefault(did, []).append(cid)
+        if x.get("serie"):
+            perche = ("Il sito si è riavviato mentre mandavo i messaggi: mi sono fermato. Dimmi «riprendi i messaggi» e vado "
+                      "avanti da dove ero.")
+        elif x.get("partito"):
+            perche = ("Il sito si è riavviato mentre ci lavoravo: non so se è arrivato in fondo. Controlla la pagina o la chat "
+                      "prima di richiedermelo; io da solo non lo rifaccio.")
+        else:
+            perche = "Il sito si è riavviato prima che cominciassi: non ho fatto niente. Richiedimelo."
+        _chiudi(c, "interrotto", perche)
+        n += 1
+    return n
 
 
 def _nota(c: Compito, testo: str, tipo: str = "azione", mini: str | None = None) -> None:
@@ -694,6 +855,7 @@ def _chiudi(c: Compito, stato: str, motivo: str = "", esito: str = "") -> None:
             log.warning("STUDIO browser: serie non salvata (%s)", type(e).__name__)
     else:
         _ricorda_fine(c)
+    _segna_aperti(c.dealer_id)
     _avvia_coda(c.dealer_id)                                  # 13/12 agente: tocca al prossimo in fila
 
 
@@ -744,6 +906,7 @@ def nuovo_compito(did: int, obiettivo: str, siti: list, sito: str | None = None,
         raise D.Errore("Dalle 22 alle 8 non uso il browser da solo: lo faccio domattina o quando me lo chiedi tu")
     if spesa_oggi(did, adesso) >= spesa_giorno_max():
         raise D.Errore("Per oggi ho finito il tetto di spesa per il browser: riprendo domani")
+    recupera(did)                        # 23/12: prima si dice com'è rimasto quello di prima del riavvio
     # 13/12 agente: con un compito già al lavoro il nuovo va in coda (prima: «sto già usando il browser»)
     in_coda = attivo_di(did) is not None or bool(coda_di(did))
     if in_coda and len(coda_di(did)) >= CODA_MAX:
@@ -777,6 +940,8 @@ def nuovo_compito(did: int, obiettivo: str, siti: list, sito: str | None = None,
         for cid in [k for k, v in _COMPITI.items() if v.dealer_id == did and k not in _STORICO[did]]:
             _COMPITI.pop(cid, None)
     log.info("STUDIO browser: nuovo compito %s del commerciante %s: %s", c.id, did, _corto(obiettivo, 120))
+    _segna_aperti(did)
+    _sentinella()
     return c
 
 
@@ -986,6 +1151,9 @@ def comando_da(c: Compito, nome: str, inp: dict) -> dict | str:
         k = str(inp.get("text") or "").strip()
         if not k or len(k) > 100:
             return "Error: tasto non valido."
+        s = testo_sensibile("".join(x for x in k.split() if len(x) == 1))
+        if s:                                              # 23/12 (caccia): «4 1 1 1 …» tasto per tasto passava
+            return f"Error: quei tasti scrivono {s}: dati di pagamento e bancari non si scrivono mai."
         try:
             rep = max(1, min(20, int(inp.get("repeat") or 1)))
         except (TypeError, ValueError):
@@ -1021,10 +1189,10 @@ def comando_da(c: Compito, nome: str, inp: dict) -> dict | str:
         v = inp.get("value")
         if not isinstance(v, (str, int, float, bool)):
             return "Error: valore non valido (testo, numero o vero/falso)."
+        s = None if isinstance(v, bool) else testo_sensibile(v)          # 23/12 (caccia): anche un numero, non solo testo
+        if s:
+            return f"Error: il valore contiene {s}: non si scrive mai. Se il sito lo chiede, chiedi_utente."
         if isinstance(v, str):
-            s = testo_sensibile(v)
-            if s:
-                return f"Error: il valore contiene {s}: non si scrive mai. Se il sito lo chiede, chiedi_utente."
             v = v[:2000]
         cmd.update(target=t, value=v)
         return cmd
@@ -1408,6 +1576,8 @@ def _attesa(c: Compito) -> dict:
 def _limite(c: Compito, adesso: datetime | None = None) -> str | None:
     if c.stop:
         return "fermato"
+    if c.motivo_stop:
+        return c.motivo_stop
     if c.passi >= passi_max() and c.serie is None:       # la serie WhatsApp ha i suoi tetti (studio_whatsapp_web)
         return f"ho raggiunto il tetto di {passi_max()} azioni per un compito"
     if c.spesa >= spesa_compito_max():
@@ -1430,10 +1600,15 @@ def passo(cid: str, firma: str, dati: dict, crea=None, conn=None, adesso: dateti
         if c.finito():
             return _fine(c)
         if dati.get("fermato"):
+            for q in coda_di(c.dealer_id):                 # 23/12 (caccia): STOP = anche la fila, se no partiva il prossimo
+                _chiudi(q, "fermato", "STOP premuto nel browser")
             _chiudi(c, "fermato", "STOP premuto nel browser")
             return _fine(c)
         if c.stato in ("in_attesa_estensione", "avvio_cloud"):
             c.stato, c.preso = "in_corso", _adesso_s()
+        if not c.partito_detto:
+            c.partito_detto = True
+            _segna_aperti(c.dealer_id)
         r = dati.get("risultato") if isinstance(dati.get("risultato"), dict) else None
         if isinstance(r, dict):
             m = r.get("mini")
@@ -1446,6 +1621,10 @@ def passo(cid: str, firma: str, dati: dict, crea=None, conn=None, adesso: dateti
                 c.titolo = _corto(r["titolo"], 200)
             if r.get("captcha"):                       # ondata4-browser-cloud: un CAPTCHA non si aggira MAI
                 return _ferma_captcha(c, r)
+        if r is not None and not c.stop and c.stato == "in_corso" and _esito_vecchio(c, r):
+            # 23/12 (caccia): la nostra risposta si era persa per strada (rete, pubblicazione del sito) e l'estensione
+            # rimanda l'esito di PRIMA: valeva come esito del comando nuovo, mai eseguito («Cliccato» senza clic)
+            return {"comando": c.pendente["comando"]}
         da_mandare = None                                # tool_result da aggiungere prima di chiamare il modello
         extra = list((c.pendente or {}).get("extra") or [])  # risultati per chiamate in più nello stesso turno
         if c.stop:
@@ -1520,6 +1699,25 @@ def passo(cid: str, firma: str, dati: dict, crea=None, conn=None, adesso: dateti
         c.lock.release()
 
 
+def _esito_vecchio(c: Compito, r: dict) -> bool:
+    """L'esito è di un comando precedente a quello che aspettiamo? (estensione 1.4.5: rimanda il numero del passo)."""
+    atteso = ((c.pendente or {}).get("comando") or {}).get("passo")
+    return isinstance(r.get("passo"), int) and isinstance(atteso, int) and r["passo"] < atteso
+
+
+def _giri_a_vuoto(c: Compito, cmd: dict, r: dict) -> int:
+    """Quante volte, nelle ultime 12 azioni, la stessa azione ha lasciato la stessa identica pagina."""
+    if cmd.get("azione") not in ("left_click", "double_click", "triple_click", "type", "form_input", "navigate", "hover", "scroll_to"):
+        return 0
+    if not r.get("mini") and not r.get("errore"):
+        return 0                                          # senza schermata non si può dire che la pagina è uguale
+    imp = hashlib.sha256(json.dumps([{k: v for k, v in cmd.items() if k not in ("passo", "confermato", "elemento_atteso", "file")},
+                                     r.get("url"), r.get("errore") or r.get("testo"), r.get("mini")],
+                                    ensure_ascii=False, default=str).encode()).hexdigest()[:16]
+    c.ripetute = (c.ripetute + [imp])[-12:]
+    return c.ripetute.count(imp)
+
+
 def _esito_comando(c: Compito, r: dict) -> dict:
     """tool_result dell'ultimo comando + riga del registro (con la schermata ridotta se la pagina è cambiata)."""
     da_mandare = tool_result(c, c.pendente, r)
@@ -1534,6 +1732,18 @@ def _esito_comando(c: Compito, r: dict) -> dict:
              "non riuscito: " + _corto(r.get("errore"), 120) if r.get("errore") else
              "campo protetto: non scritto" if r.get("campo_protetto") else
              "sito non consentito: non fatto" if r.get("sito_vietato") else _corto(r.get("testo"), 120) or "fatto")
+    if cmd.get("confermato") and not male:                # 23/12: premuto dopo un sì; il «fatto» vuole la prova sulla pagina
+        c.premuti += 1
+        c.da_guardare = _corto(cmd.get("elemento_atteso") or "il pulsante", 60)
+    elif not male and cmd.get("azione") in ("read_page", "find", "get_page_text", "screenshot"):
+        c.da_guardare = ""
+    n = _giri_a_vuoto(c, cmd, r)
+    if n >= UGUALI_MAX:
+        c.motivo_stop = "continuavo a rifare la stessa cosa sulla stessa pagina senza che cambiasse niente"
+    elif n >= UGUALI_AVVISO and isinstance(da_mandare["content"], list):
+        da_mandare["content"].insert(1, {"type": "text", "text": f"ATTENZIONE: hai già fatto {n} volte questa stessa azione e la "
+                                         "pagina è rimasta identica. Non ripeterla: prova un'altra strada, o chiudi con "
+                                         "fine_compito (esito non_riuscito) dicendo cosa blocca."})
     leggo = c.pendente["comando"]["azione"] in ("read_page", "find", "get_page_text", "list_tabs", "wait")
     _nota(c, f"{descrivi(c.pendente['comando'])}: {esito}", "avviso" if male else "azione", None if leggo else c.mini)
     c.pendente = None
@@ -1552,7 +1762,7 @@ def _gia_confermato(c: Compito, r: dict) -> bool:
     sc = r.get("serve_conferma") if isinstance(r.get("serve_conferma"), dict) else {}
     testo = f"{sc.get('elemento') or ''} {sc.get('contesto') or ''}"
     cmd = c.pendente.get("comando") or {}
-    if acquisto(testo) or (cmd.get("azione") == "navigate" and SOLDI_RE.search(str(cmd.get("url") or ""))):
+    if acquisto(testo) or ORDINA_RE.search(str(sc.get("elemento") or "")) or (cmd.get("azione") == "navigate" and SOLDI_RE.search(str(cmd.get("url") or ""))):
         return False
     return True
 
@@ -1592,6 +1802,19 @@ def _chiedi_conferma(c: Compito, r: dict) -> dict:
     return _attesa(c)
 
 
+SEGRETO_RE = re.compile(r"\b(?:password|passcode|pin|otp|iban|cvv|cvc|(?:numero|dati|scadenza)\s+(?:di\s+|della\s+)?carta|"
+                        r"codice\s+(?:di\s+)?(?:verifica|sicurezza|accesso|conferma|otp|sms|ricevuto))\b", re.I)
+
+
+def _manca_la_prova(c: Compito) -> str:
+    """Perché un «fatto» non è ancora provato ("" = a posto)."""
+    if c.da_guardare:
+        return f"hai premuto «{c.da_guardare}» ma non hai ancora riguardato la pagina, quindi non sai se è andato."
+    if c.preautorizzato and not c.premuti and not c.acquisto_fermo and not c.carrello:
+        return "il compito doveva mandare, pubblicare o cancellare, ma non risulta premuto nessun pulsante che lo faccia."
+    return ""
+
+
 def _avanti(c: Compito, crea, conn, adesso) -> dict:
     from ..ai import client as ai
     if crea is None:
@@ -1616,6 +1839,9 @@ def _avanti(c: Compito, crea, conn, adesso) -> dict:
             _chiudi(c, "errore", "il cervello non risponde in questo momento, riprova tra poco")
             return _fine(c)
         c.errori_modello = 0
+        c.visto = _adesso_s()                              # il tempo del modello non è silenzio dell'estensione
+        if c.finito():                                     # chiuso mentre il modello pensava: nessun altro comando
+            return _fine(c)
         if c.stop:                                        # STOP premuto mentre il modello pensava
             _chiudi(c, "fermato", "STOP premuto")
             return _fine(c)
@@ -1627,8 +1853,16 @@ def _avanti(c: Compito, crea, conn, adesso) -> dict:
             c.adesso_fa = _corto(testo, 200)
             _nota(c, testo, "pensiero")
         if not chiamate:
-            _chiudi(c, "finito", esito=testo or "Finito.")
+            if not c.muto:                                 # 23/12 (caccia): una frase a metà («Ora clicco…») diventava «Fatto»
+                c.muto = True
+                c.messaggi.append({"role": "user", "content": [{"type": "text", "text": (
+                    "Non hai usato nessuno strumento: il compito è ancora aperto. Se non è finito continua; se è finito (o non "
+                    "si può fare) chiama fine_compito con l'esito vero.")}]})
+                continue
+            _chiudi(c, "errore", "mi sono fermato senza la prova di aver finito, controlla la pagina" + (f". {testo}" if testo else ""),
+                    esito=testo)
             return _fine(c)
+        c.muto = False
         b = chiamate[0]
         nome = str(_attr(b, "name") or "")
         inp = _attr(b, "input") if isinstance(_attr(b, "input"), dict) else {}
@@ -1639,13 +1873,30 @@ def _avanti(c: Compito, crea, conn, adesso) -> dict:
             risposte.append(_risultato_nostro(c, p2, "Not executed: an earlier action in this turn failed.", True))
         if nome == "fine_compito":
             riass = _corto(inp.get("riassunto") or testo or "Finito.", 800)
+            if inp.get("esito") == "non_riuscito":
+                # 23/12 (caccia): «non riuscito» si chiudeva come «Finito» e nel registro diventava «FATTO»: il cliente
+                # risultava avvisato e Jarvis rispondeva «sì, l'ho mandato»
+                c.messaggi.append({"role": "user", "content": [_risultato_nostro(c, pend, "Chiuso.")] + risposte})
+                _chiudi(c, "errore", riass, esito=riass)
+                return _fine(c)
+            manca = _manca_la_prova(c)
+            if manca and not c.richiamato:
+                c.richiamato = True
+                c.messaggi.append({"role": "user", "content": [_risultato_nostro(c, pend, "Error: compito NON chiuso: " + manca + (
+                    " Guarda la pagina (read_page o screenshot): se è andato, chiudi con esito fatto; se no finiscilo, o chiudi "
+                    "con esito non_riuscito."), True)] + risposte})
+                continue
+            if manca:
+                riass = _corto(riass, 680) + " Non ho però la conferma sulla pagina: dai un'occhiata per sicurezza."
             c.esito = riass
             c.messaggi.append({"role": "user", "content": [_risultato_nostro(c, pend, "Chiuso.")] + risposte})
-            _chiudi(c, "finito", "" if inp.get("esito") != "non_riuscito" else "non riuscito", esito=riass)
+            _chiudi(c, "finito", esito=riass)
             return _fine(c)
         if nome == "chiedi_utente":
             dom = _corto(inp.get("domanda") or "Mi serve il tuo aiuto nel browser del salone", 300)
             tipo = inp.get("tipo") if inp.get("tipo") in ("login", "scelta", "dato_mancante") else "scelta"
+            if SEGRETO_RE.search(dom):                     # 23/12 (caccia): mai farsi dettare password, codici o carte
+                tipo = "login"
             if tipo == "login" and c.braccio == "cloud":   # ondata4-browser-cloud: nel cloud mai i dati del salone
                 c.messaggi.append({"role": "user", "content": [_risultato_nostro(c, pend, "Chiuso: serve il Chrome del salone.")] + risposte})
                 _chiudi(c, "fermato", "Qui serve entrare nel tuo account: nel mio browser nel cloud non entro con i tuoi "
@@ -1714,6 +1965,7 @@ INVIA_RE = re.compile(r"\s*(?:invia(?:\s+(?:il\s+)?messaggio)?|manda(?:\s+messag
 # righe di read_page: ruolo "nome" ... [ref_N]
 _RIGA_RE = re.compile(r'^\s*([\w()]+)\s+"([^"\n]*)"([^\n]*?)\[(ref_\d+)\]\s*$', re.M)
 _COMPOSER_WA_RE = re.compile(r"scrivi\s+un\s+messaggio|digita\s+un\s+messaggio|type\s+a\s+message", re.I)
+_VOCALE_RE = re.compile(r"\s*(?:(?:invia\s+)?messaggio\s+vocale|registra.*|voice\s+message|microfono)\s*", re.I)   # al posto di «Invia» quando la casella è vuota
 _USA_QUI_RE = re.compile(r"\s*(?:usa\s+qui|use\s+here)\s*", re.I)
 _APRI_CHAT_RE = re.compile(r"\s*(?:contatta(?:\s+il\s+venditore)?|chatta(?:\s+con\s+il\s+venditore)?|"
                            r"scrivi(?:\s+al\s+venditore|\s+un\s+messaggio)?|messaggio|chat|rispondi\s+all['’]\s*annuncio)\s*", re.I)
@@ -1755,6 +2007,13 @@ def _casella_giusta(testo_pagina: str, messaggio: str) -> bool:
         if ruolo == "textbox" and m and re.sub(r"\s+", " ", m.group(1)).strip().startswith(inizio):
             return True
     return False
+
+
+def _chat_aperta(testo_pagina: str, messaggio: str) -> bool:
+    """23/12 (caccia): dopo «Invia» la chat si vede ancora (la casella vuota o il messaggio partito)? Su una pagina bianca o
+    col QR il tasto «Invia» manca lo stesso, e passava per «mandato»."""
+    inizio = re.sub(r"\s+", " ", messaggio).strip()[:40]
+    return bool(_trova(testo_pagina, _COMPOSER_WA_RE, ("textbox",)) or _trova(testo_pagina, _VOCALE_RE)) or inizio in re.sub(r"\s+", " ", str(testo_pagina or ""))
 
 
 def nuovo_invio(did: int, tipo: str, url: str, testo: str, destinatario: str, siti: list, salone: str = "il salone",
@@ -1926,13 +2185,15 @@ def _wa(c: Compito, cp: dict, azione: str | None, r: dict) -> dict:
     if cp["fase"] == "verifica":
         if azione != "read_page":
             return _leggi(c, "Controllo che sia partito…")
-        if not _trova(testo, INVIA_RE):
+        invia = _trova(testo, INVIA_RE)
+        if not invia and _chat_aperta(testo, cp["testo"]):
             return _mandato(c, f"Messaggio mandato su WhatsApp al {cp['destinatario']}: «{_corto(cp['testo'], 200)}». "
                                "Le risposte le vedi su WhatsApp.")
         cp["verifiche"] += 1
         if cp["verifiche"] >= COPIONE_VERIFICHE:
-            return _non_mandato(c, "Ho premuto Invia ma il messaggio sembra ancora nella casella: guarda la chat in WhatsApp "
-                                   "Web. Non lo rimando, per non mandarlo due volte.")
+            return _non_mandato(c, ("Ho premuto Invia ma il messaggio sembra ancora nella casella: guarda la chat in WhatsApp "
+                                    "Web." if invia else "Ho premuto Invia ma non vedo più la chat, quindi non so se è partito: "
+                                    "guarda WhatsApp Web.") + " Non lo rimando, per non mandarlo due volte.")
         return _aspetta(c, 2, "Controllo che sia partito…")
     return _non_mandato(c, "Mi sono perso: non ho mandato niente.", "errore")
 
@@ -1982,9 +2243,11 @@ def _subito(c: Compito, cp: dict, azione: str | None, r: dict) -> dict:
         if azione != "get_page_text":
             return _manda(c, {"azione": "get_page_text"}, "Controllo che sia partito…")
         visto = _corto(cp["testo"], 40).rstrip("…") in re.sub(r"\s+", " ", testo)
-        return _mandato(c, (f"Messaggio mandato nella chat di Subito al {cp['destinatario']}: «{_corto(cp['testo'], 200)}»."
-                            if visto else f"Ho premuto «Invia» nella chat di Subito per il {cp['destinatario']}: dai "
-                                          "un'occhiata alla chat per sicurezza.") + " Le risposte arrivano su Subito.")
+        if not visto:                                     # 23/12: senza vederlo nella chat non è «Fatto»
+            return _non_mandato(c, f"Ho premuto «Invia» nella chat di Subito per il {cp['destinatario']}, ma il messaggio lì non "
+                                   "lo vedo: dai un'occhiata alla chat. Non lo rimando, per non mandarlo due volte.")
+        return _mandato(c, f"Messaggio mandato nella chat di Subito al {cp['destinatario']}: «{_corto(cp['testo'], 200)}». "
+                           "Le risposte arrivano su Subito.")
     return _non_mandato(c, "Mi sono perso: non ho mandato niente.", "errore")
 
 
@@ -2036,6 +2299,9 @@ def rispondi(did: int, cid, testo: str = "fatto") -> dict:
     c = _mio(did, cid)
     if c.stato != "attesa_utente" or not c.domanda:
         raise D.Errore("Non ti sto aspettando")
+    s = testo_sensibile(testo)
+    if s:
+        raise D.Errore(f"non scrivermi {s}: nella finestra di Jarvis mettilo tu, poi tocca «Fatto, continua»")
     c.domanda["risposta"] = _corto(testo or "fatto", 300)
     _nota(c, "Hai risposto: " + c.domanda["risposta"], "conferma")
     c.adesso_fa = "Riprendo…"
@@ -2074,7 +2340,7 @@ def proposta_promemoria(c: Compito) -> dict | None:
     """Unione 12/12: finito con qualcosa nel carrello (o fermo davanti a «Acquista ora»): Jarvis propone il promemoria
     per completare l'acquisto. "si" è la frase che, detta o toccata, va a Jarvis in Studio: lui usa lo strumento
     promemoria (modulo notifiche) con l'ora detta."""
-    if not c.finito() or c.stato != "finito" or not (c.carrello or c.acquisto_fermo):
+    if c.stato not in ("finito", "errore") or not (c.carrello or c.acquisto_fermo):
         return None
     d = dominio(c.url) or (c.sito or "")
     cosa = _corto(re.sub(r"^\s*(?:compra|acquista|ordina|metti nel carrello)\s+", "", c.obiettivo, flags=re.I), 120)
@@ -2125,16 +2391,22 @@ def _versione(v: str) -> tuple:
 
 def stato(conn, did: int, a: dict | None = None) -> dict:
     """Per il pannello di Studio: il compito in corso (con anteprima e registro) e gli ultimi finiti."""
+    recupera(did)
     att = attivo_di(did)
     ultimi = [compito(x) for x in _STORICO.get(did, [])]
     ultimo = next((x for x in ultimi if x), None)
     pr = prontezza(conn, did)["stato"]
+    t = _adesso_s()
+    dire = bool(ultimo and not att and ultimo.finito() and (
+        t - max(ultimo.finito_il, ultimo.annunciato) < 600 if ultimo.annunciato else t - ultimo.finito_il < ANNUNCIO_MAX_S))
+    if dire and not (a or {}).get("siti") and not ultimo.annunciato:
+        ultimo.annunciato = t                            # finito a Studio chiuso: detto alla prima apertura, non perso
     out = {"attivo": vista(att) if att else None,
            "estensione": {**estensione_viva(did), "prontezza": pr, "ids": estensione_ids(),
                           # zero-passi: «Estensione collegata ✓» = si è fatta sentire con la chiave del salone
                           "collegata": pr not in ("manca",)},
            "chiave": None, "installa": INSTALLA_URL,
-           "ultimo": vista(ultimo) if ultimo and not att and _adesso_s() - ultimo.finito_il < 600 else None,
+           "ultimo": vista(ultimo) if dire else None,
            "recenti": [vista(x, False) for x in ultimi if x and x.finito()][:STORICO_MAX],
            "coda": [vista(x, False) for x in coda_di(did)],                  # 13/12 agente: compiti in fila
            "spesa_oggi": round(spesa_oggi(did), 2), "spesa_giorno_max": spesa_giorno_max()}
@@ -2187,6 +2459,19 @@ def _vista_dal_gestionale(conn, did: int) -> bool:
         return False
 
 
+def _versione_dal_gestionale(conn, did: int) -> str | None:
+    """Versione dell'estensione che ha letto le code dei prezzi da poco (None = non è accesa)."""
+    if conn is None:
+        return None
+    try:
+        from . import studio_portali as SP
+        e = SP.estensione(conn, did, {})
+        return str(e.get("versione") or "") or None if e["stato"] == "accesa" else None
+    except Exception:
+        _annulla(conn)
+        return None
+
+
 def _minuti_dal_gestionale(conn, did: int) -> int | None:
     """Minuti dall'ultima volta che l'estensione ha letto le code (None = mai): per distinguere «chiuso» da «manca»."""
     if conn is None:
@@ -2223,6 +2508,12 @@ def prontezza(conn, did: int) -> dict:
             return {"stato": "pronta", "versione": q.get("versione"), "qui": True}    # stesso browser: parte subito
         if q.get("jarvis") is False:
             return {"stato": "spenta", "versione": q.get("versione")}
+    if did not in _ESTENSIONE and _adesso_s() - _AVVIATO < RIPARTITO_S:
+        v = _versione_dal_gestionale(conn, did)
+        if v and _versione(v) >= (1, 4, 0):
+            # 23/12 (caccia): sito appena pubblicato, memoria vuota: l'estensione c'è (ha letto le code da poco) e chiede i
+            # compiti ogni 30 secondi. Prima, per quel mezzo minuto, Jarvis diceva «l'avete spento»
+            return {"stato": "pronta", "versione": v, "ripartito": True}
     if _vista_dal_gestionale(conn, did):
         # legge le code (prezzi) ma non chiede i compiti: una versione vecchia con Jarvis spento
         return {"stato": "spenta", "versione": None}
@@ -2413,6 +2704,8 @@ def usa_browser(conn, user: dict, a: dict) -> dict:
         return {"ok": False, "estensione": pr["stato"], "frase": frase, "risposta": frase, "browser_acceso": False,
                 "braccio": "estensione", "vai": {"url": url, "testo": tasto}}
     c, braccio, perche = _parti(conn, did, obiettivo, sito, False, "estensione", preautorizzato=con_invio, documenti=docs)
+    if pr.get("ripartito"):
+        c.attesa_presa = 75                               # il primo battito dopo un riavvio arriva entro 30-50 secondi
     frase = _frase_avvio("estensione", perche, c)
     est = estensione_viva(did)
     if est["viva"] and est["da_aggiornare"]:
@@ -2458,6 +2751,7 @@ def _prepara_usa(conn, did: int, a: dict) -> tuple:
 
 def stato_browser(conn, user: dict, a: dict) -> dict:
     did = user["id"]
+    recupera(did)
     att = attivo_di(did)
     coda = [_corto(x.obiettivo, 80) for x in coda_di(did)]
     if att:
@@ -2556,7 +2850,7 @@ def _r_siti(conn, did, a):
 
 
 def _r_ferma(conn, did, a):
-    return ferma(did, a.get("id"))
+    return ferma(did, None if D.vero(a.get("tutti")) else a.get("id"))      # tutti: lo STOP grande ferma anche la fila
 
 
 def _r_decidi(conn, did, a):
@@ -2605,6 +2899,8 @@ def _dealer_chiave(k) -> int | None:
 
 
 def da_prendere(did: int) -> Compito | None:
+    if attivo_di(did) is None:                           # 23/12: chiude chi è muto (Chrome riaperto) e fa partire la fila
+        _avvia_coda(did)
     for cid in reversed(_STORICO.get(did, [])):
         c = _COMPITI.get(cid)
         if c and c.stato == "in_attesa_estensione":
@@ -2637,6 +2933,9 @@ async def attendi(request):
     jarvis = {"0": False, "1": True}.get(request.query_params.get("j") or "")
     permesso = {"0": False, "1": True}.get(request.query_params.get("p") or "")
     solo_battito = jarvis is False or permesso is False
+    if did not in _RECUPERATI:
+        from starlette.concurrency import run_in_threadpool
+        await run_in_threadpool(recupera, did)            # dopo un riavvio: cosa era rimasto aperto
     limite = time.monotonic() + (0 if solo_battito else fino)
     pacco = None
     while True:
