@@ -532,8 +532,12 @@ def _chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None, al
                     links.append(l)
             if dedotto and isinstance(out, dict) and not out.get("errore"):
                 out = {**out, "dalla_memoria": dedotto}
+            # foto o PDF scansionato riaperto con leggi_file: il modello lo vede, non ne legge solo il nome
+            da_vedere = out.pop("_blocchi", None) if isinstance(out, dict) else None
+            contenuto = json.dumps(out, ensure_ascii=False, default=str)[:14000]
             risultati.append({"type": "tool_result", "tool_use_id": b.id,
                               "content": risultato_json(out)})
+                              "content": [{"type": "text", "text": contenuto}, *da_vedere] if da_vedere else contenuto})
             # 15/12: il tempo di OGNI strumento a parte (prima un giro con tre strumenti era un numero solo)
             tempi["per_strumento"][b.name] = round(tempi["per_strumento"].get(b.name, 0) + _tm.time() - _tb, 2)
         if tempi["giri"] >= GIRI_FRETTA and risultati and not tempi.get("fretta"):
@@ -545,6 +549,8 @@ def _chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None, al
                     ultimo_r["_fretta"] = FRETTA
                     risultati[-1]["content"] = risultato_json(ultimo_r)
             except ValueError:
+                    risultati[-1]["content"] = json.dumps(ultimo_r, ensure_ascii=False, default=str)[:14000]
+            except (ValueError, TypeError):                # TypeError: risultato con un'immagine, non è testo
                 pass
         msgs.append({"role": "user", "content": risultati})
         tempi["strumenti"] += _tm.time() - _ts

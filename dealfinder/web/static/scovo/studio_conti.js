@@ -75,7 +75,7 @@
     const s = c.salone || {}, o = c.officina || {}, sp = c.spese || {};
     return `<div class="st-card"><h2>Salone e officina</h2><div class="co-due">
       <div><h3>🚗 Salone</h3>${riga("Auto vendute", esc(s.auto_vendute ?? 0))}${riga("Incassato", e0(s.ricavi))}
-        ${riga("Costo delle auto (acquisto + lavori)", "−" + e0(s.costo_auto))}${s.iva_margine ? riga("IVA sul margine", "−" + e0(s.iva_margine)) : ""}
+        ${riga("Costo delle auto (acquisto + lavori)", "−" + e0(s.costo_auto))}${s.iva_margine ? riga("IVA delle auto", "−" + e0(s.iva_margine)) : ""}
         ${riga("Margine", conSegno(s.margine), true, segno(s.margine))}
         ${s.senza_acquisto ? `<small class="co-nota">${esc(s.senza_acquisto)} auto senza prezzo d'acquisto: scrivilo nel gestionale.</small>` : ""}</div>
       <div><h3>🔧 Officina</h3>${riga("Lavori chiusi", esc(o.lavori ?? 0))}${riga("Fatturato (IVA esclusa)", e0(o.ricavi))}
@@ -131,7 +131,7 @@
     if (!auto.length) return "";
     return `<div class="st-card"><h2>Margine per auto venduta</h2><table class="st-tab co-tab"><tr><th>Auto</th><th class="n">Venduta</th><th class="n">Margine</th></tr>
       ${auto.map(a => `<tr><td>${esc(a.auto)} <small>${esc([a.targa, a.giorni_in_stock != null ? a.giorni_in_stock + " giorni in stock" : ""].filter(Boolean).join(" · "))}</small>
-        ${a.margine == null ? `<br><small class="st-tag urg">manca il prezzo d'acquisto</small>` : a.iva_margine ? `<br><small>IVA sul margine ${e0(a.iva_margine)}</small>` : ""}</td>
+        ${a.margine == null ? `<br><small class="st-tag urg">manca il prezzo d'acquisto</small>` : a.iva_margine ? `<br><small>${a.regime === "ordinaria" ? "IVA" : "IVA sul margine"} ${e0(a.iva_margine)}</small>` : ""}</td>
         <td class="n">${e0(a.incasso)}</td><td class="n ${segno(a.margine_netto)}">${a.margine == null ? "–" : conSegno(a.margine_netto)}</td></tr>`).join("")}</table></div>`;
   }
   function parteIva(c) {
@@ -203,8 +203,8 @@
   document.addEventListener("submit", async e => {
     if (!e.target || e.target.id !== "co-saldo") return;
     e.preventDefault();
-    const v = String(new FormData(e.target).get("saldo") || "").replace(",", ".");
-    try { await api("/api/studio/conti/saldo", {body: {saldo: Number(v)}}); toast("Saldo salvato"); St.rendiTab(); } catch (err) { toast(err.message); }
+    const v = String(new FormData(e.target).get("saldo") || "").trim();          /* com'è scritto: "12.400" lo legge il server (Number lo faceva 12,40 €) */
+    try { await api("/api/studio/conti/saldo", {body: {saldo: v}}); toast("Saldo salvato"); St.rendiTab(); } catch (err) { toast(err.message); }
   });
   document.addEventListener("change", async e => {
     const t = e.target;

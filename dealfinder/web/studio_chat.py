@@ -2852,9 +2852,10 @@ def _ctx(user: dict) -> tuple[int, str]:
 def leggi_file(conn, user: dict, a: dict) -> dict:
     did, da = _ctx(user)
     f = file_pieno(conn, did, da, a.get("file_id"))
-    if f["genere"] == "foto":
-        return {"file_id": f["id"], "nome": f["nome"], "tipo": "foto",
-                "nota": "è una foto: se ti serve rivederla e non è tra gli ultimi messaggi, chiedi di rimandarla"}
+    if f["genere"] == "foto" or (f["genere"] == "pdf" and not str((f.get("estratto") or {}).get("testo") or "").strip()):
+        # foto e PDF scansionati si riguardano davvero: prima, tre messaggi dopo, «rimandamela» per un file già mandato
+        return {"file_id": f["id"], "nome": f["nome"], "tipo": f["genere"], "nota": "te lo rimetto davanti qui sotto",
+                "_blocchi": blocchi_per_modello([f])}
     da_riga = D.intero(a.get("da_riga"), "riga", 0, RIGHE_MAX) or 0
     return {"file_id": f["id"], "nome": f["nome"], "tipo": f["genere"], "contenuto": testo_per_modello(f, da_riga, a.get("foglio"))}
 
@@ -2886,11 +2887,24 @@ def modifica_excel(conn, user: dict, a: dict) -> dict:
     f = file_pieno(conn, did, da, a.get("file_id"))
     t = _tabella_del_file(f, a.get("foglio"))
     nuova, fatto = applica(t, a.get("operazioni"))
+    fogli = (f.get("estratto") or {}).get("fogli") or []
+    if any(x.get("troncato") for x in fogli):
+        fatto.append(f"ATTENZIONE: il file ha più di {RIGHE_MAX} righe, nella versione nuova ci sono solo le prime")
     formato = str(a.get("formato") or ("csv" if f["genere"] == "csv" else "xlsx")).lower()
     if formato == "csv":
         dati, genere = scrivi_csv(nuova), "csv"
+        if len(fogli) > 1:
+            fatto.append(f"nel CSV c'è solo il foglio «{nuova['nome']}» (il file ne ha {len(fogli)})")
     else:
-        dati, genere = scrivi_xlsx([nuova]), "excel"
+        # gli ALTRI fogli restano com'erano: prima «ordina lo stock per prezzo» faceva sparire il foglio dei ricambi
+        tutti, messo = [], False
+        for x in fogli:
+            if not messo and x.get("nome") == nuova["nome"]:
+                tutti.append(nuova)
+                messo = True
+            elif x.get("colonne"):
+                tutti.append({"nome": x.get("nome"), "colonne": list(x["colonne"]), "righe": [list(r) for r in x.get("righe") or []]})
+        dati, genere = scrivi_xlsx(tutti if messo else [nuova]), "excel"
     out = _nuova_versione(conn, did, da, f, genere, dati, a.get("nome"), fatto=fatto)
     out["tabella"] = _risultato_tabella(nuova)
     return out
@@ -3084,7 +3098,7 @@ def registra_fattura_file(conn, user: dict, a: dict) -> dict:
         out = CRM.importa_fattura_xml(conn, did, {"xml": f["contenuto"], "nome": f["nome"], "origine": "pagina"})
         if not out.get("ok"):
             return {"ok": False, "errore": out.get("errore") or "fattura non registrata"}
-        return {"ok": True, "fattura_id": out.get("id"), "gia_presente": out.get("gia_presente"),
+        return {"ok": True, "fattura_id": out.get("id"), "gia_presente": out.get("gia_presente"), "direzione": out.get("direzione"),
                 "controparte": out.get("controparte"), "differenze_con_ordini": out.get("differenze")}
     campi = {"direzione": "ricevuta", "controparte": d.get("fornitore"), "numero": d.get("numero"), "data": d.get("data"),
              "imponibile": d.get("imponibile"), "iva": d.get("iva"), "totale": d.get("totale"), "aliquota": d.get("aliquota"),
@@ -3100,7 +3114,7 @@ def esito_fattura(out: dict) -> str:
     if out.get("gia_presente"):
         return "Questa fattura era già registrata."
     chi = out.get("fornitore") or out.get("controparte")
-    return "Fatto: fattura registrata tra le ricevute" + (f" ({chi})" if chi else "") + "."
+    return f"Fatto: fattura registrata tra le {'emesse' if out.get('direzione') == 'emessa' else 'ricevute'}" + (f" ({chi})" if chi else "") + "."
 
 
 # ------------------------------------------------------------------ permuta dalle foto della chat
