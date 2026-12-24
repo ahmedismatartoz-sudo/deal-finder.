@@ -47,13 +47,6 @@ def _f(v, vuoto=None):
     from .studio_chat import numero                          # 23/12: «12.500» scritto come testo valeva 12,50 euro
     x = numero(v)
     if x is None:
-    if isinstance(v, str):                                  # "1.500" è millecinquecento, non 1,50 €
-        from .studio_crm import cifra_it
-        v = cifra_it(v.replace("€", "").replace(" ", ""))
-    try:
-        return float(str(v).replace("€", "").replace(" ", "").replace(".", "").replace(",", ".")) \
-            if isinstance(v, str) and "," in v else float(v)
-    except (TypeError, ValueError):
         raise D.Errore(f"numero non valido: {v}")
     return x
 
@@ -287,7 +280,6 @@ def proposta_acquisto(conn, user: dict, a: dict) -> dict:
             f = calcola_finanziamento(conn, user, {"id": g["id"], "prezzo": totale, "anticipo": a.get("anticipo"),
                                                    "durata": a.get("durata") or 60, "tan": a.get("tan")})
             if f["condizioni_esempio"]:                     # TAN d'esempio (8,9%) su un foglio che firma il cliente: mai
-            if f["condizioni_esempio"]:                     # TAN inventato (8,9%) su un foglio firmato dal cliente: mai
                 raise D.Errore("non so il TAN della tua finanziaria: dimmelo (o scrivilo nelle Impostazioni) e la rifaccio")
             r = f["durate"][0]
             blocchi += [("h", "Esempio di finanziamento"),
@@ -301,7 +293,6 @@ def proposta_acquisto(conn, user: dict, a: dict) -> dict:
             log.info("STUDIO proposta senza finanziamento: %s", e)
             senza_fin = str(e)
     consegna = a.get("consegna") or "in data da concordare, dopo il saldo"   # 23/12: prima prometteva 7 giorni che nessuno aveva detto
-    consegna = a.get("consegna") or "entro 7 giorni lavorativi dal saldo e dal passaggio di proprietà"
     blocchi += [("h", "Condizioni"),
                 ("p", f"Consegna: {consegna}. Garanzia legale di conformità secondo il Codice del Consumo per "
                       "l'acquirente consumatore (24 mesi; sull'usato le parti possono concordare per iscritto un periodo non inferiore a "
@@ -322,16 +313,6 @@ def proposta_acquisto(conn, user: dict, a: dict) -> dict:
            "da_professionista": True, "nota": "chiudi dicendo che va fatta vedere a un professionista prima della firma",
            "vai": {"url": url, "testo": "Apri la proposta (PDF)"}}
     return {**out, **{k: f[k] for k in ("chat_id", "_schermo", "gia_pronto") if f.get(k)}}
-                ("s", "Modello di proposta preparato da Skovo Studio: il salone ne verifica il contenuto con il proprio "
-                      "consulente. Importi di passaggio e spese indicativi.")]
-    pdf = _pdf("Proposta d'acquisto", blocchi)
-    url = _salva_pdf(conn, did, g["id"], "proposta", f"Proposta {_nome(g)} {oggi}.pdf".replace("/", "-"), pdf)
-    return {"auto": _nome(g), "totale": round(totale, 2), "caparra": caparra, "documento": url,
-            **({"finanziamento_non_messo": senza_fin} if senza_fin else {}),
-            "frase": f"Proposta d'acquisto pronta per la {_nome(g)}: totale {_eur(totale)}"
-                     + (f", caparra {_eur(caparra)}" if caparra else "") + "."
-                     + (f" Il finanziamento NON c'è: {senza_fin}." if senza_fin else ""),
-            "vai": {"url": url, "testo": "Apri la proposta (PDF)"}}
 
 
 # ------------------------------------------------------------------ 20/12: un documento qualsiasi in PDF, anche a voce
@@ -387,8 +368,6 @@ def documento_pdf(conn, user: dict, a: dict) -> dict:
             righe.append([nome, eur(_riga_eur(i, q)) if i is not None else "da definire"])
         if not mancano:
             # al centesimo riga per riga, come la fattura: prima le righe scritte potevano non fare il totale scritto
-            righe.append([nome, _eur(_riga_eur(i, q)) if i is not None else "da definire"])
-            # al centesimo riga per riga, come la fattura: prima le righe scritte non facevano il totale scritto
             somma = float(sum(_riga_eur(i, q) for _d, q, i in voci))
             if a.get("iva_inclusa"):
                 totale = somma
@@ -401,8 +380,6 @@ def documento_pdf(conn, user: dict, a: dict) -> dict:
                 totale = float(D._cent(D._dec(round(somma, 2)) * (100 + D._dec(aliquota)) / 100))
                 righe += [["Imponibile", eur(somma)], [f"IVA {aliquota:g}%".replace(".", ","), eur(totale - somma)],
                           ["Totale IVA inclusa", eur(totale)]]
-                righe += [["Imponibile", _eur(somma)], [f"IVA {aliquota:g}%".replace(".", ","), _eur(totale - somma)],
-                          ["Totale IVA inclusa", _eur(totale)]]
         blocchi += [("h", "Voci"), ("t", righe, not mancano)]
     if note:
         blocchi += [("h", "Note"), ("p", note)]
@@ -445,32 +422,6 @@ def documento_pdf(conn, user: dict, a: dict) -> dict:
 def lettera_consegna(conn, user: dict, a: dict) -> dict:
     from .studio_carte import scheda_consegna
     return scheda_consegna(conn, user, a)
-    did = user["id"]
-    g = _auto(conn, did, a)
-    if not g:
-        raise D.Errore("per quale auto?")
-    oggi = date.today().strftime("%d/%m/%Y")
-    # il cliente firma questo foglio: quello che il titolare non ha detto resta in bianco da scrivere a penna. Prima usciva
-    # «chiavi 2», «libretto tagliandi: no», «danni visibili: nessuno» anche se nessuno l'aveva detto
-    VUOTO = "______________"
-    detto = lambda k: str(a[k]) if a.get(k) not in (None, "") else VUOTO
-    si_no = lambda k, no: VUOTO if a.get(k) in (None, "") else ("sì" if D.vero(a[k]) else no)
-    righe = [["Chiavi consegnate", detto("chiavi")], ["Km alla consegna", detto("km")],
-             ["Livello carburante", detto("carburante")], ["Documento unico / libretto", si_no("libretto", "da consegnare")],
-             ["Libretto tagliandi", si_no("tagliandi", "no")],
-             ["Accessori", detto("accessori")], ["Note e danni visibili", detto("note")]]
-    in_bianco = [n for n, v in righe if v == VUOTO]
-    blocchi = [("s", _salone_testo(conn, did) + f" · {oggi}"), ("h", "Auto"),
-               ("p", escape(_nome(g)) + (f", targa {escape(g['targa'])}" if g.get("targa") else "")),
-               ("h", "Cliente"), ("p", escape(str(a.get("cliente") or "____________________________"))),
-               ("h", "Consegna"), ("t", righe),
-               ("p", "Il cliente dichiara di ricevere l'auto nelle condizioni descritte, dopo averla vista e provata.")]
-    pdf = _pdf("Verbale di consegna", blocchi)
-    url = _salva_pdf(conn, did, g["id"], "consegna", f"Consegna {_nome(g)} {oggi}.pdf".replace("/", "-"), pdf)
-    return {"auto": _nome(g), "documento": url, "da_scrivere_a_mano": in_bianco,
-            "frase": f"Verbale di consegna pronto per la {_nome(g)}."
-                     + (f" In bianco, da scrivere a mano o da dirmi: {', '.join(x.lower() for x in in_bianco)}." if in_bianco else ""),
-            "vai": {"url": url, "testo": "Apri il verbale (PDF)"}}
 
 
 # ------------------------------------------------------------------ documenti di vendita
@@ -552,10 +503,6 @@ STRUMENTI = [
       "libretto": {"type": _B, "description": "documento unico o libretto consegnato"}, "tagliandi": {"type": _B},
       "accessori": {"type": _S}, "note": {"type": _S, "description": "difetti e danni visibili («nessuno» solo se lo dice lui)"},
       "formato": {"type": _S, "enum": ["pdf", "word"]}}, [], False),
-    ("lettera_consegna", "Prepara il PDF del verbale di consegna di un'auto venduta (chiavi, km, carburante, documenti, "
-     "accessori, danni) da far firmare al ritiro.",
-     {**_AUTO, "cliente": {"type": _S}, "chiavi": {"type": _I}, "km": {"type": _I}, "carburante": {"type": _S},
-      "libretto": {"type": _B}, "tagliandi": {"type": _B}, "accessori": {"type": _S}, "note": {"type": _S}}, [], False),
 ]
 GESTORI = {"calcola_finanziamento": calcola_finanziamento, "prezzo_minimo": prezzo_minimo, "costi_cliente": costi_cliente,
            "proposta_acquisto": proposta_acquisto, "documenti_vendita": documenti_vendita,

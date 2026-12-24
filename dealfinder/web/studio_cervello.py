@@ -534,9 +534,8 @@ def _chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None, al
                 out = {**out, "dalla_memoria": dedotto}
             # foto o PDF scansionato riaperto con leggi_file: il modello lo vede, non ne legge solo il nome
             da_vedere = out.pop("_blocchi", None) if isinstance(out, dict) else None
-            contenuto = json.dumps(out, ensure_ascii=False, default=str)[:14000]
+            contenuto = risultato_json(out)
             risultati.append({"type": "tool_result", "tool_use_id": b.id,
-                              "content": risultato_json(out)})
                               "content": [{"type": "text", "text": contenuto}, *da_vedere] if da_vedere else contenuto})
             # 15/12: il tempo di OGNI strumento a parte (prima un giro con tre strumenti era un numero solo)
             tempi["per_strumento"][b.name] = round(tempi["per_strumento"].get(b.name, 0) + _tm.time() - _tb, 2)
@@ -548,8 +547,6 @@ def _chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None, al
                 if isinstance(ultimo_r, dict):
                     ultimo_r["_fretta"] = FRETTA
                     risultati[-1]["content"] = risultato_json(ultimo_r)
-            except ValueError:
-                    risultati[-1]["content"] = json.dumps(ultimo_r, ensure_ascii=False, default=str)[:14000]
             except (ValueError, TypeError):                # TypeError: risultato con un'immagine, non è testo
                 pass
         msgs.append({"role": "user", "content": risultati})
@@ -588,7 +585,6 @@ def _chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None, al
             r = azione["riassunto"]
             risposta = (risposta + " " if risposta else "") + f"{r[:1].upper()}{r[1:]}: confermi?"
     risposta = risposta or ("Fatto." if turno.get("cambiati") else "Non mi è venuta la risposta: ridimmelo in un altro modo.")
-    risposta = risposta or "Fatto."
     if not guasto:
         risposta = CARTE.coda(risposta, turno)
     proposta = None
