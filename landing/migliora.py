@@ -19,7 +19,10 @@ DATE = {**{k: ("2026-12-23", "2026-12-23") for k in ("guide/esenzione-bollo-auto
                                                     "guide/vizi-occulti-auto-usata", "guide/chilometri-scalati-auto-usata", "calcolo-iva-regime-del-margine")},
         **{k: (OGGI, "2026-12-23") for k in ("guide", "calcolo-bollo-auto-lombardia", "calcolo-margine-auto-usata", "guide/minivoltura", "guide/regime-del-margine-auto-usate",
                                             "guide/garanzia-auto-usata-commerciante", "guide/vendere-auto-ereditata", "guide/vendere-auto-senza-revisione", "guide/documenti-per-vendere-auto",
-                                            "guide/vendere-auto-fermo-amministrativo", "guide/vendere-auto-subito")}}
+                                            "guide/vendere-auto-fermo-amministrativo", "guide/vendere-auto-subito")},
+        **{k: ("2026-12-24", "2026-12-24") for k in ("calcolo-estinzione-finanziamento-auto", "guide/caparra-auto-usata", "guide/vendere-auto-cointestata", "guide/vendere-auto-all-estero", "guide/conto-vendita-auto")},
+        **{k: (OGGI, "2026-12-24") for k in ("guide", "guide/vendere-auto-con-finanziamento", "guide/documenti-per-vendere-auto", "guide/vendere-auto-a-commerciante", "guide/truffe-vendita-auto", "guide/vendere-auto-ereditata", "guide/vendere-o-demolire-auto")},
+        **{k: ("2026-12-23", "2026-12-24") for k in ("guide/esenzione-bollo-auto-2027", "guide/bollo-auto-venduta-chi-paga")}}
 MESI = "gennaio febbraio marzo aprile maggio giugno luglio agosto settembre ottobre novembre dicembre".split()
 
 
@@ -47,7 +50,7 @@ FONDO = ("""<!--sx-foot--><footer class="sx-foot"><div class="sx"><div><b>Commer
         ("/guide/documenti-per-vendere-auto", "Documenti"), ("/guide/truffe-vendita-auto", "Truffe da evitare")])
     + "</div><div><b>Strumenti e guide</b>" + _a([
         ("/calcolo-passaggio-di-proprieta", "Calcolo passaggio di proprietà"),
-        ("/calcolo-bollo-auto-lombardia", "Calcolo bollo Lombardia"), ("/guide/esenzione-bollo-auto-2027", "Esenzione bollo 2027"),
+        ("/calcolo-bollo-auto-lombardia", "Calcolo bollo Lombardia"), ("/calcolo-estinzione-finanziamento-auto", "Chiudere il finanziamento"), ("/guide/esenzione-bollo-auto-2027", "Esenzione bollo 2027"),
         ("/dati/costo-ricambi-auto-usate", "Costo dei ricambi"), ("/modelli", "Difetti per modello"), ("/guide", "Tutte le guide")])
     + "</div><div><b>Scovo</b>" + _a([
         ("/chi-siamo", "Chi siamo"), ("/privacy", "Privacy"), ("/condizioni", "Condizioni d'uso"),
