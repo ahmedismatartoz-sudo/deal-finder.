@@ -128,10 +128,12 @@ _FANTASMA_RE = re.compile(r"(?i)^\s*(?:sottotitoli\s+(?:creati|a\s+cura|e\s+revi
                           r"grazie\s+(?:a\s+tutti\s+)?per\s+(?:la\s+visione|aver\s+guardato)(?:\s+il\s+video)?.*|buona\s+visione|"
                           r"iscriviti\s+al\s+canale.*|[\s.…,!?-]+)\s*[.!…]*\s*$")
 
-DOCUMENTI_A_RICHIESTA = frozenset({"documento_pdf", "proposta_acquisto", "preventivo", "scrivi_word", "crea_excel", "lettera_consegna"})
+DOCUMENTI_A_RICHIESTA = frozenset({"documento_pdf", "proposta_acquisto", "preventivo", "scrivi_word", "crea_excel", "lettera_consegna",
+                                   "contratto_auto", "crea_presentazione"})
 _PAROLE_DOCUMENTO = re.compile(r"(?i)\b(?:preventiv\w*|document\w*|pdf|file|word|excel|fogli\w*|tabell\w*|propost\w*|contratt\w*|"
                                r"letter\w*|dichiarazion\w*|verbal\w*|stamp\w*|scaric\w*|modul\w*|ricevut\w*|elenc\w*|list\w*|"
-                               r"quotazion\w*|offert\w*|(?:fa\w*|prepar\w*)\s+(?:il|un|i)\s+cont[oi]|(?:in\s+mano|(?:da|per)\s+(?:dargli|darglielo|firmare)))\b")
+                               r"quotazion\w*|offert\w*|presentazion\w*|slide\w*|diapositiv\w*|power\s?point|pptx?|caparr\w*|prenotazion\w*|conto\s+vendita|"
+                               r"incaric\w*|mandat[oi]\s+a\s+vendere|procur[ae]\b|deleg\w*|diffid\w*|sollecit\w*|messa\s+in\s+mora|clausol\w*|sched\w+\s+di\s+consegna|(?:fa\w*|prepar\w*)\s+(?:il|un|i)\s+cont[oi]|(?:in\s+mano|(?:da|per)\s+(?:dargli|darglielo|firmare)))\b")
 # il seguito di un documento appena fatto: «120 e 45», «rifallo con lo sconto», «aggiungi l'olio»
 _SEGUITO_DOCUMENTO = re.compile(r"(?i)\b(?:rif\w+|cambi\w*|aggiung\w*|mett\w*|togli\w*|corregg\w*|complet\w*|modific\w*|euro|"
                                 r"import\w*|prezz\w*|scont\w*|iva|totale)\b|€|^\W*\d+(?:[.,]\d+)?(?:\s*(?:e|,|più|poi)\s*\d+(?:[.,]\d+)?)*\W*$")
@@ -479,7 +481,7 @@ _APPUNTAMENTO_RE = re.compile(
 
 _DOCUMENTO_RE = re.compile(
     r"(?i)\b(?:prepar\w+|fa(?:i|mmi|cci|mmelo)?|crea\w*|scriv\w+|butta\w*\s+gi[uù]|genera\w*|stamp\w+)\b.{0,40}?"
-    r"\b(?:preventiv\w*|file|pdf|document\w*|propost\w+\s+d'?\s?acquisto|lettera)\b", re.S)
+    r"\b(?:preventiv\w*|file|pdf|document\w*|propost\w+\s+d'?\s?acquisto|lettera|contratt\w+|ricevut\w+|procura|diffida|presentazion\w+|power\s?point)\b", re.S)
 
 
 _MOSTRA_AUTO_RE = re.compile(
@@ -496,7 +498,7 @@ _FINTA_RE = re.compile(r"(?i)\becco(?:le|li|la|lo|ti)\b|\becco\s+(?:a\s+te|qua|q
 
 _NOTE_PIGRA = {
     "rifiuto": "RIPROVA (nota del sistema, non del titolare): hai risposto che non puoi senza usare nessuno strumento, ma quasi "
-               "sempre lo strumento c'è. Preventivi, file, documenti: documento_pdf (o proposta_acquisto, preventivo, "
+               "sempre lo strumento c'è. Contratti, procure, ricevute, diffide: contratto_auto. Preventivi, file, documenti: documento_pdf (o proposta_acquisto, preventivo, "
                "scrivi_word, crea_excel). Messaggi ai clienti su Instagram, Messenger, WhatsApp: messaggi_clienti e poi "
                "rispondi_cliente, oppure messaggio_cliente, oppure usa_browser. Appuntamenti: crea_appuntamento. Auto: stock, "
                "cerca_affari. Fallo ADESSO con gli strumenti e con le scelte più sensate; il sì del titolare lo chiede il "

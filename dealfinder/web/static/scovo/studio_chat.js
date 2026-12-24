@@ -91,10 +91,10 @@
   const TOCCO = () => window.matchMedia("(pointer: coarse)").matches;
   const C = {aperta: false, chat: null, titolo: "", messaggi: [], allegati: [], invio: false, elenco: [], cerca: "",
              mini: new Map(), controllo: null, rec: null, pezzi: [], storia: false};
-  const ACCETTA = "image/*,.heic,.heif,application/pdf,.pdf,.xlsx,.xlsm,.csv,.tsv,.docx,.txt,.md,.json,.xml,.p7m,text/plain,text/csv," +
+  const ACCETTA = "image/*,.heic,.heif,application/pdf,.pdf,.xlsx,.xlsm,.csv,.tsv,.docx,.pptx,.txt,.md,.json,.xml,.p7m,text/plain,text/csv," +
     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.openxmlformats-officedocument.wordprocessingml.document";
   const MAX_MB = 10, MAX_N = 10;
-  const ICONA = {foto: "🖼️", pdf: "📄", excel: "📊", csv: "📊", word: "📝", testo: "📃", xml: "🧾"};
+  const ICONA = {foto: "🖼️", pdf: "📄", excel: "📊", csv: "📊", word: "📝", presentazione: "🖥️", testo: "📃", xml: "🧾"};
   const ESEMPI = [["📷", "Foto di un pezzo: cos'è e cosa devo fare?", "Ti mando la foto di un pezzo: cos'è e cosa devo fare?", "foto"],
                   ["🚗", "Valutami questa permuta", "Ti mando le foto: valutamela in permuta", "foto"],
                   ["🧾", "Leggimi questa fattura del fornitore", "Leggimi questa fattura e dimmi se registrarla", "file"],

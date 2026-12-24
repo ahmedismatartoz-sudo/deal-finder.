@@ -84,8 +84,9 @@ TESTO_MAX = 8000
 MIME = {"foto": "image/jpeg", "pdf": "application/pdf",
         "excel": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "csv": "text/csv; charset=utf-8",
         "word": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        "testo": "text/plain; charset=utf-8", "xml": "application/xml"}
-ESTENSIONE = {"foto": ".jpg", "pdf": ".pdf", "excel": ".xlsx", "csv": ".csv", "word": ".docx", "testo": ".txt", "xml": ".xml"}
+        "testo": "text/plain; charset=utf-8", "xml": "application/xml",
+        "presentazione": "application/vnd.openxmlformats-officedocument.presentationml.presentation"}   # 23/12 carte
+ESTENSIONE = {"presentazione": ".pptx", "foto": ".jpg", "pdf": ".pdf", "excel": ".xlsx", "csv": ".csv", "word": ".docx", "testo": ".txt", "xml": ".xml"}
 VIETATE = (".exe", ".bat", ".cmd", ".com", ".msi", ".sh", ".js", ".vbs", ".ps1", ".jar", ".apk", ".dll", ".scr", ".html",
            ".htm", ".svg", ".svgz", ".xhtml", ".php", ".py", ".hta")
 
@@ -233,6 +234,8 @@ def riconosci(nome: str, raw: bytes) -> str:
             return "excel"
         if "word/document.xml" in nomi:
             return "word"
+        if "ppt/presentation.xml" in nomi:
+            return "presentazione"
         raise Errore("è un archivio compresso: mandami i file uno per uno (foto, PDF, Excel, Word)")
     if ext == ".p7m":
         return "xml"
@@ -601,6 +604,18 @@ def testo_docx(d: dict) -> str:
 
 
 # ================================================================== XML (fattura elettronica) e testo
+def leggi_pptx(raw: bytes) -> str:
+    """23/12 carte: il testo di una presentazione PowerPoint, diapositiva per diapositiva."""
+    z = _zip_sicuro(raw)
+    nomi = sorted((int(m.group(1)), n) for n in z.namelist() if (m := re.fullmatch(r"ppt/slides/slide(\d+)\.xml", n)))
+    ns = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
+    out = []
+    for k, (_i, n) in enumerate(nomi[:200], 1):
+        righe = ["".join(t.text or "" for t in p.iter(ns + "t")).strip() for p in _xml(_leggi_voce(z, n)).iter(ns + "p")]
+        out.append(f"[Diapositiva {k}]\n" + "\n".join(r for r in righe if r))
+    return _testo_pulito("\n\n".join(out))[:TESTO_FILE_MAX * 2]
+
+
 def leggi_xml(nome: str, raw: bytes) -> dict:
     from ..integrazioni import fatturapa_lettura as L
     try:
@@ -648,6 +663,8 @@ def _cella_testo(v) -> str:
         v = v.get("v")
     if v is None:
         return ""
+    if isinstance(v, date):
+        return v.strftime("%d/%m/%Y")
     if isinstance(v, float):
         return (f"{v:.2f}".rstrip("0").rstrip(".") if not v.is_integer() else str(int(v)))
     return str(v).replace("|", "/").replace("\n", " ")
@@ -723,6 +740,9 @@ def estrai(nome: str, raw: bytes) -> dict:
         d = leggi_docx(raw)
         t = testo_docx(d)
         estr = {"blocchi": d["blocchi"], "macro": d["macro"], "anteprima": {"tipo": "testo", "testo": t[:600]}}
+    elif genere == "presentazione":
+        t = leggi_pptx(raw)
+        estr = {"testo": t, "anteprima": {"tipo": "testo", "testo": t[:600]}}
     elif genere == "xml":
         d = leggi_xml(nome, raw)
         if d.get("fattura"):
@@ -960,6 +980,17 @@ def _excel(n, lower, riga_excel: int) -> str:
     return f"{n[1]}(" + ",".join(_excel(x, lower, riga_excel) for x in n[2]) + ")"
 
 
+def _usate(n, lower) -> set:
+    """Le colonne (indici) lette da una formula."""
+    if n[0] == "col":
+        return {lower[n[1].strip().lower()]}
+    if n[0] == "bin":
+        return _usate(n[2], lower) | _usate(n[3], lower)
+    if n[0] in ("neg", "pct"):
+        return _usate(n[1], lower)
+    return set().union(*(_usate(x, lower) for x in n[2])) if n[0] == "fun" else set()
+
+
 def _valuta(n, lower, riga: list):
     t = n[0]
     if t == "num":
@@ -1060,6 +1091,7 @@ def applica(t: dict, operazioni: list) -> tuple[dict, list[str]]:
     t = {"nome": t.get("nome"), "colonne": list(t["colonne"]), "righe": [list(r) for r in t["righe"]],
          "formule": dict(t.get("formule") or {}), "euro": set(t.get("euro") or ()), "totale": t.get("totale")}
     fatto = []
+    somme = [str(t["colonne"][j]) for j in t["totale"] or []]   # per nome: spostando le colonne il totale finiva sotto un'altra
     for op in operazioni:
         if not isinstance(op, dict):
             raise Errore("operazione non valida")
@@ -1171,6 +1203,7 @@ def applica(t: dict, operazioni: list) -> tuple[dict, list[str]]:
             for k, s in list(t["formule"].items()):
                 t["formule"][k] = re.sub(r"\[\s*" + re.escape(str(vecchio)) + r"\s*\]", f"[{nuovo}]", s, flags=re.I)
             t["colonne"][j] = nuovo
+            somme = [nuovo if x == str(vecchio) else x for x in somme]
             if vecchio in t["euro"]:
                 t["euro"].add(nuovo)
             fatto.append(f"rinominata {vecchio} in {nuovo}")
@@ -1210,12 +1243,12 @@ def applica(t: dict, operazioni: list) -> tuple[dict, list[str]]:
             fatto.append(f"puliti {n} valori, tolte {prima - len(t['righe'])} righe vuote")
         elif nome in ("totale", "totali", "somma"):
             lista = op.get("colonne") if isinstance(op.get("colonne"), list) else None
-            idx = [_indice(t, c) for c in lista] if lista else [
-                j for j in range(len(t["colonne"])) if t["righe"] and
+            idx = [_indice(t, c) for c in lista] if lista else [       # 23/12: la somma degli anni, dei km o delle % non vuol dire niente
+                j for j in range(len(t["colonne"])) if t["righe"] and not _DA_NON_SOMMARE.search(str(t["colonne"][j])) and
                 sum(1 for r in t["righe"] if j < len(r) and numero(_val(r[j])) is not None) >= len(t["righe"]) * 0.6]
             if not idx:
                 raise Errore("non trovo colonne di numeri da sommare")
-            t["totale"] = idx
+            somme = [str(t["colonne"][j]) for j in idx]
             fatto.append("aggiunta la riga del totale (" + ", ".join(str(t["colonne"][j]) for j in idx) + ")")
         elif nome in ("imposta", "imposta_valore", "cambia_valore"):
             k = D.intero(op.get("riga"), "riga", 1, len(t["righe"]) or 1)
@@ -1242,7 +1275,11 @@ def applica(t: dict, operazioni: list) -> tuple[dict, list[str]]:
             raise Errore(f"operazione «{nome[:30]}» non la conosco: ordina, filtra, aggiungi_colonna, togli_colonne, rinomina, "
                          "ordine_colonne, togli_duplicati, pulisci, totale, imposta, togli_righe, euro")
         _ricalcola(t)
+    t["totale"] = [j for j, c in enumerate(t["colonne"]) if str(c) in somme] or None
     return t, fatto
+
+
+_DA_NON_SOMMARE = re.compile(r"(?i)%|\b(?:anno|anni|km|chilometr\w*|targa|telaio|giorni|id|codice|telefono|kw|percent\w*|data|mese|cap)\b")
 
 
 # ================================================================== scrivere un .xlsx (stdlib, valido per Excel)
@@ -1256,57 +1293,86 @@ def _xlsx_cella(ref: str, v, stile: int = 0) -> str:
         return ""
     if isinstance(v, bool):
         return f'<c r="{ref}" t="b"{s}><v>{1 if v else 0}</v></c>'
+    if isinstance(v, date):                                # 23/12: data vera (si ordina e si filtra), non testo
+        return f'<c r="{ref}" s="4"><v>{(date(v.year, v.month, v.day) - date(1899, 12, 30)).days}</v></c>'
     if isinstance(v, (int, float)) and math.isfinite(v):
         return f'<c r="{ref}"{s}><v>{v if isinstance(v, int) else repr(float(v))}</v></c>'
     return f'<c r="{ref}" t="inlineStr"{s}><is><t xml:space="preserve">{_xml_ok(str(v)[:32000])}</t></is></c>'
 
 
 _STILI = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="#,##0.00\\ &quot;€&quot;"/></numFmts>
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="2"><numFmt numFmtId="164" formatCode="#,##0.00\\ &quot;€&quot;"/><numFmt numFmtId="165" formatCode="0.0%"/></numFmts>
 <fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts>
 <fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFE8EEF5"/><bgColor indexed="64"/></patternFill></fill></fills>
 <borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>
 <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
-<cellXfs count="4"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="164" fontId="1" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1"/></cellXfs>
+<cellXfs count="8"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="164" fontId="1" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1"/><xf numFmtId="14" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="165" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="3" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs>
 <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>"""
 
 
 def _foglio_xml(t: dict) -> str:
     col = t["colonne"]
     n = len(t["righe"])
-    euro = {i for i, c in enumerate(col) if c in (t.get("euro") or ()) or re.search(r"(?i)prezz|cost|margin|importo|€|guadagn|ricav", str(c))}
+    euro = {i for i, c in enumerate(col) if "%" not in str(c) and (c in (t.get("euro") or ()) or re.search(r"(?i)prezz|cost|margin|importo|€|guadagn|ricav|spes[ae]|valore|imponibile|residuo|\biva\b", str(c)))}
+    # 23/12: le colonne lette da una formula o sommate devono essere numeri veri: «12.500 €» scritto come testo dava
+    # #VALORE! (o un totale 0) appena Excel ricalcolava, anche se qui il conto era giusto
+    formule = {str(v["f"]) for r in t["righe"] for v in r if isinstance(v, dict) and "f" in v}
+    leggono = {f: _usate(*compila(f, col)) for f in formule}
+    numeri = set(t.get("totale") or ()).union(*leggono.values()) if formule or t.get("totale") else set()
+
+    def vero(i, v):
+        if i in numeri and isinstance(v, str) and "%" not in v:
+            x = numero(v)
+            return v if x is None else int(x) if float(x).is_integer() else x
+        return v
+    vuote = {f: any(numero(_val(r[i]) if i < len(r) else None) is None for r in t["righe"] for i in ii) for f, ii in leggono.items()}
+    perc = {i for i, c in enumerate(col) if "%" in str(c) and any(isinstance(r[i], dict) and "f" in r[i] and "* 100" not in
+            str(r[i]["f"]).replace("*100", "* 100") for r in t["righe"] if i < len(r))}
+    km = {i for i, c in enumerate(col) if re.fullmatch(r"(?i)\s*(?:km|chilometr\w*)\s*", str(c))}
     larg = []
     for i, c in enumerate(col):
         m = max([len(str(c))] + [len(_cella_testo(r[i])) for r in t["righe"][:300] if i < len(r)])
-        larg.append(min(50, max(8, m + 2)))
+        # «12500» diventa «12.500,00 €»: con la larghezza di prima si vedeva ########
+        larg.append(min(50, max(16 if i in euro and i in set(t.get("totale") or ()) else 14 if i in euro else 8, m + (8 if i in euro else 2))))
     righe = ["<row r=\"1\">" + "".join(_xlsx_cella(f"{lettera(i)}1", c, 1) for i, c in enumerate(col)) + "</row>"]
     compilate: dict = {}
     for k, r in enumerate(t["righe"]):
         re_ = k + 2
         celle = []
         for i in range(len(col)):
-            v = r[i] if i < len(r) else None
+            v = vero(i, r[i] if i < len(r) else None)
             if isinstance(v, dict) and "f" in v:          # formula con nomi -> riferimenti A1 della riga
-                if v["f"] not in compilate:
-                    compilate[v["f"]] = compila(v["f"], col)
-                albero, lower = compilate[v["f"]]
-                v = {"f": _excel(albero, lower, re_), "v": v.get("v")}
-            celle.append(_xlsx_cella(f"{lettera(i)}{re_}", v, 2 if i in euro and (isinstance(v, (int, float, dict))) else 0))
+                f0 = v["f"]
+                if f0 not in compilate:
+                    compilate[f0] = compila(f0, col)
+                albero, lower = compilate[f0]
+                conto = _excel(albero, lower, re_)
+                if vuote.get(f0) and albero[0] != "fun":
+                    # 23/12: auto senza costo -> il margine resta vuoto. Prima Excel contava la cella vuota come zero e il
+                    # margine diventava tutto il prezzo
+                    celle_ = ",".join(f"{lettera(x)}{re_}" for x in sorted(leggono[f0]))
+                    conto = f'IF(COUNT({celle_})<{len(leggono[f0])},"",{conto})'
+                v = {"f": conto, "v": v.get("v")}
+            numerica = isinstance(v, (int, float, dict)) and not isinstance(v, bool)
+            celle.append(_xlsx_cella(f"{lettera(i)}{re_}", v, 0 if not numerica else 5 if i in perc else 2 if i in euro else 6 if i in km else 0))
         righe.append(f'<row r="{re_}">' + "".join(celle) + "</row>")
     if t.get("totale") and n:
         rt = n + 2
         celle = [_xlsx_cella(f"A{rt}", "Totale", 1)] if 0 not in t["totale"] else []
         for j in t["totale"]:
             tot = sum(numero(_val(r[j])) or 0 for r in t["righe"] if j < len(r))
-            celle.append(_xlsx_cella(f"{lettera(j)}{rt}", {"f": f"SUM({lettera(j)}2:{lettera(j)}{n + 1})", "v": round(tot, 6)}, 3))
+            celle.append(_xlsx_cella(f"{lettera(j)}{rt}", {"f": f"SUM({lettera(j)}2:{lettera(j)}{n + 1})", "v": round(tot, 6)}, 3 if j in euro else 7))
         righe.append(f'<row r="{rt}">' + "".join(celle) + "</row>")
     cols = "<cols>" + "".join(f'<col min="{i + 1}" max="{i + 1}" width="{w}" customWidth="1"/>' for i, w in enumerate(larg)) + "</cols>" if col else ""
     filtro = f'<autoFilter ref="A1:{lettera(len(col) - 1)}{n + 1}"/>' if col and n else ""
     return ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
             '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
             'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+            '<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>'          # 23/12: stampato sta in larghezza su un foglio orizzontale
             '<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>'
-            f'{cols}<sheetData>{"".join(righe)}</sheetData>{filtro}</worksheet>')
+            f'{cols}<sheetData>{"".join(righe)}</sheetData>{filtro}'
+            '<pageMargins left="0.4" right="0.4" top="0.5" bottom="0.5" header="0.3" footer="0.3"/>'
+            '<pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/></worksheet>')
 
 
 def scrivi_xlsx(tabelle: list[dict]) -> bytes:
@@ -1355,6 +1421,8 @@ def scrivi_csv(t: dict) -> bytes:
         v = _val(v)
         if v is None:
             return ""
+        if isinstance(v, date):
+            return v.strftime("%d/%m/%Y")
         if isinstance(v, float):
             return (f"{v:.2f}" if not v.is_integer() else str(int(v))).replace(".", ",")
         s = str(v)
@@ -1375,13 +1443,14 @@ def scrivi_csv(t: dict) -> bytes:
 # ================================================================== scrivere/modificare un .docx (stdlib)
 _DOCX_STILI = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
-<w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:cs="Calibri"/><w:sz w:val="22"/><w:lang w:val="it-IT"/></w:rPr></w:rPrDefault>
-<w:pPrDefault><w:pPr><w:spacing w:after="120" w:line="276" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>
+<w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:cs="Calibri"/><w:color w:val="1B2430"/><w:sz w:val="21"/><w:lang w:val="it-IT"/></w:rPr></w:rPrDefault>
+<w:pPrDefault><w:pPr><w:spacing w:after="110" w:line="269" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>
 <w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>
-<w:style w:type="paragraph" w:styleId="Title"><w:name w:val="Title"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:after="240"/></w:pPr><w:rPr><w:b/><w:sz w:val="36"/></w:rPr></w:style>
-<w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:before="240" w:after="120"/><w:outlineLvl w:val="0"/></w:pPr><w:rPr><w:b/><w:sz w:val="28"/></w:rPr></w:style>
-<w:style w:type="paragraph" w:styleId="ListParagraph"><w:name w:val="List Paragraph"/><w:basedOn w:val="Normal"/><w:pPr><w:ind w:left="360" w:hanging="240"/></w:pPr></w:style>
-<w:style w:type="table" w:styleId="Tabella"><w:name w:val="Tabella"/><w:tblPr><w:tblBorders><w:top w:val="single" w:sz="4" w:color="999999"/><w:left w:val="single" w:sz="4" w:color="999999"/><w:bottom w:val="single" w:sz="4" w:color="999999"/><w:right w:val="single" w:sz="4" w:color="999999"/><w:insideH w:val="single" w:sz="4" w:color="999999"/><w:insideV w:val="single" w:sz="4" w:color="999999"/></w:tblBorders></w:tblPr></w:style>
+<w:style w:type="paragraph" w:styleId="Title"><w:name w:val="Title"/><w:basedOn w:val="Normal"/><w:pPr><w:keepNext/><w:spacing w:after="200" w:line="240" w:lineRule="auto"/></w:pPr><w:rPr><w:b/><w:sz w:val="34"/></w:rPr></w:style>
+<w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:basedOn w:val="Normal"/><w:pPr><w:keepNext/><w:spacing w:before="220" w:after="80"/><w:outlineLvl w:val="0"/></w:pPr><w:rPr><w:b/><w:sz w:val="24"/></w:rPr></w:style>
+<w:style w:type="paragraph" w:styleId="ListParagraph"><w:name w:val="List Paragraph"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:after="60"/><w:ind w:left="360" w:hanging="240"/></w:pPr></w:style>
+<w:style w:type="paragraph" w:styleId="Footer"><w:name w:val="footer"/><w:basedOn w:val="Normal"/><w:pPr><w:tabs><w:tab w:val="right" w:pos="9638"/></w:tabs><w:spacing w:after="0"/></w:pPr><w:rPr><w:color w:val="5B6573"/><w:sz w:val="16"/></w:rPr></w:style>
+<w:style w:type="table" w:styleId="Tabella"><w:name w:val="Tabella"/><w:tblPr><w:tblBorders><w:top w:val="single" w:sz="4" w:color="CFD5DD"/><w:bottom w:val="single" w:sz="4" w:color="CFD5DD"/><w:insideH w:val="single" w:sz="4" w:color="CFD5DD"/></w:tblBorders><w:tblCellMar><w:top w:w="60" w:type="dxa"/><w:left w:w="100" w:type="dxa"/><w:bottom w:w="60" w:type="dxa"/><w:right w:w="100" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblStylePr w:type="firstRow"><w:rPr><w:b/></w:rPr><w:tcPr><w:shd w:val="clear" w:color="auto" w:fill="F4F6F8"/></w:tcPr></w:tblStylePr></w:style>
 </w:styles>"""
 
 
@@ -1438,21 +1507,34 @@ def scrivi_docx(blocchi: list) -> bytes:
     corpo = _blocchi_xml(blocchi)
     if not corpo:
         raise Errore("il documento sarebbe vuoto")
+    return docx_pacchetto(corpo)
+
+
+def docx_pacchetto(corpo: str, piede: str = "") -> bytes:
+    """Il file .docx attorno al corpo già scritto: stili, pagina A4, piede con «Pagina 1 di 3»."""
+    campo = '<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> {} </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>1</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r>'
+    fondo = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<w:ftr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+             f'<w:p><w:pPr><w:pStyle w:val="Footer"/></w:pPr><w:r><w:t xml:space="preserve">{_xml_ok(piede[:120])}</w:t></w:r><w:r><w:tab/></w:r>'
+             '<w:r><w:t xml:space="preserve">Pagina </w:t></w:r>' + campo.format("PAGE") + '<w:r><w:t xml:space="preserve"> di </w:t></w:r>'
+             + campo.format("NUMPAGES") + '</w:p></w:ftr>')
     doc = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" '
            'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><w:body>' + corpo +
-           '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134" '
+           '<w:sectPr><w:footerReference w:type="default" r:id="rId2"/><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134" '
            'w:header="709" w:footer="709" w:gutter="0"/></w:sectPr></w:body></w:document>')
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr("[Content_Types].xml", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
                    '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>'
                    '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>'
+                   '<Override PartName="/word/footer1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/>'
                    '<Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/></Types>')
         z.writestr("_rels/.rels", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
                    '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>')
         z.writestr("word/_rels/document.xml.rels", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
-                   '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>')
+                   '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>'
+                   '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer1.xml"/></Relationships>')
         z.writestr("word/styles.xml", _DOCX_STILI)
+        z.writestr("word/footer1.xml", fondo)
         z.writestr("word/document.xml", doc)
     return buf.getvalue()
 
@@ -1463,6 +1545,59 @@ _T_RE = re.compile(r"(<w:t(?:\s[^>]*)?>)(.*?)(</w:t>)", re.S)
 
 def _xml_testo(s: str) -> str:
     return s.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", '"').replace("&apos;", "'").replace("&amp;", "&")
+
+
+def _cerca_re(cerca: str):
+    """Il testo cercato, anche se nel Word ha l'apostrofo o le virgolette tonde, o due spazi: sono le stesse parole."""
+    segni = {"'": "['’‘`]", "’": "['’‘`]", '"': '["“”]', "“": '["“”]', "”": '["“”]', "-": "[-–—]", "–": "[-–—]"}
+    return re.compile("".join(r"[\s\u00a0]+" if x.isspace() else segni.get(x) or re.escape(x)
+                              for x in re.findall(r"\s+|\S", cerca.strip())))
+
+
+_NUMERO_CLAUSOLA = re.compile(r"(?i)^\s*(?:(?:art(?:icolo|\.)?|clausola|punto)\s*(\d{1,3})\b(?!\s*(?:c\.|del\b|della\b|comma))|(\d{1,3})\s*[.)°–-](?!\d))")
+
+
+def _clausola_docx(doc: str, numero, testo: str) -> str:
+    """23/12 carte: «correggi la clausola 3» su un Word mandato da lui: cambia SOLO il testo della clausola 3 (il titolo
+    e tutte le altre restano come sono). La clausola va dal suo numero fino al numero dopo."""
+    numero = D.intero(numero, "numero della clausola", 1, 300)
+    testo = _testo_pulito(testo).strip()
+    if not numero or not testo:
+        raise Errore("clausola: servono il numero e il testo nuovo")
+    par = [(m, "".join(_xml_testo(x.group(2)) for x in _T_RE.finditer(m.group(0)))) for m in _PAR_RE.finditer(doc)]
+
+    def num(t):
+        m = _NUMERO_CLAUSOLA.match(t)
+        return int(m.group(1) or m.group(2)) if m else None
+    capi = [(i, num(t)) for i, (_m, t) in enumerate(par) if num(t)]
+    trovati = [i for i, n in capi if n == numero]
+    if len(trovati) != 1:
+        raise Errore(f"nel documento la clausola {numero} non c'è" if not trovati else
+                     f"nel documento ci sono {len(trovati)} punti con il numero {numero}: dimmi le parole da cambiare (sostituisci)")
+    i = trovati[0]
+    fine = next((k for k, n in capi if k > i and n == numero + 1), None)
+    if fine is None:                                       # l'ultima clausola: fino a un paragrafo vuoto o alle firme
+        fine = next((k for k in range(i + 1, len(par)) if not par[k][1].strip() or
+                     re.match(r"(?i)\s*(luogo|data|firm|letto|il venditore|l.acquirente|_{4})", par[k][1])), len(par))
+    corpo = [k for k in range(i + 1, fine) if par[k][1].strip()]
+    dove = corpo[0] if corpo else i
+    m, vecchio = par[dove]
+    if dove == i:                                          # numero e testo nello stesso paragrafo: il numero (e il titolo) resta
+        capo = re.match(r"\s*(?:(?:art(?:icolo|\.)?|clausola|punto)\s*)?\d{1,3}\s*[.)°:–-]*\s*", vecchio, re.I).group(0)
+        tit = re.match(r"([^.:]{2,60}[.:]\s+)(?=\S)", vecchio[len(capo):])
+        testo = capo + (tit.group(1) if tit else "") + testo
+    tt = list(_T_RE.finditer(m.group(0)))
+    nuovo, ult = [], 0
+    for k, x in enumerate(tt):
+        nuovo.append(m.group(0)[ult:x.start()] + '<w:t xml:space="preserve">' + (_xml_ok(" ".join(testo.split("\n"))) if k == 0 else "") + "</w:t>")
+        ult = x.end()
+    pezzi = {dove: "".join(nuovo) + m.group(0)[ult:]}
+    for k in corpo[1:]:
+        if "<w:sectPr" not in par[k][0].group(0):
+            pezzi[k] = ""
+    for k in sorted(pezzi, reverse=True):
+        doc = doc[:par[k][0].start()] + pezzi[k] + doc[par[k][0].end():]
+    return doc
 
 
 def modifica_docx(raw: bytes, operazioni: list) -> tuple[bytes, list[str]]:
@@ -1485,6 +1620,13 @@ def modifica_docx(raw: bytes, operazioni: list) -> tuple[bytes, list[str]]:
             if not cerca:
                 raise Errore("sostituisci: manca il testo da cercare")
             n = [0]
+            if cerca not in "\n".join("".join(_xml_testo(x.group(2)) for x in _T_RE.finditer(m.group(0))) for m in _PAR_RE.finditer(doc)):
+                # 23/12: apostrofi e virgolette tonde, spazi doppi: sono le stesse parole
+                for m in _PAR_RE.finditer(doc):
+                    t = _cerca_re(cerca).search("".join(_xml_testo(x.group(2)) for x in _T_RE.finditer(m.group(0))))
+                    if t:
+                        cerca = t.group(0)
+                        break
 
             def par(m, cerca=cerca, con=con, n=n):
                 p = m.group(0)
@@ -1513,6 +1655,8 @@ def modifica_docx(raw: bytes, operazioni: list) -> tuple[bytes, list[str]]:
                     ult = x.end()
                 return "".join(out) + p[ult:]
             doc = _PAR_RE.sub(par, doc)
+            if not n[0]:                                   # 23/12: prima usciva un file «nuovo» identico, detto corretto
+                raise Errore(f"nel documento non trovo «{cerca[:80]}»: rileggilo con leggi_file e usa le parole esatte (o l'operazione clausola)")
             fatto.append(f"sostituito «{cerca[:40]}» {n[0]} volt{'a' if n[0] == 1 else 'e'}")
         elif nome in ("togli", "togli_paragrafo"):
             cont = str(op.get("contiene") or "")
@@ -1527,7 +1671,12 @@ def modifica_docx(raw: bytes, operazioni: list) -> tuple[bytes, list[str]]:
                     return ""
                 return m.group(0)
             doc = _PAR_RE.sub(via, doc)
+            if not n[0]:
+                raise Errore(f"nel documento non trovo un paragrafo con «{cont[:80]}»: non ho tolto niente")
             fatto.append(f"tolti {n[0]} paragrafi")
+        elif nome == "clausola":
+            doc = _clausola_docx(doc, op.get("numero"), str(op.get("testo") or ""))
+            fatto.append(f"cambiata solo la clausola {op.get('numero')}")
         elif nome in ("aggiungi", "aggiungi_paragrafo"):
             t = D.testo(op.get("testo"), 20000)
             if not t:
@@ -1539,7 +1688,7 @@ def modifica_docx(raw: bytes, operazioni: list) -> tuple[bytes, list[str]]:
             doc = doc[:k] + nuovo + doc[k:]
             fatto.append("aggiunto un paragrafo in fondo")
         else:
-            raise Errore(f"operazione «{nome[:30]}» non la conosco: sostituisci, togli, aggiungi")
+            raise Errore(f"operazione «{nome[:30]}» non la conosco: sostituisci, clausola, togli, aggiungi")
     _xml(doc.encode("utf-8"))                              # il risultato è ancora XML valido
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as out:
@@ -2612,7 +2761,7 @@ def _nuova_versione(conn, did: int, da: str, origine: dict | None, genere: str, 
     # 20/12 (titolare, a voce: «preparami un file col preventivo» -> «non riesco a crearlo»): i file NUOVI (PDF, Word,
     # Excel) si fanno anche fuori dalla Chat scritta: restano del salone e dell'apparecchio, senza conversazione, e
     # tornano con il link per scaricarli. Le versioni nuove di un file mandato restano della Chat (lì c'è l'originale).
-    if att.get("chat_id") is None and (origine or genere == "foto"):
+    if att.get("chat_id") is None and ((origine and origine.get("fatto_da") != "jarvis") or genere == "foto"):   # 23/12: i SUOI file li corregge anche a voce
         raise Errore("i file nuovi li faccio nella Chat: aprila e chiedimelo lì")
     letto = estrai(nome_file(nome or (origine or {}).get("nome") or "file", genere), contenuto) if genere != "foto" else None
     if genere == "foto":
@@ -2749,6 +2898,20 @@ def modifica_excel(conn, user: dict, a: dict) -> dict:
 
 def crea_excel(conn, user: dict, a: dict) -> dict:
     did, da = _ctx(user)
+    if a.get("dati"):                                        # 23/12 carte: i numeri li legge il server, il modello non li ricopia
+        from .studio_carte import tabella
+        foglio, col, righe, ops = tabella(conn, did, a["dati"])
+        if not righe:
+            raise Errore(f"nel gestionale non c'è niente da mettere nell'Excel ({foglio.lower()})")
+        t, _f = applica({"nome": foglio, "colonne": col, "righe": righe}, ops) if ops else ({"nome": foglio, "colonne": col, "righe": righe}, [])
+        fatto = []
+        if a.get("operazioni"):
+            t, fatto = applica(t, a["operazioni"])
+        csv_ = str(a.get("formato") or "").lower() == "csv"
+        out = _nuova_versione(conn, did, da, None, "csv" if csv_ else "excel", scrivi_csv(t) if csv_ else scrivi_xlsx([t]),
+                              a.get("nome") or f"{foglio} {D.ora().strftime('%d-%m-%Y')}", fatto=fatto)
+        out["tabella"] = _risultato_tabella(t)
+        return out
     col = a.get("colonne")
     righe = a.get("righe")
     if not isinstance(col, list) or not col or not all(isinstance(c, (str, int, float)) for c in col):
@@ -2979,12 +3142,15 @@ STRUMENTI = [
                        "pulisci, totale {colonne}, imposta {riga, colonna, valore}, togli_righe {righe}, euro {colonne}.",
      {"file_id": {"type": _I}, "foglio": {"type": _S}, "operazioni": _OPS, "formato": {"type": _S, "enum": ["xlsx", "csv"]},
       "nome": {"type": _S}}, ["file_id", "operazioni"], False),
-    ("crea_excel", "Crea un Excel NUOVO da dati (es. stock o magazzino appena letti): colonne, righe (liste di valori), "
-                   "operazioni come modifica_excel (formule, totale...).",
-     {"nome": {"type": _S}, "colonne": {"type": "array", "items": {"type": _S}}, "righe": {"type": "array", "items": {"type": "array"}},
-      "operazioni": _OPS, "formato": {"type": _S, "enum": ["xlsx", "csv"]}}, ["colonne", "righe"], False),
+    ("crea_excel", "Crea un Excel NUOVO con formule vere. Dati del gestionale: dati = stock | vendute | magazzino | "
+                   "fatture_da_incassare | fatture_da_pagare | clienti (li legge il server, completi, con margini e totali già in "
+                   "formula: NON ricopiare le righe). Altri dati: colonne e righe (liste di valori). operazioni come modifica_excel "
+                   "(filtra, ordina, aggiungi_colonna con formula, togli_colonne, totale...).",
+     {"dati": {"type": _S, "enum": ["stock", "vendute", "magazzino", "fatture_da_incassare", "fatture_da_pagare", "clienti"]}, "nome": {"type": _S}, "colonne": {"type": "array", "items": {"type": _S}}, "righe": {"type": "array", "items": {"type": "array"}},
+      "operazioni": _OPS, "formato": {"type": _S, "enum": ["xlsx", "csv"]}}, [], False),
     ("modifica_word", "NUOVA versione di un Word (.docx) della chat: operazioni {op: sostituisci, cerca, con} | {op: togli, "
-                      "contiene} | {op: aggiungi, testo} (in fondo). L'originale resta.",
+                      "contiene} | {op: clausola, numero, testo} (cambia SOLO il testo di quella clausola) | {op: aggiungi, testo} (in "
+                      "fondo). L'originale resta. Contratti e lettere fatti da te: correggi_documento.",
      {"file_id": {"type": _I}, "operazioni": _OPS, "nome": {"type": _S}}, ["file_id", "operazioni"], False),
     ("scrivi_word", "Crea un Word NUOVO (lettera, preventivo, testo corretto): blocchi in ordine {tipo: titolo|sottotitolo|"
                     "testo|elenco|tabella, testo, voci (elenco), righe (tabella, la prima è l'intestazione)}. da_file_id = "
