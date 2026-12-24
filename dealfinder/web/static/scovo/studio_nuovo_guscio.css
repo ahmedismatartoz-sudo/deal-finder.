@@ -36,6 +36,7 @@
   .nxg-barra .nxg-logo{width:auto;display:flex;align-items:center;gap:8px;justify-content:flex-start;padding:0 8px;color:#fff}.nxg-logo::after{content:"Skovo";font:600 18px/22px var(--disp);color:#fff}
   .nxg .st-top{z-index:21!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;transform:none!important;filter:none!important}
   .nxg .st-tabs{position:fixed;left:26px;top:80px;bottom:30px;height:auto;width:216px;z-index:21;padding:0 6px 10px 4px;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#3a3a40 transparent}
+  .nxg .st-top.nx-giu .st-tabs{left:26px}   /* 24/12: scorrendo la pagina sul computer il menu a sinistra spariva (regola vecchia in studio_nuovo.css) */
   .nxg .st-tabs button[data-tab]{color:#f2f2f5!important;min-height:30px;padding-top:5px;padding-bottom:5px}.nxg .st-tabs button[data-tab]::before{background:#8e8e96}.nxg .st-tabs button[data-tab]::after{background:#fff;opacity:0}.nxg .st-tabs button[data-tab]:not([aria-current="true"]):hover::after{opacity:.1}
   .nxg .st-tabs button[data-tab][aria-current="true"]{color:#0d0d10!important}.nxg .st-tabs button[data-tab][aria-current="true"]::before{background:#0d0d10}.nxg .st-tabs button[data-tab][aria-current="true"]::after{opacity:1}
   .nxg .st-tabs .nx-pillola{display:none}.nxg .st-tabs .st-gr{color:#a6a6af!important;font-weight:600!important}.nxg .st-tabs .st-gr::before{background:#a6a6af!important}

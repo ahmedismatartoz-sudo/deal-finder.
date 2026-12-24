@@ -31,47 +31,47 @@
    "movimento": "dolly_in"
   },
   {
-   "parlato": "Eppure qualcuno sta lavorando.",
+   "parlato": "Le luci sono spente, il caffè è freddo. Eppure qualcuno sta lavorando da ore.",
    "sequenza": "01_1_attivazione_della_sfera_jarvis",
    "ambiente": "ufficio_notte"
   },
   {
-   "parlato": "Controlla gli annunci, uno per uno.",
+   "parlato": "Si chiama Jarvis. Controlla gli annunci dei privati, uno per uno, per tutta la notte.",
    "sequenza": "02_1_scansione_di_migliaia_di_annunci"
   },
   {
-   "parlato": "Trova le auto sotto la stima.",
+   "parlato": "Quando ne trova una sotto la stima, la mette da parte con foto e margine.",
    "sequenza": "03_5_auto_sotto_prezzo",
    "schermo": "Tre occasioni"
   },
   {
-   "parlato": "Risponde a chi ha scritto di notte.",
+   "parlato": "Un cliente scrive a mezzanotte. La risposta è già pronta, con l'auto giusta.",
    "sequenza": "04_2_risposta_personalizzata_al_cliente"
   },
   {
-   "parlato": "Sai qual è la cosa più assurda?",
+   "parlato": "Sai qual è la cosa più assurda? Riempie anche la tua agenda.",
    "sequenza": "09_1_l_agenda_si_compila_da_sola",
-   "schermo": "Riempie l'agenda"
+   "schermo": "Agenda piena"
   },
   {
-   "parlato": "Sposta anche i lavori dell'officina.",
+   "parlato": "Se un meccanico sta male, sposta i lavori e avvisa tutti.",
    "sequenza": "10_3_i_meccanici_organizzati"
   },
   {
-   "parlato": "Prepara le foto delle auto nuove.",
+   "parlato": "Poi prende le foto delle auto nuove e le sistema, luce e colori.",
    "sequenza": "08_4_luci_e_colori_corretti"
   },
   {
-   "parlato": "Mette online quelle pronte.",
+   "parlato": "Quelle pronte le mette online, su tutti i portali che usi.",
    "sequenza": "06_5_portali_aggiornati_insieme"
   },
   {
-   "parlato": "Poi arriva il mattino.",
+   "parlato": "Poi arriva il mattino, e ti racconta tutto in dieci secondi.",
    "sequenza": "09_6_il_riepilogo_del_mattino",
    "ambiente": "bar_esterno"
   },
   {
-   "parlato": "Tu entri, e la giornata è già organizzata.",
+   "parlato": "Tu entri, accendi la luce, e la giornata è già organizzata.",
    "bersaglio": "sfera"
   }
  ],

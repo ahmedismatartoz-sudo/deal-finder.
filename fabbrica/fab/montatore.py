@@ -82,6 +82,7 @@ def monta(C,larghezza=1080,solo=None):
     t0=time.time();d=prepara(C);fr=[s['parlato'] for s in C['scene']];v=d+'/voce.json'
     if os.path.exists(v) and json.load(open(v))['frasi']==fr: j=json.load(open(v));V,wav=j['tempi'],j['wav']
     else: V,wav=VO.genera(fr,d);json.dump(dict(frasi=fr,tempi=V,wav=wav),open(v,'w'),ensure_ascii=False)
+    V,wav=VO.respira(V,C,wav,cart=d)
     if C['scene'][-1].get('sequenza') is None: V[-1]['a']=max(V[-1]['a'],V[-1]['da']+2.8)
     s_=d+'/scaletta.json';D=[round(o['a']-o['da'],3) for o in V]
     if os.path.exists(s_) and json.load(open(s_))['D']==D and json.load(open(s_))['scene']==C['scene']: S=json.load(open(s_))['S']

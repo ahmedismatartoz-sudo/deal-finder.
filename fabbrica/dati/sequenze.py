@@ -27,12 +27,12 @@ J(2,"Apertura della scheda auto","Fammi vedere la Audi TT","Audi TT Roadster del
 J(2,"Filtri automatici","Solo privati, sotto i 100.000 km","Salvata: privati, meno di 100.000 km, entro 50 km. Ti avviso appena esce qualcosa.","salva_caccia","filtri privati km")
 J(2,"Avviso immediato di un affare","Avvisami se esce una Q7","Fatto: appena esce una Audi Q7 sotto la stima ti avviso subito.","avvisami_auto","avviso notifica affare q7")
 # 03 Mercato
-J(3,"Confronto tra auto simili","Quanto vale la mia BMW X1?","BMW X1: 38 annunci uguali in zona, prezzo medio 25.300 €. La tua è a 24.500 €.","dettaglio_auto","confronto simili prezzo","computer")
+J(3,"Confronto tra auto simili","Quanto vale la mia BMW X1?","BMW X1: 38 annunci uguali in zona, prezzo medio 20.300 €. La tua è a 19.800 €.","dettaglio_auto","confronto simili prezzo","computer")
 S(3,"Andamento dei prezzi","prezzi",[sc(1.2,320),sc(4.2,360)],"grafici andamento prezzi zona")
 J(3,"Margine potenziale","Quanto guadagno sulla Tucson?","Hyundai Tucson: acquisto 14.500 €, spese 600 €, vendita 16.900 €. Margine stimato 1.800 €.","dettaglio_auto","margine guadagno calcolo")
 S(3,"Mercato in Germania","germania",[sc(1.4,360),sc(4.4,340)],"germania estero mappa","computer")
 J(3,"Auto sotto prezzo","Le migliori occasioni di oggi?","3 occasioni oggi: Mercedes SL a 19.900 €, Audi TT a 14.900 € e Tesla Model 3 a 21.900 €.","auto_per_me","sotto prezzo occasioni")
-J(3,"Prezzo di rivendita consigliato","A quanto rivendo la Mini?","Mini Countryman: è ferma da 74 giorni. Ti consiglio di passare da 9.900 € a 9.400 €.","piano_prezzi","prezzo consigliato rivendita")
+J(3,"Prezzo di rivendita consigliato","A quanto rivendo la Mini?","Mini Countryman: è ferma da 74 giorni. Ti consiglio di passare da 16.900 € a 15.900 €.","piano_prezzi","prezzo consigliato rivendita")
 # 04 Messaggi
 S(4,"Tanti messaggi insieme","inbox",[sc(1.6,300),sc(4.2,-300,1.2)],"messaggi arrivano inbox")
 J(4,"Risposta personalizzata al cliente","Rispondi a Giulia sulla Corolla","Mandato a Giulia: «Ciao Giulia, la Corolla è disponibile. Ti va di provarla domani alle 11?»","serie_whatsapp","risposta cliente whatsapp")
@@ -57,7 +57,7 @@ J(6,"Venduta: tolta da ogni portale","Ho venduto la Corolla","Complimenti! Toyot
 # 07 Social
 S(7,"La sezione Social di Skovo","social",[sc(1.4,320),sc(4.2,340)],"social sezione apertura")
 S(7,"Gli account collegati","collegamenti",[sc(1.4,340),sc(4.4,320)],"account collega instagram tiktok","computer")
-J(7,"Descrizioni scritte da sole","Scrivi l'annuncio della BMW","Ecco la descrizione: «BMW X1 del 2020, unico proprietario, tagliandi certificati, 98.000 km. Pronta per la prova.»","genera_descrizione","descrizione testo annuncio")
+J(7,"Descrizioni scritte da sole","Scrivi l'annuncio della BMW","Ecco la descrizione: «BMW X1 del 2016, unico proprietario, tagliandi certificati, 98.000 km. Pronta per la prova.»","genera_descrizione","descrizione testo annuncio")
 S(7,"Programmazione dei contenuti","planner",[sc(1.4,320),sc(4.2,320)],"planner programma contenuti","computer")
 J(7,"Pubblicazione su più canali","Pubblica la Duster dappertutto","Pubblicata la Dacia Duster su AutoScout24, Subito, Facebook Marketplace, Automobile.it e Google.","prepara_e_pubblica","multicanale pubblica canali")
 S(7,"Come vanno i post","social",[sc(1.0,620,2.4),sc(4.6,300)],"analisi performance post","computer")
