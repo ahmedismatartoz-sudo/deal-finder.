@@ -31,9 +31,14 @@ def lista():
             if f.startswith('pl_'):
                 n,q=f.split('/',1);R.setdefault(m,{}).setdefault(n,{}).setdefault(os.path.basename(q)[:7],[]).append(f)
     return R
-def giu(largo=640):
+def aggiungi(L):
+    """manda solo le schede nuove, senza toccare il resto (se cambiano i sorgenti le riprese gia' fatte si rifanno)"""
+    o=io.BytesIO();t=tarfile.open(fileobj=o,mode='w:gz')
+    for f in ['film.json','schede.json']+[f'rip/pl_{i}.py' for i in L]:t.add(F+'/'+f,f)
+    t.close();b=o.getvalue();[ch(m,'/file',b) for m in M]
+def giu():
     """porta a casa solo i fotogrammi completi e nella misura giusta (sulle macchine restano le prove piccole finche' non vengono rifatte)"""
-    import struct;tot=0
+    import struct;tot=0;S=json.load(open(F+'/schede.json'));LA={'pl_'+i:s.get('largo',640) for i,s in S.items()}
     def misura(b):
         i=2
         while i<len(b):
@@ -41,12 +46,12 @@ def giu(largo=640):
             if b[i+1] in(0xC0,0xC2): return struct.unpack('>H',b[i+7:i+9])[0]
             i+=2+struct.unpack('>H',b[i+2:i+4])[0]
     for m,R in lista().items():
-        J=[(n,t,f) for n,T in R.items() for t,f in T.items() if not t[:3].isdigit() or not os.path.exists(f'{F}/resa/{n}/{t}.jpg')]
+        J=[(n,t,f) for n,T in R.items() if n in LA for t,f in T.items() if not t[:3].isdigit() or not os.path.exists(f'{F}/resa/{n}/{t}.jpg')]
         for i in range(0,len(J),12):
             L=[f for _,_,k in J[i:i+12] for f in k];x=tarfile.open(fileobj=io.BytesIO(ch(m,'/prendi',json.dumps(L).encode())));D={q.name:x.extractfile(q).read() for q in x.getmembers()}
             for n,t,k in J[i:i+12]:
                 j=f'{n}/{t}.jpg'
-                if t[:3].isdigit() and (j not in D or f'{n}/{t}.a.png' not in D or f'{n}/prof/{t}.png' not in D or misura(D[j])!=largo): continue
+                if t[:3].isdigit() and (j not in D or f'{n}/{t}.a.png' not in D or f'{n}/prof/{t}.png' not in D or misura(D[j])!=LA[n]): continue
                 for f in sorted(k,key=lambda f:f==j):
                     if f in D: p=F+'/resa/'+f;os.makedirs(os.path.dirname(p),exist_ok=True);open(p+'.t','wb').write(D[f]);os.replace(p+'.t',p)
                 tot+=t[:3].isdigit()
@@ -56,6 +61,6 @@ if __name__=='__main__':
     if a=='su':su()
     if a=='stato':[(lambda d:print(m[8:20],'coda',d['coda'],'in corso',[x[3:] for x in d['in_corso'].values()],'fatti',d['fatti'],'ultimo',[(e[0],e[2].strip()[-160:]) for e in d['errori']][-1:]))(json.loads(ch(m,'/stato'))) for m in M]
     if a in('via','prova'):
-        w,sp,L=(int(sys.argv[2]),int(sys.argv[3]),sys.argv[4:]) if a=='via' else (270,5,sys.argv[2:]);L=L or sorted(S,key=lambda i:-S[i]['durata']);J=[dict(n='pl_'+i,w=w,sp=sp,t=S[i].get('piano','auto:2:4:40') if a=='via' else ','.join(str(round(S[i]['durata']*k,2)) for k in(.1,.5,.95))) for i in L];J=J+J if a=="via" else J   # secondo giro: riprende quello interrotto dal limite di tempo
+        w,sp,L=(int(sys.argv[2]),int(sys.argv[3]),sys.argv[4:]) if a=='via' else (270,5,sys.argv[2:]);L=L or sorted(S,key=lambda i:-S[i]['durata']);J=[dict(n='pl_'+i,w=S[i].get('largo',w) if a=='via' else w,sp=S[i].get('campioni',sp) if a=='via' else sp,t=S[i].get('piano','auto:2:4:40') if a=='via' else ','.join(str(round(S[i]['durata']*k,2)) for k in(.1,.5,.95))) for i in L];J=J+J if a=="via" else J   # secondo giro: riprende quello interrotto dal limite di tempo
         for i,m in enumerate(M):print(m[8:21],ch(m,'/via',json.dumps(J[i::len(M)]).encode()).decode())
     if a=='giu':print(giu())

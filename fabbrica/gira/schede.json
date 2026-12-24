@@ -336,7 +336,7 @@
 "durata": 5,
 "sfera": true
 },
-"studio_nero_sfera_dolly_in_accende": {
+"studio_nero_sfera_dolly_in_accende_fine": {
 "ambiente": "studio_nero",
 "bersaglio": "sfera",
 "movimento": "dolly_in",
@@ -344,7 +344,11 @@
 "sfera": true,
 "luce": {
 "arco": "accende"
-}
+},
+"qualita": "alta",
+"largo": 1080,
+"campioni": 14,
+"piano": "auto:2:4:44"
 },
 "studio_tunnel_sfera_entra_schermo": {
 "ambiente": "studio_tunnel",
@@ -353,7 +357,7 @@
 "durata": 3,
 "sfera": true
 },
-"studio_nero_auto_abbraccio_auto_classe_g": {
+"studio_nero_auto_abbraccio_auto_classe_g_fine": {
 "ambiente": "studio_nero",
 "bersaglio": "auto",
 "movimento": "abbraccio_auto",
@@ -361,9 +365,13 @@
 "auto": {
 "modello": "classe_g"
 },
-"larghezza": 4.0
+"larghezza": 4.0,
+"qualita": "alta",
+"largo": 1080,
+"campioni": 14,
+"piano": "auto:2:4:44"
 },
-"studio_nero_auto_orbita_sx_tt": {
+"studio_nero_auto_orbita_sx_tt_fine": {
 "ambiente": "studio_nero",
 "bersaglio": "auto",
 "movimento": "orbita_sx",
@@ -371,9 +379,13 @@
 "auto": {
 "modello": "tt"
 },
-"larghezza": 4.0
+"larghezza": 4.0,
+"qualita": "alta",
+"largo": 1080,
+"campioni": 14,
+"piano": "auto:2:4:44"
 },
-"studio_nero_auto_arco_basso_q7_accende": {
+"studio_nero_auto_arco_basso_q7_accende_fine": {
 "ambiente": "studio_nero",
 "bersaglio": "auto",
 "movimento": "arco_basso",
@@ -384,9 +396,13 @@
 "luce": {
 "arco": "accende"
 },
-"larghezza": 4.0
+"larghezza": 4.0,
+"qualita": "alta",
+"largo": 1080,
+"campioni": 14,
+"piano": "auto:2:4:44"
 },
-"studio_nero_auto_gru_giu_sl": {
+"studio_nero_auto_gru_giu_sl_fine": {
 "ambiente": "studio_nero",
 "bersaglio": "auto",
 "movimento": "gru_giu",
@@ -394,7 +410,11 @@
 "auto": {
 "modello": "sl"
 },
-"larghezza": 4.0
+"larghezza": 4.0,
+"qualita": "alta",
+"largo": 1080,
+"campioni": 14,
+"piano": "auto:2:4:44"
 },
 "studio_nero_auto_radente_x1": {
 "ambiente": "studio_nero",
@@ -446,7 +466,7 @@
 },
 "larghezza": 4.0
 },
-"salone_auto_abbraccio_auto_accende": {
+"salone_auto_abbraccio_auto_accende_fine": {
 "ambiente": "salone",
 "bersaglio": "auto",
 "movimento": "abbraccio_auto",
@@ -454,20 +474,32 @@
 "larghezza": 4.0,
 "luce": {
 "arco": "accende"
-}
 },
-"salone_auto_dolly_in": {
+"qualita": "alta",
+"largo": 1080,
+"campioni": 14,
+"piano": "auto:2:4:44"
+},
+"salone_auto_dolly_in_fine": {
 "ambiente": "salone",
 "bersaglio": "auto",
 "movimento": "dolly_in",
 "durata": 5,
-"larghezza": 3.6
+"larghezza": 3.6,
+"qualita": "alta",
+"largo": 1080,
+"campioni": 14,
+"piano": "auto:2:4:44"
 },
-"salone_auto_orbita_sx": {
+"salone_auto_orbita_sx_fine": {
 "ambiente": "salone",
 "bersaglio": "auto",
 "movimento": "orbita_sx",
 "durata": 5,
-"larghezza": 4.4
+"larghezza": 4.4,
+"qualita": "alta",
+"largo": 1080,
+"campioni": 14,
+"piano": "auto:2:4:44"
 }
 }
