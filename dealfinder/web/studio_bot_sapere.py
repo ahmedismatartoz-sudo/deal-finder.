@@ -56,7 +56,7 @@ GENERALE = """- Garanzia: chi compra da un salone (consumatore) ha la garanzia l
 - Finanziamento: di solito si può finanziare anche l'usato con anticipo o senza; la rata e l'approvazione le dà la
   finanziaria dopo la richiesta: il bot non calcola rate e non promette approvazioni.
 - Permuta: si valuta l'auto del cliente in salone (o con foto, km, anno e libretto); il valore lo dà il salone.
-- Pagamento: in Italia i contanti tra privati e aziende sono ammessi fino al limite di legge (5.000 € dal 2025),
+- Pagamento: in Italia i contanti tra privati e aziende sono ammessi solo sotto i 5.000 € in tutto (fino a 4.999,99),
   il resto con bonifico o assegno circolare.
 - Prova su strada: si fa in salone su appuntamento, con patente valida.
 - Neopatentati: per chi ha la patente B dal 14/12/2024, per 3 anni auto con rapporto potenza/tara fino a 75 kW/t e

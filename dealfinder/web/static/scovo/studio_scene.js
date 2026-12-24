@@ -112,7 +112,7 @@
   "ferma_browser stato_browser usa_browser".split(" ").forEach(k => views.set(k,"Attività nel browser"));
   "annulla_su_misura collega_email collega_gmail collega_social collegamenti_guida collegamenti_skovo collegamenti_stato cosa_ho_cambiato cosa_posso_cambiare impostazione_salone mie_richieste parametri_lavoro richiesta_modifica su_misura".split(" ").forEach(k => views.set(k,"Controlli e collegamenti"));
   "confronta_listino crea_excel leggi_file modifica_excel modifica_foto modifica_word scrivi_word".split(" ").forEach(k => views.set(k,"File e allegati"));
-  "cerca_web".split(" ").forEach(k => views.set(k,"Fonti"));
+  "cerca_web manuale_mestiere".split(" ").forEach(k => views.set(k,"Fonti"));
   "annulla_ultima_azione cambia_gusti cosa_ho_fatto cosa_sai_di_me gusti ricorda_preferenza".split(" ").forEach(k => views.set(k,"Memoria"));
   "dimentica_fatto fatti ricorda_fatto".split(" ").forEach(k => views.set(k,"Memoria e cronologia"));
   "cosa_mi_sono_perso riepilogo".split(" ").forEach(k => views.set(k,"Riepilogo"));

@@ -80,3 +80,13 @@ Chrome del salone e compila); quando l'estensione rimanda la ricevuta «pubblica
 - Foto vere: l'AI sistema sfondo, luce, inquadratura; graffi, ammaccature e danni non si nascondono e non si ritoccano.
 - Niente messaggi mandati da soli ai clienti (solo link pronti), niente pagamenti, tutto filtrato per `dealer_id`,
   la targa e i telefoni dei privati mai nei log.
+
+## Il manuale del mestiere (23/12)
+
+`manuale_mestiere` (`studio_mestiere.py`) è l'unico strumento per le domande «di mestiere»: passaggi e minivoltura, radiazioni,
+IVA e margine, fatture, garanzia e recesso, pubblicità, finanziamenti, importazione dalla Germania, bollo, revisioni, targa
+prova, blocchi Euro, controllo di un usato, difetti di motori e cambi, trattativa, foto, privacy. I testi stanno in
+`dealfinder/web/sapere_mestiere/*.md` (come si scrive una voce: `LEGGIMI.md` lì dentro), con fonte, giorno di verifica e
+scadenza. Nel prompt c'è solo una riga. Una voce scaduta viene ricontrollata sul web quando serve, al massimo
+`STUDIO_MESTIERE_RICONTROLLI` volte al giorno per salone (di serie 10; 0 = mai). Elenco delle scadenze:
+`python3 -m dealfinder.web.studio_mestiere`.
