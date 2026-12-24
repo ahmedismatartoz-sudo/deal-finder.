@@ -1342,11 +1342,21 @@ document.addEventListener("submit", async e => {
     const v = $("st-testo").value; $("st-testo").value = ""; return chiedi(v);
   }
   if (f.dataset.invio) return;                                        /* già in viaggio: niente doppioni */
+  if (f.id === "st-app-form" && !dataScritta(f)) return;
   const tasti = [...f.querySelectorAll("button[type=submit]")];
   f.dataset.invio = "1"; tasti.forEach(b => { b.disabled = true; b.setAttribute("aria-busy", "true"); });
   try { await invia(f); St4.bozzaVia(f); } catch (err) { toast(umano(err), "errore"); }   /* ondata4-telefoni: salvato, via la bozza */
   finally { delete f.dataset.invio; tasti.forEach(b => { b.disabled = false; b.removeAttribute("aria-busy"); }); }
 });
+/* 23/12 caccia: «Fissa» senza data mandava la richiesta e tornava un avviso piccolo: si dice subito sul campo, non si inventa */
+function dataScritta(f) {
+  const el = f.elements.quando, id = "st-app-manca"; let m = $(id);
+  if (el.value) { if (m) m.remove(); el.removeAttribute("aria-invalid"); el.removeAttribute("aria-describedby"); return true; }
+  if (!m) { m = document.createElement("small"); m.id = id; m.setAttribute("role", "alert"); m.style.cssText = "display:block;margin-top:6px;color:var(--bad,#c33);font-weight:600"; el.closest(".st-campo").append(m); }
+  m.textContent = "Manca la data: scegli giorno e ora"; el.setAttribute("aria-invalid", "true"); el.setAttribute("aria-describedby", id);
+  try { el.scrollIntoView({block: "center"}); el.focus({preventScroll: true}); } catch (e) {}
+  return false;
+}
 async function invia(f) {
   if (f.id === "st-fisc-form") return salvaFiscali(f);                /* ondata 3 manuale */
   if (f.id === "st-de-form") {
@@ -1363,7 +1373,7 @@ async function invia(f) {
     const o = (await api("/api/studio/accetta", {body: {dati: d, cliente: a.intestatario, telefono: a.telefono, km: a.km, descrizione: a.descrizione,
                                                          quando: a.quando ? a.quando.replace("T", " ") : undefined}})) || {};
     S.libretto = null; S.dati = {};
-    if (o.lavoro && o.lavoro.id != null) { await apriLavoro(o.lavoro.id); if (o.appuntamento) mostraLinks($("st-lav-out"), o.appuntamento); } else chiudi();
+    if (o.lavoro && o.lavoro.id != null) { await apriLavoro(o.lavoro.id); if (o.appuntamento || o.lavoro.attenzione) mostraLinks($("st-lav-out"), o.appuntamento || o.lavoro); } else chiudi();
     toast(o.lavoro ? "Scheda aperta" : "Cliente e veicolo salvati", "ok"); return rendiTab();
   }
   if (f.id === "st-app-form") { const a = datiForm(f); if (a.quando) a.quando = a.quando.replace("T", " ");
@@ -1371,6 +1381,7 @@ async function invia(f) {
   if (f.id === "st-car-form") { await api("/api/studio/magazzino", {body: datiForm(f)}); chiudi(); delete S.dati.magazzino; toast("Caricato", "ok"); return rendiTab(); }
 }
 document.addEventListener("change", e => {
+  if ($("st-app-manca") && e.target.form && e.target.form.id === "st-app-form" && e.target.form.elements.quando.value) dataScritta(e.target.form);
   if (e.target.id === "st-libretto" && e.target.files[0]) { leggiLibretto(e.target.files[0]); e.target.value = ""; }
   if (e.target.id === "st-libere") Voce.classica("sempre", e.target.checked);
   if (e.target.id === "st-parola") { S.parola = e.target.checked; mem.set("studio.parola", S.parola); }

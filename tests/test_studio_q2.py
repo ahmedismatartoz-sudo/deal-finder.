@@ -911,7 +911,7 @@ def test_sim_settimana_tipo_officina(db):
             a = D.crea_appuntamento(db, 1, {"quando": f"{giorno_.isoformat()} {ora_}", "durata_min": dur,
                                             "titolo": ["Tagliando", "Freni", "Gomme"][k], "cliente": clienti[g],
                                             "telefono": f"333 000 00{g}{k}", "targa": f"AA{g}{k}0BB"})
-            assert a["ok"] and "attenzione" not in a, a
+            assert a["ok"] and "sovrappone" not in a.get("attenzione", ""), a      # 23/12: dice solo «ha un altro numero»
     sett = _ag(db, 1, giorno="lunedì", giorni=7)
     assert len(sett) == 18 and _ore(sett)[:3] == ["14 08:30", "14 10:00", "14 14:00"] and _ore(sett)[-1] == "19 14:00"
     assert [D.dt(x["inizio"]) for x in sett] == sorted(D.dt(x["inizio"]) for x in sett)

@@ -584,7 +584,7 @@ for (const vp of ["tel", "pc"]) sc(`appuntamento-nuovo-${vp}`, {vp}, async h => 
 sc("appuntamento-doppio-invio", {vp: "tel"}, async h => {
   h.srv.ritardo["/api/studio/agenda"] = 400;
   await tab(h, "agenda"); await tocca(h, '[data-az="nuovo-app"]', {dopo: 200});
-  await h.page.fill('#st-app-form [name="titolo"]', "Prova");
+  await h.page.fill('#st-app-form [name="titolo"]', "Prova"); await h.page.fill('#st-app-form [name="quando"]', "2026-12-14T15:30");
   const b = h.page.locator('#st-app-form button[type="submit"]');
   await b.click(); await b.click({force: true, timeout: 500}).catch(() => {});
   await h.page.waitForTimeout(1200);

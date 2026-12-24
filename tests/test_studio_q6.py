@@ -543,6 +543,7 @@ def test_conv_appuntamento_tipi(db, tipo, frase):
 
 
 def test_conv_appuntamento_sovrapposto(db):
+    D.salva_impostazioni(db, 1, {"operatori": [{"nome": "Luca"}]})       # 23/12: con due meccanici i due lavori ci stanno
     D.crea_appuntamento(db, 1, {"quando": domani("10:00"), "titolo": "Gomme"})
     out, m = parla(db, "metti la revisione di Neri domani alle 10 e mezza",
                    [("crea_appuntamento", dict(quando=domani("10:30"), titolo="Revisione", cliente="Neri"))],

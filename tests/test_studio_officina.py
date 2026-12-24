@@ -125,7 +125,7 @@ def test_pezzi_di_lavoro(ini, ore, stesso, atteso):
     (date(2026, 12, 14), 1, [1, 2, 3, 4, 5], date(2026, 12, 15)),
     (date(2026, 12, 14), 5, [1, 2, 3, 4, 5], date(2026, 12, 21)),
     (date(2026, 12, 20), 1, [1, 2, 3, 4, 5, 6], date(2026, 12, 21)),
-    (date(2026, 12, 31), 1, [1, 2, 3, 4, 5], date(2027, 1, 1)),
+    (date(2026, 12, 31), 1, [1, 2, 3, 4, 5], date(2027, 1, 4)),        # 23/12: il 1° gennaio è festa
 ])
 def test_giorno_lavorativo_dopo(d, n, giorni, atteso):
     assert O.giorno_lavorativo_dopo(d, O.orari_officina({"giorni": giorni}), n) == atteso

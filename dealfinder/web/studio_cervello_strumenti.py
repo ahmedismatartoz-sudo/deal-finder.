@@ -70,8 +70,8 @@ STRUMENTI = [
             tipo=["ricambio", "manodopera", "altro"], descrizione=_STR, codice=_STR, quantita=_NUM, prezzo=_NUM, costo=_NUM)}}), [], False),
     ("ore_inizia", "Un meccanico inizia a lavorare su una scheda (parte il conteggio delle ore).", _p(**LAVORO, operatore=_STR), [], False),
     ("ore_ferma", "Ferma il conteggio delle ore (di una scheda e/o di un operatore).", _p(**LAVORO, operatore=_STR), [], False),
-    ("cambia_stato_lavoro", "Cambia lo stato di una scheda. 'pronto' prepara anche il messaggio al cliente.",
-     _p(**LAVORO, stato=["aperto", "in_lavorazione", "attesa_ricambi", "pronto", "consegnato", "annullato"], pagato={"type": "boolean"}), ["stato"], False),
+    ("cambia_stato_lavoro", "Cambia lo stato di una scheda. 'pronto' prepara anche il messaggio al cliente. Per annullarla: annulla_scheda.",
+     _p(**LAVORO, stato=["aperto", "in_lavorazione", "attesa_ricambi", "pronto", "consegnato"], pagato={"type": "boolean"}), ["stato"], False),
     ("fattura_lavoro", "Emette la fattura elettronica della scheda (IVA ordinaria). AZIONE IMPORTANTE: chiede conferma.",
      _p(**LAVORO, pagamento=["contanti", "bonifico", "carta", "assegno"], righe_a_zero={"type": "boolean"}), [], True),  # ondata 3
     # clienti e segreteria
@@ -416,7 +416,7 @@ def _gestori(gate, log_use) -> dict:
     pt = assistente._plate_tools(gate, log_use)
     g = {
         "apri_lavoro": D.apri_lavoro, "lavori": D.lavori, "lavoro": D.lavoro, "aggiungi_riga": _aggiungi_righe,
-        "ore_inizia": D.ore_inizia, "ore_ferma": D.ore_ferma, "cambia_stato_lavoro": D.cambia_stato_lavoro,
+        "ore_inizia": D.ore_inizia, "ore_ferma": D.ore_ferma, "cambia_stato_lavoro": _cambia_stato,
         "fattura_lavoro": D.fattura_lavoro, "cerca_clienti": D.cerca_clienti, "salva_cliente": D.salva_cliente_voce,
         "messaggio_cliente": D.messaggio_cliente, "agenda": D.agenda, "crea_appuntamento": _crea_appuntamento,
         "sposta_appuntamento": D.sposta_appuntamento, "riepilogo": D.riepilogo,
@@ -473,6 +473,13 @@ def _aggiungi_righe(conn, did: int, a: dict) -> dict:
         out["attenzione"] = ("senza prezzo: " + ", ".join(senza)[:300] + ". Non inventarlo e non correggerlo da solo: vai "
                              "avanti e dillo al titolare in una riga")
     return out
+
+
+def _cambia_stato(conn, did: int, a: dict) -> dict:
+    """23/12 caccia: annullare una scheda vuole il sì (annulla_scheda, che rimette i ricambi a magazzino): mai da qui."""
+    if str((a or {}).get("stato") or "").strip().lower() == "annullato":
+        raise D.Errore("per annullare una scheda usa annulla_scheda: chiede la conferma e rimette i ricambi a magazzino")
+    return D.cambia_stato_lavoro(conn, did, a)
 
 
 def _crea_appuntamento(conn, did: int, a: dict) -> dict:
