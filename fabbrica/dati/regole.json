@@ -358,20 +358,6 @@
    "tono": "visionario"
   }
  ],
- "uscite": {
-  "reti": [
-   "instagram",
-   "tiktok",
-   "youtube"
-  ],
-  "orari": [
-   "12:15",
-   "18:30",
-   "21:00"
-  ],
-  "regola": "stesso account = stesso tema; ogni rete riceve lo stesso video dell'account, i dieci account ricevono dieci video diversi. Si pubblica solo con il si' del titolare finche' non lo cambia lui.",
-  "etichetta_ai": true
- },
  "audio": {
   "musica": false,
   "nota": "24/12: il titolare vuole solo voce ed effetti sonori, niente musica"
@@ -425,5 +411,80 @@
     "vendite"
    ]
   }
- ]
+ ],
+ "pubblicazione": {
+  "fonte": "titolare, 24/12/2026: 3 video al giorno per ogni account, mai lo stesso video due volte sullo stesso account, orari giusti, sempre titolo e descrizione inerenti",
+  "automatica": false,
+  "video_al_giorno_per_account": 3,
+  "reti": [
+   "instagram",
+   "tiktok",
+   "youtube"
+  ],
+  "stesso_video_stesso_account": "mai",
+  "stesso_video_stessa_rete_altro_account": "mai",
+  "orari": {
+   "feriali": [
+    "12:30",
+    "18:15",
+    "20:45"
+   ],
+   "festivi": [
+    "10:30",
+    "14:30",
+    "20:30"
+   ]
+  },
+  "nota_orari": "orari di partenza: dopo due settimane li sposta l'analisi, account per account",
+  "scarto_minuti_fra_account": 4,
+  "distanza_minima_ore": 2,
+  "mai_fra": [
+   "22:30",
+   "08:00"
+  ],
+  "titolo": {
+   "obbligatorio": true,
+   "caratteri": [
+    12,
+    70
+   ],
+   "no": [
+    "maiuscolo intero",
+    "punti esclamativi doppi",
+    "promesse"
+   ]
+  },
+  "descrizione": {
+   "obbligatoria": true,
+   "caratteri": [
+    80,
+    900
+   ],
+   "deve": [
+    "parlare di quello che si vede nel video",
+    "dire che sono dati di prova quando ci sono numeri",
+    "avere un solo invito finale"
+   ],
+   "somiglianza_max": 0.5
+  },
+  "hashtag": [
+   3,
+   6
+  ],
+  "parole_in_comune_con_il_video_min": 2,
+  "etichetta_ai": true,
+  "copertina": true,
+  "prima_di_uscire": [
+   "controllo qualita' approvato",
+   "titolo, descrizione e copertina presenti e inerenti",
+   "mai uscito su quell'account",
+   "account giusto per il tema",
+   "orario libero"
+  ],
+  "dopo": [
+   "si verifica che sia uscito davvero",
+   "se fallisce si riprova una volta sola, mai due copie",
+   "se tre uscite di fila falliscono ci si ferma e si avvisa"
+  ]
+ }
 }

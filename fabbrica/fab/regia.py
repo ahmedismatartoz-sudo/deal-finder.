@@ -56,14 +56,15 @@ REGOLE CHE NON PUOI ROMPERE: {json.dumps({k:R[k] for k in('hook','leve_minime','
 - Un solo messaggio commerciale, da ricordare. La promessa dell'inizio si mantiene (payoff). Se si puo' la fine riporta all'inizio.
 - Il gestionale si vede VERO: puoi usare solo le sequenze dell'elenco, e puoi dire solo numeri, auto e nomi scritti nella loro descrizione.
 - Mai promettere guadagni. Mai clienti o risultati inventati. Le storie sono dimostrazioni.
-Rispondi con un solo oggetto JSON: hook{{parlato,schermo,visivo,suono}}, leve[], forma, messaggio, domanda_aperta, payoff, scene[{{parlato,schermo?,sequenza,ambiente?}}], cta, didascalia, hashtag[]. La prima scena dice esattamente hook.parlato. Una scena senza gestionale usa "bersaglio":"auto" o "sfera" al posto di "sequenza"."""
+Rispondi con un solo oggetto JSON: hook{{parlato,schermo,visivo,suono}}, leve[], forma, messaggio, domanda_aperta, payoff, scene[{{parlato,schermo?,sequenza,ambiente?}}], cta, titolo (12-70 caratteri, dice di cosa parla il video, senza gridare), didascalia (80-900 caratteri: racconta quello che si vede nel video, dice «dati di prova» se si vede il gestionale), hashtag[] (3-6, inerenti). La prima scena dice esattamente hook.parlato. Una scena senza gestionale usa "bersaglio":"auto" o "sfera" al posto di "sequenza"."""
 def scrivi(compito,tentativi=3):
     """compito = {id,account,tema,tipo,durata:[a,b],cat:[..],tono}. Scrive, controlla le regole, fa riscrivere finche' passano."""
     from fab import controllo as K
     c=L.db();E=[dict(r) for r in c.execute(f"select id,titolo,descrizione,usi from sequenze where stato='pronta' and cat in({','.join(map(str,compito['cat']))}) order by usi,random() limit 24")];V=[json.loads(r['copione'])['hook']['parlato'] for r in c.execute("select copione from video order by creato desc limit 60")]
     parole=[round(x*2.45) for x in compito['durata']];u=f"Video: {compito['tipo']}. Tema dell'account: {compito['tema']}. Tono {compito['tono']}. Durata {compito['durata'][0]}-{compito['durata'][1]} secondi: fra {parole[0]} e {parole[1]} parole in tutto, da {max(4,parole[0]//12)} a {max(6,parole[1]//8)} scene.\nSEQUENZE DISPONIBILI:\n"+'\n'.join(f"- {e['id']}: {e['titolo']}. {e['descrizione']}" for e in E)+"\nAMBIENTI: ufficio_sera, ufficio_notte, bar_esterno, camera_notte, officina_banco, officina_auto, salone, studio_nero, studio_bianco, studio_tunnel\nHOOK GIA' USATI, da non ripetere:\n"+'\n'.join(V)+("\nIDEA DI PARTENZA scelta dal direttore creativo: "+json.dumps(compito['idea'],ensure_ascii=False) if compito.get('idea') else '')+"\nCosa sta funzionando: "+json.dumps(M.rendimento(),ensure_ascii=False)[:2500];note=''
     for n in range(tentativi):
-        C=_ia(sistema(),u+note);C.update({k:compito[k] for k in('id','account','tema','tipo','tono','durata')});g=[x for x in K.copione(C) if x['grave']]
+        C=_ia(sistema(),u+note);C.update({k:compito[k] for k in('id','account','tema','tipo','tono','durata')});from fab import invio
+        g=[x for x in K.copione(C) if x['grave']]+[dict(cosa=e) for e in invio.controlla(C)]
         if not g: return C
         note='\nLa versione di prima aveva questi errori, riscrivi tutto da capo senza ripeterli:\n'+'\n'.join('- '+x['cosa'] for x in g)
     raise SystemExit('copione respinto: '+'; '.join(x['cosa'] for x in g))

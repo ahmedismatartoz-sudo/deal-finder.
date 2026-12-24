@@ -2,7 +2,7 @@
 """fabbrica.py · la fabbrica dei video di Skovo
   stato                 che cosa c'e' in libreria e che cosa manca
   cerca «parole»        ricerca in italiano nella libreria
-  piano [AAAA-MM-GG]    i dieci video del giorno, account per account
+  piano [AAAA-MM-GG]    i video del giorno: tre per account, con gli orari
   controlla file.json   il copione rispetta le regole?
   fai file.json [--solo testi]   dal copione al video finito, controllato e messo in coda (mai pubblicato da solo)
   giorno [AAAA-MM-GG]   scrive (OpenAI) e produce tutti i video del giorno
@@ -32,14 +32,15 @@ def fai(C,solo=None):
     r=F.monta(C,int(os.environ.get('LARGHEZZA','1080')),solo);O=K.video(C,r);a=K.riassunto(O);json.dump(dict(a,voci=O),open(r['dir']+'/controllo.json','w'),ensure_ascii=False,indent=1);S=r['S'];cl=dict(hook=C['hook']['parlato'],visivo=C['hook']['visivo'],prima=S[0]['ripresa'],argomento=C['messaggio'],durata=round(r['durata']/10)*10,ambiente=S[0]['ambiente'],narrazione=C['forma'],tono=C['tono'],cta=C['cta'],tipo=C['tipo'])
     c=L.db();c.execute("insert or replace into video(id,creato,account,tema,tipo,copione,scaletta,impronta,stato,controllo,file,durata,classe) values(?,?,?,?,?,?,?,?,?,?,?,?,?)",(C['id'],M.ora(),str(C['account']),C['tema'],C['tipo'],json.dumps(C,ensure_ascii=False),json.dumps(S),M.impronta(S),'approvato' if a['approvato'] else 'respinto',json.dumps(a,ensure_ascii=False),r['file'],r['durata'],json.dumps(cl,ensure_ascii=False)));c.commit()
     print(('APPROVATO' if a['approvato'] else 'RESPINTO'),C['id'],f"{r['durata']:.1f} s · {a['superate']}/{a['totale']} controlli",r['file']);[print('  ✗',x) for x in a['bloccanti']];[print('  ·',x) for x in a['avvisi']]
-    if a['approvato']: M.segna(C['id'],C,S);I.in_coda(C,r)
+    if a['approvato']:
+        M.segna(C['id'],C,S);_,e=I.in_coda(C,r);[print('  post da sistemare:',x) for x in e]
     r['ok']=a['approvato'];r['bloccanti']=a['bloccanti'];return r
 if __name__=='__main__':
     A=sys.argv[1:] or ['stato'];g=T.date.fromisoformat(A[1]) if len(A)>1 and A[0] in('piano','giorno') else T.date.today()
     if A[0]=='stato': print(json.dumps(L.registra(),ensure_ascii=False,indent=1))
     elif A[0]=='cerca': [print(f"{r['punti']:6.1f}  {r['id']:52s}{r['stato']:12s}{r['titolo']}") for r in L.cerca(' '.join(A[1:]),solo_pronte=False)]
     elif A[0]=='piano':
-        from fab import giornata as G;[print(f"{p['account']:2d}  {p['tema']:46s}{p['tipo']:32s}{p['durata'][0]}-{p['durata'][1]} s") for p in G.piano(g)]
+        from fab import giornata as G;[print(f"{p['account']:2d}  {G.orario(g,p['account'],p['turno']):%H:%M}  {p['tema']:46s}{p['tipo']:32s}{p['durata'][0]}-{p['durata'][1]} s") for p in G.piano(g)]
     elif A[0]=='controlla': C=json.load(open(A[1]));O=K.copione(C);[print('ok ' if x['ok'] else 'NO ' if x['grave'] else ' · ',x['regola'],'' if x['ok'] else '— '+x['cosa']) for x in O]
     elif A[0]=='fai': L.registra();[produci(json.load(open(f)),A[A.index('--solo')+1] if '--solo' in A else None) for f in A[1:] if f.endswith('.json')]
     elif A[0]=='giorno':

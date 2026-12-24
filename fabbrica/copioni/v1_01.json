@@ -53,11 +53,13 @@
   }
  ],
  "cta": "Provalo su scovo.online",
- "didascalia": "Una prova dal vero sul nostro gestionale: solo voce, zero tastiera. Dati di prova.",
+ "didascalia": "Prezzi, annunci, riepilogo della notte: qui la tastiera non si tocca mai. Si parla a Jarvis e lui aggiorna il gestionale e i portali. Dimostrazione con dati di prova.",
  "hashtag": [
   "jarvis",
   "concessionaria",
   "intelligenzaartificiale",
   "skovo"
- ]
+ ],
+ "titolo": "Gestire una concessionaria solo con la voce",
+ "turno": 0
 }
