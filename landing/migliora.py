@@ -20,8 +20,8 @@ DATE = {**{k: ("2026-12-23", "2026-12-23") for k in ("guide/esenzione-bollo-auto
         **{k: (OGGI, "2026-12-23") for k in ("guide", "calcolo-bollo-auto-lombardia", "calcolo-margine-auto-usata", "guide/minivoltura", "guide/regime-del-margine-auto-usate",
                                             "guide/garanzia-auto-usata-commerciante", "guide/vendere-auto-ereditata", "guide/vendere-auto-senza-revisione", "guide/documenti-per-vendere-auto",
                                             "guide/vendere-auto-fermo-amministrativo", "guide/vendere-auto-subito")},
-        **{k: ("2026-12-24", "2026-12-24") for k in ("calcolo-estinzione-finanziamento-auto", "guide/caparra-auto-usata", "guide/vendere-auto-cointestata", "guide/vendere-auto-all-estero", "guide/conto-vendita-auto")},
-        **{k: (OGGI, "2026-12-24") for k in ("guide", "guide/vendere-auto-con-finanziamento", "guide/documenti-per-vendere-auto", "guide/vendere-auto-a-commerciante", "guide/truffe-vendita-auto", "guide/vendere-auto-ereditata", "guide/vendere-o-demolire-auto")},
+        **{k: ("2026-12-24", "2026-12-24") for k in ("calcolo-estinzione-finanziamento-auto", "guide/caparra-auto-usata", "guide/vendere-auto-cointestata", "guide/vendere-auto-all-estero", "guide/conto-vendita-auto", "dati/controlli-auto-usata", "guide/vendere-auto-guasta", "guide/dove-comprano-auto-i-commercianti", "guide/whatsapp-autosalone")},
+        **{k: (OGGI, "2026-12-24") for k in ("guide", "modelli", "assistente-ai-concessionarie", "guide/come-trovare-auto-sotto-prezzo", "guide/come-valutare-auto-usata", "guide/vendere-auto-incidentata", "guide/vendere-auto-con-finanziamento", "guide/documenti-per-vendere-auto", "guide/vendere-auto-a-commerciante", "guide/truffe-vendita-auto", "guide/vendere-auto-ereditata", "guide/vendere-o-demolire-auto")},
         **{k: ("2026-12-23", "2026-12-24") for k in ("guide/esenzione-bollo-auto-2027", "guide/bollo-auto-venduta-chi-paga")}}
 MESI = "gennaio febbraio marzo aprile maggio giugno luglio agosto settembre ottobre novembre dicembre".split()
 
