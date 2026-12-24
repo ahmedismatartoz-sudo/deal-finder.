@@ -14,7 +14,7 @@ from pathlib import Path
 
 log = logging.getLogger("vetrina")
 CHIAVE = "anteprime_trovate"
-BUONI_MAX, AUTO_MIN, AUTO_MAX, PAUSA = 270, 5, 80, 1.5
+BUONI_MAX, AUTO_MIN, AUTO_MAX, PAUSA = 270, 3, 80, 1.5
 FILE = Path(__file__).with_name("anteprime_elenco.json")
 
 
@@ -144,7 +144,7 @@ def leggi_tutti() -> None:
     if stato.get("versione") != elenco["versione"]:
         # un elenco nuovo non toglie i saloni di prima: i loro siti di anteprima leggono ancora le foto da qui
         stato = {"versione": elenco["versione"], "fatti": 0, "slug": [], "finito": False,
-                 "prima": sorted(set(stato.get("prima") or []) | set(stato.get("slug") or []))}
+                 "prima": sorted(set(stato.get("prima") or []) | set(stato.get("slug") or []) | set(elenco.get("ammessi") or []))}
     with httpx.Client(timeout=25, follow_redirects=True, headers={"User-Agent": UA, "Accept-Language": "it-IT,it;q=0.9"}) as c:
         def pagina(url):
             time.sleep(PAUSA)
