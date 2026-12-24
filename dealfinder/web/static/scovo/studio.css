@@ -269,6 +269,8 @@ p.st-tag,small.st-tag{white-space:normal;overflow-wrap:anywhere;border-radius:12
 /* avvisi a comparsa: verde con ✓ se è andata, rosso con ✕ se no; sul telefono in alto (non copre il cerchio né la tastiera) */
 .st-toast{display:flex;align-items:center;gap:10px;cursor:pointer;animation:st-toast-in .22s var(--ease)}
 .st-toast[hidden]{display:none}
+.st-toast[popover]{margin:0;border:0;right:auto;top:auto;overflow:visible}      /* sopra la finestra aperta: stesso posto di sempre */
+@media (max-width:979px){.st-toast[popover]{top:max(10px,env(safe-area-inset-top))}}
 .st-toast[data-tipo="ok"]{background:var(--st-ok-bg);color:var(--st-ok-ink)}
 .st-toast[data-tipo="errore"]{background:var(--st-err-bg);color:var(--st-err-ink)}
 .st-toast[data-tipo="ok"]::before,.st-toast[data-tipo="errore"]::before{flex:none;display:grid;place-items:center;width:24px;height:24px;border-radius:50%;
@@ -365,6 +367,7 @@ body.st-body > .st{padding:0;gap:0;border-radius:0;background:none;box-shadow:no
   /* con le sezioni in basso (comodo-telefono) l'intestazione resta UNA riga da 60 px: nome, ricerca, campanella */
   .st-top{flex-wrap:nowrap;min-height:60px;box-sizing:border-box}.st-brand{flex:0 1 auto}.st-top-r{flex:none}}
 @media (max-width:420px){.st-brand b{font-size:15px}.st-brand small{display:none}}
+.pg-ko{padding:10px 12px}.pg-ko p{margin:0 0 8px}
 .pg-esiti{position:fixed;left:50%;transform:translateX(-50%);width:min(560px,calc(100vw - 24px));max-height:min(70vh,560px);overflow-y:auto;z-index:40;background:var(--card);color:var(--ink);border-radius:var(--r-card);box-shadow:var(--sh-3);padding:8px;box-sizing:border-box}
 .pg-esiti h3{margin:10px 10px 4px;font:var(--t-cap);color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
 .pg-esiti .st-vuoto{padding:8px 10px}

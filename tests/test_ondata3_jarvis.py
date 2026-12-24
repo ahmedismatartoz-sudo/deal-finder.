@@ -925,8 +925,8 @@ def test_prompt_memoria_di_lavoro_e_frase_lunga(b, db, salone):
     b.di("che golf ho?", [("stock", {"testo": "golf nera"})], "Una Golf nera a 16.500.")
     b.di("e quella?", "Quella è la Golf nera.")
     assert f"auto del salone id {salone['golf_nera']}: Volkswagen Golf a 16.500 €" in b.sistema()
-    out = b.di("x" * 5000, "Troppo lungo.")
-    assert len(b.m.chiamate[0]["messages"][-1]["content"]) == 2000 and out["risposta"] == "Troppo lungo."
+    out = b.di("x" * 9000, "Troppo lungo.")                 # 23/12: 8.000 come la Chat (a 2.000 si perdeva la fine)
+    assert len(b.m.chiamate[0]["messages"][-1]["content"]) == 8000 and out["risposta"] == "Troppo lungo."
 
 
 def test_frase_vuota(b, db):

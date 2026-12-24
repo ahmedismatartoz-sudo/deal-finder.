@@ -90,15 +90,18 @@
   const TEL = () => window.matchMedia("(max-width: 899px)").matches;
   const TOCCO = () => window.matchMedia("(pointer: coarse)").matches;
   const C = {aperta: false, chat: null, titolo: "", messaggi: [], allegati: [], invio: false, elenco: [], cerca: "",
-             mini: new Map(), controllo: null, rec: null, pezzi: [], storia: false};
-  const ACCETTA = "image/*,.heic,.heif,application/pdf,.pdf,.xlsx,.xlsm,.csv,.tsv,.docx,.txt,.md,.json,.xml,.p7m,text/plain,text/csv," +
+             mini: new Map(), audio: new Map(), controllo: null, rec: null, pezzi: [], storia: false};
+  const ACCETTA = "image/*,audio/*,.opus,.ogg,.oga,.m4a,.mp3,.aac,.wav,.heic,.heif,application/pdf,.pdf,.xlsx,.xlsm,.csv,.tsv,.docx,.pptx,.txt,.md,.json,.xml,.p7m,text/plain,text/csv," +
     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.openxmlformats-officedocument.wordprocessingml.document";
   const MAX_MB = 10, MAX_N = 10;
-  const ICONA = {foto: "🖼️", pdf: "📄", excel: "📊", csv: "📊", word: "📝", testo: "📃", xml: "🧾"};
-  const ESEMPI = [["📷", "Foto di un pezzo: cos'è e cosa devo fare?", "Ti mando la foto di un pezzo: cos'è e cosa devo fare?", "foto"],
-                  ["🚗", "Valutami questa permuta", "Ti mando le foto: valutamela in permuta", "foto"],
-                  ["🧾", "Leggimi questa fattura del fornitore", "Leggimi questa fattura e dimmi se registrarla", "file"],
-                  ["📊", "Rifammi l'Excel ordinato per prezzo con il margine", "Rifammi questo Excel ordinato per prezzo con una colonna margine", "file"]];
+  /* le stesse icone disegnate del resto di Studio (studio_nuovo.js) */
+  const ic = k => window.StudioNuovo ? window.StudioNuovo.ic(k) : "";
+  const ICONA = {foto: "camera", pdf: "fatture", excel: "conti", csv: "conti", word: "matita", presentazione: "fatture", testo: "fatture", xml: "fatture", audio: "voce"};
+  const icFile = g => ic(ICONA[g] || "graffetta");
+  const ESEMPI = [["camera", "Foto di un pezzo: cos'è e cosa devo fare?", "Ti mando la foto di un pezzo: cos'è e cosa devo fare?", "foto"],
+                  ["permuta", "Valutami questa permuta", "Ti mando le foto: valutamela in permuta", "foto"],
+                  ["fatture", "Leggimi questa fattura del fornitore", "Leggimi questa fattura e dimmi se registrarla", "file"],
+                  ["conti", "Rifammi l'Excel ordinato per prezzo con il margine", "Rifammi questo Excel ordinato per prezzo con una colonna margine", "file"]];
 
   /* ---------- stile (qui e non in studio.css: altri lavorano su quel file) ---------- */
   if (!document.getElementById("ch-stile")) {
@@ -106,6 +109,7 @@
     st.textContent = `/* comodo-chat */
 .ch{position:fixed;inset:0;z-index:60;display:flex;background:var(--bg,#eeece7);color:var(--ink,#1d1f22);font:400 16px/1.5 var(--body,system-ui)}
 .ch[hidden]{display:none}
+@media (max-width:979px){.ch{bottom:var(--st-kb,0px)}}      /* tastiera del telefono: il campo resta sopra */
 body.ch-su{overflow:hidden}
 body.ch-su .st-fab{display:none}
 .ch-lato{width:300px;flex:none;display:flex;flex-direction:column;border-right:1px solid var(--line,rgba(0,0,0,.1));background:var(--card,#fff);min-height:0}
@@ -213,7 +217,9 @@ body.ch-su .st-fab{display:none}
 .ch-benv{max-width:620px;margin:6vh auto 0;text-align:center;padding:0 4px}
 .ch-benv h2{font:700 26px/32px var(--disp,inherit);margin:10px 0 6px}
 .ch-benv p{color:var(--muted,#666);margin:0 0 18px}
-.ch-orb{width:56px;height:56px;border-radius:50%;margin:0 auto;background:radial-gradient(circle at 35% 30%,#fff 0,var(--st-acc-2,#6aa0d8) 30%,var(--st-acc,#3b6fb0) 75%);box-shadow:0 6px 20px rgba(59,111,176,.35)}
+.ch-orb{width:96px;height:96px;margin:0 auto}.ch-orb canvas{display:block;width:100%;height:100%}
+.ch .nx-ic{width:1em;height:1em;flex:none}.ch-ico .nx-ic,.ch-invia .nx-ic{width:20px;height:20px}.ch-f .ic .nx-ic,.ch-nuovo .ic .nx-ic{width:22px;height:22px;display:block}
+.ch-strum button,.ch-scarica,.ch-nuova{display:inline-flex;align-items:center;gap:5px}
 .ch-esempi{display:grid;grid-template-columns:1fr 1fr;gap:10px;text-align:left}
 .ch-esempi button{border:1px solid var(--line,rgba(0,0,0,.12));background:var(--card,#fff);color:inherit;border-radius:16px;padding:12px 14px;font:500 15px/20px var(--body,inherit);cursor:pointer;min-height:64px;display:flex;gap:10px;align-items:flex-start;text-align:left}
 .ch-esempi button span{font-size:22px;line-height:22px}
@@ -250,7 +256,8 @@ body.ch-su .st-fab{display:none}
 
   /* ---------- utilità ---------- */
   const qui = sel => C.el ? C.el.querySelector(sel) : null;
-  const umano = e => e && e.umano ? e.message : (e && e.message && e.message.length < 160 && !/[{}<>]/.test(e.message) ? e.message : "Qualcosa non ha funzionato: riprova");
+  const RETE = () => navigator.onLine === false ? "Sei senza connessione: riprova quando torna la rete" : "Il server non risponde, riprova";
+  const umano = e => e instanceof TypeError && /fetch|network|load failed/i.test(e.message) ? RETE() : e && e.umano ? e.message : (e && e.message && e.message.length < 160 && !/[{}<>]/.test(e.message) ? e.message : "Qualcosa non ha funzionato: riprova");
   function quando(iso) {
     const d = new Date(iso || ""); if (isNaN(d)) return "";
     const o = new Date(), g = Math.round((new Date(o.getFullYear(), o.getMonth(), o.getDate()) - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 864e5);
@@ -281,14 +288,28 @@ body.ch-su .st-fab{display:none}
       document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 8000);
     } catch (e) { toast(umano(e), "errore"); }
   }
+  /* 23/12: gli audio (vocali mandati, mp3 fatti da Jarvis) si ascoltano qui: il file si legge con l'accesso di Studio */
+  async function ascolta(t, f) {
+    const box = t.closest(".ch-audio"); if (!box) return;
+    t.disabled = true;
+    try {
+      if (!C.audio.has(f.id)) C.audio.set(f.id, URL.createObjectURL(await api(`/api/studio/chat/file/${encodeURIComponent(f.id)}`, {blob: true})));
+      box.innerHTML = `<audio controls preload="auto" style="width:100%;height:40px" src="${esc(C.audio.get(f.id))}"></audio>`;
+      const p = box.firstChild.play(); if (p && p.catch) p.catch(() => {});
+    } catch (e) { t.disabled = false; toast(umano(e), "errore"); }
+  }
+  const htmlAudio = f => `<div class="ch-audio" style="padding:6px 0">${C.audio.has(f.id) ? `<audio controls preload="metadata" style="width:100%;height:40px" src="${esc(C.audio.get(f.id))}"></audio>`
+    : `<button type="button" class="ch-scarica" data-ch="ascolta" data-id="${esc(f.id)}">▶ Ascolta${f.anteprima && f.anteprima.secondi ? ` (${esc(Math.round(f.anteprima.secondi))} s)` : ""}</button>`}</div>`;
   async function guardaFoto(f) {
     const lb = document.createElement("div"); lb.className = "ch-lb"; lb.setAttribute("role", "dialog"); lb.setAttribute("aria-label", "Foto");
-    lb.innerHTML = `<img alt="${esc(f.nome || "Foto")}"><button class="ch-ico" data-ch="lb-chiudi" aria-label="Chiudi">✕</button><button class="ch-scarica" data-ch="lb-scarica">Scarica</button>`;
-    document.body.appendChild(lb);
-    lb.addEventListener("click", e => { const t = e.target.closest("[data-ch]"); if (!t || t.dataset.ch === "lb-chiudi") { lb.remove(); return; } if (t.dataset.ch === "lb-scarica") scarica(f); });
+    lb.innerHTML = `<img alt="${esc(f.nome || "Foto")}"><button class="ch-ico" data-ch="lb-chiudi" aria-label="Chiudi">${ic("chiudi")}</button><button class="ch-scarica" data-ch="lb-scarica">Scarica</button>`;
+    document.body.appendChild(lb); sopra();
+    lb.addEventListener("click", e => { const t = e.target.closest("[data-ch]"); if (!t || t.dataset.ch === "lb-chiudi") { lb.remove(); sopra(); return; } if (t.dataset.ch === "lb-scarica") scarica(f); });
     try { const b = await api(`/api/studio/chat/file/${encodeURIComponent(f.id)}`, {blob: true}); lb.querySelector("img").src = URL.createObjectURL(b); }
-    catch (e) { lb.remove(); toast(umano(e), "errore"); }
+    catch (e) { lb.remove(); sopra(); toast(umano(e), "errore"); }
   }
+  /* foto grande ed elenco (telefono) hanno la loro voce nella cronologia: «Indietro» chiude quelli, non tutta la Chat */
+  const sopra = () => dispatchEvent(new Event("studio:sopra"));
 
   /* ---------- la vista ---------- */
   function costruisci() {
@@ -297,29 +318,29 @@ body.ch-su .st-fab{display:none}
     d.id = "ch"; d.className = "ch"; d.hidden = true; d.setAttribute("role", "dialog"); d.setAttribute("aria-modal", "true"); d.setAttribute("aria-label", "Chat con Jarvis");
     d.innerHTML = `
 <aside class="ch-lato" aria-label="Conversazioni">
-  <div class="ch-lato-top"><h2>Conversazioni</h2><button class="ch-nuova" data-ch="nuova">＋ Nuova</button></div>
-  <div class="ch-cerca"><span aria-hidden="true">🔍</span><input type="search" id="ch-cerca" placeholder="Cerca nelle conversazioni" aria-label="Cerca nelle conversazioni" autocomplete="off"></div>
+  <div class="ch-lato-top"><h2>Conversazioni</h2><button class="ch-nuova" data-ch="nuova">${ic("piu")}Nuova</button></div>
+  <div class="ch-cerca"><span aria-hidden="true">${ic("cerca")}</span><input type="search" id="ch-cerca" placeholder="Cerca nelle conversazioni" aria-label="Cerca nelle conversazioni" autocomplete="off"></div>
   <nav class="ch-elenco" id="ch-elenco"></nav>
 </aside>
 <div class="ch-velo" data-ch="storia-chiudi"></div>
 <section class="ch-main" id="ch-main">
   <header class="ch-top">
-    <button class="ch-ico ch-solo-tel" data-ch="storia" aria-label="Conversazioni">☰</button>
+    <button class="ch-ico ch-solo-tel" data-ch="storia" aria-label="Conversazioni">${ic("menu")}</button>
     <h1 id="ch-titolo" tabindex="0" role="button" title="Tocca per rinominare" data-ch="rinomina">Nuova conversazione</h1>
-    <button class="ch-ico" data-ch="nuova" aria-label="Nuova conversazione" title="Nuova conversazione">✎</button>
-    <button class="ch-ico" data-ch="chiudi" aria-label="Chiudi la chat" title="Torna a Studio">✕</button>
+    <button class="ch-ico" data-ch="nuova" aria-label="Nuova conversazione" title="Nuova conversazione">${ic("matita")}</button>
+    <button class="ch-ico" data-ch="chiudi" aria-label="Chiudi la chat" title="Torna a Studio">${ic("chiudi")}</button>
   </header>
   <div class="ch-msgs" id="ch-msgs" aria-live="polite"><div class="ch-col" id="ch-col"></div></div>
-  <div class="ch-drop" aria-hidden="true">Lascia qui i file 📎</div>
+  <div class="ch-drop" aria-hidden="true">Lascia qui i file</div>
   <form class="ch-comp" id="ch-comp" autocomplete="off">
     <div class="ch-scatola">
       <div class="ch-pend" id="ch-pend" aria-label="File da mandare"></div>
       <div class="ch-riga">
-        <button type="button" class="ch-ico" data-ch="allega" aria-label="Allega un file (foto, PDF, Excel, Word…)" title="Allega">📎</button>
-        <button type="button" class="ch-ico ch-cam" data-ch="foto" aria-label="Fai una foto" title="Fotocamera" hidden>📷</button>
+        <button type="button" class="ch-ico" data-ch="allega" aria-label="Allega un file (foto, PDF, Excel, Word…)" title="Allega">${ic("graffetta")}</button>
+        <button type="button" class="ch-ico ch-cam" data-ch="foto" aria-label="Fai una foto" title="Fotocamera" hidden>${ic("camera")}</button>
         <textarea id="ch-testo" rows="1" placeholder="Scrivi a Jarvis…" aria-label="Messaggio per Jarvis" enterkeyhint="send"></textarea>
-        <button type="button" class="ch-ico ch-mic" data-ch="mic" aria-label="Detta con la voce" title="Detta">🎤</button>
-        <button type="submit" class="ch-invia" id="ch-invia" aria-label="Manda" disabled>➤</button>
+        <button type="button" class="ch-ico ch-mic" data-ch="mic" aria-label="Detta con la voce" title="Detta">${ic("mic")}</button>
+        <button type="submit" class="ch-invia" id="ch-invia" aria-label="Manda" disabled>${ic("invia")}</button>
       </div>
     </div>
     <p class="ch-nota">Jarvis può sbagliare · le azioni importanti partono solo col tuo sì</p>
@@ -332,7 +353,7 @@ body.ch-su .st-fab{display:none}
     if (TOCCO()) d.querySelector(".ch-cam").hidden = false;
     d.addEventListener("click", clic);
     d.addEventListener("keydown", e => {
-      if (e.key === "Escape") { if (d.classList.contains("storia")) d.classList.remove("storia"); else chiudi(); }
+      if (e.key === "Escape") { if (d.classList.contains("storia")) { d.classList.remove("storia"); sopra(); } else chiudi(); }
       if ((e.key === "Enter" || e.key === " ") && e.target.id === "ch-titolo") { e.preventDefault(); rinomina(); }
     });
     const ta = d.querySelector("#ch-testo");
@@ -344,7 +365,7 @@ body.ch-su .st-fab{display:none}
       const fs = [...(e.clipboardData ? e.clipboardData.files : [])];
       if (fs.length) { e.preventDefault(); aggiungi(fs); }
     });
-    d.querySelector("#ch-comp").addEventListener("submit", e => { e.preventDefault(); if (C.invio) ferma(); else invia(); });
+    d.querySelector("#ch-comp").addEventListener("submit", e => { e.preventDefault(); if (!C.invio) invia(); else if (Date.now() - C.da > 900) ferma(); });      /* doppio tocco su «Manda»: il secondo non la ferma */
     d.querySelector("#ch-file").addEventListener("change", e => { aggiungi([...e.target.files]); e.target.value = ""; });
     d.querySelector("#ch-cam").addEventListener("change", e => { aggiungi([...e.target.files]); e.target.value = ""; });
     let tCerca;
@@ -364,7 +385,7 @@ body.ch-su .st-fab{display:none}
     const testo = (qui("#ch-testo").value || "").trim();
     const carica = C.allegati.some(a => a.stato === "carico");
     if (C.invio) { b.disabled = false; b.classList.add("ferma"); b.textContent = "■"; b.setAttribute("aria-label", "Ferma"); return; }
-    b.classList.remove("ferma"); b.textContent = "➤"; b.setAttribute("aria-label", "Manda");
+    b.classList.remove("ferma"); b.innerHTML = ic("invia"); b.setAttribute("aria-label", "Manda");
     b.disabled = carica || (!testo && !C.allegati.some(a => a.stato === "ok"));
   }
   const chiaveBozza = () => "studio.chat.bozza." + (C.chat || "nuova");
@@ -384,6 +405,7 @@ body.ch-su .st-fab{display:none}
   }
   function chiudi(daIndietro) {
     if (!C.el || !C.aperta) return;
+    document.querySelectorAll(".ch-lb").forEach(x => x.remove());
     C.aperta = false; C.el.hidden = true; C.el.classList.remove("storia"); document.body.classList.remove("ch-su");
     if (St.zittisci) St.zittisci(false);
     if (!daIndietro && C.storia && location.hash === "#chat") { C.storia = false; try { history.back(); } catch (e) {} }
@@ -409,7 +431,7 @@ body.ch-su .st-fab{display:none}
       const gg = gruppo(c.aggiornato);
       if (gg !== g) { g = gg; h += `<div class="ch-gruppo">${esc(g)}</div>`; }
       h += `<div class="ch-voce" aria-current="${String(c.id) === String(C.chat)}"><button class="ch-apri" data-ch="apri" data-id="${esc(c.id)}"><b>${esc(c.titolo)}</b><small>${esc(quando(c.aggiornato))}${c.ultimo ? " · " + esc(c.ultimo) : ""}</small></button>`
-        + `<button class="ch-ico piccola" data-ch="menu" data-id="${esc(c.id)}" aria-label="Rinomina o cancella «${esc(c.titolo)}»">⋯</button></div>`;
+        + `<button class="ch-ico piccola" data-ch="menu" data-id="${esc(c.id)}" aria-label="Rinomina o cancella «${esc(c.titolo)}»">${ic("altro")}</button></div>`;
     }
     el.innerHTML = h;
   }
@@ -438,6 +460,8 @@ body.ch-su .st-fab{display:none}
     if (occupata()) return;
     const mia = ++apertura;
     caricamento = true;
+    const ta0 = qui("#ch-testo"), prima = ta0 ? ta0.value : "", daBozza = chiaveBozza();
+    if (!C.messaggi.length) qui("#ch-col").innerHTML = `<p class="ch-vuoto-el" role="status">Apro la conversazione…</p>`;      /* rete lenta: mai una pagina bianca */
     try {
       const out = await api(`/api/studio/chat/${encodeURIComponent(id)}`);
       if (mia !== apertura) return;
@@ -446,24 +470,36 @@ body.ch-su .st-fab{display:none}
       qui("#ch-titolo").textContent = C.titolo;
       disegna(true);
       if (lavoroInCorso()) sorveglia(1500);              /* riaperta o pagina ricaricata con un lavoro a metà: riparte da sola */
-      const ta = qui("#ch-testo"); if (ta) { ta.value = mem.get(chiaveBozza()) || ""; altezza(); }
+      const ta = qui("#ch-testo");
+      if (ta && ta.value !== prima) { if (daBozza !== chiaveBozza()) mem.set(daBozza, prima || null); bozza(); }      /* ha cominciato a scrivere mentre si apriva: quello che scrive resta */
+      else if (ta) { ta.value = mem.get(chiaveBozza()) || ""; altezza(); }
       pronto(); disegnaElenco();
-      C.el.classList.remove("storia");
+      C.el.classList.remove("storia"); sopra();
     } catch (e) {
       if (mia !== apertura) return;
       if (e.status === 400 || e.status === 404) { mem.set("studio.chat.ultima", null); nuova(); }
-      else toast(umano(e), "errore");
+      else {
+        toast(umano(e), "errore");
+        if (!C.messaggi.length) qui("#ch-col").innerHTML = `<div class="ch-m assistant" role="alert"><div class="ch-b"><p class="ch-errore">Non riesco ad aprire la conversazione. ${esc(umano(e))}.</p></div><div class="ch-strum"><button type="button" data-ch="apri" data-id="${esc(id)}">${ic("rifai")}Riprova</button></div></div>`;
+      }
     } finally { if (mia === apertura) caricamento = false; }
   }
   function benvenuto() {
     const nome = S.info && typeof S.info.titolare === "string" && S.info.titolare.trim() ? ", " + S.info.titolare.trim().split(/\s+/)[0] : "";
     return `<div class="ch-benv"><div class="ch-orb" aria-hidden="true"></div><h2>Ciao${esc(nome)}! Come ti aiuto?</h2>
       <p>Scrivi o detta, e mandami foto, PDF, Excel o Word: li leggo, li sistemo e uso tutto Studio.</p>
-      <div class="ch-esempi">${ESEMPI.map(([ic, t, frase, tipo]) => `<button type="button" data-ch="esempio" data-frase="${esc(frase)}" data-tipo="${esc(tipo)}"><span aria-hidden="true">${ic}</span>${esc(t)}</button>`).join("")}</div></div>`;
+      <div class="ch-esempi">${ESEMPI.map(([i, t, frase, tipo]) => `<button type="button" data-ch="esempio" data-frase="${esc(frase)}" data-tipo="${esc(tipo)}"><span aria-hidden="true">${ic(i)}</span>${esc(t)}</button>`).join("")}</div></div>`;
+  }
+  /* il volto di Jarvis di tutto Studio (una tela sola, spostata nel benvenuto nuovo) */
+  let tela = null;
+  function faccia(casa) {
+    if (!casa || !window.StudioSfera) return;
+    if (!tela) { tela = document.createElement("canvas"); casa.append(tela); window.StudioSfera.aggiungi(tela, {piccolo: true, vivo: () => C.aperta}); } else casa.append(tela);
+    window.StudioSfera.sveglia();
   }
   function disegna(inFondo) {
     const col = qui("#ch-col"); if (!col) return;
-    if (!C.messaggi.length) { col.innerHTML = benvenuto(); return; }
+    if (!C.messaggi.length) { col.innerHTML = benvenuto(); faccia(col.querySelector(".ch-orb")); return; }
     const ultimaRisposta = [...C.messaggi].reverse().find(m => m.ruolo === "assistant");
     col.innerHTML = C.messaggi.map(m => htmlMessaggio(m, m === ultimaRisposta)).join("");
     riempiMini(col);
@@ -471,11 +507,12 @@ body.ch-su .st-fab{display:none}
   }
   function giu(subito) { const m = qui("#ch-msgs"); if (m) { if (subito) m.style.scrollBehavior = "auto"; m.scrollTop = m.scrollHeight; if (subito) setTimeout(() => { m.style.scrollBehavior = ""; }, 30); } }
   function htmlFileUtente(f) {
-    if (f.scaduto) return `<div class="ch-f"><span class="ic">⌛</span><span class="t"><b>File scaduto</b><small>Non è più disponibile</small></span></div>`;
+    if (f.scaduto) return `<div class="ch-f"><span class="ic">${ic("orologio")}</span><span class="t"><b>File scaduto</b><small>Non è più disponibile</small></span></div>`;
     if (f.genere === "foto") return `<button type="button" class="ch-foto" data-ch="guarda" data-id="${esc(f.id)}" aria-label="Apri la foto ${esc(f.nome)}"><img data-mini="${esc(f.id)}" alt="${esc(f.nome)}"></button>`;
     const a = f.anteprima || {};
+    if (f.genere === "audio") return `<div class="ch-f" style="display:block"><b>${icFile("audio")} ${esc(f.nome)}</b>${htmlAudio(f)}</div>`;
     const info = f.genere === "pdf" && a.pagine ? `${a.pagine} pagin${a.pagine === 1 ? "a" : "e"}` : (f.genere === "excel" || f.genere === "csv") && a.totale_righe != null ? `${a.totale_righe} righe` : peso(f.byte);
-    return `<button type="button" class="ch-f" data-ch="scarica" data-id="${esc(f.id)}" title="Scarica"><span class="ic" aria-hidden="true">${ICONA[f.genere] || "📎"}</span><span class="t"><b>${esc(f.nome)}</b><small>${esc(info)}</small></span></button>`;
+    return `<button type="button" class="ch-f" data-ch="scarica" data-id="${esc(f.id)}" title="Scarica"><span class="ic" aria-hidden="true">${icFile(f.genere)}</span><span class="t"><b>${esc(f.nome)}</b><small>${esc(info)}</small></span></button>`;
   }
   function htmlAnteprima(a, f) {
     if (!a) return "";
@@ -485,15 +522,16 @@ body.ch-su .st-fab{display:none}
         + (a.totale_righe > 6 ? `<p class="ch-ant-t">…e altre ${esc(a.totale_righe - 6)} righe</p>` : "");
     }
     if (a.tipo === "testo" && a.testo) return `<p class="ch-ant-t">${esc(String(a.testo).slice(0, 400))}</p>`;
+    if (f && f.genere === "audio") return htmlAudio(f) + (a.testo ? `<p class="ch-ant-t">${esc(String(a.testo).slice(0, 400))}</p>` : "");
     if (f && f.genere === "foto") return `<img class="ch-ant-img" data-mini="${esc(f.id)}" alt="Anteprima di ${esc(f.nome)}">`;
     return "";
   }
   function htmlFileNuovo(f) {
     if (f.scaduto) return htmlFileUtente(f);
     const v = f.versione > 1 ? `versione ${esc(f.versione)}` : "nuovo";
-    return `<div class="ch-nuovo"><header><span class="ic" aria-hidden="true" style="font-size:24px">${ICONA[f.genere] || "📎"}</span><span class="t"><b>${esc(f.nome)}</b>
+    return `<div class="ch-nuovo"><header><span class="ic" aria-hidden="true">${icFile(f.genere)}</span><span class="t"><b>${esc(f.nome)}</b>
       <small>${v} · ${esc(peso(f.byte))}${f.da_file ? " · l'originale non è cambiato" : ""}</small></span>
-      <button type="button" class="ch-scarica" data-ch="scarica" data-id="${esc(f.id)}">⬇ Scarica</button></header>${htmlAnteprima(f.anteprima, f)}</div>`;
+      <button type="button" class="ch-scarica" data-ch="scarica" data-id="${esc(f.id)}">${ic("scarica")}Scarica</button></header>${htmlAnteprima(f.anteprima, f)}</div>`;
   }
   function htmlConferma(az, m) {
     if (!az || !az.id) return "";
@@ -513,8 +551,9 @@ body.ch-su .st-fab{display:none}
     const griglia = foto.length ? `<div class="ch-foto-griglia" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px;margin:8px 0">${foto.map(f =>
       `<a href="${esc(f.url)}" target="_blank" rel="noopener"><img src="${esc(f.url)}" alt="${esc(f.testo || "Foto")}" loading="lazy" style="width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:10px;display:block"><small>${esc(f.testo || "")}</small></a>`).join("")}</div>` : "";
     if (!ok.length) return griglia;
-    const nome = l => ({whatsapp: "💬 WhatsApp", email: "✉️ Email", scarica: "⬇ Scarica", telefono: "📞 Chiama"}[l.tipo] || "🔗 Apri");
-    return griglia + `<div class="ch-link">${ok.map(l => `<a href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">${esc(l.testo || nome(l))}</a>`).join("")}</div>`;
+    const nome = l => ({whatsapp: "WhatsApp", email: "Email", scarica: "Scarica", telefono: "Chiama"}[l.tipo] || "Apri");
+    const segno = l => ic({whatsapp: "chat", email: "posta", scarica: "scarica", telefono: "telefono"}[l.tipo] || "freccia");
+    return griglia + `<div class="ch-link">${ok.map(l => `<a href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">${segno(l)}${esc(l.testo || nome(l))}</a>`).join("")}</div>`;
   }
   function htmlAuto(auto) {
     const a = L(auto).slice(0, 6); if (!a.length) return "";
@@ -529,9 +568,9 @@ body.ch-su .st-fab{display:none}
     const corpo = m.errore && !m.testo ? `<p class="ch-errore">Non sono riuscito a rispondere: riprova.</p>` : md(m.testo);
     return `<div class="ch-m assistant" data-mid="${esc(m.id)}"><div class="ch-b">${corpo}</div>${m.in_corso ? `<div class="ch-passi"><span class="ch-passo gira">In corso: ${esc(m.in_corso)}…</span></div>` : ""}
       ${L(m.file).length ? `<div class="ch-files" style="flex-direction:column">${L(m.file).map(htmlFileNuovo).join("")}</div>` : ""}
-      ${htmlAuto(m.auto)}${htmlLink(m.link)}${m.schermo && m.schermo.permuta != null && /^\d+$/.test(String(m.schermo.permuta)) ? `<div class="ch-link"><a href="#" data-ch="permuta" data-id="${esc(m.schermo.permuta)}">🚗 Apri la scheda della permuta</a></div>` : ""}${htmlConferma(m.azione, m)}
-      <div class="ch-strum"><button type="button" data-ch="copia" data-mid="${esc(m.id)}" aria-label="Copia la risposta">⧉ Copia</button>${ultima ? `<button type="button" data-ch="rigenera" aria-label="Rifai la risposta">↻ Rigenera</button>` : ""}${
-        m.testo ? `<button type="button" data-ch="leggi" data-mid="${esc(m.id)}" aria-label="Leggi ad alta voce">🔊 Leggi</button>` : ""}</div></div>`;
+      ${htmlAuto(m.auto)}${htmlLink(m.link)}${m.schermo && m.schermo.permuta != null && /^\d+$/.test(String(m.schermo.permuta)) ? `<div class="ch-link"><a href="#" data-ch="permuta" data-id="${esc(m.schermo.permuta)}">${ic("permuta")}Apri la scheda della permuta</a></div>` : ""}${htmlConferma(m.azione, m)}
+      <div class="ch-strum"><button type="button" data-ch="copia" data-mid="${esc(m.id)}" aria-label="Copia la risposta">${ic("copia")}Copia</button>${ultima ? `<button type="button" data-ch="rigenera" aria-label="Rifai la risposta">${ic("rifai")}Rigenera</button>` : ""}${
+        m.testo ? `<button type="button" data-ch="leggi" data-mid="${esc(m.id)}" aria-label="Leggi ad alta voce">${ic("voce")}Leggi</button>` : ""}</div></div>`;
   }
 
   /* ---------- allegati ---------- */
@@ -596,8 +635,8 @@ body.ch-su .st-fab{display:none}
   }
   function disegnaPendenti() {
     const el = qui("#ch-pend"); if (!el) return;
-    el.innerHTML = C.allegati.map(a => `<div class="ch-pf" data-stato="${esc(a.stato)}" title="${esc(a.errore || a.nome)}">${a.foto && a.url ? `<img src="${esc(a.url)}" alt="">` : `<span aria-hidden="true">${ICONA[(a.meta || {}).genere] || "📎"}</span>`}<span>${esc(a.stato === "errore" ? "Non va: " + a.nome : a.nome)}</span>
-      <button type="button" class="via" data-ch="togli" data-k="${esc(a.chiave)}" aria-label="Togli ${esc(a.nome)}">✕</button></div>`).join("");
+    el.innerHTML = C.allegati.map(a => `<div class="ch-pf" data-stato="${esc(a.stato)}" title="${esc(a.errore || a.nome)}">${a.foto && a.url ? `<img src="${esc(a.url)}" alt="">` : `<span aria-hidden="true">${icFile((a.meta || {}).genere)}</span>`}<span>${esc(a.stato === "errore" ? "Non va: " + a.nome : a.nome)}</span>
+      <button type="button" class="via" data-ch="togli" data-k="${esc(a.chiave)}" aria-label="Togli ${esc(a.nome)}">${ic("chiudi")}</button></div>`).join("");
   }
 
   /* ---------- invio e risposta (streaming) ---------- */
@@ -610,7 +649,7 @@ body.ch-su .st-fab{display:none}
     const pronti = rigenera ? [] : C.allegati.filter(a => a.stato === "ok");
     if (!rigenera && !testo && !pronti.length) return;
     if (C.allegati.some(a => a.stato === "carico")) { toast("Aspetta: sto ancora caricando i file"); return; }
-    C.invio = true;
+    C.invio = true; C.da = Date.now();
     if (!rigenera) {
       ta.value = ""; altezza(); try { localStorage.removeItem("scovo." + chiaveBozza()); } catch (e) {}
       C.allegati.forEach(a => { if (a.url) setTimeout(() => URL.revokeObjectURL(a.url), 60000); });
@@ -626,7 +665,7 @@ body.ch-su .st-fab{display:none}
     }
     qui("#ch-col").insertAdjacentHTML("beforeend", `<div class="ch-m assistant" id="ch-vivo"><div class="ch-passi" id="ch-passi"></div><div class="ch-b"><span class="ch-scrive" aria-label="Jarvis sta scrivendo"><i></i><i></i><i></i></span><div id="ch-flusso"></div></div></div>`);
     giu(); pronto();
-    let flusso = "", fine = null, errore = null, salvato = !!rigenera;
+    let flusso = "", fine = null, errore = null, salvato = !!rigenera, fuori = "";
     const vivo = () => document.getElementById("ch-vivo");
     const mostraFlusso = () => { const f = document.getElementById("ch-flusso"); if (f) { f.innerHTML = md(flusso); const s = vivo() && vivo().querySelector(".ch-scrive"); if (s && flusso) s.hidden = true; } giu(); };
     const evento = ev => {
@@ -655,7 +694,7 @@ body.ch-su .st-fab{display:none}
       const nuovoTok = res.headers.get("X-Scovo-Token"); if (nuovoTok && S.token) { S.token = nuovoTok; mem.set("token", nuovoTok); }
       if (!res.ok) {
         let d = null; try { d = await res.json(); } catch (e) {}
-        if (res.status === 401) throw Object.assign(new Error("Accesso scaduto: entra di nuovo"), {umano: true});
+        if (res.status === 401) throw Object.assign(new Error("Accesso scaduto: entra di nuovo"), {umano: true, fuori: d && (d.errore || d.error) || " "});
         throw Object.assign(new Error((d && (d.errore || d.error)) || (res.status === 413 ? "Troppo grande" : res.status === 429 ? "Troppe richieste: aspetta un momento" : "Il server ha avuto un problema: riprova")), {umano: true});
       }
       if (res.body && res.body.getReader) {
@@ -677,6 +716,7 @@ body.ch-su .st-fab{display:none}
         t.split("\n\n").forEach(b => { const d = b.split("\n").filter(r => r.startsWith("data:")).map(r => r.slice(5).trim()).join(""); if (d) { try { evento(JSON.parse(d)); } catch (e) {} } });
       }
     } catch (e) {
+      fuori = e && e.fuori || "";
       errore = e && e.name === "AbortError" ? "Fermato. La risposta, se arriva, la trovi riaprendo la conversazione." : umano(e);
     } finally {
       C.invio = false; C.controllo = null;
@@ -704,9 +744,10 @@ body.ch-su .st-fab{display:none}
       const ta2 = qui("#ch-testo"); if (ta2 && !ta2.value) { ta2.value = testo; altezza(); bozza(); }
       if (!C.allegati.length) { C.allegati = pronti; disegnaPendenti(); }
       toast(errore || "Non sono riuscito a mandarlo: riprova", "errore");
+      if (fuori) { pronto(); return mostraLogin(fuori); }              /* sessione scaduta: come nel resto di Studio, «Entra» (la bozza è salvata) */
     } else {
       qui("#ch-col").insertAdjacentHTML("beforeend", `<div class="ch-m assistant"><div class="ch-b"><p class="ch-errore">${esc(errore || "Non è arrivata la risposta: riprova.")}</p></div>
-        <div class="ch-strum"><button type="button" data-ch="riprova">↻ Riprova</button></div></div>`);
+        <div class="ch-strum"><button type="button" data-ch="riprova">${ic("rifai")}Riprova</button></div></div>`);
       giu();
     }
     pronto();
@@ -719,7 +760,7 @@ body.ch-su .st-fab{display:none}
      server e può non essere nella risposta: si rilegge comunque qualche volta (giri); la sorveglianza continua anche con
      la chat chiusa o la scheda in secondo piano, e quando arriva l'esito avvisa da sola (segnala). */
   let sfT = null, sfDa = 0, sfGiri = 0, sfN = 0;
-  const SFONDO = new Set(["usa_browser", "migliora_foto", "migliora_foto_chat"]);
+  const SFONDO = new Set(["usa_browser", "migliora_foto", "migliora_foto_chat", "ricerca_approfondita"]);
   const lavoroInCorso = () => C.messaggi.some(m => m.in_corso);
   function sorveglia(dopo, giri) {
     /* giri: quante letture fare comunque, anche se sullo schermo non c'è (ancora) nessuna rotellina */
@@ -881,7 +922,7 @@ body.ch-su .st-fab{display:none}
         finally { ta.placeholder = prima; }
       };
       rec.start(250); b.setAttribute("data-rec", ""); b.setAttribute("aria-label", "Ferma la dettatura");
-      toast("Ti ascolto: tocca di nuovo 🎤 quando hai finito");
+      toast("Ti ascolto: tocca di nuovo il microfono quando hai finito");
       setTimeout(() => { if (C.rec === rec) { try { rec.stop(); } catch (e) {} } }, 60000);
       return;
     }
@@ -921,7 +962,7 @@ body.ch-su .st-fab{display:none}
   function menu(id) {
     const c = C.elenco.find(x => String(x.id) === String(id)); if (!c || !St.finestra) return;
     St.finestra(c.titolo, `<p>Cosa vuoi fare con questa conversazione?</p>`,
-      `<button class="st-btn leggero" id="ch-m-rin">✎ Rinomina</button><button class="st-btn" id="ch-m-via" style="background:var(--bad-fill,#c33);color:#fff">🗑 Cancella</button>`);
+      `<button class="st-btn leggero" id="ch-m-rin">Rinomina</button><button class="st-btn" id="ch-m-via" style="background:var(--bad-fill,#c33);color:#fff">Cancella</button>`);
     setTimeout(() => {
       const r = document.getElementById("ch-m-rin"), v = document.getElementById("ch-m-via");
       if (r) r.addEventListener("click", () => { if (St.chiudi) St.chiudi(); rinomina(id); });
@@ -947,8 +988,8 @@ body.ch-su .st-fab{display:none}
     const az = t.dataset.ch;
     if (az === "chiudi") chiudi();
     else if (az === "nuova") nuova();
-    else if (az === "storia") { C.el.classList.add("storia"); carElenco(); }
-    else if (az === "storia-chiudi") C.el.classList.remove("storia");
+    else if (az === "storia") { C.el.classList.add("storia"); carElenco(); sopra(); }
+    else if (az === "storia-chiudi") { C.el.classList.remove("storia"); sopra(); }
     else if (az === "apri") caricaChat(t.dataset.id);
     else if (az === "menu") menu(t.dataset.id);
     else if (az === "rinomina") rinomina();
@@ -956,6 +997,7 @@ body.ch-su .st-fab{display:none}
     else if (az === "foto") qui("#ch-cam").click();
     else if (az === "mic") mic();
     else if (az === "togli") { C.allegati = C.allegati.filter(a => a.chiave !== t.dataset.k); disegnaPendenti(); pronto(); }
+    else if (az === "ascolta") { const f = trovaFile(t.dataset.id); if (f) ascolta(t, f); }
     else if (az === "scarica") { const f = trovaFile(t.dataset.id); if (f) scarica(f); }
     else if (az === "guarda") { const f = trovaFile(t.dataset.id); if (f) guardaFoto(f); }
     else if (az === "si" || az === "no") decidi(t.dataset.az, az === "si");
@@ -978,7 +1020,7 @@ body.ch-su .st-fab{display:none}
   /* ---------- ingressi: sezione «Chat», tasto in alto, #chat ---------- */
   St.registraTab("chat", "Chat", async () => {
     setTimeout(() => apri(), 0);
-    return `<div class="st-card"><h2>💬 Chat con Jarvis</h2><p>Scrivi, detta e mandagli foto, PDF, Excel o Word.</p>
+    return `<div class="st-card"><h2>Chat con Jarvis</h2><p>Scrivi, detta e mandagli foto, PDF, Excel o Word.</p>
       <div class="st-azioni"><button class="st-btn" data-ch-apri>Apri la chat</button></div></div>`;
   });
   document.addEventListener("click", e => { if (e.target.closest("[data-ch-apri]")) { e.preventDefault(); apri(); } });

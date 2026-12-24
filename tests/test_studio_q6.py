@@ -47,6 +47,8 @@ class Modello:
         if isinstance(ultimo["content"], list):
             ris = []
             for x in ultimo["content"]:
+                if "content" not in x:                       # 23/12: la nota dopo una risposta vuota (blocco di testo)
+                    continue
                 try:
                     ris.append(json.loads(x["content"]))
                 except ValueError:
@@ -541,6 +543,7 @@ def test_conv_appuntamento_tipi(db, tipo, frase):
 
 
 def test_conv_appuntamento_sovrapposto(db):
+    D.salva_impostazioni(db, 1, {"operatori": [{"nome": "Luca"}]})       # 23/12: con due meccanici i due lavori ci stanno
     D.crea_appuntamento(db, 1, {"quando": domani("10:00"), "titolo": "Gomme"})
     out, m = parla(db, "metti la revisione di Neri domani alle 10 e mezza",
                    [("crea_appuntamento", dict(quando=domani("10:30"), titolo="Revisione", cliente="Neri"))],
@@ -1038,11 +1041,13 @@ def test_strumento_sconosciuto(db):
     assert "non esiste" in m.r()["errore"] and out["passi"] == ["vola"]
 
 
-@pytest.mark.parametrize("passi,atteso", [(("",), "Fatto."), (("   ",), "Fatto."),
-                                          (([("lavori", {})], ""), "Fatto.")])
+# 23/12: senza aver fatto niente non si dice più «Fatto.»: si richiede una volta, poi lo si ammette
+@pytest.mark.parametrize("passi,atteso", [(("", ""), "Non l'ho ancora fatto"), (("   ", "Eccomi, dimmi."), "Eccomi, dimmi."),
+                                          (([("lavori", {})], "", ""), "Ho guardato, ma"),
+                                          (([("apri_lavoro", {"descrizione": "Tagliando", "cliente": "Rossi"})], "", ""), "Fatto.")])
 def test_risposta_senza_testo(db, passi, atteso):
     out, m = parla(db, "fai", *passi)
-    assert out["risposta"] == atteso
+    assert out["risposta"].startswith(atteso)
 
 
 def test_tool_use_senza_blocchi_non_si_blocca(db):
@@ -1054,7 +1059,8 @@ def test_tool_use_senza_blocchi_non_si_blocca(db):
 
 def test_modello_guasto_subito(db):
     out = C.chiedi(db, U1, "ciao", crea=lambda **kw: (_ for _ in ()).throw(RuntimeError("529 overloaded")))
-    assert out["errore"] and "riprova" in out["risposta"] and C.memoria(db, 1) == []
+    assert out["errore"] and "riprova" in out["risposta"]
+    assert C.memoria(db, 1)[0]["content"] == "ciao"          # 23/12: «riprova» deve sapere cosa riprovare
 
 
 def test_modello_guasto_a_meta(db):

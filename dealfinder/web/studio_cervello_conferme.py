@@ -92,7 +92,7 @@ def _prepara_argomenti(conn, did: int, nome: str, a: dict) -> dict:
                 raise D.Errore("dimmi il prezzo nuovo")
             a.pop(campo, None)
         else:
-            p = _importo(a[campo])
+            p = D.prezzo_detto(a[campo])
             if p is None or p < 300 or p > 2_000_000:
                 raise D.Errore(f"il prezzo {a[campo]} non mi torna: ridimmelo")
             a[campo] = int(round(p))
@@ -179,14 +179,14 @@ def riassunto_azione(conn, did: int, nome: str, a: dict) -> str:
     try:
         if nome == "vendi_auto":                       # stessi controlli dell'esecuzione: l'errore si dice subito
             g, p = D.prepara_vendita(conn, did, a)
-            return f"segno venduta la {g['marca']} {g['modello']}" + (f" a {_eur(p)}" if p else "") + \
+            return f"segno venduta la {D.nome_distinto(conn, did, g)}" + (f" a {_eur(p)}" if p else "") + \
                 " e la tolgo da tutti i portali"
         if nome == "cambia_prezzo":
             g, p = D.prepara_cambio_prezzo(conn, did, a)
             # ondata4-giornata: «abbassala a 16.900» detto quando il piano del mattino l'aveva già portata a 16.500 era
             # un AUMENTO e nel «Confermi?» non si capiva: ora si dice
             su = f" (+{_eur(p - int(g['prezzo']))}: è un aumento)" if g.get("prezzo") and p > int(g["prezzo"]) else ""
-            return f"cambio il prezzo della {g['marca']} {g['modello']} da {_eur(g['prezzo'] or 0)} a {_eur(p)}{su}"
+            return f"cambio il prezzo della {D.nome_distinto(conn, did, g)} da {_eur(g['prezzo'] or 0)} a {_eur(p)}{su}"
         if nome == "fattura_lavoro":
             l = D.trova_lavoro(conn, did, a)
             t = D.totali(conn, did, l["id"])
@@ -300,7 +300,8 @@ def _auto_del_passo(nome: str, a: dict):
     return None
 
 
-_CHIAVI_BERSAGLIO = ("lavoro_id", "ordine_id", "cliente_id", "id", "permuta_id", "auto_id", "punto", "azione")
+# conversazione_id (23/12): «a Luca di' sì, a Marco di' domani»: due clienti, due messaggi (prima il secondo cancellava il primo)
+_CHIAVI_BERSAGLIO = ("conversazione_id", "lavoro_id", "ordine_id", "cliente_id", "id", "permuta_id", "auto_id", "punto", "azione")
 
 
 def _bersaglio(nome: str, a: dict, auto_id) -> str:
@@ -427,7 +428,8 @@ def esegui_piano(conn, user: dict, azione: dict, gate=None, log_use=None) -> dic
         ok = not out.get("errore") and out.get("ok") is not False
         if not ok and p.get("auto_id") is not None:
             fallite.add(p["auto_id"])
-        esiti.append({"passo": i, "cosa": p["riassunto"], "ok": ok, "frase": frase_esito(p["strumento"], out)})
+        esiti.append({"passo": i, "cosa": p["riassunto"], "ok": ok, "frase": frase_esito(p["strumento"], out),
+                      **({"partito": True} if ok and out.get("compito") else {})})
         if ok and p["strumento"] not in fatti:
             fatti.append(p["strumento"])              # per il palco: una scena per ogni cosa fatta
         for l in link_da(out):
@@ -569,6 +571,46 @@ SI_E_ALTRO_RE = re.compile(r"^\s*(?:s[iìí]+'?|ok+|okay|va\s+bene|certo|conferm
                            r"[\s,.!;:]+(?:e\s+poi|e\s+anche|e\s+intanto|e|poi|dopo|intanto)[\s,]+(?=\S)", re.I)
 
 
+# 23/12: «ok, poi vediamo», «sì, dopo ci penso», «ok e se invece lo mandiamo domani?» confermavano (e il messaggio al cliente
+# partiva): non sono un sì, li legge il modello con la nota che NON è stato fatto niente.
+_RIMANDA_RE = re.compile(
+    r"^(?:(?:poi|dopo|magari|semmai)\s+)*(?:(?:vediamo|vedo|vedremo|vediamoci|guardiamo)(?=\s*(?:$|[.,!?]|se\b|cosa\b|come\b|un\s+po|domani|dopo|poi|insieme))|"
+    r"(?:ci|me\s+lo)\s+(?:penso|pensiamo|penser\w+|guardo|ragiono|studio)|(?:te\s+l[oae]|ti|vi)\s+(?:dico|dir\w+|faccio\s+sapere|chiamo|richiamo|avviso|conferm\w+)|"
+    r"ne\s+(?:ri)?parl\w+|decid\w+|aspett\w+|(?:lo|la|li|le|ci)\s+(?:faccio|mando|scrivo|chiamo|sento|penso)\b|"
+    r"se\b|invece\b|però\b|pero'?\b|ma\b|no\b|non\b|nel\s+frattempo\s+(?:aspett|ferm))", re.I)
+_DOMANDA_RE = re.compile(r"\?|^(?:quant\w+|quando|come|dove|chi|perch[eé]|che\s+cosa|cosa|qual\w*)\b", re.I)
+_QUANDO_ALTRO_RE = re.compile(r"^(?:mand|invi|pubblic|spedi|scriv)\w*l[oaie]\b.*\b(?:domani|domattina|dopodomani|stasera|più\s+tardi|dopo|"
+                              r"luned\w+|marted\w+|mercoled\w+|gioved\w+|venerd\w+|sabato|domenica|alle\s+\d|tra\s+\w+)", re.I)
+
+
+def si_e_altro(testo: str):
+    """«sì, e poi mandagli il messaggio»: il pezzo del sì (match) o None se non è un sì sicuro all'azione in attesa."""
+    m = SI_E_ALTRO_RE.match(testo)
+    resto = testo[m.end():].strip() if m else ""
+    if not resto or _RIMANDA_RE.match(resto) or _QUANDO_ALTRO_RE.match(resto):
+        return None
+    if _DOMANDA_RE.search(resto) and not re.match(r"\s*(?:s[iìí]|confermo|certo)", testo, re.I):
+        return None                                           # «ok e quanto costa la Golf?»: quell'«ok» non è un sì
+    legame = re.split(r"[\s,.!;:]+", m.group(0).strip(" ,.!;:").lower())
+    dopo = re.sub(r"^dopo\s+", "", resto, flags=re.I)
+    if (legame[-1] in ("poi", "dopo", "intanto") and "e" not in legame) or dopo != resto:
+        from .studio_cervello_percorso import _ORDINE_RE      # «sì, dopo pranzo» non è un sì adesso; «sì, poi apri l'agenda» sì
+        if not _ORDINE_RE.match(dopo):
+            return None
+    return m
+
+
+_CHIEDE_CONFERMA_RE = re.compile(
+    r"(?i)\b(?:conferm\w*|proced\w*|vado|vai|parto|part[ei]|posso|faccio|fare\s+tutto|mando|mandi|invio|invii|pubblico|pubblichi|scrivo|"
+    r"cambio|abbasso|alzo|porto|metto|segno|emetto|tolgo|elimino|cancello|registro|va\s+bene|vanno\s+bene|ok|okay|sì|si|"
+    r"d'accordo|così|cosi|giusto|tutto\s+a\s+posto)\b")
+
+
+def chiede_conferma(risposta: str) -> bool:
+    """C'è una domanda che chiede il sì per l'azione pronta? (non una domanda qualsiasi)"""
+    return any(_CHIEDE_CONFERMA_RE.search(d) for d in re.findall(r"[^!?\n]*?\?", re.sub(r"(?<!\d)\.\s", "\n", str(risposta or ""))))
+
+
 # ondata3-jarvis: "annulla" detto da solo (senza niente in attesa) = torna indietro sull'ultima azione, entro 10 minuti
 ANNULLA_RE = re.compile(r"^\s*(?:jarvis[\s,]+)?(?:annulla|annullala|annullalo|annulla\s+tutto|annulla\s+l'ultima(?:\s+cosa)?|"
                         r"torna\s+indietro|rimetti(?:la|lo)?\s+come\s+(?:prima|era)|ho\s+sbagliato[\s,]+annulla)[\s,.!]*$", re.I)
@@ -606,14 +648,15 @@ def _nota_fatto(strumento: str, arg: dict, out: dict, cosa: str) -> str:
     if strumento != "piano":
         if not out.get("ok"):
             return ""
-        return partita if strumento in SOLO_PARTITI else f"[FATTO adesso, non va rifatto: {cosa}] "
+        # 23/12: anche il messaggio al venditore che passa dal Chrome del salone è solo partito, non «FATTO»
+        return partita if strumento in SOLO_PARTITI or (out.get("esito") or {}).get("compito") else f"[FATTO adesso, non va rifatto: {cosa}] "
     passi = arg.get("passi") or []
     esiti = (out.get("esito") or {}).get("passi") or []
     nomi = {i: p.get("strumento") for i, p in enumerate(passi, 1)}
     si = [e for e in esiti if e.get("ok")]
     if not si:
         return ""
-    in_corso = [e for e in si if nomi.get(e.get("passo")) in SOLO_PARTITI]
+    in_corso = [e for e in si if nomi.get(e.get("passo")) in SOLO_PARTITI or e.get("partito")]
     if len(si) == len(esiti):
         return partita if in_corso else f"[FATTO adesso, non va rifatto: {cosa}] "
 

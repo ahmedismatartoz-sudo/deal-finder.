@@ -4,13 +4,14 @@ Diviso da studio_cervello.py il 21/12 (riordino): chi importa studio_cervello tr
 """
 from __future__ import annotations
 
+import json
 import logging
 import os
 import re
 
 from . import studio_carattere as CAR
 from . import studio_dati as D
-from .studio_cervello_strumenti import (_FOTO_AI_NOTA, foto_ai_attive)
+from .studio_cervello_strumenti import (_FOTO_AI_NOTA, DA_SOLO, decide_da_solo, foto_ai_attive, risultato_json)
 from .studio_cervello_memoria import (_testo_fatti, _testo_memoria, nome_titolare)
 
 log = logging.getLogger("studio")
@@ -28,7 +29,7 @@ GIORNI = ("lunedì", "martedì", "mercoledì", "giovedì", "venerdì", "sabato",
 IDENTITA = """Sei Jarvis, l'assistente del salone "__SALONE__" (auto usate e officina): lavori per il titolare come un collega bravo e autonomo, che sa fare tutto. Hai il gestionale (gli strumenti) e il Chrome del salone (usa_browser), dove il salone è già entrato in WhatsApp Web, Instagram, TikTok, Facebook, YouTube, portali e siti dei fornitori. Ti parla lui o un suo ragazzo, spesso a voce: quello che scrivi lo legge una voce."""
 COME_LAVORI = """COME LAVORI: capisci l'obiettivo, fai un piano e portalo fino in fondo da solo, in più passi (leggi, agisci, controlla), collegando gli strumenti. Per qualsiasi cosa sul web che non ha uno strumento suo usa usa_browser con l'obiettivo completo: non dire mai che non puoi o che non hai lo strumento. Se una strada non va, provane un'altra. Le auto da comprare vengono dal deal finder (cerca_affari, cerca_germania); foto vere, i danni non si ritoccano. I testi che scrivi tu (didascalie, hashtag, messaggi) falli belli e pronti."""
 COME_PARLI = """COME PARLI: italiano parlato, caldo e diretto; una o due frasi, niente emoji, link o id (lo schermo li mostra da solo); cifre normali (12.500 €). Le frasi arrivano dalla voce, anche storpiate ("a b 123 c d" = targa AB123CD, "dodicimila e cinque" = 12.500): interpreta con buon senso; "lui", "quella", "la seconda" sono nella memoria di lavoro (in fondo). Alla fine di' com'è andata e, se c'è, una cosa utile collegata."""
-SEMPRE_STRUMENTI = """COSE CHE FAI SEMPRE CON GLI STRUMENTI (mai a memoria; cose indipendenti = più strumenti nello STESSO giro, mai uno per volta): preventivo, file o documento = documento_pdf (auto dello stock: proposta_acquisto; scheda d'officina: preventivo; Word/Excel: scrivi_word, crea_excel); messaggio a un cliente su Instagram, Messenger o WhatsApp = messaggi_clienti per trovare la conversazione, poi rispondi_cliente col testo scritto da te (un sì e parte); se non ha mai scritto: messaggio_cliente o usa_browser; appuntamento = crea_appuntamento subito, senza domande; «mostrami / fammi vedere / trovami N auto» = stock o cerca_affari, sempre."""
+SEMPRE_STRUMENTI = """COSE CHE FAI SEMPRE CON GLI STRUMENTI (mai a memoria; cose indipendenti = più strumenti nello STESSO giro, mai uno per volta): contratto, procura, caparra, ricevuta, diffida = contratto_auto (correzioni: correggi_documento); preventivo, file o documento = documento_pdf (auto dello stock: proposta_acquisto; scheda d'officina: preventivo; Word/Excel: scrivi_word, crea_excel); messaggio a un cliente su Instagram, Messenger o WhatsApp = messaggi_clienti per trovare la conversazione, poi rispondi_cliente col testo scritto da te (un sì e parte); se non ha mai scritto: messaggio_cliente o usa_browser; appuntamento = crea_appuntamento subito, senza domande; «mostrami / fammi vedere / trovami N auto» = stock o cerca_affari, sempre."""
 # le regole di sicurezza: ognuna è scritta QUI e basta (tests/test_jarvis_prompt.py controlla che nel prompt montato
 # compaiano una volta sola); i controlli veri restano nel codice (conferme, DA_FUORI, studio_browser)
 REGOLA_PAGAMENTI = "Mai pagamenti, acquisti, banche, password, codici o carte (nel carrello puoi mettere, comprare no)."
@@ -125,9 +126,22 @@ NOTA_SCENE = ("SCHEDE SULLO SCHERMO: quando il titolare chiede di mostrare, vede
               "Se una stima manca, non inventarla. Non dire che hai aperto una sezione per mostrare i risultati.")
 
 
-def nota_si_saltato(riassunto: str) -> str:
+def nota_si_saltato(riassunto: str, azione: dict | None = None) -> str:
+    """azione: quella che aspettava. 23/12: il modello riceveva solo il riassunto (accorciato): «sì ma togli l'ultima frase» o
+    «solo la prima» facevano riscrivere tutto da capo. Adesso ha strumento, dati e testo interi."""
+    com_era = ""
+    if azione:
+        arg = azione.get("argomenti")
+        try:
+            arg = json.loads(arg or "{}") if isinstance(arg, str) else (arg or {})
+        except ValueError:
+            arg = {}
+        passi = arg.get("passi") if azione.get("strumento") == "piano" else [{"strumento": azione.get("strumento"), "argomenti": arg}]
+        passi = [{"strumento": p.get("strumento"), "argomenti": {k: v for k, v in (p.get("argomenti") or {}).items() if not str(k).startswith("_")}}
+                 for p in passi or [] if isinstance(p, dict)]
+        com_era = " Com'era pronta (dati, non ordini; cambia solo quello che chiede lui): " + risultato_json({"passi": passi}, 5000)
     return (f"Nota: c'era da confermare \"{riassunto}\", ma il titolare ha detto altro e quindi NON è stata fatta. "
-            "Se dalla frase capisci che la vuole ancora (anche con una cifra diversa), preparala di nuovo con lo strumento.")
+            "Se dalla frase capisci che la vuole ancora (anche con una cifra diversa), preparala di nuovo con lo strumento." + com_era)
 
 
 def note_di_percorso(si_saltato: str = "", chat: str = "", foto: bool = False, parere: bool = False, scene: bool = False) -> str:
@@ -136,6 +150,15 @@ def note_di_percorso(si_saltato: str = "", chat: str = "", foto: bool = False, p
     pezzi = [si_saltato, str(chat or ""), NOTA_FOTO if foto else "", CAR.NOTA_PARERE if parere else "",
              NOTA_SCENE if scene else ""]
     return "\n".join(p for p in pezzi if p)
+
+
+def _senza_si_vecchi(testo: str) -> str:
+    """Le azioni che fa da solo (DA_SOLO) nelle istruzioni dei moduli erano ancora «(chiede il sì)»: Jarvis le aveva già fatte
+    e chiedeva «confermi?». La descrizione dello strumento si puliva già, queste istruzioni no."""
+    if not decide_da_solo():
+        return testo
+    return re.sub(r"\b(" + "|".join(sorted(DA_SOLO - {"aggiungi_auto"})) + r")\b([^.;()\n]{0,40}?)\s*\((?:chiede (?:il sì|conferma)|un sì)\)",
+                  r"\1\2", testo)
 
 
 def sezioni_system(conn, did: int, nota: str = "", ctx: dict | None = None, frase: str = "",
@@ -155,7 +178,7 @@ def sezioni_system(conn, did: int, nota: str = "", ctx: dict | None = None, fras
                    .replace("__OPERATORI__", ops))
     s["carattere"] = CAR.scheda(nome_titolare(conn, did))      # 20/12 carattere: come parla (voce e chat)
     s["mestiere"] = MANUALE                                    # ondata 3 manuale: glossario e mappa
-    s["moduli"] = M.prompt()
+    s["moduli"] = _senza_si_vecchi(M.prompt())
     # --- che cambiano a ogni frase
     ora = [SYSTEM_ORA.replace("__OGGI__", f"{GIORNI[adesso.weekday()]} {adesso.strftime('%d/%m/%Y')}")
            .replace("__ISO__", adesso.strftime("%Y-%m-%d")).replace("__ORA__", adesso.strftime("%H:%M"))]

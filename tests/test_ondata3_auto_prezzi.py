@@ -107,7 +107,9 @@ def test_pavimento_costo_piu_500_su_stock_casuali(seed):
                 mn = P.minimo(a, REG)
                 assert r["dopo"] >= max(mn or 0, D.PREZZO_MIN), (a, cmd, r)
             if cmd["modo"] in ("sistema", "ferme", "mercato", "percentuale") and "al massimo" not in r["motivo"]:
-                assert _e_commerciale(r["dopo"]), (a, cmd, r)                  # arrotondamento commerciale
+                # 23/12: «alza del 6%» che l'arrotondamento commerciale annullava va ai 50 € più vicini
+                alza50 = cmd["modo"] == "percentuale" and r["dopo"] > prezzo and r["dopo"] % 50 == 0
+                assert _e_commerciale(r["dopo"]) or alza50, (a, cmd, r)        # arrotondamento commerciale
             if cmd["modo"] in ("sistema", "mercato") and r["dopo"] > prezzo and a["mercato"]:
                 assert r["dopo"] <= a["mercato"], (a, cmd, r)                  # alzando mai sopra il mercato
             assert abs(r["differenza"]) >= (P.MIN_CAMBIO_ESPLICITO if cmd["modo"] in ("percentuale", "importo") else P.MIN_CAMBIO)

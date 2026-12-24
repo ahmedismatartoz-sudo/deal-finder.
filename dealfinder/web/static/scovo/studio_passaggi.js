@@ -68,7 +68,7 @@
     if (!q) return mostraRecenti();
     if (q.length < 2) return;
     const mio = ++C.giro;
-    const prendi = p => api(p).catch(() => ({}));
+    let ko = null; const prendi = p => api(p).catch(e => { ko = ko || e; return {}; });      /* senza rete non è «niente trovato» */
     const [cl, st, lv, tu] = await Promise.all([prendi("/api/studio/clienti?testo=" + enc(q)),
       prendi("/api/studio/stock?stato=tutte&testo=" + enc(q)), prendi("/api/studio/lavori?stato=tutti&limite=8&testo=" + enc(q)),
       prendi("/api/studio/passaggi/cerca?testo=" + enc(q))]);           /* ondata4-comodita-finale: anche i moduli nuovi */
@@ -87,6 +87,7 @@
       esc(c.nome), esc([c.telefono, c.veicoli].filter(Boolean).join(" · ")))).join("");
     if (auto.length) h += `<h3>Auto del salone</h3>` + auto.map(a => rigaAuto(a)).join("");
     h += altriEsiti(tu || {});
+    if (ko && !S.fuori) h += `<div class="pg-ko" role="alert"><p>${h ? "Non ho potuto cercare dappertutto. " : ""}${esc(ko.umano ? ko.message : "La ricerca non ha funzionato")}.</p><button type="button" class="st-btn pic leggero" data-pg-auto-q="${esc(q)}">Riprova la ricerca</button></div>`;
     if (!h) h = `<p class="st-vuoto">Niente per «${esc(q)}». Prova con la targa intera, il cognome o il numero della fattura.</p>`;
     apriEsiti(h);
   }

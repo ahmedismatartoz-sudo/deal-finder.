@@ -11,17 +11,13 @@ profonda». Primo blocco, tutto calcolato dal codice (mai dal modello) e senza s
                          caparra e (se chiesto) l'esempio di finanziamento; salvato nei documenti dell'auto.
   documenti_vendita      cosa serve per vendere quell'auto a quel cliente (privato/azienda, finanziamento, permuta) e
                          controllo del limite dei contanti.
-  lettera_consegna       PDF del verbale di consegna (chiavi, documenti, km, carburante, accessori, firme).
-Valori fiscali e di legge indicativi, da verificare: lo dicono anche i documenti.
+  lettera_consegna       PDF della scheda di consegna (chiavi, documenti, km, carburante, accessori, firme).
+Il disegno dei PDF è in carte_motore; contratti, procure, ricevute e diffide in studio_carte.
 """
 from __future__ import annotations
 
-import hashlib
-import io
-import json
 import logging
 from datetime import date
-from html import escape
 
 from . import studio_dati as D
 
@@ -41,14 +37,18 @@ def _eur(v) -> str:
     return (s[:-3] if s.endswith(",00") else s) + " €"
 
 
+def _pct(v) -> str:
+    return f"{v:.2f}%".replace(".", ",")
+
+
 def _f(v, vuoto=None):
     if v in (None, ""):
         return vuoto
-    try:
-        return float(str(v).replace("€", "").replace(" ", "").replace(".", "").replace(",", ".")) \
-            if isinstance(v, str) and "," in v else float(v)
-    except (TypeError, ValueError):
+    from .studio_chat import numero                          # 23/12: «12.500» scritto come testo valeva 12,50 euro
+    x = numero(v)
+    if x is None:
         raise D.Errore(f"numero non valido: {v}")
+    return x
 
 
 def _auto(conn, did: int, a: dict) -> dict | None:
@@ -192,64 +192,49 @@ def costi_cliente(conn, user: dict, a: dict) -> dict:
     return {"auto": auto, "kw": kw, "passaggio": p, "bollo": b, "frase": frase}
 
 
-# ------------------------------------------------------------------ PDF
-def _pdf(titolo: str, blocchi: list, firme: tuple = ("Il venditore", "L'acquirente")) -> bytes:
-    from reportlab.lib import colors
-    from reportlab.lib.pagesizes import A4
-    from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
-    from reportlab.lib.units import mm
-    from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
-
-    ss = getSampleStyleSheet()
-    H1 = ParagraphStyle("h1", parent=ss["Heading1"], fontSize=15, leading=19, alignment=1, spaceAfter=6)
-    H2 = ParagraphStyle("h2", parent=ss["Heading2"], fontSize=10.5, leading=13, spaceBefore=8, spaceAfter=3,
-                        textColor=colors.HexColor("#c41e2a"))
-    N = ParagraphStyle("n", parent=ss["BodyText"], fontSize=9.5, leading=12.5)
-    S = ParagraphStyle("s", parent=N, fontSize=7.8, leading=10, textColor=colors.HexColor("#555555"))
-    out = io.BytesIO()
-    doc = SimpleDocTemplate(out, pagesize=A4, leftMargin=18 * mm, rightMargin=18 * mm, topMargin=16 * mm,
-                            bottomMargin=18 * mm, title=titolo, creator="Skovo Studio")
-    larg = A4[0] - 36 * mm
-    st = [Paragraph(escape(titolo), H1)]
+# ------------------------------------------------------------------ PDF (23/12: il disegno è quello di carte_motore)
+def _doc(titolo: str, blocchi: list, firme: tuple = ("Il venditore", "L'acquirente"), **altro) -> dict:
+    """Blocchi ("h", titolo), ("p", testo), ("s", testo piccolo), ("t", righe[, con il totale]) -> documento di carte_motore."""
+    cl: list = []
     for b in blocchi:
         if b[0] == "h":
-            st.append(Paragraph(escape(b[1]), H2))
-        elif b[0] == "p":
-            st.append(Paragraph(b[1], N))
-        elif b[0] == "s":
-            st.append(Paragraph(b[1], S))
+            cl.append({"chiave": f"s{len(cl) + 1}", "titolo": b[1], "testo": []})
         elif b[0] == "t":
-            righe = [[Paragraph(escape(str(c)), N) for c in r] for r in b[1]]
-            t = Table(righe, colWidths=[larg * 0.62, larg * 0.38])
-            stile = [("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#d5d8de")),
-                     ("VALIGN", (0, 0), (-1, -1), "TOP"), ("ALIGN", (1, 0), (1, -1), "RIGHT")]
-            if len(b) > 2 and b[2]:
-                stile.append(("BACKGROUND", (0, len(righe) - 1), (-1, len(righe) - 1), colors.HexColor("#f6f7f9")))
-            t.setStyle(TableStyle(stile))
-            st.append(t)
-        st.append(Spacer(1, 3 * mm))
-    if firme:
-        st.append(Spacer(1, 10 * mm))
-        f = Table([[Paragraph(x + "<br/><br/>____________________________", N) for x in firme]],
-                  colWidths=[larg / len(firme)] * len(firme))
-        st.append(f)
-    doc.build(st)
-    return out.getvalue()
+            if not cl or cl[-1].get("tabella"):
+                cl.append({"chiave": f"s{len(cl) + 1}", "titolo": "", "testo": []})
+            cl[-1].update({"tabella": [[str(c) for c in r] for r in b[1]], "totale": len(b) > 2 and bool(b[2]), "soldi": True})
+        else:
+            if b[0] == "s" or not cl or not cl[-1]["titolo"]:     # senza titolo ogni paragrafo sta da solo: si corregge uno alla volta
+                cl.append({"chiave": f"s{len(cl) + 1}", "titolo": "", "testo": [], "piccolo": b[0] == "s"})
+            cl[-1].setdefault("dopo" if cl[-1].get("tabella") else "testo", []).append(b[1])
+    ruoli = ("venditore", "acquirente")
+    return {"titolo": titolo, "clausole": cl, "firme": [{"ruolo": r, "nome": n} for r, n in zip(ruoli, firme)], **altro}
 
 
-def _salva_pdf(conn, did: int, auto_id: int, tipo: str, nome: str, dati: bytes) -> str:
-    from . import gestionale_pratica as GP
-    p = GP._pratica(conn, did, auto_id, crea=True)
-    i = GP.salva_documento(conn, did, p["id"], tipo, nome, "application/pdf", dati)
-    return f"/api/gestionale/pratica/documento/{i}?inline=1"
+def _pdf(titolo: str, blocchi: list, firme: tuple = ("Il venditore", "L'acquirente")) -> bytes:
+    from .carte_motore import pdf
+    return pdf(_doc(titolo, blocchi, firme))[0]
 
 
-def _salone_testo(conn, did: int) -> str:
-    from .gestionale_pratica import salone_fiscale
-    s = salone_fiscale(conn, did) or {}
-    pezzi = [s.get("ragione_sociale"), s.get("indirizzo"), " ".join(x for x in (s.get("cap"), s.get("comune"),
-             f"({s['provincia']})" if s.get("provincia") else None) if x), f"P.IVA {s['piva']}" if s.get("piva") else None]
-    return " · ".join(escape(str(x)) for x in pezzi if x)
+def _oggi():
+    from .gestionale_pratica import oggi               # l'ora di Roma: sul server, dopo mezzanotte, usciva la data di ieri
+    return oggi()
+
+
+def _cliente(conn, did: int, a: dict) -> dict:
+    """Il cliente con i suoi dati; se il nome va bene per due clienti resta solo il nome (un preventivo non si ferma)."""
+    from .studio_carte import _cliente as C
+    try:
+        return C(conn, did, a)
+    except D.Errore:
+        return {"tipo": "privato", "nome": D.testo(a.get("cliente"), 160)}
+
+
+def _righe_cliente(c: dict) -> list[str]:
+    from .carte_modelli import indirizzo, nome_di
+    cod = f"P.IVA {c['piva']}" if c.get("piva") else f"C.F. {c['codice_fiscale']}" if c.get("codice_fiscale") else ""
+    return [f"**{nome_di(c) or '____________________________'}**"] + [x for x in (indirizzo(c), cod, " · ".join(
+        str(x) for x in (c.get("telefono"), c.get("email")) if x)) if x]
 
 
 def proposta_acquisto(conn, user: dict, a: dict) -> dict:
@@ -269,49 +254,65 @@ def proposta_acquisto(conn, user: dict, a: dict) -> dict:
     permuta = _f(a.get("permuta_valore"))
     totale = sum(v for _, v in voci) - (permuta or 0)
     caparra = _f(a.get("caparra"))
-    cliente = escape(str(a.get("cliente") or "____________________________"))
-    oggi = date.today().strftime("%d/%m/%Y")
-    righe = [[n, _eur(v)] for n, v in voci]
+    from . import studio_carte as CA
+    from .carte_modelli import eur, km_it, salone_testa
+    sal, cli = CA.salone(conn, did), _cliente(conn, did, a)
+    oggi = _oggi().strftime("%d/%m/%Y")
+    if permuta and permuta > sum(v for _, v in voci):
+        raise D.Errore(f"la permuta ({_eur(permuta)}) supera il totale: ricontrolla gli importi")
+    if caparra and caparra > totale:
+        raise D.Errore(f"la caparra ({_eur(caparra)}) supera quello che resta da pagare ({_eur(totale)})")
+    righe = [[n, eur(v)] for n, v in voci]
     if permuta:
-        righe.append([f"Meno: permuta {a.get('permuta_auto') or ''}".strip(), "- " + _eur(permuta)])
-    righe.append(["Totale da pagare", _eur(totale)])
-    desc = escape(_nome(g)) + (f", anno {g['anno']}" if g.get("anno") else "") + \
-        (f", {int(g['km']):,} km".replace(",", ".") if g.get("km") else "") + (f", targa {escape(g['targa'])}" if g.get("targa") else "")
-    blocchi = [("s", _salone_testo(conn, did) + f" · {oggi}"), ("h", "Cliente"), ("p", cliente),
-               ("h", "Auto"), ("p", desc), ("h", "Prezzo e voci"), ("t", righe, True)]
+        righe.append([f"Meno: permuta {a.get('permuta_auto') or ''}".strip(), "- " + eur(permuta)])
+    righe.append(["Totale da pagare", eur(totale)])
+    desc = [x for x in (_nome(g), f"anno {g['anno']}" if g.get("anno") else "", km_it(g["km"]) if g.get("km") else "",
+                        f"targa {g['targa']}" if g.get("targa") else "") if x]
+    blocchi = [("h", "Auto"), ("p", f"**{desc[0]}**" + (", " + ", ".join(desc[1:]) if desc[1:] else "")), ("h", "Prezzo e voci"), ("t", righe, True)]
     if caparra:
         tipo = a.get("tipo_caparra") or "confirmatoria"
-        blocchi += [("h", "Caparra"), ("p", f"Il cliente versa oggi {_eur(caparra)} a titolo di caparra {escape(tipo)} "
+        blocchi += [("h", "Caparra"), ("p", f"Il cliente versa oggi {_eur(caparra)} a titolo di caparra {tipo} "
                     f"(art. {'1385' if tipo == 'confirmatoria' else '1386'} c.c.), da scalare dal totale. Restano da pagare "
                     f"{_eur(totale - caparra)}.")]
+    senza_fin = None
     if a.get("finanziamento"):
         try:
             f = calcola_finanziamento(conn, user, {"id": g["id"], "prezzo": totale, "anticipo": a.get("anticipo"),
-                                                   "durata": a.get("durata") or 60})
+                                                   "durata": a.get("durata") or 60, "tan": a.get("tan")})
+            if f["condizioni_esempio"]:                     # TAN d'esempio (8,9%) su un foglio che firma il cliente: mai
+                raise D.Errore("non so il TAN della tua finanziaria: dimmelo (o scrivilo nelle Impostazioni) e la rifaccio")
             r = f["durate"][0]
             blocchi += [("h", "Esempio di finanziamento"),
                         ("p", f"Anticipo {_eur(r['anticipo'])}, credito {_eur(r['credito'])}, {r['durata']} rate da "
-                              f"{_eur(r['rata'])}, TAN {r['tan']:.2f}%, TAEG {r['taeg']:.2f}%, importo totale dovuto "
+                              f"{_eur(r['rata'])}, TAN {_pct(r['tan'])}, TAEG {_pct(r['taeg'])}, importo totale dovuto "
                               f"{_eur(r['dovuto'])}, costo totale del credito {_eur(r['costo_credito'])}."),
                         ("s", "Salvo approvazione della finanziaria. Il salone non è il finanziatore: le informazioni "
                               "europee di base (SECCI) e il contratto li consegna la finanziaria. Prendere in prestito "
                               "denaro costa denaro.")]
         except D.Errore as e:
             log.info("STUDIO proposta senza finanziamento: %s", e)
-    consegna = a.get("consegna") or "entro 7 giorni lavorativi dal saldo e dal passaggio di proprietà"
+            senza_fin = str(e)
+    consegna = a.get("consegna") or "in data da concordare, dopo il saldo"   # 23/12: prima prometteva 7 giorni che nessuno aveva detto
     blocchi += [("h", "Condizioni"),
-                ("p", f"Consegna: {escape(consegna)}. Garanzia legale di conformità secondo il Codice del Consumo per "
-                      "l'acquirente consumatore (sull'usato riducibile per accordo scritto fino a 12 mesi). Pagamento del "
+                ("p", f"Consegna: {consegna}. Garanzia legale di conformità secondo il Codice del Consumo per "
+                      "l'acquirente consumatore (24 mesi; sull'usato le parti possono concordare per iscritto un periodo non inferiore a "
+                      "12 mesi: art. 133, comma 4). Pagamento del "
                       f"saldo alla consegna con bonifico o assegno circolare; contanti solo sotto {_eur(LIMITE_CONTANTI)} "
                       "in totale. La proposta vale 7 giorni."),
-                ("s", "Modello di proposta preparato da Skovo Studio: il salone ne verifica il contenuto con il proprio "
-                      "consulente. Importi di passaggio e spese indicativi.")]
-    pdf = _pdf("Proposta d'acquisto", blocchi)
-    url = _salva_pdf(conn, did, g["id"], "proposta", f"Proposta {_nome(g)} {oggi}.pdf".replace("/", "-"), pdf)
-    return {"auto": _nome(g), "totale": round(totale, 2), "caparra": caparra, "documento": url,
-            "frase": f"Proposta d'acquisto pronta per la {_nome(g)}: totale {_eur(totale)}"
-                     + (f", caparra {_eur(caparra)}" if caparra else "") + ".",
-            "vai": {"url": url, "testo": "Apri la proposta (PDF)"}}
+                ("s", "Gli importi del passaggio di proprietà e delle spese sono indicativi.")]
+    doc = _doc("Proposta d'acquisto", blocchi, salone=salone_testa(sal), sottotitolo=f"Proposta del {oggi}",
+               parti=[{"ruolo": "CLIENTE", "righe": _righe_cliente(cli)}], luogo_data=", ".join(x for x in (sal.get("comune"), oggi) if x))
+    # 23/12: si vede e si scarica anche in chat, e si corregge a pezzi (correggi_documento)
+    f = CA.consegna_file(conn, user, doc, "proposta", None, g["id"], nome=f"Proposta {_nome(g)} {oggi}".replace("/", "-"))
+    url = f.get("documento_auto") or f["documento"]
+    out = {"auto": _nome(g), "totale": round(totale, 2), "caparra": caparra, "documento": url, "file_id": f["file_id"], "nome": f["nome"],
+           "frase": f"Proposta d'acquisto pronta per la {_nome(g)}: totale {_eur(totale)}"
+                    + (f", caparra {_eur(caparra)}" if caparra else "") + "."
+                    + (f" Il finanziamento NON c'è: {senza_fin}." if senza_fin else ""),
+           **({"finanziamento_non_messo": senza_fin} if senza_fin else {}),
+           "da_professionista": True, "nota": "chiudi dicendo che va fatta vedere a un professionista prima della firma",
+           "vai": {"url": url, "testo": "Apri la proposta (PDF)"}}
+    return {**out, **{k: f[k] for k in ("chat_id", "_schermo", "gia_pronto") if f.get(k)}}
 
 
 # ------------------------------------------------------------------ 20/12: un documento qualsiasi in PDF, anche a voce
@@ -321,6 +322,10 @@ def proposta_acquisto(conn, user: dict, a: dict) -> dict:
 # uno strumento: una voce senza importo resta «da definire» e il totale non si scrive (mai numeri inventati).
 VOCI_MAX = 40
 TITOLI_DOCUMENTO = {"preventivo": "Preventivo", "lettera": "Lettera", "dichiarazione": "Dichiarazione", "documento": "Documento"}
+
+
+def _riga_eur(importo: float, quantita: float):
+    return D._cent(D._dec(importo) * D._dec(quantita))
 
 
 def documento_pdf(conn, user: dict, a: dict) -> dict:
@@ -345,48 +350,55 @@ def documento_pdf(conn, user: dict, a: dict) -> dict:
         voci.append((D.testo(v.get("descrizione"), 200), q, imp))
     if not (voci or testo or oggetto):
         raise D.Errore("cosa ci scrivo? dimmi almeno per cosa è (il lavoro, l'auto o il testo)")
-    oggi = date.today().strftime("%d/%m/%Y")
-    blocchi = [("s", _salone_testo(conn, did) + f" · {oggi}")]
-    if cliente or tipo == "preventivo":
-        blocchi += [("h", "Cliente"), ("p", escape(cliente or "____________________________"))]
-    if oggetto:
-        blocchi += [("h", "Oggetto"), ("p", escape(oggetto))]
-    for par in [x.strip() for x in testo.split("\n\n") if x.strip()]:
-        blocchi.append(("p", escape(par).replace("\n", "<br/>")))
+    oggi = _oggi().strftime("%d/%m/%Y")
+    from . import studio_carte as CA
+    from .carte_modelli import eur, salone_testa
+    sal = CA.salone(conn, did)
+    cli = _cliente(conn, did, {"cliente": cliente}) if cliente else {}
+    lettera = tipo == "lettera" and not voci
+    blocchi = []
+    if oggetto and not lettera:
+        blocchi += [("h", "Oggetto"), ("p", oggetto)]
+    blocchi += [("p", par) for par in [x.strip() for x in testo.split("\n\n") if x.strip()]]
     totale, mancano = None, [d for d, _q, i in voci if i is None]
     if voci:
         righe = []
         for d, q, i in voci:
             nome = d if q == 1 else f"{d} × {q:g}".replace(".", ",")
-            righe.append([nome, _eur(i * q) if i is not None else "da definire"])
+            righe.append([nome, eur(_riga_eur(i, q)) if i is not None else "da definire"])
         if not mancano:
-            somma = sum(i * q for _d, q, i in voci)
+            # al centesimo riga per riga, come la fattura: prima le righe scritte potevano non fare il totale scritto
+            somma = float(sum(_riga_eur(i, q) for _d, q, i in voci))
             if a.get("iva_inclusa"):
                 totale = somma
-                righe.append(["Totale IVA inclusa", _eur(totale)])
+                righe.append(["Totale IVA inclusa", eur(totale)])
             else:
                 aliquota = _f(a.get("iva_pct"))
                 aliquota = 22.0 if aliquota is None else aliquota
                 if not 0 <= aliquota <= 30:
                     raise D.Errore("aliquota IVA non valida")
-                totale = round(somma * (1 + aliquota / 100), 2)
-                righe += [["Imponibile", _eur(somma)], [f"IVA {aliquota:g}%".replace(".", ","), _eur(totale - somma)],
-                          ["Totale IVA inclusa", _eur(totale)]]
+                totale = float(D._cent(D._dec(round(somma, 2)) * (100 + D._dec(aliquota)) / 100))
+                righe += [["Imponibile", eur(somma)], [f"IVA {aliquota:g}%".replace(".", ","), eur(totale - somma)],
+                          ["Totale IVA inclusa", eur(totale)]]
         blocchi += [("h", "Voci"), ("t", righe, not mancano)]
     if note:
-        blocchi += [("h", "Note"), ("p", escape(note))]
+        blocchi += [("h", "Note"), ("p", note)]
     if tipo == "preventivo":
         giorni = int(_f(a.get("validita_giorni")) or 15)
-        blocchi.append(("s", f"Preventivo valido {max(1, min(giorni, 180))} giorni dalla data indicata. "
-                             "Documento preparato con Skovo Studio: il salone ne verifica il contenuto."))
-    firme = ("Il salone", "Il cliente") if tipo in ("preventivo", "dichiarazione") else ()
-    from . import studio_chat as CH
+        blocchi.append(("s", f"Preventivo valido {max(1, min(giorni, 180))} giorni dalla data indicata."))
+    firme = ("Il salone", "Il cliente") if tipo == "preventivo" else ("Il salone",) if tipo in ("lettera", "dichiarazione") else ()
+    altro: dict = {"salone": salone_testa(sal), "luogo_data": ", ".join(x for x in (sal.get("comune"), oggi) if x)}
+    if lettera and (cliente or oggetto or a.get("titolo")):  # una lettera ha la forma di una lettera, non di un modulo
+        altro.update({"destinatario": _righe_cliente(cli) if cliente else [], "oggetto": oggetto or D.testo(a.get("titolo"), 120)})
+    else:
+        altro["sottotitolo"] = f"Del {oggi}" if tipo != "preventivo" else f"Preventivo del {oggi}" if titolo != "Preventivo" else f"Data: {oggi}"
+        if cliente or tipo == "preventivo":
+            altro["parti"] = [{"ruolo": "CLIENTE", "righe": _righe_cliente(cli)}]
     nome = D.testo(a.get("nome"), 80) or " ".join(x for x in (titolo, cliente, oggi.replace("/", "-")) if x)
-    # 23/12: lo stesso documento chiesto due volte non si rifà. L'impronta è di quello che c'è SCRITTO (dati del salone,
-    # voci, note…): cambia una virgola e il documento è nuovo
-    impronta = hashlib.sha256(json.dumps([nome, titolo, blocchi, firme], ensure_ascii=False, default=str).encode()).hexdigest()
-    gia = CH.file_gia_fatto(conn, user, "pdf", impronta)
-    f = gia or CH.file_nuovo(conn, user, "pdf", _pdf(titolo, blocchi, firme=firme), nome, impronta)
+    # 23/12: lo stesso documento chiesto due volte non si rifà (impronta di quello che c'è SCRITTO: dati del salone, voci,
+    # note…; cambia una virgola e il documento è nuovo). Salvato anche a pezzi: si corregge con correggi_documento
+    f = CA.consegna_file(conn, user, _doc(titolo, blocchi, firme, **altro), tipo, None, nome=nome)
+    gia = f.get("gia_pronto")
     frase = f"{titolo} " + ("era già pronto" if gia else "pronto") + (f" per {cliente}" if cliente else "")
     if totale is not None:
         frase += f": totale {_eur(totale)}" + ("" if a.get("iva_inclusa") else " IVA inclusa")
@@ -398,7 +410,7 @@ def documento_pdf(conn, user: dict, a: dict) -> dict:
         if f.get(k):
             out[k] = f[k]
     if gia:
-        out["gia_pronto"] = D.fmt_ora(gia["creato"])
+        out["gia_pronto"] = gia
         out["nota"] = "identico a quello già fatto a quell'ora: NON l'hai rifatto, di' che è già pronto e che lo trova sullo schermo"
     if totale is not None:
         out["totale"] = totale
@@ -408,25 +420,8 @@ def documento_pdf(conn, user: dict, a: dict) -> dict:
 
 
 def lettera_consegna(conn, user: dict, a: dict) -> dict:
-    did = user["id"]
-    g = _auto(conn, did, a)
-    if not g:
-        raise D.Errore("per quale auto?")
-    oggi = date.today().strftime("%d/%m/%Y")
-    righe = [["Chiavi consegnate", str(a.get("chiavi") or "2")], ["Km alla consegna", str(a.get("km") or g.get("km") or "")],
-             ["Livello carburante", str(a.get("carburante") or "")],
-             ["Documento unico / libretto", "sì" if a.get("libretto", True) else "da consegnare"],
-             ["Libretto tagliandi", "sì" if a.get("tagliandi") else "no"],
-             ["Accessori", str(a.get("accessori") or "—")], ["Note e danni visibili", str(a.get("note") or "nessuno")]]
-    blocchi = [("s", _salone_testo(conn, did) + f" · {oggi}"), ("h", "Auto"),
-               ("p", escape(_nome(g)) + (f", targa {escape(g['targa'])}" if g.get("targa") else "")),
-               ("h", "Cliente"), ("p", escape(str(a.get("cliente") or "____________________________"))),
-               ("h", "Consegna"), ("t", righe),
-               ("p", "Il cliente dichiara di ricevere l'auto nelle condizioni descritte, dopo averla vista e provata.")]
-    pdf = _pdf("Verbale di consegna", blocchi)
-    url = _salva_pdf(conn, did, g["id"], "consegna", f"Consegna {_nome(g)} {oggi}.pdf".replace("/", "-"), pdf)
-    return {"auto": _nome(g), "documento": url, "frase": f"Verbale di consegna pronto per la {_nome(g)}.",
-            "vai": {"url": url, "testo": "Apri il verbale (PDF)"}}
+    from .studio_carte import scheda_consegna
+    return scheda_consegna(conn, user, a)
 
 
 # ------------------------------------------------------------------ documenti di vendita
@@ -482,7 +477,7 @@ STRUMENTI = [
       "garanzia": {"type": _N}, "trasporto": {"type": _N}, "altro": {"type": _N}, "altro_descrizione": {"type": _S},
       "permuta_valore": {"type": _N}, "permuta_auto": {"type": _S}, "caparra": {"type": _N},
       "tipo_caparra": {"type": _S, "enum": ["confirmatoria", "penitenziale"]}, "finanziamento": {"type": _B},
-      "anticipo": {"type": _N}, "durata": {"type": _I}, "consegna": {"type": _S}}, [], False),
+      "anticipo": {"type": _N}, "durata": {"type": _I}, "tan": {"type": _N}, "consegna": {"type": _S}}, [], False),
     ("documento_pdf", "Crea SUBITO un file PDF da scaricare, anche a voce: preventivo al volo per un cliente (lavoro, "
      "ricambi, servizi), lettera, dichiarazione, qualsiasi documento da stampare o mandare. Usalo quando chiede «un "
      "preventivo», «un file», «un documento», «un PDF» e non c'è una scheda d'officina (lì: preventivo) né un'auto dello "
@@ -501,10 +496,13 @@ STRUMENTI = [
      "in contanti è sotto il limite di legge.",
      {"azienda": {"type": _B}, "finanziamento": {"type": _B}, "permuta": {"type": _B},
       "contanti": {"type": _N, "description": "totale che il cliente vuole pagare in contanti"}}, [], False),
-    ("lettera_consegna", "Prepara il PDF del verbale di consegna di un'auto venduta (chiavi, km, carburante, documenti, "
-     "accessori, danni) da far firmare al ritiro.",
-     {**_AUTO, "cliente": {"type": _S}, "chiavi": {"type": _I}, "km": {"type": _I}, "carburante": {"type": _S},
-      "tagliandi": {"type": _B}, "accessori": {"type": _S}, "note": {"type": _S}}, [], False),
+    ("lettera_consegna", "Prepara il PDF della scheda (verbale) di consegna di un'auto venduta, da far firmare al ritiro: chiavi, km, "
+     "carburante, documenti, accessori, difetti visibili. Metti solo quello che ha detto: il resto resta in bianco da riempire a penna.",
+     {**_AUTO, "cliente": {"type": _S}, "chiavi": {"type": _I}, "km": {"type": _I}, "carburante": {"type": _S}, "ora": {"type": _S},
+      "consegna": {"type": _S, "description": "giorno della consegna, se non è oggi"},
+      "libretto": {"type": _B, "description": "documento unico o libretto consegnato"}, "tagliandi": {"type": _B},
+      "accessori": {"type": _S}, "note": {"type": _S, "description": "difetti e danni visibili («nessuno» solo se lo dice lui)"},
+      "formato": {"type": _S, "enum": ["pdf", "word"]}}, [], False),
 ]
 GESTORI = {"calcola_finanziamento": calcola_finanziamento, "prezzo_minimo": prezzo_minimo, "costi_cliente": costi_cliente,
            "proposta_acquisto": proposta_acquisto, "documenti_vendita": documenti_vendita,

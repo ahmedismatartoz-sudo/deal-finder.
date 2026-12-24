@@ -294,7 +294,8 @@ def _anteprime() -> set:
             _ANTEPRIME = set()
         try:                              # 24/12: anche i saloni trovati da vetrina_elenco (archivio, non file)
             from .vetrina_elenco import gia_letti
-            _ANTEPRIME |= {str(x) for x in gia_letti().get("slug") or []}
+            g = gia_letti()
+            _ANTEPRIME |= {str(x) for x in (g.get("slug") or []) + (g.get("prima") or [])}
         except Exception:
             pass
     return _ANTEPRIME

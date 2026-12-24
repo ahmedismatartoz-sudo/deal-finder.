@@ -16,9 +16,10 @@
     I.elenco = (await ST().api("/api/studio/inbox?" + p)) || {};
   }
   async function caricaChat() {
-    if (!I.aperta) { I.chat = null; return; }
-    try { I.chat = (await ST().api(`/api/studio/inbox/${encodeURIComponent(I.aperta)}`)) || null; }
-    catch (e) { I.aperta = null; I.chat = null; }
+    const id = I.aperta;
+    if (!id) { I.chat = null; return; }
+    try { const c = (await ST().api(`/api/studio/inbox/${encodeURIComponent(id)}`)) || null; if (I.aperta === id) I.chat = c; }   /* due tocchi veloci: vale l'ultima chat toccata, mai la risposta alla persona sbagliata */
+    catch (e) { if (I.aperta === id) { I.aperta = null; I.chat = null; } }
   }
 
   function lista() {
@@ -44,7 +45,7 @@
         <div class="ib-az">${tel}<button type="button" class="st-btn pic ${c.manuale ? "" : "leggero"}" data-ib-manuale="${c.manuale ? 0 : 1}">${c.manuale ? "Lascia all'assistente" : "Rispondo io"}</button></div></div>
       <div class="ib-msgs" id="ib-msgs">${msg || '<p class="st-vuoto">Nessun messaggio.</p>'}</div>${rich}
       ${c.puo_rispondere ? `<form class="ib-scrivi" id="ib-form"><textarea id="ib-testo" rows="2" maxlength="3000" placeholder="Scrivi la risposta…">${esc(I.bozze[c.id] || "")}</textarea>
-        <button type="submit" class="st-btn">Invia</button></form><p class="ib-nota">Toccando «Invia» il messaggio parte su ${esc(c.canale)}; da quel momento questa conversazione la segui tu.</p>`
+        <button type="submit" class="st-btn" ${String(I.invio || "") === String(c.id) ? "disabled" : ""}>Invia</button></form><p class="ib-nota">Toccando «Invia» il messaggio parte su ${esc(c.canale)}; da quel momento questa conversazione la segui tu.</p>`
         : `<p class="st-tag">Da qui questo canale non manda: copia il testo pronto e incollalo sul portale, oppure chiama il cliente.</p>`}`;
   }
 
@@ -121,16 +122,20 @@
   document.addEventListener("submit", async e => {
     if (e.target.id !== "ib-form" || !I.chat) return;
     e.preventDefault();
-    const tx = document.getElementById("ib-testo"), testo = (tx.value || "").trim();
-    if (!testo) return;
+    const tx = document.getElementById("ib-testo"), testo = (tx.value || "").trim(), id = I.chat.id;
+    if (!testo || I.invio) return;                       /* un invio alla volta, anche se la pagina si ridisegna nel frattempo */
     const b = e.target.querySelector("button[type=submit]"); b.disabled = true;
+    I.invio = id; I.bozze[id] = tx.value;                /* se non parte, il testo resta lì */
     try {
-      const o = (await ST().api(`/api/studio/inbox/${encodeURIComponent(I.chat.id)}/rispondi`, {body: {testo}})) || {};
+      const o = (await ST().api(`/api/studio/inbox/${encodeURIComponent(id)}/rispondi`, {body: {testo}})) || {};
       ST().toast(o.frase || "Inviato");
-      if (o.ok) { I.bozze[I.chat.id] = ""; tx.value = ""; }
-      await carica(); await caricaChat(); ridisegna();
+      const qui = document.getElementById("ib-testo"), ancora = I.chat && String(I.chat.id) === String(id);
+      if (ancora && qui) I.bozze[id] = qui.value;
+      if (o.ok && (I.bozze[id] || "").trim() === testo) I.bozze[id] = "";
+      if (!ancora && qui && I.chat) I.bozze[I.chat.id] = qui.value;
+      await carica(); await caricaChat(); I.invio = null; ridisegna();
     } catch (err) { ST().toast(err.message); }
-    finally { b.disabled = false; }
+    finally { I.invio = null; b.disabled = false; const x = document.querySelector("#ib-form button[type=submit]"); if (x) x.disabled = false; }
   });
   document.addEventListener("keydown", e => {
     if (e.target && e.target.id === "ib-testo" && e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); document.getElementById("ib-form").requestSubmit(); }

@@ -106,6 +106,15 @@ _CERCA_STOCK_RE = re.compile(
 
 
 # 23/12: «mostrami delle auto», «fammi vedere qualche macchina», «dammi le auto migliori»: senza altro da capire
+# «cerca clienti per la Golf in stock», «cerca le diesel in stock», «sotto i 10.000»: non sono marca e modello, decide il modello
+# (la ricerca diretta guarda solo marca, modello, anno, colore e targa: rispondeva «non ho niente» e non era vero)
+_NON_UN_AUTO_RE = re.compile(
+    r"(?i)\b(?:per|client\w*|comprator\w*|acquirent\w*|foto\w*|simil\w*|come|prezz\w*|chi|document\w*|annunc\w*|quest\w*|quell\w*|"
+    r"prim[ao]|second[ao]|altr\w*|più|meno|sotto|sopra|entro|ferm[aeio]|euro|mila|diesel|benzina|gpl|metano|ibrid\w*|elettric\w*|"
+    r"automatic\w*|manual\w*|suv|berlin\w*|station|wagon|cabrio\w*|furgon\w*|neopatentat\w*|famigliar\w*|economic\w*|"
+    r"vendut\w*|bozz\w*|km|chilometri|posti|porte)\b")
+
+
 _AUTO_GENERICHE_RE = re.compile(
     r"(?i)^\s*(?:(?:ciao|ehi|hey|ok|senti|allora|dai|jarvis)[\s,.!]+)*(?:(?:mi\s+)?(?:puoi|potresti|riesci\s+a)\s+)?"
     r"(?:mostra(?:mi|rmi|re)?|fa(?:mmi|cci|rmi|i)?\s+vedere|(?:voglio|vorrei|vediamo|vedere)(?:\s+vedere)?|trova(?:mi|rmi)?|cerca(?:mi|rmi)?|"
@@ -119,10 +128,12 @@ _FANTASMA_RE = re.compile(r"(?i)^\s*(?:sottotitoli\s+(?:creati|a\s+cura|e\s+revi
                           r"grazie\s+(?:a\s+tutti\s+)?per\s+(?:la\s+visione|aver\s+guardato)(?:\s+il\s+video)?.*|buona\s+visione|"
                           r"iscriviti\s+al\s+canale.*|[\s.…,!?-]+)\s*[.!…]*\s*$")
 
-DOCUMENTI_A_RICHIESTA = frozenset({"documento_pdf", "proposta_acquisto", "preventivo", "scrivi_word", "crea_excel", "lettera_consegna"})
+DOCUMENTI_A_RICHIESTA = frozenset({"documento_pdf", "proposta_acquisto", "preventivo", "scrivi_word", "crea_excel", "lettera_consegna",
+                                   "contratto_auto", "crea_presentazione"})
 _PAROLE_DOCUMENTO = re.compile(r"(?i)\b(?:preventiv\w*|document\w*|pdf|file|word|excel|fogli\w*|tabell\w*|propost\w*|contratt\w*|"
                                r"letter\w*|dichiarazion\w*|verbal\w*|stamp\w*|scaric\w*|modul\w*|ricevut\w*|elenc\w*|list\w*|"
-                               r"quotazion\w*|offert\w*|(?:fa\w*|prepar\w*)\s+(?:il|un|i)\s+cont[oi]|(?:in\s+mano|(?:da|per)\s+(?:dargli|darglielo|firmare)))\b")
+                               r"quotazion\w*|offert\w*|presentazion\w*|slide\w*|diapositiv\w*|power\s?point|pptx?|caparr\w*|prenotazion\w*|conto\s+vendita|"
+                               r"incaric\w*|mandat[oi]\s+a\s+vendere|procur[ae]\b|deleg\w*|diffid\w*|sollecit\w*|messa\s+in\s+mora|clausol\w*|sched\w+\s+di\s+consegna|(?:fa\w*|prepar\w*)\s+(?:il|un|i)\s+cont[oi]|(?:in\s+mano|(?:da|per)\s+(?:dargli|darglielo|firmare)))\b")
 # il seguito di un documento appena fatto: «120 e 45», «rifallo con lo sconto», «aggiungi l'olio»
 _SEGUITO_DOCUMENTO = re.compile(r"(?i)\b(?:rif\w+|cambi\w*|aggiung\w*|mett\w*|togli\w*|corregg\w*|complet\w*|modific\w*|euro|"
                                 r"import\w*|prezz\w*|scont\w*|iva|totale)\b|€|^\W*\d+(?:[.,]\d+)?(?:\s*(?:e|,|più|poi)\s*\d+(?:[.,]\d+)?)*\W*$")
@@ -149,12 +160,14 @@ def _auto_subito(conn, user: dict, gate=None, log_use=None) -> dict | None:
         return None
     out, sch = M.estrai_schermo("cerca_affari", out)
     ctx = C.contesto(conn, user["id"])
+    ctx.pop("proposta", None)                                # valeva solo per la frase subito dopo
     C.aggiorna_contesto(conn, user["id"], ctx, "cerca_affari", {}, out, {})
     C.ricorda(conn, user["id"], C.memoria(conn, user["id"]), ctx)
 
     def una(x):
         prezzo = f"{int(x['prezzo']):,} €".replace(",", ".") if x.get("prezzo") else ""
-        return " ".join(str(v) for v in (x.get("nome"), x.get("anno")) if v) + (f" a {prezzo}" if prezzo else "")
+        return " ".join(str(v) for v in (x.get("nome"), x.get("anno")) if v) + (f" a {prezzo}" if prezzo else "") + \
+            (" (già contattata)" if x.get("gia_contattata") else "")
     n = int(out.get("totale") or len(out["auto"]))
     frase = f"Ecco {n} auto, dalla più conveniente. Le prime: " + "; ".join(una(x) for x in out["auto"][:3]) + "."
     return {"risposta": frase, "ok": True, "passi": ["cerca_affari"], "auto": out["auto"], "schermo": sch}
@@ -170,6 +183,8 @@ def comando_diretto(conn, did: int, testo: str) -> dict | None:
     m = _CERCA_STOCK_RE.match(t)
     if m:
         q = (m.group("dopo") or m.group("prima") or "").strip()
+        if _NON_UN_AUTO_RE.search(q):
+            return None
         try:
             auto = (D.stock(conn, did, {"testo": q, "stato": "visibili"}) or {}).get("auto") or []
         except Exception:
@@ -189,9 +204,9 @@ def comando_diretto(conn, did: int, testo: str) -> dict | None:
                 "; ".join(una(x) for x in auto[:5]) + ("…" if len(auto) > 5 else ".")
         if _scene_attive.get() and CHAT.get() is None:
             return {"risposta": frase, "ok": True, "passi": ["stock"],
-                    "scene": [_scena("stock", {"auto": auto})]}
+                    "scene": [_scena("stock", {"auto": auto})], "_letto": ("stock", {"auto": auto})}
         return {"risposta": frase, "ok": True, "passi": ["stock"], "aggiorna": ["stock"],
-                "schermo": {"tab": "stock", "cerca": q}}
+                "schermo": {"tab": "stock", "cerca": q}, "_letto": ("stock", {"auto": auto})}
     m = _VAI_RE.match(t)
     if not m:
         return None
@@ -207,7 +222,8 @@ def comando_diretto(conn, did: int, testo: str) -> dict | None:
         giorno = D.agenda(conn, did, {"giorno": "oggi"})
         n = len(giorno.get("appuntamenti", []))
         frase = "Oggi non hai appuntamenti." if not n else ("Oggi hai un appuntamento." if n == 1 else f"Oggi hai {n} appuntamenti.")
-        return {"risposta": frase, "ok": True, "passi": ["agenda"], "scene": [_scena("agenda", giorno)]}
+        return {"risposta": frase, "ok": True, "passi": ["agenda"], "scene": [_scena("agenda", giorno)],
+                "_letto": ("agenda", giorno)}
     nome = dict(SM.SCHEDE).get(tab) or tab.capitalize()
     return {"risposta": f"Ecco: {nome}.", "ok": True, "passi": ["apri_sezione"], "schermo": {"tab": tab}}
 
@@ -465,7 +481,7 @@ _APPUNTAMENTO_RE = re.compile(
 
 _DOCUMENTO_RE = re.compile(
     r"(?i)\b(?:prepar\w+|fa(?:i|mmi|cci|mmelo)?|crea\w*|scriv\w+|butta\w*\s+gi[uù]|genera\w*|stamp\w+)\b.{0,40}?"
-    r"\b(?:preventiv\w*|file|pdf|document\w*|propost\w+\s+d'?\s?acquisto|lettera)\b", re.S)
+    r"\b(?:preventiv\w*|file|pdf|document\w*|propost\w+\s+d'?\s?acquisto|lettera|contratt\w+|ricevut\w+|procura|diffida|presentazion\w+|power\s?point)\b", re.S)
 
 
 _MOSTRA_AUTO_RE = re.compile(
@@ -482,7 +498,7 @@ _FINTA_RE = re.compile(r"(?i)\becco(?:le|li|la|lo|ti)\b|\becco\s+(?:a\s+te|qua|q
 
 _NOTE_PIGRA = {
     "rifiuto": "RIPROVA (nota del sistema, non del titolare): hai risposto che non puoi senza usare nessuno strumento, ma quasi "
-               "sempre lo strumento c'è. Preventivi, file, documenti: documento_pdf (o proposta_acquisto, preventivo, "
+               "sempre lo strumento c'è. Contratti, procure, ricevute, diffide: contratto_auto. Preventivi, file, documenti: documento_pdf (o proposta_acquisto, preventivo, "
                "scrivi_word, crea_excel). Messaggi ai clienti su Instagram, Messenger, WhatsApp: messaggi_clienti e poi "
                "rispondi_cliente, oppure messaggio_cliente, oppure usa_browser. Appuntamenti: crea_appuntamento. Auto: stock, "
                "cerca_affari. Fallo ADESSO con gli strumenti e con le scelte più sensate; il sì del titolare lo chiede il "

@@ -98,6 +98,13 @@ def _giorno(v) -> date | None:
         return None
 
 
+def cifra_it(v):
+    """«1.500» scritto nel modulo (o letto da una fattura) è millecinquecento, non 1,50 €."""
+    if isinstance(v, str) and re.fullmatch(r"[-+]?\d{1,3}(?:\.\d{3})+(?:,\d+)?", v.replace("€", "").strip()):
+        return v.replace("€", "").strip().replace(".", "").replace(",", ".")
+    return v
+
+
 def _dec(v) -> Decimal:
     x = D.num(v)
     return Decimal(str(x if x is not None else 0)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
@@ -265,14 +272,36 @@ def trova_trattativa(conn, did: int, a: dict, solo_aperte: bool = True) -> dict:
     if not c:
         raise D.Errore("non trovo il cliente: dimmi il nome o il telefono")
     filtro = " AND t.stato IN ('nuovo','in_corso','preventivo')" if solo_aperte else ""
-    r = conn.execute(_SEL_TRATTATIVA + "WHERE t.dealer_id=%s AND t.cliente_id=%s" + filtro + " ORDER BY t.id DESC LIMIT 1",
-                     (did, c["id"])).fetchone()
+    rr = conn.execute(_SEL_TRATTATIVA + "WHERE t.dealer_id=%s AND t.cliente_id=%s" + filtro + " ORDER BY t.id DESC LIMIT 20",
+                      (did, c["id"])).fetchall()
+    r = rr[0] if rr else None
+    if solo_aperte and len(rr) > 1:
+        # due trattative aperte (Golf e Panda): prima «la Golf di Rossi è persa» chiudeva la Panda e le cambiava auto
+        sue = [x for x in rr if _parla_di(x, a)]
+        if len(sue) == 1:
+            r = sue[0]
+        elif a.get("stato") not in (None, "") and stato(a["stato"]) in ("vinto", "perso"):
+            quali = "; ".join(f"n. {x['id']} {_cosa_trattativa(x) or 'senza auto'}" for x in rr[:5])
+            raise D.Errore(f"{c['nome']} ha {len(rr)} trattative aperte ({quali}): quale?")
     if not r and solo_aperte:
         r = conn.execute(_SEL_TRATTATIVA + "WHERE t.dealer_id=%s AND t.cliente_id=%s ORDER BY t.id DESC LIMIT 1",
                          (did, c["id"])).fetchone()
     if not r:
         raise D.Errore(f"{c['nome']} non ha trattative: per aprirne una usa nuovo contatto")
     return dict(r)
+
+
+def _cosa_trattativa(t: dict) -> str:
+    return _nome_auto({"marca": t.get("auto_marca"), "modello": t.get("auto_modello")}) or t.get("interesse") or ""
+
+
+def _parla_di(t: dict, a: dict) -> bool:
+    """L'auto detta (id o parole) è quella di questa trattativa?"""
+    if a.get("auto_id") not in (None, ""):
+        return str(t.get("gestionale_auto_id") or "") == str(a["auto_id"]).strip()
+    dette = set(D._parole(a.get("auto")))
+    return bool(dette) and dette <= set(D._parole(" ".join(str(x) for x in (
+        t.get("auto_marca"), t.get("auto_modello"), t.get("auto_anno"), t.get("interesse")) if x)))
 
 
 def _benvenuto(salone: str, nome: str | None, g: dict | None, interesse: str | None, fonte_: str) -> str:
@@ -325,6 +354,13 @@ def nuovo_contatto(conn, did: int, a: dict) -> dict:
     c = D.cliente(conn, did, nome, tel, email=email)
     if not c:
         raise D.Errore("dimmi almeno il nome o il telefono del cliente")
+    nuovo = gia_cliente is None or gia_cliente["id"] != c["id"]
+    separato = (f"avevi già {gia_cliente['nome']} con un altro numero: l'ho tenuto separato, è un cliente nuovo"
+                if gia_cliente and nuovo else None)
+    if c.get("telefono_detto"):                      # stesso nome e cognome, altro numero: si scrive a quello di adesso
+        separato = (f"{c['nome']} era già in rubrica con un altro numero (finisce per {c['telefono'][-4:]}): quello nuovo è nelle sue "
+                    "note e il messaggio va lì. Se è un'altra persona dimmelo")
+        c = {**c, "telefono": c["telefono_detto"]}
     note = D.testo(a.get("note"), 2000)
     # nota datata sulla scheda del cliente (come la segnava l'assistente): "12/12 passato in salone: cerca una Golf"
     cerca = interesse or (_nome_auto(g) if g else None)
@@ -339,7 +375,7 @@ def nuovo_contatto(conn, did: int, a: dict) -> dict:
         wa = D.link_whatsapp(c.get("telefono"), msg)
         em = D.link_email(c.get("email"), f"{_salone(conn, did)}", msg)
         log.info("STUDIO crm contatto: salone %s senza tabelle del CRM, solo rubrica", did)
-        return {"ok": True, "trattativa_id": None, "cliente_id": c["id"], "cliente": c["nome"], "nuovo": gia_cliente is None,
+        return {"ok": True, "trattativa_id": None, "cliente_id": c["id"], "cliente": c["nome"], "nuovo": nuovo,
                 "fonte": f, "auto": _nome_auto(g) or None, "interesse": interesse, "testo": msg, "whatsapp": wa, "email": em,
                 "manca": None if (wa or em) else _MANCA_RECAPITO}
     # stesso cliente, stessa auto, trattativa ancora aperta: niente doppioni (si aggiorna quella)
@@ -371,13 +407,15 @@ def nuovo_contatto(conn, did: int, a: dict) -> dict:
     _evento(conn, did, c["id"], "messaggio", msg, {"tipo": "benvenuto", "whatsapp": bool(wa)}, trattativa_id=tid)
     conn.commit()
     log.info("STUDIO crm contatto: salone %s, trattativa %s, fonte %s", did, tid, f)
-    out = {"ok": True, "trattativa_id": tid, "cliente_id": c["id"], "cliente": c["nome"], "nuovo": gia_cliente is None, "fonte": f,
+    out = {"ok": True, "trattativa_id": tid, "cliente_id": c["id"], "cliente": c["nome"], "nuovo": nuovo, "fonte": f,
            "auto": _nome_auto(g) or None, "interesse": interesse, "testo": msg, "whatsapp": wa, "email": em,
            "manca": None if (wa or em) else _MANCA_RECAPITO}
     if gia:
         out["gia_in_corso"] = True
     if nota:
         out["nota"] = f"auto non riconosciuta nello stock ({nota}): salvata come ricerca"
+    if separato:
+        out["nota"] = "; ".join(x for x in (out.get("nota"), separato) if x)
     if not richiamato:
         out["richiamare_entro"] = D.fmt_ora(scadenza_richiamo(D.ora()))
     return out
@@ -421,6 +459,8 @@ def trattative(conn, did: int, a: dict) -> dict:
 
 def aggiorna_trattativa(conn, did: int, a: dict) -> dict:
     t = trova_trattativa(conn, did, a, solo_aperte=True)
+    if a.get("auto") and _parla_di(t, a):             # «la Golf di Rossi…»: dice quale trattativa, non un'auto nuova
+        a = {k: v for k, v in a.items() if k != "auto"}
     sets: dict = {}                                   # colonna -> (espressione, parametri): mai due volte la stessa
     eventi = []
     nuovo_stato = None
@@ -685,6 +725,11 @@ def _cliente_per_codici(conn, did: int, piva, cf) -> int | None:
 
 
 # ------------------------------------------------------------------ fatture: allineamento con officina e vendite
+_RIFATTA = "f.origine='vendita' AND d.creato > f.creato AND COALESCE(f.controllo->>'documento_id', '') <> d.id::text"
+# aggiornato = creato: nessuno l'ha toccata a mano («rimetti da incassare» resta come l'ha messa lui)
+_VENDUTA_DOPO = "f.origine='vendita' AND NOT f.pagata AND g.stato='venduta' AND f.aggiornato = f.creato"
+
+
 def allinea(conn, did: int) -> int:
     """Le fatture emesse dall'officina (studio_lavori) e dalle vendite (gestionale_pratiche) entrano nell'elenco unico.
     Totali e scadenze dal loro XML (unica fonte); "pagato" della scheda vale anche qui."""
@@ -722,16 +767,26 @@ def allinea(conn, did: int) -> int:
                          scadenze=[{**r, "pagata": True} for r in campi["scadenze"]])
         if _inserisci(conn, did, campi):
             n += 1
-        else:                                      # già caricata come XML: si lega alla scheda
+        elif _stessa_emessa(conn, did, campi):     # già caricata come XML: si lega alla scheda
             conn.execute("UPDATE studio_fatture SET lavoro_id=%s, cliente_id=COALESCE(cliente_id, %s), origine='officina' "
                          "WHERE dealer_id=%s AND chiave=%s AND lavoro_id IS NULL", (l["id"], l["cliente_id"], did, campi["chiave"]))
+        elif _inserisci(conn, did, _numero_doppio(campi, f"L{l['id']}")):
+            n += 1
     ven = conn.execute(
         "SELECT p.id, p.fattura_numero, p.fattura_anno, p.fattura_data, p.contratto, g.stato, g.marca, g.modello, "
-        "g.venduta_a, g.prezzo FROM gestionale_pratiche p JOIN gestionale_auto g ON g.id=p.auto_id AND g.dealer_id=p.dealer_id "
-        "WHERE p.dealer_id=%s AND p.fattura_numero IS NOT NULL AND NOT EXISTS "
-        "(SELECT 1 FROM studio_fatture f WHERE f.dealer_id=p.dealer_id AND f.pratica_id=p.id) ORDER BY p.id LIMIT 300",
-        (did,)).fetchall()
+        "g.venduta_a, g.prezzo, g.venduta_il, f.id AS fid, f.numero AS f_numero, f.scadenze, f.pagata, f.pagata_il, f.controllo, "
+        f"d.id AS doc_id, ({_RIFATTA}) AS rifatta, ({_VENDUTA_DOPO}) AS venduta_dopo "
+        "FROM gestionale_pratiche p JOIN gestionale_auto g ON g.id=p.auto_id AND g.dealer_id=p.dealer_id "
+        "LEFT JOIN studio_fatture f ON f.dealer_id=p.dealer_id AND f.pratica_id=p.id "
+        "LEFT JOIN LATERAL (SELECT x.id, x.creato FROM gestionale_pratica_documenti x WHERE x.dealer_id=p.dealer_id AND x.pratica_id=p.id "
+        "AND x.tipo='fattura_xml' AND x.attuale ORDER BY x.id DESC LIMIT 1) d ON true "
+        f"WHERE p.dealer_id=%s AND p.fattura_numero IS NOT NULL AND (f.id IS NULL OR ({_RIFATTA}) OR ({_VENDUTA_DOPO})) "
+        "ORDER BY p.id LIMIT 300", (did,)).fetchall()
     for p in ven:
+        if p["fid"]:
+            _vendita_cambiata(conn, did, dict(p))
+            n += 1
+            continue
         data_ = str(_giorno(p["fattura_data"]) or _oggi())
         doc, cess = None, {}
         r = conn.execute("SELECT contenuto FROM gestionale_pratica_documenti WHERE dealer_id=%s AND pratica_id=%s "
@@ -755,9 +810,11 @@ def allinea(conn, did: int) -> int:
             campi.update(pagata=True, residuo=0, pagata_il=data_, scadenze=[{**x, "pagata": True} for x in campi["scadenze"]])
         if _inserisci(conn, did, campi):
             n += 1
-        else:
+        elif _stessa_emessa(conn, did, campi):
             conn.execute("UPDATE studio_fatture SET pratica_id=%s, origine='vendita' WHERE dealer_id=%s AND chiave=%s "
                          "AND pratica_id IS NULL", (p["id"], did, campi["chiave"]))
+        elif _inserisci(conn, did, _numero_doppio(campi, f"P{p['id']}")):
+            n += 1
     # ondata 3: le note di credito (TD04) dell'officina entrano nell'elenco (prima no: IVA delle vendite gonfiata e la
     # fattura stornata restava "da incassare", con i solleciti). Se la fattura non era ancora pagata, nota e fattura si
     # compensano (tutte e due chiuse); se era pagata, la nota resta aperta: sono soldi da rendere al cliente.
@@ -782,12 +839,17 @@ def allinea(conn, did: int) -> int:
                                     "emessa", "officina")
         campi.update(cliente_id=l["cliente_id"], chiave=chiave,
                      note=f"Nota di credito: storna la fattura {l['fattura_numero']}/{l['fattura_anno']} (scheda {l['numero']})")
-        orig = conn.execute("SELECT id, pagata FROM studio_fatture WHERE dealer_id=%s AND lavoro_id=%s AND tipo_documento='TD01' "
+        orig = conn.execute("SELECT id, pagata, netto, residuo FROM studio_fatture WHERE dealer_id=%s AND lavoro_id=%s AND tipo_documento='TD01' "
                             "ORDER BY id LIMIT 1", (did, l["id"])).fetchone()
         compensa = orig is not None and not orig["pagata"]
         if compensa:
             campi.update(pagata=True, residuo=0, pagata_il=data_, scadenze=[{**x, "pagata": True, "pagata_il": data_}
                                                                             for x in campi["scadenze"]])
+            dato = _dec(orig["netto"]) - _dec(orig["residuo"])
+            if dato > 0:                                  # aveva già dato un acconto: quello è da rendere
+                x = campi["scadenze"][0]
+                campi.update(pagata=False, residuo=float(-dato), pagata_il=None, scadenza=data_, scadenze=[
+                    {**x, "importo": float(-(_dec(orig["netto"]) - dato))}, {"data": data_, "importo": float(-dato), "pagata": False}])
         if _inserisci(conn, did, campi):
             n += 1
             if compensa:
@@ -797,12 +859,79 @@ def allinea(conn, did: int) -> int:
                              "note=trim(coalesce(note, '') || ' Compensata dalla nota di credito ' || %s) WHERE id=%s AND dealer_id=%s",
                              (data_, D.J([{**x, "pagata": True, "pagata_il": data_} for x in rate]), campi["numero"], orig["id"], did))
     # pagato in officina -> pagata qui
-    conn.execute("UPDATE studio_fatture f SET pagata=true, residuo=0, pagata_il=COALESCE(f.pagata_il, %s::date), aggiornato=now() "
+    conn.execute("UPDATE studio_fatture f SET pagata=true, residuo=0, pagata_il=COALESCE(f.pagata_il, %s::date), aggiornato=now(), "
+                 "scadenze=(SELECT COALESCE(jsonb_agg(x || '{\"pagata\": true}'::jsonb), '[]'::jsonb) FROM jsonb_array_elements(f.scadenze) x) "
                  "FROM studio_lavori l WHERE f.dealer_id=%s AND l.dealer_id=f.dealer_id AND l.id=f.lavoro_id AND l.pagato "
                  "AND NOT f.pagata", (_oggi(), did))
     if n:
         conn.commit()
     return n
+
+
+def riapri_scheda(conn, did: int, lid: int) -> None:
+    """«La scheda 3 non è ancora pagata»: anche la sua fattura torna da incassare (prima l'officina diceva non pagata e
+    Fatture diceva incassata). Non quella compensata da una nota di credito."""
+    r = conn.execute("SELECT f.id, f.scadenze, f.netto, f.data FROM studio_fatture f JOIN studio_lavori l ON l.id=f.lavoro_id AND "
+                     "l.dealer_id=f.dealer_id WHERE f.dealer_id=%s AND f.lavoro_id=%s AND f.pagata AND l.nc_numero IS NULL",
+                     (did, lid)).fetchone()
+    if not r:
+        return
+    rate = [{k: v for k, v in x.items() if k != "pagata_il"} | {"pagata": False} for x in r["scadenze"] or []] or \
+        [{"data": str(r["data"])[:10], "importo": D.num(r["netto"]), "pagata": False}]
+    residuo, scad, _t = _stato_rate(rate)
+    conn.execute("UPDATE studio_fatture SET pagata=false, pagata_il=NULL, residuo=%s, scadenza=%s, scadenze=%s, aggiornato=now() "
+                 "WHERE id=%s AND dealer_id=%s", (float(residuo), scad, D.J(rate), r["id"], did))
+
+
+def _stessa_emessa(conn, did: int, campi: dict) -> bool:
+    """La fattura già in elenco con quel numero è davvero questa? (stesso totale o stesso cliente). Prima una fattura
+    scritta a mano con lo stesso numero, di un altro cliente, si prendeva la scheda e quella vera non compariva mai."""
+    r = conn.execute("SELECT controparte, totale, lavoro_id, pratica_id FROM studio_fatture WHERE dealer_id=%s AND chiave=%s",
+                     (did, campi["chiave"])).fetchone()
+    if not r or r["lavoro_id"] or r["pratica_id"]:
+        return False
+    return abs(_dec(r["totale"]) - _dec(campi["totale"])) <= 1 or stesso_nome(r["controparte"], campi.get("controparte"))
+
+
+def _numero_doppio(campi: dict, di: str) -> dict:
+    avviso = f"c'è un'altra fattura emessa con il numero {campi['numero']}: controlla la numerazione"
+    ctl = campi.get("controllo") or {}
+    return {**campi, "chiave": f"{campi['chiave']}:{di}", "controllo": {**ctl, "anomalie": [avviso] + (ctl.get("anomalie") or [])}}
+
+
+def _vendita_cambiata(conn, did: int, r: dict) -> None:
+    """Vendita già in elenco: la fattura rifatta prima dell'invio (prezzo corretto) porta i numeri nuovi; l'auto segnata
+    venduta DOPO la fattura vale incassata come quando era già venduta (prima restava «da incassare» per sempre, con il
+    sollecito a chi aveva pagato)."""
+    from ..integrazioni import fatturapa_lettura as L
+    rate = r["scadenze"] or []
+    if r["rifatta"]:
+        ctl = {**(r["controllo"] or {}), "documento_id": str(r["doc_id"])}
+        try:
+            d = conn.execute("SELECT contenuto FROM gestionale_pratica_documenti WHERE id=%s AND dealer_id=%s", (r["doc_id"], did)).fetchone()
+            letto = L.leggi_fattura(bytes(d["contenuto"]))
+        except Exception:                                  # XML illeggibile: restano i numeri di prima, non si riprova ogni volta
+            conn.execute("UPDATE studio_fatture SET controllo=%s WHERE id=%s AND dealer_id=%s", (D.J(ctl), r["fid"], did))
+        else:
+            doc = letto["documenti"][0]
+            c = _campi_da_documento({**doc, "numero": r["f_numero"], "data": str(_giorno(r["fattura_data"]) or doc["data"]),
+                                     "pagamenti": []}, letto["cessionario"], "emessa", "vendita")
+            if r["pagata"]:
+                rate = [{**x, "pagata": True, "pagata_il": str(r["pagata_il"] or c["data"])[:10]} for x in c["scadenze"]]
+            else:                                          # gli acconti già incassati restano
+                date_ = [x for x in rate if x.get("pagata")]
+                resta = _dec(c["netto"]) - sum((_dec(x.get("importo")) for x in date_), Decimal(0))
+                rate = date_ + ([{**c["scadenze"][0], "importo": float(resta)}] if resta else [])
+            residuo, scad, tutta = _stato_rate(rate)
+            conn.execute("UPDATE studio_fatture SET data=%s, controparte=%s, controparte_piva=%s, controparte_cf=%s, imponibile=%s, "
+                         "iva=%s, totale=%s, netto=%s, residuo=%s, scadenza=%s, pagata=%s, scadenze=%s, righe=%s, riepilogo=%s, "
+                         "controllo=%s WHERE id=%s AND dealer_id=%s",
+                         (c["data"], c["controparte"], c["controparte_piva"], c["controparte_cf"], c["imponibile"], c["iva"], c["totale"],
+                          c["netto"], float(residuo), scad, tutta, D.J(rate), D.J(c["righe"]), D.J(c["riepilogo"]), D.J(ctl), r["fid"], did))
+    if r["venduta_dopo"]:
+        il = str(_giorno(r["venduta_il"]) or _oggi())
+        conn.execute("UPDATE studio_fatture SET pagata=true, residuo=0, pagata_il=%s, scadenze=%s WHERE id=%s AND dealer_id=%s",
+                     (il, D.J([{**x, "pagata": True, "pagata_il": il} for x in rate]), r["fid"], did))
 
 
 # ------------------------------------------------------------------ fatture: elenco, dettaglio, scadenzario
@@ -846,6 +975,36 @@ def _riga_fattura(r, oggi: date | None = None, completa: bool = False) -> dict:
         for k in ("righe", "riepilogo", "chiave"):
             x.pop(k, None)
     return x
+
+
+def scaduto_di(f: dict, oggi: date) -> Decimal:
+    """Quanto di questa fattura è GIÀ scaduto: solo le rate non pagate con la data passata (non anche quelle future)."""
+    rate = f.get("scadenze") or []
+    rate = json.loads(rate) if isinstance(rate, str) else rate
+    if not rate:
+        s = _giorno(f.get("scadenza"))
+        return _dec(f.get("residuo")) if s and s < oggi else Decimal(0)
+    return sum((_dec(r.get("importo")) for r in rate if not r.get("pagata")
+                and (_giorno(r.get("data")) or _giorno(f.get("data")) or oggi) < oggi), Decimal(0))
+
+
+_SQL_APERTE = ("SELECT direzione, COALESCE(sum(residuo), 0) AS residuo, COALESCE(jsonb_agg(jsonb_build_object('data', data, "
+               "'scadenza', scadenza, 'residuo', residuo, 'scadenze', scadenze)) FILTER (WHERE residuo > 0 AND scadenza < %s::date), "
+               "'[]'::jsonb) AS scadute FROM studio_fatture WHERE dealer_id=%s AND NOT pagata GROUP BY direzione")
+
+
+def _somma_scaduti(righe, oggi: date) -> dict:
+    out = {"emessa": (0.0, 0), "ricevuta": (0.0, 0)}
+    for r in righe:
+        s = [x for x in (scaduto_di(f, oggi) for f in r["scadute"] or []) if x > 0]
+        out[r["direzione"]] = (float(sum(s, Decimal(0))), len(s))
+    return out
+
+
+def scaduti(conn, did: int, oggi: date) -> dict:
+    """{direzione: (euro scaduti, quante fatture)}: UN conto solo per l'elenco, la pagina Conti e gli avvisi. Prima una
+    fattura in 3 rate con la prima scaduta contava scaduta tutta: 3.000 in Fatture, 1.000 nello scadenzario."""
+    return _somma_scaduti(conn.execute(_SQL_APERTE, (oggi, did)).fetchall(), oggi)
 
 
 def fatture(conn, did: int, a: dict) -> dict:
@@ -893,18 +1052,24 @@ def fatture(conn, did: int, a: dict) -> dict:
     righe = conn.execute(f"SELECT {COLONNE_ELENCO_FATTURE} FROM studio_fatture {sql} ORDER BY (CASE WHEN pagata THEN 1 ELSE 0 END), "
                          "scadenza NULLS LAST, data DESC, id DESC LIMIT 200", par).fetchall()
     out = [_riga_fattura(r, oggi) for r in righe]
-    tot = conn.execute(
-        # ondata 3: "scaduto" solo dei soldi da ricevere/dare davvero (residuo > 0): una nota di credito aperta (residuo
-        # negativo) non è una fattura scaduta e non abbassa lo scaduto delle altre
-        "SELECT direzione, COALESCE(sum(residuo), 0) AS residuo, COALESCE(sum(residuo) FILTER (WHERE scadenza < %s::date AND residuo > 0), 0) "
-        "AS scaduto, count(*) FILTER (WHERE scadenza < %s::date AND residuo > 0) AS n_scadute FROM studio_fatture WHERE dealer_id=%s AND NOT pagata "
-        "GROUP BY direzione", (oggi, oggi, did)).fetchall()
+    tot = conn.execute(_SQL_APERTE, (oggi, did)).fetchall()
     t = {r["direzione"]: r for r in tot}
     g = lambda d, k: round(float((t.get(d) or {}).get(k) or 0), 2)
+    sc = _somma_scaduti(tot, oggi)
+    # ondata 3: "scaduto" solo dei soldi da ricevere/dare davvero (residuo > 0): una nota di credito aperta (residuo
+    # negativo) non è una fattura scaduta e non abbassa lo scaduto delle altre
     ris = {"fatture": out, "filtro": filtro, "trovate": len(out),
-           "da_pagare": g("ricevuta", "residuo"), "da_pagare_scaduto": g("ricevuta", "scaduto"),
-           "da_incassare": g("emessa", "residuo"), "da_incassare_scaduto": g("emessa", "scaduto"),
-           "scadute_da_pagare": int(g("ricevuta", "n_scadute")), "scadute_da_incassare": int(g("emessa", "n_scadute"))}
+           "da_pagare": g("ricevuta", "residuo"), "da_pagare_scaduto": sc["ricevuta"][0],
+           "da_incassare": g("emessa", "residuo"), "da_incassare_scaduto": sc["emessa"][0],
+           "scadute_da_pagare": sc["ricevuta"][1], "scadute_da_incassare": sc["emessa"][1]}
+    if chi or dal or al or a.get("direzione") in ("emessa", "ricevuta"):
+        # «quanto devo a Ricambi Nord?»: da_pagare qui sopra è di TUTTI i fornitori, e Jarvis diceva quello
+        r = conn.execute("SELECT count(*) AS n, COALESCE(sum(totale), 0) AS totale, COALESCE(sum(residuo) FILTER (WHERE NOT pagata AND "
+                         f"direzione='ricevuta'), 0) AS pagare, COALESCE(sum(residuo) FILTER (WHERE NOT pagata AND direzione='emessa'), 0) "
+                         f"AS incassare FROM studio_fatture {sql}", par).fetchone()
+        ris["di_questo_elenco"] = {"fatture": int(r["n"]), "totale": _f(r["totale"]), "da_pagare": _f(r["pagare"]),
+                                   "da_incassare": _f(r["incassare"])}
+        ris["nota"] = "da_pagare e da_incassare sono di tutto il salone: per chi o per il periodo chiesto vale di_questo_elenco"
     # 12/12 (un solo strumento "fatture", era anche dell'assistente): l'officina del periodo, le sue fatture non pagate
     # e le schede pronte o consegnate ancora da fatturare (studio_dati.fatture)
     try:
@@ -943,6 +1108,15 @@ def trova_fattura(conn, did: int, a: dict) -> dict:
         righe = [r for r in righe if r["direzione"] == a["direzione"]]
     if not righe:
         raise D.Errore(f"non trovo la fattura {num_}")
+    # «la 12/2025»: il numero esatto vince, e mai la 12/2026 al suo posto (prima: «ci sono più fatture», o quella sbagliata)
+    esatte = [r for r in righe if _codice(r["numero"]) == _codice(num_)]
+    anno = re.search(r"/\s*(20\d\d)\s*$", num_)
+    if esatte and not num_.isdigit():
+        righe = esatte
+    elif anno:
+        righe = [r for r in righe if str(r["data"])[:4] == anno[1]]
+        if not righe:
+            raise D.Errore(f"non trovo la fattura {num_}")
     if len(righe) > 1:
         quali = "; ".join(f"{r['numero']} di {r['controparte'] or '?'} del {str(r['data'])[:10]}" for r in righe[:5])
         raise D.Errore(f"ci sono più fatture con il numero {num_} ({quali}): dimmi di chi è")
@@ -1035,6 +1209,7 @@ def crea_fattura(conn, did: int, a: dict) -> dict:
     chi = D.testo(a.get("controparte") or a.get("fornitore") or a.get("cliente"), 200)
     if not chi:
         raise D.Errore("manca il " + ("cliente" if direzione == "emessa" else "fornitore"))
+    a = {**a, **{k: cifra_it(a[k]) for k in ("imponibile", "totale", "iva", "ritenuta") if k in a}}
     imponibile = D.importo(a.get("imponibile"), "imponibile", -D.IMPORTO_MAX, D.IMPORTO_MAX)
     totale = D.importo(a.get("totale"), "totale", -D.IMPORTO_MAX, D.IMPORTO_MAX)
     aliquota = D.importo(a.get("aliquota"), "aliquota", 0, 100)
@@ -1117,6 +1292,8 @@ def segna_pagata(conn, did: int, a: dict) -> dict:
     if not rate:
         rate = [{"data": str(f["data"])[:10], "importo": D.num(f["netto"]) or 0, "pagata": False}]
     for i, r in enumerate(rate):
+        if args.get("rata") is None and args["pagata"] and r.get("pagata"):
+            continue                                       # rata già incassata a novembre: resta di novembre
         if args.get("rata") is None or i == args["rata"]:
             r["pagata"] = args["pagata"]
             if args["pagata"]:
@@ -1134,7 +1311,36 @@ def segna_pagata(conn, did: int, a: dict) -> dict:
     conn.commit()
     log.info("STUDIO crm fattura %s: %s (salone %s)", f["id"], verbo, did)
     return {"ok": True, "fattura_id": f["id"], "numero": f["numero"], "controparte": f.get("controparte"),
-            "direzione": f["direzione"], "pagata": tutta, "residuo": float(residuo), "scadenza": scad}
+            "direzione": f["direzione"], "pagata": tutta, "residuo": float(residuo), "scadenza": scad,
+            **({} if args["pagata"] else {"riaperta": True})}
+
+
+def acconto(conn, did: int, fid: int, importo, data_: str) -> Decimal:
+    """Un bonifico più basso di quello che manca: si segna incassata (o pagata) SOLO quella cifra e il resto rimane
+    aperto. Copre le rate dalla più vecchia; quella coperta a metà si divide in due. -> quanto resta."""
+    f = trova_fattura(conn, did, {"fattura_id": fid})
+    segno = -1 if _dec(f["residuo"]) < 0 else 1
+    da_dare = abs(_dec(importo))
+    rate = []
+    for r in f.get("scadenze") or [{"data": str(f["data"])[:10], "importo": D.num(f["residuo"]), "pagata": False}]:
+        imp = abs(_dec(r.get("importo")))
+        if r.get("pagata") or da_dare <= 0:
+            rate.append(dict(r))
+        elif da_dare >= imp:
+            rate.append({**r, "pagata": True, "pagata_il": data_})
+            da_dare -= imp
+        else:
+            rate += [{**r, "importo": float(da_dare * segno), "pagata": True, "pagata_il": data_},
+                     {**r, "importo": float((imp - da_dare) * segno)}]
+            da_dare = Decimal(0)
+    residuo, scad, tutta = _stato_rate(rate)
+    conn.execute("UPDATE studio_fatture SET scadenze=%s, residuo=%s, scadenza=%s, pagata=%s, pagata_il=%s, aggiornato=now() "
+                 "WHERE id=%s AND dealer_id=%s", (D.J(rate), float(residuo), scad, tutta, data_ if tutta else None, f["id"], did))
+    if tutta and f.get("lavoro_id"):
+        conn.execute("UPDATE studio_lavori SET pagato=true WHERE id=%s AND dealer_id=%s", (f["lavoro_id"], did))
+    _evento(conn, did, f.get("cliente_id"), "pagata", f"Fattura {f['numero']}: acconto di {D.eur_it(abs(_dec(importo)))}, restano "
+            f"{D.eur_it(abs(residuo))}", fattura_id=f["id"])
+    return residuo
 
 
 def _testo_sollecito(salone: str, nome: str | None, ff: list[dict]) -> str:
@@ -1142,8 +1348,11 @@ def _testo_sollecito(salone: str, nome: str | None, ff: list[dict]) -> str:
     inizio = f"Buongiorno {saluto}," if saluto else "Buongiorno,"
     if len(ff) == 1:
         f = ff[0]
-        cosa = (f"la fattura n. {f['numero']} del {_giorno(f['data']).strftime('%d/%m/%Y')} di {D.eur_it(f['residuo'])} "
-                f"risulta ancora da saldare (scadenza {_giorno(f['scadenza']).strftime('%d/%m/%Y')})")
+        una_parte = f.get("netto") is not None and _dec(f["residuo"]) < _dec(f["netto"])     # rata scaduta o acconto già dato
+        cosa = ((f"della fattura n. {f['numero']} del {_giorno(f['data']).strftime('%d/%m/%Y')} {D.eur_it(f['residuo'])} "
+                 if una_parte else
+                 f"la fattura n. {f['numero']} del {_giorno(f['data']).strftime('%d/%m/%Y')} di {D.eur_it(f['residuo'])} ") +
+                f"{'risultano' if una_parte else 'risulta'} ancora da saldare (scadenza {_giorno(f['scadenza']).strftime('%d/%m/%Y')})")
     else:
         elenco = ", ".join(f"n. {f['numero']} ({D.eur_it(f['residuo'])})" for f in ff[:8])
         tot = sum(_dec(f["residuo"]) for f in ff)
@@ -1162,6 +1371,8 @@ def sollecito(conn, did: int, a: dict) -> dict:
             raise D.Errore("il sollecito si fa per le fatture emesse ai clienti")
         if f["pagata"]:
             raise D.Errore(f"la fattura {f['numero']} risulta già incassata")
+        if _dec(f["residuo"]) <= 0:
+            raise D.Errore(f"la {f['numero']} è una nota di credito: sono soldi da rendere al cliente, niente sollecito")
         gruppi = {(f.get("cliente_id"), f.get("controparte")): [f]}
     else:
         filtro, par = "", []
@@ -1179,6 +1390,8 @@ def sollecito(conn, did: int, a: dict) -> dict:
     salone = _salone(conn, did)
     out = []
     for (cid, nome), ff in list(gruppi.items())[:20]:
+        # si chiede quello che è scaduto, non le rate dei mesi prossimi
+        ff = [{**f, "residuo": s} if (s := scaduto_di(f, oggi)) > 0 else f for f in ff]
         c = D.trova_cliente(conn, did, cliente_id=cid) if cid else None
         msg = _testo_sollecito(salone, (c or {}).get("nome") or nome, ff)
         wa = D.link_whatsapp((c or {}).get("telefono"), msg)
@@ -1500,6 +1713,7 @@ def controllo_fatture(conn, did: int, adesso: datetime) -> int:
             continue
         salone = salone or _salone(conn, did)
         r = dict(r)
+        r["residuo"] = scaduto_di(r, oggi) or r["residuo"]
         dati = {"fattura_id": r["id"]}
         if r.get("telefono"):
             dati["whatsapp"] = D.link_whatsapp(r["telefono"], _testo_sollecito(salone, r.get("cliente_nome") or r["controparte"], [r]))
@@ -1591,7 +1805,8 @@ STRUMENTI = [
      _p(periodo=["oggi", "settimana", "mese", "30_giorni"]), [], False),
     ("segna_pagata", "Segna pagata (fornitore) o incassata (cliente) una fattura o una sua rata. AZIONE IMPORTANTE: chiede conferma.",
      _p(fattura_id=_INT, numero=_STR, fornitore=(_STR, "fornitore o cliente della fattura"), rata=(_INT, "numero della rata da 0"),
-        data=(_STR, "data del pagamento AAAA-MM-GG")), [], True),
+        data=(_STR, "data del pagamento AAAA-MM-GG"),
+        pagata={"type": "boolean", "description": "false = rimetti da pagare/da incassare (segnata per sbaglio)"}), [], True),
     ("sollecito", "Prepara il sollecito (WhatsApp/email) per le fatture scadute di un cliente o di una fattura; senza cliente: tutti i clienti in ritardo.",
      _p(cliente=_STR, fattura_id=_INT, numero=_STR), [], False),
 ]
@@ -1608,6 +1823,9 @@ PREPARA = {"segna_pagata": prepara_segna_pagata}
 
 
 def _esito_pagata(out: dict) -> str:
+    if out.get("riaperta"):
+        return (f"Fatto: fattura {out['numero']} di {out.get('controparte') or '?'} rimessa da "
+                f"{'incassare' if out.get('direzione') == 'emessa' else 'pagare'}, restano {D.eur_it(abs(out['residuo']))}.")
     if out.get("pagata"):
         return f"Fatto: fattura {out['numero']} di {out.get('controparte') or '?'} segnata " + \
             ("incassata." if out.get("direzione") == "emessa" else "pagata.")

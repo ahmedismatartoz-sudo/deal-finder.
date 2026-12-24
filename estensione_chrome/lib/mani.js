@@ -15,7 +15,7 @@
    Lo usano anche le prove (prove/prova_mani.js, tests/test_studio_comodo_jarvis_browser.py) sulle pagine finte. */
 "use strict";
 (function () {
-  if (window.SkovoMani && window.SkovoMani.versione === 6) return;   // 5 = 1.3.0, 6 = 1.4.3 (file_upload)
+  if (window.SkovoMani && window.SkovoMani.versione === 7) return;   // 5 = 1.3.0, 6 = 1.4.3 (file_upload), 7 = 1.4.5
   const MAX_TESTO = 50000;
   const st = {n: 0, refs: new Map(), di: new WeakMap()};
 
@@ -44,8 +44,16 @@
     /* ondata 3 (unione): «Invia ordine», «Conferma ordine», «Conferma acquisto», «Procedi con l'ordine» sui siti dei fornitori:
        Jarvis prepara carrello e ordine, l'ordine lo manda SEMPRE il titolare (prima bastava il sì) */
     "invia\\s+(?:l['’]\\s*|il\\s+)?ordine", "conferma\\s+(?:l['’]\\s*|il\\s+)?ordine",
-    "(?:submit|send|confirm)\\s+(?:your\\s+|the\\s+)?order", "confirm\\s+(?:your\\s+|the\\s+)?purchase"].join("|") + ")\\b", "i");
-  const PROTETTO = /pass(?:word|wd|phrase)?\b|pwd|\bpin\b|otp|one[- ]?time|codice\s+(?:di\s+)?(?:sicurezza|verifica|accesso|conferma|otp|sms)|verification\s+code|security\s+code|cvv|cvc|cv2|\biban\b|numero\s+(?:della\s+)?carta|card\s*number|cc-?(?:number|csc|exp)|scadenza\s+(?:della\s+)?carta|expir/i;
+    "(?:submit|send|confirm)\\s+(?:your\\s+|the\\s+)?order", "confirm\\s+(?:your\\s+|the\\s+)?purchase",
+    /* 1.4.5: «Ordina ora», «Conferma il tuo ordine», «Concludi l'ordine», «Compralo Subito», tasti tedeschi e francesi */
+    "(?:invia|conferma|inoltra|trasmetti|concludi|finalizza|termina|completa|effettua|procedi\\s+con)\\s+(?:l['’]\\s*|il\\s+|un\\s+)?(?:(?:tuo|mio|nostro|vostro|suo)\\s+)?(?:ordine|acquisto|pagamento)",
+    "ordina\\s+(?:ora|adesso|subito|con\\s+(?:obbligo|pagamento))", "conferma\\s+e\\s+(?:ordina|acquista)", "compral[oaie]", "acquistal[oaie]",
+    "order\\s+now", "jetzt\\s+(?:kaufen|bestellen|bezahlen)", "(?:zahlungs|kosten)pflichtig\\s+bestellen",
+    "bestellung\\s+(?:absenden|abschicken|aufgeben)", "acheter", "payer", "(?:valider|passer)\\s+(?:la\\s+|ma\\s+)?commande"].join("|") + ")\\b", "i");
+  /* 1.4.5: riquadri di pagamento di altri siti dentro la pagina (PayPal, carta, Google Pay): dentro non si può guardare, quindi
+     non si clicca e non si scrive */
+  const RIQUADRO_SOLDI = /paypal|stripe|checkout|klarna|scalapay|satispay|nexi|adyen|braintree|worldpay|axerve|gestpay|card-?(?:number|fields?|cvc|cvv)|carta\s+di\s+credito|payments?\b|pagament|(?:google|apple|amazon|shop)[-_. ]?pay|\/pay\b/i;
+  const PROTETTO = /pass(?:word|wd|phrase)?\b|pwd|\bpin\b|otp|one[- ]?time|codice\s+(?:di\s+)?(?:sicurezza|verifica|accesso|conferma|otp|sms)|verification\s+code|security\s+code|cvv|cvc|cv2|(?<![a-z])iban(?![a-z])|coordinate\s+bancarie|numero\s+(?:di\s+|della\s+)?carta|card[\s_-]*(?:number|num|no)\b|cc-?(?:number|csc|exp)|scadenza\s+(?:della\s+)?carta|expir/i;
   const AUTOCOMPLETE_PROTETTO = /password|one-time-code|cc-/i;
   const CLICCABILI = "a[href],button,input,select,textarea,summary,[role=button],[role=link],[role=checkbox],[role=radio],[role=tab],[role=menuitem],[role=option],[role=switch],[role=combobox],[role=textbox],[contenteditable=''],[contenteditable=true],[onclick],[tabindex]:not([tabindex='-1'])";
 
@@ -132,10 +140,34 @@
     const tot = t.match(/(totale|total|importo|subtotale)[^€\d]{0,30}[€]?\s?[\d.,]+\s?€?/i);
     return taglia((tot ? tot[0] + " · " : "") + t, 260);
   }
+  /* 1.4.5: chi riceve davvero un clic in quel punto, anche dentro i componenti (shadow DOM) e i riquadri dello stesso sito */
+  function nelPunto(x, y) {
+    let e = document.elementFromPoint(x, y);
+    for (let i = 0; e && i < 8; i++) {
+      let d = null;
+      if (e.shadowRoot) d = e.shadowRoot.elementFromPoint(x, y);
+      else if (e.tagName === "IFRAME") {
+        try { const r = e.getBoundingClientRect(); x -= r.left + e.clientLeft; y -= r.top + e.clientTop; d = e.contentDocument && e.contentDocument.elementFromPoint(x, y); } catch (err) { d = null; }
+      }
+      if (!d || d === e) break;
+      e = d;
+    }
+    return e;
+  }
+  const sopra = x => x.parentElement || (x.getRootNode && x.getRootNode().host) || null;
+  function dentro(a, b) { for (let x = b; x; x = sopra(x)) if (x === a) return true; return false; }
   function cliccabile(el) {
-    let x = el;
-    for (let i = 0; x && i < 6; i++, x = x.parentElement) if (x.matches && x.matches(CLICCABILI)) return x;
-    return el;
+    /* 1.4.5: un pulsante fatto con un <div> (niente role né onclick) si riconosce dalla manina: cliccando la sua icona si
+       guardava solo l'icona, senza nome, e «Acquista ora» passava i controlli */
+    let mano = null;
+    for (let x = el, i = 0; x && i < 8; i++, x = sopra(x)) {
+      if (x.matches && x.matches(CLICCABILI)) return mano && !x.matches("a,button,input,select,textarea,summary,[role=button],[role=link],[contenteditable]") ? mano : x;
+      if (x !== document.body && getComputedStyle(x).cursor === "pointer") mano = x;
+    }
+    return mano || el;
+  }
+  function riquadroSoldi(el) {
+    return !!el && el.tagName === "IFRAME" && RIQUADRO_SOLDI.test([el.src, el.title, el.name, el.id].filter(Boolean).join(" "));
   }
   function pericoloso(el) {
     if (!el) return false;
@@ -154,7 +186,9 @@
        aveva il nome vuoto e passava i controlli */
     const icone = el.querySelectorAll && !nome(el) ? [...el.querySelectorAll("img[alt],svg[aria-label],[aria-label],[title]")].slice(0, 6)
       .map(x => x.getAttribute("alt") || x.getAttribute("aria-label") || x.getAttribute("title") || "") : [];
-    return [nome(el), el.getAttribute("value"), el.getAttribute("title"), el.getAttribute("aria-label"), el.getAttribute("alt"), ...icone,
+    /* 1.4.5: le parole scritte sul pulsante contano anche se l'etichetta nascosta (aria-label) ne dice altre */
+    const scritto = pulisci(el.innerText || el.textContent || ""), extra = scritto.length <= 60 && scritto !== nome(el) ? scritto : "";
+    return [nome(el), extra, tag.includes("-") ? tag.replace(/-/g, " ") : "", el.getAttribute("value"), el.getAttribute("title"), el.getAttribute("aria-label"), el.getAttribute("alt"), ...icone,
             tag === "a" ? (el.getAttribute("href") || "").replace(/^https?:\/\/[^/]+/, "").replace(/[-_/]/g, " ") : ""].filter(Boolean).join(" ");
   }
   /* compra o paga: mai, nemmeno con il sì (il carrello sì) */
@@ -162,6 +196,7 @@
     if (!el || modificabile(el)) return false;
     const tag = el.tagName.toLowerCase();
     if (tag === "select" || tag === "label" || (tag === "input" && ["checkbox", "radio"].includes((el.type || "").toLowerCase()))) return false;
+    if (riquadroSoldi(el)) return true;
     return ACQUISTO.test(testoTasto(el));
   }
   function carrello(el) {
@@ -177,7 +212,8 @@
     return el && (el.form || (el.closest && el.closest("form"))) || null;
   }
   function inviatore(form) {
-    return form.querySelector("button[type=submit],input[type=submit],button:not([type])") || null;
+    /* 1.4.5: anche i pulsanti fuori dal modulo (form="...") e quelli fatti con un'immagine */
+    return [...form.elements].find(x => x.matches("button[type=submit],input[type=submit],button:not([type])")) || form.querySelector("input[type=image]") || null;
   }
 
   /* ---------------------------------------------------------------- lettura */
@@ -259,8 +295,8 @@
       return el ? {el} : {errore: `${t.ref} non c'è più sulla pagina: rileggi la pagina (read_page) per avere ref nuovi.`};
     }
     if (Number.isFinite(t.x) && Number.isFinite(t.y)) {
-      const el = document.elementFromPoint(t.x, t.y);
-      return el ? {el: cliccabile(el)} : {errore: `Nel punto ${t.x},${t.y} non c'è niente.`};
+      const el = nelPunto(t.x, t.y);
+      return el ? {el: cliccabile(el), punto: {x: t.x, y: t.y}} : {errore: `Nel punto ${t.x},${t.y} non c'è niente.`};
     }
     return {errore: "Manca l'elemento."};
   }
@@ -273,15 +309,19 @@
   function clic(cmd) {
     const b = bersaglio(cmd);
     if (b.errore) return b;
-    const el = b.el;
+    const el = b.el, punto = b.punto || null;
     if (!visibile(el)) return {errore: `${descrivi(el)} non è visibile: scorri o rileggi la pagina.`};
     if (cmd.azione !== "hover" && acquisto(el)) return {acquisto_vietato: {elemento: nome(el) || descrivi(el), contesto: contesto(el)}};
     if (cmd.azione !== "hover" && pericolosoRiferito(el, cmd)) return {serve_conferma: {elemento: nome(el) || descrivi(el), contesto: contesto(el)}};
-    if (!inVista(el)) el.scrollIntoView({block: "center"});
+    if (!punto && !inVista(el)) el.scrollIntoView({block: "center", behavior: "instant"});    // 1.4.5: con lo scorrimento «morbido» il clic cadeva altrove
     /* 1.4.0 clic veri: i controlli sopra sono passati; il clic lo fa Chrome (debugger di Chrome, isTrusted) nel centro */
     if (cmd.solo_controllo) {
       const r = el.getBoundingClientRect();
-      return {vero: {x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2),
+      const px = punto ? punto.x : Math.round(r.left + r.width / 2), py = punto ? punto.y : Math.round(r.top + r.height / 2);
+      /* 1.4.5: se in quel punto c'è un'altra cosa (barra fissa, avviso dei cookie) il clic vero finirebbe su quella, che i
+         controlli non hanno guardato: si preme l'elemento giusto con il clic simulato */
+      if (!punto && cmd.azione !== "hover") { const chi = nelPunto(px, py); if (!chi || !dentro(el, chi)) return {simulato: true}; }
+      return {vero: {x: px, y: py,
                      volte: cmd.azione === "double_click" ? 2 : cmd.azione === "triple_click" ? 3 : cmd.azione === "hover" ? 0 : 1},
               testo: `${cmd.azione === "hover" ? "Sopra" : "Cliccato"} ${descrivi(el)}.`};
     }
@@ -315,12 +355,16 @@
     const el = document.activeElement;
     if (!modificabile(el)) return {errore: "Nessun campo selezionato: clicca prima sul campo dove scrivere."};
     if (protetto(el)) return {campo_protetto: true, descrizione: descrivi(el)};
+    /* 1.4.5: dopo il sì il comando torna intero: il testo c'è già, si riparte dall'Invio (prima si scriveva due volte) */
+    const gia = cmd.confermato && st.sospeso && st.sospeso.el === el && st.sospeso.testo === String(cmd.text) ? st.sospeso.i : -1;
+    st.sospeso = null;
     // 1.4.0: testo senza «a capo» -> lo scrive Chrome (Input.insertText); con l'Invio restano i controlli qui sotto
     if (cmd.solo_controllo && !String(cmd.text).includes("\n")) return {vero: {testo: String(cmd.text)}, testo: `Scritto nel campo ${descrivi(el)}.`};
     const parti = String(cmd.text).split("\n");
     for (let i = 0; i < parti.length; i++) {
       const p = parti[i];
-      if (p) {
+      if (i < gia) continue;
+      if (p && i !== gia) {
         if (el.isContentEditable) document.execCommand("insertText", false, p);
         else {
           const v = el.value || "", a = el.selectionStart ?? v.length, b = el.selectionEnd ?? v.length;
@@ -329,7 +373,15 @@
         }
       }
       if (i < parti.length - 1) {
+        /* 1.4.5: gli «a capo» in mezzo a una descrizione o a un messaggio sono a capo, non Invio: nelle caselle grandi le righe si
+           attaccavano, nelle chat partiva un messaggio per riga. Solo l'ultimo vale come Invio */
+        if (parti.slice(i + 1).some(Boolean) && (el.tagName === "TEXTAREA" || el.isContentEditable)) {
+          if (el.isContentEditable) document.execCommand("insertLineBreak");
+          else { const v = el.value || "", a = el.selectionStart ?? v.length, z = el.selectionEnd ?? v.length; metti(el, v.slice(0, a) + "\n" + v.slice(z)); try { el.setSelectionRange(a + 1, a + 1); } catch (e) {} }
+          continue;
+        }
         const r = tasto({text: "Enter", azione: "key", confermato: cmd.confermato, elemento_atteso: cmd.elemento_atteso});
+        if (r.serve_conferma) st.sospeso = {el, testo: String(cmd.text), i};
         if (r.serve_conferma || r.acquisto_vietato || r.campo_protetto || r.errore) return r;
       }
     }
@@ -339,6 +391,14 @@
                  arrowup: "ArrowUp", arrowdown: "ArrowDown", arrowleft: "ArrowLeft", arrowright: "ArrowRight", up: "ArrowUp", down: "ArrowDown",
                  left: "ArrowLeft", right: "ArrowRight", pagedown: "PageDown", page_down: "PageDown", pageup: "PageUp", page_up: "PageUp",
                  home: "Home", end: "End", space: " "};
+  const CASELLA_CHAT = /messag|message|scrivi a|rispondi|risposta|reply|comment|\bchat\b/i;
+  /* un elemento che con Invio o Spazio si preme (pulsante, link, voce di menu, casella): passa dai controlli del clic */
+  function tasteggia(el) {
+    if (!el || el === document.body || modificabile(el)) return false;
+    const tag = el.tagName.toLowerCase();
+    return ["a", "button", "summary"].includes(tag) || (tag === "input" && ["submit", "button", "reset", "image", "checkbox", "radio"].includes((el.type || "").toLowerCase())) ||
+      ["button", "link", "menuitem", "option", "tab", "switch", "checkbox", "radio"].includes(el.getAttribute("role") || "") || el.hasAttribute("onclick");
+  }
   function unTasto(combo, cmd) {
     const pezzi = combo.split("+").map(x => x.trim()).filter(Boolean);
     const k = pezzi.pop() || "";
@@ -347,6 +407,7 @@
     const el = document.activeElement || document.body;
     const o = {key, bubbles: true, cancelable: true, ctrlKey: mod.has("ctrl") || mod.has("control"), metaKey: mod.has("cmd") || mod.has("meta"),
                shiftKey: mod.has("shift"), altKey: mod.has("alt")};
+    if ((key === "Enter" || key === " ") && tasteggia(el)) return clic({...cmd, azione: "left_click", target: null, _el: el});   // 1.4.5: lo Spazio su un pulsante lo preme
     if (key === "Enter") {
       const form = moduloDi(el);
       const tag = el.tagName.toLowerCase();
@@ -364,6 +425,11 @@
         el.dispatchEvent(new KeyboardEvent("keyup", o));
         return {testo: "Premuto Invio: modulo inviato."};
       }
+      /* 1.4.5: in una chat (WhatsApp Web, Messenger, Instagram) l'Invio MANDA il messaggio: vale come il tasto «Invia» */
+      if (!o.shiftKey && modificabile(el) && pulisci(el.value || el.innerText) && CASELLA_CHAT.test([el.getAttribute("aria-label"), el.getAttribute("placeholder"),
+          el.getAttribute("aria-placeholder"), el.getAttribute("data-placeholder"), el.getAttribute("title"), etichettaDi(el)].filter(Boolean).join(" ")) &&
+          !(cmd.confermato && cmd.elemento_atteso === "Invia messaggio"))
+        return {serve_conferma: {elemento: "Invia messaggio", contesto: taglia(el.value || el.innerText, 260)}};
     }
     el.dispatchEvent(new KeyboardEvent("keydown", o));
     if (key === "Tab") {
@@ -393,6 +459,9 @@
     if (cmd.solo_controllo) {
       if (seq.some(k => /(^|\+)(enter|return)$/i.test(k))) return {simulato: true};
       const el = document.activeElement;
+      const spazio = seq.some(k => /(^|\+)space$/i.test(k));
+      if (spazio && (!modificabile(el) || seq.some(k => /tab$/i.test(k)))) return {simulato: true};       // 1.4.5: lo Spazio su «Acquista ora» lo premeva
+      if (riquadroSoldi(el)) return {campo_protetto: true, descrizione: "il riquadro di pagamento"};
       if (el && protetto(el) && seq.some(k => k.length === 1 || /^space$/i.test(k))) return {campo_protetto: true, descrizione: descrivi(el)};
       return {vero: {tasti: seq, volte: Math.max(1, Math.min(20, Number(cmd.repeat) || 1))}, testo: `Premuto ${cmd.text}.`};
     }
@@ -535,5 +604,5 @@
     }
     return {...stato(), ...r};
   }
-  window.SkovoMani = {versione: 6, esegui, pezzo, protetto, pericoloso, acquisto, carrello, nome};
+  window.SkovoMani = {versione: 7, esegui, pezzo, protetto, pericoloso, acquisto, carrello, nome};
 })();

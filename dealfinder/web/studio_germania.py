@@ -127,7 +127,7 @@ def carburante(s) -> str | None:
         return "ibrida"
     if re.search(r"elektr|elettric|electric|^e$", t):
         return "elettrica"
-    if re.search(r"diesel|^d$", t):
+    if re.search(r"diesel|gasolio|^d$", t):
         return "diesel"
     if re.search(r"lpg|gpl|autogas|flussiggas", t):
         return "gpl"
@@ -145,6 +145,18 @@ def cambio(s) -> str | None:
     if re.search(r"auto|dsg|tiptronic|steptronic|^a$", t):
         return "automatico"
     return "manuale"
+
+
+def _detti_bene(a: dict) -> dict:
+    """Carburante e cambio come li capisce la ricerca ("gasolio", "ibrido", "automatica"): prima quelli detti in un altro
+    modo sparivano e arrivavano (o si avvisavano) auto con un'altra alimentazione o un altro cambio."""
+    a = dict(a)
+    if a.get("carburante") and str(a["carburante"]).strip().lower() not in CARBURANTI:
+        a["carburante"] = carburante(a["carburante"]) or a["carburante"]
+    c = str(a.get("cambio") or "").strip().lower()
+    if c and c not in CAMBI and re.search(r"auto|dsg|tiptronic|steptronic|manual", c):
+        a["cambio"] = cambio(re.sub(r"^cambio\s+", "", c))
+    return a
 
 
 # ------------------------------------------------------------------ indirizzo di ricerca
@@ -414,6 +426,7 @@ def cerca(conn, did: int, a: dict, leggi=None) -> dict:
     venditori (P privati | D commercianti | entrambi), guadagno_min, limite."""
     if not a.get("marca"):
         return {"errore": "dimmi almeno la marca"}
+    a = _detti_bene(a)
     from . import studio_dati as D
     for k in _NUMERICHE:                               # q7: 'anno_min: nuova' = Errore chiaro (400), non ignorato
         if a.get(k) not in (None, "") and _n(a.get(k)) is None:
@@ -540,6 +553,7 @@ _NUMERICHE = ("anno_min", "anno_max", "km_max", "prezzo_min", "prezzo_max", "gua
 
 def salva_caccia(conn, did: int, a: dict) -> dict:
     from . import studio_dati as D
+    a = _detti_bene(a)
     paese = "IT" if str(a.get("paese") or "").strip().upper() in ("IT", "ITALIA", "ITALY") else "DE"
     filtri = {}
     for k in _CHIAVI_CACCIA:
@@ -618,6 +632,20 @@ def _euro(v) -> str:
     return f"{int(v or 0):,}".replace(",", ".")
 
 
+def cacce_voce(conn, did: int, a: dict) -> dict:
+    """23/12: «togli la ricerca della Golf» con un numero che non c'è non toglieva niente e tornava l'elenco come se fosse
+    andata bene: Jarvis diceva «tolta» e gli avvisi continuavano ad arrivare."""
+    a = a or {}
+    if a.get("togli") in (None, "", 0):
+        return cacce(conn, did, a)
+    prima = {r["id"]: r["nome"] for r in cacce(conn, did, {})["cacce"]}
+    n = _n(a.get("togli"))
+    if n not in prima:
+        return {"errore": "non trovo quella ricerca continua, non ho tolto niente. Attive: "
+                          + ("; ".join(f"{i}: {x}" for i, x in list(prima.items())[:10]) or "nessuna")}
+    return {"ok": True, **cacce(conn, did, a), "tolta": prima[n]}
+
+
 def giro_cacce(conn, did: int, leggi=None, cerca_it=None, ore: float = 2.0) -> int:
     """Una passata sulle ricerche continue del salone (al massimo ogni `ore`): avvisi nuovi, uno per auto.
     Si guardano tutte le auto buone (non solo le prime 5): un'auto nuova sotto quelle già avvisate deve arrivare
@@ -674,7 +702,9 @@ def giro_cacce(conn, did: int, leggi=None, cerca_it=None, ore: float = 2.0) -> i
 def _cerca_italia(conn, did: int, f: dict) -> dict:
     from . import assistente
     u = conn.execute("SELECT * FROM dealers WHERE id=%s", (did,)).fetchone()
-    a = {"marca": f.get("marca"), "modello": f.get("modello"), "prezzo_min": f.get("prezzo_min"),
+    f = _detti_bene(f)
+    a = {"marca": f.get("marca"), "modello": f.get("modello"), "carburante": f.get("carburante"), "cambio": f.get("cambio"),
+         "anno_max": f.get("anno_max"), "prezzo_min": f.get("prezzo_min"),
          "prezzo_max": f.get("prezzo_max"), "guadagno_min": f.get("guadagno_min"), "anno_min": f.get("anno_min"),
          "km_max": f.get("km_max"), "stato": "sane", "ordina": "nuove", "limite": 5}
     return assistente.cerca_affari(conn, dict(u or {"id": did}), {k: v for k, v in a.items() if v is not None})

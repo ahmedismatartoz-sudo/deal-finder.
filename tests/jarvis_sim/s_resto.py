@@ -28,7 +28,7 @@ def giro():
     sim(A, "richiamato Gialli, risentirlo venerdì", ("aggiorna_trattativa", {"cliente": "Paolo Gialli", "richiamato": True, "prossimo_passo": "risentirlo", "quando": f"{g(3)} 09:30"}))
     sim(A, "trattativa per telefono", ("aggiorna_trattativa", {"telefono": "3355556677", "nota": "vuole pensarci"}))
     sim(A, "Sara Blu: persa, troppo cara", ("aggiorna_trattativa", {"cliente": "Sara Blu", "stato": "perso", "motivo": "troppo cara"}))
-    sim(A, "Gialli: vinta", ("aggiorna_trattativa", {"cliente": "Gialli", "stato": "vinto"}))
+    sim(A, "Gialli: vinta", ("aggiorna_trattativa", {"trattativa_id": 1, "stato": "vinto"}))      # ne ha due aperte: col nome solo chiede quale
     sim(A, "trattativa con stato inventato", ("aggiorna_trattativa", {"cliente": "Gialli", "stato": "boh"}), atteso="errore")
     sim(A, "trattativa di un cliente che non c'è", ("aggiorna_trattativa", {"cliente": "Paperino", "stato": "vinto"}), atteso="errore")
     sim(A, "trattativa per id come testo", ("aggiorna_trattativa", {"trattativa_id": "1", "nota": "ok"}), atteso=Q)

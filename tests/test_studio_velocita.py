@@ -180,7 +180,7 @@ def test_cosa_manca_a_chrome_prima_del_si(db, monkeypatch):
     except Exception:
         pytest.skip("tabelle dei portali non presenti in questo database di prova")
     monkeypatch.setattr(SP._EP(), "ora_ammessa", lambda *a: True)
-    monkeypatch.setattr(EPG, "versione", lambda: "1.4.4")
+    monkeypatch.setattr(EPG, "versione", lambda: "1.4.5")
     assert SP.manca_chrome(db, 1, ["sito", "google"]) == []                       # non passano dall'estensione
     assert "manca l'estensione" in SP.manca_chrome(db, 1, ["autoscout24"])[0]
     db.execute("INSERT INTO gestionale_estensione (dealer_id, versione, prezzi_visto_il) VALUES (1, '1.4.3', now() - interval '3 hours')")
@@ -189,8 +189,8 @@ def test_cosa_manca_a_chrome_prima_del_si(db, monkeypatch):
     SP._metti(db, 1, "estensione", stato="attivo", ultimo_giro=SP._ora_sql())
     SP._metti(db, 1, "autoscout24", stato="attivo", errore="non sei entrato: apri AutoScout24 in Chrome")
     manca = SP.manca_chrome(db, 1, ["autoscout24"])
-    assert any("1.4.3" in x and "1.4.4" in x for x in manca) and any("AutoScout24" in x and "entra" in x for x in manca)
-    db.execute("UPDATE gestionale_estensione SET versione='1.4.4' WHERE dealer_id=1")
+    assert any("1.4.3" in x and "1.4.5" in x for x in manca) and any("AutoScout24" in x and "entra" in x for x in manca)
+    db.execute("UPDATE gestionale_estensione SET versione='1.4.5' WHERE dealer_id=1")
     db.execute("UPDATE studio_posta_collegamenti SET errore=NULL WHERE dealer_id=1")
     assert SP.manca_chrome(db, 1, ["autoscout24"]) == []
     monkeypatch.setattr(SP._EP(), "ora_ammessa", lambda *a: False)
@@ -237,6 +237,7 @@ def test_ricerca_web_veloce_poi_forte_e_mai_errore_per_il_formato(monkeypatch):
     from dealfinder.web import studio_ricerca_web as RW
     monkeypatch.setenv("STUDIO_MODEL", "forte-x")
     monkeypatch.setenv("STUDIO_MODEL_VELOCE", "veloce-x")
+    monkeypatch.setenv("STUDIO_VELOCE", "sempre")            # 23/12: di serie cerca il forte (test_caccia_web)
     monkeypatch.delenv("STUDIO_RICERCA_MODEL", raising=False)
     monkeypatch.setattr(RW, "CHIEDI", None)
     visti = []

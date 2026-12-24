@@ -631,12 +631,13 @@ def _accetta(conn, did, a):
     conn.commit()
     out = {"cliente": c and c["nome"], "veicolo": D.nome_veicolo(v)}
     if a.get("descrizione"):
-        out["lavoro"] = D.apri_lavoro(conn, did, {"descrizione": a["descrizione"], "cliente": c and c["nome"],
+        out["lavoro"] = D.apri_lavoro(conn, did, {"descrizione": a["descrizione"], "cliente": c and c["nome"], "_cliente_id": c and c["id"],
                                                   "telefono": a.get("telefono"), "targa": d.get("targa"), "km": a.get("km")})
     if a.get("quando"):
         out["appuntamento"] = D.crea_appuntamento(conn, did, {"quando": a["quando"], "tipo": "officina",
                                                               "titolo": a.get("descrizione") or "Officina",
-                                                              "cliente": c and c["nome"], "targa": d.get("targa"),
+                                                              "cliente": c and c["nome"], "_cliente_id": c and c["id"],
+                                                              "targa": d.get("targa"),
                                                               "_lavoro": (out.get("lavoro") or {}).get("id")})
     return out
 
@@ -840,9 +841,13 @@ def _controlli(conn, did: int, adesso):
     def pronti():
         # lavori pronti da più di 2 ore: solo con un cliente da avvisare (le auto del salone non hanno nessuno da chiamare)
         n = 0
-        righe = conn.execute("SELECT id, numero FROM studio_lavori WHERE dealer_id=%s AND stato='pronto' AND cliente_id IS NOT NULL "
-                             "AND pronto_il < %s", (did, adesso - timedelta(hours=2))).fetchall()
+        righe = conn.execute("SELECT l.id, l.numero, l.pronto_il, c.nome FROM studio_lavori l JOIN studio_clienti c ON c.id=l.cliente_id "
+                             "WHERE l.dealer_id=%s AND l.stato='pronto' AND l.pronto_il < %s", (did, adesso - timedelta(hours=2))).fetchall()
         for k, l in nuove(righe, lambda l: f"pronto:{l['id']}"):
+            if D.gia_avvisato(conn, did, l["nome"], l["pronto_il"]):       # 23/12 caccia: già avvisato, non si ripropone (mai più)
+                D.avviso(conn, did, "lavoro", k, f"Scheda {l['numero']}: cliente già avvisato", "", dati={"_id": l["id"]}, quando_=adesso)
+                conn.execute("UPDATE studio_avvisi SET letto_il=now() WHERE dealer_id=%s AND chiave=%s", (did, k))
+                continue
             n += D.avviso(conn, did, "lavoro", k, f"La scheda {l['numero']} è pronta: avvisiamo il cliente?",
                           "", dati={"_id": l["id"]}, quando_=adesso)
         return n
@@ -867,7 +872,11 @@ def _controlli(conn, did: int, adesso):
 
     def ordini_in_ritardo():
         n = 0
-        righe = conn.execute("SELECT id, fornitore FROM studio_ordini WHERE dealer_id=%s AND stato='inviato' AND inviato_il < %s",
+        # 23/12 caccia: con la data d'arrivo detta dal titolare vale quella (l'avviso lo dà controllo_arrivi quando passa):
+        # prima dopo 3 giorni diceva «non è ancora arrivato» anche di un ordine atteso per la settimana dopo
+        righe = conn.execute("SELECT o.id, o.fornitore FROM studio_ordini o WHERE o.dealer_id=%s AND o.stato='inviato' AND o.inviato_il < %s "
+                             "AND o.arrivo_previsto IS NULL AND NOT EXISTS (SELECT 1 FROM studio_righe r WHERE r.dealer_id=o.dealer_id "
+                             "AND r.arrivo_previsto IS NOT NULL AND r.id::text IN (SELECT x->>'riga_id' FROM jsonb_array_elements(o.righe) x))",
                              (did, adesso - timedelta(days=3))).fetchall()
         for k, o in nuove(righe, lambda o: f"ordine:{o['id']}"):
             n += D.avviso(conn, did, "ricambi", k,
@@ -890,7 +899,10 @@ def _controlli(conn, did: int, adesso):
                              "JOIN studio_clienti c ON c.id=v.cliente_id WHERE v.dealer_id=%s "
                              "AND v.revisione_entro BETWEEN %s::date AND %s::date",
                              (did, oggi, oggi + timedelta(days=30))).fetchall()
+        from .studio_officina import revisione_fatta
         for k, v in nuove(righe, lambda v: f"revisione:{v['id']}:{str(v['revisione_entro'])[:10]}"):
+            if revisione_fatta(conn, did, v["id"], v["revisione_entro"]):  # 23/12 caccia: fatta da noi, non «in scadenza»
+                continue
             n += D.avviso(conn, did, "revisione", k,
                           " ".join(f"Revisione in scadenza: {v['marca'] or ''} {v['modello'] or ''} di {v['nome']}".split()),
                           "Vuoi che prepari il messaggio per fissarla?", quando_=adesso)

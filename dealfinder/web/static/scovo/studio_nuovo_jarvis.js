@@ -39,18 +39,24 @@ function apri(conferma) {
   if (conferma) document.dispatchEvent(new CustomEvent("studio:conferma-visibile")); else Jv.vai("chat", {foglio: true, perche: "barra di Jarvis"});
   if (!tel.matches) setTimeout(() => { const i = $("st-testo"), a = document.activeElement; if (Jv.foglio && i && (!a || a === corpo || eroe.contains(a) || barra.contains(a))) i.focus({preventScroll: true}); }, 280);
 }
+let mandata = -1e4;
+const c_oggi = f => eroe.contains(f);
 for (const f of [eroe, barra].map(c => c.querySelector("form"))) {
   const i = f.querySelector("input"), b = f.querySelector("button");
   const tasto = () => { const c = !!i.value.trim(); f.classList.toggle("pieno", c); b.innerHTML = ic(c ? "invia" : "chat"); b.setAttribute("aria-label", c ? "Invia" : "Apri la conversazione"); b.title = c ? "Invia" : "Apri la conversazione"; };
   f.addEventListener("submit", e => {
     e.preventDefault(); e.stopPropagation();                            /* studio.js ascolta tutti i moduli: questo è già gestito */
     const t = i.value.trim(); tornaQui = i;
+    if (!t && performance.now() - mandata < 900) return;               /* doppio tocco su «Invia»: il secondo apriva la conversazione sopra la risposta */
+    if (t && !S.occupato) mandata = performance.now();
     if (t && S.occupato) return St.toast("Aspetta la risposta di prima");
-    i.value = ""; tasto(); if (tel.matches) i.blur();
-    if (t) St.chiedi(t); else apri(false);      /* la risposta la mostra lui qui, sulla stessa pagina: la conversazione si apre solo col suo tasto */
+    i.value = ""; i.dispatchEvent(new Event("input", {bubbles: true})); if (tel.matches) i.blur();
+    if (t) St.chiedi(t, false, {campo: i}); else apri(false);      /* la risposta la mostra lui qui, sulla stessa pagina: la conversazione si apre solo col suo tasto */
   });
-  i.addEventListener("input", tasto);
-  i.addEventListener("keydown", e => { if (e.key !== "Escape" || Jv.foglio) return; e.stopPropagation(); if (i.value) { i.value = ""; tasto(); } else i.blur(); });
+  i.addEventListener("input", () => { tasto(); if (i.value.trim()) St.mem.set("nxj.bozza", {v: i.value.slice(0, 2000), t: Date.now()}); else if (St.mem.get("nxj.bozza")) St.mem.set("nxj.bozza", null); });
+  i.addEventListener("keydown", e => { if (e.key !== "Escape" || Jv.foglio) return; e.stopPropagation(); if (i.value) { i.value = ""; i.dispatchEvent(new Event("input", {bubbles: true})); } else i.blur(); });
+  /* pagina ricaricata o accesso scaduto mentre si scriveva: la frase torna nel campo (un giorno al massimo) */
+  const b0 = c_oggi(f) && St.mem.get("nxj.bozza"); if (b0 && b0.v && !i.value && Date.now() - Number(b0.t) < 864e5) i.value = b0.v;
   tasto();
 }
 dice.addEventListener("click", () => { tornaQui = null; apri(!!attesaSi()); });

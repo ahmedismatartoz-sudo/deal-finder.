@@ -84,8 +84,12 @@ TESTO_MAX = 8000
 MIME = {"foto": "image/jpeg", "pdf": "application/pdf",
         "excel": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "csv": "text/csv; charset=utf-8",
         "word": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        "testo": "text/plain; charset=utf-8", "xml": "application/xml"}
-ESTENSIONE = {"foto": ".jpg", "pdf": ".pdf", "excel": ".xlsx", "csv": ".csv", "word": ".docx", "testo": ".txt", "xml": ".xml"}
+        "testo": "text/plain; charset=utf-8", "xml": "application/xml",
+        "presentazione": "application/vnd.openxmlformats-officedocument.presentationml.presentation", "audio": "audio/mpeg"}   # 23/12 carte
+ESTENSIONE = {"audio": ".mp3", "presentazione": ".pptx", "foto": ".jpg", "pdf": ".pdf", "excel": ".xlsx", "csv": ".csv", "word": ".docx", "testo": ".txt", "xml": ".xml"}
+# 23/12: vocali e registrazioni (WhatsApp manda .opus/.ogg, iPhone .m4a, Android .m4a o .aac)
+AUDIO = {".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".ogg": "audio/ogg", ".oga": "audio/ogg", ".opus": "audio/ogg", ".wav": "audio/wav",
+         ".webm": "audio/webm", ".aac": "audio/aac"}
 VIETATE = (".exe", ".bat", ".cmd", ".com", ".msi", ".sh", ".js", ".vbs", ".ps1", ".jar", ".apk", ".dll", ".scr", ".html",
            ".htm", ".svg", ".svgz", ".xhtml", ".php", ".py", ".hta")
 
@@ -156,6 +160,8 @@ def nome_file(nome, genere: str | None = None) -> str:
             giusta = ext.lower()
         if genere == "xml" and ext.lower() in (".xml", ".p7m"):
             giusta = ".xml"
+        if genere == "audio" and ext.lower() in AUDIO:
+            giusta = ext.lower()
         n = (base or "file")[:110] + giusta
     return n
 
@@ -215,7 +221,7 @@ def riconosci(nome: str, raw: bytes) -> str:
     if not raw:
         raise Errore("il file è vuoto")
     if ext in VIETATE:
-        raise Errore("questo tipo di file non lo apro: mandami foto, PDF, Excel, CSV, Word o testo")
+        raise Errore("questo tipo di file non lo apro: mandami foto, audio, PDF, Excel, CSV, Word o testo")
     testa = raw[:16]
     if testa[:3] == b"\xff\xd8\xff" or testa[:8] == b"\x89PNG\r\n\x1a\n" or testa[:6] in (b"GIF87a", b"GIF89a") \
             or (testa[:4] == b"RIFF" and raw[8:12] == b"WEBP"):
@@ -224,6 +230,12 @@ def riconosci(nome: str, raw: bytes) -> str:
         return "foto"
     if b"%PDF-" in raw[:1024]:
         return "pdf"
+    from .studio_video import riconosci as _media               # 23/12: audio dai primi byte
+    m = _media(raw[:64])
+    if m and (m["genere"] == "audio" or (m["genere"] == "video" and ext in AUDIO)):       # i registratori Android fanno .m4a «mp42»
+        return "audio"
+    if m and m["genere"] == "video":
+        raise Errore("è un video: caricalo nella sezione Video, da lì lo monto; qui mandami foto, audio, PDF, Excel, Word o testo")
     if testa[:8] == b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1":
         raise Errore("è un file Office vecchio (.xls o .doc): aprilo e salvalo come .xlsx o .docx, poi rimandamelo")
     if testa[:4] == b"PK\x03\x04":
@@ -233,15 +245,17 @@ def riconosci(nome: str, raw: bytes) -> str:
             return "excel"
         if "word/document.xml" in nomi:
             return "word"
+        if "ppt/presentation.xml" in nomi:
+            return "presentazione"
         raise Errore("è un archivio compresso: mandami i file uno per uno (foto, PDF, Excel, Word)")
     if ext == ".p7m":
         return "xml"
     t = _decodifica(raw)
     if t is None:
-        raise Errore("questo tipo di file non lo so aprire: mandami foto, PDF, Excel, CSV, Word o testo")
+        raise Errore("questo tipo di file non lo so aprire: mandami foto, audio, PDF, Excel, CSV, Word o testo")
     inizio = t.lstrip()[:400].lower()
     if inizio.startswith("<svg") or "<svg" in inizio[:200] or inizio.startswith(("<!doctype html", "<html")):
-        raise Errore("questo tipo di file non lo apro: mandami foto, PDF, Excel, CSV, Word o testo")
+        raise Errore("questo tipo di file non lo apro: mandami foto, audio, PDF, Excel, CSV, Word o testo")
     if ext == ".xml" or inizio.startswith("<?xml") or re.match(r"<(\w+:)?fatturaelettronica", inizio):
         return "xml"
     if ext in (".csv", ".tsv"):
@@ -601,6 +615,18 @@ def testo_docx(d: dict) -> str:
 
 
 # ================================================================== XML (fattura elettronica) e testo
+def leggi_pptx(raw: bytes) -> str:
+    """23/12 carte: il testo di una presentazione PowerPoint, diapositiva per diapositiva."""
+    z = _zip_sicuro(raw)
+    nomi = sorted((int(m.group(1)), n) for n in z.namelist() if (m := re.fullmatch(r"ppt/slides/slide(\d+)\.xml", n)))
+    ns = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
+    out = []
+    for k, (_i, n) in enumerate(nomi[:200], 1):
+        righe = ["".join(t.text or "" for t in p.iter(ns + "t")).strip() for p in _xml(_leggi_voce(z, n)).iter(ns + "p")]
+        out.append(f"[Diapositiva {k}]\n" + "\n".join(r for r in righe if r))
+    return _testo_pulito("\n\n".join(out))[:TESTO_FILE_MAX * 2]
+
+
 def leggi_xml(nome: str, raw: bytes) -> dict:
     from ..integrazioni import fatturapa_lettura as L
     try:
@@ -648,6 +674,8 @@ def _cella_testo(v) -> str:
         v = v.get("v")
     if v is None:
         return ""
+    if isinstance(v, date):
+        return v.strftime("%d/%m/%Y")
     if isinstance(v, float):
         return (f"{v:.2f}".rstrip("0").rstrip(".") if not v.is_integer() else str(int(v)))
     return str(v).replace("|", "/").replace("\n", " ")
@@ -707,6 +735,12 @@ def estrai(nome: str, raw: bytes) -> dict:
     if genere == "foto":
         contenuto, mini, info = prepara_foto(raw)
         estr = {"anteprima": {"tipo": "foto", **info}}
+    elif genere == "audio":
+        from .studio_video import riconosci as _media
+        ext = "." + (_media(raw[:64]) or {"ext": "mp3"})["ext"]
+        if os.path.splitext(str(nome or "").lower())[1] not in AUDIO:
+            nome = os.path.splitext(str(nome or "audio"))[0] + (ext if ext in AUDIO else ".m4a")
+        estr = {"testo": "", "anteprima": {"tipo": "audio"}}
     elif genere == "pdf":
         p = leggi_pdf(raw)
         estr = {"pagine": p.get("pagine"), "testo": p.get("testo") or "",
@@ -723,6 +757,9 @@ def estrai(nome: str, raw: bytes) -> dict:
         d = leggi_docx(raw)
         t = testo_docx(d)
         estr = {"blocchi": d["blocchi"], "macro": d["macro"], "anteprima": {"tipo": "testo", "testo": t[:600]}}
+    elif genere == "presentazione":
+        t = leggi_pptx(raw)
+        estr = {"testo": t, "anteprima": {"tipo": "testo", "testo": t[:600]}}
     elif genere == "xml":
         d = leggi_xml(nome, raw)
         if d.get("fattura"):
@@ -768,6 +805,8 @@ def testo_per_modello(f: dict, da_riga: int = 0, foglio: str | None = None) -> s
     elif g == "foto":
         a = e.get("anteprima") or {}
         corpo = f"foto {a.get('larghezza')}x{a.get('altezza')}"
+    elif g == "audio":
+        corpo = ("Quello che si sente:\n" + e["testo"]) if e.get("testo") else "(audio non ancora ascoltato: per sapere cosa dice usa trascrivi_audio)"
     else:
         corpo = e.get("testo") or ""
     corpo = corpo[:TESTO_FILE_MAX] + ("\n(… troncato)" if len(corpo) > TESTO_FILE_MAX else "")
@@ -960,6 +999,17 @@ def _excel(n, lower, riga_excel: int) -> str:
     return f"{n[1]}(" + ",".join(_excel(x, lower, riga_excel) for x in n[2]) + ")"
 
 
+def _usate(n, lower) -> set:
+    """Le colonne (indici) lette da una formula."""
+    if n[0] == "col":
+        return {lower[n[1].strip().lower()]}
+    if n[0] == "bin":
+        return _usate(n[2], lower) | _usate(n[3], lower)
+    if n[0] in ("neg", "pct"):
+        return _usate(n[1], lower)
+    return set().union(*(_usate(x, lower) for x in n[2])) if n[0] == "fun" else set()
+
+
 def _valuta(n, lower, riga: list):
     t = n[0]
     if t == "num":
@@ -1060,6 +1110,7 @@ def applica(t: dict, operazioni: list) -> tuple[dict, list[str]]:
     t = {"nome": t.get("nome"), "colonne": list(t["colonne"]), "righe": [list(r) for r in t["righe"]],
          "formule": dict(t.get("formule") or {}), "euro": set(t.get("euro") or ()), "totale": t.get("totale")}
     fatto = []
+    somme = [str(t["colonne"][j]) for j in t["totale"] or []]   # per nome: spostando le colonne il totale finiva sotto un'altra
     for op in operazioni:
         if not isinstance(op, dict):
             raise Errore("operazione non valida")
@@ -1171,6 +1222,7 @@ def applica(t: dict, operazioni: list) -> tuple[dict, list[str]]:
             for k, s in list(t["formule"].items()):
                 t["formule"][k] = re.sub(r"\[\s*" + re.escape(str(vecchio)) + r"\s*\]", f"[{nuovo}]", s, flags=re.I)
             t["colonne"][j] = nuovo
+            somme = [nuovo if x == str(vecchio) else x for x in somme]
             if vecchio in t["euro"]:
                 t["euro"].add(nuovo)
             fatto.append(f"rinominata {vecchio} in {nuovo}")
@@ -1210,12 +1262,12 @@ def applica(t: dict, operazioni: list) -> tuple[dict, list[str]]:
             fatto.append(f"puliti {n} valori, tolte {prima - len(t['righe'])} righe vuote")
         elif nome in ("totale", "totali", "somma"):
             lista = op.get("colonne") if isinstance(op.get("colonne"), list) else None
-            idx = [_indice(t, c) for c in lista] if lista else [
-                j for j in range(len(t["colonne"])) if t["righe"] and
+            idx = [_indice(t, c) for c in lista] if lista else [       # 23/12: la somma degli anni, dei km o delle % non vuol dire niente
+                j for j in range(len(t["colonne"])) if t["righe"] and not _DA_NON_SOMMARE.search(str(t["colonne"][j])) and
                 sum(1 for r in t["righe"] if j < len(r) and numero(_val(r[j])) is not None) >= len(t["righe"]) * 0.6]
             if not idx:
                 raise Errore("non trovo colonne di numeri da sommare")
-            t["totale"] = idx
+            somme = [str(t["colonne"][j]) for j in idx]
             fatto.append("aggiunta la riga del totale (" + ", ".join(str(t["colonne"][j]) for j in idx) + ")")
         elif nome in ("imposta", "imposta_valore", "cambia_valore"):
             k = D.intero(op.get("riga"), "riga", 1, len(t["righe"]) or 1)
@@ -1242,7 +1294,11 @@ def applica(t: dict, operazioni: list) -> tuple[dict, list[str]]:
             raise Errore(f"operazione «{nome[:30]}» non la conosco: ordina, filtra, aggiungi_colonna, togli_colonne, rinomina, "
                          "ordine_colonne, togli_duplicati, pulisci, totale, imposta, togli_righe, euro")
         _ricalcola(t)
+    t["totale"] = [j for j, c in enumerate(t["colonne"]) if str(c) in somme] or None
     return t, fatto
+
+
+_DA_NON_SOMMARE = re.compile(r"(?i)%|\b(?:anno|anni|km|chilometr\w*|targa|telaio|giorni|id|codice|telefono|kw|percent\w*|data|mese|cap)\b")
 
 
 # ================================================================== scrivere un .xlsx (stdlib, valido per Excel)
@@ -1256,57 +1312,86 @@ def _xlsx_cella(ref: str, v, stile: int = 0) -> str:
         return ""
     if isinstance(v, bool):
         return f'<c r="{ref}" t="b"{s}><v>{1 if v else 0}</v></c>'
+    if isinstance(v, date):                                # 23/12: data vera (si ordina e si filtra), non testo
+        return f'<c r="{ref}" s="4"><v>{(date(v.year, v.month, v.day) - date(1899, 12, 30)).days}</v></c>'
     if isinstance(v, (int, float)) and math.isfinite(v):
         return f'<c r="{ref}"{s}><v>{v if isinstance(v, int) else repr(float(v))}</v></c>'
     return f'<c r="{ref}" t="inlineStr"{s}><is><t xml:space="preserve">{_xml_ok(str(v)[:32000])}</t></is></c>'
 
 
 _STILI = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="#,##0.00\\ &quot;€&quot;"/></numFmts>
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="2"><numFmt numFmtId="164" formatCode="#,##0.00\\ &quot;€&quot;"/><numFmt numFmtId="165" formatCode="0.0%"/></numFmts>
 <fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts>
 <fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFE8EEF5"/><bgColor indexed="64"/></patternFill></fill></fills>
 <borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>
 <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
-<cellXfs count="4"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="164" fontId="1" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1"/></cellXfs>
+<cellXfs count="8"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="164" fontId="1" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1"/><xf numFmtId="14" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="165" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="3" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs>
 <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>"""
 
 
 def _foglio_xml(t: dict) -> str:
     col = t["colonne"]
     n = len(t["righe"])
-    euro = {i for i, c in enumerate(col) if c in (t.get("euro") or ()) or re.search(r"(?i)prezz|cost|margin|importo|€|guadagn|ricav", str(c))}
+    euro = {i for i, c in enumerate(col) if "%" not in str(c) and (c in (t.get("euro") or ()) or re.search(r"(?i)prezz|cost|margin|importo|€|guadagn|ricav|spes[ae]|valore|imponibile|residuo|\biva\b", str(c)))}
+    # 23/12: le colonne lette da una formula o sommate devono essere numeri veri: «12.500 €» scritto come testo dava
+    # #VALORE! (o un totale 0) appena Excel ricalcolava, anche se qui il conto era giusto
+    formule = {str(v["f"]) for r in t["righe"] for v in r if isinstance(v, dict) and "f" in v}
+    leggono = {f: _usate(*compila(f, col)) for f in formule}
+    numeri = set(t.get("totale") or ()).union(*leggono.values()) if formule or t.get("totale") else set()
+
+    def vero(i, v):
+        if i in numeri and isinstance(v, str) and "%" not in v:
+            x = numero(v)
+            return v if x is None else int(x) if float(x).is_integer() else x
+        return v
+    vuote = {f: any(numero(_val(r[i]) if i < len(r) else None) is None for r in t["righe"] for i in ii) for f, ii in leggono.items()}
+    perc = {i for i, c in enumerate(col) if "%" in str(c) and any(isinstance(r[i], dict) and "f" in r[i] and "* 100" not in
+            str(r[i]["f"]).replace("*100", "* 100") for r in t["righe"] if i < len(r))}
+    km = {i for i, c in enumerate(col) if re.fullmatch(r"(?i)\s*(?:km|chilometr\w*)\s*", str(c))}
     larg = []
     for i, c in enumerate(col):
         m = max([len(str(c))] + [len(_cella_testo(r[i])) for r in t["righe"][:300] if i < len(r)])
-        larg.append(min(50, max(8, m + 2)))
+        # «12500» diventa «12.500,00 €»: con la larghezza di prima si vedeva ########
+        larg.append(min(50, max(16 if i in euro and i in set(t.get("totale") or ()) else 14 if i in euro else 8, m + (8 if i in euro else 2))))
     righe = ["<row r=\"1\">" + "".join(_xlsx_cella(f"{lettera(i)}1", c, 1) for i, c in enumerate(col)) + "</row>"]
     compilate: dict = {}
     for k, r in enumerate(t["righe"]):
         re_ = k + 2
         celle = []
         for i in range(len(col)):
-            v = r[i] if i < len(r) else None
+            v = vero(i, r[i] if i < len(r) else None)
             if isinstance(v, dict) and "f" in v:          # formula con nomi -> riferimenti A1 della riga
-                if v["f"] not in compilate:
-                    compilate[v["f"]] = compila(v["f"], col)
-                albero, lower = compilate[v["f"]]
-                v = {"f": _excel(albero, lower, re_), "v": v.get("v")}
-            celle.append(_xlsx_cella(f"{lettera(i)}{re_}", v, 2 if i in euro and (isinstance(v, (int, float, dict))) else 0))
+                f0 = v["f"]
+                if f0 not in compilate:
+                    compilate[f0] = compila(f0, col)
+                albero, lower = compilate[f0]
+                conto = _excel(albero, lower, re_)
+                if vuote.get(f0) and albero[0] != "fun":
+                    # 23/12: auto senza costo -> il margine resta vuoto. Prima Excel contava la cella vuota come zero e il
+                    # margine diventava tutto il prezzo
+                    celle_ = ",".join(f"{lettera(x)}{re_}" for x in sorted(leggono[f0]))
+                    conto = f'IF(COUNT({celle_})<{len(leggono[f0])},"",{conto})'
+                v = {"f": conto, "v": v.get("v")}
+            numerica = isinstance(v, (int, float, dict)) and not isinstance(v, bool)
+            celle.append(_xlsx_cella(f"{lettera(i)}{re_}", v, 0 if not numerica else 5 if i in perc else 2 if i in euro else 6 if i in km else 0))
         righe.append(f'<row r="{re_}">' + "".join(celle) + "</row>")
     if t.get("totale") and n:
         rt = n + 2
         celle = [_xlsx_cella(f"A{rt}", "Totale", 1)] if 0 not in t["totale"] else []
         for j in t["totale"]:
             tot = sum(numero(_val(r[j])) or 0 for r in t["righe"] if j < len(r))
-            celle.append(_xlsx_cella(f"{lettera(j)}{rt}", {"f": f"SUM({lettera(j)}2:{lettera(j)}{n + 1})", "v": round(tot, 6)}, 3))
+            celle.append(_xlsx_cella(f"{lettera(j)}{rt}", {"f": f"SUM({lettera(j)}2:{lettera(j)}{n + 1})", "v": round(tot, 6)}, 3 if j in euro else 7))
         righe.append(f'<row r="{rt}">' + "".join(celle) + "</row>")
     cols = "<cols>" + "".join(f'<col min="{i + 1}" max="{i + 1}" width="{w}" customWidth="1"/>' for i, w in enumerate(larg)) + "</cols>" if col else ""
     filtro = f'<autoFilter ref="A1:{lettera(len(col) - 1)}{n + 1}"/>' if col and n else ""
     return ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
             '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
             'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+            '<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>'          # 23/12: stampato sta in larghezza su un foglio orizzontale
             '<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>'
-            f'{cols}<sheetData>{"".join(righe)}</sheetData>{filtro}</worksheet>')
+            f'{cols}<sheetData>{"".join(righe)}</sheetData>{filtro}'
+            '<pageMargins left="0.4" right="0.4" top="0.5" bottom="0.5" header="0.3" footer="0.3"/>'
+            '<pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/></worksheet>')
 
 
 def scrivi_xlsx(tabelle: list[dict]) -> bytes:
@@ -1355,6 +1440,8 @@ def scrivi_csv(t: dict) -> bytes:
         v = _val(v)
         if v is None:
             return ""
+        if isinstance(v, date):
+            return v.strftime("%d/%m/%Y")
         if isinstance(v, float):
             return (f"{v:.2f}" if not v.is_integer() else str(int(v))).replace(".", ",")
         s = str(v)
@@ -1375,13 +1462,14 @@ def scrivi_csv(t: dict) -> bytes:
 # ================================================================== scrivere/modificare un .docx (stdlib)
 _DOCX_STILI = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
-<w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:cs="Calibri"/><w:sz w:val="22"/><w:lang w:val="it-IT"/></w:rPr></w:rPrDefault>
-<w:pPrDefault><w:pPr><w:spacing w:after="120" w:line="276" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>
+<w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:cs="Calibri"/><w:color w:val="1B2430"/><w:sz w:val="21"/><w:lang w:val="it-IT"/></w:rPr></w:rPrDefault>
+<w:pPrDefault><w:pPr><w:spacing w:after="110" w:line="269" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>
 <w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>
-<w:style w:type="paragraph" w:styleId="Title"><w:name w:val="Title"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:after="240"/></w:pPr><w:rPr><w:b/><w:sz w:val="36"/></w:rPr></w:style>
-<w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:before="240" w:after="120"/><w:outlineLvl w:val="0"/></w:pPr><w:rPr><w:b/><w:sz w:val="28"/></w:rPr></w:style>
-<w:style w:type="paragraph" w:styleId="ListParagraph"><w:name w:val="List Paragraph"/><w:basedOn w:val="Normal"/><w:pPr><w:ind w:left="360" w:hanging="240"/></w:pPr></w:style>
-<w:style w:type="table" w:styleId="Tabella"><w:name w:val="Tabella"/><w:tblPr><w:tblBorders><w:top w:val="single" w:sz="4" w:color="999999"/><w:left w:val="single" w:sz="4" w:color="999999"/><w:bottom w:val="single" w:sz="4" w:color="999999"/><w:right w:val="single" w:sz="4" w:color="999999"/><w:insideH w:val="single" w:sz="4" w:color="999999"/><w:insideV w:val="single" w:sz="4" w:color="999999"/></w:tblBorders></w:tblPr></w:style>
+<w:style w:type="paragraph" w:styleId="Title"><w:name w:val="Title"/><w:basedOn w:val="Normal"/><w:pPr><w:keepNext/><w:spacing w:after="200" w:line="240" w:lineRule="auto"/></w:pPr><w:rPr><w:b/><w:sz w:val="34"/></w:rPr></w:style>
+<w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:basedOn w:val="Normal"/><w:pPr><w:keepNext/><w:spacing w:before="220" w:after="80"/><w:outlineLvl w:val="0"/></w:pPr><w:rPr><w:b/><w:sz w:val="24"/></w:rPr></w:style>
+<w:style w:type="paragraph" w:styleId="ListParagraph"><w:name w:val="List Paragraph"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:after="60"/><w:ind w:left="360" w:hanging="240"/></w:pPr></w:style>
+<w:style w:type="paragraph" w:styleId="Footer"><w:name w:val="footer"/><w:basedOn w:val="Normal"/><w:pPr><w:tabs><w:tab w:val="right" w:pos="9638"/></w:tabs><w:spacing w:after="0"/></w:pPr><w:rPr><w:color w:val="5B6573"/><w:sz w:val="16"/></w:rPr></w:style>
+<w:style w:type="table" w:styleId="Tabella"><w:name w:val="Tabella"/><w:tblPr><w:tblBorders><w:top w:val="single" w:sz="4" w:color="CFD5DD"/><w:bottom w:val="single" w:sz="4" w:color="CFD5DD"/><w:insideH w:val="single" w:sz="4" w:color="CFD5DD"/></w:tblBorders><w:tblCellMar><w:top w:w="60" w:type="dxa"/><w:left w:w="100" w:type="dxa"/><w:bottom w:w="60" w:type="dxa"/><w:right w:w="100" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblStylePr w:type="firstRow"><w:rPr><w:b/></w:rPr><w:tcPr><w:shd w:val="clear" w:color="auto" w:fill="F4F6F8"/></w:tcPr></w:tblStylePr></w:style>
 </w:styles>"""
 
 
@@ -1438,21 +1526,34 @@ def scrivi_docx(blocchi: list) -> bytes:
     corpo = _blocchi_xml(blocchi)
     if not corpo:
         raise Errore("il documento sarebbe vuoto")
+    return docx_pacchetto(corpo)
+
+
+def docx_pacchetto(corpo: str, piede: str = "") -> bytes:
+    """Il file .docx attorno al corpo già scritto: stili, pagina A4, piede con «Pagina 1 di 3»."""
+    campo = '<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> {} </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>1</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r>'
+    fondo = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<w:ftr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+             f'<w:p><w:pPr><w:pStyle w:val="Footer"/></w:pPr><w:r><w:t xml:space="preserve">{_xml_ok(piede[:120])}</w:t></w:r><w:r><w:tab/></w:r>'
+             '<w:r><w:t xml:space="preserve">Pagina </w:t></w:r>' + campo.format("PAGE") + '<w:r><w:t xml:space="preserve"> di </w:t></w:r>'
+             + campo.format("NUMPAGES") + '</w:p></w:ftr>')
     doc = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" '
            'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><w:body>' + corpo +
-           '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134" '
+           '<w:sectPr><w:footerReference w:type="default" r:id="rId2"/><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134" '
            'w:header="709" w:footer="709" w:gutter="0"/></w:sectPr></w:body></w:document>')
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr("[Content_Types].xml", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
                    '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>'
                    '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>'
+                   '<Override PartName="/word/footer1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/>'
                    '<Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/></Types>')
         z.writestr("_rels/.rels", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
                    '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>')
         z.writestr("word/_rels/document.xml.rels", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
-                   '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>')
+                   '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>'
+                   '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer1.xml"/></Relationships>')
         z.writestr("word/styles.xml", _DOCX_STILI)
+        z.writestr("word/footer1.xml", fondo)
         z.writestr("word/document.xml", doc)
     return buf.getvalue()
 
@@ -1463,6 +1564,59 @@ _T_RE = re.compile(r"(<w:t(?:\s[^>]*)?>)(.*?)(</w:t>)", re.S)
 
 def _xml_testo(s: str) -> str:
     return s.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", '"').replace("&apos;", "'").replace("&amp;", "&")
+
+
+def _cerca_re(cerca: str):
+    """Il testo cercato, anche se nel Word ha l'apostrofo o le virgolette tonde, o due spazi: sono le stesse parole."""
+    segni = {"'": "['’‘`]", "’": "['’‘`]", '"': '["“”]', "“": '["“”]', "”": '["“”]', "-": "[-–—]", "–": "[-–—]"}
+    return re.compile("".join(r"[\s\u00a0]+" if x.isspace() else segni.get(x) or re.escape(x)
+                              for x in re.findall(r"\s+|\S", cerca.strip())))
+
+
+_NUMERO_CLAUSOLA = re.compile(r"(?i)^\s*(?:(?:art(?:icolo|\.)?|clausola|punto)\s*(\d{1,3})\b(?!\s*(?:c\.|del\b|della\b|comma))|(\d{1,3})\s*[.)°–-](?!\d))")
+
+
+def _clausola_docx(doc: str, numero, testo: str) -> str:
+    """23/12 carte: «correggi la clausola 3» su un Word mandato da lui: cambia SOLO il testo della clausola 3 (il titolo
+    e tutte le altre restano come sono). La clausola va dal suo numero fino al numero dopo."""
+    numero = D.intero(numero, "numero della clausola", 1, 300)
+    testo = _testo_pulito(testo).strip()
+    if not numero or not testo:
+        raise Errore("clausola: servono il numero e il testo nuovo")
+    par = [(m, "".join(_xml_testo(x.group(2)) for x in _T_RE.finditer(m.group(0)))) for m in _PAR_RE.finditer(doc)]
+
+    def num(t):
+        m = _NUMERO_CLAUSOLA.match(t)
+        return int(m.group(1) or m.group(2)) if m else None
+    capi = [(i, num(t)) for i, (_m, t) in enumerate(par) if num(t)]
+    trovati = [i for i, n in capi if n == numero]
+    if len(trovati) != 1:
+        raise Errore(f"nel documento la clausola {numero} non c'è" if not trovati else
+                     f"nel documento ci sono {len(trovati)} punti con il numero {numero}: dimmi le parole da cambiare (sostituisci)")
+    i = trovati[0]
+    fine = next((k for k, n in capi if k > i and n == numero + 1), None)
+    if fine is None:                                       # l'ultima clausola: fino a un paragrafo vuoto o alle firme
+        fine = next((k for k in range(i + 1, len(par)) if not par[k][1].strip() or
+                     re.match(r"(?i)\s*(luogo|data|firm|letto|il venditore|l.acquirente|_{4})", par[k][1])), len(par))
+    corpo = [k for k in range(i + 1, fine) if par[k][1].strip()]
+    dove = corpo[0] if corpo else i
+    m, vecchio = par[dove]
+    if dove == i:                                          # numero e testo nello stesso paragrafo: il numero (e il titolo) resta
+        capo = re.match(r"\s*(?:(?:art(?:icolo|\.)?|clausola|punto)\s*)?\d{1,3}\s*[.)°:–-]*\s*", vecchio, re.I).group(0)
+        tit = re.match(r"([^.:]{2,60}[.:]\s+)(?=\S)", vecchio[len(capo):])
+        testo = capo + (tit.group(1) if tit else "") + testo
+    tt = list(_T_RE.finditer(m.group(0)))
+    nuovo, ult = [], 0
+    for k, x in enumerate(tt):
+        nuovo.append(m.group(0)[ult:x.start()] + '<w:t xml:space="preserve">' + (_xml_ok(" ".join(testo.split("\n"))) if k == 0 else "") + "</w:t>")
+        ult = x.end()
+    pezzi = {dove: "".join(nuovo) + m.group(0)[ult:]}
+    for k in corpo[1:]:
+        if "<w:sectPr" not in par[k][0].group(0):
+            pezzi[k] = ""
+    for k in sorted(pezzi, reverse=True):
+        doc = doc[:par[k][0].start()] + pezzi[k] + doc[par[k][0].end():]
+    return doc
 
 
 def modifica_docx(raw: bytes, operazioni: list) -> tuple[bytes, list[str]]:
@@ -1485,6 +1639,13 @@ def modifica_docx(raw: bytes, operazioni: list) -> tuple[bytes, list[str]]:
             if not cerca:
                 raise Errore("sostituisci: manca il testo da cercare")
             n = [0]
+            if cerca not in "\n".join("".join(_xml_testo(x.group(2)) for x in _T_RE.finditer(m.group(0))) for m in _PAR_RE.finditer(doc)):
+                # 23/12: apostrofi e virgolette tonde, spazi doppi: sono le stesse parole
+                for m in _PAR_RE.finditer(doc):
+                    t = _cerca_re(cerca).search("".join(_xml_testo(x.group(2)) for x in _T_RE.finditer(m.group(0))))
+                    if t:
+                        cerca = t.group(0)
+                        break
 
             def par(m, cerca=cerca, con=con, n=n):
                 p = m.group(0)
@@ -1513,6 +1674,8 @@ def modifica_docx(raw: bytes, operazioni: list) -> tuple[bytes, list[str]]:
                     ult = x.end()
                 return "".join(out) + p[ult:]
             doc = _PAR_RE.sub(par, doc)
+            if not n[0]:                                   # 23/12: prima usciva un file «nuovo» identico, detto corretto
+                raise Errore(f"nel documento non trovo «{cerca[:80]}»: rileggilo con leggi_file e usa le parole esatte (o l'operazione clausola)")
             fatto.append(f"sostituito «{cerca[:40]}» {n[0]} volt{'a' if n[0] == 1 else 'e'}")
         elif nome in ("togli", "togli_paragrafo"):
             cont = str(op.get("contiene") or "")
@@ -1527,7 +1690,12 @@ def modifica_docx(raw: bytes, operazioni: list) -> tuple[bytes, list[str]]:
                     return ""
                 return m.group(0)
             doc = _PAR_RE.sub(via, doc)
+            if not n[0]:
+                raise Errore(f"nel documento non trovo un paragrafo con «{cont[:80]}»: non ho tolto niente")
             fatto.append(f"tolti {n[0]} paragrafi")
+        elif nome == "clausola":
+            doc = _clausola_docx(doc, op.get("numero"), str(op.get("testo") or ""))
+            fatto.append(f"cambiata solo la clausola {op.get('numero')}")
         elif nome in ("aggiungi", "aggiungi_paragrafo"):
             t = D.testo(op.get("testo"), 20000)
             if not t:
@@ -1539,7 +1707,7 @@ def modifica_docx(raw: bytes, operazioni: list) -> tuple[bytes, list[str]]:
             doc = doc[:k] + nuovo + doc[k:]
             fatto.append("aggiunto un paragrafo in fondo")
         else:
-            raise Errore(f"operazione «{nome[:30]}» non la conosco: sostituisci, togli, aggiungi")
+            raise Errore(f"operazione «{nome[:30]}» non la conosco: sostituisci, clausola, togli, aggiungi")
     _xml(doc.encode("utf-8"))                              # il risultato è ancora XML valido
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as out:
@@ -1708,6 +1876,12 @@ def pulisci_scaduti(conn, did: int | None = None) -> int:
     return len(r)
 
 
+def _mime(genere: str, nome: str) -> str:
+    if genere == "audio":
+        return AUDIO.get(os.path.splitext(str(nome).lower())[1], MIME["audio"])
+    return MIME.get(genere, "application/octet-stream")
+
+
 def salva_file(conn, did: int, da: str, chat_id, letto: dict, fatto_da: str = "utente", da_file: int | None = None,
                versione: int = 1) -> dict:
     """Salva un file già controllato (estrai o una versione nuova). Controlla lo spazio del salone."""
@@ -1722,7 +1896,7 @@ def salva_file(conn, did: int, da: str, chat_id, letto: dict, fatto_da: str = "u
         "INSERT INTO studio_chat_file (dealer_id, chat_id, da, nome, genere, mime, byte, contenuto, miniatura, estratto, "
         "da_file, versione, fatto_da, scade) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s, now() + make_interval(days => %s)) "
         f"RETURNING {_COLONNE_FILE}",
-        (did, chat_id, da, letto["nome"], letto["genere"], MIME[letto["genere"]], len(letto["contenuto"]), letto["contenuto"],
+        (did, chat_id, da, letto["nome"], letto["genere"], _mime(letto["genere"], letto["nome"]), len(letto["contenuto"]), letto["contenuto"],
          letto.get("miniatura"), D.J(json.loads(json.dumps(letto.get("estratto") or {}, default=str))), da_file, versione,
          fatto_da, GIORNI)).fetchone()
     conn.commit()
@@ -1777,7 +1951,7 @@ def titolo_da(testo: str, files: list[dict] | None = None) -> str:
     if files:
         f = files[0]
         return {"foto": "Foto", "pdf": "PDF", "excel": "Excel", "csv": "CSV", "word": "Word", "testo": "File",
-                "xml": "Fattura"}.get(f["genere"], "File") + f": {f['nome']}"[:TITOLO_MAX]
+                "xml": "Fattura", "audio": "Audio"}.get(f["genere"], "File") + f": {f['nome']}"[:TITOLO_MAX]
     return "Nuova conversazione"
 
 
@@ -1947,6 +2121,8 @@ def avvia_in_sfondo(titolo: str, lavoro, finale) -> dict:
 
     def corri():
         testo, extra = None, {}
+        mio = {**att, "nuovi": [], "dopo": None}              # 23/12: i file fatti qui vanno in QUESTO messaggio, non nella risposta di prima
+        ATTUALE.set(mio)
         try:
             with SA._app().connect() as conn:
                 out = lavoro(conn)
@@ -1958,6 +2134,8 @@ def avvia_in_sfondo(titolo: str, lavoro, finale) -> dict:
             with SA._app().connect() as conn:
                 conn.execute("UPDATE studio_chat_messaggi SET testo=%s, extra=%s WHERE id=%s AND dealer_id=%s",
                              (testo, D.J(json.loads(json.dumps({**extra, "finito": True}, default=str))), m["id"], did))
+                if mio["nuovi"]:
+                    conn.execute("UPDATE studio_chat_messaggi SET file_ids=%s WHERE id=%s AND dealer_id=%s", (D.J(mio["nuovi"]), m["id"], did))
                 conn.execute("UPDATE studio_chat SET aggiornato=now() WHERE id=%s AND dealer_id=%s", (cid, did))
                 conn.commit()
             log.warning("STUDIO_SFONDO finito: %s (messaggio %s)", titolo, m["id"])
@@ -2002,8 +2180,9 @@ def segui_browser(compito_id: str, obiettivo: str, attesa_s: float = 2.0) -> int
             log.info("STUDIO_SFONDO browser: messaggio non aggiornato (%s)", type(e).__name__)
 
     def corri():
-        fine, ultimo = _t.time() + IN_SFONDO_MAX_MIN * 60, ""
-        while _t.time() < fine:
+        inizio, ultimo, lungo = _t.time(), "", False
+        while _t.time() < inizio + 3 * 3600:
+            B.attivo_di(did)                       # 23/12: chiude il compito se il PC non risponde più, anche a pagina chiusa
             c = B.compito(compito_id)
             if c is None:
                 return scrivi("Il lavoro nel browser non c'è più (riavvio del sito): chiedimelo di nuovo.", {"finito": True})
@@ -2016,7 +2195,11 @@ def segui_browser(compito_id: str, obiettivo: str, attesa_s: float = 2.0) -> int
             adesso = ("serve il tuo sì: guarda la sezione Browser" if c.stato == "attesa_conferma" else
                       "serve una tua risposta: guarda la sezione Browser" if c.stato == "attesa_utente" else
                       re.sub(r"\s+", " ", str(c.adesso_fa or B.TESTI_STATO.get(c.stato) or "sto lavorando")).strip()[:80])
-            if adesso != ultimo:
+            if not lungo and _t.time() > inizio + (IN_SFONDO_MAX_MIN - 1) * 60:
+                # 23/12 (caccia): oltre i 20 minuti si smetteva di guardare e la fine non la diceva più nessuno
+                lungo = True
+                scrivi(f"Nel browser ci sto mettendo più del previsto ({cosa}): appena finisco te lo scrivo qui.", {"finito": True})
+            elif not lungo and adesso != ultimo:
                 ultimo = adesso
                 scrivi(None, {"in_corso": f"nel browser · {adesso}"})
             _t.sleep(attesa_s)
@@ -2351,6 +2534,7 @@ STRUMENTI_LIBERI_CON_FILE = frozenset({
     "leggi_file", "modifica_excel", "crea_excel", "modifica_word", "scrivi_word", "modifica_foto", "confronta_listino",
     "permuta_da_foto", "valuta_permuta", "aggiorna_permuta", "aggiungi_foto",
     "migliora_foto_chat",                                   # 13/12 studio_stock: versioni nuove, gli originali restano
+    "crea_immagine", "crea_audio", "crea_video", "ritocca_creazione", "trascrivi_audio", "ritrova_creazione",      # 23/12 studio_crea
 })
 
 ETICHETTE = {"leggi_file": "Rileggo il file", "modifica_excel": "Preparo l'Excel nuovo", "crea_excel": "Preparo l'Excel",
@@ -2361,7 +2545,11 @@ ETICHETTE = {"leggi_file": "Rileggo il file", "modifica_excel": "Preparo l'Excel
              "cerca_affari": "Cerco nel deal finder", "cerca_germania": "Cerco in Germania", "agenda": "Guardo l'agenda",
              "fatture": "Guardo le fatture", "conti": "Faccio i conti", "prezzi_ricambi": "Cerco i prezzi dei ricambi",
              "cerca_clienti": "Cerco nei clienti", "aggiungi_riga": "Preparo la riga", "apri_lavoro": "Preparo la scheda",
-             "carica_ricambio": "Preparo il carico", "cambia_prezzo": "Preparo il prezzo", "prezzo_mercato": "Guardo il mercato"}
+             "carica_ricambio": "Preparo il carico", "cambia_prezzo": "Preparo il prezzo", "prezzo_mercato": "Guardo il mercato",
+             "cerca_web": "Cerco sul web", "leggi_pagina": "Leggo la pagina", "ricerca_approfondita": "Avvio la ricerca",
+             "calcola_con_codice": "Faccio i conti col codice",
+             "crea_immagine": "Disegno l'immagine", "crea_audio": "Registro la voce", "crea_video": "Preparo il video",
+             "ritocca_creazione": "Faccio il ritocco", "trascrivi_audio": "Ascolto l'audio", "ritrova_creazione": "Cerco quello che ho fatto"}
 
 
 def _schede_aperte(conn, did: int) -> str:
@@ -2599,13 +2787,13 @@ def _attuale() -> dict:
 
 
 def _nuova_versione(conn, did: int, da: str, origine: dict | None, genere: str, contenuto: bytes, nome: str | None,
-                    mini: bytes | None = None, fatto: list | None = None) -> dict:
+                    mini: bytes | None = None, fatto: list | None = None, anche_fuori: bool = False) -> dict:
     """Un file NUOVO fatto da Jarvis (mai sopra l'originale): versione = quella dell'originale + 1."""
     att = _attuale()
     # 20/12 (titolare, a voce: «preparami un file col preventivo» -> «non riesco a crearlo»): i file NUOVI (PDF, Word,
     # Excel) si fanno anche fuori dalla Chat scritta: restano del salone e dell'apparecchio, senza conversazione, e
     # tornano con il link per scaricarli. Le versioni nuove di un file mandato restano della Chat (lì c'è l'originale).
-    if att.get("chat_id") is None and (origine or genere == "foto"):
+    if att.get("chat_id") is None and not anche_fuori and ((origine and origine.get("fatto_da") != "jarvis") or genere == "foto"):   # 23/12: i SUOI file li corregge anche a voce
         raise Errore("i file nuovi li faccio nella Chat: aprila e chiedimelo lì")
     letto = estrai(nome_file(nome or (origine or {}).get("nome") or "file", genere), contenuto) if genere != "foto" else None
     if genere == "foto":
@@ -2619,6 +2807,8 @@ def _nuova_versione(conn, did: int, da: str, origine: dict | None, genere: str, 
             letto["nome"] = f"{base} (v{versione}){ext}"
     else:
         versione = 1
+    if genere == "audio" and att.get("chat_id") is None and not anche_fuori:
+        raise Errore("gli audio li faccio nella Chat: aprila e chiedimelo lì")
     if fatto:
         letto["estratto"] = {**(letto.get("estratto") or {}), "modifiche": fatto[:30]}
     fuori = att.get("chat_id") is None
@@ -2696,9 +2886,10 @@ def _ctx(user: dict) -> tuple[int, str]:
 def leggi_file(conn, user: dict, a: dict) -> dict:
     did, da = _ctx(user)
     f = file_pieno(conn, did, da, a.get("file_id"))
-    if f["genere"] == "foto":
-        return {"file_id": f["id"], "nome": f["nome"], "tipo": "foto",
-                "nota": "è una foto: se ti serve rivederla e non è tra gli ultimi messaggi, chiedi di rimandarla"}
+    if f["genere"] == "foto" or (f["genere"] == "pdf" and not str((f.get("estratto") or {}).get("testo") or "").strip()):
+        # foto e PDF scansionati si riguardano davvero: prima, tre messaggi dopo, «rimandamela» per un file già mandato
+        return {"file_id": f["id"], "nome": f["nome"], "tipo": f["genere"], "nota": "te lo rimetto davanti qui sotto",
+                "_blocchi": blocchi_per_modello([f])}
     da_riga = D.intero(a.get("da_riga"), "riga", 0, RIGHE_MAX) or 0
     return {"file_id": f["id"], "nome": f["nome"], "tipo": f["genere"], "contenuto": testo_per_modello(f, da_riga, a.get("foglio"))}
 
@@ -2730,11 +2921,24 @@ def modifica_excel(conn, user: dict, a: dict) -> dict:
     f = file_pieno(conn, did, da, a.get("file_id"))
     t = _tabella_del_file(f, a.get("foglio"))
     nuova, fatto = applica(t, a.get("operazioni"))
+    fogli = (f.get("estratto") or {}).get("fogli") or []
+    if any(x.get("troncato") for x in fogli):
+        fatto.append(f"ATTENZIONE: il file ha più di {RIGHE_MAX} righe, nella versione nuova ci sono solo le prime")
     formato = str(a.get("formato") or ("csv" if f["genere"] == "csv" else "xlsx")).lower()
     if formato == "csv":
         dati, genere = scrivi_csv(nuova), "csv"
+        if len(fogli) > 1:
+            fatto.append(f"nel CSV c'è solo il foglio «{nuova['nome']}» (il file ne ha {len(fogli)})")
     else:
-        dati, genere = scrivi_xlsx([nuova]), "excel"
+        # gli ALTRI fogli restano com'erano: prima «ordina lo stock per prezzo» faceva sparire il foglio dei ricambi
+        tutti, messo = [], False
+        for x in fogli:
+            if not messo and x.get("nome") == nuova["nome"]:
+                tutti.append(nuova)
+                messo = True
+            elif x.get("colonne"):
+                tutti.append({"nome": x.get("nome"), "colonne": list(x["colonne"]), "righe": [list(r) for r in x.get("righe") or []]})
+        dati, genere = scrivi_xlsx(tutti if messo else [nuova]), "excel"
     out = _nuova_versione(conn, did, da, f, genere, dati, a.get("nome"), fatto=fatto)
     out["tabella"] = _risultato_tabella(nuova)
     return out
@@ -2742,6 +2946,20 @@ def modifica_excel(conn, user: dict, a: dict) -> dict:
 
 def crea_excel(conn, user: dict, a: dict) -> dict:
     did, da = _ctx(user)
+    if a.get("dati"):                                        # 23/12 carte: i numeri li legge il server, il modello non li ricopia
+        from .studio_carte import tabella
+        foglio, col, righe, ops = tabella(conn, did, a["dati"])
+        if not righe:
+            raise Errore(f"nel gestionale non c'è niente da mettere nell'Excel ({foglio.lower()})")
+        t, _f = applica({"nome": foglio, "colonne": col, "righe": righe}, ops) if ops else ({"nome": foglio, "colonne": col, "righe": righe}, [])
+        fatto = []
+        if a.get("operazioni"):
+            t, fatto = applica(t, a["operazioni"])
+        csv_ = str(a.get("formato") or "").lower() == "csv"
+        out = _nuova_versione(conn, did, da, None, "csv" if csv_ else "excel", scrivi_csv(t) if csv_ else scrivi_xlsx([t]),
+                              a.get("nome") or f"{foglio} {D.ora().strftime('%d-%m-%Y')}", fatto=fatto)
+        out["tabella"] = _risultato_tabella(t)
+        return out
     col = a.get("colonne")
     righe = a.get("righe")
     if not isinstance(col, list) or not col or not all(isinstance(c, (str, int, float)) for c in col):
@@ -2914,7 +3132,7 @@ def registra_fattura_file(conn, user: dict, a: dict) -> dict:
         out = CRM.importa_fattura_xml(conn, did, {"xml": f["contenuto"], "nome": f["nome"], "origine": "pagina"})
         if not out.get("ok"):
             return {"ok": False, "errore": out.get("errore") or "fattura non registrata"}
-        return {"ok": True, "fattura_id": out.get("id"), "gia_presente": out.get("gia_presente"),
+        return {"ok": True, "fattura_id": out.get("id"), "gia_presente": out.get("gia_presente"), "direzione": out.get("direzione"),
                 "controparte": out.get("controparte"), "differenze_con_ordini": out.get("differenze")}
     campi = {"direzione": "ricevuta", "controparte": d.get("fornitore"), "numero": d.get("numero"), "data": d.get("data"),
              "imponibile": d.get("imponibile"), "iva": d.get("iva"), "totale": d.get("totale"), "aliquota": d.get("aliquota"),
@@ -2930,7 +3148,7 @@ def esito_fattura(out: dict) -> str:
     if out.get("gia_presente"):
         return "Questa fattura era già registrata."
     chi = out.get("fornitore") or out.get("controparte")
-    return "Fatto: fattura registrata tra le ricevute" + (f" ({chi})" if chi else "") + "."
+    return f"Fatto: fattura registrata tra le {'emesse' if out.get('direzione') == 'emessa' else 'ricevute'}" + (f" ({chi})" if chi else "") + "."
 
 
 # ------------------------------------------------------------------ permuta dalle foto della chat
@@ -2972,12 +3190,15 @@ STRUMENTI = [
                        "pulisci, totale {colonne}, imposta {riga, colonna, valore}, togli_righe {righe}, euro {colonne}.",
      {"file_id": {"type": _I}, "foglio": {"type": _S}, "operazioni": _OPS, "formato": {"type": _S, "enum": ["xlsx", "csv"]},
       "nome": {"type": _S}}, ["file_id", "operazioni"], False),
-    ("crea_excel", "Crea un Excel NUOVO da dati (es. stock o magazzino appena letti): colonne, righe (liste di valori), "
-                   "operazioni come modifica_excel (formule, totale...).",
-     {"nome": {"type": _S}, "colonne": {"type": "array", "items": {"type": _S}}, "righe": {"type": "array", "items": {"type": "array"}},
-      "operazioni": _OPS, "formato": {"type": _S, "enum": ["xlsx", "csv"]}}, ["colonne", "righe"], False),
+    ("crea_excel", "Crea un Excel NUOVO con formule vere. Dati del gestionale: dati = stock | vendute | magazzino | "
+                   "fatture_da_incassare | fatture_da_pagare | clienti (li legge il server, completi, con margini e totali già in "
+                   "formula: NON ricopiare le righe). Altri dati: colonne e righe (liste di valori). operazioni come modifica_excel "
+                   "(filtra, ordina, aggiungi_colonna con formula, togli_colonne, totale...).",
+     {"dati": {"type": _S, "enum": ["stock", "vendute", "magazzino", "fatture_da_incassare", "fatture_da_pagare", "clienti"]}, "nome": {"type": _S}, "colonne": {"type": "array", "items": {"type": _S}}, "righe": {"type": "array", "items": {"type": "array"}},
+      "operazioni": _OPS, "formato": {"type": _S, "enum": ["xlsx", "csv"]}}, [], False),
     ("modifica_word", "NUOVA versione di un Word (.docx) della chat: operazioni {op: sostituisci, cerca, con} | {op: togli, "
-                      "contiene} | {op: aggiungi, testo} (in fondo). L'originale resta.",
+                      "contiene} | {op: clausola, numero, testo} (cambia SOLO il testo di quella clausola) | {op: aggiungi, testo} (in "
+                      "fondo). L'originale resta. Contratti e lettere fatti da te: correggi_documento.",
      {"file_id": {"type": _I}, "operazioni": _OPS, "nome": {"type": _S}}, ["file_id", "operazioni"], False),
     ("scrivi_word", "Crea un Word NUOVO (lettera, preventivo, testo corretto): blocchi in ordine {tipo: titolo|sottotitolo|"
                     "testo|elenco|tabella, testo, voci (elenco), righe (tabella, la prima è l'intestazione)}. da_file_id = "
@@ -3122,7 +3343,7 @@ def _file_risposta(request: Request, mini: bool):
                                                                             "X-Content-Type-Options": "nosniff"})
     from urllib.parse import quote
     ascii_ = re.sub(r"[^A-Za-z0-9._ ()-]", "_", nome)
-    return Response(bytes(r["dati"]), media_type=MIME.get(r["genere"], "application/octet-stream"),
+    return Response(bytes(r["dati"]), media_type=_mime(r["genere"], nome),
                     headers={"Content-Disposition": f"attachment; filename=\"{ascii_}\"; filename*=UTF-8''{quote(nome)}",
                              "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "sandbox",
                              "Cache-Control": "private, no-store"})

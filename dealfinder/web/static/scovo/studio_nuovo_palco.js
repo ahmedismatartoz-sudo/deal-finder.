@@ -130,7 +130,7 @@ palco.querySelector(".nxp-x").addEventListener("click", () => chiudi("x"));
 addEventListener("keydown", e => { if (e.key === "Escape" && !palco.hidden && !document.querySelector("dialog[open]")) { e.stopPropagation(); chiudi("esc"); } }, true);
 document.addEventListener("click", e => { if (!palco.hidden && !palco.contains(e.target) && e.target.closest && e.target.closest("[data-tab]")) chiudi("sezione"); }, true);
 /* il sì e il no toccati qui: li raccoglie studio.js come sempre (data-conferma / data-annulla) */
-palco.addEventListener("click", e => { const b = e.target.closest("[data-conferma],[data-annulla]"); if (!b) return; tasti.querySelectorAll("button").forEach(x => { x.disabled = true; });
+palco.addEventListener("click", e => { if (e.target.closest("[data-st4-richiedi]")) return chiudi("sezione"); const b = e.target.closest("[data-conferma],[data-annulla]"); if (!b) return; tasti.querySelectorAll("button").forEach(x => { x.disabled = true; });
   if (b.dataset.annulla) return setTimeout(() => chiudi("deciso"), 200);
   const f = scena.querySelector(".nxp-foglio"); if (f) muovi(f, [{transform: "none"}, {transform: "translateY(-10px) scale(1.02)"}, {transform: "none"}], 460, {curva: MOLLA}); parole(dice, "Lo faccio…"); });
 
@@ -146,10 +146,13 @@ function anticipa(frase) {
   timer = setTimeout(() => { if (giro === n) chiudi("nessuna risposta"); }, 60000); return true;
 }
 /* domanda scritta: si parte subito anche qui */
-function pensa(domanda) { anticipa(domanda); }
+/* la risposta di prima non resta lì sotto la domanda nuova; ma un sì in attesa sì: se la «frase» era rumore i tasti servono ancora (24/12) */
+function pensa(domanda) { if (!anticipa(domanda) && !palco.hidden && !(S.azione && palco.querySelector("[data-conferma]"))) chiudi("sezione"); }
 async function mostra(out, opz) {
-  out = out || {}; if (St.senzaNiente && St.senzaNiente(out)) { if (scena.querySelector(".nxp-attesa")) chiudi("sezione"); return; }      /* 23/12: rumore, niente da dire: niente riquadri */
-  const n0 = palco.hidden || palco.classList.contains("esce"); if (n0 && !apri(opz && opz.domanda)) return; const n = ++giro; clearTimeout(timer);
+  out = out || {}; if ((out.gia_decisa && !String(out.risposta || "").trim()) || (St.senzaNiente && St.senzaNiente(out))) { if (scena.querySelector(".nxp-attesa")) chiudi("sezione"); return; }      /* 23/12: rumore, niente da dire: niente riquadri */
+  /* un sì con l'anteprima (il video del post, i commercianti a cui va la proposta): si vede prima di dire sì, nella conversazione; qui c'erano solo i tasti */
+  const az = out.azione; if (az && (az.mostra || L(az.mostra_tutti).length)) { chiudi("sezione"); document.dispatchEvent(new CustomEvent("studio:conferma-visibile")); return; }
+  const n0 = palco.hidden || palco.classList.contains("esce"); if (n0 && !apri(opz && opz.domanda)) return; const n = ++giro; clearTimeout(timer); tasti.innerHTML = "";      /* i tasti della risposta di prima (o il «Sì» già toccato) */
   if (opz && opz.domanda && !dom.textContent) { dom.textContent = "«" + String(opz.domanda).slice(0, 140) + "»"; entra(dom, 420); }
   const nomi = [...L(out.passi), out.strumento].filter(x => typeof x === "string"), esiti = L(out.scene).filter(x => x && x.tipo), auto = L(out.auto), testo = String(out.risposta || "").trim();
   const sch = out.schermo || {}; if (sch.tab) return chiudi("va alla sezione");                              /* «apri lo stock»: ci si va e basta */
@@ -173,10 +176,11 @@ async function mostra(out, opz) {
     catch (e) { if (window.console) console.warn("palco", e); }
     if (!vivo(n)) return;
   }
+  if (out.riprova && !tasti.children.length) { tasti.innerHTML = `<button type="button" class="st-btn" data-st4-richiedi="${esc(out.riprova)}">Riprova</button>`; ferma = true; }      /* rete o server: si riprova da qui */
   /* un documento fatto (PDF, preventivo) o un link: il tasto per aprirlo sta anche qui */
   const doc = [].concat(sch.file || []).filter(Boolean)[0], quadri = L(sch.riquadri).length, colleg = L(out.link).length && typeof linkHtml === "function" ? linkHtml(out.link) : "";
   if (!tasti.children.length && !out.azione && (doc || colleg || quadri)) {
-    if (doc || quadri) { const b = el(`<button type="button" class="st-btn">${ic("chat")}${doc ? "Apri il documento" : "Vedi i dettagli"}</button>`, tasti); b.addEventListener("click", () => { chiudi("documento"); Jv.vai("chat", {foglio: true, perche: "documento"}); }); } else tasti.innerHTML = colleg;
+    if (doc || quadri) { const b = el(`<button type="button" class="st-btn">${ic("chat")}${doc ? ({foto: "Guarda l'immagine", audio: "Ascolta l'audio"}[doc.genere] || "Apri il documento") : "Vedi i dettagli"}</button>`, tasti); b.addEventListener("click", () => { chiudi("documento"); Jv.vai("chat", {foglio: true, perche: "documento"}); }); } else tasti.innerHTML = colleg;
     [...tasti.children].forEach((x, i) => entra(x, 420, {ritardo: i * 60})); ferma = true;
   }
   if (tasti.children.length) disponi(intera, grande);
@@ -185,8 +189,17 @@ async function mostra(out, opz) {
 
 /* ---------- aggancio: domanda che parte, risposta che arriva (scritta, detta, o dopo un «sì») ---------- */
 const mrPrima = window.mostraRisposta;
-if (typeof mrPrima === "function") window.mostraRisposta = function (out, opz) { const r = mrPrima.apply(this, arguments); try { mostra(out, opz && typeof opz === "object" ? opz : {}); } catch (e) {} return r; };
+if (typeof mrPrima === "function") window.mostraRisposta = function (out, opz) { const occupata = document.querySelector("dialog[open]"), r = mrPrima.apply(this, arguments); if (occupata && occupata.open && dopoFinestra(occupata, out, opz)) return r; try { mostra(out, opz && typeof opz === "object" ? opz : {}); } catch (e) {} return r; };
 if (typeof mrPrima === "function") St.mostraRisposta = window.mostraRisposta;      /* la voce dal vivo e i moduli chiamano Studio.mostraRisposta: stessa strada, stesse scene */
+/* la risposta arrivata con una finestra già aperta (domanda fatta, poi aperta una scheda) non si vedeva da nessuna parte: si dice subito
+   in un avviso e, chiusa la finestra, compare al suo posto (solo l'ultima, e un «Confermi?» solo se è ancora da decidere) */
+let rimasta = null;
+function dopoFinestra(d, out, opz) {
+  const testo = String((out || {}).risposta || "").replace(/\s+/g, " ").trim(); if (!testo || (out.schermo || {}).tab) return false;
+  St.toast("Jarvis: " + (testo.length > 110 ? testo.slice(0, 110) + "…" : testo)); const mia = rimasta = {};
+  d.addEventListener("close", () => setTimeout(() => { if (rimasta !== mia || S.occupato || document.querySelector("dialog[open]") || (out.azione && !(S.azione && String(S.azione.id) === String(out.azione.id)))) return; rimasta = null; try { mostra(out, opz && typeof opz === "object" ? opz : {}); } catch (e) {} }, 260), {once: true});
+  return true;
+}
 let ultimaVoce = "";
 Jv.quando((ora, prima) => { if (ora.voce === "pensa" && prima.voce !== "pensa" && ora.perche === "domanda a voce") return palco.hidden ? spinta(1) : undefined;      /* voce dal vivo: la frase arriva con la risposta */
   if (ora.voce === "pensa" && prima.voce !== "pensa" && S.occupato) { const m = [...document.querySelectorAll("#st-chat .st-msg.io")].pop(); setTimeout(() => { const u = [...document.querySelectorAll("#st-chat .st-msg.io")].pop() || m; ultimaVoce = u ? u.textContent.trim() : ""; if (S.occupato) pensa(ultimaVoce); }, 0); } });

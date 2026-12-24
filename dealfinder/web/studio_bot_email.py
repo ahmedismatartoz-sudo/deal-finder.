@@ -172,16 +172,17 @@ def consegna(conn, did: int, chat: dict, testo: str) -> tuple[bool, str | None, 
     import urllib.parse
 
     from . import studio_posta as P
+    from .studio_connect import RIFIUTATA
     from . import studio_unipile as U
     r = ultima_posta(conn, did, chat["id"])
     if not r:
-        return False, None, "non trovo l'email del cliente"
+        return False, RIFIUTATA, "non trovo l'email del cliente"
     c = P._coll(conn, did, "unipile")
     if not c or c.get("stato") != "attivo" or not U._id(c.get("chiave")):
-        return False, None, "la casella email non è collegata"
+        return False, RIFIUTATA, "la casella email non è collegata"
     dest = U._destinatario(r)
     if not dest:
-        return False, None, "non ho l'indirizzo email del cliente"
+        return False, RIFIUTATA, "non ho l'indirizzo email del cliente"
     oggetto = U._oggetto(r)
     u = (r.get("dati") or {}).get("unipile") or {}
     filo = u["email_id"] if (str(r.get("id_esterno") or "").startswith("unipile:") and u.get("account_id") == c["chiave"]
@@ -203,8 +204,15 @@ def consegna(conn, did: int, chat: dict, testo: str) -> tuple[bool, str | None, 
     if 200 <= st < 300:
         conn.execute("UPDATE studio_posta SET stato=CASE WHEN stato='nuovo' THEN 'gestito' ELSE stato END, "
                      "gestito_il=coalesce(gestito_il, now()) WHERE id=%s AND dealer_id=%s", (r["id"], did))
+        # 23/12: la risposta vale per tutte le email di quella conversazione arrivate finora, e i loro avvisi sono risolti
+        # (prima: «Da gestire ancora» 4 ore dopo che al cliente avevamo già risposto)
+        altre = [x["id"] for x in conn.execute(
+            "UPDATE studio_posta SET stato='gestito', gestito_il=now() WHERE dealer_id=%s AND stato='nuovo' AND ricevuto<=%s "
+            "AND (dati->>'connect_chat')::bigint=%s RETURNING id", (did, r["ricevuto"], chat["id"])).fetchall()] + [r["id"]]
+        conn.execute("UPDATE studio_avvisi SET letto_il=now() WHERE dealer_id=%s AND letto_il IS NULL AND chiave = ANY(%s::text[])",
+                     (did, [f"posta:{i}" for i in altre] + [f"posta_ricorda:{i}" for i in altre]))
         conn.commit()
         return True, P._t((j or {}).get("id") or (j or {}).get("tracking_id"), 200) or f"posta:{r['id']}", "inviata"
     if st == 0 or st >= 500:
         raise RuntimeError("esito incerto")             # Connect la segna «incerta»: nessun secondo invio da solo
-    return False, None, f"la casella ha risposto con un errore ({st})"
+    return False, None if st == 408 else RIFIUTATA, f"la casella ha risposto con un errore ({st})"

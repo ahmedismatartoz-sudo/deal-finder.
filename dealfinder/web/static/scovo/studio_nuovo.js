@@ -35,6 +35,7 @@ const P = {
   graffetta: "M20 11.5l-8 8a5 5 0 0 1-7-7l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7L9.8 17a1.7 1.7 0 0 1-2.4-2.4L15 7", altro: "M5 12h.01M12 12h.01M19 12h.01", cerca: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14M20 20l-4-4", freccia: "M9 6l6 6-6 6",
   spunta: "M5 12.5l4.5 4.5L19 7.5", chiudi: "M6 6l12 12M18 6L6 18", invia: "M12 19V5M6 11l6-6 6 6", euro: "M18 6.5A7 7 0 1 0 18 17.5M4 10.5h9M4 13.5h8", utente_piu: "M10 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8M3 20.5a7 7 0 0 1 14 0M19 8v6M16 11h6",
   telefono: "M6 3h3l2 5-2.500 1.500a11 11 0 0 0 6 6L16 13l5 2v3a3 3 0 0 1-3 3A15 15 0 0 1 3 6a3 3 0 0 1 3-3",
+  menu: "M4 7h16M4 12h16M4 17h16", scarica: "M12 4v11M7 10.500l5 5 5-5M5 20h14", copia: "M9 9h10a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V10a1 1 0 0 1 1-1M4 15V5a1 1 0 0 1 1-1h10", rifai: "M20 5v5h-5M19.500 10a8 8 0 1 0 .3 4",
   attenzione: "M12 4l9 16H3zM12 10v4M12 17h.01", regola: "M4 7h9M17 7h3M4 17h3M11 17h9M13 5v4M7 15v4"};
 const ic = (k, cl = "") => `<svg class="nx-ic ${cl}" viewBox="0 0 24 24" aria-hidden="true"><path d="${P[k] || P.altro}"/></svg>`;
 const uri = k => `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='#000' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'><path d='${P[k]}'/></svg>`)}")`;
@@ -274,18 +275,18 @@ async function vistaAgenda() {
 /* ---------- Stock: una riga per auto, tasti sulla riga ---------- */
 async function vistaStock() {
   const d = await prendi("stock", "/api/studio/stock"), auto = L(d.auto); if (!auto.length) return tabStock();
-  const ferme = auto.filter(a => N(a.giorni) > 60), bozze = auto.filter(a => a.stato === "bozza"), ord = mem.get("nx.stock_ordine") || "giorni";
+  const ferme = auto.filter(a => a.stato !== "bozza" && N(a.giorni) >= 60), bozze = auto.filter(a => a.stato === "bozza"), ord = mem.get("nx.stock_ordine") || "giorni";
   let fil = mem.get("nx.stock") || "tutte"; if (fil === "bozze" && !bozze.length) fil = "tutte";       /* l'ultima bozza è andata in vendita: niente elenco vuoto senza un tasto acceso */
   const v = (fil === "ferme" ? ferme : fil === "bozze" ? bozze : auto).slice().sort((a, b) => N(b[ord === "margine" ? "margine_previsto" : ord]) - N(a[ord === "margine" ? "margine_previsto" : ord]));
-  const mg = auto.reduce((s, a) => s + N(a.margine_previsto), 0);
+  const mg = auto.reduce((s, a) => s + (a.stato === "bozza" ? 0 : N(a.margine_previsto)), 0);   /* 23/12: in vendita, valore e margine senza le bozze, come in Oggi */
   const foto = a => L(a.foto).length && /^\/salone-foto\//.test(a.foto[0]) ? `<button type="button" class="nx-foto" data-stock-foto="${esc(a.id)}" title="Vedi le ${esc(L(a.foto).length)} foto"><img src="${sicuro(a.foto[0])}" alt="Foto di ${esc(veic(a))}" loading="lazy">${L(a.foto).length > 1 ? `<i>${num(L(a.foto).length)}</i>` : ""}</button>` : `<span class="nx-foto" title="Questa auto non ha ancora foto">${ic("stock")}</span>`;
   const riga = a => { const g = N(a.giorni), nome = veic(a);
     return `<div class="st-riga nx-auto" data-pg-auto="${esc(a.id)}" data-pg-prezzo="${esc(a.prezzo ?? "")}" data-pg-nome="${esc(nome)}" data-pg-targa="${esc(a.targa || "")}" data-nx-q="${esc((nome + " " + (a.targa || "")).toLowerCase())}">
       ${foto(a)}<div class="t"><b>${esc(nome)}</b><small>${esc([a.anno, a.km != null ? num(a.km) + " km" : "", a.targa].filter(Boolean).join(" · "))}</small>${portaliPrezzo(a.portali)}</div>
-      <div class="nx-gio ${g > 60 ? "fermo" : g > 30 ? "medio" : ""}"><b>${num(a.giorni)}</b> giorni<i><u style="--w:${Math.min(1, g / 90)}"></u></i></div>
+      <div class="nx-gio ${g >= 60 ? "fermo" : g > 30 ? "medio" : ""}"><b>${num(a.giorni)}</b> giorni<i><u style="--w:${Math.min(1, g / 90)}"></u></i></div>
       <div class="nx-mar">${a.stato === "bozza" ? '<span class="st-tag urg">Bozza</span>' : `<small>margine</small>${eur(a.margine_previsto)}`}</div><div class="nx-pre">${eur(a.prezzo)}</div>
       <div class="nx-az"><button type="button" class="st-btn pic leggero" data-pg-apri="prezzo">Prezzo</button><button type="button" class="st-btn pic leggero" data-pg-apri="venduta">Venduta</button></div></div>`; };
-  return `<div class="st-card nx-vista nx-stock"><div class="nx-strip tre nx-entra nx-ferma"><div class="nx-metrica"><small>In vendita</small><b class="nx-cifra">${num(d.totale ?? auto.length)}</b></div><div class="nx-metrica"><small>Valore a listino</small><b class="nx-cifra">${eur(d.valore_vendita)}</b></div><div class="nx-metrica"><small>Margine previsto</small><b class="nx-cifra">${eur(mg)}</b></div></div>
+  return `<div class="st-card nx-vista nx-stock"><div class="nx-strip tre nx-entra nx-ferma"><div class="nx-metrica"><small>In vendita</small><b class="nx-cifra">${num(d.in_vendita ?? d.totale ?? auto.length)}</b></div><div class="nx-metrica"><small>Valore a listino</small><b class="nx-cifra">${eur(d.valore_vendita)}</b></div><div class="nx-metrica"><small>Margine previsto</small><b class="nx-cifra">${eur(mg)}</b></div></div>
     <div class="nx-barra nx-entra">${seg("stock", fil, [["tutte", "Tutte", auto.length], ["ferme", "Ferme da 60 giorni", ferme.length], ...(bozze.length ? [["bozze", "Bozze", bozze.length]] : [])])}
       <div class="st-azioni"><label class="nx-cerca pg-stock-r"><input type="search" id="pg-stock-q" value="${esc(cercaStock)}" enterkeyhint="search" placeholder="Modello o targa" aria-label="Cerca nello stock"></label>${ferme.length ? '<button class="st-btn leggero" data-tab="prezzi">Rivedi prezzi</button>' : ""}<a class="st-btn" href="/gestionale#aggiungi">${ic("piu")}Auto nuova</a></div></div>
     <section class="st-card nx-entra nx-lista"><div class="nx-ord"><span>Ordina per</span>${seg("stock_ordine", ord, [["giorni", "Giorni"], ["prezzo", "Prezzo"], ["margine", "Margine"]])}</div>${v.map(riga).join("") || vuoto("Nessuna auto qui.")}<p class="nx-nota nx-niente" hidden>Nessuna auto con questo nome o targa.</p></section>

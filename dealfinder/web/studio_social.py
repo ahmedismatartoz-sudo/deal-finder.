@@ -430,6 +430,30 @@ _MESI = {"gennaio": 1, "febbraio": 2, "marzo": 3, "aprile": 4, "maggio": 5, "giu
          "settembre": 9, "ottobre": 10, "novembre": 11, "dicembre": 12}
 
 
+def _ore_in_cifre(t: str) -> str:
+    """"alle otto e mezza" -> "alle 8:30", "alle 19 e 30" -> "alle 19:30", "alle nove meno un quarto" -> "alle 8:45" (23/12:
+    la mezz'ora si perdeva, e "stasera alle otto" diventava le 19)."""
+    def n(x):
+        return int(x) if x.isdigit() else D.numero_parlato(x)
+
+    def ora(m):
+        h = n(m.group(2))
+        if h is None or h > 24:
+            return m.group(0)
+        mi, coda = 0, m.group(3) or ""
+        x = re.sub(r"^\s*(?:e|meno)\s+", "", coda).strip()
+        if coda:
+            mi = 30 if x.startswith("mezz") else 15 if x in ("un quarto", "quarto") else 45 if x == "tre quarti" else n(x)
+            if mi is None or mi > 59:
+                return m.group(0)
+            if coda.strip().startswith("meno"):
+                h, mi = h - 1, 60 - mi
+        return f"{m.group(1)}{h}:{mi:02d}"
+    numeri = r"\d{1,2}|[a-z]+"
+    return re.sub(r"\b((?:alle|ore)\s+|all['’]\s*)(" + numeri + r")\b(?!\s*[:.]\s*\d)(\s+(?:e|meno)\s+(?:mezz[ao]|un\s+quarto|tre\s+quarti|"
+                  r"venticinque|venti|trenta|quaranta|cinquanta|cinque|dieci|\d{1,2})\b)?", ora, t).replace("all'", "alle ").replace("all’", "alle ")
+
+
 def capisci_quando(v, adesso: datetime | None = None) -> datetime | None:
     """'stasera alle 19', 'domani alle 9:30', 'lunedì alle 10', 'alle 18', '2026-12-14 19:00' -> datetime di Roma.
     None = subito. D.Errore se non si capisce."""
@@ -444,8 +468,24 @@ def capisci_quando(v, adesso: datetime | None = None) -> datetime | None:
         return d.astimezone(D.ROMA) if d.tzinfo else d.replace(tzinfo=D.ROMA)
     except ValueError:
         pass
+    # 23/12: "tra 10 minuti" diventava le 10:00, "tra due ore" le 2 di notte
+    mt = re.search(r"\b(?:tra|fra)\s+(mezz['’]?\s*ora|(?:un['’]?\s*|una\s+|\w+\s+)(?:minut[oi]|or[ae]))(\s+e\s+mezz[ao])?", t)
+    if mt:
+        q_ = re.sub(r"\s*(?:minut[oi]|or[ae])$", "", mt.group(1)).replace("’", "'").rstrip("'").strip()
+        minuti = "minut" in mt.group(1)
+        n_ = 0.5 if q_.startswith("mezz") else int(q_) if q_.isdigit() else D.numero_parlato(q_)
+        if not n_:
+            raise D.Errore("non ho capito tra quanto: dimmi per esempio «tra due ore»")
+        n_ += 0.5 if mt.group(2) and not minuti else 0
+        return adesso.astimezone(timezone.utc).replace(second=0, microsecond=0).__add__(
+            timedelta(minutes=n_ if minuti else n_ * 60)).astimezone(D.ROMA)
+    mg = re.search(r"\b(?:tra|fra)\s+(\w+)\s+giorn[oi]\b", t)
+    tra_giorni = (int(mg.group(1)) if mg.group(1).isdigit() else D.numero_parlato(mg.group(1))) if mg else None
+    if tra_giorni:
+        t = t.replace(mg.group(0), " ")
+    t = _ore_in_cifre(t)
     # la data detta ("il 20 dicembre", "20/12") si toglie prima di cercare l'ora
-    giorno, data_detta = adesso.date(), False
+    giorno, data_detta = adesso.date() + timedelta(days=tra_giorni or 0), bool(tra_giorni)
     md = re.search(r"\b(\d{1,2})\s*(?:/|-|\s)\s*(\d{1,2}|" + "|".join(_MESI) + r")\b(?:\s*(?:/|-)?\s*(\d{4}))?", t)
     if md and (md.group(2) in _MESI or "/" in md.group(0) or "-" in md.group(0)):
         try:
@@ -458,9 +498,21 @@ def capisci_quando(v, adesso: datetime | None = None) -> datetime | None:
             t = t.replace(md.group(0), " ")
         except ValueError:
             raise D.Errore("quella data non esiste: ridimmela")
+    mg = None if data_detta else re.search(r"\b(?:il|giorno)\s+(\d{1,2})\b(?!\s*[:.]\s*\d)", t)
+    if mg:                                               # 23/12: "il 26 alle 18" (senza mese) usciva oggi alle 18
+        g_ = int(mg.group(1))
+        a_, m_ = adesso.year, adesso.month
+        if g_ < adesso.day:
+            a_, m_ = (a_ + 1, 1) if m_ == 12 else (a_, m_ + 1)
+        try:
+            giorno = datetime(a_, m_, g_).date()
+        except ValueError:
+            raise D.Errore("quella data non esiste: ridimmela")
+        data_detta = True
+        t = t.replace(mg.group(0), " ")
     m = (re.search(r"(?:alle|ore|h)\s*(\d{1,2})(?:[:.](\d{2}))?\b", t) or re.search(r"\b(\d{1,2})[:.](\d{2})\b", t)
          or re.search(r"\b(\d{1,2})\b", t))
-    h, mi = (int(m.group(1)), int(m.group(2) or 0)) if m else (None, 0)
+    h, mi = (int(m.group(1)), int((m.group(2) if m.re.groups > 1 else 0) or 0)) if m else (None, 0)
     for parola, (hh, mm) in _PAROLE_ORE.items():
         if parola in t:
             h, mi = hh, mm
@@ -486,7 +538,7 @@ def capisci_quando(v, adesso: datetime | None = None) -> datetime | None:
             h = 12
         else:
             raise D.Errore("non ho capito quando: dimmi per esempio «stasera alle 19» o «domani alle 9»")
-    if ("stasera" in t or "sera" in t or "pomeriggio" in t) and h < 12:
+    if ("stasera" in t or "sera" in t or "pomeriggio" in t) and 0 < h < 12:
         h += 12                                                  # "stasera alle 7" = 19
     if not (0 <= h <= 23 and 0 <= mi <= 59):
         raise D.Errore("quell'ora non esiste: ridimmela")
@@ -730,6 +782,40 @@ def _auto_del_lavoro(conn, did: int, lav: dict) -> list:
     return out
 
 
+def _prezzi(auto: list) -> dict:
+    return {str(x["id"]): int(x["prezzo"]) for x in auto if x.get("prezzo")}
+
+
+def _venduta(conn, did: int, lav: dict | None, auto_id=None) -> str | None:
+    """Il nome della prima auto del post che non c'è più o è venduta (23/12: nella vetrina si guardava solo il post con
+    una auto; "auto" se è sparita dallo stock)."""
+    from . import studio_video as SV
+    ids = ((SV.scelte_di(lav).get("vetrina") if lav else None) or []) or ([auto_id] if auto_id else [])
+    for i in ids:
+        x = SV.auto_del_salone(conn, did, i)
+        if not x or x.get("stato") == "venduta":
+            return f"{x['marca']} {x['modello']}" if x else "auto"
+    return None
+
+
+def _prezzo_cambiato(conn, did: int, p: dict, prezzi: dict | None) -> str | None:
+    """23/12: il prezzo è cambiato dopo il sì e nel post (testo o video) c'è ancora quello vecchio: la frase da dire."""
+    from . import studio_video as SV
+    from . import studio_video_motore as M
+    if not prezzi:
+        return None
+    r = conn.execute("SELECT piano FROM studio_video_lavori WHERE id=%s AND dealer_id=%s", (p.get("lavoro_id"), did)).fetchone() \
+        if p.get("lavoro_id") else None
+    piano = (r or {}).get("piano") or {}
+    dentro = str(p.get("didascalia") or "") + " " + (piano if isinstance(piano, str) else json.dumps(piano, ensure_ascii=False))
+    for i, vecchio in prezzi.items():
+        x = SV.auto_del_salone(conn, did, i)
+        if x and x.get("prezzo") and int(x["prezzo"]) != int(vecchio) and M.euro(vecchio).replace(" €", "") in dentro:
+            return (f"la {x['marca']} {x['modello']} adesso costa {M.euro(x['prezzo'])} e nel post c'è ancora {M.euro(vecchio)}: "
+                    "non l'ho pubblicato. Rifai il video o riconferma")
+    return None
+
+
 def _post(conn, did: int, pid) -> dict:
     from . import studio_video_motore as M
     i = M._id(pid)
@@ -764,7 +850,7 @@ def vista_post(conn, p: dict) -> dict:
     x["quando"] = q.astimezone(D.ROMA).isoformat(timespec="minutes") if q else None
     x["quando_frase"] = frase_quando(q) if q else ("appena confermato" if p.get("stato") == "bozza" else "subito")
     x["stato_frase"] = FRASI_STATO.get(p.get("stato"), p.get("stato"))
-    x["esiti"] = {NOMI.get(k, k): {campo: valore for campo, valore in v.items() if campo != "profilo"}
+    x["esiti"] = {NOMI.get(k, k): {campo: valore for campo, valore in v.items() if campo not in ("profilo", "prezzi", "invio")}
                   for k, v in _esiti(p).items() if isinstance(v, dict)}
     in_corso = [NOMI.get(k, k) for k, v in _esiti(p).items() if isinstance(v, dict) and v.get("in_lavorazione")]
     if in_corso:
@@ -839,6 +925,9 @@ def prepara_post(conn, did: int, a: dict, adesso: datetime | None = None) -> tup
     manca = [NOMI[r] for r in reti if r not in con]
     if manca:
         raise D.Errore(f"{' e '.join(manca)} non {'è collegato' if len(manca) == 1 else 'sono collegati'}: collegalo dalla sezione Social")
+    via = _venduta(conn, did, lav, lav.get("auto_id"))
+    if via:                                        # 23/12: si dice prima del sì, non all'ora del post
+        raise D.Errore(f"la {via} è venduta o non è più nello stock: quel video non lo pubblico")
     destinazioni = _profili(conn, did, reti)
     di_nuovo = D.vero(a.get("di_nuovo"))
     gia = gia_sui_social(conn, did, us["id"], lav["id"], reti, p["id"] if p else None)
@@ -857,6 +946,13 @@ def prepara_post(conn, did: int, a: dict, adesso: datetime | None = None) -> tup
     did_testo = M.pulisci_testo(a.get("didascalia"), DIDASCALIA_MAX) if a.get("didascalia") else None
     testo = did_testo or (p or {}).get("didascalia") or didascalia(conn, did, _auto_del_lavoro(conn, did, lav), lav.get("titolo"))
     testo = str(testo)[:DIDASCALIA_MAX]
+    auto_post = _auto_del_lavoro(conn, did, lav)
+    if p and not did_testo:                        # 23/12: riprovando un post il testo tornava col prezzo di prima
+        for es_ in _esiti(p).values():
+            for x in auto_post:
+                vecchio = ((es_ or {}).get("prezzi") or {}).get(str(x["id"])) if isinstance(es_, dict) else None
+                if vecchio and x.get("prezzo") and int(vecchio) != int(x["prezzo"]):
+                    testo = testo.replace(M.euro(vecchio), M.euro(x["prezzo"]))
     if not testo.strip():
         raise D.Errore("la didascalia è vuota")
     strani = []
@@ -893,6 +989,12 @@ def prepara_post(conn, did: int, a: dict, adesso: datetime | None = None) -> tup
                     + "): controllali prima del sì")
     if gia:
         note.append("lo hai chiesto di nuovo: è già " + ", ".join(f"{FRASI_STATO.get(st, st)} su {NOMI[r]}" for r, st in gia.items()))
+    piano_v = lav.get("piano") or {}
+    piano_v = piano_v if isinstance(piano_v, str) else json.dumps(piano_v, ensure_ascii=False)
+    for x in auto_post:                            # 23/12: video fatto prima del ribasso
+        if x.get("prezzo") and re.search(r"\d €", piano_v) and M.euro(x["prezzo"]) not in piano_v:
+            note.append(f"ATTENZIONE: nel video della {x['marca']} {x['modello']} c'è un prezzo vecchio, adesso costa {M.euro(x['prezzo'])}: "
+                        "meglio rifarlo")
     riass = (f"pubblico il video «{lav.get('titolo') or 'video'}» su {dove} {quando}" + (f" ({'; '.join(note)})" if note else "")
              + f" con la didascalia: «{testo.splitlines()[0][:90]}…»")
     an = conn.execute("SELECT id FROM studio_video_file WHERE lavoro_id=%s AND tipo='anteprima' AND completo LIMIT 1",
@@ -901,7 +1003,7 @@ def prepara_post(conn, did: int, a: dict, adesso: datetime | None = None) -> tup
               "anteprima": SV.url_file(an["id"]) if an else None, "didascalia": testo, "reti": nomi, "quando": quando,
               "note": note}
     args = {"post_id": pid, "lavoro_id": lav["id"], "destinazioni": destinazioni, "file_id": us["id"], "reti": reti, "quando": q.isoformat() if q else None, "notte": notte,
-            "didascalia": testo, "di_nuovo": di_nuovo}
+            "didascalia": testo, "di_nuovo": di_nuovo, "prezzi": _prezzi(auto_post)}
     return args, riass, mostra
 
 
@@ -943,7 +1045,7 @@ def conferma_post(conn, did: int, a: dict, adesso: datetime | None = None) -> di
             continue
         if precedente.get("in_lavorazione") or precedente.get("da_verificare"):
             raise D.Errore(f"Verifica prima il video su {NOMI[rete]}. Non inviarlo due volte.")
-        esiti[rete] = {"profilo": remoto, "stato": "programmato"}
+        esiti[rete] = {"profilo": remoto, "stato": "programmato", **({"prezzi": a["prezzi"]} if isinstance(a.get("prezzi"), dict) else {})}
     r = conn.execute("UPDATE studio_social_post SET stato='programmato', esiti=%s, reti=%s, didascalia=%s, quando=COALESCE(%s, now()), notte=%s, "
                      "confermato_il=now(), azione_id=%s, tentativi=0, avvisato=false, aggiornato=now() "
                      "WHERE id=%s AND dealer_id=%s AND stato IN ('bozza','errore') AND file_id=%s "
@@ -960,8 +1062,15 @@ def annulla_post(conn, did: int, a: dict) -> dict:
     p = _post(conn, did, a.get("post_id") or a.get("id"))
     if p["stato"] in ("pubblicato", "in_pubblicazione"):
         raise D.Errore("è già online (o sta uscendo): per toglierlo cancellalo dall'app del social")
-    conn.execute("UPDATE studio_social_post SET stato='annullato', aggiornato=now() WHERE id=%s AND dealer_id=%s", (p["id"], did))
+    # 23/12: già consegnato a una piattaforma che lo sta elaborando: esce lo stesso, non si dice «annullato»
+    partiti = [NOMI.get(r, r) for r, e in _esiti(p).items() if isinstance(e, dict) and (e.get("in_lavorazione") or e.get("invio"))]
+    if partiti:
+        raise D.Errore(f"l'ho già consegnato a {' e '.join(partiti)}, che lo sta pubblicando: per toglierlo cancellalo da lì")
+    fatto = conn.execute("UPDATE studio_social_post SET stato='annullato', aggiornato=now() WHERE id=%s AND dealer_id=%s "
+                         "AND stato NOT IN ('pubblicato','in_pubblicazione') RETURNING id", (p["id"], did)).fetchone()
     conn.commit()
+    if not fatto:                                      # partito proprio adesso
+        raise D.Errore("sta uscendo proprio adesso: per toglierlo cancellalo dall'app del social")
     return {"ok": True, "annullato": p["id"]}
 
 
@@ -1167,12 +1276,12 @@ def pubblica_post(connetti, p: dict, adesso: datetime | None = None) -> dict:
             continue
         with connetti() as conn:
             acc = account(conn, did, rete)
+            prima = esiti.get(rete) or {}
             try:
                 if not acc:
                     raise D.Errore(f"{NOMI[rete]} non è collegato")
                 if acc["stato"] != "attivo":            # ondata 3: token scaduto/revocato diceva "non è collegato"
                     raise D.Errore(f"{NOMI[rete]} va ricollegato (accesso scaduto o revocato): apri la sezione Social")
-                prima = esiti.get(rete) or {}
                 if not prima.get("profilo") or prima["profilo"] != str(acc.get("account_id")):
                     raise D.Errore("Destinazione cambiata o precedente a Connect. Controlla e riconferma.")
                 try:
@@ -1185,7 +1294,8 @@ def pubblica_post(connetti, p: dict, adesso: datetime | None = None) -> dict:
                     res = _zernio().esito(prima["zernio_post"], rete)          # 14/12: si segue solo l'esito
                 elif rete == "tiktok" and prima.get("in_lavorazione") and prima.get("publish_id"):
                     res = _esito_tiktok(acc, token_di(conn, acc), prima["publish_id"], prima["privato"])
-                elif prima.get("in_lavorazione"):
+                elif prima.get("in_lavorazione") or prima.get("invio"):
+                    # "invio": il processo è morto a metà della consegna, forse è uscito: rimandarlo lo farebbe uscire doppio
                     res = {"da_verificare": True, "errore": f"Verifica il post su {NOMI[rete]} prima di riprovare."}
                 else:
                     fid = f["id"]
@@ -1195,6 +1305,16 @@ def pubblica_post(connetti, p: dict, adesso: datetime | None = None) -> dict:
                             "SELECT id FROM gestionale_auto WHERE dealer_id=%s AND id=%s AND stato <> 'venduta'",
                             (did, p["auto_id"])).fetchone():
                         raise D.Errore("Auto venduta o non più disponibile. Pubblicazione sospesa.")
+                    lav_ = conn.execute("SELECT * FROM studio_video_lavori WHERE id=%s AND dealer_id=%s", (p["lavoro_id"], did)
+                                        ).fetchone() if p.get("lavoro_id") else None
+                    if _venduta(conn, did, dict(lav_) if lav_ else None):
+                        raise D.Errore("Un'auto del video è venduta o non più disponibile. Pubblicazione sospesa.")
+                    cambiato = _prezzo_cambiato(conn, did, p, prima.get("prezzi"))
+                    if cambiato:
+                        raise D.Errore(cambiato)
+                    esiti[rete] = {**prima, "invio": True}
+                    conn.execute("UPDATE studio_social_post SET esiti=%s, aggiornato=now() WHERE id=%s", (D.J(esiti), pid))
+                    conn.commit()
                     res = (_zernio().pubblica(conn, acc, rete, p, video) if _zernio().e_zernio(tok_acc)
                            else PUBBLICA[rete](conn, acc, p, video))
                 if res.get("in_lavorazione"):
@@ -1213,7 +1333,7 @@ def pubblica_post(connetti, p: dict, adesso: datetime | None = None) -> dict:
                 break
             except D.Errore as e:
                 conn.rollback()
-                esiti[rete] = {"stato": "errore", "errore": str(e)[:200]}
+                esiti[rete] = {"stato": "errore", "errore": str(e)[:200], **({"prezzi": prima["prezzi"]} if prima.get("prezzi") else {})}
             except Exception as e:
                 conn.rollback()
                 log.warning("SOCIAL pubblica %s post %s: %s %s", rete, pid, type(e).__name__, str(e)[:200])

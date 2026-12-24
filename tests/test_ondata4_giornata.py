@@ -506,6 +506,12 @@ def test_foglio_dell_assistente_sempre_aperto_bene_sul_telefono(giornata):
     assert not giornata["fogli"]
 
 
+def test_ogni_risposta_si_vede(giornata):
+    """Disegno nuovo: la risposta a una frase scritta è sullo schermo (accanto a Jarvis, nella conversazione aperta o nella
+    sezione che si è aperta), non solo arrivata nella chat chiusa."""
+    assert not giornata["non_viste"]
+
+
 def test_tutte_le_frasi_capite(giornata):
     assert not giornata["sconosciute"] and len(giornata["frasi"]) >= 20
 

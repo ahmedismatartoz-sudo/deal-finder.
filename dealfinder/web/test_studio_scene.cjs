@@ -69,9 +69,9 @@ test("Keep the Studio section and suppress second search only for inline results
   const source=fs.readFileSync(__dirname+"/static/scovo/studio.js","utf8");
   const {api,Jarvis}=mount(), calls=[];
   const ctx={window:{StudioAuto:{mostra(){throw Error("unexpected navigation");}}},Jarvis,
-    S:{tab:"crm",dati:{}},L:x=>Array.isArray(x)?x:[],perVoce:t=>t,linkHtml:()=>"",bolla:()=>({}),
+    S:{tab:"crm",dati:{}},L:x=>Array.isArray(x)?x:[],perVoce:t=>t,linkHtml:()=>"",bolla:()=>({textContent:"x",remove(){}}),
     mostraSchermo:s=>calls.push(s),datiVecchi(){},$:()=>null,rendiTab(){throw Error("unexpected rerender");}};
-  vm.runInNewContext(source.slice(source.indexOf("function mostraRisposta("),source.indexOf("function mostraAzione(")),ctx);
+  vm.runInNewContext(source.slice(source.indexOf("const senzaNiente ="),source.indexOf("function mostraAzione(")),ctx);
   const out={auto:[{id:1,nome:"Audi Q5"}],schermo:{auto:{filtri:{}},auto_aperta:1,comprata:2}};
   ctx.mostraRisposta(out,api.begin());
   assert.deepEqual(Object.keys(calls[0]),["comprata"]);

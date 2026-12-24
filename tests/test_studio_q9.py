@@ -517,7 +517,7 @@ def test_appuntamento_spostato_avvisa_di_nuovo(pg):
     D.sposta_appuntamento(pg, 1, {"id": a, "quando": "2026-12-15 15:00"})
     assert _giro(pg, T(10, 30)) == 0
     assert _giro(pg, T(13, 30)) == 1
-    assert [x["titolo"][:9] for x in _av(pg)] == ["Alle 11:0", "Alle 15:0"]
+    assert [x["titolo"][:9] for x in _av(pg)] == ["Alle 15:0"]          # 23/12: quello delle 11 non vale più e sparisce
 
 
 @pytest.mark.parametrize("adesso,inizio,atteso", [

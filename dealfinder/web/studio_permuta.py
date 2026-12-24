@@ -95,6 +95,7 @@ RIPRISTINO = {
     "revisione": ("Revisione", 80),
 }
 CARROZZERIA = {"graffio", "ammaccatura", "carrozzeria", "paraurti", "parabrezza", "fari", "specchietto", "cerchi"}
+PIU_VOLTE = {"graffio", "ammaccatura", "carrozzeria", "cerchi", "fari", "specchietto", "paraurti", "ammortizzatori", "altro"}
 INCERTI = {"spia_motore", "cambio", "turbo"}          # guasti di cui non si sa il conto vero: rischio in più
 ALTRO_MIN, ALTRO_MAX, ALTRO_DEFAULT = 30, 6000, 300  # voce "altro" stimata dall'AI
 
@@ -942,6 +943,9 @@ def aggiungi_nota(conn, did: int, p: dict, testo: str, da: str = "voce") -> dict
         voce = [x for x in p["danni"] if x.get("da") != "foto"]
         if d["voce"] != "altro" and any(x["voce"] == d["voce"] and x.get("descrizione") == d.get("descrizione") for x in voce):
             continue
+        # la frizione è una: ridetta con altre parole ("slitta", poi "va rifatta") si contava due volte, -900 € in più
+        if d["voce"] not in PIU_VOLTE and any(x["voce"] == d["voce"] and not x.get("tolto") for x in voce + nuovi):
+            continue
         nuovi.append(d)
     p["danni"] = [x for x in p["danni"] if x.get("da") != "foto"] + nuovi + [x for x in p["danni"] if x.get("da") == "foto"]
     p["danni"] = unisci_danni([x for x in p["danni"] if x.get("da") != "foto"],
@@ -1421,6 +1425,29 @@ def _uscita(s: dict) -> dict:
 _MANUALI = ("targa", "km", "anno", "marca", "modello", "versione", "carburante", "cambio")
 
 
+def _altra_auto(p: dict, a: dict, targa) -> bool:
+    """«Valuta una Panda» dopo aver valutato una Golf (senza targa): prima la Panda finiva sulla scheda della Golf, con i
+    suoi danni, le sue foto e il suo cliente. Una marca o un modello letti solo dalle foto si possono invece correggere."""
+    if p["stato"] != "valutata" or (targa and targa == p.get("targa")):
+        return False
+    from ..servizi.vendi import canonical
+    from .studio_gusti import marca as marca_
+    piatto = lambda t: re.sub(r"[^a-z0-9]", "", str(t or "").lower())      # noqa: E731
+    v = valori(p["veicolo"])
+    for k in ("marca", "modello"):
+        prima, adesso = v.get(k), a.get(k)
+        if not prima or not adesso or p["veicolo"][k].get("da") in ("ai", "foto"):
+            continue
+        if k == "marca":
+            prima, adesso = marca_(prima), marca_(adesso)
+        elif canonical({"make": v.get("marca"), "model": prima})[1] == canonical({"make": v.get("marca"), "model": adesso})[1]:
+            continue                                        # "320d" e "Serie 3" sono la stessa auto
+        prima, adesso = piatto(prima), piatto(adesso)
+        if prima not in adesso and adesso not in prima:
+            return True
+    return False
+
+
 def valuta_permuta(conn, user: dict, a: dict) -> dict:
     """"Valutami questa permuta": la scheda aperta di adesso (o una nuova), quello che ha detto, il conto."""
     did = user["id"]
@@ -1435,6 +1462,8 @@ def valuta_permuta(conn, user: dict, a: dict) -> dict:
         tg = D.targa_pulita(a.get("targa"))
         if p and tg and p.get("targa") and p["targa"] != tg:
             p = None                                    # un'altra auto: scheda nuova
+        if p and _altra_auto(p, a, tg):
+            p = None
         if p and p["stato"] == "valutata" and not a.get("testo") and not any(a.get(k) for k in _MANUALI) \
                 and a.get("cliente") and p.get("cliente_id"):
             p = None

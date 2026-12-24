@@ -123,6 +123,14 @@ def _modello(r: dict) -> str:
     return str(r.get("modello") or r.get("marca") or "auto").strip()
 
 
+def _solo_modello(veicolo) -> str:
+    """'Alfa Romeo Giulia AB123CD' -> 'Giulia', 'Mercedes Classe A' -> 'Classe A' (23/12: diceva «la consegna della Romeo»,
+    e senza la marca «della AB123CD»)."""
+    p = [w for w in str(veicolo or "").split() if not re.fullmatch(r"[A-Z]{2}\d{3}[A-Z]{2}", w)]
+    via = 2 if re.match(r"(?i)(?:alfa romeo|land rover|aston martin|great wall|lynk & co)\b", " ".join(p)) else 1
+    return " ".join(p[via:] or p)
+
+
 def _q(v) -> str:
     """Quantità da mostrare: 2 -> '2', 1.5 -> '1,5'."""
     n = D.num(v)
@@ -236,12 +244,12 @@ def giornata(conn, did: int, a: dict | None = None) -> dict:
             return None
         x = brutte[0]
         chi = D._saluto(x.get("cliente"))
-        mod = (x.get("veicolo") or "").split(" ")
+        mod = _solo_modello(x.get("veicolo"))
         auto = x.get("veicolo") or f"scheda {x['numero']}"
         f = _Frase("Attenzione: ")
         motivo = (x.get("motivi") or [""])[0]
         if len(brutte) == 1:
-            f.piu(f"la consegna {('della ' + mod[1]) if len(mod) > 1 and mod[1] else 'della scheda ' + str(x['numero'])}"
+            f.piu(f"la consegna {('della ' + mod) if mod else 'della scheda ' + str(x['numero'])}"
                   + (f" di {chi}" if chi else "") + " è a rischio" + (f": {motivo}" if motivo else ""), _el_risc(x, auto))
         else:
             f.piu(f"{len(brutte)} consegne sono a rischio", _el_risc(x, auto))

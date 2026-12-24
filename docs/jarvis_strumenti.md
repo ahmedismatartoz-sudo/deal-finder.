@@ -43,6 +43,14 @@ Notifica «online»: nuovo tipo `online` nelle notifiche sul telefono (`studio_n
 - Clienti e trattative, officina, magazzino, ordini, fatture, conti, permute, b2b, social, sito, video: strumenti dei
   rispettivi moduli.
 
+## Creare immagini, audio e video (23/12, `studio_crea.py` + `studio_crea_grafica.py`)
+
+- `crea_immagine`: locandina, volantino (anche 2-6 auto), post, storia, cartello prezzo, PDF da stampare. Le scritte le stampa il
+  server; prezzo e dati dallo stock. `crea_audio`: mp3 parlato. `trascrivi_audio`: vocali mandati in chat. `crea_video`: video
+  non legati a un'auto (coda di `studio_video`). `ritocca_creazione`: cambia una cosa sola. `ritrova_creazione`: «rimandami quella di ieri».
+- Prezzi, sconti, garanzie e telefoni che non risultano da nessuna parte vengono rifiutati (`controlla_fatti`).
+- Sfondi con l'AI: seguono `FOTO_AI` (spento); solo per le locandine `STUDIO_CREA_SFONDO_AI=on`.
+
 ## Il caso della Chat (end-to-end, `tests/test_studio_jarvis_stock.py::test_chat_foto_migliorate_poi_pubblica_fino_all_avviso`)
 
 1. Il salone manda le foto in chat. 2. «Sistemale» → `migliora_foto_chat`: versioni nuove (sfondo e luce), gli
@@ -60,9 +68,9 @@ Chrome del salone e compila); quando l'estensione rimanda la ricevuta «pubblica
   potrebbe valere come quel clic, ma è una scelta del titolare e va cambiata nell'estensione: per ora non è toccata.
   Dove c'è la chiave ufficiale (mobile.de) o un feed (mini-sito, Google, Meta) la pubblicazione è già tutta automatica.
 
-- **Contratto, fattura di vendita, firma, invio allo SDI** (`/pratica/contratto`, `/pratica/fattura`, `/pratica/firma`,
-  `/pratica/fattura/invia`): documenti legali e fiscali con dati privati dell'acquirente; Jarvis li legge
-  (`documenti_auto`) e apre la pratica, ma generarli/inviarli resta un tocco del titolare.
+- **Fattura di vendita, firma elettronica, invio allo SDI** (`/pratica/fattura`, `/pratica/firma`, `/pratica/fattura/invia`):
+  restano un tocco del titolare. Il **contratto** dal 23/12 lo prepara anche Jarvis (sotto): esce come «Contratto preparato
+  da Jarvis» nei documenti dell'auto, senza numero progressivo e senza toccare la pratica né la firma elettronica.
 - **Importazione dello stock** dalla pagina pubblica del salone (`/api/gestionale/import`) e **esportazioni** CSV/XML.
 - **Impostazioni**: dati del salone e mini-sito (`/api/gestionale/salone`, in parte coperti da `sito_impostazioni`),
   logo, sfondo dello showroom, pubblicità (Google/Meta), simulatore della rata, chiavi dei portali e feed
@@ -80,3 +88,37 @@ Chrome del salone e compila); quando l'estensione rimanda la ricevuta «pubblica
 - Foto vere: l'AI sistema sfondo, luce, inquadratura; graffi, ammaccature e danni non si nascondono e non si ritoccano.
 - Niente messaggi mandati da soli ai clienti (solo link pronti), niente pagamenti, tutto filtrato per `dealer_id`,
   la targa e i telefoni dei privati mai nei log.
+
+## Il manuale del mestiere (23/12)
+
+`manuale_mestiere` (`studio_mestiere.py`) è l'unico strumento per le domande «di mestiere»: passaggi e minivoltura, radiazioni,
+IVA e margine, fatture, garanzia e recesso, pubblicità, finanziamenti, importazione dalla Germania, bollo, revisioni, targa
+prova, blocchi Euro, controllo di un usato, difetti di motori e cambi, trattativa, foto, privacy. I testi stanno in
+`dealfinder/web/sapere_mestiere/*.md` (come si scrive una voce: `LEGGIMI.md` lì dentro), con fonte, giorno di verifica e
+scadenza. Nel prompt c'è solo una riga. Una voce scaduta viene ricontrollata sul web quando serve, al massimo
+`STUDIO_MESTIERE_RICONTROLLI` volte al giorno per salone (di serie 10; 0 = mai). Elenco delle scadenze:
+`python3 -m dealfinder.web.studio_mestiere`.
+## Il web e i conti (23/12, `studio_ricerca_web.py` + `studio_web_leggi.py`)
+
+| Strumento | Cosa fa | Come si sa che è vero |
+|---|---|---|
+| **cerca_web** | ricerca veloce (secondi), risultati e fonti come tasti sullo schermo | un link che non è uscito dalla ricerca si toglie; `trovato=false` se non c'è; se la ricerca non parte è un errore, non «non c'è» |
+| **leggi_pagina** | apre una pagina o un PDF da un indirizzo, a pezzi o cercando parole dentro | il testo lo scarica il server, senza modello (solo le scansioni le legge il modello) |
+| **ricerca_approfondita** | in sottofondo: più ricerche, pagine aperte, fonti a confronto, relazione e PDF; `vecchie=true` la ritrova | i numeri delle fonti nascono dalle citazioni dell'API, mai da indirizzi scritti dal modello |
+| **calcola_con_codice** | totali, medie, analisi, grafici su dati del salone o Excel/CSV della Chat | senza almeno un'esecuzione riuscita del codice non esce nessun numero |
+
+`leggi_pagina` si collega solo a indirizzi pubblici (controllo a ogni rinvio, collegamento all'IP controllato), con tetti di
+peso e tempo, e non aggira accessi o captcha. I dati mandati al codice sono senza telefoni, email e IBAN; i file caricati si
+cancellano subito dopo (e scadono comunque in un'ora). Tetti al giorno per salone: `STUDIO_RICERCHE_GIORNO`,
+`STUDIO_RICERCHE_FONDO_GIORNO`, `STUDIO_CODICE_GIORNO`.
+## 23/12: i documenti (`studio_carte.py`, `carte_modelli.py`, `carte_motore.py`, `carte_pptx.py`)
+
+- **contratto_auto**: vendita dell'usato (garanzia legale, permuta), acquisto da privato, prenotazione con caparra, conto
+  vendita, incarico, procura, ricevuta, sollecito, diffida, lettera. PDF o Word. I dati vengono da stock, pratica, clienti,
+  permute, officina e fatture aperte; quello che manca resta in bianco ed è elencato in `in_bianco`.
+- **correggi_documento**: il documento è salvato a pezzi (`studio_chat_file.estratto->'carta'`), quindi «correggi la clausola 3»
+  cambia solo quella; `campi` cambia un dato e tiene le clausole già corrette a mano. Sempre una versione nuova.
+- **ritrova_documento**, **crea_presentazione** (.pptx), **crea_excel** con `dati` (stock, vendute, magazzino, fatture, clienti).
+- Le norme e la data in cui sono state rilette stanno in testa a `carte_modelli.py`: quando cambia una legge si cambia lì.
+  Il contratto della pagina «Contratto e documenti» usa lo stesso testo.
+- Che va fatto vedere a un professionista lo aggiunge il server in fondo alla risposta (`studio_carte.coda`), mai il documento.

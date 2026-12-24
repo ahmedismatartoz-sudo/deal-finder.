@@ -88,11 +88,16 @@ function msgErrore(stato, dalServer) {
 }
 /* un errore del codice (non della rete o del server) non si mostra com'è: frase semplice */
 const umano = err => err && err.umano ? err.message : "Qualcosa non ha funzionato: riprova";
+/* vale la pena di riprovare la stessa cosa? (rete, server in errore, troppe richieste) */
+const riprovabile = e => !!e && (e.rete || e.status >= 500 || e.status === 429 || e.status === 408);
 let toastT;
 /* comodo-aspetto: tipo "errore" (rosso, con ✕) o "ok" (verde, con ✓): si capisce anche senza leggere; si chiude toccandolo */
 function toast(msg, tipo) {
   const el = $("st-toast"); el.textContent = msg; el.dataset.tipo = tipo || ""; el.hidden = false;
   el.setAttribute("role", tipo === "errore" ? "alert" : "status");
+  /* con una finestra aperta (dialog modale) l'avviso le finiva dietro, sfocato: «non succede niente». Sale sopra anche lui */
+  try { if (el.showPopover) { if (el.matches(":popover-open")) el.hidePopover();
+    if ($("st-dlg").open) { el.popover = "manual"; el.showPopover(); } else el.removeAttribute("popover"); } } catch (e) {}
   clearTimeout(toastT); toastT = setTimeout(() => el.hidden = true, tipo === "errore" ? 6500 : 4500);
 }
 async function scarica(path, nome) {
@@ -109,6 +114,7 @@ async function scarica(path, nome) {
 function mostraLogin(perche) {
   S.token = null; S.fuori = true;
   clearInterval(S.giro); Voce.spegni(); Jarvis.contesto({fuori: true}); chiudi();
+  try { const ch = window.StudioChat; if (ch && ch.stato && ch.stato.aperta) ch.chiudi(); if (window.StudioPalco) window.StudioPalco.chiudi("sezione"); } catch (e) {}   /* la Chat (e Jarvis al lavoro) coprivano «Entra» */
   if ($("st-fab")) $("st-fab").hidden = true;
   /* unione ondata 4: alla riapertura partono più richieste insieme; la prima dice il perché vero («Sei entrato da un
      altro dispositivo...»), le altre (già senza accesso) solo «Accesso richiesto»: il perché vero resta, il generico no */
@@ -146,7 +152,8 @@ function mostraRisposta(out, opz) {
   out = out || {}; if (senzaNiente(out)) return null;
   if (opz == null || typeof opz !== "object") opz = {turno: opz};
   const scena = Jarvis.scena.mostra(out, {turno: opz.turno, domanda: opz.domanda, parlato: perVoce(out.risposta), link: linkHtml(out.link)});
-  const d = bolla(out.risposta || "", "lui");
+  if (String(out.risposta || "").trim()) S.haChiesto = /\?[^?]{0,60}$/.test(String(out.risposta).trim()) ? Date.now() : 0;      /* 23/12: ha fatto una domanda: il «sì» detto a voce è la risposta */
+  const d = bolla(out.risposta || "", "lui"); if (!d.textContent && !L(out.link).length) d.remove();      /* sì già dato: niente fumetto vuoto */
   if (L(out.link).length) d.insertAdjacentHTML("beforeend", linkHtml(out.link));
   // azioni chiuse (confermate a voce, annullate o scadute): via i tasti "Sì, fallo" rimasti sullo schermo (q6)
   if (out.esito && L(out.esito.passi).length) L(out.azioni_chiuse).forEach(id => { const c = st3Piano(id); if (c) c.fine(out); });   /* ondata3: «sì» detto a voce */
@@ -162,10 +169,9 @@ function mostraRisposta(out, opz) {
   if (!scena?.handledCars && !(window.StudioPalco && S.tab === "oggi") && L(out.auto).length && !(window.StudioAuto && window.StudioAuto.mostra(out))) mostraAutoItalia(out.auto);
   L(out.aggiorna).forEach(s => { delete S.dati[s]; });
   datiVecchi(out);                                                   /* ondata4-giornata: tutte le sezioni, non solo una */
-  // Una risposta laterale non deve ricreare il modulo che il titolare sta compilando.
-  const modifica = $("st-pannello")?.querySelector("input:focus,textarea:focus,select:focus,[contenteditable=true]:focus");
-  if (!(scena && modifica) && (L(out.aggiorna).includes(S.tab) || S.tab === "oggi" ||
-      (!scena && ["stock", "officina", "agenda", "magazzino"].includes(S.tab) && !S.dati[S.tab]))) rendiTab();
+  // Una risposta laterale non deve ricreare il modulo che il titolare sta compilando: si aggiorna appena ha finito.
+  if (L(out.aggiorna).includes(S.tab) || S.tab === "oggi" ||
+      (!scena && ["stock", "officina", "agenda", "magazzino"].includes(S.tab) && !S.dati[S.tab])) rendiQuandoLibero();
   if (L(out.seguiti).length) seguitiMostra(out.seguiti);
   return scena;
 }
@@ -200,16 +206,39 @@ function anteprimaAzione(m) {
   const f = window.StudioAnteprime[m.tipo];
   try { return f ? String(f(m) || "") : ""; } catch (e) { return ""; }
 }
+/* il titolare sta scrivendo nella sezione aperta? (cursore in un campo, o testo già scritto e non mandato) */
+function scriveNelPannello() {
+  const p = $("st-pannello"), a = document.activeElement; if (!p) return false;
+  if (a && p.contains(a) && a.matches("input:not([type=checkbox]):not([type=radio]),textarea,[contenteditable=true]")) return true;
+  return [...p.querySelectorAll("input,textarea")].some(i => !/^(checkbox|radio|file|hidden|search)$/i.test(i.type || "") && i.value && i.value !== i.defaultValue);
+}
+let tLibero = 0;
+function rendiQuandoLibero() {
+  clearTimeout(tLibero); const tab = S.tab, giro = giroTab;
+  if (!scriveNelPannello()) return rendiTab();
+  const riprova = () => { if (S.fuori || S.tab !== tab || giroTab !== giro) return;      /* cambiata o già ridisegnata: a posto */
+    if (scriveNelPannello()) tLibero = setTimeout(riprova, 1200); else rendiTab(); };
+  tLibero = setTimeout(riprova, 1200);
+}
 async function decidi(id, si) {
   const turno = Jarvis.scena.turno();
   const corso = si ? st3Piano(id) : null;                       /* ondata3-animazioni: i passi del piano si spuntano uno a uno */
+  const az = S.azione && String(S.azione.id) === String(id) ? S.azione : null;
   document.querySelectorAll(`[data-azione="${CSS.escape(id)}"]`).forEach(x => x.remove());
   S.azione = null;
   try {
     const out = await api(`/api/studio/azioni/${encodeURIComponent(id)}/${si ? "conferma" : "annulla"}`, {method: "POST"});
     if (corso) corso.fine(out);
+    if (out && out.gia_decisa && !out.risposta && az && az.riprovata) out.risposta = si ? "Era già partita: è fatta." : "Va bene, lascio stare.";
     const scena = mostraRisposta(out, {turno}); parla(out && out.risposta, scena || {});
-  } catch (e) { Jarvis.scena.chiudi(); if (corso) corso.fine(null); toast(e.message); }
+  } catch (e) {
+    Jarvis.scena.chiudi(); if (corso) corso.fine(null);
+    const frase = umano(e); toast(frase, "errore"); if (S.fuori) return;
+    /* rete caduta o server in errore: il «Sì» non è arrivato (o non si sa). I tasti tornano, così si riprova; se era
+       arrivato davvero il server risponde «già decisa» e non lo fa due volte */
+    if (az && riprovabile(e)) mostraRisposta({risposta: frase + ". Non so se è partito: tocca di nuovo.", azione: {...az, riprovata: true}});
+    else mostraRisposta({risposta: frase, azioni_chiuse: [id]});
+  }
 }
 /* unione 12/12: un solo canale per lo schermo. Il server manda {comandi del pannello..., riquadri: [...]}:
    i comandi li esegue chi li conosce (Occasioni: auto, auto_aperta, comprata...), i riquadri (conti, fatture) vanno in chat
@@ -255,10 +284,20 @@ function schedaFile(f) {
   const nome = String(f.nome || "File pronto");
   const d = document.createElement("div");
   d.className = "st-msg lui st-file"; d.dataset.file = String(f.id ?? "");
-  d.innerHTML = `<span class="st-file-nome"><span aria-hidden="true">📄</span> ${esc(nome)}</span>
+  d.innerHTML = `<span class="st-file-nome"><span aria-hidden="true">${f.genere === "foto" ? "🖼️" : f.genere === "audio" ? "🎧" : "📄"}</span> ${esc(nome)}</span>
     <button type="button" class="st-btn ok" data-file-scarica="${sicuro(f.url)}" data-file-nome="${esc(nome)}">Scarica</button>
     ${f.chat_id != null && /^\d+$/.test(String(f.chat_id)) ? `<button type="button" class="st-btn pic leggero" data-file-chat="${esc(f.chat_id)}">Apri la chat «File preparati da Jarvis»</button>` : ""}`;
-  return inChat(d);
+  const g = f.genere, sch = inChat(d);
+  /* 23/12: un'immagine o un audio fatto da Jarvis si vede e si ascolta subito, non solo si scarica */
+  if ((g === "foto" || g === "audio") && f.id != null) (async () => {
+    try {
+      const u = URL.createObjectURL(await api(f.url, {blob: true})), x = document.createElement(g === "foto" ? "img" : "audio");
+      x.src = u; x.style.cssText = "display:block;width:100%;margin:8px 0;border-radius:12px" + (g === "foto" ? ";max-height:420px;object-fit:contain" : "");
+      if (g === "foto") x.alt = nome; else x.controls = true;
+      d.querySelector(".st-file-nome").after(x);
+    } catch (e) {}
+  })();
+  return sch;
 }
 function mostraAutoItalia(auto) {
   const html = auto.slice(0, 6).map(a => `<div class="st-riga"><div class="t"><b>${esc(a.nome)}</b><small>${esc(a.anno || "")} · ${num(a.km)} km · ${esc(a.zona || "")}</small></div>
@@ -337,7 +376,7 @@ document.addEventListener("visibilitychange", () => {
 /* la domanda: mentre aspetta il server non ne parte un'altra; mentre parla sì (la nuova interrompe la voce).
    daVoce: la domanda è arrivata dal microfono (serve per mettersi in ascolto del "sì/no" dopo una richiesta di conferma) */
 const RIPETI = /^\s*(?:ripeti|ripetilo|ripetimelo|ripetimi|ridillo|ridimmelo|puoi ripetere|come hai detto|cosa hai detto|che hai detto|non ho sentito|come)\s*[?!.]*\s*$/i;
-async function chiedi(testo, daVoce) {
+async function chiedi(testo, daVoce, opz) {
   testo = String(testo || "").trim();
   if (!testo || S.fuori) return;
   if (S.occupato) {
@@ -351,9 +390,9 @@ async function chiedi(testo, daVoce) {
   if (window.StudioSuMisura && window.StudioSuMisura.prendi(testo, daVoce)) return;   /* su misura: frase su un tasto toccato */
   if (!daVoce) sentito("");
   /* comodo-voce: "ripeti" lo fa il telefono, senza server (e senza annullare una conferma in attesa) */
-  if (RIPETI.test(testo) && S.ultimaVoce) { bolla(testo, "io"); parla(S.ultimaVoce); return; }
+  if (RIPETI.test(testo) && S.ultimaVoce && !Voce.live) { bolla(testo, "io"); parla(S.ultimaVoce); return; }
   /* comodo-jarvis-presente: «buongiorno», «cosa c'è oggi»... -> la giornata detta e mostrata (anche scritto o col tocco) */
-  if (SALUTO.test(testo) || GIORNATA.test(testo)) { bolla(testo, "io"); saluta(GIORNATA.test(testo)); return; }
+  if (SALUTO.test(testo) || GIORNATA.test(testo)) { bolla(testo, "io"); saluta(GIORNATA.test(testo), testo); return; }
   if (G.proposta && !S.azione && (SI.test(testo) || NO.test(testo)) && testo.split(/\s+/).length <= 4) { bolla(testo, "io"); rispostaProposta(!NO.test(testo)); return; }
   Voce.zitto();
   /* 20/12 sera: scrivendo in chat la scena non parte (portava per due secondi alla schermata iniziale e poi di nuovo in chat).
@@ -366,10 +405,10 @@ async function chiedi(testo, daVoce) {
   try { out = (await api("/api/studio/chiedi", {body: {testo}})) || {}; }
   catch (e) {
     Jarvis.scena.chiudi();
-    const b = bolla(e.message, "lui"); Voce.riposa(); vibra(200); if (window.StudioPalco) window.StudioPalco.mostra({risposta: e.message}, {domanda: testo});
-    /* ondata4-telefoni: senza rete la domanda non si perde: torna nel campo (se era scritta) e c'è «Riprova» */
-    if (e.rete) { b.insertAdjacentHTML("beforeend", `<div class="st-links st4-riprova"><button type="button" class="st-btn pic leggero" data-st4-richiedi="${esc(testo)}">↻ Riprova</button></div>`);
-      const i = $("st-testo"); if (!daVoce && i && !i.value) i.value = testo; }
+    const b = bolla(e.message, "lui"); Voce.riposa(); vibra(200); if (window.StudioPalco) window.StudioPalco.mostra({risposta: e.message, riprova: riprovabile(e) ? testo : ""}, {domanda: testo});
+    /* ondata4-telefoni: senza rete la domanda non si perde: torna nel campo da cui è partita (se era scritta) e c'è «Riprova» */
+    if (riprovabile(e)) { b.insertAdjacentHTML("beforeend", `<div class="st-links st4-riprova"><button type="button" class="st-btn pic leggero" data-st4-richiedi="${esc(testo)}">↻ Riprova</button></div>`);
+      const i = (opz && opz.campo) || $("st-testo"); if (!daVoce && i && !i.value) i.value = testo, i.dispatchEvent(new Event("input", {bubbles: true})); }
     return;
   }
   finally { S.occupato = false; }
@@ -428,8 +467,12 @@ function interrompi() {
   vibra(25); Voce.classica("finestra"); Voce.riposa();
 }
 /* un saluto: la giornata (la prima volta, o se l'ha chiesta); appena sentita da poco basta un "dimmi" */
-function saluta(chiesta) {
-  if (!chiesta && G.giornataIl && Date.now() - G.giornataIl < 20 * 60000) { Voce.classica("finestra"); parla("Ciao! Dimmi pure."); return; }
+/* 23/12: nel design nuovo la schermata della giornata si apre solo se chiesta o con «buongiorno»: «ciao» o «Jarvis» no; e la
+   risposta si vede (con la voce dal vivo «Dimmi pure» non si sentiva e non si leggeva) */
+function saluta(chiesta, testo) {
+  const nx = document.documentElement.classList.contains("nx");
+  if (!chiesta && ((nx && !/^\s*buon/i.test(testo || "")) || (G.giornataIl && Date.now() - G.giornataIl < 20 * 60000))) {
+    const t = "Ciao! Dimmi pure."; Voce.classica("finestra"); if (nx) { bolla(t, "lui"); if (window.StudioPalco) window.StudioPalco.mostra({risposta: t}); } parla(t); return; }
   giornata({});
 }
 /* "Vuoi che chiamiamo Anna?" -> sì / no a voce (o con i tasti) */
@@ -981,7 +1024,7 @@ async function tabStock() {
   const auto = L(d.auto);
   if (!auto.length && !Number(d.totale)) return `<div class="st-card"><h2>Stock</h2>${vuotoBox("Nessuna auto in vendita. Le auto si caricano dal gestionale (foto, prezzo, annunci sui portali): qui poi le vedi con i giorni in stock e il margine, e puoi dire «Abbassa le auto ferme da 60 giorni».",
       '<a class="st-btn" href="/gestionale" target="_blank" rel="noopener">+ Carica un\'auto nel gestionale</a>')}</div>`;
-  return `<div class="st-card"><h2>Stock</h2><div class="st-num"><div><b>${num(d.totale ?? auto.length)}</b><small>auto in vendita</small></div>
+  return `<div class="st-card"><h2>Stock</h2><div class="st-num"><div><b>${num(d.in_vendita ?? d.totale ?? auto.length)}</b><small>auto in vendita</small></div>
       <div><b>${eur(d.valore_vendita)}</b><small>valore a listino</small></div><div><b>${num(d.ferme_oltre_60)}</b><small>ferme da 60+ giorni</small></div></div>
     ${auto.length ? `<table class="st-tab"><tr><th>Auto</th><th class="n">Giorni</th><th class="n">Prezzo</th><th class="n">Margine</th></tr>
     ${auto.map(a => `<tr data-pg-auto="${esc(a.id)}" data-pg-prezzo="${esc(a.prezzo ?? "")}" data-pg-nome="${esc([a.marca, a.modello].filter(Boolean).join(" "))}" data-pg-targa="${esc(a.targa || "")}"><td><div class="st-stock-riga">${L(a.foto).length && /^\/salone-foto\//.test(a.foto[0]) ? `<button type="button" class="st-stock-foto" data-stock-foto="${esc(a.id)}" title="Vedi le ${esc(L(a.foto).length)} foto"><img src="${sicuro(a.foto[0])}" alt="Foto di ${esc(a.marca)} ${esc(a.modello)}" loading="lazy"><small>${esc(L(a.foto).length)} foto</small></button>` : '<span class="st-stock-foto vuota" title="Questa auto non ha ancora foto">nessuna foto</span>'}<div class="st-stock-nome"><b>${esc(a.marca)} ${esc(a.modello)}</b> ${a.stato === "bozza" ? '<span class="st-tag urg" title="Salvata ma non ancora in vendita: completala e mettila in vendita">bozza</span> ' : ""}<small>${esc(a.anno || "")} · ${num(a.km)} km</small></div></div>${portaliPrezzo(a.portali)}</td>
@@ -1059,8 +1102,18 @@ function azionePrimaria(l, lid) {
   if (l.stato === "in_lavorazione" || l.stato === "attesa_ricambi") return {k: "pronto", html: `<button class="st-btn st-lav-primo" data-stato="pronto" data-lav="${lid}">✓ Pronta</button>`};
   return {k: "fattura", html: `<button class="st-btn st-lav-primo" data-fattura="${lid}">€ Fattura</button>`};
 }
+let giroScheda = 0, schedaInVolo = null;
+/* riga toccata: con la rete lenta si dice che si sta aprendo e un secondo tocco sulla stessa non la riapre (svuotava la
+   finestra mentre si scriveva) */
+async function toccaLavoro(id) {
+  if (schedaInVolo === String(id)) return;
+  schedaInVolo = String(id); const t = setTimeout(() => toast("Apro la scheda…"), 600);
+  try { return await apriLavoro(id); } finally { clearTimeout(t); if (schedaInVolo === String(id)) schedaInVolo = null; if ($("st-toast").textContent === "Apro la scheda…") $("st-toast").hidden = true; }
+}
 async function apriLavoro(id) {
+  const mio = ++giroScheda, tab = S.tab, gia = $("st-dlg").open;
   const d = (await api("/api/studio/lavori/" + encodeURIComponent(id))) || {};
+  if (mio !== giroScheda || (S.tab !== tab && !gia)) return null;      /* toccata un'altra scheda, o già in un'altra sezione: questa non salta fuori da sola */
   const l = d.lavoro || {}, v = d.veicolo || {}, c = d.cliente || {}, lid = esc(l.id ?? id);
   const fatt = fatturataL(l);
   const ops = L(((S.info || {}).impostazioni || {}).operatori).map(o => typeof o === "string" ? o : (o && o.nome) || "").filter(Boolean);
@@ -1243,8 +1296,16 @@ function mostraLinks(el, out) {
 }
 
 /* ---------- eventi ---------- */
+let premuto = null;
+document.addEventListener("pointerdown", e => { premuto = e.target; }, true);
 document.addEventListener("click", async e => {
-  if (e.target.id === "st-dlg") return chiudi();                      /* tocco fuori dalla finestra */
+  const da = premuto; premuto = null;
+  if (e.target.id === "st-dlg") {                                      /* tocco fuori dalla finestra */
+    if (da && da.id !== "st-dlg") return;                              /* partito da dentro (testo selezionato trascinando): resta aperta */
+    const t = $("st-toast"), r = t.hidden ? null : t.getBoundingClientRect();
+    if (r && e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) { t.hidden = true; return; }   /* toccato l'avviso, non lo sfondo */
+    return chiudi();
+  }
   /* comodo-voce: toccando la frase capita (o la mia domanda) la si corregge a mano */
   if (e.target.closest && e.target.closest(".st-gio-orb")) return Voce.tocca();   /* il cerchio della giornata: fermati / ti ascolto */
   const mia = e.target.closest && e.target.closest("#st-chat .st-msg.io, #st-sentito");
@@ -1286,7 +1347,7 @@ async function clic(t) {
   if (ds.guida) return passoGuida(ds.guida);
   if (ds.vai) { S.tab = tabValida(ds.vai); mem.set("studio.tab", S.tab); window.scrollTo(0, 0); return rendiTab(); }
   if ("checklistVia" in ds) { mem.set("studio.checklist_via", 1); S.checklistVia = true; return rendiTab(); }
-  if (ds.lavoro) return apriLavoro(ds.lavoro);
+  if (ds.lavoro) return toccaLavoro(ds.lavoro);
   if (ds.letto) return segnaLetti([Number(ds.letto)]);
   if (ds.periodo) { mem.set("studio.periodo", ds.periodo); return rendiTab(); }
   const id = x => encodeURIComponent(x);
@@ -1299,7 +1360,7 @@ async function clic(t) {
   if (ds.ordArr) { const o = (await api(`/api/studio/ordini/${id(ds.ordArr)}/arrivato`, {method: "POST", body: {}})) || {};
     const sb = L(o.schede_sbloccate);
     toast(o.ok === false ? (o.motivo || "Già arrivato") : sb.length ? `Arrivato: sbloccate le schede ${sb.join(", ")}` : "Arrivato e caricato"); S.dati = {}; return rendiTab(); }
-  if (ds.rigaVia) { await api("/api/studio/righe/" + id(ds.rigaVia), {method: "DELETE"}); delete S.dati.officina; return apriLavoro(ds.lav); }
+  if (ds.rigaVia) { await api("/api/studio/righe/" + id(ds.rigaVia), {method: "DELETE"}); delete S.dati.officina; delete S.dati.magazzino; return apriLavoro(ds.lav); }
   if (ds.ore) { const op = ($("st-op") || {}).value || ""; const o = (await api(`/api/studio/lavori/${id(ds.lav)}/ore/${ds.ore}`, {body: {operatore: op}})) || {};
     toast(ds.ore === "inizia" ? "Ore partite" : (o.ok ? `Fermate: ${dec(o.ore)} h` : "Nessun lavoro in corso"), ds.ore === "inizia" || o.ok ? "ok" : ""); delete S.dati.officina; return apriLavoro(ds.lav); }
   if (ds.stato) { const o = (await api(`/api/studio/lavori/${id(ds.lav)}/stato`, {body: {stato: ds.stato}})) || {}; delete S.dati.officina; await apriLavoro(ds.lav);
@@ -1337,11 +1398,21 @@ document.addEventListener("submit", async e => {
     const v = $("st-testo").value; $("st-testo").value = ""; return chiedi(v);
   }
   if (f.dataset.invio) return;                                        /* già in viaggio: niente doppioni */
+  if (f.id === "st-app-form" && !dataScritta(f)) return;
   const tasti = [...f.querySelectorAll("button[type=submit]")];
   f.dataset.invio = "1"; tasti.forEach(b => { b.disabled = true; b.setAttribute("aria-busy", "true"); });
   try { await invia(f); St4.bozzaVia(f); } catch (err) { toast(umano(err), "errore"); }   /* ondata4-telefoni: salvato, via la bozza */
   finally { delete f.dataset.invio; tasti.forEach(b => { b.disabled = false; b.removeAttribute("aria-busy"); }); }
 });
+/* 23/12 caccia: «Fissa» senza data mandava la richiesta e tornava un avviso piccolo: si dice subito sul campo, non si inventa */
+function dataScritta(f) {
+  const el = f.elements.quando, id = "st-app-manca"; let m = $(id);
+  if (el.value) { if (m) m.remove(); el.removeAttribute("aria-invalid"); el.removeAttribute("aria-describedby"); return true; }
+  if (!m) { m = document.createElement("small"); m.id = id; m.setAttribute("role", "alert"); m.style.cssText = "display:block;margin-top:6px;color:var(--bad,#c33);font-weight:600"; el.closest(".st-campo").append(m); }
+  m.textContent = "Manca la data: scegli giorno e ora"; el.setAttribute("aria-invalid", "true"); el.setAttribute("aria-describedby", id);
+  try { el.scrollIntoView({block: "center"}); el.focus({preventScroll: true}); } catch (e) {}
+  return false;
+}
 async function invia(f) {
   if (f.id === "st-fisc-form") return salvaFiscali(f);                /* ondata 3 manuale */
   if (f.id === "st-de-form") {
@@ -1352,13 +1423,13 @@ async function invia(f) {
     catch (err) { S.dati.germania = {errore: err.message}; }
     return rendiTab();
   }
-  if (f.id === "st-riga-form") { await api(`/api/studio/lavori/${encodeURIComponent(f.dataset.lav)}/righe`, {body: datiForm(f)}); delete S.dati.officina; return apriLavoro(f.dataset.lav); }
+  if (f.id === "st-riga-form") { await api(`/api/studio/lavori/${encodeURIComponent(f.dataset.lav)}/righe`, {body: datiForm(f)}); delete S.dati.officina; delete S.dati.magazzino; return apriLavoro(f.dataset.lav); }
   if (f.id === "st-acc-form") {
     const a = datiForm(f); const d = {...(S.libretto || {}), ...a};
     const o = (await api("/api/studio/accetta", {body: {dati: d, cliente: a.intestatario, telefono: a.telefono, km: a.km, descrizione: a.descrizione,
                                                          quando: a.quando ? a.quando.replace("T", " ") : undefined}})) || {};
     S.libretto = null; S.dati = {};
-    if (o.lavoro && o.lavoro.id != null) { await apriLavoro(o.lavoro.id); if (o.appuntamento) mostraLinks($("st-lav-out"), o.appuntamento); } else chiudi();
+    if (o.lavoro && o.lavoro.id != null) { await apriLavoro(o.lavoro.id); if (o.appuntamento || o.lavoro.attenzione) mostraLinks($("st-lav-out"), o.appuntamento || o.lavoro); } else chiudi();
     toast(o.lavoro ? "Scheda aperta" : "Cliente e veicolo salvati", "ok"); return rendiTab();
   }
   if (f.id === "st-app-form") { const a = datiForm(f); if (a.quando) a.quando = a.quando.replace("T", " ");
@@ -1366,6 +1437,7 @@ async function invia(f) {
   if (f.id === "st-car-form") { await api("/api/studio/magazzino", {body: datiForm(f)}); chiudi(); delete S.dati.magazzino; toast("Caricato", "ok"); return rendiTab(); }
 }
 document.addEventListener("change", e => {
+  if ($("st-app-manca") && e.target.form && e.target.form.id === "st-app-form" && e.target.form.elements.quando.value) dataScritta(e.target.form);
   if (e.target.id === "st-libretto" && e.target.files[0]) { leggiLibretto(e.target.files[0]); e.target.value = ""; }
   if (e.target.id === "st-libere") Voce.classica("sempre", e.target.checked);
   if (e.target.id === "st-parola") { S.parola = e.target.checked; mem.set("studio.parola", S.parola); }
@@ -1392,7 +1464,8 @@ async function avvio() {
   /* 23/12 (titolare: «ogni volta che aggiorno mi fa tornare a Jarvis»): aprendo Studio si parte da Oggi con Jarvis; ricaricando
      (o tornando indietro da un'altra pagina) si resta nella sezione in cui si era */
   const rientro = (() => { try { return ["reload", "back_forward"].includes(performance.getEntriesByType("navigation")[0].type); } catch (e) { return false; } })();
-  const dovEro = () => { const t = rientro ? tabValida(mem.get("studio.tab")) : "oggi"; return t === "chat" ? "oggi" : t; };
+  const partenza = () => { const p = ((mem.get("studio.su_misura") || {}).interfaccia || {}).partenza; return typeof p === "string" && p ? p : "oggi"; };   /* scelta dal salone (Su misura) */
+  const dovEro = () => { const t = tabValida(rientro ? mem.get("studio.tab") : partenza()); return t === "chat" ? "oggi" : t; };
   const salvata = dovEro();
   S.tab = typeof salvata === "string" && salvata ? salvata : "oggi"; rendiTabs();
   if (S.tab === "oggi") S.pre = {r: api("/api/studio/riepilogo").catch(e => e), ag: api("/api/studio/agenda?giorno=oggi").catch(e => e)};
@@ -1402,7 +1475,8 @@ async function avvio() {
   catch (e) {
     if (S.fuori) return;
     const m = document.querySelector(".st-main"); if ($("st-fab")) $("st-fab").hidden = true;
-    if (m) m.innerHTML = `<div class="st-card st-login"><h2>Studio</h2><p>${esc(e.message)}</p><a class="st-btn" href="/">Torna al sito</a></div>`;
+    if (m) m.innerHTML = `<div class="st-card st-login"><h2>Studio</h2><p>${esc(e.message)}</p><div class="st-azioni"><button type="button" class="st-btn" data-st4-aggiorna>Riprova</button><a class="st-btn leggero" href="/">Torna al sito</a></div></div>`;
+    addEventListener("online", () => location.reload(), {once: true});   /* nell'app sulla schermata Home non c'è un tasto per ricaricare */
     return;
   }
   $("st-salone").textContent = S.info.salone || "";
@@ -1559,7 +1633,7 @@ function st3Fantasma(el, foto, opz = {}) {
   else g = el.cloneNode(true);
   const tutti = [g, ...g.querySelectorAll("*")];
   for (const x of tutti) {
-    for (const at of [...x.attributes]) if (/^(id|role|tabindex|aria-live|aria-controls|aria-labelledby|aria-describedby|hidden|open|for|name|autofocus)$|^data-/.test(at.name)) x.removeAttribute(at.name);
+    for (const at of [...x.attributes]) if (/^(id|role|tabindex|aria-live|aria-controls|aria-labelledby|aria-describedby|hidden|open|for|name|autofocus|popover)$|^data-/.test(at.name)) x.removeAttribute(at.name);
     if (/^(VIDEO|AUDIO|IFRAME|SOURCE)$/.test(x.tagName)) x.removeAttribute("src");
   }
   g.classList.add("st3-fantasma"); g.setAttribute("aria-hidden", "true"); g.inert = true;
@@ -1917,7 +1991,8 @@ const St4 = (function () {
     const d = $("st-dlg"); if (d && d.open) return false;
     if (S.occupato || Voce.occupata || G.attiva || S.azione) return false;
     const j = $("st-jarvis"); if (j && j.classList.contains("aperto")) return false;
-    const t = $("st-testo"); if (t && t.value.trim()) return false;
+    if (document.body.classList.contains("ch-su")) return false;                       /* Chat grande aperta: risposta in arrivo, allegati */
+    if (["st-testo", "nxj-testo-oggi", "nxj-testo-barra"].some(k => $(k) && $(k).value.trim())) return false;
     const a = document.activeElement; if (a && a.matches && a.matches("input, textarea, select")) return false;
     return !scrittoNelPannello();
   }
@@ -1988,7 +2063,7 @@ const St4 = (function () {
     if ("st4Aggiorna" in b.dataset) { St4.chat(); location.reload(); return; }
     if (S.occupato) return toast("Attendi la risposta prima di inviare.");
     const t = b.dataset.st4Richiedi || "", box = b.closest(".st4-riprova"); if (box) box.remove();
-    const i = $("st-testo"); if (i && i.value.trim() === t.trim()) { i.value = ""; St4.chatVia(); }
+    for (const k of ["st-testo", "nxj-testo-oggi", "nxj-testo-barra"]) { const i = $(k); if (i && i.value.trim() === t.trim()) { i.value = ""; i.dispatchEvent(new Event("input", {bubbles: true})); } }
     chiedi(t);
   });
   window.Studio.telefoni = {controllaVersione, ricarica, torna, calmo, comeSbloccareMic};

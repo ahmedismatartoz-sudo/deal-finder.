@@ -52,6 +52,7 @@ def test_passo_finito_scrive_l_esito_e_toglie_la_rotellina():
     q, p = c.sql[0]
     assert p[0] == "Il video è online su YouTube." and "testo=%s" in q
     extra = p[1].obj if hasattr(p[1], "obj") else p[1]
+    extra = json.loads(extra) if isinstance(extra, str) else extra      # senza psycopg D.J torna testo
     assert extra["finito"] is True and "in_corso" not in extra and extra["link"]
     assert "studio_chat SET aggiornato" in c.sql[1][0] and c.commit_n == 1
 

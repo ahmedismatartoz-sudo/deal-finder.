@@ -48,7 +48,7 @@ passo("tasto «Sì, fallo»", st2 == 200 and d2.get("ok"), d2)
 st3, d3, _ = http("POST", f"/api/studio/azioni/{aid_azione}/conferma", {})
 passo("secondo tocco sul «Sì»: niente errore a schermo", st3 == 200 and (d3.get("gia_decisa") or d3.get("ok")), d3)
 # 2) l'estensione legge la coda
-st, coda, sec = http("GET", f"/api/studio/portali/coda?k={q(k)}&v=1.4.4&entrato=subito,autoscout24", token=False)
+st, coda, sec = http("GET", f"/api/studio/portali/coda?k={q(k)}&v=1.4.5&entrato=subito,autoscout24", token=False)
 passo("l'estensione legge la coda", st == 200 and coda.get("pubblica"), coda)
 passo("di notte la coda non è in pausa (blocco orari tolto)", coda.get("pausa") is None, coda.get("pausa"))
 pubblicati = 0
@@ -71,7 +71,7 @@ for voce in coda.get("pubblica") or []:
         st, r, _ = http("POST", rit["url"], {"portale": p, "stato": "pubblicato", "url": url, "firma": "0" * 32, "scade": rit["scade"]}, token=False)
         passo(f"auto {sch.get('id')} {p}: una ricevuta falsa viene rifiutata", st == 403, (st, r))
 passo("almeno un annuncio pubblicato dall'estensione", pubblicati >= 1, pubblicati)
-st, coda2, _ = http("GET", f"/api/studio/portali/coda?k={q(k)}&v=1.4.4&entrato=subito,autoscout24", token=False)
+st, coda2, _ = http("GET", f"/api/studio/portali/coda?k={q(k)}&v=1.4.5&entrato=subito,autoscout24", token=False)
 passo("la coda dopo: gli annunci pubblicati non tornano", not any(v for v in coda2.get("pubblica") or [] if set(v["portali"]) & {"subito"} and v["scheda"].get("id") == S["ids"].get("golf")), coda2.get("pubblica"))
 st, d, _ = http("GET", "/api/studio/portali/stato")
 passo("stato portali: estensione accesa e portali collegati", st == 200 and (d.get("estensione") or {}).get("accesa"), d.get("estensione"))
@@ -86,7 +86,7 @@ st, d, _ = chiedi("togli la jaguar da tutti i portali")
 aid_azione = (d.get("azione") or {}).get("id")
 if aid_azione:
     http("POST", f"/api/studio/azioni/{aid_azione}/conferma", {})
-    st, coda3, _ = http("GET", f"/api/studio/portali/coda?k={q(k)}&v=1.4.4&entrato=subito,autoscout24", token=False)
+    st, coda3, _ = http("GET", f"/api/studio/portali/coda?k={q(k)}&v=1.4.5&entrato=subito,autoscout24", token=False)
     tg = coda3.get("togli") or []
     passo("l'estensione riceve gli annunci da togliere", st == 200 and len(tg) >= 1, coda3)
     for t in tg:

@@ -47,6 +47,7 @@ FORMATI = {"9:16": (9, 16), "16:9": (16, 9), "1:1": (1, 1)}
 TRANSIZIONE_S = 0.5
 CHIUSURA_S = 4.0
 AUTO_MIN_S, AUTO_MAX_S = 20.0, 45.0
+LIBERO_MIN_S = 7.0                     # 23/12: video da immagini non legati a un'auto (studio_crea): anche corti
 FOTO_MAX = 12
 CLIP_MAX = 10
 TESTI_MAX = 8
@@ -206,7 +207,9 @@ def valida_piano(raw, ctx: dict | None = None) -> dict:
     p["formati"] = fm[:2] or ["9:16"]
     # durata
     if tipo == "auto":
-        p["durata"] = _num(raw.get("durata"), "durata", problemi, AUTO_MIN_S, AUTO_MAX_S)
+        if raw.get("libero"):
+            p["libero"] = True
+        p["durata"] = _num(raw.get("durata"), "durata", problemi, LIBERO_MIN_S if p.get("libero") else AUTO_MIN_S, AUTO_MAX_S)
     else:
         p["durata"] = _num(raw.get("durata"), "durata", problemi, 3, float(ctx.get("durata_max") or 90))
     # foto
@@ -411,9 +414,7 @@ def punti_auto(auto: dict) -> list[str]:
         out.append(f"{int(auto['potenza_kw'])} kW ({round(int(auto['potenza_kw']) * 1.36)} CV)")
     if auto.get("carburante") in ("ibrida", "elettrica"):
         out.append(f"{str(auto['carburante']).capitalize()}")
-    if len(out) < 3:
-        out.append("Garanzia e tagliando fatti")
-    return out[:3]
+    return out[:3]                         # 23/12: mai più «Garanzia e tagliando fatti» di riempimento: nessuno l'aveva detto
 
 
 def piano_base(tipo: str, auto: dict | None = None, salone: dict | None = None, scelte: dict | None = None) -> dict:
@@ -603,7 +604,7 @@ def durata_auto(piano: dict, durata_voce: float = 0.0) -> float:
     if piano.get("durata"):
         return float(piano["durata"])
     if durata_voce:
-        return round(min(AUTO_MAX_S, max(AUTO_MIN_S, durata_voce + 1.0 + CHIUSURA_S)), 2)
+        return round(min(AUTO_MAX_S, max(LIBERO_MIN_S if piano.get("libero") else AUTO_MIN_S, durata_voce + 1.0 + CHIUSURA_S)), 2)
     return 24.0
 
 
@@ -635,7 +636,11 @@ def linea_auto(piano: dict, n_foto: int, durata_voce: float = 0.0) -> dict:
             sc.append({"tipo": "punto", "indice": k, "da": round(inizio + k * w, 3), "a": round(inizio + (k + 1) * w - 0.15, 3)})
     if piano.get("logo"):
         sc.append({"tipo": "logo", "da": 0.0, "a": fine_corpo})
-    for k, t in enumerate(piano.get("testi") or []):
+    testi = piano.get("testi") or []
+    if piano.get("libero") and testi:                 # 23/12: le frasi si dividono il video in parti uguali (la durata si sa solo qui)
+        w = (fine_corpo - 0.4) / len(testi)
+        testi = [{**t, "da": round(0.4 + k * w, 3), "a": round(0.4 + (k + 1) * w - 0.15, 3)} for k, t in enumerate(testi)]
+    for k, t in enumerate(testi):
         if t["da"] < T:
             sc.append({"tipo": "testo", "indice": k, "da": t["da"], "a": min(t["a"], T)})
     if piano.get("sottotitoli") and piano.get("voce") and durata_voce:
@@ -932,7 +937,7 @@ def quadro_chiusura(piano: dict, w: int, h: int, logo=None):
     return im
 
 
-def prepara_foto(raw: bytes, w: int, h: int, scala: float = 1.6):
+def prepara_foto(raw: bytes, w: int, h: int, scala: float = 1.6, intera: bool = False):
     """Foto pronta per il movimento lento: proporzioni del video, scala volte più grande (meno scatti nello zoom).
     Se la foto ha proporzioni molto diverse (auto in orizzontale in un video verticale), tutta l'auto al centro su
     uno sfondo sfocato della stessa foto. JPEG; ValueError se non è un'immagine."""
@@ -946,14 +951,15 @@ def prepara_foto(raw: bytes, w: int, h: int, scala: float = 1.6):
         raise ValueError(f"foto non leggibile ({type(e).__name__})")
     W, H = int(w * scala) // 2 * 2, int(h * scala) // 2 * 2
     ri, ro = im.width / im.height, W / H
-    if abs(math.log(ri / ro)) < math.log(1.3):
+    if abs(math.log(ri / ro)) < math.log(1.3) and not intera:
         out = ImageOps.fit(im, (W, H), Image.LANCZOS)
     else:
         sf = ImageOps.fit(im, (max(2, W // 10), max(2, H // 10)), Image.BILINEAR).filter(ImageFilter.GaussianBlur(3))
         out = sf.resize((W, H), Image.BILINEAR)
         out = Image.blend(out, Image.new("RGB", (W, H), (0, 0, 0)), 0.35)
         fg = im.copy()
-        fg.thumbnail((W, int(H * 0.92)), Image.LANCZOS)
+        k = 0.88 if intera else 1.0                 # locandine fatte da noi: tutte dentro, anche con lo zoom (le scritte non si tagliano)
+        fg.thumbnail((int(W * k), int(H * min(0.92, k))), Image.LANCZOS)
         out.paste(fg, ((W - fg.width) // 2, int((H - fg.height) * 0.45)))
     buf = io.BytesIO()
     out.save(buf, "JPEG", quality=90)
@@ -1392,7 +1398,7 @@ class Rendering:
         return file_musica
 
     def auto(self, piano: dict, foto: list, formato: str, uscita: str, logo=None, voce_mp3: bytes | None = None,
-             file_musica: tuple | None = None) -> dict:
+             file_musica: tuple | None = None, intere=()) -> dict:
         """Video dell'auto nel formato: foto (bytes, in ordine), voce già pronta (mp3) o None."""
         w, h = dimensioni(formato, self.lato)
         voce_path, dv = None, 0.0
@@ -1406,7 +1412,7 @@ class Rendering:
         pronte = []
         for k, raw in enumerate(foto):
             try:
-                jpg = prepara_foto(raw, w, h, self.scala)
+                jpg = prepara_foto(raw, w, h, self.scala, k in intere)
             except ValueError:
                 continue
             path = self.p(f"{formato.replace(':', 'x')}_f{k:02d}.jpg")

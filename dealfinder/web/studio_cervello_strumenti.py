@@ -4,6 +4,7 @@ Diviso da studio_cervello.py il 21/12 (riordino): chi importa studio_cervello tr
 """
 from __future__ import annotations
 
+import json
 import logging
 import os
 import re
@@ -69,8 +70,8 @@ STRUMENTI = [
             tipo=["ricambio", "manodopera", "altro"], descrizione=_STR, codice=_STR, quantita=_NUM, prezzo=_NUM, costo=_NUM)}}), [], False),
     ("ore_inizia", "Un meccanico inizia a lavorare su una scheda (parte il conteggio delle ore).", _p(**LAVORO, operatore=_STR), [], False),
     ("ore_ferma", "Ferma il conteggio delle ore (di una scheda e/o di un operatore).", _p(**LAVORO, operatore=_STR), [], False),
-    ("cambia_stato_lavoro", "Cambia lo stato di una scheda. 'pronto' prepara anche il messaggio al cliente.",
-     _p(**LAVORO, stato=["aperto", "in_lavorazione", "attesa_ricambi", "pronto", "consegnato", "annullato"], pagato={"type": "boolean"}), ["stato"], False),
+    ("cambia_stato_lavoro", "Cambia lo stato di una scheda. 'pronto' prepara anche il messaggio al cliente. Per annullarla: annulla_scheda.",
+     _p(**LAVORO, stato=["aperto", "in_lavorazione", "attesa_ricambi", "pronto", "consegnato"], pagato={"type": "boolean"}), ["stato"], False),
     ("fattura_lavoro", "Emette la fattura elettronica della scheda (IVA ordinaria). AZIONE IMPORTANTE: chiede conferma.",
      _p(**LAVORO, pagamento=["contanti", "bonifico", "carta", "assegno"], righe_a_zero={"type": "boolean"}), [], True),  # ondata 3
     # clienti e segreteria
@@ -158,6 +159,7 @@ DA_FUORI = frozenset({
     "posta", "cosa_e_arrivato", "rispondi", "cosa_mi_sono_perso", "scheda_cliente", "fatture", "sito_richieste",
     "sito_visite", "risposte_b2b", "dettaglio_auto", "dettaglio_germania", "stato_browser", "usa_browser", "banca",
     "prezzi_ricambi",
+    "cerca_web", "leggi_pagina",                                      # 23/12: testo di pagine web
 })
 
 
@@ -182,6 +184,8 @@ SICURI_DOPO_FUORI = frozenset({
     # 14/12: leggere un annuncio sul web e caricare l'auto IN BOZZA nel proprio stock non toccano nessuno fuori dal
     # salone: leggere non chiede il sì (caricare in bozza e migliorare le foto hanno il loro sì, uno solo).
     "cerca_web",
+    "manuale_mestiere",                                                  # 23/12: legge il manuale del mestiere
+    "cerca_web", "leggi_pagina", "ricerca_approfondita", "calcola_con_codice",
 })
 
 
@@ -197,6 +201,65 @@ def si_dopo_fuori_attivo() -> bool:
 def serve_si_dopo_fuori(nome: str) -> bool:
     """Vero se, in un turno toccato da testi di fuori, lo strumento (che di solito non chiede il sì) deve chiederlo."""
     return si_dopo_fuori_attivo() and nome not in SICURI_DOPO_FUORI
+
+
+def cambia_qualcosa(nome: str) -> bool:
+    """Lo strumento cambia dei dati (non legge e non prepara soltanto)."""
+    from . import studio_moduli as M
+    return nome not in SICURI_DOPO_FUORI or nome in _REGISTRA_BASE or nome in M.registra()
+
+
+RISULTATO_MAX = 14000
+
+
+def risultato_json(out, massimo: int = RISULTATO_MAX) -> str:
+    """L'esito di uno strumento per il modello, entro `massimo` caratteri e SEMPRE JSON intero. 23/12: si tagliava la stringa
+    a 14.000 caratteri: elenco rotto a metà di una riga, totali in fondo spariti, e il modello credeva che le auto fossero
+    solo quelle. Ora si accorcia la cosa più grossa (elenco o testo) e si dice quante voci mancano (_tagliato)."""
+    def dump(x):
+        return json.dumps(x, ensure_ascii=False, default=str)
+    t = dump(out)
+    if len(t) <= massimo:
+        return t
+    dati = json.loads(t)
+    if not isinstance(dati, dict):
+        dati = {"risultato": dati}
+    tolte: dict = {}
+    spazio = massimo - 600                                    # per dire cosa manca
+    for _ in range(80):
+        eccesso = len(dump(dati)) - spazio
+        if eccesso <= 0:
+            break
+        padre, chiave, nodo, nome = None, None, dati, "risultato"
+        while isinstance(nodo, (dict, list)) and nodo:        # si scende verso la parte più pesante
+            figli = [(len(dump(v)), k) for k, v in (nodo.items() if isinstance(nodo, dict) else enumerate(nodo))]
+            peso, k = max(figli, key=lambda x: x[0])
+            if isinstance(nodo, list) and len(nodo) > 1 and peso < 0.6 * sum(p for p, _k in figli):
+                break
+            if not isinstance(nodo[k], (dict, list, str)) or peso < 200:
+                break
+            padre, chiave, nodo = nodo, k, nodo[k]
+            nome = str(k) if isinstance(k, str) else nome
+        peso = len(dump(nodo))
+        resta = max(0.05, (peso - eccesso) / peso * 0.97) if peso else 0
+        if isinstance(nodo, str) and padre is not None:
+            padre[chiave] = nodo[:max(80, int(len(nodo) * resta))] + "… (testo tagliato)"
+            tolte.setdefault(nome[:40], "testo tagliato")
+        elif isinstance(nodo, list) and len(nodo) > 1:
+            n = max(1, min(len(nodo) - 1, int(len(nodo) * resta)))
+            gia = tolte.get(nome[:40])
+            tolte[nome[:40]] = (gia if isinstance(gia, int) else 0) + len(nodo) - n
+            del nodo[n:]
+        elif isinstance(nodo, dict) and len(nodo) > 1:
+            for k in list(nodo)[max(1, int(len(nodo) * resta)):]:
+                del nodo[k]
+            tolte.setdefault(nome[:40], "alcune voci tolte")
+        else:
+            break
+    dati["_tagliato"] = {"voci_non_mostrate": dict(list(tolte.items())[:8]),
+                         "nota": "risultato troppo lungo: qui ne vedi solo una parte; per il resto restringi la ricerca"}
+    t = dump(dati)
+    return t if len(t) <= massimo else dump({"_tagliato": "risultato troppo lungo: restringi la ricerca", "inizio": t[:massimo // 3]})
 
 
 def riassunto_da_fuori(nome: str, a: dict) -> str:
@@ -353,14 +416,14 @@ def _gestori(gate, log_use) -> dict:
     pt = assistente._plate_tools(gate, log_use)
     g = {
         "apri_lavoro": D.apri_lavoro, "lavori": D.lavori, "lavoro": D.lavoro, "aggiungi_riga": _aggiungi_righe,
-        "ore_inizia": D.ore_inizia, "ore_ferma": D.ore_ferma, "cambia_stato_lavoro": D.cambia_stato_lavoro,
+        "ore_inizia": D.ore_inizia, "ore_ferma": D.ore_ferma, "cambia_stato_lavoro": _cambia_stato,
         "fattura_lavoro": D.fattura_lavoro, "cerca_clienti": D.cerca_clienti, "salva_cliente": D.salva_cliente_voce,
         "messaggio_cliente": D.messaggio_cliente, "agenda": D.agenda, "crea_appuntamento": _crea_appuntamento,
         "sposta_appuntamento": D.sposta_appuntamento, "riepilogo": D.riepilogo,
         "magazzino": D.magazzino, "carica_ricambio": D.carica_ricambio, "prepara_ordine": D.prepara_ordine,
         "invia_ordine": D.invia_ordine, "ordine_arrivato": D.ordine_arrivato, "ordini": D.ordini, "stock": D.stock,
         "cambia_prezzo": D.cambia_prezzo, "vendi_auto": D.vendi_auto, "conti": D.conti,
-        "cerca_germania": G.cerca, "salva_caccia": G.salva_caccia, "cacce": G.cacce, "dettaglio_germania": G.dettaglio,
+        "cerca_germania": G.cerca, "salva_caccia": G.salva_caccia, "cacce": G.cacce_voce, "dettaglio_germania": G.dettaglio,
         "togli_riga": D.togli_riga_voce, "correggi_riga": D.correggi_riga,
         "ricambi_arrivati": D.ricambi_arrivati, "cosa_mi_sono_perso": D.cosa_mi_sono_perso, "ricorda_fatto": D.ricorda_fatto,
         "dimentica_fatto": D.dimentica_fatto, "fatti": D.fatti,
@@ -410,6 +473,13 @@ def _aggiungi_righe(conn, did: int, a: dict) -> dict:
         out["attenzione"] = ("senza prezzo: " + ", ".join(senza)[:300] + ". Non inventarlo e non correggerlo da solo: vai "
                              "avanti e dillo al titolare in una riga")
     return out
+
+
+def _cambia_stato(conn, did: int, a: dict) -> dict:
+    """23/12 caccia: annullare una scheda vuole il sì (annulla_scheda, che rimette i ricambi a magazzino): mai da qui."""
+    if str((a or {}).get("stato") or "").strip().lower() == "annullato":
+        raise D.Errore("per annullare una scheda usa annulla_scheda: chiede la conferma e rimette i ricambi a magazzino")
+    return D.cambia_stato_lavoro(conn, did, a)
 
 
 def _crea_appuntamento(conn, did: int, a: dict) -> dict:
@@ -481,6 +551,11 @@ def esegui(conn, user: dict, nome: str, a: dict, gate=None, log_use=None, azione
         except Exception as e:
             log.info("STUDIO browser in chat non seguito: %s", type(e).__name__)
     annulla = out.pop("_annulla", None)
+    try:                        # 23/12 crea: i numeri letti in questo turno si possono scrivere su una locandina, quelli inventati no
+        from . import studio_crea as CR
+        CR.segna_letto(nome, out)
+    except Exception as e:
+        log.info("STUDIO letto non segnato: %s", type(e).__name__)
     _nel_registro(conn, user["id"], nome, a, out, annulla, azione_id, riassunto)
     return out
 
@@ -517,6 +592,8 @@ def _nel_registro(conn, did: int, nome: str, a: dict, out: dict, annulla, azione
             riassunto = f(a, out)
         except Exception:
             riassunto = nome.replace("_", " ")
+        if not riassunto:
+            return                                            # niente da segnare (anche correggi_documento che ha solo riletto)
     if ok and nome == "cambia_prezzo" and out.get("prima") and out.get("adesso"):
         annulla = {"tipo": "prezzo", "auto_id": _int(a.get("id")), "prima": out["prima"], "dopo": out["adesso"]}
     auto_id = out.get("auto_id") or (a.get("id") if nome in ("vendi_auto", "cambia_prezzo") else None)
@@ -561,7 +638,9 @@ def frase_esito(nome: str, out: dict) -> str:
         if m is not None:
             s += f", ci hai guadagnato circa {_eur(m)}" if m >= 0 else f", ci hai rimesso circa {_eur(-m)}"
         n = out.get("annunci_da_togliere")
-        return s + (f". La tolgo da {n} portal{'e' if n == 1 else 'i'}." if n else ".")
+        s += f". La tolgo da {n} portal{'e' if n == 1 else 'i'}." if n else "."
+        mano = out.get("togli_a_mano")
+        return s + (f" Su {', '.join(mano)} non ho il link dell'annuncio: toglilo tu dal portale." if mano else "")
     if nome == "cambia_prezzo":
         from . import estensione_prezzi as EP
         f = EP.frase_portali(out.get("portali") or [])

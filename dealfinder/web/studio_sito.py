@@ -245,9 +245,22 @@ def conferma_richiesta(conn, did: int, a: dict) -> dict:
     officina = r["tipo"] == "tagliando"
     titolo = (f"{d.get('servizio') or 'Officina'} (dal sito)" + (f" · {d['auto']}" if d.get("auto") else "")) if officina \
         else f"{'Prova su strada' if r['tipo'] == 'prova' else 'Visita'} (dal sito) · {r.get('auto_titolo') or 'auto'}"
-    app = D.crea_appuntamento(conn, did, {"quando": quando, "tipo": "officina" if officina else "vendita", "titolo": titolo,
-                                          "cliente": r["nome"], "telefono": r["telefono"], "targa": d.get("targa"),
-                                          "note": r.get("messaggio"), "durata_min": 60 if officina else 45})
+    # 23/12: doppio tocco su «Conferma»: due richieste insieme creavano due appuntamenti. La prima se la prende, l'altra no
+    if r["stato"] == "nuova":
+        presa = conn.execute("UPDATE gestionale_richieste SET stato='gestita' WHERE id=%s AND dealer_id=%s AND stato='nuova' "
+                             "AND agenda_id IS NULL RETURNING id", (r["id"], did)).fetchone()
+        conn.commit()
+        if not presa:
+            raise Errore("questa richiesta è già confermata in agenda")
+    try:
+        app = D.crea_appuntamento(conn, did, {"quando": quando, "tipo": "officina" if officina else "vendita", "titolo": titolo,
+                                              "cliente": r["nome"], "telefono": r["telefono"], "targa": d.get("targa"),
+                                              "note": r.get("messaggio"), "durata_min": 60 if officina else 45})
+    except Exception:
+        conn.rollback()
+        conn.execute("UPDATE gestionale_richieste SET stato=%s WHERE id=%s AND dealer_id=%s AND agenda_id IS NULL", (r["stato"], r["id"], did))
+        conn.commit()
+        raise
     conn.execute("UPDATE gestionale_richieste SET stato='gestita', agenda_id=%s WHERE id=%s AND dealer_id=%s",
                  (app["id"], r["id"], did))
     conn.execute("UPDATE studio_avvisi SET letto_il=now() WHERE dealer_id=%s AND chiave=%s AND letto_il IS NULL",
@@ -410,8 +423,11 @@ def stato(conn, did: int, a: dict | None = None) -> dict:
                           "stile": c.get("stile") or {}, "promo": SC.promo_attive(c), "pagine": c.get("pagine") or [],
                           "articoli": [{"titolo": x["titolo"], "slug": x["slug"]} for x in c.get("articoli") or []][:10],
                           "spente": c.get("spente") or [], "colori": SC.COLORI, "sfondi": list(SC.SFONDI)}
-    out["risposta"] = (f"Il sito è online ({out['link']}) con {len(vendita)} auto e {len(voci)} pagine nel sitemap. "
-                       f"{stato_ind} {v['risposta']} {ric['risposta']}")
+    # 23/12: col sito spento (o il nuovo non ancora pubblicato) diceva lo stesso «Il sito è online»
+    out["risposta"] = (f"Il sito è spento: chi apre {out['link']} non trova niente. Si riaccende dalla scheda Salone del gestionale. "
+                       if not sal.get("sito_attivo") else stato_ind_prima + " " if stato_ind_prima else
+                       f"Il sito è online ({out['link']}) con {len(vendita)} auto e {len(voci)} pagine nel sitemap. {stato_ind} ") \
+        + f"{v['risposta']} {ric['risposta']}"
     return out
 
 
@@ -816,7 +832,8 @@ def pubblica(conn, did: int, a: dict | None = None) -> dict:
     log.info("STUDIO sito: pubblicato, salone %s", did)
     s = SS.Sito(sal, _cfg(conn, did))
     return {"ok": True, "link": s.assoluto("/"),
-            "risposta": "Pubblicato: il sito è aggiornato." + ("" if sal.get("indicizzabile") else
+            "risposta": ("Pubblicato: il sito è aggiornato." if sal.get("sito_attivo") else "Modifiche salvate, ma il sito è spento e "
+                         "nessuno lo vede: si riaccende dalla scheda Salone del gestionale.") + ("" if sal.get("indicizzabile") else
                                                                  " Ricorda: è ancora nascosto a Google (\"fatti trovare su Google\").")}
 
 

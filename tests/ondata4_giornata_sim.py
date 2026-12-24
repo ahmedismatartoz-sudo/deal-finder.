@@ -123,25 +123,32 @@ class Dispositivo:
         self.page.wait_for_timeout(attesa)
 
     def chiudi_foglio(self):
-        """Sul telefono il foglio dell'assistente copre le sezioni: si chiude con la ✕, come fa una persona (con il tema
-        Argento su «Oggi» l'assistente sta nella pagina e la ✕ non c'è: niente da chiudere)."""
-        if self.tel and self.page.evaluate("() => document.getElementById('st-jarvis').classList.contains('aperto')") \
-                and self.visibile("#st-jarvis-chiudi"):
+        """Il foglio (telefono) o il pannello (PC) della conversazione copre le sezioni: si chiude con la ✕, come fa una persona."""
+        if self.aperto() and self.visibile("#st-jarvis-chiudi"):
             self.tocca("#st-jarvis-chiudi", 350)
 
+    def aperto(self) -> bool:
+        return bool(self.page.evaluate("() => document.getElementById('st-jarvis').classList.contains('aperto')"))
+
     def tab(self, k):
-        """Tema Argento: le sezioni si scelgono dalla navigazione in alto (Oggi, Officina, Agenda, Stock, Clienti) o dal
-        menu «Altro», che le ha tutte (sul telefono in alto c'è solo «Altro»)."""
+        """Disegno nuovo: al PC l'elenco delle pagine sta a sinistra; sul telefono ci sono Oggi, Officina e Stock nella barra in
+        basso e tutte le altre in «Altro»."""
         self.chiudi_foglio()
-        if self.visibile(f'.sx-nav [data-sx="{k}"]'):
-            self.tocca(f'.sx-nav [data-sx="{k}"]')
+        if self.visibile(f'#st-tabs [data-tab="{k}"]'):
+            self.tocca(f'#st-tabs [data-tab="{k}"]')
         else:
-            nome = self.page.evaluate("k => document.querySelector(`#st-tabs [data-tab=\"${k}\"]`).textContent.trim()", k)
-            self.tocca(self.page.locator(".sx-nav button").filter(has_text=re.compile(r"^Altro$")))
-            self.tocca(self.page.locator(".sx-pop button").filter(has_text=re.compile("^" + re.escape(nome) + "$")))
+            self.tocca("#st-tabs [data-altro]", 300)
+            self.tocca(f'#st-altro [data-tab="{k}"]')
         self.page.wait_for_function("k => document.getElementById('st-pannello').dataset.tab === k", arg=k, timeout=15000)
         self.page.wait_for_function("() => !document.querySelector('.st-wait')", timeout=15000)
         self.page.wait_for_timeout(250)
+
+    def numeri_oggi(self) -> dict:
+        """I riquadri accanto a Jarvis su Oggi (le cifre salgono fino al valore: si aspetta che siano ferme)."""
+        self.page.wait_for_selector("#nx-m-stk b", timeout=10000)
+        self.page.wait_for_timeout(1200)
+        return self.page.evaluate("() => Object.fromEntries([['appuntamenti', 'app'], ['lavori aperti', 'off'], ['auto in vendita', 'stk']].map(([n, k]) => "
+                                  "[n, Number(document.querySelector('#nx-m-' + k + ' b').textContent.replace(/\\./g, ''))]))")
 
     def n_lui(self) -> int:
         return self.page.locator("#st-chat .st-msg.lui").count()
@@ -151,18 +158,40 @@ class Dispositivo:
                                     "&& !(window.Studio && window.Studio.S.occupato)", timeout=ms)
         self.page.wait_for_timeout(250)
         # tutte le bolle nuove (es. dopo la ricerca c'è anche «Le 3 auto sono nella sezione Occasioni»)
-        return "\n".join(self.page.locator("#st-chat .st-msg.lui").all_inner_texts()[prima:])
+        return "\n".join(self.page.locator("#st-chat .st-msg.lui").all_text_contents()[prima:])
 
-    def apri_foglio(self):
-        if self.tel and not self.page.evaluate("() => document.getElementById('st-jarvis').classList.contains('aperto')"):
-            self.page.evaluate("() => document.getElementById('st-jarvis').classList.add('aperto')")
-            self.page.wait_for_timeout(350)
+    def campo(self) -> tuple[str, str]:
+        """Dove si scrive a Jarvis adesso: la conversazione se è aperta, il campo sotto la sfera su Oggi, la barra in basso al PC;
+        dal telefono, nelle altre sezioni, si torna su Oggi."""
+        if self.aperto():
+            return "#st-testo", "#st-scrivi button[type=submit]"
+        if self.page.evaluate("() => window.Studio.S.tab") != "oggi":
+            if not self.tel:
+                return "#nxj-testo-barra", "#nxj-barra .nxj-invia"
+            self.tab("oggi")
+        return "#nxj-testo-oggi", "#nxj-eroe .nxj-invia"
+
+    IN_VISTA = """([sel, tab]) => { const vede = e => { if (!e || !e.checkVisibility({visibilityProperty: true})) return false; const r = e.getBoundingClientRect();
+          return r.width > 1 && r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth; };
+        if (sel) return [...document.querySelectorAll(sel)].some(b => !b.disabled && vede(b));
+        const u = [...document.querySelectorAll('#st-chat .st-msg.lui, #st-chat .st-azione')].pop();
+        return (vede(document.querySelector('#palco')) && !!document.querySelector('.nxp-dice').textContent.trim())
+          || (document.getElementById('st-jarvis').classList.contains('aperto') && vede(u)) || window.Studio.S.tab !== tab; }"""
+    SI = "#palco [data-conferma], #st-chat .st-azione [data-conferma]"
+
+    def chiede_si(self, ms=12000) -> bool:
+        """Il «Confermi?» col tasto Sì si vede davvero sullo schermo (accanto a Jarvis o nella conversazione aperta)?"""
+        try:
+            self.page.wait_for_function(self.IN_VISTA, arg=[self.SI, ""], timeout=ms)
+            return True
+        except Exception:
+            return False
 
     def foglio(self) -> dict | None:
         """Sul telefono: il foglio dell'assistente è aperto bene? (niente spazio vuoto sotto il campo, cerchio in vista)"""
         if not self.tel:
             return None
-        # tema Argento: su «Oggi» l'assistente sta nella pagina (non è un foglio): niente da misurare
+        # foglio chiuso: niente da misurare
         return self.page.evaluate("""() => { const j = document.getElementById('st-jarvis'); if (!j.classList.contains('aperto')) return null;
           if (document.querySelector('.st-main.sj-home')) return null;
           const r = j.getBoundingClientRect(), f = document.getElementById('st-scrivi').getBoundingClientRect(),
@@ -175,13 +204,17 @@ class Dispositivo:
 
     def scrivi(self, testo) -> tuple[str, int]:
         """Scrive nella chat e aspetta la risposta: (testo della risposta, millisecondi)."""
-        self.apri_foglio()
-        prima = self.n_lui()
-        self.page.fill("#st-testo", testo)
+        campo, invia = self.campo()
+        prima, tab = self.n_lui(), self.page.evaluate("() => window.Studio.S.tab")
+        self.page.fill(campo, testo)
         t0 = time.monotonic()
-        self.tocca("#st-scrivi button[type=submit]", 50)
+        self.tocca(invia, 50)
         r = self._attendi_risposta(prima)
         self.giro.dialogo.append((self.nome, testo, r))
+        try:                                     # «risposte che non mostrano niente»: la risposta deve essere in vista, non solo arrivata
+            self.page.wait_for_function(self.IN_VISTA, arg=["", tab], timeout=4000)
+        except Exception:
+            self.giro.non_viste.append(f"{self.nome}: «{testo}» -> {r[:80]}")
         self.page.wait_for_timeout(450)
         f = self.foglio()
         if f and (f["vuoto_sotto"] > 90 or f["bottom"] < self.page.viewport_size["height"] - 4):
@@ -206,8 +239,10 @@ class Dispositivo:
         return r, round((time.monotonic() - t0) * 1000)
 
     def conferma(self, si=True) -> tuple[str, int]:
+        self.chiede_si()
         prima = self.n_lui()
-        sel = "#st-chat .st-azione [data-conferma]" if si else "#st-chat .st-azione [data-annulla]"
+        che = "data-conferma" if si else "data-annulla"
+        sel = f"#palco [{che}]" if self.visibile(f"#palco [{che}]") else f"#st-chat .st-azione [{che}]"
         self.page.locator(sel).last.scroll_into_view_if_needed()
         t0 = time.monotonic()
         self.tocca(self.page.locator(sel).last, 50)
@@ -242,6 +277,7 @@ class Giornata:
         self.disp: dict = {}
         self.dialogo: list = []
         self.fogli: list = []          # foglio dell'assistente aperto male sul telefono
+        self.non_viste: list = []      # risposte arrivate ma non mostrate da nessuna parte
         self.fuori: list = []          # richieste del browser verso internet (bloccate)
         self.video_dir = os.path.join(cartella, "_video") if video else None
         self.db = prova.conn.una()
@@ -372,7 +408,8 @@ def gioca(prova: Prova, cartella: str, fino: int = 99, video: bool = True) -> di
             br.close()
     out = {"passi": g.passi, "screenshot": g.screenshot, "sconosciute": prova.cervello.sconosciute,
            "frasi": prova.cervello.frasi, "risultati": prova.cervello.risultati, "errori_server": prova.registro.errori,
-           "rete": prova.registro.rete, "fuori": g.fuori, "fogli": g.fogli}
+           "rete": prova.registro.rete, "fuori": g.fuori, "fogli": g.fogli,
+           "non_viste": g.non_viste}
     if filmato and os.path.exists(filmato):
         out["video"] = _video_breve(filmato, os.path.join(cartella, "giornata_video.mp4"))
     return out
@@ -395,13 +432,13 @@ def _giornata(g: Giornata, ids: dict, tmp: str, fino: int):
     def buongiorno(d, ris):
         d = g.nuovo("titolare_tel", TEL, video=True)
         ris["tempi"]["apertura"] = d.apri()
-        # tema Argento: all'ingresso si vede subito «Oggi» col saluto (niente schermata «Tocca ovunque per iniziare»);
+        # all'ingresso si vede subito «Oggi» col saluto di Jarvis (niente schermata «Tocca ovunque per iniziare»);
         # la giornata la si chiede con «buongiorno», come prima a voce o scritto
-        _vero(ris, not d.visibile("#st-porta"), "Argento: all'ingresso deve vedersi Oggi, non «Tocca ovunque per iniziare»")
-        _contiene(ris, d.testo(".sj-head h1"), "Buongiorno", dove="ingresso")
+        _vero(ris, not d.visibile("#st-porta"), "all'ingresso deve vedersi Oggi, non «Tocca ovunque per iniziare»")
+        _contiene(ris, d.testo(".nxj-saluto"), "Buongiorno", dove="ingresso")
         d.foto("01_ingresso_oggi")
-        d.page.fill("#st-testo", "Buongiorno")
-        d.tocca("#st-scrivi button[type=submit]", 300)
+        d.page.fill("#nxj-testo-oggi", "Buongiorno")
+        d.tocca("#nxj-eroe .nxj-invia", 300)
         d.page.wait_for_selector("#st-gio:not([hidden]) .st-gio-el", timeout=10000)
         d.page.wait_for_timeout(1500)
         _contiene(ris, d.testo("#st-gio-saluto"), "Buongiorno", dove="giornata")
@@ -422,18 +459,16 @@ def _giornata(g: Giornata, ids: dict, tmp: str, fino: int):
     def pc_oggi(d, ris):
         d = g.nuovo("titolare_pc", PC, {"studio.giornata": _oggi_mem(), "studio.ascolto": "tocco"})
         ris["tempi"]["apertura"] = d.apri()
-        d.page.wait_for_selector(".st-num-oggi", timeout=10000)
-        num = d.page.evaluate("() => Object.fromEntries([...document.querySelectorAll('.st-num-oggi button')].map(b => "
-                              "[b.dataset.tab + ':' + b.querySelector('small').textContent, Number(b.querySelector('b').textContent.replace(/\\./g, ''))]))")
+        num = d.numeri_oggi()
         ris["oggi"] = num
         in_vendita = g.uno("SELECT count(*) AS n FROM gestionale_auto WHERE dealer_id=1 AND stato='in_vendita'")["n"]
         aperti = g.uno("SELECT count(*) AS n FROM studio_lavori WHERE dealer_id=1 AND stato NOT IN ('consegnato','fatturato','annullato')")["n"]
-        _vero(ris, num.get("stock:auto in vendita") == in_vendita, f"Oggi dice {num.get('stock:auto in vendita')} auto in vendita, nel database {in_vendita}")
-        _vero(ris, num.get("officina:lavori aperti") == aperti, f"Oggi dice {num.get('officina:lavori aperti')} lavori aperti, nel database {aperti}")
-        _vero(ris, num.get("agenda:appuntamenti") == 4, f"Oggi dice {num.get('agenda:appuntamenti')} appuntamenti (sono 4)")
+        _vero(ris, num.get("auto in vendita") == in_vendita, f"Oggi dice {num.get('auto in vendita')} auto in vendita, nel database {in_vendita}")
+        _vero(ris, num.get("lavori aperti") == aperti, f"Oggi dice {num.get('lavori aperti')} lavori aperti, nel database {aperti}")
+        _vero(ris, num.get("appuntamenti") == 4, f"Oggi dice {num.get('appuntamenti')} appuntamenti (sono 4)")
         d.foto("03_pc_oggi")
         d.tab("stock")
-        righe = d.page.locator("#st-pannello tr[data-pg-auto]").count()
+        righe = d.page.locator("#st-pannello .nx-auto[data-pg-auto]:visible").count()
         _vero(ris, righe >= in_vendita, f"la sezione Stock mostra {righe} auto, in vendita sono {in_vendita}")
         d.tab("officina")
         txt = d.testo("#st-pannello")
@@ -459,7 +494,7 @@ def _giornata(g: Giornata, ids: dict, tmp: str, fino: int):
     # ---------------------------------------------------------------- 4. 08:30 accettazione da libretto
     def accettazione(d, ris):
         d.tab("oggi")
-        d.tocca('[data-az="accetta"]', 300)
+        d.tocca('.pg-subito [data-az="accetta"]', 300)
         d.page.set_input_files("#st-libretto", _file(tmp, "libretto.jpg", libretto_jpeg()))
         d.page.wait_for_function("() => /Dati letti|già in rubrica/.test((document.getElementById('st-acc-out')||{}).textContent||'')", timeout=15000)
         f = d.page.locator("#st-acc-form")
@@ -520,7 +555,7 @@ def _giornata(g: Giornata, ids: dict, tmp: str, fino: int):
         d.foto("09_piano_prezzi")
         r, ms = d.scrivi("Applicalo")
         ris["tempi"]["applica"] = ms
-        _vero(ris, d.visibile("#st-chat .st-azione [data-conferma]"), "manca il «Confermi?» con Sì/No")
+        _vero(ris, d.chiede_si(), "manca il «Confermi?» con Sì/No")
         # intanto in officina il meccanico dice «sì» (a una sua domanda): non deve confermare il piano del titolare
         m = g.disp["meccanico_tel"]
         rm, _ms = m.tieni_e_parla("Sì")
@@ -556,7 +591,7 @@ def _giornata(g: Giornata, ids: dict, tmp: str, fino: int):
         _contiene(ris, r, "avviso")
         s0 = g.uno("SELECT count(*) AS n FROM gestionale_auto WHERE dealer_id=1")["n"]
         r, ms = d.scrivi("L'ho comprata la seconda a 13.400")
-        _vero(ris, d.visibile("#st-chat .st-azione [data-conferma]"), f"manca il «Confermi?» per la comprata: {r[:200]}")
+        _vero(ris, d.chiede_si(), f"manca il «Confermi?» per la comprata: {r[:200]}")
         r, ms = d.conferma()
         s1 = g.uno("SELECT count(*) AS n FROM gestionale_auto WHERE dealer_id=1")["n"]
         _vero(ris, s1 == s0 + 1, f"la comprata non è entrata nello stock ({s0} -> {s1})")
@@ -604,7 +639,7 @@ def _giornata(g: Giornata, ids: dict, tmp: str, fino: int):
         d.page.wait_for_timeout(500)
         d.foto("13_proposta_commercianti")
         r, ms = d.scrivi("Mandala")
-        _vero(ris, d.visibile("#st-chat .st-azione [data-conferma]"), f"manca il «Confermi?» per mandare la proposta: {r[:200]}")
+        _vero(ris, d.chiede_si(), f"manca il «Confermi?» per mandare la proposta: {r[:200]}")
         n0 = len(g.prova.inviate)
         r, ms = d.conferma()
         _vero(ris, len(g.prova.inviate) > n0, "nessuna email partita ai commercianti dopo il sì")
@@ -617,7 +652,7 @@ def _giornata(g: Giornata, ids: dict, tmp: str, fino: int):
         foto0 = [x["id"] for x in g.tutti("SELECT id FROM gestionale_foto WHERE auto_id=%s ORDER BY posizione, id", y)]
         r, ms = d.scrivi("Sulla Yaris metti come copertina la terza foto, abbassala a 16.900 e mettila online")
         ris["tempi"]["prepara"] = ms
-        _vero(ris, d.page.locator("#st-chat .st-azione .st-piano li").count() == 3, "il piano non mostra le 3 cose da fare")
+        _vero(ris, d.chiede_si() and d.page.locator("#palco .nxp-da ol li:visible, #st-jarvis.aperto .st-azione .st-piano li").count() == 3, "il piano non mostra le 3 cose da fare")
         d.foto("14_yaris_tre_cose_un_si")
         r, ms = d.conferma()
         ris["tempi"]["conferma"] = ms
@@ -648,9 +683,9 @@ def _giornata(g: Giornata, ids: dict, tmp: str, fino: int):
         d.page.wait_for_timeout(500)
         d.foto("16_fattura_dati_mancanti")
         _contiene(ris, r, "codice fiscale", "Luca Verdi")
-        _vero(ris, not d.visibile("#st-chat .st-azione [data-conferma]"), "chiede il sì per una fattura che non si può fare")
+        _vero(ris, not d.chiede_si(1500), "chiede il sì per una fattura che non si può fare")
         r, ms = d.scrivi("Codice fiscale VRDLCU80A01F205J, via Manzoni 3, 20099 Sesto San Giovanni, Milano")
-        _vero(ris, d.visibile("#st-chat .st-azione [data-conferma]"), f"dopo i dati manca il «Confermi?» della fattura: {r[:200]}")
+        _vero(ris, d.chiede_si(), f"dopo i dati manca il «Confermi?» della fattura: {r[:200]}")
         r, ms = d.conferma()
         ris["tempi"]["fattura"] = ms
         f = g.uno("SELECT stato, fattura_numero FROM studio_lavori WHERE id=%s", ids["schede"]["Fiesta"])
@@ -712,8 +747,7 @@ def _pomeriggio(g: Giornata, ids: dict, tmp: str, fino: int):
         # il titolare, al PC: la vede (avviso) e la conferma a voce
         d.page.reload(wait_until="domcontentloaded")
         d.page.wait_for_function("() => !document.querySelector('.st-wait')", timeout=15000)
-        # tema Argento: il campanello in alto non c'è più, il numero degli avvisi sta sul tasto del salone
-        n = d.page.locator(".sx-account .sx-badge").inner_text() if d.visibile(".sx-account .sx-badge") else "0"
+        n = d.testo("#st-avvisi-n") if d.visibile("#st-avvisi-n") else "0"          # il numero sulla campanella
         ris["avvisi"] = n
         _vero(ris, n not in ("", "0"), "nessun avviso per la richiesta dal sito")
         d.tab("sito")
@@ -722,7 +756,7 @@ def _pomeriggio(g: Giornata, ids: dict, tmp: str, fino: int):
         r, ms = d.scrivi("Confermagli il tagliando di domani")
         # unione ondata 4 (sicurezza, parte 1): la richiesta è scritta dal cliente sul sito (testo di fuori), quindi
         # confermarla chiede il sì al titolare
-        if d.visibile("#st-chat .st-azione [data-conferma]"):
+        if d.chiede_si():
             r, ms = d.conferma()
         a1 = g.uno("SELECT count(*) AS n FROM studio_agenda WHERE dealer_id=1")["n"]
         _vero(ris, a1 == a0 + 1, f"appuntamento non messo in agenda ({a0} -> {a1}): {r[:200]}")
@@ -733,8 +767,8 @@ def _pomeriggio(g: Giornata, ids: dict, tmp: str, fino: int):
     def social(d, ris):
         r, ms = d.scrivi("Pubblica il reel della Golf su Instagram stasera alle 19")
         ris["tempi"]["prepara"] = ms
-        _vero(ris, d.visibile("#st-chat .st-azione video"), "manca l'anteprima del video prima del sì")
-        _vero(ris, d.visibile("#st-chat .st-azione [data-conferma]"), f"manca il «Confermi?» del post: {r[:200]}")
+        _vero(ris, d.page.evaluate(d.IN_VISTA, ["#palco video, #st-chat .st-azione video", ""]), "manca l'anteprima del video prima del sì")
+        _vero(ris, d.chiede_si(), f"manca il «Confermi?» del post: {r[:200]}")
         d.foto("21_reel_anteprima")
         r, ms = d.conferma()
         p = g.uno("SELECT stato, confermato_il, quando FROM studio_social_post WHERE dealer_id=1 ORDER BY id DESC LIMIT 1")
@@ -787,13 +821,13 @@ def _pomeriggio(g: Giornata, ids: dict, tmp: str, fino: int):
         tasto = '.pg-subito [data-az="nuovo-app"]'
         _vero(ris, d.visibile(tasto), "manca il tasto «Appuntamento» prima di toglierlo")
         r, ms = d.scrivi("Togli il tasto Appuntamento, non lo uso mai")
-        _vero(ris, d.visibile("#st-chat .st-azione [data-conferma]"), f"manca il «Confermi?» per togliere il tasto: {r[:200]}")
+        _vero(ris, d.chiede_si(), f"manca il «Confermi?» per togliere il tasto: {r[:200]}")
         r, ms = d.conferma()
         d.chiudi_foglio()
         d.page.wait_for_timeout(600)
         _vero(ris, not d.visibile(tasto), "il tasto «Appuntamento» è ancora lì")
         r, ms = d.scrivi("Fammi le stime più basse, più prudenti")
-        _vero(ris, d.visibile("#st-chat .st-azione [data-conferma]"), f"manca il «Confermi?» per le stime: {r[:200]}")
+        _vero(ris, d.chiede_si(), f"manca il «Confermi?» per le stime: {r[:200]}")
         r, ms = d.conferma()
         _contiene(ris, r, "più basse")
         d.foto("23_su_misura")
@@ -835,13 +869,12 @@ def _pomeriggio(g: Giornata, ids: dict, tmp: str, fino: int):
         d.page.reload(wait_until="domcontentloaded")
         d.page.wait_for_function("() => !document.querySelector('.st-wait')", timeout=15000)
         d.tab("oggi")
-        num = d.page.evaluate("() => Object.fromEntries([...document.querySelectorAll('.st-num-oggi button')].map(b => "
-                              "[b.dataset.tab + ':' + b.querySelector('small').textContent, Number(b.querySelector('b').textContent.replace(/\\./g, ''))]))")
+        num = d.numeri_oggi()
         ris["oggi"] = num
         in_vendita = g.uno("SELECT count(*) AS n FROM gestionale_auto WHERE dealer_id=1 AND stato='in_vendita'")["n"]
         aperti = g.uno("SELECT count(*) AS n FROM studio_lavori WHERE dealer_id=1 AND stato NOT IN ('consegnato','fatturato','annullato')")["n"]
-        _vero(ris, num.get("stock:auto in vendita") == in_vendita, f"fine giornata: Oggi {num.get('stock:auto in vendita')} auto, database {in_vendita}")
-        _vero(ris, num.get("officina:lavori aperti") == aperti, f"fine giornata: Oggi {num.get('officina:lavori aperti')} lavori aperti, database {aperti}")
+        _vero(ris, num.get("auto in vendita") == in_vendita, f"fine giornata: Oggi {num.get('auto in vendita')} auto, database {in_vendita}")
+        _vero(ris, num.get("lavori aperti") == aperti, f"fine giornata: Oggi {num.get('lavori aperti')} lavori aperti, database {aperti}")
         d.foto("26_fine_giornata_pc")
         d.tab("agenda")
         _contiene(ris, d.testo("#st-pannello"), "Tagliando", dove="Agenda")

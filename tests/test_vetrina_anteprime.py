@@ -52,6 +52,7 @@ def test_elenco_saloni(monkeypatch, tmp_path):
     fin = []
     monkeypatch.setattr(E, "_salva", lambda v: fin.append(json.loads(json.dumps(v))))
     monkeypatch.setattr(E, "riassunto", lambda s, d: {"slug": s, "sito": "x.it" if s == "due" else None, "quante": 9})
+    monkeypatch.setattr(E, "guarda_sito", lambda u: (False, []))      # «due» ha un sito buono: si salta
     import httpx
 
     class R:
@@ -68,3 +69,49 @@ def test_elenco_saloni(monkeypatch, tmp_path):
     R.status_code = 429
     E.leggi_tutti()
     assert fin[-1]["fatti"] == 0 and not fin[-1]["finito"]
+
+
+def test_sito_scadente(monkeypatch):
+    from dealfinder.web import studio_web_leggi as W
+    from dealfinder.web import vetrina_elenco as E
+    buono = '<html><meta name="viewport" content="x"><title>A</title>' + "<p>Auto usate, veicoli km 0, automobili usate € 9.900</p>" * 20
+    assert E.giudizio_sito(buono, "https://www.rossi.it/") == (False, [])
+    assert E.giudizio_sito(buono, "http://www.rossi.it/") == (False, ["collegamento non sicuro"])
+    assert E.giudizio_sito(buono.replace('<meta name="viewport" content="x">', ""), "https://rossi.it/") == (True, ["non si adatta al telefono"])
+    assert E.giudizio_sito(buono + "<p>&copy; 2014 Rossi</p>", "http://rossi.it/")[0]
+    assert E.giudizio_sito(buono, "https://www.facebook.com/rossi")[0]
+    assert E.totale_auto({"props": {"pageProps": {"a": {"numberOfResults": 34}, "page": 1}}}, 20) == 34 and E.totale_auto({}, 7) == 7
+
+    def rotto(codice):
+        def f(u):
+            raise W.NonLetta(codice, "x")
+        return f
+    monkeypatch.setattr(W, "scarica", rotto("non_risponde"))
+    assert E.guarda_sito("http://rossi.it") == (True, ["non si apre"])
+    monkeypatch.setattr(W, "scarica", rotto("chiusa"))
+    assert E.guarda_sito("http://rossi.it") == (False, ["non leggibile"])
+
+
+def test_elenco_nuovo_tiene_i_saloni_di_prima(monkeypatch, tmp_path):
+    import json
+    from dealfinder.web import vetrina_elenco as E
+    f = tmp_path / "e.json"
+    f.write_text(json.dumps({"versione": "nuova", "saloni": [[0, ["bello"], None, "https://bello.it"], [1, ["brutto"], None, "http://brutto.it"],
+                                                             [2, ["grande"], None, None]]}))
+    monkeypatch.setattr(E, "FILE", f)
+    monkeypatch.setattr(E, "PAUSA", 0)
+    monkeypatch.setattr(E, "gia_letti", lambda: {"versione": "vecchia", "slug": ["ieri"], "finito": True})
+    monkeypatch.setattr(E, "guarda_sito", lambda u: ("brutto" in u, ["x"]))
+    monkeypatch.setattr(E, "riassunto", lambda s, d: {"slug": s, "sito": None, "quante": 9, "totale": 300 if s == "grande" else 9})
+    fin = []
+    monkeypatch.setattr(E, "_salva", lambda v: fin.append(json.loads(json.dumps(v))))
+    import httpx
+
+    class C:
+        def __init__(self, **k): pass
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def get(self, u): return type("R", (), {"status_code": 200, "text": "pagina"})()
+    monkeypatch.setattr(httpx, "Client", C)
+    E.leggi_tutti()
+    assert fin[-1]["slug"] == ["brutto"] and fin[-1]["prima"] == ["ieri"] and fin[-1]["finito"] and fin[-1]["fatti"] == 3

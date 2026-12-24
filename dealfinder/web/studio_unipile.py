@@ -733,8 +733,12 @@ def _oggetto(r: dict) -> str:
 
 def _invio(conn, did: int, pid: int) -> dict | None:
     try:
-        x = conn.execute("SELECT * FROM studio_posta_invii WHERE posta_id=%s AND dealer_id=%s", (pid, did)).fetchone()
-        return dict(x) if x else None
+        x = conn.execute("SELECT *, creato < now() - interval '10 minutes' AS vecchio FROM studio_posta_invii WHERE posta_id=%s "
+                         "AND dealer_id=%s", (pid, did)).fetchone()
+        x = dict(x) if x else None
+        if x and x.pop("vecchio", False) and x["stato"] == "in_corso":
+            x["stato"] = "incerto"        # 23/12: il server è ripartito a metà invio: prima restava «la sto già mandando» per sempre
+        return x
     except Exception:
         conn.rollback()
         return None
@@ -818,7 +822,8 @@ def invia(conn, did: int, pid: int, testo: str) -> dict:
         "INSERT INTO studio_posta_invii (dealer_id, posta_id, stato, destinatario, oggetto, testo, chiave) "
         "VALUES (%s, %s, 'in_corso', %s, %s, %s, %s) ON CONFLICT (posta_id) DO UPDATE SET stato='in_corso', "
         "destinatario=EXCLUDED.destinatario, oggetto=EXCLUDED.oggetto, testo=EXCLUDED.testo, chiave=EXCLUDED.chiave, errore=NULL, "
-        "creato=now() WHERE studio_posta_invii.stato IN ('errore', 'incerto') AND studio_posta_invii.dealer_id=EXCLUDED.dealer_id "
+        "creato=now() WHERE (studio_posta_invii.stato IN ('errore', 'incerto') OR (studio_posta_invii.stato='in_corso' AND "
+        "studio_posta_invii.creato < now() - interval '10 minutes')) AND studio_posta_invii.dealer_id=EXCLUDED.dealer_id "
         "RETURNING id", (did, pid, dest, oggetto, testo, chiave_)).fetchone()
     conn.commit()
     if not presa:                                             # doppio tocco: l'altro invio l'ha già preso
@@ -852,7 +857,7 @@ def invia(conn, did: int, pid: int, testo: str) -> dict:
         conn.commit()
         log.info("POSTA unipile invio salone=%s id=%s esito=inviato", did, pid)
         return {"ok": True, "inviata": True, "a": dest, "da": c.get("indirizzo"), "stesso_filo": bool(filo)}
-    if st == 0:
+    if st in (0, 408, 502, 504):               # 23/12: anche i tempi scaduti del loro server: l'email può essere partita
         stato, motivo = "incerto", ("Unipile non ha risposto: guarda PRIMA nella posta inviata. Solo se non c'è, tocca di nuovo «Invia»"
                                     + ("" if v2() else " (lo stesso messaggio non parte due volte)"))
     elif st == 403 and v2() and "disconnect" in json.dumps(j).lower():

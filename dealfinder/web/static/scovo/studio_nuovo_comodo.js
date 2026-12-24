@@ -54,7 +54,8 @@ let mioIndietro = false, eraChat = false, tSync = 0, tMio = 0;
 try { history.scrollRestoration = "manual"; } catch (e) {}
 if (!stato().chat) scriviSt(false, {nxc: 1, tab: S.tab, n: 0});
 const aperti = () => [                                                  /* dal più in alto al più in basso */
-  dlg && dlg.open && (() => St.chiudi()), menu && (() => chiudiMenu()), document.body.classList.contains("st-gio-su") && (() => chiudiPalco()),
+  dlg && dlg.open && (() => St.chiudi()), document.querySelector(".ch-lb") && (() => document.querySelectorAll(".ch-lb").forEach(x => x.remove())),
+  document.querySelector("#ch.storia:not([hidden])") && (() => $("ch").classList.remove("storia")), menu && (() => chiudiMenu()), document.body.classList.contains("st-gio-su") && (() => chiudiPalco()),
   document.body.classList.contains("st-altro-su") && (() => chiudiAltro()), tel.matches && $("pg-esiti") && !$("pg-esiti").hidden && (() => chiudiRicerca()),
   tel.matches && jar && jar.classList.contains("aperto") && (() => St.chiudiFoglio("indietro"))].filter(Boolean);
 function sincro() {
@@ -63,6 +64,7 @@ function sincro() {
   else if (!su && st.su && !mioIndietro) { mioIndietro = true; clearTimeout(tMio); tMio = setTimeout(() => { if (mioIndietro) { mioIndietro = false; poiSincro(); } }, 600); try { history.back(); } catch (e) { mioIndietro = false; } }
 }
 const poiSincro = () => { clearTimeout(tSync); tSync = setTimeout(sincro, 60); };
+addEventListener("studio:sopra", () => poiSincro());                     /* la Chat ha aperto o chiuso la foto grande o l'elenco */
 addEventListener("popstate", e => {
   if (mioIndietro) { mioIndietro = false; return; }
   const su = aperti(); if (su.length) { su[0](); poiSincro(); return; }
@@ -175,10 +177,11 @@ const chiave = r => { const d = r.dataset; return d.lavoro ? "l" + d.lavoro : d.
 const testoDi = (r, s) => { const e = r.querySelector(s); return e ? e.textContent.trim() : ""; };
 const dett = new Map();
 function dettaglio(tipo, id) {                                          /* telefono e WhatsApp: dalla scheda che si apre già toccando la riga */
-  const k = tipo + id, c = dett.get(k); if (c && performance.now() - c.t < 120000) return c.p;
+  const k = tipo + id, c = dett.get(k); if (c && performance.now() - c.t < 15000) return c.p;
   const p = api(tipo === "l" ? "/api/studio/lavori/" + encodeURIComponent(id) : "/api/studio/crm/clienti/" + encodeURIComponent(id)).then(d => { const x = (d || {}).cliente || {}; return {nome: x.nome || "", telefono: String(x.telefono || "").trim(), whatsapp: (d || {}).whatsapp || "", targa: ((d || {}).veicolo || {}).targa || ""}; });
   dett.set(k, {t: performance.now(), p}); p.catch(() => dett.delete(k)); return p;
 }
+addEventListener("submit", () => dett.clear(), true);                    /* un cliente appena corretto: mai «Chiama» col numero di prima */
 const copia = async t => { try { await navigator.clipboard.writeText(t); toast("Copiato: " + t); } catch (e) { toast(t); } };
 const conTel = (tipo, id) => ({t: "Chiama", ic: "telefono", num: () => dettaglio(tipo, id).then(d => d.telefono ? {href: "tel:" + d.telefono.replace(/[^\d+]/g, ""), s: d.telefono} : null)});
 const conWa = (tipo, id) => ({t: "WhatsApp", ic: "chat", num: () => dettaglio(tipo, id).then(d => linkOk(d.whatsapp) ? {href: d.whatsapp} : null)});

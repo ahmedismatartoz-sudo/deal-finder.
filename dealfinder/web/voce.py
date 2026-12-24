@@ -63,9 +63,9 @@ def info() -> dict:
     return {"tts": bool(p), "stt": bool(p), "provider": p}
 
 
-def _http():
+def _http(attesa: float = 30):
     import httpx
-    return httpx.Client(timeout=httpx.Timeout(30, connect=8))
+    return httpx.Client(timeout=httpx.Timeout(attesa, connect=8))
 
 
 _UNITA = ["zero", "uno", "due", "tre", "quattro", "cinque", "sei", "sette", "otto", "nove", "dieci", "undici", "dodici",
@@ -121,34 +121,38 @@ def _numeri_parlati(t: str) -> str:
     return re.sub(r"(?<![\w.,])(\d{1,3}(?:[.\u00a0 ]\d{3})+|\d+)(,\d{1,2})?(?![\w])", intero, t)
 
 
-def clean(text: str) -> str:
+def clean(text: str, massimo: int = MAX_TESTO) -> str:
     t = " ".join(str(text or "").split())
     t = t.replace("€", " euro").replace("km/h", " chilometri orari")
     t = _numeri_parlati(t)
     for a, b in (("€", " euro"), ("–", " a "), ("+", " più "), ("km ", "chilometri ")):
         t = t.replace(a, b)
-    return t[:MAX_TESTO]
+    return t[:massimo]
 
 
-def tts(text: str, prov: str | None = None, voce: str | None = None) -> bytes:
-    """Audio MP3 della frase. Solleva un'eccezione se il servizio non risponde."""
-    text = clean(text)
+def tts(text: str, prov: str | None = None, voce: str | None = None, massimo: int = MAX_TESTO, velocita: float | None = None,
+        attesa: float = 30) -> bytes:
+    """Audio MP3 della frase. Solleva un'eccezione se il servizio non risponde.
+    23/12 (studio_crea): massimo = caratteri (gli spot e i messaggi sono più lunghi di una frase), velocita 0,6-1,5 (solo
+    Cartesia: generation_config.speed), attesa = secondi."""
+    text = clean(text, massimo)
     if not text:
         raise ValueError("testo vuoto")
     p = prov or provider()
     if not p:
         raise RuntimeError("nessun servizio di voce configurato")
-    key = hashlib.sha256(f"{p}|{os.environ.get('VOCE_OPENAI', '')}|{os.environ.get('ELEVENLABS_VOICE_ID', '')}|{voce or ''}|{text}".encode()).hexdigest()
+    key = hashlib.sha256(f"{p}|{os.environ.get('VOCE_OPENAI', '')}|{os.environ.get('ELEVENLABS_VOICE_ID', '')}|{voce or ''}|{velocita or ''}|{text}".encode()).hexdigest()
     if key in _cache:
         _cache.move_to_end(key)
         return _cache[key]
-    with _http() as http:
+    with _http(attesa) as http:
         if p == "cartesia":
+            extra = {"generation_config": {"speed": min(1.5, max(0.6, float(velocita)))}} if velocita else {}
             r = http.post("https://api.cartesia.ai/tts/bytes", headers=CARTESIA_H(),
                           json={"model_id": os.environ.get("CARTESIA_MODEL", "sonic-3.5"), "transcript": text,
                                 "voice": {"mode": "id", "id": voce or os.environ.get("VOCE_ID") or CARTESIA_VOCE},
                                 "language": "it",
-                                "output_format": {"container": "mp3", "sample_rate": 44100, "bit_rate": 128000}})
+                                "output_format": {"container": "mp3", "sample_rate": 44100, "bit_rate": 128000}, **extra})
         elif p == "openai":
             r = http.post("https://api.openai.com/v1/audio/speech",
                           headers={"Authorization": "Bearer " + os.environ["OPENAI_API_KEY"]},
@@ -166,6 +170,8 @@ def tts(text: str, prov: str | None = None, voce: str | None = None) -> bytes:
     if r.status_code != 200 or not r.content:
         log.warning("voce %s non riuscita: HTTP %s %s", p, r.status_code, r.text[:200])
         raise RuntimeError(f"servizio voce: HTTP {r.status_code}")
+    if len(text) > MAX_TESTO:                      # audio lunghi: non restano in memoria (120 da 2 MB sarebbero troppi)
+        return r.content
     _cache[key] = r.content
     while len(_cache) > 120:
         _cache.popitem(last=False)
@@ -181,18 +187,18 @@ def ext_for(mime: str) -> str:
     return "webm"
 
 
-def stt(audio: bytes, mime: str, prov: str | None = None) -> str:
+def stt(audio: bytes, mime: str, prov: str | None = None, massimo: int = MAX_AUDIO, attesa: float = 30) -> str:
     """Testo detto nella registrazione."""
     if not audio:
         return ""
-    if len(audio) > MAX_AUDIO:
+    if len(audio) > massimo:
         raise ValueError("registrazione troppo lunga")
     p = prov or provider("stt")
     if not p:
         raise RuntimeError("nessun servizio di voce configurato")
     name = "voce." + ext_for(mime)
     ctype = (mime or "audio/webm").split(";")[0]
-    with _http() as http:
+    with _http(attesa) as http:
         if p == "cartesia":
             r = http.post("https://api.cartesia.ai/stt", headers=CARTESIA_H(),
                           data={"model": os.environ.get("CARTESIA_STT_MODEL", "ink-whisper"), "language": "it"},
