@@ -1,0 +1,33 @@
+{
+ "versione": "1.0",
+ "fonte": "tre documenti del titolare del 24/12/2026: libreria, regole master, psicologia dei video",
+ "formato": {"larghezza": 1080, "altezza": 1920, "fps": 30, "lufs": -14, "picco_max": -1.0, "peso_max_mb": 95},
+ "sempre_3d": "ogni inquadratura sta in un ambiente 3D completo: niente schermate piatte, niente fermo immagine. Un'inquadratura senza ripresa 3D blocca il video.",
+ "quota_gestionale_vero": [0.55, 0.85],
+ "inquadratura_s": [0.7, 4.6],
+ "hook": {"parlato_parole_max": 14, "schermo_parole_max": 6, "entro_s": 0.4, "obbligatori": ["parlato", "visivo", "suono", "schermo"]},
+ "leve_minime": 2,
+ "leve": {"curiosita": "una domanda a cui si vuole risposta", "perdita": "paura di arrivare tardi", "denaro": "un guadagno o un prezzo", "sorpresa": "una cosa che non ti aspetti", "trasformazione": "prima e dopo", "desiderio": "la giornata che vorresti", "identificazione": "anche tu hai questo problema", "sfida": "ce la fa o no", "autorita": "ti faccio vedere come si fa", "contrasto": "due modi a confronto"},
+ "ritenzione": {"domanda_aperta": true, "interruzione_ogni_s": 7, "micro_hook_ogni_s": 12, "payoff": true, "chiusura_ad_anello": "quando si puo'"},
+ "micro_hook": ["Ma guarda questo.", "E qui arriva la parte interessante.", "Aspetta, manca ancora una cosa.", "Adesso guarda il prezzo.", "Sai qual è la cosa più assurda?"],
+ "forme": ["racconto cinematografico", "esperimento", "prima e dopo", "problema e soluzione", "dimostrazione reale", "provocazione", "consiglio utile", "effetto futuro", "confronto", "pov"],
+ "messaggi": {"dealfinder": "Trova le occasioni prima che ti sfuggano.", "whatsapp": "Un cliente ti scrive mentre sei impegnato? Jarvis prepara già la risposta.", "social": "Una sola automobile, contenuti pronti per tutti i tuoi canali.", "stock": "Scopri perché quell'auto è ancora nel tuo piazzale.", "officina": "Una fotografia e puoi iniziare a cercare i ricambi.", "agenda": "Entra in ufficio con la giornata già organizzata.", "siti": "Fai percepire il valore della tua attività ancora prima che il cliente entri.", "seo": "Aiuta i clienti a trovarti anche senza passare dai soliti portali.", "jarvis": "Tu parli, Jarvis lavora."},
+ "ripetizioni": {"hook_giorni": 30, "stesso_montaggio": "mai", "apertura_giorni_stesso_account": 7, "ambiente_apertura_consecutivo": false, "somiglianza_copione_max": 0.45, "somiglianza_hook_max": 0.6, "stessa_ripresa_giorni_stesso_account": 2},
+ "testi": {"zona_sicura": {"alto": 230, "basso": 440, "sinistra": 60, "destra": 150}, "corpo_min": 54, "righe_max": 2, "parole_per_riga": 4},
+ "dimostrativi": {"scritta": "Dati dimostrativi", "quando": "ogni volta che si vedono o si dicono numeri"},
+ "nomi_ammessi": ["Marco", "Luca", "Giulia Marini", "Davide Sala", "Marco Villa", "Anna Bianchi", "Mario Rossi", "Sara Conti", "Elena Riva", "Paolo Greco", "Carlo Neri", "Jarvis", "Skovo", "Ricambi Lombardi", "Frizioni Srl"],
+ "vietate": ["il migliore d'Italia", "guadagno garantito", "garantito al 100", "senza rischi", "miliardi", "gratis per sempre", "licenzia"],
+ "giornata": [
+  {"n": 1, "tipo": "Jarvis completo", "durata": [55, 59], "cat": [1, 2, 6, 9, 4]}, {"n": 2, "tipo": "Una funzione di Jarvis", "durata": [15, 25], "cat": [1, 5]},
+  {"n": 3, "tipo": "Racconto animato", "durata": [30, 45], "cat": [2, 4, 9]}, {"n": 4, "tipo": "Deal Finder", "durata": [20, 30], "cat": [2, 3]},
+  {"n": 5, "tipo": "Automazione del gestionale", "durata": [15, 25], "cat": [6, 7, 8, 13]}, {"n": 6, "tipo": "Officina, ricambi o WhatsApp", "durata": [20, 35], "cat": [4, 10, 11, 12]},
+  {"n": 7, "tipo": "Trasformazione di un sito", "durata": [15, 25], "cat": [16]}, {"n": 8, "tipo": "Sito 3D", "durata": [10, 20], "cat": [17]},
+  {"n": 9, "tipo": "Problema e soluzione, sito", "durata": [25, 40], "cat": [15, 18, 19]}, {"n": 10, "tipo": "Creativo sperimentale", "durata": [10, 30], "cat": [1, 2, 8, 14, 20]}],
+ "account": [
+  {"n": 1, "tema": "Jarvis: l'assistente che lavora da solo", "cat": [1, 5], "tono": "misterioso"}, {"n": 2, "tema": "Affari auto: trovare occasioni", "cat": [2, 3], "tono": "svelto"},
+  {"n": 3, "tema": "Vita da concessionario", "cat": [6, 9, 14], "tono": "ironico"}, {"n": 4, "tema": "WhatsApp e clienti", "cat": [4, 14], "tono": "caldo"},
+  {"n": 5, "tema": "Officina e ricambi", "cat": [10, 11, 12], "tono": "pratico"}, {"n": 6, "tema": "Foto, video e social per auto", "cat": [7, 8], "tono": "energico"},
+  {"n": 7, "tema": "Conti, fatture e margini", "cat": [13, 3], "tono": "diretto"}, {"n": 8, "tema": "Siti 3D per chi vende auto", "cat": [15, 16, 17], "tono": "spettacolare"},
+  {"n": 9, "tema": "Siti per attività locali", "cat": [18, 19, 20], "tono": "consulente"}, {"n": 10, "tema": "Intelligenza artificiale e futuro del lavoro", "cat": [1, 7, 9], "tono": "visionario"}],
+ "uscite": {"reti": ["instagram", "tiktok", "youtube"], "orari": ["12:15", "18:30", "21:00"], "regola": "stesso account = stesso tema; ogni rete riceve lo stesso video dell'account, i dieci account ricevono dieci video diversi. Si pubblica solo con il si' del titolare finche' non lo cambia lui.", "etichetta_ai": true}
+}

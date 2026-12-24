@@ -1,0 +1,4 @@
+<!doctype html><meta charset=utf8><link rel=stylesheet href=base.css><body class=__CLASSE__ style="background:#f0f0f3;filter:url(#luceV)"><svg width=0 height=0 style="position:absolute"><filter id=luceV color-interpolation-filters=sRGB><feComponentTransfer><feFuncR type=table tableValues="0 .09 .2 .32 .43 .52 .585 .62 __BIANCO__"/><feFuncG type=table tableValues="0 .09 .2 .32 .43 .52 .585 .62 __BIANCO__"/><feFuncB type=table tableValues="0 .09 .2 .32 .43 .525 .595 .632 __BIANCO__"/></feComponentTransfer></filter></svg><img id=f style="position:absolute;left:0;top:0;width:100%;height:100%;object-fit:cover;object-position:50% 0;margin:0"><script>
+/* clip del gestionale vero: T = secondi dello scatto */
+const D=__DATI__,f=document.getElementById('f');function vai(T){const n=Math.max(1,Math.min(D.n,1+Math.round((D.da+T*D.velocita)*D.fps)));f.src='mezzi/'+D.id+'/'+String(n).padStart(5,'0')+'.jpg';(window._f=window._f||[])[0]=f}
+</script></body>

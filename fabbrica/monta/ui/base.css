@@ -1,0 +1,23 @@
+/* BASE DELLE SCHERMATE (agente SCHERMATE 1) · stessi colori, margini e caratteri di uscite/mon.html e uscite/tel.html
+   <body class=mon> monitor 1920x1080 · <body class=tel> telefono 720x1580 · altre misure: <body style="--w:1600px;--h:1200px"> */
+@font-face{font-family:I;font-weight:500;src:url(../asset/inter500.ttf)}@font-face{font-family:I;font-weight:700;src:url(../asset/inter700.ttf)}
+*{box-sizing:border-box;margin:0}
+:root{--bg:#090b0f;--c:#15181d;--c2:#23272f;--c3:#2a2f38;--l:#20242b;--g:#9aa2ae;--g2:#737b89;--b:#2f7bff;--az:#6fb2ff;--vi:#8b6cff;--gh:#e8f0ff;--v:#3ddc84;--r:#ff6b6b;--w:1920px;--h:1080px}
+body{width:var(--w);height:var(--h);background:var(--bg);color:#fff;font:500 28px/1.25 I;letter-spacing:-.02em;overflow:hidden;position:relative;-webkit-font-smoothing:antialiased;text-rendering:geometricPrecision}
+body.mon{--w:1920px;--h:1080px}body.tel{--w:720px;--h:1580px;background:#05070c;font-size:30px}
+#vista,#p,#sopra{position:absolute;inset:0}#vista{transform-origin:50% 50%}
+.a{position:absolute}.n{white-space:nowrap}.f{display:flex;align-items:center}.t{font-variant-numeric:tabular-nums}
+.b{font-weight:700;letter-spacing:-.045em;line-height:1}.g{color:var(--g)}.v{color:var(--v)}.az{color:var(--az)}.r{color:var(--r)}
+/* scheda: identica a mon.html, con un filo di luce sul bordo alto */
+.k{position:absolute;background:linear-gradient(180deg,#171a20,#14171c 55%,#121519);border-radius:34px;overflow:hidden;border:1.5px solid var(--l);box-shadow:inset 0 1.5px 0 rgba(200,220,255,.055)}
+.k2{position:absolute;background:var(--c2);border-radius:24px}
+.pil{position:absolute;display:flex;align-items:center;justify-content:center;border-radius:99px;white-space:nowrap}
+.ph{position:absolute;overflow:hidden}.ph>img{position:absolute;display:block;max-width:none}
+/* barra in alto del gestionale */
+nav{position:absolute;left:48px;right:48px;top:34px;height:64px;display:flex;align-items:center;font-size:27px;color:#9aa0aa;z-index:20}nav span{padding:0 26px;position:relative;z-index:1}nav em{position:absolute;height:60px;border-radius:32px;background:#fff}nav svg{margin-right:22px}nav i{margin-left:auto;font-style:normal;background:var(--b);color:#fff;border-radius:32px;padding:14px 28px;font-weight:700}
+/* cifre che scorrono */
+.ru{display:inline-flex;vertical-align:top;line-height:1.16;height:1.16em;margin:-.08em 0;letter-spacing:0;white-space:nowrap}.ru>s{display:block;flex:none;position:relative;height:1.16em;margin:0 -.08em;overflow:hidden;text-decoration:none;-webkit-mask:linear-gradient(#0000,#000 11%,#000 89%,#0000);mask:linear-gradient(#0000,#000 11%,#000 89%,#0000)}.ru>s.fe{overflow:visible;-webkit-mask:none;mask:none}.ru>s>u{display:block;text-decoration:none;text-align:center;height:1.16em}
+/* griglia unica del secondo giro: stesse misure di GRIGLIA e MIS in base.js */
+:root{--m:64px;--p:24px;--r1:36px;--r2:24px}
+.pan{position:absolute;background:#14181f;border-radius:36px;overflow:hidden;box-shadow:inset 0 0 0 1.5px #232933,inset 0 2px 0 rgba(200,220,255,.05)}   /* scheda pulita: un solo bordo, niente sfumature */
+.den{position:absolute;background:#1e242d;border-radius:24px}

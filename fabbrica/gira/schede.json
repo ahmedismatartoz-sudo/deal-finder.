@@ -1,0 +1,473 @@
+{
+"ufficio_sera_monitor_avvicina_posa": {
+"ambiente": "ufficio_sera",
+"bersaglio": "monitor",
+"movimento": "avvicina_posa",
+"durata": 5
+},
+"ufficio_sera_monitor_entra_schermo": {
+"ambiente": "ufficio_sera",
+"bersaglio": "monitor",
+"movimento": "entra_schermo",
+"durata": 3
+},
+"ufficio_sera_telefono_orbita_dx": {
+"ambiente": "ufficio_sera",
+"bersaglio": "telefono",
+"movimento": "orbita_dx",
+"durata": 5
+},
+"ufficio_sera_telefono_dolly_in": {
+"ambiente": "ufficio_sera",
+"bersaglio": "telefono",
+"movimento": "dolly_in",
+"durata": 4
+},
+"ufficio_sera_monitor_radente": {
+"ambiente": "ufficio_sera",
+"bersaglio": "monitor",
+"movimento": "radente",
+"durata": 4
+},
+"ufficio_sera_monitor_esce_schermo": {
+"ambiente": "ufficio_sera",
+"bersaglio": "monitor",
+"movimento": "esce_schermo",
+"durata": 4
+},
+"ufficio_notte_monitor_avvicina_posa_accende": {
+"ambiente": "ufficio_notte",
+"bersaglio": "monitor",
+"movimento": "avvicina_posa",
+"durata": 5,
+"luce": {
+"arco": "accende",
+"schermo": 0.9
+}
+},
+"ufficio_notte_telefono_cinematografico": {
+"ambiente": "ufficio_notte",
+"bersaglio": "telefono",
+"movimento": "cinematografico",
+"durata": 5
+},
+"ufficio_notte_telefono_gru_giu": {
+"ambiente": "ufficio_notte",
+"bersaglio": "telefono",
+"movimento": "gru_giu",
+"durata": 4
+},
+"ufficio_notte_monitor_laterale_sx": {
+"ambiente": "ufficio_notte",
+"bersaglio": "monitor",
+"movimento": "laterale_sx",
+"durata": 5
+},
+"ufficio_notte_monitor_entra_schermo": {
+"ambiente": "ufficio_notte",
+"bersaglio": "monitor",
+"movimento": "entra_schermo",
+"durata": 3
+},
+"ufficio_notte_telefono_spirale": {
+"ambiente": "ufficio_notte",
+"bersaglio": "telefono",
+"movimento": "spirale",
+"durata": 4
+},
+"ufficio_notte_monitor_dolly_out_spegne": {
+"ambiente": "ufficio_notte",
+"bersaglio": "monitor",
+"movimento": "dolly_out",
+"durata": 5,
+"luce": {
+"arco": "spegne"
+}
+},
+"ufficio_sera_tablet_orbita_sx": {
+"ambiente": "ufficio_sera",
+"bersaglio": "tablet",
+"movimento": "orbita_sx",
+"durata": 5
+},
+"ufficio_notte_tablet_dolly_in": {
+"ambiente": "ufficio_notte",
+"bersaglio": "tablet",
+"movimento": "dolly_in",
+"durata": 4
+},
+"bar_esterno_telefono_dolly_in": {
+"ambiente": "bar_esterno",
+"bersaglio": "telefono",
+"movimento": "dolly_in",
+"durata": 5
+},
+"bar_esterno_telefono_orbita_sx": {
+"ambiente": "bar_esterno",
+"bersaglio": "telefono",
+"movimento": "orbita_sx",
+"durata": 5
+},
+"bar_esterno_monitor_avvicina_posa": {
+"ambiente": "bar_esterno",
+"bersaglio": "monitor",
+"movimento": "avvicina_posa",
+"durata": 5
+},
+"bar_esterno_telefono_entra_schermo": {
+"ambiente": "bar_esterno",
+"bersaglio": "telefono",
+"movimento": "entra_schermo",
+"durata": 3
+},
+"bar_esterno_monitor_laterale_dx": {
+"ambiente": "bar_esterno",
+"bersaglio": "monitor",
+"movimento": "laterale_dx",
+"durata": 4
+},
+"bar_esterno_telefono_prima_persona": {
+"ambiente": "bar_esterno",
+"bersaglio": "telefono",
+"movimento": "prima_persona",
+"durata": 5
+},
+"camera_notte_telefono_cinematografico_accende": {
+"ambiente": "camera_notte",
+"bersaglio": "telefono",
+"movimento": "cinematografico",
+"durata": 5,
+"luce": {
+"arco": "accende",
+"schermo": 1.0
+}
+},
+"camera_notte_telefono_dolly_in": {
+"ambiente": "camera_notte",
+"bersaglio": "telefono",
+"movimento": "dolly_in",
+"durata": 4
+},
+"camera_notte_telefono_arco_basso": {
+"ambiente": "camera_notte",
+"bersaglio": "telefono",
+"movimento": "arco_basso",
+"durata": 5
+},
+"camera_notte_telefono_entra_schermo": {
+"ambiente": "camera_notte",
+"bersaglio": "telefono",
+"movimento": "entra_schermo",
+"durata": 3
+},
+"camera_notte_telefono_esce_schermo": {
+"ambiente": "camera_notte",
+"bersaglio": "telefono",
+"movimento": "esce_schermo",
+"durata": 4
+},
+"officina_banco_monitor_laterale_dx": {
+"ambiente": "officina_banco",
+"bersaglio": "monitor",
+"movimento": "laterale_dx",
+"durata": 5
+},
+"officina_banco_monitor_avvicina_posa": {
+"ambiente": "officina_banco",
+"bersaglio": "monitor",
+"movimento": "avvicina_posa",
+"durata": 5
+},
+"officina_banco_telefono_dolly_in": {
+"ambiente": "officina_banco",
+"bersaglio": "telefono",
+"movimento": "dolly_in",
+"durata": 4
+},
+"officina_banco_telefono_orbita_dx": {
+"ambiente": "officina_banco",
+"bersaglio": "telefono",
+"movimento": "orbita_dx",
+"durata": 5
+},
+"officina_banco_monitor_entra_schermo": {
+"ambiente": "officina_banco",
+"bersaglio": "monitor",
+"movimento": "entra_schermo",
+"durata": 3
+},
+"officina_auto_telefono_prima_persona": {
+"ambiente": "officina_auto",
+"bersaglio": "telefono",
+"movimento": "prima_persona",
+"durata": 5
+},
+"officina_auto_telefono_avvicina_posa": {
+"ambiente": "officina_auto",
+"bersaglio": "telefono",
+"movimento": "avvicina_posa",
+"durata": 5
+},
+"studio_nero_telefono_spirale": {
+"ambiente": "studio_nero",
+"bersaglio": "telefono",
+"movimento": "spirale",
+"durata": 4,
+"sfera": true
+},
+"studio_nero_telefono_orbita_dx": {
+"ambiente": "studio_nero",
+"bersaglio": "telefono",
+"movimento": "orbita_dx",
+"durata": 5
+},
+"studio_nero_telefono_caduta": {
+"ambiente": "studio_nero",
+"bersaglio": "telefono",
+"movimento": "caduta",
+"durata": 3
+},
+"studio_nero_telefono_pendolo": {
+"ambiente": "studio_nero",
+"bersaglio": "telefono",
+"movimento": "pendolo",
+"durata": 5
+},
+"studio_nero_telefono_rullo": {
+"ambiente": "studio_nero",
+"bersaglio": "telefono",
+"movimento": "rullo",
+"durata": 3
+},
+"studio_nero_telefono_entra_schermo": {
+"ambiente": "studio_nero",
+"bersaglio": "telefono",
+"movimento": "entra_schermo",
+"durata": 3
+},
+"studio_nero_telefono_vertigo": {
+"ambiente": "studio_nero",
+"bersaglio": "telefono",
+"movimento": "vertigo",
+"durata": 4
+},
+"studio_nero_telefono_frustata": {
+"ambiente": "studio_nero",
+"bersaglio": "telefono",
+"movimento": "frustata",
+"durata": 3
+},
+"studio_nero_monitor_orbita_sx": {
+"ambiente": "studio_nero",
+"bersaglio": "monitor",
+"movimento": "orbita_sx",
+"durata": 5
+},
+"studio_nero_tablet_avvicina_posa": {
+"ambiente": "studio_nero",
+"bersaglio": "tablet",
+"movimento": "avvicina_posa",
+"durata": 5
+},
+"studio_nero_telefono_macro": {
+"ambiente": "studio_nero",
+"bersaglio": "telefono",
+"movimento": "macro",
+"durata": 4
+},
+"studio_bianco_telefono_orbita_sx": {
+"ambiente": "studio_bianco",
+"bersaglio": "telefono",
+"movimento": "orbita_sx",
+"durata": 5
+},
+"studio_bianco_telefono_dolly_in": {
+"ambiente": "studio_bianco",
+"bersaglio": "telefono",
+"movimento": "dolly_in",
+"durata": 4
+},
+"studio_bianco_monitor_orbita_dx": {
+"ambiente": "studio_bianco",
+"bersaglio": "monitor",
+"movimento": "orbita_dx",
+"durata": 5
+},
+"studio_bianco_tablet_arco_basso": {
+"ambiente": "studio_bianco",
+"bersaglio": "tablet",
+"movimento": "arco_basso",
+"durata": 5
+},
+"studio_bianco_telefono_rivelazione": {
+"ambiente": "studio_bianco",
+"bersaglio": "telefono",
+"movimento": "rivelazione",
+"durata": 4
+},
+"studio_tunnel_telefono_dolly_in": {
+"ambiente": "studio_tunnel",
+"bersaglio": "telefono",
+"movimento": "dolly_in",
+"durata": 5
+},
+"studio_tunnel_telefono_orbita_dx": {
+"ambiente": "studio_tunnel",
+"bersaglio": "telefono",
+"movimento": "orbita_dx",
+"durata": 5
+},
+"studio_tunnel_monitor_avvicina_posa": {
+"ambiente": "studio_tunnel",
+"bersaglio": "monitor",
+"movimento": "avvicina_posa",
+"durata": 4
+},
+"studio_tunnel_telefono_rullo": {
+"ambiente": "studio_tunnel",
+"bersaglio": "telefono",
+"movimento": "rullo",
+"durata": 3
+},
+"studio_nero_sfera_orbita_dx": {
+"ambiente": "studio_nero",
+"bersaglio": "sfera",
+"movimento": "orbita_dx",
+"durata": 5,
+"sfera": true
+},
+"studio_nero_sfera_dolly_in_accende": {
+"ambiente": "studio_nero",
+"bersaglio": "sfera",
+"movimento": "dolly_in",
+"durata": 4,
+"sfera": true,
+"luce": {
+"arco": "accende"
+}
+},
+"studio_tunnel_sfera_entra_schermo": {
+"ambiente": "studio_tunnel",
+"bersaglio": "sfera",
+"movimento": "entra_schermo",
+"durata": 3,
+"sfera": true
+},
+"studio_nero_auto_abbraccio_auto_classe_g": {
+"ambiente": "studio_nero",
+"bersaglio": "auto",
+"movimento": "abbraccio_auto",
+"durata": 5,
+"auto": {
+"modello": "classe_g"
+},
+"larghezza": 4.0
+},
+"studio_nero_auto_orbita_sx_tt": {
+"ambiente": "studio_nero",
+"bersaglio": "auto",
+"movimento": "orbita_sx",
+"durata": 5,
+"auto": {
+"modello": "tt"
+},
+"larghezza": 4.0
+},
+"studio_nero_auto_arco_basso_q7_accende": {
+"ambiente": "studio_nero",
+"bersaglio": "auto",
+"movimento": "arco_basso",
+"durata": 5,
+"auto": {
+"modello": "q7"
+},
+"luce": {
+"arco": "accende"
+},
+"larghezza": 4.0
+},
+"studio_nero_auto_gru_giu_sl": {
+"ambiente": "studio_nero",
+"bersaglio": "auto",
+"movimento": "gru_giu",
+"durata": 4,
+"auto": {
+"modello": "sl"
+},
+"larghezza": 4.0
+},
+"studio_nero_auto_radente_x1": {
+"ambiente": "studio_nero",
+"bersaglio": "auto",
+"movimento": "radente",
+"durata": 4,
+"auto": {
+"modello": "x1"
+},
+"larghezza": 4.0
+},
+"studio_bianco_auto_orbita_dx_tt": {
+"ambiente": "studio_bianco",
+"bersaglio": "auto",
+"movimento": "orbita_dx",
+"durata": 5,
+"auto": {
+"modello": "tt"
+},
+"larghezza": 4.0
+},
+"studio_bianco_auto_abbraccio_auto_x1": {
+"ambiente": "studio_bianco",
+"bersaglio": "auto",
+"movimento": "abbraccio_auto",
+"durata": 5,
+"auto": {
+"modello": "x1"
+},
+"larghezza": 4.0
+},
+"studio_bianco_auto_avvicina_posa_classe_g": {
+"ambiente": "studio_bianco",
+"bersaglio": "auto",
+"movimento": "avvicina_posa",
+"durata": 4,
+"auto": {
+"modello": "classe_g"
+},
+"larghezza": 4.0
+},
+"studio_bianco_auto_dall_alto_q7": {
+"ambiente": "studio_bianco",
+"bersaglio": "auto",
+"movimento": "dall_alto",
+"durata": 4,
+"auto": {
+"modello": "q7"
+},
+"larghezza": 4.0
+},
+"salone_auto_abbraccio_auto_accende": {
+"ambiente": "salone",
+"bersaglio": "auto",
+"movimento": "abbraccio_auto",
+"durata": 5,
+"larghezza": 4.0,
+"luce": {
+"arco": "accende"
+}
+},
+"salone_auto_dolly_in": {
+"ambiente": "salone",
+"bersaglio": "auto",
+"movimento": "dolly_in",
+"durata": 5,
+"larghezza": 3.6
+},
+"salone_auto_orbita_sx": {
+"ambiente": "salone",
+"bersaglio": "auto",
+"movimento": "orbita_sx",
+"durata": 5,
+"larghezza": 4.4
+}
+}
