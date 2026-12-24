@@ -495,8 +495,11 @@ async def auto_venduta(request: Request):
     aid = int(request.path_params["id"])
     with _app().connect() as conn:
         _mia(conn, u["id"], aid)
-        conn.execute("UPDATE gestionale_auto SET stato='venduta', venduta_il=now(), aggiornato=now() "
-                     "WHERE id=%s AND dealer_id=%s", (aid, u["id"]))
+        # 23/12: con annunci ancora sui portali parte la coda "togli ovunque" (prima da qui restavano online)
+        online = conn.execute("SELECT 1 AS x FROM gestionale_canali WHERE auto_id=%s AND stato='pubblicato' AND url IS NOT NULL LIMIT 1",
+                              (aid,)).fetchone()
+        conn.execute("UPDATE gestionale_auto SET stato='venduta', venduta_il=now(), togli_ovunque_dal=CASE WHEN %s THEN "
+                     "COALESCE(togli_ovunque_dal, now()) END, aggiornato=now() WHERE id=%s AND dealer_id=%s", (bool(online), aid, u["id"]))
         conn.execute("UPDATE gestionale_proposte SET stato='ritirata' WHERE auto_id=%s AND stato='nuova'", (aid,))
         conn.commit()
     return _app().jsonify({"ok": True})

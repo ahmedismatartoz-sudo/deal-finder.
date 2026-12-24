@@ -599,8 +599,12 @@ def pubblica(conn, did: int, a: dict) -> dict:
         # del sì e l'estensione preme lei «Pubblica» per QUESTO annuncio (si_il, entro SI_ORE)
         conn.execute(
             "INSERT INTO gestionale_canali (auto_id, dealer_id, portale, stato, si_il) VALUES (%s,%s,%s,'richiesto',now()) "
-            "ON CONFLICT (auto_id, portale) DO UPDATE SET stato='richiesto', controllato_il=NULL, aggiornato_il=now(), "
-            "sospetto_il=NULL, si_il=now() WHERE gestionale_canali.stato <> 'pubblicato'", (r["id"], did, p))
+            # 23/12: «pubblicala» detto due volte: se l'estensione la sta già compilando non si ridà (usciva doppia)
+            "ON CONFLICT (auto_id, portale) DO UPDATE SET stato='richiesto', controllato_il=CASE WHEN "
+            "gestionale_canali.stato='richiesto' AND gestionale_canali.controllato_il > now() - make_interval(mins => %s) "
+            "THEN gestionale_canali.controllato_il END, prezzo=CASE WHEN gestionale_canali.stato='richiesto' THEN "
+            "gestionale_canali.prezzo END, aggiornato_il=now(), "
+            "sospetto_il=NULL, si_il=now() WHERE gestionale_canali.stato <> 'pubblicato'", (r["id"], did, p, RIPROVA_MIN))
         if p not in coll:
             _metti(conn, did, p, stato="attivo")            # detto a voce = lo usa: compare tra i collegati
         out["in_coda"].append(NOMI[p])
@@ -673,7 +677,7 @@ def togli(conn, did: int, a: dict) -> dict:
             portali = list(CON_ESTENSIONE)
     righe = _righe_canali(conn, did, r["id"])
     out = {"ok": True, "auto": _titolo(r), "auto_id": r["id"], "tolta": [], "in_coda": [], "annullata": [], "non_cera": [],
-           "automatici": [], "errori": {}}
+           "automatici": [], "a_mano": [], "errori": {}}
     for p in portali:
         if p in AUTOMATICI:
             out["automatici"].append(NOMI[p])
@@ -681,6 +685,11 @@ def togli(conn, did: int, a: dict) -> dict:
         c = righe.get(p)
         if not c or c["stato"] in ("tolto", "sparito"):
             out["non_cera"].append(NOMI[p])
+            continue
+        if c["stato"] == "pubblicato" and not c.get("url"):
+            # 23/12: online ma senza il link: l'estensione non sa quale annuncio togliere. Prima si cancellava la riga e
+            # si diceva «annullata la pubblicazione» con l'annuncio ancora lì
+            out["a_mano"].append(NOMI[p])
             continue
         if c["stato"] in ("richiesto", "compilato") or not c.get("url"):
             conn.execute("DELETE FROM gestionale_canali WHERE auto_id=%s AND portale=%s AND dealer_id=%s", (r["id"], p, did))
@@ -728,6 +737,8 @@ def frase_togli(out: dict) -> str:
             parti.append(f"da {elenco(coda)} esce appena il tuo Chrome con l'estensione è acceso" + (f" ({perche})" if perche else ""))
     if out.get("non_cera"):
         parti.append(f"su {elenco(out['non_cera'])} non c'era")
+    if out.get("a_mano"):
+        parti.append(f"su {elenco(out['a_mano'])} non ho il link dell'annuncio: toglilo tu dal portale e segnalo tolto nel gestionale")
     for n, e in (out.get("errori") or {}).items():
         parti.append(f"da {n} non è uscita ({e})")
     if out.get("automatici"):
@@ -974,6 +985,8 @@ def coda(request: Request):
                 out["pubblica"].append({"scheda": GC.scheda_firmata(conn, did, dict(r), foto, sal, portali), "portali": portali,
                                         "pubblica_da_sola": all(bool(c.get("con_si")) for c in cc)})
                 dati += [c["id"] for c in cc]
+                # 23/12: il prezzo scritto nel modulo, per accorgersi se cambia prima che l'annuncio esca
+                conn.execute("UPDATE gestionale_canali SET prezzo=%s WHERE id = ANY(%s)", (dict(r).get("prezzo"), [c["id"] for c in cc]))
             togliere = [c for c in righe if c["stato"] == "togliere" and c["url"]][:10]
             for c in togliere:
                 f = GC._firme_togli(did, c["auto_id"], [c["portale"]])

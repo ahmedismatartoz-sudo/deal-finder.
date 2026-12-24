@@ -626,7 +626,9 @@ def frase_esito(nome: str, out: dict) -> str:
         if m is not None:
             s += f", ci hai guadagnato circa {_eur(m)}" if m >= 0 else f", ci hai rimesso circa {_eur(-m)}"
         n = out.get("annunci_da_togliere")
-        return s + (f". La tolgo da {n} portal{'e' if n == 1 else 'i'}." if n else ".")
+        s += f". La tolgo da {n} portal{'e' if n == 1 else 'i'}." if n else "."
+        mano = out.get("togli_a_mano")
+        return s + (f" Su {', '.join(mano)} non ho il link dell'annuncio: toglilo tu dal portale." if mano else "")
     if nome == "cambia_prezzo":
         from . import estensione_prezzi as EP
         f = EP.frase_portali(out.get("portali") or [])

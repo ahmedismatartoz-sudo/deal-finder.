@@ -32,6 +32,7 @@ mandati da soli; tutto filtrato per dealer_id; la targa mai nei log.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import re
@@ -47,6 +48,7 @@ BOZZA_ORE = 6                  # una bozza di Jarvis vale per qualche ora: poi s
 OBBLIGATORI = (("marca", "la marca"), ("modello", "il modello"), ("anno", "l'anno"), ("km", "i km"))
 ATTESA_PORTALI_ORE = 72        # dopo 3 giorni senza "pubblicato" dall'estensione lo si dice
 SOTTOFONDO = True              # i test lo mettono a False: il lavoro va avanti nella stessa richiesta
+FERMA_MIN = 45                 # un lavoro "foto + portali" ancora in corso dopo tanto si è interrotto (riavvio del server)
 SPESA_MAX = 200_000
 NOTE_MAX = 2000
 
@@ -112,6 +114,39 @@ def _utente(did: int) -> dict:
     from . import studio_cervello as C
     u = C.UTENTE.get()
     return u if isinstance(u, dict) and u.get("id") == did else {"id": did}
+
+
+def _sha(foto: list) -> list[str]:
+    return [hashlib.sha256(bytes(b)).hexdigest()[:20] for b in foto]
+
+
+def _foto_gia_usate(conn, did: int) -> set[str]:
+    """Le impronte delle foto della chat già messe su un'auto che è ancora nello stock."""
+    out: set = set()
+    for r in conn.execute("SELECT i.analisi FROM gestionale_inserimenti i JOIN gestionale_auto g ON g.id=i.auto_id "
+                          "WHERE i.dealer_id=%s AND i.stato='salvato' AND i.analisi->'foto_sha' IS NOT NULL ORDER BY i.id DESC LIMIT 60",
+                          (did,)).fetchall():
+        an = r["analisi"] if isinstance(r["analisi"], dict) else json.loads(r["analisi"] or "{}")
+        out |= set(an.get("foto_sha") or [])
+    return out
+
+
+def _foto_chat_nuove(conn, did: int, file_ids=None, ore: int | None = None) -> tuple[list[bytes], int]:
+    """Come _foto_chat, ma senza file_ids non riprende le foto già finite su un'auto (23/12: «pubblica la Golf» dopo aver
+    caricato la Panda dalla chat metteva le foto della Panda sulla Golf) né quelle più vecchie di `ore`."""
+    foto, di_jarvis = _foto_chat(conn, _utente(did), file_ids)
+    if not foto or file_ids:
+        return foto, di_jarvis
+    if set(_sha(foto)) <= _foto_gia_usate(conn, did):
+        return [], 0
+    if ore:
+        from . import studio_chat as SC
+        r = conn.execute("SELECT (creato > now() - make_interval(hours => %s)) AS fresche FROM studio_chat_messaggi WHERE chat_id=%s "
+                         "AND dealer_id=%s AND ruolo='user' AND file_ids <> '[]'::jsonb ORDER BY id DESC LIMIT 1",
+                         (ore, SC._attuale().get("chat_id"), did)).fetchone() if SC._attuale().get("chat_id") else None
+        if r and not r["fresche"]:
+            return [], 0
+    return foto, di_jarvis
 
 
 def _foto_chat(conn, user: dict, file_ids=None) -> tuple[list[bytes], int]:
@@ -241,8 +276,8 @@ def _foto_bozza(conn, bid: int) -> int:
 def _nuova_bozza(conn, did: int, foto: list[bytes]) -> int:
     """Le foto mandate in chat in una bozza di inserimento (restano lì fino al sì: il sì arriva con un'altra frase)."""
     G = _G()
-    bid = conn.execute("INSERT INTO gestionale_inserimenti (dealer_id, stato) VALUES (%s, %s) RETURNING id",
-                       (did, STAGING)).fetchone()["id"]
+    bid = conn.execute("INSERT INTO gestionale_inserimenti (dealer_id, stato, analisi) VALUES (%s, %s, %s::jsonb) RETURNING id",
+                       (did, STAGING, json.dumps({"foto_sha": _sha(foto[:G.MAX_FOTO])}))).fetchone()["id"]
     for i, jpg in enumerate(foto[:G.MAX_FOTO]):
         conn.execute("INSERT INTO gestionale_inserimento_foto (inserimento_id, posizione, contenuto) VALUES (%s,%s,%s)",
                      (bid, i, jpg))
@@ -286,7 +321,7 @@ def prepara_aggiungi(conn, did: int, a: dict) -> tuple[dict, str]:
     allegati, di_jarvis = [], 0
     if not _no(a.get("da_foto")):
         if not bozza or a.get("file_ids"):                  # nella Chat: le foto mandate, nella versione migliorata
-            allegati, di_jarvis = _foto_chat(conn, _utente(did), a.get("file_ids"))
+            allegati, di_jarvis = _foto_chat_nuove(conn, did, a.get("file_ids"))
         if not allegati:
             allegati = list(T.ALLEGATI.get() or ())
     campi = dict((bozza or {}).get("campi") or {})
@@ -306,6 +341,7 @@ def prepara_aggiungi(conn, did: int, a: dict) -> tuple[dict, str]:
             for i, jpg in enumerate(allegati):
                 conn.execute("INSERT INTO gestionale_inserimento_foto (inserimento_id, posizione, contenuto) "
                              "VALUES (%s,%s,%s)", (bid, n + i, jpg))
+            analisi["foto_sha"] = list(analisi.get("foto_sha") or []) + _sha(allegati)
             an = _analizza(conn, did, bid, allegati, campi, offset=n)
             t = an.get("targa") or {}
             if t.get("testo") and (t.get("confidenza") or 0) >= GI.CONF_TARGA:
@@ -319,6 +355,7 @@ def prepara_aggiungi(conn, did: int, a: dict) -> tuple[dict, str]:
                 targa_foto = t["testo"]
             analisi = {k: an.get(k) for k in ("difetti_visibili", "dotazioni_viste", "messaggio")}
             analisi["targa_letta"] = bool(t.get("testo"))
+            analisi["foto_sha"] = _sha(allegati[:G.MAX_FOTO])
     # targa: detta > già nella bozza > letta dalle foto. Mai nei log, mai nel riassunto.
     targa = VT.normalizza(a.get("targa")) or VT.decifra((bozza or {}).get("targa_cifrata")) or targa_foto
     if targa and not VT.valida(targa):
@@ -462,6 +499,12 @@ def aggiungi_auto(conn, user: dict, a: dict) -> dict:
         return {"ok": False, "motivo": str(_errore(e))}
     if a.get("bozza_id") and not _bozza(conn, did, a["bozza_id"]):
         return {"ok": False, "motivo": "bozza scaduta o già inserita, controlla lo stock"}
+    if d.get("targa"):                                   # 23/12: detta due volte e confermate tutte e due: una sola auto
+        doppia = conn.execute("SELECT marca, modello FROM gestionale_auto WHERE dealer_id=%s AND stato<>'venduta' AND "
+                              "upper(regexp_replace(coalesce(targa,''), '[^A-Za-z0-9]', '', 'g'))=%s LIMIT 1",
+                              (did, _VT().normalizza(d["targa"]))).fetchone()
+        if doppia:
+            return {"ok": False, "motivo": f"un'auto con questa targa è già nello stock ({_nome(doppia)})"}
     d["stato"] = a.get("stato") if a.get("stato") in ("bozza", "in_vendita") else "bozza"
     try:
         aid = G.crea_auto(conn, did, d)
@@ -552,7 +595,12 @@ def prepara_pubblicazione(conn, did: int, a: dict) -> tuple[dict, str]:
     if g["stato"] == "venduta":
         raise D.Errore(f"la {_nome(g)} è venduta: non la pubblico")
     prima = len(T._foto_ids(conn, did, g["id"]))
-    chat, di_jarvis = ([], 0) if _no(a.get("foto_della_chat")) else _foto_chat(conn, _utente(did), a.get("file_ids"))
+    if _no(a.get("foto_della_chat")):
+        chat, di_jarvis = [], 0
+    elif a.get("file_ids") or D._si(a.get("foto_della_chat")):
+        chat, di_jarvis = _foto_chat(conn, _utente(did), a.get("file_ids"))
+    else:                                                # non dette: mai quelle di un'altra auto, né vecchie sopra le sue
+        chat, di_jarvis = _foto_chat_nuove(conn, did, ore=BOZZA_ORE if prima else None)
     bid = None
     if chat:                                             # le foto della chat diventano le foto dell'annuncio
         bid = _nuova_bozza(conn, did, chat)
@@ -676,8 +724,22 @@ def _lavora_da_solo(jid: int, user: dict) -> None:
         with _G()._app().connect() as conn:
             conn.execute("UPDATE studio_preparazioni SET stato='errore', aggiornato=now(), esito=%s::jsonb "
                          "WHERE id=%s AND dealer_id=%s AND stato='in_corso'",
-                         (json.dumps({"frase": "Preparazione interrotta. Verifica lo stock e i portali prima di riprovare."}), jid, user["id"]))
+                         (json.dumps({"frase": INTERROTTA}), jid, user["id"]))
             conn.commit()
+            _avvisa_interrotta(conn, user["id"], jid)
+
+
+INTERROTTA = "Preparazione interrotta. Verifica lo stock e i portali prima di riprovare."
+
+
+def _avvisa_interrotta(conn, did: int, jid: int, adesso=None) -> int:
+    """23/12: aveva detto «ti avviso»: se il lavoro si interrompe l'avviso arriva lo stesso (prima: silenzio)."""
+    r = conn.execute("SELECT p.auto_id, g.marca, g.modello FROM studio_preparazioni p LEFT JOIN gestionale_auto g ON g.id=p.auto_id "
+                     "AND g.dealer_id=p.dealer_id WHERE p.id=%s AND p.dealer_id=%s", (jid, did)).fetchone()
+    n = D.avviso(conn, did, "online", f"online:{jid}:interrotta", f"La preparazione della {_nome(r or {}) or 'auto'} si è interrotta",
+                 INTERROTTA, dati={"auto_id": (r or {}).get("auto_id")}, **({"quando_": adesso} if adesso else {}))
+    conn.commit()
+    return int(bool(n))
 
 
 def _salva_lavoro(conn, jid: int, stato: str, esito: dict) -> None:
@@ -775,6 +837,10 @@ def controllo_preparazioni(conn, did: int, adesso) -> int:
     SP = _SP()
     per_nome = {v: k for k, v in SP.NOMI.items()}
     n = 0
+    for r in conn.execute("UPDATE studio_preparazioni SET stato='errore', aggiornato=now(), esito=%s::jsonb WHERE dealer_id=%s AND "
+                          "stato='in_corso' AND creato < now() - make_interval(mins => %s) RETURNING id",
+                          (json.dumps({"frase": INTERROTTA}), did, FERMA_MIN)).fetchall():
+        n += _avvisa_interrotta(conn, did, r["id"], adesso)          # riavvio del server a metà: restava «in corso» per sempre
     righe = conn.execute("SELECT id, auto_id, esito, (now() - creato > make_interval(hours => %s)) AS vecchia "
                          "FROM studio_preparazioni WHERE dealer_id=%s AND stato='attesa_portali' ORDER BY id LIMIT 30",
                          (ATTESA_PORTALI_ORE, did)).fetchall()
@@ -784,8 +850,12 @@ def controllo_preparazioni(conn, did: int, adesso) -> int:
         stati = {c["portale"]: c["stato"] for c in conn.execute(
             "SELECT portale, stato FROM gestionale_canali WHERE dealer_id=%s AND auto_id=%s", (did, r["auto_id"])).fetchall()}
         fatti = [p for p in coda if stati.get(p) == "pubblicato"]
-        g = conn.execute("SELECT marca, modello FROM gestionale_auto WHERE id=%s AND dealer_id=%s", (r["auto_id"], did)).fetchone()
+        g = conn.execute("SELECT marca, modello, stato FROM gestionale_auto WHERE id=%s AND dealer_id=%s", (r["auto_id"], did)).fetchone()
         nome = _nome(g) if g else "auto"
+        if not g or g["stato"] == "venduta":              # 23/12: niente «non è ancora uscita» per un'auto già venduta
+            es.update(in_coda=[], frase=f"{nome}: " + ("venduta" if g else "non è più nello stock") + ", sui portali non serve più")
+            _salva_lavoro(conn, r["id"], "fatta", es)
+            continue
         if coda and len(fatti) == len(coda):
             es["online"] = list(dict.fromkeys((es.get("online") or []) + [SP.NOMI.get(p, p) for p in fatti]))
             es["in_coda"] = []
@@ -836,12 +906,13 @@ def stato_preparazione(conn, user: dict, a: dict) -> dict:
 def prepara_elimina(conn, did: int, a: dict) -> tuple[dict, str]:
     g = _auto(conn, did, a)
     pub = [c["portale"] for c in conn.execute("SELECT portale FROM gestionale_canali WHERE dealer_id=%s AND auto_id=%s "
-                                              "AND stato IN ('pubblicato', 'richiesto', 'compilato')", (did, g["id"])).fetchall()]
+                                              "AND stato IN ('pubblicato', 'richiesto', 'compilato', 'togliere')", (did, g["id"])).fetchall()]
     if pub:
         nomi = _elenco([_SP().NOMI.get(p, p) for p in pub])
         raise D.Errore(f"la {_nome(g)} è ancora su {nomi}: prima la tolgo dai portali (togli_auto) o, se l'hai venduta, vendi_auto")
     n = len(_T()._foto_ids(conn, did, g["id"]))
     return ({"id": g["id"]}, f"tolgo dallo stock la {_nome(g)}" + (f" {g['anno']}" if g.get("anno") else "")
+            + D.nome_distinto(conn, did, g)[len(_nome(g)):]
             + (f" con le sue {n} foto" if n else "") + ": non si può annullare")
 
 

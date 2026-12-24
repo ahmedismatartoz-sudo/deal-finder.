@@ -471,7 +471,7 @@ async def canali_salva(request: Request):
         else:
             dealer_id = G._utente(request)["id"]
             a = G._mia(conn, dealer_id, aid)
-        prima = conn.execute("SELECT stato, url FROM gestionale_canali WHERE auto_id=%s AND portale=%s",
+        prima = conn.execute("SELECT stato, url, prezzo FROM gestionale_canali WHERE auto_id=%s AND portale=%s",
                              (aid, portale)).fetchone()
         url = url_annuncio_ammesso(portale, data.get("url"))
         if data.get("url") and not url:
@@ -484,16 +484,27 @@ async def canali_salva(request: Request):
             pass                                   # ricompilato per aggiornarlo: resta pubblicato con il suo link
         else:
             st = "pubblicato" if stato == "aggiornato" else stato
+            # 23/12: il prezzo segnato è quello con cui il modulo è stato compilato (coda o "compilato"), non quello di
+            # adesso: se intanto è cambiato, l'annuncio col prezzo vecchio risultava già aggiornato e restava così
+            prezzo = a.get("prezzo") if st in ("pubblicato", "compilato") else None
+            if firma and stato in ("pubblicato", "compilato") and prima and prima["stato"] in ("richiesto", "compilato") \
+                    and prima.get("prezzo") is not None:
+                prezzo = prima["prezzo"]
             conn.execute(
                 "INSERT INTO gestionale_canali (auto_id, dealer_id, portale, stato, url, prezzo) VALUES (%s,%s,%s,%s,%s,%s) "
                 "ON CONFLICT (auto_id, portale) DO UPDATE SET stato=EXCLUDED.stato, "
                 "url=COALESCE(EXCLUDED.url, gestionale_canali.url), prezzo=EXCLUDED.prezzo, aggiornato_il=now(), sospetto_il=NULL",
-                (aid, dealer_id, portale, st, url, a.get("prezzo") if st == "pubblicato" else None))
+                (aid, dealer_id, portale, st, url, prezzo))
             if st == "tolto":
                 _togli_finito(conn, aid)
             if stato in ("pubblicato", "aggiornato"):
                 _ep().segna_canale(conn, aid, portale, stato)     # 12/12: coda prezzo azzerata / fatta a mano
-            if firma and stato == "pubblicato" and not (prima and prima["stato"] == "pubblicato"):
+            if stato == "pubblicato" and a.get("stato") == "venduta":
+                # 23/12: venduta mentre l'estensione stava pubblicando: l'annuncio nuovo entra nella coda "togli" (prima
+                # restava online per sempre e arrivava pure l'avviso «è online»)
+                conn.execute("UPDATE gestionale_auto SET togli_ovunque_dal=COALESCE(togli_ovunque_dal, now() - "
+                             "make_interval(mins => %s)) WHERE id=%s AND stato='venduta'", (ANNULLA_MIN + 1, aid))
+            elif firma and stato == "pubblicato" and not (prima and prima["stato"] == "pubblicato"):
                 _avvisa_online(conn, dealer_id, a, portale, url)
         conn.commit()
         a = G._mia(conn, dealer_id, aid)

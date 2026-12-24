@@ -453,7 +453,7 @@ def prepara_modifica(conn, did: int, a: dict) -> tuple[dict, str]:
         else:
             pezzi.append(f"{NOMI_CAMPI.get(k, k)} {prima} → {v}" if prima not in (None, "") else f"{NOMI_CAMPI.get(k, k)} {v}")
     return ({"id": g["id"], "dati": dati, "scritto_da": "ai" if riscritto else "mano"},
-            f"cambio alla {_nome(g)}: " + ", ".join(pezzi))
+            f"cambio alla {D.nome_distinto(conn, did, g)}: " + ", ".join(pezzi))
 
 
 def modifica_auto(conn, user: dict, a: dict) -> dict:
@@ -811,6 +811,10 @@ def _annulla_uno(conn, did: int, x: dict) -> str:
             return "l'auto non c'era già più"
         if g["stato"] == "venduta":
             return "l'auto è già venduta: la lascio"
+        # 23/12: se è già su un portale, cancellarla lasciava l'annuncio online senza più nessuno che lo toglie
+        if conn.execute("SELECT 1 AS x FROM gestionale_canali WHERE auto_id=%s AND dealer_id=%s AND stato IN ('pubblicato', 'togliere') "
+                        "LIMIT 1", (aid, did)).fetchone():
+            return "l'auto è già su un portale: la lascio nello stock. Prima dimmi «toglila dai portali»"
         G.elimina_auto(conn, did, aid)
         return "auto tolta dallo stock"
     if tipo == "foto_aggiunte":
@@ -844,6 +848,12 @@ def _annulla_uno(conn, did: int, x: dict) -> str:
     return "non si può annullare"
 
 
+SENZA_RITORNO = {"vendi_auto": "se non era venduta rimettila in vendita dal gestionale",
+                 "elimina_auto": "l'auto va reinserita",
+                 "pubblica_auto": "se la vuoi togliere dimmi «toglila dai portali»",
+                 "togli_auto": "se la vuoi rimettere dimmi «rimettila sui portali»"}
+
+
 def annulla_ultima_azione(conn, user: dict, a: dict | None = None) -> dict:
     """Entro ANNULLA_MIN minuti: l'ultima azione (o tutto l'ultimo piano confermato con un sì) torna come prima,
     passo per passo al contrario. Se l'ultima cosa era un piano dei prezzi, lo annulla il modulo prezzi."""
@@ -851,6 +861,14 @@ def annulla_ultima_azione(conn, user: dict, a: dict | None = None) -> dict:
     ultimo = conn.execute("SELECT id, azione_id FROM studio_registro WHERE dealer_id=%s AND annulla IS NOT NULL AND annullato_il IS NULL "
                           "AND esito='fatto' AND creato > now() - make_interval(mins => %s) ORDER BY id DESC LIMIT 1",
                           (did, ANNULLA_MIN)).fetchone()
+    # 23/12: «annulla» subito dopo «è venduta» o «toglila dai portali» disfaceva la cosa PRIMA (un prezzo, un colore)
+    dopo = conn.execute("SELECT id, strumento, riassunto, azione_id FROM studio_registro WHERE dealer_id=%s AND esito='fatto' AND "
+                        "strumento = ANY(%s) AND creato > now() - make_interval(mins => %s) ORDER BY id DESC LIMIT 1",
+                        (did, list(SENZA_RITORNO), ANNULLA_MIN)).fetchone()
+    if dopo and dopo["id"] > (ultimo or {"id": 0})["id"] and (not ultimo or dopo["azione_id"] is None
+                                                              or dopo["azione_id"] != ultimo["azione_id"]):
+        return {"ok": False, "motivo": f"l'ultima cosa fatta è «{passato(dopo['riassunto'])}» e da qui non la so annullare: "
+                                       + SENZA_RITORNO[dopo["strumento"]]}
     if not ultimo:
         try:
             from . import studio_prezzi as P
@@ -861,6 +879,22 @@ def annulla_ultima_azione(conn, user: dict, a: dict | None = None) -> dict:
         except Exception:
             conn.rollback()
         return {"ok": False, "motivo": f"non c'è niente da annullare (si annulla entro {ANNULLA_MIN} minuti)"}
+    # 23/12: se DOPO quell'azione è stato applicato un piano dei prezzi, «annulla» vuol dire il piano: prima tornava
+    # indietro l'azione vecchia e i prezzi appena cambiati restavano
+    try:
+        piano = conn.execute("SELECT 1 AS x FROM studio_prezzi_piani p JOIN studio_registro r ON r.id=%s WHERE p.dealer_id=%s "
+                             "AND p.stato='applicato' AND p.applicato_il > r.creato AND p.applicato_il > now() - "
+                             "make_interval(mins => %s) LIMIT 1",
+                             (ultimo["id"], did, ANNULLA_MIN)).fetchone()
+    except Exception:
+        conn.rollback()
+        piano = None
+    if piano:
+        from . import studio_prezzi as P
+        out = P.annulla_ultimo_piano(conn, user, a)
+        if out.get("ok"):
+            out["risposta"] = P.esito_annulla(out)
+            return out
     if ultimo["azione_id"]:
         righe = conn.execute("SELECT id, riassunto, annulla FROM studio_registro WHERE dealer_id=%s AND azione_id=%s AND annulla IS NOT NULL "
                              "AND annullato_il IS NULL AND esito='fatto' ORDER BY id DESC", (did, ultimo["azione_id"])).fetchall()
