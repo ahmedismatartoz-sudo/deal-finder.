@@ -719,7 +719,7 @@ body.ch-su .st-fab{display:none}
      server e può non essere nella risposta: si rilegge comunque qualche volta (giri); la sorveglianza continua anche con
      la chat chiusa o la scheda in secondo piano, e quando arriva l'esito avvisa da sola (segnala). */
   let sfT = null, sfDa = 0, sfGiri = 0, sfN = 0;
-  const SFONDO = new Set(["usa_browser", "migliora_foto", "migliora_foto_chat"]);
+  const SFONDO = new Set(["usa_browser", "migliora_foto", "migliora_foto_chat", "ricerca_approfondita"]);
   const lavoroInCorso = () => C.messaggi.some(m => m.in_corso);
   function sorveglia(dopo, giri) {
     /* giri: quante letture fare comunque, anche se sullo schermo non c'è (ancora) nessuna rotellina */

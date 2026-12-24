@@ -90,3 +90,16 @@ prova, blocchi Euro, controllo di un usato, difetti di motori e cambi, trattativ
 scadenza. Nel prompt c'è solo una riga. Una voce scaduta viene ricontrollata sul web quando serve, al massimo
 `STUDIO_MESTIERE_RICONTROLLI` volte al giorno per salone (di serie 10; 0 = mai). Elenco delle scadenze:
 `python3 -m dealfinder.web.studio_mestiere`.
+## Il web e i conti (23/12, `studio_ricerca_web.py` + `studio_web_leggi.py`)
+
+| Strumento | Cosa fa | Come si sa che è vero |
+|---|---|---|
+| **cerca_web** | ricerca veloce (secondi), risultati e fonti come tasti sullo schermo | un link che non è uscito dalla ricerca si toglie; `trovato=false` se non c'è; se la ricerca non parte è un errore, non «non c'è» |
+| **leggi_pagina** | apre una pagina o un PDF da un indirizzo, a pezzi o cercando parole dentro | il testo lo scarica il server, senza modello (solo le scansioni le legge il modello) |
+| **ricerca_approfondita** | in sottofondo: più ricerche, pagine aperte, fonti a confronto, relazione e PDF; `vecchie=true` la ritrova | i numeri delle fonti nascono dalle citazioni dell'API, mai da indirizzi scritti dal modello |
+| **calcola_con_codice** | totali, medie, analisi, grafici su dati del salone o Excel/CSV della Chat | senza almeno un'esecuzione riuscita del codice non esce nessun numero |
+
+`leggi_pagina` si collega solo a indirizzi pubblici (controllo a ogni rinvio, collegamento all'IP controllato), con tetti di
+peso e tempo, e non aggira accessi o captcha. I dati mandati al codice sono senza telefoni, email e IBAN; i file caricati si
+cancellano subito dopo (e scadono comunque in un'ora). Tetti al giorno per salone: `STUDIO_RICERCHE_GIORNO`,
+`STUDIO_RICERCHE_FONDO_GIORNO`, `STUDIO_CODICE_GIORNO`.

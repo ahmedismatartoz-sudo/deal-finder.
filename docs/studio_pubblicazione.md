@@ -98,6 +98,9 @@ pannello).
 | `STUDIO_B2B_MODEL`, `STUDIO_VIDEO_MODEL`, `STUDIO_BROWSER_MODEL` | web / gruppo | modelli dei moduli (predefinito il veloce; il browser usa `STUDIO_MODEL`) | |
 | `STUDIO_RICERCA_MODEL`, `STUDIO_RICERCHE_WEB` | web | facoltative: modello delle ricerche web di Jarvis in background (predefinito `STUDIO_MODEL`) e ricerche massime per domanda (3); la ricerca usa prima il modello veloce | |
 | `STUDIO_MESTIERE_RICONTROLLI` | web | facoltativa: quante voci scadute del manuale del mestiere Jarvis ricontrolla da solo sul web al giorno per salone (di serie 10; 0 = mai, lo dice e basta) |
+| `STUDIO_RICERCA_MODEL`, `STUDIO_RICERCHE_WEB` | web | facoltative: modello delle ricerche web di Jarvis in background (predefinito `STUDIO_MODEL`) e ricerche massime per domanda (5); la ricerca usa il modello forte, il veloce solo se il forte non risponde | |
+| `STUDIO_RICERCHE_GIORNO`, `STUDIO_RICERCHE_FONDO_GIORNO`, `STUDIO_CODICE_GIORNO` | web | facoltative: tetti al giorno per salone di ricerche web (150), ricerche approfondite (15), conti col codice (60) | |
+| `AI_WEB_FETCH_TOOL`, `AI_CODICE_TOOL` | web | facoltative: versione degli strumenti di Anthropic (`web_fetch_20250910`, `code_execution_20250825`) | |
 | `STUDIO_COMMENTI_MODEL` | web | facoltativa: modello che legge i commenti social e riconosce i clienti (predefinito `STUDIO_MODEL`, lo stesso di Jarvis) | |
 | `FOTO_INSEGNA_SALONE` | web | facoltativa (predefinito 1): lo showroom delle foto con l'insegna col nome del salone; 0 = senza insegna | |
 | `FOTO_PROVA_DEALER`, `FOTO_PROVA_GIRO` | worker video | facoltative: prova vera dello studio foto per quel salone, una volta per giro (showroom + una foto, avviso coi link) | |
