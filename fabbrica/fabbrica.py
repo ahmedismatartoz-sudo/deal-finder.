@@ -6,7 +6,8 @@
   controlla file.json   il copione rispetta le regole?
   fai file.json [--solo testi]   dal copione al video finito, controllato e messo in coda (mai pubblicato da solo)
   giorno [AAAA-MM-GG]   scrive (OpenAI) e produce tutti i video del giorno
-  vetrina               rifa' la pagina della libreria"""
+  vetrina               rifa' la pagina della libreria
+  servi                 accende la pagina con i tasti che lavorano"""
 import sys,json,os,datetime as T
 Q=os.path.dirname(os.path.abspath(__file__));sys.path[:0]=[Q,Q+'/dati']
 from fab import libreria as L,memoria as M,controllo as K
@@ -35,4 +36,6 @@ if __name__=='__main__':
             except SystemExit as e: print('SALTATO',p['id'],e)
     elif A[0]=='vetrina':
         from fab import vetrina as V;print(V.fai())
+    elif A[0]=='servi':
+        from fab import vetrina as V;V.servi()
     else: print(__doc__)

@@ -54,8 +54,8 @@ def effetti(durata,E,seme='e'):
         if m>0: B[:,i:i+m]+=x[:,j:j+m];fatti.append((round(t,2),nome))
     return B,fatti
 def mescola(MU,FX,voce=None,lufs=-14.,tetto=-1.2):
-    nr=lambda x,l:x*S.db(l-S.lufs(x)) if np.abs(x).max()>1e-5 else x;N=MU.shape[1];MU=nr(MU,-19.5);FX=nr(FX,-22.5)
+    nr=lambda x,l:x*S.db(l-S.lufs(x)) if np.abs(x).max()>1e-5 else x;N=MU.shape[1];senza=np.abs(MU).max()<1e-5;MU=nr(MU,-19.5);FX=nr(FX,-22.5)
     if voce is not None:
         v=np.pad(voce,(0,max(0,N-len(voce))))[:N];V=nr(np.stack([v,v]),-15.5);h=np.hanning(int(.30*R));p=np.clip(np.convolve((np.abs(v)>.012).astype(float),h/h.sum(),"same")*1.5,0,1);X=V+MU*(1-.62*p)+FX*(1-.35*p)
     else: X=MU*1.25+FX
-    return S.limita(nr(X,lufs),tetto)
+    return S.limita(nr(X,lufs-(2.5 if senza and voce is None else 0)),tetto)

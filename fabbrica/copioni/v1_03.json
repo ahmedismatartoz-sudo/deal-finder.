@@ -1,0 +1,68 @@
+{
+ "id": "v1_03",
+ "account": 3,
+ "tema": "Vita da concessionario",
+ "tono": "ironico",
+ "tipo": "Racconto animato",
+ "durata": [
+  28,
+  45
+ ],
+ "forma": "racconto cinematografico",
+ "leve": [
+  "identificazione",
+  "desiderio",
+  "sorpresa"
+ ],
+ "messaggio": "stock",
+ "hook": {
+  "parlato": "Quella macchina è lì da due mesi. E tu fai finta di niente.",
+  "schermo": "74 giorni sul piazzale",
+  "visivo": "un'auto ferma da sola nel salone buio, si accende la luce",
+  "suono": "neon"
+ },
+ "domanda_aperta": "perché non si vende?",
+ "payoff": "Jarvis trova il motivo e propone il prezzo",
+ "scene": [
+  {
+   "parlato": "Quella macchina è lì da due mesi. E tu fai finta di niente.",
+   "bersaglio": "auto",
+   "ambiente": "salone",
+   "movimento": "abbraccio_auto"
+  },
+  {
+   "parlato": "Jarvis no. Lui le conta.",
+   "sequenza": "06_3_auto_ferme_da_troppo_tempo",
+   "ambiente": "ufficio_sera"
+  },
+  {
+   "parlato": "Ti dice quali sono ferme e quanto chiedono gli altri.",
+   "sequenza": "03_1_confronto_tra_auto_simili"
+  },
+  {
+   "parlato": "E qui arriva la parte interessante.",
+   "sequenza": "03_6_prezzo_di_rivendita_consigliato",
+   "schermo": "Il prezzo giusto"
+  },
+  {
+   "parlato": "Un tocco, e il prezzo cambia dappertutto.",
+   "sequenza": "06_4_prezzo_cambiato_con_un_tocco"
+  },
+  {
+   "parlato": "Poi il telefono squilla. E la vendi.",
+   "sequenza": "06_6_venduta_tolta_da_ogni_portale"
+  },
+  {
+   "parlato": "Il piazzale lo guarda lui. Tu pensa a vendere.",
+   "bersaglio": "sfera"
+  }
+ ],
+ "cta": "Guardalo su scovo.online",
+ "didascalia": "Ogni piazzale ha quella macchina. Dimostrazione con dati di prova.",
+ "hashtag": [
+  "concessionaria",
+  "autosalone",
+  "piazzale",
+  "skovo"
+ ]
+}

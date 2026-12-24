@@ -16,7 +16,7 @@ const DITO = `(()=>{const s=document.createElement('style');s.textContent='#fb-d
 async function gira(dir, out, fps = 30) {
   const C = JSON.parse(fs.readFileSync(dir + "/config.json", "utf8")), G = C.gestionale, dur = C.duration, pc = G.formato === "computer", dt = 1000 / fps, N = Math.round(dur * fps);
   for (const a of G.azioni || []) if (a.jarvis && a.jarvis.auto && typeof a.jarvis.auto[0] === "string") a.jarvis.auto = require("./dati.cjs").trovate(a.jarvis.auto, G.par || {});
-  const {p, c, errori} = await apri({formato: G.formato, ora: G.ora, par: G.par || {}, scuro: C.theme === "dark" && G.scuro}); await p.evaluate(DITO);
+  const {p, c, errori} = await apri({formato: G.formato, ora: G.ora, par: G.par || {}, scuro: C.theme === "dark" && G.scuro, sito: C.sito}); await p.evaluate(DITO);
   if (G.sezione) { await p.evaluate(s => { window.Studio.vaiA(s); scrollTo(0, 0); }, G.sezione); await avanti(p, 1700); }
   if (G.prima) { await p.evaluate(G.prima); await avanti(p, 900); }
   fs.mkdirSync(out, {recursive: true}); const vp = p.viewportSize(), tmp = out + "/ui.tmp.mp4";

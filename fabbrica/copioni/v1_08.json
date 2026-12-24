@@ -1,0 +1,58 @@
+{
+ "id": "v1_08",
+ "account": 8,
+ "tema": "Siti 3D per chi vende auto",
+ "tono": "spettacolare",
+ "tipo": "Sito 3D",
+ "durata": [
+  10,
+  22
+ ],
+ "forma": "effetto futuro",
+ "leve": [
+  "desiderio",
+  "trasformazione",
+  "sorpresa"
+ ],
+ "messaggio": "siti",
+ "hook": {
+  "parlato": "Questo non è un video. È un sito.",
+  "schermo": "È un sito web",
+  "visivo": "un'auto rossa gira dentro lo schermo del telefono",
+  "suono": "passaggio"
+ },
+ "domanda_aperta": "davvero si muove così?",
+ "payoff": "l'auto gira, cambia colore, si prenota",
+ "scene": [
+  {
+   "parlato": "Questo non è un video. È un sito.",
+   "sequenza": "17_2_l_auto_gira_mentre_scorri",
+   "ambiente": "studio_tunnel"
+  },
+  {
+   "parlato": "Scorri, e l'auto gira.",
+   "sequenza": "17_1_l_auto_esce_dal_monitor"
+  },
+  {
+   "parlato": "Tocca, e cambia colore.",
+   "sequenza": "17_5_la_vernice_cambia_colore",
+   "schermo": "Cambia colore"
+  },
+  {
+   "parlato": "E il cliente prenota la prova da qui.",
+   "sequenza": "18_6_arriva_la_richiesta"
+  },
+  {
+   "parlato": "Fai vedere quanto vali, prima che entrino.",
+   "bersaglio": "sfera"
+  }
+ ],
+ "cta": "Chiedi il tuo su scovo.online",
+ "didascalia": "Un sito in 3D per chi vende auto. Attività dimostrativa.",
+ "hashtag": [
+  "sitoweb",
+  "webdesign",
+  "concessionaria",
+  "skovo"
+ ]
+}

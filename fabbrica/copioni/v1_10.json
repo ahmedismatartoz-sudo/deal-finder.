@@ -1,0 +1,86 @@
+{
+ "id": "v1_10",
+ "account": 10,
+ "tema": "Intelligenza artificiale e futuro del lavoro",
+ "tono": "visionario",
+ "tipo": "Jarvis completo",
+ "durata": [
+  42,
+  60
+ ],
+ "forma": "racconto cinematografico",
+ "leve": [
+  "curiosita",
+  "sorpresa",
+  "desiderio"
+ ],
+ "messaggio": "agenda",
+ "hook": {
+  "parlato": "Questa concessionaria è aperta. Ma dentro non c'è nessuno.",
+  "schermo": "Chi sta lavorando?",
+  "visivo": "il salone vuoto si illumina una luce alla volta",
+  "suono": "neon"
+ },
+ "domanda_aperta": "chi sta lavorando?",
+ "payoff": "Jarvis ha organizzato tutta la giornata",
+ "scene": [
+  {
+   "parlato": "Questa concessionaria è aperta. Ma dentro non c'è nessuno.",
+   "bersaglio": "auto",
+   "ambiente": "salone",
+   "movimento": "dolly_in"
+  },
+  {
+   "parlato": "Eppure qualcuno sta lavorando.",
+   "sequenza": "01_1_attivazione_della_sfera_jarvis",
+   "ambiente": "ufficio_notte"
+  },
+  {
+   "parlato": "Controlla gli annunci, uno per uno.",
+   "sequenza": "02_1_scansione_di_migliaia_di_annunci"
+  },
+  {
+   "parlato": "Trova le auto sotto la stima.",
+   "sequenza": "03_5_auto_sotto_prezzo",
+   "schermo": "Tre occasioni"
+  },
+  {
+   "parlato": "Risponde a chi ha scritto di notte.",
+   "sequenza": "04_2_risposta_personalizzata_al_cliente"
+  },
+  {
+   "parlato": "Sai qual è la cosa più assurda?",
+   "sequenza": "09_1_l_agenda_si_compila_da_sola",
+   "schermo": "Riempie l'agenda"
+  },
+  {
+   "parlato": "Sposta anche i lavori dell'officina.",
+   "sequenza": "10_3_i_meccanici_organizzati"
+  },
+  {
+   "parlato": "Prepara le foto delle auto nuove.",
+   "sequenza": "08_4_luci_e_colori_corretti"
+  },
+  {
+   "parlato": "Mette online quelle pronte.",
+   "sequenza": "06_5_portali_aggiornati_insieme"
+  },
+  {
+   "parlato": "Poi arriva il mattino.",
+   "sequenza": "09_6_il_riepilogo_del_mattino",
+   "ambiente": "bar_esterno"
+  },
+  {
+   "parlato": "Tu entri, e la giornata è già organizzata.",
+   "bersaglio": "sfera"
+  }
+ ],
+ "cta": "Accendi il tuo su scovo.online",
+ "didascalia": "Una notte intera di lavoro, in un minuto. Dimostrazione con dati di prova.",
+ "hashtag": [
+  "intelligenzaartificiale",
+  "futuro",
+  "concessionaria",
+  "skovo"
+ ]
+}

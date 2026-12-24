@@ -120,8 +120,26 @@ W(18,"Ti cercano su Google","casa",su(400,500,500),"google ricerca","telefono");
 W(19,"Prenotazione automatica","ristorante",su(2000,700,500),"prenotazione tavolo","telefono");W(19,"Dal sito a WhatsApp","estetica",su(1800,700,500),"whatsapp collegamento","telefono");W(19,"L'assistente dentro il sito","casa",su(1500,700,500),"assistente ai sito");W(19,"Il catalogo si aggiorna da solo","auto",su(1300,900,500),"catalogo aggiorna");W(19,"Sito e gestionale insieme","auto",su(1500,900,500),"sincronizza gestionale","telefono");W(19,"Ordini e richieste gestiti","hotel",su(1700,700,500),"ordini richieste")
 for i,(s,n) in enumerate(T):
     W(20,f"Il sito per {'la' if s in('auto','casa','edile') else 'il' if s in('ristorante','estetica') else 'l’'}{' ' if s!='hotel' else ''}{n}",s,su(700+60*i,900,900),"sito "+n,"computer" if i%2==0 else "telefono")
+# azioni particolari dei siti
+def _az(cat,n,az,prima=None,sito=None):
+    q=[q for q in Q if q['cat']==cat][n-1];q['g']['azioni']=az
+    if prima: q['g']['prima']=prima
+    if sito: q['sito']=sito
+_giu=lambda k:f"scrollTo(0,innerHeight*{k})"
+_col=lambda t0:[dict(t=t0+i*1.35,clic=f'.col button:nth-child({c})') for i,c in enumerate((2,3,4,1))]
+_mod=lambda a,b,c:[dict(t=.5,scrivi=['#n',a,.9]),dict(t=2.0,scrivi=['#a',b,.9]),dict(t=3.5,scrivi=['#q',c,.8]),dict(t=5.0,clic='#ok')]
+_m="document.querySelector('.m').scrollIntoView()"
+_l="document.querySelector('.l').scrollIntoView()"
+_az(16,1,[dict(t=1.7,js='frantuma()'),sc(4.6,520,2.2)],None,'edile+vecchio');_az(16,2,[dict(t=1.1,js='frantuma()'),sc(3.6,630,1.8),sc(5.8,630,1.6)],None,'casa+vecchio');_az(16,3,[dict(t=1.2,js='cursore()'),sc(5.4,500,1.8)],None,'estetica+vecchio');_az(16,4,[dict(t=1.4,js='cursore()'),sc(5.2,700,1.8)],None,'hotel+vecchio');_az(16,5,[dict(t=1.3,js='frantuma()'),sc(3.8,630,1.6),sc(5.9,630,1.6)],None,'ristorante+vecchio');_az(16,6,[dict(t=1.6,js='cursore()'),sc(5.4,844,1.8)],None,'auto+vecchio')
+_az(17,1,[sc(.6,630,2.6),sc(3.8,630,2.6)]);_az(17,2,[sc(.5,844,3.),sc(4.2,844,2.6)]);_az(17,3,[sc(.3,1260,4.6),sc(5.4,-630,2.)]);_az(17,4,_col(.8),_giu(2));_az(17,5,_col(.6),_giu(2));_az(17,6,[sc(.8,500,2.),sc(3.4,420,2.)],_giu(2.6))
+_az(18,5,_mod('Mario Rossi','Ristrutturare il bagno','Monza'),_m);_az(18,6,_mod('Giulia Marini','Audi TT Roadster','Sabato mattina'),_m);_az(19,1,_mod('Elena Riva','4 persone','Venerdì sera'),_m);_az(19,2,_mod('Anna Bianchi','Viso luminoso','Giovedì alle 11'),_m);_az(19,3,_mod('Paolo Greco','Villa con piscina','Domenica'),_m);_az(19,4,[sc(1.,300,1.8),sc(3.6,260,1.8)],_l);_az(19,5,[sc(.8,420,2.),sc(3.4,460,2.)],_l);_az(19,6,_mod('Sara Conti','12 gennaio','2 persone'),_m)
 import re,unicodedata
 def sigla(t): return re.sub(r'[^a-z0-9]+','_',unicodedata.normalize('NFKD',t.lower()).encode('ascii','ignore').decode()).strip('_')[:44].strip('_')
 _n={}
 for q in Q: _n[q['cat']]=_n.get(q['cat'],0)+1;q['id']=f"{q['cat']:02d}_{_n[q['cat']]}_{sigla(q['titolo'])}"
 assert len(Q)==120 and all(v==6 for v in _n.values()),(len(Q),_n)
+# varianti fatte dalla vetrina (modifica, duplica, genera variante): stesso formato, si aggiungono o sostituiscono
+import os as _o,json as _j
+_f=_o.path.join(_o.path.dirname(_o.path.abspath(__file__)),'varianti.json')
+if _o.path.exists(_f):
+    for v in _j.load(open(_f)): Q[:]=[q for q in Q if q['id']!=v['id']]+[v]

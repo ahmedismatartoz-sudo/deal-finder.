@@ -1,0 +1,63 @@
+{
+ "id": "v1_06",
+ "account": 6,
+ "tema": "Foto, video e social per auto",
+ "tono": "energico",
+ "tipo": "Automazione del gestionale",
+ "durata": [
+  15,
+  28
+ ],
+ "forma": "prima e dopo",
+ "leve": [
+  "trasformazione",
+  "contrasto",
+  "sorpresa"
+ ],
+ "messaggio": "social",
+ "hook": {
+  "parlato": "Stessa auto. Una foto la vende, l'altra no.",
+  "schermo": "Quale compri?",
+  "visivo": "un'auto gira nello studio bianco",
+  "suono": "foto"
+ },
+ "domanda_aperta": "come si passa dalla prima alla seconda?",
+ "payoff": "foto sistemata e pubblicata ovunque",
+ "scene": [
+  {
+   "parlato": "Stessa auto. Una foto la vende, l'altra no.",
+   "bersaglio": "auto",
+   "ambiente": "studio_bianco"
+  },
+  {
+   "parlato": "Jarvis sistema luce e colori.",
+   "sequenza": "08_1_foto_prima_e_dopo",
+   "ambiente": "studio_nero"
+  },
+  {
+   "parlato": "Toglie lo sfondo.",
+   "sequenza": "08_2_sfondo_tolto",
+   "schermo": "Via il disordine"
+  },
+  {
+   "parlato": "Scrive la descrizione.",
+   "sequenza": "07_3_descrizioni_scritte_da_sole"
+  },
+  {
+   "parlato": "E la pubblica su tutti i tuoi canali.",
+   "sequenza": "07_5_pubblicazione_su_piu_canali"
+  },
+  {
+   "parlato": "Una macchina, contenuti pronti ovunque.",
+   "bersaglio": "sfera"
+  }
+ ],
+ "cta": "Provalo su scovo.online",
+ "didascalia": "Prima e dopo sulla stessa auto. Dimostrazione con dati di prova.",
+ "hashtag": [
+  "fotoauto",
+  "reels",
+  "concessionaria",
+  "skovo"
+ ]
+}

@@ -4,7 +4,7 @@ import json,os,re,random,urllib.request,math,zlib
 from fab import libreria as L,memoria as M
 R=M.R
 def riprese(pronte=True):
-    P=json.load(open(L.Q+'/gira/schede.json'));st={r['id']:r for r in map(dict,L.db().execute('select * from riprese'))};return {i:dict(s,id=i,usi=st.get(i,{}).get('usi',0)) for i,s in P.items() if not pronte or st.get(i,{}).get('stato')=='pronta'}
+    P=json.load(open(L.Q+'/gira/schede.json'));st={r['id']:r for r in map(dict,L.db().execute('select * from riprese'))};return {i:dict(s,id=i,usi=st.get(i,{}).get('usi',0)) for i,s in P.items() if not pronte or st.get(i,{}).get('stato')=='pronta' or (os.environ.get('BOZZA') and st.get(i,{}).get('fotogrammi',0)>30)}
 FAM=dict(telefono='telefono',computer='monitor',tablet='tablet')
 MOV_LUNGO={"entra_schermo":"ponte","esce_schermo":"uscita"}
 def evento(q):

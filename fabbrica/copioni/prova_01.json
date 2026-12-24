@@ -1,0 +1,45 @@
+{
+ "id": "prova_01",
+ "account": 1,
+ "tema": "Jarvis: l'assistente che lavora da solo",
+ "tono": "misterioso",
+ "tipo": "Una funzione di Jarvis",
+ "durata": [
+  8,
+  16
+ ],
+ "forma": "esperimento",
+ "leve": [
+  "curiosita",
+  "denaro"
+ ],
+ "messaggio": "dealfinder",
+ "hook": {
+  "parlato": "Sono le tre di notte. Chi guarda gli annunci per te?",
+  "schermo": "Chi lavora alle 3?",
+  "visivo": "il telefono si accende da solo nell'ufficio buio",
+  "suono": "accendi"
+ },
+ "domanda_aperta": "chi lavora di notte?",
+ "payoff": "Jarvis trova l'auto e dice il prezzo",
+ "scene": [
+  {
+   "parlato": "Sono le tre di notte. Chi guarda gli annunci per te?",
+   "sequenza": "05_1_jarvis_ti_chiama",
+   "ambiente": "ufficio_notte"
+  },
+  {
+   "parlato": "Jarvis. Trova l'auto e ti dice subito il prezzo.",
+   "sequenza": "02_2_ricerca_di_auto_su_richiesta"
+  },
+  {
+   "parlato": "E al mattino le occasioni sono già pronte.",
+   "sequenza": "03_5_auto_sotto_prezzo"
+  }
+ ],
+ "cta": "Provalo su scovo.online",
+ "didascalia": "Dimostrazione con dati di prova.",
+ "hashtag": [
+  "skovo"
+ ]
+}

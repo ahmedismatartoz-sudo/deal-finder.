@@ -1,0 +1,63 @@
+{
+ "id": "v1_07",
+ "account": 7,
+ "tema": "Conti, fatture e margini",
+ "tono": "diretto",
+ "tipo": "Prima e dopo",
+ "durata": [
+  15,
+  27
+ ],
+ "forma": "consiglio utile",
+ "leve": [
+  "denaro",
+  "identificazione",
+  "autorita"
+ ],
+ "messaggio": "jarvis",
+ "hook": {
+  "parlato": "Sai quanto hai guadagnato davvero questo mese?",
+  "schermo": "Quanto ti resta?",
+  "visivo": "i numeri compaiono sul monitor",
+  "suono": "soldi"
+ },
+ "domanda_aperta": "qual è il numero vero?",
+ "payoff": "ricavi, margine e scadenze in una schermata",
+ "scene": [
+  {
+   "parlato": "Sai quanto hai guadagnato davvero questo mese?",
+   "sequenza": "13_6_pagamenti_e_scadenze",
+   "ambiente": "camera_notte"
+  },
+  {
+   "parlato": "Chiedilo a voce.",
+   "sequenza": "01_5_presenta_i_risultati_sullo_schermo",
+   "ambiente": "ufficio_sera"
+  },
+  {
+   "parlato": "Ricavi, spese, margine. Tutto insieme.",
+   "sequenza": "03_3_margine_potenziale"
+  },
+  {
+   "parlato": "Le fatture le prepara mentre parli.",
+   "sequenza": "13_2_la_fattura_e_fatta",
+   "schermo": "Fattura fatta"
+  },
+  {
+   "parlato": "E i documenti che arrivano, li legge da solo.",
+   "sequenza": "13_4_i_documenti_letti_da_soli"
+  },
+  {
+   "parlato": "I conti chiari, senza aprire un foglio.",
+   "bersaglio": "sfera"
+  }
+ ],
+ "cta": "Guardalo su scovo.online",
+ "didascalia": "I numeri della tua attività, chiesti a voce. Dimostrazione con dati di prova.",
+ "hashtag": [
+  "fatture",
+  "imprenditori",
+  "margine",
+  "skovo"
+ ]
+}

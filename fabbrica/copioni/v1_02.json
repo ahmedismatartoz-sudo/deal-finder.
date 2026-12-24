@@ -1,0 +1,63 @@
+{
+ "id": "v1_02",
+ "account": 2,
+ "tema": "Affari auto: trovare occasioni",
+ "tono": "svelto",
+ "tipo": "Deal Finder",
+ "durata": [
+  20,
+  31
+ ],
+ "forma": "esperimento",
+ "leve": [
+  "denaro",
+  "perdita",
+  "curiosita"
+ ],
+ "messaggio": "dealfinder",
+ "hook": {
+  "parlato": "Sono le tre di notte. Chi guarda gli annunci per te?",
+  "schermo": "Chi lavora alle 3?",
+  "visivo": "il telefono si illumina sul comodino",
+  "suono": "avviso"
+ },
+ "domanda_aperta": "chi trova le auto mentre dormi?",
+ "payoff": "Jarvis mostra auto, prezzo e margine",
+ "scene": [
+  {
+   "parlato": "Sono le tre di notte. Chi guarda gli annunci per te?",
+   "sequenza": "05_1_jarvis_ti_chiama",
+   "ambiente": "camera_notte"
+  },
+  {
+   "parlato": "Jarvis. Cerca l'auto che gli hai chiesto.",
+   "sequenza": "02_2_ricerca_di_auto_su_richiesta",
+   "ambiente": "ufficio_notte"
+  },
+  {
+   "parlato": "Adesso guarda il prezzo.",
+   "sequenza": "02_4_apertura_della_scheda_auto",
+   "schermo": "Sotto la stima"
+  },
+  {
+   "parlato": "Poi scrive lui al proprietario.",
+   "sequenza": "04_3_messaggio_al_venditore_privato"
+  },
+  {
+   "parlato": "E ti fissa la visita.",
+   "sequenza": "04_6_appuntamento_confermato"
+  },
+  {
+   "parlato": "La prossima occasione, vedila per primo.",
+   "bersaglio": "sfera"
+  }
+ ],
+ "cta": "Trova la tua su scovo.online",
+ "didascalia": "Le occasioni buone durano poco. Dimostrazione con dati di prova.",
+ "hashtag": [
+  "autousate",
+  "occasioni",
+  "commercianteauto",
+  "skovo"
+ ]
+}

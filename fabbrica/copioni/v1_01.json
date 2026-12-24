@@ -1,0 +1,63 @@
+{
+ "id": "v1_01",
+ "account": 1,
+ "tema": "Jarvis: l'assistente che lavora da solo",
+ "tono": "misterioso",
+ "tipo": "Una funzione di Jarvis",
+ "durata": [
+  15,
+  26
+ ],
+ "forma": "esperimento",
+ "leve": [
+  "curiosita",
+  "sorpresa",
+  "sfida"
+ ],
+ "messaggio": "jarvis",
+ "hook": {
+  "parlato": "Riesco a gestire una concessionaria senza toccare la tastiera?",
+  "schermo": "Vietato toccare la tastiera",
+  "visivo": "il monitor si accende da solo nell'ufficio vuoto",
+  "suono": "accendi"
+ },
+ "domanda_aperta": "ce la fa solo con la voce?",
+ "payoff": "tutto fatto parlando",
+ "scene": [
+  {
+   "parlato": "Riesco a gestire una concessionaria senza toccare la tastiera?",
+   "sequenza": "01_2_conversazione_con_la_voce",
+   "ambiente": "camera_notte"
+  },
+  {
+   "parlato": "Prima prova: abbasso un prezzo.",
+   "sequenza": "01_3_ascolta_ragiona_ed_esegue",
+   "ambiente": "studio_nero"
+  },
+  {
+   "parlato": "Fatto. Su tutti i portali.",
+   "sequenza": "01_6_tutto_il_gestionale_con_la_voce"
+  },
+  {
+   "parlato": "Adesso guarda questo.",
+   "sequenza": "01_1_attivazione_della_sfera_jarvis",
+   "schermo": "Zero tasti"
+  },
+  {
+   "parlato": "Gli chiedo cosa è successo stanotte, e me lo racconta.",
+   "sequenza": "01_4_apre_piu_strumenti_insieme"
+  },
+  {
+   "parlato": "Tu parli. Jarvis lavora.",
+   "bersaglio": "sfera"
+  }
+ ],
+ "cta": "Provalo su scovo.online",
+ "didascalia": "Una prova dal vero sul nostro gestionale: solo voce, zero tastiera. Dati di prova.",
+ "hashtag": [
+  "jarvis",
+  "concessionaria",
+  "intelligenzaartificiale",
+  "skovo"
+ ]
+}

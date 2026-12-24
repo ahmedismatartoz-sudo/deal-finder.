@@ -1,0 +1,63 @@
+{
+ "id": "v1_04",
+ "account": 4,
+ "tema": "WhatsApp e clienti",
+ "tono": "caldo",
+ "tipo": "Creativo sperimentale",
+ "durata": [
+  16,
+  31
+ ],
+ "forma": "pov",
+ "leve": [
+  "identificazione",
+  "perdita",
+  "curiosita"
+ ],
+ "messaggio": "whatsapp",
+ "hook": {
+  "parlato": "Sei con un cliente. E il telefono non smette di vibrare.",
+  "schermo": "Rispondi o vendi?",
+  "visivo": "il telefono vibra sul tavolino del bar",
+  "suono": "arriva"
+ },
+ "domanda_aperta": "chi risponde se sei occupato?",
+ "payoff": "la risposta è già pronta",
+ "scene": [
+  {
+   "parlato": "Sei con un cliente. E il telefono non smette di vibrare.",
+   "sequenza": "04_1_tanti_messaggi_insieme",
+   "ambiente": "bar_esterno"
+  },
+  {
+   "parlato": "Puoi rispondere, o puoi vendere.",
+   "sequenza": "04_2_risposta_personalizzata_al_cliente",
+   "ambiente": "studio_nero"
+  },
+  {
+   "parlato": "Jarvis prepara la risposta, con le foto giuste.",
+   "sequenza": "04_5_foto_e_scheda_dell_auto"
+  },
+  {
+   "parlato": "Aspetta, manca ancora una cosa.",
+   "sequenza": "04_4_trattativa_sul_prezzo",
+   "schermo": "Tratta anche il prezzo"
+  },
+  {
+   "parlato": "L'appuntamento è già in agenda.",
+   "sequenza": "09_2_gli_appuntamenti_in_ordine"
+  },
+  {
+   "parlato": "Tu finisci la vendita. Al resto pensa lui.",
+   "bersaglio": "sfera"
+  }
+ ],
+ "cta": "Provalo su scovo.online",
+ "didascalia": "Quanti messaggi hai perso questa settimana? Dimostrazione con dati di prova.",
+ "hashtag": [
+  "whatsapp",
+  "clienti",
+  "venditaauto",
+  "skovo"
+ ]
+}

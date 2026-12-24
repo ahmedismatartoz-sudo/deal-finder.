@@ -1,0 +1,67 @@
+{
+ "id": "v1_05",
+ "account": 5,
+ "tema": "Officina e ricambi",
+ "tono": "pratico",
+ "tipo": "Officina, ricambi o WhatsApp",
+ "durata": [
+  20,
+  36
+ ],
+ "forma": "dimostrazione reale",
+ "leve": [
+  "autorita",
+  "curiosita",
+  "identificazione"
+ ],
+ "messaggio": "officina",
+ "hook": {
+  "parlato": "Ti faccio vedere un preventivo fatto con una foto.",
+  "schermo": "Basta una foto",
+  "visivo": "il telefono inquadra l'auto in officina",
+  "suono": "foto"
+ },
+ "domanda_aperta": "si può fare davvero?",
+ "payoff": "preventivo, ricambi e ordine pronti",
+ "scene": [
+  {
+   "parlato": "Ti faccio vedere un preventivo fatto con una foto.",
+   "sequenza": "11_1_la_foto_del_danno",
+   "ambiente": "officina_auto"
+  },
+  {
+   "parlato": "Jarvis guarda il danno e scrive le voci.",
+   "sequenza": "11_2_il_danno_letto_in_3d",
+   "ambiente": "officina_banco"
+  },
+  {
+   "parlato": "Controlla cosa hai già in magazzino.",
+   "sequenza": "11_4_ricambi_compatibili"
+  },
+  {
+   "parlato": "Quello che manca lo mette nell'ordine.",
+   "sequenza": "11_5_fornitori_e_prezzi_a_confronto",
+   "schermo": "Decidi tu"
+  },
+  {
+   "parlato": "Tu confermi, lui lo manda.",
+   "sequenza": "11_6_ordine_confermato"
+  },
+  {
+   "parlato": "E quando è pronta, avvisa il cliente.",
+   "sequenza": "10_6_il_cliente_avvisato"
+  },
+  {
+   "parlato": "Tu hai le mani occupate. Lui no.",
+   "bersaglio": "sfera"
+  }
+ ],
+ "cta": "Guardalo su scovo.online",
+ "didascalia": "Dalla foto all'ordine dei ricambi. Dimostrazione con dati di prova.",
+ "hashtag": [
+  "officina",
+  "meccanico",
+  "ricambiauto",
+  "skovo"
+ ]
+}

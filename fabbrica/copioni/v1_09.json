@@ -1,0 +1,66 @@
+{
+ "id": "v1_09",
+ "account": 9,
+ "tema": "Siti per attività locali",
+ "tono": "consulente",
+ "tipo": "Problema e soluzione, sito",
+ "durata": [
+  24,
+  42
+ ],
+ "forma": "problema e soluzione",
+ "leve": [
+  "contrasto",
+  "trasformazione",
+  "identificazione"
+ ],
+ "messaggio": "siti",
+ "hook": {
+  "parlato": "Tu prenoteresti un tavolo da questo sito?",
+  "schermo": "Ti fideresti?",
+  "visivo": "un vecchio sito va in frantumi sul monitor",
+  "suono": "accendi"
+ },
+ "domanda_aperta": "cosa cambia con un sito nuovo?",
+ "payoff": "sito nuovo e prenotazione che arriva",
+ "scene": [
+  {
+   "parlato": "Tu prenoteresti un tavolo da questo sito?",
+   "sequenza": "16_5_da_sito_economico_a_sito_premium",
+   "ambiente": "ufficio_sera"
+  },
+  {
+   "parlato": "Stessa cucina, stessi piatti. Ma adesso viene fame.",
+   "sequenza": "20_2_il_sito_per_il_ristorante"
+  },
+  {
+   "parlato": "Vale per un ristorante, e per un'impresa.",
+   "sequenza": "16_1_il_vecchio_sito_va_in_frantumi"
+  },
+  {
+   "parlato": "Guarda cosa succede scorrendo.",
+   "sequenza": "15_2_la_homepage_costruita_in_3d",
+   "schermo": "Il cantiere cresce"
+  },
+  {
+   "parlato": "Il cliente prenota da solo, anche di domenica.",
+   "sequenza": "19_1_prenotazione_automatica"
+  },
+  {
+   "parlato": "E a te arriva la richiesta, già scritta.",
+   "sequenza": "18_5_il_modulo_compilato"
+  },
+  {
+   "parlato": "La prima impressione la fa il tuo sito.",
+   "bersaglio": "sfera"
+  }
+ ],
+ "cta": "Chiedi il tuo su scovo.online",
+ "didascalia": "Il sito vecchio e quello nuovo, a confronto. Attività dimostrative.",
+ "hashtag": [
+  "sitoweb",
+  "ristorante",
+  "attivitalocali",
+  "skovo"
+ ]
+}
