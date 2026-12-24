@@ -20,8 +20,7 @@
   const salvata = mem.get("studio.su_misura");
   if (salvata && typeof salvata === "object") {
     SM.cfg = {interfaccia: salvata.interfaccia || {}, punti: L(salvata.punti), parametri: {}, subito_base: L(salvata.subito_base)};
-    const p = (SM.cfg.interfaccia || {}).partenza;
-    if (typeof p === "string" && /^[a-z_]{2,30}$/.test(p)) mem.set("studio.tab", p);        /* sezione di partenza */
+    /* la sezione di partenza la legge studio.js all'apertura (avvio); ricaricando si resta dov'eri */
   }
   async function carica() {
     if (SM.caricando) return SM.caricando;
@@ -279,7 +278,7 @@
       const az = ds.smAz === "su" || ds.smAz === "giu" ? {azione: "sposta", posizione: ds.smAz} : {azione: ds.smAz};
       return manda({punto: SM.scelto, ...az});
     }
-    if (ds.smProp != null) return conferma(ds.smProp === "si");
+    if (ds.smProp != null) return conferma(ds.smProp === "si", t);
     if (ds.smPrud != null) { const f = $("sm-par"); if (f) { f.querySelectorAll("[data-sm-prud]").forEach(b => b.setAttribute("aria-pressed", String(b === t))); f.elements.prudenza_stime_pct.value = ds.smPrud; } }
   });
   async function pin(path) {
@@ -297,10 +296,13 @@
     if (box) box.innerHTML = `<div class="sm-conferma"><p>${esc(o.riassunto || "")}. Confermi?</p><div class="st-azioni"><button type="button" class="st-btn ok" data-sm-prop="si">✓ Sì, fallo</button>
       <button type="button" class="st-btn leggero" data-sm-prop="no">✕ No</button></div></div>`;
   }
-  async function conferma(si) {
+  async function conferma(si, t) {
     const id = inAttesa; inAttesa = null; if (!id) return;
+    const box = t && t.closest("#sm-par-esito, #sm-rich-esito");
     try { const out = (await api(`/api/studio/azioni/${encodeURIComponent(id)}/${si ? "conferma" : "annulla"}`, {method: "POST"})) || {};
-      toast(out.risposta || "Fatto", si && out.ok !== false ? "ok" : ""); } catch (e) { toast(e.message, "errore"); }
+      toast(out.risposta || "Fatto", si && out.ok !== false ? "ok" : ""); }
+    catch (e) { toast(e.message, "errore"); if (e.rete || e.status >= 500) { inAttesa = id; return; } }      /* non è arrivato: il «Sì» resta lì da ritoccare */
+    if (!si && box) { box.innerHTML = ""; return; }                    /* «No» = la correggo: quello che è scritto nel modulo resta */
     await carica(); St.rendiTab();
   }
   document.addEventListener("submit", async e => {
