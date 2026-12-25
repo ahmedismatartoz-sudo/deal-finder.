@@ -855,7 +855,7 @@ STRUMENTI = [
      "«incendiate», «bruciate», «grandinate»), airbag=non_scoppiati se le vuole senza airbag scoppiati («senza airbag» detto di un'incidentata vuol dire "
      "questo). tipo compito = qualsiasi altra cosa: in richiesta scrivi per intero cosa fare a ogni giro, come a un collega che non c'era. "
      "Quello che ti lascia fare senza chiedere ogni volta va in da_solo (e contatta_da_solo per i venditori): SOLO se l'ha detto. Dopo di' in una riga "
-     "che ci pensi tu e la migliore trovata subito.",
+     "che ci pensi tu e la più conveniente trovata subito.",
      {"titolo": {"type": "string", "description": "corto, come lo chiamerebbe lui: «Incidentate senza airbag scoppiati»"},
       "tipo": {"type": "string", "enum": ["auto", "compito"]}, "richiesta": {"type": "string", "description": "solo compito: cosa fare a ogni giro, completo"},
       "danni": {"type": "array", "items": {"type": "string", "enum": list(DANNI)}}, "airbag": {"type": "string", "enum": ["non_scoppiati", "qualsiasi"]},
