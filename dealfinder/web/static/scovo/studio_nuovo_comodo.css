@@ -90,7 +90,7 @@
   .nx .st-card:has(>.nxc-apre){overflow:clip}.nx .st-riga.nxc-apre{background:var(--card);margin:0;padding-left:0;padding-right:0;border-radius:0}
   .nxc-lato{position:absolute;top:0;bottom:0;left:calc(100% + 16px);display:flex}
   .nxc-lato>*{width:78px;border:0;background:var(--cta);color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;font:500 12px/15px var(--body);text-decoration:none;padding:0 4px;box-sizing:border-box;text-align:center}
-  .nxc-lato>:nth-last-child(2):nth-child(2){background:#248a3d}.nxc-lato>:last-child{background:#6e6e73}.nxc-lato .nx-ic{width:22px;height:22px}.nxc-lato [aria-disabled="true"]{background:#8e8e93}.nxc-lato small{font:500 11px/13px var(--body)}
+  .nxc-lato>:nth-last-child(2):nth-child(2){background:#248a3d}.nxc-lato>:last-child{background:#626267}.nxc-lato .nx-ic{width:22px;height:22px}.nxc-lato [aria-disabled="true"]{background:#8e8e93}.nxc-lato small{font:500 11px/13px var(--body)}
   .nx .pg-esiti{max-height:min(70dvh,calc(100dvh - var(--st-kb,0px) - 84px))}
   .nx .pg-es{min-height:48px}.nx .pg-es.nxc-es{min-height:46px}.nxc-fila{flex-wrap:nowrap!important;overflow-x:auto;scrollbar-width:none;margin:0 -24px;padding:1px 24px}.nxc-fila::-webkit-scrollbar{display:none}.nxc-fila .st-chip{min-height:40px;padding-inline:14px;font-size:14px}
   .nx .st-dlg .st-form .largo>.st-btn[type=submit]{width:100%;min-height:46px;justify-content:center}

@@ -74,7 +74,8 @@ async function tieni(h, sel, ms) {
    tasto della voce che c'è sullo schermo, come fa il titolare (prima queste prove cercavano sempre #st-fab e scadevano) */
 async function toccaVoce(h) {
   const fab = h.page.locator("#st-fab");
-  if (await fab.isVisible().catch(() => false)) return fab.tap();
+  /* 25/12: col pannello di Jarvis aperto il tasto in basso resta dietro: si tocca il cerchio del pannello */
+  if (!(await h.page.evaluate(() => document.getElementById("st-jarvis").classList.contains("aperto"))) && await fab.isVisible().catch(() => false)) return fab.tap();
   await h.page.evaluate(() => document.getElementById("st-orb").scrollIntoView({block: "center"}));
   return h.page.locator("#st-orb").tap();
 }
@@ -88,7 +89,7 @@ const LUNGA = "Hai tre lavori aperti: la Panda di Rossi è in lavorazione da ier
 for (const vp of ["tel", "pc"]) {
   sc(`tieni-premuto-registra-e-manda-${vp}`, {vp}, async h => {
     const sel = h.phone ? "#st-fab" : "#st-orb";
-    await h.page.locator(".st-brand").click();       /* un tocco vero prima: senza, Chrome non lascia vibrare (come sul telefono) */
+    await h.page.locator("#st-brand:visible, .st-brand:visible, main:visible, body").first().click({position: {x: 5, y: 5}});       /* un tocco vero prima: senza, Chrome non lascia vibrare (come sul telefono) */
     const b = await h.page.locator(sel).boundingBox();
     await h.page.evaluate(([s, x, y]) => document.querySelector(s).dispatchEvent(new PointerEvent("pointerdown", {bubbles: true, pointerId: 1, pointerType: "touch", isPrimary: true, clientX: x, clientY: y})), [sel, b.x + 30, b.y + 30]);
     await h.page.waitForTimeout(900);

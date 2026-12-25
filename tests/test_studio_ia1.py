@@ -53,8 +53,8 @@ def test_niente_nomi_doppi():
 
 # 13/12 agente: prompt corto da agente (obiettivo, piano, fino in fondo, browser per tutto) e 4 regole fisse
 @pytest.mark.parametrize("pezzo", ["UNA domanda", "fai un piano", "fino in fondo", "usa_browser", "non dire mai che non puoi",
-                                   "UN solo sì", "confermi?", "mai inventati", "niente elenchi", "storpiate",
-                                   "memoria di lavoro", "una cosa utile collegata", "dai del tu"])
+                                   "lo fai SUBITO", "confermi?", "mai inventati", "niente elenchi", "storpiate",
+                                   "memoria di lavoro", "dai del tu"])
 def test_prompt_dice_come_comportarsi(pezzo):
     # 21/12 riordino: come parla («dai del tu», «niente elenchi», una domanda alla volta) sta nel carattere, che è una
     # sezione fissa del prompt (studio_cervello_prompt), e non più anche nel testo di base

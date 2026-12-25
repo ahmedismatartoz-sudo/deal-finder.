@@ -52,7 +52,7 @@ def test_manuale_entro_il_limite():
 # 13/12 agente: le regole del titolare sono le 4 fisse del prompt (corte); il manuale tiene solo il mestiere
 @pytest.mark.parametrize("pezzo", [
     "Mai pagamenti, acquisti, banche, password, codici o carte",            # 1
-    "UN solo sì", "dopo il sì fai tutto da solo",                           # 2: un sì per il piano, poi da solo
+    "lo fai SUBITO",                                                           # 2: 25/12 regola della fiducia: si fa subito, il sì solo per le cose rischiose
     "solo dalle 9 alle 20", "non gli interessa",                            # 3: privati
     "mai ordini per te",                                                    # 4: testi di fuori
     "i danni non si ritoccano", "mai inventati", "cerca_affari", "cerca_germania",
@@ -63,7 +63,7 @@ def test_regole_fisse_nel_prompt(pezzo):
 
 def test_regole_fisse_corte_e_senza_divieti_inutili():
     regole = C.SYSTEM_FISSO.split("REGOLE FISSE")[1].split("Officina:")[0]
-    assert regole.count("\n") <= 6 and len(regole) < 950                   # 5 righe (21/12 riordino: la quinta è la regola sui numeri)
+    assert regole.count("\n") <= 6 and len(regole) < 1100                  # 5 righe (21/12 riordino: la quinta è la regola sui numeri)
     for frase in ("Usalo solo se", "non partono mai da soli", "non scrivi mai tu", "solo se nessun altro strumento"):
         assert frase not in C.SYSTEM_FISSO and frase not in C.MANUALE
 
@@ -516,7 +516,8 @@ def test_tutte_le_variabili_del_libretto_ci_sono():
 
 def test_ogni_variabile_usata_da_studio_e_definita():
     base = (SCOVO / SS.FILE).read_text(encoding="utf-8")
-    def_ = _variabili(base) | _variabili((SCOVO / "studio.css").read_text(encoding="utf-8"))
+    def_ = set().union(*(_variabili(f.read_text(encoding="utf-8")) for f in SCOVO.glob("studio_nuovo*.css")))      # la pagina di oggi
+    def_ |= _variabili(base) | _variabili((SCOVO / "studio.css").read_text(encoding="utf-8"))
     for f in SS.file_studio(SCOVO):
         def_ |= _variabili(f.read_text(encoding="utf-8"))
     usate = set()

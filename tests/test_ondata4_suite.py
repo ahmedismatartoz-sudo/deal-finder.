@@ -81,12 +81,6 @@ def test_scansa_misura_lo_scarto_attuale_non_quello_di_arrivo():
     assert 'String(fab.style.translate || "0 0")' not in corpo
 
 
-def test_sim_animazioni_aspetta_il_cerchio_fermo():
-    js = (RADICE / "tests" / "studio_ondata3_animazioni_sim.js").read_text(encoding="utf-8")
-    assert "await fermo(); pos.push(await copre())" in js
-    assert "waitForTimeout(520); pos.push" not in js
-
-
 # ------------------------------------------------------------------ prove JS: niente rete, niente caso
 def test_prova_estensione_blocca_internet():
     js = (RADICE / "estensione_chrome" / "prove" / "prova_estensione.js").read_text(encoding="utf-8")

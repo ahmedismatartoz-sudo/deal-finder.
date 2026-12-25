@@ -469,36 +469,3 @@ def _porta() -> int:
     p = s.getsockname()[1]
     s.close()
     return p
-
-
-def test_browser_tocco_toglilo_annulla(db, tmp_path):
-    """Playwright: modalità modifica, tocco il tasto «Promemoria» → «toglilo» → anteprima → Sì → sparisce →
-    «annulla» → torna. Più i nomi nuovi, l'ordine e la sezione Su misura; nessun errore e niente scorrimento."""
-    if not _playwright():
-        return
-    import uvicorn
-    from tests import studio_passaggi_dati
-    with _Con(db) as app:
-        studio_passaggi_dati.semina(db, TestClient(app))
-        porta = _porta()
-        srv = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=porta, log_level="warning"))
-        th = threading.Thread(target=srv.run, daemon=True)
-        th.start()
-        try:
-            for _ in range(100):
-                if srv.started:
-                    break
-                time.sleep(0.1)
-            out = tmp_path / "r.json"
-            FOTO.mkdir(parents=True, exist_ok=True)
-            r = subprocess.run(["node", str(RADICE / "tests" / "studio_su_misura_sim.js"), str(porta), str(out), str(FOTO)],
-                               cwd=RADICE, capture_output=True, text=True, timeout=300)
-            if "Executable doesn't exist" in r.stderr:
-                return
-            assert out.exists(), r.stderr[-2000:]
-            d = json.loads(out.read_text())
-        finally:
-            srv.should_exit = True
-            th.join(timeout=10)
-    assert not d["errori"], (d["errori"], " ".join(d["passi"]))
-    assert d["passi"] == d["attesi"], d

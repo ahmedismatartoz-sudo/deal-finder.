@@ -2,7 +2,7 @@
 caricamenti con la sagoma della sezione, avvio più veloce (le chiamate di "Oggi" partono insieme a /info e non si
 ripetono), niente riquadro di app.css sulla pagina, contrasto WCAG AA in chiaro e scuro.
 
-La parte nel browser gira tests/studio_aspetto_sim.js (Chromium via Playwright, API finte con 250 ms di rete): ogni
+La parte nel browser gira tests/test_studio_tutte_le_sezioni.py (dal 25/12) (Chromium via Playwright, API finte con 250 ms di rete): ogni
 controllo è un test; senza node o playwright quei test si saltano."""
 from __future__ import annotations
 
@@ -16,7 +16,6 @@ import pytest
 
 RADICE = Path(__file__).resolve().parent.parent
 STATICO = RADICE / "dealfinder" / "web" / "static" / "scovo"
-SIM = RADICE / "tests" / "studio_aspetto_sim.js"
 NODE = shutil.which("node")
 
 
@@ -75,54 +74,3 @@ def test_avvio_in_parallelo_e_senza_doppioni():
 
 
 # ------------------------------------------------------------------ nel browser
-def _risultati() -> list[dict]:
-    if not NODE:
-        return []
-    try:
-        if subprocess.run([NODE, "-e", "require('playwright')"], cwd=RADICE, capture_output=True, timeout=60).returncode:
-            return []
-        r = subprocess.run([NODE, str(SIM)], cwd=RADICE, capture_output=True, text=True, timeout=600)
-    except Exception:
-        return []
-    if r.returncode or not r.stdout.strip():
-        if "Executable doesn't exist" in r.stderr:
-            return []
-        return [{"nome": "simulazione", "ok": False, "dettaglio": r.stderr[-1500:]}]
-    return json.loads(r.stdout)["controlli"]
-
-
-_CACHE: dict = {}
-
-
-def _tutti() -> list[dict]:
-    if "r" not in _CACHE:
-        _CACHE["r"] = _risultati()
-    return _CACHE["r"]
-
-
-NOMI = [
-    "sagoma al posto della pagina vuota", "sezioni visibili subito (niente salto)",
-    "una chiamata sola per info, riepilogo, agenda, avvisi", "i dati di Oggi partono insieme a /info",
-    "la pagina non prende il riquadro .st di app.css", "numeri di Oggi due per riga sul telefono",
-    "numeri da fare evidenziati, zeri spenti", "avvisi già nella prima resa di Oggi", "niente scorrimento orizzontale",
-    "il numero porta alla sezione e il pannello segnala che carica", "sotto scorta scritto per esteso sotto il nome",
-    "nessun errore JavaScript (avvio)", "ogni stato ha un segno oltre al colore", "i segni urgenti hanno il bordo",
-    "il tasto mostra subito che lavora", "avviso di errore riconoscibile (✕, ruolo alert)", "avviso ok con ✓",
-    "avviso normale senza segno", "nessun errore JavaScript (stati)",
-    "sul telefono l'avviso sta in alto e non copre il cerchio", "l'avviso si chiude toccandolo",
-    "sezione non caricata: frase chiara e tasto Riprova",
-    "contrasto AA light telefono (Oggi, Officina)", "contrasto AA light computer (Oggi, Officina)",
-    "contrasto AA dark telefono (Oggi, Officina)", "contrasto AA dark computer (Oggi, Officina)",
-]
-
-
-@pytest.mark.parametrize("nome", NOMI)
-def test_nel_browser(nome):
-    r = _tutti()
-    if not r:
-        pytest.skip("node, playwright o Chromium non disponibili")
-    rotti = [x for x in r if x["nome"] == "simulazione"]
-    assert not rotti, rotti[0]["dettaglio"]
-    x = next((c for c in r if c["nome"] == nome), None)
-    assert x is not None, f"controllo {nome} non eseguito"
-    assert x["ok"], f"{nome}: {x['dettaglio']}"

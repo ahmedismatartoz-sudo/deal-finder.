@@ -2,7 +2,7 @@
 :root.nx.nxg{--bg:#f0f0f3;--soft:#f5f5f7;--cta:#111114;--cta-2:#2c2c31;--link:#1d1d1f;--focus:#0071e3;--g-oggi:#111114;--g-officina:#111114;--g-auto:#111114;--g-clienti:#111114;--g-marketing:#111114;--g-altro:#111114;--g-oggi-t:#fff;--g-officina-t:#fff;--g-auto-t:#fff;--g-clienti-t:#fff;--g-marketing-t:#fff;--g-altro-t:#fff;--r-card:22px;--s-in_lavorazione:#111114}
 .nxg-barra,.nxg-nome,.nxg-cornice{display:none}
 .nxg .nx-metrica>.nxg-viz{margin-top:auto;padding-top:16px;width:100%}
-.nxg .nx-app .nx-tipo,.nxg .nx-tipo:is(.officina,.vendita,.acquisto,.consegna){background:#111114}.nxg .nx-tipo.acquisto{background:#b4b4ba}.nxg .nx-tipo.consegna{background:#6e6e73}
+.nxg .nx-app .nx-tipo,.nxg .nx-tipo:is(.officina,.vendita,.acquisto,.consegna){background:#111114}.nxg .nx-tipo.acquisto{background:#b4b4ba}.nxg .nx-tipo.consegna{background:#626267}
 .nxg .nx-ev{--e:#f0f0f3!important;--f:#1d1d1f!important}.nxg .nx-ev:is(.vendita){--e:#111114!important;--f:#fff!important}
 .nxg .nx-gg .oggi small{color:var(--ink)}.nxg .nx-tasto{color:var(--ink)}.nxg .pg-g span{color:var(--ink)}
 .nxg .nxs-ic{background:#fff!important;color:#111114!important}

@@ -323,8 +323,8 @@ _DISPOSITIVI = ["iPhone 13", "iPhone 15", "iPhone SE", "iPhone SE (3rd gen)", "P
                 "iPad (gen 7)", "iPad Mini"]
 # tema Argento: la barra delle sezioni in basso è diventata la navigazione in alto (stessi obiettivi: tutto raggiungibile,
 # tasti da 44 px, niente tagli, safe area, microfono che non copre niente)
-_PER_DISPOSITIVO = ["niente scorrimento di lato", "navigazione in alto", "safe area in basso",
-                    "safe area in alto", "nomi delle sezioni interi", "tasti in alto da almeno 44 px", "«Altro» tutto in vista",
+_PER_DISPOSITIVO = ["niente scorrimento di lato", "navigazione tutta dentro", "safe area in basso",
+                    "safe area in alto", "nomi delle sezioni interi", "tasti della barra da almeno 44 px", "«Altro» tutto in vista",
                     "microfono si tocca e non copre", "campi a 16 px", "«Altro» apre le altre sezioni", "«Altro» si chiude",
                     "accettazione aperta", "con la tastiera su il campo toccato si vede", "nessun errore nella pagina"]
 _ALTRE = ["tema scuro", "testo grande 200%", "orizzontale", "girando il telefono", "senza rete", "rete tornata", "«Riprova»",

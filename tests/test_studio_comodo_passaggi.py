@@ -193,6 +193,8 @@ def test_browser_compiti_quotidiani(tmp_path):
     print("\n".join(f"{x['nome']}: {x['tocchi']} tocchi, {x['campi']} campi" for x in d["compiti"]))
     assert not d["errori"], d["errori"]
     tocchi = {x["nome"]: x for x in d["compiti"]}
+    guasti = {nome: x["errore"] for nome, x in tocchi.items() if x.get("errore")}
+    assert not guasti, guasti
     for nome, x in tocchi.items():
         assert not x.get("errore"), (nome, x)
         assert x["tocchi"] <= x["massimo"], (nome, x)

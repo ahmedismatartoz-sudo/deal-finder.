@@ -15,6 +15,8 @@ from pathlib import Path
 
 import pytest
 
+from dealfinder.web import studio_api
+
 RADICE = Path(__file__).resolve().parent.parent
 STATICO = RADICE / "dealfinder/web/static/scovo"
 JS = (STATICO / "studio.js").read_text()
@@ -112,6 +114,7 @@ def _apri(b, vp, init="", over=None, moduli=(), tocca=True):
         if path == "/studio":
             tag = "".join(f'<script src="/static/scovo/{m}" defer></script>' for m in moduli)
             html = (STATICO / "studio.html").read_text().replace("__V__", "t").replace("</head>", tag + "</head>", 1)
+            html = studio_api.aspetto_nuovo(html)        # 25/12: la pagina che vede il titolare
             return route.fulfill(status=200, content_type="text/html", body=html)
         if path.startswith("/static/scovo/"):
             f = STATICO / Path(path).name
@@ -186,8 +189,7 @@ def test_oggi_vuoto_e_guida(browser):
         pg.reload(); pg.wait_for_timeout(600)
         assert pg.locator(".st-guida").count() == 0                         # non riappare
         pg.click(".st-esempio >> nth=0"); pg.wait_for_timeout(500)
-        assert pg.evaluate("document.getElementById('st-jarvis').classList.contains('aperto')")
-        assert "/api/studio/chiedi" in chieste and "ricordo alle 17" in pg.inner_text("#st-chat")
+        assert "/api/studio/chiedi" in chieste and "ricordo alle 17" in pg.evaluate("document.getElementById('st-chat').textContent")
         assert pg.evaluate("document.documentElement.scrollWidth <= innerWidth")
         assert not err, err
     finally:

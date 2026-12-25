@@ -97,6 +97,7 @@ pannello).
 | `STUDIO_GITHUB_TOKEN` (o `GITHUB_TOKEN`), `STUDIO_RICHIESTE_REPO`, `STUDIO_RICHIESTE_AGENTE` | web | richieste "su misura" anche come issue su GitHub (facoltativo) | le richieste arrivano per email e nella pagina admin |
 | `STUDIO_B2B_MODEL`, `STUDIO_VIDEO_MODEL`, `STUDIO_BROWSER_MODEL` | web / gruppo | modelli dei moduli (predefinito il veloce; il browser usa `STUDIO_MODEL`) | |
 | `STUDIO_RICERCA_MODEL`, `STUDIO_RICERCHE_WEB` | web | facoltative: modello delle ricerche web di Jarvis in background (predefinito `STUDIO_MODEL`) e ricerche massime per domanda (3); la ricerca usa prima il modello veloce | |
+| `STUDIO_CREA_SFONDO_AI` | web | facoltativa: `on` accende gli sfondi generati SOLO per le locandine, mai per le foto delle auto (di serie seguono FOTO_AI, spento) |
 | `STUDIO_MESTIERE_RICONTROLLI` | web | facoltativa: quante voci scadute del manuale del mestiere Jarvis ricontrolla da solo sul web al giorno per salone (di serie 10; 0 = mai, lo dice e basta) |
 | `STUDIO_RICERCA_MODEL`, `STUDIO_RICERCHE_WEB` | web | facoltative: modello delle ricerche web di Jarvis in background (predefinito `STUDIO_MODEL`) e ricerche massime per domanda (5); la ricerca usa il modello forte, il veloce solo se il forte non risponde | |
 | `STUDIO_RICERCHE_GIORNO`, `STUDIO_RICERCHE_FONDO_GIORNO`, `STUDIO_CODICE_GIORNO` | web | facoltative: tetti al giorno per salone di ricerche web (150), ricerche approfondite (15), conti col codice (60) | |

@@ -235,7 +235,7 @@ def test_link_da_trova_e_toglie_doppioni():
     assert len(C.link_da({"lista": [{"email": f"mailto:{i}"} for i in range(30)]})) == 6
 
 
-@pytest.mark.parametrize("e,parola", [(KeyError("ordine_id"), "manca un dato (ordine_id)"), (ValueError("invalid literal"), "non è valido"),
+@pytest.mark.parametrize("e,parola", [(KeyError("ordine_id"), "quale ordine?"), (ValueError("invalid literal"), "non ho capito un numero o una data"),
                                       (RuntimeError("ERROR: relation listings does not exist SELECT"), "problema tecnico")])
 def test_errori_in_frasi(e, parola):
     f = C._frase_errore("x", e)
@@ -282,7 +282,7 @@ def test_esegui_errori_in_frase(monkeypatch):
     conn = _ConnFinta()
     monkeypatch.setattr(D, "lavori", lambda c, did, a: int("abc"))
     out = C.esegui(conn, U1, "lavori", {})
-    assert out == {"errore": "un dato non è valido (un numero, una data o un id): ricontrollalo"} and conn.rollbacks == 1
+    assert out == {"errore": "non ho capito un numero o una data: me lo ridici?"} and conn.rollbacks == 1
     monkeypatch.setattr(D, "lavori", lambda c, did, a: (_ for _ in ()).throw(D.Errore("scheda 9 non trovata")))
     assert C.esegui(conn, U1, "lavori", {}) == {"errore": "scheda 9 non trovata"}
     assert "sconosciuto" in C.esegui(conn, U1, "vola", {})["errore"]

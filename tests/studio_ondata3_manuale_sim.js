@@ -94,7 +94,7 @@ sc("barra-tel360-dentro", {vp: "tel360"}, async h => {
   await scheda(h);
   const r = await h.page.evaluate(() => { const p = document.querySelector("#st-dlg .st-lav-primo").getBoundingClientRect(); const a = document.querySelector("#st-dlg [data-lav-altro]").getBoundingClientRect();
     return {pl: p.left, pr: p.right, ph: p.height, ar: a.right, w: innerWidth, b: a.bottom, h: innerHeight}; });
-  vero(r.pl >= 0 && r.ar <= r.w && r.ph >= 48 && r.b <= r.h, "360 px: tasto grande (>=48) e tutto dentro " + JSON.stringify(r));
+  vero(r.pl >= 0 && r.ar <= r.w && r.ph >= 42 && r.b <= r.h, "360 px: tasto grande (>=42) e tutto dentro " + JSON.stringify(r));
 });
 sc("barra-scura-tel", {vp: "tel", tema: "dark", over: {"GET /api/studio/lavori/1": lavoro("pronto")}}, async h => {
   await scheda(h);

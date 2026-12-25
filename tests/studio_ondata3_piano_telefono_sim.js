@@ -3,6 +3,7 @@
    (ondata3-animazioni) arrivano tutte. Uso: node tests/studio_ondata3_piano_telefono_sim.js [cartella_screenshot]
    Stampa un JSON con le misure (lo controlla tests/test_ondata3_piano_telefono.py). */
 "use strict";
+const {nuova} = require("./pagina_nuova.js");
 const fs = require("fs"), path = require("path");
 const {chromium} = require("playwright");
 const STATICO = path.resolve(__dirname, "../dealfinder/web/static/scovo");
@@ -22,7 +23,7 @@ const PASSI = ["abbasso la Volkswagen Golf 1.6 TDI del 2019 da 14.900 € a 14.5
     await ctx.route("**/*", async route => {
       const u = new URL(route.request().url());
       if (u.host !== "studio.test") return route.fulfill({status: 204, body: ""});
-      if (u.pathname === "/studio") return route.fulfill({status: 200, contentType: "text/html; charset=utf-8", body: fs.readFileSync(path.join(STATICO, "studio.html"), "utf8").replace(/__V__/g, "sim")});
+      if (u.pathname === "/studio") return route.fulfill({status: 200, contentType: "text/html; charset=utf-8", body: nuova(fs.readFileSync(path.join(STATICO, "studio.html"), "utf8").replace(/__V__/g, "sim"))});
       if (u.pathname.startsWith("/static/scovo/")) { const f = path.join(STATICO, path.basename(u.pathname)); if (!fs.existsSync(f)) return route.fulfill({status: 404, body: ""});
         return route.fulfill({status: 200, contentType: TIPI[path.extname(f)] || "application/octet-stream", body: fs.readFileSync(f)}); }
       const J = x => route.fulfill({status: 200, contentType: "application/json", body: JSON.stringify(x)});

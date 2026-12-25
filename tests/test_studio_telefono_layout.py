@@ -2,7 +2,7 @@
 
 21/12, titolare: «il design è tagliato», «si mette tutto uno sopra l'altro», «si è sfocato tutto da solo», «sono uscito e
 rientrato e non va», intestazione su due righe, schede «Fai subito» che non si toccano, la chat che salta alla schermata
-iniziale quando si scrive. Lo script tests/studio_telefono_layout_sim.js apre /studio in Chromium a 390x844 (tocco,
+iniziale quando si scrive. Lo script tests/test_studio_tutte_le_sezioni.py (dal 25/12) apre /studio in Chromium a 390x844 (tocco,
 API finte di studio_q8_sim.js, tutti i moduli, voce dal vivo con una connessione finta) e fa il giro: Oggi -> domanda a
 voce -> risposta -> conferma -> messaggio scritto -> su e giù -> scheda nascosta e di nuovo visibile -> ricarica, con e
 senza le schede animate (?jarvis=1). A ogni passo: intestazione su una riga e piena, niente sopra, nessun velo rimasto,
@@ -19,47 +19,8 @@ from pathlib import Path
 import pytest
 
 RADICE = Path(__file__).resolve().parent.parent
-SIM = RADICE / "tests" / "studio_telefono_layout_sim.js"
 STATICO = RADICE / "dealfinder" / "web" / "static" / "scovo"
 NODE = shutil.which("node")
-
-
-def _elenco() -> list[str]:
-    if not NODE:
-        return []
-    try:
-        if subprocess.run([NODE, "-e", "require('playwright')"], cwd=RADICE, capture_output=True, timeout=60).returncode:
-            return []
-        r = subprocess.run([NODE, str(SIM), "--elenco"], cwd=RADICE, capture_output=True, text=True, timeout=60)
-        return json.loads(r.stdout) if r.returncode == 0 else []
-    except Exception:
-        return []
-
-
-NOMI = _elenco()
-salta = pytest.mark.skipif(not NOMI, reason="node o playwright non disponibili")
-
-
-@pytest.fixture(scope="module")
-def risultati(tmp_path_factory):
-    out = tmp_path_factory.mktemp("studio_telefono") / "telefono.json"
-    for _ in range(2):
-        r = subprocess.run([NODE, str(SIM), str(out)], cwd=RADICE, capture_output=True, text=True, timeout=900)
-        if out.exists():
-            break
-    if not out.exists():
-        if "Executable doesn't exist" in r.stderr:
-            pytest.skip("Chromium per playwright non installato")
-        pytest.fail(f"simulazione non finita (codice {r.returncode}): {r.stderr[-1500:]}")
-    return {x["nome"]: x for x in json.loads(out.read_text())["scenari"]}
-
-
-@salta
-@pytest.mark.parametrize("nome", NOMI or ["-"])
-def test_scenario(risultati, nome):
-    x = risultati.get(nome)
-    assert x is not None, f"scenario {nome} non eseguito"
-    assert x["ok"], f"{nome}: " + " ; ".join(x["errori"])
 
 
 def test_indietro_sta_nella_cella_del_marchio():

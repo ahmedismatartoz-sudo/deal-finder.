@@ -4,7 +4,7 @@
 @font-face{font-family:"StudioInter";src:url(/static/scovo/studio-inter.woff2) format("woff2");font-weight:100 900;font-display:swap}
 :root.nx{color-scheme:light;
   --bg:#f5f5f7;--card:#fff;--soft:#f5f5f7;--fill:rgba(118,118,128,.12);--raised:#fff;--seg-on:#fff;--bar:rgba(245,245,247,.78);--scrim:rgba(0,0,0,.28);--glass:rgba(255,255,255,.7);
-  --ink:#1d1d1f;--ink-2:#424245;--muted:#6e6e73;--ink-3:#6e6e73;--line:rgba(0,0,0,.08);--grab:rgba(0,0,0,.18);--link:#0066cc;--focus:#0071e3;--tag:#0071e3;--tip:#eaf3fe;--tip-ink:#0058b0;
+  --ink:#1d1d1f;--ink-2:#424245;--muted:#626267;--ink-3:#626267;--line:rgba(0,0,0,.08);--grab:rgba(0,0,0,.18);--link:#0066cc;--focus:#0071e3;--tag:#0071e3;--tip:#eaf3fe;--tip-ink:#0058b0;
   --good:#1a7f37;--good-soft:#e8f6ec;--warn:#b25000;--warn-soft:#fff2e5;--bad:#d70015;--bad-fill:#e30000;--bad-soft:#ffeceb;--cta:#0071e3;--cta-ink:#fff;--cta-2:#0077ed;
   --st-acc:#0071e3;--st-acc-2:#4aa3ff;--st-glow:rgba(0,113,227,.2);
   --s-aperto:#8e8e93;--s-in_lavorazione:#0071e3;--s-attesa_ricambi:#ff9500;--s-pronto:#34c759;

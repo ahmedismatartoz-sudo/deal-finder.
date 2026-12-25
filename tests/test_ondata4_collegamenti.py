@@ -179,7 +179,7 @@ def test_vapid_cita_lo_script_ed_esiste():
 
 def test_estensione_versione_del_manifest():
     man = json.loads((RADICE / "estensione_chrome/manifest.json").read_text())
-    assert man["version"] == K.VERSIONE_ESTENSIONE == "1.4.3"
+    assert man["version"] == K.VERSIONE_ESTENSIONE == "1.4.5"
     assert any("chrome://extensions" in p for p in K.PER_ID["estensione"]["passi"])
 
 
@@ -460,7 +460,7 @@ def test_prova_estensione_vecchia(monkeypatch):
         def execute(self, *a): return type("R", (), {"fetchone": lambda s: {"n": 1, "v": "1.2.0", "oggi": 1}})()
     monkeypatch.setattr(A, "connect", lambda: Conn())
     out = K.prova("estensione")
-    assert not out["ok"] and "1.4.3" in out["frase"]
+    assert not out["ok"] and K.VERSIONE_ESTENSIONE in out["frase"]
 
 
 # ================================================================== 4. stato
@@ -626,7 +626,7 @@ def test_salone_con_collegamenti(db, monkeypatch):
     r = {x["chiave"]: x for x in out["righe"]}
     assert r["whatsapp"]["fatto"] and r["instagram"]["fatto"] and r["codice"]["fatto"] and r["search_console"]["fatto"]
     assert not r["dominio"]["fatto"] and r["dominio"]["nota"] == "Da controllare"
-    assert r["estensione"]["fatto"] and r["estensione"]["nota"] == "Da aggiornare"
+    assert not r["estensione"]["fatto"] and r["estensione"]["nota"] == "Da aggiornare"      # vecchia: non risulta a posto
     assert not r["gmail"]["fatto"] and r["gmail"]["disponibile"]
     altro = {x["chiave"]: x for x in K.elenco_salone(db, 2)["righe"]}       # isolamento tra saloni
     assert not any(x["fatto"] for x in altro.values())

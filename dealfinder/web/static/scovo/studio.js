@@ -1468,6 +1468,7 @@ async function avvio() {
   const dovEro = () => { const t = tabValida(rientro ? mem.get("studio.tab") : partenza()); return t === "chat" ? "oggi" : t; };
   const salvata = dovEro();
   S.tab = typeof salvata === "string" && salvata ? salvata : "oggi"; rendiTabs();
+  const partita = S.tab;                     /* 25/12: chi tocca una sezione mentre la pagina parte (rete lenta) ci resta: prima tornava su Oggi */
   if (S.tab === "oggi") S.pre = {r: api("/api/studio/riepilogo").catch(e => e), ag: api("/api/studio/agenda?giorno=oggi").catch(e => e)};
   S.avvisiPronti = leggiAvvisi("avvio");
   /* 20/12: voce dal vivo (pagina /studio/voce, stessa app): il tasto compare solo a chi ce l'ha */
@@ -1480,7 +1481,7 @@ async function avvio() {
     return;
   }
   $("st-salone").textContent = S.info.salone || "";
-  S.tab = dovEro();                          /* ora ci sono anche le schede dei moduli */
+  S.tab = S.tab === partita ? dovEro() : tabValida(S.tab);   /* ora ci sono anche le schede dei moduli */
   S.voceServer = !!S.info.voce;
   if (!S.info.ai) bolla("L'assistente non è ancora attivo: le sezioni funzionano già.", "lui");
   if (S.tab !== "oggi") S.pre = null;

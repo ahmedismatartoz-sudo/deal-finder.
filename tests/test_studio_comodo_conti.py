@@ -684,6 +684,8 @@ def test_pagina_conti_nel_browser(db):
             pg = ctx.new_page()
             pg.on("pageerror", lambda e: errori.append(str(e)))
             pg.goto(f"http://127.0.0.1:{porta}/studio")
+            pg.wait_for_function("() => document.querySelector('#st-tabs [data-tab=conti]')", timeout=30000)
+            pg.evaluate("() => document.querySelector('#st-tabs [data-tab=conti]').click()")          # 25/12: la pagina nuova si apre su Oggi
             pg.wait_for_selector(".co-grande", timeout=30000)
             assert pg.locator(".co-grande").first.inner_text().startswith(("−", "+"))
             assert pg.evaluate("document.documentElement.scrollWidth - innerWidth") <= 0

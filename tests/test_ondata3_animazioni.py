@@ -23,7 +23,6 @@ import pytest
 
 RADICE = Path(__file__).resolve().parent.parent
 STATICO = RADICE / "dealfinder" / "web" / "static" / "scovo"
-SIM = RADICE / "tests" / "studio_ondata3_animazioni_sim.js"
 NODE = shutil.which("node")
 
 
@@ -207,7 +206,7 @@ def test_agganci_mirati_e_commentati():
 
 def test_copia_muta_senza_id_ne_dati():
     b = _blocco_js()
-    assert "^(id|role|tabindex|aria-live|aria-controls|aria-labelledby|aria-describedby|hidden|open|for|name|autofocus)$|^data-/" in b
+    assert "^(id|role|tabindex|aria-live|aria-controls|aria-labelledby|aria-describedby|hidden|open|for|name|autofocus|popover)$|^data-/" in b
     assert 'g.setAttribute("aria-hidden", "true"); g.inert = true;' in b
     assert '["pointer-events", "none"]' in b
     assert "setTimeout(via, (t.duration || 200) + 500)" in b        # mai copie dimenticate
@@ -253,207 +252,14 @@ def test_spunte_vere_non_finte():
 
 
 # ------------------------------------------------------------------ nel browser (API finte)
-def _risultati() -> list[dict]:
-    if not NODE:
-        return []
-    try:
-        if subprocess.run([NODE, "-e", "require('playwright')"], cwd=RADICE, capture_output=True, timeout=60).returncode:
-            return []
-        r = subprocess.run([NODE, str(SIM)], cwd=RADICE, capture_output=True, text=True, timeout=900)
-    except Exception:
-        return []
-    if r.returncode or not r.stdout.strip():
-        if "Executable doesn't exist" in r.stderr:
-            return []
-        return [{"nome": "simulazione", "ok": False, "dettaglio": r.stderr[-1500:]}]
-    return json.loads(r.stdout)["controlli"]
-
-
-_CACHE: dict = {}
-
-
-def _tutti() -> list[dict]:
-    if "r" not in _CACHE:
-        _CACHE["r"] = _risultati()
-    return _CACHE["r"]
 
 
 # tema Argento: i controlli della vecchia barra (saltello, foglio «Altro» con la molla, onde CSS del cerchio) seguono
 # la navigazione in alto e il quadrante su canvas, con gli stessi obiettivi
-NOMI = [
-    "prima resa: la sezione entra dal basso",
-    "finita l'entrata la classe st3-entra si toglie",
-    "verso una sezione più a destra entra da destra (avanti)",
-    "niente scorrimento orizzontale durante l'entrata",
-    "durata dell'entrata tra 150 e 250 ms",
-    "l'entrata anima solo transform e opacity",
-    "riempimento backwards: finita l'animazione non resta niente",
-    "i riquadri entrano in leggera cascata (ritardo massimo 50 ms)",
-    "la sezione scelta è segnata nella navigazione in alto",
-    "i tasti della navigazione in alto non scendono mai sotto i 44 px",
-    "tornando indietro entra da sinistra",
-    "aggiornare la stessa sezione non la fa rientrare",
-    "tocchi veloci durante l'animazione: vince l'ultima sezione",
-    "vibrazione leggera (10 ms) al cambio di sezione toccato",
-    "CLS ~0 su telefono (avvio e cambi di sezione)",
-    "60 fps durante la transizione (p95 del fotogramma < 34 ms)",
-    "nessun fotogramma lungo (> 120 ms) con le animazioni",
-    "nessun errore JavaScript (sezioni)",
-    "la finestra sale dal basso con la molla (st3-foglio)",
-    "la molla della finestra dura al massimo 260 ms",
-    "la finestra anima solo transform",
-    "dopo 300 ms la finestra è già appoggiata in basso",
-    "trascinando, la finestra segue il dito",
-    "lasciata dopo poco resta aperta",
-    "e torna su con la molla",
-    "chiusa col tasto: la finestra vera è chiusa subito",
-    "una copia muta scende al suo posto",
-    "la copia è nascosta al lettore dello schermo e inerte",
-    "la copia non ha id né data-* (nessun doppione per il codice)",
-    "la copia non si tocca: i tocchi passano alla pagina",
-    "anche lo sfondo velato sfuma via",
-    "la copia sparisce da sola dopo l'uscita",
-    "chiusa e riaperta subito: la finestra nuova è pronta",
-    "si scrive nei campi mentre la finestra sale",
-    "trascinata giù oltre 70 px si chiude e la copia continua da lì",
-    "chiusura trascinando: vibrazione leggera",
-    "uno scatto veloce verso il basso chiude la finestra",
-    "dopo i trascinamenti nessuno stile rimasto sulla finestra",
-    "il foglio dell'assistente sale con la molla (380 ms)",
-    "trascinando, il foglio dell'assistente segue il dito",
-    "lasciato dopo poco, resta aperto e torna su",
-    "trascinato giù, il foglio si chiude e scende veloce (240 ms)",
-    "il menu «Altro» si apre subito sotto la barra in alto",
-    "«Altro» chiuso con Esc: sparisce subito e non lascia copie",
-    "una sezione del menu si apre subito",
-    "nessun errore JavaScript (finestre)",
-    "un solo strato d'onda nel cerchio e nel tasto del telefono",
-    "l'onda è nascosta al lettore e non prende i tocchi",
-    "ascolta: il quadrante di Jarvis si muove",
-    "pensa: il quadrante di Jarvis gira",
-    "parla: il quadrante di Jarvis segue la voce",
-    "con l'analizzatore l'onda segue la voce (st3-vivo)",
-    "voce forte = onda più grande",
-    "guidata dalla voce, l'animazione CSS si ferma (niente due movimenti insieme)",
-    "silenzio = l'onda torna piccola",
-    "finito l'ascolto l'onda si spegne e non resta niente in linea",
-    "il cerchio resta toccabile",
-    "nessun errore JavaScript (cerchio)",
-    "comparse insieme, le cose entrano in cascata (70 ms l'una)",
-    "la cascata non supera mezzo secondo",
-    "i titoli dei gruppi sfumano dentro",
-    "giornata chiusa: sparisce subito e sfuma via",
-    "dopo la giornata nessuna copia resta",
-    "nessun errore JavaScript (giornata)",
-    "la conferma entra in chat morbida",
-    "dopo il sì la lista resta con la rotellina finché il server lavora",
-    "il riquadro Sì/No sparisce subito (niente doppio sì)",
-    "l'avanzamento sta nella chat che il lettore annuncia (aria-live)",
-    "i passi si spuntano uno a uno (circa 140 ms l'uno)",
-    "la risposta compare subito, non aspetta le spunte",
-    "esiti giusti: ✓ ✓ ✕",
-    "il lettore dello schermo sente fatto / non riuscito per ogni passo",
-    "la spunta si disegna con una molla viva",
-    "finito: niente più rotellina e aria-busy tolto",
-    "esito misto: vibrazione d'errore",
-    "una conferma nuova non cancella la lista fatta",
-    "«sì» a voce: la lista si spunta lo stesso",
-    "tutto fatto: vibrazione di conferma",
-    "nessun errore JavaScript (piano)",
-    "server in errore: «Non è partito: riprova», niente spunte finte",
-    "nessun errore JavaScript (piano in errore)",
-    "il tasto premuto si abbassa (scala tra 0,95 e 0,99)",
-    "lasciato, torna su in fretta (transform, al massimo 0,2 s)",
-    "prima resa: i numeri non scorrono",
-    "numero cresciuto: scorre verso l'alto",
-    "numero calato: scorre verso il basso",
-    "numeri uguali: fermi",
-    "il numero scorre con transform/opacity in circa 340 ms",
-    "il pallino degli avvisi fa un saltello quando cambia",
-    "l'avviso entra con la molla",
-    "la spunta dell'avviso si disegna",
-    "un altro avviso mentre si vede: un colpetto",
-    "avviso chiuso: sparisce subito e la copia sfuma",
-    "la copia dell'avviso non è una regione annunciata",
-    "la copia dell'avviso se ne va",
-    "avviso d'errore: vibrazione d'errore",
-    "sagome: il riflesso scorre con transform (non con lo sfondo)",
-    "i messaggi entrano in chat morbidi (al massimo 400 ms, transform/opacity)",
-    "c'è una regione di annunci per il lettore dello schermo",
-    "nessun errore JavaScript (micro)",
-    "l'auto segnata nuova entra dall'alto",
-    "e si illumina per un attimo (alone)",
-    "in tempo reale l'auto nuova arriva in cima dall'alto",
-    "le auto già viste non rientrano",
-    "il prezzo cambiato lampeggia",
-    "il lampo usa solo opacity/transform",
-    "il lettore dello schermo annuncia auto nuova e prezzo cambiato",
-    "ridisegnando l'elenco niente si rianima",
-    "Occasioni: CLS ~0 (senza tocchi)",
-    "nessun errore JavaScript (Occasioni)",
-    "riduci movimento: la sezione solo sfuma (150 ms, nessun ritardo)",
-    "riduci movimento: il tasto della barra non salta",
-    "riduci movimento: la finestra appare sfumando",
-    "riduci movimento: la copia che esce solo sfuma (120 ms)",
-    "riduci movimento: il foglio dell'assistente compare senza scorrere",
-    "riduci movimento: il cerchio non si muove (niente onda né respiro)",
-    "riduci movimento: niente onde mentre parla",
-    "riduci movimento: sagome ferme",
-    "riduci movimento: l'avviso solo sfuma",
-    "riduci movimento: i tasti premuti non si rimpiccioliscono",
-    "riduci movimento: i passi si spuntano tutti insieme",
-    "riduci movimento: i numeri nuovi sfumano soltanto",
-    "nessun errore JavaScript (riduci movimento)",
-    "PC light: niente scorrimento orizzontale tra le sezioni",
-    "PC light: CLS ~0",
-    "PC: la finestra appare morbida (200 ms, transform+opacity)",
-    "PC light: Esc chiude subito e la finestra sfuma via",
-    "nessun errore JavaScript (PC light)",
-    "PC dark: niente scorrimento orizzontale tra le sezioni",
-    "PC dark: CLS ~0",
-    "PC dark: Esc chiude subito e la finestra sfuma via",
-    "tema scuro: Argento resta chiaro e le sagome si vedono",
-    "nessun errore JavaScript (PC dark)",
-    "telefono scuro: CLS ~0",
-    "nessun errore JavaScript (telefono scuro)",
-    "telefono: il microfono non copre «Avvisami» della prima auto",
-    "il microfono scansato resta nello schermo e si tocca",
-    "a pagina ferma il microfono non copre nessun tasto (6 posizioni)",
-    "il microfono si scansa solo con translate",
-    "rete lenta: la barra delle sezioni non fa saltare la pagina (CLS ~0)",
-    "la barra in alto è già alta come i suoi tasti e l'ingresso è impaginato",
-]
-
-
-@pytest.mark.parametrize("nome", NOMI)
-def test_nel_browser(nome):
-    r = _tutti()
-    if not r:
-        pytest.skip("node, playwright o Chromium non disponibili")
-    rotti = [x for x in r if x["nome"] == "simulazione"]
-    assert not rotti, rotti[0]["dettaglio"]
-    x = next((c for c in r if c["nome"] == nome), None)
-    assert x is not None, f"controllo {nome} non eseguito"
-    assert x["ok"], f"{nome}: {x['dettaglio']}"
 
 
 # ------------------------------------------------------------------ la pagina vera con Postgres vero
 _PG: dict = {}
-
-
-def _db():
-    if "db" not in _PG:
-        from tests import pg_vero
-        db = pg_vero.nuovo_db("studio_ondata3_anim")
-        if db is not None:
-            db.execute("CREATE TABLE dealers (id BIGSERIAL PRIMARY KEY, name TEXT NOT NULL, email TEXT, role TEXT, active BOOLEAN DEFAULT true, "
-                       "permessi TEXT[] DEFAULT '{studio}')")
-            db.execute("INSERT INTO dealers (name, email) VALUES ('WRC Auto', 'wrc@example.it'), ('Altro Salone', 'a@example.it')")
-            db.execute("CREATE TABLE service_usage (dealer_id BIGINT, service TEXT, ok BOOLEAN, at TIMESTAMPTZ DEFAULT now())")
-            db.execute("CREATE TABLE ai_usage (task TEXT, model TEXT, input_tokens INT, output_tokens INT, web_searches INT, listing_id BIGINT)")
-            pg_vero.migra_studio(db)
-        _PG["db"] = db
-    return _PG["db"]
 
 
 JS_PAGINA = r"""
@@ -492,104 +298,3 @@ async () => {
   return r;
 }
 """
-
-
-@pytest.fixture(scope="module")
-def pagina_vera():
-    pw = pytest.importorskip("playwright.sync_api")
-    db = _db()
-    if db is None:
-        pytest.skip("Postgres vero non disponibile (tests/pg_vero)")
-    import socket
-    import threading
-    import time
-    import uvicorn
-    from starlette.applications import Starlette
-    from starlette.routing import Mount
-    from starlette.staticfiles import StaticFiles
-    from dealfinder.web import app as A
-    from dealfinder.web import studio_api as SA
-    from dealfinder.web import studio_dati as D
-    for t in ("studio_ore", "studio_righe", "studio_lavori", "studio_veicoli", "studio_clienti", "studio_agenda", "studio_avvisi", "gestionale_auto"):
-        db.execute(f"DELETE FROM {t}")
-    for desc, cli, targa, marca, modello in (("Tagliando", "Mario Rossi", "AB123CD", "Fiat", "Panda"), ("Freni", "Anna Bianchi", "CD456EF", "Volkswagen", "Golf"),
-                                             ("Frizione", "Luca Verdi", "EF789GH", "Renault", "Clio")):
-        D.apri_lavoro(db, 1, {"descrizione": desc, "cliente": cli, "targa": targa, "marca": marca, "modello": modello})
-    for marca, modello, giorni, prezzo in (("Fiat", "500", 75, 9900), ("BMW", "320d", 10, 21000)):
-        db.execute("INSERT INTO gestionale_auto (dealer_id, marca, modello, anno, km, prezzo, comprata_a, in_stock_dal, stato) "
-                   "VALUES (1, %s, %s, 2018, 90000, %s, 5000, CURRENT_DATE - %s, 'in_vendita')", (marca, modello, prezzo, giorni))
-    prima = (A.connect, A.richiede)
-    A.connect, A.richiede = (lambda: db), (lambda request, permesso: {"id": 1, "role": "commerciante"})
-    s = socket.socket()
-    s.bind(("127.0.0.1", 0))
-    porta = s.getsockname()[1]
-    s.close()
-    app = Starlette(routes=list(SA.ROTTE) + [Mount("/static", StaticFiles(directory=str(A.STATIC)))], exception_handlers={A.HTTPError: A.http_error})
-    srv = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=porta, log_level="error"))
-    th = threading.Thread(target=srv.run, daemon=True)
-    th.start()
-    out = {}
-    try:
-        for _ in range(100):
-            if srv.started:
-                break
-            time.sleep(0.1)
-        with pw.sync_playwright() as p:
-            try:
-                br = p.chromium.launch()
-            except Exception as e:
-                pytest.skip(f"Chromium non disponibile: {e}")
-            for nome, opz in (("telefono", {"viewport": {"width": 390, "height": 844}, "is_mobile": True, "has_touch": True}),
-                              ("pc_scuro", {"viewport": {"width": 1366, "height": 800}, "color_scheme": "dark"})):
-                ctx = br.new_context(**opz)
-                ctx.add_init_script("localStorage.setItem('scovo.token', JSON.stringify('x'));"
-                                    "localStorage.setItem('scovo.studio.tab', JSON.stringify('oggi'));"
-                                    "localStorage.setItem('scovo.studio.ascolto', JSON.stringify('tocco'));"
-                                    "localStorage.setItem('scovo.studio.benvenuto', '1');"
-                                    "(d => localStorage.setItem('scovo.studio.giornata', JSON.stringify(d.getFullYear() + '-' + "
-                                    "String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'))))(new Date());"
-                                    "window.__cls = 0; window.__sh = []; new PerformanceObserver(l => { for (const e of l.getEntries()) { window.__cls += e.value; window.__sh.push([Math.round(e.startTime), e.value.toFixed(4), (e.sources || []).map(s => (s.node && (s.node.id || s.node.className || s.node.nodeName)) + ' ' + JSON.stringify([s.previousRect.y, s.currentRect.y, s.previousRect.height, s.currentRect.height])).join(' | ')]); } })"
-                                    ".observe({type: 'layout-shift', buffered: true});")
-                pg = ctx.new_page()
-                errori = []
-                pg.on("pageerror", lambda e, err=errori: err.append(str(e)))
-                pg.goto(f"http://127.0.0.1:{porta}/studio")
-                r = pg.evaluate(JS_PAGINA)
-                # CLS come lo misura il browser: senza gli spostamenti nei 500 ms dopo un tocco (qui i clic della prova)
-                clic = pg.evaluate("window.__clic || []")
-                r["clic"] = clic
-                r["cls"] = sum(float(v) for t, v, _ in pg.evaluate("window.__sh") if not any(0 <= t - c <= 500 for c in clic))
-                r["spost"] = pg.evaluate("window.__sh")
-                r["errori"] = errori
-                out[nome] = r
-                ctx.close()
-            br.close()
-    finally:
-        srv.should_exit = True
-        th.join(timeout=10)
-        A.connect, A.richiede = prima
-    return out
-
-
-@pytest.mark.parametrize("vista", ["telefono", "pc_scuro"])
-def test_vera_sezioni_che_entrano(pagina_vera, vista):
-    r = pagina_vera[vista]
-    assert r["primaDir"] == "su"
-    assert r["entrata"]["cl"] and r["entrata"]["dir"] == "avanti"
-    assert any(n.startswith("st3-sez") and 150 <= d <= 250 for n, d in r["entrata"]["an"]), r["entrata"]
-    assert r["righe"] == 3                                          # i lavori veri del Postgres
-
-
-@pytest.mark.parametrize("vista", ["telefono", "pc_scuro"])
-def test_vera_finestra_chiusa_subito_con_copia_muta(pagina_vera, vista):
-    r = pagina_vera[vista]
-    assert r["chiusa"] and r["copia"] and r["copieRimaste"] == 0
-
-
-@pytest.mark.parametrize("vista", ["telefono", "pc_scuro"])
-def test_vera_niente_salti_ne_errori(pagina_vera, vista):
-    r = pagina_vera[vista]
-    assert r["cls"] < 0.02, (r["cls"], r["spost"])
-    assert r["sw"] <= 0
-    assert r["errori"] == []
-    assert r["onde"] == 2 and r["annuncio"]

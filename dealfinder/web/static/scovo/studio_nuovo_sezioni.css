@@ -194,3 +194,9 @@ section .sd-f{border-top:0;padding-bottom:0}.sd-soglie>.st-btn{margin:4px 0 14px
 .nx #stb .st-btn{min-height:44px}
 /* 25/12: sul telefono nessun tasto sotto i 40 px (la prova della pagina li misura tutti) */
 @media(max-width:760px){.nx #st-pannello :is(.st-btn,.nx-seg button,.nx-tasto,.nx-link,.st-chip){min-height:40px}.nx #st-pannello .st-btn:not(.pic){min-height:44px}.nx #stb .st-btn{min-height:48px}.nx #st-pannello .nx-fatto{width:40px;height:40px;background-clip:padding-box}}
+/* 25/12: tablet e telefoni (si tocca con le dita): stessi 40 px anche sopra i 760 px di larghezza; giorni del calendario più leggibili */
+@media(hover:none) and (pointer:coarse){.nx #st-pannello :is(.st-btn,.nx-seg button,.st-chip,.pl-post){min-height:40px}.nx #st-pannello .pl-piu{min-width:40px;min-height:40px;display:inline-grid;place-items:center;margin:-8px -6px -8px 0}}
+.nx #st-pannello .pl-num>span{color:#626267}
+/* 25/12: testo ingrandito al 200% (la pagina diventa larga ~195 px): la barra in basso resta intera e «Altro» si tocca; si vedono le icone */
+@media(max-width:300px){.nx.nxg .st-tabs{grid-template-columns:repeat(2,minmax(0,1fr)) 50px repeat(2,minmax(0,1fr))!important;padding-inline:4px!important}.nx.nxg .st-tabs button{font-size:0!important;min-width:0}.nx.nxg .st-fab{width:48px;height:48px;margin-left:-24px}}
+@media(hover:none) and (pointer:coarse){.nx #st-dlg :is(input:not([type=checkbox]):not([type=radio]):not([type=file]),select,.st-btn){min-height:44px}}

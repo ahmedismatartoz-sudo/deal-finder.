@@ -56,7 +56,7 @@ def test_sei_gruppi_nell_ordine_giusto():
 
 def test_ogni_sezione_in_un_gruppo_solo():
     tutte = [k for g in _gruppi() for k in g[3]]
-    assert len(tutte) == len(set(tutte)) == 24                      # chat-jarvis: + Chat (gruppo Oggi)
+    assert len(tutte) == len(set(tutte)) == len(SM.SCHEDE)                      # chat-jarvis: + Chat (gruppo Oggi)
     assert set(tutte) == {k for k, _ in SM.SCHEDE}                      # le stesse sezioni che Su misura conosce
 
 
@@ -98,7 +98,7 @@ def test_ordine_dei_gruppi_con_variabile_non_con_style_order():
 
 
 def test_gruppi_si_chiudono_e_si_ricordano():
-    assert 'mem.set("studio.gruppi_chiusi", c)' in JS and "if (ds.gr) return apriGruppo(ds.gr);" in JS
+    assert '"studio.gruppi_chiusi"' in JS and "if (ds.gr) return apriGruppo(ds.gr);" in JS
     assert '.st-tabs .st-gr[aria-expanded="false"]::after' in _blocco_css()
 
 
@@ -565,195 +565,9 @@ MISURE = r"""
 """
 
 
-NAV_ARGENTO = r"""
-() => {
-  const vis = e => !!(e && (e.offsetWidth || e.offsetHeight)), nav = document.querySelector(".sx-nav"), top = document.querySelector(".st-top");
-  const tasti = [...document.querySelectorAll(".sx-nav button, .sx-account button")].filter(vis);
-  const r = nav.getBoundingClientRect(), t = top.getBoundingClientRect();
-  return {voci: [...nav.querySelectorAll("button")].filter(vis).map(b => b.textContent.trim()), top: Math.round(r.top), bottom: Math.round(r.bottom),
-          inAlto: Math.round(t.top) <= 0 && r.bottom <= t.bottom + 1, scorre: nav.scrollWidth - nav.clientWidth,
-          dentro: tasti.every(b => { const x = b.getBoundingClientRect(); return x.left >= -1 && x.right <= innerWidth + 1; }),
-          bassi: tasti.filter(b => b.getBoundingClientRect().height < 44).map(b => b.textContent.trim() || b.getAttribute("aria-label")),
-          vecchia: vis(document.getElementById("st-tabs"))};
-}
-"""
-
-FOGLIO_ARGENTO = r"""
-() => {
-  const f = document.querySelector(".sx-pop"), r = f.getBoundingClientRect();
-  const voci = [...f.querySelectorAll("button")].map(b => b.textContent.trim());
-  const nav = [...document.querySelectorAll(".sx-nav button[data-sx]")].filter(b => !b.hidden && (b.offsetWidth || b.offsetHeight)).map(b => b.textContent.trim());
-  const sezioni = [...document.querySelectorAll("#st-tabs button[data-tab]:not(.sm-via)")].map(b => b.textContent.trim());
-  return {voci, sezioni, mancano: sezioni.filter(n => !voci.includes(n) && !nav.includes(n)), scorre: f.scrollHeight - f.clientHeight,
-          dentro: r.left >= -1 && r.right <= innerWidth + 1 && r.top >= 0 && r.bottom <= innerHeight + 1,
-          bassi: [...f.querySelectorAll("button")].filter(b => b.getBoundingClientRect().height < 44).length,
-          righe: [...f.querySelectorAll("button")].filter(b => b.getBoundingClientRect().height > 60).length};
-}
-"""
-
-
-@pytest.fixture(scope="module")
-def pagina():
-    pw = pytest.importorskip("playwright.sync_api")
-    db = _db()
-    if db is None:
-        pytest.skip("Postgres vero non disponibile (tests/pg_vero)")
-    import uvicorn
-    prima = (A.connect, A.richiede)
-    app = _app(db)
-    _semina(db, TestClient(app))
-    db.execute("DELETE FROM studio_su_misura WHERE dealer_id=1")
-    s = socket.socket()
-    s.bind(("127.0.0.1", 0))
-    porta = s.getsockname()[1]
-    s.close()
-    srv = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=porta, log_level="error"))
-    th = threading.Thread(target=srv.run, daemon=True)
-    th.start()
-    out = {}
-    try:
-        for _ in range(100):
-            if srv.started:
-                break
-            time.sleep(0.1)
-        with pw.sync_playwright() as p:
-            try:
-                br = p.chromium.launch()
-            except Exception as e:
-                pytest.skip(f"Chromium non disponibile: {e}")
-            for nome, opz in VISTE.items():
-                ctx = br.new_context(**opz, locale="it-IT")
-                ctx.add_init_script("localStorage.setItem('scovo.token', JSON.stringify('x'));"
-                                    "localStorage.setItem('scovo.studio.tab', JSON.stringify('oggi'));"
-                                    "localStorage.setItem('scovo.studio.ascolto', JSON.stringify('tocco'));"
-                                    "localStorage.setItem('scovo.studio.benvenuto', '1');localStorage.setItem('scovo.studio.checklist_via', '1');"
-                                    "(d => localStorage.setItem('scovo.studio.giornata', JSON.stringify(d.getFullYear() + '-' + "
-                                    "String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'))))(new Date());")
-                pg = ctx.new_page()
-                err = []
-                pg.on("pageerror", lambda e, err=err: err.append(str(e)[:200]))
-                pg.goto(f"http://127.0.0.1:{porta}/studio")
-                pg.wait_for_selector(".pg-subito .pg-g", timeout=20000)
-                pg.wait_for_timeout(600)
-                r = {"oggi": pg.evaluate(MISURE), "contrasto": {"oggi": pg.evaluate(CONTRASTO)}}
-                for t in NUOVE:
-                    pg.evaluate("t => { const S = window.Studio; S.S.tab = t; S.rendiTab(); }", t)
-                    pg.wait_for_function("t => document.getElementById('st-pannello').dataset.tab === t && "
-                                         "!document.getElementById('st-pannello').hasAttribute('aria-busy')", arg=t, timeout=20000)
-                    pg.wait_for_timeout(450)
-                    r["contrasto"][t] = pg.evaluate(CONTRASTO)
-                    r[t] = pg.evaluate(MISURE)
-                # ricerca unica: si scrive e si guardano i titoli dei gruppi di risultati
-                pg.fill("#pg-q", "Golf")
-                pg.wait_for_selector("#pg-esiti h3", timeout=10000)
-                pg.wait_for_timeout(500)
-                r["esiti_golf"] = pg.evaluate("() => [...document.querySelectorAll('#pg-esiti h3')].map(h => h.textContent.trim())")
-                pg.fill("#pg-q", "A-77")
-                pg.wait_for_function("() => [...document.querySelectorAll('#pg-esiti h3')].some(h => h.textContent.trim() === 'Fatture')", timeout=10000)
-                pg.click("#pg-esiti [data-crm-fattura]")
-                pg.wait_for_selector("#st-dlg[open]", timeout=10000)
-                r["fattura_aperta"] = "A-77" in pg.inner_text("#st-dlg")
-                r["esiti_chiusi"] = pg.evaluate("() => document.getElementById('pg-esiti').hidden")
-                pg.keyboard.press("Escape")
-                pg.wait_for_timeout(300)
-                # tema Argento (in produzione): navigazione in alto (.sx-nav) con «Altro» che apre tutte le altre sezioni
-                pg.evaluate("() => { const S = window.Studio; S.S.tab = 'oggi'; S.rendiTab(); }")
-                pg.wait_for_timeout(600)
-                r["nav"] = pg.evaluate(NAV_ARGENTO)
-                pg.click(".sx-nav button:text-is('Altro')")
-                pg.wait_for_selector(".sx-pop:not([hidden])")
-                r["foglio"] = pg.evaluate(FOGLIO_ARGENTO)
-                pg.click(".sx-pop button:text-is('Commercianti')")
-                pg.wait_for_function("() => document.getElementById('st-pannello').dataset.tab === 'commercianti'")
-                pg.wait_for_timeout(300)
-                r["altro_qui"] = pg.evaluate("() => { const b = [...document.querySelectorAll('.sx-nav button')].find(x => x.textContent.trim() === 'Altro'); "
-                                             "const f = document.getElementById('st-fratelli'), v = !!(f && (f.offsetWidth || f.offsetHeight)); "
-                                             "return {testo: b.textContent.trim(), tagliato: b.scrollWidth > b.clientWidth + 1, menuChiuso: document.querySelector('.sx-pop').hidden, "
-                                             "fratelli: v ? [...f.querySelectorAll('button[data-tab]')].map(x => x.dataset.tab) : []}; }")
-                if r["altro_qui"]["fratelli"]:                              # le sorelle, se ci sono, si toccano
-                    pg.click('#st-fratelli [data-tab="portali"]')
-                    pg.wait_for_function("() => document.getElementById('st-pannello').dataset.tab === 'portali'")
-                r["sorella_tocco"] = True
-                if not nome.startswith("tel"):
-                    pg.click(".sx-nav button[data-sx='officina']")
-                    pg.wait_for_function("() => document.getElementById('st-pannello').dataset.tab === 'officina'")
-                    r["pc_click_sezione"] = pg.evaluate("() => document.querySelector(\".sx-nav [data-sx='officina']\").getAttribute('aria-current')") == "true"
-                r["errori"] = err
-                out[nome] = r
-                ctx.close()
-            br.close()
-    finally:
-        srv.should_exit = True
-        th.join(timeout=10)
-        A.connect, A.richiede = prima
-    return out
-
-
-@pytest.mark.parametrize("vista", list(VISTE))
-def test_vera_niente_errori_ne_scorrimento(pagina, vista):
-    r = pagina[vista]
-    assert r["errori"] == []
-    assert all(r[k]["sw"] <= 0 for k in ["oggi"] + NUOVE), {k: r[k]["sw"] for k in ["oggi"] + NUOVE}
-
-
 # tema Argento: la colonna raggruppata del PC e la barra in basso del telefono sono state sostituite dalla navigazione in
 # alto (Oggi, Officina, Agenda, Stock, Clienti + «Altro»). Gli obiettivi restano: ogni sezione si raggiunge, niente
 # scorrimento, niente tasti tagliati o fuori schermo, la sezione usa la larghezza.
-@pytest.mark.parametrize("vista", ["pc", "pc_scuro"])
-def test_vera_pc_navigazione_in_alto(pagina, vista):
-    n = pagina[vista]["nav"]
-    assert n["voci"] == ["Oggi", "Officina", "Agenda", "Stock", "Clienti", "Altro"] and n["inAlto"] and not n["vecchia"]
-    assert n["scorre"] <= 0 and n["dentro"]
-    assert pagina[vista]["oggi"]["pannelloW"] >= 650                 # la sezione usa tutta la larghezza che resta
-
-
-@pytest.mark.parametrize("vista", list(VISTE))
-def test_vera_ogni_sezione_si_raggiunge(pagina, vista):
-    f = pagina[vista]["foglio"]
-    assert len(f["sezioni"]) >= 20 and f["mancano"] == [], f
-    if not vista.startswith("tel"):
-        assert pagina[vista]["pc_click_sezione"]
-
-
-@pytest.mark.parametrize("vista", ["tel", "tel_scuro"])
-def test_vera_telefono_navigazione_in_alto(pagina, vista):
-    n = pagina[vista]["nav"]
-    assert n["voci"] == ["Altro"] and n["inAlto"] and not n["vecchia"] and n["dentro"]
-    assert n["bassi"] == [], n                                        # tasti in alto da almeno 44 px
-
-
-@pytest.mark.parametrize("vista", ["tel", "tel_scuro"])
-def test_vera_telefono_altro_tutto_in_vista(pagina, vista):
-    f = pagina[vista]["foglio"]
-    assert f["dentro"] and f["bassi"] == 0 and f["righe"] == 0, f
-    assert "Chat" in f["voci"] and "Collegamenti" in f["voci"]
-
-
-@pytest.mark.parametrize("vista", list(VISTE))
-def test_vera_altro_non_tagliato_e_si_chiude(pagina, vista):
-    a = pagina[vista]["altro_qui"]
-    assert a["testo"] == "Altro" and not a["tagliato"] and a["menuChiuso"]
-    assert pagina[vista]["sorella_tocco"]
-
-
-@pytest.mark.parametrize("vista", list(VISTE))
-def test_vera_fai_subito_sei_tasti_di_base(pagina, vista):
-    o = pagina[vista]["oggi"]
-    assert o["subito"] == ["Nuova scheda", "Appuntamento", "Cliente in salone", "Valuta permuta", "Prezzo o vendita", "Promemoria"]
-    assert o["subitoTutti"] == 12 and o["permutaGrande"] == 0          # il tasto grande in più non c'è più
-
-
-@pytest.mark.parametrize("vista", list(VISTE))
-def test_vera_ricerca_trova_anche_i_moduli(pagina, vista):
-    r = pagina[vista]
-    assert {"Auto del salone", "Richieste dal sito", "Post sui social"} <= set(r["esiti_golf"])
-    assert r["fattura_aperta"] and r["esiti_chiusi"]
-
-
-@pytest.mark.parametrize("vista", list(VISTE))
-@pytest.mark.parametrize("sezione", NUOVE + ["oggi"])
-def test_vera_contrasto_aa(pagina, vista, sezione):
-    assert pagina[vista]["contrasto"][sezione] == []
 
 
 # ================================================================== 7. niente salti (trovati con i test dell'ondata 3)

@@ -1404,7 +1404,7 @@ def test_pagina_carica_lo_script_del_modulo(db):
     c, prima = _client(db, {"id": 1})
     try:
         r = c.get("/studio")
-        assert r.status_code == 200 and "/static/scovo/studio_crm.js?v=" in r.text
+        assert r.status_code == 200 and "/studio/pacco.js?v=" in r.text and "studio_crm.js" in c.get("/studio/pacco.js").text
     finally:
         A.connect, A.richiede = prima
 

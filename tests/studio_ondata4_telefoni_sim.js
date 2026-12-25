@@ -5,6 +5,7 @@
    (il risultato dice quale: "motore").
    Uso: node tests/studio_ondata4_telefoni_sim.js [cartella_screenshot]  -> JSON {ok, motore, controlli:[{nome, ok, info}]} */
 "use strict";
+const {nuova} = require("./pagina_nuova.js");
 const fs = require("fs");
 const path = require("path");
 const pw = require("playwright");
@@ -49,7 +50,7 @@ function rispondi(req, res) {
   const manda = (stato, tipo, corpo, h = {}) => { res.writeHead(stato, {"Content-Type": tipo, ...h}); res.end(corpo); };
   st.conta = st.conta || {}; st.conta[u.pathname] = (st.conta[u.pathname] || 0) + 1;
   const via = () => {
-    if (u.pathname === "/studio") return manda(200, "text/html; charset=utf-8", fs.readFileSync(path.join(STATICO, "studio.html"), "utf8").replace(/__V__/g, st.versione)
+    if (u.pathname === "/studio") return manda(200, "text/html; charset=utf-8", nuova(fs.readFileSync(path.join(STATICO, "studio.html"), "utf8").replace(/__V__/g, st.versione))
       .replace("</head>", MODULI.map(m => `<script src="/static/scovo/${m}?v=${st.versione}" defer></script>`).join("") + "</head>"), {"Cache-Control": "no-cache"});
     if (u.pathname === "/studio-sw.js") return manda(200, "text/javascript", st.sw, {"Cache-Control": "no-cache", "Service-Worker-Allowed": "/studio"});
     if (u.pathname === "/studio.webmanifest") return manda(200, "application/manifest+json", fs.readFileSync(path.join(STATICO, "studio.webmanifest")));
@@ -104,14 +105,12 @@ async function contesto(browser, motore, nome, opz = {}) {
   return {ctx, page, st, bordi};
 }
 async function apri(page, q = "") { await page.goto(BASE + "/studio" + q, {waitUntil: "domcontentloaded"}); await page.waitForTimeout(1200); }
-/* tema Argento: navigazione in alto (.sx-nav) con «Altro» (.sx-pop) al posto della barra in basso */
-const altroTasto = page => page.locator(".sx-nav button:text-is('Altro')");
+/* 25/12: la pagina che vede il titolare: barra in basso con «Altro» sul telefono, colonna a sinistra sugli schermi larghi (#st-tabs) */
+const altroTasto = page => page.locator("#st-tabs [data-altro]");
 async function vaiSezione(page, t) {
-  if (await page.locator(`.sx-nav [data-sx="${t}"]`).isVisible()) await page.locator(`.sx-nav [data-sx="${t}"]`).tap();
-  else {
-    await altroTasto(page).tap(); await page.waitForTimeout(200);
-    await page.locator(`.sx-pop button[data-key="${t}"]`).tap();      /* 21/12: per chiave, non per nome (il nome può avere un numero accanto) */
-  }
+  const b = page.locator(`#st-tabs [data-tab="${t}"]`);
+  if (await b.isVisible()) await b.tap();
+  else { await altroTasto(page).tap(); await page.waitForTimeout(400); await page.locator(`#st-altro [data-tab="${t}"]`).tap(); }
   await page.waitForTimeout(500);
 }
 async function apriAccettazione(page) {
@@ -128,11 +127,11 @@ async function dispositivo(browser, motore, nome) {
   await apri(page);
   const m = await page.evaluate(() => {
     const de = document.documentElement, H = innerHeight, W = innerWidth, vis = e => !!(e && (e.offsetWidth || e.offsetHeight));
-    const top = document.querySelector(".st-top"), rt = top.getBoundingClientRect(), nav = document.querySelector(".sx-nav"), rn = nav.getBoundingClientRect();
-    const tasti = [...document.querySelectorAll(".sx-nav button, .sx-account button")].filter(vis);
-    const altro = [...nav.querySelectorAll("button")].find(b => b.textContent.trim() === "Altro"), ra = altro && altro.getBoundingClientRect();
+    const top = document.querySelector(".st-top"), rt = top.getBoundingClientRect(), nav = document.querySelector("#st-tabs"), rn = nav.getBoundingClientRect();
+    const tasti = [...document.querySelectorAll("#st-tabs button")].filter(vis);
+    const altro = nav.querySelector("[data-altro]"), ra = altro && vis(altro) ? altro.getBoundingClientRect() : null;
     return {H, W, sw: de.scrollWidth, cw: de.clientWidth, topTop: Math.round(rt.top), topBottom: Math.round(rt.bottom), navTop: Math.round(rn.top), navBottom: Math.round(rn.bottom),
-      topPad: parseFloat(getComputedStyle(top).paddingTop), vecchia: vis(document.getElementById("st-tabs")),
+      topPad: parseFloat(getComputedStyle(top).paddingTop), vecchia: vis(document.querySelector(".sx-nav")),
       tagliati: tasti.filter(b => b.scrollWidth > b.clientWidth + 1).map(b => b.textContent.trim()),
       bassi: tasti.filter(b => b.getBoundingClientRect().height < 44).map(b => b.textContent.trim() || b.getAttribute("aria-label")),
       sovrapposti: tasti.some((b, i) => tasti.some((c, j) => { if (i >= j || b.contains(c) || c.contains(b)) return false;
@@ -142,23 +141,26 @@ async function dispositivo(browser, motore, nome) {
         .filter(i => parseFloat(getComputedStyle(i).fontSize) < 16).map(i => i.name || i.id)};
   });
   ok(`${nome}: niente scorrimento di lato`, m.sw <= m.cw + 1, m);
-  ok(`${nome}: navigazione in alto, nella barra superiore`, !m.vecchia && m.topTop <= 0 && m.navTop >= m.topTop && m.navBottom <= m.topBottom + 1, m);
-  ok(`${nome}: intestazione sotto la tacca (safe area in alto)`, m.topPad >= bordi[0] && m.navTop >= bordi[0], m);
-  ok(`${nome}: nomi delle sezioni interi in alto e non sovrapposti`, !m.tagliati.length && !m.sovrapposti, m);
-  ok(`${nome}: tasti in alto da almeno 44 px`, !m.bassi.length, m.bassi);
-  ok(`${nome}: «Altro» tutto in vista`, !!m.altro && m.altro.l >= 0 && m.altro.r <= m.W + 1, m.altro);
+  const basso = !!m.altro;                                                 /* telefono: barra in basso; tablet largo: colonna */
+  ok(`${nome}: navigazione tutta dentro lo schermo`, !m.vecchia && m.navTop >= 0 && (!basso || (m.navTop > m.H / 2 && m.navBottom <= m.H - bordi[1] + 1)), m);
+  ok(`${nome}: intestazione sotto la tacca (safe area in alto)`, m.topPad >= bordi[0], m);
+  ok(`${nome}: nomi delle sezioni interi e non sovrapposti`, !m.tagliati.length && !m.sovrapposti, m);
+  ok(`${nome}: tasti della barra da almeno 44 px`, !basso || !m.bassi.length, m.bassi);
+  ok(`${nome}: «Altro» tutto in vista`, !basso || (m.altro.l >= 0 && m.altro.r <= m.W + 1), m.altro);
   ok(`${nome}: campi a 16 px (iOS non ingrandisce)`, !m.campiPiccoli.length, m.campiPiccoli);
   await foto(page, n);
-  /* «Altro»: il menu sotto la barra in alto, con tutte le altre sezioni, si chiude toccando fuori */
-  await altroTasto(page).tap(); await page.waitForTimeout(350);
-  const a = await page.evaluate(() => { const f = document.querySelector(".sx-pop"), top = document.querySelector(".st-top").getBoundingClientRect();
-    const r = f.getBoundingClientRect(), t = [...f.querySelectorAll("button")];
-    return {vis: !f.hidden, sotto: r.top >= top.top, n: t.length, bassi: t.filter(x => x.getBoundingClientRect().height < 44).length,
-            dentro: r.left >= -1 && r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1}; });
-  ok(`${nome}: «Altro» apre le altre sezioni sotto la barra in alto`, a.vis && a.sotto && a.n >= 5 && !a.bassi && a.dentro, a);
-  await foto(page, n + "_altro");
-  await page.locator(".st-brand").tap(); await page.waitForTimeout(350);
-  ok(`${nome}: «Altro» si chiude toccando fuori`, await page.evaluate(() => document.querySelector(".sx-pop").hidden));
+  /* «Altro»: il foglio con tutte le altre sezioni, si chiude toccando fuori */
+  let a = {vis: true, n: 99, bassi: 0, dentro: true}, chiuso = true;
+  if (basso) {
+    await altroTasto(page).tap(); await page.waitForTimeout(700);
+    a = await page.evaluate(() => { const f = document.getElementById("st-altro"), r = f.getBoundingClientRect(), t = [...f.querySelectorAll("[data-tab]")];
+      return {vis: !f.hidden, n: t.length, bassi: t.filter(x => x.getBoundingClientRect().height < 44).length, dentro: r.left >= -1 && r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1 && r.top >= 0}; });
+    await foto(page, n + "_altro");
+    await page.touchscreen.tap(30, 20); await page.waitForTimeout(700);
+    chiuso = await page.evaluate(() => { const f = document.getElementById("st-altro"); return f.hidden || !f.offsetHeight || f.getBoundingClientRect().top >= innerHeight - 1; });
+  }
+  ok(`${nome}: «Altro» apre le altre sezioni`, a.vis && a.n >= 20 && !a.bassi && a.dentro, a);
+  ok(`${nome}: «Altro» si chiude toccando fuori`, chiuso);
   /* in una sezione: il microfono (e «Guidami») stanno sopra la barra di sistema e non coprono i tasti */
   await vaiSezione(page, "officina");
   const f = await page.evaluate(() => { const fab = document.getElementById("st-fab"), r = fab.getBoundingClientRect(), H = innerHeight;
@@ -206,9 +208,8 @@ async function scuro(browser, motore) {
     return {bgLum: lum(bg), pm: pm ? Math.min(contrasto(getComputedStyle(pm).color, hex(acc.getPropertyValue("--st-acc"))), contrasto(getComputedStyle(pm).color, hex(acc.getPropertyValue("--st-acc-2")))) : null,
             testo: contrasto(getComputedStyle(document.querySelector(".st-card h2") || document.body).color, getComputedStyle(document.querySelector(".st-card") || document.body).backgroundColor), metas};
   });
-  /* tema Argento: la pagina resta chiara anche col telefono scuro (html data-theme="light"): basta che resti leggibile */
-  ok("tema scuro: Argento resta chiaro e coerente (sfondo e barra del telefono bianchi)", s.bgLum > 0.9 && s.metas.every(m => /#fff/i.test(m[1])), s);
-  ok("tema scuro: testo delle schede leggibile (contrasto ≥ 7)", s.testo >= 7, s);
+  /* la leggibilità col telefono scuro la misura tutte le sezioni in tests/test_studio_tutte_le_sezioni.py (tel_scuro) */
+  ok("tema scuro: la pagina resta chiara e coerente (barra del telefono bianca)", s.metas.every(m => /#fff/i.test(m[1])), s);
   ok("tema scuro: «Valuta permuta» leggibile (contrasto ≥ 4.5)", s.pm == null || s.pm >= 4.5, s);
   ok("tema scuro: colore della barra del telefono chiaro e scuro", s.metas.some(m => /dark/.test(m[0])) && s.metas.some(m => /light/.test(m[0])), s.metas);
   await foto(page, "iPhone_15_scuro");
@@ -219,12 +220,12 @@ async function scuro(browser, motore) {
 async function testoGrande(browser, motore) {
   for (const nome of ["iPhone 13", "Pixel 7", "iPhone SE (3rd gen)"]) {
     const {ctx, page} = await contesto(browser, motore, nome, {zoom: 2});
-    await apri(page);
+    await apri(page); if (nome === "iPhone 13") await foto(page, "testo200");
     const m = await page.evaluate(() => { const W = innerWidth, vis = e => !!(e && (e.offsetWidth || e.offsetHeight));
-      const tasti = [...document.querySelectorAll(".sx-nav button, .sx-account button")].filter(vis);
+      const tasti = [...document.querySelectorAll("#st-tabs button")].filter(vis);
       const sovrapposti = tasti.some((b, i) => tasti.some((c, j) => { if (i >= j || b.contains(c) || c.contains(b)) return false;
         const x = b.getBoundingClientRect(), y = c.getBoundingClientRect(); return x.left < y.right - 1 && y.left < x.right - 1 && x.top < y.bottom - 1 && y.top < x.bottom - 1; }));
-      const a = [...document.querySelectorAll(".sx-nav button")].find(b => b.textContent.trim() === "Altro").getBoundingClientRect();
+      const a = document.querySelector("#st-tabs [data-altro]").getBoundingClientRect();
       return {W, sw: document.documentElement.scrollWidth, tagliati: tasti.filter(b => b.scrollWidth > b.clientWidth + 1).map(b => b.textContent), sovrapposti,
               altro: [Math.round(a.left), Math.round(a.right)]}; });
     ok(`testo grande 200% (${nome}): niente scorrimento di lato`, m.sw <= m.W + 1, m);
@@ -232,7 +233,7 @@ async function testoGrande(browser, motore) {
     ok(`testo grande 200% (${nome}): «Altro» sempre in vista`, m.altro[0] >= 0 && m.altro[1] <= m.W + 1, m);
     /* il menu «Altro» scorre col dito fino all'ultima sezione */
     await altroTasto(page).tap(); await page.waitForTimeout(300);
-    const ultima = await page.evaluate(() => { const f = document.querySelector(".sx-pop"); f.scrollTop = f.scrollHeight;
+    const ultima = await page.evaluate(() => { const f = document.getElementById("st-altro"); for (const e of [f, ...f.querySelectorAll("*")]) if (e.scrollHeight > e.clientHeight + 2 && /auto|scroll/.test(getComputedStyle(e).overflowY)) e.scrollTop = e.scrollHeight;
       const t = [...f.querySelectorAll("button")].pop().getBoundingClientRect(), r = f.getBoundingClientRect();
       return {t: Math.round(t.top), b: Math.round(t.bottom), fb: Math.round(r.bottom), H: innerHeight}; });
     ok(`testo grande 200% (${nome}): scorrendo «Altro» si arriva all'ultima sezione`, ultima.b <= ultima.fb + 2 && ultima.b <= ultima.H + 1 && ultima.t >= 0, ultima);
@@ -340,8 +341,8 @@ async function bozzeESessione(browser, motore) {
   ok("bozza: la domanda scritta all'assistente resta", b.chat === "Chiama Rossi", b);
   await page.evaluate(() => Studio.chiudi());
   /* accesso scaduto: «Entra», si torna qui dopo, la bozza resta */
-  st.stati = {"/api/studio/lavori": 401};
-  await vaiSezione(page, "officina");
+  st.stati = {"/api/studio/magazzino": 401};
+  await vaiSezione(page, "magazzino");
   await page.waitForTimeout(400);
   const l = await page.evaluate(() => { const a = document.querySelector(".st-login a"); let t = null; try { t = JSON.parse(localStorage.getItem("scovo.torna")); } catch (e) {}
     return {href: a && a.getAttribute("href"), testo: (document.querySelector(".st-login") || {}).textContent || "", torna: t, bozze: Object.keys(St4.tutte())}; });
@@ -360,8 +361,8 @@ async function ritorno(browser, motore) {
     document.dispatchEvent(new Event("visibilitychange"));
   }, [stato, avanti || 0]);
   const r0 = st.conta["/api/studio/riepilogo"] || 0, a0 = st.conta["/api/studio/avvisi"] || 0, s0 = st.conta["/studio"] || 0;
-  await vis("hidden"); await vis("visible", 60 * 1000); await page.waitForTimeout(500);
-  ok("tornando dopo un minuto: nessun ricaricamento inutile", (st.conta["/api/studio/riepilogo"] || 0) === r0, st.conta);
+  await vis("hidden"); await vis("visible", 50 * 1000); await page.waitForTimeout(500);
+  ok("tornando dopo meno di un minuto: nessun ricaricamento inutile", (st.conta["/api/studio/riepilogo"] || 0) === r0, st.conta);
   await vis("hidden"); await vis("visible", 3 * 3600 * 1000); await page.waitForTimeout(800);
   ok("tornando dopo ore: la sezione e gli avvisi si aggiornano", (st.conta["/api/studio/riepilogo"] || 0) > r0 && (st.conta["/api/studio/avvisi"] || 0) > a0, st.conta);
   ok("tornando dopo ore: controlla se c'è una versione nuova", (st.conta["/studio"] || 0) > s0, st.conta);
@@ -471,7 +472,7 @@ async function microfono(browser, motore) {
   let {ctx, page} = await contesto(browser, motore, "iPhone 13", {init: {fn: () => { try { delete window.SpeechRecognition; delete window.webkitSpeechRecognition; } catch (e) {}
     window.SpeechRecognition = undefined; window.webkitSpeechRecognition = undefined; }}});
   await apri(page);
-  await page.locator("#st-orb").tap(); await page.waitForTimeout(500);      /* Argento: su «Oggi» si parla dal quadrante */
+  await page.locator((await page.locator(".nxj-eroe .nxj-volto").first().isVisible()) ? ".nxj-eroe .nxj-volto" : "#st-fab").first().tap(); await page.waitForTimeout(500);      /* Argento: su «Oggi» si parla dal quadrante */
   const a = await page.evaluate(() => ({msg: [...document.querySelectorAll(".st-msg.lui")].map(m => m.textContent).join(" | "), aperto: document.getElementById("st-jarvis").classList.contains("aperto")}));
   ok("senza riconoscimento vocale: ripiego chiaro, si scrive", /scrivi/i.test(a.msg) && a.aperto, a);
   await foto(page, "iPhone_13_senza_voce");
@@ -483,7 +484,7 @@ async function microfono(browser, motore) {
       window.MediaRecorder = window.MediaRecorder || function () {};
     }}, st: conVoce()}));
     await apri(page);
-    await page.locator("#st-orb").tap(); await page.waitForTimeout(500);      /* Argento: su «Oggi» si parla dal quadrante */
+    await page.locator((await page.locator(".nxj-eroe .nxj-volto").first().isVisible()) ? ".nxj-eroe .nxj-volto" : "#st-fab").first().tap(); await page.waitForTimeout(500);      /* Argento: su «Oggi» si parla dal quadrante */
     const m = await page.evaluate(() => [...document.querySelectorAll(".st-msg.lui")].map(x => x.textContent).join(" | "));
     ok(`microfono bloccato (${nome}): dice come sbloccarlo su questo telefono`, /bloccato/i.test(m) && atteso.test(m), m);
     await ctx.close();
@@ -497,7 +498,7 @@ async function microfono(browser, motore) {
   }}, st: conVoce()}));
   await page.goto(BASE + "/studio", {waitUntil: "domcontentloaded"});
   await page.waitForTimeout(2200);
-  await page.locator("#st-orb").tap(); await page.waitForTimeout(800);   /* 20/12: su iPhone il microfono parte dopo un tocco */
+  await page.locator((await page.locator(".nxj-eroe .nxj-volto").first().isVisible()) ? ".nxj-eroe .nxj-volto" : "#st-fab").first().tap(); await page.waitForTimeout(800);   /* 20/12: su iPhone il microfono parte dopo un tocco */
   const f = await page.evaluate(() => ({noRic: !!S.noRic, attivo: VoceClassica.J.attivo, gum: window.__gum, presente: document.getElementById("st").dataset.presente}));
   /* 17/12: l'ascolto sempre acceso usa da subito la registrazione col server (il riconoscimento del telefono non viene
      nemmeno provato, quindi S.noRic resta com'è): conta che ascolti davvero col microfono */

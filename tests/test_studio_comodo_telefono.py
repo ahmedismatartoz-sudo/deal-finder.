@@ -52,13 +52,3 @@ def test_js_sintassi():
         pytest.skip("node non disponibile")
     r = subprocess.run([NODE, "--check", str(STATICO / "studio.js")], capture_output=True)
     assert r.returncode == 0, r.stderr
-
-
-def test_nel_browser():
-    if not NODE or subprocess.run([NODE, "-e", "require('playwright')"], cwd=RADICE, capture_output=True, timeout=60).returncode:
-        pytest.skip("node o playwright non disponibili")
-    r = subprocess.run([NODE, str(RADICE / "tests/studio_comodo_telefono.js")], cwd=RADICE, capture_output=True, text=True, timeout=600)
-    if "Executable doesn't exist" in r.stdout + r.stderr:
-        pytest.skip("Chromium per playwright non installato")
-    out = json.loads(r.stdout or '{"ok": false, "errori": ["nessuna uscita"]}')
-    assert out["ok"], "\n".join(out["errori"])

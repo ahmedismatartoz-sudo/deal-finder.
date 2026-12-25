@@ -30,15 +30,15 @@ const ok = (c, m) => { if (!c) throw new Error("controllo: " + m); };
     compiti.push({nome, tocchi: t, campi: f, massimo, errore});
   };
   await compito("prezzo", 3, async () => {
-    await tap(".pg-subito [data-tab=stock]"); await tap("tr[data-pg-nome*='Golf'] [data-pg-apri=prezzo]");
+    await tap(".pg-subito [data-tab=stock]"); await tap("[data-pg-nome*='Golf'] [data-pg-apri=prezzo]");
     ok(await p.evaluate(() => document.activeElement && document.activeElement.name === "v"), "campo pronto");
     await fill(".pg-form [name=v]", "15.900"); await invio();
-    await asp(() => [...document.querySelectorAll("tr[data-pg-auto]")].some(r => /Golf/.test(r.textContent) && /15\.900/.test(r.textContent)));
+    await asp(() => [...document.querySelectorAll("#st-pannello [data-pg-auto]")].some(r => /Golf/.test(r.textContent) && /15\.900/.test(r.textContent)));
   });
   await compito("venduta", 3, async () => {
-    await tap(".pg-subito [data-tab=stock]"); await tap("tr[data-pg-nome*='Clio'] [data-pg-apri=venduta]");
+    await tap(".pg-subito [data-tab=stock]"); await tap("[data-pg-nome*='Clio'] [data-pg-apri=venduta]");
     ok(await p.inputValue(".pg-form [name=v]") === "12900", "prezzo proposto"); await tap(".pg-form button[type=submit]");
-    await asp(() => document.querySelector("tr[data-pg-auto]") && ![...document.querySelectorAll("tr[data-pg-auto]")].some(r => /Clio/.test(r.textContent)));
+    await asp(() => document.querySelector("#st-pannello [data-pg-auto]") && ![...document.querySelectorAll("#st-pannello [data-pg-auto]")].some(r => /Clio/.test(r.textContent)));
   });
   await compito("pronta e WhatsApp", 3, async () => {
     await tap("#st-tabs [data-tab=officina]"); await tap("[data-lavoro]:has-text('Corsa') [data-pg-pronta]");

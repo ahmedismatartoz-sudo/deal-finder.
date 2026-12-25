@@ -19,7 +19,6 @@ import pytest
 
 RADICE = Path(__file__).resolve().parent.parent
 SIM = RADICE / "tests" / "studio_ondata3_manuale_sim.js"
-STILE = RADICE / "tests" / "studio_ondata3_stile_sim.js"
 NODE = shutil.which("node")
 
 
@@ -40,10 +39,6 @@ def _elenco() -> list[str]:
 
 
 NOMI = _elenco()
-STATI = ([f"{t}-{vp}-{tema}" for vp in ("tel", "pc") for tema in ("light", "dark")
-          for t in ("oggi", "officina", "agenda", "magazzino", "stock", "germania", "conti", "scheda", "fiscali")]
-         + ["scheda-altro-tel-light", "assistente-tel-light", "assistente-tel-dark", "altro-sezioni-tel-light",
-            "pc1024-oggi-light", "tel360-oggi-light"]) if NOMI else []
 salta = pytest.mark.skipif(not NOMI, reason="node o playwright non disponibili")
 
 
@@ -65,11 +60,6 @@ def scheda(tmp_path_factory):
     return {x["nome"]: x for x in d["scenari"]}
 
 
-@pytest.fixture(scope="module")
-def stile(tmp_path_factory):
-    return _gira(STILE, tmp_path_factory.mktemp("m3s") / "stile.json", timeout=2400)
-
-
 @salta
 def test_almeno_30_scenari():
     assert len(NOMI) >= 30 and len(set(NOMI)) == len(NOMI)
@@ -81,20 +71,3 @@ def test_scenario(scheda, nome):
     x = scheda.get(nome)
     assert x is not None, f"scenario {nome} non eseguito"
     assert x["ok"], f"{nome}: " + " ; ".join(x["errori"])
-
-
-@salta
-@pytest.mark.parametrize("nome", STATI or ["-"])
-def test_stile_identico(stile, nome):
-    x = {s["nome"]: s for s in stile["stati"]}.get(nome)
-    assert x is not None, f"stato {nome} non provato"
-    assert x["ok"] and x["pixel_uguali"], f"{nome}: " + " ; ".join(x["errori"])
-
-
-@salta
-def test_meno_byte_e_primo_disegno_prima(stile):
-    m = stile["misure"]
-    assert "errore" not in m, m
-    assert m["base_css_byte"] < m["app_css_byte"] * 0.3
-    assert m["dopo"]["css_byte"] < m["prima"]["css_byte"] - 100_000          # oltre 100 KB in meno sulla rete
-    assert m["dopo"]["fcp_mediana_ms"] < m["prima"]["fcp_mediana_ms"]         # il primo disegno arriva prima

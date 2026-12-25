@@ -189,7 +189,7 @@ def test_pubblica_post_senza_chiave_non_segna_errore_e_non_consuma_il_tentativo(
     assert out == {"ok": False, "senza_chiave": True}
     r = _riga(db, p["id"])
     assert r["stato"] == "programmato" and r["tentativi"] == 0
-    assert r["esiti"]["youtube"] == {"profilo": profilo, "stato": "programmato"}        # niente errore per la rete
+    assert {k: v for k, v in r["esiti"]["youtube"].items() if k != "prezzi"} == {"profilo": profilo, "stato": "programmato"}        # niente errore per la rete
     assert not rete.trova("uploadType=resumable")
     assert SS._controllo_social(db, 1, MEZZOGIORNO()) == 0                 # e nessun avviso "non è uscito" al titolare
     monkeypatch.setenv("POSTA_CHIAVE", chiave)
@@ -224,7 +224,7 @@ def test_ripresa_dei_post_falliti_per_la_chiave_una_volta_sola(db, rete):
     assert SS.riprendi_senza_chiave(connetti(db)) == 1
     r = _riga(db, p["id"])
     assert r["stato"] == "programmato" and r["tentativi"] == 0 and not r["avvisato"]
-    assert r["esiti"]["youtube"] == {"profilo": profilo, "stato": "programmato"}
+    assert {k: v for k, v in r["esiti"]["youtube"].items() if k != "prezzi"} == {"profilo": profilo, "stato": "programmato"}
     assert SS.riprendi_senza_chiave(connetti(db)) == 0                                  # una volta sola
     assert SS.giro_pubblicazioni(connetti(db), MEZZOGIORNO())["pubblicati"] == 1
     assert _riga(db, p["id"])["stato"] == "pubblicato" and len(rete.trova("uploadType=resumable")) == 1
