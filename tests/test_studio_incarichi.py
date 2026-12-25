@@ -384,3 +384,17 @@ def test_ok_dopo_fatto_non_rifa_e_no_rimette(db, posta):
     C.chiedi(db, U, "manda l'email a Bianchi", crea=lambda **k: next(giri))
     assert len(posta) == 1                                                                           # mai due volte la stessa
     assert "non lo posso ritirare" in C.chiedi(db, U, "no aspetta", crea=mai)["risposta"]
+
+
+def test_a_voce_l_essenziale(db):
+    for i in range(12):
+        _auto_stock(db, 9000 + i * 100)
+    visti = []
+
+    def crea(**k):
+        visti.append(json.dumps(k["messages"], ensure_ascii=False, default=str))
+        return _tool("stock", {}) if len(visti) % 2 else _testo("Ne hai dodici, la Clio è quella ferma da più tempo.")
+    C.chiedi(db, U, "com'è messo il piazzale?", crea=crea)
+    assert "_come_dirlo" in visti[1]
+    C.chiedi(db, U, "adesso leggimi tutte le auto che ho", crea=crea)
+    assert "_come_dirlo" not in visti[3].split("leggimi tutte")[-1]

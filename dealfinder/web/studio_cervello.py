@@ -569,6 +569,8 @@ def _chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None, al
                 out = {**out, "dalla_memoria": dedotto}
             # foto o PDF scansionato riaperto con leggi_file: il modello lo vede, non ne legge solo il nome
             da_vedere = out.pop("_blocchi", None) if isinstance(out, dict) else None
+            if chat is None and isinstance(out, dict) and not out.get("errore") and not _TUTTO_RE.search(testo) and len(str(out)) > 700:
+                out = {**out, "_come_dirlo": A_VOCE}          # 25/12: a voce la risposta, non la lettura della scheda
             contenuto = risultato_json(out)
             risultati.append({"type": "tool_result", "tool_use_id": b.id,
                               "content": [{"type": "text", "text": contenuto}, *da_vedere] if da_vedere else contenuto})
@@ -663,6 +665,12 @@ def _chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None, al
     if guasto:
         out["errore"] = True
     return out
+
+
+# 25/12 (titolare: «se gli chiedo i dati di una macchina con la targa non deve parlare all'infinito, solo le cose stra utili»)
+A_VOCE = ("Rispondi solo a quello che ha chiesto, al massimo due frasi: la cosa principale e, se c'è, l'unica che deve sapere (una scadenza, un "
+          "problema, un'occasione). Il resto è già sullo schermo: non elencarlo e non dire che c'è.")
+_TUTTO_RE = re.compile(r"(?i)\b(?:tutt[oiae]|elenc\w*|legg\w*|spieg\w*|racconta\w*|dettagl\w*|nel\s+dettaglio|per\s+intero|complet\w*|uno\s+per\s+uno)\b")
 
 
 _NOTA_VUOTA = ("(nota del sistema, non del titolare: non hai scritto niente. Rispondi adesso al titolare in una o due frasi; se "
