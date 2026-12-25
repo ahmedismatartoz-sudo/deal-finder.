@@ -166,6 +166,7 @@ sc("telefono-elenco", {vp: "tel"}, async h => {
   vero(/Spenta da 2 ore/.test(await h.page.locator(".stp-est").innerText()), "estensione spenta");
   vero(/dal telefono è normale/.test(await h.page.locator("#stp-qui").innerText()), "senza estensione qui");
   await foto(h, "telefono");
+  await h.page.waitForTimeout(1200);                                   /* finita la molla di entrata */
   const alt = await h.page.locator('[data-stp-collega="subito"]').boundingBox();
   vero(alt && alt.height >= 41, "tasto Collega grande per le dita: " + JSON.stringify(alt));
 });

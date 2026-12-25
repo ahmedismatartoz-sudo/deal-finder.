@@ -10,7 +10,7 @@ import re
 
 from . import studio_dati as D
 from .studio_scene import proietta as _scena
-from .studio_cervello_strumenti import (UTENTE, chiede_comunque, _eur, _frase, _frase_errore, _int, frase_esito, link_da, riassunto_da_fuori, sezione, taglia_link, tutti_strumenti)
+from .studio_cervello_strumenti import (UTENTE, _senza_veleno, argomenti_giusti, di_tipo, chiede_comunque, _eur, _frase, _frase_errore, _int, frase_esito, link_da, riassunto_da_fuori, sezione, taglia_link, tutti_strumenti)
 from .studio_cervello_memoria import (_salva_scambio, aggiorna_contesto, contesto)
 
 log = logging.getLogger("studio")
@@ -218,7 +218,17 @@ def prepara_passo_mostra(conn, did: int, nome: str, a: dict) -> tuple[dict, str,
     from . import studio_moduli as M
     f = M.prepara().get(nome)
     if f:
-        res = f(conn, did, dict(a or {}))
+        a = _senza_veleno(dict(a or {}))
+        try:
+            res = f(conn, did, dict(a))
+        except D.Errore:
+            raise
+        except Exception as e:                               # 25/12: come in esegui, una parola al posto di un numero non è un guasto
+            a2 = argomenti_giusti(nome, a) if di_tipo(e) else a
+            if a2 == a:
+                raise
+            conn.rollback()
+            res = f(conn, did, dict(a2))
         return res[0], res[1], (res[2] if len(res) > 2 and isinstance(res[2], dict) else None)
     a = _prepara_argomenti(conn, did, nome, a)
     return a, riassunto_azione(conn, did, nome, a), None

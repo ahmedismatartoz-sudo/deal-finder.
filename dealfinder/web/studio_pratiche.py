@@ -117,6 +117,8 @@ def calcola_finanziamento(conn, user: dict, a: dict) -> dict:
     prov = _f(a.get("provvigione_pct"), 0) or 0
     righe = [calcolo(prezzo, anticipo, n, tan, istr, inc, bollo, balloon, prov) for n in durate]
     auto = _nome(g) if g else None
+    if not righe:
+        raise D.Errore("con questi numeri la rata non torna: ridimmi prezzo, anticipo e quanti mesi (da 12 a 96)")
     m = righe[len(righe) // 2]
     frase = (f"{auto + ': ' if auto else ''}prezzo {_eur(prezzo)}, anticipo {_eur(anticipo)}"
              + (f", maxi-rata finale {_eur(balloon)}" if balloon else "") + ". "
@@ -179,6 +181,8 @@ def costi_cliente(conn, user: dict, a: dict) -> dict:
     from .gestionale_pratica import promemoria_passaggio
     g = _auto(conn, user["id"], a)
     kw = _f(a.get("kw")) or (float(g["potenza_kw"]) if g and g.get("potenza_kw") else None)
+    if kw and not 5 <= kw <= 1500:
+        raise D.Errore("i kW non tornano: controllali sul libretto, campo P.2")
     if not kw:
         raise D.Errore("mi servono i kW dell'auto (sono sul libretto, campo P.2)")
     anno = int(a.get("anno") or (g or {}).get("anno") or 0) or None

@@ -59,6 +59,12 @@ def test_tutti_gli_strumenti_la_chat_e_il_bot_fino_in_fondo(tmp_path):
         assert d["per_area"].get(area, 0) >= 9, (area, d["per_area"].get(area))
 
 
+def test_dati_sbagliati_doppi_tocchi_e_guasti(tmp_path):
+    """25/12: circa 5.000 chiamate con argomenti assurdi a tutti gli strumenti; la stessa cosa quattro volte insieme; il modello che cade."""
+    d = _gira(tmp_path, "s_officina", "s_fuzz", fiducia=True)
+    assert not d["problemi"] and not d["fermati"], _racconta(d)
+
+
 def test_come_online_fa_subito_e_lo_fa_davvero(tmp_path):
     """25/12: le stesse frasi con la regola che c'è online (niente «Sì, fallo» se non per le cose rischiose)."""
     d = _gira(tmp_path, "s_officina", "s_stock", "s_resto", "s_chat", "s_bot", fiducia=True)

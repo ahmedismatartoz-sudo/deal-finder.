@@ -4,10 +4,13 @@ Diviso da studio_cervello.py il 21/12 (riordino): chi importa studio_cervello tr
 """
 from __future__ import annotations
 
+import copy
 import json
 import logging
 import os
 import re
+import threading
+from contextlib import contextmanager
 from contextvars import ContextVar
 
 from . import studio_dati as D
@@ -624,10 +627,109 @@ def _frase_errore(nome: str, e: Exception) -> str:
     if msg and isinstance(msg, str):                    # HTTPError del sito (limiti, permessi): già una frase
         return msg
     if isinstance(e, KeyError):
-        return f"manca un dato ({str(e).strip(chr(39))})"
-    if isinstance(e, (ValueError, TypeError)):
-        return "un dato non è valido (un numero, una data o un id): ricontrollalo"
+        return MANCA.get(str(e).strip(chr(39)), "mi manca un'informazione: dimmi meglio di cosa parli")
+    if isinstance(e, (ValueError, TypeError, OverflowError, AttributeError)):
+        return "non ho capito un numero o una data: me lo ridici?"
     return "c'è stato un problema tecnico, riprova tra poco"
+
+
+# 25/12: come si chiede quello che manca (prima usciva «manca un dato (id)»)
+MANCA = {"id": "quale auto?", "auto_id": "quale auto?", "conversazione_id": "quale conversazione?", "richiesta_id": "quale richiesta?", "ordine_id": "quale ordine?",
+         "quando": "quando?", "testo": "cosa scrivo?", "cliente": "per quale cliente?", "prezzo": "a che prezzo?", "marca": "che marca?"}
+
+
+def schema_di(nome: str) -> dict:
+    """Le proprietà di uno strumento, sempre come schema JSON (i moduli le scrivono anche corte: "string", ("string", "cosa"), [valori])."""
+    def uno(p):
+        return p if isinstance(p, dict) else {"type": p} if isinstance(p, str) else {"type": "string", "enum": p} if isinstance(p, list) else \
+            uno(p[0]) if isinstance(p, tuple) and p else {}
+    return {k: uno(p) for k, p in (next((p for n, _d, p, _r, _c in tutti_strumenti() if n == nome), None) or {}).items()}
+
+
+def _senza_veleno(v, dentro: int = 0):
+    """Quello che nessuno strumento può usare e che rompe il database: byte nulli, infinito, non-numeri."""
+    if isinstance(v, str):
+        return v.replace("\x00", "") if "\x00" in v else v
+    if isinstance(v, float) and (v != v or v in (float("inf"), float("-inf"))):
+        return None
+    if dentro < 6 and isinstance(v, dict):
+        return {k: _senza_veleno(x, dentro + 1) for k, x in v.items()}
+    if dentro < 6 and isinstance(v, list):
+        return [_senza_veleno(x, dentro + 1) for x in v]
+    return v
+
+
+def argomenti_giusti(nome: str, a: dict) -> dict:
+    """25/12: gli stessi argomenti, del tipo che lo strumento si aspetta. Serve SOLO dopo un errore di tipo (il modello ha messo una
+    parola dove va un numero): il valore che si può leggere si legge, l'altro si toglie, così lo strumento chiede quello che manca
+    invece di dire «problema tecnico»."""
+    out, schema = {}, schema_di(nome)
+    for k, v in (a or {}).items():
+        p = schema.get(k)
+        t = p.get("type") if isinstance(p, dict) else None
+        if str(k).startswith("_") or not t:
+            out[k] = v
+            continue
+        if v is None or v == "":
+            continue
+        if t in ("integer", "number"):
+            x = v if isinstance(v, (int, float)) and not isinstance(v, bool) else D.importo_auto(v) if isinstance(v, str) and len(v) < 40 else None
+            if x is None or abs(x) > 10**12:
+                continue
+            v = int(round(x)) if t == "integer" else float(x)
+        elif t == "string":
+            if not isinstance(v, (str, int, float)) or isinstance(v, bool):
+                continue
+            v = str(v)
+            if p.get("enum") and v not in p["enum"]:
+                v = next((e for e in p["enum"] if str(e).lower() == v.strip().lower()), None)
+                if v is None:
+                    continue
+        elif t == "boolean":
+            v = D.vero(v) if isinstance(v, (bool, str, int)) else False
+        elif t == "array":
+            v = v if isinstance(v, list) else [v]
+            ti = ((p.get("items") or {}) if isinstance(p.get("items"), dict) else {}).get("type")
+            v = [x for x in v if not ti or isinstance(x, {"object": dict, "string": str, "integer": int, "number": (int, float), "array": list}.get(ti, object))]
+        elif t == "object" and not isinstance(v, dict):
+            continue
+        out[k] = v
+    return out
+
+
+def di_tipo(e: Exception) -> bool:
+    """L'errore viene da un argomento del tipo sbagliato (non da un guasto)."""
+    return isinstance(e, (TypeError, ValueError, KeyError, OverflowError, AttributeError, IndexError)) or type(e).__name__ in (
+        "DataError", "NumericValueOutOfRange", "InvalidTextRepresentation", "InvalidDatetimeFormat", "DatetimeFieldOverflow", "ProgrammingError")
+
+
+_INSIEME: dict = {}                                       # (salone, strumento, argomenti) -> [lucchetto, quanti, (quando, esito)]
+_INSIEME_LOCK = threading.Lock()
+
+
+@contextmanager
+def _uno_alla_volta(did, nome: str, a: dict):
+    """La stessa cosa chiesta due volte nello stesso istante (doppio tocco, telefono e PC): la seconda aspetta la prima e ne prende
+    l'esito. Dà {"gia": l'esito della prima, se c'è}; chi la fa ci mette "esito"."""
+    try:
+        k = (did, nome, json.dumps(a, sort_keys=True, default=str))
+    except (TypeError, ValueError):
+        yield {"gia": None}
+        return
+    with _INSIEME_LOCK:
+        v = _INSIEME.setdefault(k, [threading.Lock(), 0, None])
+        aspetta = v[1] > 0
+        v[1] += 1
+    try:
+        with v[0]:
+            c = {"gia": v[2] if aspetta else None, "esito": None}
+            yield c
+            v[2] = c["esito"] or v[2]
+    finally:
+        with _INSIEME_LOCK:
+            v[1] -= 1
+            if v[1] <= 0:
+                _INSIEME.pop(k, None)
 
 
 IN_SOTTOFONDO = {"migliora_foto": "le foto con l'AI", "migliora_foto_chat": "le foto con l'AI"}
@@ -642,7 +744,19 @@ def esegui(conn, user: dict, nome: str, a: dict, gate=None, log_use=None, azione
     g = _facciata()._gestori(gate or (lambda *x: None), log_use or (lambda *x: None))
     if nome not in g:
         return {"errore": f"strumento sconosciuto {nome}"}
-    a = dict(a) if isinstance(a, dict) else {}
+    a = _senza_veleno(dict(a)) if isinstance(a, dict) else {}
+    if not cambia_qualcosa(nome):
+        return _esegui(conn, user, nome, a, g, azione_id, riassunto)
+    with _uno_alla_volta(user.get("id"), nome, a) as c:
+        if c["gia"]:
+            return copy.deepcopy(c["gia"])
+        out = _esegui(conn, user, nome, a, g, azione_id, riassunto)
+        c["esito"] = copy.deepcopy(out) if isinstance(out, dict) and not out.get("errore") else None
+        return out
+
+
+def _esegui(conn, user: dict, nome: str, a: dict, g: dict, azione_id=None, riassunto: str | None = None) -> dict:
+    from . import studio_moduli as M
     if nome in FOTO_AI_STRUMENTI and not foto_ai_attive():
         return {"errore": FOTO_AI_TOLTE}
     a = _senza_foto_ai(nome, a)
@@ -660,14 +774,25 @@ def esegui(conn, user: dict, nome: str, a: dict, gate=None, log_use=None, azione
                 return frase_esito(_n, o) or "Fatto.", {"link": link_da(o)}
             return CH.avvia_in_sfondo(IN_SOTTOFONDO[nome], lavoro, finale)
     try:
-        out = g[nome](conn, user, a)
+        try:
+            out = g[nome](conn, user, a)
+        except D.Errore:
+            raise
+        except Exception as e:                               # un argomento del tipo sbagliato: si sistema e si riprova, una volta
+            a2 = argomenti_giusti(nome, a) if di_tipo(e) else a
+            if a2 == a:
+                raise
+            conn.rollback()
+            log.info("STUDIO %s: argomenti sistemati dopo %s", nome, type(e).__name__)
+            a = a2
+            out = g[nome](conn, user, a)
         out = M.correggi(conn, user, nome, out)              # 12/12 su misura: scelte di QUESTO salone (stime)
     except D.Errore as e:
         conn.rollback()
         out = {"errore": str(e)}
     except Exception as e:
         conn.rollback()
-        log.warning("STUDIO strumento %s: %s %s", nome, type(e).__name__, str(e)[:200])
+        (log.info if di_tipo(e) and not str(type(e).__module__).startswith("psycopg") else log.warning)("STUDIO strumento %s: %s %s", nome, type(e).__name__, str(e)[:200])
         out = {"errore": _frase_errore(nome, e)}
     out = out if isinstance(out, dict) else {"risultato": out}
     if nome == "usa_browser" and out.get("ok") and out.get("compito") and os.environ.get("STUDIO_SOTTOFONDO", "1") != "0":

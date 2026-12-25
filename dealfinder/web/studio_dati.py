@@ -18,6 +18,7 @@ import math
 import re
 import urllib.parse
 import zlib
+from contextlib import contextmanager
 from datetime import date, datetime, timedelta, timezone
 from decimal import ROUND_HALF_UP, Decimal
 from zoneinfo import ZoneInfo
@@ -1233,7 +1234,27 @@ def _avvertenze(conn, did: int, tipo: str, ini: datetime) -> list[str]:
     return out
 
 
+@contextmanager
+def uno_alla_volta(conn, did: int, cosa: str):
+    """25/12: due tocchi nello stesso istante (o telefono e PC insieme): il secondo aspetta che il primo abbia finito di scrivere, così
+    il controllo «c'è già?» lo vede. Vale tra processi diversi; se la connessione cade il lucchetto si toglie da solo."""
+    conn.execute("SELECT pg_advisory_lock(%s::int, hashtext(%s))", (did, cosa))
+    try:
+        yield
+    finally:
+        try:
+            conn.execute("SELECT pg_advisory_unlock(%s::int, hashtext(%s))", (did, cosa))
+        except Exception:
+            conn.rollback()
+            conn.execute("SELECT pg_advisory_unlock(%s::int, hashtext(%s))", (did, cosa))
+
+
 def crea_appuntamento(conn, did: int, a: dict) -> dict:
+    with uno_alla_volta(conn, did, "agenda"):
+        return _crea_appuntamento(conn, did, a)
+
+
+def _crea_appuntamento(conn, did: int, a: dict) -> dict:
     ini = quando_con_ora(a.get("quando") or a.get("inizio"))
     tipo = str(a.get("tipo") or "").strip().lower()
     tipo = tipo if tipo in TIPI_AGENDA else "officina"
