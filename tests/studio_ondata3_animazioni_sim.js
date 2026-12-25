@@ -196,7 +196,7 @@ const p95 = a => { const s = a.slice().sort((x, y) => x - y); return s[Math.floo
     const tutte = a.tutte;
     metti("i riquadri entrano in leggera cascata (ritardo massimo 50 ms)", tutte.length >= 1 && Math.max(...tutte.map(z => z.delay)) <= 50 && tutte.every(z => z.dur + z.delay <= 250), tutte);
     /* Argento: la sezione scelta è segnata nella navigazione in alto (sul telefono si vede solo «Altro») */
-    const scelto = await p.evaluate(() => document.querySelector('.sx-nav [data-sx="officina"]').getAttribute("aria-current") === "true");
+    const scelto = await p.evaluate(() => document.querySelector('#st-tabs [data-tab="officina"]').getAttribute("aria-current") === "true");
     metti("la sezione scelta è segnata nella navigazione in alto", scelto);
     const alt = [];
     for (let i = 0; i < 6; i++) { alt.push(await p.evaluate(() => [...document.querySelectorAll(".sx-nav button")].filter(b => b.offsetWidth).map(b => b.getBoundingClientRect().height))); await p.waitForTimeout(40); }
@@ -209,7 +209,7 @@ const p95 = a => { const s = a.slice().sort((x, y) => x - y); return s[Math.floo
     metti("aggiornare la stessa sezione non la fa rientrare", !(await p.evaluate(() => document.getElementById("st-pannello").classList.contains("st3-entra"))));
     /* tocchi veloci durante l'animazione: vince l'ultimo, niente blocchi */
     await vai(p, "officina", true); await p.waitForTimeout(30);
-    await p.evaluate(() => document.querySelector('.sx-nav [data-sx="stock"]').click());
+    await p.evaluate(() => document.querySelector('#st-tabs [data-tab="stock"]').click());
     await sezione(p, "stock");
     const fin = await p.evaluate(() => ({tab: document.getElementById("st-pannello").dataset.tab, cur: (document.querySelector('.sx-nav [aria-current="true"]') || {dataset: {}}).dataset.sx}));
     metti("tocchi veloci durante l'animazione: vince l'ultima sezione", fin.tab === "stock" && fin.cur === "stock", fin);
@@ -221,13 +221,13 @@ const p95 = a => { const s = a.slice().sort((x, y) => x - y); return s[Math.floo
     metti("CLS ~0 su telefono (avvio e cambi di sezione)", cls.senzaInput < 0.02, cls);
     /* fotogrammi durante una transizione */
     await p.waitForTimeout(300); await p.evaluate(() => { window.__loaf.length = 0; });
-    const [dt] = await Promise.all([p.evaluate(() => window.__frame(600)), p.evaluate(() => document.querySelector('.sx-nav [data-sx="officina"]').click())]);
+    const [dt] = await Promise.all([p.evaluate(() => window.__frame(600)), p.evaluate(() => document.querySelector('#st-tabs [data-tab="officina"]').click())]);
     metti("60 fps durante la transizione (p95 del fotogramma < 34 ms)", p95(dt) < 34, {p95: p95(dt), max: Math.max(...dt), n: dt.length});
     const loaf = await p.evaluate(() => window.__loaf.filter(d => d > 120));
     metti("nessun fotogramma lungo (> 120 ms) con le animazioni", !loaf.length, loaf);
     if (FOTO) {
       await p.waitForTimeout(400); const c = await rallenta(h, 0.2);
-      await p.evaluate(() => document.querySelector('.sx-nav [data-sx="agenda"]').click());
+      await p.evaluate(() => document.querySelector('#st-tabs [data-tab="agenda"]').click());
       await cattura(h, "sezione_tel", 8, 60);
       if (c) await c.send("Animation.setPlaybackRate", {playbackRate: 1});
     }
@@ -661,7 +661,7 @@ const p95 = a => { const s = a.slice().sort((x, y) => x - y); return s[Math.floo
     metti("riduci movimento: i passi si spuntano tutti insieme", (await p.evaluate(() => document.querySelectorAll(".st3-passo.attesa").length)) === 0);
     h.srv.riepilogo = Object.assign({}, h.srv.riepilogo, {lavori_aperti: 9});
     await spia(p, "#st-pannello", "", '.st-num-oggi button[data-tab="officina"] b.st3-conta-su');
-    await p.evaluate(() => { document.getElementById("st-jarvis").classList.remove("aperto"); document.querySelector('.sx-nav [data-sx="oggi"]').click(); }); await sezione(p, "oggi");
+    await p.evaluate(() => { document.getElementById("st-jarvis").classList.remove("aperto"); document.querySelector('#st-tabs [data-tab="oggi"]').click(); }); await sezione(p, "oggi");
     const cn = await spiato(p, '.st-num-oggi button[data-tab="officina"] b.st3-conta-su');
     metti("riduci movimento: i numeri nuovi sfumano soltanto", cn.length && cn.every(z => z.nome === "st3-dissolvi"), cn);
     metti("nessun errore JavaScript (riduci movimento)", !h.errori.length, h.errori);

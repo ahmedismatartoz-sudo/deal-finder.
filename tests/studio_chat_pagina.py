@@ -118,6 +118,9 @@ def _ultima(d) -> str:
     return d.page.evaluate("() => { const x = [...document.querySelectorAll('#ch-col .ch-m.assistant')].pop(); return x ? x.innerText : ''; }")
 
 
+CHAT_TEL = '#st-fratelli [data-tab="chat"]'
+
+
 def _allega(d, cartella, files: list[tuple[str, bytes]]):
     percorsi = []
     for nome, dati in files:
@@ -154,14 +157,10 @@ def gioca(prova: Prova, cartella: str) -> dict:
             t.ctx.grant_permissions(["clipboard-read", "clipboard-write"], origin=g.url)
             t.apri()
             def _s1(sc, t=t):
-                # tema Argento: niente più gruppi/sezioni vicine (#st-fratelli) né ricerca nella barra; la Chat ha il suo tasto
-                # in alto accanto alla lente (anche sul telefono) e la voce «Chat» in Altro
-                sc.vero(t.visibile(".sx-account #ch-tasto"), "sul telefono manca il tasto Chat in alto accanto alla ricerca")
+                # schermata nuova (23/12): sul telefono la Chat è la voce sotto la ricerca
+                sc.vero(t.visibile(CHAT_TEL), "sul telefono manca la voce Chat sotto la ricerca")
                 sc.vero(t.page.locator("#ch-da-voce").count() == 1, "manca il tasto della chat nel foglio della voce")
-                t.tocca(".sx-nav > button:last-child", 300)
-                sc.vero(t.page.locator(".sx-pop button", has_text="Chat").count() >= 1, "manca «Chat» in Altro")
-                t.page.keyboard.press("Escape")
-                t.tocca("#ch-tasto", 600)
+                t.tocca(CHAT_TEL, 600)
                 box = t.page.evaluate("() => { const r = document.getElementById('ch').getBoundingClientRect(); return [r.width, r.height]; }")
                 sc.vero(box == [390, 844], f"la chat non è a tutto schermo: {box}")
                 sc.vero(t.page.locator(".ch-esempi button").count() == 4, "mancano i 4 esempi")
@@ -290,7 +289,7 @@ def gioca(prova: Prova, cartella: str) -> dict:
                 t.tocca('[data-ch="chiudi"]', 400)
                 sc.vero(not t.visibile("#ch"), "la chat non si chiude")
                 sc.vero(t.page.evaluate("() => location.hash") == "", "#chat rimasto nell'indirizzo")
-                t.tocca("#ch-tasto", 600)
+                t.tocca(CHAT_TEL, 600)
                 sc.vero(t.visibile("#ch") and t.page.locator("#ch-col .ch-m").count() >= 2, "riaperta: non torna all'ultima conversazione")
                 t.page.go_back()
                 t.page.wait_for_timeout(400)
@@ -377,7 +376,7 @@ def gioca(prova: Prova, cartella: str) -> dict:
                 return None
             scene.append(esegui(g, c, "PC: file scaduto, il messaggio torna nel campo", _scaduto))
             def _s14(sc, c=c):
-                _scrivi_e_manda(c, "fammi vedere lo stock")
+                _scrivi_e_manda(c, "mettimi lo stock in una tabella, con i prezzi")      # «fammi vedere lo stock» (23/12) apre la sezione
                 sc.vero(c.page.locator("#ch-col .ch-m.assistant .ch-tab table tr").count() >= 3, "lo stock non è in tabella")
                 return "chat_pc_stock.png"
 

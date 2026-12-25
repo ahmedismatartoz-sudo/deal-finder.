@@ -470,7 +470,7 @@ async () => {
     .observe(pan, {childList: true});
   window.__clic = [];
   const clic = el => { window.__clic.push(performance.now()); el.click(); };   // come un tocco: gli spostamenti subito dopo non contano nel CLS
-  clic(document.querySelector('.sx-nav [data-sx="officina"]'));          // tema Argento: navigazione in alto
+  clic(document.querySelector('#st-tabs [data-tab="officina"]'));          // tema Argento: navigazione in alto
   await aspetta(() => pan.dataset.tab === "officina" && !pan.hasAttribute("aria-busy"));
   r.entrata = entrata;
   r.righe = pan.querySelectorAll("[data-lavoro]").length;
@@ -483,7 +483,7 @@ async () => {
   r.copia = !!g && g.querySelectorAll("[id]").length === 0 && g.getAttribute("aria-hidden") === "true";
   await new Promise(x => setTimeout(x, 800));
   r.copieRimaste = document.querySelectorAll(".st3-fantasma").length;
-  clic(document.querySelector('.sx-nav [data-sx="stock"]'));
+  clic(document.querySelector('#st-tabs [data-tab="stock"]'));
   await aspetta(() => pan.dataset.tab === "stock" && !pan.hasAttribute("aria-busy"));
   r.stockDir = pan.dataset.st3Dir;
   r.sw = document.documentElement.scrollWidth - document.documentElement.clientWidth;

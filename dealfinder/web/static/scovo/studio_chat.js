@@ -247,6 +247,8 @@ body.ch-su .st-fab{display:none}
 @media (max-width:899px){#ch-tasto{display:none}}
 /* 15/12: un lavoro di Jarvis è finito mentre la chat era chiusa */
 #ch-tasto.ch-novita{position:relative}
+.ch-nuova #st-fratelli [data-tab="chat"],.ch-nuova #st-tabs [data-tab="oggi"]{position:relative}
+.ch-nuova #st-fratelli [data-tab="chat"]::after,.ch-nuova #st-tabs [data-tab="oggi"]::after{content:"";position:absolute;top:5px;right:7px;width:8px;height:8px;border-radius:50%;background:var(--bad-fill,#c33)}
 #ch-tasto.ch-novita::after{content:"";position:absolute;top:3px;right:3px;width:9px;height:9px;border-radius:50%;background:var(--bad-fill,#c33);box-shadow:0 0 0 2px var(--bg,#fff)}
 .ch-da-voce{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;margin:6px 0 0;border:1px dashed var(--line,rgba(0,0,0,.2));
   background:none;color:inherit;border-radius:14px;padding:10px 12px;font:600 15px/20px var(--body,inherit);cursor:pointer;min-height:44px}
@@ -842,11 +844,16 @@ body.ch-su .st-fab{display:none}
     if (C.aperta && !document.hidden) return;
     if (titoloPrima == null) titoloPrima = document.title;
     document.title = "● Jarvis ha finito · " + titoloPrima;
-    const b = document.getElementById("ch-tasto"); if (b && !C.aperta) b.classList.add("ch-novita");
+    if (!C.aperta) novita(true);
+  }
+  /* il puntino: sul tasto in alto (PC) e, sul telefono, sulla voce «Chat» sotto la ricerca e su «Oggi» in basso (25/12: prima stava solo su un tasto nascosto) */
+  function novita(si) {
+    const b = document.getElementById("ch-tasto"); if (b) b.classList.toggle("ch-novita", si);
+    document.documentElement.classList.toggle("ch-nuova", si);
   }
   function vistoSegnale() {
     if (titoloPrima != null && !document.hidden && C.aperta) { document.title = titoloPrima; titoloPrima = null; }
-    if (C.aperta) { const b = document.getElementById("ch-tasto"); if (b) b.classList.remove("ch-novita"); }
+    if (C.aperta) novita(false);
   }
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) return;
