@@ -174,6 +174,7 @@ async function vistaOggi() {
       ${blocco("", "Agenda di oggi", app.length ? `<div class="nx-linea">${linea}</div>` : vuoto("Niente in agenda oggi.", '<button class="st-btn leggero" data-az="nuovo-app">Nuovo appuntamento</button>'), `<div class="nx-due-t"><button type="button" class="nx-tasto nx-riep" data-az="briefing" data-sm-punto="oggi.riepilogo_voce" aria-label="Riepilogo a voce">${ic("voce")}<span>${tel.matches ? "Ascolta" : "Riepilogo a voce"}</span></button>${vai("agenda", "Settimana")}</div>`, "oggi.agenda")}
     </div><div>
       ${lavori || scorta ? blocco("", "Officina", lavori ? officina : officina.replace(/^<div class="nx-stati">[\s\S]*?<\/div>/, ""), vai("officina", "Bacheca")) : ""}
+      ${window.StudioDirezione ? window.StudioDirezione.meta() : ""}
       <section class="st-card nx-blocco nx-entra nx-mese" id="nx-mese"><div class="nx-bt"><h2>Questo mese</h2>${vai("conti", "Conti")}</div><i class="nx-osso l"></i><i class="nx-osso"></i></section>
     </div></div></div>${lista}`;
 }

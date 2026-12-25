@@ -59,6 +59,7 @@
       ${interruttore("ricontatto", d.ricontatto, "Ricontatto", "Riscrive una volta a chi non risponde (dalle 9 alle 20)")}
       <p class="as-canali">${canali.length ? "Canali: " + canali.map(c => `<span class="st-tag verde">${esc(c)}</span>`).join(" ")
         : '<span class="st-tag urg">Nessun canale collegato</span> WhatsApp ed email da Posta, Instagram/Facebook/TikTok da Social'}</p></div>
+      ${window.StudioDirezione ? window.StudioDirezione.deleghe() : ""}
       ${richieste(L(d.richieste))}
       <div class="st-card"><h2>Cosa deve sapere</h2>
       <p class="as-nota">Regole e informazioni del salone che usa con i clienti: garanzia, officina, consegna e trasporto,

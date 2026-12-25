@@ -64,7 +64,10 @@ def stato(conn, did: int) -> dict:
     except Exception:
         conn.rollback()
         r = None
-    return {"attivo": bool(r and r["attivo"]), "notte": (not VECCHIO) or bool(r and r["notte"]),
+    from . import studio_direzione as DIR
+    dir_ = DIR.leggi(conn, did)
+    fermo = dir_["sospeso"] or dir_["livelli"]["clienti"] == 1      # 25/12 deleghe: «fermati» o «osserva e basta»
+    return {"attivo": bool(r and r["attivo"]) and not fermo, "fermo": fermo, "prepara": dir_["livelli"]["clienti"] == 2, "notte": (not VECCHIO) or bool(r and r["notte"]),
             "ricontatto": bool(r["ricontatto"]) if r and "ricontatto" in r else True}
 
 
@@ -440,9 +443,11 @@ def parla_di_auto(testi) -> bool:
 def chiedi_clienti(dati: dict, testi_cliente) -> dict:
     """19/12: il modello a volte manda al titolare («personale») l'amico che chiede di auto: lì è lavoro, si rifà."""
     utente = "DATI (JSON):\n" + json.dumps(dati, ensure_ascii=False, default=str)
-    d = _chiedi(PROMPT_CLIENTI, utente)
+    from . import studio_direzione as DIR
+    prompt = PROMPT_CLIENTI + (DIR.NOTA_SCONTI if dati.get("tratti_tu") else "")
+    d = _chiedi(prompt, utente)
     if isinstance(d, dict) and d.get("azione") == "personale" and parla_di_auto(testi_cliente):
-        d2 = _chiedi(PROMPT_CLIENTI, utente + "\n\nNOTA: il cliente parla di auto o officina, quindi NON è personale: "
+        d2 = _chiedi(prompt, utente + "\n\nNOTA: il cliente parla di auto o officina, quindi NON è personale: "
                      "rispondi tu, con tono amichevole, e porta avanti.")
         if isinstance(d2, dict) and d2.get("azione") != "personale" and d2.get("testo"):
             return d2
@@ -545,6 +550,7 @@ def _con_firma(pres: str, testo: str) -> str:
 MOTIVI = {
     "chat": "conversazione non trovata",
     "vuota": "nessun messaggio del cliente nella conversazione",
+    "preparato": "delega «prepara»: la risposta è pronta, la manda il titolare",
     "spento": "assistente spento (lo accende il titolare dalla scheda Assistente)",
     "manuale": "conversazione presa in carico dal titolare («Rispondo io») o assistente spento nel frattempo",
     "gia_risposto": "l'ultimo messaggio della conversazione è già nostro",
@@ -656,6 +662,9 @@ def _rispondi(conn, did: int, cid: int, nome: str = "", adesso: datetime | None 
         conn.rollback()
         liberi = []
     regole = sapere(conn, did)
+    from . import studio_direzione as DIR
+    DIR.richiesta_strana(conn, did, cid, ultimo["testo"], ultimo["id"], nome)
+    concordati = DIR.concordati(conn, did, cid)
     ora_roma = adesso.astimezone(D.ROMA)
     dati = {"adesso": f"{_GIORNI[ora_roma.weekday()]} {ora_roma:%Y-%m-%d %H:%M}",
             "salone": sal, "orari_del_salone": _orari_testo(conn, did), "regole_e_info_del_salone": regole or None,
@@ -663,6 +672,7 @@ def _rispondi(conn, did: int, cid: int, nome: str = "", adesso: datetime | None 
             "prezzi_del_salone": prezzi(conn, did) or None,
             "cominciata_da_noi": ("contatto_venditore" if storia and storia[0]["chi"] == "noi" and
                                   str(storia[0].get("chiave") or "").startswith(("contatto", "serie")) else None),
+            **({"prezzi_concordati": concordati} if concordati else {}), **({"tratti_tu": True} if DIR.puo_trattare(DIR.leggi(conn, did)) else {}),
             "canale": canale, "nome_cliente_sul_canale": nome or None,
             "conversazione": [{"chi": x["chi"], "testo": x["testo"][:800],
                                "quando": x["t"].astimezone(D.ROMA).strftime("%d/%m %H:%M")} for x in storia[-14:]]}
@@ -696,10 +706,22 @@ def _rispondi(conn, did: int, cid: int, nome: str = "", adesso: datetime | None 
                 urgente=False)
         log.warning("BOT salone=%s canale=%s: chat personale, passata al titolare", did, canale)
         return {"fatto": "personale", "mandato": ok}
+    tr = d.get("trattativa") if isinstance(d.get("trattativa"), dict) else None
+    if tr and dati.get("tratti_tu"):                        # 25/12: la cifra la decide il codice, dentro la soglia del titolare
+        esito = DIR.tratta(conn, did, cid, tr.get("auto_id"), tr.get("offerta"), _numeri(" ".join(x["testo"] for x in clienti[-4:])), nome)
+        if esito and s["prepara"]:
+            return _prepara_e_basta(conn, did, cid, canale, nome, esito["testo"], ultimo)
+        if esito and esito.get("passa"):
+            return _passa(conn, did, cid, canale, nome, esito["passa"][:400], tr["auto_id"], testo=_con_firma(pres, esito["testo"]))
+        if esito:
+            ok = _manda(conn, did, cid, _con_firma(pres, esito["testo"]), f"bot-{ultimo['id']}")
+            _avvisa(conn, did, cid, "Prezzo concordato" if esito["stato"] == "accettato" else "Sto trattando", esito["avviso"], urgente=False)
+            return {"fatto": "risposto", "mandato": ok, "trattativa": esito["prezzo"]}
+        return _passa(conn, did, cid, canale, nome, str(d.get("per_il_titolare") or ultimo["testo"])[:300], aid)
     if azione not in ("rispondi", "passa") or (azione == "rispondi" and not testo):
         return _passa(conn, did, cid, canale, nome, ultimo["testo"][:300], aid)
     ammessi = _ammessi(auto, sal, liberi, clienti, dati["orari_del_salone"]) | _numeri(regole) | _numeri_sapere() | \
-        {int(x) for v in prezzi(conn, did) for x in (v.get("da"), v.get("a")) if x}
+        {int(x) for v in prezzi(conn, did) for x in (v.get("da"), v.get("a")) if x} | {int(x["prezzo"]) for x in concordati}
     from . import studio_browser as B
     if testo and not numeri_ok(testo, ammessi) and not B.testo_sensibile(testo):
         pulito = togli_numeri_non_veri(testo, ammessi)
@@ -718,6 +740,8 @@ def _rispondi(conn, did: int, cid: int, nome: str = "", adesso: datetime | None 
         return _passa(conn, did, cid, canale, nome, str(d.get("per_il_titolare") or ultimo["testo"])[:300], aid,
                       testo=_con_firma(pres, t_att))
     testo = non_ripetere(testo, nostri, sal) or testo
+    if s["prepara"]:
+        return _prepara_e_basta(conn, did, cid, canale, nome, testo, ultimo, str(d.get("visita") or ""))
     out = {"fatto": "risposto"}
     visita = str(d.get("visita") or "").strip()
     off = d.get("officina") if isinstance(d.get("officina"), dict) else None
@@ -791,6 +815,14 @@ def _rispondi(conn, did: int, cid: int, nome: str = "", adesso: datetime | None 
     ok = _manda(conn, did, cid, _con_firma(pres, testo), f"bot-{ultimo['id']}")
     out["mandato"] = ok
     return out
+
+
+def _prepara_e_basta(conn, did, cid, canale, nome, testo, ultimo, visita: str = "") -> dict:
+    """25/12 delega «prepara»: la risposta è pronta, la manda il titolare con un tocco. Niente visite segnate da qui."""
+    conn.execute("UPDATE studio_bot_richieste SET stato='annullata' WHERE dealer_id=%s AND chat_id=%s AND tipo='da_mandare' AND stato='aperta'", (did, cid))
+    _nuova_richiesta(conn, did, cid, "da_mandare", f"{nome or 'Un cliente'} su {canale}: {ultimo['testo'][:250]}" + (f" (orario chiesto: {visita}, da segnare in agenda)" if visita else "")
+                     + " — risposta pronta, la mando?", testo, None)
+    return {"fatto": "preparato"}
 
 
 def _info_salone_pieno(conn, did):
@@ -1090,6 +1122,9 @@ def _avvisa(conn, did, cid, titolo, testo, urgente=True, rid=None) -> None:
              {"chat_id": cid, "richiesta_id": rid}, urgente)
     conn.commit()
     if not 8 <= datetime.now(D.ROMA).hour < 22:
+        return
+    from . import studio_direzione as DIR
+    if not urgente and DIR.leggi(conn, did)["interrompi"] == "urgenti":
         return
 
     def manda():

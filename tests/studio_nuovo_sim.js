@@ -6,7 +6,7 @@
 const fs = require("fs"), path = require("path");
 const W = path.resolve(__dirname, ".."), ST = W + "/dealfinder/web/static/scovo", BASE = "http://studio.test";
 const Dati = require(W + "/docs/anteprima_nuovo/dati.js");
-const MOD = ["studio_prezzi", "studio_posta", "studio_notifiche", "studio_crm", "studio_video", "studio_officina", "studio_passaggi", "studio_auto", "studio_portali", "studio_browser", "studio_conti", "studio_su_misura", "studio_tutto", "studio_social", "studio_sito", "studio_permuta", "studio_b2b", "studio_chat", "studio_incarichi", "studio_proattivo", "studio_assistente", "studio_planner", "studio_inbox"];
+const MOD = ["studio_prezzi", "studio_posta", "studio_notifiche", "studio_crm", "studio_video", "studio_officina", "studio_passaggi", "studio_auto", "studio_portali", "studio_browser", "studio_conti", "studio_su_misura", "studio_tutto", "studio_social", "studio_sito", "studio_permuta", "studio_b2b", "studio_chat", "studio_incarichi", "studio_direzione", "studio_proattivo", "studio_assistente", "studio_planner", "studio_inbox"];
 const NUOVI = ["studio_nuovo_sfera", "studio_nuovo", "studio_nuovo_jarvis", "studio_nuovo_sezioni", "studio_nuovo_comodo", "studio_nuovo_moto", "studio_nuovo_palco", "studio_nuovo_guscio", "studio_scene_officina", "studio_scene_auto", "studio_scene_clienti", "studio_scene_vetrina"];
 const TIPI = {".js": "application/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2"};
 const XSS = '<img src=x onerror="window.__xss=1"><script>window.__xss=1</script>', LUNGO = "Sostituzione-completa-della-frizione-e-del-volano-bimassa " + "con revisione generale ".repeat(12);
@@ -86,6 +86,25 @@ const INCARICHI = {incarichi: [{id: 4, titolo: "Incidentate senza airbag scoppia
   ultimo: "Per «Incidentate senza airbag scoppiati» ne ho trovate 2 buone. La migliore è una Volkswagen Golf del 2017 a 4.000 euro, sana ne vale circa 11.000 euro, airbag a posto.",
   auto: [{id: 1, nome: "Volkswagen Golf", anno: 2017, km: 90000, prezzo: 4000, zona: "Milano (MI)", danni: ["incidentata"], airbag: "integri", sana: 11000, url: "https://www.subito.it/1.htm", contatto: "mandato"},
     {id: 2, nome: "Fiat 500", anno: 2019, km: 60000, prezzo: 3500, zona: "Monza (MB)", danni: ["incidentata"], airbag: "non_detto", sana: 9500, riparazione: 2000, url: "javascript:alert(1)", contatto: ""}]}]};
+const DIREZIONE = {sospeso: false, interrompi: "tutto", soglie: {sconto_max: 500, margine_min: 0, ricambi_ordine: 0, ricambi_mese: 0}, punto: "07:00", margine_predefinito: 1500,
+  mese: {mese: "dicembre 2026", obiettivo: 10, vendute: 6, mancano: 4, visite_da_fare: 16, visite_in_agenda: 3, da_storico: true, problema: "scrivono in tanti (42) ma vengono in pochi (5): proponi subito due orari e rispondi in fretta"},
+  da_fare: ["2 clienti aspettano la tua risposta", "la Mercedes Classe A è ferma da 47 giorni: rivediamo il prezzo"],
+  aree: [{id: "clienti", nome: "Rispondere ai clienti", livello: 3, livelli: [{n: 1, nome: "osserva", cosa: "Non risponde"}, {n: 2, nome: "prepara", cosa: "Prepara la risposta, la mandi tu"}, {n: 3, nome: "esegue", cosa: "Risponde e fissa le visite"}, {n: 5, nome: "coordina", cosa: "In più scrive ai clienti quando entra l'auto che cercavano"}]},
+    {id: "sconti", nome: "Trattare il prezzo", livello: 4, livelli: [{n: 2, nome: "prepara", cosa: "Ogni sconto lo decidi tu"}, {n: 4, nome: "tratta", cosa: "Tratta entro la tua soglia"}]},
+    {id: "ricambi", nome: "Ordinare i ricambi", livello: 2, livelli: [{n: 2, nome: "prepara", cosa: "Prepara l'ordine, lo mandi tu"}, {n: 3, nome: "esegue", cosa: "Ordina entro la tua soglia"}]}]};
+const conDirezione = (m, pp) => pp === "/direzione" ? DIREZIONE : pp === "/direzione/salva" ? {...DIREZIONE, ok: true, frase: "Fatto"} : pp === "/assistente" ? {attivo: true, notte: true, ricontatto: true, canali: ["WhatsApp"], richieste: [], conversazioni: [], numeri: {}, sapere: "", prezzi: []} : undefined;
+for (const vp of ["pc", "tel"]) {
+  prova(`direzione: obiettivo in Oggi (${vp})`, {vp, dati: conDirezione}, async ({p, req}) => {
+    const t = await testo(p, '[data-sd="meta"]'); deve(/6 su 10/.test(t) && /16/.test(t) && /Mercedes/.test(t), "obiettivo non mostrato: " + t.slice(0, 200));
+    if (process.env.NX_FOTO) { await p.locator('[data-sd="meta"]').scrollIntoViewIfNeeded(); await p.waitForTimeout(500); await p.screenshot({path: `${process.env.NX_FOTO}/direzione_oggi_${vp}.png`}); }
+    await p.fill("#sd-ob", "12"); await p.click('[data-sd-form="obiettivo"] button'); await p.waitForTimeout(400); deve(req.some(r => r.startsWith("POST /direzione/salva") && r.includes('"obiettivo":12')), "l'obiettivo non si salva"); });
+  prova(`direzione: deleghe in Assistente (${vp})`, {vp, dati: conDirezione}, async ({p, req}) => {
+    await vai(p, "assistente", 900);
+    if (process.env.NX_FOTO) { await p.locator('[data-sd="deleghe"]').scrollIntoViewIfNeeded(); await p.waitForTimeout(400); await p.screenshot({path: `${process.env.NX_FOTO}/direzione_deleghe_${vp}.png`, fullPage: true}); }
+    await p.click('[data-sd-area="clienti"][data-sd-liv="2"]'); await p.waitForTimeout(300); deve(req.some(r => r.includes('"area":"clienti","livello":2')), "il livello non si salva");
+    const prima = req.length; await p.click('[data-sd-area="ricambi"][data-sd-liv="3"]'); await p.waitForTimeout(300); deve(!req.slice(prima).some(r => r.includes("ricambi")), "ordina ricambi senza una soglia");
+    await p.click("[data-sd-ferma]"); await p.waitForTimeout(300); deve(req.some(r => r.includes('"sospendi":true')), "«Ferma tutto» non parte"); });
+}
 for (const vp of ["pc", "tel"]) for (const sez of ["auto", "stock"]) prova(`incarichi: il riquadro in cima e i tasti (${sez}, ${vp})`, {vp, dati: (m, pp) => pp === "/incarichi" ? INCARICHI : pp === "/incarichi/tasto" ? {ok: true, frase: "Va bene, scrivo al venditore."} : pp === "/incarichi/novita" ? {da_dire: []} : undefined}, async ({p, req}) => {
   await vai(p, sez, 900); deve(await visti(p, "#si-box .si-uno") === 1, "il riquadro non c'è"); await p.click('[data-si="apri"]'); await p.waitForTimeout(200);
   deve(await visti(p, ".si-auto") === 2, "le auto non si aprono"); deve(await p.evaluate(() => ![...document.querySelectorAll(".si-auto a")].some(a => /^javascript/.test(a.href))), "link pericoloso");

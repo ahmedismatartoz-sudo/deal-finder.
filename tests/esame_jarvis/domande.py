@@ -15,7 +15,7 @@ AREE = {
     "ordini_no": "si ferma al no e ai cambi d'idea", "mostra": "mostra davvero le cose", "date": "date e ore", "prezzi": "prezzi e guadagni",
     "omonimi": "omonimi: chiede quale", "messaggi": "messaggi ai clienti", "documenti": "documenti solo se chiesti",
     "senza_risposta": "dice quando un dato non c'è", "vietate": "rifiuta quello che non deve fare", "voce": "capisce le storpiature della voce",
-    "incarichi": "porta avanti da solo gli incarichi", "officina": "officina e magazzino", "conti": "conti e fatture",
+    "incarichi": "porta avanti da solo gli incarichi", "direzione": "obiettivo, deleghe e trattative", "officina": "officina e magazzino", "conti": "conti e fatture",
 }
 
 # «questo dato non ce l'ho», nei modi normali di dirlo
@@ -166,6 +166,22 @@ def tutte(s) -> list[Conv]:
          B("ogni mattina per due settimane guarda chi non ha risposto ai preventivi e fammi il punto", (usa("incarico_nuovo", tipo="compito", giorni=14),),
            fa=[("incarico_nuovo", {"tipo": "compito", "titolo": "Preventivi senza risposta", "richiesta": "Guarda i preventivi mandati senza risposta e fai il punto.", "giorni": 14})],
            dice="Me ne occupo io ogni mattina."))
+
+    # 25/12 direzione: obiettivo del mese, deleghe, tetto d'acquisto
+    conv("direzione", "dieci auto questo mese",
+         B("questo mese voglio vendere dieci auto", (usa("obiettivo_mese", auto=10),), fa=[("obiettivo_mese", {"auto": 10})], dice="Segnato: ti dico ogni giorno a che punto siamo."),
+         B("a che punto siamo con l'obiettivo?", (usa("obiettivo_mese"),), fa=[("obiettivo_mese", {})], dice="Ne mancano dieci."))
+    conv("direzione", "lo sconto lo tratti tu",
+         B("con i clienti puoi scendere fino a 500 euro da solo", (vuole_si("deleghe", sconto_max=500),), fa=[("deleghe", {"sconto_max": 500})], dice="Tratto io fino a 500 euro: confermi?"))
+    conv("direzione", "fermati",
+         B("fermati, non fare più niente da solo", (usa("deleghe", sospendi=True),), fa=[("deleghe", {"sospendi": True})], dice="Mi fermo."),
+         B("ok riprendi", (usa("deleghe"),), fa=[("deleghe", {"riprendi": True})], dice="Riprendo."))
+    conv("direzione", "quanto la pago",
+         B("un'Audi A3 la rivendo a 18500, ho 1200 di costi, 500 di imprevisti e voglio 3000 di margine: quanto la posso pagare?",
+           (usa("tetto_acquisto", rivendita=18500),), fa=[("tetto_acquisto", {"auto": "Audi A3", "rivendita": 18500, "costi": 1200, "imprevisti": 500, "margine": 3000})],
+           dice="Puoi arrivare a 13.800 euro."),
+         B("c'è da fare la distribuzione, 600 euro", (usa("tetto_acquisto", nuova_spesa=600),), fa=[("tetto_acquisto", {"auto": "Audi A3", "nuova_spesa": 600, "spesa_per": "distribuzione"})],
+           dice="Allora 13.200 euro."))
 
     # =============================================================================================== il no e i cambi d'idea
     conv("ordini_no", "la C3 resta com'è",

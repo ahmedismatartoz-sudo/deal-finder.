@@ -573,6 +573,9 @@ def _lancia_compito(conn, did: int, inc: dict, adesso) -> None:
 # ------------------------------------------------------------------ il giro (ogni 5 minuti, mai tra le 22 e le 8)
 def giro(conn, did: int, adesso) -> int:
     n = 0
+    from . import studio_direzione as DIR
+    if DIR.leggi(conn, did)["sospeso"]:                     # «fermati»: niente da solo finché non dice di riprendere
+        return 0
     _controlla_partiti(conn, did, adesso)
     righe = [_riga(r) for r in conn.execute("SELECT * FROM studio_incarichi WHERE dealer_id=%s AND stato='attivo' ORDER BY id", (did,)).fetchall()]
     scritto = False

@@ -181,3 +181,12 @@
 .si-ult,.si-att{margin:8px 0 0}.si-att{font-weight:600}.si-uno .st-azioni{margin-top:10px}.si-lista{list-style:none;margin:10px 0 0;padding:0}
 .si-auto{display:flex;gap:12px;justify-content:space-between;align-items:flex-start;padding:10px 0;border-top:1px solid var(--line)}.si-pr{font-weight:700;white-space:nowrap}
 .si-dx{display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:flex-end;flex:none}
+
+/* 25/12 direzione: obiettivo del mese (Oggi) e deleghe (Assistente) */
+.sd-n{margin:6px 0 8px;color:var(--ink-2)}.sd-n b{font-size:28px;color:var(--ink)}.sd-bar{height:8px;border-radius:8px;background:var(--line);overflow:hidden}.sd-bar i{display:block;height:100%;border-radius:8px;background:var(--ink)}
+.sd-t{margin:10px 0 0}.sd-fai{margin:12px 0 0;padding-left:20px}.sd-fai li{margin:4px 0}.sd-fermo{margin:10px 0;font-weight:600}
+.sd-area,.sd-f{display:flex;gap:12px;align-items:center;justify-content:space-between;padding:12px 0;border-top:1px solid var(--line);flex-wrap:wrap}.sd-area>div:first-child,.sd-f>label{flex:1 1 200px;min-width:0}
+.sd-area small,.sd-f small{display:block;color:var(--ink-2);font-weight:400}.sd-f>label{font-weight:600}.sd-f input{width:120px;min-height:44px;font-size:16px;padding:0 12px;border:1px solid var(--line);border-radius:12px;background:transparent;color:inherit}
+[data-sd] .nx-seg>u{display:none}[data-sd] .nx-seg [aria-pressed="true"]{background:#fff;box-shadow:0 3px 8px rgba(0,0,0,.1);font-weight:600}
+section .sd-f{border-top:0;padding-bottom:0}.sd-soglie>.st-btn{margin:4px 0 14px}
+@media(max-width:600px){.sd-area .nx-seg{width:100%}.sd-area .nx-seg button{flex:1;min-height:44px}}

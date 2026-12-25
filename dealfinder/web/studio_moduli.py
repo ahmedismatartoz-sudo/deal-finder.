@@ -46,7 +46,7 @@ MODULI: list[str] = ["prezzi", "posta", "unipile", "notifiche", "crm", "video", 
                      "collegamenti", "chat", "stock", "whatsapp_web", "proattivo", "connect",
                      "whatsapp_unipile", "connect_meta", "connect_vendite",
                      "zernio", "bot", "ricerca_web", "bot_preventivo", "planner", "inbox", "pratiche", "carte",   # 23/12 carte: contratti e documenti
-                     "diario", "ricordi", "crea", "incarichi",   # 25/12 incarichi: lavori che durano giorni, da solo
+                     "diario", "ricordi", "crea", "incarichi", "direzione",   # 25/12 incarichi: lavori che durano giorni, da solo
                      "mestiere"]  # 23/12 mestiere: il manuale del commerciante (sapere_mestiere/*.md) e lo strumento per leggerlo
                                                   # dealfinder/web/studio_<nome>.py (ondata4-collegamenti: collegamenti; chat-jarvis: chat;
                                                   # 13/12 unipile: la casella email del salone, letta e con «Invia»; 13/12 stock: Jarvis sul gestionale;

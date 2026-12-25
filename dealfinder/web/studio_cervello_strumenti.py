@@ -184,6 +184,7 @@ SICURI_DOPO_FUORI = frozenset({
     # 14/12: leggere un annuncio sul web e caricare l'auto IN BOZZA nel proprio stock non toccano nessuno fuori dal
     # salone: leggere non chiede il sì (caricare in bozza e migliorare le foto hanno il loro sì, uno solo).
     "cerca_web",
+    "clienti_per_auto", "quanto_lavori_da_solo",                         # 25/12 direzione: solo letture
     "manuale_mestiere",                                                  # 23/12: legge il manuale del mestiere
     "cerca_web", "leggi_pagina", "ricerca_approfondita", "calcola_con_codice",
 })
@@ -353,6 +354,11 @@ def chiesto(testo: str | None) -> bool:
 
 def fa_da_solo(nome: str, a: dict | None = None) -> bool:
     """Questa azione, con QUESTI argomenti, parte senza sì? (vedi FIDUCIA qui sopra)"""
+    fr = (FRASE.get() or {}).get("freno") or {}
+    if nome in (fr.get("fermi") or ()):                    # 25/12 deleghe: il titolare vuole vederla prima (studio_direzione)
+        return False
+    if nome == "invia_ordine" and fr.get("ricambi") and decide_da_solo() and not solo_interne() and MANDATO.get() is None:
+        return chiesto((FRASE.get() or {}).get("testo"))   # l'importo lo guarda chiede_comunque
     if nome not in _soli():
         return False
     a = a if isinstance(a, dict) else {}
@@ -383,6 +389,9 @@ def chiede_comunque(conn, did: int, nome: str, a: dict, mostra: dict | None = No
     """Dopo aver preparato l'azione: c'è qualcosa che una persona ricontrollerebbe prima di farla? -> il motivo, detto al
     titolare, o None. Vale solo per le azioni che di solito partono subito."""
     m = mostra if isinstance(mostra, dict) else {}
+    if nome == "invia_ordine":
+        from . import studio_direzione as DIR
+        return DIR.ordine_oltre(conn, did, a.get("ordine_id"))
     if nome == "scrivi_su_whatsapp" and int(m.get("quanti") or 0) > TANTI:
         return f"sono {m['quanti']} persone"
     if nome == "invia_email" and m.get("sconosciuto"):
@@ -427,6 +436,8 @@ def serve_il_si(nome: str, a: dict | None = None) -> bool:
     from . import studio_moduli as M
     if fa_da_solo(nome, a):
         return False
+    if nome in (((FRASE.get() or {}).get("freno") or {}).get("fermi") or ()):
+        return True
     return nome in conferme() or nome in _soli() and _chiede_di_suo(nome, a) or M.chiede_si(nome, a or {})
 
 

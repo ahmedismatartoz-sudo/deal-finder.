@@ -430,7 +430,8 @@ def _http():
 
 def corpo_messaggio(msg: dict) -> bytes:
     """Il JSON per il service worker, dentro PAYLOAD_MAX (il testo si accorcia, mai il link)."""
-    m = {"titolo": str(msg.get("titolo") or "Studio")[:120], "testo": str(msg.get("testo") or "")[:1500],
+    m = {**({"azioni": [x for x in msg["azioni"] if x in ("parla", "dopo")]} if msg.get("azioni") else {}),
+         "titolo": str(msg.get("titolo") or "Studio")[:120], "testo": str(msg.get("testo") or "")[:1500],
          "url": url_sicuro(msg.get("url")), "tag": str(msg.get("tag") or "")[:80], "tipo": str(msg.get("tipo") or "")[:30]}
     b = json.dumps(m, ensure_ascii=False, separators=(",", ":")).encode()
     while len(b) > PAYLOAD_MAX and m["testo"]:
@@ -1002,8 +1003,15 @@ def _suona(conn, p: dict, adesso: datetime, http, proc: str, prefs: dict) -> str
                      (D.fine_silenzio(adesso), pid, proc))
         conn.commit()
         return "rimandato"
-    testo = p["testo"]
-    if _utc(adesso) - _utc(q) > timedelta(minutes=10):
+    testo, punto = p["testo"], False
+    from . import studio_direzione as DIR
+    if DIR.PUNTO_RE.match(testo) or testo == DIR.PUNTO:     # 25/12 «ogni mattina alle 7 fammi il punto»: si scrive adesso
+        try:
+            testo, punto = DIR.testo_punto(conn, did, adesso), True
+        except Exception as e:
+            conn.rollback()
+            log.warning("STUDIO punto della mattina salone=%s: %s", did, type(e).__name__)
+    if not punto and _utc(adesso) - _utc(q) > timedelta(minutes=10):
         testo += f" (era per le {q.astimezone(D.ROMA).strftime('%H:%M')})"
     # 23/12 caccia: l'avviso di questo promemoria c'è già con un'altra chiave (visite segnate dall'assistente dei clienti):
     # si usa quello, se no lo stesso promemoria compariva due volte
@@ -1013,6 +1021,8 @@ def _suona(conn, p: dict, adesso: datetime, http, proc: str, prefs: dict) -> str
                       "VALUES (%s, 'promemoria', %s, 'Promemoria', %s, %s, %s, true, %s) "
                       "ON CONFLICT (dealer_id, chiave) DO UPDATE SET push_il=EXCLUDED.push_il RETURNING id",
                       (did, _chiave_avviso(q, p["testo"]), p["testo"], D.J({"promemoria_id": pid}), q, adesso)).fetchone()
+    if punto and av:
+        conn.execute("UPDATE studio_avvisi SET testo=%s WHERE id=%s", (testo[:1000], av["id"]))
     conn.commit()
     try:                                                   # 20/12 diario «mentre eri fuori»
         from . import studio_diario as DI
@@ -1021,7 +1031,8 @@ def _suona(conn, p: dict, adesso: datetime, http, proc: str, prefs: dict) -> str
         pass
     res = {"inviate": 0, "transitori": 0, "dispositivi": 0}
     if prefs["tipi"].get("promemoria", True):
-        res = manda(conn, did, {"titolo": "Promemoria", "testo": testo, "tipo": "promemoria", "urgente": True,
+        res = manda(conn, did, {"titolo": "Il punto di Jarvis" if punto else "Promemoria", "testo": testo, "tipo": "promemoria", "urgente": True,
+                                **({"azioni": ["parla", "dopo"]} if punto else {}),
                                 "tag": f"prom-{pid}", "ttl": 6 * 3600,
                                 "url": f"/studio?vai=oggi&avviso={int(av['id'])}" if av else "/studio?vai=oggi"},
                     http, adesso)
@@ -1089,8 +1100,12 @@ def giro(conn, adesso: datetime | None = None, http=None, processo: str | None =
     for did, lista in per_salone.items():
         pr = pref(did)
         mandati = 0
+        from . import studio_direzione as DIR
+        solo_urgenti = DIR.leggi(conn, did)["interrompi"] == "urgenti"
         for av in sorted(lista, key=lambda x: (not x.get("urgente"), str(x.get("quando")))):
             cat = categoria(av, pr["margine_min"])
+            if solo_urgenti and cat not in ("agenda", "contatti", "promemoria") and not av.get("urgente"):
+                continue                                     # «avvisami solo se rischio di perdere un affare»: resta nella pagina
             if not cat or not pr["tipi"].get(cat, True) or mandati >= PUSH_PER_SALONE_GIRO:
                 continue
             try:

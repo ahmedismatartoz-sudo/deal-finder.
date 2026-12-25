@@ -62,11 +62,17 @@ self.addEventListener("push", e => {
     data: {url: sicuro(d.url), tipo: d.tipo || ""},
     lang: "it"
   };
+  /* 25/12 il punto della mattina: due tasti (dove il telefono li mostra; su iPhone si tocca la notifica) */
+  if (Array.isArray(d.azioni) && d.azioni.length) opzioni.actions = d.azioni.map(a => a === "dopo" ? {action: "dopo", title: "Tra 10 minuti"} : {action: "parla", title: "Parla con Jarvis"});
   e.waitUntil(self.registration.showNotification(titolo, opzioni));
 });
 
 self.addEventListener("notificationclick", e => {
   e.notification.close();
+  if (e.action === "dopo") {
+    e.waitUntil(fetch("/api/studio/direzione/tra_poco", {method: "POST", credentials: "same-origin", headers: {"Content-Type": "application/json"}, body: "{}"}).catch(() => {}));
+    return;
+  }
   const url = sicuro(e.notification.data && e.notification.data.url);
   e.waitUntil((async () => {
     const finestre = await self.clients.matchAll({type: "window", includeUncontrolled: true});

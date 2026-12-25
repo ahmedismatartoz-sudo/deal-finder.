@@ -157,12 +157,22 @@ def _registra_uso(conn, model: str, resp) -> None:
 def chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None, allegati=None) -> dict:
     """Una frase del titolare -> risposta parlata + cosa mostrare (auto, auto tedesche, link, azione da confermare).
     allegati: foto mandate in chat con la frase (JPEG già ridotti), per aggiungi_foto."""
-    tok_u, tok_f = UTENTE.set(user), FRASE.set({"testo": str(testo or "")[:2000]})
+    tok_u, tok_f = UTENTE.set(user), FRASE.set({"testo": str(testo or "")[:2000], "freno": _freno(conn, user["id"])})
     try:
         return _chiedi(conn, user, testo, gate, log_use, crea, allegati)
     finally:
         FRASE.reset(tok_f)
         UTENTE.reset(tok_u)
+
+
+def _freno(conn, did: int) -> dict:
+    """25/12: le deleghe del titolare per questa frase (studio_direzione). Se non si leggono, come sempre."""
+    try:
+        from . import studio_direzione as DIR
+        return DIR.freno(conn, did)
+    except Exception:
+        conn.rollback()
+        return {}
 
 
 def _aspetta_ancora(att: dict | None) -> str:
@@ -681,7 +691,7 @@ def _frase_intera(testo: str, storia: list) -> None:
     """25/12: «manda un'email a Luca» «Quale Luca?» «Bianchi»: la richiesta è nella frase prima. chiesto() le guarda tutte e
     due (solo le parole del titolare, mai quelle di Jarvis o di un messaggio)."""
     prima = next((m.get("content") for m in reversed(storia or []) if m.get("role") == "user"), "")
-    FRASE.set({"testo": f"{prima if isinstance(prima, str) else ''}\n{testo}"[-2500:]})
+    FRASE.set({**(FRASE.get() or {}), "testo": f"{prima if isinstance(prima, str) else ''}\n{testo}"[-2500:]})
 
 
 def _con_nota(messaggio: dict, nota: str) -> dict:
