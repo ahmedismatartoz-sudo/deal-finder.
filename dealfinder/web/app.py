@@ -515,37 +515,57 @@ def notifications_seen(request: Request):
 def admin_overview(request: Request):
     current_user(request, admin=True)
     with connect() as conn:
-        conn.execute("SET LOCAL statement_timeout = '20s'")        # con tanti annunci: meglio un errore che una pagina ferma
+        def righe(sql):
+            """25/12: ogni riquadro per conto suo. Prima una conta lenta (>20 s con tanti annunci) dava errore 500 a tutto il pannello."""
+            try:
+                conn.execute("SET LOCAL statement_timeout = '8s'")
+                return conn.execute(sql).fetchall()
+            except Exception as e:
+                conn.rollback()
+                log.warning("ADMIN riquadro saltato: %s", type(e).__name__)
+                lenti.append(1)
+                return []
+
+        lenti: list = []
         out = {
-            "listings_by_source": conn.execute(
-                "SELECT source, status, count(*) AS n FROM listings GROUP BY source, status ORDER BY source").fetchall(),
-            "new_last_24h": conn.execute(
+            "listings_by_source": righe(
+                "SELECT source, status, count(*) AS n FROM listings GROUP BY source, status ORDER BY source"),
+            "new_last_24h": righe(
                 "SELECT source, count(*) AS n FROM listings WHERE first_seen_at > now() - interval '24 hours' "
-                "GROUP BY source").fetchall(),
-            "stages": conn.execute(
+                "GROUP BY source"),
+            "stages": righe(
                 "SELECT stage, stage_reason, count(*) AS n FROM listings WHERE first_seen_at > now() - interval '7 days' "
-                "GROUP BY stage, stage_reason ORDER BY n DESC").fetchall(),
-            "jobs": conn.execute(
+                "GROUP BY stage, stage_reason ORDER BY n DESC"),
+            "jobs": righe(
                 "SELECT DISTINCT ON (job) job, started_at, finished_at, ok, stats FROM job_runs "
-                "ORDER BY job, started_at DESC").fetchall(),
-            "ai_usage_today": conn.execute(
+                "ORDER BY job, started_at DESC"),
+            "ai_usage_today": righe(
                 "SELECT task, model, count(*) AS calls, sum(input_tokens) AS input_tokens, "
                 "sum(output_tokens) AS output_tokens, sum(web_searches) AS web_searches FROM ai_usage "
-                "WHERE at > date_trunc('day', now()) GROUP BY task, model").fetchall(),
-            "ai_usage_30d": conn.execute(
+                "WHERE at > date_trunc('day', now()) GROUP BY task, model"),
+            "ai_usage_30d": righe(
                 "SELECT model, sum(input_tokens) AS input_tokens, sum(output_tokens) AS output_tokens, "
                 "sum(web_searches) AS web_searches FROM ai_usage WHERE at > now() - interval '30 days' "
-                "GROUP BY model").fetchall(),
-            "quality": conn.execute("SELECT * FROM model_runs ORDER BY at DESC LIMIT 8").fetchall(),
-            "feedback": conn.execute(
-                "SELECT status, count(*) AS n FROM dealer_feedback GROUP BY status").fetchall(),
-            "servizi_oggi": conn.execute(
+                "GROUP BY model"),
+            "quality": righe("SELECT * FROM model_runs ORDER BY at DESC LIMIT 8"),
+            "feedback": righe(
+                "SELECT status, count(*) AS n FROM dealer_feedback GROUP BY status"),
+            "servizi_oggi": righe(
                 "SELECT service, count(*) AS n, count(*) FILTER (WHERE ok) AS ok FROM service_usage "
-                "WHERE at > date_trunc('day', now()) GROUP BY service").fetchall(),
-            "richieste_accesso": conn.execute(
-                "SELECT count(*) AS n FROM access_requests WHERE NOT handled").fetchone()["n"],
+                "WHERE at > date_trunc('day', now()) GROUP BY service"),
+            "richieste_accesso": righe(
+                "SELECT count(*) AS n FROM access_requests WHERE NOT handled"),
         }
-        out["allarmi"] = alarms(conn)
+        out["richieste_accesso"] = (out["richieste_accesso"] or [{"n": 0}])[0]["n"]
+        try:
+            conn.execute("SET LOCAL statement_timeout = '8s'")
+            out["allarmi"] = alarms(conn)
+        except Exception as e:
+            conn.rollback()
+            log.warning("ADMIN allarmi saltati: %s", type(e).__name__)
+            out["allarmi"] = ["Alcuni numeri non sono pronti: il database è molto carico, riprova tra poco"]
+        if lenti:
+            out["allarmi"] = list(out["allarmi"]) + ["Alcuni riquadri sono vuoti: il database ci ha messo troppo, riprova tra poco"]
         try:                                   # 28/11: ricerche salvate (tabelle della 069, se già applicata)
             from . import ricerche_salvate as _rs
             out["ricerche_salvate"] = _rs.contatori(conn)
