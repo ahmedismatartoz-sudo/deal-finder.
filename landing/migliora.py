@@ -22,7 +22,11 @@ DATE = {**{k: ("2026-12-23", "2026-12-23") for k in ("guide/esenzione-bollo-auto
                                             "guide/vendere-auto-fermo-amministrativo", "guide/vendere-auto-subito")},
         **{k: ("2026-12-24", "2026-12-24") for k in ("calcolo-estinzione-finanziamento-auto", "guide/caparra-auto-usata", "guide/vendere-auto-cointestata", "guide/vendere-auto-all-estero", "guide/conto-vendita-auto", "dati/controlli-auto-usata", "guide/vendere-auto-guasta", "guide/dove-comprano-auto-i-commercianti", "guide/whatsapp-autosalone")},
         **{k: (OGGI, "2026-12-24") for k in ("guide", "modelli", "assistente-ai-concessionarie", "guide/come-trovare-auto-sotto-prezzo", "guide/come-valutare-auto-usata", "guide/vendere-auto-incidentata", "guide/vendere-auto-con-finanziamento", "guide/documenti-per-vendere-auto", "guide/vendere-auto-a-commerciante", "guide/truffe-vendita-auto", "guide/vendere-auto-ereditata", "guide/vendere-o-demolire-auto")},
-        **{k: ("2026-12-23", "2026-12-24") for k in ("guide/esenzione-bollo-auto-2027", "guide/bollo-auto-venduta-chi-paga")}}
+        **{k: ("2026-12-23", "2026-12-24") for k in ("guide/esenzione-bollo-auto-2027", "guide/bollo-auto-venduta-chi-paga")},
+        **{k: ("2026-12-25", "2026-12-25") for k in ("calcolo-superbollo-auto", "calcolo-auto-neopatentati", "guide/contratto-vendita-auto-privati", "guide/testo-annuncio-auto", "guide/airbag-esplosi-conviene-riparare")},
+        **{k: (OGGI, "2026-12-25") for k in ("guide", "calcolo-bollo-auto-lombardia", "dati/costo-ricambi-auto-usate", "guide/vendere-auto-incidentata", "guide/foto-annuncio-auto", "guide/documenti-per-vendere-auto", "guide/vendere-auto-subito")},
+        **{k: ("2026-12-23", "2026-12-25") for k in ("guide/esenzione-bollo-auto-2027", "guide/vizi-occulti-auto-usata")},
+        **{k: ("2026-12-24", "2026-12-25") for k in ("guide/caparra-auto-usata", "guide/vendere-auto-guasta")}}
 MESI = "gennaio febbraio marzo aprile maggio giugno luglio agosto settembre ottobre novembre dicembre".split()
 
 
