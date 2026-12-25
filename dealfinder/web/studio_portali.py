@@ -613,6 +613,8 @@ def pubblica(conn, did: int, a: dict) -> dict:
     out["accesso_richiesto"] = [NOMI[p] for p in portali if NOMI[p] in out["in_coda"] and
                                 (coll.get(p) or {}).get("errore")]
     out["ok"] = bool(out["in_coda"] or out["gia"] or out["api"] or out["fatto"])
+    # 25/12: ora parte senza il «Confermi?»: quello che si diceva lì (estensione da aggiornare) si dice qui
+    out["da_sapere"] = [x for x in manca_chrome(conn, did, portali) if "va aggiornata" in x] if out["in_coda"] and out["estensione"].get("stato") == "accesa" else []
     out["frase"] = frase_pubblica(out)
     log.info("STUDIO portali pubblica: salone %s, auto %s, api %s, coda %s", did, r["id"], out["api"], out["in_coda"])
     return out
@@ -629,13 +631,14 @@ def frase_pubblica(out: dict) -> str:
         if out.get("accesso_richiesto"):
             parti.append("apri Chrome e accedi a " + elenco(out["accesso_richiesto"]) + ". Annuncio in coda, non ancora online")
         elif est.get("notte"):
-            parti.append(f"su {elenco(coda)} lo preparo domattina dalle 8 nel tuo Chrome con l'estensione: compilo e premo io Pubblica (hai già detto sì)")
+            parti.append(f"su {elenco(coda)} lo preparo domattina dalle 8 nel tuo Chrome con l'estensione: compilo e premo io Pubblica")
         elif est.get("accesa") and not est.get("vecchia"):
-            parti.append(f"su {elenco(coda)} lo preparo adesso nel tuo Chrome: compilo e premo io Pubblica (hai già detto sì)")
+            parti.append(f"su {elenco(coda)} lo preparo adesso nel tuo Chrome: compilo e premo io Pubblica")
         else:
             perche = _frase_spenta(est) if not est.get("vecchia") else "l'estensione va aggiornata"
             parti.append(f"su {elenco(coda)} parte appena il tuo Chrome con l'estensione è acceso"
-                         + (f" ({perche})" if perche else "") + ": compilo e premo io Pubblica (hai già detto sì)")
+                         + (f" ({perche})" if perche else "") + ": compilo e premo io Pubblica")
+    parti += out.get("da_sapere") or []
     if out.get("gia"):
         parti.append(f"su {elenco(out['gia'])} c'era già")
     for n, m in (out.get("mancano") or {}).items():

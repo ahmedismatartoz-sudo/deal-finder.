@@ -175,7 +175,7 @@ def _chat(db, testo="ciao", cid=None):
     acc = db.execute("SELECT id FROM studio_connect_account LIMIT 1").fetchone()
     if not acc:
         col = {r["column_name"] for r in db.execute("SELECT column_name FROM information_schema.columns WHERE table_name='studio_connect_account'").fetchall()}
-        campi = {"dealer_id": 1, "canale": "whatsapp", "remoto": "x1", "nome": "wa", "stato": "attivo"}
+        campi = {"dealer_id": 1, "canale": "whatsapp", "remoto": "x1", "nome": "wa", "permessi": ["risposta"]}
         campi = {k: v for k, v in campi.items() if k in col}
         acc = db.execute(f"INSERT INTO studio_connect_account ({','.join(campi)}) VALUES ({','.join(['%s'] * len(campi))}) RETURNING id", tuple(campi.values())).fetchone()
     cid = cid or db.execute("INSERT INTO studio_connect_chat (dealer_id, account_id, contatto) VALUES (1,%s,%s) RETURNING id", (acc["id"], f"c{D.ora().timestamp()}")).fetchone()["id"]

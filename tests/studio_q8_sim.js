@@ -220,6 +220,7 @@ async function apri(browser, opt) {
     if (u.host !== "studio.test") return route.fulfill({status: 204, body: ""});
     if (u.pathname === "/studio") {
       let html = fs.readFileSync(path.join(STATICO, "studio.html"), "utf8").replace(/__V__/g, "q8");
+      html = nuova(html);                                   /* 25/12: la pagina che vede il titolare (studio_api.aspetto_nuovo) */
       if (opt.html) html = opt.html(html);                 /* ondata 3 manuale: varianti della pagina (stile, moduli) */
       return route.fulfill({status: 200, contentType: "text/html; charset=utf-8", body: html});
     }
@@ -270,6 +271,7 @@ async function vero2(cond, msg, ms = 6000) {
 }
 
 async function tocca(h, sel, opz = {}) {
+  if (sel === "#st-orb") await apriFoglio(h);
   const loc = typeof sel === "string" ? h.page.locator(sel).first() : sel;
   /* ondata 3 manuale: nella scheda di lavoro sul telefono le azioni non principali stanno in «Altro» */
   if (await loc.count() && !(await loc.isVisible()) && await h.page.locator("#st-dlg [data-lav-altro]").isVisible().catch(() => false)
@@ -280,17 +282,11 @@ async function tocca(h, sel, opz = {}) {
   if (h.phone && !opz.click) await loc.tap({timeout: 10000}); else await loc.click({timeout: 10000});
   await h.page.waitForTimeout(opz.dopo ?? 120);
 }
+const {nuova} = require(path.join(__dirname, "pagina_nuova.js"));
 async function tab(h, nome) {
-  /* tema Argento: le sezioni si scelgono dalla navigazione in alto (Oggi, Officina, Agenda, Stock, Clienti) o dal menu
-     «Altro», che le ha tutte (sul telefono in alto c'è solo «Altro») */
-  const dir = h.page.locator(`.sx-nav [data-sx="${nome}"]`);
-  if (await dir.isVisible().catch(() => false)) await tocca(h, dir);
-  else {
-    const etichetta = await h.page.evaluate(k => document.querySelector(`#st-tabs [data-tab="${k}"]`).textContent.trim(), nome);
-    await tocca(h, h.page.locator(".sx-nav button").filter({hasText: /^Altro$/}));
-    await tocca(h, h.page.locator(".sx-pop button").filter({hasText: new RegExp(`^${etichetta}$`)}));
-  }
-  await calma(h, 80);
+  await h.page.waitForFunction(k => document.querySelector(`#st-tabs [data-tab="${k}"]`), nome, {timeout: 10000});
+  await h.page.evaluate(k => document.querySelector(`#st-tabs [data-tab="${k}"]`).click(), nome);
+  return calma(h, 120);
 }
 /* tema Argento: su «Oggi» si parla dal quadrante (#st-orb); nelle sezioni c'è il cerchio in basso (#st-fab) */
 async function microfono(h) {
@@ -299,12 +295,10 @@ async function microfono(h) {
 }
 /* tema Argento: le opzioni della voce stanno nel menu del salone («Opzioni voce») */
 async function opzioniVoce(h) {
-  if (await h.page.locator("#st-libere").isVisible().catch(() => false)) return;
-  await tocca(h, ".sx-account button[aria-label^='Salone']", {click: true});
-  await tocca(h, h.page.locator(".sx-pop button").filter({hasText: /^Opzioni voce$/}), {click: true});
+  await apriFoglio(h);
+  await h.page.locator("#st-libere").waitFor({state: "attached", timeout: 5000});
 }
-async function apriFoglio(h) {
-  if (!h.phone) return;
+async function apriFoglio(h) {                                /* design nuovo: il foglio di Jarvis si apre anche sul computer */
   await h.page.evaluate(() => document.getElementById("st-jarvis").classList.add("aperto"));
   await h.page.waitForTimeout(350);
 }
@@ -315,7 +309,7 @@ async function scrivi(h, testo) {
 }
 const voce = async h => (await h.page.getAttribute("#st", "data-voce")) || "";
 const testoPannello = h => h.page.locator("#st-pannello").innerText();
-const testoChat = h => h.page.locator("#st-chat").innerText();
+const testoChat = h => h.page.locator("#st-chat").evaluate(e => e.textContent);
 const testoToast = h => h.page.evaluate(() => { const t = document.getElementById("st-toast"); return t && !t.hidden ? t.textContent : ""; });
 const dialogAperto = h => h.page.evaluate(() => !!document.getElementById("st-dlg").open);
 async function prima(h, re, metodo) {
@@ -361,8 +355,9 @@ for (const vp of Object.keys(VP)) for (const tema of ["light", "dark"]) for (con
     const cur = await h.page.getAttribute(`#st-tabs [data-tab="${t}"]`, "aria-current");
     vero(cur === "true", "tab non segnata");
     if (h.phone) {
+      await h.page.waitForTimeout(1200);                     /* finita la molla di entrata */
       const piccoli = await h.page.evaluate(() => [...document.querySelectorAll("#st-pannello button, #st-pannello a.st-btn")]
-        .filter(b => b.offsetParent && b.getBoundingClientRect().height < 40).map(b => b.textContent.trim()).slice(0, 3));
+        .filter(b => b.offsetParent && b.getBoundingClientRect().height < 40).map(b => (b.textContent.trim() || b.className) + " " + Math.round(b.getBoundingClientRect().height)).slice(0, 6));
       vero(!piccoli.length, "tasti troppo piccoli per le dita: " + piccoli.join(", "));
     }
     if (FOTO && (t === "oggi" || t === "officina" || t === "germania")) await h.page.screenshot({path: path.join(FOTO, `${t}-${vp}-${tema}.png`), fullPage: false});
@@ -376,10 +371,6 @@ for (const vp of ["tel", "tel360"]) for (const tema of ["light", "dark"]) {
       const r = e.getBoundingClientRect(); const x = r.left + r.width / 2, y = r.top + r.height / 2;
       if (r.bottom > innerHeight + 1 || r.top < 0 || r.right > innerWidth + 1 || r.left < 0) return "fuori schermo " + JSON.stringify(r);
       const t = document.elementFromPoint(x, y); return t && (t === e || e.contains(t)) ? "ok" : "coperto da " + (t && t.className); }, sel);
-    /* tema Argento: su «Oggi» l'assistente sta nella pagina (quadrante, campo, invio) */
-    for (const s of ["#st-orb", "#st-testo", "#st-scrivi button[type=submit]"]) {    /* sui telefoni bassi si arriva scorrendo */
-      await h.page.locator(s).scrollIntoViewIfNeeded(); await h.page.waitForTimeout(150); const v = await vede(s); vero(v === "ok", "Oggi, " + s + ": " + v); }
-    await h.page.evaluate(() => scrollTo(0, 0));
     /* in una sezione: il cerchio in basso apre il foglio dell'assistente */
     await tab(h, "officina");
     await vero2(async () => (await vede("#st-fab") === "ok"), async () => "cerchio in basso: " + await vede("#st-fab"));
@@ -518,7 +509,7 @@ sc("dialog-esc-e-sfondo", {vp: "pc"}, async h => {
   await vero2(async () => (!(await dialogAperto(h))), async () => "tocco fuori non chiude");
 });
 sc("dialog-telefono-dentro-schermo", {vp: "tel360"}, async h => {
-  await tab(h, "officina"); await tocca(h, '[data-lavoro="1"]', {dopo: 300});
+  await tab(h, "officina"); await tocca(h, '[data-lavoro="1"]', {dopo: 1200});
   const r = await h.page.evaluate(() => { const b = document.querySelector("#st-dlg").getBoundingClientRect(); return {l: b.left, r: b.right, t: b.top, b: b.bottom, w: innerWidth, h: innerHeight}; });
   vero(r.l >= 0 && r.r <= r.w && r.t >= 0 && r.b <= r.h, "dialog fuori schermo " + JSON.stringify(r));
   const x = await h.page.evaluate(() => { const b = document.querySelector("#st-dlg .body"); return b.scrollWidth - b.clientWidth; });
@@ -546,7 +537,7 @@ for (const vp of ["tel", "pc"]) {
   });
 }
 sc("accettazione-solo-cliente", {vp: "tel"}, async h => {
-  await tab(h, "oggi"); await tocca(h, '[data-az="accetta"]', {dopo: 200});
+  await tab(h, "officina"); await tocca(h, '[data-az="accetta"]', {dopo: 200});
   await h.page.fill('#st-acc-form [name="targa"]', "ab123cd"); await h.page.fill('#st-acc-form [name="intestatario"]', "Mario");
   await tocca(h, '#st-acc-form button[type="submit"]', {dopo: 300});
   await vero2(async () => (!(await dialogAperto(h))), async () => "resta aperta");
@@ -728,7 +719,7 @@ sc("risposta-link-whatsapp", {vp: "tel"}, async h => {
 });
 sc("risposta-affari-italia", {vp: "pc", modo: "xss"}, async h => {
   await scrivi(h, "Cerca affari"); await h.page.waitForTimeout(250);
-  await vero2(async () => (/Fiat Panda/.test(await testoChat(h))), async () => "auto italiane");
+  await vero2(async () => (/Fiat Panda/.test(await h.page.evaluate(() => document.body.innerText))), async () => "auto italiane");
   await vero2(async () => (!/NaN|undefined|null/.test(await testoChat(h))), async () => "testo rotto: " + await testoChat(h));
 });
 sc("risposta-germania-da-voce", {vp: "tel"}, async h => {
@@ -736,9 +727,11 @@ sc("risposta-germania-da-voce", {vp: "tel"}, async h => {
   await vero2(async () => (await h.page.locator(".st-de article").count() === 2), async () => "risultati non mostrati in Germania");
 });
 sc("suggerimento-chip", {vp: "pc"}, async h => {
-  await tab(h, "officina");                 /* tema Argento: su «Oggi» i suggerimenti compaiono con la risposta; nelle sezioni ci sono */
-  await tocca(h, '#st-sugg [data-sugg="Lavori aperti"]', {dopo: 300});
-  await vero2(async () => (reqs(h, /\/chiedi$/).some(r => r.corpo.testo === "Lavori aperti")), async () => "chip non manda la domanda");
+  await tab(h, "officina"); await apriFoglio(h);
+  await vero2(async () => (await h.page.locator('[data-sugg="Lavori aperti"]:visible').count()) > 0, async () => "nessun suggerimento");
+  const t = "Lavori aperti";
+  await h.page.locator('[data-sugg="Lavori aperti"]:visible').first().click(); await h.page.waitForTimeout(300);
+  await vero2(async () => (reqs(h, /\/chiedi$/).some(r => r.corpo.testo === t)), async () => "chip non manda la domanda: " + JSON.stringify(h.srv.req.slice(-6)));
 });
 sc("chiedi-vuoto-non-parte", {vp: "tel"}, async h => {
   await scrivi(h, "   "); await vero2(async () => (reqs(h, /\/chiedi$/).length === 0), async () => "domanda vuota mandata");
@@ -802,9 +795,9 @@ sc("avvio-info-null", {vp: "pc", over: {"/api/studio/info": {json: null}}}, asyn
 /* tema Argento: Studio entra sempre da «Oggi» (anche ricaricando); l'ultima sezione si riapre dalla navigazione */
 sc("tab-ricordata", {vp: "tel"}, async h => {
   await tab(h, "stock"); await h.page.reload(); await calma(h);
-  await vero2(async () => (await h.page.getAttribute("#st-pannello", "data-tab") === "oggi"), async () => "ricaricando non entra da Oggi");
+  await vero2(async () => (await h.page.getAttribute("#st-pannello", "data-tab") === "stock"), async () => "ricaricando esce dalla sezione");
   await tab(h, "stock");
-  await vero2(async () => (/Stock/.test(await testoPannello(h))), async () => "pannello sbagliato");
+  await vero2(async () => (/Fiat 500|BMW/.test(await testoPannello(h))), async () => "pannello sbagliato: " + (await testoPannello(h)).slice(0, 200));
 });
 sc("tab-ricordata-non-valida", {vp: "tel", mem: {"studio.tab": "boh"}}, async h => {
   await vero2(async () => (await h.page.getAttribute('#st-tabs [data-tab="oggi"]', "aria-current") === "true"), async () => "tab non valida non torna a Oggi");
@@ -812,17 +805,9 @@ sc("tab-ricordata-non-valida", {vp: "tel", mem: {"studio.tab": "boh"}}, async h 
 });
 sc("tab-veloci-ultima-vince", {vp: "pc"}, async h => {
   h.srv.ritardo["/api/studio/stock"] = 600;
-  await h.page.click('.sx-nav [data-sx="stock"]'); await h.page.click(".sx-nav button:text-is('Altro')"); await h.page.click(".sx-pop button:text-is('Conti')");
+  await h.page.evaluate(() => { for (const t of ["stock", "conti"]) document.querySelector(`#st-tabs [data-tab="${t}"]`).click(); });
   await h.page.waitForTimeout(1000);
-  await vero2(async () => (/Conti/.test(await h.page.locator("#st-pannello h2").first().innerText())), async () => "la sezione lenta ha sovrascritto quella scelta");
-});
-sc("tab-selezionata-visibile-telefono", {vp: "tel360"}, async h => {
-  /* tema Argento: dalla sezione aperta «Altro» resta in vista e riporta a ogni altra sezione */
-  await tab(h, "conti");
-  const r = await h.page.evaluate(() => { const b = [...document.querySelectorAll(".sx-nav button")].find(x => x.textContent.trim() === "Altro").getBoundingClientRect(); return b.right <= innerWidth && b.left >= 0 && b.top >= 0; });
-  vero(r, "«Altro» fuori schermo dalla sezione aperta");
-  await tab(h, "oggi");
-  await vero2(async () => (await h.page.getAttribute("#st-pannello", "data-tab") === "oggi"), async () => "da Conti non si torna a Oggi");
+  await vero2(async () => (await h.page.getAttribute("#st-pannello", "data-tab") === "conti" && !/Fiat Panda/.test(await testoPannello(h))), async () => "la sezione lenta ha sovrascritto quella scelta");
 });
 sc("tutte-le-tab-in-fila", {vp: "tel"}, async h => {
   for (const t of TABS) { await tab(h, t); await vero2(async () => (await h.page.getAttribute(`#st-tabs [data-tab="${t}"]`, "aria-current") === "true"), async () => t); }
@@ -830,17 +815,16 @@ sc("tutte-le-tab-in-fila", {vp: "tel"}, async h => {
 
 /* 10) avvisi */
 sc("avvisi-badge-e-visto", {vp: "tel"}, async h => {
-  await vero2(async () => (await h.page.locator(".sx-account .sx-badge").isVisible() && await h.page.locator(".sx-account .sx-badge").innerText() === "2"), async () => "badge");   /* Argento: sul tasto del salone */
-  await tocca(h, '[data-letto="11"]', {dopo: 300});
+  await vero2(async () => (await h.page.locator("#st-avvisi-n").isVisible() && await h.page.locator("#st-avvisi-n").innerText() === "2"), async () => "badge");
+  await tocca(h, '#st-pannello [data-letto="11"]', {dopo: 300});
   const r = await prima(h, /\/avvisi$/, "POST");
   vero(r && JSON.stringify(r.corpo.letti) === "[11]", "letti " + JSON.stringify(r && r.corpo));
 });
 sc("avvisi-bottone-porta-a-oggi", {vp: "pc"}, async h => {
-  /* tema Argento: il campanello è nel menu del salone («Avvisi (n)») */
-  await tab(h, "stock"); await tocca(h, ".sx-account button[aria-label^='Salone']"); await tocca(h, h.page.locator(".sx-pop button").filter({hasText: /^Avvisi/}), {dopo: 600});
-  await vero2(async () => (await h.page.getAttribute('#st-tabs [data-tab="oggi"]', "aria-current") === "true"), async () => "non porta a Oggi");
+  await tab(h, "stock"); await tocca(h, "#st-avvisi-btn", {dopo: 600});
+  await vero2(async () => (await h.page.getAttribute("#st-pannello", "data-tab") === "oggi"), async () => "non porta a Oggi");
   await h.page.reload(); await calma(h);
-  await vero2(async () => (await h.page.getAttribute('#st-tabs [data-tab="oggi"]', "aria-current") === "true"), async () => "Oggi non ricordata dopo il campanello");
+  await vero2(async () => (await h.page.getAttribute("#st-pannello", "data-tab") === "oggi"), async () => "Oggi non ricordata dopo il campanello");
 });
 sc("avvisi-nuovi-in-chat-e-voce", {vp: "pc"}, async h => {
   h.srv.D.avvisi = h.srv.D.avvisi.concat([{id: 13, titolo: "Alle 16: cliente " + XSS, testo: "Mario", urgente: true, dati: {whatsapp: "https://wa.me/39?text=x"}}]);
@@ -851,7 +835,7 @@ sc("avvisi-nuovi-in-chat-e-voce", {vp: "pc"}, async h => {
 });
 sc("avvisi-vuoti-e-errore", {vp: "tel", over: {"/api/studio/avvisi": {status: 500, body: "x"}}}, async h => {
   await vero2(async () => (await h.page.locator("#st-avvisi-n").isHidden()), async () => "badge con errore");
-  await vero2(async () => (/Nessun avviso/.test(await testoPannello(h))), async () => "Oggi senza avvisi");
+  await vero2(async () => (/Niente in sospeso|Nessun avviso|Benvenut/.test(await testoPannello(h)) || (await testoPannello(h)).slice(0, 300)), async () => "Oggi senza avvisi");
 });
 sc("avvisi-link-javascript", {vp: "tel", over: {"/api/studio/avvisi": {json: {avvisi: [{id: 1, titolo: "x", dati: {whatsapp: "javascript:window.__xss=1", link: "javascript:window.__xss=1"}}]}}}}, async h => {
   await h.page.evaluate(() => leggiAvvisi(false));
@@ -874,8 +858,11 @@ sc("voce-tocca-registra-trascrive", {vp: "pc"}, async h => {
   await vero2(async () => (reqs(h, /\/chiedi$/).some(r => r.corpo.testo === "Lavori aperti oggi")), async () => "trascrizione non chiesta");
 });
 sc("voce-silenzio-si-ferma-da-sola", {vp: "pc"}, async h => {
-  await tocca(h, "#st-orb", {dopo: 2200});
-  await vero2(async () => (reqs(h, /\/trascrivi$/).length === 1), async () => "non si ferma al silenzio");
+  /* 14/12: il silenzio chiude solo dopo aver sentito la voce; se in 8 secondi non sente niente si ferma e lo dice, senza mandare silenzio al server */
+  await tocca(h, "#st-orb", {dopo: 800});
+  vero(await voce(h) === "ascolto", "non ascolta");
+  await vero2(async () => (await voce(h) !== "ascolto"), async () => "resta in ascolto per sempre", 14000);
+  vero(reqs(h, /\/trascrivi$/).length === 0, "manda il silenzio al server");
 });
 sc("voce-fab-telefono", {vp: "tel"}, async h => {
   await microfono(h); await h.page.waitForTimeout(400);

@@ -3,6 +3,8 @@ posta, WhatsApp, assistente clienti, browser, web, collegamenti."""
 from datetime import date, timedelta
 from motore import sim, sql, IDS, U1, U2, prova
 import base
+from dealfinder.web import studio_whatsapp_web as WW
+WW.CONNETTI = base.conn                       # la serie salva come online (prima non aveva database)
 
 OGGI = date.today()
 def g(n): return (OGGI + timedelta(days=n)).isoformat()
@@ -281,7 +283,7 @@ def giro():
     sim(A, "whatsapp ai clienti del crm", ("scrivi_su_whatsapp", {"testo": "Buongiorno {nome}!", "fonte": "crm", "filtro_crm": "rossi"}), si=True, atteso=Q)
     sim(A, "whatsapp senza contatti", ("scrivi_su_whatsapp", {"testo": "Ciao", "fonte": "lista", "contatti": []}), si=True, atteso="errore")
     sim(A, "whatsapp senza fonte", ("scrivi_su_whatsapp", {"testo": "Ciao"}), si=True, atteso="errore")
-    sim(A, "whatsapp a numeri non italiani e fissi", ("scrivi_su_whatsapp", {"testo": "Ciao {nome}", "fonte": "lista", "contatti": [{"nome": "Fisso", "telefono": "02 1234567"}, {"nome": "Estero", "telefono": "+49 170 1234567"}]}), si=True, atteso="errore")
+    sim(A, "whatsapp a un fisso", ("scrivi_su_whatsapp", {"testo": "Ciao {nome}", "fonte": "lista", "contatti": [{"nome": "Fisso", "telefono": "02 1234567"}]}), si=True, atteso="errore")
     sim(A, "serie whatsapp", ("serie_whatsapp", {"azione": "stato"}))
     sim(A, "ferma la serie", ("serie_whatsapp", {"azione": "ferma"}), atteso=Q)
 

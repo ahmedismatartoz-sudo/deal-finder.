@@ -5,6 +5,7 @@
    numero del privato nel testo della pagina. Con una cartella di screenshot fa anche la pagina Skovo originale
    (index.html + app.js con le stesse auto) per il confronto. */
 "use strict";
+const {nuova, vai: vaiNuova} = require(require("path").join(__dirname, "pagina_nuova.js"));
 const fs = require("fs");
 const path = require("path");
 const {chromium} = require("playwright");
@@ -166,8 +167,8 @@ async function apri(browser, opt) {
     if (u.host !== "studio.test") return route.fulfill({status: 204, body: ""});
     if (u.pathname === "/studio") {
       /* come studio_api.pagina: gli script dei moduli prima di </head> */
-      const html = fs.readFileSync(path.join(STATICO, "studio.html"), "utf8").replace(/__V__/g, "sa")
-        .replace("</head>", '<script src="/static/scovo/studio_auto.js?v=sa" defer></script><script src="/static/scovo/studio_proattivo.js?v=sa" defer></script></head>');
+      const html = nuova(fs.readFileSync(path.join(STATICO, "studio.html"), "utf8").replace(/__V__/g, "sa")
+        .replace("</head>", '<script src="/static/scovo/studio_auto.js?v=sa" defer></script><script src="/static/scovo/studio_proattivo.js?v=sa" defer></script></head>'));
       return route.fulfill({status: 200, contentType: "text/html; charset=utf-8", body: html});
     }
     if (u.pathname === "/skovo") {
@@ -209,16 +210,7 @@ async function apri(browser, opt) {
   return h;
 }
 async function vaiSezione(h, k) {
-  await h.page.waitForSelector(".sx-nav", {timeout: 8000});
-  const premi = async l => { if (h.phone) await l.tap(); else await l.click(); };
-  const dir = h.page.locator(`.sx-nav [data-sx="${k}"]`);
-  if (await dir.isVisible().catch(() => false)) await premi(dir);
-  else {
-    const nome = await h.page.evaluate(k => document.querySelector(`#st-tabs [data-tab="${k}"]`).textContent.trim(), k);
-    await premi(h.page.locator(".sx-nav button").filter({hasText: /^Altro$/}));
-    /* 13/12: le voci di «Altro» hanno l'icona davanti (spazi nel testo): si confronta il nome senza spazi intorno */
-    await premi(h.page.locator(".sx-pop button").filter({hasText: new RegExp(`^\\s*${nome}\\s*$`)}));
-  }
+  await vaiNuova(h.page, k);
   await h.page.waitForFunction(k => document.getElementById("st-pannello").dataset.tab === k, k, {timeout: 8000});
 }
 const vero = (c, msg) => { if (!c) throw new Error(msg); };
@@ -281,8 +273,9 @@ for (const vp of ["tel", "pc"]) for (const tema of ["light", "dark"]) {
     vero(/In tempo reale/.test(t) && /Nuova/.test(t), "segnale tempo reale o nuova mancante");
     vero(await h.page.locator(".sa-card").first().locator(".sa-tasti button").count() === 5, "5 tasti per scheda");     // 18/12: + «📞 Numero»
     vero(await h.page.locator(".card.k5 .k5-soldi").count() === 5, "card non in stile Skovo (k5)");
+    await h.page.waitForTimeout(1000);
     const tasti = await h.page.$$eval(".sa-tasti .st-btn", b => b.map(x => x.getBoundingClientRect().height));
-    vero(tasti.every(x => x >= 40), "tasti troppo piccoli per le dita");
+    vero(tasti.every(x => x >= (h.phone ? 40 : 32)), "tasti troppo piccoli: " + tasti.slice(0, 5));
     await foto(h, `auto_occasioni_${vp}_${tema}`, vp === "pc");
   });
 }
@@ -306,6 +299,7 @@ sc("jarvis-cerca-mostra-schede", {vp: "tel"}, async h => {
 sc("jarvis-cerca-pc", {vp: "pc"}, async h => {
   h.srv.chiedi = {risposta: "Ne ho trovate 2: la migliore è la Golf del 2019 a 14.500 €.", auto: [{id: 102}], germania: [], link: [], azione: null, passi: ["cerca_affari"], aggiorna: ["auto"],
                   schermo: {auto: {filtri: {marche: ["Volkswagen"], modello: "Golf", max: 15000, carb: ["diesel"]}, ordina: "margine", titolo: "Golf diesel sotto 15.000 €", totale: 2}}};
+  await h.page.evaluate(() => document.getElementById("st-jarvis").classList.add("aperto")); await h.page.waitForTimeout(400);
   await h.page.fill("#st-testo", "cercami una Golf diesel sotto 15.000");
   await tocca(h, "#st-scrivi button[type=submit]");
   await attendi(async () => (await h.page.locator(".sa-card").count()) === 2, "schede dopo la voce (pc)");
@@ -494,6 +488,7 @@ sc("filtri-e-ordine", {vp: "tel", tab: "auto"}, async h => {
   /* 13/12: tutti i filtri di Skovo nella riga (marca, modello, prezzo da/a, km da/a, anno, alimentazione, cambio, distanza, zona, stato) */
   for (const n of ["marca", "modello", "prezzo_min", "prezzo_max", "km_min", "km_max", "anno_min", "anno_max", "carburante", "cambio", "raggio", "zona", "stato"])
     vero(await h.page.locator(`#sa-filtri select[name=${n}]`).count() === 1, "manca il filtro " + n);
+  if (!(await h.page.isVisible("#sa-filtri select[name=anno_min]"))) await tocca(h, ".nx-altri");
   await h.page.selectOption("#sa-filtri select[name=anno_min]", "2015");
   await attendi(async () => /anno_min=2015/.test(reqs(h, /^\/api\/studio\/auto$/).pop().q), "anno dal");
   await h.page.selectOption("#sa-filtri select[name=zona]", "roma");

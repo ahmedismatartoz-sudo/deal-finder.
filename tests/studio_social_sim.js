@@ -3,6 +3,7 @@
    Scenari: telefono 390x844 e computer 1366x800; profili, video pronti, calendario, finestra "Pubblica", controllo,
    conferma ("Sì, pubblica" -> /api/studio/azioni/<id>/conferma), anteprima nella conferma di Jarvis, testi con HTML. */
 "use strict";
+const {nuova, vai: vaiNuova} = require(require("path").join(__dirname, "pagina_nuova.js"));
 const fs = require("fs");
 const path = require("path");
 const {chromium} = require("playwright");
@@ -47,8 +48,8 @@ async function scenario(browser, nome, vp, modo, fn) {
     const req = route.request(), u = new URL(req.url());
     if (u.host !== "studio.test") return route.fulfill({status: 204, body: ""});
     if (u.pathname === "/studio") {
-      const html = fs.readFileSync(path.join(STATICO, "studio.html"), "utf8").replace(/__V__/g, "sim")
-        .replace("</head>", '<script src="/static/scovo/studio_social.js?v=sim" defer></script></head>');
+      const html = nuova(fs.readFileSync(path.join(STATICO, "studio.html"), "utf8").replace(/__V__/g, "sim")
+        .replace("</head>", '<script src="/static/scovo/studio_social.js?v=sim" defer></script></head>'));
       return route.fulfill({status: 200, contentType: "text/html; charset=utf-8", body: html});
     }
     if (u.pathname.startsWith("/static/scovo/")) {
@@ -85,14 +86,7 @@ async function scenario(browser, nome, vp, modo, fn) {
     await page.goto(BASE + "/studio", {waitUntil: "domcontentloaded"});
     /* 14/12: Studio entra sempre da «Oggi» (tema Argento): la sezione Social si apre come la apre il titolare
        (navigazione in alto, «Altro» -> Social), non più dalla scheda ricordata */
-    await page.waitForSelector(".sx-nav", {timeout: 10000});
-    const premi = async l => { if (vp.width < 500) await l.tap(); else await l.click(); };
-    const dir = page.locator('.sx-nav [data-sx="social"]');
-    if (await dir.isVisible().catch(() => false)) await premi(dir);
-    else {
-      await premi(page.locator(".sx-nav button").filter({hasText: /^Altro$/}));
-      await premi(page.locator(".sx-pop button").filter({hasText: /^\s*Social\s*$/}));
-    }
+    await vaiNuova(page, "social");
     await page.waitForSelector(".ss h2", {timeout: 10000});
     await fn(page, richieste);
   } catch (e) { errore = String(e).slice(0, 400); }
@@ -113,9 +107,9 @@ const foto = async (page, nome) => { if (FOTO) await page.screenshot({path: path
   for (const [vpNome, vp] of [["tel", {width: 390, height: 844}], ["pc", {width: 1366, height: 800}]]) {
     ris.push(await scenario(br, `${vpNome} scheda`, vp, "normale", async page => {
       ok(await page.locator("[data-ss-pubblica]").count() === 3, "3 video pronti");
-      ok(/Collegato/.test(await page.locator(".ss").first().textContent()), "profili collegati");
+      ok(/Collegato/.test(await page.locator("#st-pannello").textContent()), "profili collegati");
       ok(await page.locator("[data-ss-collega=tiktok]").count() === 1, "TikTok da collegare");
-      ok(/Non ancora attivo/.test(await page.locator(".ss").first().textContent()), "YouTube non attivo");
+      ok(/Non ancora attivo/.test(await page.locator("#st-pannello").textContent()), "YouTube non attivo");
       ok(/1\.240 visualizzazioni/.test(await page.locator("#ss-cal").textContent()), "numeri del post");
       ok(await page.locator("[data-ss-annulla='5']").count() === 1 && await page.locator("[data-ss-riprova='3']").count() === 1, "annulla e riprova");
       await foto(page, `video_social_${vpNome}.png`);

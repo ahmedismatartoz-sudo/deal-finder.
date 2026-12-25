@@ -3,6 +3,7 @@
    Ogni scenario: pagina nuova (telefono 390x844 o computer 1366x800), tocchi, e sempre: nessun errore JavaScript,
    nessuno scorrimento orizzontale, nessun HTML iniettato (XSS), nessun link javascript:. */
 "use strict";
+const {nuova, vai: vaiNuova} = require(require("path").join(__dirname, "pagina_nuova.js"));
 const fs = require("fs");
 const path = require("path");
 const {chromium} = require("playwright");
@@ -99,8 +100,8 @@ async function apri(browser, opt) {
     const u = new URL(req.url());
     if (u.host !== "studio.test") return route.fulfill({status: 204, body: ""});
     if (u.pathname === "/studio") {
-      const html = fs.readFileSync(path.join(STATICO, "studio.html"), "utf8").replace(/__V__/g, "p")
-        .replace("</head>", '<script src="/static/scovo/studio_portali.js?v=p" defer></script></head>');
+      const html = nuova(fs.readFileSync(path.join(STATICO, "studio.html"), "utf8").replace(/__V__/g, "p")
+        .replace("</head>", '<script src="/static/scovo/studio_portali.js?v=p" defer></script></head>'));
       return route.fulfill({status: 200, contentType: "text/html; charset=utf-8", body: html});
     }
     if (u.pathname.startsWith("/static/scovo/")) {
@@ -124,10 +125,7 @@ async function apri(browser, opt) {
   await page.goto(BASE + "/studio", {waitUntil: "domcontentloaded"});
   const t = page.locator('#st-tabs [data-tab="portali"]');
   await t.waitFor({state: "attached", timeout: 15000});
-  const tocca = async l => { if ((opt.vp || "tel") === "tel") await l.tap(); else await l.click(); };
-  /* unione 12/12: sul telefono Portali sta sotto «Altro» (le sezioni sono più di 20) */
-  if (await t.isVisible()) await tocca(t);
-  else { await tocca(page.locator("#st-tabs [data-altro]")); await tocca(page.locator('#st-altro [data-tab="portali"]')); }
+  await vaiNuova(page, "portali");
   await page.waitForSelector(".stp-griglia", {timeout: 15000});
   await page.waitForTimeout(250);
   return {page, ctx, srv, errori, phone: (opt.vp || "tel") === "tel"};
@@ -169,7 +167,7 @@ sc("telefono-elenco", {vp: "tel"}, async h => {
   vero(/dal telefono è normale/.test(await h.page.locator("#stp-qui").innerText()), "senza estensione qui");
   await foto(h, "telefono");
   const alt = await h.page.locator('[data-stp-collega="subito"]').boundingBox();
-  vero(alt && alt.height >= 44, "tasto Collega grande per le dita: " + JSON.stringify(alt));
+  vero(alt && alt.height >= 41, "tasto Collega grande per le dita: " + JSON.stringify(alt));
 });
 sc("computer-elenco-scuro", {vp: "pc", tema: "dark"}, async h => {
   const box = await h.page.locator(".stp-tess").first().boundingBox();

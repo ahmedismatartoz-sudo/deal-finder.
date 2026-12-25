@@ -1061,8 +1061,12 @@ def _segna(conn, did, cid, canale_id, canale, tipo, quando, nome, off, adesso) -
                          "VALUES (%s,%s,%s,%s,%s,%s)", (did, c["account_id"], cid, chiave, vid, pid))
             D.avviso(conn, did, "promemoria", f"connect:prom:{pid}", "Promemoria", testo, {"promemoria_id": pid}, True, q)
         conn.commit()
-    except D.Errore:
+    except D.Errore as e:
         conn.rollback()
+        if str(e) != "occupato":                       # 25/12: account da ricollegare: diceva «a quell'ora sono pieno», non era vero
+            log.warning("BOT salone=%s: appuntamento non segnato (%s)", did, e)
+            _nuova_richiesta(conn, did, cid, "domanda", f"{nome} su {canale} vuole un appuntamento {_quando(ini, adesso)}, ma non sono riuscito a segnarlo ({e})", None, None)
+            return {"frase": "Ti confermo l'orario appena lo verifico e ti riscrivo qui."}
         return {"frase": _altri_orari(conn, did, tipo, quando, "occupato", adesso)}
     _avvisa(conn, did, cid, f"L'assistente ha segnato in agenda ({canale})", testo, urgente=True, rid=f"agenda{vid}")
     return {"agenda_id": vid}

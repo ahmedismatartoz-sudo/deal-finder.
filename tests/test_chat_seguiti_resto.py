@@ -65,7 +65,7 @@ def test_mettila_online_il_seguito_rotto_non_ferma_lo_strumento(pg, chat):
     chat["torna"] = RuntimeError("chat rotta")
     out = T.pubblica(db, 1, aid, ["subito"])
     assert out["ok"] and out["in_coda"] == ["Subito"] and "segue_in_chat" not in out and "nota" not in out
-    assert out["frase"] == "Su Subito lo preparo adesso nel tuo Chrome: compilo e premo io Pubblica (hai già detto sì)."
+    assert out["frase"] == "Su Subito lo preparo adesso nel tuo Chrome: compilo e premo io Pubblica."
     assert _canali(db, aid) == {"subito": "richiesto"}
 
 

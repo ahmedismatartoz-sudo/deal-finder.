@@ -167,6 +167,8 @@ def chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None, all
 
 def _freno(conn, did: int) -> dict:
     """25/12: le deleghe del titolare per questa frase (studio_direzione). Se non si leggono, come sempre."""
+    if conn is None:
+        return {}
     try:
         from . import studio_direzione as DIR
         return DIR.freno(conn, did)

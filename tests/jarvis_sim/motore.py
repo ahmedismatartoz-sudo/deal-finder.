@@ -8,6 +8,7 @@ from dealfinder.web import studio_cervello as C
 RIS = []
 IDS = {}
 TECNICO = re.compile(r"problema tecnico|un dato non è valido|manca un dato \(|strumento sconosciuto|Traceback|\bNone\b|\bnull\b|KeyError|TypeError|psycopg|SELECT |INSERT ", re.I)
+FIDUCIA = os.environ.get("SIM_FIDUCIA") == "1"      # 25/12: come online («fa subito quello che gli chiedi»); se no la macchina del sì
 NO_AI = lambda **kw: (_ for _ in ()).throw(AssertionError("il sì/no non deve chiamare il modello"))  # noqa: E731
 
 
@@ -133,6 +134,8 @@ def sim(area, frase, *giri, si=None, atteso="ok", verifica=None, utente=U1, fina
     r = {"area": area, "frase": frase, "strumenti": [n for g in giri for n, _a in ([g] if isinstance(g, tuple) else g)],
          "problemi": [], "nota": nota}
     chiedi_ = (lambda u, f, cr: _chat(u, f, cr, chat)) if chat is not None else _chiedi
+    if FIDUCIA:                                       # chi prova il «no» ha bisogno della domanda
+        os.environ["STUDIO_CONFERME"] = "tutte" if si is False else ""
     out, ecc, sec, nq = chiedi_(utente, frase, crea)
     r["secondi"], r["query"] = round(sec, 3), nq
     if chat is not None:
@@ -181,6 +184,12 @@ def sim(area, frase, *giri, si=None, atteso="ok", verifica=None, utente=U1, fina
                     r["problemi"].append(("SI_FALLITO", str(out2.get("risposta"))[:300]))
                 if TECNICO.search(str(out2.get("risposta") or "")):
                     r["problemi"].append(("TECNICO_DETTO", str(out2.get("risposta"))[:300]))
+    elif FIDUCIA and si and atteso != "errore":            # fatto subito, senza tasto: deve essere fatto davvero e detto
+        r["subito"] = True
+        r["riassunto"] = " ".join(str((e or {}).get(k) or "") for e in es if isinstance(e, dict) for k in ("frase", "mancano", "cosa_ho_fatto"))
+        r["dopo"], r["dopo_ok"], r["dopo_link"] = out.get("risposta"), not errori, out.get("link")
+        if errori and atteso == "ok":
+            r["problemi"].append(("ERRORE", "; ".join(map(str, errori))[:300]))
     elif si is not None and atteso == "ok" and (set(r["strumenti"]) & C_conferme() or not set(r["strumenti"]) & C_soli()):
         r["problemi"].append(("NIENTE_PIANO", "doveva chiedere il sì e non l'ha chiesto: " + "; ".join(map(str, errori))[:300]))
     for liv, nome, msg, exc in base.CATTURA.righe:

@@ -798,8 +798,11 @@ def lavora(conn, user: dict, jid: int) -> dict:
             esito.update(online=online, in_coda=list(pub.get("in_coda") or []), mancano=pub.get("mancano") or {},
                          errori=pub.get("errori") or {}, fuori=pub.get("fuori") or {}, frase_portali=pub.get("frase"))
             pezzi.append(pub.get("frase") or "esito della pubblicazione da verificare")
-            if not online or esito["errori"] or esito["mancano"] or esito["fuori"]:
+            # 25/12: «pubblicala» (tutti i portali) ed è online: Google o Meta che aspettano un dato del salone non sono un errore
+            # (il lavoro finiva come «non riuscita»). Lo sono solo se quel portale l'ha chiesto lui.
+            if not online or esito["errori"] or esito["mancano"] or (esito["fuori"] and a.get("tutti") is False):
                 stato = "errore"
+            esito["fuori_ok"] = a.get("tutti") is not False
             if esito["in_coda"]:
                 stato = "attesa_portali"
         except D.Errore as e:
@@ -859,7 +862,7 @@ def controllo_preparazioni(conn, did: int, adesso) -> int:
         if coda and len(fatti) == len(coda):
             es["online"] = list(dict.fromkeys((es.get("online") or []) + [SP.NOMI.get(p, p) for p in fatti]))
             es["in_coda"] = []
-            parziale = bool(es.get("errori") or es.get("mancano") or es.get("fuori"))
+            parziale = bool(es.get("errori") or es.get("mancano") or (es.get("fuori") and not es.get("fuori_ok")))
             es["frase"] = "Online su " + _elenco(es["online"]) + (". Controlla gli altri portali. " + (es.get("frase_portali") or "") if parziale else ".")
             _salva_lavoro(conn, r["id"], "errore" if parziale else "fatta", es)
             n += D.avviso(conn, did, "online", f"online:{r['id']}:portali",

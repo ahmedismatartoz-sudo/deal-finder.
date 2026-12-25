@@ -106,8 +106,8 @@ def test_importo_auto(v, atteso):
 
 @pytest.mark.parametrize("v, atteso", [
     (300, 300), (2_000_000, 2_000_000), ("13.900", 13900), ("13,9 mila", 13900), (12345.6, 12346), ("14k", 14000),
-    (299, None), (0, None), (-5, None), (None, None), ("", None), ("abc", None), (2_000_001, None), ("13,9", None),
-    ("13.5", None), (True, None),
+    (299, None), (0, None), (-5, None), (None, None), ("", None), ("abc", None), (2_000_001, None), ("13,9", 13900),
+    ("13.5", 13500), (True, None),     # «tredici e nove» detto a voce: migliaia, come nei saloni
 ])
 def test_prezzo_auto_valido(v, atteso):
     if atteso is None:
@@ -377,7 +377,7 @@ def test_cambia_prezzo_valido(prezzi, v, atteso):
     assert r == {"prezzo": atteso, "mercato": None, "mercato_at": None}  # il mercato salvato non vale più
 
 
-@pytest.mark.parametrize("v", [299, 0, -5, None, "", "abc", 2_000_001, "13,9", "13.5", True])
+@pytest.mark.parametrize("v", [299, 0, -5, None, "", "abc", 2_000_001, True])
 def test_cambia_prezzo_non_valido(prezzi, v):
     db, p = prezzi["db"], prezzi["p"]
     g = _auto(db, p, "Kia", "Picanto", prezzo=9000, mercato={"mercato": 8800})
@@ -425,7 +425,7 @@ def test_cambia_prezzo_per_targa_e_isolamento(prezzi):
     ("cambia_prezzo", {"prezzo": 13900}, "da 15.000 € a 13.900 €"),                       # formato di q6 (_eur)
     ("vendi_auto", {"prezzo_vendita": "12.500"}, "a 12.500 €"),
     ("vendi_auto", {"prezzo_vendita": "12,5 mila"}, "a 12.500 €"),
-    ("vendi_auto", {}, "segno venduta la Kia Niro e la tolgo"),
+    ("vendi_auto", {}, "e la tolgo da tutti i portali"),
 ])
 def test_riassunto_conferma_con_prezzo_vero(prezzi, nome, a, dentro):
     db, p = prezzi["db"], prezzi["p"]
@@ -435,7 +435,7 @@ def test_riassunto_conferma_con_prezzo_vero(prezzi, nome, a, dentro):
 
 
 @pytest.mark.parametrize("nome, a", [
-    ("cambia_prezzo", {"prezzo": 50}), ("cambia_prezzo", {"prezzo": "13,9"}), ("vendi_auto", {"prezzo_vendita": 50}),
+    ("cambia_prezzo", {"prezzo": 50}), ("vendi_auto", {"prezzo_vendita": 50}),
     ("vendi_auto", {"prezzo_vendita": "abc"}), ("vendi_auto", {"prezzo_vendita": -12000}),
 ])
 def test_riassunto_conferma_rifiuta_subito(prezzi, nome, a):
@@ -456,7 +456,7 @@ def test_vendi_prezzo_vero(prezzi, v, atteso):
     assert r == {"stato": "venduta", "venduta_a": atteso, "il": True}
 
 
-@pytest.mark.parametrize("v", [50, 299, -1, "abc", 3_000_000, "13,5"])
+@pytest.mark.parametrize("v", [50, 299, -1, "abc", 3_000_000])
 def test_vendi_prezzo_non_valido_non_vende(prezzi, v):
     db, p = prezzi["db"], prezzi["p"]
     g = _auto(db, p, "Seat", "Leon", prezzo=13000, comprata=10000)

@@ -618,8 +618,8 @@ def test_lavori_totali_in_poche_query_e_uguali_a_prima(pg):
     _ore(pg, altro, T(8), T(18), did=2)
     pg.eseguite.clear()
     out = D.lavori(pg, 1, {"limite": 200})["lavori"]
-    # prima: 1 + 3 x 40. Ondata 3 (officina-conti): +1 query fissa, i totali delle schede fatturate dal loro XML
-    assert len(out) == 40 and len(pg.eseguite) <= 6, len(pg.eseguite)
+    # 7 fisse (mai una per scheda). Prima: 1 + 3 x 40. Ondata 3 (officina-conti): +1 query fissa, i totali delle schede fatturate dal loro XML
+    assert len(out) == 40 and len(pg.eseguite) <= 7, len(pg.eseguite)
     for x in out:
         assert x["totale"] == _totali_vecchi(pg, 1, x["id"]), x["numero"]
     assert D.totali(pg, 1, altro)["totale"] == 0                                    # la scheda d'altri non si somma
@@ -640,7 +640,7 @@ def test_riepilogo_stock_senza_tetto(pg):
     pg.execute("INSERT INTO gestionale_auto (dealer_id, marca, modello, prezzo, in_stock_dal) "
                "SELECT 1, 'Fiat', 'Uno', 5000, CURRENT_DATE - k FROM generate_series(1, 320) k")
     r = D.riepilogo(pg, 1)
-    assert r["auto_in_vendita"] == 320 and r["auto_ferme_oltre_60"] == 320 - 60
+    assert r["auto_in_vendita"] == 320 and r["auto_ferme_oltre_60"] == 261                 # «ferme da 60 giorni»: il sessantesimo conta
 
 
 @pytest.mark.parametrize("ora_,attesa", [
@@ -907,7 +907,7 @@ def test_giornata_9_appuntamenti_spostati_e_annullati(pg):
     esiti = _scorri(pg, passi, azioni=azioni)
     _nessuno_di_notte(esiti)
     titoli = [a["titolo"] for a in _av(pg)]
-    assert titoli == ["Alle 09:30: Freni", "Alle 16:00: Freni"], titoli
+    assert titoli == ["Alle 16:00: Freni"], titoli                          # spostato: il promemoria vecchio si toglie
     assert [t for t, n in esiti if n] == [T(8), T(14)]
 
 

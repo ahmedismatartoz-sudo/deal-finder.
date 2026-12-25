@@ -118,7 +118,7 @@ def test_pubblica_avanza_e_finisce_da_sola(pg, chat):
     out = SP.GESTORI["pubblica_auto"](db, U1, {"id": aid, "portali": ["autoscout24", "subito"]})
     assert set(out["in_coda"]) == {"AutoScout24", "Subito"}
     # l'esito dello strumento dice che il resto arriva da solo (al titolare nella frase, al modello nella nota)
-    assert out["frase"].endswith("compilo e premo io Pubblica (hai già detto sì). " + SEG.FRASE_UTENTE)
+    assert out["frase"].endswith("compilo e premo io Pubblica. " + SEG.FRASE_UTENTE)
     assert "NON dire che sui portali è fatto e non aspettare" in out["nota"] and out["segue_in_chat"] is True
     (titolo, leggi, ogni_s), = chat["chiamate"]
     assert titolo == "pubblico la Volkswagen Golf su AutoScout24 e Subito" and ogni_s == SEG.OGNI_S
@@ -308,7 +308,7 @@ def test_il_seguito_non_fa_mai_fallire_lo_strumento(pg, chat):
     chat["torna"] = RuntimeError("chat rotta")
     out = SP.GESTORI["pubblica_auto"](db, U1, {"id": aid, "portali": ["subito"]})
     assert out["ok"] and out["in_coda"] == ["Subito"] and "segue_in_chat" not in out and "nota" not in out
-    assert out["frase"] == "Su Subito lo preparo adesso nel tuo Chrome: compilo e premo io Pubblica (hai già detto sì)."
+    assert out["frase"] == "Su Subito lo preparo adesso nel tuo Chrome: compilo e premo io Pubblica."
     assert D.cambia_prezzo(db, 1, {"id": aid, "prezzo": 14000})["adesso"] == 14000
     assert D.vendi_auto(db, 1, {"id": aid})["annunci_da_togliere"] == 1
     assert SP.GESTORI["togli_auto"](db, U1, {"id": aid, "portali": ["autoscout24"]})["ok"]
@@ -321,7 +321,7 @@ def test_fuori_dalla_chat_grande_tutto_come_prima(pg):
     _spenta_da(db, 1)
     assert CH.in_sfondo_attivo() is None
     out = SP.GESTORI["pubblica_auto"](db, U1, {"id": aid, "portali": ["subito"]})
-    assert out["frase"] == "Su Subito lo preparo adesso nel tuo Chrome: compilo e premo io Pubblica (hai già detto sì)."
+    assert out["frase"] == "Su Subito lo preparo adesso nel tuo Chrome: compilo e premo io Pubblica."
     assert "nota" not in out and "segue_in_chat" not in out
 
 

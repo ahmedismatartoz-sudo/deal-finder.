@@ -556,7 +556,7 @@ def test_conv_tipi_diversi_non_si_sovrappongono(db):
     D.crea_appuntamento(db, 1, {"quando": domani("10:00"), "titolo": "Gomme"})
     out, m = parla(db, "domani alle 10 viene un cliente a vedere la Golf",
                    [("crea_appuntamento", dict(quando=domani("10:00"), tipo="vendita", titolo="Visita Golf"))], "Ok.")
-    assert m.r()["ok"] and "attenzione" not in m.r()
+    assert m.r()["ok"] and "Gomme" not in m.r().get("attenzione", "")       # il 25 dicembre domani è festa e lo dice: giusto
     assert uno(db, "SELECT count(*) AS n FROM studio_agenda WHERE tipo='vendita'")["n"] == 1
 
 

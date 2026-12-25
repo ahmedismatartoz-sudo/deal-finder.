@@ -58,6 +58,8 @@ def _ganci(monkeypatch):
     monkeypatch.setenv("OPENAPI_TOKEN", "finto")
     for k in ("FOTO_AI_KEY", "GEMINI_API_KEY", "NANO_BANANA_KEY"):
         monkeypatch.delenv(k, raising=False)
+    from dealfinder.web import app as A
+    monkeypatch.setattr(A, "connect", lambda: _db())           # i lavori in sottofondo aprono la loro connessione
     yield
 
 
@@ -281,6 +283,7 @@ def test_modifica_auto_acquisto_data_note_allestimento():
 
 # ================================================================== foto pronte -> portali, un solo sì
 def test_prepara_e_pubblica_un_si_poi_da_solo(monkeypatch):
+    monkeypatch.setenv("FOTO_AI", "on")                        # spente dal titolare il 15/12: il giro resta provato
     db = _db()
     if db is None:
         return
@@ -355,7 +358,7 @@ def test_aggiungi_auto_con_pubblica_nello_stesso_si():
                                                        "prezzo": 10900, "pubblica": True})
     finally:
         T.ALLEGATI.reset(tok)
-    assert "poi la pubblico sui portali collegati da solo e ti avviso quando è online" in az["riassunto"]
+    assert "poi la pubblico su tutti i portali collegati e ti avviso quando è online" in az["riassunto"]
     out = C.decidi(db, U1, az["azione_id"], True)
     assert out["ok"]
     r = _righe(db)[0]
@@ -456,6 +459,8 @@ def test_chat_foto_migliorate_poi_pubblica_fino_all_avviso(monkeypatch):
     """Il caso del titolare, tutto nella Chat di Jarvis: manda le foto, Jarvis fa le versioni migliorate (vere), il
     titolare scrive «pubblica», dopo UN sì l'auto entra nello stock con le foto nuove e va sui portali da sola; quando
     l'estensione ha pubblicato arriva l'avviso «online»."""
+    monkeypatch.setenv("FOTO_AI", "on")
+    monkeypatch.setenv("STUDIO_SOTTOFONDO", "0")
     db = _db()
     if db is None:
         return
@@ -489,7 +494,7 @@ def test_chat_foto_migliorate_poi_pubblica_fino_all_avviso(monkeypatch):
         "marca": "Volkswagen", "modello": "Golf", "anno": 2019, "km": "30 mila", "carburante": "diesel", "cambio": "manuale",
         "prezzo": 10900, "pubblica": True})], "Metto la Golf nello stock con le 3 foto nuove e la pubblico: confermi?", chat=cid)
     az = out["messaggio"]["azione"]
-    assert az and "con 3 foto (quelle migliorate in chat)" in az["riassunto"] and "la pubblico sui portali" in az["riassunto"]
+    assert az and "con 3 foto (quelle migliorate in chat)" in az["riassunto"] and "la pubblico su" in az["riassunto"]
     assert _righe(db) == []                                                   # niente prima del sì
     # 4. il sì: stock, foto nuove associate, pubblicazione da sola
     dec = SC.decidi_in_chat(db, tel, cid, az["id"], True)
@@ -517,6 +522,7 @@ def test_chat_foto_migliorate_poi_pubblica_fino_all_avviso(monkeypatch):
 
 
 def test_chat_pubblica_auto_gia_nello_stock_con_le_foto_nuove(monkeypatch):
+    monkeypatch.setenv("STUDIO_SOTTOFONDO", "0")
     db = _db()
     if db is None:
         return

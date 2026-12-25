@@ -190,3 +190,7 @@
 [data-sd] .nx-seg>u{display:none}[data-sd] .nx-seg [aria-pressed="true"]{background:#fff;box-shadow:0 3px 8px rgba(0,0,0,.1);font-weight:600}
 section .sd-f{border-top:0;padding-bottom:0}.sd-soglie>.st-btn{margin:4px 0 14px}
 @media(max-width:600px){.sd-area .nx-seg{width:100%}.sd-area .nx-seg button{flex:1;min-height:44px}}
+/* il lavoro nel browser: STOP e Sì/No si devono prendere al volo */
+.nx #stb .st-btn{min-height:44px}
+/* 25/12: sul telefono nessun tasto sotto i 40 px (la prova della pagina li misura tutti) */
+@media(max-width:760px){.nx #st-pannello :is(.st-btn,.nx-seg button,.nx-tasto,.nx-link,.st-chip){min-height:40px}.nx #st-pannello .st-btn:not(.pic){min-height:44px}.nx #stb .st-btn{min-height:48px}.nx #st-pannello .nx-fatto{width:40px;height:40px;background-clip:padding-box}}

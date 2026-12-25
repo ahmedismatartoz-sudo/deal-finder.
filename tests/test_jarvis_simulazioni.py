@@ -23,7 +23,7 @@ QUI = os.path.dirname(os.path.abspath(__file__))
 RADICE = os.path.dirname(QUI)
 
 
-def _gira(tmp_path, *moduli) -> dict:
+def _gira(tmp_path, *moduli, fiducia: bool = False) -> dict:
     try:
         import psycopg  # noqa: F401
     except ImportError:
@@ -37,6 +37,8 @@ def _gira(tmp_path, *moduli) -> dict:
     for k in ("PYTEST_CURRENT_TEST", "DATABASE_URL", "ANTHROPIC_API_KEY", "STUDIO_MODEL", "STUDIO_MODEL_VELOCE", "PORTALI_ORARIO", "STUDIO_SI_DOPO_FUORI"):
         env.pop(k, None)
     env["STUDIO_CONFERME"] = "esterne"        # qui si prova la macchina del sì; il «fa subito» del 25/12 sta in test_studio_incarichi
+    if fiducia:
+        env.update(SIM_FIDUCIA="1", STUDIO_CONFERME="")
     r = subprocess.run([sys.executable, "-u", os.path.join(QUI, "jarvis_sim", "gira.py"), *moduli, "--json", str(out), "-q"],
                        capture_output=True, text=True, timeout=900, env=env, cwd=RADICE)
     assert out.exists(), "le simulazioni non sono arrivate in fondo:\n" + (r.stdout + r.stderr)[-3000:]
@@ -55,6 +57,12 @@ def test_tutti_gli_strumenti_la_chat_e_il_bot_fino_in_fondo(tmp_path):
     for area in ("officina", "agenda", "magazzino", "stock", "prezzi", "auto", "portali", "crm", "promemoria", "conti", "sito",
                  "permute", "b2b", "video_social", "posta_clienti", "chat_auto", "chat_file", "bot", "commenti"):
         assert d["per_area"].get(area, 0) >= 9, (area, d["per_area"].get(area))
+
+
+def test_come_online_fa_subito_e_lo_fa_davvero(tmp_path):
+    """25/12: le stesse frasi con la regola che c'è online (niente «Sì, fallo» se non per le cose rischiose)."""
+    d = _gira(tmp_path, "s_officina", "s_stock", "s_resto", "s_chat", "s_bot", fiducia=True)
+    assert not d["problemi"] and not d["fermati"], _racconta(d)
 
 
 def test_percorsi_comandi_diretti_si_e_no_piani_e_modello_che_sbaglia(tmp_path):

@@ -5,6 +5,7 @@
    con HTML dentro (mai eseguito). Dopo ogni scenario: nessun errore JavaScript, nessuno scorrimento orizzontale,
    pannello dentro lo schermo, tasti grandi. */
 "use strict";
+const {nuova, vai: vaiNuova} = require(require("path").join(__dirname, "pagina_nuova.js"));
 const fs = require("fs");
 const path = require("path");
 const {chromium} = require("playwright");
@@ -135,8 +136,7 @@ async function main() {
       {nome: "sezione-browser", stato: () => ({attivo: null, estensione: {viva: false}, cloud: {ok: true, nome: "Browserbase", dove: "Francoforte"}, siti: ["subito.it", "autoscout24.it", "ricambi-rossi.it"], recenti: [compito({stato: "finito", stato_testo: "Finito", attivo: false, esito: "Ordine inviato"})], spesa_oggi: 0.4, spesa_giorno_max: 10}),
        prova: async (h) => {
          /* Argento: Studio entra sempre da Oggi; la sezione Browser si raggiunge da «Altro» nella navigazione in alto */
-         await h.page.click(".sx-nav button:has-text('Altro')");
-         await h.page.click(".sx-pop button:text-is('Browser')");
+         await vaiNuova(h.page, "browser");
          await h.page.waitForSelector("#stb-siti");
          if (!(await h.page.textContent("#st-main, body")).includes("I due browser di Jarvis")) throw new Error("i due browser non spiegati");
          if (FOTO) { fs.mkdirSync(FOTO, {recursive: true}); await h.page.screenshot({path: path.join(FOTO, `browser-cloud_sezione-${h.phone ? "tel" : "pc"}.png`)}); }
@@ -166,8 +166,8 @@ async function main() {
           const r = route.request(), u = new URL(r.url());
           if (u.host !== "studio.test") return route.fulfill({status: 204, body: ""});
           if (u.pathname === "/studio") {
-            const html = fs.readFileSync(path.join(STATICO, "studio.html"), "utf8").replace(/__V__/g, "b1")
-              .replace("</head>", '<script src="/static/scovo/studio_browser.js?v=b1" defer></script></head>');
+            const html = nuova(fs.readFileSync(path.join(STATICO, "studio.html"), "utf8").replace(/__V__/g, "b1")
+              .replace("</head>", '<script src="/static/scovo/studio_browser.js?v=b1" defer></script></head>'));
             return route.fulfill({status: 200, contentType: TIPI[".html"], body: html});
           }
           if (u.pathname.startsWith("/static/scovo/")) {

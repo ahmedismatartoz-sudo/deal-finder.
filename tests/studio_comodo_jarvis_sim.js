@@ -19,7 +19,7 @@ const mq = new Module(Q8, module); mq.filename = Q8; mq.paths = Module._nodeModu
 const argv = process.argv; process.argv = [argv[0], Q8, "--modulo"];
 mq._compile(sorgente, Q8);
 process.argv = argv;
-const {apri, calma, tocca, vero2, reqs, voce, testoChat, apriFoglio, scrivi, controlliFinali, BASE} = mq.exports;
+const {apri, calma, tocca, vero2, reqs, voce, testoChat, testoToast, apriFoglio, scrivi, controlliFinali, BASE} = mq.exports;
 const {chromium} = require("playwright");
 
 const OUT = process.argv[2] || "-";
@@ -140,7 +140,7 @@ const J = h => h.page.evaluate(() => ({avvii: __j.avvii, abort: __j.abort, detto
 const dici = (h, t, parz) => h.page.evaluate(([t, p]) => window.__j.dici(t, p), [t, !!parz]);
 const presente = h => h.page.evaluate(() => document.getElementById("st").dataset.presente === "si");
 const palcoAperto = h => h.page.evaluate(() => !document.getElementById("st-gio").hidden);
-const stato = h => h.page.locator("#st-stato").innerText();
+const stato = h => h.page.locator("#st-stato").textContent();
 const nGio = h => reqs(h, /\/giornata$/).length;
 const finita = async h => vero2(async () => (await h.page.evaluate(() => !G.attiva && !document.getElementById("st-gio-domanda").hidden)), async () => "la giornata non finisce", 20000);
 function vero(c, m) { if (!c) throw new Error(m); }
@@ -214,7 +214,7 @@ if (FOTO) {
   });
 }
 sc("varianti-del-saluto", {vp: "pc", giaFatta: true, msLettera: 2}, async h => {
-  for (const f of ["ciao", "buonasera", "eccomi", "cosa c'è oggi?", "Jarvis"]) {
+  for (const f of ["buongiorno", "cosa c'è oggi?", "cosa ho oggi"]                       /* 23/12: «ciao» e «Jarvis» rispondono, non aprono la giornata */) {
     await h.page.evaluate(() => { G.giornataIl = 0; VoceClassica.J.finestra = 0; });
     const prima = nGio(h);
     await vero2(async () => (await J(h)).attivo && await dici(h, f), async () => "non ascolta prima di: " + f);
@@ -241,14 +241,14 @@ sc("scritto-buongiorno-anche-senza-ascolto", {vp: "pc", giaFatta: true, predefin
 });
 
 /* 3) saluto da solo la prima volta del giorno, non a ogni ricarica; di notte niente voce */
-sc("saluto-automatico-una-volta-al-giorno", {vp: "tel", msLettera: 3}, async h => {
-  await vero2(async () => nGio(h) === 1, async () => "la giornata non parte da sola all'apertura");
+sc("apertura-in-silenzio-giornata-solo-se-chiesta", {vp: "tel", msLettera: 3}, async h => {
+  /* dal 23/12: all'apertura niente giornata da sola; con «buongiorno» sì, una volta */
+  await h.page.waitForTimeout(900);
+  vero(nGio(h) === 0 && (await J(h)).detto.length === 0, "parla da solo all'apertura");
+  vero(!(await h.page.isVisible("#st-porta")), "schermata d'ingresso che non serve più");
+  await vero2(async () => (await J(h)).attivo && await dici(h, "buongiorno"), async () => "non ascolta");
   await finita(h);
-  vero((await J(h)).detto[0] === GIORNATA.passi[0].frase, "non la dice a voce");
-  vero((await h.page.evaluate(() => __j.tocchi)) === 0, "il test ha toccato la pagina");
-  await h.page.reload(); await calma(h, 600);
-  vero(nGio(h) === 1, "ricaricando la pagina la ripete");
-  await vero2(async () => (await J(h)).attivo, async () => "dopo la ricarica non ascolta");
+  vero(nGio(h) === 1 && (await J(h)).detto[0] === GIORNATA.passi[0].frase, "«buongiorno» non dice la giornata");
 });
 sc("notte-niente-voce-da-sola", {vp: "tel", notte: true}, async h => {
   await h.page.waitForTimeout(800);
@@ -264,32 +264,8 @@ sc("storage-bloccato-non-rompe", {vp: "pc"}, async h => {
 });
 
 /* 4) audio bloccato (iPhone, Chrome la prima volta): schermata "Tocca ovunque", una volta per sessione */
-sc("audio-bloccato-schermata-ingresso", {vp: "tel", autoplay: false, permesso: "prompt", msLettera: 3}, async h => {
-  await vero2(async () => h.page.isVisible("#st-porta"), async () => "manca la schermata d'ingresso");
-  const t = await h.page.locator("#st-porta").innerText();
-  vero(/Buongiorno Marco|Buon pomeriggio Marco|Buonasera Marco/.test(t) && /Tocca ovunque per iniziare/.test(t), "testo d'ingresso: " + t);
-  vero(/Consenti/.test(t), "non spiega il permesso del microfono: " + t);
-  vero(nGio(h) === 0 && !(await J(h)).attivo, "parte prima del tocco");
-  if (FOTO) await h.page.screenshot({path: path.join(FOTO, "jarvis_porta_tel.png")});
-  await h.page.locator("#st-porta").tap({position: {x: 60, y: 700}});
-  await vero2(async () => !(await h.page.isVisible("#st-porta")), async () => "la schermata non sparisce al tocco");
-  await vero2(async () => (await J(h)).attivo, async () => "dopo il tocco non ascolta");
-  await finita(h);
-  vero((await J(h)).detto.length === GIORNATA.passi.length, "dopo il tocco non dice la giornata");
-  await h.page.reload(); await calma(h, 600);
-  vero(!(await h.page.isVisible("#st-porta")), "la schermata d'ingresso ricompare nella stessa sessione");
-});
-sc("audio-bloccato-giornata-al-primo-tocco", {vp: "pc", autoplay: false, permesso: "granted", msLettera: 3,
-    mem: {}, over: {}}, async h => {
-  /* già vista in questa sessione: niente schermata, la giornata aspetta il primo tocco (l'ascolto parte subito) */
-  await h.page.evaluate(() => sessionStorage.setItem("scovo.porta", "1"));
-  await h.page.reload(); await calma(h, 600);
-  vero(!(await h.page.isVisible("#st-porta")), "schermata ripetuta");
-  await vero2(async () => (await J(h)).attivo, async () => "non ascolta");
-  vero(nGio(h) === 0, "parla senza poter suonare");
-  await tocca(h, ".st-brand", {dopo: 300});
-  await vero2(async () => nGio(h) === 1, async () => "al primo tocco la giornata non parte");
-});
+
+
 
 /* 5) interruzioni, eco, riavvio */
 sc("interrompi-con-basta", {vp: "tel", giaFatta: true, msLettera: 40}, async h => {
@@ -342,7 +318,7 @@ sc("riavvio-automatico-ascolto", {vp: "tel", giaFatta: true}, async h => {
   /* 20/12: rientrando non riascolta da solo (niente «ti ascolto» a sorpresa): si tocca il cerchio */
   await h.page.waitForTimeout(600);
   vero(!(await J(h)).attivo, "tornando sulla pagina riaccende il microfono da solo");
-  await h.page.locator("#st-orb").click();
+  await tocca(h, "#st-orb");
   await vero2(async () => (await J(h)).attivo, async () => "toccando il cerchio dopo il rientro non riascolta");
 });
 sc("pausa-mentre-parla-su-iphone", {vp: "tel", giaFatta: true, msLettera: 20}, async h => {
@@ -354,7 +330,7 @@ sc("pausa-mentre-parla-su-iphone", {vp: "tel", giaFatta: true, msLettera: 20}, a
   /* 20/12: su iPhone il microfono parte solo dopo un tocco */
   await h.page.waitForTimeout(400);
   vero(!(await J(h)).attivo, "sull'iPhone il microfono parte da solo all'apertura");
-  await h.page.locator("#st-orb").click();
+  await tocca(h, "#st-orb");
   await vero2(async () => (await J(h)).attivo, async () => "non ascolta");
   await scrivi(h, "Lavori aperti");
   await vero2(async () => (await voce(h)) === "parlo", async () => "non parla");
@@ -391,25 +367,20 @@ sc("no-alla-domanda-finale", {vp: "pc", giaFatta: true, msLettera: 2}, async h =
 
 /* 7) microfono negato -> tastiera; premi e parla come riserva */
 sc("microfono-negato-tastiera-pc", {vp: "pc", giaFatta: true, permesso: "denied"}, async h => {
-  await vero2(async () => (/microfono è bloccato/i.test(await testoChat(h))), async () => "non spiega il microfono bloccato: " + await testoChat(h));
-  await vero2(async () => (await h.page.evaluate(() => document.activeElement && document.activeElement.id)) === "st-testo", async () => "la tastiera non è pronta");
   vero((await J(h)).avvii === 0, "prova ad ascoltare col microfono negato");
-  vero(!(await h.page.isChecked("#st-libere")), "«Ti ascolto sempre» resta acceso");
+  await vero2(async () => /microfono bloccato/i.test(await stato(h)), async () => "non spiega il microfono bloccato: " + await stato(h));
   await scrivi(h, "Lavori aperti");
   await vero2(async () => reqs(h, /\/chiedi$/).length === 1, async () => "scrivendo non risponde");
 });
 sc("microfono-negato-al-primo-ascolto-tel", {vp: "tel", giaFatta: true, permesso: "prompt", ricNegato: true}, async h => {
-  await vero2(async () => h.page.isVisible("#st-porta"), async () => "manca la schermata d'ingresso");
-  await h.page.locator("#st-porta").tap();
-  await vero2(async () => (/microfono è bloccato/i.test(await testoChat(h))), async () => "non spiega il microfono bloccato");
-  await vero2(async () => (await h.page.evaluate(() => document.getElementById("st").dataset.mic)) === "no", async () => "il cerchio non mostra che non sente");
+  await tocca(h, "#st-orb", {dopo: 400});
+  await vero2(async () => /microfono bloccato/i.test(await stato(h)), async () => "non spiega il microfono bloccato");
   const n = (await J(h)).avvii; await h.page.waitForTimeout(800);
   vero((await J(h)).avvii === n, "continua a riprovare col microfono negato");
-  if (FOTO) { await apriFoglio(h); await h.page.screenshot({path: path.join(FOTO, "jarvis_microfono_negato_tel.png")}); }
 });
 sc("riserva-premi-e-parla", {vp: "pc", giaFatta: true}, async h => {
   await vero2(async () => (await J(h)).attivo, async () => "non ascolta");
-  await h.page.uncheck("#st-libere"); await h.page.waitForTimeout(200);
+  await apriFoglio(h); await h.page.locator("#st-libere").evaluate(e => e.click()); await h.page.waitForTimeout(200);
   await vero2(async () => !(await J(h)).attivo, async () => "togliendo «Ti ascolto sempre» resta acceso");
   vero(/Tocca/.test(await stato(h)), "non torna a 'Tocca e parla': " + await stato(h));
   vero(await h.page.evaluate(() => JSON.parse(localStorage.getItem("scovo.studio.ascolto"))) === "tocco", "la scelta non è ricordata");

@@ -70,14 +70,14 @@ def test_frase_onesta_con_estensione_spenta():
            "mancano": {}, "errori": {}, "fuori": {}, "estensione": {"stato": "spenta", "accesa": False, "min": 125}}
     f = SP.frase_pubblica(out)
     assert f == ("Fatto su mini-sito e Google; su AutoScout24 e Subito parte appena il tuo Chrome con l'estensione è acceso "
-                 "(ora è spento da 2 ore): compilo e premo io Pubblica (hai già detto sì).")
+                 "(ora è spento da 2 ore): compilo e premo io Pubblica.")
 
 
 def test_frase_estensione_accesa_mancanti_ed_errori():
     out = {"fatto": [], "api": ["mobile.de"], "in_coda": ["Subito"], "gia": ["AutoScout24"], "mancano": {"Automobile.it": ["foto (almeno 3)"]},
            "errori": {}, "fuori": {"Google": "telaio (VIN)"}, "estensione": {"stato": "accesa", "accesa": True, "min": 1}}
     f = SP.frase_pubblica(out)
-    assert f.startswith("Fatto su mobile.de; su Subito lo preparo adesso nel tuo Chrome: compilo e premo io Pubblica (hai già detto sì)")
+    assert f.startswith("Fatto su mobile.de; su Subito lo preparo adesso nel tuo Chrome: compilo e premo io Pubblica")
     assert "su AutoScout24 c'era già" in f and "su Automobile.it manca foto (almeno 3)" in f and "su Google non entra: telaio (VIN)" in f
 
 
@@ -189,7 +189,7 @@ def _canali(db, aid):
 
 
 def _spenta_da(db, minuti, did=1):
-    db.execute("INSERT INTO gestionale_estensione (dealer_id, prezzi_visto_il, versione) VALUES (%s, now() - make_interval(mins => %s), '1.1.0') "
+    db.execute("INSERT INTO gestionale_estensione (dealer_id, prezzi_visto_il, versione) VALUES (%s, now() - make_interval(mins => %s), '1.4.5') "
                "ON CONFLICT (dealer_id) DO UPDATE SET prezzi_visto_il=EXCLUDED.prezzi_visto_il", (did, minuti))
     db.execute("INSERT INTO studio_posta_collegamenti (dealer_id, tipo, stato, ultimo_giro) VALUES (%s, 'portale:estensione', 'attivo', "
                "now() - make_interval(mins => %s)) ON CONFLICT (dealer_id, tipo) DO UPDATE SET ultimo_giro=EXCLUDED.ultimo_giro", (did, minuti))
@@ -202,7 +202,7 @@ def test_pubblica_con_estensione_spenta_dice_la_verita(pg):
     out = SP.pubblica(db, 1, {"testo": "golf", "portali": ["autoscout24", "subito", "sito", "google"]})
     assert out["fatto"] == ["mini-sito"] and set(out["in_coda"]) == {"AutoScout24", "Subito"}
     assert "Google" in out["fuori"]                                   # manca il codice negozio: lo si dice
-    assert "parte appena il tuo Chrome con l'estensione è acceso (ora è spento da 2 ore): compilo e premo io Pubblica (hai già detto sì)" in out["frase"]
+    assert "parte appena il tuo Chrome con l'estensione è acceso (ora è spento da 2 ore): compilo e premo io Pubblica" in out["frase"]
     assert _canali(db, aid) == {"autoscout24": "richiesto", "subito": "richiesto"}
     # nel gestionale si vede "da pubblicare" (nessuno stato nuovo da capire)
     r = db.execute("SELECT stato, prezzo FROM gestionale_auto WHERE id=%s", (aid,)).fetchone()
@@ -226,7 +226,7 @@ def test_coda_estensione_una_volta_con_ricevute(pg):
     SP.pubblica(db, 1, {"id": aid, "portali": ["subito", "autoscout24"]})
     k = GC.chiave_estensione(1)
     assert c.get("/api/studio/portali/coda?k=sbagliata").status_code == 401
-    r = c.get(f"/api/studio/portali/coda?k={k}&v=1.1.0&entrato=subito,ebay&fuori=autoscout24")
+    r = c.get(f"/api/studio/portali/coda?k={k}&v=1.4.5&entrato=subito,ebay&fuori=autoscout24")
     assert r.status_code == 200, r.text
     d = r.json()
     assert len(d["pubblica"]) == 1 and sorted(d["pubblica"][0]["portali"]) == ["autoscout24", "subito"]
@@ -325,7 +325,7 @@ def test_jarvis_un_si_per_frase(pg):
     out = C.decidi(db, U1, p["azione_id"], True)
     assert out["ok"], out
     assert out["risposta"] == ("Su AutoScout24 e Subito parte appena il tuo Chrome con l'estensione è acceso (ora è spento da 3 ore): "
-                               "compilo e premo io Pubblica (hai già detto sì).")
+                               "compilo e premo io Pubblica.")
     assert _canali(db, aid) == {"autoscout24": "richiesto", "subito": "richiesto"}
     s = C.esegui(db, U1, "stato_portali", {})
     # 15/12: con Chrome spento i portali restano «collegati, ma fermi» (non «da collegare»)
