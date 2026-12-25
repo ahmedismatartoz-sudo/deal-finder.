@@ -56,7 +56,8 @@ async function apriV(browser, opt) {
 }
 const vibra = h => h.page.evaluate(() => window.__v.vibra.length);
 const sentito = h => h.page.evaluate(() => { const e = document.getElementById("st-sentito"); return e && !e.hidden ? e.textContent : ""; });
-const stato = h => h.page.locator("#st-stato").innerText();
+/* 25/12: su Oggi lo dice il riquadro grande di Jarvis, col pannello aperto lo dice lui */
+const stato = async h => await h.page.locator("#st-stato").innerText() || await h.page.evaluate(() => (document.querySelector(".nxj-frase") || {}).textContent || "");
 const detto = h => h.page.evaluate(() => window.__q8.detto);
 /* tieni premuto il cerchio (o il tasto in basso) per ms millisecondi */
 async function tieni(h, sel, ms) {

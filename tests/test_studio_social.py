@@ -575,7 +575,7 @@ def test_errore_parziale_e_riprova_con_nuova_conferma(db, rete):
     video_pronto(db)
     collega_meta(db)
     rete.rifiuta.add("/PAG1/video_reels")
-    args, _r, _m = SS.prepara_post(db, 1, {"reti": "instagram e facebook"})
+    args, _r, _m = SS.prepara_post(db, 1, {"reti": "instagram e facebook", "notte": True})      # la prova può girare anche di notte
     SS.conferma_post(db, 1, args)
     SS.giro_pubblicazioni(connetti(db), datetime.now(ROMA).replace(hour=12))
     p = db.execute("SELECT * FROM studio_social_post").fetchone()

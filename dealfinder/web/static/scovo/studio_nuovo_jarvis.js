@@ -128,7 +128,7 @@ function scrivi() {
     const h = new Date().getHours(), chi = (S.info && S.info.nome) || "";
     saluto.textContent = (h < 5 || h >= 18 ? "Buonasera" : h < 13 ? "Buongiorno" : "Buon pomeriggio") + (chi ? ", " + chi : "") + " · " + new Date().toLocaleDateString("it-IT", {weekday: "long", day: "numeric", month: "long"});
     const sentito = $("st-sentito"), capito = sentito && !sentito.hidden ? sentito.textContent : "", ultimo = [...chat.querySelectorAll(".st-msg.lui")].map(x => x.textContent.trim()).filter(Boolean).pop();
-    const t = stato === "conferma" ? NOMI.conferma + (fatto ? ": " + fatto : "") : stato === "ascolto" ? capito || NOMI.ascolto : stato === "pensa" ? NOMI.pensa
+    const t = stato === "conferma" ? NOMI.conferma + (fatto ? ": " + fatto : "") : stato === "ascolto" ? capito || (/^Ti ascolto/.test($("st-stato").textContent) ? $("st-stato").textContent : NOMI.ascolto) : stato === "pensa" ? NOMI.pensa
       : stato === "parla" ? taglia(ultimo, 170) || NOMI.parla : detto || fraseOggi();
     if (frase.textContent !== t) dilla(t);
     const spunta = metti(eroe.querySelector(".nxj-mosse"), stato === "conferma" ? '<button type="button" class="nxj-mossa si" data-nxj-rivedi><span>Rivedi e rispondi</span></button>' : htmlMosse(mosse("oggi")));
