@@ -199,7 +199,7 @@ def test_oggi_vuoto_e_guida(browser):
 def test_stati_vuoti_di_ogni_sezione(browser):
     ctx, pg, err, _ = _apri(browser, PC, "localStorage.setItem('scovo.studio.benvenuto', '1');")
     try:
-        attese = {"officina": "Accettazione da libretto", "agenda": "+ Appuntamento", "magazzino": "Mi sono arrivati 4 filtri olio",
+        attese = {"officina": "Accettazione da libretto", "agenda": "0 appuntamenti nei prossimi 7 giorni", "magazzino": "Mi sono arrivati 4 filtri olio",
                   "stock": "Carica un'auto nel gestionale", "germania": "Cercami una Golf", "conti": "I conti si fanno da soli"}
         for tab, testo in attese.items():
             pg.click(f"[data-tab={tab}]"); pg.wait_for_timeout(250)

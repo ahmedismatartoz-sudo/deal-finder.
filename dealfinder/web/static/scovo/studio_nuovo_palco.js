@@ -86,7 +86,9 @@ function apri(domanda) {
   giro++; clearTimeout(timer); pulisci(); modo = inCasa() ? "casa" : "angolo"; larga = false;
   palco.className = "nxp " + modo; palco.removeAttribute("style"); scena.innerHTML = ""; tasti.innerHTML = ""; dom.textContent = domanda ? "«" + domanda.slice(0, 140) + "»" : ""; dice.textContent = "";
   if (modo === "casa") {
-    const c = casaJ(), v = c.querySelector(".nxj-volto"), f = c.querySelector(".nxj-campo"); nido = {c, f, top: f.offsetTop, lato: v.offsetWidth, x: v.offsetLeft, y: v.offsetTop, testi: c.querySelector(".nxj-saluto").offsetTop};
+    const c = casaJ(), v = c.querySelector(".nxj-volto"), f = c.querySelector(".nxj-campo");
+    f.style.transition = "none"; f.style.marginTop = "";      /* 25/12: una risposta subito dopo l'altra: il campo stava ancora tornando su, la misura era sbagliata e la frase finiva sopra il resto */
+    nido = {c, f, top: f.offsetTop, lato: v.offsetWidth, x: v.offsetLeft, y: v.offsetTop, testi: c.querySelector(".nxj-saluto").offsetTop};
     c.append(palco); c.classList.add("recita"); stile(palco, {"--d": nido.lato + "px", "--jx": nido.x + "px", "--jy": nido.y + "px", "--js": 1, "--ty": nido.testi + "px"});
   } else { nido = null; document.body.append(palco); }
   palco.hidden = false; document.body.classList.add("nxp-su"); if (window.StudioSfera) window.StudioSfera.sveglia(); spinta(1);
@@ -216,7 +218,9 @@ SCENE.set("@conferma", async c => {
   const f = c.el(`<article class="nxp-foglio nxp-da"><header>${c.ic("regola")}<span>Da confermare</span></header><ol></ol><div class="nxp-riga-firma"><i></i><small>il tuo sì</small></div></article>`, c.scena);
   await c.muovi(f, [{opacity: 0, transform: "translateY(120%) rotate(9deg)"}, {opacity: 1, transform: "none"}], 760, {curva: c.MOLLA}); if (!c.vivo()) return;
   c.graffetta(f); await c.aspetta(420);
-  for (const p of passi.slice(0, 6)) { if (!c.vivo()) return; const li = c.el("<li></li>", f.querySelector("ol")); await c.scrivi(li, p, passi.length > 2 ? 9 : 15); }
+  const ol = f.querySelector("ol");      /* 25/12: tutti i passi, anche oltre il sesto; l'elenco scorre dentro il foglio e alla fine torna in cima */
+  for (const [n, p] of passi.entries()) { if (!c.vivo()) return; const li = c.el("<li></li>", ol); if (n < 6) await c.scrivi(li, p, passi.length > 2 ? 9 : 15); else li.textContent = p; ol.scrollTop = ol.scrollHeight; }
+  const sotto = () => ol.classList.toggle("altro", ol.scrollHeight - ol.clientHeight - ol.scrollTop > 6); ol.scrollTop = 0; sotto(); ol.addEventListener("scroll", sotto, {passive: true});
   c.muovi(f.querySelector(".nxp-riga-firma i"), [{transform: "scaleX(0)"}, {transform: "none"}], 500);
   tasti.innerHTML = `<button type="button" class="st-btn" data-conferma="${esc(az.id)}">${ic("spunta")}Sì, ${passi.length > 1 ? "fai tutto" : "fallo"}</button><button type="button" class="st-btn leggero" data-annulla="${esc(az.id)}">No, lascia stare</button>`;
   [...tasti.children].forEach((b, i) => c.entra(b, 520, {ritardo: i * 90})); disponi(true, false); return "ferma";

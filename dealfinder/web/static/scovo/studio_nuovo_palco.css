@@ -29,6 +29,8 @@
 .nxp-timbro svg{width:26px;height:26px}.nxp-timbro path{fill:none;stroke:currentColor;stroke-width:3;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:1;animation:nxp-traccia .42s .3s var(--esce) backwards}@keyframes nxp-traccia{from{stroke-dashoffset:1}}
 .nxp-foglio:has(.nxp-timbro){padding-bottom:36px}.nxp-app{padding-bottom:92px!important}
 .nxp-onda,.nxp-sc{position:absolute;pointer-events:none;border-radius:50%;z-index:6}.nxp-scena>.nxp-onda{width:120px;height:120px;margin:-60px;border:2.5px solid #34c759;box-sizing:border-box;opacity:0;place-self:start}.nxp-scena>.nxp-sc{width:9px;height:9px;margin:-4px;background:#0071e3;opacity:0;place-self:start}.nxp-sc.c1{background:#34c759!important}.nxp-sc.c2{background:#ff9500!important}.nxp-sc.c3{background:#7db8ff!important;border-radius:2px!important}
+/* 25/12: il foglio non è mai più alto della sua scena: con un piano lungo scorrono le righe e i tasti Sì/No restano sempre liberi */
+.nxp-da{display:flex;flex-direction:column;max-height:100%;min-height:0}.nxp-da>*{flex:none}.nxp-da ol{flex:0 1 auto!important;min-height:0;overflow-y:auto;overscroll-behavior:contain;text-align:left;pointer-events:auto;scrollbar-width:thin}.nxp-da ol.altro{-webkit-mask:linear-gradient(#000 calc(100% - 34px),transparent);mask:linear-gradient(#000 calc(100% - 34px),transparent)}
 .nxp-da header{display:flex;align-items:center;gap:10px;padding-left:50px;font:500 15px/20px var(--body);color:var(--warn)}.nxp-da ol{margin:20px 0 26px;padding:0 0 0 24px;display:grid;gap:12px;font:500 20px/28px var(--body)}.nxp-da ol:has(li:only-child){list-style:none;padding:0;font:600 25px/33px var(--disp);letter-spacing:-.018em}
 .nxp-riga-firma{width:220px;margin-left:auto;text-align:center;color:var(--muted)}.nxp-riga-firma i{display:block;height:2px;background:#c7c7cc;margin-bottom:6px}.nxp-riga-firma small{font:400 13px/18px var(--body)}
 
@@ -75,3 +77,4 @@
 @media (max-height:760px) and (min-width:980px){.nxp-visura{scale:.86}}
 .nxp-p i{font-style:normal;display:inline-block}.nxp-visura .nxp-merc{min-height:190px}.nxp-visura .nxp-vers{min-height:22px}.nxp-disegno .ra{clip-path:inset(0 0 0 45%)}@media (max-width:979px){.nxp-visura .nxp-merc{min-height:146px}}
 .nx .st-toast{z-index:70}
+@media(max-width:360px){.nx .nxp-tasti{flex-wrap:nowrap;gap:8px}.nx .nxp-tasti .st-btn{padding:11px 8px;font-size:15px;white-space:nowrap;min-width:0}}

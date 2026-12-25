@@ -54,7 +54,11 @@ const pezzo = (i, cl = "") => `<svg class="nxo-pz ${cl}" viewBox="0 0 64 64" ari
 const riga = (v, cl = "") => `<div class="nxo-r ${cl}"><span>${E(v.t)}${v.s ? `<small>${E(v.s)}</small>` : ""}</span>${v.v ? `<b>${E(v.v)}</b>` : ""}</div>`, vuota = (w = 70) => `<div class="nxo-r vuota"><i style="width:${w}%"></i></div>`;
 /* il timbro solo se la risposta dice che è andata */
 async function bollo(c, x, casa, testo, cl = "") { if (!x.ok || !testo) return; if (!c.vivo()) throw FINE; await x.p(c.timbro(casa, testo, cl)); }
-const altri = (c, casa, mostrate) => { const n = Number(c.dati && c.dati.totale) - mostrate; if (n > 0) c.entra(c.el(`<p class="nxo-altri">e altri ${n}</p>`, casa), 400); };
+const altri = (c, casa, mostrate) => { const n = Number(c.dati && c.dati.totale) - mostrate; if (n <= 0) return;
+  /* 25/12: coi nomi lunghi «e altri 8» finiva sotto la frase di Jarvis: se non ci sta, la bacheca si rimpicciolisce quanto basta */
+  const p = c.el(`<p class="nxo-altri">e altri ${n}</p>`, casa), q = casa.getBoundingClientRect(), k = (c.scena.getBoundingClientRect().bottom - q.top) / (p.getBoundingClientRect().bottom - q.top);
+  if (k > .5 && k < 1) { casa.style.transformOrigin = "50% 0"; casa.style.scale = String(k); }
+  c.entra(p, 400); };
 const nulla = (c, x, casa) => { if (x.righe && !x.righe.length && Number(c.dati.totale) === 0) c.entra(c.el('<p class="nxo-altri">Niente in elenco</p>', casa), 500); };
 const traccia = (c, l, ms = 700, rit = 0, passo = 70) => Promise.all(l.map((e, i) => c.muovi(e, [{strokeDashoffset: 1, opacity: 0}, {opacity: 1, offset: .05}, {strokeDashoffset: 0, opacity: 1}], ms, {ritardo: rit + i * passo})));
 const resiste = (c, e) => c.muovi(e, [0, -9, 8, -6, 4, 0].map(k => ({transform: `translateX(${k}px)`})), 520);

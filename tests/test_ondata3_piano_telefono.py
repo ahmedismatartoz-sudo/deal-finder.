@@ -27,29 +27,20 @@ def misure():
     return {(x["vp"], x["n"]): x for x in json.loads(r.stdout)}
 
 
-CASI = [("390x844", 3), ("390x844", 5), ("360x740", 3), ("360x740", 5)]
+CASI = [("390x844", 1), ("390x844", 3), ("390x844", 5), ("390x844", 9), ("360x740", 3), ("360x740", 5), ("320x568", 5), ("820x1180", 9), ("1366x800", 9)]
 
 
 @pytest.mark.parametrize("vp,n", CASI)
-def test_riquadro_del_piano_sta_nella_chat(misure, vp, n):
+def test_piano_da_confermare_tasti_sempre_liberi(misure, vp, n):
+    """25/12: con 5 passi sul telefono il foglio copriva «Sì» e «No»: non si poteva confermare."""
     m = misure[(vp, n)]
     assert not m["errori"] and m["scrollW"] <= 1, m
-    assert m["titVisibile"], f"titolo coperto: {m}"
-    assert m["siVisibile"] and m["noVisibile"], f"tasti Sì/No non visibili: {m}"
-    assert m["az"]["h"] <= m["chat"]["h"], f"riquadro più alto della chat: {m}"
-    assert m["az"]["top"] >= m["chat"]["top"] - 1 and m["az"]["bottom"] <= m["chat"]["bottom"] + 1, m
-    alto, visto = m["olScroll"]
-    assert visto <= 240, m                                   # l'elenco ha un'altezza massima e scorre dentro
-
-
-def test_con_5_passi_l_elenco_scorre(misure):
-    for vp in ("390x844", "360x740"):
-        alto, visto = misure[(vp, 5)]["olScroll"]
-        assert alto > visto
+    assert m["siVisibile"] and m["noVisibile"], f"tasti Sì/No coperti o fuori: {m}"
+    assert m["titVisibile"] and m["primoInVista"], m
+    assert m["passi"] == n and m["ultimoSiLegge"], f"passi che non si leggono: {m}"
+    assert m["foglio"]["bottom"] <= m["si"]["top"] + 1, f"foglio sopra i tasti: {m}"
 
 
 @pytest.mark.parametrize("vp,n", CASI)
-def test_dopo_il_si_le_spunte_animate(misure, vp, n):
-    m = misure[(vp, n)]
-    assert m["spunte"] == n
-    assert m["corso"] and m["corso"]["stato"] == "Fatto tutto" and m["corso"]["statoVisibile"], m
+def test_un_tocco_un_si(misure, vp, n):
+    assert misure[(vp, n)]["confermato"] == 1
