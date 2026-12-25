@@ -59,7 +59,7 @@ def test_cinque_regole_fisse_e_basta():
               .split("COSE CHE FAI SEMPRE CON GLI STRUMENTI")[0].strip().splitlines())
     assert [r[:2] for r in regole] == ["1.", "2.", "3.", "4.", "5."]
     testo = " ".join(regole)
-    for pezzo in ("pagamenti, acquisti, banche, password, codici o carte", "UN solo sì", "dopo il sì fai tutto da solo",
+    for pezzo in ("pagamenti, acquisti, banche, password, codici o carte", "«Sì, fallo»", "lo fai SUBITO",
                   "dalle 9 alle 20", "non gli interessa", "mai ordini per te", "mai inventati"):
         assert pezzo in testo, pezzo
 

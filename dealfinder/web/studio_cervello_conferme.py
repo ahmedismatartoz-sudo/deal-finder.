@@ -292,7 +292,7 @@ def fai_da_solo(conn, user: dict, nome: str, a: dict, gate=None, log_use=None) -
         conn.execute("UPDATE studio_azioni SET stato='errore' WHERE id=%s", (aid,))
         conn.commit()
     if isinstance(out, dict) and not out.get("errore") and out.get("ok") is not False:
-        out = {**out, "fatto_senza_chiedere": True}
+        out = {**out, "fatto_senza_chiedere": True, "cosa_ho_fatto": testo[:600]}   # con gli avvisi che stavano nel «confermi?»
     return out, a2
 
 

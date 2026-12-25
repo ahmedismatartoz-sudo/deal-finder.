@@ -398,3 +398,15 @@ def test_a_voce_l_essenziale(db):
     assert "_come_dirlo" in visti[1]
     C.chiedi(db, U, "adesso leggimi tutte le auto che ho", crea=crea)
     assert "_come_dirlo" not in visti[3].split("leggimi tutte")[-1]
+
+
+def test_un_prezzo_inventato_non_parte(db, posta):
+    _auto_stock(db, 12000)
+
+    def manda(frase, testo):
+        giri = iter([_tool("invia_email", {"a": "Bianchi", "testo": testo}), _testo("Mandata.")])
+        return C.chiedi(db, U, frase, crea=lambda **k: next(giri))["azione"]
+    assert manda("manda un'email a Bianchi per la Clio", "Gliela lascio a 9.500 €.") and not posta                 # non l'ha detto nessuno
+    assert manda("manda un'email a Bianchi col prezzo della Clio", "La Clio è a 12.000 euro.") is None              # è il prezzo vero
+    assert manda("scrivi a Bianchi per email che gliela faccio a 11.200", "Va bene 11.200 €, l'aspetto.") is None    # l'ha detto lui
+    assert len(posta) == 2

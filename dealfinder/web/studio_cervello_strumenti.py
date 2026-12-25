@@ -369,6 +369,12 @@ def fa_da_solo(nome: str, a: dict | None = None) -> bool:
     return chiesto(f.get("testo")) if f is not None else True
 
 
+def _prezzi_nel_testo(testo) -> list[float]:
+    from . import studio_carattere as CAR
+    t = str(testo or "")
+    return [v for m in re.finditer(r"(?i)(?:€\s*)?\d[\d.,]*\s*(?:mila)?\s*(?:€|euro\b)|€\s*\d[\d.,]*", t) for v in CAR.numeri(m[0].strip(" .,€")) if v >= 50]
+
+
 PREZZO_STRANO = 0.25              # un prezzo che cambia di più di un quarto: può essere una cifra capita male
 TANTI = 3                         # più destinatari di così = messaggio a tanti: il sì
 
@@ -383,6 +389,19 @@ def chiede_comunque(conn, did: int, nome: str, a: dict, mostra: dict | None = No
         detto = str((FRASE.get() or {}).get("testo") or "").lower()
         if str(m.get("a") or "").lower() not in detto:
             return "non ho mai scritto a questo indirizzo"
+    if nome in ("rispondi_cliente", "rispondi_richiesta", "invia_email", "contatta_venditore"):
+        # un prezzo scritto a un cliente impegna il salone: o l'ha detto lui, o è quello vero di un'auto in stock
+        cifre = _prezzi_nel_testo(a.get("testo"))
+        if cifre:
+            from . import studio_carattere as CAR
+            try:
+                veri = {float(r["prezzo"]) for r in conn.execute("SELECT prezzo FROM gestionale_auto WHERE dealer_id=%s AND prezzo > 0", (did,)).fetchall()}
+            except Exception:
+                conn.rollback()
+                veri = set()
+            veri |= set(CAR.numeri(str((FRASE.get() or {}).get("testo") or "")))
+            if any(c not in veri for c in cifre):
+                return "nel messaggio c'è un prezzo che non mi hai detto"
     if nome == "applica_piano":
         try:
             from . import studio_prezzi as PZ

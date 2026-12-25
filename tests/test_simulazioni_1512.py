@@ -136,14 +136,15 @@ def test_niente_si_in_piu_dopo_testi_di_fuori(monkeypatch):
 def test_azioni_interne_da_solo(monkeypatch):
     """15/12, scelta del titolare: le azioni interne partono senza sì; quelle che escono dal salone lo tengono."""
     from dealfinder.web import studio_cervello as C
-    monkeypatch.delenv("STUDIO_CONFERME", raising=False)
+    from dealfinder.web.studio_cervello_strumenti import INTERNE as CS_INTERNE
+    monkeypatch.setenv("STUDIO_CONFERME", "esterne")         # la regola del 15/12; quella nuova: test_studio_incarichi
     si = C.conferme()
-    assert not si & C.DA_SOLO
+    assert not si & CS_INTERNE
     for n in ("invia_email", "scrivi_su_whatsapp", "contatta_venditore", "pubblica_auto", "cambia_prezzo", "vendi_auto",
               "elimina_auto", "fattura_lavoro", "nota_di_credito", "togli_auto", "pubblica_social", "sito_pubblica"):
         assert n in si, n
     d = {t["name"]: t["description"] for t in C.tools()}
-    for n in C.DA_SOLO & set(d):
+    for n in CS_INTERNE & set(d):
         assert "chiede conferma" not in d[n] and "hiede il sì" not in d[n], (n, d[n][-80:])
     monkeypatch.setenv("STUDIO_CONFERME", "tutte")
     assert C.DA_SOLO & C.conferme()
@@ -151,7 +152,7 @@ def test_azioni_interne_da_solo(monkeypatch):
 
 def test_aggiungi_e_pubblica_tiene_il_si(monkeypatch):
     from dealfinder.web import studio_cervello as C
-    monkeypatch.delenv("STUDIO_CONFERME", raising=False)
+    monkeypatch.setenv("STUDIO_CONFERME", "esterne")         # la regola del 15/12; quella nuova: test_studio_incarichi
     assert C.fa_da_solo("aggiungi_auto", {"marca": "Seat"}) and C.fa_da_solo("modifica_auto", {})
     assert not C.fa_da_solo("aggiungi_auto", {"marca": "Seat", "pubblica": True})
     assert not C.fa_da_solo("cambia_prezzo", {}) and not C.fa_da_solo("invia_email", {})

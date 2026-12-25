@@ -135,7 +135,7 @@ def test_prompt_breve_e_senza_segnaposto_dimenticati():
     assert len(C.SYSTEM) < 5000
     for s in ("__SALONE__", "__OGGI__", "__ISO__", "__ORA__", "__TARIFFA__", "__OPERATORI__"):
         assert s in C.SYSTEM
-    assert "UN solo sì" in C.SYSTEM and "confermi?" in C.SYSTEM
+    assert "«Sì, fallo»" in C.SYSTEM and "confermi?" in C.SYSTEM
 
 
 # ================================================================== sì e no detti a voce
