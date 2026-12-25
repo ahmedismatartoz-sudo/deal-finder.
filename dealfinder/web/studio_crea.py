@@ -1378,7 +1378,7 @@ PROMPT = ("Immagini, audio e video a richiesta: crea_immagine (locandina, volant
           "crea_video (video non legato a un'auto), trascrivi_audio (vocali mandati in chat). Se chiede di cambiare qualcosa di appena fatto usa "
           "ritocca_creazione, mai da capo. Falle SOLO se le chiede. Se mancano dettagli scegli tu un aspetto semplice e falla subito, poi proponi un "
           "ritocco. Dopo di' in una riga cosa c'è scritto e riporta 'attenzione' se c'è. Se torna un errore «non risulta», togli quella "
-          "cosa o chiedila: mai aggirarlo. Mandarla a qualcuno o pubblicarla è un'altra azione, col suo sì.")
+          "cosa o chiedila: mai aggirarlo. Mandarla a qualcuno o pubblicarla solo se lo chiede.")
 
 
 def _pulizia(conn, did: int, adesso) -> int:

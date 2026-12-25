@@ -6,7 +6,7 @@
 const fs = require("fs"), path = require("path");
 const W = path.resolve(__dirname, ".."), ST = W + "/dealfinder/web/static/scovo", BASE = "http://studio.test";
 const Dati = require(W + "/docs/anteprima_nuovo/dati.js");
-const MOD = ["studio_prezzi", "studio_posta", "studio_notifiche", "studio_crm", "studio_video", "studio_officina", "studio_passaggi", "studio_auto", "studio_portali", "studio_browser", "studio_conti", "studio_su_misura", "studio_tutto", "studio_social", "studio_sito", "studio_permuta", "studio_b2b", "studio_chat", "studio_proattivo", "studio_assistente", "studio_planner", "studio_inbox"];
+const MOD = ["studio_prezzi", "studio_posta", "studio_notifiche", "studio_crm", "studio_video", "studio_officina", "studio_passaggi", "studio_auto", "studio_portali", "studio_browser", "studio_conti", "studio_su_misura", "studio_tutto", "studio_social", "studio_sito", "studio_permuta", "studio_b2b", "studio_chat", "studio_incarichi", "studio_proattivo", "studio_assistente", "studio_planner", "studio_inbox"];
 const NUOVI = ["studio_nuovo_sfera", "studio_nuovo", "studio_nuovo_jarvis", "studio_nuovo_sezioni", "studio_nuovo_comodo", "studio_nuovo_moto", "studio_nuovo_palco", "studio_nuovo_guscio", "studio_scene_officina", "studio_scene_auto", "studio_scene_clienti", "studio_scene_vetrina"];
 const TIPI = {".js": "application/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2"};
 const XSS = '<img src=x onerror="window.__xss=1"><script>window.__xss=1</script>', LUNGO = "Sostituzione-completa-della-frizione-e-del-volano-bimassa " + "con revisione generale ".repeat(12);
@@ -82,6 +82,15 @@ prova("oggi: «Fai subito» non salta quando la sezione si ridisegna", {}, async
   await p.waitForSelector(".pg-subito"); await p.waitForTimeout(400); await p.evaluate(() => { window.__salti = []; const p = document.getElementById("st-pannello"); new MutationObserver(() => { const v = p.querySelector(".nx-vista"); if (v) window.__salti.push(!!p.querySelector(".pg-subito")); }).observe(p, {childList: true}); });
   await p.evaluate(() => window.Studio.rendiTab()); await p.waitForTimeout(500); const s = await p.evaluate(() => window.__salti); deve(s.length && s.every(Boolean), "la fila sparisce per un attimo: " + s);
   deve(await p.evaluate(() => document.querySelectorAll(".pg-subito").length) === 1, "fila doppia"); deve(!(await visti(p, ".pm-grande")), "tastone in più"); });
+const INCARICHI = {incarichi: [{id: 4, titolo: "Incidentate senza airbag scoppiati", tipo: "auto", stato: "attivo", fino_a: "venerdì 1 gennaio alle 12:40", da_solo: [], trovate: 2, scritti: 1, attesa: "",
+  ultimo: "Per «Incidentate senza airbag scoppiati» ne ho trovate 2 buone. La migliore è una Volkswagen Golf del 2017 a 4.000 euro, sana ne vale circa 11.000 euro, airbag a posto.",
+  auto: [{id: 1, nome: "Volkswagen Golf", anno: 2017, km: 90000, prezzo: 4000, zona: "Milano (MI)", danni: ["incidentata"], airbag: "integri", sana: 11000, url: "https://www.subito.it/1.htm", contatto: "mandato"},
+    {id: 2, nome: "Fiat 500", anno: 2019, km: 60000, prezzo: 3500, zona: "Monza (MB)", danni: ["incidentata"], airbag: "non_detto", sana: 9500, riparazione: 2000, url: "javascript:alert(1)", contatto: ""}]}]};
+for (const vp of ["pc", "tel"]) for (const sez of ["auto", "stock"]) prova(`incarichi: il riquadro in cima e i tasti (${sez}, ${vp})`, {vp, dati: (m, pp) => pp === "/incarichi" ? INCARICHI : pp === "/incarichi/tasto" ? {ok: true, frase: "Va bene, scrivo al venditore."} : pp === "/incarichi/novita" ? {da_dire: []} : undefined}, async ({p, req}) => {
+  await vai(p, sez, 900); deve(await visti(p, "#si-box .si-uno") === 1, "il riquadro non c'è"); await p.click('[data-si="apri"]'); await p.waitForTimeout(200);
+  deve(await visti(p, ".si-auto") === 2, "le auto non si aprono"); deve(await p.evaluate(() => ![...document.querySelectorAll(".si-auto a")].some(a => /^javascript/.test(a.href))), "link pericoloso");
+  if (process.env.NX_FOTO) await p.screenshot({path: `${process.env.NX_FOTO}/incarichi_${sez}_${vp}.png`});
+  await p.click('[data-si="contatta_tutte"]'); await p.waitForTimeout(400); deve(req.some(r => r.startsWith("POST /incarichi/tasto") && r.includes("contatta_tutte")), "il tasto non parte"); });
 prova("stock: Jarvis riempie la ricerca, che resta dopo un ridisegno", {}, async ({p}) => {
   await p.evaluate(() => window.Studio.vaiA("stock", "golf")); await p.waitForTimeout(1200); deve(await visti(p, ".nx-auto") === 1, "la ricerca di Jarvis non filtra");
   await p.evaluate(() => window.Studio.rendiTab()); await p.waitForTimeout(400); deve(await visti(p, ".nx-auto") === 1 && await p.inputValue("#pg-stock-q") === "golf", "la ricerca si perde");

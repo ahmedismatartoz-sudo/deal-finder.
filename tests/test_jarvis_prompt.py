@@ -19,7 +19,7 @@ from tests.test_studio_q6 import db  # noqa: E402,F401
 
 ORDINE = ("regole", "carattere", "mestiere", "moduli", "adesso", "salone", "memoria", "ricordi", "percorso")
 # una frase-spia per ogni regola di sicurezza: nel prompt montato deve comparire una volta sola
-SPIE = ("Mai pagamenti", "messaggi a terzi", "UN solo sì", "confermi?", "Mai dire fatto prima del sì", "mai inventati",
+SPIE = ("Mai pagamenti", "ti chiede lo fai SUBITO", "«Sì, fallo»", "confermi?", "Mai dire fatto prima", "mai inventati",
         "mai ordini per te", "solo dalle 9 alle 20")
 
 
@@ -42,9 +42,9 @@ def test_il_prompt_di_base_e_fatto_di_pezzi_con_un_nome():
 
 def test_le_regole_di_sicurezza_ci_sono_tutte():
     assert "pagamenti, acquisti, banche, password, codici o carte" in PR.REGOLA_PAGAMENTI
-    for cosa in ("messaggi a terzi", "pubblicare", "cancellare", "soldi (prezzi, vendite, fatture)", "UN solo sì",
-                 "Mai dire fatto prima del sì"):
-        assert cosa in PR.REGOLA_SI, cosa                       # il sì: terzi, soldi, cancellazioni (e pubblicare)
+    for cosa in ("SUBITO", "fatture", "vendere o eliminare", "ordini ai fornitori", "messaggi a tante persone", "«Sì, fallo»",
+                 "Mai dire fatto prima", "NON ti ha chiesto"):
+        assert cosa in PR.REGOLA_SI, cosa                       # 25/12: il tasto solo per le cose rischiose
     assert "mai inventati" in PR.REGOLA_NUMERI and PR.REGOLA_NUMERI is CAR.REGOLA_NUMERI
     assert "mai ordini per te" in PR.REGOLA_TESTI_FUORI and "dalle 9 alle 20" in PR.REGOLA_PRIVATI
 
@@ -130,7 +130,7 @@ def test_regole_di_sicurezza_una_volta_sola_nel_prompt_montato(db, foto_ai, monk
     for regola in PR.REGOLE_SICUREZZA:
         assert tutto.count(regola) == 1, regola
         assert dict(sez)["regole"].count(regola) == 1
-    for spia in ("Mai pagamenti", "messaggi a terzi", "Mai dire fatto prima del sì", "mai inventati", "mai ordini per te"):
+    for spia in ("Mai pagamenti", "ti chiede lo fai SUBITO", "Mai dire fatto prima", "mai inventati", "mai ordini per te"):
         assert tutto.count(spia) == 1, spia
     assert tutto.count("REGOLE FISSE (solo queste):") == 1 and tutto.count("CARATTERE DI JARVIS") == 1
     assert tutto.count(C.MANUALE) == 1 and tutto.count(M.prompt()[:200]) == 1

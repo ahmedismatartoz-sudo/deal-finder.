@@ -179,7 +179,7 @@
     const media = g.length ? g.reduce((a, b) => a + b, 0) / g.length : null;
     const ora = A.ultimo ? new Date(A.ultimo).toLocaleTimeString("it-IT", {hour: "2-digit", minute: "2-digit"}) : "";
     const titolo = A.titolo || (A.ids ? "Auto scelte" : d.nome && d.nome !== "Tutte le auto" ? d.nome : "Occasioni di oggi");
-    return `<div class="st-card sa-testa"><div class="sa-tit"><h2>${esc(titolo)}</h2>
+    return (window.StudioIncarichi ? window.StudioIncarichi.box() : "") + `<div class="st-card sa-testa"><div class="sa-tit"><h2>${esc(titolo)}</h2>
         <button class="sa-agg" data-sa-ricarica="1" aria-label="Aggiorna adesso">↻</button></div>
       <p class="sa-riass"><span class="sa-live" title="Si aggiorna da solo"><i></i>In tempo reale${ora ? " · " + esc(ora) : ""}</span> · <b>${num(d.totale)}</b> ${d.totale === 1 ? "auto" : "auto"}${media != null && g.length > 1 ? ` · margine medio <b class="sa-g">${eur(media)}</b>` : ""}${A.nuove.size ? ` · <b>${A.nuove.size}</b> nuove da quando sei qui` : ""}</p>
       ${filtriHtml()}

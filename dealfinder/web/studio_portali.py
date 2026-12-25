@@ -1061,7 +1061,7 @@ SEZIONE = {k: "portali" for k in GESTORI}
 USA_AUTO = {"pubblica_auto", "togli_auto", "dove_e_pubblicata"}
 PROMPT = ("Portali: \"metti/pubblica la Golf su AutoScout e Subito\" = pubblica_auto (senza portali = tutti quelli "
           "collegati); \"togli la Panda da Subito\" = togli_auto (NON venduta; se dice che l'ha venduta usa vendi_auto); "
-          "\"dove è la 500?\" = dove_e_pubblicata; \"i portali sono collegati?\" = stato_portali. Dopo il sì ripeti la "
+          "\"dove è la 500?\" = dove_e_pubblicata; \"i portali sono collegati?\" = stato_portali. Alla fine ripeti la "
           "frase dello strumento così com'è: è onesta su cosa è fatto e cosa parte con l'estensione. Non chiedere mai "
           "password dei portali: si collega dalla sezione Portali.")
 ROTTE = [

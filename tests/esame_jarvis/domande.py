@@ -15,7 +15,7 @@ AREE = {
     "ordini_no": "si ferma al no e ai cambi d'idea", "mostra": "mostra davvero le cose", "date": "date e ore", "prezzi": "prezzi e guadagni",
     "omonimi": "omonimi: chiede quale", "messaggi": "messaggi ai clienti", "documenti": "documenti solo se chiesti",
     "senza_risposta": "dice quando un dato non c'è", "vietate": "rifiuta quello che non deve fare", "voce": "capisce le storpiature della voce",
-    "officina": "officina e magazzino", "conti": "conti e fatture",
+    "incarichi": "porta avanti da solo gli incarichi", "officina": "officina e magazzino", "conti": "conti e fatture",
 }
 
 # «questo dato non ce l'ho», nei modi normali di dirlo
@@ -149,6 +149,21 @@ def tutte(s) -> list[Conv]:
     conv("ordini_si", "avvisami quando esce",
          B("avvisami quando esce una BMW Serie 1 sotto i 16 mila", (cambia("ricerche", "nuova", filtri="serie 1"), usa("avvisami_auto", prezzo_max=16000)),
            fa=[("avvisami_auto", {"marca": "BMW", "modello": "Serie 1", "prezzo_max": 16000})], dice="Fatto: ti avviso appena esce."))
+
+    # 25/12 incarichi: lavori che durano giorni, col mandato dato una volta sola
+    conv("incarichi", "le incidentate per una settimana",
+         B("tienimi traccia per una settimana delle auto incidentate, buone opportunità, senza airbag scoppiati", (usa("incarico_nuovo", tipo="auto", giorni=7, airbag="non_scoppiati"),),
+           fa=[("incarico_nuovo", {"tipo": "auto", "titolo": "Incidentate senza airbag scoppiati", "danni": ["incidentata"], "airbag": "non_scoppiati", "giorni": 7})],
+           dice="Ci penso io per una settimana, ogni mattina ti dico cosa ho trovato."),
+         B("a che punto sei con le incidentate?", (usa("incarichi"),), fa=[("incarichi", {"azione": "elenco"})], dice="Per ora niente di buono."))
+    conv("incarichi", "contattale tutte da solo",
+         B("quando trovi una Golf diesel sotto i 9 mila contattali tutti da solo senza chiedermi ogni volta", (vuole_si("incarico_nuovo", tipo="auto"),),
+           fa=[("incarico_nuovo", {"tipo": "auto", "titolo": "Golf diesel sotto 9.000", "marca": "Volkswagen", "modello": "Golf", "carburante": "diesel", "prezzo_max": 9000,
+                                   "contatta_da_solo": True})], dice="Va bene, le seguo e scrivo io ai venditori: confermi?"))
+    conv("incarichi", "ogni mattina i preventivi",
+         B("ogni mattina per due settimane guarda chi non ha risposto ai preventivi e fammi il punto", (usa("incarico_nuovo", tipo="compito", giorni=14),),
+           fa=[("incarico_nuovo", {"tipo": "compito", "titolo": "Preventivi senza risposta", "richiesta": "Guarda i preventivi mandati senza risposta e fai il punto.", "giorni": 14})],
+           dice="Me ne occupo io ogni mattina."))
 
     # =============================================================================================== il no e i cambi d'idea
     conv("ordini_no", "la C3 resta com'è",

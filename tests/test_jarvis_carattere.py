@@ -24,7 +24,7 @@ def test_scheda_carattere_con_esempi_e_regole():
     for pezzo in ("dai del tu", "SEMPRE prima la cosa importante", "niente elenchi", "MAI su cose serie",
                   "Una domanda alla volta", "le REGOLE FISSE valgono sempre", "numeri degli esempi qui sotto sono finti"):
         assert pezzo.lower() in t.lower(), pezzo
-    assert "Lo mando?" in t and "Mandato." in t                              # l'esempio del messaggio passa dal sì
+    assert "Lo mando?" not in t.replace("«lo", "") and "J: Mandata." in t                        # 25/12: quello che chiede si fa e basta
     assert "{" not in t and "}" not in t                                     # va anche dentro un .format()
 
 
@@ -104,7 +104,7 @@ def test_carattere_nel_prompt_del_cervello_col_nome(db_q6):
     db.execute("DELETE FROM studio_memoria WHERE dealer_id IN (1, 2)")
     fisso, _ = C._parti_system(db, 1, frase="ciao")
     assert CAR.CARATTERE in fisso and "non usare nomi" in fisso
-    assert "REGOLE FISSE (solo queste)" in fisso and "chiedi UN solo sì" in fisso     # le regole di sicurezza restano
+    assert "REGOLE FISSE (solo queste)" in fisso and "aspettano il suo tasto «Sì, fallo»" in fisso     # le regole di sicurezza restano
     D.ricorda_fatto(db, 1, {"testo": "Il titolare si chiama Marco"})
     fisso1, _ = C._parti_system(db, 1, frase="ciao")
     fisso2, _ = C._parti_system(db, 1, frase="altra frase")

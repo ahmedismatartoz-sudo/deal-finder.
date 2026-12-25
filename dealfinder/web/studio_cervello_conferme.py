@@ -10,7 +10,7 @@ import re
 
 from . import studio_dati as D
 from .studio_scene import proietta as _scena
-from .studio_cervello_strumenti import (UTENTE, _eur, _frase, _frase_errore, _int, frase_esito, link_da, riassunto_da_fuori, sezione, taglia_link, tutti_strumenti)
+from .studio_cervello_strumenti import (UTENTE, chiede_comunque, _eur, _frase, _frase_errore, _int, frase_esito, link_da, riassunto_da_fuori, sezione, taglia_link, tutti_strumenti)
 from .studio_cervello_memoria import (_salva_scambio, aggiorna_contesto, contesto)
 
 log = logging.getLogger("studio")
@@ -252,6 +252,16 @@ def _salva_azione(conn, did: int, nome: str, a: dict, testo: str) -> int:
     return aid
 
 
+MESSAGGI = frozenset({"invia_email", "rispondi_cliente", "rispondi_richiesta", "contatta_venditore", "pubblica_social"})
+
+
+def _gia_partita(conn, did: int, nome: str, a: dict) -> bool:
+    """Lo stesso messaggio, identico, partito da meno di 10 minuti (il caso Ahmed: tre volte lo stesso)?"""
+    r = conn.execute("SELECT 1 AS x FROM studio_azioni WHERE dealer_id=%s AND strumento=%s AND stato='fatta' AND argomenti=%s::jsonb "
+                     "AND deciso_il > now() - interval '10 minutes' LIMIT 1", (did, nome, D.J(json.loads(json.dumps(a, default=str))))).fetchone()
+    return bool(r)
+
+
 def fai_da_solo(conn, user: dict, nome: str, a: dict, gate=None, log_use=None) -> tuple[dict, dict]:
     """15/12 (DA_SOLO): l'azione interna parte subito, senza sì. Prima gli stessi controlli che si facevano per il
     «Confermi?» (auto giusta, dati che mancano), poi l'esecuzione, nel registro con la sua frase (così «annulla» la
@@ -266,7 +276,21 @@ def fai_da_solo(conn, user: dict, nome: str, a: dict, gate=None, log_use=None) -
         conn.rollback()
         log.warning("STUDIO prepara %s: %s %s", nome, type(e).__name__, str(e)[:200])
         return {"errore": _frase_errore(nome, e)}, a
-    out = _facciata().esegui(conn, user, nome, a2, gate, log_use, None, testo)
+    if nome in MESSAGGI and _gia_partita(conn, did, nome, a2):
+        return {"errore": "questo messaggio l'hai già mandato pochi minuti fa, uguale: non rimandarlo, di' che è già partito"}, a
+    perche = chiede_comunque(conn, did, nome, a2, _mostra)
+    if perche:
+        return {"serve_si": perche}, a
+    # 25/12: come dopo un sì, resta scritto CHE COSA è partito e quando (studio_azioni): lo guardano gli invii che
+    # vogliono la prova della richiesta (studio_unipile._confermato) e «cosa hai mandato stamattina?»
+    aid = conn.execute("INSERT INTO studio_azioni (dealer_id, strumento, argomenti, riassunto, stato, deciso_il, esito) "
+                       "VALUES (%s, %s, %s, %s, 'fatta', now(), %s) RETURNING id",
+                       (did, nome, D.J(json.loads(json.dumps(a2, default=str))), testo, D.J({"da_solo": True}))).fetchone()["id"]
+    conn.commit()
+    out = _facciata().esegui(conn, user, nome, a2, gate, log_use, aid, testo)
+    if isinstance(out, dict) and (out.get("errore") or out.get("ok") is False):
+        conn.execute("UPDATE studio_azioni SET stato='errore' WHERE id=%s", (aid,))
+        conn.commit()
     if isinstance(out, dict) and not out.get("errore") and out.get("ok") is not False:
         out = {**out, "fatto_senza_chiedere": True}
     return out, a2

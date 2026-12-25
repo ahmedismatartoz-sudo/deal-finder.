@@ -174,3 +174,10 @@
   .nx .ib-testa{padding:12px 14px;flex-wrap:wrap}.nx .ib-chi{flex:1 1 50%}.nx .ib-az{flex:1 1 100%}.nx .ib-az .st-btn{flex:1;justify-content:center}.nx .ib-msgs{padding:14px}.nx .ib-scrivi{padding:10px 14px 4px}.nx .ib-col2>.ib-nota{padding-inline:14px}
   .nx .pl-barra{flex-wrap:wrap;gap:10px 8px}.nx .pl-barra .nxs-seg>*{padding-inline:11px}.nx .pl-barra>.st-btn{padding-inline:13px}.nx .pl-barra .nxs-seg{margin:0}.nx .pl-nav{width:100%}.nx .pl-nav h2{margin-left:auto;font-size:17px}.nx .pl-nav .st-btn{min-width:44px}.nx .pl-barra>.st-btn{margin-left:auto}
 }
+
+/* 25/12 incarichi: il riquadro «Jarvis ci sta lavorando» in cima a Occasioni e Stock */
+#si-box:empty{display:none}#si-box{min-width:0;margin-bottom:14px}.si-uno{padding:12px 0;border-top:1px solid var(--line)}.si-box h2+.si-uno{border-top:0}
+.si-cap{display:flex;gap:12px;align-items:flex-start;justify-content:space-between}.si-cap>div,.si-auto>div:first-child{min-width:0}.si-uno small{display:block;color:var(--ink-2)}
+.si-ult,.si-att{margin:8px 0 0}.si-att{font-weight:600}.si-uno .st-azioni{margin-top:10px}.si-lista{list-style:none;margin:10px 0 0;padding:0}
+.si-auto{display:flex;gap:12px;justify-content:space-between;align-items:flex-start;padding:10px 0;border-top:1px solid var(--line)}.si-pr{font-weight:700;white-space:nowrap}
+.si-dx{display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:flex-end;flex:none}

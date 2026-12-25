@@ -957,7 +957,7 @@ PRENDI_AVVISI_SQL = (
     "ORDER BY quando, id LIMIT 300 FOR UPDATE SKIP LOCKED) "
     "RETURNING id, dealer_id, tipo, chiave, titolo, testo, dati, urgente, quando")
 
-TIPI_AVVISO_PUSH = ("promemoria", "agenda", "lavoro", "affare_de", "affare_it", "contatto", "online")
+TIPI_AVVISO_PUSH = ("promemoria", "agenda", "lavoro", "affare_de", "affare_it", "contatto", "online", "incarico")
 
 
 def categoria(av: dict, margine_min: int = 3000) -> str | None:
@@ -969,7 +969,7 @@ def categoria(av: dict, margine_min: int = 3000) -> str | None:
             dati = json.loads(dati)
         except ValueError:
             dati = {}
-    if tipo == "promemoria":
+    if tipo in ("promemoria", "incarico"):               # 25/12: il resoconto di un incarico di Jarvis
         return "promemoria"
     if tipo == "agenda" and chiave.startswith("agenda:"):
         return "agenda"                                  # "appuntamento tra poco" (non il riepilogo della sera prima)

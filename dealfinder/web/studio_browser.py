@@ -2787,7 +2787,7 @@ STRUMENTI = [
                     "YouTube, rispondere su portali e WhatsApp Web, siti dei fornitori, aree riservate. Nel Chrome del "
                     "salone (account già aperti) o nel browser di Jarvis nel cloud per i siti pubblici: sceglie da solo. "
                     "Lavora da solo fino in fondo. con_invio=true se il compito manda messaggi a terzi, pubblica o "
-                    "cancella: entra nel piano e, dopo UN sì del titolare, fa tutto senza altre domande. Mai pagamenti.",
+                    "cancella: se l'ha chiesto il titolare parte subito e fa tutto senza domande. Mai pagamenti.",
      {"obiettivo": {"type": "string", "description": "cosa fare, completo di dettagli (testi, didascalia e hashtag già "
                                                      "scritti, destinatari, sito, quantità)"},
       "sito": {"type": "string", "description": "sito da usare se il titolare lo dice (es. instagram.com)"},

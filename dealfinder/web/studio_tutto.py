@@ -1318,8 +1318,8 @@ PROMPT = ("Fai tutto tu, come un assistente che ha in mano il gestionale: foto (
           + (", online sui portali (pubblica_auto: \"mettila online\" è un'azione del piano come le altre)" if _con_portali()
              else ", online sui portali (metti_online)") + ". "
           "PIÙ COSE IN UNA FRASE (\"cambia foto alla Golf, abbassala a 15.900 e mettila online\"): fai subito le letture, "
-          "poi prepara TUTTE le azioni importanti una dopo l'altra nello stesso giro; finiscono in UN piano solo e il "
-          "titolare dice un solo sì per tutto: tu riassumi il piano in una frase e chiedi \"confermi?\". "
+          "poi fai TUTTE le azioni una dopo l'altra nello stesso giro e alla fine di' in una frase com'è andata; quelle che "
+          "aspettano il suo tasto finiscono insieme in un piano solo, con una domanda sola. "
           "Annullare: annulla_ultima_azione (entro 10 minuti). "
           "Gusti: \"che mi piacciono\" = auto_per_me, e di' il perché di una o due (\"te la propongo perché ne hai vendute 4 "
           "simili in 23 giorni\"); \"non mi piacciono le Citroën\" = cambia_gusti. "

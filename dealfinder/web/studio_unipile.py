@@ -727,6 +727,8 @@ def _destinatario(r: dict) -> str | None:
 
 
 def _oggetto(r: dict) -> str:
+    if (r.get("dati") or {}).get("in_uscita"):                # 25/12: un'email nuova, non una risposta
+        return str(r.get("oggetto") or "").strip()[:250] or "Un messaggio dal salone"
     o = str(r.get("oggetto") or "").strip() or "La sua richiesta"
     return (o if re.match(r"(?i)re:\s", o) else "Re: " + o)[:250]
 
@@ -753,6 +755,62 @@ def _da_rispondere(conn, did: int, a: dict) -> dict:
             raise D.Errore("non c'è un messaggio di un cliente a cui rispondere")
         return dict(r)
     return P._messaggio(conn, did, {"id": pid})
+
+
+def _chi_e(conn, did: int, chi: str) -> tuple[str, str, int | None, bool]:
+    """«manda un'email a Rossi» / «a mario@ditta.it» -> (indirizzo, nome, cliente, già conosciuto?). D.Errore con la domanda
+    giusta se sono in due o se l'indirizzo manca."""
+    chi = re.sub(r"\s+", " ", str(chi or "")).strip()
+    diretto = re.search(r"[^\s<>,;]+@[^\s<>,;]+\.[a-zA-Z]{2,}", chi)
+    if diretto:
+        ind = diretto[0].lower()
+        if not P._EMAIL_RE.fullmatch(ind):
+            raise D.Errore(f"«{ind}» non mi sembra un indirizzo giusto: me lo ridici?")
+        cl = conn.execute("SELECT id, nome FROM studio_clienti WHERE dealer_id=%s AND lower(email)=%s LIMIT 1", (did, ind)).fetchone()
+        nota = cl or conn.execute("SELECT 1 AS x FROM studio_posta WHERE dealer_id=%s AND lower(mittente)=%s LIMIT 1", (did, ind)).fetchone()
+        return ind, (cl["nome"] if cl else ind), (cl["id"] if cl else None), bool(nota)
+    if not chi:
+        raise D.Errore("a chi la mando?")
+    trovati = (D.cerca_clienti(conn, did, {"testo": chi}) or {}).get("clienti") or []
+    ids = [int(x["id"]) for x in trovati if x.get("id")]
+    righe = [dict(x) for x in conn.execute("SELECT id, nome, email FROM studio_clienti WHERE dealer_id=%s AND id = ANY(%s)",
+                                           (did, ids)).fetchall()] if ids else []
+    uguali = [x for x in righe if str(x["nome"] or "").strip().lower() == chi.lower()]
+    righe = uguali or righe
+    con = [x for x in righe if P._EMAIL_RE.fullmatch(str(x.get("email") or "").strip().lower())]
+    if len(con) == 1:
+        return str(con[0]["email"]).strip().lower(), con[0]["nome"], con[0]["id"], True
+    if len(con) > 1:
+        raise D.Errore(f"di {chi} ne ho {len(con)}: " + ", ".join(str(x["nome"]) for x in con[:4]) + ". Quale?")
+    vecchio = conn.execute("SELECT mittente, mittente_nome FROM studio_posta WHERE dealer_id=%s AND mittente LIKE '%%@%%' AND "
+                           "mittente_nome ILIKE %s ORDER BY ricevuto DESC LIMIT 1", (did, f"%{chi[:60]}%")).fetchone()
+    if vecchio and P._EMAIL_RE.fullmatch(str(vecchio["mittente"]).lower()):
+        return str(vecchio["mittente"]).lower(), vecchio["mittente_nome"], None, True
+    raise D.Errore(f"di {chi} non ho l'email: dimmela e la mando" if righe else f"non ho nessun {chi} con un'email: dammi l'indirizzo e la mando")
+
+
+def prepara_nuova(conn, did: int, a: dict) -> tuple[dict, str, dict]:
+    """25/12 (titolare: «gli chiedo manda un'email a X, lui la fa subito»): un'email NUOVA, non la risposta a un messaggio."""
+    c = P._coll(conn, did, "unipile")
+    if not c or c.get("stato") != "attivo":
+        raise D.Errore("la tua casella email non è ancora collegata: si fa una volta sola, in Posta > Collega email")
+    testo = str(a.get("testo") or "").strip()[:TESTO_INVIO_MAX]
+    if not testo:
+        raise D.Errore("cosa gli scrivo?")
+    ind, nome, cid, noto = _chi_e(conn, did, a.get("a"))
+    oggetto = re.sub(r"\s+", " ", str(a.get("oggetto") or "")).strip()[:250] or "Un messaggio dal salone"
+    impronta = hashlib.sha256(f"{ind}\n{oggetto}\n{testo}\n{datetime.now(timezone.utc):%Y%m%d%H}".encode()).hexdigest()[:24]
+    r = conn.execute(                                         # la stessa email nella stessa ora è la stessa riga: mai due invii
+        "INSERT INTO studio_posta (dealer_id, canale, id_esterno, mittente, mittente_nome, oggetto, testo, chi, stato, dati, cliente_id, "
+        "riassunto, gestito_il) VALUES (%s, 'email', %s, %s, %s, %s, '', 'cliente', 'gestito', %s, %s, %s, now()) "
+        "ON CONFLICT (dealer_id, canale, id_esterno) DO UPDATE SET dati=studio_posta.dati RETURNING id",
+        (did, f"uscita:{impronta}", ind, nome, oggetto, D.J({"in_uscita": True}), cid, f"Email scritta da te a {nome}")).fetchone()
+    conn.commit()
+    breve = re.sub(r"\s+", " ", testo)
+    riassunto = f"mando un'email a {nome}" + (f" ({ind})" if nome != ind else "") + f": «{breve[:160]}{'…' if len(breve) > 160 else ''}»"
+    mostra = {"tipo": "email", "posta_id": r["id"], "a": ind, "da": c.get("indirizzo"), "oggetto": oggetto, "testo": testo,
+              **({} if noto else {"sconosciuto": True})}
+    return {"id": int(r["id"]), "testo": testo}, riassunto, mostra
 
 
 def prepara_invio(conn, did: int, a: dict) -> tuple[dict, str, dict]:
@@ -935,16 +993,20 @@ def _st_collega_email(conn, user, a):
 
 
 STRUMENTI = [
-    ("invia_email", "Manda DALLA CASELLA DEL SALONE la risposta a un messaggio di Posta, nello stesso filo. AZIONE IMPORTANTE: "
-                    "parte solo dopo il sì del titolare, una volta sola per messaggio. messaggio_id: id in Posta (vuoto: "
-                    "l'ultimo cliente con la risposta pronta); testo: solo se il titolare la detta o la cambia.",
-     {"messaggio_id": {"type": "integer"}, "testo": {"type": "string"}}, [], True),
+    ("invia_email", "Manda un'email DALLA CASELLA DEL SALONE. Email NUOVA («manda un'email a Rossi»): a = nome del cliente o "
+                    "indirizzo, oggetto, testo completo scritto da te (saluto, contenuto, firma del salone). RISPOSTA a un "
+                    "messaggio di Posta: messaggio_id (vuoto senza a: l'ultimo cliente con la risposta pronta), testo solo se il "
+                    "titolare la detta o la cambia. Ogni email parte una volta sola. AZIONE IMPORTANTE: chiede conferma.",
+     {"a": {"type": "string", "description": "email nuova: nome del cliente o indirizzo"}, "oggetto": {"type": "string"},
+      "messaggio_id": {"type": "integer"}, "testo": {"type": "string"}}, [], True),
     ("collega_email", "Dà il link per collegare la casella email del salone (Gmail, Outlook, Aruba, Libero...) o dice se è già collegata.",
      {}, [], False),
 ]
 
 
 def _prepara_jarvis(conn, did, a):
+    if str(a.get("a") or "").strip() and not (a.get("messaggio_id") or a.get("id")):
+        return prepara_nuova(conn, did, a)
     return prepara_invio(conn, did, {"id": a.get("messaggio_id") or a.get("id"), "testo": a.get("testo")})
 
 
@@ -952,9 +1014,9 @@ GESTORI = {"invia_email": _st_invia, "collega_email": _st_collega_email}
 PREPARA = {"invia_email": _prepara_jarvis}
 ESITO = {"invia_email": _esito_invio}
 SEZIONE = {"invia_email": "posta", "collega_email": "posta"}
-PROMPT = ("Email dalla casella del salone: se la casella è collegata (collega_email per il link), \"mandala\" / \"rispondigli\" "
-          "= invia_email: parte SOLO dopo il sì del titolare (anche dentro un piano), mai da sola, una volta per messaggio. "
-          "Prima del sì non dire mai che è partita.")
+PROMPT = ("Email dalla casella del salone = invia_email: nuova («manda un'email a Rossi e digli…») o risposta («mandala», "
+          "«rispondigli»). Il testo lo scrivi tu, completo e nel tono del salone. Se la casella non è collegata: collega_email. "
+          "È partita solo quando lo dice lo strumento.")
 
 
 # ------------------------------------------------------------------ controllo: collegamenti mai confermati dal titolare

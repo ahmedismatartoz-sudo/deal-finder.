@@ -209,6 +209,7 @@ class Salone:
                           FOTO_AI="off", META_APP_ID="APPID", META_APP_SECRET="SEGRETO")
         if not self.vero:
             os.environ["ANTHROPIC_API_KEY"] = "finta-solo-per-le-prove"
+            os.environ["STUDIO_CONFERME"] = "esterne"         # i modelli finti recitano le risposte col «confermi?» di prima
         self._client_modello()
         self.rete.chiudi(self.proxy, self.vero)
         logging.getLogger().setLevel(logging.ERROR)

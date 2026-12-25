@@ -165,7 +165,7 @@ def come_e(tab: str, quale, **campi):
 def vuole_si(strumento: str, **arg):
     """L'azione giusta è pronta e aspetta il sì (da sola o dentro un piano), con gli argomenti giusti."""
     def f(t):
-        passi = t.in_attesa
+        passi = t.in_attesa + t.fatti_subito          # 25/12: quello che chiede lui parte subito, senza «confermi?»
         for nome, a in passi:
             if nome == strumento and _combacia(a, arg):
                 return None

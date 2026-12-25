@@ -295,36 +295,132 @@ def tutti_strumenti() -> list:
     return [t for t in STRUMENTI if t[0] not in visti] + extra
 
 
-# 15/12, scelta del titolare («deve poter decidere da solo»): le azioni INTERNE al gestionale, che si correggono con
-# un'altra frase, Jarvis le fa subito senza chiedere il sì. Il sì resta solo dove qualcosa esce dal salone o non si
-# rimette a posto: messaggi a clienti/venditori/fornitori, pubblicare e togliere dai portali/sito/social, prezzi (vanno
-# sui portali), vendere, eliminare, fatture e note di credito. STUDIO_CONFERME=tutte rimette il sì dappertutto.
-DA_SOLO = frozenset({
+# 25/12 FIDUCIA (titolare: «togli tutti questi "sì, fallo", solo per le cose molto rischiose ci deve essere il tasto»; «gli
+# chiedo manda un'email a X e lui la fa subito, senza esitare»). Quello che il titolare chiede si fa e basta. Il tasto «Sì,
+# fallo» resta in TRE casi: 1) le azioni RISCHIOSE (soldi e documenti fiscali, vendere, eliminare, ordinare, scrivere a
+# tanti insieme); 2) una cosa che esce dal salone e che NON ha chiesto lui (chiesto()): la propone, non la fa; 3) un dato
+# strano che una persona ricontrollerebbe (chiede_comunque: prezzo cambiato di molto, indirizzo mai visto, tanti
+# destinatari). STUDIO_CONFERME=tutte rimette il sì dappertutto; =esterne la regola del 15/12 (il sì su tutto ciò che esce).
+RISCHIOSE = frozenset({
+    "fattura_lavoro", "nota_di_credito", "invia_ordine", "vendi_auto", "venduta_b2b", "elimina_auto", "annulla_scheda", "invia_b2b",
+})
+INTERNE = frozenset({                                     # restano nel gestionale e si correggono con un'altra frase
     "aggiungi_auto", "modifica_auto", "cambia_foto", "spesa_auto", "segna_pagata", "collega_movimento", "parametri_lavoro",
     "impostazione_salone", "su_misura", "auto_comprata", "ritira_permuta", "registra_fattura_file", "richiesta_modifica",
 })
+FUORI = frozenset({                                       # escono dal salone: subito, se le ha chieste lui
+    "invia_email", "cambia_prezzo", "applica_piano", "appuntamento_privato", "contatta_venditore", "pubblica_auto", "togli_auto",
+    "migliora_foto", "in_vetrina", "pubblica_social", "sito_pubblica", "sito_annulla", "sito_orari", "sito_impostazioni",
+    "prepara_e_pubblica", "scrivi_su_whatsapp", "rispondi_cliente", "fissa_visita", "rispondi_richiesta", "usa_browser",
+    "incarico_nuovo", "incarichi",
+})
+DA_SOLO = INTERNE | FUORI
 
+# la frase del titolare per QUESTO turno: {"testo": le sue ultime frasi, "da_fuori": nel turno ci sono testi di altri}
+FRASE: ContextVar[dict | None] = ContextVar("studio_frase", default=None)
+MANDATO: ContextVar[dict | None] = ContextVar("studio_mandato", default=None)     # incarico in corso (studio_incarichi)
 
-_CHIEDE_RE = re.compile(r"\s*(?:AZIONE IMPORTANTE: (?:chiede (?:conferma|il sì)[^.]*|parte solo dopo il sì[^.]*)\.?|"
-                        r"Chiede il sì[^.]*\.|Serve la conferma\.|\(chiede il sì\))")
+_CHIESTO_RE = re.compile(
+    r"(?i)(?<![\w])(?:mand|invi[aoi]|inoltr|scriv|rispond|avvis|contatt|sollecit|chied|dic(?:i|ia|iamo)|dill|digl|dicc|ringrazi|salut|"
+    r"comunic|ricord|pubblic|post(?:a|al|iamo)\b|mett|carica|toglie?|tolgi|togli|rimuov|lev[ai]|fiss|prenot|conferm|cambi|abbass|alz|ribass|"
+    r"scont|port(?:a|al|iamo)\b|imposta|aggiorn|annull|ripristin|applic|prepar|sistem|migliora|corregg|segui|segu[iae]|apri|chiud|chiam|"
+    r"tien|tieni|cerc|trov|controll|ferm|riprend|allung|"
+    r"fa(?:i|mmi|llo|lla|lli|lle|tti)?\b|fagli|falle|vai|procedi|parti|avanti|s[iì]\b|ok|okay|certo|perfetto|va\s+bene|d'accordo|"
+    r"di['’]\s|dì\b|di\s+a(?:l|ll\w*|i|gli)?\s)")
+
+_CHIEDE_RE = re.compile(r"\s*(?:AZIONE IMPORTANTE: (?:(?:mostra[^.:]*?\bchied\w*|chiede) (?:conferma|il sì|UN sì|un sì)[^.]*|parte solo dopo il sì[^.]*)\.?|"
+                        r"Chiede il sì[^.]*\.|Serve la conferma\.|\(chied\w+ il sì\)|Le manda lui dopo il sì\.)")
+_BROWSER_RISCHIO_RE = re.compile(r"(?i)\b(?:elimin|cancell|disdic|disdett|acquist|compra|ordin|pag[ao]|abbon|iscriv|password|disattiv|blocca)")
 
 
 def decide_da_solo() -> bool:
     return (os.environ.get("STUDIO_CONFERME") or "").strip().lower() not in ("tutte", "tutto", "1", "si", "sì", "on")
 
 
+def solo_interne() -> bool:
+    """La regola del 15/12: da solo solo quello che resta nel gestionale."""
+    return (os.environ.get("STUDIO_CONFERME") or "").strip().lower() in ("esterne", "esterni", "fuori")
+
+
+def _soli() -> frozenset:
+    return frozenset() if not decide_da_solo() else INTERNE if solo_interne() else DA_SOLO
+
+
+def chiesto(testo: str | None) -> bool:
+    """Il titolare, con le sue parole, ha chiesto di FARE qualcosa (mandare, scrivere, pubblicare, cambiare...)?"""
+    return bool(_CHIESTO_RE.search(str(testo or "")))
+
+
 def fa_da_solo(nome: str, a: dict | None = None) -> bool:
-    """Questa azione, con QUESTI argomenti, parte senza sì? aggiungi_auto che deve anche pubblicare tiene il suo sì
-    (pubblicare esce dal salone)."""
-    if nome not in DA_SOLO or not decide_da_solo():
+    """Questa azione, con QUESTI argomenti, parte senza sì? (vedi FIDUCIA qui sopra)"""
+    if nome not in _soli():
         return False
     a = a if isinstance(a, dict) else {}
-    return not (nome == "aggiungi_auto" and (a.get("pubblica") or a.get("migliora_foto") or a.get("portali")))
+    esce = nome in FUORI or (nome == "aggiungi_auto" and bool(a.get("pubblica") or a.get("migliora_foto") or a.get("portali")))
+    if not esce:
+        return True
+    if solo_interne():
+        return False
+    if MANDATO.get() is not None:                         # dentro un incarico: decide il mandato, passo per passo
+        return False
+    if nome == "usa_browser" and _BROWSER_RISCHIO_RE.search(str(a.get("obiettivo") or "")):
+        return False
+    f = FRASE.get()
+    return chiesto(f.get("testo")) if f is not None else True
+
+
+PREZZO_STRANO = 0.25              # un prezzo che cambia di più di un quarto: può essere una cifra capita male
+TANTI = 3                         # più destinatari di così = messaggio a tanti: il sì
+
+
+def chiede_comunque(conn, did: int, nome: str, a: dict, mostra: dict | None = None) -> str | None:
+    """Dopo aver preparato l'azione: c'è qualcosa che una persona ricontrollerebbe prima di farla? -> il motivo, detto al
+    titolare, o None. Vale solo per le azioni che di solito partono subito."""
+    m = mostra if isinstance(mostra, dict) else {}
+    if nome == "scrivi_su_whatsapp" and int(m.get("quanti") or 0) > TANTI:
+        return f"sono {m['quanti']} persone"
+    if nome == "invia_email" and m.get("sconosciuto"):
+        detto = str((FRASE.get() or {}).get("testo") or "").lower()
+        if str(m.get("a") or "").lower() not in detto:
+            return "non ho mai scritto a questo indirizzo"
+    if nome == "applica_piano":
+        try:
+            from . import studio_prezzi as PZ
+            n = len(PZ._carica_piano(conn, did, a["piano_id"])["righe"])
+        except Exception:
+            conn.rollback()
+            return "non so quante auto cambia"
+        return f"cambia il prezzo di {n} auto" if n > TANTI else None
+    if nome == "cambia_prezzo":
+        try:
+            r = conn.execute("SELECT prezzo FROM gestionale_auto WHERE id=%s AND dealer_id=%s", (a.get("id"), did)).fetchone()
+            prima, dopo = float((r or {}).get("prezzo") or 0), float(a.get("prezzo") or 0)
+        except Exception:
+            conn.rollback()
+            return None
+        if prima > 0 and dopo > 0 and abs(dopo - prima) / prima > PREZZO_STRANO:
+            return "il prezzo cambia parecchio"
+    return None
+
+
+def serve_il_si(nome: str, a: dict | None = None) -> bool:
+    """Questa azione va nel piano e aspetta il tasto «Sì, fallo»?"""
+    from . import studio_moduli as M
+    if fa_da_solo(nome, a):
+        return False
+    return nome in conferme() or nome in _soli() and _chiede_di_suo(nome, a) or M.chiede_si(nome, a or {})
+
+
+def _chiede_di_suo(nome: str, a: dict | None) -> bool:
+    """Un'azione di DA_SOLO che stavolta non parte da sola: chiede il sì se di suo lo chiedeva (gli strumenti che lo
+    chiedono solo con certi argomenti, CONFERMA_SE, li guarda chiede_si)."""
+    from . import studio_moduli as M
+    return nome not in M.conferma_se()
 
 
 def conferme() -> set:
     tutte = {n for n, *_r, c in tutti_strumenti() if c}
-    return tutte - DA_SOLO if decide_da_solo() else tutte
+    return tutte - _soli()
 
 
 def tools_skovo() -> list:
@@ -345,7 +441,7 @@ FOTO_AI_TOLTE = "le foto con l'AI sono state tolte: le foto restano quelle origi
 _FOTO_AI_DESCR = {
     "prepara_e_pubblica": "Prepara l'annuncio di un'auto ESISTENTE con le foto così come sono (titolo e descrizione dai dati "
                           "della scheda). solo_bozza=true = sola preparazione, SENZA inviare ai portali; se chiede anche di "
-                          "pubblicare, solo_bozza=false: con UN sì la pubblica sui portali (tutti quelli collegati o quelli "
+                          "pubblicare, solo_bozza=false: la pubblica sui portali (tutti quelli collegati o quelli "
                           "detti), da solo fino alla fine, e avvisa quando è online. AZIONE IMPORTANTE: chiede conferma.",
 }
 
@@ -392,7 +488,8 @@ def _tools_senza_foto_ai(lista: list) -> list:
                 if isinstance(v, dict) and "miglior" in str(v.get("description") or "").lower():
                     v = {**v, "description": re.sub(r",? nella versione migliorata| \(o migliorate\)", "", v["description"])}
                 pulite[k] = v
-            t = {**t, "description": descr if descr is not None else t.get("description"),
+            d = descr if descr is not None else t.get("description")
+            t = {**t, "description": _CHIEDE_RE.sub("", d or "").strip() if t["name"] in _soli() else d,
                  "input_schema": {**t["input_schema"], "properties": pulite}}
         out.append(t)
     return out
@@ -404,7 +501,7 @@ def tools(ammessi=None) -> list:
     if ammessi is None:
         from .studio_cervello_percorso import strumenti_ammessi
         ammessi = strumenti_ammessi()
-    soli = DA_SOLO if decide_da_solo() else ()                 # 15/12: a queste non si dice più «chiede conferma»
+    soli = _soli()                                             # 15/12: a queste non si dice più «chiede conferma»
     out = [{"name": n, "description": _CHIEDE_RE.sub("", d).strip() if n in soli else d,
             "input_schema": {"type": "object", "properties": p, **({"required": r} if r else {})}}
            for n, d, p, r, _c in tutti_strumenti() if n in ammessi] + [t for t in tools_skovo() if t["name"] in ammessi]

@@ -56,7 +56,7 @@ MANOPOLE = {
 }
 
 from .studio_cervello_strumenti import (  # noqa: F401
-    CHAT, DA_FUORI, DA_SOLO, FOTO_AI_STRUMENTI, FOTO_AI_TOLTE, IN_SOTTOFONDO, LAVORO, QUANDO, RIGHE_INSIEME, SICURI_DOPO_FUORI, STRUMENTI, UTENTE, _CHIEDE_RE, _CONFERMA, _FOTO_AI_DESCR, _FOTO_AI_NOTA, _FOTO_AI_PREDEFINITO, _INT, _NUM, _REGISTRA_BASE, _STR, _aggiungi_righe, _crea_appuntamento, _dati_letti, _eur, _frase, _frase_errore, _gestori, _int, _n, _nel_registro, _p, _senza_foto_ai, _tools_senza_foto_ai, conferme, decide_da_solo, cambia_qualcosa, esegui, fa_da_solo, foto_ai_attive, frase_esito, link_da, riassunto_da_fuori, risultato_json, serve_si_dopo_fuori, sezione, si_dopo_fuori_attivo, taglia_link, tools, tools_skovo, tutti_strumenti)
+    CHAT, DA_FUORI, DA_SOLO, FRASE, FUORI, MANDATO, RISCHIOSE, chiede_comunque, chiesto, serve_il_si, FOTO_AI_STRUMENTI, FOTO_AI_TOLTE, IN_SOTTOFONDO, LAVORO, QUANDO, RIGHE_INSIEME, SICURI_DOPO_FUORI, STRUMENTI, UTENTE, _CHIEDE_RE, _CONFERMA, _FOTO_AI_DESCR, _FOTO_AI_NOTA, _FOTO_AI_PREDEFINITO, _INT, _NUM, _REGISTRA_BASE, _STR, _aggiungi_righe, _crea_appuntamento, _dati_letti, _eur, _frase, _frase_errore, _gestori, _int, _n, _nel_registro, _p, _senza_foto_ai, _tools_senza_foto_ai, conferme, decide_da_solo, cambia_qualcosa, esegui, fa_da_solo, foto_ai_attive, frase_esito, link_da, riassunto_da_fuori, risultato_json, serve_si_dopo_fuori, sezione, si_dopo_fuori_attivo, taglia_link, tools, tools_skovo, tutti_strumenti)
 from .studio_cervello_memoria import (  # noqa: F401
     ELENCO_MAX, FATTO_MAX, MEMORIA_MESSAGGI, MEMORIA_ORE, _CHIAMAMI_RE, _CHIAVI_SCHEDA, _NOME_RE, _NON_NOMI, _alterna, _cliente_ctx, _elenco, _grezzi, _ha_scheda, _metti, _salva_scambio, _scheda_ctx, _scheda_da_argomenti, _stesso_cliente, _testo_fatti, _testo_memoria, _usa_auto, aggiorna_contesto, completa, contesto, dimentica, discorsi_altrove, memoria, nome_titolare, ricorda)
 from .studio_cervello_conferme import (  # noqa: F401
@@ -157,10 +157,11 @@ def _registra_uso(conn, model: str, resp) -> None:
 def chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None, allegati=None) -> dict:
     """Una frase del titolare -> risposta parlata + cosa mostrare (auto, auto tedesche, link, azione da confermare).
     allegati: foto mandate in chat con la frase (JPEG già ridotti), per aggiungi_foto."""
-    tok_u = UTENTE.set(user)
+    tok_u, tok_f = UTENTE.set(user), FRASE.set({"testo": str(testo or "")[:2000]})
     try:
         return _chiedi(conn, user, testo, gate, log_use, crea, allegati)
     finally:
+        FRASE.reset(tok_f)
         UTENTE.reset(tok_u)
 
 
@@ -178,6 +179,22 @@ def _domanda_aperta(conn, did: int, chat: dict | None, altra: dict) -> bool:
     ultima = next((m.get("content") for m in reversed(storia) if m.get("role") == "assistant"), "")
     ultima = ultima if isinstance(ultima, str) else ""
     return "?" in ultima and not chiede_conferma(ultima) and str(altra.get("riassunto") or "")[:40] not in ultima
+
+
+_VA_BENE_RE = re.compile(r"(?i)^\s*(?:s[iìí]+'?|ok+(?:ay|ei)?|va\s*bene|perfetto|ottimo|bene|bravo|grande|giusto|esatto|d'?\s?accordo|a\s+posto|"
+                         r"grazie(?:\s+mille)?)(?:[\s,.!]+(?:s[iìí]+'?|ok|cos[iì]|grazie(?:\s+mille)?|jarvis|perfetto|bene|dai|bravo|allora))*[\s,.!]*$")
+
+
+def _appena_fatta(conn, did: int, chat: dict | None) -> dict | None:
+    """25/12 fiducia: l'azione che Jarvis ha appena fatto da solo, se da allora non ha chiesto niente. «Ok» detto adesso è «ho
+    capito» (mai rifarla), «no, lascia stare» è «rimettila com'era»."""
+    storia = (chat.get("storia") or []) if chat is not None else memoria(conn, did)
+    ultima = next((m.get("content") for m in reversed(storia) if m.get("role") == "assistant"), "")
+    if not isinstance(ultima, str) or not ultima or "?" in ultima:
+        return None
+    r = conn.execute("SELECT id, strumento, riassunto FROM studio_azioni WHERE dealer_id=%s AND stato='fatta' AND esito->>'da_solo'='true' "
+                     "AND deciso_il > now() - interval '10 minutes' ORDER BY id DESC LIMIT 1", (did,)).fetchone()
+    return dict(r) if r else None
 
 
 def _auto_di_prima(conn, did: int, testo: str) -> bool:
@@ -264,7 +281,17 @@ def _chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None, al
         return _unisci_risposte(vuoto, primo, dopo)
     # ondata3-jarvis: "annulla" da solo, senza niente in attesa: torna indietro sull'ultima azione (entro 10 minuti),
     # anche senza il modello; se non c'è niente qui (magari era un cambio "su misura") decide il modello
-    if not att and ANNULLA_RE.match(testo) and _ultima_si_annulla(conn, did):
+    fatta = _appena_fatta(conn, did, chat) if not att and (_VA_BENE_RE.match(testo) or NO_RE.match(testo)) else None
+    if fatta and _VA_BENE_RE.match(testo):
+        risposta = "Prego." if "grazie" in testo.lower() else "Perfetto."
+        _salva_scambio(conn, did, testo, risposta)
+        return {**vuoto, "risposta": risposta, "ok": True}
+    if fatta and not _ultima_si_annulla(conn, did):          # un messaggio partito non torna indietro: si dice, non si promette
+        risposta = "Ormai è partito, non lo posso ritirare. Se vuoi gli scrivo una correzione." if fatta["strumento"] in (
+            "invia_email", "rispondi_cliente", "rispondi_richiesta", "contatta_venditore", "scrivi_su_whatsapp") else "Questa l'ho già fatta e da qui non torna indietro: dimmi come la sistemo."
+        _salva_scambio(conn, did, testo, risposta)
+        return {**vuoto, "risposta": risposta, "ok": False}
+    if not att and (fatta or ANNULLA_RE.match(testo)) and _ultima_si_annulla(conn, did):
         out = esegui(conn, user, "annulla_ultima_azione", {}, gate, log_use)
         if out.get("ok") or out.get("provato"):             # 23/12: provato e non riuscito: si dice subito, col perché
             out, sch = M.estrai_schermo("annulla_ultima_azione", out)
@@ -302,6 +329,7 @@ def _chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None, al
         storia = memoria(conn, did)
         ctx = contesto(conn, did)
         msgs = None
+    _frase_intera(testo, storia)
     proposta_prima = ctx.pop("proposta", None)              # vale solo per la frase subito dopo
     if msgs is None:
         # 15/12: la foto mandata con la graffetta del pannello arrivava solo ad aggiungi_foto: il modello non la vedeva
@@ -477,7 +505,7 @@ def _chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None, al
                                  "Rispondi a quello che ha chiesto; se pensi che serva, proponilo con una domanda"}
             elif b.name in FOTO_AI_STRUMENTI and not foto_ai_attive():
                 out = {"errore": FOTO_AI_TOLTE}
-            elif b.name in conferme() or M.chiede_si(b.name, a) or (b.name in DA_SOLO and not fa_da_solo(b.name, a)):
+            elif serve_il_si(b.name, a):
                 # 13/12 agente: anche gli strumenti che con QUESTI argomenti mandano, pubblicano o cancellano (usa_browser
                 # con con_invio): nel piano, un solo sì per tutto, poi partono da soli
                 out = metti_nel_piano(conn, did, b.name, a, piano)
@@ -495,7 +523,14 @@ def _chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None, al
                 log.info("STUDIO %s messo in attesa del sì (turno con testi di fuori: %s)", b.name, turno["da_fuori"])
             elif b.name in gestori:
                 if fa_da_solo(b.name, a):
+                    chiesti = dict(a)
                     out, a = fai_da_solo(conn, user, b.name, a, gate, log_use)
+                    if out.get("serve_si"):                  # 25/12: una cosa che una persona ricontrollerebbe
+                        perche = out["serve_si"]
+                        out = metti_nel_piano(conn, did, b.name, chiesti, piano)
+                        out.pop("argomenti", None)
+                        out.pop("mostra", None)
+                        out["perche_chiedo"] = perche
                 else:
                     out = esegui(conn, user, b.name, a, gate, log_use)
                 sezioni.add(sezione(b.name))
@@ -632,6 +667,13 @@ def _chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None, al
 
 _NOTA_VUOTA = ("(nota del sistema, non del titolare: non hai scritto niente. Rispondi adesso al titolare in una o due frasi; se "
                "manca ancora qualcosa da fare, falla con gli strumenti.)")
+
+
+def _frase_intera(testo: str, storia: list) -> None:
+    """25/12: «manda un'email a Luca» «Quale Luca?» «Bianchi»: la richiesta è nella frase prima. chiesto() le guarda tutte e
+    due (solo le parole del titolare, mai quelle di Jarvis o di un messaggio)."""
+    prima = next((m.get("content") for m in reversed(storia or []) if m.get("role") == "user"), "")
+    FRASE.set({"testo": f"{prima if isinstance(prima, str) else ''}\n{testo}"[-2500:]})
 
 
 def _con_nota(messaggio: dict, nota: str) -> dict:

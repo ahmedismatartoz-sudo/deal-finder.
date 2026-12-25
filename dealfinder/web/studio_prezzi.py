@@ -908,8 +908,8 @@ ESITO = {"applica_piano": esito_applica,
 SEZIONE = {k: "prezzi" for k in GESTORI}
 PROMPT = ("Prezzi dello stock: \"sistemami i prezzi\" = applica_piano modo sistema; \"abbassa le auto ferme\" = modo ferme; "
           "\"abbassa del 3%\" = modo percentuale 3; \"abbassa la Golf di 500\" = modo importo euro 500 testo golf; "
-          "\"porta tutto al prezzo di mercato\" = modo mercato. Se vuole solo vedere, piano_prezzi. Il sì si chiede una "
-          "volta sola per tutto il piano. Dopo il sì: mini-sito e Google sono già aggiornati, sui portali (AutoScout24, "
+          "\"porta tutto al prezzo di mercato\" = modo mercato. Se vuole solo vedere, piano_prezzi. Se sono tante auto insieme il "
+          "programma chiede il suo tasto una volta sola. Poi: mini-sito e Google sono già aggiornati, sui portali (AutoScout24, "
           "Subito, ...) dì quello che risponde lo strumento: con l'estensione attiva si aggiorna da solo, altrimenti va "
           "aggiornato a mano dal link dell'annuncio. "
           "\"Annulla\" subito dopo = annulla_ultimo_piano.")

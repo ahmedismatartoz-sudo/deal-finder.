@@ -1532,8 +1532,8 @@ ESITO = {"invia_b2b": esito_invio, "venduta_b2b": esito_venduta,
          "offerta_b2b": lambda out: out.get("titolo", "Registrata") + ". L'ho messa nei Clienti."}
 SEZIONE = {k: "commercianti" for k in GESTORI}
 PROMPT = ("Vendita a commercianti (B2B): per un'auto ferma \"proponila ai commercianti\" = proponi_b2b (prepara soltanto), "
-          "poi dì quanti commercianti, il prezzo riservato e il margine, e chiedi se mandarla; al sì invia_b2b (chiede la "
-          "conferma). Mai dire che le email sono partite prima del sì. \"Chi è interessato?\" = risposte_b2b; un'offerta "
+          "poi dì quanti commercianti, il prezzo riservato e il margine, e chiedi se mandarla; poi invia_b2b (messaggio a tanti: aspetta "
+          "il suo tasto). Mai dire che le email sono partite prima che lo dica lo strumento. \"Chi è interessato?\" = risposte_b2b; un'offerta "
           "detta a voce = offerta_b2b; \"l'ho venduta ad Auto Rossi\" = venduta_b2b. Niente WhatsApp automatici.")
 ROTTE = [
     Route("/api/studio/b2b", _rotta(_pagina)),

@@ -1806,7 +1806,7 @@ ESITO = {"pubblica_social": lambda out: (f"Fatto: lo pubblico {out.get('quando')
                                             if out.get("in_chat") else "Ti avviso quando è online."))}
 SEZIONE = {k: "social" for k in GESTORI} | {"video_vetrina": "video", "sottotitoli_video": "video", "video_presentatore": "video"}
 PROMPT = ("Social (sezione Social): i video pronti si pubblicano su Instagram, Facebook, TikTok e YouTube con pubblica_social, "
-          "che mostra anteprima, didascalia, dove e quando e chiede SEMPRE il sì: non dire mai che è pubblicato prima del sì e "
+          "che fa partire subito quello che ti ha chiesto (o lo programma): non dire mai che è pubblicato prima "
           "dell'avviso. 'quando' con le parole del titolare ('stasera alle 19'); tra le 22 e le 8 non si pubblica: notte=true solo "
           "se lo chiede esplicitamente. La didascalia la scrivo io dai dati veri (prezzo, link al sito, hashtag locali): passala "
           "solo se la detta lui. video_vetrina fa il video di più auto ('le 5 auto nuove della settimana'), sottotitoli_video mette "

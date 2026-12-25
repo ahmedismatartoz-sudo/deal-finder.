@@ -44,6 +44,8 @@ class Turno:
         self.attesa_ok = False
         att = [r for r in dopo["azioni"].values() if r["stato"] == "attesa"]
         self.in_attesa = [p for r in att for p in _passi(r)]
+        self.fatti_subito = [p for _c, _a, b in self.diff.get("azioni", []) if b and b["stato"] == "fatta" and (b.get("esito") or {}).get("da_solo")
+                             for p in _passi(b)]
         self.confermata = any(b and b["stato"] == "fatta" for _c, _a, b in self.diff.get("azioni", []))
         self.mostrate = _mostrate(out)
 

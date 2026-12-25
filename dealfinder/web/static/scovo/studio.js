@@ -1024,13 +1024,13 @@ async function tabStock() {
   const auto = L(d.auto);
   if (!auto.length && !Number(d.totale)) return `<div class="st-card"><h2>Stock</h2>${vuotoBox("Nessuna auto in vendita. Le auto si caricano dal gestionale (foto, prezzo, annunci sui portali): qui poi le vedi con i giorni in stock e il margine, e puoi dire «Abbassa le auto ferme da 60 giorni».",
       '<a class="st-btn" href="/gestionale" target="_blank" rel="noopener">+ Carica un\'auto nel gestionale</a>')}</div>`;
-  return `<div class="st-card"><h2>Stock</h2><div class="st-num"><div><b>${num(d.in_vendita ?? d.totale ?? auto.length)}</b><small>auto in vendita</small></div>
+  return (window.StudioIncarichi ? window.StudioIncarichi.box() : "") + `<div class="st-card"><h2>Stock</h2><div class="st-num"><div><b>${num(d.in_vendita ?? d.totale ?? auto.length)}</b><small>auto in vendita</small></div>
       <div><b>${eur(d.valore_vendita)}</b><small>valore a listino</small></div><div><b>${num(d.ferme_oltre_60)}</b><small>ferme da 60+ giorni</small></div></div>
     ${auto.length ? `<table class="st-tab"><tr><th>Auto</th><th class="n">Giorni</th><th class="n">Prezzo</th><th class="n">Margine</th></tr>
     ${auto.map(a => `<tr data-pg-auto="${esc(a.id)}" data-pg-prezzo="${esc(a.prezzo ?? "")}" data-pg-nome="${esc([a.marca, a.modello].filter(Boolean).join(" "))}" data-pg-targa="${esc(a.targa || "")}"><td><div class="st-stock-riga">${L(a.foto).length && /^\/salone-foto\//.test(a.foto[0]) ? `<button type="button" class="st-stock-foto" data-stock-foto="${esc(a.id)}" title="Vedi le ${esc(L(a.foto).length)} foto"><img src="${sicuro(a.foto[0])}" alt="Foto di ${esc(a.marca)} ${esc(a.modello)}" loading="lazy"><small>${esc(L(a.foto).length)} foto</small></button>` : '<span class="st-stock-foto vuota" title="Questa auto non ha ancora foto">nessuna foto</span>'}<div class="st-stock-nome"><b>${esc(a.marca)} ${esc(a.modello)}</b> ${a.stato === "bozza" ? '<span class="st-tag urg" title="Salvata ma non ancora in vendita: completala e mettila in vendita">bozza</span> ' : ""}<small>${esc(a.anno || "")} · ${num(a.km)} km</small></div></div>${portaliPrezzo(a.portali)}</td>
       <td class="n">${a.giorni > 60 ? `<span class="st-tag urg" title="Ferma da più di 60 giorni">${num(a.giorni)} gg</span>` : num(a.giorni)}</td><td class="n">${eur(a.prezzo)}</td>
       <td class="n">${eur(a.margine_previsto)}</td></tr>`).join("")}</table>` : '<p class="st-vuoto">Nessuna auto in vendita.</p>'}
-    <p class="st-vuoto">Prezzo o venduta: tocca il tasto sotto l'auto (ti chiedo un sì), dillo all'assistente o usa il <a href="/gestionale">gestionale</a>.</p></div>`;
+    <p class="st-vuoto">Prezzo o venduta: tocca il tasto sotto l'auto (per la vendita ti chiedo un sì), dillo all'assistente o usa il <a href="/gestionale">gestionale</a>.</p></div>`;
 }
 async function tabGermania() {
   const d = S.dati.germania || {};

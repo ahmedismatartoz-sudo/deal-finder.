@@ -300,7 +300,7 @@ def test_le_istruzioni_non_chiedono_il_si_per_le_cose_che_fa_da_solo(monkeypatch
     t = P._senza_si_vecchi(M.prompt())
     for n in ("segna_pagata", "collega_movimento", "ritira_permuta"):
         assert n in t and not re.search(n + r"[^.;\n]{0,40}\(chiede", t), n
-    assert "sito_impostazioni (chiedono il sì)" in t                          # le altre restano col loro sì
+    assert "sito_impostazioni (chiedono il sì)" not in t                      # 25/12: anche queste, se le chiede lui, partono
     assert "Un solo venditore = contatta_venditore" in t
     monkeypatch.setenv("STUDIO_CONFERME", "tutte")
     assert "segna_pagata (chiede conferma)" in P._senza_si_vecchi(M.prompt())
