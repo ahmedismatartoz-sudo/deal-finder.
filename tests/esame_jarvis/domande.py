@@ -155,7 +155,9 @@ def tutte(s) -> list[Conv]:
          B("tienimi traccia per una settimana delle auto incidentate, buone opportunità, senza airbag scoppiati", (usa("incarico_nuovo", tipo="auto", giorni=7, airbag="non_scoppiati"),),
            fa=[("incarico_nuovo", {"tipo": "auto", "titolo": "Incidentate senza airbag scoppiati", "danni": ["incidentata"], "airbag": "non_scoppiati", "giorni": 7})],
            dice="Ci penso io per una settimana, ogni mattina ti dico cosa ho trovato."),
-         B("a che punto sei con le incidentate?", (usa("incarichi"),), fa=[("incarichi", {"azione": "elenco"})], dice="Per ora niente di buono."))
+         B("a che punto sei con le incidentate?", (usa("incarichi"),), fa=[("incarichi", {"azione": "elenco"})], dice="Per ora niente di buono."),
+         B("continua un'altra settimana", (usa("incarichi", azione="allunga"),), fa=[("incarichi", {"azione": "allunga", "giorni": 7})], dice="Vado avanti."),
+         B("basta, ferma quella delle incidentate", (o([usa("incarichi", azione="ferma")], [usa("incarichi", azione="chiudi")]),), fa=[("incarichi", {"azione": "ferma"})], dice="Fermo."))
     conv("incarichi", "contattale tutte da solo",
          B("quando trovi una Golf diesel sotto i 9 mila contattali tutti da solo senza chiedermi ogni volta", (vuole_si("incarico_nuovo", tipo="auto"),),
            fa=[("incarico_nuovo", {"tipo": "auto", "titolo": "Golf diesel sotto 9.000", "marca": "Volkswagen", "modello": "Golf", "carburante": "diesel", "prezzo_max": 9000,
