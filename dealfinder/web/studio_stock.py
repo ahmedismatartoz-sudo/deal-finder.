@@ -980,6 +980,29 @@ def esito_spesa(out: dict) -> str:
             f"(spese in tutto {_eur(out.get('spese_totali'))}, scheda {out.get('scheda')}).")
 
 
+def togli_spesa(conn, user: dict, a: dict) -> dict:
+    """26/12 (prova dal vivo: una spesa segnata per sbaglio non si poteva togliere): UNA spesa di un'auto, detta per nome o importo."""
+    did = user["id"]
+    g = _auto(conn, did, a)
+    righe = [dict(r) for r in conn.execute(
+        "SELECT r.id, r.descrizione, r.quantita * COALESCE(r.costo_unit, r.prezzo_unit, 0) AS costo FROM studio_righe r JOIN studio_lavori l ON l.id=r.lavoro_id "
+        "WHERE l.gestionale_auto_id=%s AND l.dealer_id=%s AND r.dealer_id=%s AND l.stato NOT IN ('annullato', 'fatturato') AND r.tipo IN ('ricambio', 'altro') ORDER BY r.id",
+        (g["id"], did, did)).fetchall()]
+    parole = D._radici(a.get("descrizione"))
+    trovate = [r for r in righe if parole & D._radici(r["descrizione"])] if parole else righe
+    if a.get("importo") not in (None, ""):
+        imp = _importo(a["importo"])
+        trovate = [r for r in trovate if abs(float(r["costo"] or 0) - imp) < 0.01]
+    if not trovate:
+        raise D.Errore(f"sulla {_nome(g)} questa spesa non la trovo")
+    if len(trovate) > 1:
+        raise D.Errore(f"sulla {_nome(g)} ne ho {len(trovate)}: " + "; ".join(f"{r['descrizione']} {_eur(r['costo'])}" for r in trovate[:5]) + ". Quale tolgo?")
+    r = trovate[0]
+    D.togli_riga(conn, did, {"riga_id": r["id"]})
+    tot = round(sum(float(x["costo"] or 0) for x in _spese(conn, did, g["id"])), 2)
+    return {"ok": True, "auto_id": g["id"], "auto": _nome(g), "descrizione": r["descrizione"], "importo": float(r["costo"] or 0), "spese_totali": tot}
+
+
 def spese_auto(conn, user: dict, a: dict) -> dict:
     did = user["id"]
     g = _auto(conn, did, a)
@@ -1149,6 +1172,8 @@ STRUMENTI = [
                    "tagliando, gomme, pulizia, passaggio...): conta nel margine dell'auto. AZIONE IMPORTANTE: chiede conferma.",
      {**_AUTO, "descrizione": {"type": _S, "description": "che spesa è"}, "importo": {"type": "number", "description": "euro"}},
      ["descrizione", "importo"], True),
+    ("togli_spesa", "Toglie una spesa segnata per sbaglio su un'auto dello stock («togli i 300 € di gomme dalla Golf»): descrizione o importo di quella da togliere.",
+     {**_AUTO, "descrizione": {"type": _S}, "importo": {"type": "number"}}, [], False),
     ("spese_auto", "Quanto è costata un'auto dello stock: prezzo d'acquisto, spese segnate, costo totale, prezzo e margine stimato.",
      _AUTO, [], False),
     ("nota", "Segna una nota («segna che...», «annota...», «scrivi sulla scheda che...») su un'auto dello stock (note "
@@ -1160,7 +1185,7 @@ STRUMENTI = [
                        "scaricarli e cosa manca.", _AUTO, [], False),
 ]
 GESTORI = {"migliora_foto_chat": migliora_foto_chat, "aggiungi_auto": aggiungi_auto, "prepara_e_pubblica": prepara_e_pubblica, "stato_preparazione": stato_preparazione,
-           "elimina_auto": elimina_auto, "spesa_auto": spesa_auto, "spese_auto": spese_auto, "nota": nota, "leggi_note": leggi_note,
+           "elimina_auto": elimina_auto, "spesa_auto": spesa_auto, "togli_spesa": togli_spesa, "spese_auto": spese_auto, "nota": nota, "leggi_note": leggi_note,
            "documenti_auto": documenti_auto}
 PREPARA = {"aggiungi_auto": prepara_aggiungi, "prepara_e_pubblica": prepara_pubblicazione, "elimina_auto": prepara_elimina,
            "spesa_auto": prepara_spesa}
@@ -1171,7 +1196,7 @@ ESITO = {"aggiungi_auto": esito_aggiungi,
          "spesa_auto": esito_spesa}
 SEZIONE = {k: "stock" for k in GESTORI if k != "migliora_foto_chat"}
 # lavorano su un'auto dello stock che c'è già (aggiungi_auto NO: crea un'auto nuova, mai quella di cui si parlava)
-USA_AUTO = {"prepara_e_pubblica", "stato_preparazione", "elimina_auto", "spesa_auto", "spese_auto", "documenti_auto"}
+USA_AUTO = {"prepara_e_pubblica", "stato_preparazione", "elimina_auto", "spesa_auto", "togli_spesa", "spese_auto", "documenti_auto"}
 def _registra_nota(a: dict, out: dict) -> str:
     chi = out.get("auto") or out.get("cliente") or (f"scheda {out['scheda']}" if out.get("scheda") else None) \
         or out.get("titolo") or out.get("su") or ""

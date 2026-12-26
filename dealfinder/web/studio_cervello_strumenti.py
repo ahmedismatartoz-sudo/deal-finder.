@@ -307,6 +307,7 @@ def tutti_strumenti() -> list:
 # destinatari). STUDIO_CONFERME=tutte rimette il sì dappertutto; =esterne la regola del 15/12 (il sì su tutto ciò che esce).
 RISCHIOSE = frozenset({
     "fattura_lavoro", "nota_di_credito", "invia_ordine", "vendi_auto", "venduta_b2b", "elimina_auto", "annulla_scheda", "invia_b2b",
+    "elimina_cliente",
 })
 INTERNE = frozenset({                                     # restano nel gestionale e si correggono con un'altra frase
     "aggiungi_auto", "modifica_auto", "cambia_foto", "spesa_auto", "segna_pagata", "collega_movimento", "parametri_lavoro",

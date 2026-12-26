@@ -256,17 +256,22 @@ def proposta_acquisto(conn, user: dict, a: dict) -> dict:
         if v:
             voci.append((nome, v))
     permuta = _f(a.get("permuta_valore"))
-    totale = sum(v for _, v in voci) - (permuta or 0)
+    sconto = _f(a.get("sconto"))                            # 26/12: «fagli 500 di sconto» in un colpo solo, scritto sul foglio
+    if sconto and not 0 < sconto < prezzo:
+        raise D.Errore(f"uno sconto di {_eur(sconto)} su {_eur(prezzo)} non torna: ridimmelo")
+    totale = sum(v for _, v in voci) - (sconto or 0) - (permuta or 0)
     caparra = _f(a.get("caparra"))
     from . import studio_carte as CA
     from .carte_modelli import eur, km_it, salone_testa
     sal, cli = CA.salone(conn, did), _cliente(conn, did, a)
     oggi = _oggi().strftime("%d/%m/%Y")
-    if permuta and permuta > sum(v for _, v in voci):
+    if permuta and permuta > sum(v for _, v in voci) - (sconto or 0):
         raise D.Errore(f"la permuta ({_eur(permuta)}) supera il totale: ricontrolla gli importi")
     if caparra and caparra > totale:
         raise D.Errore(f"la caparra ({_eur(caparra)}) supera quello che resta da pagare ({_eur(totale)})")
     righe = [[n, eur(v)] for n, v in voci]
+    if sconto:
+        righe.insert(1, ["Sconto", "- " + eur(sconto)])
     if permuta:
         righe.append([f"Meno: permuta {a.get('permuta_auto') or ''}".strip(), "- " + eur(permuta)])
     righe.append(["Totale da pagare", eur(totale)])
@@ -475,9 +480,10 @@ STRUMENTI = [
      {**_AUTO, "kw": {"type": _N}, "euro": {"type": _S, "description": "classe Euro (es. 6)"}, "anno": {"type": _I},
       "maggiorazione_provincia_pct": {"type": _N}}, [], False),
     ("proposta_acquisto", "Prepara il PDF della proposta d'acquisto / preventivo di vendita di un'auto: prezzo, voci (passaggio, "
-     "preparazione, garanzia, trasporto), permuta scalata, caparra e, se chiesto, l'esempio di finanziamento. Lo salva nei "
-     "documenti dell'auto.",
-     {**_AUTO, "cliente": {"type": _S}, "prezzo": {"type": _N}, "passaggio": {"type": _N}, "preparazione": {"type": _N},
+     "preparazione, garanzia, trasporto), permuta scalata, sconto, caparra e, se chiesto, l'esempio di finanziamento. Lo salva nei "
+     "documenti dell'auto. Una modifica (sconto, garanzia, altro nome) = UNA chiamata sola con tutti i dati di prima più quello nuovo.",
+     {**_AUTO, "cliente": {"type": _S}, "prezzo": {"type": _N}, "sconto": {"type": "number", "description": "euro di sconto sul prezzo"},
+      "passaggio": {"type": _N}, "preparazione": {"type": _N},
       "garanzia": {"type": _N}, "trasporto": {"type": _N}, "altro": {"type": _N}, "altro_descrizione": {"type": _S},
       "permuta_valore": {"type": _N}, "permuta_auto": {"type": _S}, "caparra": {"type": _N},
       "tipo_caparra": {"type": _S, "enum": ["confirmatoria", "penitenziale"]}, "finanziamento": {"type": _B},

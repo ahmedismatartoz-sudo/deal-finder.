@@ -1816,10 +1816,33 @@ def _g(f):
     return lambda conn, user, a: f(conn, user["id"], a)
 
 
-GESTORI = {"nuovo_contatto": _g(nuovo_contatto), "trattative": _g(trattative), "aggiorna_trattativa": _g(aggiorna_trattativa),
+def prepara_elimina_cliente(conn, did: int, a: dict) -> tuple[dict, str]:
+    """26/12 (prova dal vivo: un cliente di prova non si poteva togliere). Chi ha schede, fatture o auto comprate resta: servono ai conti."""
+    c = _cliente(conn, did, a)
+    n = conn.execute("SELECT (SELECT count(*) FROM studio_lavori WHERE dealer_id=%s AND cliente_id=%s) AS schede, (SELECT count(*) FROM studio_fatture WHERE dealer_id=%s AND cliente_id=%s) AS fatture, "
+                     "(SELECT count(*) FROM studio_trattative WHERE dealer_id=%s AND cliente_id=%s AND stato='vinto') AS vendite, "
+                     "(SELECT count(*) FROM studio_agenda WHERE dealer_id=%s AND cliente_id=%s AND stato='fissato' AND inizio > now()) AS impegni", (did, c["id"]) * 4).fetchone()
+    ha = [f"{n[k]} {uno if n[k] == 1 else tanti}" for k, uno, tanti in (("schede", "scheda d'officina", "schede d'officina"), ("fatture", "fattura", "fatture"), ("vendite", "auto trattata", "auto trattate")) if n[k]]
+    if ha:
+        raise D.Errore(f"{c['nome']} ha {' e '.join(ha)}: non lo elimino, servono per i conti")
+    if n["impegni"]:
+        raise D.Errore(f"{c['nome']} ha {n['impegni']} appuntament{'o' if n['impegni'] == 1 else 'i'} in agenda: prima lo tolgo da lì?")
+    return {"cliente_id": c["id"]}, f"elimino {c['nome']} dalla rubrica, con le sue note e le trattative: non si può annullare"
+
+
+def elimina_cliente(conn, did: int, a: dict) -> dict:
+    a, _t = prepara_elimina_cliente(conn, did, a)         # di nuovo: nel frattempo può essere nata una scheda
+    r = conn.execute("DELETE FROM studio_clienti WHERE id=%s AND dealer_id=%s RETURNING nome", (a["cliente_id"], did)).fetchone()
+    conn.commit()
+    return {"ok": True, "cliente": r["nome"]} if r else {"ok": False, "motivo": "il cliente non c'è più"}
+
+
+STRUMENTI.append(("elimina_cliente", "Elimina un cliente dalla rubrica (inserito per sbaglio, doppio, di prova). Se ha schede o fatture non si può. AZIONE IMPORTANTE: chiede conferma.",
+                  {"cliente": {"type": "string"}, "cliente_id": {"type": "integer"}}, [], True))
+GESTORI = {"elimina_cliente": _g(elimina_cliente), "nuovo_contatto": _g(nuovo_contatto), "trattative": _g(trattative), "aggiorna_trattativa": _g(aggiorna_trattativa),
            "scheda_cliente": _g(scheda_cliente), "fatture": _g(fatture), "scadenze": _g(scadenze),
            "segna_pagata": _g(segna_pagata), "sollecito": _g(sollecito)}
-PREPARA = {"segna_pagata": prepara_segna_pagata}
+PREPARA = {"segna_pagata": prepara_segna_pagata, "elimina_cliente": prepara_elimina_cliente}
 
 
 def _esito_pagata(out: dict) -> str:
@@ -1834,8 +1857,8 @@ def _esito_pagata(out: dict) -> str:
     return "Fatto."
 
 
-ESITO = {"segna_pagata": _esito_pagata}
-SEZIONE = {"nuovo_contatto": "crm", "trattative": "crm", "aggiorna_trattativa": "crm", "scheda_cliente": "crm",
+ESITO = {"segna_pagata": _esito_pagata, "elimina_cliente": lambda out: f"Fatto: {out.get('cliente')} non è più in rubrica." if out.get("ok") else f"Non l'ho tolto: {out.get('motivo')}."}
+SEZIONE = {"elimina_cliente": "crm", "nuovo_contatto": "crm", "trattative": "crm", "aggiorna_trattativa": "crm", "scheda_cliente": "crm",
            "fatture": "fatture", "scadenze": "fatture", "segna_pagata": "fatture", "sollecito": "fatture"}
 PROMPT = ("Clienti e fatture (CRM): quando arriva un cliente (in salone, al telefono, su WhatsApp, dal portale) usa nuovo_contatto: "
           "il benvenuto su WhatsApp è pronto e lo manda il titolare con un tocco. Ogni trattativa ha uno stato (nuovo, in corso, "
