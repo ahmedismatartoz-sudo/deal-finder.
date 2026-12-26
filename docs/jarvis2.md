@@ -59,3 +59,12 @@ VERITÀ (server):
 11. «Quella di prima» (senza contesto) ha preparato l'annullamento di una scheda di un'ALTRA conversazione. Un'azione che cancella non parte mai da una frase vaga.
 12. Auto senza foto finisce subito sul mini-sito pubblico.
 TEMPI scritti: 4-26 s, mediana circa 7,5 s; 40-90 parole dove ne bastano 10.
+
+## Livello da raggiungere (video mandato dal titolare 26/12 12:19)
+Quattro comandi soli, ognuno: una richiesta -> una cosa fatta -> una frase -> una scheda grande. «Can you open Brave?» «Brave's open.» · «call my phone in one hour» ->
+«I'll ring you today at 4:38 PM. Book it?» «Yes» «Booked.» Mai elenchi, mai consigli non chiesti, mai «vuoi che…» in coda.
+Misura: conferma di un'azione 2-6 parole; risposta a una domanda max 14 parole; numeri grandi nella scheda; domanda in coda SOLO se senza non si può agire.
+I 10 comandi che devono essere PERFETTI prima di tutto il resto (100 volte su 100, sotto 2 s, provati 20 volte ciascuno con frasi diverse):
+1 cosa ho oggi · 2 mostrami <auto> da comprare · 3 fissa/sposta/togli appuntamento · 4 ricordami · 5 cambia prezzo · 6 com'è messa <auto in stock> ·
+7 cosa mi hanno scritto / rispondi a <cliente> · 8 tienimi d'occhio <auto> per N giorni · 9 fammi un preventivo · 10 cosa hai fatto oggi.
+Il resto passa da `lavoro` e non si pubblicizza finché non regge.
