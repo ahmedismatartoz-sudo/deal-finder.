@@ -853,6 +853,11 @@ def crea_promemoria(conn, did: int, a: dict, adesso: datetime | None = None) -> 
     q = w["quando"]
     gia = conn.execute("SELECT id FROM studio_promemoria WHERE dealer_id=%s AND stato='attivo' AND testo=%s AND quando=%s "
                        "AND ripeti IS NOT DISTINCT FROM %s", (did, testo, q, w["ripeti"])).fetchone()
+    if not gia:                                             # 26/12: lo stesso promemoria ridetto con parole un po' diverse, nello stesso giro
+        parole = set(D._parole(testo))
+        gia = next((r for r in conn.execute("SELECT id, testo FROM studio_promemoria WHERE dealer_id=%s AND stato='attivo' AND quando=%s AND ripeti IS NOT DISTINCT FROM %s "
+                                            "AND creato > now() - interval '10 minutes'", (did, q, w["ripeti"])).fetchall()
+                    if parole and (parole <= set(D._parole(r["testo"])) or set(D._parole(r["testo"])) <= parole)), None)
     if gia:
         pid = gia["id"]
     else:
@@ -890,9 +895,54 @@ def elenco_promemoria(conn, did: int, a: dict | None = None, adesso: datetime | 
     return {"promemoria": [_promemoria_riga(r, adesso) for r in righe], "totale": len(righe)}
 
 
+def sposta_promemoria(conn, did: int, a: dict, adesso: datetime | None = None) -> dict:
+    """26/12 (prova dal vivo: «sposta il promemoria» lasciava quello vecchio e ne nascevano due): si cambia l'ora a QUELLO. Detta solo
+    l'ora resta il giorno; uno che si ripete continua a ripetersi, alla nuova ora."""
+    adesso = (adesso or D.ora()).astimezone(D.ROMA)
+    detto = D._spazi(str(a.get("quando") or ""))
+    if not detto:
+        raise D.Errore("a quando lo sposto?")
+    r = _quali(conn, did, a, "sposto")[0]
+    r = dict(conn.execute("SELECT * FROM studio_promemoria WHERE id=%s AND dealer_id=%s", (r["id"], did)).fetchone())
+    w = interpreta(detto, a.get("ripeti"), adesso)
+    q, rip, ora_l, g = w["quando"], w["ripeti"], w["ora_locale"], w["giorno"]
+    solo_ora = not re.match(r"\s*(?:tra|fra)\s", detto, re.I) and D._data_a_voce(D.ore_in_cifre(detto), adesso.date())[0] is None
+    if not rip and solo_ora:
+        h, mi = D._ora_a_voce(D.ore_in_cifre(detto), "09:00", detto)          # «alle 7» di un promemoria del mattino sono le 7, non le 19 di oggi
+        h += 12 if 1 <= h <= 6 and not re.search(r"(?i)mattin|nott|alba", detto) else 0
+        if r.get("ripeti"):
+            rip, ora_l, g = r["ripeti"], f"{h:02d}:{mi:02d}", r.get("giorno")
+            q = prossima(rip, ora_l, g, adesso)
+        else:
+            vecchio = D.dt(r["quando"]).astimezone(D.ROMA)
+            spostato = locale(vecchio.date(), h, mi)
+            q = spostato if spostato > adesso else q
+    conn.execute("UPDATE studio_promemoria SET quando=%s, ripeti=%s, ora_locale=%s, giorno=%s, ora_esplicita=%s, preso_il=NULL WHERE id=%s AND dealer_id=%s",
+                 (q, rip, ora_l, g, w["esplicita"], r["id"], did))
+    conn.execute("DELETE FROM studio_avvisi WHERE dealer_id=%s AND tipo='promemoria' AND letto_il IS NULL AND dati->>'promemoria_id'=%s", (did, str(r["id"])))
+    conn.execute("INSERT INTO studio_avvisi (dealer_id, tipo, chiave, titolo, testo, dati, quando, urgente) VALUES (%s, 'promemoria', %s, 'Promemoria', %s, %s, %s, true) "
+                 "ON CONFLICT (dealer_id, chiave) DO NOTHING", (did, _chiave_avviso(q, r["testo"]), r["testo"], D.J({"promemoria_id": r["id"]}), q))
+    conn.commit()
+    return {"ok": True, "id": r["id"], "testo": r["testo"], "prima": D.fmt_ora(r["quando"]), "quando": D.fmt_ora(q), "quando_frase": frase_quando(q, adesso),
+            "ripeti": frase_ripeti(rip, ora_l, g)}
+
+
 def togli_promemoria(conn, did: int, a: dict, adesso: datetime | None = None) -> dict:
     adesso = (adesso or D.ora()).astimezone(D.ROMA)
-    if D.vero(a.get("tutti")):
+    righe = _quali(conn, did, a, "tolgo")
+    ids = [r["id"] for r in righe]
+    if ids:
+        conn.execute("UPDATE studio_promemoria SET stato='tolto', preso_il=NULL WHERE dealer_id=%s AND id = ANY(%s::bigint[])",
+                     (did, ids))
+        conn.execute("DELETE FROM studio_avvisi WHERE dealer_id=%s AND tipo='promemoria' AND letto_il IS NULL AND quando > %s "
+                     "AND dati->>'promemoria_id' = ANY(%s::text[])", (did, adesso, [str(i) for i in ids]))
+    conn.commit()
+    return {"ok": True, "tolti": [{"id": r["id"], "testo": r["testo"]} for r in righe]}
+
+
+def _quali(conn, did: int, a: dict, verbo: str) -> list:
+    """I promemoria detti: per id, per parole del testo, o tutti (solo per toglierli)."""
+    if verbo == "tolgo" and D.vero(a.get("tutti")):
         righe = conn.execute("SELECT id, testo FROM studio_promemoria WHERE dealer_id=%s AND stato='attivo'", (did,)).fetchall()
     elif a.get("id") not in (None, ""):
         i = D.intero_voce(a.get("id"), "promemoria")
@@ -909,17 +959,10 @@ def togli_promemoria(conn, did: int, a: dict, adesso: datetime | None = None) ->
             raise D.Errore(f"non trovo un promemoria con «{str(a['testo']).strip()[:60]}»")
         if len(righe) > 1:
             nomi = "; ".join(f"{r['id']}: {r['testo'][:40]} ({D.fmt_ora(r['quando'])})" for r in righe[:5])
-            raise D.Errore(f"ne ho {len(righe)} così ({nomi}): quale tolgo?")
+            raise D.Errore(f"ne ho {len(righe)} così ({nomi}): quale {verbo}?")
     else:
-        raise D.Errore("quale promemoria tolgo?")
-    ids = [r["id"] for r in righe]
-    if ids:
-        conn.execute("UPDATE studio_promemoria SET stato='tolto', preso_il=NULL WHERE dealer_id=%s AND id = ANY(%s::bigint[])",
-                     (did, ids))
-        conn.execute("DELETE FROM studio_avvisi WHERE dealer_id=%s AND tipo='promemoria' AND letto_il IS NULL AND quando > %s "
-                     "AND dati->>'promemoria_id' = ANY(%s::text[])", (did, adesso, [str(i) for i in ids]))
-    conn.commit()
-    return {"ok": True, "tolti": [{"id": r["id"], "testo": r["testo"]} for r in righe]}
+        raise D.Errore(f"quale promemoria {verbo}?")
+    return righe
 
 
 def stato(conn, did: int, a: dict | None = None, adesso: datetime | None = None) -> dict:
@@ -1268,6 +1311,8 @@ STRUMENTI = [
     ("promemoria_elenco", "I promemoria in programma (con id, ora e ripetizione).", {}, [], False),
     ("promemoria_togli", "Toglie un promemoria: id dall'elenco, oppure parole del testo; tutti=true per toglierli tutti.",
      {"id": {"type": _I}, "testo": {"type": _S}, "tutti": _B}, [], False),
+    ("promemoria_sposta", "Sposta un promemoria che c'è già a un altro momento («spostalo alle 16», «fammelo domani»): MAI crearne uno nuovo. Id dall'elenco o parole del testo.",
+     {"id": {"type": _I}, "testo": {"type": _S}, "quando": {"type": _S, "description": "come l'ha detto: 'alle 16', 'domani alle 9'"}}, ["quando"], False),
     ("notifiche_stato", "Notifiche sul telefono: attive o no, su quanti telefoni, quali tipi, regola della notte, prossimo promemoria.",
      {}, [], False),
 ]
@@ -1275,14 +1320,15 @@ GESTORI = {
     "promemoria": _g(crea_promemoria),
     "promemoria_elenco": _g(elenco_promemoria),
     "promemoria_togli": _g(togli_promemoria),
+    "promemoria_sposta": _g(sposta_promemoria),
     "notifiche_stato": _g(stato),
 }
-SEZIONE = {"promemoria": "notifiche", "promemoria_elenco": "notifiche", "promemoria_togli": "notifiche",
+SEZIONE = {"promemoria": "notifiche", "promemoria_elenco": "notifiche", "promemoria_togli": "notifiche", "promemoria_sposta": "notifiche",
            "notifiche_stato": "notifiche"}
 PROMPT = ("Promemoria e notifiche: per \"ricordami...\" usa promemoria con quando detto come lo dice il titolare "
           "('alle 17', 'tra 20 minuti', 'domattina', 'ogni lunedì alle 9'): arriva come notifica sul telefono all'ora esatta. "
           "Conferma in una frase con quando_frase (e la ripetizione). Dalle 22 alle 8 niente notifiche, tranne i promemoria a cui "
-          "il titolare dice lui l'ora. Per vederli o toglierli: promemoria_elenco, promemoria_togli. Se chiede delle notifiche "
+          "il titolare dice lui l'ora. Per vederli, toglierli o spostarli: promemoria_elenco, promemoria_togli, promemoria_sposta. Se chiede delle notifiche "
           "usa notifiche_stato; per attivarle: sezione Notifiche, tasto «Attiva notifiche su questo telefono» (su iPhone "
           "prima Condividi > Aggiungi alla schermata Home).")
 ROTTE = _rotte()
