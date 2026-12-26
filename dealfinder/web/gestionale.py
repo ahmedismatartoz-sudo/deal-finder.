@@ -802,6 +802,15 @@ def _pubblica(r: dict) -> dict:
     return out
 
 
+SENZA_FOTO_DAL = "2026-12-26"
+
+
+def nuova_senza_foto(r, senza: bool) -> bool:
+    """26/12: un'auto appena inserita esce sul sito pubblico con la prima foto. Quelle entrate in stock prima restano com'erano:
+    i saloni che le hanno già online senza foto non le vedono sparire."""
+    return bool(senza and str(r["in_stock_dal"] or "")[:10] >= SENZA_FOTO_DAL)
+
+
 def _per_uscite(conn, dealer_id: int, stati: tuple, pubblica: bool = False) -> list:
     foto = _foto_di(conn, dealer_id)
     return [_piatta(_pubblica(r) if pubblica else r, foto.get(r["id"], []))
@@ -884,7 +893,8 @@ def feed_google(request: Request):
 def mini_sito_salone(conn, sal: dict, request: Request) -> HTMLResponse:
     """Il mini-sito di prima (una pagina con l'elenco), identico: per i saloni che NON hanno acceso il sito nuovo da
     Studio (sito_salone.sito_nuovo, opt-in). noindex salvo scelta del commerciante."""
-    auto = [a for a in _per_uscite(conn, sal["dealer_id"], ("in_vendita",), pubblica=True) if a.get("foto")]       # 26/12: senza foto non esce
+    via = {r["id"] for r in _elenco(conn, sal["dealer_id"]) if nuova_senza_foto(r, True)}
+    auto = [a for a in _per_uscite(conn, sal["dealer_id"], ("in_vendita",), pubblica=True) if a.get("foto") or a.get("id") not in via]
     return HTMLResponse(U.pagina_salone(sal, auto, _base()), headers={"Cache-Control": "public, max-age=300", **_robots(sal)})
 
 
@@ -897,7 +907,7 @@ def mini_sito_auto(conn, sal: dict, request: Request) -> HTMLResponse:
     if not r:
         return HTMLResponse("Auto non più disponibile", status_code=404, headers={"X-Robots-Tag": "noindex, nofollow"})
     foto = _foto_di(conn, sal["dealer_id"], aid).get(aid, [])
-    if not foto:
+    if nuova_senza_foto(r, not foto):
         return HTMLResponse("Auto non più disponibile", status_code=404, headers={"X-Robots-Tag": "noindex, nofollow"})
     pub = _piatta(_pubblica(r), foto)
     html = U.pagina_auto(sal, pub, _base())

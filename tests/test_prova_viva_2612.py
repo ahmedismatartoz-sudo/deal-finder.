@@ -169,6 +169,7 @@ def test_elimina_cliente_col_si_e_mai_se_ha_fatture_o_schede(db):  # noqa: F811
 # ------------------------------------------------------------------ mini-sito
 def test_auto_senza_foto_fuori_dal_mini_sito(db):  # noqa: F811
     db.execute("INSERT INTO gestionale_foto (auto_id, posizione, contenuto) VALUES (101, 0, 'x')")
+    db.execute("UPDATE gestionale_auto SET in_stock_dal='2026-12-27' WHERE dealer_id=1")
     db.commit()
     sal = {"dealer_id": 1, "slug": "wrc", "nome": "WRC", "sito_attivo": True, "indicizza": False}
     assert [a["id"] for a in SS.in_vendita(SS.auto_del_sito(db, sal, {}))] == [101]
@@ -179,5 +180,10 @@ def test_auto_senza_foto_fuori_dal_mini_sito(db):  # noqa: F811
     assert "Golf" in html and "Panda" not in html
     g = dict(db.execute("SELECT * FROM gestionale_auto WHERE id=102").fetchone())
     assert SP._automatici(db, 1, {**g, "giorni": 1}, [], sal)["sito"] == (False, "foto")
+    # già online senza foto da prima di oggi: resta dov'era
+    db.execute("UPDATE gestionale_auto SET in_stock_dal='2026-12-01' WHERE id=102")
+    db.commit()
+    assert sorted(a["id"] for a in SS.in_vendita(SS.auto_del_sito(db, sal, {}))) == [101, 102]
+    assert G.mini_sito_auto(db, sal, r).status_code == 200 and "Panda" in G.mini_sito_salone(db, sal, r).body.decode()
     db.execute("DELETE FROM gestionale_foto")
     db.commit()

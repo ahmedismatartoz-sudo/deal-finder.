@@ -116,7 +116,7 @@ def auto_del_sito(conn, sal: dict, cfg: dict, solo: int | None = None) -> list[d
     righe = [r for r in righe if r["stato"] == "in_vendita" or solo is not None or not r["scaduta"]]
     foto = G._foto_di(conn, sal["dealer_id"], solo) if righe else {}
     # 26/12 (prova dal vivo): un'auto appena inserita, senza una foto, finiva subito sul sito pubblico. Entra con la prima foto
-    righe = [r for r in righe if r["stato"] != "in_vendita" or foto.get(r["id"])]
+    righe = [r for r in righe if r["stato"] != "in_vendita" or not G.nuova_senza_foto(r, not foto.get(r["id"]))]
     out = []
     for r in righe:
         a = G._piatta(G._pubblica(dict(r)), foto.get(r["id"], []))
