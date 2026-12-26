@@ -3572,7 +3572,7 @@ class SecurityMiddleware:
                     h += [x for x in SECURITY_HEADERS if x[0] != b"content-security-policy"] + [(b"content-security-policy",
                           b"default-src 'self'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
                           b"font-src https://fonts.gstatic.com; script-src 'self' 'unsafe-inline'; frame-src https://maps.google.com https://www.google.com")]
-                elif scope["path"] in ("/studio/voce", "/studio"):       # 20/12: voce dal vivo, il telefono parla con OpenAI Realtime
+                elif scope["path"] in ("/studio/voce", "/studio", "/studio/jarvis"):       # 20/12: voce dal vivo, il telefono parla con OpenAI Realtime
                     h += [x for x in SECURITY_HEADERS if x[0] != b"content-security-policy"] + [
                         (b"content-security-policy", CSP.replace("connect-src 'self'", "connect-src 'self' https://api.openai.com").encode())]
                 else:

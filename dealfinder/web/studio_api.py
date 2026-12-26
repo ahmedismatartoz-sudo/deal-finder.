@@ -782,6 +782,14 @@ def _rotte_voce_live() -> list:
 ROTTE += _rotte_voce_live()
 
 
+def _rotte_jarvis2() -> list:
+    from . import jarvis2 as J2                  # 26/12: Jarvis 2, una testa sola (/studio/jarvis, docs/jarvis2.md)
+    return J2.ROTTE
+
+
+ROTTE += _rotte_jarvis2()
+
+
 def _rotte_runway() -> list:
     from . import studio_runway as RW            # 21/12: ponte verso Runway per i video di Skovo (chiave solo sul server)
     return RW.ROTTE

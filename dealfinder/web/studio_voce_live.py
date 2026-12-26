@@ -87,8 +87,8 @@ def _app():
     return A
 
 
-def _modello() -> str:
-    return (os.environ.get("VOCE_LIVE_MODEL") or "gpt-realtime").strip()
+def _modello(predefinito: str = "gpt-realtime") -> str:
+    return (os.environ.get("VOCE_LIVE_MODEL") or predefinito).strip()
 
 
 def chiave() -> bool:

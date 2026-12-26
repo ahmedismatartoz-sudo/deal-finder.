@@ -881,6 +881,10 @@ STRUMENTI = [
 GESTORI = {"incarico_nuovo": nuovo, "incarichi": incarichi}
 PREPARA = {"incarico_nuovo": _prepara_nuovo, "incarichi": _prepara_incarichi}
 CONFERMA_SE = {"incarico_nuovo": lambda a: bool(_permessi(a)), "incarichi": lambda a: a.get("azione") in _COL_SI}
+# 26/12: nel diario ci va quello che è successo davvero. Prima «ferma» e perfino «a che punto sei?» passavano dalla domanda del
+# mandato e nel registro restava «scrivo da solo ai venditori...», cosa mai fatta né chiesta.
+_NEL_DIARIO = {"ferma": "messo in pausa", "riprendi": "fatto ripartire", "chiudi": "chiuso", "allunga": "allungato"}
+REGISTRA = {"incarichi": lambda a, out: f"{_NEL_DIARIO[a['azione']]} l'incarico «{out.get('titolo') or ''}»" if a.get("azione") in _NEL_DIARIO else ""}
 ESITO = {n: lambda out: str((out or {}).get("frase") or (out or {}).get("errore") or "Fatto.") for n in GESTORI}
 SEZIONE = {n: "auto" for n in GESTORI}
 PROMPT = ("Incarichi: se ti chiede qualcosa che dura nel tempo o si ripete («per una settimana…», «ogni giorno…», «quando trovi… fai…», «tienimi "

@@ -355,6 +355,11 @@ def chiesto(testo: str | None) -> bool:
     return bool(_CHIESTO_RE.search(str(testo or "")))
 
 
+def _mandato_nuovo(a: dict) -> bool:
+    from . import studio_moduli as M
+    return M.chiede_si("incarichi", a)
+
+
 def fa_da_solo(nome: str, a: dict | None = None) -> bool:
     """Questa azione, con QUESTI argomenti, parte senza sì? (vedi FIDUCIA qui sopra)"""
     fr = (FRASE.get() or {}).get("freno") or {}
@@ -365,6 +370,8 @@ def fa_da_solo(nome: str, a: dict | None = None) -> bool:
     if nome not in _soli():
         return False
     a = a if isinstance(a, dict) else {}
+    if nome == "incarichi" and not _mandato_nuovo(a):
+        return False                                      # 26/12: guardare, fermare e chiudere non danno poteri: niente «Confermi?» finto
     esce = nome in FUORI or (nome == "aggiungi_auto" and bool(a.get("pubblica") or a.get("migliora_foto") or a.get("portali")))
     if not esce:
         return True
