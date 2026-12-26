@@ -7,7 +7,7 @@ let aperta = false; try { aperta = localStorage.getItem(RICORDO) === "si"; } cat
 let token = null; try { token = JSON.parse(localStorage.getItem("scovo.token")); } catch (e) {}
 const aggiorna = d => { if (!d) return; aperta = d.permesso === true && d.jarvis2 === true;
   try { aperta ? localStorage.setItem(RICORDO, "si") : localStorage.removeItem(RICORDO); } catch (e) {} };
-fetch("/api/studio/voce-live/stato", {headers: token ? {Authorization: "Bearer " + token} : {}}).then(r => r.ok ? r.json() : null).then(aggiorna).catch(() => {});
+if (token) fetch("/api/studio/voce-live/stato", {headers: {Authorization: "Bearer " + token}}).then(r => r.ok ? r.json() : null).then(aggiorna).catch(() => {});
 /* gli altri ingressi (esempi, mosse, voce) passano da qui: true = se ne occupa il nuovo. La frase viaggia in sessionStorage, mai nell'indirizzo */
 const apri = testo => { testo = String(testo || "").trim().slice(0, 2000);
   if (testo) try { sessionStorage.setItem("j2.testo", JSON.stringify({testo, quando: Date.now()})); } catch (e) {}

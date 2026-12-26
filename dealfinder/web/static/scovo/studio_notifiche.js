@@ -110,8 +110,9 @@
     if (p.get("parla") === "1" && window.StudioJarvis2 && window.StudioJarvis2.apri(window.StudioJarvis2.OGGI)) return;
     const tab = p.get("vai"), avviso = Number(p.get("avviso"));
     if (tab && /^[a-z_]{1,30}$/.test(tab)) {
-      mem.set("studio.tab", tab);
-      if (!subito) { S.tab = tab; St.rendiTab(); }
+      if (subito) mem.set("studio.tab", tab);                            /* pagina che parte: la sezione la sceglie avvio() (studio.js) */
+      else { try { if ($("st-dlg") && $("st-dlg").open) St.chiudi(); } catch (e) {}     /* 26/12: la sezione si apriva sotto la finestra o la chat */
+        St.vaiA(tab); }
     }
     if (avviso) mostraAvviso(avviso, 0);
   }
@@ -123,7 +124,7 @@
   const qui = new URLSearchParams(location.search);
   if (qui.get("vai") || qui.get("avviso")) {
     const u = location.href;
-    try { history.replaceState(null, "", "/studio"); } catch (e) {}
+    try { history.replaceState(history.state, "", "/studio"); } catch (e) {}
     vai(u, true);                                                      /* prima che la pagina scelga la sezione */
   }
   if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", e => {

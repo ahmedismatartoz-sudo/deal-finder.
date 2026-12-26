@@ -170,6 +170,9 @@
   .nx .sa-testa{padding:14px 16px}.nx .sa-riga{margin:0 -16px;padding:1px 16px}.nx .sa-tasti .st-btn{min-height:44px}.nx .sa-tasti .st-btn.leggero{min-height:40px}
   .nx .st-pannello table:has(td:last-child>.st-tag) :is(td,th):last-child{width:auto;padding-left:12px}.nx .st-tab td{padding-inline:5px}
   .nx .nxs-su>.st-btn{width:auto;margin:0}.nx .st-form>.st-campo:has(input[type=datetime-local]),.nx .crm-passo>*{grid-column:1/-1}.nx .st-form>.st-campo:has(>.st-btn)>span{display:none}
+  /* 26/12: nome e dati si leggono sopra la barra dei tasti: la foto lascia loro il posto sugli schermi bassi, e la barra non sta mai sopra quelle righe */
+  .nx .sa-det .sa-gal img{aspect-ratio:auto;height:clamp(170px,calc(100dvh - 486px),75vw)}
+  .nx .sa-dock{transition:opacity .16s}.nx .sa-dock.sa-via{opacity:0;visibility:hidden;pointer-events:none}
   .nx .sa-dock{margin-right:0;background:#fff;backdrop-filter:none;-webkit-backdrop-filter:none;box-shadow:0 8px 24px -10px rgba(0,0,0,.28);border-radius:26px;padding:6px}
   .nx .ib-testa{padding:12px 14px;flex-wrap:wrap}.nx .ib-chi{flex:1 1 50%}.nx .ib-az{flex:1 1 100%}.nx .ib-az .st-btn{flex:1;justify-content:center}.nx .ib-msgs{padding:14px}.nx .ib-scrivi{padding:10px 14px 4px}.nx .ib-col2>.ib-nota{padding-inline:14px}
   .nx .pl-barra{flex-wrap:wrap;gap:10px 8px}.nx .pl-barra .nxs-seg>*{padding-inline:11px}.nx .pl-barra>.st-btn{padding-inline:13px}.nx .pl-barra .nxs-seg{margin:0}.nx .pl-nav{width:100%}.nx .pl-nav h2{margin-left:auto;font-size:17px}.nx .pl-nav .st-btn{min-width:44px}.nx .pl-barra>.st-btn{margin-left:auto}
