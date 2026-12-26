@@ -1,0 +1,61 @@
+# Jarvis 2: una testa sola
+
+## Perché (26/12, prova vera del titolare su iPhone, «parla troppo, non ascolta bene, il problema è nella struttura»)
+Registri online 21-26/12: 16 turni a voce, mediana 11,6 s, massimo 16,8 s. Cause, tutte di struttura:
+1. DUE teste: la voce (OpenAI Realtime) sente, riassume la richiesta e la gira a un secondo cervello (/api/studio/chiedi,
+   2-3 giri del modello), poi la ridice con parole sue. Si perde un pezzo a ogni passaggio, parla prima («un attimo che controllo»),
+   dopo, e ripete.
+2. La strada veloce non è mai usata a voce (motivo=veloce_spento / voce_dal_vivo).
+3. A ogni giro parte una richiesta che il modello rifiuta («thinking.type.disabled is not supported») e si rifà.
+4. Pagina a strati: design vecchio + argento + nuovo + comodo, tenuti insieme da MutationObserver e timer. Sull'iPhone, con la
+   voce aperta, la home resta vuota: spariscono sfera e testo.
+
+## Come diventa
+Il titolare parla -> UN modello solo sente, decide, chiama lo strumento giusto, dice una frase. Niente passaparola.
+- Azioni di ogni giorno: strumenti diretti, il server risponde in meno di 1 s.
+- Lavori lunghi (ricerche, PDF, foto, incarichi): strumento `lavoro`, parte in sottofondo col cervello di oggi, risponde subito
+  «ci lavoro»; a fine lavoro arriva la scheda e una frase.
+- Ogni strumento restituisce {"dillo": frase pronta max 14 parole, "carta": dati da mostrare, "dati": numeri essenziali}. La voce dice
+  `dillo` e basta; il resto si vede.
+- Pagina nuova, un file JS + un CSS, macchina a stati (riposo, ascolta, pensa, parla, errore). Nessun MutationObserver, niente eredità.
+- Conferme e verità le decide il SERVER con le regole di oggi, mai la voce.
+
+## Contratto fra server e pagina (non cambiarlo da soli)
+Server: `dealfinder/web/jarvis2.py` (+ `jarvis2_strumenti.py`), rotte registrate come gli altri moduli Studio. Pagina: `static/scovo/jarvis2.html|js|css`.
+- `GET /studio/jarvis` -> pagina (stesso accesso di /studio; permesso() come voce-live: titolare/amministratore).
+- `POST /api/studio/j2/sessione` {} -> {ok, segreto, modello, scade, saluto} chiave usa-e-getta Realtime con istruzioni, strumenti, turni già dentro.
+  Senza OPENAI_API_KEY: {ok:false, motivo, scritto:true} e la pagina funziona scrivendo.
+- `POST /api/studio/j2/azione` {nome, argomenti, giro} -> {ok, dillo, carta, dati, conferma?, lavoro?} · mai oltre 1 s per gli strumenti diretti; `giro` =
+  id unico, la stessa azione due volte col medesimo id non si ripete.
+  carta = {tipo:"lista|auto|agenda|cliente|messaggio|numeri|documento|conferma|errore", titolo, righe:[{testo, sotto, valore, foto, link}], tasti:[{testo, nome, argomenti}]}
+  conferma = {id, cosa}  -> la pagina mostra Sì/No; a voce il modello chiama `conferma` {id, si}; il server accetta solo se l'ultima frase
+  trascritta (campo `detto` mandato dalla pagina) è un sì chiaro, con le funzioni di studio_cervello_conferme.
+  lavoro = {id} -> la pagina chiede `GET /api/studio/j2/lavori?dopo=<id>` ogni 3 s SOLO finché c'è un lavoro aperto -> {lavori:[{id, stato, dillo, carta}]}.
+- `POST /api/studio/j2/scrivi` {testo, giro} -> stesso formato di azione: per chi scrive invece di parlare (un modello solo, stessi strumenti, max 2 giri).
+- `POST /api/studio/j2/tempo` {fine_frase_ms, primo_suono_ms, strumento, interrotto} -> registro `JARVIS2_TEMPI` (senza testo né dati personali).
+
+## Aggiunta 26/12 11:45 (seconda lamentela: «risponde male, fa le cose in ritardo, gli ho chiesto di tenermi traccia delle auto per 7 giorni, cosa ha fatto?»)
+Nei registri: incarico_nuovo eseguito alle 11:37:58, poi alla domanda dopo la voce ha parlato 26 secondi SENZA chiamare nessuno strumento.
+- `incarichi` diventa uno strumento diretto: crea / elenca / com'è andata / pausa / togli. Quando nasce, `dillo` ripete in una riga COSA ha capito
+  (che auto, quanti giorni, a che ora racconta, se scrive lui ai venditori) e la carta mostra gli stessi punti con «Cambia» e «Togli».
+- «Cosa hai fatto?», «hai trovato qualcosa?» -> sempre lo strumento, mai a memoria: la voce non risponde MAI di dati, fatti o lavori senza aver chiamato uno
+  strumento in quel turno. Il server segna nel registro i turni con risposta oltre 8 s senza strumento.
+- Diario: `cosa_hai_fatto` legge le azioni vere del giorno con l'ora.
+
+## Prova dal vivo 26/12 11:50-12:10 (circa 90 domande scritte + uso a mano su Chrome). Da qui i casi di prova OBBLIGATORI del nuovo Jarvis
+Il cervello scritto capisce bene (richieste multiple, correzioni, errori di battitura). Si rompe la PAGINA e il passaggio fra le parti:
+1. «Mostrami le Audi» -> salta in Occasioni: in cima c'è il riquadro degli incarichi (8 BMW incidentate), le Audi stanno due schermate sotto e nessuna risposta si vede.
+   In più filtra Audi 2020 (filtro preso dall'incarico, mai chiesto). NUOVO: le auto si vedono nella scheda di Jarvis, prima cosa, con i soli filtri detti; «Apri in Occasioni» è un tasto.
+2. Una risposta in chat con schermo cambia pagina da sola: la chat sparisce mentre si scrive, il messaggio dopo finisce in un altro pannello. NUOVO: mai cambiare pagina senza un tocco o «apri…».
+3. Pannello di Jarvis aperto + freccia indietro -> la home torna col pannello ancora sopra, due sfere, risposta vecchia. NUOVO: indietro chiude una cosa sola, la più in alto.
+4. «Un attimo…» coperto dal campo di testo; testo della risposta tagliato in un riquadro mezzo vuoto; foglio con le azioni illeggibile (carattere minuscolo).
+5. Il clic su Stock blocca la pagina più di 10 secondi; altrove scatti da 1 a 3,5 secondi. Una scheda si è piantata del tutto. Ci sono circa 50 MutationObserver a catena.
+6. `/studio#chat` non apre la chat (resta la sezione di prima). Lettere scritte fuori dal campo aprono «Nuovo appuntamento» (scorciatoie a una lettera).
+VERITÀ (server):
+7. «Fatto tutto» con 3 cose chieste e 2 fatte (scheda 3 mai annullata; nel foglio c'erano solo 2 voci). NUOVO: `dillo` si costruisce dagli esiti veri, voce per voce.
+8. Ha detto che l'incarico Audi «scrive da solo ai venditori, massimo 10 al giorno»: falso, permessi vuoti (legge max_giorno come permesso). Il dato va tolto se il permesso non c'è.
+9. 8 BMW «buone»: tutte già sparite. Prima di dire «ne ho trovate» si ricontrolla che l'annuncio sia vivo; un incarico finito non deve avere «Contattale tutte».
+10. Sposta promemoria: il vecchio resta e ne nascono due. Cliente e spesa non si possono eliminare. Preventivo: sconto, garanzia e nome rifanno il file da capo (2-3 giri, 10-17 s).
+11. «Quella di prima» (senza contesto) ha preparato l'annullamento di una scheda di un'ALTRA conversazione. Un'azione che cancella non parte mai da una frase vaga.
+12. Auto senza foto finisce subito sul mini-sito pubblico.
+TEMPI scritti: 4-26 s, mediana circa 7,5 s; 40-90 parole dove ne bastano 10.
