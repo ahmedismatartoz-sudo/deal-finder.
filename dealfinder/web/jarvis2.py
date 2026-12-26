@@ -2,6 +2,7 @@
 
   GET  /studio/jarvis            la pagina (static/scovo/jarvis2.html)
   POST /api/studio/j2/scrivi     il cuore: una frase scritta o detta -> Claude con tutti gli strumenti, a eventi (text/event-stream)
+  POST /api/studio/j2/ferma      stop: da lì in poi quella richiesta non fa più niente, e si dice cosa era già fatto
   POST /api/studio/j2/azione     i tasti delle schede: uno strumento diretto senza modello, entro ATTESA_S (di più = continua in sottofondo)
   GET  /api/studio/j2/lavori     l'esito dei lavori (dopo=<id>, compreso)
   POST /api/studio/j2/sessione   le orecchie: chiave usa-e-getta di OpenAI Realtime che SOLO trascrive
@@ -44,10 +45,16 @@ GETTONI_VOCE, GETTONI_RAGIONA = 400, 800   # tetto d'uscita: 20 token al secondo
 VOCABOLARIO_MAX = 600
 ISTRUZIONI_MAX = 1800
 ATTESA_S = 0.75                        # oltre, la risposta è «ci lavoro» e l'esito arriva da /lavori: mai oltre 1 s
-ATTESA_SCRITTO_S = 110.0               # chi parla o scrive aspetta Claude, con gli eventi; oltre, l'esito arriva da /lavori
+ATTESA_SCRITTO_S = 14.0                # chi parla o scrive aspetta Claude, con gli eventi; oltre (web, Germania, conti lunghi) si torna a parlare e l'esito arriva da /lavori
+ATTESA_PRIMA_S = 3.0                   # una frase nuova aspetta che finisca quella prima, così «no, l'altra» sa di cosa si parla
+MORTO_S = 90                           # un lavoro che da tanto non dà segni di vita: il server si è riavviato
+AVVISO_S = 8                           # finito, e nessuno lo ha guardato entro questi secondi: notifica sul telefono
+CI_LAVORO = "Ci lavoro, ti dico appena ho finito."
+CREDITO = "Il credito della voce è finito: scrivimi."
 LAVORI_INSIEME = 3
 LAVORO_FERMO_MIN = 25
 MUTO_OLTRE_MS = 8000                   # una risposta così lunga senza strumento: nei registri (26/12: 26 secondi a memoria)
+FILE_MAX = 5                            # foto e PDF con una frase
 VOCE_MAX = 400                         # caratteri per una frase da leggere
 VOCE_GIORNO = 1500                     # frasi lette al giorno per salone
 
@@ -113,10 +120,12 @@ def _ragiona(modello: str) -> bool:
     return modello.startswith("gpt-realtime-2")
 
 
-def _prontezza() -> str:
-    """Quanto in fretta le orecchie danno la frase per finita: low aspetta fino a 8 secondi, medium 4, high 2 (JARVIS2_ORECCHIO)."""
+def _prontezza(se_non_detto: str = "high") -> str:
+    """Quanto in fretta le orecchie danno la frase per finita: low aspetta fino a 8 secondi, medium 4, high 2 (JARVIS2_ORECCHIO).
+    Da soli 4 secondi di silenzio sono più di tutto il resto della risposta. Con high chi fa una pausa a metà frase verrebbe tagliato: per questo
+    la pagina, se riprende a parlare subito, ricuce i due pezzi e ferma la richiesta partita a metà (scrivi con `unisci`)."""
     v = (os.environ.get("JARVIS2_ORECCHIO") or "").strip().lower()
-    return v if v in ("low", "medium", "high") else "medium"
+    return v if v in ("low", "medium", "high") else se_non_detto
 
 
 def configurazione(istr: str, vocab: str, scelte: dict, vivavoce: bool = False, modello: str | None = None) -> dict:
@@ -126,7 +135,7 @@ def configurazione(istr: str, vocab: str, scelte: dict, vivavoce: bool = False, 
            "max_output_tokens": GETTONI_RAGIONA if _ragiona(modello) else GETTONI_VOCE,
            "audio": {"input": {"transcription": {"model": TRASCRIVE, "language": "it", "prompt": vocab},
                                "noise_reduction": {"type": "far_field" if vivavoce else "near_field"},
-                               "turn_detection": {"type": "semantic_vad", "eagerness": _prontezza(), "create_response": True, "interrupt_response": True}},
+                               "turn_detection": {"type": "semantic_vad", "eagerness": _prontezza("medium"), "create_response": True, "interrupt_response": True}},
                      "output": {"voice": scelte["voce"], "speed": scelte["velocita"]}},
            "tools": S.strumenti_voce(), "tool_choice": "auto"}
     if _ragiona(modello):
@@ -189,6 +198,8 @@ async def sessione(request: Request):
         out = await VL._esegui(lavoro)
     except Exception as e:
         log.warning("JARVIS2 sessione salone=%s: %s %s", u["id"], type(e).__name__, str(e)[:160])
+        if str(e) == "credito":
+            return SA._json({"ok": False, "motivo": CREDITO, "scritto": True, "credito": True})
         return SA._json({"ok": False, "motivo": "La voce adesso non risponde: scrivimi.", "scritto": True})
     log.warning("JARVIS2 sessione aperta salone=%s modello=%s", u["id"], out["modello"])
     return SA._json(out)
@@ -219,7 +230,10 @@ def _chiudi(did: int, rid: int, out: dict) -> None:
         conn.commit()
 
 
-def _in_corso(rid: int, dillo: str = "Ci lavoro, ti dico appena ho finito.") -> dict:
+INTERROTTO = "Mi sono interrotto a metà: chiedimi cosa ho fatto prima di ripetere."
+
+
+def _in_corso(rid: int, dillo: str = CI_LAVORO) -> dict:
     return {**S.esito(dillo), "lavoro": {"id": rid}}
 
 
@@ -227,23 +241,68 @@ def _j(v) -> dict:
     return v if isinstance(v, dict) else json.loads(v) if v else {}
 
 
+_VIVI: set = set()                      # i giri che questo processo sta facendo: ogni 20 secondi lo dicono al database
+_GUARDA: dict = {}                      # (salone, apparecchio) -> quando ha chiesto l'ultima volta i lavori
+_FILO_VIVI = threading.Lock()
+
+
+def _battito() -> None:
+    while True:
+        time.sleep(20)
+        try:
+            if _VIVI:
+                with _app().connect() as conn:
+                    conn.execute("UPDATE studio_j2 SET aggiornato=now() WHERE stato='in_corso' AND id = ANY(%s)", (list(_VIVI),))
+                    conn.commit()
+        except Exception as e:
+            log.info("JARVIS2 battito: %s", type(e).__name__)
+
+
+def _vivo(rid: int) -> None:
+    with _FILO_VIVI:
+        if not any(t.name == "jarvis2-battito" for t in threading.enumerate()):
+            threading.Thread(target=_battito, daemon=True, name="jarvis2-battito").start()
+    _VIVI.add(rid)
+
+
+def _avvisa(u: dict, rid: int, out: dict) -> None:
+    """Un lavoro finito mentre la pagina è chiusa o in tasca: lo dice una notifica. Se la pagina lo sta chiedendo, no."""
+    finito = time.monotonic()
+    time.sleep(AVVISO_S)
+    if _GUARDA.get((u["id"], C.apparecchio(u)), 0) >= finito:
+        return
+    try:
+        from . import studio_notifiche as N
+        with _app().connect() as conn:
+            r = conn.execute("SELECT 1 AS x FROM studio_j2 WHERE id=%s AND dealer_id=%s AND lavoro", (rid, u["id"])).fetchone()
+            if r:
+                N.manda(conn, u["id"], {"titolo": "Jarvis", "testo": out.get("dillo") or "Ho finito.", "url": "/studio/jarvis", "tag": f"j2-{rid}", "tipo": "jarvis"})
+    except Exception as e:
+        log.info("JARVIS2 avviso: %s", type(e).__name__)
+
+
 def _parti(u: dict, rid: int, fai) -> tuple:
     """fai(conn) in un filo suo, con la sua connessione: (evento di fine, dove sta l'esito). Va avanti anche se la pagina si chiude."""
     finito, scatola = threading.Event(), {}
+    _vivo(rid)
 
     def filo():
         try:
             with _app().connect() as conn:
                 out = fai(conn)
         except Exception as e:
-            log.warning("JARVIS2 giro %s: %s %s", rid, type(e).__name__, str(e)[:160])
-            out = S.esito(S.corta(C._frase_errore("", e), "Non ci sono riuscito, riprova."), ok=False)
+            log.warning("JARVIS2 giro %s: %s %s", rid, type(e).__name__, S.per_registro(e))
+            t = S.corta(C._frase_errore("", e), "Non ci sono riuscito, riprova.")
+            out = S.esito(t[:1].upper() + t[1:] + ("" if t[-1:] in ".!?" else "."), ok=False)
         scatola["out"] = out
         try:
             _chiudi(u["id"], rid, out)
         except Exception as e:
             log.warning("JARVIS2 giro %s non salvato: %s", rid, type(e).__name__)
+        _VIVI.discard(rid)
         finito.set()
+        if scatola.get("lavoro"):
+            _avvisa(u, rid, out)
     ctx = contextvars.copy_context()
     threading.Thread(target=lambda: ctx.run(filo), daemon=True, name=f"jarvis2-{rid}").start()
     return finito, scatola
@@ -256,10 +315,12 @@ def _corri(u: dict, rid: int, fai, attesa: float) -> dict:
 
 
 def _in_sottofondo(u: dict, rid: int, finito, scatola: dict) -> dict:
+    scatola["lavoro"] = True
     with _app().connect() as conn:
         r = conn.execute("UPDATE studio_j2 SET lavoro=true WHERE id=%s AND dealer_id=%s AND stato='in_corso' RETURNING id", (rid, u["id"])).fetchone()
         conn.commit()
     if not r and finito.wait(0.2):                          # ha finito proprio adesso
+        scatola["lavoro"] = False
         return scatola["out"]
     return _in_corso(rid)
 
@@ -268,17 +329,20 @@ def _gia(conn, u: dict, chiave: str, attesa: float) -> dict:
     """Lo stesso giro arrivato due volte: la risposta della prima, senza rifare niente."""
     fine = time.monotonic() + attesa
     while True:
-        r = conn.execute("SELECT id, stato, esito FROM studio_j2 WHERE dealer_id=%s AND chiave=%s", (u["id"], chiave)).fetchone()
+        r = conn.execute("SELECT id, stato, esito, aggiornato < now() - make_interval(secs => %s) AS morto FROM studio_j2 WHERE dealer_id=%s AND chiave=%s", (MORTO_S, u["id"], chiave)).fetchone()
         conn.rollback()
         if r and r["stato"] == "finito":
             return {**_j(r["esito"]), "ripetuta": True}
+        if r and r["morto"]:
+            return {**S.esito(INTERROTTO, ok=False), "ripetuta": True}
         if not r or time.monotonic() > fine:
             break
         time.sleep(0.05)
-    if r:
-        conn.execute("UPDATE studio_j2 SET lavoro=true WHERE id=%s AND dealer_id=%s", (r["id"], u["id"]))
-        conn.commit()
-    return {**_in_corso(r["id"] if r else 0), "ripetuta": True}
+    if not r:
+        return {**S.esito("Non ci sono riuscito, riprova.", ok=False), "ripetuta": True}
+    conn.execute("UPDATE studio_j2 SET lavoro=true WHERE id=%s AND dealer_id=%s", (r["id"], u["id"]))
+    conn.commit()
+    return {**_in_corso(r["id"]), "ripetuta": True}
 
 
 def _limite(conn, did: int) -> str | None:
@@ -362,25 +426,50 @@ async def lavori(request: Request):
     u = VL._utente(request)
     dopo = str(request.query_params.get("dopo") or "0")
     dopo = int(dopo) if re.fullmatch(r"\d{1,18}", dopo) else 0
+    _GUARDA[(u["id"], C.apparecchio(u))] = time.monotonic()
 
     def leggi():
         with _app().connect() as conn:
-            righe = conn.execute("SELECT id, stato, esito, (stato='in_corso' AND creato < now() - make_interval(mins => %s)) AS fermo FROM studio_j2 WHERE dealer_id=%s AND lavoro "
+            righe = conn.execute("SELECT id, stato, esito, (stato='in_corso' AND (creato < now() - make_interval(mins => %s) OR aggiornato < now() - make_interval(secs => %s))) AS fermo FROM studio_j2 WHERE dealer_id=%s AND lavoro "
                                  "AND id >= %s AND (apparecchio IS NULL OR apparecchio=%s) AND creato > now() - interval '1 day' ORDER BY id LIMIT 20",
-                                 (LAVORO_FERMO_MIN, u["id"], dopo, C.apparecchio(u) or "")).fetchall()
+                                 (LAVORO_FERMO_MIN, MORTO_S, u["id"], dopo, C.apparecchio(u) or "")).fetchall()
         out = []
         for r in righe:
             e = _j(r["esito"])
             if r["fermo"]:
-                e = S.esito("Questo lavoro si è interrotto: richiedimelo.", ok=False)
-            out.append({"id": r["id"], "stato": "finito" if r["fermo"] else r["stato"], "dillo": e.get("dillo") or "", "carta": e.get("carta"), "ok": e.get("ok", True),
+                e = S.esito(INTERROTTO, ok=False)
+            out.append({"id": r["id"], "stato": "finito" if r["fermo"] else r["stato"], "dillo": e.get("dillo") or "", "carta": e.get("carta"), "ok": e.get("ok", True), "fatto": bool(e.get("fatti") or e.get("fatto")),
                         **({"conferma": e["conferma"]} if e.get("conferma") else {})})
         return {"lavori": out}
     return SA._json(await VL._esegui(leggi))
 
 
 # ------------------------------------------------------------------ il cuore: una frase, scritta o detta
-def turno(conn, u: dict, testo: str, giro: str, su=None) -> dict:
+_TURNI: dict = {}                       # (salone, apparecchio) -> le ultime frasi: {giro, testo, fermo, finito, fatti, sfondo, rid}
+
+
+def _turno_di(chi: tuple, giro: str) -> dict | None:
+    return next((p for p in reversed(_TURNI.get(chi, [])) if p["giro"] == giro), None)
+
+
+def _di_prima(p: dict | None, unisci: str) -> str:
+    """Quello che Claude deve sapere della frase prima, se è ancora in corso o se quella di adesso ne è la continuazione."""
+    if not p:
+        return ""
+    pezzo = bool(unisci) and unisci == p["giro"]
+    if pezzo:
+        p["fermo"].set()
+    if not p["finito"].is_set() and not p["sfondo"]:
+        p["finito"].wait(ATTESA_PRIMA_S * 3 if pezzo else ATTESA_PRIMA_S)      # quella fermata chiude al passo in corso
+    if pezzo:
+        return f"Il titolare aveva fatto una pausa: questa frase comprende «{p['testo'][:300]}». " + (
+            "Quel pezzo l'ho fermato: fai la frase intera, ma prima guarda se qualcosa è già cambiato." if not p["finito"].is_set() else f"Per quel pezzo hai già fatto: {' '.join(p['fatti'])} Non rifarlo: se la frase intera dice altro, correggilo." if p["fatti"] else "Per quel pezzo non hai fatto niente.")
+    if not p["finito"].is_set():
+        return f"La richiesta di prima («{p['testo'][:300]}») sta ancora andando avanti da sola: non rifarla, il risultato arriva da solo."
+    return ""
+
+
+def turno(conn, u: dict, testo: str, giro: str, su=None, nota_prima: str = "", fermo=None, file: list | None = None) -> dict:
     """Il sì e il no all'azione che aspetta li decide il server, senza modello; tutto il resto va a Claude."""
     A, did, da = _app(), u["id"], C.apparecchio(u)
     att, nota, prima = C.azione_in_attesa(conn, did, da), "", None
@@ -393,7 +482,8 @@ def turno(conn, u: dict, testo: str, giro: str, su=None) -> dict:
                 return prima
             if su:
                 su("carta", {"carta": prima.get("carta")})
-            testo, nota = testo[poi.end():].strip(), f"Ha appena detto sì a «{att['riassunto'][:200]}», già fatto: {prima['dillo']} Adesso chiede il resto."
+            testo, nota = testo[poi.end():].strip(), (f"Ha appena detto sì a «{att['riassunto'][:200]}», già fatto: {prima['dillo']}" if prima.get("ok") else
+                                                      f"Ha detto sì a «{att['riassunto'][:200]}» ma NON è riuscita: {prima['dillo']} Diglielo.") + " Adesso chiede il resto."
         else:                                               # ha detto altro: quella domanda non vale più (un «sì» dopo potrebbe rispondere ad altro)
             C._chiudi_attesa(conn, did, "annullata" if C.NO_E_ALTRO_RE.match(testo) else "scaduta", da)
             nota = C.nota_si_saltato(att["riassunto"], att)
@@ -402,9 +492,74 @@ def turno(conn, u: dict, testo: str, giro: str, su=None) -> dict:
     no = _limite(conn, did) or ("Per oggi ho finito il budget: riprova domani." if C._budget_finito(conn) else None)
     if no:
         return S.esito(no, ok=False)
-    out = CICLO.rispondi(conn, u, testo, su, lambda richiesta: _nuovo_lavoro(u, richiesta, _chiave(giro, "lavoro", {"richiesta": richiesta}), testo), nota=nota)
+    try:
+        out = CICLO.rispondi(conn, u, testo, su, lambda richiesta: _nuovo_lavoro(u, richiesta, _chiave(giro, "lavoro", {"richiesta": richiesta}), testo),
+                             nota="\n".join(x for x in (nota_prima, nota) if x), fermo=fermo, file=file)
+    except Exception as e:
+        if not prima or not prima.get("ok"):
+            raise
+        conn.rollback()
+        log.warning("JARVIS2 dopo il sì: %s", type(e).__name__)     # il sì è già fatto: «non ci sono riuscito» sarebbe falso
+        return {**prima, "ok": False, "dillo": f"{prima['dillo']} Il resto no: ridimmelo."}
     A._service_log(conn, u, "studio", bool(out.get("ok")))
     return {**out, "ok": out["ok"] and prima.get("ok", True)} if prima else out
+
+
+def _file(conn, u: dict, ids: list) -> list:
+    """Le foto e i PDF mandati con la frase: caricati prima da /api/studio/chat/file, dello stesso salone e telefono."""
+    if not ids:
+        return []
+    from . import studio_chat as CH
+    file = CH.file_meta(conn, u["id"], C.apparecchio(u) or "", ids)
+    if len(file) != len(set(ids)):
+        raise D.Errore("un file non c'è più: rimandamelo")
+    return file
+
+
+def _frase(u: dict, rid: int, testo: str, giro: str, unisci: str, file: list, su) -> dict:
+    """Una frase, dopo quella di prima. Si può fermare (/ferma) finché non è finita; oltre ATTESA_SCRITTO_S va avanti in sottofondo."""
+    chi = (u["id"], C.apparecchio(u))
+    altri = _TURNI.get(chi, [])
+    prima = (_turno_di(chi, unisci) if unisci else None) or (altri[-1] if altri else None)
+    io = {"giro": giro, "testo": testo, "fermo": threading.Event(), "finito": threading.Event(), "fatti": [], "sfondo": False, "rid": rid}
+    _TURNI[chi] = [*altri[-3:], io]
+
+    def fai(conn):
+        try:
+            out = turno(conn, u, testo, giro, su, _di_prima(prima, unisci), io["fermo"].is_set, file)
+            io["fatti"] = list(out.get("fatti") or ([out["dillo"]] if out.get("fatto") else []))
+            return out
+        finally:
+            io["finito"].set()
+    out = _corri(u, rid, fai, ATTESA_SCRITTO_S)
+    io["sfondo"] = not io["finito"].is_set()
+    return out
+
+
+async def ferma(request: Request):
+    """Il tasto stop. Quello che è già successo non si nasconde: si dice.
+    segui = non è uno stop: è passato ad altro (ha parlato sopra, ha toccato un tasto). Il lavoro continua e l'esito si chiede a /lavori."""
+    SA = _SA()
+    u = VL._utente(request)
+    a = SA._valida(await SA._corpo(request))
+    p = _turno_di((u["id"], C.apparecchio(u)), str(a.get("giro") or ""))
+    if not p:
+        return SA._json({"ok": True, "dillo": ""})
+
+    def in_lavori():
+        with _app().connect() as conn:
+            conn.execute("UPDATE studio_j2 SET lavoro=true WHERE id=%s AND dealer_id=%s", (p["rid"], u["id"]))
+            conn.commit()
+    if a.get("segui") is True:
+        await VL._esegui(in_lavori)
+        return SA._json({"ok": True, "id": p["rid"]})
+    p["fermo"].set()
+    finito = await VL._esegui(lambda: p["finito"].wait(4))
+    log.warning("JARVIS2 fermato salone=%s finito=%s fatti=%d", u["id"], "si" if finito else "no", len(p["fatti"]))
+    if not finito:
+        await VL._esegui(in_lavori)
+        return SA._json({**S.esito("Mi fermo appena finisce il passo in corso.", ok=False), "id": p["rid"]})
+    return SA._json({"ok": True, "dillo": f"Fermato, ma questo era già fatto: {' '.join(p['fatti'])}" if p["fatti"] else "Fermato: non ho fatto niente."})
 
 
 def _sse(tipo: str, dati: dict) -> bytes:
@@ -414,8 +569,14 @@ def _sse(tipo: str, dati: dict) -> bytes:
 async def scrivi(request: Request):
     SA = _SA()
     u = VL._utente(request)
-    a = SA._valida(await SA._corpo(request))
+    grezzo = await SA._corpo(request)
+    file_id = grezzo.pop("file", None)
+    a = SA._valida(grezzo)
     testo, giro = re.sub(r"\s+", " ", str(a.get("testo") or "")).strip()[:3000], str(a.get("giro") or "").strip()[:100]
+    unisci = str(a.get("unisci") or "").strip()[:100]
+    file_id = [x for x in file_id if isinstance(x, int) and not isinstance(x, bool)][:FILE_MAX] if isinstance(file_id, list) else []
+    if file_id and not testo:
+        testo = "Guarda quello che ti ho mandato e dimmi cos'è."
     if not testo:
         _app().err(400, "Dimmi qualcosa")
     if not giro:
@@ -433,13 +594,19 @@ async def scrivi(request: Request):
 
     def lavoro() -> None:
         try:
-            chiave = _chiave(giro, "scrivi", {"testo": testo})
+            chiave = _chiave(giro, "scrivi", {"testo": testo, **({"file": file_id} if file_id else {})})
             with _app().connect() as conn:
                 rid = _apri(conn, u, chiave, "scrivi")
-                gia = _gia(conn, u, chiave, ATTESA_SCRITTO_S) if rid is None else None
+                if rid is None:
+                    gia = _gia(conn, u, chiave, ATTESA_SCRITTO_S)
+                else:
+                    file, gia = _file(conn, u, file_id), None
             if gia is None:
                 _elenco_auto()
-                gia = _corri(u, rid, lambda conn: turno(conn, u, testo, giro, su), ATTESA_SCRITTO_S)
+                gia = _frase(u, rid, testo, giro, unisci, file, su)
+        except D.Errore as e:                                   # un file scaduto o di un altro telefono
+            gia = S.esito(str(e)[:1].upper() + str(e)[1:] + ".", ok=False)
+            _chiudi(u["id"], rid, gia)
         except Exception as e:
             log.warning("JARVIS2 scrivi salone=%s: %s", u["id"], type(e).__name__)
             gia = S.esito("Non ci sono riuscito, riprova.", ok=False)
@@ -452,13 +619,13 @@ async def scrivi(request: Request):
         frasi = 0
         while True:
             try:
-                tipo, dati = await asyncio.wait_for(coda.get(), timeout=10)
+                tipo, dati = await asyncio.wait_for(coda.get(), timeout=8)
             except asyncio.TimeoutError:
                 yield b": attendo\n\n"                       # tiene viva la connessione mentre Claude lavora
                 continue
             frasi += tipo == "testo"
-            if tipo == "fine" and not frasi and dati.get("dillo") and not dati.get("ripetuta"):       # sì, no, errori: la frase non è passata da Claude
-                yield _sse("testo", {"frase": dati["dillo"], "n": 0})
+            if tipo == "fine" and (not frasi or dati.get("dillo") == CI_LAVORO) and dati.get("dillo") and not dati.get("ripetuta"):       # sì, no, errori: la frase non è passata da Claude
+                yield _sse("testo", {"frase": dati["dillo"], "n": frasi})
             yield _sse(tipo, dati)
             if tipo == "fine":
                 return
@@ -474,17 +641,30 @@ async def scrivi(request: Request):
 _BOCCHE_CHIUSE: set = set()              # gpt-4o-mini-tts si spegne il 6/1/2027: al primo rifiuto si passa all'altro e si ricorda
 
 
-def _bocca_tts(voce: str, testo: str, tono: str):
-    """L'audio a pezzi appena nasce (mp3)."""
+class CreditoFinito(Exception):
+    pass
+
+
+def _rifiuto(st: int, testo: str) -> Exception:
+    """Perché OpenAI ha detto no: credito finito (inutile riprovare con l'altra voce), modello spento (non si riprova più), o altro."""
+    if re.search(r"insufficient_quota|billing|exceeded your current quota", testo or ""):
+        return CreditoFinito()
+    return RuntimeError("404" if st in (400, 403, 404, 410) and re.search(r"model", testo or "", re.I) else str(st))
+
+
+def _bocca_tts(voce: str, testo: str, tono: str, pezzi_grezzi: bool = False):
+    """L'audio a pezzi appena nasce. pezzi_grezzi = campioni a 24 kHz: la pagina li suona man mano, senza aspettare la frase intera (un mp3 a metà
+    l'iPhone non lo decodifica)."""
     import httpx
-    c = httpx.Client(timeout=httpx.Timeout(30, connect=8))
+    c = httpx.Client(timeout=httpx.Timeout(12, connect=5))
     r = c.send(c.build_request("POST", "https://api.openai.com/v1/audio/speech", headers={"Authorization": "Bearer " + os.environ["OPENAI_API_KEY"]},
-                               json={"model": "gpt-4o-mini-tts", "voice": voce, "input": testo, "response_format": "mp3", "instructions": f"Parla in italiano, da collega. {tono}"}), stream=True)
+                               json={"model": "gpt-4o-mini-tts", "voice": voce, "input": testo, "response_format": "pcm" if pezzi_grezzi else "mp3",
+                                     "instructions": f"Parla in italiano, da collega. {tono}"}), stream=True)
     if r.status_code >= 300:
-        r.read()
+        t = r.read().decode("utf-8", "replace")
         r.close()
         c.close()
-        raise RuntimeError(str(r.status_code))
+        raise _rifiuto(r.status_code, t)
 
     def pezzi():
         try:
@@ -492,7 +672,7 @@ def _bocca_tts(voce: str, testo: str, tono: str):
         finally:
             r.close()
             c.close()
-    return "audio/mpeg", pezzi()
+    return "audio/pcm" if pezzi_grezzi else "audio/mpeg", pezzi()
 
 
 def _bocca_audio(voce: str, testo: str, tono: str):
@@ -502,7 +682,7 @@ def _bocca_audio(voce: str, testo: str, tono: str):
         "messages": [{"role": "system", "content": f"Sei solo una voce: leggi in italiano ESATTAMENTE il testo dell'utente, senza aggiungere né togliere una parola. {tono}"},
                      {"role": "user", "content": testo}]})
     if r.status_code >= 300:
-        raise RuntimeError(str(r.status_code))
+        raise _rifiuto(r.status_code, r.text)
     return "audio/wav", iter([base64.b64decode(r.json()["choices"][0]["message"]["audio"]["data"])])
 
 
@@ -522,7 +702,7 @@ def _bocca_google(voce: str, testo: str, tono: str):
     return "audio/mpeg", iter([base64.b64decode(r.json()["audioContent"])])
 
 
-def _leggi(voce: str, testo: str, tono: str):
+def _leggi(voce: str, testo: str, tono: str, pezzi_grezzi: bool = False):
     bocche = [("tts", _bocca_tts), ("audio", _bocca_audio)] if VL.chiave() else []
     if os.environ.get("GOOGLE_TTS_KEY"):
         bocche.insert(0, ("google", _bocca_google))
@@ -530,10 +710,13 @@ def _leggi(voce: str, testo: str, tono: str):
         if nome in _BOCCHE_CHIUSE:
             continue
         try:
-            return bocca(voce, testo, tono)
+            return bocca(voce, testo, tono, True) if pezzi_grezzi and nome == "tts" else bocca(voce, testo, tono)
+        except CreditoFinito:                                # le due voci di OpenAI pagano dallo stesso credito
+            log.warning("JARVIS2 voce %s: credito OpenAI finito", nome)
+            raise
         except Exception as e:
             log.warning("JARVIS2 voce %s: %s %s", nome, type(e).__name__, str(e)[:60])
-            if nome == "tts" and str(e) in ("400", "404", "410"):
+            if nome == "tts" and str(e) in ("404", "410"):
                 _BOCCHE_CHIUSE.add(nome)
     return None
 
@@ -552,8 +735,11 @@ async def voce(request: Request):
     def lavoro():
         with _app().connect() as conn:
             sc = VL.scelte(conn, u["id"])
-        return _leggi(sc["voce"], testo, VL.TONI[sc["tono"]])
-    out = await VL._esegui(lavoro)
+        return _leggi(sc["voce"], testo, VL.TONI[sc["tono"]], a.get("pezzi") is True)
+    try:
+        out = await VL._esegui(lavoro)
+    except CreditoFinito:
+        return SA._json({"ok": False, "motivo": "Il credito della voce è finito: ti rispondo per scritto.", "credito": True}, 402)
     if out is None:
         _app().err(502, "La voce adesso non risponde")
     tipo, pezzi = out
@@ -597,6 +783,7 @@ ROTTE = [
     Route("/api/studio/j2/azione", azione, methods=["POST"]),
     Route("/api/studio/j2/lavori", lavori),
     Route("/api/studio/j2/scrivi", scrivi, methods=["POST"]),
+    Route("/api/studio/j2/ferma", ferma, methods=["POST"]),
     Route("/api/studio/j2/voce", voce, methods=["POST"]),
     Route("/api/studio/j2/tempo", tempo, methods=["POST"]),
 ]

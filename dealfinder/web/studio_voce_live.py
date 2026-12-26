@@ -297,7 +297,7 @@ def chiave_usa_e_getta(cfg: dict) -> dict:
               json={"expires_after": {"anchor": "created_at", "seconds": 600}, "session": cfg})
     if r.status_code >= 300:
         log.warning("VOCELIVE sessione rifiutata da OpenAI: %s %s", r.status_code, r.text[:300])
-        raise RuntimeError("OpenAI non ha aperto la sessione")
+        raise RuntimeError("credito" if "insufficient_quota" in r.text else "OpenAI non ha aperto la sessione")
     d = r.json()
     val = d.get("value") or (d.get("client_secret") or {}).get("value")
     if not val:

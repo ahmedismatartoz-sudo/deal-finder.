@@ -127,3 +127,23 @@ e vanno alla trattativa, mai all'assistente clienti. Sonnet 5.6 scrive, il CODIC
 - le foto le guarda Claude (`_guarda_foto`, massimo 4 per risposta, rimpicciolite, mai salvate, `GET /v2/{acc}/chats/{chat}/messages/{id}/attachments/{id}`); vocali, video e file li apre il titolare su WhatsApp, e lo si avvisa.
 Se il titolare scrive a mano al venditore, dal telefono o dall'Inbox, la trattativa va in pausa. «Contatta», serie e incarichi non scrivono a chi è in trattativa.
 Chiusa la trattativa la chat resta del titolare; con `libera` («Torna una chat normale») la riprende l'assistente dei clienti. All'agenzia parte solo il primo messaggio, col suo sì; i documenti li manda sempre lui.
+- il modello non conosce il massimo, solo `tetto_ora` (90, 94, 97, 100% a ogni offerta); `controlla` blocca cifre oltre, somme, IVA in più, numeri a parole, impegni, soldi, contatti;
+- soldi, IBAN, documenti, truffe e «stop» si riconoscono all'arrivo, prima del modello; accordo = si ferma e aspetta il sì, al venditore nessun prezzo confermato;
+- 9-20, pausa, tetto del giorno (contano anche le risposte), un sollecito solo in tutta la trattativa, 25 messaggi e 0,60 $ per trattativa;
+- tutto lo stato è nel database: dopo un riavvio riprende il giro delle automazioni; un messaggio che stava partendo resta «incerto» e non si rimanda.
+Se il titolare scrive a mano al venditore, la trattativa va in pausa. All'agenzia parte solo il primo messaggio, col suo sì; i documenti li manda sempre lui.
+
+## Revisione del 26/12 sera (prove: `tests/test_jarvis2_revisione.py`, `tests/test_jarvis2_pagina_revisione.py`)
+Aggiunte al contratto server-pagina:
+- `scrivi` accetta anche `file` (id già caricati con `POST /api/studio/chat/file`, al massimo 5) e `unisci` (il giro della frase prima, se questa la contiene: ha fatto
+  una pausa ed è ripartito). Con `unisci` il server ferma quella prima e dice a Claude cosa era già stato fatto. Senza, la frase nuova aspetta quella prima al massimo 3 s.
+- Dopo 14 s (web, Germania, conti lunghi) `scrivi` chiude con «Ci lavoro, ti dico appena ho finito.» e `lavoro`: si parla d'altro e l'esito arriva da `lavori`.
+  Se entro 8 s dalla fine nessuno lo chiede (telefono in tasca, pagina chiusa) parte una notifica che apre `/studio/jarvis`. Gli id aperti restano in `localStorage` (`j2.lavori`).
+- `POST /api/studio/j2/ferma` {giro} -> stop vero: da lì non parte più nessuno strumento; `dillo` racconta cosa era già fatto. Con `segui:true` non ferma: la pagina è passata
+  ad altro e chiede l'esito a `lavori`, che ora dice anche `fatto` (ha cambiato qualcosa); una lettura abbandonata non si mostra.
+- Un giro senza segni di vita da 90 s (server riavviato) è «interrotto» subito, non dopo 25 minuti.
+- `voce` accetta `pezzi:true` -> `audio/pcm` (16 bit, 24 kHz, un canale) che la pagina suona man mano. 402 {credito:true} = credito OpenAI finito: la pagina risponde per scritto.
+- La stessa frase rimandata dopo un guasto di rete porta lo stesso `giro` (10 minuti): non si fa due volte.
+Verità (`jarvis2_ciclo.Verita`): ogni esito che ha cambiato qualcosa porta `fatto`. «Fatto», «Segnato», «Mandato» passano solo se c'è; se no vale la frase dello strumento.
+Senza nessuno strumento la frase non esce: si richiama Claude una volta sola a usarne uno. Se il modello cade a metà si dice cosa era già stato fatto.
+Orecchio: `JARVIS2_ORECCHIO` senza valore è `high` (al massimo 2 s di attesa invece di 4): chi fa una pausa non viene tagliato, perché i due pezzi si ricuciono.

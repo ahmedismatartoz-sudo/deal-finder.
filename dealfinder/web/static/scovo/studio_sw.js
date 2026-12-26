@@ -47,7 +47,7 @@ self.addEventListener("fetch", e => {
 });
 
 /* solo pagine di Studio: un messaggio non può aprire altri siti */
-const sicuro = u => /^\/studio(\?[A-Za-z0-9_=&%.\-]*)?$/.test(String(u || "")) ? String(u) : "/studio";
+const sicuro = u => /^\/studio(?:\/jarvis)?(\?[A-Za-z0-9_=&%.\-]*)?$/.test(String(u || "")) ? String(u) : "/studio";
 
 self.addEventListener("push", e => {
   let d = {};
@@ -84,7 +84,8 @@ self.addEventListener("notificationclick", e => {
       if (p === "/studio" || p.startsWith("/studio/")) {
         try { await c.focus(); } catch (err) {}
         /* 26/12: la pagina del Jarvis nuovo non ha le sezioni: una notifica che non è per lui porta quella finestra nel gestionale */
-        if (p === "/studio/jarvis" && !dati.parla) { try { await c.navigate(url); } catch (err) { if (self.clients.openWindow) await self.clients.openWindow(url); } return; }
+        if (p === "/studio/jarvis" && url === "/studio/jarvis") return;      /* un lavoro finito: il risultato è già lì */
+        if ((p === "/studio/jarvis" && !dati.parla) || url === "/studio/jarvis") { try { await c.navigate(url); } catch (err) { if (self.clients.openWindow) await self.clients.openWindow(url); } return; }
         c.postMessage({studio: "apri", url});
         return;
       }

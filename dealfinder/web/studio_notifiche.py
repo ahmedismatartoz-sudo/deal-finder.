@@ -445,7 +445,7 @@ def corpo_messaggio(msg: dict) -> bytes:
 def url_sicuro(u) -> str:
     """Il tocco sulla notifica apre solo pagine di Studio."""
     s = str(u or "").strip()
-    return s if re.fullmatch(r"/studio(?:\?[A-Za-z0-9_=&%.\-]*)?", s) else "/studio"
+    return s if re.fullmatch(r"/studio(?:/jarvis)?(?:\?[A-Za-z0-9_=&%.\-]*)?", s) else "/studio"
 
 
 def manda(conn, did: int, msg: dict, http=None, adesso: datetime | None = None) -> dict:

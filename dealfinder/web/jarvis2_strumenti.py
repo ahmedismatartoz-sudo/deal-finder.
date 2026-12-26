@@ -123,6 +123,8 @@ def _oggetto(prop: dict, a: dict) -> dict:
     out = {}
     for k, p in prop.items():
         v = _valore(p, a.get(k))
+        if k == "quando" and v:
+            v = quando_detto(v)
         if v not in (None, "", [], {}):
             out[k] = v
     return out
@@ -152,6 +154,27 @@ def _valore(p: dict, v):
         s = s.lower().replace(" ", "_")
         return s if s in p["enum"] else None
     return s
+
+
+_MINUTI_DETTI = {"un quarto": 15, "mezza": 30, "mezzo": 30, "tre quarti": 45, "cinque": 5, "dieci": 10, "quindici": 15, "venti": 20, "venticinque": 25, "trenta": 30,
+                 "trentacinque": 35, "quaranta": 40, "quarantacinque": 45, "cinquanta": 50, "cinquantacinque": 55}
+_ORE_DETTE = {"l'una": 1, "una": 1, "due": 2, "tre": 3, "quattro": 4, "cinque": 5, "sei": 6, "sette": 7, "otto": 8, "nove": 9, "dieci": 10, "undici": 11, "dodici": 12, "tredici": 13,
+              "quattordici": 14, "quindici": 15, "sedici": 16, "diciassette": 17, "diciotto": 18, "diciannove": 19, "venti": 20, "ventuno": 21, "ventidue": 22, "ventitré": 23, "ventitre": 23}
+_ORA_DETTA_RE = re.compile(r"(?i)\b(alle|all['’]|per le|verso le|ore)\s*(\d{1,2}|%s)\s+(e|meno)\s+(\d{1,2}|%s)\b" % (
+    "|".join(sorted(_ORE_DETTE, key=len, reverse=True)), "|".join(sorted(_MINUTI_DETTI, key=len, reverse=True))))
+
+
+def quando_detto(v: str) -> str:
+    """Le ore come si dicono a voce, in cifre. 26/12: «martedì alle nove e trenta» diventava le 9, «alle dieci meno un quarto» le 10: un
+    appuntamento segnato all'ora sbagliata senza dirlo. «domattina» e «a mezzogiorno» non si capivano."""
+    def cifre(m):
+        h, mi = _ORE_DETTE.get(m[2].lower()) or int(re.sub(r"\D", "", m[2]) or 0), _MINUTI_DETTI.get(m[4].lower())
+        mi = int(m[4]) if mi is None else mi
+        if m[3].lower() == "meno":
+            h, mi = (h - 1) or 12, 60 - mi
+        return f"alle {h}:{mi:02d}" if 0 <= mi < 60 else m[0]
+    t = re.sub(r"(?i)\bdomattina\b", "domani mattina", re.sub(r"(?i)\ba mezzogiorno\b", "alle 12", str(v)))
+    return _ORA_DETTA_RE.sub(cifre, t)
 
 
 # ------------------------------------------------------------------ parole e numeri da dire
@@ -242,6 +265,11 @@ def quando_voce(v, adesso: datetime | None = None) -> str:
 
 
 _TEL_RE = re.compile(r"(?<![\w/.,-])(?:(?:\+|00)39[\s.-]?)?(?:3\d{2}[\s./-]?\d{3}[\s./-]?\d{3,4}|0\d{1,3}[\s./-]?\d{5,8})(?![\d€]|\s*(?:euro|km))")
+
+
+def per_registro(e) -> str:
+    """Il motivo di un errore per i registri: senza i valori (il database ci mette nomi, telefoni e testi dei clienti)."""
+    return re.sub(r"\(.*?\)|«.*?»|\".*?\"|'.*?'|[\w.+-]+@[\w.-]+|\+?\d[\d\s./-]{4,}\d", "…", str(e).split("\n")[0])[:120]
 
 
 def senza_telefoni(v, detti: str = ""):
@@ -442,7 +470,7 @@ def esegui(conn, user: dict, nome: str, argomenti: dict, detto: str = "", tocco:
         out = _errore(g, nome, a, str(e))
     except Exception as e:
         conn.rollback()
-        log.warning("JARVIS2 strumento %s: %s %s", nome, type(e).__name__, "" if di_tipo(e) else str(e)[:160])
+        log.warning("JARVIS2 strumento %s: %s %s", nome, type(e).__name__, "" if di_tipo(e) else per_registro(e))
         out = esito(C._frase_errore(nome, e), carta("errore", "Non riuscito", [riga(C._frase_errore(nome, e))]), ok=False)
     finally:
         C.FRASE.reset(t_f)
@@ -452,11 +480,38 @@ def esegui(conn, user: dict, nome: str, argomenti: dict, detto: str = "", tocco:
         out["conferma"] = senza_telefoni(out["conferma"], detto)
     if g is not None and g.riletto:
         out["riletto"] = g.riletto
+    fatti = [n for n in (g.turno["strumenti"] if g is not None else []) if scrive(n)]
+    if out.get("ok") is not False and not out.get("conferma") and (fatti or nome == "conferma" and out.get("eseguita")):
+        out["fatto"] = True                                         # qualcosa è cambiato davvero: solo da qui si può dire «fatto»
     if g is not None and ctx is not None and C.DA_FUORI & set(g.turno["strumenti"]):
         ctx["_da_fuori"] = True                                       # da qui in poi nella frase ci sono testi scritti da altri
-    if g is not None and ctx is None and nome != "conferma":           # la conferma scrive da sola nella memoria
+    if g is not None and ctx is None:
+        if nome == "conferma":                                        # la conferma scrive da sola nella memoria: qui solo la scheda nuova
+            g.ctx, detto = C.contesto(conn, did), ""
+        if out.get("carta"):
+            g.ctx["a_video"] = a_video(out["carta"], out.get("dati"))   # anche dopo un tasto toccato «quella» è della scheda che si vede adesso
         _ricorda(conn, did, g.ctx, detto, out["dillo"])
     return out
+
+
+# cambia_qualcosa() è prudente e ci mette anche questi, che leggono e basta
+_LEGGONO = frozenset({"messaggi_clienti", "richieste_clienti", "cacce", "ricerche_salvate", "leggi_file", "controlla_targa", "ritrova_creazione", "ritrova_documento", "riepilogo_connect",
+                      "calcola_finanziamento", "prezzo_minimo", "costi_cliente", "orari_visita", "numeri_assistente", "obiettivo_mese", "chat_cliente", "documenti_vendita", "controlla_video",
+                      "confronta_listino", "valuta_permuta", "trascrivi_audio"})
+
+
+def scrive(nome: str) -> bool:
+    return nome not in _LEGGONO and C.cambia_qualcosa(nome)
+
+
+def a_video(c: dict | None, dati: dict | None = None) -> str:
+    """La scheda come la vede lui, per capire «quella», «la terza», «quella che costa meno»: TUTTE le righe (prima le prime otto: la meno cara
+    poteva essere la nona), col rif quando c'è, così «tratta la seconda» non va ricercata."""
+    if not c:
+        return ""
+    rif = [str(x) for x in (dati or {}).get("rif") or []]
+    righe = [f"{i}) " + " | ".join(x for x in (r["testo"][:70], r["sotto"][:90], r["valore"]) if x) + (f" [{rif[i - 1]}]" if i <= len(rif) else "") for i, r in enumerate(c["righe"], 1)]
+    return f"{c['titolo']}: {'; '.join(righe)}"[:3000]
 
 
 def _frase(conn, did: int, detto: str) -> str:
@@ -1349,10 +1404,10 @@ def conferma(g: Giro, a: dict) -> dict:
         male = [p["cosa"] for p in e["passi"] if not p["ok"]] + fuori
         dillo = f"Fatte tutte e {n}." if len(bene) == n else f"Fatte {len(bene)} su {n}, non riuscita: {_breve(male[0], 6)}." if bene else "Non ne è riuscita nessuna: il motivo è sullo schermo."
         return esito(dillo, carta("lista", f"Fatte {len(bene)} su {n}", [riga(p["cosa"], "" if p["ok"] else per_lui(p["frase"]), "fatto" if p["ok"] else "non fatto") for p in e["passi"]]
-                                  + [riga(x, "", "non fatto") for x in fuori]), {"fatte": len(bene), "chieste": n}, ok=len(bene) == n)
+                                  + [riga(x, "", "non fatto") for x in fuori]), {"fatte": len(bene), "chieste": n}, ok=len(bene) == n) | {"eseguita": bool(bene)}
     link = [riga(l.get("testo") or "Apri", link=l["url"]) for l in out.get("link") or [] if l.get("tipo") != "foto"][:4]
     return esito(_fatto(frase) if out.get("ok") else corta(frase, "Fatto." if out.get("ok") else "Non è andata: il motivo è sullo schermo."),
-                 carta("lista" if out.get("ok") else "errore", ("Fatto" if si else "Lasciato stare") if out.get("ok") else "Non riuscito", [riga(frase)] + link), ok=bool(out.get("ok")))
+                 carta("lista" if out.get("ok") else "errore", ("Fatto" if si else "Lasciato stare") if out.get("ok") else "Non riuscito", [riga(frase)] + link), ok=bool(out.get("ok"))) | {"eseguita": bool(si and out.get("ok"))}
 
 
 def _stessa_frase(att: dict, detto: str) -> bool:

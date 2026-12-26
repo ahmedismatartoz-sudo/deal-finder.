@@ -678,10 +678,10 @@ def test_sessione_trascrive_e_basta(web, db, monkeypatch):
     assert d["ok"] and d["tipo"] == "trascrizione" and d["segreto"] == "ek_x" and d["modello"] == "gpt-4o-transcribe" and "intelligenza artificiale" in d["saluto"] and "sk-vera" not in r.text
     assert set(s) == {"type", "audio"} and s["type"] == "transcription" and "tools" not in s and "instructions" not in s      # orecchie senza testa
     i = s["audio"]["input"]
-    assert i["noise_reduction"] == {"type": "far_field"} and i["turn_detection"] == {"type": "semantic_vad", "eagerness": "medium"} and i["transcription"]["language"] == "it"
+    assert i["noise_reduction"] == {"type": "far_field"} and i["turn_detection"] == {"type": "semantic_vad", "eagerness": "high"} and i["transcription"]["language"] == "it"
     assert "Golf" in i["transcription"]["prompt"] and "333" not in json.dumps(s)
     assert web.post("/api/studio/j2/sessione", json={}).json()["saluto"] == ""                    # si presenta una volta sola
-    for v, atteso in (("high", "high"), ("low", "low"), ("boh", "medium")):
+    for v, atteso in (("high", "high"), ("low", "low"), ("boh", "high")):
         monkeypatch.setenv("JARVIS2_ORECCHIO", v)
         assert J.trascrizione("")["audio"]["input"]["turn_detection"]["eagerness"] == atteso
     monkeypatch.setattr(VL, "_http", lambda *a, **k: _R(500))

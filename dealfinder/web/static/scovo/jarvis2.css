@@ -85,6 +85,11 @@ a.j2-l::after{content:"";flex:none;width:8px;height:8px;border-top:2px solid var
 .j2-mic::before{content:"";position:absolute;inset:-5px;border-radius:50%;border:3px solid transparent}
 .j2-etichetta{grid-column:1/-1;font-size:15px;line-height:20px;font-weight:500;color:var(--nero)}
 .j2-scrivi{grid-column:3;grid-row:1;justify-self:end;min-height:48px;padding:0 18px;border:0;border-radius:24px;background:#e6e6eb;font-weight:600;font-size:16px}
+.j2-allega{grid-column:1;justify-self:start;padding:0;width:52px;height:48px;display:grid;place-items:center}.j2-allega svg{width:24px;height:24px}
+/* le foto e i PDF pronti a partire con la prossima frase: un tocco li toglie */
+.j2-file{display:flex;gap:8px;overflow-x:auto;padding:0 0 8px}
+.j2-file button{flex:none;display:flex;align-items:center;gap:8px;min-height:44px;max-width:80vw;padding:0 14px;border:0;border-radius:22px;background:#e6e6eb;font-size:15px;font-weight:550}
+.j2-file span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.j2-file i{font-style:normal;color:var(--grigio)}.j2-file .guasto{color:var(--rosso)}
 .j2[data-stato="ascolta"] .j2-mic{background:var(--blu)}
 /* l'anello cresce con la voce che entra (--liv, 0-1) */
 .j2[data-stato="ascolta"] .j2-mic::before{border-color:var(--blu);opacity:.45;transform:scale(calc(1 + var(--liv,0)*.16))}

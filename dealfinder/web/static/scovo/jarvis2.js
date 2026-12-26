@@ -27,10 +27,11 @@ const FRASI = {riposo: "Dimmi cosa ti serve", collego: "Arrivo subito", ascolta:
 const ETICHETTE = {riposo: "Tocca e parla", collego: "Mi collego…", ascolta: "Ti ascolto", pensa: "Ci penso…", parla: "Tocca per fermarmi", errore: "Riprova"};
 const AZIONE_TASTO = {riposo: "Parla con Jarvis", collego: "Annulla il collegamento", ascolta: "Smetti di ascoltare", pensa: "Ferma Jarvis", parla: "Interrompi Jarvis", errore: "Riprova a parlare con Jarvis"};
 const VISO = {collego: "pensa", ascolta: "ascolto", pensa: "pensa", parla: "parla"};      /* i nomi che conosce la sfera (studio_nuovo_sfera.js) */
-const RIPRESA = 10 * 60000, DOPPIO = 600, SONDA = 3000;
+const RIPRESA = 10 * 60000, DOPPIO = 600, SONDA = 3000, MUTO = 25000, PAUSA = 2500;
 
 const S = {stato: "riposo", frase: "", luiParla: false, muto: false, carta: null, conferma: null, idCarta: 0, premuto: "", scrivo: false, nome: "Jarvis", basso: false,
-  tocco: -1e9, riprendi: 0, scritto: "", lavori: new Set(), pronti: [], tScade: 0, tLavori: 0, guastiLavori: 0};
+  tocco: -1e9, riprendi: 0, scritto: "", lavori: new Set(), pronti: [], tScade: 0, tLavori: 0, guastiLavori: 0,
+  orfani: new Set(), fallita: null, muta: false, file: []};      /* orfani: richieste lasciate a metà perché ha parlato d'altro; fallita: quella che la rete ha interrotto; muta: credito della voce finito; file: foto e PDF per la prossima frase */
 const storia = [], rifiutati = [];
 const nuovoId = p => p + "-" + (window.crypto && crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
 const breve = (t, n) => { t = String(t == null ? "" : t).replace(/\s+/g, " ").trim(); return t.length > n ? t.slice(0, n - 1) + "…" : t; };
@@ -53,7 +54,7 @@ function scaduto(stato) {
   if (stato === "collego") return cade("errore", "Non riesco a collegarmi: riprova o scrivimi.", "scaduto");
   if (stato === "ascolta") { chiudiVoce(); return vai("riposo", {frase: "Sono qui quando vuoi.", perche: "silenzio"}); }
   if (viva()) { fermaRisposta(); V.turno = turno(); return vai("ascolta", stato === "parla" ? {perche: "scaduto"} : {frase: "Non ho sentito bene: ripeti.", perche: "scaduto"}); }
-  fermaRisposta(); S.premuto = ""; vai("errore", {frase: "Ci sta mettendo troppo: riprova.", perche: "scaduto"});
+  fermaRisposta(); S.premuto = ""; vai("errore", {frase: S.premuto || !S.scritto ? "Ci sta mettendo troppo: riprova." : "Ci mette più del solito: il risultato arriva qui.", perche: "scaduto"});
 }
 /* la connessione è caduta o non parte: si torna fermi, con la frase e il tasto */
 function cade(stato, frase, perche) { chiudiVoce(); vai(stato, {frase, perche}); }
@@ -68,10 +69,10 @@ function disegna() {
   $("j2-nome").textContent = S.nome;
   const f = $("j2-frase"); if (f.textContent !== frase || !f.firstElementChild) f.replaceChildren(el("span", "", frase));
   f.dataset.lunga = frase.length > 105 ? "2" : frase.length > 52 ? "1" : "0"; f.title = frase.length > 105 ? frase : "";
-  $("j2-etichetta").textContent = S.muto ? "Microfono occupato" : S.luiParla ? "Ti sento" : ETICHETTE[S.stato];
+  $("j2-etichetta").textContent = S.muto ? "Microfono occupato" : S.luiParla ? "Ti sento" : S.muta && S.stato === "ascolta" ? "Ti ascolto e ti rispondo scritto" : ETICHETTE[S.stato];
   for (const id of ["j2-mic", "j2-sfera"]) $(id).setAttribute("aria-label", AZIONE_TASTO[S.stato]);
   $("j2-comandi").hidden = S.scrivo; $("j2-campo").hidden = !S.scrivo;
-  carta(); passo();
+  allegati(); carta(); passo();
 }
 /* un indirizzo che arriva dal server si apre solo se è di un tipo conosciuto */
 function indirizzo(u) { u = String(u || "").trim(); if (/^(?:tel:|mailto:)/i.test(u)) return u; try { const x = new URL(u, location.origin); return u && /^https?:$/.test(x.protocol) ? x.href : ""; } catch (e) { return ""; } }
@@ -180,31 +181,34 @@ let gettone = null; try { gettone = JSON.parse(localStorage.getItem("scovo.token
 async function chiama(dove, corpo, {limite = 12000, ferma = null, accetta = ""} = {}) {
   const c = new AbortController(), t = limite ? setTimeout(() => c.abort(), limite) : 0; if (ferma) { if (ferma.aborted) c.abort(); ferma.addEventListener("abort", () => c.abort(), {once: true}); }
   let r, d = null;
-  try { r = await fetch(dove, {method: corpo ? "POST" : "GET", signal: c.signal, headers: {...(corpo ? {"Content-Type": "application/json"} : {}), ...(accetta ? {Accept: accetta} : {}), ...(gettone ? {Authorization: "Bearer " + gettone} : {})}, body: corpo ? JSON.stringify(corpo) : undefined}); }
+  try { r = await fetch(dove, {method: corpo ? "POST" : "GET", signal: c.signal, headers: {...(corpo ? {"Content-Type": corpo instanceof Blob ? "application/octet-stream" : "application/json"} : {}), ...(accetta ? {Accept: accetta} : {}), ...(gettone ? {Authorization: "Bearer " + gettone} : {})}, body: corpo instanceof Blob ? corpo : corpo ? JSON.stringify(corpo) : undefined}); }
   catch (e) { throw guastoRete(c.signal.aborted); } finally { clearTimeout(t); }
   const nuovo = r.headers.get("X-Scovo-Token"); if (nuovo) { gettone = nuovo; try { localStorage.setItem("scovo.token", JSON.stringify(nuovo)); } catch (e) {} }
   if (r.ok) return r;
   if (r.status === 401) throw new Error("Accesso scaduto: torna a Studio ed entra di nuovo.");
   if (r.status === 403) throw new Error("Jarvis non è attivo per questo account.");
   try { d = await r.json(); } catch (e) {}
+  if (corpo instanceof Blob && testo((d || {}).errore)) throw new Error(breve(d.errore, 60));      /* perché quel file non va */
+  if (r.status === 402) throw Object.assign(new Error(testo((d || {}).motivo)), {credito: true});
   if (r.status === 429) throw new Error(breve((d || {}).error || (d || {}).errore, 140) || "Troppe richieste: aspetta un minuto.");
   throw new Error("Il server ha avuto un problema: riprova.");
 }
 const guastoRete = lenta => Object.assign(new Error(navigator.onLine === false ? "Sei senza connessione." : lenta ? "La rete è lenta: riprova." : "Non riesco a raggiungere il server."), {rete: true});
 async function api(dove, corpo, o) { const r = await chiama(dove, corpo, o); try { return (await r.json()) || {}; } catch (e) { throw guastoRete(false); } }
 /* legge gli eventi uno per uno, appena arrivano; torna i dati di «fine». Righe con «:» = connessione viva. Risposta JSON semplice = solo «fine» */
-async function flusso(dove, corpo, ferma, evento) {
-  const r = await chiama(dove, corpo, {limite: 45000, ferma, accetta: "text/event-stream"});
+async function flusso(dove, corpo, ferma, evento, vivo = () => {}) {
+  const r = await chiama(dove, corpo, {limite: 20000, ferma, accetta: "text/event-stream"});
   if (!/event-stream/.test(r.headers.get("Content-Type") || "")) { try { return (await r.json()) || {}; } catch (e) { throw guastoRete(false); } }
   const l = r.body.getReader(), dec = new TextDecoder(); let resto = "", fine = null;
   ferma.addEventListener("abort", () => l.cancel().catch(() => {}), {once: true});
   try {
-    for (;;) { const {done, value} = await l.read(); resto += done ? dec.decode() + "\n\n" : dec.decode(value, {stream: true});
+    /* il server si fa vivo ogni 8 secondi: 25 di silenzio = la linea è morta senza dirlo (cambio di cella, ascensore) */
+    for (;;) { let t; const {done, value} = await Promise.race([l.read(), new Promise((_, no) => { t = setTimeout(no, MUTO, new Error("muto")); })]).finally(() => clearTimeout(t)); vivo(); resto += done ? dec.decode() + "\n\n" : dec.decode(value, {stream: true});
       const pezzi = resto.replace(/\r\n/g, "\n").split("\n\n"); resto = pezzi.pop();
       for (const p of pezzi) { let tipo = "", dati = ""; for (const x of p.split("\n")) { if (x.startsWith("event:")) tipo = x.slice(6).trim(); else if (x.startsWith("data:")) dati += x.slice(5); }
         if (!tipo || !dati) continue; let d; try { d = JSON.parse(dati); } catch (e) { continue; } if (tipo === "fine") fine = d; else evento(tipo, d); }
       if (done || fine) break; }
-  } catch (e) { if (!fine) throw guastoRete(false); }
+  } catch (e) { l.cancel().catch(() => {}); if (!fine) throw guastoRete(false); }
   if (!fine) throw guastoRete(false); return fine;
 }
 const J2 = "/api/studio/j2/";
@@ -232,16 +236,48 @@ async function premi(x, giro) {
 function apriScrivi() { if (S.stato !== "riposo" && S.stato !== "errore" && (viva() || S.stato === "collego")) { chiudiVoce(); vai("riposo", {frase: "", perche: "scrive"}); } if (S.stato === "errore") vai("riposo", {frase: "", perche: "scrive"}); S.riprendi = 0; S.scrivo = true; disegna(); $("j2-testo").focus({preventScroll: true}); }
 function chiudiScrivi() { S.scrivo = false; $("j2-testo").blur(); misura(); disegna(); }
 async function invia(t) {
-  t = String(t || "").trim(); if (!t) return; const campo = $("j2-testo"); campo.value = ""; campo.blur();
+  t = String(t || "").trim(); if (!t && S.file.length) t = S.file.length > 1 ? "Guarda questi e dimmi cosa sono" : "Guarda questo e dimmi cos'è"; if (!t) return; const campo = $("j2-testo"); campo.value = ""; campo.blur();
   if (await chiedi(t.slice(0, 2000)) === "guasto" && !campo.value) campo.value = t;      /* quello che ha scritto non va perso */
+}
+
+/* ================= foto e PDF: si caricano come nella Chat, partono con la prossima frase (scritta o detta) ================= */
+let disegnati = "";
+function allegati() {
+  const casa = $("j2-file"), k = JSON.stringify(S.file.map(x => [x.n, x.id, x.guasto])); casa.hidden = !S.file.length; if (k === disegnati) return; disegnati = k;
+  casa.replaceChildren(...S.file.map(x => { const b = el("button", x.guasto ? "guasto" : ""); b.type = "button"; b.setAttribute("aria-label", "Togli " + x.nome); b.append(el("span", "", x.guasto || breve(x.nome, 24)), el("i", "", x.id || x.guasto ? "✕" : "…")); b.addEventListener("click", () => { S.file = S.file.filter(y => y !== x); disegna(); }); return b; }));
+}
+/* le foto dell'iPhone (HEIC) e quelle enormi diventano JPEG prima di partire: il server HEIC non lo apre */
+async function leggera(f) {
+  const heic = /image\/hei[cf]/i.test(f.type) || /\.hei[cf]$/i.test(f.name); if (!heic && (!/^image\//.test(f.type) || f.size < 3e6)) return f;
+  const u = URL.createObjectURL(f);
+  try { const i = new Image(); i.src = u; await i.decode(); const q = Math.min(1, 2560 / Math.max(i.naturalWidth, i.naturalHeight)), c = document.createElement("canvas"); c.width = Math.round(i.naturalWidth * q); c.height = Math.round(i.naturalHeight * q); c.getContext("2d").drawImage(i, 0, 0, c.width, c.height);
+    const b = await new Promise(ok => c.toBlob(ok, "image/jpeg", .88)); return b ? new File([b], f.name.replace(/\.\w+$/, "") + ".jpg", {type: "image/jpeg"}) : f; } catch (e) { return f; } finally { URL.revokeObjectURL(u); }
+}
+async function allega(lista) {
+  const nuovi = [...lista].slice(0, Math.max(0, 5 - S.file.length)).map(f => ({n: nuovoId("f"), nome: f.name || "foto.jpg", f})); if (!nuovi.length) return; S.file.push(...nuovi); if (!viva() && S.stato !== "collego") S.scrivo = true; disegna();
+  return S.sale = Promise.all([S.sale, ...nuovi.map(async x => {
+    try { const f = await leggera(x.f), d = await api("/api/studio/chat/file?nome=" + encodeURIComponent(f.name || x.nome), f, {limite: 120000}); x.id = d.id; if (!x.id) x.guasto = "Non caricato"; }
+    catch (e) { x.guasto = e.message; } delete x.f; disegna(); })]);
 }
 
 /* ================= LA richiesta: scritta o detta, sempre la stessa. Una nuova ferma quella vecchia ================= */
 let richiesta = null;
-function fermaRichiesta() { S.scritto = ""; const c = richiesta; richiesta = null; if (c) c.abort(); }
+/* Una richiesta a metà non si butta: come = "stop" la ferma sul server e dice cosa era già fatto; "segui" (ha parlato d'altro, ha toccato un tasto)
+   la lascia finire e, se cambia qualcosa, l'esito si vede; "" quando la frase nuova la contiene già */
+function fermaRichiesta(come = "segui") {
+  const g = S.scritto, c = richiesta; S.scritto = ""; richiesta = null; if (c) c.abort(); if (!g || !come) return;
+  api(J2 + "ferma", {giro: g, ...(come === "segui" ? {segui: true} : {})}, {limite: 8000}).then(r => {
+    if (r.id != null) { if (come === "segui") S.orfani.add(String(r.id)); segui(String(r.id)); }
+    if (come === "stop" && testo(r.dillo) && ["riposo", "ascolta"].includes(S.stato) && !S.luiParla && !S.scritto) vai(S.stato, {frase: testo(r.dillo), perche: "fermato"});
+  }).catch(() => {});
+}
 const tornaVisibile = () => new Promise(ok => { if (!document.hidden) return ok(); const f = () => { if (!document.hidden) { document.removeEventListener("visibilitychange", f); ok(); } }; document.addEventListener("visibilitychange", f); });
-async function chiedi(frase, T = null) {
-  fermaRisposta(); const mio = S.scritto = nuovoId("g"), c = richiesta = new AbortController(), orecchio = V.giro, aVoce = () => !!T && orecchio === V.giro && viva(), mia = () => S.scritto === mio;
+async function chiedi(frase, T = null, prima = null) {
+  /* la stessa frase ridetta dopo un guasto di rete ha lo stesso giro: se il server l'aveva già fatta, non la rifà */
+  const f0 = S.fallita, uguale = f0 && f0.frase === frase && Date.now() - f0.t < 10 * 60000 ? f0.giro : ""; S.fallita = null;
+  fermaRisposta(prima ? "" : "segui"); const mio = S.scritto = uguale || nuovoId("g");
+  const c = richiesta = new AbortController(), orecchio = V.giro, aVoce = () => !!T && orecchio === V.giro && viva(), mia = () => S.scritto === mio, vivo = () => { if (mia() && S.stato === "pensa") { clearTimeout(S.tScade); S.tScade = setTimeout(scaduto, 60000, "pensa"); } };
+  if (T) V.ult = {giro: mio, frase, T, detta: false};
   if (!vai("pensa", {frase: "«" + breve(frase, 200) + "»", scade: 60000, perche: T ? "detto" : "scritto"})) { fermaRichiesta(); return "rifiutata"; }
   let vista = "", frasi = [];
   const scheda = x => { const k = JSON.stringify([x.carta || null, x.conferma || null]); if (k === vista) return false; vista = k; mostra({...x, giro: mio + "-" + nuovoId("c")}); return true; };
@@ -249,14 +285,17 @@ async function chiedi(frase, T = null) {
     if (!mia()) return;
     if (tipo === "strumento") { if (T) T.strumento = T.strumento || testo(d.nome); if (S.stato === "pensa" && !frasi.length && testo(d.testo)) vai("pensa", {frase: testo(d.testo), scade: 60000, perche: "strumento"}); }
     else if (tipo === "carta") scheda(d);
-    else if (tipo === "testo" && testo(d.frase)) { frasi.push(testo(d.frase)); if (aVoce()) pronuncia(testo(d.frase), T); if (S.stato === "pensa") vai("pensa", {frase: aVoce() ? frasi[0] : frasi.join(" "), scade: 60000, perche: "frase"}); }
+    else if (tipo === "testo" && testo(d.frase)) { frasi.push(testo(d.frase)); if (T && V.ult && V.ult.giro === mio) V.ult.detta = true; if (aVoce()) pronuncia(testo(d.frase), T); if (S.stato === "pensa") vai("pensa", {frase: aVoce() ? frasi[0] : frasi.join(" "), scade: 60000, perche: "frase"}); }
   };
   let r;
   try {
-    try { r = await flusso(J2 + "scrivi", {testo: frase, giro: mio}, c.signal, evento); }
-    catch (e) { if (!e.rete || !mia()) throw e; await tornaVisibile(); if (!mia()) return "superata"; r = await flusso(J2 + "scrivi", {testo: frase, giro: mio}, c.signal, evento); }      /* caduta a metà: stesso giro, il server non rifà niente */
+    if (S.file.some(x => x.f)) { vai("pensa", {frase: "Carico la foto", scade: 60000, perche: "allegati"}); await Promise.race([S.sale, new Promise(ok => setTimeout(ok, 60000))]); if (!mia()) return "superata"; }
+    const file = S.file.filter(x => x.id).map(x => x.id), corpo = {testo: frase, giro: mio, ...(prima ? {unisci: prima.giro} : {}), ...(file.length ? {file} : {})};
+    if (S.file.some(x => x.guasto) && !file.length) { S.file = []; throw new Error("La foto non è partita: riprova."); } S.file = []; allegati();
+    try { r = await flusso(J2 + "scrivi", corpo, c.signal, evento, vivo); }
+    catch (e) { if (!e.rete || !mia()) throw e; await tornaVisibile(); if (!mia()) return "superata"; r = await flusso(J2 + "scrivi", corpo, c.signal, evento, vivo); }      /* caduta a metà: stesso giro, il server non rifà niente */
   } catch (e) {
-    if (!mia()) return "superata"; S.scritto = ""; zitta(); if (T) T.chiuso = true;
+    if (!mia()) return "superata"; S.scritto = ""; zitta(); if (T) T.chiuso = true; if (e.rete) S.fallita = {frase, giro: mio, t: Date.now()};
     if (aVoce()) { if (!S.luiParla) vai("ascolta", {frase: e.message, perche: "richiesta non riuscita"}); return "guasto"; }
     if (["pensa", "riposo", "parla"].includes(S.stato)) vai("errore", {frase: e.message, perche: "richiesta non riuscita"}); return "guasto";
   }
@@ -268,12 +307,17 @@ async function chiedi(frase, T = null) {
 
 /* ================= i lavori lunghi: si chiede ogni 3 secondi, solo finché ce n'è uno aperto ================= */
 const APERTO = /^(?:aperto|nuovo|attesa|in_attesa|coda|in_coda|avviato|corso|in_corso|lavoro|in_lavoro)$/i;
-function segui(id) { S.lavori.add(id); sonda(SONDA); }
+/* gli id restano nel telefono: se la pagina si chiude, riaprendola il risultato si vede */
+function ricorda() { try { S.lavori.size ? localStorage.setItem("j2.lavori", JSON.stringify([...S.lavori].slice(-10))) : localStorage.removeItem("j2.lavori"); } catch (e) {} }
+function segui(id) { S.lavori.add(id); ricorda(); sonda(SONDA); }
 function sonda(fra) {
   if (S.tLavori || !S.lavori.size || document.hidden) return;
   S.tLavori = setTimeout(async () => {
-    try { const r = await api(J2 + "lavori?dopo=" + encodeURIComponent([...S.lavori][0])); S.guastiLavori = 0;
-      for (const l of elenco(r.lavori)) { const id = testo(l.id); if (!S.lavori.has(id) || APERTO.test(testo(l.stato))) continue; S.lavori.delete(id); S.pronti.push(l); } avanti(); }
+    try { const chiesti = [...S.lavori].sort((a, b) => a - b), r = await api(J2 + "lavori?dopo=" + encodeURIComponent(chiesti[0])), righe = elenco(r.lavori); S.guastiLavori = 0;
+      for (const l of righe) { const id = testo(l.id); if (!S.lavori.has(id) || APERTO.test(testo(l.stato))) continue; S.lavori.delete(id);
+        if (!S.orfani.delete(id) || l.fatto || l.conferma || l.ok === false) S.pronti.push(l); }      /* una lettura lasciata a metà non interessa più: non copre quello che guarda adesso */
+      if (righe.length < 20) for (const id of chiesti) if (!righe.some(l => testo(l.id) === id)) S.lavori.delete(id);      /* il server non lo conosce più */
+      ricorda(); avanti(); }
     catch (e) { S.guastiLavori++; }
     S.tLavori = 0; sonda(Math.min(30000, SONDA * (1 + S.guastiLavori)));
   }, fra);
@@ -281,13 +325,13 @@ function sonda(fra) {
 
 /* ================= la voce ================= */
 const turno = () => { const T = {detto: "", fine: 0, chiamate: 0, dire: [], strumento: "", contato: false, muto: false}; T.trascritta = new Promise(r => { T.ok = r; }); return T; };
-const VUOTA = {unico: false, pc: null, dc: null, mic: null, orecchio: null, traccia: null, an: null, prima: "", risp: "", daDire: null, suona: "", scarta: false, tSonda: 0, tRete: 0, tMic: 0, fondo: 0, forte: 0, inizio: 0};
+const VUOTA = {unico: false, pc: null, dc: null, mic: null, orecchio: null, traccia: null, an: null, prima: "", risp: "", daDire: null, suona: "", scarta: false, ult: null, tSonda: 0, tRete: 0, tMic: 0, fondo: 0, forte: 0, inizio: 0};
 const V = {giro: 0, ctx: null, turno: turno(), zitte: new Set(), testi: new Map(), fatte: new Set(), ...VUOTA};
 const audio = $("j2-audio"), viva = () => !!(V.dc && V.dc.readyState === "open");
 const manda = x => { if (!viva()) return false; V.dc.send(JSON.stringify(x)); return true; };
 
 /* --- la bocca: le frasi si scaricano tutte subito e si dicono una dopo l'altra. Suonano nell'AudioContext già sbloccato dal tocco, così iPhone non chiede altro --- */
-const B = {giro: 0, attesa: 0, fila: Promise.resolve(), liberi: [], fonte: null, ferma: new AbortController(), uscita: null, bocca: null};
+const B = {giro: 0, attesa: 0, fila: Promise.resolve(), liberi: [], fonti: new Set(), ferma: new AbortController(), uscita: null, bocca: null};
 function uscita(comincia) {
   if (!B.uscita) { B.uscita = V.ctx.createGain(); B.uscita.connect(V.ctx.destination); try { B.bocca = V.ctx.createMediaStreamDestination(); B.uscita.connect(B.bocca); } catch (e) {} }
   if (comincia && B.bocca && window.StudioSfera) window.StudioSfera.voce({stream: B.bocca.stream}); return B.uscita;      /* la bocca della sfera segue questa voce */
@@ -297,15 +341,48 @@ function rifila(b) {
   const x = b.getChannelData(0), n = x.length; let da = 0, a = n - 1; while (da < n && Math.abs(x[da]) < .004) da += 16; while (a > da && Math.abs(x[a]) < .004) a -= 16; if (da >= a) return null;
   const inizio = Math.max(0, da / b.sampleRate - .02); return {b, inizio, dura: Math.min(b.duration, a / b.sampleRate + .10) - inizio};
 }
-async function scaricaVoce(frase, ferma) { try { const r = await chiama(J2 + "voce", {testo: breve(frase, 400)}, {limite: 15000, ferma}), a = await r.arrayBuffer(); return rifila(await new Promise((ok, no) => { const p = V.ctx.decodeAudioData(a, ok, no); if (p && p.then) p.then(ok, no); })); } catch (e) { return null; } }
+/* La voce arriva a campioni (24 kHz) e si suona man mano: la prima parola parte quando il resto della frase deve ancora arrivare. Se il server
+   manda un file intero (voce di riserva, Google) si decodifica come prima */
+async function scaricaVoce(frase, ferma) {
+  if (S.muta) return null;
+  try { const r = await chiama(J2 + "voce", {testo: breve(frase, 400), pezzi: true}, {limite: 15000, ferma});
+    if (/audio\/pcm/.test(r.headers.get("Content-Type") || "")) return corrente(r, ferma);
+    const a = await r.arrayBuffer(); return rifila(await new Promise((ok, no) => { const p = V.ctx.decodeAudioData(a, ok, no); if (p && p.then) p.then(ok, no); })); }
+  catch (e) { if (e.credito && !S.muta) { S.muta = true; disegna(); } return null; }
+}
+const HZ = 24000, PEZZO = HZ / 10;
+/* una coda di pezzi da un decimo di secondo: prossimo() dà il prossimo, o null quando è finita. Torna appena c'è il primo suono vero (il silenzio in testa si salta) */
+async function corrente(r, ferma) {
+  const l = r.body.getReader(), pronti = []; let resto = new Uint8Array(0), x = [], n = 0, finito = false, inizio = true, sveglia = () => {}; ferma.addEventListener("abort", () => l.cancel().catch(() => {}), {once: true});
+  const chiudi = () => { if (n) { const f = new Float32Array(n); let o = 0; for (const y of x) { f.set(y, o); o += y.length; } pronti.push(f); x = []; n = 0; } sveglia(); };
+  (async () => {
+    try { for (;;) { let t; const {done, value} = await Promise.race([l.read(), new Promise((_, no) => { t = setTimeout(no, 8000, new Error("muto")); })]).finally(() => clearTimeout(t)); if (done) break;
+      const b = new Uint8Array(resto.length + value.length); b.set(resto); b.set(value, resto.length); const m = b.length >> 1, d = new DataView(b.buffer); resto = b.slice(m * 2); let f = new Float32Array(m); for (let i = 0; i < m; i++) f[i] = d.getInt16(i * 2, true) / 32768;
+      if (inizio) { let i = 0; while (i < m && Math.abs(f[i]) < .004) i++; if (i === m) continue; inizio = false; f = f.slice(Math.max(0, i - HZ / 50)); }
+      x.push(f); n += f.length; if (n >= PEZZO) chiudi(); } } catch (e) { l.cancel().catch(() => {}); }
+    finito = true; chiudi();
+  })();
+  const prossimo = async () => { while (!pronti.length && !finito) await new Promise(ok => { sveglia = ok; }); return pronti.shift() || null; }, primo = await prossimo();
+  return primo && {primo, prossimo};
+}
+/* i pezzi in fila sull'orologio dell'audio, senza buchi; se la rete rallenta si riprende appena arriva il prossimo */
+async function suonaCorrente(q, giro) {
+  let t = V.ctx.currentTime + .05, ultimo = null;
+  for (let f = q.primo; f; f = await q.prossimo()) { if (giro !== B.giro) return;
+    const b = V.ctx.createBuffer(1, f.length, HZ), n = V.ctx.createBufferSource(); b.copyToChannel(f, 0); n.buffer = b; n.connect(uscita(false)); t = Math.max(t, V.ctx.currentTime + .02); n.start(t); t += f.length / HZ;
+    B.fonti.add(n); ultimo = new Promise(ok => { n.onended = () => { B.fonti.delete(n); ok(); }; }); }
+  await ultimo;
+}
 async function pronuncia(frase, T) {
   const giro = B.giro, prima = B.fila, audio = scaricaVoce(frase, B.ferma.signal); let finita; B.fila = new Promise(ok => { finita = ok; }); B.attesa++;
   await prima; const q = await audio; if (giro !== B.giro) return;
   if (S.luiParla) { await new Promise(ok => B.liberi.push(ok)); if (giro !== B.giro) return; }      /* mai sopra di lui */
   if (q && V.ctx.state !== "running") await Promise.race([V.ctx.resume().catch(() => {}), new Promise(ok => setTimeout(ok, 400))]); if (giro !== B.giro) return;
   if (q && V.ctx.state === "running") {
-    const n = B.fonte = V.ctx.createBufferSource(); n.buffer = q.b; n.connect(uscita(S.stato !== "parla")); const detta = new Promise(ok => { n.onended = ok; });
-    T.suono = T.suono || Date.now(); if (S.stato !== "parla") { V.inizio = V.forte = 0; V.fondo = .02; } vai("parla", {frase, perche: "si sente"}); n.start(0, q.inizio, q.dura); await detta; if (giro !== B.giro) return; B.fonte = null;
+    uscita(S.stato !== "parla"); T.suono = T.suono || Date.now(); if (S.stato !== "parla") { V.inizio = V.forte = 0; V.fondo = .02; } vai("parla", {frase, perche: "si sente"});
+    if (q.prossimo) await suonaCorrente(q, giro);
+    else { const n = V.ctx.createBufferSource(); B.fonti.add(n); n.buffer = q.b; n.connect(uscita(false)); const detta = new Promise(ok => { n.onended = ok; }); n.start(0, q.inizio, q.dura); await detta; B.fonti.delete(n); }
+    if (giro !== B.giro) return;
   } else if (["pensa", "parla"].includes(S.stato)) { S.frase = frase; disegna(); }      /* la voce non c'è: la frase si legge */
   B.attesa--; finita(); if (!B.attesa) finitoDiDire(T);
 }
@@ -315,15 +392,15 @@ function finitoDiDire(T) {
   tempo(T, false); vai("ascolta", {frase: da ? S.frase : T.dillo || S.frase, coda: da, perche: "ha finito di parlare"}); avanti();
 }
 /* zitto subito: quella che suona e quelle in fila */
-function zitta() { B.giro++; B.attesa = 0; B.fila = Promise.resolve(); B.ferma.abort(); B.ferma = new AbortController(); for (const libera of B.liberi.splice(0)) libera(); const n = B.fonte; B.fonte = null; if (n) { n.onended = null; try { n.stop(); } catch (e) {} } }
+function zitta() { B.giro++; B.attesa = 0; B.fila = Promise.resolve(); B.ferma.abort(); B.ferma = new AbortController(); for (const libera of B.liberi.splice(0)) libera(); for (const n of B.fonti) { n.onended = null; try { n.stop(); } catch (e) {} } B.fonti.clear(); }
 
 /* il tocco, sulla sfera o sul microfono: sempre la stessa cosa. Due tocchi veloci valgono uno */
 function tocca() {
   const ora = performance.now(); if (ora - S.tocco < DOPPIO) return; S.tocco = ora; S.riprendi = 0;
   if (S.stato === "riposo" || S.stato === "errore") { S.scrivo = false; return parti(); }
   if (S.stato === "parla") return interrompi("tocco");
-  if (S.stato === "pensa" && viva()) { fermaRisposta(); V.turno = turno(); return vai("ascolta", {frase: "", perche: "fermato"}); }
-  if (S.stato === "pensa") fermaRichiesta();
+  if (S.stato === "pensa" && viva()) { fermaRisposta("stop"); V.turno = turno(); return vai("ascolta", {frase: "", perche: "fermato"}); }
+  if (S.stato === "pensa") fermaRichiesta("stop");
   chiudiVoce(); vai("riposo", {frase: "", perche: "fermato"});
 }
 
@@ -342,7 +419,7 @@ function suona() { let p; try { p = audio.play(); } catch (e) {} if (p && p.catc
 
 async function parti({ripresa = false} = {}) {
   if (!vai("collego", {frase: "", scade: 60000, perche: ripresa ? "ripresa" : "tocco"})) return;      /* il primo minuto è per il permesso del microfono */
-  chiudiVoce(); const giro = V.giro, vivo = () => giro === V.giro; sblocca();
+  chiudiVoce(); S.muta = false; const giro = V.giro, vivo = () => giro === V.giro; sblocca();
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.RTCPeerConnection) { S.scrivo = true; return cade("errore", "Questo browser non può ascoltare: scrivimi qui sotto.", "browser"); }
   const lascia = m => { if (m) m.getTracks().forEach(t => t.stop()); };
   try {
@@ -371,7 +448,7 @@ async function parti({ripresa = false} = {}) {
     dc.onclose = () => { if (vivo()) cade("riposo", "La conversazione si è chiusa: tocca per riprendere.", "canale chiuso"); };
     const o = await pc.createOffer(); await pc.setLocalDescription(o); if (!vivo()) return;
     const r = await fetch("https://api.openai.com/v1/realtime/calls" + (V.unico ? "?model=" + encodeURIComponent(s.value.modello || "gpt-realtime") : ""), {method: "POST", body: o.sdp, headers: {Authorization: "Bearer " + s.value.segreto, "Content-Type": "application/sdp"}});
-    if (!vivo()) return; if (!r.ok) throw new Error("voce " + r.status);
+    if (!vivo()) return; if (!r.ok) { if (senzaCredito({message: await r.text().catch(() => "")})) return creditoFinito(); throw new Error("voce " + r.status); }
     const sdp = await r.text(); if (vivo()) await pc.setRemoteDescription({type: "answer", sdp});
   } catch (e) { if (vivo()) cade("errore", navigator.onLine === false ? "Sei senza connessione." : "La voce non parte: riprova o scrivimi.", "avvio " + (e && e.message)); }
 }
@@ -410,8 +487,8 @@ function sente(rms, dt) {
 
 /* --- fermare --- */
 /* quella in corso si annulla e quello che ne arriva ancora non si ascolta né si legge */
-function fermaRisposta() {
-  fermaRichiesta(); zitta(); V.daDire = null; if (!V.unico || !viva()) return;
+function fermaRisposta(come = "segui") {
+  fermaRichiesta(come); zitta(); V.daDire = null; if (!V.unico || !viva()) return;
   if (V.risp) { if (V.risp !== "chiesta") V.zitte.add(V.risp); else V.scarta = true; manda({type: "response.cancel"}); V.risp = ""; } else if (V.turno.fine && !V.turno.risposto) V.scarta = true;
   if (V.suona) { V.zitte.add(V.suona); V.suona = ""; audio.muted = true; manda({type: "output_audio_buffer.clear"}); }
 }
@@ -425,6 +502,10 @@ function tempo(T, interrotto) {
   api(J2 + "tempo", {fine_frase_ms: T.fine, primo_suono_ms: T.suono, parla_ms: Date.now() - T.suono, strumento: T.strumento, interrotto}).catch(() => {});
 }
 
+/* il credito di OpenAI è finito: si dice, e si apre subito il campo per scrivere. «Ripeti» non servirebbe a niente */
+const senzaCredito = e => /insufficient_quota|billing|exceeded your current quota/i.test([(e || {}).code, (e || {}).type, (e || {}).message].join(" "));
+function creditoFinito() { S.scrivo = true; cade("riposo", "Il credito della voce è finito: scrivimi.", "credito"); }
+
 /* --- quello che sente l'orecchio (OpenAI trascrive e basta) --- */
 const RUMORE = /^\s*(?:grazie\s+(?:a\s+tutti\s+)?per\s+l'attenzione|sottotitoli\s+(?:creati|a\s+cura|e\s+revisione)(?![a-zàèéìòù]).*|.*amara\.org.*|grazie\s+(?:a\s+tutti\s+)?per\s+(?:la\s+visione|aver\s+guardato)(?:\s+il\s+video)?.*|buona\s+visione|iscriviti\s+al\s+canale.*|[\s.…,!?-]*)\s*[.!…]*\s*$/i;      /* con il silenzio o la radio la trascrizione inventa queste frasi */
 /* Lui comincia a parlare: ci si mette in ascolto e si tengono ferme le frasi pronte, ma la richiesta in corso si annulla solo quando è arrivata una
@@ -434,15 +515,17 @@ function sentito(m) {
   switch (m.type) {
     case "input_audio_buffer.speech_started":
       if (S.stato !== "ascolta" && S.stato !== "pensa") break;
-      V.turno = turno(); V.turno.item = m.item_id; vai("ascolta", {frase: "", luiParla: true, scade: 90000, perche: "parla lui"}); break;
+      /* ha ripreso a parlare subito, e non gli è ancora stato risposto niente: è la stessa frase con una pausa in mezzo */
+      V.turno = {...turno(), prima: V.ult && V.ult.giro === S.scritto && !V.ult.detta && Date.now() - V.ult.T.fine < PAUSA ? V.ult : null, item: m.item_id}; vai("ascolta", {frase: "", luiParla: true, scade: 90000, perche: "parla lui"}); break;
     case "input_audio_buffer.speech_stopped": if (!suo || !S.luiParla) break; T.fine = Date.now(); vai("pensa", {frase: T.detto ? "«" + breve(T.detto, 200) + "»" : "", perche: "ha finito la frase"}); break;
     case "conversation.item.input_audio_transcription.delta": if (!suo) break; T.detto += m.delta || ""; if (S.luiParla || (S.stato === "pensa" && !S.scritto)) { S.frase = "«" + breve(T.detto, 200) + "»"; disegna(); } break;
     case "conversation.item.input_audio_transcription.completed": case "conversation.item.input_audio_transcription.failed": {
+      if (senzaCredito(m.error)) return creditoFinito();
       const t = String(m.transcript || "").trim(); if (!["ascolta", "pensa", "parla"].includes(S.stato) || T.chiesto === m.item_id) break; T.chiesto = m.item_id || "si";
       if (!suo && S.luiParla) { if (!RUMORE.test(t)) V.prima = (V.prima + " " + t).trim(); break; }      /* ha fatto una pausa e sta continuando: è un pezzo della stessa frase */
       if ((!t || RUMORE.test(t)) && !V.prima) { const ancora = !!(S.scritto || B.attesa); if (S.stato === "parla" || !suo) break; vai(ancora ? "pensa" : "ascolta", {frase: m.type.endsWith("failed") && !ancora ? "Non ho sentito bene: ripeti." : "", scade: ancora ? 60000 : 0, perche: "rumore"}); break; }
-      const tutta = [V.prima, RUMORE.test(t) ? "" : t].filter(Boolean).join(" "); V.prima = ""; T.fine = T.fine || Date.now(); T.detto = tutta; if (!suo || S.stato === "parla") V.turno = {...turno(), item: m.item_id, fine: Date.now(), detto: tutta}; chiedi(tutta, V.turno); break; }
-    case "error": if (/session_expired/.test((m.error || {}).code || "")) cade("riposo", "La conversazione si è chiusa: tocca per riprendere.", "sessione scaduta"); break;
+      const tutta = [V.prima, RUMORE.test(t) ? "" : t].filter(Boolean).join(" "); V.prima = ""; T.fine = T.fine || Date.now(); T.detto = tutta; if (!suo || S.stato === "parla") V.turno = {...turno(), item: m.item_id, fine: Date.now(), detto: tutta}; const p = V.turno.prima && S.scritto === V.turno.prima.giro && !V.turno.prima.detta ? V.turno.prima : null; chiedi(p ? (p.frase + " " + tutta).slice(0, 2000) : tutta, V.turno, p); break; }
+    case "error": if (senzaCredito(m.error)) return creditoFinito(); if (/session_expired/.test((m.error || {}).code || "")) cade("riposo", "La conversazione si è chiusa: tocca per riprendere.", "sessione scaduta"); break;
   }
 }
 
@@ -553,10 +636,13 @@ if (window.visualViewport) { visualViewport.addEventListener("resize", misura); 
 /* ================= si parte ================= */
 $("j2-mic").addEventListener("click", tocca); $("j2-sfera").addEventListener("click", tocca);
 $("j2-scrivi").addEventListener("click", apriScrivi); $("j2-voce").addEventListener("click", () => { chiudiScrivi(); if (S.stato !== "pensa") { S.tocco = -1e9; tocca(); } });
+for (const id of ["j2-allega", "j2-allega2"]) $(id).addEventListener("click", () => $("j2-scegli").click());
+$("j2-scegli").addEventListener("change", e => { allega(e.target.files); e.target.value = ""; });
 $("j2-campo").addEventListener("submit", e => { e.preventDefault(); invia($("j2-testo").value); });
 if (window.StudioSfera) { window.StudioSfera.aggiungi($("j2-tela")); radice.dataset.sfera = "viva"; }      /* senza WebGL la sfera disegna da sé il viso semplice; senza il file resta quello della pagina */
 if (/^#(?:scrivi|chat)$/.test(location.hash)) S.scrivo = true;      /* /studio/jarvis#scrivi: subito il campo */
 misura(); disegna();
+try { for (const id of JSON.parse(localStorage.getItem("j2.lavori") || "[]")) S.lavori.add(String(id)); } catch (e) {} sonda(300);      /* i lavori lasciati aperti l'ultima volta */
 /* la frase toccata nel gestionale (studio_jarvis2_porta.js): parte da sola, una volta, solo se è di adesso */
 try { const p = JSON.parse(sessionStorage.getItem("j2.testo") || "null"); sessionStorage.removeItem("j2.testo"); if (p && p.testo && Date.now() - p.quando < 30000) invia(p.testo); } catch (e) {}
 /* «Il punto di Jarvis» toccato con questa pagina aperta (studio_sw.js): lo dice qui. Le altre notifiche aprono il gestionale, lo fa studio_sw.js */
