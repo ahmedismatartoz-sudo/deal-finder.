@@ -356,7 +356,7 @@ async def stato(request: Request):
         with _app().connect() as conn:
             return scelte(conn, u["id"])
     s = await _esegui(lavoro)
-    return SA._json({"permesso": True, "chiave": chiave(), "modello": _modello(), **s,
+    return SA._json({"permesso": True, "jarvis2": (os.environ.get("JARVIS2_PORTA") or "").strip().lower() != "no", "chiave": chiave(), "modello": _modello(), **s,
                      "voci": [{"id": v, "descrizione": d} for v, d in VOCI],
                      "toni": [{"id": k, "nome": k.capitalize()} for k in TONI]})
 

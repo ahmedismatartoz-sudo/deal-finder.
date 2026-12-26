@@ -313,7 +313,7 @@ def pagina(request: Request):
     extra = [cartella / n for n in M.script() if (cartella / n).exists()]
     from . import studio_stile as SS
     files = [cartella / "studio.html", cartella / "studio.js", cartella / "studio.css", cartella / "app.css", cartella / "studio_scene.js", cartella / "studio_scene.css",
-             *(cartella / n for n in ("studio_jarvis_stato.js", "studio_voce_classica.js", "studio_voce_live.js", "studio_argento.js", "studio_argento.css",
+             *(cartella / n for n in ("studio_jarvis_stato.js", "studio_voce_classica.js", "studio_voce_live.js", "studio_jarvis2_porta.js", "studio_argento.js", "studio_argento.css",
                                        *(f"{n}.{e}" for n in NUOVI for e in ("js", "css")))), *extra]
     # ondata 3 manuale: la versione copre anche studio_base.css e tutti i file da cui si ricava (cache lunga sicura)
     tutti = list(dict.fromkeys([*files, cartella / SS.FILE, *SS.file_studio(cartella)]))

@@ -17,7 +17,7 @@ button{-webkit-tap-highlight-color:transparent;touch-action:manipulation;cursor:
 
 .j2-testa{display:flex;align-items:center;justify-content:space-between;gap:12px;height:48px}
 .j2-nome{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;font-size:15px;line-height:20px;color:var(--grigio)}
-.j2-x{flex:none;width:44px;height:44px;margin-right:-10px;display:grid;place-items:center;color:var(--nero);border-radius:50%}
+.j2-x{flex:none;height:44px;margin-left:-8px;padding:0 10px 0 2px;display:flex;align-items:center;gap:2px;color:var(--nero);font-weight:600;font-size:15px;text-decoration:none;border-radius:22px}
 .j2 svg{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .j2-x svg{width:24px;height:24px}
 
