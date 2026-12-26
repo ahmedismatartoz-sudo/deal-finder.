@@ -53,6 +53,8 @@ CREATE TABLE IF NOT EXISTS studio_acquisti_messaggi (
     creato         TIMESTAMPTZ NOT NULL DEFAULT now(),
     UNIQUE (trattativa_id, esterno)
 );
+-- foto e file: tipo e riferimenti per rileggerli da WhatsApp, mai il contenuto
+ALTER TABLE studio_acquisti_messaggi ADD COLUMN IF NOT EXISTS file JSONB NOT NULL DEFAULT '[]'::jsonb;
 CREATE INDEX IF NOT EXISTS studio_acquisti_messaggi_idx ON studio_acquisti_messaggi (trattativa_id, id);
 
 CREATE TABLE IF NOT EXISTS studio_acquisti_agenzia (

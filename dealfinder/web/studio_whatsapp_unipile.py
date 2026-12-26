@@ -202,10 +202,13 @@ def _controlli(conn, did: int, tel, testo, serie: bool = False, adesso: datetime
 def invia(conn, did: int, tel, testo, origine: str = "contatto", serie_id=None, adesso: datetime | None = None) -> dict:
     """Manda UN messaggio a un numero dal WhatsApp del salone. -> {"ok", "mandato", "incerto"?}. D.Errore con la frase
     se non si può. Mai il numero nei log."""
+    from . import studio_trattativa as TRA
     from . import studio_unipile as U
     from . import studio_whatsapp_web as WW
     with _lucchetto(did):                              # un invio alla volta per salone: niente doppioni da doppio tocco
         acc, cell, testo = _controlli(conn, did, tel, testo, adesso=adesso)
+        if TRA.aperta_con(conn, did, cell):            # 26/12: Contatta, serie e incarichi non si mettono in mezzo a una trattativa
+            raise _no("con questo venditore sto già trattando: chiedimi a che punto siamo", "gia_scritto")
         attesa = PAUSA_MIN_S - (_adesso_s() - _ULTIMO.get(did, 0.0))
         if attesa > 0:
             raise _no(f"ho appena mandato un messaggio: aspetto ancora {int(attesa) + 1} secondi (per non far "
@@ -438,12 +441,14 @@ def messaggio_nuovo(conn, ev: dict) -> dict:
     out = C.ricevi(conn, did, aid, chi, mid[:255], testo)
     conn.commit()
     stop = (bool(_STOP_RE.search(testo)) and len(testo) < 200) or bool(_SOLO_STOP_RE.fullmatch(testo))
+    from . import studio_trattativa as TRA
+    if stop and TRA.no_solo_a_uno_scambio(conn, did, chi, testo):      # «la permuta non mi interessa» detto da chi ci vende l'auto non è uno stop
+        stop = False
     if stop:
         sopprimi(conn, chi)
     # 26/12: è un venditore con cui sta trattando Jarvis (o l'agenzia)? Va lì, mai all'assistente dei clienti. Anche se il messaggio è già
     # nell'Inbox: il processo può essersi fermato tra un salvataggio e l'altro, e di là lo stesso messaggio non entra due volte.
-    from . import studio_trattativa as TRA
-    trattativa = TRA.arrivato(conn, did, chi, testo, mid[:255], stop, len(pay.get("attachments") or []))
+    trattativa = TRA.arrivato(conn, did, chi, testo, mid[:255], stop, TRA.file_di(pay))
     if out.get("duplicato"):
         return {"ok": True, "doppione": True}
     if trattativa:
@@ -528,6 +533,7 @@ def dal_titolare(conn, did: int, aid: int, pay: dict) -> dict:
                 break
     if not m:
         return {"ok": True, "ignorato": "nostro"}
+    testo, mid = _testo_in_arrivo(pay), str(pay.get("id") or pay.get("message_id") or "")
     cerca = lambda: conn.execute("SELECT id, manuale FROM studio_connect_chat WHERE dealer_id=%s AND account_id=%s AND contatto=%s",
                                  (did, aid, m.group(1))).fetchone()
     chat = cerca()
@@ -543,8 +549,10 @@ def dal_titolare(conn, did: int, aid: int, pay: dict) -> dict:
                                     "ON CONFLICT (dealer_id, account_id, contatto) DO UPDATE SET contatto=excluded.contatto "
                                     "RETURNING id, manuale", (did, aid, m.group(1))).fetchone()
                 conn.commit()
+                if testo and mid:
+                    from . import studio_trattativa as TRA     # 26/12: gli ha scritto lui prima che partisse il nostro primo messaggio
+                    TRA.titolare_scrive(conn, did, m.group(1), testo, mid[:255])
                 return {"ok": True, "titolare": True, "chat_id": chat["id"]}
-    testo, mid = _testo_in_arrivo(pay), str(pay.get("id") or pay.get("message_id") or "")
     nostro = conn.execute(
         "SELECT 1 FROM studio_connect_uscite WHERE dealer_id=%s AND chat_id=%s AND (esterno=%s OR "
         "(testo=%s AND aggiornato > now() - interval '15 minutes')) LIMIT 1", (did, chat["id"], mid or "-", testo)).fetchone()

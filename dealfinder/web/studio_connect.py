@@ -493,6 +493,10 @@ def rispondi(conn, user, a):
     esito(conn, did, uid, esterno if ok else None, rifiutata=not ok and esterno == RIFIUTATA)
     if ok:
         richieste_risolte(conn, did, c["id"])
+    if c["canale"] == "whatsapp" and (ok or esterno != RIFIUTATA):      # 26/12: ha risposto lui dall'Inbox a un venditore: la trattativa automatica si ferma
+        from . import studio_trattativa as TRA
+        conn.commit()                              # l'esito dell'invio è salvo qualunque cosa succeda di là
+        TRA.titolare_scrive(conn, did, c["contatto"], testo, f"inbox-{uid}")
     return {"ok": ok, "frase": frase}
 
 

@@ -90,7 +90,7 @@ TABELLA = [
       "senza_airbag_scoppiati": _B, "marca": _S, "modello": _S, "prezzo_max": _I, "anno_min": _I, "km_max": _I, "giorni": _I,
       "ora": _d(_S, "a che ora racconta, es. 09:00"), "scrivi_ai_venditori": _d(_B, "true solo se l'ha detto lui")}, ["azione"]),
     ("trattativa", "Tratta tu su WhatsApp col venditore di un'auto da comprare: avvia, a che punto siamo, istruzioni, prezzo, agenzia.",
-     {"azione": _e("avvia", "stato", "istruzioni", "ferma", "riprendi", "chiudi", "approva", "documenti", "agenzia"),
+     {"azione": _e("avvia", "stato", "istruzioni", "ferma", "riprendi", "chiudi", "approva", "documenti", "agenzia", "libera"),
       "auto": _d(_S, "rif dell'auto (it-… o de-…), o marca e modello"), "prezzo_max": _d(_I, "il massimo che ha detto lui: se non l'ha detto, vuoto"),
       "testo": _d(_S, "istruzioni: cosa chiedere o come trattare; documenti: quelli arrivati"),
       "nome": _d(_S, "nome dell'agenzia di pratiche"), "telefono": _d(_S, "cellulare dell'agenzia")}, ["azione"]),

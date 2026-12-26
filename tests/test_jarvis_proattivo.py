@@ -375,10 +375,12 @@ def test_ferma_non_manda_e_niente_ripiego(db, client):
     assert client.get("/api/studio/auto/contatto?compito=nonesiste").status_code == 400
 
 
-def test_senza_cellulare_e_non_su_subito(db, client):
+def test_senza_cellulare_e_non_su_subito(db, client, monkeypatch):
+    chieste = []                                            # 26/12: qui si apriva davvero www.autoscout24.it a ogni giro di prove
+    monkeypatch.setattr(SAU, "_numeri_autoscout", lambda url: (chieste.append(url), ([], False))[1])
     out = _contatta(client, 315)
     assert out["ok"] is False and out["motivo"] == "canale" and out["ripiego"] is True and out["simili"] == []
-    assert not B._COMPITI
+    assert len(chieste) == 1 and not B._COMPITI
     assert client.post("/api/studio/auto/999999/contatta", json={}).status_code == 400      # auto che non c'è più
 
 

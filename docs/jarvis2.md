@@ -114,11 +114,16 @@ La pagina non pensa e non decide: manda la frase, mostra quello che arriva, legg
 - `GET /api/studio/j2/lavori?dopo=<id>` e `POST /api/studio/j2/tempo` come prima (`lavori` comprende anche il lavoro con quell'id; `tempo` accetta `parla_ms`).
 
 ## Trattativa col venditore (26/12, `studio_trattativa.py`, migrazione 116) · SPENTA: `TRATTATIVA_AUTO=1` + permesso della voce dal vivo
-Strumento `trattativa`: avvia, stato, istruzioni, ferma, riprendi, chiudi, approva, documenti, agenzia. L'auto scelta + il prezzo massimo -> si legge il numero SOLO dalla
+Strumento `trattativa`: avvia, stato, istruzioni, ferma, riprendi, chiudi, approva, documenti, agenzia, libera. L'auto scelta + il prezzo massimo -> si legge il numero SOLO dalla
 pagina di quell'annuncio -> primo messaggio davanti al titolare -> un sì = il mandato. Le risposte sul WhatsApp del salone arrivano da `studio_whatsapp_unipile.messaggio_nuovo`
 e vanno alla trattativa, mai all'assistente clienti. Sonnet 5.6 scrive, il CODICE decide se parte:
-- il modello non conosce il massimo, solo `tetto_ora` (90, 94, 97, 100% a ogni offerta); `controlla` blocca cifre oltre, somme, IVA in più, numeri a parole, impegni, soldi, contatti;
-- soldi, IBAN, documenti, truffe e «stop» si riconoscono all'arrivo, prima del modello; accordo = si ferma e aspetta il sì, al venditore nessun prezzo confermato;
-- 9-20, pausa, tetto del giorno (contano anche le risposte), un sollecito solo in tutta la trattativa, 25 messaggi e 0,60 $ per trattativa;
-- tutto lo stato è nel database: dopo un riavvio riprende il giro delle automazioni; un messaggio che stava partendo resta «incerto» e non si rimanda.
-Se il titolare scrive a mano al venditore, la trattativa va in pausa. All'agenzia parte solo il primo messaggio, col suo sì; i documenti li manda sempre lui.
+- il modello non conosce il massimo, solo `tetto_ora` (90, 94, 97, 100% a ogni offerta); `controlla` blocca cifre oltre in ogni scrittura, somme, spese e IVA in più, sconti relativi («500 euro in meno», «5 %»),
+  numeri a parole, impegni, «ok/va bene/gut» quando lui ha appena parlato di prezzo, visite senza indicazioni del titolare, soldi, contatti, guadagno; un'offerta senza riserva la riceve dal codice (`con_riserva`);
+- `allarme` ferma prima del modello: soldi, IBAN, documenti, truffe (estero, spedizioniere, Treuhand), link, altro numero o altra app, altra auto; «stop» chiude (un no alla permuta non è uno stop);
+- accordo = si ferma e aspetta il sì, al venditore nessun prezzo confermato; il sì vale per la cifra che il titolare ha visto; «netto» o costi in più non sono un accordo;
+- 9-20 (ricontrollato a ogni passo), pausa, tetto del giorno (contano anche le risposte), un sollecito solo in tutta la trattativa, 25 messaggi e 0,60 $ per trattativa; messaggi a raffica = una risposta sola;
+- tutto lo stato è nel database: dopo un riavvio riprende il giro delle automazioni; un messaggio che stava partendo resta «incerto» e non si rimanda; `lavora_da` è il gettone di un processo solo;
+- il primo messaggio («KI-Assistent» / «assistente AI») parte sempre per primo; se glielo chiedono la risposta deve dire di sì, altrimenti non si ripete;
+- le foto le guarda Claude (`_guarda_foto`, massimo 4 per risposta, rimpicciolite, mai salvate, `GET /v2/{acc}/chats/{chat}/messages/{id}/attachments/{id}`); vocali, video e file li apre il titolare su WhatsApp, e lo si avvisa.
+Se il titolare scrive a mano al venditore, dal telefono o dall'Inbox, la trattativa va in pausa. «Contatta», serie e incarichi non scrivono a chi è in trattativa.
+Chiusa la trattativa la chat resta del titolare; con `libera` («Torna una chat normale») la riprende l'assistente dei clienti. All'agenzia parte solo il primo messaggio, col suo sì; i documenti li manda sempre lui.
