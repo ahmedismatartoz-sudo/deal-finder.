@@ -139,7 +139,7 @@ def test_manuale_in_cache_nella_chiamata_al_modello(g, db, monkeypatch):
     monkeypatch.delenv("STUDIO_CACHE", raising=False)
     g.di("cosa ho oggi?", "Niente di urgente.")
     s = g.m.chiamate[0]["system"]
-    assert s[0]["cache_control"] == {"type": "ephemeral"} and C.MANUALE in s[0]["text"]
+    assert s[0]["cache_control"] == {"type": "ephemeral", "ttl": "1h"} and C.MANUALE in s[0]["text"]
     assert "cache_control" not in s[1] and C.MANUALE not in s[1]["text"]
 
 

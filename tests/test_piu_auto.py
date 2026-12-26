@@ -123,7 +123,7 @@ def test_priorita_nuove_prezzo_cambiato_poi_rinnovi():
 def test_prezzi_veri_e_budget_separato():
     assert abs(AI.costo("claude-haiku-5-5", 1_000_000, 0) - 1.0) < 1e-9
     assert abs(AI.costo("claude-haiku-5-5", 0, 1_000_000) - 5.0) < 1e-9
-    assert abs(AI.costo("claude-sonnet-5-5", 1_000_000, 1_000_000) - 18.0) < 1e-9
+    assert abs(AI.costo("claude-sonnet-5-5", 1_000_000, 1_000_000) - 12.0) < 1e-9
     assert "controllo_auto" in AI.TASK_BUDGET_SEPARATO
 
     class C:

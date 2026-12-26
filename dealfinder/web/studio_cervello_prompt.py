@@ -235,6 +235,23 @@ def testo_system(system) -> str:
 _CACHE = {"type": "ephemeral"}
 
 
+# 26/12 (277 chiamate in un giorno = 3,63 milioni di token equivalenti, 20 $): la parte fissa (224 strumenti e istruzioni, 160 mila
+# caratteri) è sempre uguale, ma in cache durava 5 minuti: fra una frase e l'altra il titolare ne lascia passare di più, e ogni volta si
+# RISCRIVEVA tutta a 1,25 volte il prezzo. Ora dura un'ora (scriverla costa 2 volte, rileggerla un decimo). La conversazione resta a 5
+# minuti: i giri della stessa frase sono vicini. Regola di Anthropic: i segni da un'ora stanno prima di quelli da 5 minuti.
+_CACHE_FISSA = {"type": "ephemeral", "ttl": "1h"}
+
+
+def strumenti_con_cache(strumenti: list, solo_chat: set) -> list:
+    """Gli strumenti comuni prima, quelli della sola Chat in fondo, col segno alla fine di ognuno dei due gruppi: voce e Chat
+    rileggono lo stesso pezzo (prima erano due prefissi diversi, scritti e pagati due volte)."""
+    comuni, chat = [t for t in strumenti if t["name"] not in solo_chat], [t for t in strumenti if t["name"] in solo_chat]
+    for gruppo in (comuni, chat):
+        if gruppo:
+            gruppo[-1] = {**gruppo[-1], "cache_control": _CACHE_FISSA}
+    return comuni + chat
+
+
 def _cache_attiva() -> bool:
     return os.environ.get("STUDIO_CACHE", "on").lower() not in ("off", "0", "no", "false")
 

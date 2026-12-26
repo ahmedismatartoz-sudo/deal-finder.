@@ -905,10 +905,10 @@ def test_prompt_cache_parte_fissa_identica(b, db, salone):
     b.di("golf nera a 15.000", [("cambia_prezzo", {"id": salone["golf_nera"], "prezzo": 15000})], "Confermi?")
     secondo = b.m.chiamate
     s1, s2 = primo["system"], secondo[0]["system"]
-    assert isinstance(s1, list) and s1[0]["cache_control"] == {"type": "ephemeral"} and "cache_control" not in s1[1]
+    assert isinstance(s1, list) and s1[0]["cache_control"] == {"type": "ephemeral", "ttl": "1h"} and "cache_control" not in s1[1]
     assert s1[0]["text"] == s2[0]["text"] and "WRC Auto" in s1[0]["text"] and "50 €/h" in s1[0]["text"]
     assert "Luca, Marco" in s1[0]["text"] and "Adesso:" in s1[1]["text"] and "Adesso:" not in s1[0]["text"]
-    assert primo["tools"][-1]["cache_control"] == {"type": "ephemeral"}
+    assert primo["tools"][-1]["cache_control"] == {"type": "ephemeral", "ttl": "1h"}
     assert sum(1 for t in primo["tools"] if "cache_control" in t) == 1
     giro2 = secondo[1]["messages"][-1]["content"]
     assert giro2[-1]["cache_control"] == {"type": "ephemeral"}                    # i risultati degli strumenti dal secondo giro

@@ -721,7 +721,7 @@ def test_prompt_non_si_gonfia_e_la_cache_resta(db):
     # nella chiamata vera: primo blocco fisso con la cache, secondo blocco con la memoria (senza cache)
     out, visti = _jarvis(db, "cosa abbiamo fatto oggi?")
     system = visti[0]["system"]
-    assert isinstance(system, list) and system[0]["cache_control"] == {"type": "ephemeral"} and "cache_control" not in system[1]
+    assert isinstance(system, list) and system[0]["cache_control"] == {"type": "ephemeral", "ttl": "1h"} and "cache_control" not in system[1]
     assert system[0]["text"] == fisso1 and "Ultime ricerche di auto" in system[1]["text"]
     assert "Ultime cose che hai fatto" in system[1]["text"] and "Ultime ricerche" not in system[0]["text"]
 

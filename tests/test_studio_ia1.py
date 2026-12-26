@@ -1067,9 +1067,9 @@ def test_cache_nella_chiamata(g, db, monkeypatch):
     D.apri_lavoro(db, 1, {"descrizione": "Tagliando", "cliente": "Rossi"})
     g.di("com'è la 1?", [("lavoro", dict(lavoro_id=1))], "Aperta.")
     k0, k1 = g.m.chiamate
-    assert k0["system"][0]["cache_control"] == {"type": "ephemeral"} and "cache_control" not in k0["system"][1]
+    assert k0["system"][0]["cache_control"] == {"type": "ephemeral", "ttl": "1h"} and "cache_control" not in k0["system"][1]
     assert "WRC Auto" in k0["system"][0]["text"] and D.ora().strftime("%H:%M")[:2] in k0["system"][1]["text"]
-    assert k0["tools"][-1]["cache_control"] == {"type": "ephemeral"} and all("cache_control" not in t for t in k0["tools"][:-1])
+    assert k0["tools"][-1]["cache_control"] == {"type": "ephemeral", "ttl": "1h"} and all("cache_control" not in t for t in k0["tools"][:-1])
     assert k0["messages"][-1]["content"] == "com'è la 1?"                  # prima chiamata: la domanda così com'è
     assert k1["messages"][-1]["content"][-1]["cache_control"] == {"type": "ephemeral"}
     segni = sum(1 for b in k1["system"] if "cache_control" in b) + 1 + sum(
@@ -1101,7 +1101,7 @@ def test_consumi_con_la_cache(db):
                                      usage=types.SimpleNamespace(input_tokens=50, output_tokens=20, cache_creation_input_tokens=1000,
                                                                  cache_read_input_tokens=10000))
     C.chiedi(db, U1, "ciao", crea=crea)
-    assert uno(db, "SELECT input_tokens, output_tokens FROM ai_usage") == {"input_tokens": 50 + 1250 + 1000, "output_tokens": 20}
+    assert uno(db, "SELECT input_tokens, output_tokens FROM ai_usage") == {"input_tokens": 50 + 1250 + 500, "output_tokens": 20}          # 26/12: Opus 5.5 rilegge a un ventesimo
 
 
 # ------------------------------------------------------------------ 19. una giornata intera di WRC Auto (1 conversazione lunga)

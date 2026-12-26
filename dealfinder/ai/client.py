@@ -25,12 +25,27 @@ SCREEN_IMAGE_SIDE = int(os.environ.get("AI_FOTO_LATO_FILTRO", "768"))  # filtro:
 # la spesa del giorno e a fermarsi al tetto AI_BUDGET_GIORNO. Aggiornabili con AI_PREZZI (JSON).
 # 13/11 (giudice, ramo piu-auto): prezzi veri di listino (prima haiku 0,10/0,50 e sonnet 2/10: la spesa contata era
 # circa un decimo di quella vera e il tetto AI_BUDGET_GIORNO non proteggeva).
-PREZZI = {"haiku": (1.0, 5.0), "sonnet": (3.0, 15.0), "opus": (5.0, 25.0), "gemini": (0.0, 0.0)}
+# 26/12: listino di dicembre 2026 (platform.claude.com/docs, pricing): i modelli 5.5 e 5.6 costano meno e la cache riletta è scontata di più.
+# Vale il primo nome che sta nel modello: i nuovi prima delle famiglie vecchie. Haiku 5.5 oggi è a 0,10/0,50 (0,50/2,50 oltre 100.000 token)
+# ma resta contato 1/5: contarlo meno allarga di dieci volte il tetto AI_BUDGET_GIORNO, e quella è una scelta del titolare (AI_PREZZI).
+PREZZI = {"sonnet-5-5": (2.0, 10.0), "sonnet-5-6": (2.0, 10.0), "opus-5": (4.0, 20.0),
+          "haiku": (1.0, 5.0), "sonnet": (3.0, 15.0), "opus": (5.0, 25.0), "gemini": (0.0, 0.0)}
+# quanto costa rileggere dalla cache, in frazione del prezzo d'entrata (scrivere: 1,25 volte per 5 minuti, 2 per un'ora)
+CACHE_RILETTA = {"sonnet-5-5": 0.05, "sonnet-5-6": 0.05, "opus-5": 0.05}
 PREZZO_RICERCA_WEB = 0.01
 try:
     PREZZI.update({k: tuple(v) for k, v in json.loads(os.environ.get("AI_PREZZI", "{}")).items()})
 except Exception:
     pass
+
+
+def token_equivalenti(model: str, usage) -> int:
+    """I token d'entrata di una risposta contati al prezzo pieno, cache compresa: è il numero che si registra in ai_usage."""
+    g = lambda o, k: int(getattr(o, k, 0) or 0)      # noqa: E731
+    scritti, letti = g(usage, "cache_creation_input_tokens"), g(usage, "cache_read_input_tokens")
+    un_ora = min(scritti, g(getattr(usage, "cache_creation", None), "ephemeral_1h_input_tokens"))
+    riletta = next((v for k, v in CACHE_RILETTA.items() if k in (model or "").lower()), 0.1)
+    return g(usage, "input_tokens") + round((scritti - un_ora) * 1.25) + un_ora * 2 + round(letti * riletta)
 
 
 def costo(model: str, input_tokens: int, output_tokens: int, web_searches: int = 0) -> float:

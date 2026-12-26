@@ -62,7 +62,7 @@ from .studio_cervello_memoria import (  # noqa: F401
 from .studio_cervello_conferme import (  # noqa: F401
     ANNULLA_RE, CONFERMA_MIN, NO_E_ALTRO_RE, NO_RE, PIANO_MAX, SI_E_ALTRO_RE, SI_RE, _CHIAVI_BERSAGLIO, _CONTORNO, _DA_SQL, _NO_FORTE, _SEP, _SI_FORTE, _attesa_scaduta, _auto_del_passo, _bersaglio, _chiudi_attesa, _coi_seguiti, _importo, _passo_testo, _prepara_argomenti, _problemi_fattura, _salva_azione, _si_confermato, _solo, _togli_fatto, _ultima_si_annulla, _unisci_risposte, apparecchio, azione_in_attesa, decidi, decidi_da_tasto, esegui_piano, fai_da_solo, metti_nel_piano, metti_nel_piano_da_fuori, prepara_azione, prepara_passo, prepara_passo_mostra, riassunto_azione, riassunto_piano, salva_piano, chiede_conferma, si_e_altro)
 from .studio_cervello_prompt import (  # noqa: F401
-    CONTESTO_MODULO_MAX, GIORNI, MANUALE, MANUALE_MAX, SYSTEM, SYSTEM_FISSO, SYSTEM_ORA, _CACHE, _FOTO_AI_PULIZIA, _blocco, _cache_attiva, _messaggi_con_cache, _parti_system, _prompt_senza_foto_ai, _taglia_righe, system_per, testo_system, IDENTITA, COME_LAVORI, COME_PARLI, SEMPRE_STRUMENTI, REGOLA_PAGAMENTI, REGOLA_SI, REGOLA_PRIVATI, REGOLA_TESTI_FUORI, REGOLA_NUMERI, REGOLE_SICUREZZA, REGOLE_FISSE, OFFICINA, SEZIONI_FISSE, SEZIONI_VARIABILI, ORDINE_SEZIONI, RIPOSO, NOTA_FOTO, NOTA_SCENE, nota_si_saltato, note_di_percorso, sezioni_system, _pulisci_foto_ai)
+    CONTESTO_MODULO_MAX, GIORNI, MANUALE, MANUALE_MAX, SYSTEM, SYSTEM_FISSO, SYSTEM_ORA, _CACHE, _CACHE_FISSA, strumenti_con_cache, _FOTO_AI_PULIZIA, _blocco, _cache_attiva, _messaggi_con_cache, _parti_system, _prompt_senza_foto_ai, _taglia_righe, system_per, testo_system, IDENTITA, COME_LAVORI, COME_PARLI, SEMPRE_STRUMENTI, REGOLA_PAGAMENTI, REGOLA_SI, REGOLA_PRIVATI, REGOLA_TESTI_FUORI, REGOLA_NUMERI, REGOLE_SICUREZZA, REGOLE_FISSE, OFFICINA, SEZIONI_FISSE, SEZIONI_VARIABILI, ORDINE_SEZIONI, RIPOSO, NOTA_FOTO, NOTA_SCENE, nota_si_saltato, note_di_percorso, sezioni_system, _pulisci_foto_ai)
 from .studio_cervello_percorso import (  # noqa: F401
     LETTURE_RISPOSTA_VELOCE, VELOCE_GIRI_MAX, VELOCE_TESTO_MAX, _APPUNTAMENTO_RE, _CERCA_STOCK_RE, _DOCUMENTO_RE, _FARE_RE, _FORTE_RE, _MOSTRA_AUTO_RE, _NOTE_PIGRA, _PARERE_VUOTO, _QUANDO_DETTO, _RIFIUTO_RE, _SEMPLICE_RE, _SOLO_FORTE, _VAI_RE, _VAI_RIEMPITIVI, _VAI_SINONIMI, _VELOCE_FUORI, _da_forte, _foto_per_il_modello, _numeri_controllati, comando_diretto, da_voce_live, frase_semplice, modello_veloce, parere_attivo, risposta_pigra, _AUTO_GENERICHE_RE, _FANTASMA_RE, _auto_subito, DOCUMENTI_A_RICHIESTA, documento_chiesto, Contesto, Percorso, contesto_adesso, modello_forte, modello_rapido, modo_veloce, scegli_percorso, segna_veloce_fuori_uso, strumenti_ammessi, veloce_fuori_uso, _semplice, _veloce_o_forte)
 from .studio_cervello_verita import verifica
@@ -142,11 +142,9 @@ def _registra_uso(conn, model: str, resp) -> None:
     from ..ai import client as ai
     try:
         u = resp.usage
-        scritti = int(getattr(u, "cache_creation_input_tokens", 0) or 0)
-        letti = int(getattr(u, "cache_read_input_tokens", 0) or 0)
-        # in token "normali": scrivere in cache costa 1,25 volte, rileggerla un decimo
-        inp = int(getattr(u, "input_tokens", 0) or 0) + round(scritti * 1.25) + round(letti * 0.1)
-        ai.db_usage_sink(conn)("studio", ai.AIResult(data=None, model=model, input_tokens=inp,
+        inp = ai.token_equivalenti(model, u)                 # cache compresa: scritta 1,25 o 2 volte, riletta quasi gratis
+        ricerche = int(getattr(getattr(u, "server_tool_use", None), "web_search_requests", 0) or 0)
+        ai.db_usage_sink(conn)("studio", ai.AIResult(data=None, model=model, input_tokens=inp, web_searches=ricerche,
                                                      output_tokens=int(getattr(u, "output_tokens", 0) or 0)), None)
         conn.commit()
     except Exception:
@@ -362,7 +360,7 @@ def _chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None, al
     nota = "\n".join(x for x in (altrove, nota) if x)
     fisso, variabile = _parti_system(conn, did, nota, ctx, testo, proposta_prima)
     cache = _cache_attiva()
-    system = ([{"type": "text", "text": fisso, "cache_control": _CACHE}, {"type": "text", "text": variabile}] if cache
+    system = ([{"type": "text", "text": fisso, "cache_control": _CACHE_FISSA}, {"type": "text", "text": variabile}] if cache
               else fisso + "\n" + variabile)
     strumenti = tools(percorso.strumenti_ammessi)
     if cache and strumenti:
