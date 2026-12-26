@@ -189,7 +189,7 @@ async function parti() {
     const s = await api("/api/studio/voce-live/sessione", {method: "POST", body: {turni: "pagina"}}); if (!vivo()) return;
     const pc = new RTCPeerConnection(); V.pc = pc;
     V.tCanale = setTimeout(() => { if (vivo() && V.avvio) riparti("canale non aperto", "Non riesco a collegare la voce"); }, ATTESA_CANALE);
-    pc.ontrack = ev => { if (!vivo()) return; V.audio.removeAttribute("src"); V.audio.srcObject = ev.streams[0]; suona(); };
+    pc.ontrack = ev => { if (!vivo()) return; V.audio.removeAttribute("src"); V.audio.srcObject = ev.streams[0]; suona(); if (window.StudioSfera && StudioSfera.voce) StudioSfera.voce({stream: ev.streams[0]}); };      /* la bocca di Jarvis segue la voce */
     mic.getTracks().forEach(t => { pc.addTrack(t, mic); t.onended = () => { if (vivo()) riparti("microfono chiuso dal telefono", "Il microfono si è spento"); };
       /* una telefonata o Siri lo ammutoliscono senza chiuderlo: lo schermo diceva «Ti ascolto» e non sentiva più niente */
       t.onmute = () => { clearTimeout(V.tMic); V.tMic = setTimeout(() => { if (vivo() && t.muted) riparti("microfono ammutolito dal telefono", "Il microfono si è spento"); }, 5000); }; });
@@ -227,7 +227,7 @@ function ferma(ricollego) {      /* ricollego === true: la conversazione continu
   try { if (V.dc) V.dc.close(); } catch (e) {}
   try { if (V.pc) V.pc.close(); } catch (e) {}
   if (V.mic) V.mic.getTracks().forEach(t => { t.onended = t.onmute = null; t.stop(); });
-  if (V.audio) { try { V.audio.pause(); } catch (e) {} V.audio.srcObject = null; }
+  if (V.audio) { try { V.audio.pause(); } catch (e) {} V.audio.srcObject = null; if (window.StudioSfera && StudioSfera.voce) StudioSfera.voce(null); }
   try { if (navigator.audioSession) navigator.audioSession.type = "auto"; } catch (e) {}
   V.pc = V.dc = V.mic = V.turno = V.prima = V.inCorso = null; V.parlando = false; V.coda = []; V.risposte = [];
   tasto(false);

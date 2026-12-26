@@ -49,7 +49,7 @@ async function parla(testo, opz = {}) {
       const url = URL.createObjectURL(blob);
       const au = J.au || new Audio();
       au.ontimeupdate = au.onended = au.onerror = au.onpause = null;
-      au.volume = 1; au.src = url; S.audio = au; J.audioBloccato = false;   /* J.au: sbloccato dal primo tocco (iPhone) */
+      au.volume = 1; au.src = url; S.audio = au; J.audioBloccato = false; if (window.StudioSfera && StudioSfera.voce) StudioSfera.voce({blob, audio: au});   /* J.au: sbloccato dal primo tocco (iPhone) */
       au.ontimeupdate = () => { if (prog && au.duration > 0 && isFinite(au.duration)) prog(Math.min(1, au.currentTime / au.duration)); };
       let chiuso = false;
       const termina = ok => {
@@ -101,6 +101,7 @@ async function parla(testo, opz = {}) {
     }
   }
   let riuscito = false;
+  if (window.StudioSfera && StudioSfera.voce) StudioSfera.voce(null);      /* voce del telefono: non si può ascoltare, la bocca va a sillabe */
   const sy = window.speechSynthesis;
   if (sy && window.SpeechSynthesisUtterance) {
     await new Promise(res => {
