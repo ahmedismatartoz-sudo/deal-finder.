@@ -87,3 +87,25 @@ La testa unica è **Claude**, non il modello vocale. I 10 comandi sono la prova 
 7. Voce: orecchie e bocca SENZA testa. Trascrizione dal vivo -> Claude (in streaming) -> voce che parte dalla prima frase pronta. La scheda compare appena lo strumento
    risponde. Il modello vocale tutto-in-uno resta come alternativa spenta (JARVIS2_VOCE=unico) per confrontare i tempi.
 Obiettivi misurati: prima parola a voce sotto 3 s, azione semplice sotto 1 centesimo-2 centesimi.
+
+## Contratto nuovo server-pagina (26/12 12:50, vale questo; il primo contratto resta solo per ciò che qui non è ridetto)
+La pagina non pensa e non decide: manda la frase, mostra quello che arriva, legge le frasi ad alta voce.
+- `POST /api/studio/j2/scrivi` {testo, giro} -> il CUORE, uguale per chi scrive e per la voce (frase trascritta). Risponde `text/event-stream`; ogni evento è
+  `event: <tipo>` + `data: <JSON su una riga>` + riga vuota. Tipi, in quest'ordine possibile:
+  - `strumento` {nome, testo} · Claude ha chiamato uno strumento; `testo` è cosa mostrare mentre lavora («Guardo l'agenda»). Mai da dire a voce.
+  - `carta` {carta, conferma?, lavoro?} · lo strumento ha risposto: la scheda si mostra SUBITO, prima della frase. L'ultima arrivata è quella in primo piano.
+  - `testo` {frase, n} · una frase intera, pronta da leggere (n = 0, 1, 2...). Si scrive e si manda a `/voce` appena arriva, senza aspettare le altre.
+  - `fine` {ok, dillo, carta, dati, conferma?, lavoro?, domanda?, ripetuta?} · sempre l'ultimo, anche in errore. `dillo` = tutte le frasi insieme: se i `testo` sono
+    già stati letti NON si rilegge. Se la connessione cade prima di `fine`: stesso `giro` di nuovo, la cosa non si ripete e arriva solo `fine`.
+  Righe che cominciano con `:` = tenere viva la connessione, si ignorano. Con intestazione `Accept: application/json` risponde solo l'oggetto di `fine`.
+  Se una frase nuova arriva mentre Claude lavora: si chiude la lettura (abort) e si manda la nuova; quello che era partito finisce lo stesso sul server.
+- `POST /api/studio/j2/azione` {nome, argomenti, giro, tocco:true} -> SOLO i tasti delle schede (compresi Sì e No di `conferma`): nessun modello, meno di 1 s, risposta JSON.
+  A voce il sì e il no sono frasi come le altre: passano da `scrivi`, il server riconosce il sì chiaro e fa.
+- `POST /api/studio/j2/sessione` {vivavoce} -> {ok, tipo, segreto, modello, scade, saluto}.
+  `tipo:"trascrizione"` (predefinito): chiave usa-e-getta OpenAI Realtime che SOLO trascrive (WebRTC, nessuna risposta, nessuno strumento). Arrivano
+  `input_audio_buffer.speech_started` / `speech_stopped` e `conversation.item.input_audio_transcription.delta` / `.completed` (`transcript` = la frase da mandare a `scrivi`).
+  `tipo:"unico"` solo con JARVIS2_VOCE=unico sul server: la voce tutto-in-uno di prima, con strumenti e `azione` {.., detto}.
+  Senza chiave: {ok:false, motivo, scritto:true}.
+- `POST /api/studio/j2/voce` {testo} -> `audio/mpeg` in streaming, con la voce e il tono scelti nelle impostazioni. Una frase per richiesta (max 400 caratteri).
+  Errore = JSON con stato 4xx/5xx: la frase resta scritta e basta.
+- `GET /api/studio/j2/lavori?dopo=<id>` e `POST /api/studio/j2/tempo` come prima (`lavori` comprende anche il lavoro con quell'id; `tempo` accetta `parla_ms`).
