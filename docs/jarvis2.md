@@ -94,6 +94,7 @@ La pagina non pensa e non decide: manda la frase, mostra quello che arriva, legg
   `event: <tipo>` + `data: <JSON su una riga>` + riga vuota. Tipi, in quest'ordine possibile:
   - `strumento` {nome, testo} · Claude ha chiamato uno strumento; `testo` è cosa mostrare mentre lavora («Guardo l'agenda»). Mai da dire a voce.
   - `carta` {carta, conferma?, lavoro?} · lo strumento ha risposto: la scheda si mostra SUBITO, prima della frase. L'ultima arrivata è quella in primo piano.
+    `foto` è sempre un indirizzo nostro (`/api/foto/…` o `/salone-foto/…`, firmati) oppure null: le foto di altri siti non escono.
   - `testo` {frase, n} · una frase intera, pronta da leggere (n = 0, 1, 2...). Si scrive e si manda a `/voce` appena arriva, senza aspettare le altre.
   - `fine` {ok, dillo, carta, dati, conferma?, lavoro?, domanda?, ripetuta?} · sempre l'ultimo, anche in errore. `dillo` = tutte le frasi insieme: se i `testo` sono
     già stati letti NON si rilegge. Se la connessione cade prima di `fine`: stesso `giro` di nuovo, la cosa non si ripete e arriva solo `fine`.
@@ -106,6 +107,8 @@ La pagina non pensa e non decide: manda la frase, mostra quello che arriva, legg
   `input_audio_buffer.speech_started` / `speech_stopped` e `conversation.item.input_audio_transcription.delta` / `.completed` (`transcript` = la frase da mandare a `scrivi`).
   `tipo:"unico"` solo con JARVIS2_VOCE=unico sul server: la voce tutto-in-uno di prima, con strumenti e `azione` {.., detto}.
   Senza chiave: {ok:false, motivo, scritto:true}.
+  Fine della frase: `semantic_vad` con `JARVIS2_ORECCHIO` (low, medium, high; senza: medium).
 - `POST /api/studio/j2/voce` {testo} -> `audio/mpeg` in streaming, con la voce e il tono scelti nelle impostazioni. Una frase per richiesta (max 400 caratteri).
+  I pezzi partono appena arrivano da OpenAI. Con la voce di riserva il tipo è `audio/wav` (un pezzo solo): guardare `Content-Type`.
   Errore = JSON con stato 4xx/5xx: la frase resta scritta e basta.
 - `GET /api/studio/j2/lavori?dopo=<id>` e `POST /api/studio/j2/tempo` come prima (`lavori` comprende anche il lavoro con quell'id; `tempo` accetta `parla_ms`).

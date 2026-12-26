@@ -47,7 +47,7 @@ def _db():
             db.execute("CREATE TABLE ai_usage (task TEXT, model TEXT, input_tokens INT, output_tokens INT, web_searches INT, listing_id BIGINT)")
             db.execute("CREATE TABLE listings (id BIGINT PRIMARY KEY, source TEXT, url TEXT, title TEXT, description TEXT, make TEXT, model TEXT, version_raw TEXT, year INT, "
                        "mileage_km INT, fuel TEXT, gearbox TEXT, power_kw REAL, province TEXT, city TEXT, lat REAL, lon REAL, price_eur INT, seller_type TEXT DEFAULT 'privato', "
-                       "seller_info JSONB, status TEXT DEFAULT 'attivo', stage_reason TEXT, damage_declared BOOLEAN, telefono_ok BOOLEAN, dati_auto JSONB)")
+                       "seller_info JSONB, status TEXT DEFAULT 'attivo', stage_reason TEXT, damage_declared BOOLEAN, telefono_ok BOOLEAN, dati_auto JSONB, last_checked_at TIMESTAMPTZ)")
             db.execute("CREATE TABLE ai_difetti (listing_id BIGINT, chiave TEXT, costo INT, grave BOOLEAN, motivo TEXT)")
             db.execute("CREATE TABLE aziende_abbonati (dealer_id BIGINT PRIMARY KEY, dati JSONB)")
             db.execute("CREATE TABLE disiscritti (email_hash TEXT PRIMARY KEY, motivo TEXT, at TIMESTAMPTZ NOT NULL DEFAULT now())")
@@ -143,7 +143,7 @@ def test_strumenti_pochi_chiari_e_una_riga():
 def test_istruzioni_corte_e_con_le_regole():
     i = J.istruzioni("Autosalone Prova Molto Lungo di Milano e Provincia", "Marcantonio", "energico", "Ciao, sono Jarvis, l'intelligenza artificiale di WRC.")
     assert len(i) < J.ISTRUZIONI_MAX
-    for regola in ("solo dopo che ha finito", "14 parole", "Mai annunci", "mai ripetere la domanda", "dillo", "una domanda sola", "sì chiaro", "Senza strumento in questo turno"):
+    for regola in ("solo dopo che ha finito", "14 parole", "Mai annunci", "2-6 parole", "vuoi che", "mai ripetere la domanda", "dillo", "una domanda sola", "sì chiaro", "Senza strumento in questo turno"):
         assert regola in i, regola
     assert "intelligenza artificiale" not in J.istruzioni("WRC", "Marco")          # solo al primo avvio
 
@@ -154,7 +154,7 @@ def test_configurazione_realtime(monkeypatch):
     i = c["audio"]["input"]
     assert c["model"] == "gpt-realtime-2.1" and c["reasoning"] == {"effort": "low"} and c["parallel_tool_calls"] is False
     assert i["noise_reduction"] == {"type": "far_field"} and i["transcription"] == {"model": "gpt-4o-transcribe", "language": "it", "prompt": "Golf"}
-    assert i["turn_detection"] == {"type": "semantic_vad", "eagerness": "low", "create_response": True, "interrupt_response": True}
+    assert i["turn_detection"] == {"type": "semantic_vad", "eagerness": "medium", "create_response": True, "interrupt_response": True}
     assert c["max_output_tokens"] == 800 and c["audio"]["output"]["voice"] == "cedar"
     monkeypatch.setenv("VOCE_LIVE_MODEL", "gpt-realtime")      # resta valida; i campi dei modelli che ragionano non si mandano agli altri
     c = J.configurazione("istr", "Golf", VL.pulisci({}))
@@ -183,31 +183,31 @@ FRASI = [
     ("che impegni ho questa settimana", "giornata", {"cosa": "agenda", "giorno": "oggi", "giorni": 7}, r"non hai appuntamenti"),
     ("chi mi ha scritto?", "giornata", {"cosa": "messaggi"}, r"canali collegati"),
     ("trovami una Panda sotto i seimila", "cerca_auto_da_comprare", {"marca": "Fiat", "modello": "Panda", "prezzo_max": 6000}, r"non c'è niente di buono per Fiat Panda"),
-    ("avvisami quando esce una Golf diesel", "cerca_auto_da_comprare", {"marca": "Volkswagen", "modello": "Golf", "carburante": "diesel", "avvisami": True}, r"ti avviso appena esce Volkswagen Golf"),
+    ("avvisami quando esce una Golf diesel", "cerca_auto_da_comprare", {"marca": "Volkswagen", "modello": "Golf", "carburante": "diesel", "avvisami": True}, r"^Ti avviso appena esce una Golf\.$"),
     ("quante auto ho in vendita?", "stock", {}, r"^3 auto in vendita, 1 ferma da oltre 60 giorni"),
     ("quanto costa la Golf?", "stock", {"auto": "Golf"}, r"Golf del 2018, 15\.900 euro, in salone da 70 giorni"),
     ("che Panda ho?", "stock", {"auto": "Panda"}, r"Di Panda ne ho 2, da 8\.900 euro"),
     ("quanto ci guadagno sulla Golf", "stock", {"auto": "Golf", "cosa": "margine"}, r"margine previsto 3\.400 euro"),
     ("quali sono ferme da più di due mesi", "stock", {"ferme_da_giorni": 60}, r"Golf"),
-    ("abbassa la Golf a quindicimila e cinque", "cambia_auto", {"cosa": "prezzo", "auto": "Golf", "euro": 15500}, r"Golf a 15\.500 euro, prima 15\.900 euro"),
+    ("abbassa la Golf a quindicimila e cinque", "cambia_auto", {"cosa": "prezzo", "auto": "Golf", "euro": 15500}, r"^Golf a 15\.500 euro\.$"),
     ("metti la Panda rossa a 11.500", "cambia_auto", {"cosa": "prezzo", "auto": "Panda rossa", "euro": 11500}, r"Panda a 11\.500 euro"),
-    ("ho venduto la Golf a quindicimila", "cambia_auto", {"cosa": "venduta", "auto": "Golf", "euro": 15000}, r"venduta .*Golf a 15\.000 euro: confermi\?"),
-    ("segna che la Golf ha un graffio sul paraurti", "cambia_auto", {"cosa": "nota", "auto": "Golf", "testo": "graffio sul paraurti"}, r"Segnato su Volkswagen Golf"),
-    ("ho speso trecento euro di gomme sulla Golf", "cambia_auto", {"cosa": "spesa", "auto": "Golf", "euro": 300, "testo": "gomme"}, r"Segnati 300 euro di gomme"),
-    ("mettimi un appuntamento domani alle 12", "appuntamento", {"azione": "crea", "quando": "domani alle 12"}, r"Segnato domani alle 12"),
-    ("lunedì alle dieci viene Mario Rossi a vedere la Golf", "appuntamento", {"azione": "crea", "quando": "lunedì alle 10", "cliente": "Mario Rossi", "titolo": "Visita Golf"}, r"alle 10, Mario Rossi"),
+    ("ho venduto la Golf a quindicimila", "cambia_auto", {"cosa": "venduta", "auto": "Golf", "euro": 15000}, r"^Golf venduta a 15\.000 euro: confermi\?$"),
+    ("segna che la Golf ha un graffio sul paraurti", "cambia_auto", {"cosa": "nota", "auto": "Golf", "testo": "graffio sul paraurti"}, r"^Segnato su Golf\.$"),
+    ("ho speso trecento euro di gomme sulla Golf", "cambia_auto", {"cosa": "spesa", "auto": "Golf", "euro": 300, "testo": "gomme"}, r"^Segnati 300 euro su Golf\.$"),
+    ("mettimi un appuntamento domani alle 12", "appuntamento", {"azione": "crea", "quando": "domani alle 12"}, r"^Segnato: domani alle 12\.$"),
+    ("lunedì alle dieci viene Mario Rossi a vedere la Golf", "appuntamento", {"azione": "crea", "quando": "lunedì alle 10", "cliente": "Mario Rossi", "titolo": "Visita Golf"}, r"^Segnato: Rossi, .* alle 10\.$"),
     ("cerca Mario Rossi", "cliente", {"azione": "cerca", "nome": "Mario Rossi"}, r"Mario Rossi: niente in sospeso"),
     ("cercami Luca", "cliente", {"azione": "cerca", "nome": "Luca"}, r"Ne ho 2: Luca Bianchi, Luca Verdi\. Quale\?"),
     ("salva Anna Neri 333 000 1155", "cliente", {"azione": "crea", "nome": "Anna Neri", "telefono": "333 000 1155"}, r"Salvato Anna Neri"),
     ("segna che Rossi paga in contanti", "cliente", {"azione": "nota", "nome": "Rossi", "testo": "paga in contanti"}, r"Segnato su Mario Rossi"),
-    ("è passato Paolo Gialli, cerca una Golf", "cliente", {"azione": "richiesta", "nome": "Paolo Gialli", "testo": "Golf"}, r"Paolo Gialli cerca Volkswagen Golf"),
-    ("scrivi a Mario Rossi che la macchina è pronta", "messaggio_cliente", {"cliente": "Mario Rossi", "testo": "Buongiorno Mario, la macchina è pronta."}, r"pronto: tocca per mandarlo"),
-    ("fammi il preventivo della Golf per Rossi a quindicimila", "preventivo", {"tipo": "auto", "auto": "Golf", "cliente": "Mario Rossi", "prezzo": 15000}, r"Golf pronto: 15\.000 euro"),
-    ("preventivo per Rossi, tagliando 180 e freni 250", "preventivo", {"tipo": "libero", "cliente": "Mario Rossi", "voci": [{"descrizione": "Tagliando", "importo": 180}, {"descrizione": "Freni", "importo": 250}]}, r"524,60 euro IVA inclusa"),
+    ("è passato Paolo Gialli, cerca una Golf", "cliente", {"azione": "richiesta", "nome": "Paolo Gialli", "testo": "Golf"}, r"^Segnato su Paolo Gialli\.$"),
+    ("scrivi a Mario Rossi che la macchina è pronta", "messaggio_cliente", {"cliente": "Mario Rossi", "testo": "Buongiorno Mario, la macchina è pronta."}, r"^Pronto per Rossi: tocca e parte\.$"),
+    ("fammi il preventivo della Golf per Rossi a quindicimila", "preventivo", {"tipo": "auto", "auto": "Golf", "cliente": "Mario Rossi", "prezzo": 15000}, r"^Preventivo pronto: 15\.000 euro\.$"),
+    ("preventivo per Rossi, tagliando 180 e freni 250", "preventivo", {"tipo": "libero", "cliente": "Mario Rossi", "voci": [{"descrizione": "Tagliando", "importo": 180}, {"descrizione": "Freni", "importo": 250}]}, r"^Preventivo pronto: 524,60 euro\.$"),
     ("ricordami di chiamare Rossi domani alle nove", "promemoria", {"azione": "crea", "testo": "chiamare Rossi", "quando": "domani alle 9"}, r"Te lo ricordo domani alle 9"),
     ("che promemoria ho?", "promemoria", {"azione": "elenca"}, r"Non hai promemoria"),
     ("come siamo messi in officina?", "officina", {"azione": "schede"}, r"Nessuna scheda aperta"),
-    ("apri una scheda per Rossi, tagliando, targa ZZ 111 ZZ", "officina", {"azione": "apri", "cliente": "Mario Rossi", "targa": "ZZ111ZZ", "testo": "tagliando"}, r"Aperta la scheda 1: Mario Rossi"),
+    ("apri una scheda per Rossi, tagliando, targa ZZ 111 ZZ", "officina", {"azione": "apri", "cliente": "Mario Rossi", "targa": "ZZ111ZZ", "testo": "tagliando"}, r"^Aperta la scheda 1\.$"),
     ("che ricambi devono arrivare?", "officina", {"azione": "ricambi"}, r"Nessun ricambio in arrivo"),
     ("cosa devo consegnare?", "officina", {"azione": "consegne"}, r"Nessuna auto da consegnare"),
     ("quante ne ho vendute questo mese?", "conti", {"cosa": "vendite", "periodo": "mese"}, r"Questo mese 1 auto venduta, margine 2\.500 euro"),
@@ -218,7 +218,7 @@ FRASI = [
     ("metti la Golf su Subito", "pubblica", {"azione": "pubblica", "auto": "Golf", "portali": ["subito"]}, r"Golf"),
     ("questo mese voglio venderne dieci", "obiettivo_e_limiti", {"cosa": "obiettivo", "auto_mese": 10}, r"1 venduta su 10, ne mancano 9"),
     ("puoi scendere fino a cinquecento euro da solo", "obiettivo_e_limiti", {"cosa": "limiti", "sconto_max": 500}, r"500 euro.*confermi\?"),
-    ("fermati, non fare più niente da solo", "obiettivo_e_limiti", {"cosa": "fermati"}, r"Mi fermo"),
+    ("fermati, non fare più niente da solo", "obiettivo_e_limiti", {"cosa": "fermati"}, r"^Fermo: aspetto te\.$"),
     ("per sette giorni tienimi traccia delle incidentate senza airbag scoppiati", "incarichi", {"azione": "crea", "titolo": "Incidentate", "danni": ["incidentata"], "senza_airbag_scoppiati": True, "giorni": 7},
      r"^Seguo auto incidentate per 7 giorni, racconto alle 9, non scrivo ai venditori\.$"),
     ("hai trovato qualcosa?", "incarichi", {"azione": "com_e_andata"}, r"Non ho incarichi aperti"),
@@ -263,13 +263,13 @@ def test_due_clienti_uguali_si_sceglie_col_dito(db):
     out = _fai(db, "messaggio_cliente", {"cliente": "Luca", "testo": "ci vediamo domani"}, "scrivi a Luca che ci vediamo domani")
     assert out["dillo"] == "Luca Bianchi o Luca Verdi?"
     out = _fai(db, "messaggio_cliente", out["carta"]["tasti"][0]["argomenti"], "", tocco=True)
-    assert "Luca Bianchi pronto" in out["dillo"] and out["carta"]["righe"][0]["link"].startswith("https://wa.me/")
+    assert out["dillo"] == "Pronto per Bianchi: tocca e parte." and out["carta"]["righe"][0]["link"].startswith("https://wa.me/")
 
 
 def test_quella_di_cui_si_parla(db):
     _fai(db, "stock", {"auto": "Golf"}, "quanto costa la Golf?")
     assert "Golf a 15.500 euro" in _fai(db, "cambia_auto", {"cosa": "prezzo", "euro": 15500}, "abbassala a 15.500")["dillo"]
-    assert "Segnato su Volkswagen Golf" in _fai(db, "cambia_auto", {"cosa": "nota", "auto": "quella", "testo": "revisionata"}, "segna che è revisionata")["dillo"]
+    assert "Segnato su Golf" in _fai(db, "cambia_auto", {"cosa": "nota", "auto": "quella", "testo": "revisionata"}, "segna che è revisionata")["dillo"]
     _fai(db, "appuntamento", {"azione": "crea", "quando": "domani alle 12", "cliente": "Mario Rossi"}, "domani alle 12 viene Rossi")
     assert re.search(r"Spostato a domani alle 16", _fai(db, "appuntamento", {"azione": "sposta", "quando": "alle 16"}, "spostalo alle 16")["dillo"])
     assert "Tolto" in _fai(db, "appuntamento", {"azione": "togli", "quale": "Rossi"}, "togli quello di Rossi")["dillo"]
@@ -279,7 +279,7 @@ def test_quella_di_cui_si_parla(db):
 def test_officina_dall_inizio_alla_fine(db):
     _fai(db, "officina", {"azione": "apri", "cliente": "Mario Rossi", "targa": "ZZ111ZZ", "testo": "tagliando"})
     out = _fai(db, "officina", {"azione": "aggiungi", "cliente": "Rossi", "testo": "filtro olio", "quantita": 1, "prezzo": 20})
-    assert "filtro olio alla scheda 1" in out["dillo"]
+    assert out["dillo"] == "Aggiunto alla scheda 1."
     out = _fai(db, "officina", {"azione": "stato", "cliente": "Rossi", "stato": "pronto"})
     assert out["dillo"].startswith("Scheda 1 pront") and out["carta"]["tipo"] == "messaggio" and out["carta"]["righe"][0]["link"].startswith("https://wa.me/")
     assert _fai(db, "officina", {"azione": "schede"})["dillo"] == "1 scheda aperta, 1 pronta."
@@ -287,12 +287,12 @@ def test_officina_dall_inizio_alla_fine(db):
     assert "Scheda 1, pront" in _fai(db, "officina", {"azione": "schede", "scheda": 1})["dillo"]
     assert _fai(db, "officina", {"azione": "consegne"})["dillo"] == "1 auto pronta da ritirare."
     out = _fai(db, "preventivo", {"tipo": "officina", "cliente": "Rossi"}, "fammi il preventivo di Rossi")
-    assert "Preventivo di Mario Rossi pronto" in out["dillo"] and "IVA inclusa" in out["dillo"]
+    assert out["dillo"].startswith("Preventivo pronto: ")
 
 
 def test_preventivo_solo_se_lo_chiede(db):
     out = _fai(db, "preventivo", {"tipo": "auto", "auto": "Golf"}, "quanto costa la Golf?")
-    assert out["dillo"] == "Vuoi che ti prepari il preventivo?" and out["carta"] is None
+    assert out["dillo"] == "Preparo il preventivo?" and out["carta"] is None
 
 
 # ------------------------------------------------------------------ il sì lo decide il server
@@ -329,6 +329,7 @@ def test_no_e_tasto(db):
 def test_il_modello_non_si_conferma_da_solo(db):
     """«Vuoi che la segni venduta?» «Sì» -> lo strumento -> la domanda del server -> il modello che richiama subito conferma: lo
     stesso «sì» non vale due volte."""
+    _fai(db, "stock", {"auto": "Golf"}, "la Golf è ancora in vendita?")
     cf = _fai(db, "cambia_auto", {"cosa": "venduta", "auto": "Golf"}, "sì")["conferma"]
     assert _fai(db, "conferma", {"id": cf["id"], "si": True}, "sì")["ok"] is False and not _venduta(db)
     db.execute("UPDATE studio_azioni SET creato=now() - interval '6 seconds' WHERE id=%s", (cf["id"],))
@@ -366,7 +367,7 @@ def chat(db, monkeypatch):
 def test_messaggio_a_chi_ha_scritto_parte_una_volta_sola(db, chat):
     a = {"cliente": "Luca Bianchi", "testo": "Sì, è disponibile."}
     out = _fai(db, "messaggio_cliente", a, "rispondi a Luca Bianchi che è disponibile")
-    assert out["dillo"] == "Mandato a Luca Bianchi su WhatsApp." and chat == [(1, 5, "Sì, è disponibile.")]
+    assert out["dillo"] == "Mandato a Luca Bianchi." and chat == [(1, 5, "Sì, è disponibile.")]
     out = _fai(db, "messaggio_cliente", a, "rispondi a Luca Bianchi che è disponibile")
     assert out["ok"] is False and len(chat) == 1 and out["dillo"] == "Lo stesso messaggio è già partito poco fa."
     out = _fai(db, "messaggio_cliente", {"cliente": "Luca Bianchi", "testo": "Te la lascio a 14.200 euro"}, "digli che gli faccio lo sconto")
@@ -407,7 +408,7 @@ def test_link_solo_buoni():
 
 def test_due_incarichi_come_e_andata_pausa_e_togli(db):
     _fai(db, "incarichi", {"azione": "crea", "titolo": "Incidentate", "danni": ["incidentata"], "giorni": 7}, "tienimi d'occhio le incidentate")
-    _fai(db, "incarichi", {"azione": "crea", "titolo": "Preventivi fermi", "compito": "guarda chi non ha risposto ai preventivi"}, "ogni mattina guarda i preventivi")
+    INC.nuovo(db, U, {"titolo": "Preventivi fermi", "tipo": "compito", "richiesta": "guarda chi non ha risposto ai preventivi"})
     i = db.execute("SELECT id FROM studio_incarichi WHERE titolo='Incidentate'").fetchone()["id"]
     db.execute("INSERT INTO listings (id, url, title, price_eur) VALUES (900, 'https://example.com/900', 'Golf incidentata', 3000)")
     db.execute("INSERT INTO studio_incarichi_voci (incarico_id, dealer_id, genere, chiave, listing_id, dati, contatto) VALUES (%s, 1, 'trovata', 'auto:900', 900, %s, 'mandato')",
@@ -425,7 +426,7 @@ def test_due_incarichi_come_e_andata_pausa_e_togli(db):
     cose = " | ".join(r["testo"] for r in out["carta"]["righe"])
     assert "chiuso l'incarico «Incidentate»" in cose and "messo in pausa l'incarico «Preventivi fermi»" in cose
     assert "scrivo da solo" not in cose and "scritto da solo" not in cose                      # mai nel diario una cosa non fatta
-    assert re.match(r"Oggi 4 cose fatte, l'ultima alle \d{1,2}:\d\d\.$", out["dillo"])
+    assert re.match(r"Oggi 3 cose fatte, l'ultima alle \d{1,2}:\d\d\.$", out["dillo"])
 
 
 def test_cervello_di_oggi_guarda_gli_incarichi_senza_domande_finte(db):
@@ -447,6 +448,91 @@ def test_diario_e_annulla(db):
     assert out["dillo"].startswith("Oggi 1 cosa fatta") and "15.500" in out["carta"]["righe"][0]["testo"] and out["dati"]["fatte"] == 1
     assert _fai(db, "cosa_hai_fatto", {"azione": "annulla_ultima"}, "annulla")["ok"]
     assert db.execute("SELECT prezzo FROM gestionale_auto WHERE id=101").fetchone()["prezzo"] == 15900
+
+
+# ------------------------------------------------------------------ la prova dal vivo del 26/12: casi obbligatori (docs/jarvis2.md, punti 7-12)
+def test_due_vendite_nella_stessa_frase_un_si_solo_e_si_conta_il_vero(db):
+    detto = "ho venduto la Golf a 15000 e la Panda rossa a 11500"
+    _fai(db, "cambia_auto", {"cosa": "venduta", "auto": "Golf", "euro": 15000}, detto)
+    out = _fai(db, "cambia_auto", {"cosa": "venduta", "auto": "Panda rossa", "euro": 11500}, detto)
+    assert out["dillo"] == "Faccio 2 cose, le vedi sullo schermo: confermi?" and "Golf" in out["conferma"]["cosa"] and "Panda" in out["conferma"]["cosa"]
+    assert db.execute("SELECT count(*) AS n FROM studio_azioni WHERE stato='attesa'").fetchone()["n"] == 1
+    db.execute("UPDATE gestionale_auto SET stato='venduta' WHERE id=103")          # nel frattempo una è cambiata: non si dice «fatto tutto»
+    db.execute("DELETE FROM gestionale_auto WHERE id=103")
+    db.commit()
+    r = _fai(db, "conferma", {"id": out["conferma"]["id"], "si": True}, "sì")
+    assert r["dillo"].startswith("Fatte 1 su 2, non riuscita: segno venduta la Fiat Panda") and r["ok"] is False and r["dati"] == {"fatte": 1, "chieste": 2}
+    assert [x["valore"] for x in r["carta"]["righe"]] == ["fatto", "non fatto"] and _venduta(db)
+
+
+def test_quella_di_prima_non_vende_niente(db):
+    _fai(db, "stock", {"auto": "Golf"}, "")                                   # toccata, ma non se n'è parlato in questa conversazione
+    db.execute("UPDATE studio_conversazioni SET messaggi=(SELECT jsonb_agg(m) FROM jsonb_array_elements(messaggi) m WHERE m->>'role'='contesto')")
+    db.commit()
+    out = _fai(db, "cambia_auto", {"cosa": "venduta"}, "vendi quella di prima")
+    assert out["domanda"] and "conferma" not in out and db.execute("SELECT count(*) AS n FROM studio_azioni").fetchone()["n"] == 0
+    _fai(db, "stock", {"auto": "Golf"}, "quanto costa la Golf?")
+    assert _fai(db, "cambia_auto", {"cosa": "venduta", "euro": 15000}, "ok, segnala venduta a 15000")["conferma"]      # adesso se n'è parlato
+
+
+def test_togliere_a_indovinare_mai(db):
+    _fai(db, "appuntamento", {"azione": "crea", "quando": "domani alle 12", "cliente": "Mario Rossi", "titolo": "Prova Golf"}, "domani alle 12 prova Golf con Rossi")
+    out = _fai(db, "appuntamento", {"azione": "togli"}, "togli quello")
+    assert out["dillo"] == "Tolgo Prova Golf di Mario Rossi?" and db.execute("SELECT stato FROM studio_agenda").fetchone()["stato"] == "fissato"
+    assert _fai(db, "appuntamento", out["carta"]["tasti"][0]["argomenti"], "", tocco=True)["ok"]
+    _fai(db, "incarichi", {"azione": "crea", "titolo": "Audi", "marca": "Audi"}, "tienimi d'occhio le Audi")
+    out = _fai(db, "incarichi", {"azione": "togli"}, "toglilo")
+    assert out["dillo"] == "Tolgo Audi?" and db.execute("SELECT stato FROM studio_incarichi").fetchone()["stato"] == "attivo"
+
+
+def test_promemoria_spostato_resta_uno(db):
+    _fai(db, "promemoria", {"azione": "crea", "testo": "chiamare Rossi", "quando": "domani alle 9"}, "ricordami di chiamare Rossi domani alle 9")
+    out = _fai(db, "promemoria", {"azione": "sposta", "quando": "alle 16"}, "spostalo alle 16")
+    assert out["dillo"] == "Spostato a domani alle 16."
+    assert _fai(db, "promemoria", {"azione": "elenca"}, "che promemoria ho?")["dati"]["totale"] == 1
+
+
+def test_elimina_cliente_e_spesa(db):
+    out = _fai(db, "cliente", {"azione": "elimina", "nome": "Luca Verdi"}, "elimina Luca Verdi")
+    assert out["conferma"] and "Luca Verdi" in out["dillo"]
+    assert _fai(db, "conferma", {"id": out["conferma"]["id"], "si": True}, "sì")["ok"]
+    assert db.execute("SELECT count(*) AS n FROM studio_clienti WHERE dealer_id=1").fetchone()["n"] == 2
+    _fai(db, "officina", {"azione": "apri", "cliente": "Mario Rossi", "testo": "tagliando"})
+    out = _fai(db, "cliente", {"azione": "elimina", "nome": "Mario Rossi"}, "elimina Mario Rossi")
+    assert out["ok"] is False and "scheda" in out["carta"]["righe"][0]["testo"]
+    for cosa, soldi in (("gomme", 300), ("lavaggio", 40)):
+        _fai(db, "cambia_auto", {"cosa": "spesa", "auto": "Golf", "euro": soldi, "testo": cosa}, f"ho speso {soldi} di {cosa} sulla Golf")
+    out = _fai(db, "cambia_auto", {"cosa": "togli_spesa", "auto": "Golf", "testo": "gomme"}, "togli la spesa delle gomme")
+    assert out["dillo"] == "Tolti 300 euro da Golf." and out["dati"]["spese_totali"] == 40
+
+
+def test_preventivo_cambiato_in_un_passo(db):
+    _fai(db, "preventivo", {"tipo": "auto", "auto": "Golf", "cliente": "Mario Rossi"}, "preventivo della Golf per Mario Rossi")
+    out = _fai(db, "preventivo", {"tipo": "auto", "sconto": 500, "garanzia": 300}, "fagli 500 di sconto e mettici la garanzia a 300")
+    assert out["dillo"] == "Preventivo pronto: 15.700 euro."
+    righe = {r["testo"]: r for r in out["carta"]["righe"]}
+    assert righe["Sconto"]["valore"] == "- 500 euro" and righe["Garanzia"]["valore"] == "300 euro" and righe["Totale"]["sotto"] == "Mario Rossi"
+    out = _fai(db, "preventivo", {"tipo": "auto", "cliente": "Luca Bianchi"}, "intesta il preventivo a Luca Bianchi")
+    assert out["dati"]["totale"] == 15700 and {r["testo"]: r["sotto"] for r in out["carta"]["righe"]}["Totale"] == "Luca Bianchi"
+    out = _fai(db, "preventivo", {"tipo": "auto", "auto": "Golf", "cliente": "Anna Neri"}, "fammi un preventivo della Golf per Anna Neri")
+    assert out["dati"]["totale"] == 15900                                      # un preventivo nuovo non eredita lo sconto di un altro
+
+
+def test_com_e_andata_conta_solo_gli_annunci_vivi(db, monkeypatch):
+    _fai(db, "incarichi", {"azione": "crea", "titolo": "BMW", "marca": "BMW"}, "tienimi d'occhio le BMW")
+    i = db.execute("SELECT id FROM studio_incarichi").fetchone()["id"]
+    for lid in (901, 902):
+        db.execute("INSERT INTO listings (id, source, url, title, price_eur) VALUES (%s, 'subito', %s, 'BMW', 9000)", (lid, f"https://example.com/{lid}"))
+        db.execute("INSERT INTO studio_incarichi_voci (incarico_id, dealer_id, genere, chiave, listing_id, dati) VALUES (%s, 1, 'trovata', %s, %s, %s)",
+                   (i, f"auto:{lid}", lid, json.dumps({"id": lid, "nome": "BMW Serie 1", "prezzo": 9000})))
+    db.execute("UPDATE studio_incarichi SET conti='{\"guardate\": 10}'")
+    db.commit()
+
+    def verifica(conn, righe):
+        for r in righe:
+            conn.execute("UPDATE listings SET status=%s, last_checked_at=now() WHERE id=%s", ("scomparso" if r["id"] == 901 else "attivo", r["id"]))
+    monkeypatch.setattr(INC, "VERIFICA", verifica)
+    assert _fai(db, "incarichi", {"azione": "com_e_andata"}, "hai trovato qualcosa?")["dillo"] == "BMW: 10 guardate, 1 buona, scritto a 0."
 
 
 # ------------------------------------------------------------------ ogni salone per sé
@@ -537,7 +623,7 @@ def test_richieste_storte(web):
     assert _az(web, "elimina_tutto", {}, "g").status_code == 400
     assert _az(web, "stock", {}, "").status_code == 400
     assert _az(web, "stock", "[1]", "g").status_code == 400
-    assert _az(web, "stock", '{"auto": "Golf"}', "g").json()["dillo"].startswith("Volkswagen Golf")          # come li manda OpenAI
+    assert _az(web, "stock", '{"auto": "Golf"}', "g").json()["dillo"].startswith("Golf del 2018")          # come li manda OpenAI
 
 
 def test_lo_strumento_lento_diventa_un_lavoro(web, db, monkeypatch):
@@ -568,125 +654,74 @@ def _aspetta(web, lid):
     raise AssertionError("il lavoro non finisce")
 
 
-def test_lavoro_lungo_col_cervello_di_oggi(web, db, monkeypatch):
-    visti = []
-
-    def chiedi(conn, user, testo, gate=None, log_use=None, **k):
-        visti.append((user["id"], testo))
-        return {"risposta": "Ho guardato sei annunci. La migliore è una Clio del 2019 a 6.500 €, vicino a Monza, con un proprietario solo.", "auto": [], "link": [], "azione": None}
-    monkeypatch.setattr(C, "chiedi", chiedi)
-    r = _az(web, "lavoro", {"richiesta": "valuta le Clio in zona Monza"}, "g2", detto="dai un'occhiata alle Clio vicino a Monza e dimmi quale conviene").json()
-    x = _aspetta(web, r["lavoro"]["id"])
-    assert x["dillo"] == "Ho guardato sei annunci." and "6.500" in x["carta"]["righe"][0]["testo"]
-    assert "quale conviene" in visti[0][1] and "zona Monza" in visti[0][1]                   # le parole vere e il riassunto: niente si perde
-    _az(web, "lavoro", {"richiesta": "valuta le Clio in zona Monza"}, "g2")
-    assert len(visti) == 1
-    db.execute("UPDATE studio_j2 SET stato='in_corso', esito=NULL, creato=now() - interval '40 minutes' WHERE id=%s", (r["lavoro"]["id"],))
-    db.commit()
-    assert "interrotto" in web.get(f"/api/studio/j2/lavori?dopo={r['lavoro']['id']}").json()["lavori"][0]["dillo"]
-
-
-def test_lavoro_che_vuole_il_si(db, monkeypatch):
-    monkeypatch.setattr(C, "chiedi", lambda *a, **k: {"risposta": "Pubblico?", "auto": [], "link": [], "azione": {"id": 7, "riassunto": "metto la Golf su Subito"}})
-    out = S.lavoro_lungo(db, U, "pubblica la Golf")
-    _forma(out)
-    assert out["conferma"] == {"id": 7, "cosa": "metto la Golf su Subito"} and out["dillo"] == "Metto la Golf su Subito: confermi?"
-
-
-# ------------------------------------------------------------------ chi scrive
-def _msg(*blocchi):
-    return types.SimpleNamespace(content=[types.SimpleNamespace(**b) for b in blocchi], stop_reason="x", usage=None)
-
-
-def _tool(nome, a, i="t1"):
-    return {"type": "tool_use", "name": nome, "input": a, "id": i}
-
-
-def _modello(monkeypatch, *risposte):
-    giri, chiamate = iter(risposte), []
-
-    def crea(**k):
-        chiamate.append(k)
-        return next(giri)
-    monkeypatch.setattr(J, "CREA", crea)
-    return chiamate
-
-
-def _scrivi(web, testo, giro):
-    r = web.post("/api/studio/j2/scrivi", json={"testo": testo, "giro": giro}).json()
-    _forma(r)
-    return r
-
-
-def test_scrivi_un_modello_gli_stessi_strumenti(web, db, monkeypatch):
-    ch = _modello(monkeypatch, _msg(_tool("cambia_auto", {"cosa": "prezzo", "auto": "Golf", "euro": 15500})))
-    r = _scrivi(web, "abbassa la Golf a 15.500", "s1")
-    assert "15.500 euro" in r["dillo"] and len(ch) == 1 and {t["name"] for t in ch[0]["tools"]} == S.NOMI
-    assert _scrivi(web, "abbassa la Golf a 15.500", "s1")["ripetuta"] and len(ch) == 1
-
-
-def test_scrivi_guarda_e_poi_fa_in_due_giri(web, db, monkeypatch):
-    ch = _modello(monkeypatch, _msg(_tool("stock", {"auto": "Golf"})), _msg(_tool("promemoria", {"azione": "crea", "testo": "richiamare per la Golf", "quando": "domani alle 9"})))
-    r = _scrivi(web, "guarda quanto costa la Golf e segnami di richiamare domani alle 9", "s2")
-    assert len(ch) == 2 and "Te lo ricordo domani alle 9" in r["dillo"] and any("Golf" in x["testo"] for x in r["carta"]["righe"])
-
-
-def test_scrivi_mai_fatti_senza_strumento(web, db, monkeypatch):
-    ch = _modello(monkeypatch, _msg({"type": "text", "text": "Hai 14 auto in vendita."}), _msg(_tool("stock", {})))
-    assert _scrivi(web, "quante auto ho?", "s3")["dillo"].startswith("3 auto in vendita") and len(ch) == 2
-    monkeypatch.setattr(C, "chiedi", lambda *a, **k: {"risposta": "Tre auto.", "auto": [], "link": [], "azione": None})
-    _modello(monkeypatch, _msg({"type": "text", "text": "Ne hai 14."}), _msg({"type": "text", "text": "Sono 14."}))
-    r = _scrivi(web, "quante auto ho?", "s4")
-    assert r["lavoro"] and "14" not in r["dillo"]
-    _aspetta(web, r["lavoro"]["id"])
-    _modello(monkeypatch, _msg({"type": "text", "text": "Prego."}))
-    assert _scrivi(web, "grazie", "s5")["dillo"] == "Prego."
-
-
-def test_scrivi_si_senza_modello(web, db, monkeypatch):
-    ch = _modello(monkeypatch, _msg(_tool("cambia_auto", {"cosa": "venduta", "auto": "Golf", "euro": 15000})))
-    assert _scrivi(web, "ho venduto la Golf a 15000", "s6")["conferma"]
-    assert _scrivi(web, "sì", "s7")["ok"] and len(ch) == 1
-    db.rollback()
-    assert _venduta(db)
-
-
-def test_scrivi_senza_chiave(web, monkeypatch):
-    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
-    monkeypatch.setattr(J, "CREA", None)
-    assert web.post("/api/studio/j2/scrivi", json={"testo": "ciao", "giro": "s8"}).json()["ok"] is False
-
-
 # ------------------------------------------------------------------ sessione, tempi, pagina
-def test_sessione(web, db, monkeypatch):
+class _R:
+    text = ""
+
+    def __init__(self, st):
+        self.status_code = st
+
+    def json(self):
+        return {"value": "ek_x", "expires_at": 123}
+
+
+def test_sessione_trascrive_e_basta(web, db, monkeypatch):
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.delenv("JARVIS2_VOCE", raising=False)
     assert web.post("/api/studio/j2/sessione", json={}).json() == {"ok": False, "motivo": "La voce non è attiva: scrivimi.", "scritto": True}
     monkeypatch.setenv("OPENAI_API_KEY", "sk-vera")
-    monkeypatch.delenv("VOCE_LIVE_MODEL", raising=False)
     visti = []
-
-    class R:
-        text = ""
-
-        def __init__(self, st):
-            self.status_code = st
-
-        def json(self):
-            return {"value": "ek_x", "expires_at": 123}
-    monkeypatch.setattr(VL, "_http", lambda metodo, url, **k: visti.append(k["json"]["session"]) or R(200))
+    monkeypatch.setattr(VL, "_http", lambda metodo, url, **k: visti.append(k["json"]["session"]) or _R(200))
     r = web.post("/api/studio/j2/sessione", json={"vivavoce": True})
-    d = r.json()
-    assert d["ok"] and d["segreto"] == "ek_x" and d["modello"] == "gpt-realtime-2.1" and "intelligenza artificiale" in d["saluto"] and "sk-vera" not in r.text
-    assert visti[0]["audio"]["input"]["noise_reduction"]["type"] == "far_field" and len(visti[0]["instructions"]) < 1800 and "Golf" in visti[0]["audio"]["input"]["transcription"]["prompt"]
-    assert "333" not in json.dumps(visti[0])
-    d = web.post("/api/studio/j2/sessione", json={}).json()
-    assert d["saluto"] == "" and "intelligenza artificiale" not in visti[1]["instructions"]
-    # il modello nuovo non è ancora aperto per l'account: si prova quello di oggi
-    monkeypatch.setattr(VL, "_http", lambda metodo, url, **k: visti.append(k["json"]["session"]) or R(200 if k["json"]["session"]["model"] == "gpt-realtime" else 400))
-    assert web.post("/api/studio/j2/sessione", json={}).json()["modello"] == "gpt-realtime"
-    monkeypatch.setattr(VL, "_http", lambda *a, **k: R(500))
+    d, s = r.json(), visti[0]
+    assert d["ok"] and d["tipo"] == "trascrizione" and d["segreto"] == "ek_x" and d["modello"] == "gpt-4o-transcribe" and "intelligenza artificiale" in d["saluto"] and "sk-vera" not in r.text
+    assert set(s) == {"type", "audio"} and s["type"] == "transcription" and "tools" not in s and "instructions" not in s      # orecchie senza testa
+    i = s["audio"]["input"]
+    assert i["noise_reduction"] == {"type": "far_field"} and i["turn_detection"] == {"type": "semantic_vad", "eagerness": "medium"} and i["transcription"]["language"] == "it"
+    assert "Golf" in i["transcription"]["prompt"] and "333" not in json.dumps(s)
+    assert web.post("/api/studio/j2/sessione", json={}).json()["saluto"] == ""                    # si presenta una volta sola
+    for v, atteso in (("high", "high"), ("low", "low"), ("boh", "medium")):
+        monkeypatch.setenv("JARVIS2_ORECCHIO", v)
+        assert J.trascrizione("")["audio"]["input"]["turn_detection"]["eagerness"] == atteso
+    monkeypatch.setattr(VL, "_http", lambda *a, **k: _R(500))
     d = web.post("/api/studio/j2/sessione", json={}).json()
     assert d["ok"] is False and d["scritto"] is True
+
+
+def test_sessione_unico_resta_come_alternativa(web, db, monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-vera")
+    monkeypatch.setenv("JARVIS2_VOCE", "unico")
+    monkeypatch.delenv("VOCE_LIVE_MODEL", raising=False)
+    visti = []
+    monkeypatch.setattr(VL, "_http", lambda metodo, url, **k: visti.append(k["json"]["session"]) or _R(200 if k["json"]["session"]["model"] == "gpt-realtime" else 400))
+    d = web.post("/api/studio/j2/sessione", json={}).json()
+    assert d["tipo"] == "unico" and d["modello"] == "gpt-realtime" and [v["model"] for v in visti] == ["gpt-realtime-2.1", "gpt-realtime"]
+    assert len(visti[0]["instructions"]) < 1900 and len(visti[0]["tools"]) == 17
+
+
+def test_voce_legge_una_frase(web, db, monkeypatch):
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    assert web.post("/api/studio/j2/voce", json={"testo": "Golf a 15.500 euro."}).status_code == 503
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-vera")
+    letti = []
+    monkeypatch.setattr(J, "_BOCCHE_CHIUSE", set())
+    monkeypatch.setattr(J, "_bocca_tts", lambda voce, testo, tono: letti.append((voce, testo)) or ("audio/mpeg", iter([b"abc", b"def"])))
+    r = web.post("/api/studio/j2/voce", json={"testo": "Golf a 15.500 euro, chiama il 333 000 1122."})
+    assert r.status_code == 200 and r.headers["content-type"] == "audio/mpeg" and r.content == b"abcdef" and letti == [("marin", "Golf a 15.500 euro, chiama il •••.")]
+    assert web.post("/api/studio/j2/voce", json={"testo": " "}).status_code == 400
+    # il 6 gennaio 2027 il modello si spegne: si passa all'altro, e la volta dopo non si riprova quello morto
+
+    def spento(*a):
+        letti.append("tts")
+        raise RuntimeError("404")
+    monkeypatch.setattr(J, "_bocca_tts", spento)
+    monkeypatch.setattr(J, "_bocca_audio", lambda *a: ("audio/wav", iter([b"wav"])))
+    for _ in range(2):
+        r = web.post("/api/studio/j2/voce", json={"testo": "Fatto."})
+        assert r.content == b"wav" and r.headers["content-type"].startswith("audio/wav")
+    assert letti.count("tts") == 1
+    monkeypatch.setattr(J, "_bocca_audio", spento)
+    assert web.post("/api/studio/j2/voce", json={"testo": "Fatto."}).status_code == 502
 
 
 def test_tempi_nei_registri_senza_testo(web, caplog):

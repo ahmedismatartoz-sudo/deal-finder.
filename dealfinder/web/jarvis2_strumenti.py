@@ -23,7 +23,8 @@ from . import studio_dati as D
 
 log = logging.getLogger("studio")
 
-PAROLE_MAX = 14
+PAROLE_MAX = 14                        # la risposta a una domanda
+AZIONE_MAX = 6                         # «fatto»: da 2 a 6 parole, mai un consiglio o un «vuoi che…» in coda (video del titolare, 26/12)
 RIGHE_MAX = 12
 SCELTE_MAX = 5
 STESSA_FRASE_S = 3                     # il «sì» della frase che ha CREATO la domanda non può anche confermarla
@@ -56,22 +57,22 @@ TABELLA = [
     ("stock", "Le auto del salone: quante, una in particolare, prezzo, giorni, margine.",
      {"auto": _d(_S, "marca, modello, colore o targa"), "stato": _e("in_vendita", "venduta", "tutte"), "ferme_da_giorni": _I,
       "cosa": _e("elenco", "margine")}, []),
-    ("cambia_auto", "Cambia il prezzo di un'auto, la segna venduta, aggiunge una nota o una spesa.",
-     {"cosa": _e("prezzo", "venduta", "nota", "spesa"), "auto": _AUTO, "euro": _d(_N, "prezzo nuovo, prezzo di vendita o spesa"),
+    ("cambia_auto", "Cambia il prezzo di un'auto, la segna venduta, aggiunge una nota, mette o toglie una spesa.",
+     {"cosa": _e("prezzo", "venduta", "nota", "spesa", "togli_spesa"), "auto": _AUTO, "euro": _d(_N, "prezzo nuovo, prezzo di vendita o spesa"),
       "testo": _d(_S, "la nota, o per cosa è la spesa")}, ["cosa"]),
     ("appuntamento", "Fissa, sposta, toglie o segna fatto un appuntamento.",
      {"azione": _e("crea", "sposta", "togli", "fatto"), "quando": _QUANDO, "cliente": _S, "titolo": _S,
       "quale": _d(_S, "per sposta, togli, fatto: cliente, titolo o giorno")}, ["azione"]),
-    ("cliente", "Cerca o salva un cliente, segna una nota, o l'auto che cerca (richiesta).",
-     {"azione": _e("cerca", "crea", "nota", "richiesta"), "nome": _CLIENTE, "telefono": _S, "email": _S,
+    ("cliente", "Cerca, salva o elimina un cliente, segna una nota, o l'auto che cerca (richiesta).",
+     {"azione": _e("cerca", "crea", "nota", "richiesta", "elimina"), "nome": _CLIENTE, "telefono": _S, "email": _S,
       "testo": _d(_S, "la nota, o l'auto che cerca")}, ["azione"]),
     ("messaggio_cliente", "Manda o prepara un messaggio a un cliente.",
      {"cliente": _CLIENTE, "testo": _d(_S, "il messaggio completo, pronto da mandare")}, ["testo"]),
-    ("preventivo", "Fa il PDF del preventivo: auto in vendita, scheda d'officina, o voci libere.",
-     {"tipo": _e("auto", "officina", "libero"), "auto": _AUTO, "cliente": _S, "prezzo": _N, "permuta_auto": _S, "permuta_valore": _N,
+    ("preventivo", "Fa il PDF del preventivo (auto, scheda d'officina, voci libere) o cambia l'ultimo: basta il dato nuovo.",
+     {"tipo": _e("auto", "officina", "libero"), "auto": _AUTO, "cliente": _S, "prezzo": _N, "sconto": _d(_N, "euro"), "garanzia": _d(_N, "euro"), "passaggio": _d(_N, "euro"), "permuta_auto": _S, "permuta_valore": _N,
       "voci": {"type": "array", "items": {"type": "object", "properties": {"descrizione": _S, "importo": _N}}}}, ["tipo"]),
-    ("promemoria", "Ricorda una cosa al titolare, elenca o toglie i promemoria.",
-     {"azione": _e("crea", "elenca", "togli"), "testo": _S, "quando": _QUANDO}, ["azione"]),
+    ("promemoria", "Ricorda una cosa al titolare; elenca, sposta o toglie i promemoria.",
+     {"azione": _e("crea", "elenca", "sposta", "togli"), "testo": _S, "quando": _QUANDO}, ["azione"]),
     ("officina", "Schede d'officina: vedere, aprire, cambiare stato, aggiungere lavori; consegne e ricambi.",
      {"azione": _e("schede", "apri", "stato", "aggiungi", "consegne", "ricambi"), "scheda": _I, "cliente": _S, "targa": _S,
       "testo": _d(_S, "il lavoro o il ricambio"), "stato": _e("aperto", "in_lavorazione", "attesa_ricambi", "pronto", "consegnato"),
@@ -82,13 +83,12 @@ TABELLA = [
      {"azione": _e("pubblica", "togli", "dove"), "auto": _AUTO, "portali": {"type": "array", "items": _e(*PORTALI)}}, ["azione"]),
     ("obiettivo_e_limiti", "Obiettivo di vendite del mese, sconto che puoi fare da solo, fermarti o riprendere.",
      {"cosa": _e("obiettivo", "limiti", "fermati", "riprendi"), "auto_mese": _I, "sconto_max": _I, "margine_min": _I}, ["cosa"]),
-    ("incarichi", "Lavori che durano giorni («tienimi d'occhio…»): crea, elenca, com'è andata, cambia, pausa, togli.",
+    ("incarichi", "Seguire auto da comprare («tienimi d'occhio…») e i lavori aperti: crea, elenca, com'è andata, cambia, pausa, togli.",
      {"azione": _e("crea", "elenca", "com_e_andata", "cambia", "pausa", "riprendi", "togli"),
       "incarico": _d(_S, "quale, a parole; vuoto se ce n'è uno solo"), "titolo": _S,
       "danni": {"type": "array", "items": _e("incidentata", "incendiata", "grandinata", "alluvionata", "guasta")},
       "senza_airbag_scoppiati": _B, "marca": _S, "modello": _S, "prezzo_max": _I, "anno_min": _I, "km_max": _I, "giorni": _I,
-      "ora": _d(_S, "a che ora racconta, es. 09:00"), "scrivi_ai_venditori": _d(_B, "true solo se l'ha detto lui"),
-      "compito": _d(_S, "se non sono auto: cosa fare ogni giorno")}, ["azione"]),
+      "ora": _d(_S, "a che ora racconta, es. 09:00"), "scrivi_ai_venditori": _d(_B, "true solo se l'ha detto lui")}, ["azione"]),
     ("cosa_hai_fatto", "Il diario vero di quello che hai fatto, o annulla l'ultima cosa fatta.",
      {"azione": _e("racconta", "annulla_ultima"), "periodo": _e("oggi", "ieri", "settimana")}, ["azione"]),
     ("conferma", "Dopo una domanda di conferma: si=true solo con un sì chiaro, si=false con un no.",
@@ -170,6 +170,11 @@ def corta(testo, riserva: str = "Lo vedi sullo schermo.") -> str:
     return riserva
 
 
+def _app():
+    from . import app as A
+    return A
+
+
 def euro(v) -> str:
     x = round(float(v or 0), 2)
     return (f"{int(x):,}".replace(",", ".") if x == int(x) else f"{x:,.2f}".replace(",", "_").replace(".", ",").replace("_", ".")) + " euro"
@@ -191,6 +196,21 @@ def _nome_auto(g: dict) -> str:
     return _breve(" ".join(str(x) for x in (g.get("marca"), g.get("modello")) if x))
 
 
+def _detta(g: dict) -> str:
+    """Come la chiama lui: «Golf», «Panda»; «Audi A3» e «BMW Serie 1» intere, da sole non si capiscono."""
+    m = str(g.get("modello") or "").strip()
+    return _breve(m, 2) if re.match(r"(?i)(?!serie\b|classe\b)[^\W\d]{4,}", m) else _nome_auto(g)
+
+
+def _fatto(testo: str) -> str:
+    """Un'azione riuscita detta in AZIONE_MAX parole: il primo pezzo della frase, se è corto; se no «Fatto.» e il resto si vede."""
+    t = re.sub(r"(\d)\s*€", r"\1 euro", re.sub(r"\s+", " ", str(testo or "")).strip())
+    for p in (t, *(re.split(rx, t)[0] for rx in (r"(?<=[.!?])\s", r"[;,(]\s*(?=[^\d])"))):
+        if 1 <= len(p.split()) <= AZIONE_MAX:
+            return p.rstrip(" ,;:(.") + "."
+    return "Fatto."
+
+
 def quando_voce(v, adesso: datetime | None = None) -> str:
     """'28/12 10:00' (com'esce dagli strumenti) o una data vera -> «lunedì 28 alle 10», «domani alle 9 e 30»."""
     adesso = (adesso or D.ora()).astimezone(D.ROMA)
@@ -209,7 +229,7 @@ def quando_voce(v, adesso: datetime | None = None) -> str:
     if not d:
         return str(v or "")
     d = d.astimezone(D.ROMA)
-    ora = f"alle {d.hour}" + (f" e {d.minute}" if d.minute else "")
+    ora = f"alle {d.hour}" + (f":{d.minute:02d}" if d.minute else "")
     tra = (d.date() - adesso.date()).days
     giorno = {-1: "ieri", 0: "oggi", 1: "domani"}.get(tra) or (
         f"{D.GIORNI_SETTIMANA[d.weekday()]} {d.day}" + ("" if 0 < tra < 25 else f" {D._MESI_RE.split('|')[d.month - 1]}"))
@@ -239,9 +259,19 @@ def senza_telefoni(v, detti: str = ""):
 _LINK_RE = re.compile(r"^(?:https?://|mailto:|/(?![/\\\\]))", re.I)
 
 
+def _foto_nostra(v) -> str | None:
+    """Solo foto servite da noi (/api/foto firmate per gli annunci, /salone-foto per lo stock): la pagina blocca quelle di altri siti, e
+    chiederle direbbe al sito dell'annuncio chi le guarda."""
+    if not isinstance(v, str):
+        return None
+    from . import gestionale as G
+    v = v.removeprefix(G._base())
+    return v if v.startswith("/") and _LINK_RE.match(v) else None
+
+
 def riga(testo, sotto="", valore="", foto=None, link=None) -> dict:
     link = link if isinstance(link, str) and _LINK_RE.match(link) else None      # gli indirizzi degli annunci vengono da fuori
-    return {"testo": str(testo or "")[:300], "sotto": str(sotto or "")[:300], "valore": "" if valore is None else str(valore)[:60], "foto": foto or None, "link": link or None}
+    return {"testo": str(testo or "")[:300], "sotto": str(sotto or "")[:300], "valore": "" if valore is None else str(valore)[:60], "foto": _foto_nostra(foto), "link": link or None}
 
 
 _PER_IL_MODELLO = re.compile(r"(?i)\btitolare\b|\b[a-z]+_[a-z_]+\b|\bdi['’] che\b|\bdillo\b|non (?:rimandarlo|riproporlo)")
@@ -272,22 +302,35 @@ class Domanda(Exception):
 
 
 # ------------------------------------------------------------------ il giro di uno strumento
+class _Aspetta(Exception):
+    """Uno strumento che di solito non chiede il sì adesso lo aspetta: chi lo ha chiamato non ha un esito da raccontare."""
+
+
 class Giro:
-    def __init__(self, conn, user: dict, gate=None, log_use=None, detto: str = "", tocco: bool = False):
+    def __init__(self, conn, user: dict, gate=None, log_use=None, detto: str = "", tocco: bool = False, ctx: dict | None = None):
         self.conn, self.user, self.did = conn, user, user["id"]
         self.gate, self.log_use, self.detto, self.tocco = gate, log_use, detto, tocco
-        self.ctx = C.contesto(conn, self.did)
+        self.ctx = C.contesto(conn, self.did) if ctx is None else ctx
         self.turno: dict = {"strumenti": [], "schede": [], "clienti": [], "caricati": [], "errori": {}, "provati": {}}
-        self.conferma, self.perche, self.lento = None, "", False
+        self.conferma, self.perche, self.domanda, self.riletto = None, "", "", None
 
     def fai(self, nome: str, a: dict, col_si: bool = False) -> dict:
         """Lo stesso percorso del cervello di oggi: cose sottintese dalla memoria, poi il sì se serve, se no subito.
         Errori -> D.Errore; un'azione che aspetta il sì -> self.conferma."""
         conn, did = self.conn, self.did
-        a = {k: v for k, v in a.items() if v not in (None, "", [])}
+        a, aspetta = {k: v for k, v in a.items() if v not in (None, "", [])}, False
         a, _nota = C.completa(conn, did, nome, a, self.ctx, self.turno)
+        if not self.tocco and nome in C.CANCELLANO:           # mai cancellare o vendere «quella di prima» senza che l'abbia nominata
+            detto = [m.get("content") for m in C.memoria(conn, did)] + [self.detto or json.dumps(a, ensure_ascii=False, default=str)]
+            if C.troppo_vago(conn, did, nome, a, detto):
+                raise Domanda("Quale? Dimmi il nome o la targa.")
         if col_si or C.serve_il_si(nome, a):
             out = C.prepara_azione(conn, did, nome, a)
+        elif self.ctx.get("_da_fuori") and C.serve_si_dopo_fuori(nome) and not (nome == "usa_browser" and not a.get("con_invio")):
+            piano: list = []                                  # come il cervello di oggi: solo con STUDIO_SI_DOPO_FUORI=1
+            out = C.metti_nel_piano_da_fuori(conn, did, nome, a, piano)
+            p = C.salva_piano(conn, did, piano)
+            out, aspetta = {**out, "azione_id": p["id"], "argomenti": a}, True
         elif C.fa_da_solo(nome, a):
             out, fatti = C.fai_da_solo(conn, self.user, nome, a, self.gate, self.log_use)
             if out.get("serve_si"):
@@ -301,16 +344,44 @@ class Giro:
             raise D.Errore(str(out["errore"]))
         self.turno["strumenti"].append(nome)
         if out.get("in_attesa_conferma"):
+            out = self._con_le_altre(nome, out)
             self.conferma = {"id": out["azione_id"], "cosa": str(out["riassunto"])[:600]}
             self._firma_domanda(out["azione_id"])
             C.aggiorna_contesto(conn, did, self.ctx, nome, out.get("argomenti") or a, {"ok": True}, self.turno)
+            if aspetta:
+                raise _Aspetta
             return out
         C.aggiorna_contesto(conn, did, self.ctx, nome, a, out, self.turno)
+        if out.get("ok") is not False:
+            from . import jarvis2_dati
+            self.riletto = jarvis2_dati.rileggi(conn, did, nome, a, out) or self.riletto
         from . import studio_moduli as M
         return M.estrai_schermo(nome, out)[0]
 
     def leggi(self, nome: str, a: dict | None = None) -> dict:
         return self.fai(nome, a or {})
+
+    def _con_le_altre(self, nome: str, out: dict) -> dict:
+        """«Segna vendute la Golf e la Panda»: due domande dalla stessa frase diventano un piano solo. Prima la seconda faceva
+        scadere la prima in silenzio, e una delle due non si faceva mai."""
+        if not self.detto:
+            return out
+        r = self.conn.execute("SELECT id, strumento, argomenti, riassunto FROM studio_azioni WHERE dealer_id=%s AND stato='scaduta' AND id < %s AND esito->>'nata_da'=%s "
+                              "AND esito->>'da' IS NOT DISTINCT FROM %s AND creato > now() - interval '2 minutes' ORDER BY id DESC LIMIT 1",
+                              (self.did, out["azione_id"], _impronta(self.detto), C.apparecchio(self.user))).fetchone()
+        if not r:
+            return out
+        arg = r["argomenti"] if isinstance(r["argomenti"], dict) else json.loads(r["argomenti"] or "{}")
+        piano = list(arg.get("passi") or []) if r["strumento"] == "piano" else [self._passo(r["strumento"], arg, r["riassunto"])]
+        nuovo = self._passo(nome, json.loads(json.dumps(out.get("argomenti") or {}, default=str)), out["riassunto"])
+        if len(piano) >= C.PIANO_MAX or any((p["strumento"], p["argomenti"]) == (nome, nuovo["argomenti"]) for p in piano):
+            return out
+        p = C.salva_piano(self.conn, self.did, [*piano, nuovo])
+        return {**out, "azione_id": p["id"], "riassunto": p["riassunto"]}
+
+    @staticmethod
+    def _passo(nome: str, a: dict, riassunto: str) -> dict:
+        return {"strumento": nome, "argomenti": a, "riassunto": riassunto, "auto_id": C._auto_del_passo(nome, a)}
 
     def _firma_domanda(self, aid: int) -> None:
         if self.detto:
@@ -325,6 +396,9 @@ def _impronta(detto: str) -> str:
 
 def _domanda_si(cosa: str) -> str:
     """Il «Confermi?» detto in 14 parole: il pezzo che conta, il resto si legge sulla carta."""
+    if cosa.startswith("faccio: 1)"):                         # più cose insieme: quante sono, l'elenco è sulla carta
+        quante = len(re.findall(r"(?:: |; )\d+\) ", cosa))
+        return f"Faccio {quante} cose, le vedi sullo schermo: confermi?"
     t = re.sub(r"(\d)\s*€", r"\1 euro", re.sub(r"\s+", " ", cosa).strip().rstrip(".?"))
     t = t[:1].upper() + t[1:]
     if len(t.split()) >= PAROLE_MAX:
@@ -337,20 +411,25 @@ def carta_conferma(conferma: dict, perche: str = "") -> dict:
                  [("Sì", "conferma", {"id": conferma["id"], "si": True}), ("No", "conferma", {"id": conferma["id"], "si": False})])
 
 
-def esegui(conn, user: dict, nome: str, argomenti: dict, detto: str = "", tocco: bool = False, gate=None, log_use=None) -> dict:
-    """Uno strumento diretto, dall'inizio alla fine. Mai un'eccezione: un errore è una frase."""
-    if nome not in GESTORI:
+def esegui(conn, user: dict, nome: str, argomenti: dict, detto: str = "", tocco: bool = False, gate=None, log_use=None, gestore=None, ctx: dict | None = None) -> dict:
+    """Uno strumento, dall'inizio alla fine. Mai un'eccezione: un errore è una frase.
+    gestore: uno strumento che non è in TABELLA (jarvis2_ciclo). ctx: la memoria di lavoro della frase in corso (se c'è, la salva chi chiama)."""
+    if nome not in GESTORI and gestore is None:
         return esito("Questa cosa non la so fare così.", ok=False)
     did = user["id"]
-    a = argomenti_puliti(nome, argomenti)
+    a = argomenti_puliti(nome, argomenti) if gestore is None else {k: v for k, v in (argomenti if isinstance(argomenti, dict) else {}).items() if not str(k).startswith("_")}
     detto = re.sub(r"\s+", " ", str(detto or "")).strip()[:1000]
     t_u, t_f = C.UTENTE.set(user), C.FRASE.set({"testo": _frase(conn, did, detto), "freno": C._freno(conn, did)})
     g = None
     try:
-        g = Giro(conn, user, gate, log_use, detto, tocco)
-        out = GESTORI[nome](g, a)
+        g = Giro(conn, user, gate, log_use, detto, tocco, ctx)
+        try:
+            out = (gestore or GESTORI[nome])(g, a)
+        except _Aspetta:
+            out = {}
         if g.conferma and not out.get("conferma"):
-            out = {**esito(_domanda_si(g.conferma["cosa"]), carta_conferma(g.conferma, g.perche)), "conferma": g.conferma}
+            piano = g.conferma["cosa"].startswith("faccio: ")
+            out = {**esito(g.domanda if g.domanda and not piano else _domanda_si(g.conferma["cosa"]), carta_conferma(g.conferma, g.perche)), "conferma": g.conferma}
     except Domanda as e:
         out = {**esito(e.dillo, e.carta), "domanda": True}
     except D.Errore as e:
@@ -363,10 +442,14 @@ def esegui(conn, user: dict, nome: str, argomenti: dict, detto: str = "", tocco:
     finally:
         C.FRASE.reset(t_f)
         C.UTENTE.reset(t_u)
-    out = {**out, **senza_telefoni({k: out.get(k) for k in ("dillo", "carta", "dati")}, detto + json.dumps(a, ensure_ascii=False))}
+    out = {**out, **senza_telefoni({k: out.get(k) for k in ("dillo", "carta", "dati")}, detto + json.dumps(a, ensure_ascii=False, default=str))}
     if out.get("conferma"):
         out["conferma"] = senza_telefoni(out["conferma"], detto)
-    if g is not None and nome not in ("conferma", "lavoro"):           # questi due scrivono da soli nella memoria
+    if g is not None and g.riletto:
+        out["riletto"] = g.riletto
+    if g is not None and ctx is not None and C.DA_FUORI & set(g.turno["strumenti"]):
+        ctx["_da_fuori"] = True                                       # da qui in poi nella frase ci sono testi scritti da altri
+    if g is not None and ctx is None and nome != "conferma":           # la conferma scrive da sola nella memoria
         _ricorda(conn, did, g.ctx, detto, out["dillo"])
     return out
 
@@ -553,7 +636,7 @@ def cerca_auto(g: Giro, a: dict) -> dict:
             g.fai("salva_caccia", {**filtri, "paese": "DE"})
         else:
             g.fai("avvisami_auto", {**filtri, "nome": cosa or None})
-        return esito(f"Fatto: ti avviso appena esce {_breve(cosa) or 'una così'}.",
+        return esito(f"Ti avviso appena esce{' una ' + _detta(filtri) if a.get('modello') and _detta(filtri) == a['modello'] else ''}.",
                      carta("lista", "Ti avviso io", [riga(cosa or "Auto", " · ".join(f"{k.replace('_', ' ')} {v}" for k, v in filtri.items() if v and k not in ("marca", "modello")))]))
     if a.get("paese") == "germania":
         if not a.get("marca"):
@@ -567,14 +650,18 @@ def cerca_auto(g: Giro, a: dict) -> dict:
         auto, totale = out.get("auto") or [], int(out.get("totale") or 0)
     if not auto:
         return esito(f"Adesso non c'è niente di buono{' per ' + _breve(cosa) if cosa else ''}.",
-                     carta("lista", "Nessuna auto", [riga("Vuoi che ti avvisi appena esce?")],
+                     carta("lista", "Nessuna auto", [riga("Appena ne esce una buona la vedi qui")],
                            [("Avvisami", "cerca_auto_da_comprare", {**{k: v for k, v in a.items()}, "avvisami": True})] if cosa else None), {"totale": 0})
     x = auto[0]
+    try:
+        foto = {c["id"]: c.get("foto") for c in _app()._items_affari(g.user) if c.get("id") in {v.get("id") for v in auto}}
+    except Exception:
+        foto = {}
     dillo = f"{'Ce n’è una' if totale == 1 else f'Ne ho {totale}, la migliore'}: {_breve(x.get('nome'))}" + (f" del {x['anno']}" if x.get("anno") else "") + (
         f" a {euro(x['prezzo'])}." if x.get("prezzo") else ".")
     righe = [riga(v.get("nome"), " · ".join(str(y) for y in (v.get("anno"), _km(v.get("km")), v.get("zona"), "da verificare" if v.get("verificare") else None,
                                                              f"guadagno {v['guadagno']}" if v.get("guadagno") else None) if y),
-                  euro(v["prezzo"]) if v.get("prezzo") else "", link=v.get("link") or (f"/#/auto/{v['id']}" if v.get("id") else None)) for v in auto[:RIGHE_MAX]]
+                  euro(v["prezzo"]) if v.get("prezzo") else "", foto=foto.get(v.get("id")), link=v.get("link") or (f"/#/auto/{v['id']}" if v.get("id") else None)) for v in auto[:RIGHE_MAX]]
     return esito(dillo, carta("lista", out.get("ricerca") or f"{totale} auto", righe),
                  {"totale": totale, "migliore": {k: x.get(k) for k in ("nome", "anno", "km", "prezzo", "guadagno")}})
 
@@ -586,7 +673,7 @@ def stock(g: Giro, a: dict) -> dict:
         out = D.stock(g.conn, g.did, {"stato": "tutte", "testo": r.get("targa") or f"{r['marca']} {r['modello']}"})
         out["auto"] = [x for x in out["auto"] if x["id"] == q["id"]]
     else:
-        if a.get("cosa") == "margine" and not q:
+        if a.get("cosa") == "margine" and not q and g.ctx.get("auto"):
             q = {"testo": (lambda r: r.get("targa") or f"{r['marca']} {r['modello']}")(_auto_vera(g, a))}
         out = g.leggi("stock", {"testo": q.get("testo"), "stato": a.get("stato") or "in_vendita", "ferme_da_giorni": a.get("ferme_da_giorni")})
     auto, venduta = out["auto"], a.get("stato") == "venduta"
@@ -597,9 +684,9 @@ def stock(g: Giro, a: dict) -> dict:
         x = auto[0]
         m = x.get("margine_previsto")
         if margine:
-            dillo = f"{_nome_auto(x)}: margine {'previsto ' if x['stato'] != 'venduta' else ''}{euro(m)}." if m is not None else f"Di {_nome_auto(x)} non so quanto l'hai pagata."
+            dillo = f"{_detta(x)}: margine {'previsto ' if x['stato'] != 'venduta' else ''}{euro(m)}." if m is not None else f"Di {_detta(x)} non so quanto l'hai pagata."
         else:
-            dillo = " ".join(v for v in (_nome_auto(x), f"del {x['anno']}," if x.get("anno") else "", euro(x["prezzo"]) if x.get("prezzo") else "senza prezzo",
+            dillo = " ".join(v for v in (_detta(x), f"del {x['anno']}," if x.get("anno") else "", euro(x["prezzo"]) if x.get("prezzo") else "senza prezzo",
                                          f", in salone da {_q(int(x['giorni']), 'giorno', 'giorni')}" if x.get("giorni") and not venduta else "") if v).replace(" ,", ",") + "."
         return esito(dillo, carta("auto", _nome_auto(x), [_riga_auto(x, True)]),
                      {k: x.get(k) for k in ("marca", "modello", "anno", "km", "prezzo", "giorni", "margine_previsto", "stato")})
@@ -611,13 +698,25 @@ def stock(g: Giro, a: dict) -> dict:
         prezzi = [x["prezzo"] for x in auto if x.get("prezzo")]
         dillo = f"Di {_breve(q['testo'], 2)} ne ho {len(auto)}" + (f", da {euro(min(prezzi))}." if prezzi else ".")
     elif ferme:
-        dillo = f"{_q(len(auto), 'auto ferma', 'auto ferme')} da oltre {ferme} giorni: la prima è {_nome_auto(auto[0])}."
+        dillo = f"{_q(len(auto), 'auto ferma', 'auto ferme')} da oltre {ferme} giorni: la prima è {_detta(auto[0])}."
     elif venduta:
         dillo = f"{_q(len(auto), 'auto venduta', 'auto vendute')} in tutto."
     else:
         dillo = f"{_q(out['in_vendita'], 'auto', 'auto')} in vendita, {_q(out['ferme_oltre_60'], 'ferma', 'ferme')} da oltre 60 giorni."
     return esito(dillo, carta("lista", f"{len(auto)} auto", [_riga_auto(x, margine) for x in auto[:RIGHE_MAX * 2]]),
                  {"totale": len(auto), "valore": out["valore_vendita"], "ferme_oltre_60": out["ferme_oltre_60"]})
+
+
+def _detto_il_prezzo(detto: str, soldi: float) -> bool:
+    """Quel prezzo, preciso, sta nelle sue parole (in cifre o a voce) e non è una domanda? Se no decide il controllo di oggi."""
+    if not detto or "?" in detto or re.match(r"(?i)\s*(?:quant|se\b|perch|come\b|chi\b|non\b)", detto):
+        return False
+    from .studio_carattere import numeri
+    n = {float(x) for x in numeri(detto)}
+    n |= {float(m[1]) * 1000 + float(m[2]) * 100 for m in re.finditer(r"\b(\d{1,2}) e (\d)\b", detto)}      # «15 e 8»
+    for p in re.findall(r"[a-zà-ù]*mila[a-zà-ù]*(?: e [a-z]+)?", detto.lower()):
+        n.add(float(D.numero_parlato(p, prezzo=True) or 0))
+    return float(round(soldi)) in n
 
 
 def cambia_auto(g: Giro, a: dict) -> dict:
@@ -627,27 +726,40 @@ def cambia_auto(g: Giro, a: dict) -> dict:
     if cosa == "prezzo":
         if not soldi:
             raise Domanda("A che prezzo la metto?")
+        if _detto_il_prezzo(g.detto, soldi):                  # «Panda rossa a 11.500»: auto e prezzo detti da lui sono l'ordine, anche senza verbo
+            C.FRASE.set({**(C.FRASE.get() or {}), "testo": f"metti {(C.FRASE.get() or {}).get('testo') or ''}"})
         out = g.fai("cambia_prezzo", {**q, "prezzo": int(round(soldi))})
         if g.conferma:
+            g.domanda = f"{_detta(_auto_vera(g, a))} a {euro(int(round(soldi)))}: confermi?"
             return {}
         att = str(out.get("attenzione") or "")
-        dillo = f"{_breve(out['auto'])} a {euro(out['adesso'])}, prima {euro(out['prima'])}." + (" Attento, è sotto costo." if att else "")
+        r = _auto_vera(g, {"auto": f"#{(g.ctx.get('auto') or {}).get('id')}"} if (g.ctx.get("auto") or {}).get("id") else a)
+        dillo = f"{_detta(r)} a {euro(out['adesso'])}{', sotto costo' if att else ''}."
         return esito(dillo, carta("auto", out["auto"], [riga("Prezzo nuovo", f"prima {euro(out['prima'])}", euro(out["adesso"]))]
                                   + ([riga("Attenzione", att)] if att else []) + ([riga("Portali", out["nota"])] if out.get("nota") else []),
                                   [("Annulla", "cosa_hai_fatto", {"azione": "annulla_ultima"})]), {"prima": out["prima"], "adesso": out["adesso"]})
     if cosa == "venduta":
         out = g.fai("vendi_auto", {**q, "prezzo_vendita": int(round(soldi)) if soldi else None})
-        return {} if g.conferma else esito(C.frase_esito("vendi_auto", out), carta("auto", out["auto"], [riga(C.frase_esito("vendi_auto", out))]))
+        if g.conferma:
+            g.domanda = f"{_detta(_auto_vera(g, a))} venduta{' a ' + euro(int(round(soldi))) if soldi else ''}: confermi?"
+        return {} if g.conferma else esito(_fatto(C.frase_esito("vendi_auto", out)), carta("auto", out["auto"], [riga(C.frase_esito("vendi_auto", out))]))
+    if cosa == "togli_spesa":
+        if not a.get("testo") and not soldi:
+            raise Domanda("Quale spesa tolgo?")
+        r = _auto_vera(g, a)
+        out = g.fai("togli_spesa", {"id": r["id"], "descrizione": a.get("testo"), "importo": soldi})
+        return esito(f"Tolti {euro(out['importo'])} da {_detta(r)}.",
+                     carta("auto", out["auto"], [riga(out["descrizione"], "spesa tolta", euro(out["importo"])), riga("Spese in tutto", "", euro(out["spese_totali"]))]), {"spese_totali": out["spese_totali"]})
     if not a.get("testo"):
         raise Domanda("Cosa ci scrivo?" if cosa == "nota" else "Per cosa è la spesa?")
     r = _auto_vera(g, a)
     if cosa == "nota":
         g.fai("nota", {"su": "auto", "auto_id": r["id"], "testo": a["testo"]})
-        return {} if g.conferma else esito(f"Segnato su {_nome_auto(r)}.", carta("auto", _nome_auto(r), [riga("Nota", a["testo"])]))
+        return {} if g.conferma else esito(f"Segnato su {_detta(r)}.", carta("auto", _nome_auto(r), [riga("Nota", a["testo"])]))
     if not soldi:
         raise Domanda("Quanto hai speso?")
     out = g.fai("spesa_auto", {"id": r["id"], "descrizione": a["testo"], "importo": soldi})
-    return {} if g.conferma else esito(f"Segnati {euro(out['importo'])} di {_breve(a['testo'], 2)} su {_nome_auto(r)}.",
+    return {} if g.conferma else esito(f"Segnati {euro(out['importo'])} su {_detta(r)}.",
                                        carta("auto", _nome_auto(r), [riga(a["testo"], "spesa", euro(out["importo"])), riga("Spese in tutto", "", euro(out["spese_totali"]))]),
                                        {"spese_totali": out["spese_totali"]})
 
@@ -656,7 +768,7 @@ def _quale_appuntamento(g: Giro, a: dict) -> dict:
     t = " ".join(str(x) for x in (a.get("quale"), a.get("cliente"), a.get("titolo")) if x)
     if re.fullmatch(r"#\d{1,12}", t.strip()):
         return {"id": int(t.strip()[1:])}
-    parole = {p for p in D._parole(D._senza_accenti(t.lower())) if len(p) > 1 and p not in ("appuntamento", "quello", "con", "di", "del", "alle", "il", "la", "per")}
+    parole = {p for p in D._parole(D._senza_accenti(t.lower())) if len(p) > 1 and p not in ("appuntamento", "quello", "con", "di", "del", "alle", "il", "la", "per", "quella", "prima", "ultimo", "stesso")}
     if not parole:
         return {}
     voci = [v for v in D.agenda(g.conn, g.did, {"giorno": "oggi", "giorni": 31})["appuntamenti"] if v.get("stato") != "fatto"]
@@ -671,6 +783,12 @@ def _quale_appuntamento(g: Giro, a: dict) -> dict:
                       [(f"{_breve(v['titolo'])} {quando_voce(v['inizio'])}", "appuntamento", {**{k: x for k, x in a.items() if k not in ("cliente", "titolo")}, "quale": f"#{v['id']}"})
                        for v in buone[:SCELTE_MAX]]))
     return {"id": buone[0]["id"]}
+
+
+def _cognome(chi: str) -> str:
+    """«Mario Rossi» -> «Rossi» quando le parole sono contate; una ditta o una cosa restano com'è."""
+    p = chi.split()
+    return p[-1] if len(p) == 2 and all(re.fullmatch(r"[A-ZÀ-Ý][\w'’]+", x) for x in p) else _breve(chi, 2)
 
 
 def appuntamento(g: Giro, a: dict) -> dict:
@@ -688,21 +806,31 @@ def appuntamento(g: Giro, a: dict) -> dict:
                                           "tipo": "vendita" if titolo and re.search(r"(?i)prova|visita|veder|consegn|contratt", titolo) else "altro"})
         chi = _breve(out.get("cliente") or (titolo if titolo != "Appuntamento" else ""), 3)
         att = str(out.get("attenzione") or "")
-        coda = " Attento, si accavalla." if "sovrappone" in att else " Attento, è festa." if "è festa" in att else " Era già in agenda." if "già in agenda" in att else ""
-        return esito(f"Segnato {quando_voce(out['quando'])}{', ' + chi if chi else ''}.{coda}",
+        q = quando_voce(out["quando"])
+        coda = ", ma si accavalla" if "sovrappone" in att else ", ma è festa" if "è festa" in att else ""
+        # col conflitto si dice quello (chi e cosa sono sulla carta); se no con chi e quando
+        nome = _cognome(chi) if out.get("cliente") else chi
+        dillo = f"{q.capitalize()} era già segnato." if "già in agenda" in att else f"Segnato{coda}." if coda else next(
+            (t for t in (f"Segnato: {nome}, {q}.", f"{nome}, {q}.") if nome and len(t.split()) <= AZIONE_MAX), f"Segnato: {q}.")
+        return esito(dillo,
                      carta("agenda", "In agenda", [riga(out["titolo"], out.get("cliente"), quando_voce(out["quando"]))] + ([riga("Attenzione", att)] if att else [])
                            + ([riga("Manda il promemoria al cliente", "si apre WhatsApp, lo mandi tu", link=out["messaggio_cliente"])] if out.get("messaggio_cliente") else []),
                            [("Togli", "appuntamento", {"azione": "togli", "quale": f"#{out['id']}"})]), {"id": out["id"], "quando": out["quando"]})
     q = _quale_appuntamento(g, a)
+    x = g.ctx.get("appuntamento") or {}
+    if az == "togli" and not q and x.get("id"):               # «toglilo»: si dice quale, non si cancella a indovinare
+        raise Domanda(f"Tolgo {_breve(x.get('titolo') or 'l’appuntamento')}{' di ' + _breve(x['cliente'], 2) if x.get('cliente') else ''}?",
+                      carta("agenda", "Lo tolgo?", [riga(x.get("titolo"), x.get("cliente"), quando_voce(x["quando"]) if x.get("quando") else "")], [("Togli", "appuntamento", {"azione": "togli", "quale": f"#{x['id']}"})]))
     if not q and not (g.ctx.get("appuntamento") or {}).get("id"):
         raise Domanda("Quale appuntamento?")
     out = g.fai("sposta_appuntamento", {**q, "quando": a.get("quando") if az == "sposta" else None, "annulla": az == "togli" or None, "fatto": az == "fatto" or None})
     if az == "togli":
-        return esito(f"Tolto: {_breve(out['annullato'], 5)}.", carta("agenda", "Tolto dall'agenda", [riga(out["annullato"])]))
+        return esito(f"Tolto: {_breve(out['annullato'], 4)}.", carta("agenda", "Tolto dall'agenda", [riga(out["annullato"])]))
     if az == "fatto":
-        return esito(f"Segnato fatto: {_breve(out['fatto'], 5)}.", carta("agenda", "Fatto", [riga(out["fatto"])]))
+        return esito(f"Fatto: {_breve(out['fatto'], 4)}.", carta("agenda", "Fatto", [riga(out["fatto"])]))
     att = str(out.get("attenzione") or "")
-    return esito(f"Spostato a {quando_voce(out['nuovo_orario'])}.{' Attento, si accavalla.' if 'sovrappone' in att else ''}",
+    q = quando_voce(out["nuovo_orario"])
+    return esito("Spostato, ma si accavalla." if "sovrappone" in att else f"Spostato a {q}.",
                  carta("agenda", "Spostato", [riga(out["titolo"], att, quando_voce(out["nuovo_orario"]))] + (
                      [riga("Avvisa il cliente", "si apre WhatsApp, lo mandi tu", link=out["messaggio_cliente"])] if out.get("messaggio_cliente") else [])), {"quando": out["nuovo_orario"]})
 
@@ -716,6 +844,11 @@ def cliente(g: Giro, a: dict) -> dict:
         c = out["cliente"]
         return esito(f"Salvato {_breve(c['nome'], 4)}.", carta("cliente", c["nome"], [riga(c["nome"], "numero salvato" if c.get("telefono") else "senza telefono")]
                                                                 + ([riga("Da controllare", out["attenzione"])] if out.get("attenzione") else [])))
+    if az == "elimina":
+        if not nome:
+            raise Domanda("Quale cliente elimino?")
+        g.fai("elimina_cliente", {"cliente_id": _cliente(g, nome)["id"]})
+        return {}
     if az == "nota":
         if not a.get("testo"):
             raise Domanda("Cosa scrivo?")
@@ -730,7 +863,7 @@ def cliente(g: Giro, a: dict) -> dict:
         chi = _cliente(g, nome)["nome"] if nome.startswith("#") else nome
         out = g.fai("nuovo_contatto", {"nome": chi, "telefono": a.get("telefono"), "email": a.get("email"), "auto": a["testo"]})
         cerca = out.get("auto") or out.get("interesse") or a["testo"]
-        return esito(f"Segnato: {_breve(out['cliente'])} cerca {_breve(cerca, 4)}.",
+        return esito(f"Segnato su {_breve(out['cliente'])}.",
                      carta("cliente", out["cliente"], [riga("Cerca", "", cerca)] + ([riga("Da richiamare", "", quando_voce(out["richiamare_entro"]))] if out.get("richiamare_entro") else [])
                            + ([riga("Messaggio di benvenuto pronto", out["testo"], link=out["whatsapp"])] if out.get("whatsapp") else [])))
     if not nome and not g.ctx.get("cliente"):
@@ -796,21 +929,24 @@ def messaggio_cliente(g: Giro, a: dict) -> dict:
             return {}
         if out.get("ok") is False:
             raise D.Errore(str(out.get("frase") or out.get("motivo") or "il messaggio non è partito"))
-        return esito(f"Mandato a {_breve(x['chi'])} su {x['canale']}.", carta("messaggio", f"A {x['chi']}", [riga(testo, f"mandato su {x['canale']}")]))
+        return esito(f"Mandato a {_breve(x['chi'], 2)}.", carta("messaggio", f"A {x['chi']}", [riga(testo, f"mandato su {x['canale']}")]))
     if c is None:
         raise Domanda(f"Non trovo {_breve(chi)}: come si chiama?")
     out = g.fai("messaggio_cliente", {"cliente_id": c["id"], "testo": testo})
     link = out.get("whatsapp") or out.get("email")
     if not link:
         return esito(f"{_breve(c['nome'])} non ha telefono né email.", carta("messaggio", f"A {c['nome']}", [riga(testo, "manca il recapito")]), ok=False)
-    return esito(f"Messaggio per {_breve(c['nome'])} pronto: tocca per mandarlo.",
+    return esito(f"Pronto per {_cognome(c['nome'])}: tocca e parte.",
                  carta("messaggio", f"A {c['nome']}", [riga(testo, "tocca per aprire " + ("WhatsApp" if out.get("whatsapp") else "l'email"), link=link)]), {"mandato": False})
+
+
+_CAMPI_PREVENTIVO = ("prezzo", "sconto", "garanzia", "passaggio", "permuta_auto", "permuta_valore")
 
 
 def preventivo(g: Giro, a: dict) -> dict:
     from .studio_cervello_percorso import documento_chiesto
     if g.detto and not documento_chiesto(g.detto, C.memoria(g.conn, g.did)):      # 23/12: un documento solo se l'ha chiesto lui
-        raise Domanda("Vuoi che ti prepari il preventivo?")
+        raise Domanda("Preparo il preventivo?")
     tipo = a.get("tipo") or ("libero" if a.get("voci") else "auto" if a.get("auto") else "officina")
     if tipo == "libero":
         if not a.get("voci"):
@@ -818,16 +954,24 @@ def preventivo(g: Giro, a: dict) -> dict:
         nome = _cliente(g, a["cliente"])["nome"] if str(a.get("cliente") or "").startswith("#") else a.get("cliente")
         out = g.fai("documento_pdf", {"tipo": "preventivo", "cliente": nome, "voci": a["voci"]})
         tot = out.get("totale")
-        dillo = "Preventivo pronto" + (f": {euro(tot)} IVA inclusa." if tot is not None else ": mancano dei prezzi, me li dici?")
+        dillo = f"Preventivo pronto: {euro(tot)}." if tot is not None else "Pronto, ma mancano dei prezzi."
         return esito(dillo, carta("documento", "Preventivo", [riga(v.get("descrizione"), "", euro(v["importo"]) if v.get("importo") else "da definire") for v in a["voci"]]
                                   + [riga(out["nome"], "tocca per aprirlo", link=out["documento"])]), {"totale": tot})
     if tipo == "auto":
-        r = _auto_vera(g, a)
         c = _cliente(g, a["cliente"]) if str(a.get("cliente") or "").startswith("#") else None
-        out = g.fai("proposta_acquisto", {"id": r["id"], "cliente": (c or {}).get("nome") or a.get("cliente"), "prezzo": a.get("prezzo"),
-                                          "permuta_auto": a.get("permuta_auto"), "permuta_valore": a.get("permuta_valore")})
-        return esito(f"Preventivo per {_nome_auto(r)} pronto: {euro(out['totale'])}.",
-                     carta("documento", f"Preventivo {_nome_auto(r)}", [riga("Totale", a.get("cliente") if not c else c["nome"], euro(out["totale"])),
+        dati = {**{k: a[k] for k in _CAMPI_PREVENTIVO if a.get(k)}, **({"cliente": c["nome"] if c else a["cliente"]} if a.get("cliente") else {})}
+        prima = g.ctx.get("preventivo") or {}
+        r = D._auto_salone(g.conn, g.did, {"id": prima["id"]}) if prima and not _auto(a) else _auto_vera(g, a)
+        # «fagli 500 di sconto», «intestalo a Bianchi»: è l'ultimo preventivo con un dato nuovo, in un passo solo. Un'altra auto, o la
+        # stessa nominata per un altro cliente, è un preventivo nuovo: non eredita lo sconto di prima
+        if prima.get("id") == r["id"] and (not _auto(a) or dati.get("cliente") in (None, prima["dati"].get("cliente"))):
+            dati = {**prima["dati"], **dati}
+        out = g.fai("proposta_acquisto", {"id": r["id"], **dati})
+        g.ctx["preventivo"] = {"id": r["id"], "dati": dati}
+        voci = [riga(n, "", ("- " if k in ("sconto", "permuta_valore") else "") + euro(dati[k])) for k, n in (
+            ("sconto", "Sconto"), ("garanzia", "Garanzia"), ("passaggio", "Passaggio"), ("permuta_valore", "Permuta")) if dati.get(k)]
+        return esito(f"Preventivo pronto: {euro(out['totale'])}.",
+                     carta("documento", f"Preventivo {_nome_auto(r)}", voci + [riga("Totale", dati.get("cliente"), euro(out["totale"])),
                            riga(out["nome"], "tocca per aprirlo", link=out["documento"]), riga("Fallo vedere a un professionista prima della firma")]), {"totale": out["totale"]})
     q = {}
     if a.get("cliente"):
@@ -836,7 +980,7 @@ def preventivo(g: Giro, a: dict) -> dict:
         raise Domanda("Per quale cliente o scheda?")
     out = g.fai("preventivo", q)
     m = out.get("messaggio_cliente") or {}
-    return esito(f"Preventivo{' di ' + _breve(m['cliente'], 2) if m.get('cliente') else ''} pronto: {euro(out['totale'])} IVA inclusa.",
+    return esito(f"Preventivo pronto: {euro(out['totale'])}.",
                  carta("documento", f"Preventivo scheda {out['scheda']}", [riga(r["descrizione"], f"{r['quantita']:g} ×".replace(".", ","), euro(r["importo"])) for r in out["righe"][:RIGHE_MAX]]
                        + [riga("Totale IVA inclusa", "", euro(out["totale"])), riga("Apri il preventivo", f"valido fino a {out['scade']}", link=out["link"])]
                        + ([riga(f"Mandalo a {m['cliente']}", "si apre WhatsApp, lo mandi tu", link=m["whatsapp"])] if m.get("whatsapp") else [])),
@@ -849,15 +993,29 @@ def promemoria(g: Giro, a: dict) -> dict:
         p = g.leggi("promemoria_elenco")["promemoria"]
         dillo = "Non hai promemoria." if not p else f"{_q(len(p), 'promemoria', 'promemoria')}, il primo {p[0]['quando_frase'].replace(':00', '')}: {_breve(p[0]['testo'], 5)}."
         return esito(dillo, carta("lista", "Promemoria", [riga(x["testo"], x.get("ripeti"), x["quando_frase"]) for x in p]), {"totale": len(p)})
+    if az == "sposta":
+        if not a.get("quando"):
+            raise Domanda("A quando lo sposto?")
+        t = a.get("testo")
+        if not t:
+            p = g.leggi("promemoria_elenco")["promemoria"]
+            if len(p) != 1:
+                raise Domanda("Quale promemoria sposto?" if p else "Non hai promemoria.", carta("lista", "Quale?", [riga(x["testo"], "", x["quando_frase"]) for x in p],
+                              [(_breve(x["testo"], 5), "promemoria", {"azione": "sposta", "testo": x["testo"], "quando": a["quando"]}) for x in p[:SCELTE_MAX]]))
+            t = p[0]["testo"]
+        out = g.fai("promemoria_sposta", {"testo": t, "quando": a["quando"]})
+        return esito(f"Spostato a {quando_voce(out['quando'])}.", carta("lista", "Promemoria spostato", [riga(out["testo"], f"prima era {quando_voce(out['prima'])}", quando_voce(out["quando"]))]),
+                     {"quando": out["quando"]})
     if not a.get("testo"):
         raise Domanda("Cosa ti ricordo?" if az == "crea" else "Quale promemoria tolgo?")
     if az == "togli":
         t = g.fai("promemoria_togli", {"testo": a["testo"]})["tolti"]
-        return esito(f"Tolto: {_breve(t[0]['testo'], 6)}.", carta("lista", "Tolto", [riga(x["testo"]) for x in t]))
+        return esito(f"Tolto: {_breve(t[0]['testo'], 4)}.", carta("lista", "Tolto", [riga(x["testo"]) for x in t]))
     if not a.get("quando"):
         raise Domanda("Quando te lo ricordo?")
     out = g.fai("promemoria", {"testo": a["testo"], "quando": a["quando"]})
-    return esito(f"Te lo ricordo {quando_voce(out['quando'])}.", carta("lista", "Promemoria", [riga(out["testo"], out.get("ripeti") or out.get("notifica"), quando_voce(out["quando"]))],
+    q = quando_voce(out["quando"])
+    return esito(f"Te lo ricordo {q}." if len(q.split()) <= AZIONE_MAX - 3 else f"Segnato, {q}.", carta("lista", "Promemoria", [riga(out["testo"], out.get("ripeti") or out.get("notifica"), quando_voce(out["quando"]))],
                                                                      [("Togli", "promemoria", {"azione": "togli", "testo": out["testo"]})]), {"quando": out["quando"]})
 
 
@@ -871,7 +1029,7 @@ def officina(g: Giro, a: dict) -> dict:
         if not a.get("testo"):
             raise Domanda("Che lavoro c'è da fare?")
         out = g.fai("apri_lavoro", {"descrizione": a["testo"], "cliente": chi, "targa": a.get("targa")})
-        return esito(f"Aperta la scheda {out['numero']}{': ' + _breve(out['cliente']) if out.get('cliente') else ''}.",
+        return esito(f"Aperta la scheda {out['numero']}.",
                      carta("lista", f"Scheda {out['numero']}", [riga(a["testo"], " · ".join(x for x in (out.get("cliente"), out.get("veicolo")) if x))]), {"scheda": out["numero"]})
     if az == "stato":
         if not a.get("stato"):
@@ -879,15 +1037,15 @@ def officina(g: Giro, a: dict) -> dict:
         out = g.fai("cambia_stato_lavoro", {**q, "stato": a["stato"]})
         m = out.get("messaggio_cliente") or {}
         nome = D.NOMI_STATO.get(out["stato"], out["stato"])
-        return esito(f"Scheda {out['scheda']} {nome}." + (" Tocca per avvisare il cliente." if m.get("whatsapp") else ""),
+        return esito(f"Scheda {out['scheda']} {nome}.",
                      carta("messaggio" if m.get("whatsapp") else "lista", f"Scheda {out['scheda']}: {nome}",
                            [riga(m["testo"], f"a {m['cliente']}, lo mandi tu", link=m["whatsapp"])] if m.get("whatsapp") else [riga(nome)]), {"scheda": out["scheda"], "stato": out["stato"]})
     if az == "aggiungi":
         if not a.get("testo"):
             raise Domanda("Cosa aggiungo?")
         out = g.fai("aggiungi_riga", {**q, "descrizione": a["testo"], "quantita": a.get("quantita"), "prezzo": a.get("prezzo")})
-        senza = " Manca il prezzo: quanto?" if out.get("attenzione") and not a.get("prezzo") else ""
-        return esito(f"Aggiunto {_breve(out.get('descrizione') or a['testo'], 4)} alla scheda {out['scheda']}.{senza}",
+        senza = ", senza prezzo" if out.get("attenzione") and not a.get("prezzo") else ""
+        return esito(f"Aggiunto alla scheda {out['scheda']}{senza}.",
                      carta("lista", f"Scheda {out['scheda']}", [riga(out.get("descrizione"), "da ordinare" if out.get("da_ordinare") else "", euro(out["prezzo_unit"]) if out.get("prezzo_unit") else ""),
                                                                riga("Totale scheda", "", euro(out["totale_scheda"]))]), {"totale_scheda": out["totale_scheda"]})
     if az == "consegne":
@@ -956,7 +1114,7 @@ def conti(g: Giro, a: dict) -> dict:
 def pubblica(g: Giro, a: dict) -> dict:
     az = a.get("azione") or "dove"
     r = _auto_vera(g, a)
-    nome = _nome_auto(r)
+    nome = _detta(r)
     if az == "dove":
         out = g.leggi("dove_e_pubblicata", {"id": r["id"]})
         dentro = [x for x in out["dove"] if x.get("stato") not in ("fuori", "tolto", None)]
@@ -988,13 +1146,13 @@ def obiettivo_e_limiti(g: Giro, a: dict) -> dict:
         r = g.fai("obiettivo_mese", {"auto": a.get("auto_mese")})
         n, meta = r["vendute"], r["obiettivo"]
         if not meta:
-            return {**esito(f"{_q(n, 'venduta', 'vendute')} questo mese, senza obiettivo: quante ne vuoi vendere?", carta("numeri", r["mese"].capitalize(), [riga("Vendute", "", n)])), "domanda": True}
+            return esito(f"{_q(n, 'venduta', 'vendute')} questo mese, senza obiettivo.", carta("numeri", r["mese"].capitalize(), [riga("Vendute", "", n)]), {"vendute": n})
         dillo = f"Obiettivo raggiunto: {n} su {meta}." if not r["mancano"] else f"{_q(n, 'venduta', 'vendute')} su {meta}, {'ne manca una' if r['mancano'] == 1 else 'ne mancano ' + str(r['mancano'])}."
         return esito(dillo, carta("numeri", f"Obiettivo di {r['mese']}", [riga("Vendute", "", f"{n} su {meta}"), riga("Visite da fare", "" if r["da_storico"] else "stima, ho poche visite tue", r["visite_da_fare"]),
                                   riga("Visite in agenda", "", r["visite_in_agenda"])] + [riga("Oggi", x) for x in r["da_fare_oggi"][:3]]), {"vendute": n, "obiettivo": meta, "mancano": r["mancano"]})
     if cosa in ("fermati", "riprendi"):
         g.fai("deleghe", {"sospendi": True} if cosa == "fermati" else {"riprendi": True})
-        return esito("Mi fermo: da solo non faccio più niente." if cosa == "fermati" else "Riprendo a lavorare da solo.", carta("lista", "Fermo" if cosa == "fermati" else "Riparto"))
+        return esito("Fermo: aspetto te." if cosa == "fermati" else "Riparto.", carta("lista", "Fermo" if cosa == "fermati" else "Riparto"))
     out = g.fai("deleghe", {"sconto_max": a.get("sconto_max"), "margine_min": a.get("margine_min")})
     if g.conferma:
         return {}
@@ -1086,11 +1244,15 @@ def incarichi(g: Giro, a: dict) -> dict:
         dillo, righe, _g = _eco(inc)
         return esito(dillo, _carta_incarico(inc, righe), {"incarico_id": inc["id"]})
     if az in ("pausa", "riprendi", "togli"):
-        inc = INC._prendi(conn, did, quale)
+        inc = INC._prendi(conn, did, None if _VAGHE.match(quale or "") else quale)
+        if az == "togli" and (not quale or _VAGHE.match(quale)):
+            raise Domanda(f"Tolgo {_breve(inc['titolo'], 6)}?", carta("lista", "Lo tolgo?", [riga(inc["titolo"])], [("Togli", "incarichi", {"azione": "togli", "incarico": str(inc["id"])})]))
         g.fai("incarichi", {"azione": {"pausa": "ferma", "togli": "chiudi"}.get(az, az), "incarico": str(inc["id"])})
         fatto = {"pausa": "In pausa", "riprendi": "Ripartito", "togli": "Tolto"}[az]
         return esito(f"{fatto}: {_breve(inc['titolo'], 5)}.", carta("lista", fatto, [riga(inc["titolo"])],
                      [("Riprendi", "incarichi", {"azione": "riprendi", "incarico": str(inc["id"])})] if az == "pausa" else None))
+    if az == "com_e_andata":
+        INC.ricontrolla(conn, did)                           # prima di dire «ne ho trovate»: ci sono ancora?
     tutti = INC.elenco(conn, did)["incarichi"]
     aperti = [x for x in tutti if x["stato"] != "finito"]
     if quale and az == "com_e_andata":
@@ -1109,7 +1271,7 @@ def incarichi(g: Giro, a: dict) -> dict:
             dillo = f"{nome}: {x['guardate']} guardate, {_q(x['trovate'], 'buona', 'buone')}, scritto a {x['scritti']}." if x["trovate"] else (
                 f"{nome}: {x['guardate']} guardate, ancora nessuna buona." if x["guardate"] else f"{nome}: ancora niente, sto guardando.")
         else:
-            dillo = f"{nome}: {corta(x['ultimo'], 'il resoconto è sullo schermo.')}" if x["ultimo"] else f"{nome}: parto alle {x['ora']}, ancora niente."
+            dillo = corta(f"{nome}: {x['ultimo']}", f"{nome}: il resoconto è sullo schermo.") if x["ultimo"] else f"{nome}: parto alle {x['ora']}, ancora niente."
     else:
         t, s = sum(x["trovate"] for x in aperti), sum(x["scritti"] for x in aperti)
         dillo = f"{len(aperti)} incarichi: {_q(t, 'auto buona', 'auto buone')} in tutto, scritto a {s}."
@@ -1126,7 +1288,7 @@ def cosa_hai_fatto(g: Giro, a: dict) -> dict:
     if a.get("azione") == "annulla_ultima":
         out = g.fai("annulla_ultima_azione", {})
         frase = C.frase_esito("annulla_ultima_azione", out)
-        return esito(corta(frase, "L'ultima cosa da qui non torna indietro."), carta("lista", "Annulla", [riga(frase)]), ok=out.get("ok") is not False)
+        return esito("Annullato." if out.get("ok") else "Questa da qui non torna indietro.", carta("lista", "Annulla", [riga(frase)]), ok=out.get("ok") is not False)
     from . import studio_incarichi as INC
     periodo = a.get("periodo") or "oggi"
     azioni = g.leggi("cosa_ho_fatto", {"periodo": periodo})["azioni"]
@@ -1169,8 +1331,16 @@ def conferma(g: Giro, a: dict) -> dict:
         return {**esito("Sì o no?", carta_conferma(aspetta), ok=False), "conferma": aspetta}
     out = C.decidi_da_tasto(conn, g.user, att["id"], bool(si), g.gate, g.log_use)
     frase = str(out.get("risposta") or ("Fatto." if out.get("ok") else "Non è andata."))
+    e = out.get("esito") if isinstance(out.get("esito"), dict) else {}
+    if si and isinstance(e.get("passi"), list):              # un piano: si conta dagli esiti veri, voce per voce
+        bene, fuori = [p for p in e["passi"] if p["ok"]], list(e.get("fuori") or [])
+        n = len(e["passi"]) + len(fuori)
+        male = [p["cosa"] for p in e["passi"] if not p["ok"]] + fuori
+        dillo = f"Fatte tutte e {n}." if len(bene) == n else f"Fatte {len(bene)} su {n}, non riuscita: {_breve(male[0], 6)}." if bene else "Non ne è riuscita nessuna: il motivo è sullo schermo."
+        return esito(dillo, carta("lista", f"Fatte {len(bene)} su {n}", [riga(p["cosa"], "" if p["ok"] else per_lui(p["frase"]), "fatto" if p["ok"] else "non fatto") for p in e["passi"]]
+                                  + [riga(x, "", "non fatto") for x in fuori]), {"fatte": len(bene), "chieste": n}, ok=len(bene) == n)
     link = [riga(l.get("testo") or "Apri", link=l["url"]) for l in out.get("link") or [] if l.get("tipo") != "foto"][:4]
-    return esito(corta(frase, "Fatto: i dettagli sono sullo schermo." if out.get("ok") else "Non è andata: il motivo è sullo schermo."),
+    return esito(_fatto(frase) if out.get("ok") else corta(frase, "Fatto." if out.get("ok") else "Non è andata: il motivo è sullo schermo."),
                  carta("lista" if out.get("ok") else "errore", ("Fatto" if si else "Lasciato stare") if out.get("ok") else "Non riuscito", [riga(frase)] + link), ok=bool(out.get("ok")))
 
 
@@ -1184,36 +1354,3 @@ GESTORI = {"giornata": giornata, "cerca_auto_da_comprare": cerca_auto, "stock": 
            "messaggio_cliente": messaggio_cliente, "preventivo": preventivo, "promemoria": promemoria, "officina": officina, "conti": conti, "pubblica": pubblica,
            "obiettivo_e_limiti": obiettivo_e_limiti, "incarichi": incarichi, "cosa_hai_fatto": cosa_hai_fatto, "conferma": conferma}
 LETTURE = frozenset({"giornata", "stock", "conti"})
-
-
-# ------------------------------------------------------------------ i lavori lunghi, col cervello di oggi
-def lavoro_lungo(conn, user: dict, richiesta: str, detto: str = "", gate=None, log_use=None) -> dict:
-    """studio_cervello.chiedi com'è, con le parole vere del titolare accanto al riassunto della voce (prima si perdevano pezzi)."""
-    testo = richiesta
-    if detto and D._parole(detto) != D._parole(richiesta) and len(detto.split()) > 3:
-        testo = f"{detto}\n({richiesta})"
-    from .studio_carattere import DA_VOCE_LIVE
-    tok = DA_VOCE_LIVE.set(True)
-    try:
-        out = C.chiedi(conn, user, testo, gate, log_use)
-    finally:
-        DA_VOCE_LIVE.reset(tok)
-    return da_cervello(out, detto + richiesta)
-
-
-def da_cervello(out: dict, detti: str = "") -> dict:
-    """La risposta lunga di oggi -> frase corta e carta."""
-    frase, az = str(out.get("risposta") or "").strip(), out.get("azione")
-    righe = [riga(p) for p in re.split(r"\n+", frase) if p.strip()][:8]
-    righe += [riga(x.get("nome"), " · ".join(str(v) for v in (x.get("anno"), _km(x.get("km")), x.get("zona"), x.get("guadagno")) if v), euro(x["prezzo"]) if x.get("prezzo") else "",
-                   link=f"/#/auto/{x['id']}" if x.get("id") else None) for x in out.get("auto") or []][:RIGHE_MAX]
-    link = out.get("link") or []
-    righe += [riga(l.get("testo") or "Apri", link=l["url"]) for l in link if l.get("tipo") != "foto"][:4]
-    righe += [riga(l.get("testo") or "Foto", foto=l["url"]) for l in link if l.get("tipo") == "foto"][:6]
-    ok = not out.get("errore") and out.get("ok") is not False
-    res = esito(corta(frase, "Ho finito: lo vedi sullo schermo."), carta("documento" if link and not out.get("auto") else "lista" if ok else "errore", "Fatto" if ok else "Non riuscito", righe), ok=ok)
-    if az:
-        cf = {"id": az["id"], "cosa": str(az["riassunto"])[:600]}
-        c = carta_conferma(cf)
-        res = {**esito(_domanda_si(cf["cosa"]), {**c, "righe": c["righe"] + righe[1:]}), "conferma": senza_telefoni(cf, detti)}
-    return {**res, **senza_telefoni({k: res[k] for k in ("dillo", "carta")}, detti)}

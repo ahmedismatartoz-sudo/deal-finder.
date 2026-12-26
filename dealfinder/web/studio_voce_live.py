@@ -302,7 +302,7 @@ def chiave_usa_e_getta(cfg: dict) -> dict:
     val = d.get("value") or (d.get("client_secret") or {}).get("value")
     if not val:
         raise RuntimeError("risposta di OpenAI senza chiave")
-    return {"chiave": val, "scade": d.get("expires_at"), "modello": cfg["model"]}
+    return {"chiave": val, "scade": d.get("expires_at"), "modello": cfg.get("model")}
 
 
 def campione(voce: str) -> bytes:

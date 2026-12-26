@@ -689,6 +689,7 @@ def test_estensione_del_negozio_senza_localhost():
 # ================================================================== 11. tutte le rotte di Studio: accesso vero
 PUBBLICHE = {
     "/studio/pacco.{tipo:str}",      # i file della pagina (css e js) messi insieme: nessun dato del salone
+    "/studio/jarvis",                # 26/12: il guscio della pagina, come /studio: i dati vengono da /api/studio/j2/*, con l'accesso
     "/studio", "/studio/voce", "/studio-sw.js", "/studio.webmanifest", "/studio/preventivo/{token}", "/studio/b2b/{token}",
     "/studio/b2b/{token}/stop", "/api/studio/notifiche/rinnova", "/api/studio/posta/bird", "/api/studio/posta/in/{chiave}",
     "/api/studio/posta/gmail/ritorno", "/api/studio/portali/feed/{token}.{formato}", "/api/studio/portali/coda",
