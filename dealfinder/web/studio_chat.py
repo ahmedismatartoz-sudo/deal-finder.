@@ -2628,14 +2628,15 @@ def crea_in_flusso(su_testo):
         if _t.time() < ai._CREDITO["fino"] and ai._CREDITO["errore"] is not None:
             raise ai._CREDITO["errore"].with_traceback(None)
         try:
-            extra = {} if "thinking" in kw else {"thinking": {"type": "disabled"}}      # come ai.client._crea: niente "ragionamento"
+            # come ai.client._crea: niente "ragionamento"; il modello che non lo accetta è ricordato (26/12)
+            extra = {} if "thinking" in kw or kw.get("model") in ai.SENZA_SPEGNERE else {"thinking": {"type": "disabled"}}
             try:
                 with ai.client().messages.stream(**extra, **kw) as s:
                     for pezzo in s.text_stream:
                         su_testo(pezzo)
                     return s.get_final_message()
             except Exception as e:
-                if not extra or "thinking" not in str(e).lower():
+                if not extra or not ai.rifiuta_spegnere(kw.get("model"), e):
                     raise
                 with ai.client().messages.stream(**kw) as s:
                     for pezzo in s.text_stream:

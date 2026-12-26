@@ -179,14 +179,32 @@ def crea(**kwargs):
         raise
 
 
+SENZA_SPEGNERE: set = set()        # 26/12: i modelli che rifiutano thinking "disabled", ricordati dopo il primo 400
+
+
+def da_spegnere(model) -> bool:
+    """Mandare thinking "disabled" a questo modello? Prima si riprovava a OGNI giro: una richiesta buttata (e il suo tempo)
+    per ogni giro di Jarvis."""
+    return os.environ.get("AI_THINKING", "off") == "off" and str(model or "") not in SENZA_SPEGNERE
+
+
+def rifiuta_spegnere(model, e: Exception) -> bool:
+    """Il modello non accetta thinking "disabled"? Lo ricorda (si dice nei registri una volta sola) e si richiama senza."""
+    if "thinking" not in str(e).lower():
+        return False
+    if str(model or "") not in SENZA_SPEGNERE:
+        SENZA_SPEGNERE.add(str(model or ""))
+        log.warning("AI: thinking disabled non accettato da %s (%s): da adesso lo chiamo senza", model, str(e)[:120])
+    return True
+
+
 def _crea(**kwargs):
-    if os.environ.get("AI_THINKING", "off") == "off" and "thinking" not in kwargs:
+    if "thinking" not in kwargs and da_spegnere(kwargs.get("model")):
         try:
             return client().messages.create(thinking={"type": "disabled"}, **kwargs)
         except Exception as e:
-            if "thinking" not in str(e).lower():
+            if not rifiuta_spegnere(kwargs.get("model"), e):
                 raise
-            log.warning("AI: thinking disabled non accettato (%s), riprovo senza", str(e)[:120])
     return client().messages.create(**kwargs)
 
 
