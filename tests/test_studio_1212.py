@@ -349,7 +349,7 @@ def test_nomi_strumenti_unici():
     assert dove["consegne"] == ["studio_officina"] and "prossime_consegne" not in dove
     # ogni gestore di un modulo ha il suo strumento, e nessun gestore di un modulo copre uno strumento di base
     for m in M.moduli():
-        for n in (getattr(m, "GESTORI", None) or {}):
+        for n in set(getattr(m, "GESTORI", None) or {}) - set(getattr(m, "SENZA_STRUMENTO", ())):       # 26/12: azioni che nascono solo dal Jarvis nuovo
             assert dove.get(n) == [m.__name__.rsplit(".", 1)[-1]], (m.__name__, n)
     nomi = [t["name"] for t in C.tools()]
     # chat-jarvis: gli strumenti dei file (SOLO_CHAT) li vede solo il modello della Chat scritta

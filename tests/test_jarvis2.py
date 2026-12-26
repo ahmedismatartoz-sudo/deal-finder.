@@ -132,7 +132,7 @@ def _forma(out):
 # ------------------------------------------------------------------ lo schema e la sessione
 def test_strumenti_pochi_chiari_e_una_riga():
     t = S.strumenti_voce()
-    assert len(t) == 17 == len({x["name"] for x in t})        # i 15 del progetto più «incarichi» e «cosa_hai_fatto» (aggiunta 26/12)
+    assert len(t) == 18 == len({x["name"] for x in t})        # i 15 del progetto più «incarichi», «cosa_hai_fatto» e «trattativa» (aggiunte 26/12)
     for x in t:
         assert x["type"] == "function" and len(x["description"]) <= 125 and "\n" not in x["description"]
         assert x["parameters"]["additionalProperties"] is False and set(x["parameters"]["required"]) <= set(x["parameters"]["properties"])
@@ -223,6 +223,7 @@ FRASI = [
      r"^Seguo auto incidentate per 7 giorni, racconto alle 9, non scrivo ai venditori\.$"),
     ("hai trovato qualcosa?", "incarichi", {"azione": "com_e_andata"}, r"Non ho incarichi aperti"),
     ("cosa hai fatto oggi?", "cosa_hai_fatto", {"azione": "racconta", "periodo": "oggi"}, r"Oggi non ho fatto niente"),
+    ("a che punto siamo con la BMW?", "trattativa", {"azione": "stato", "auto": "BMW"}, r"Questa trattativa non ce l'ho"),
 ]
 
 
@@ -696,7 +697,7 @@ def test_sessione_unico_resta_come_alternativa(web, db, monkeypatch):
     monkeypatch.setattr(VL, "_http", lambda metodo, url, **k: visti.append(k["json"]["session"]) or _R(200 if k["json"]["session"]["model"] == "gpt-realtime" else 400))
     d = web.post("/api/studio/j2/sessione", json={}).json()
     assert d["tipo"] == "unico" and d["modello"] == "gpt-realtime" and [v["model"] for v in visti] == ["gpt-realtime-2.1", "gpt-realtime"]
-    assert len(visti[0]["instructions"]) < 1900 and len(visti[0]["tools"]) == 17
+    assert len(visti[0]["instructions"]) < 1900 and len(visti[0]["tools"]) == 18
 
 
 def test_voce_google_prima_e_riserva(monkeypatch):

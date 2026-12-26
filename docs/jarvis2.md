@@ -112,3 +112,13 @@ La pagina non pensa e non decide: manda la frase, mostra quello che arriva, legg
   I pezzi partono appena arrivano da OpenAI. Con la voce di riserva il tipo è `audio/wav` (un pezzo solo): guardare `Content-Type`.
   Errore = JSON con stato 4xx/5xx: la frase resta scritta e basta.
 - `GET /api/studio/j2/lavori?dopo=<id>` e `POST /api/studio/j2/tempo` come prima (`lavori` comprende anche il lavoro con quell'id; `tempo` accetta `parla_ms`).
+
+## Trattativa col venditore (26/12, `studio_trattativa.py`, migrazione 116) · SPENTA: `TRATTATIVA_AUTO=1` + permesso della voce dal vivo
+Strumento `trattativa`: avvia, stato, istruzioni, ferma, riprendi, chiudi, approva, documenti, agenzia. L'auto scelta + il prezzo massimo -> si legge il numero SOLO dalla
+pagina di quell'annuncio -> primo messaggio davanti al titolare -> un sì = il mandato. Le risposte sul WhatsApp del salone arrivano da `studio_whatsapp_unipile.messaggio_nuovo`
+e vanno alla trattativa, mai all'assistente clienti. Sonnet 5.6 scrive, il CODICE decide se parte:
+- il modello non conosce il massimo, solo `tetto_ora` (90, 94, 97, 100% a ogni offerta); `controlla` blocca cifre oltre, somme, IVA in più, numeri a parole, impegni, soldi, contatti;
+- soldi, IBAN, documenti, truffe e «stop» si riconoscono all'arrivo, prima del modello; accordo = si ferma e aspetta il sì, al venditore nessun prezzo confermato;
+- 9-20, pausa, tetto del giorno (contano anche le risposte), un sollecito solo in tutta la trattativa, 25 messaggi e 0,60 $ per trattativa;
+- tutto lo stato è nel database: dopo un riavvio riprende il giro delle automazioni; un messaggio che stava partendo resta «incerto» e non si rimanda.
+Se il titolare scrive a mano al venditore, la trattativa va in pausa. All'agenzia parte solo il primo messaggio, col suo sì; i documenti li manda sempre lui.

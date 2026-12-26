@@ -171,21 +171,27 @@ def _senza_numeri(t: str) -> str:
     return re.sub(r"\d{6,}", "…", str(t or ""))
 
 
-def _controlli(conn, did: int, tel, testo, serie: bool = False, adesso: datetime | None = None) -> tuple[dict, str, str]:
-    """-> (account, cellulare "39...", testo pulito) o D.Errore con la frase per il titolare."""
+_CELL_IT, _CELL_DE = r"393\d{8,9}", r"491[567]\d{8,9}"
+
+
+def _controlli(conn, did: int, tel, testo, serie: bool = False, adesso: datetime | None = None, tedesco: bool = False,
+               risposta: bool = False) -> tuple[dict, str, str]:
+    """-> (account, cellulare "39...", testo pulito) o D.Errore con la frase per il titolare.
+    26/12, solo per studio_trattativa: tedesco = anche un cellulare +49 (l'auto l'ha scelta il titolare); risposta = si risponde a chi
+    ha scritto, quindi non vale «uno solo in 24 ore». Orario, soppressi e tetto del giorno valgono sempre."""
     from . import studio_whatsapp_web as WW
     acc = account(conn, did)
     if not acc:
         raise _no("il WhatsApp del salone non è collegato: Studio -> Posta -> «Collega WhatsApp»", "collegamento")
     cell = WW.cellulare(tel)
-    if not cell or not re.fullmatch(r"393\d{8,9}", cell):
+    if not cell or not (re.fullmatch(_CELL_IT, cell) or (tedesco and re.fullmatch(_CELL_DE, cell))):
         raise _no("su WhatsApp scrivo solo a cellulari italiani (3xx)", "numero")
     if not WW.ora_per_privati(adesso):
         raise _no("ai privati scrivo solo dalle 9 alle 20", "orario")
     if WW.soppresso(conn, cell):
         raise _no("questo numero ha detto che non gli interessa: non gli scrivo", "soppresso")
     testo = WW._testo_ok(testo)
-    if WW._gia_scritti(conn, did, [WW.impronta(cell)]):
+    if not risposta and WW._gia_scritti(conn, did, [WW.impronta(cell)]):
         raise _no("gli ho già scritto nelle ultime 24 ore: un messaggio solo", "gia_scritto")
     if WW.inviati_oggi(conn, did, adesso) >= WW.max_giorno():
         raise _no(f"oggi ho già mandato {WW.max_giorno()} messaggi su WhatsApp (il tetto per non far bloccare il "
@@ -219,16 +225,58 @@ def invia(conn, did: int, tel, testo, origine: str = "contatto", serie_id=None, 
             _registra(conn, did, acc, cell, testo, origine, "", stato="incerta")
             log.warning("WA unipile esito incerto salone=%s (%s)", did, st)
             return {"ok": True, "mandato": None, "incerto": True}
+    raise _rifiuto(did, st, j)
+
+
+def _rifiuto(did: int, st: int, j) -> D.Errore:
+    """Un rifiuto certo di Unipile: il messaggio NON è partito -> l'errore con la frase e il motivo."""
+    from . import studio_unipile as U
     log.warning("WA unipile rifiutato salone=%s (%s): %s", did, st, _senza_numeri(U._motivo_api(j)))
     if st in (401, 403):
-        raise _no("Unipile non accetta la chiave: controlla Collegamenti -> Unipile", "collegamento")
+        return _no("Unipile non accetta la chiave: controlla Collegamenti -> Unipile", "collegamento")
     if st == 404:
-        raise _no("questo numero non ha WhatsApp", "numero")
+        return _no("questo numero non ha WhatsApp", "numero")
     if st == 422 or st == 409:
-        raise _no("il WhatsApp del salone va ricollegato (Studio -> Posta -> «Collega WhatsApp»)", "collegamento")
+        return _no("il WhatsApp del salone va ricollegato (Studio -> Posta -> «Collega WhatsApp»)", "collegamento")
     if st == 429:
-        raise _no("WhatsApp chiede di rallentare: riprovo più tardi", "rallenta")
-    raise D.Errore("WhatsApp non ha mandato il messaggio: riprova tra poco")
+        return _no("WhatsApp chiede di rallentare: riprovo più tardi", "rallenta")
+    return D.Errore("WhatsApp non ha mandato il messaggio: riprova tra poco")
+
+
+def invia_trattativa(conn, did: int, tel, testo, chiave: str, tedesco: bool = False, risposta: bool = False,
+                     adesso: datetime | None = None) -> dict:
+    """26/12, studio_trattativa: un messaggio a un venditore (o all'agenzia) dal WhatsApp del salone, con gli stessi freni di `invia`; anche
+    le risposte contano nel tetto del giorno. Si segna nell'Inbox PRIMA di partire: l'eco del nostro invio non sembra il titolare e la
+    stessa `chiave` non parte due volte. La chat nasce «manuale»: l'assistente dei clienti non ci entra mai.
+    -> {"mandato": True | None} (None = esito incerto: non si rimanda). D.Errore = non è partito."""
+    from . import studio_unipile as U
+    from . import studio_whatsapp_web as WW
+    with _lucchetto(did):
+        acc, cell, testo = _controlli(conn, did, tel, testo, adesso=adesso, tedesco=tedesco, risposta=risposta)
+        if PAUSA_MIN_S - (_adesso_s() - _ULTIMO.get(did, 0.0)) > 0:
+            raise _no("ho appena mandato un messaggio: aspetto qualche secondo", "pausa")
+        ch = conn.execute("INSERT INTO studio_connect_chat (dealer_id, account_id, contatto, manuale) VALUES (%s,%s,%s,true) "
+                          "ON CONFLICT (dealer_id, account_id, contatto) DO UPDATE SET manuale=true, aggiornato=now() RETURNING id",
+                          (did, acc["id"], cell)).fetchone()
+        us = conn.execute("INSERT INTO studio_connect_uscite (dealer_id, account_id, chat_id, versione, chiave, testo, stato) "
+                          "VALUES (%s,%s,%s,%s,%s,%s,'in_corso') ON CONFLICT DO NOTHING RETURNING id",
+                          (did, acc["id"], ch["id"], int(acc.get("versione") or 1), chiave[:120], testo)).fetchone()
+        conn.commit()
+        if not us:
+            return {"mandato": None}                   # questa chiave era già partita: mai due volte
+        st, j = U._api("POST", f"/v2/{urllib.parse.quote(acc['acc'])}/chats/send", json_={"users_ids": _wa_id(cell), "text": testo})
+        certo = st in (200, 201)
+        if certo or st == 0 or st >= 500:
+            WW._segna_invio(conn, did, None, WW.impronta(cell), adesso)
+            _ULTIMO[did] = _adesso_s()
+            conn.execute("UPDATE studio_connect_uscite SET stato=%s, esterno=%s, aggiornato=now() WHERE id=%s AND dealer_id=%s",
+                         ("inviata" if certo else "incerta", (str(j.get("message_id") or j.get("id") or "")[:255] or None) if certo else None, us["id"], did))
+            conn.commit()
+            log.info("WA unipile trattativa salone=%s: %s", did, "inviato" if certo else "esito incerto")
+            return {"mandato": True if certo else None}
+        conn.execute("DELETE FROM studio_connect_uscite WHERE id=%s AND dealer_id=%s", (us["id"], did))
+        conn.commit()
+    raise _rifiuto(did, st, j)
 
 
 # ------------------------------------------------------------------ messaggi in serie (dal server, senza Chrome)
@@ -389,11 +437,17 @@ def messaggio_nuovo(conn, ev: dict) -> dict:
                              (did, aid, chi)).fetchone()
     out = C.ricevi(conn, did, aid, chi, mid[:255], testo)
     conn.commit()
-    if out.get("duplicato"):
-        return {"ok": True, "doppione": True}
     stop = (bool(_STOP_RE.search(testo)) and len(testo) < 200) or bool(_SOLO_STOP_RE.fullmatch(testo))
     if stop:
         sopprimi(conn, chi)
+    # 26/12: è un venditore con cui sta trattando Jarvis (o l'agenzia)? Va lì, mai all'assistente dei clienti. Anche se il messaggio è già
+    # nell'Inbox: il processo può essersi fermato tra un salvataggio e l'altro, e di là lo stesso messaggio non entra due volte.
+    from . import studio_trattativa as TRA
+    trattativa = TRA.arrivato(conn, did, chi, testo, mid[:255], stop, len(pay.get("attachments") or []))
+    if out.get("duplicato"):
+        return {"ok": True, "doppione": True}
+    if trattativa:
+        return {"ok": True, "ricevuto": True, "chat_id": out.get("chat_id"), "stop": stop, "trattativa": trattativa}
     nome = ""
     if isinstance(pay.get("sender"), dict):
         nome = re.sub(r"[\x00-\x1f]", "", str(pay["sender"].get("display_name") or ""))[:60]
@@ -504,6 +558,9 @@ def dal_titolare(conn, did: int, aid: int, pay: dict) -> dict:
         C.richieste_risolte(conn, did, chat["id"])
     conn.execute("UPDATE studio_connect_chat SET manuale=true, aggiornato=now() WHERE dealer_id=%s AND id=%s", (did, chat["id"]))
     conn.commit()
+    if testo and mid:
+        from . import studio_trattativa as TRA             # 26/12: ha scritto lui al venditore: la trattativa automatica si mette in pausa
+        TRA.titolare_scrive(conn, did, m.group(1), testo, mid[:255])
     if not chat["manuale"]:
         log.warning("WA unipile salone=%s: il titolare ha scritto a mano, l'assistente si ferma su quella chat", did)
     return {"ok": True, "titolare": True, "chat_id": chat["id"]}

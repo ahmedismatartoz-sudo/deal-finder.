@@ -1622,9 +1622,15 @@ def _telefono_autoscout(url) -> tuple[str | None, bool | None]:
     """23/12 (titolare: «quando schiaccio Contatta apri WhatsApp da lì, il numero c'è»): il numero che AutoScout24 mostra
     a chiunque nella pagina dell'annuncio, letto SOLO al tocco del titolare e per quella sola auto. Non si salva e non va
     nei log. Prima un cellulare; se non c'è, il fisso. -> (numero o None, pagina letta: sì / no / None = non è AutoScout24)."""
+    numeri, letta = _numeri_autoscout(url)
+    return next((n for n in numeri if _cell(n)), numeri[0] if numeri else None), letta
+
+
+def _numeri_autoscout(url) -> tuple[list, bool | None]:
+    """Tutti i numeri mostrati nella pagina di QUELL'annuncio (26/12: a studio_trattativa serve anche il cellulare tedesco)."""
     p = urlsplit(str(url or ""))
     if p.scheme != "https" or not re.fullmatch(r"(www\.)?autoscout24\.it", (p.hostname or "").lower()):
-        return None, None
+        return [], None
     from ..pipeline import tempo_reale as TR
     try:
         with TR._client_as() as cl:
@@ -1640,7 +1646,7 @@ def _telefono_autoscout(url) -> tuple[str | None, bool | None]:
         if n and len(re.sub(r"\D", "", str(n))) >= 6:
             numeri.append(str(n))
     log.info("STUDIO auto: numero dalla pagina AutoScout24: %s (%s)", "sì" if numeri else "no", motivo or stato)
-    return next((n for n in numeri if _cell(n)), numeri[0] if numeri else None), bool(numeri or stato != "errore")
+    return numeri, bool(numeri or stato != "errore")
 
 
 def numero_annuncio(conn, did: int, a: dict) -> dict:

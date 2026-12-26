@@ -89,11 +89,16 @@ TABELLA = [
       "danni": {"type": "array", "items": _e("incidentata", "incendiata", "grandinata", "alluvionata", "guasta")},
       "senza_airbag_scoppiati": _B, "marca": _S, "modello": _S, "prezzo_max": _I, "anno_min": _I, "km_max": _I, "giorni": _I,
       "ora": _d(_S, "a che ora racconta, es. 09:00"), "scrivi_ai_venditori": _d(_B, "true solo se l'ha detto lui")}, ["azione"]),
+    ("trattativa", "Tratta tu su WhatsApp col venditore di un'auto da comprare: avvia, a che punto siamo, istruzioni, prezzo, agenzia.",
+     {"azione": _e("avvia", "stato", "istruzioni", "ferma", "riprendi", "chiudi", "approva", "documenti", "agenzia"),
+      "auto": _d(_S, "rif dell'auto (it-… o de-…), o marca e modello"), "prezzo_max": _d(_I, "il massimo che ha detto lui: se non l'ha detto, vuoto"),
+      "testo": _d(_S, "istruzioni: cosa chiedere o come trattare; documenti: quelli arrivati"),
+      "nome": _d(_S, "nome dell'agenzia di pratiche"), "telefono": _d(_S, "cellulare dell'agenzia")}, ["azione"]),
     ("cosa_hai_fatto", "Il diario vero di quello che hai fatto, o annulla l'ultima cosa fatta.",
      {"azione": _e("racconta", "annulla_ultima"), "periodo": _e("oggi", "ieri", "settimana")}, ["azione"]),
     ("conferma", "Dopo una domanda di conferma: si=true solo con un sì chiaro, si=false con un no.",
      {"id": _I, "si": _B}, ["si"]),
-    ("lavoro", "Tutto il resto e le cose lunghe: ricerche, valutazioni, contratti, foto, video, scrivere ai venditori.",
+    ("lavoro", "Tutto il resto e le cose lunghe: ricerche, valutazioni, contratti, foto, video, UN messaggio a un venditore.",
      {"richiesta": _d(_S, "la richiesta intera, con le sue parole")}, ["richiesta"]),
 ]
 NOMI = frozenset(t[0] for t in TABELLA)
@@ -643,7 +648,7 @@ def cerca_auto(g: Giro, a: dict) -> dict:
             raise Domanda("Che marca cerco in Germania?")
         out = g.leggi("cerca_germania", filtri)
         auto = [{"nome": x.get("titolo") or f"{x.get('marca')} {x.get('modello')}", "anno": x.get("anno"), "km": x.get("km"), "prezzo": x.get("prezzo_germania"),
-                 "guadagno": euro(x["guadagno"]) if x.get("guadagno") is not None else "", "zona": "Germania", "link": x.get("url")} for x in out.get("auto") or []]
+                 "guadagno": euro(x["guadagno"]) if x.get("guadagno") is not None else "", "zona": "Germania", "link": x.get("link"), "rif": f"de-{x.get('id')}"} for x in out.get("auto") or []]
         totale = len(auto)
     else:
         out = g.leggi("cerca_affari", {**filtri, "ordina": "margine"})
@@ -663,7 +668,8 @@ def cerca_auto(g: Giro, a: dict) -> dict:
                                                              f"guadagno {v['guadagno']}" if v.get("guadagno") else None) if y),
                   euro(v["prezzo"]) if v.get("prezzo") else "", foto=foto.get(v.get("id")), link=v.get("link") or (f"/#/auto/{v['id']}" if v.get("id") else None)) for v in auto[:RIGHE_MAX]]
     return esito(dillo, carta("lista", out.get("ricerca") or f"{totale} auto", righe),
-                 {"totale": totale, "migliore": {k: x.get(k) for k in ("nome", "anno", "km", "prezzo", "guadagno")}})
+                 {"totale": totale, "migliore": {k: x.get(k) for k in ("nome", "anno", "km", "prezzo", "guadagno")},
+                  "rif": [v.get("rif") or f"it-{v.get('id')}" for v in auto[:RIGHE_MAX]]})             # nell'ordine della scheda: «tratta la seconda»
 
 
 def stock(g: Giro, a: dict) -> dict:
@@ -1190,7 +1196,7 @@ def _eco(inc: dict) -> tuple[str, list, int]:
              riga("Per quanto", f"fino a {quando_voce(D.fmt_ora(inc['fine']))}", _q(giorni, "giorno", "giorni")), riga("Ti racconto", {"settimana": "una volta a settimana", "lavorativi": "nei giorni lavorativi"}.get(
                  inc["ogni"], "ogni giorno"), f"alle {inc['ora']}")]
     if inc["tipo"] == "auto":
-        righe.append(riga("Scrivo ai venditori", f"al massimo {inc['max_giorno']} al giorno, dalle 9 alle 20" if scrive else "", "sì" if scrive else "no"))
+        righe.append(riga("Scrivo ai venditori", f"un primo messaggio, al massimo {inc['max_giorno']} al giorno, dalle 9 alle 20; poi rispondi tu" if scrive else "", "sì" if scrive else "no"))
     return dillo, righe, giorni
 
 
@@ -1308,6 +1314,11 @@ def cosa_hai_fatto(g: Giro, a: dict) -> dict:
     return esito(dillo, carta("lista", f"Cosa ho fatto: {periodo}", righe), {"fatte": len(fatte), "non_riuscite": len(storte), "incarichi_attivi": len(attivi)})
 
 
+def trattativa(g: Giro, a: dict) -> dict:
+    from . import studio_trattativa as TR
+    return TR.strumento(g, a)
+
+
 # ------------------------------------------------------------------ conferma
 def si_chiaro(detto: str) -> bool:
     return bool(C.SI_RE.match(detto or "") or C.si_e_altro(detto or ""))
@@ -1352,5 +1363,5 @@ def _stessa_frase(att: dict, detto: str) -> bool:
 
 GESTORI = {"giornata": giornata, "cerca_auto_da_comprare": cerca_auto, "stock": stock, "cambia_auto": cambia_auto, "appuntamento": appuntamento, "cliente": cliente,
            "messaggio_cliente": messaggio_cliente, "preventivo": preventivo, "promemoria": promemoria, "officina": officina, "conti": conti, "pubblica": pubblica,
-           "obiettivo_e_limiti": obiettivo_e_limiti, "incarichi": incarichi, "cosa_hai_fatto": cosa_hai_fatto, "conferma": conferma}
+           "obiettivo_e_limiti": obiettivo_e_limiti, "incarichi": incarichi, "trattativa": trattativa, "cosa_hai_fatto": cosa_hai_fatto, "conferma": conferma}
 LETTURE = frozenset({"giornata", "stock", "conti"})

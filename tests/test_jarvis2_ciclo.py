@@ -73,7 +73,7 @@ def test_tutti_gli_strumenti_pochi_caricati():
     t = K.strumenti()
     nomi = [x["name"] for x in t]
     caricati = [x for x in t if not x.get("defer_loading")]
-    assert len(nomi) == len(set(nomi)) and len(caricati) == 4 + 17 + 4 and len(t) > 220
+    assert len(nomi) == len(set(nomi)) and len(caricati) == 4 + 18 + 4 and len(t) > 220
     coperti = {n.removesuffix(K._DOPPIONE) for n in nomi}
     assert {x["name"] for x in C.tools()} <= coperti                              # non ne manca nessuno di quelli di oggi
     assert {"tool_search_tool_bm25_20251119", "web_search_20260318", "web_fetch_20260318", "code_execution_20260521"} == {x["type"] for x in t if "type" in x}
