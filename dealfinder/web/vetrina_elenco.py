@@ -14,7 +14,7 @@ from pathlib import Path
 
 log = logging.getLogger("vetrina")
 CHIAVE = "anteprime_trovate"
-BUONI_MAX, AUTO_MIN, AUTO_MAX, PAUSA = 270, 3, 80, 1.5
+BUONI_MAX, AUTO_MIN, AUTO_MAX, PAUSA = 450, 3, 80, 1.5
 FILE = Path(__file__).with_name("anteprime_elenco.json")
 
 
