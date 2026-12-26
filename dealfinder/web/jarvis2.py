@@ -506,8 +506,27 @@ def _bocca_audio(voce: str, testo: str, tono: str):
     return "audio/wav", iter([base64.b64decode(r.json()["choices"][0]["message"]["audio"]["data"])])
 
 
+# le voci OpenAI da uomo: chi le ha scelte continua a sentire un uomo anche con Google
+_UOMO = {"cedar", "ash", "ballad", "echo", "verse", "onyx", "fable"}
+
+
+def _bocca_google(voce: str, testo: str, tono: str):
+    """Google Chirp 3 HD (26/12): stessa famiglia di qualità, gratis fino a 1 milione di caratteri al mese. Solo se c'è GOOGLE_TTS_KEY."""
+    nome = os.environ.get("GOOGLE_TTS_VOCE") or ("it-IT-Chirp3-HD-Charon" if voce in _UOMO else "it-IT-Chirp3-HD-Aoede")
+    import httpx
+    r = httpx.post("https://texttospeech.googleapis.com/v1/text:synthesize", headers={"X-Goog-Api-Key": os.environ["GOOGLE_TTS_KEY"]},
+                   json={"input": {"text": testo}, "voice": {"languageCode": nome[:5], "name": nome}, "audioConfig": {"audioEncoding": "MP3"}},
+                   timeout=httpx.Timeout(12, connect=5))
+    if r.status_code >= 300:
+        raise RuntimeError(str(r.status_code))
+    return "audio/mpeg", iter([base64.b64decode(r.json()["audioContent"])])
+
+
 def _leggi(voce: str, testo: str, tono: str):
-    for nome, bocca in (("tts", _bocca_tts), ("audio", _bocca_audio)):
+    bocche = [("tts", _bocca_tts), ("audio", _bocca_audio)] if VL.chiave() else []
+    if os.environ.get("GOOGLE_TTS_KEY"):
+        bocche.insert(0, ("google", _bocca_google))
+    for nome, bocca in bocche:
         if nome in _BOCCHE_CHIUSE:
             continue
         try:
@@ -526,7 +545,7 @@ async def voce(request: Request):
     testo = S.senza_telefoni(re.sub(r"\s+", " ", str(a.get("testo") or "")).strip())[:VOCE_MAX]
     if not testo:
         _app().err(400, "Niente da leggere")
-    if not VL.chiave():
+    if not VL.chiave() and not os.environ.get("GOOGLE_TTS_KEY"):
         _app().err(503, "La voce non è attiva")
     SA._tetto(u["id"], "j2voce", VOCE_GIORNO, "Voce: limite di oggi raggiunto")
 

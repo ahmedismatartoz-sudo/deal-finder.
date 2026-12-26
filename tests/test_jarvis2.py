@@ -699,6 +699,29 @@ def test_sessione_unico_resta_come_alternativa(web, db, monkeypatch):
     assert len(visti[0]["instructions"]) < 1900 and len(visti[0]["tools"]) == 17
 
 
+def test_voce_google_prima_e_riserva(monkeypatch):
+    """Con GOOGLE_TTS_KEY parla Google; se Google dice no, parla OpenAI."""
+    import base64
+
+    import httpx
+
+    from dealfinder.web import jarvis2 as J
+    viste = []
+
+    def posta(url, headers=None, json=None, timeout=None):
+        viste.append((url, headers, json))
+        return httpx.Response(200 if len(viste) == 1 else 403, json={"audioContent": base64.b64encode(b"mp3").decode()})
+    monkeypatch.setenv("GOOGLE_TTS_KEY", "k-prova")
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-prova")
+    monkeypatch.setattr(httpx, "post", posta)
+    monkeypatch.setattr(J, "_BOCCHE_CHIUSE", set())
+    monkeypatch.setattr(J, "_bocca_tts", lambda *a: ("audio/mpeg", iter([b"openai"])))
+    tipo, p = J._leggi("cedar", "Fatto.", "")
+    assert tipo == "audio/mpeg" and b"".join(p) == b"mp3"
+    assert "k-prova" not in viste[0][0] and viste[0][2]["voice"]["name"] == "it-IT-Chirp3-HD-Charon"
+    assert b"".join(J._leggi("marin", "Fatto.", "")[1]) == b"openai"
+
+
 def test_voce_legge_una_frase(web, db, monkeypatch):
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     assert web.post("/api/studio/j2/voce", json={"testo": "Golf a 15.500 euro."}).status_code == 503
