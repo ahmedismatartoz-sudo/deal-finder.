@@ -327,7 +327,7 @@ tel.addEventListener("change", () => { statoJ(); muoviPillola(); if (St.viste[S.
 /* ---------- Jarvis: pannello a destra (PC) o foglio (telefono) ---------- */
 const suoTasto = document.createElement("button"); suoTasto.type = "button"; suoTasto.id = "nx-jarvis"; suoTasto.innerHTML = '<span class="nx-orb"></span><b>Jarvis</b>'; suoTasto.setAttribute("aria-controls", "st-jarvis");
 document.querySelector(".st-top-r").append(suoTasto);
-const apriJ = su => { Jv.vai(su ? "chat" : "home", {foglio: su, perche: "tasto Jarvis"}); if (su && !tel.matches) setTimeout(() => $("st-testo") && $("st-testo").focus({preventScroll: true}), 260); };
+const apriJ = su => { if (su && window.StudioJarvis2 && window.StudioJarvis2.apri("")) return; Jv.vai(su ? "chat" : "home", {foglio: su, perche: "tasto Jarvis"}); if (su && !tel.matches) setTimeout(() => $("st-testo") && $("st-testo").focus({preventScroll: true}), 260); };
 suoTasto.addEventListener("click", () => apriJ(!Jv.foglio));
 document.addEventListener("keydown", e => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "j") { e.preventDefault(); apriJ(!Jv.foglio); } });
 const intest = document.createElement("div"); intest.className = "nx-jt"; intest.innerHTML = "<b>Jarvis</b>"; jar.prepend(intest);

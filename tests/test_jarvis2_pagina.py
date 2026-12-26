@@ -805,6 +805,24 @@ def test_6_le_lettere_fuori_dal_campo_non_fanno_niente_e_il_link_apre_il_campo(a
     assert p.js("Jarvis2.S.scrivo") and p.p.is_visible("#j2-testo")
 
 
+def test_6_la_frase_toccata_nel_gestionale_parte_da_sola_una_volta_e_solo_se_e_di_adesso(apri):
+    p = apri("15pro_safari")
+    metti = lambda fa: p.js("fa => sessionStorage.setItem('j2.testo', JSON.stringify({testo: 'Quali auto sono ferme?', quando: Date.now() - fa}))", fa)
+    ricarica = lambda: (p.req.clear(), p.p.reload(), p.p.wait_for_function("window.Jarvis2"), p.p.wait_for_timeout(500))
+    mandate = lambda: [x for x in p.req if "Quali auto sono ferme?" in json.dumps(x, ensure_ascii=False)]
+    metti(0), ricarica()
+    assert len(mandate()) == 1 and p.js("sessionStorage.getItem('j2.testo')") is None
+    ricarica()
+    assert not mandate(), "ricaricando non riparte"
+    metti(31000), ricarica()
+    assert not mandate() and p.js("sessionStorage.getItem('j2.testo')") is None, "vecchia: si butta"
+    p.js("() => sessionStorage.setItem('j2.testo', 'rotto{')"), ricarica()
+    assert not mandate() and not p.err
+    avviso = lambda url: (p.req.clear(), p.js("u => navigator.serviceWorker.dispatchEvent(new MessageEvent('message', {data: {studio: 'apri', url: u}}))", url), p.p.wait_for_timeout(300), len(p.fatte("scrivi")))[-1]
+    if p.js("!!navigator.serviceWorker"):                  # «Il punto di Jarvis» toccato con la pagina aperta: lo dice qui
+        assert avviso("/studio?vai=inbox") == 0 and avviso("/studio?vai=oggi&parla=1") == 1
+
+
 # ---------- livello da raggiungere (docs/jarvis2.md): un dato enorme, tre righe, un tasto ----------
 def _c(tipo, titolo, righe, tasti=(), **dati):
     return {"ok": True, "dillo": "Fatto.", "dati": dati, "carta": {"tipo": tipo, "titolo": titolo, "righe": [dict(zip(("testo", "sotto", "valore", "link"), x)) for x in righe], "tasti": [{"testo": t, "nome": "x", "argomenti": {}} for t in tasti]}}

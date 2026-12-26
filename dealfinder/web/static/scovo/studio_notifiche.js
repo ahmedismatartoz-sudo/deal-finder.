@@ -106,6 +106,8 @@
   function vai(url, subito) {
     let p;
     try { p = new URL(url, location.origin).searchParams; } catch (e) { return; }
+    /* 26/12 «Il punto di Jarvis» toccato, o il suo tasto «Parla con Jarvis»: risponde il Jarvis nuovo, a chi ce l'ha */
+    if (p.get("parla") === "1" && window.StudioJarvis2 && window.StudioJarvis2.apri(window.StudioJarvis2.OGGI)) return;
     const tab = p.get("vai"), avviso = Number(p.get("avviso"));
     if (tab && /^[a-z_]{1,30}$/.test(tab)) {
       mem.set("studio.tab", tab);
@@ -120,8 +122,9 @@
   }
   const qui = new URLSearchParams(location.search);
   if (qui.get("vai") || qui.get("avviso")) {
-    vai(location.href, true);                                          /* prima che la pagina scelga la sezione */
+    const u = location.href;
     try { history.replaceState(null, "", "/studio"); } catch (e) {}
+    vai(u, true);                                                      /* prima che la pagina scelga la sezione */
   }
   if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", e => {
     if (e.data && e.data.studio === "apri") vai(e.data.url, false);

@@ -36,7 +36,7 @@ for (const c of [eroe, barra]) {
 /* ---------- scrivergli: Invio manda (una volta sola), Esc esce dal campo ---------- */
 let tornaQui = null;                                                    /* chiuso il pannello, il cursore torna nel campo da cui si era partiti */
 function apri(conferma) {
-  if (conferma) document.dispatchEvent(new CustomEvent("studio:conferma-visibile")); else Jv.vai("chat", {foglio: true, perche: "barra di Jarvis"});
+  if (conferma) document.dispatchEvent(new CustomEvent("studio:conferma-visibile")); else if (window.StudioJarvis2 && window.StudioJarvis2.apri("")) return; else Jv.vai("chat", {foglio: true, perche: "barra di Jarvis"});
   if (!tel.matches) setTimeout(() => { const i = $("st-testo"), a = document.activeElement; if (Jv.foglio && i && (!a || a === corpo || eroe.contains(a) || barra.contains(a))) i.focus({preventScroll: true}); }, 280);
 }
 let mandata = -1e4;

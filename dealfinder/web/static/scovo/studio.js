@@ -388,6 +388,8 @@ async function chiedi(testo, daVoce, opz) {
     return;
   }
   if (window.StudioSuMisura && window.StudioSuMisura.prendi(testo, daVoce)) return;   /* su misura: frase su un tasto toccato */
+  /* 26/12: risponde il Jarvis nuovo. Restano qui le frasi con un file o un contesto (opz) e la risposta a una conferma aperta qui */
+  if ((!opz || opz.campo) && !S.azione && window.StudioJarvis2 && window.StudioJarvis2.apri(testo)) return;
   if (!daVoce) sentito("");
   /* comodo-voce: "ripeti" lo fa il telefono, senza server (e senza annullare una conferma in attesa) */
   if (RIPETI.test(testo) && S.ultimaVoce && !Voce.live) { bolla(testo, "io"); parla(S.ultimaVoce); return; }
@@ -576,6 +578,7 @@ function domandaGio(dom) {
 }
 /* opz.auto: partita da sola (all'apertura): di notte niente voce; opz.muta: solo sullo schermo */
 async function giornata(opz = {}) {
+  if (window.StudioJarvis2 && window.StudioJarvis2.aperta()) return opz.auto ? false : window.StudioJarvis2.apri(window.StudioJarvis2.OGGI);
   const mio = ++G.giro;
   let d;
   try { d = (await api("/api/studio/giornata")) || {}; }
@@ -1337,7 +1340,7 @@ async function clic(t) {
     return finestra(`${esc(a.marca || "")} ${esc(a.modello || "")} · ${ff.length} foto`, `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:10px">${ff.map((u, i) =>
       `<a href="${sicuro(u)}" target="_blank" rel="noopener"><img src="${sicuro(u)}" alt="Foto ${i + 1}" loading="lazy" style="width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:10px;display:block"><small>${i === 0 ? "Copertina" : "Foto " + (i + 1)}</small></a>`).join("")}</div>`);
   }
-  if (ds.sugg) { if (!(window.StudioPalco && !Jarvis.foglio)) Jarvis.vai("chat", {perche: "esempio toccato"}); return chiedi(ds.sugg); }
+  if (ds.sugg) { if (!S.azione && window.StudioJarvis2 && window.StudioJarvis2.apri(ds.sugg)) return; if (!(window.StudioPalco && !Jarvis.foglio)) Jarvis.vai("chat", {perche: "esempio toccato"}); return chiedi(ds.sugg); }
   if (ds.voceAz === "zitto") { if (G.attiva) return interrompi(); if (Voce.liveAttiva) return Voce.tocca(); Voce.zitto(); Voce.riposa(); return; }
   if (ds.gio === "basta") return interrompi();
   if (ds.gio === "chiudi") return chiudiPalco();

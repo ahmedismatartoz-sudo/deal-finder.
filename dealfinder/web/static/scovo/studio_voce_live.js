@@ -177,6 +177,7 @@ function suona() { let x; try { x = V.audio.play(); } catch (e) {} if (!x) retur
   x.catch(e => { if (!e || e.name !== "NotAllowedError") return; segnala("audio bloccato dal telefono"); avviso("Tocca lo schermo per sentire la voce");
     document.addEventListener("pointerdown", () => { try { V.audio.play().catch(() => {}); } catch (x) {} }, {once: true, capture: true}); }); }
 async function parti() {
+  if (V.stato && V.stato.jarvis2) { location.assign("/studio/jarvis"); return; }            /* 26/12: la voce la tiene il Jarvis nuovo */
   if (inUso()) return;
   if (IN_STUDIO) window.Voce.spegni();      /* un microfono solo: la voce classica lascia il suo, se no su iPhone la nostra traccia resta muta */
   const giro = ++V.giro, vivo = () => giro === V.giro;      /* ferma() cambia il giro: un avvio annullato si ferma al primo passo */
@@ -510,9 +511,9 @@ const usa = () => !!(V.stato && V.stato.permesso && V.stato.chiave);
 const tastoVoce = on => { const t = $("st-voce-live"); if (t) t.hidden = !on; try { on ? localStorage.setItem(RICORDO, "1") : localStorage.removeItem(RICORDO); } catch (e) {} };
 if (ricordata() && $("st-voce-live")) $("st-voce-live").hidden = false;
 let primaLettura = true;
-const leggiStato = () => api("/api/studio/voce-live/stato").then(v => { V.stato = v;
+const leggiStato = () => api("/api/studio/voce-live/stato").then(v => { V.stato = v; if (window.StudioJarvis2) window.StudioJarvis2.aggiorna(v);
   tastoVoce(!!(v && v.permesso));
-  if (usa()) { if (!inUso()) { window.Voce.spegni(); stato("", "Tocca il cerchio e parla"); } }          /* via l'ascolto della voce classica, senza chiudere una conversazione appena aperta */
+  if (window.Voce.live) { if (!inUso()) { window.Voce.spegni(); stato("", "Tocca il cerchio e parla"); } }          /* via l'ascolto della voce classica, senza chiudere una conversazione appena aperta */
   else if (primaLettura && eraRicordata) window.Voce.classica("presenza");            /* non ce l'ha più: riparte la classica */
   primaLettura = false;
 }).catch(() => {});

@@ -557,6 +557,10 @@ $("j2-campo").addEventListener("submit", e => { e.preventDefault(); invia($("j2-
 if (window.StudioSfera) { window.StudioSfera.aggiungi($("j2-tela")); radice.dataset.sfera = "viva"; }      /* senza WebGL la sfera disegna da sé il viso semplice; senza il file resta quello della pagina */
 if (/^#(?:scrivi|chat)$/.test(location.hash)) S.scrivo = true;      /* /studio/jarvis#scrivi: subito il campo */
 misura(); disegna();
+/* la frase toccata nel gestionale (studio_jarvis2_porta.js): parte da sola, una volta, solo se è di adesso */
+try { const p = JSON.parse(sessionStorage.getItem("j2.testo") || "null"); sessionStorage.removeItem("j2.testo"); if (p && p.testo && Date.now() - p.quando < 30000) invia(p.testo); } catch (e) {}
+/* «Il punto di Jarvis» toccato con questa pagina aperta (studio_sw.js): lo dice qui. Le altre notifiche aprono il gestionale, lo fa studio_sw.js */
+if (navigator.serviceWorker) navigator.serviceWorker.addEventListener("message", e => { const d = e.data || {}; if (d.studio === "apri" && /[?&]parla=1/.test(d.url)) invia("Cosa c'è oggi?"); });
 if (gettone) api("/api/studio/info").then(d => { const n = breve(d.salone, 60); if (n) { S.nome = n; disegna(); } }).catch(() => {});
 window.Jarvis2 = {S, V, B, vai, storia, rifiutati, PASSAGGI, tocca, invia, sente};
 })();

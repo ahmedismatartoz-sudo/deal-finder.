@@ -59,7 +59,7 @@ self.addEventListener("push", e => {
     badge: "/static/scovo/icon-192.png",
     tag: d.tag ? String(d.tag).slice(0, 80) : undefined,
     renotify: !!d.tag,
-    data: {url: sicuro(d.url), tipo: d.tipo || ""},
+    data: {url: sicuro(d.url), parla: Array.isArray(d.azioni) && d.azioni.includes("parla"), tipo: d.tipo || ""},
     lang: "it"
   };
   /* 25/12 il punto della mattina: due tasti (dove il telefono li mostra; su iPhone si tocca la notifica) */
@@ -73,7 +73,9 @@ self.addEventListener("notificationclick", e => {
     e.waitUntil(fetch("/api/studio/direzione/tra_poco", {method: "POST", credentials: "same-origin", headers: {"Content-Type": "application/json"}, body: "{}"}).catch(() => {}));
     return;
   }
-  const url = sicuro(e.notification.data && e.notification.data.url);
+  const dati = e.notification.data || {};
+  let url = sicuro(dati.url);
+  if (dati.parla) url += (url.includes("?") ? "&" : "?") + "parla=1";      /* 26/12: chi ha il Jarvis nuovo va da lui (studio_notifiche.js); agli altri non cambia niente */
   e.waitUntil((async () => {
     const finestre = await self.clients.matchAll({type: "window", includeUncontrolled: true});
     for (const c of finestre) {
@@ -81,6 +83,8 @@ self.addEventListener("notificationclick", e => {
       try { p = new URL(c.url).pathname; } catch (err) {}
       if (p === "/studio" || p.startsWith("/studio/")) {
         try { await c.focus(); } catch (err) {}
+        /* 26/12: la pagina del Jarvis nuovo non ha le sezioni: una notifica che non è per lui porta quella finestra nel gestionale */
+        if (p === "/studio/jarvis" && !dati.parla) { try { await c.navigate(url); } catch (err) { if (self.clients.openWindow) await self.clients.openWindow(url); } return; }
         c.postMessage({studio: "apri", url});
         return;
       }

@@ -224,16 +224,18 @@ window.Jarvis = {vai, contesto, scena, frasi,
    del telefono o registrazione + voce letta dal server) resta ferma e muta; senza voce dal vivo lavora la classica.
    Le due voci si presentano con Voce.registra("live" | "classica", {...}). */
 const voci = {};
+/* 26/12: chi ha il Jarvis nuovo (studio_jarvis2_porta.js) parla con lui: qui nessuna delle due voci parte, ascolta o parla */
+const nuovo = () => !!(window.StudioJarvis2 && window.StudioJarvis2.aperta());
 const classica = (nome, ...a) => voci.classica && typeof voci.classica[nome] === "function" ? voci.classica[nome](...a) : undefined;
 window.Voce = {
   registra(nome, v) { voci[nome] = v; },
   /* l'account usa la voce dal vivo (lo dice il server) */
-  get live() { return !!(voci.live && voci.live.usa()); },
+  get live() { return nuovo() || !!(voci.live && voci.live.usa()); },
   /* si sa già dall'ultima visita che ce l'ha: all'apertura la classica non parte nemmeno, in attesa del server */
-  get liveAttesa() { return !!(voci.live && (voci.live.usa() || (voci.live.ricordata && voci.live.ricordata()))); },
+  get liveAttesa() { return nuovo() || !!(voci.live && (voci.live.usa() || (voci.live.ricordata && voci.live.ricordata()))); },
   get liveAttiva() { return !!(voci.live && voci.live.attiva()); },
   /* tocco sul cerchio (o barra spaziatrice, microfono della barra): parla / basta così */
-  tocca(opz) { if (this.live) return voci.live.tocca(); return classica("tocca", opz); },
+  tocca(opz) { if (nuovo()) return window.StudioJarvis2.apri(""); if (this.live) return voci.live.tocca(); return classica("tocca", opz); },
   /* dito giù / dito su: «tieni premuto e parla» c'è solo nella voce classica */
   premi(e, daFab) { if (!this.live) classica("premi", e, daFab); },
   rilascia() { if (!this.live) return classica("rilascia"); },
