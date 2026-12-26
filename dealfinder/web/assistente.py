@@ -190,6 +190,7 @@ def dettaglio_auto(conn, user: dict, a: dict) -> dict:
 
 
 def prezzo_mercato(conn, user: dict, a: dict) -> dict:
+    """user["tenuti"]: chi valuta molte auto di fila passa lo stesso dizionario, così mercato e modello si leggono una volta sola."""
     from ..servizi import vendi
     from ..pricing.train import load_active
     from ..store import load_market
@@ -201,8 +202,13 @@ def prezzo_mercato(conn, user: dict, a: dict) -> dict:
         l.make, l.model = vendi.canonical_db(conn, vehicle)
     if not (l.make and l.model):
         return {"errore": "modello non riconosciuto"}
-    market = load_market(conn, l.make, l.model, l.fuel)
-    pr = vendi.prices(l, market, load_active(conn))
+    tenuti = user["tenuti"] if isinstance((user or {}).get("tenuti"), dict) else {}
+    k = (l.make, l.model, l.fuel)
+    if k not in tenuti:
+        tenuti[k] = load_market(conn, *k)
+    if "modello" not in tenuti:
+        tenuti["modello"] = load_active(conn)
+    pr = vendi.prices(l, list(tenuti[k]), tenuti["modello"])
     if pr.get("ok"):
         if (pr.get("confronti") or 0) < 5:                   # 15/12: stima dal solo modello statistico = dirlo chiaro
             pr["attenzione"] = ("stima debole: in vendita in Lombardia ci sono meno di 5 auto uguali, il numero viene dal "

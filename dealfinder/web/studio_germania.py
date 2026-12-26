@@ -29,6 +29,7 @@ CACHE_ORE = 6                    # una stessa pagina di ricerca si rilegge al ma
 CACHE_MAX = 500
 TENUTA_GIORNI = 7                # le auto tedesche salvate per il dettaglio si tengono una settimana
 PAGINE_MAX = 3
+STIMA_S = 25.0                    # secondi al massimo per i prezzi in Italia di una ricerca
 KM_MAX = 150000                  # regola fissa di Skovo
 ANNO_MIN = 2007                  # regola fissa di Skovo
 PREZZO_VERO_MIN = 500            # sotto: prezzo simbolico o "su richiesta"
@@ -378,11 +379,12 @@ def costi_import(kw, imp: dict | None = None) -> dict:
     return out
 
 
-def _valore_italia(conn, l) -> dict | None:
+def _valore_italia(conn, l, tenuti: dict | None = None) -> dict | None:
     from . import assistente
     try:
-        pr = assistente.prezzo_mercato(conn, {}, {"marca": l.make, "modello": l.model, "anno": l.year, "km": l.mileage_km,
-                                                  "carburante": carburante(l.fuel), "cambio": cambio(l.gearbox)})
+        a = {"marca": l.make, "modello": l.model, "anno": l.year, "km": l.mileage_km,
+             "carburante": carburante(l.fuel), "cambio": cambio(l.gearbox)}
+        pr = assistente.prezzo_mercato(conn, {"tenuti": tenuti} if tenuti is not None else {}, a)
     except Exception as e:
         conn.rollback()
         log.info("STUDIO germania: prezzo Italia non calcolato (%s)", str(e)[:120])
@@ -472,11 +474,13 @@ def cerca(conn, did: int, a: dict, leggi=None) -> dict:
             continue
         risultati.append((l, it))
     valori: dict = {}
+    parte = time.monotonic()
+    tenuti: dict = {}                       # 26/12: mercato e modello statistico letti una volta per ricerca (prima: a ogni auto, 185 s)
     out = []
     for l, it in risultati:
         chiave = (str(l.make).lower(), str(l.model).lower(), l.year, (l.mileage_km or 0) // 20000, carburante(l.fuel))
-        if chiave not in valori:
-            valori[chiave] = _valore_italia(conn, l)
+        if chiave not in valori:                             # chi chiede aspetta: oltre STIMA_S si risponde con quelle già stimate
+            valori[chiave] = _valore_italia(conn, l, tenuti) if time.monotonic() - parte < STIMA_S else None
         pr = valori[chiave]
         kw = _kw(l, it)
         costi = costi_import(kw, imp)
