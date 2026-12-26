@@ -1,0 +1,124 @@
+/* Jarvis 2: un solo schermo. L'aspetto dipende solo da data-stato, data-scheda e data-scrivo, scritti da disegna() in jarvis2.js.
+   Righe, dall'alto: testa, sfera (40% o 22%), frase (due righe al massimo), scheda (scorre dentro), piede. Niente è sovrapposto: è una griglia. */
+:root{--fondo:#f5f5f7;--carta:#fff;--nero:#1d1d1f;--grigio:#63636a;--riga:#e4e4e9;--blu:#0066d6;--rosso:#c4001a;--verde:#14823b;--esce:cubic-bezier(.2,.8,.2,1)}
+*{box-sizing:border-box}
+html{height:100%;background:var(--fondo);-webkit-text-size-adjust:100%}
+body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;background:var(--fondo);color:var(--nero);font:400 17px/24px -apple-system,BlinkMacSystemFont,"SF Pro Text",Inter,Roboto,"Segoe UI",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+button,input{font:inherit;color:inherit}
+button{-webkit-tap-highlight-color:transparent;touch-action:manipulation;cursor:pointer}
+:focus-visible{outline:3px solid var(--blu);outline-offset:3px}
+
+/* --alt e --su: la parte di schermo davvero visibile (con la tastiera aperta iPhone non accorcia la pagina: lo dice visualViewport) */
+.j2{position:fixed;left:0;right:0;top:0;height:var(--alt,100dvh);transform:translateY(var(--su,0));display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,var(--aria)) var(--sfera) auto minmax(0,1fr) auto;--sfera:40%;--aria:.45fr;
+  padding:env(safe-area-inset-top) max(16px,env(safe-area-inset-right)) env(safe-area-inset-bottom) max(16px,env(safe-area-inset-left));transition:grid-template-rows .45s var(--esce)}
+.j2[data-scheda="si"]{--sfera:22%;--aria:0fr}
+/* ogni pezzo ha la sua riga scritta: senza la scheda il piede resta in fondo */
+.j2-testa{grid-row:1}.j2-sfera{grid-row:3}.j2-frase{grid-row:4}.j2-carta{grid-row:5}.j2-piede{grid-row:6}
+
+.j2-testa{display:flex;align-items:center;justify-content:space-between;gap:12px;height:48px}
+.j2-nome{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;font-size:15px;line-height:20px;color:var(--grigio)}
+.j2-x{flex:none;width:44px;height:44px;margin-right:-10px;display:grid;place-items:center;color:var(--nero);border-radius:50%}
+.j2 svg{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.j2-x svg{width:24px;height:24px}
+
+/* la sfera: la tela è più larga del tasto perché attorno girano le gocce; il viso semplice sta sotto e si vede se la sfera non parte */
+.j2-sfera{position:relative;justify-self:center;height:100%;aspect-ratio:1;max-width:100%;padding:0;border:0;background:none;border-radius:50%}
+.j2-sfera canvas{position:absolute;left:50%;top:50%;width:134%;height:134%;transform:translate(-50%,-50%);pointer-events:none}
+.j2 .j2-viso{position:absolute;inset:6%;width:88%;height:88%;stroke:none}
+
+.j2-frase{position:relative;margin:0 auto;padding:6px 0 10px;max-width:640px;width:100%;text-align:center;font-weight:600;font-size:25px;line-height:31px;letter-spacing:-.02em;text-wrap:balance;overflow-wrap:anywhere;color:var(--nero);min-height:47px}
+.j2-frase span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.j2-frase[data-lunga="1"]{font-size:20px;line-height:26px;letter-spacing:-.012em}
+.j2-frase[data-lunga="2"]{font-size:17px;line-height:23px;letter-spacing:0;font-weight:500}
+.j2[data-stato="errore"] .j2-frase{color:var(--rosso)}
+
+/* la scheda scorre tutta insieme; titolo e tasti restano sempre in vista, attaccati ai due bordi */
+.j2-carta{min-height:0;align-self:start;max-height:100%;overscroll-behavior:contain;width:100%;max-width:640px;margin:0 auto;background:var(--carta);border-radius:22px;overflow:hidden auto;box-shadow:0 1px 2px rgba(0,0,0,.05),0 14px 34px -22px rgba(0,0,0,.35);animation:j2-entra .32s var(--esce)}
+@keyframes j2-entra{from{opacity:0;transform:scale(.97)}}
+.j2-c-testa{position:sticky;top:0;z-index:1;background:var(--carta);display:flex;align-items:center;gap:8px;padding:0 6px 0 18px;min-height:52px}
+.j2-c-testa h1{flex:1;min-width:0;margin:8px 0;font-size:19px;line-height:24px;font-weight:650;letter-spacing:-.012em;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
+.j2-c-x{flex:none;width:44px;height:44px;border:0;background:none;border-radius:50%;display:grid;place-items:center;padding:0;color:var(--grigio)}.j2-c-x svg{width:20px;height:20px}
+.j2-righe{margin:0;padding:0 18px;list-style:none}
+.j2-righe:last-child{padding-bottom:8px}
+.j2-riga{border-top:1px solid var(--riga)}.j2-riga:first-child{border-top:0}
+.j2-riga>*{display:flex;align-items:center;gap:12px;min-height:56px;padding:9px 0;color:inherit;text-decoration:none}
+.j2-foto{flex:none;width:68px;height:52px;border-radius:10px;object-fit:cover;background:var(--riga)}
+.j2-t{flex:1;min-width:0}.j2-t b,.j2-t small{display:block;overflow-wrap:anywhere}.j2-t b{font-weight:550}.j2-t small{font-size:15px;line-height:20px;color:var(--grigio)}
+.j2-v{flex:none;max-width:46%;text-align:right;font-weight:650;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+a.j2-l::after{content:"";flex:none;width:8px;height:8px;border-top:2px solid var(--grigio);border-right:2px solid var(--grigio);transform:rotate(45deg);margin-right:2px}
+/* il dato grande: enorme, uno solo. Con l'orologio o la spunta a sinistra */
+.j2-c-testa.piccola{min-height:44px}.j2-c-testa.piccola h1{font-size:15px;line-height:20px;font-weight:600;letter-spacing:0;color:var(--grigio);margin:4px 0;-webkit-line-clamp:1}
+.j2-g{display:flex;align-items:center;gap:16px;padding:0 18px 14px}
+.j2-g-t{flex:1;min-width:0}.j2-g strong,.j2-g span{display:block;overflow-wrap:anywhere}
+.j2-g strong{font-size:64px;line-height:66px;font-weight:700;letter-spacing:-.045em;font-variant-numeric:tabular-nums}
+.j2-g strong[data-l="1"]{font-size:56px;line-height:60px}.j2-g strong[data-l="2"]{font-size:42px;line-height:46px;letter-spacing:-.03em}.j2-g strong[data-l="3"]{font-size:28px;line-height:33px;letter-spacing:-.02em}
+.j2-g[data-g="spunta"] strong{font-size:26px;line-height:31px;letter-spacing:-.02em;font-variant-numeric:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
+.j2-g span{font-size:17px;line-height:22px;color:var(--grigio);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.j2-g svg{flex:none;width:84px;height:84px;stroke-width:3}.j2-g[data-g="spunta"] svg{color:var(--verde)}.j2-g circle{stroke:currentColor}
+.j2-g .ore{stroke-width:4}.j2-g :is(.ore,.minuti){transform-origin:24px 24px;transform:rotate(var(--a))}.j2-g .minuti{stroke:var(--blu)}
+.j2-g .entra :is(circle,.segno){stroke-dasharray:1;animation:j2-traccia .5s var(--esce) both}.j2-g .entra .segno{animation-delay:.28s;animation-duration:.32s}
+.j2-g .entra .ore{animation:j2-lancetta .8s var(--esce) both}.j2-g .entra .minuti{animation:j2-lancetta .8s var(--esce) both}
+@keyframes j2-traccia{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}@keyframes j2-lancetta{from{transform:rotate(calc(var(--a) - 270deg))}to{transform:rotate(var(--a))}}
+.j2-g+.j2-righe{border-top:1px solid var(--riga)}
+.j2-riga .j2-altre{width:100%;border:0;background:none;justify-content:center;font-weight:600;font-size:16px;color:var(--blu);min-height:48px;padding:6px 0}
+/* i numeri: il valore è grande, sotto la sua etichetta */
+.j2-carta[data-tipo="numeri"] .j2-riga>*{align-items:baseline}.j2-carta[data-tipo="numeri"] .j2-v{font-size:24px;line-height:30px;letter-spacing:-.02em}
+/* un'auto sola: la foto è grande */
+.j2-carta[data-tipo="auto"] .j2-riga:only-child>*{flex-wrap:wrap}.j2-carta[data-tipo="auto"] .j2-riga:only-child .j2-foto{width:100%;height:auto;aspect-ratio:16/9;border-radius:14px}
+.j2-carta[data-tipo="messaggio"] .j2-t b,.j2-carta[data-tipo="conferma"] .j2-t b{font-weight:400;white-space:pre-line}
+.j2-carta[data-tipo="conferma"] .j2-t b{font-size:20px;line-height:26px;font-weight:550}
+.j2-carta[data-tipo="errore"] h1{color:var(--rosso)}
+.j2-tasti{position:sticky;bottom:0;z-index:1;background:var(--carta);display:flex;flex-wrap:wrap;gap:10px;padding:10px 14px 14px;border-top:1px solid var(--riga)}
+.j2-tasti button{flex:1 1 42%;min-width:0;min-height:52px;padding:10px 14px;border:0;border-radius:15px;background:#ececf0;color:var(--nero);font-weight:600;overflow-wrap:anywhere}
+.j2-tasti[data-n="3"] button{flex-basis:28%;padding:7px 6px;font-size:15px;line-height:19px}
+.j2-tasti button{max-height:76px;overflow:hidden}
+.j2-tasti button.primo{flex-basis:100%;min-height:56px;font-size:18px;background:var(--nero);color:#fff}.j2-tasti button.si{background:var(--verde);color:#fff}
+.j2-tasti button.leggero{flex-basis:28%;background:none;color:var(--blu);min-height:48px;padding:6px 8px}
+.j2-tasti button:active{transform:scale(.98)}.j2-tasti button:disabled{cursor:default;opacity:.55}
+
+/* il piede: microfono al centro, «Scrivi» a destra */
+.j2-piede{position:relative;padding:10px 0 12px;width:100%;max-width:640px;margin:0 auto}
+.j2-comandi{display:grid;grid-template-columns:minmax(0,1fr) 76px minmax(0,1fr);align-items:center;justify-items:center;row-gap:6px}
+.j2-mic{grid-column:2;width:76px;height:76px;border-radius:50%;border:0;padding:0;display:grid;place-items:center;position:relative;background:var(--nero);color:#fff;transition:background .2s,color .2s}
+.j2-mic:active{transform:scale(.96)}
+.j2-mic svg{grid-area:1/1;width:32px;height:32px}.j2 .j2-i-stop{fill:currentColor;stroke:none;display:none}
+.j2-mic::before{content:"";position:absolute;inset:-5px;border-radius:50%;border:3px solid transparent}
+.j2-etichetta{grid-column:1/-1;font-size:15px;line-height:20px;font-weight:500;color:var(--nero)}
+.j2-scrivi{grid-column:3;grid-row:1;justify-self:end;min-height:48px;padding:0 18px;border:0;border-radius:24px;background:#e6e6eb;font-weight:600;font-size:16px}
+.j2[data-stato="ascolta"] .j2-mic{background:var(--blu)}
+/* l'anello cresce con la voce che entra (--liv, 0-1) */
+.j2[data-stato="ascolta"] .j2-mic::before{border-color:var(--blu);opacity:.45;transform:scale(calc(1 + var(--liv,0)*.16))}
+.j2:is([data-stato="collego"],[data-stato="pensa"]) .j2-mic::before{border-color:var(--blu) transparent transparent;animation:j2-gira .9s linear infinite}
+@keyframes j2-gira{to{transform:rotate(1turn)}}
+.j2[data-stato="parla"] .j2-mic{background:#fff;color:var(--nero);box-shadow:inset 0 0 0 2px var(--nero)}
+.j2:is([data-stato="parla"],[data-stato="pensa"]) .j2-i-mic{display:none}.j2:is([data-stato="parla"],[data-stato="pensa"]) .j2-i-stop{display:block}
+.j2[data-stato="errore"] .j2-mic{background:var(--rosso)}
+
+.j2-campo{display:flex;align-items:center;gap:8px;margin:0}
+.j2-campo input{flex:1;min-width:0;height:52px;border:1px solid #c9c9d0;border-radius:26px;background:#fff;padding:0 18px;font-size:17px;outline-offset:0}
+.j2-campo input::placeholder{color:var(--grigio);opacity:1}
+.j2-tondo{flex:none;width:52px;height:52px;border:0;border-radius:50%;padding:0;display:grid;place-items:center;background:#e6e6eb}.j2-tondo svg{width:24px;height:24px}
+.j2-invia{background:var(--nero);color:#fff}
+
+/* schermi bassi: i tasti stanno su una riga sola, tutto un po' più stretto */
+@media (max-height:700px){.j2-tasti{flex-wrap:nowrap}.j2-tasti button,.j2-tasti button.primo{flex:1 1 0;min-height:50px;font-size:16px;line-height:20px}}
+@media (max-height:600px){.j2-frase{font-size:21px;line-height:26px}.j2-c-testa.piccola{min-height:44px}.j2-g{padding-bottom:8px}.j2-g strong{font-size:50px;line-height:52px}.j2-g svg{width:64px;height:64px}.j2-c-testa{min-height:46px}.j2-c-testa h1{-webkit-line-clamp:1;margin:4px 0}.j2-c-x{height:44px}.j2-tasti{padding:8px 12px 10px}}
+
+/* poco spazio in alto: telefono di traverso, o tastiera aperta (lo dice disegna() con data-basso) */
+.j2[data-basso="si"]{--sfera:22%;--aria:0fr}
+.j2[data-basso="si"] .j2-testa{height:44px}
+.j2[data-basso="si"] .j2-frase{font-size:18px;line-height:23px;padding:2px 0 6px;min-height:31px}
+.j2[data-basso="si"] .j2-piede{padding:6px 0}
+.j2[data-basso="si"] .j2-comandi{grid-template-columns:auto 72px minmax(0,1fr);justify-items:start;column-gap:12px}
+.j2[data-basso="si"] .j2-mic{width:72px;height:72px;grid-column:2;grid-row:1}
+.j2[data-basso="si"] .j2-etichetta{grid-column:3;grid-row:1}
+.j2[data-basso="si"] :is(.j2-c-testa,.j2-tasti){position:static}
+/* di traverso con una scheda: lui a sinistra, la scheda a destra per tutta l'altezza */
+@media (min-width:560px) and (max-height:500px){
+  .j2[data-scheda="si"]{grid-template-columns:minmax(0,2fr) minmax(0,3fr);grid-template-rows:auto 0 minmax(0,1fr) auto 0 auto;column-gap:20px}
+  .j2[data-scheda="si"] .j2-testa{grid-column:1/-1}.j2[data-scheda="si"] .j2-sfera{grid-column:1}.j2[data-scheda="si"] .j2-frase{grid-column:1}
+  .j2[data-scheda="si"] .j2-carta{grid-column:2;grid-row:2/7}.j2[data-scheda="si"] .j2-piede{grid-column:1}
+}
+@media (min-width:900px) and (min-height:600px){.j2-frase{font-size:30px;line-height:37px}.j2-carta{border-radius:26px}}
+@media (prefers-reduced-motion:reduce){.j2,.j2-carta,.j2-mic,.j2-mic::before{transition:none;animation:none}}
+.j2 [hidden],.j2[data-sfera="viva"] .j2-viso{display:none}
