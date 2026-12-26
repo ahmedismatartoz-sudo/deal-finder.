@@ -323,6 +323,42 @@ def prepara_azione(conn, did: int, nome: str, a: dict) -> dict:
     return out
 
 
+# ------------------------------------------------------------------ mai cancellare da una frase vaga (26/12)
+# Prova dal vivo: «quella di prima», detto in una conversazione nuova, ha preparato l'annullamento di una scheda di cui si era parlato
+# altrove. Quello che si cancella o si chiude per sempre deve essere stato NOMINATO in questa conversazione (numero, cliente, targa,
+# modello), da lui o nella risposta che ha davanti; se no si chiede quale.
+CANCELLANO = frozenset({"annulla_scheda", "nota_di_credito", "elimina_auto", "elimina_cliente", "vendi_auto"})
+
+
+def _nomi_del_bersaglio(conn, did: int, nome: str, a: dict) -> set:
+    if nome in ("annulla_scheda", "nota_di_credito"):
+        l = D.trova_lavoro(conn, did, a)
+        c = D.trova_cliente(conn, did, cliente_id=l["cliente_id"]) if l.get("cliente_id") else None
+        v = conn.execute("SELECT targa, marca, modello FROM studio_veicoli WHERE id=%s AND dealer_id=%s", (l["veicolo_id"], did)).fetchone() if l.get("veicolo_id") else None
+        dati = [l["numero"], (c or {}).get("nome"), *(dict(v).values() if v else ())]
+    elif nome == "elimina_cliente":
+        dati = [(D.trova_cliente(conn, did, a.get("cliente"), None, a.get("cliente_id")) or {}).get("nome")]
+    else:
+        g = D._auto_salone(conn, did, a)
+        dati = [g.get("marca"), g.get("modello"), g.get("targa")]
+    return {p for x in dati if x not in (None, "") for p in D._parole(x) if len(p) > 1 or p.isdigit()}
+
+
+def troppo_vago(conn, did: int, nome: str, a: dict, detto: list) -> str | None:
+    """Il rifiuto per un'azione che cancella qualcosa mai nominato in `detto` (le frasi di questa conversazione), o None."""
+    if nome not in CANCELLANO:
+        return None
+    try:
+        nomi = _nomi_del_bersaglio(conn, did, nome, a)
+    except D.Errore:
+        return None                                           # non si trova o ce n'è più d'uno: lo dice lo strumento, meglio
+    parole = {p for t in detto for p in D._parole(t if isinstance(t, str) else json.dumps(t, ensure_ascii=False, default=str))}
+    unite = re.sub(r"[^a-z0-9]", "", " ".join(str(t) for t in detto).lower())      # «AB 123 CD»
+    if not nomi or nomi & parole or any(len(n) >= 6 and n in unite for n in nomi):
+        return None
+    return "non hai detto quale in questa conversazione: chiedigli QUALE (numero, cliente, auto o targa), non sceglierla tu"
+
+
 # ------------------------------------------------------------------ piano: più azioni importanti, UN solo sì (12/12)
 PIANO_MAX = 8
 
@@ -335,7 +371,10 @@ def _auto_del_passo(nome: str, a: dict):
 
 
 # conversazione_id (23/12): «a Luca di' sì, a Marco di' domani»: due clienti, due messaggi (prima il secondo cancellava il primo)
-_CHIAVI_BERSAGLIO = ("conversazione_id", "lavoro_id", "ordine_id", "cliente_id", "id", "permuta_id", "auto_id", "punto", "azione")
+# 26/12: «annulla le schede 1, 2 e 3» ne annullava una sola: dopo la preparazione la scheda sta in «_id», che qui non c'era, e ogni
+# scheda cancellava quella prima. Lo stesso per due richieste, due fatture, due email a persone diverse.
+_CHIAVI_BERSAGLIO = ("conversazione_id", "lavoro_id", "ordine_id", "cliente_id", "id", "permuta_id", "auto_id", "punto", "azione",
+                     "_id", "richiesta_id", "fattura_id", "rata", "proposta_id", "destinatario_id", "movimento_id", "incarico", "post_id", "a")
 
 
 def _bersaglio(nome: str, a: dict, auto_id) -> str:
@@ -392,18 +431,45 @@ def riassunto_piano(piano: list) -> str:
     return "faccio: " + "; ".join(f"{i}) {_passo_testo(p['riassunto'])}" for i, p in enumerate(piano, 1))
 
 
-def salva_piano(conn, did: int, piano: list) -> dict:
+def segna_fuori(turno: dict, nome: str, a: dict, out: dict) -> None:
+    """26/12 (prova dal vivo: chieste 3 cose, nel foglio ce n'erano 2 e dopo il sì «Fatto tutto»): le azioni importanti che non sono
+    entrate nel piano si tengono da parte e si dicono. Se poi lo stesso strumento riesce sulla stessa cosa, non mancano più."""
+    fuori = turno.setdefault("fuori_piano", [])
+    chi = {k: str(a[k]) for k in ("id", "auto_id", "testo", "cliente", *_CHIAVI_BERSAGLIO) if a.get(k) not in (None, "")}
+    if out.get("errore"):
+        fuori[:] = [x for x in fuori if (x["strumento"], x["chi"]) != (nome, chi)]
+        fuori.append({"strumento": nome, "chi": chi, "perche": str(out["errore"])[:200]})
+        return
+    uguali = [x for x in fuori if x["strumento"] == nome and not any(k in chi and chi[k] != v for k, v in x["chi"].items())]
+    if uguali:
+        fuori.remove(uguali[0])
+
+
+def _frase_fuori(x: dict) -> str:
+    chi = " ".join(str(v) for k, v in (x.get("chi") or {}).items() if k in ("lavoro_id", "ordine_id", "testo", "cliente"))
+    return f"{x['strumento'].replace('_', ' ')}{' ' + chi if chi else ''}: {x['perche']}"
+
+
+def salva_piano(conn, did: int, piano: list, fuori: list | None = None) -> dict:
     """Il piano della frase diventa UNA azione da confermare (una sola riga: con un passo è l'azione stessa)."""
+    if fuori:
+        out = _salva_piano(conn, did, piano, fuori)
+        manca = "; ".join(_frase_fuori(x) for x in fuori[:4])
+        return {**out, "riassunto": out["riassunto"].rstrip(".") + f". NON ci sono riuscito: {manca}", "fuori": [_frase_fuori(x) for x in fuori[:4]]}
+    return _salva_piano(conn, did, piano)
+
+
+def _salva_piano(conn, did: int, piano: list, fuori: list | None = None) -> dict:
     mostra = [p["mostra"] for p in piano if p.get("mostra")]
-    if len(piano) == 1:
+    if len(piano) == 1 and not fuori:
         p = piano[0]
         aid = _salva_azione(conn, did, p["strumento"], p["argomenti"], p["riassunto"])
         out = {"id": aid, "riassunto": p["riassunto"]}
     else:
         testo = riassunto_piano(piano)
         aid = _salva_azione(conn, did, "piano", {"passi": [{k: v for k, v in p.items() if k not in ("mostra", "_bersaglio")}
-                                                           for p in piano]}, testo)
-        out = {"id": aid, "riassunto": testo, "passi": [_passo_testo(p["riassunto"]) for p in piano]}
+                                                           for p in piano], **({"fuori": fuori} if fuori else {})}, testo)
+        out = {"id": aid, "riassunto": testo, **({"passi": [_passo_testo(p["riassunto"]) for p in piano]} if len(piano) > 1 else {})}
     if mostra:
         # unione 12/12: i riquadri speciali (video del post, destinatari b2b) restano anche dentro un piano a un solo sì:
         # "mostra" è il primo (compatibile con le pagine che ne conoscono uno), "mostra_tutti" l'elenco
@@ -471,16 +537,20 @@ def esegui_piano(conn, user: dict, azione: dict, gate=None, log_use=None) -> dic
                 links.append(l)
         sezioni.add(sezione(p["strumento"]))
     n_ok = sum(1 for e in esiti if e["ok"])
-    if n_ok == len(esiti):
+    fuori = [x for x in arg.get("fuori") or [] if isinstance(x, dict)]          # 26/12: chieste nella stessa frase, mai entrate nel piano
+    tutte = len(esiti) + len(fuori)
+    if n_ok == tutte:
         testa = "Fatto tutto."
     elif n_ok:
-        testa = f"Fatto {n_ok} su {len(esiti)}."
+        testa = f"Fatto {n_ok} su {tutte}."
     else:
         testa = "Non sono riuscito a fare niente."
     corpo = " ".join(f"{e['passo']}) " + (_frase(e["frase"]) if not e["ok"] else _frase(_togli_fatto(e["frase"])))
                      for e in esiti)
+    if fuori:
+        corpo += " Non fatto: " + "; ".join(_frase_fuori(x) for x in fuori[:4]).rstrip(".") + "."
     coda = " Se ci ripensi, dimmi \"annulla\" entro 10 minuti." if n_ok else ""
-    res = {"risposta": f"{testa} {corpo}{coda}".strip(), "ok": n_ok == len(esiti), "esito": {"passi": esiti},
+    res = {"risposta": f"{testa} {corpo}{coda}".strip(), "ok": n_ok == len(esiti), "esito": {"passi": esiti, **({"fuori": [_frase_fuori(x) for x in fuori]} if fuori else {})},
            "link": taglia_link(links), "aggiorna": sorted(sezioni),
            "strumenti": fatti}
     if schermo:

@@ -60,7 +60,7 @@ from .studio_cervello_strumenti import (  # noqa: F401
 from .studio_cervello_memoria import (  # noqa: F401
     ELENCO_MAX, FATTO_MAX, MEMORIA_MESSAGGI, MEMORIA_ORE, _CHIAMAMI_RE, _CHIAVI_SCHEDA, _NOME_RE, _NON_NOMI, _alterna, _cliente_ctx, _elenco, _grezzi, _ha_scheda, _metti, _salva_scambio, _scheda_ctx, _scheda_da_argomenti, _stesso_cliente, _testo_fatti, _testo_memoria, _usa_auto, aggiorna_contesto, completa, contesto, dimentica, discorsi_altrove, memoria, nome_titolare, ricorda)
 from .studio_cervello_conferme import (  # noqa: F401
-    ANNULLA_RE, CONFERMA_MIN, NO_E_ALTRO_RE, NO_RE, PIANO_MAX, SI_E_ALTRO_RE, SI_RE, _CHIAVI_BERSAGLIO, _CONTORNO, _DA_SQL, _NO_FORTE, _SEP, _SI_FORTE, _attesa_scaduta, _auto_del_passo, _bersaglio, _chiudi_attesa, _coi_seguiti, _importo, _passo_testo, _prepara_argomenti, _problemi_fattura, _salva_azione, _si_confermato, _solo, _togli_fatto, _ultima_si_annulla, _unisci_risposte, apparecchio, azione_in_attesa, decidi, decidi_da_tasto, esegui_piano, fai_da_solo, metti_nel_piano, metti_nel_piano_da_fuori, prepara_azione, prepara_passo, prepara_passo_mostra, riassunto_azione, riassunto_piano, salva_piano, chiede_conferma, si_e_altro)
+    ANNULLA_RE, CONFERMA_MIN, NO_E_ALTRO_RE, NO_RE, PIANO_MAX, SI_E_ALTRO_RE, SI_RE, _CHIAVI_BERSAGLIO, _CONTORNO, _DA_SQL, _NO_FORTE, _SEP, _SI_FORTE, _attesa_scaduta, _auto_del_passo, _bersaglio, _chiudi_attesa, _coi_seguiti, _importo, _passo_testo, _prepara_argomenti, _problemi_fattura, _salva_azione, _si_confermato, _solo, _togli_fatto, _ultima_si_annulla, _unisci_risposte, apparecchio, azione_in_attesa, decidi, decidi_da_tasto, esegui_piano, fai_da_solo, metti_nel_piano, metti_nel_piano_da_fuori, prepara_azione, prepara_passo, prepara_passo_mostra, riassunto_azione, riassunto_piano, salva_piano, segna_fuori, troppo_vago, CANCELLANO, chiede_conferma, si_e_altro)
 from .studio_cervello_prompt import (  # noqa: F401
     CONTESTO_MODULO_MAX, GIORNI, MANUALE, MANUALE_MAX, SYSTEM, SYSTEM_FISSO, SYSTEM_ORA, _CACHE, _CACHE_FISSA, strumenti_con_cache, _FOTO_AI_PULIZIA, _blocco, _cache_attiva, _messaggi_con_cache, _parti_system, _prompt_senza_foto_ai, _taglia_righe, system_per, testo_system, IDENTITA, COME_LAVORI, COME_PARLI, SEMPRE_STRUMENTI, REGOLA_PAGAMENTI, REGOLA_SI, REGOLA_PRIVATI, REGOLA_TESTI_FUORI, REGOLA_NUMERI, REGOLE_SICUREZZA, REGOLE_FISSE, OFFICINA, SEZIONI_FISSE, SEZIONI_VARIABILI, ORDINE_SEZIONI, RIPOSO, NOTA_FOTO, NOTA_SCENE, nota_si_saltato, note_di_percorso, sezioni_system, _pulisci_foto_ai)
 from .studio_cervello_percorso import (  # noqa: F401
@@ -364,7 +364,7 @@ def _chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None, al
               else fisso + "\n" + variabile)
     strumenti = tools(percorso.strumenti_ammessi)
     if cache and strumenti:
-        strumenti[-1] = {**strumenti[-1], "cache_control": _CACHE}
+        strumenti = strumenti_con_cache(strumenti, M.solo_chat())
     forte = percorso.forte
     model = percorso.nome_modello                           # 15/12 velocità: il veloce dove basta, se no il forte
     auto, germania, links, azione, passi, sezioni = [], [], [], None, [], set()
@@ -515,10 +515,13 @@ def _chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None, al
                                  "Rispondi a quello che ha chiesto; se pensi che serva, proponilo con una domanda"}
             elif b.name in FOTO_AI_STRUMENTI and not foto_ai_attive():
                 out = {"errore": FOTO_AI_TOLTE}
+            elif troppo_vago(conn, did, b.name, a, [m.get("content") for m in storia] + [testo]):
+                out = {"errore": troppo_vago(conn, did, b.name, a, [m.get("content") for m in storia] + [testo])}
             elif serve_il_si(b.name, a):
                 # 13/12 agente: anche gli strumenti che con QUESTI argomenti mandano, pubblicano o cancellano (usa_browser
                 # con con_invio): nel piano, un solo sì per tutto, poi partono da soli
                 out = metti_nel_piano(conn, did, b.name, a, piano)
+                segna_fuori(turno, b.name, a, out)
                 if out.get("in_attesa_conferma"):
                     aggiorna_contesto(conn, did, ctx, b.name, out.get("argomenti") or a, {"ok": True}, turno)
                 elif b.name == "fattura_lavoro":
@@ -605,7 +608,7 @@ def _chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None, al
                 tempi["modello"], tempi["giri"], tempi["strumenti"], tempi["percorso"], tempi["motivo"],
                 json.dumps(dict(sorted(tempi["per_strumento"].items(), key=lambda x: -x[1])[:6]), ensure_ascii=False))
     if piano:
-        azione = salva_piano(conn, did, piano)
+        azione = salva_piano(conn, did, piano, turno.get("fuori_piano"))
     if not guasto and not tagliata:
         # 23/12 (titolare: «dice fatto e non l'ha fatto»): la risposta si confronta con gli esiti veri degli strumenti
         risposta = verifica(risposta, testo=testo, msgs=msgs, turno=turno, crea=crea, modello=forte, system=system, strumenti=strumenti,

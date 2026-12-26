@@ -327,7 +327,7 @@ MANDATO: ContextVar[dict | None] = ContextVar("studio_mandato", default=None)   
 _CHIESTO_RE = re.compile(
     r"(?i)(?<![\w])(?:mand|invi[aoi]|inoltr|scriv|rispond|avvis|contatt|sollecit|chied|dic(?:i|ia|iamo)|dill|digl|dicc|ringrazi|salut|"
     r"comunic|ricord|pubblic|post(?:a|al|iamo)\b|mett|carica|toglie?|tolgi|togli|rimuov|lev[ai]|fiss|prenot|conferm|cambi|abbass|alz|ribass|"
-    r"scont|port(?:a|al|iamo)\b|imposta|aggiorn|annull|ripristin|applic|prepar|sistem|migliora|corregg|segui|segu[iae]|apri|chiud|chiam|"
+    r"scont|port(?:a|al|iamo|al[ao])\b|imposta|aggiorn|annull|ripristin|applic|prepar|sistem|migliora|corregg|segui|segu[iae]|apri|chiud|chiam|"
     r"tien|tieni|cerc|trov|controll|ferm|riprend|allung|"
     r"fa(?:i|mmi|llo|lla|lli|lle|tti)?\b|fagli|falle|vai|procedi|parti|avanti|s[iì]\b|ok|okay|certo|perfetto|va\s+bene|d'accordo|"
     r"di['’]\s|dì\b|di\s+a(?:l|ll\w*|i|gli)?\s)")
