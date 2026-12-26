@@ -40,16 +40,20 @@
   <section class="j2-carta" id="j2-carta" aria-label="Risultato" tabindex="-1" hidden></section>
 
   <footer class="j2-piede">
+    <div class="j2-file" id="j2-file" hidden></div>
+    <input type="file" id="j2-scegli" accept="image/*,application/pdf" multiple hidden>
     <div class="j2-comandi" id="j2-comandi">
       <button type="button" class="j2-mic" id="j2-mic" aria-describedby="j2-etichetta">
         <svg class="j2-i-mic" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11.500" rx="3"/><path d="M5.500 11.500a6.500 6.500 0 0 0 13 0M12 18v3"/></svg>
         <svg class="j2-i-stop" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2.500"/></svg>
       </button>
       <span class="j2-etichetta" id="j2-etichetta">Tocca e parla</span>
+      <button type="button" class="j2-scrivi j2-allega" id="j2-allega" aria-label="Allega una foto o un PDF"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11.500l-8.300 8.300a5 5 0 0 1-7-7L13 4.500a3.300 3.300 0 0 1 4.700 4.700l-8.300 8.300a1.700 1.700 0 0 1-2.400-2.400l7.600-7.600"/></svg></button>
       <button type="button" class="j2-scrivi" id="j2-scrivi">Scrivi</button>
     </div>
     <form class="j2-campo" id="j2-campo" autocomplete="off" hidden>
       <button type="button" class="j2-tondo" id="j2-voce" aria-label="Torna alla voce"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11.500" rx="3"/><path d="M5.500 11.500a6.500 6.500 0 0 0 13 0M12 18v3"/></svg></button>
+      <button type="button" class="j2-tondo" id="j2-allega2" aria-label="Allega una foto o un PDF"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11.500l-8.300 8.300a5 5 0 0 1-7-7L13 4.500a3.300 3.300 0 0 1 4.700 4.700l-8.300 8.300a1.700 1.700 0 0 1-2.400-2.400l7.600-7.600"/></svg></button>
       <input id="j2-testo" type="text" enterkeyhint="send" maxlength="2000" placeholder="Scrivi a Jarvis" aria-label="Scrivi a Jarvis">
       <button type="submit" class="j2-tondo j2-invia" id="j2-invia" aria-label="Invia"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button>
     </form>

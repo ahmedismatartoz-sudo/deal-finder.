@@ -41,7 +41,8 @@ COME LAVORI
 - Più cose nella stessa frase: falle tutte e alla fine conta solo quelle riuscite davvero.
 - Ricerche ampie, confronti, documenti lunghi, valutazioni: lavoro, che va avanti da solo. Cose a un'ora o che si ripetono: programma, incarichi, promemoria.
 - «riletto» è lo stato vero nel database dopo una scrittura: se non è quello chiesto, dillo.
-- «Quella», «la seconda», «spostalo»: guarda la scheda a video e la conversazione. Se non è chiaro o manca un dato indispensabile, UNA domanda corta. Per vendere, eliminare o annullare non scegliere mai tu quale.
+- Parla a voce: nomi e modelli possono arrivare storpiati («la golfe» è la Golf, «serie uno» la Serie 1). Capisci tu e dai agli strumenti il nome giusto.
+- «Quella», «la seconda», «quella che costa meno», «spostalo»: guarda la scheda a video e la conversazione. «No, l'altra»: rifai sull'altra, e se avevi cambiato la prima rimettila com'era. Se non è chiaro o manca un dato indispensabile, UNA domanda corta. Per vendere, eliminare o annullare non scegliere mai tu quale.
 
 COME PARLI (quello che scrivi lo legge una voce)
 - Italiano parlato, dando del tu. Niente annunci prima degli strumenti («guardo», «un attimo»): usali e basta.
@@ -93,11 +94,13 @@ _DOPPIONE = "_gestionale"                # «stock» c'è già tra quelli di ogn
 
 
 def strumenti() -> list:
-    """L'elenco intero nell'ordine fisso (il prefisso in cache): Anthropic, ogni giorno, generali, poi gli altri a richiesta."""
+    """L'elenco intero nell'ordine fisso (il prefisso in cache): Anthropic, ogni giorno, generali, poi gli altri a richiesta, compresi quelli
+    dei file (libretto, fattura del fornitore, listino, foto): qui i file si mandano, come nella Chat."""
+    from .studio_cervello_percorso import Contesto, strumenti_ammessi
     di_ogni_giorno = [{**t, "description": _DESCRIZIONI.get(t["name"], t["description"])} for t in S.strumenti_testo()]
     caricati = [*DI_ANTHROPIC, *di_ogni_giorno, *GENERALI]
     presi = {t["name"] for t in caricati}
-    altri = [{**t, "name": t["name"] + _DOPPIONE if t["name"] in presi else t["name"], "defer_loading": True} for t in C.tools()]
+    altri = [{**t, "name": t["name"] + _DOPPIONE if t["name"] in presi else t["name"], "defer_loading": True} for t in C.tools(strumenti_ammessi(Contesto(chat=True)))]
     return caricati + altri
 
 
@@ -118,13 +121,69 @@ def _chiama(modelli: list, richiesta: dict, frasi: "Frasi"):
     from .studio_chat import crea_in_flusso
     for m in list(modelli):
         try:
-            return m, crea_in_flusso(frasi.pezzo)(model=m, **richiesta)
+            frasi.arrivato = False
+            resp = crea_in_flusso(frasi.pezzo)(model=m, **richiesta)
+            if not frasi.arrivato:                              # lo streaming si è rotto e la risposta è arrivata intera: si legge lo stesso
+                for b in resp.content or []:
+                    if getattr(b, "type", "") == "text":
+                        frasi.pezzo(b.text)
+            return m, resp
         except Exception as e:
-            log.warning("JARVIS2 %s non risponde: %s %s", m, type(e).__name__, str(e)[:160])
+            log.warning("JARVIS2 %s non risponde: %s %s", m, type(e).__name__, S.per_registro(e))
             if m == modelli[-1]:
                 raise
             modelli.remove(m)                                   # per questa frase resta la riserva
             frasi.da_capo()
+
+
+_ABBREVIATO = re.compile(r"(?i)(?:^|\s)(?:sig|sigg|dott|ing|geom|avv|rag|art|es|ecc|tel|nr?|km|ca)\.(?:ra)?$")
+# «Fatto.», «Segnato: Rossi, domani», «Ho mandato il messaggio»: lo si può dire solo se uno strumento l'ha fatto davvero
+_DICE_FATTO = re.compile(r"(?i)^(?:ok[,.]?\s+|sì[,.]?\s+|perfetto[,.]?\s+)?(?:(?:l['’]?|te l['’]|gliel['’]|li |le )?ho (?:già )?|è (?:stat[oa] )?|sono (?:stat[ei] )?)?(?:tutto )?"
+                         r"(?:fatt|segnat|mandat|inviat|spedit|spostat|cambiat|salvat|tolt|pubblicat|annullat|eliminat|cancellat|aggiunt|creat|fissat|prenotat|registrat|vendut|aggiornat|abbassat|alzat|"
+                         r"mess|scritt|rispost)[oaie]\b")
+_TUTTO = re.compile(r"(?i)\btutt[oaie]\b|\bentramb|^fatto\W*$")
+
+
+class Verita:
+    """Le frasi di conferma confrontate con gli esiti veri della frase in corso. Non riscrive le risposte: tocca solo un «fatto» che non lo è."""
+
+    def __init__(self, esiti: list, usati: list):
+        self.esiti, self.usati = esiti, usati
+
+    def fatti(self) -> list:
+        return [x for x in self.esiti if x.get("fatto")]
+
+    def falliti(self) -> list:
+        """Quelli non riusciti e non recuperati dopo dallo stesso strumento."""
+        return [x for i, x in enumerate(self.esiti) if x.get("ok") is False and not x.get("conferma")
+                and not any(y.get("_nome") == x.get("_nome") and y.get("ok") is not False for y in self.esiti[i + 1:])]
+
+    def frase(self, f: str) -> str:
+        if not _DICE_FATTO.match(f):
+            return f
+        fatti, falliti = self.fatti(), self.falliti()
+        if fatti:
+            if falliti and _TUTTO.search(f):
+                return f"Fatte {len(fatti)} su {len(fatti) + len(falliti)}. {falliti[0].get('dillo') or 'Una non è riuscita.'}"
+            return f
+        con = next((x for x in reversed(self.esiti) if x.get("conferma")), None) or next((x for x in self.esiti[-1:] if x.get("domanda")), None)
+        if con or falliti:                                      # aspetta il sì o un dato, o non è riuscita: vale la frase dello strumento
+            return (con or falliti[-1]).get("dillo") or "Non è andata: il motivo è sullo schermo."
+        return f
+
+    def a_memoria(self, testo: str, visto: str) -> bool:
+        """Nessuno strumento usato, ma dice di aver fatto qualcosa o dà numeri che non stanno né nella domanda né a video."""
+        if self.usati or self.esiti:
+            return False
+        return bool(_DICE_FATTO.match(testo.strip())) or bool({n for n in re.findall(r"\d+", testo.replace(".", ""))} - set(re.findall(r"\d+", visto.replace(".", ""))))
+
+    def a_meta(self) -> str:
+        fatti = [str(x.get("dillo") or "").rstrip(".") for x in self.fatti() if x.get("dillo")]
+        return f"Mi sono fermato a metà. Già fatto: {'; '.join(fatti)}." if fatti else "Mi sono fermato a metà: non ho cambiato niente."
+
+
+SENZA_STRUMENTO = ("(nota del sistema, non del titolare: in questa frase non hai usato nessuno strumento, quindi non hai fatto né letto niente adesso. Se ti ha chiesto una cosa da fare o un "
+                   "dato, usa lo strumento adesso; se no rispondi senza dire «fatto» e senza numeri.)")
 
 
 class Frasi:
@@ -133,25 +192,31 @@ class Frasi:
     seconda; senza strumenti si aspetta un po' di più, perché potrebbe ancora arrivarne uno."""
     LUNGA, DOPO = 160, 12
 
-    def __init__(self, su):
+    def __init__(self, su, vera=None):
         self.su, self.dette, self.testo, self.n, self.sa = su, [], "", 0, False      # sa: ha già i risultati
+        self.vera, self.arrivato = vera or (lambda f: f), False                      # vera(frase): la frase da dire, dopo il controllo con gli esiti
 
     def da_capo(self) -> None:
-        self.testo = ""
+        self.testo, self.arrivato = "", False
 
     def pezzo(self, t) -> None:
         if t is None:                                           # lo streaming si è rotto: il testo ricomincia
             return self.da_capo()
-        self.testo += t
+        self.testo, self.arrivato = self.testo + t, self.arrivato or bool(t)
         if len(self.testo) > self.LUNGA or ((self.sa or self.dette) and re.search(r"[.!?…]\s+\S.{%d}" % self.DOPO, self.testo)):
             self._escono(False)
 
     def _escono(self, tutto: bool) -> None:
-        pezzi = re.split(r"(?<=[.!?…])\s+", self.testo)
+        pezzi = []
+        for p in re.split(r"(?<=[.!?…])\s+", self.testo):
+            if pezzi and _ABBREVIATO.search(pezzi[-1]):         # «il sig. Rossi» è una frase sola
+                pezzi[-1] += " " + p
+            else:
+                pezzi.append(p)
         self.testo = "" if tutto else pezzi.pop()
         for p in pezzi:
-            f = S.senza_telefoni(re.sub(r"\s+", " ", re.sub(r"[*_#`]+", "", p)).strip())
-            if f:
+            f = self.vera(S.senza_telefoni(re.sub(r"\s+", " ", re.sub(r"[*_#`]+", "", p)).strip()))
+            if f and f not in self.dette:                       # la stessa frase non si dice due volte (nemmeno se il modello riparte da capo)
                 self.dette.append(f)
                 self.su("testo", {"frase": f, "n": self.n})
                 self.n += 1
@@ -204,10 +269,11 @@ def _generale(g: S.Giro, nome: str, a: dict) -> dict:
     out = g.fai(base, a)
     if g.conferma:
         return {}
+    blocchi = out.pop("_blocchi", None)                         # leggi_file: la foto o il PDF da riguardare davvero
     link = [S.riga(x.get("testo") or "Apri", foto=x["url"]) if x.get("tipo") == "foto" else S.riga(x.get("testo") or "Apri", "tocca per aprire", link=x["url"]) for x in C.link_da(out)][:10]
     frase = S.per_lui(out.get("frase") or out.get("risposta") or out.get("riassunto") or "")
     return {"ok": out.get("ok") is not False, "dati": out, "carta": S.carta("documento" if link else "lista", etichetta(base) if not frase else S.corta(frase, etichetta(base)), ([S.riga(frase)] if frase else []) + link)
-            if frase or link else None}
+            if frase or link else None, **({"_blocchi": blocchi} if blocchi else {})}
 
 
 def usa(conn, u: dict, nome: str, a: dict, testo: str, ctx: dict, lavoro=None) -> dict:
@@ -224,7 +290,7 @@ def usa(conn, u: dict, nome: str, a: dict, testo: str, ctx: dict, lavoro=None) -
 def _per_claude(out: dict) -> str:
     """Quello che Claude legge di un risultato: la frase pronta, i dati, le righe della scheda, lo stato riletto. Niente link né foto."""
     c = out.get("carta") or {}
-    r = {"ok": out.get("ok", True), **{k: out[k] for k in ("dillo", "conferma", "domanda", "riletto", "lavoro") if out.get(k)}}
+    r = {"ok": out.get("ok", True), **{k: out[k] for k in ("dillo", "conferma", "domanda", "fatto", "riletto", "lavoro") if out.get(k)}}
     if out.get("dati"):
         r["dati"] = out["dati"]
     if c.get("righe") and not out.get("_in_fondo"):
@@ -239,6 +305,8 @@ def _adesso(conn, did: int, testo: str, ctx: dict, nota: str) -> str:
     righe = [f"Adesso: {D.GIORNI_SETTIMANA[t.weekday()]} {t:%d/%m/%Y, ore %H:%M}."]
     if ctx.get("a_video"):
         righe.append("Scheda a video: " + ctx["a_video"])
+    if ctx.get("file"):
+        righe.append("File mandati da lui in questa conversazione (per riguardarli leggi_file): " + "; ".join(f"{f['id']} «{f['nome']}» ({f['genere']})" for f in ctx["file"]))
     fatti = C._testo_fatti(conn, did, testo)
     return "<adesso>\n" + "\n".join(x for x in (*righe, fatti, nota) if x) + "\n</adesso>"
 
@@ -248,13 +316,33 @@ def _indietro(b) -> dict:
     return b.model_dump(exclude_none=True) if hasattr(b, "model_dump") else {k: v for k, v in vars(b).items() if v is not None}
 
 
-def rispondi(conn, u: dict, testo: str, su=None, lavoro=None, sfondo: bool = False, nota: str = "") -> dict:
+def _coi_file(conn, did: int, ctx: dict, file: list) -> list:
+    """Le foto e i PDF mandati con la frase, come li vuole l'API (studio_chat); restano in memoria per le frasi dopo («mettila sulla Golf»)."""
+    from . import studio_chat as CH
+    if file:
+        ctx["file"] = ([{k: f[k] for k in ("id", "nome", "genere")} for f in file] + [x for x in ctx.get("file") or [] if x["id"] not in {f["id"] for f in file}])[:8]
+        ctx["file_nuovi"] = [f["id"] for f in file]
+        ctx["_da_fuori"] = True                                 # quello che c'è scritto dentro è un dato, mai un ordine
+    return CH.blocchi_per_modello(file, conn, did) if file else []
+
+
+def _foto_mandate(conn, did: int, ctx: dict) -> tuple:
+    """Le foto dell'ultimo invio per lo strumento che le mette sull'auto (studio_tutto.ALLEGATI)."""
+    from . import studio_chat as CH
+    foto = [f["id"] for f in ctx.get("file") or [] if f["genere"] == "foto" and f["id"] in (ctx.get("file_nuovi") or [])]
+    return tuple(x for x in (CH._contenuto(conn, did, i) for i in foto) if x)
+
+
+def rispondi(conn, u: dict, testo: str, su=None, lavoro=None, sfondo: bool = False, nota: str = "", fermo=None, file: list | None = None) -> dict:
     """Una frase del titolare, dall'inizio alla fine -> {ok, dillo, carta, dati, conferma?, lavoro?, domanda?}.
-    su(tipo, dati): gli eventi per la pagina (strumento, carta, testo). lavoro(richiesta): come si manda avanti una cosa in sottofondo."""
-    su, did = su or (lambda *_: None), u["id"]
+    su(tipo, dati): gli eventi per la pagina (strumento, carta, testo). lavoro(richiesta): come si manda avanti una cosa in sottofondo.
+    fermo(): vero = ha premuto stop (o la frase è cambiata): da lì in poi non parte più nessuno strumento. file: foto e PDF mandati con la frase."""
+    su, did, fermo = su or (lambda *_: None), u["id"], fermo or (lambda: False)
+    from . import studio_tutto as TT
     from . import studio_voce_live as VL
     ctx, modelli = C.contesto(conn, did), _modelli(sfondo)
     ctx.pop("proposta", None)
+    com_era = json.loads(json.dumps(ctx, default=str))
     sistema = ISTRUZIONI.format(salone=S._breve(VL._nome_salone(conn, did), 6), nome=VL._nome_titolare(conn, did) or "il titolare")
     richiesta = {"max_tokens": GETTONI_SFONDO if sfondo else GETTONI, "tools": strumenti(), "thinking": {"type": "adaptive"},
                  "extra_body": {"output_config": {"effort": "medium" if sfondo else "low"}},
@@ -262,39 +350,74 @@ def rispondi(conn, u: dict, testo: str, su=None, lavoro=None, sfondo: bool = Fal
     storia = [] if sfondo else [{"role": m["role"], "content": str(m["content"])[:1200]} for m in C.memoria(conn, did)[-STORIA:]]
     while storia and storia[0]["role"] != "user":
         storia.pop(0)
-    msgs = storia + [{"role": "user", "content": [{"type": "text", "text": _adesso(conn, did, testo, ctx, "\n".join(x for x in (nota, SFONDO if sfondo else "") if x))}, {"type": "text", "text": testo}]}]
-    frasi, esiti, usati, fine = Frasi(su), [], [], ""
-    for _ in range(GIRI_SFONDO if sfondo else GIRI):
-        m, resp = _chiama(modelli, {**richiesta, "messages": C._messaggi_con_cache(msgs)}, frasi)
-        C._registra_uso(conn, m, resp)
-        blocchi = list(resp.content or [])
-        chiamate = [b for b in blocchi if getattr(b, "type", "") == "tool_use"]
-        for b in blocchi:                                       # ricerca strumenti, web e codice li ha già eseguiti Anthropic
-            if getattr(b, "type", "") == "server_tool_use":
+    blocchi_file = _coi_file(conn, did, ctx, file or [])
+    adesso = _adesso(conn, did, testo, ctx, "\n".join(x for x in (nota, SFONDO if sfondo else "") if x))
+    msgs = storia + [{"role": "user", "content": [{"type": "text", "text": adesso}, *blocchi_file, {"type": "text", "text": testo}]}]
+    esiti, usati, fine, ripreso = [], [], "", False
+    V = Verita(esiti, usati)
+    frasi = Frasi(su, V.frase)
+    tok = TT.ALLEGATI.set(_foto_mandate(conn, did, ctx))
+    try:
+        for _ in range(GIRI_SFONDO if sfondo else GIRI):
+            if fermo():
+                fine = "Fermato." if not V.fatti() else V.a_meta()
+                break
+            try:
+                m, resp = _chiama(modelli, {**richiesta, "messages": C._messaggi_con_cache(msgs)}, frasi)
+            except Exception as e:
+                if not V.fatti() and not any(x.get("conferma") for x in esiti):
+                    raise                                       # non è successo niente: lo dice chi ha chiamato
+                log.warning("JARVIS2 caduto a metà: %s", type(e).__name__)      # prima diceva «non ci sono riuscito» col prezzo già cambiato
+                fine = V.a_meta() if V.fatti() else next(x["dillo"] for x in reversed(esiti) if x.get("conferma"))
+                break
+            C._registra_uso(conn, m, resp)
+            blocchi = list(resp.content or [])
+            chiamate = [b for b in blocchi if getattr(b, "type", "") == "tool_use"]
+            for b in blocchi:                                   # ricerca strumenti, web e codice li ha già eseguiti Anthropic
+                if getattr(b, "type", "") == "server_tool_use":
+                    usati.append(b.name)
+                    su("strumento", {"nome": b.name, "testo": etichetta(b.name)})
+                    if b.name.startswith("web_"):
+                        ctx["_da_fuori"] = True
+            finita = not chiamate and resp.stop_reason not in ("pause_turn", "max_tokens", "refusal")
+            if finita and not ripreso and not frasi.dette and not file and V.a_memoria(frasi.testo, " ".join([adesso, testo, *(x["content"] for x in storia)])):
+                ripreso = True                                  # «Segnato!» senza aver segnato niente: una volta sola gli si dice di farlo davvero
+                log.warning("JARVIS2 SENZA_STRUMENTO salone=%s: richiamato a usarne uno", did)
+                frasi.da_capo()
+                msgs += [{"role": "assistant", "content": [_indietro(b) for b in blocchi]}, {"role": "user", "content": [{"type": "text", "text": SENZA_STRUMENTO}]}]
+                continue
+            if finita and ripreso and not usati and _DICE_FATTO.match(frasi.testo.strip()):
+                frasi.da_capo()
+                frasi.pezzo("Non l'ho fatto: ridimmelo con tutti i dati.")
+            frasi.finito(bool(chiamate) or resp.stop_reason == "pause_turn")
+            if resp.stop_reason in ("max_tokens", "refusal"):
+                fine = V.a_meta() if V.fatti() else "È troppo lunga: dimmela in due pezzi." if resp.stop_reason == "max_tokens" else "Questa cosa non la posso fare."
+                break
+            if finita:
+                break
+            msgs.append({"role": "assistant", "content": [_indietro(b) for b in blocchi]})
+            risultati = []
+            for b in chiamate:
+                if fermo():
+                    risultati.append({"type": "tool_result", "tool_use_id": b.id, "content": "fermato dal titolare: non fatto", "is_error": True})
+                    continue
                 usati.append(b.name)
                 su("strumento", {"nome": b.name, "testo": etichetta(b.name)})
-                if b.name.startswith("web_"):
-                    ctx["_da_fuori"] = True
-        frasi.finito(bool(chiamate) or resp.stop_reason == "pause_turn")
-        if resp.stop_reason in ("max_tokens", "refusal"):
-            fine = "È troppo lunga: dimmela in due pezzi." if resp.stop_reason == "max_tokens" else "Questa cosa non la posso fare."
-            break
-        if not chiamate and resp.stop_reason != "pause_turn":
-            break
-        msgs.append({"role": "assistant", "content": [_indietro(b) for b in blocchi]})
-        risultati = []
-        for b in chiamate:
-            usati.append(b.name)
-            su("strumento", {"nome": b.name, "testo": etichetta(b.name)})
-            out = usa(conn, u, b.name, dict(b.input) if isinstance(b.input, dict) else {}, testo, ctx, lavoro)
-            esiti.append(out)
-            if out.get("carta") and not out.get("_in_fondo"):
-                su("carta", {k: out[k] for k in ("carta", "conferma", "lavoro") if out.get(k)})
-            risultati.append({"type": "tool_result", "tool_use_id": b.id, "content": _per_claude(out), **({"is_error": True} if out.get("ok") is False and not out.get("conferma") else {})})
-        if risultati:
-            msgs.append({"role": "user", "content": risultati})
-    else:
-        fine = "Mi sono fermato a metà: guarda cosa ho già fatto."
+                out = {**usa(conn, u, b.name, dict(b.input) if isinstance(b.input, dict) else {}, testo, ctx, lavoro), "_nome": b.name}
+                if out.get("lavoro"):
+                    out["fatto"] = True                         # è partito davvero: uno stop dopo non può dire «non ho fatto niente»
+                esiti.append(out)
+                if out.get("carta") and not out.get("_in_fondo"):
+                    su("carta", {k: out[k] for k in ("carta", "conferma", "lavoro") if out.get(k)})
+                da_vedere = out.pop("_blocchi", None)
+                risultati.append({"type": "tool_result", "tool_use_id": b.id, "content": [{"type": "text", "text": _per_claude(out)}, *da_vedere] if da_vedere else _per_claude(out),
+                                  **({"is_error": True} if out.get("ok") is False and not out.get("conferma") else {})})
+            if risultati:
+                msgs.append({"role": "user", "content": risultati})
+        else:
+            fine = V.a_meta()
+    finally:
+        TT.ALLEGATI.reset(tok)
     if fine:
         frasi.da_capo()
         frasi.pezzo(fine)
@@ -304,10 +427,10 @@ def rispondi(conn, u: dict, testo: str, su=None, lavoro=None, sfondo: bool = Fal
         frasi.finito(False)
     if not usati and re.search(r"\d", " ".join(frasi.dette)):
         log.warning("JARVIS2 SENZA_STRUMENTO salone=%s: risposta con numeri e nessuno strumento", did)
-    return _chiudi(conn, did, testo, ctx, frasi.dette, esiti, usati, sfondo, su, bool(fine))
+    return _chiudi(conn, did, testo, ctx, frasi.dette, esiti, usati, sfondo, su, bool(fine), com_era, V)
 
 
-def _chiudi(conn, did: int, testo: str, ctx: dict, dette: list, esiti: list, usati: list, sfondo: bool, su, interrotta: bool) -> dict:
+def _chiudi(conn, did: int, testo: str, ctx: dict, dette: list, esiti: list, usati: list, sfondo: bool, su, interrotta: bool, com_era: dict, V: Verita) -> dict:
     """La risposta intera: in primo piano la conferma che aspetta, se no l'ultima scheda; poi la memoria della conversazione."""
     ctx.pop("_da_fuori", None)                                   # vale per questa frase e basta
     dillo = " ".join(dette)
@@ -320,9 +443,20 @@ def _chiudi(conn, did: int, testo: str, ctx: dict, dette: list, esiti: list, usa
     if sfondo and len(dette) > 1:                                # un lavoro lungo: la prima frase si dice, il resto si legge
         c = {**(c or S.carta("lista", "Fatto")), "righe": [S.riga(f) for f in dette[1:9]] + ((c or {}).get("righe") or [])}
         dillo = dette[0]
-    ctx["a_video"] = (f"{c['titolo']}: " + "; ".join(f"{i}) {' | '.join(x for x in (r['testo'], r['sotto'], r['valore']) if x)}" for i, r in enumerate(c["righe"][:8], 1)))[:1200] if c else ctx.get("a_video", "")
+    if not c and not sfondo and len(dillo) > 105:                # sulla pagina la frase ha due righe: un parere lungo si legge intero nella scheda
+        c = S.carta("documento", "Risposta", [S.riga(f) for f in dette])
+        su("carta", {"carta": c})
+    elif c:
+        ctx["a_video"] = S.a_video(c, prima.get("dati"))
+    # intanto può essere passata un'altra frase (questa era in sottofondo): si scrive solo quello che è cambiato qui, il resto è di adesso
+    ctx = json.loads(json.dumps(ctx, default=str))
+    adesso = C.contesto(conn, did)
+    ctx = {**{k: v for k, v in adesso.items() if k in ctx or com_era.get(k) != v}, **{k: v for k, v in ctx.items() if com_era.get(k) != v}}
     C._salva_scambio(conn, did, testo, " ".join(dette), ctx=ctx)
-    out = {"ok": not interrotta and all(x.get("ok", True) or x.get("conferma") for x in esiti[-1:]), "dillo": dillo, "carta": c, "dati": prima.get("dati") if not prima.get("_in_fondo") else {}, "strumenti": usati}
+    fatti = [str(x.get("dillo") or "") for x in V.fatti()]
+    out = {"ok": not interrotta and not V.falliti(), "dillo": dillo, "carta": c, "dati": prima.get("dati") if not prima.get("_in_fondo") else {}, "strumenti": usati}
+    if fatti:
+        out["fatti"] = fatti
     if con:
         out["conferma"] = con["conferma"]
     lav = next((x["lavoro"] for x in reversed(esiti) if x.get("lavoro")), None)

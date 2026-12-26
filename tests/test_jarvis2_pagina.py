@@ -424,6 +424,7 @@ def test_mentre_continua_a_lavorare_dopo_una_frase_torna_a_pensare(apri):
 def test_frase_nuova_ferma_quella_vecchia(apri):
     p = apri()
     p.frasi["le Golf"] = ([1500, "carta", {"carta": LISTA}], [10, "testo", {"frase": "Vecchia.", "n": 0}], [10, "fine", DUE])
+    p.frasi["le Golf anzi i conti"] = RISPOSTE["numeri"]      # ha ripreso subito: il server riceve la frase intera
     p.parla(), p.dice("le Golf"), p.p.wait_for_timeout(300), p.chiama("numeri", "anzi i conti"), p.stato("parla"), p.stato("ascolta"), p.p.wait_for_timeout(1500)
     assert p.titolo() == "Dicembre" and [x["testo"] for x in p.fatte("voce")] == [RISPOSTE["numeri"]["dillo"]] and p.js("F.chiuse") == 1
 

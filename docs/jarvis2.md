@@ -122,3 +122,18 @@ e vanno alla trattativa, mai all'assistente clienti. Sonnet 5.6 scrive, il CODIC
 - 9-20, pausa, tetto del giorno (contano anche le risposte), un sollecito solo in tutta la trattativa, 25 messaggi e 0,60 $ per trattativa;
 - tutto lo stato è nel database: dopo un riavvio riprende il giro delle automazioni; un messaggio che stava partendo resta «incerto» e non si rimanda.
 Se il titolare scrive a mano al venditore, la trattativa va in pausa. All'agenzia parte solo il primo messaggio, col suo sì; i documenti li manda sempre lui.
+
+## Revisione del 26/12 sera (prove: `tests/test_jarvis2_revisione.py`, `tests/test_jarvis2_pagina_revisione.py`)
+Aggiunte al contratto server-pagina:
+- `scrivi` accetta anche `file` (id già caricati con `POST /api/studio/chat/file`, al massimo 5) e `unisci` (il giro della frase prima, se questa la contiene: ha fatto
+  una pausa ed è ripartito). Con `unisci` il server ferma quella prima e dice a Claude cosa era già stato fatto. Senza, la frase nuova aspetta quella prima al massimo 3 s.
+- Dopo 14 s (web, Germania, conti lunghi) `scrivi` chiude con «Ci lavoro, ti dico appena ho finito.» e `lavoro`: si parla d'altro e l'esito arriva da `lavori`.
+  Se entro 8 s dalla fine nessuno lo chiede (telefono in tasca, pagina chiusa) parte una notifica che apre `/studio/jarvis`. Gli id aperti restano in `localStorage` (`j2.lavori`).
+- `POST /api/studio/j2/ferma` {giro} -> stop vero: da lì non parte più nessuno strumento; `dillo` racconta cosa era già fatto. Con `segui:true` non ferma: la pagina è passata
+  ad altro e chiede l'esito a `lavori`, che ora dice anche `fatto` (ha cambiato qualcosa); una lettura abbandonata non si mostra.
+- Un giro senza segni di vita da 90 s (server riavviato) è «interrotto» subito, non dopo 25 minuti.
+- `voce` accetta `pezzi:true` -> `audio/pcm` (16 bit, 24 kHz, un canale) che la pagina suona man mano. 402 {credito:true} = credito OpenAI finito: la pagina risponde per scritto.
+- La stessa frase rimandata dopo un guasto di rete porta lo stesso `giro` (10 minuti): non si fa due volte.
+Verità (`jarvis2_ciclo.Verita`): ogni esito che ha cambiato qualcosa porta `fatto`. «Fatto», «Segnato», «Mandato» passano solo se c'è; se no vale la frase dello strumento.
+Senza nessuno strumento la frase non esce: si richiama Claude una volta sola a usarne uno. Se il modello cade a metà si dice cosa era già stato fatto.
+Orecchio: `JARVIS2_ORECCHIO` senza valore è `high` (al massimo 2 s di attesa invece di 4): chi fa una pausa non viene tagliato, perché i due pezzi si ricuciono.
