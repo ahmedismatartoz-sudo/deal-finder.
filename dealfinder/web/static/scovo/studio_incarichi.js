@@ -21,7 +21,7 @@
       <div class="si-dx">${x.contatto ? `<span class="st-tag" title="${esc(x.nota || "")}">${CONTATTO[x.contatto] || ""}</span>` : ""}${u ? `<a class="st-btn pic leggero" href="${u}" target="_blank" rel="noopener noreferrer">Annuncio</a>` : ""}</div></li>`;
   }
   function uno(r) {
-    const da = L(r.auto).filter(x => !x.contatto && !x.verificare).length, su = I.aperti.has(r.id);
+    const da = r.stato === "finito" ? 0 : L(r.auto).filter(x => !x.contatto && !x.verificare).length, su = I.aperti.has(r.id);
     const t = (az, testo, cl) => `<button type="button" class="st-btn pic ${cl || "leggero"}" data-si="${az}" data-si-id="${esc(r.id)}">${testo}</button>`;
     return `<div class="si-uno"><div class="si-cap"><div><b>${esc(r.titolo)}</b><small>${r.stato === "pausa" ? "fermo" : r.stato === "finito" ? "finito" : "fino a " + esc(r.fino_a)}${r.scritti ? ` · ${r.scritti} ${r.scritti === 1 ? "venditore contattato" : "venditori contattati"}` : ""}</small></div>
       ${L(r.auto).length ? t("apri", su ? "Chiudi" : `Guarda ${L(r.auto).length === 1 ? "l'auto" : "le " + L(r.auto).length}`) : ""}</div>

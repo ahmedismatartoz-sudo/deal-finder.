@@ -270,6 +270,35 @@ def cerca(conn, did: int, inc: dict) -> list[dict]:
     return salvate
 
 
+# ------------------------------------------------------------------ c'è ancora? (26/12: 8 BMW «buone», tutte già sparite)
+RICONTROLLO_ORE, RICONTROLLA_MAX = 12, 6
+VERIFICA = None                   # nei test: la verifica finta (conn, righe)
+
+
+def ricontrolla(conn, did: int, iid: int | None = None, massimo: int = RICONTROLLA_MAX, lid: int | None = None) -> int:
+    """Riapre gli annunci delle auto trovate non rivisti da mezza giornata, con la verifica di sempre (pipeline.verify): i tolti
+    cambiano stato e non si contano più. Prima di dire «ne ho trovate», di scrivere ai venditori e a ogni giro, pochi alla volta."""
+    fai = VERIFICA
+    if fai is None:
+        if os.environ.get("PYTEST_CURRENT_TEST"):
+            return 0
+        from ..pipeline.verify import verify_rows as fai
+    try:
+        righe = [dict(r) for r in conn.execute(
+            "SELECT DISTINCT l.id, l.source, l.url, l.price_eur, l.last_checked_at FROM studio_incarichi_voci v JOIN studio_incarichi i ON i.id=v.incarico_id JOIN listings l ON l.id=v.listing_id "
+            "WHERE v.dealer_id=%s AND v.genere='trovata' AND l.status='attivo' AND (%s::bigint IS NULL OR v.incarico_id=%s::bigint) AND (%s::bigint IS NOT NULL OR i.stato='attivo') "
+            "AND (%s::bigint IS NULL OR l.id=%s::bigint) AND (l.last_checked_at IS NULL OR l.last_checked_at < now() - make_interval(hours => %s)) ORDER BY l.last_checked_at NULLS FIRST LIMIT %s",
+            (did, iid, iid, iid, lid, lid, RICONTROLLO_ORE, massimo)).fetchall()]
+        if righe:
+            fai(conn, righe)
+            conn.commit()
+        return len(righe)
+    except Exception as e:                                   # il sito non risponde: lo stato resta quello, non si inventa
+        conn.rollback()
+        log.warning("STUDIO incarichi, ricontrollo: %s %s", type(e).__name__, str(e)[:160])
+        return 0
+
+
 # ------------------------------------------------------------------ scrivere ai venditori (dentro il mandato)
 def _messaggio(conn, did: int, inc: dict, x: dict, adesso) -> str:
     from . import studio_auto as SAU
@@ -321,6 +350,7 @@ def contatta(conn, did: int, inc: dict, adesso) -> str | None:
     def chiudi(stato, nota="", imp=None):
         _segna(conn, v["id"], stato, nota, imp, adesso)
         return stato
+    ricontrolla(conn, did, inc["id"], 1, v["listing_id"])                     # non si scrive per un'auto già venduta
     try:
         riga = SAU._annuncio(conn, v["listing_id"])
     except D.Errore:
@@ -390,6 +420,7 @@ def _scarti(conti: dict) -> str:
 
 def racconta(conn, did: int, inc: dict, adesso, finale: bool = False) -> dict:
     """Il resoconto (del giorno o finale) di un incarico sulle auto: {titolo, testo, trovate}."""
+    ricontrolla(conn, did, inc["id"], 12)
     da = adesso - timedelta(days=400) if finale else adesso - timedelta(hours=24)
     voci = [dict(v) for v in conn.execute(
         "SELECT v.*, coalesce(l.status, 'sparita') AS stato_annuncio FROM studio_incarichi_voci v LEFT JOIN listings l ON l.id=v.listing_id "
@@ -748,6 +779,8 @@ def _prepara_incarichi(conn, did: int, a: dict) -> tuple[dict, str]:
         if not v:
             raise D.Errore("non c'è niente che aspetta")
         return a, v["testo"]
+    if inc["stato"] == "finito":
+        raise D.Errore("quell'incarico è finito: se vuoi lo faccio ripartire")
     if inc["tipo"] != "auto":
         raise D.Errore("questo incarico non riguarda i venditori di auto")
     return a, (f"scrivo da solo ai venditori delle auto di «{inc['titolo']}»" + ("" if a["azione"] == "contatta_tutte" else ", anche a quelle che trovo da adesso in poi")
@@ -758,9 +791,13 @@ def incarichi(conn, user: dict, a: dict) -> dict:
     did, az = user["id"], a.get("azione") if a.get("azione") in AZIONI else "elenco"
     if az == "elenco":
         righe = elenco(conn, did)["incarichi"]
-        return {"incarichi": [{k: r[k] for k in ("id", "titolo", "tipo", "stato", "fino_a", "trovate", "scritti", "ultimo") if r.get(k) not in (None, "")} for r in righe]}
+        return {"incarichi": [{k: r[k] for k in ("id", "titolo", "tipo", "stato", "fino_a", "trovate", "scritti", "ultimo") if r.get(k) not in (None, "")}
+                              | {"puo_fare_da_solo": r["da_solo"] or "niente: guarda e racconta, non scrive a nessuno"} for r in righe]}
     inc = _prendi(conn, did, a.get("incarico"))
+    if az in _COL_SI - {"fai"} and inc["stato"] == "finito":
+        raise D.Errore("quell'incarico è finito: se vuoi lo faccio ripartire")
     if az == "trovate":
+        ricontrolla(conn, did, inc["id"])
         voci = conn.execute("SELECT v.dati, v.contatto, v.contatto_nota FROM studio_incarichi_voci v JOIN listings l ON l.id=v.listing_id AND l.status='attivo' "
                             "WHERE v.incarico_id=%s AND v.genere='trovata' ORDER BY v.id DESC LIMIT 30", (inc["id"],)).fetchall()
         return {"incarico": inc["titolo"], "trovate": [_vista(_j(v["dati"], {})) | {"contatto": v["contatto"] or "non ancora", "nota": v["contatto_nota"]} for v in voci],
@@ -845,9 +882,10 @@ def passo_giornata(conn, did: int, adesso=None) -> dict | None:
 
 
 def contesto(conn, did: int, frase: str = "") -> str:
-    righe = conn.execute("SELECT i.id, i.titolo, i.stato, i.fine, (SELECT testo FROM studio_incarichi_voci v WHERE v.incarico_id=i.id AND v.genere='resoconto' "
+    righe = conn.execute("SELECT i.id, i.titolo, i.stato, i.fine, i.permessi, (SELECT testo FROM studio_incarichi_voci v WHERE v.incarico_id=i.id AND v.genere='resoconto' "
                          "ORDER BY v.id DESC LIMIT 1) AS ultimo FROM studio_incarichi i WHERE i.dealer_id=%s AND i.stato<>'finito' ORDER BY i.id DESC LIMIT 6", (did,)).fetchall()
-    return "I tuoi incarichi aperti: " + "; ".join(f"{r['id']} «{r['titolo']}» ({r['stato']}, fino a {D.fmt_ora(r['fine'])}" + (f"; ultimo: {r['ultimo'][:160]}" if r["ultimo"] else "") + ")"
+    return "I tuoi incarichi aperti: " + "; ".join(f"{r['id']} «{r['titolo']}» ({r['stato']}, fino a {D.fmt_ora(r['fine'])}; " + ("da solo può " + ", ".join(PERMESSI[p][0] for p in _j(r["permessi"], []) if p in PERMESSI) if _j(r["permessi"], []) else "NON scrive a nessuno")
+                                                  + (f"; ultimo: {r['ultimo'][:160]}" if r["ultimo"] else "") + ")"
                                                   for r in righe) if righe else ""
 
 
