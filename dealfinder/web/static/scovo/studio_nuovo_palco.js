@@ -97,7 +97,8 @@ function apri(domanda) {
 /* mette Jarvis di lato, la scena accanto e la frase sotto, con le misure di adesso */
 function disponi(conScena, grande) {
   const T = palco.querySelector(".nxp-testi"), picc = tel.matches, casa = modo === "casa", aria = picc ? 0 : 24;
-  if (casa && !conScena) { stile(palco, {"--ty": nido.testi + "px"}); spazio(nido.testi + T.offsetHeight + 14); return; }
+  if (casa && !conScena) { stile(palco, {"--d": nido.lato + "px", "--jx": nido.x + "px", "--jy": nido.y + "px", "--js": 1, "--ty": nido.testi + "px"});      /* 26/12: senza scena la sfera torna grande al suo posto: il foglio d'attesa l'aveva messa di lato e copriva la frase */
+    spazio(nido.testi + T.offsetHeight + 14); return; }
   if (casa && grande && !picc && !larga) { const g = document.querySelector("#nxj-eroe .nxj-in").getBoundingClientRect(), c = nido.c.getBoundingClientRect(); if (g.width > c.width + 60) { larga = true; stile(palco, {left: c.left - g.left > 0 ? g.left - c.left + "px" : "0px", right: c.right - g.right + "px"}); palco.classList.add("larga"); nido.dx = c.left - g.left; nido.W = g.width; } }
   const W = casa ? (larga ? nido.W : nido.c.clientWidth) : palco.clientWidth, sotto = grande && picc;
   if (larga) {      /* le auto: lui e la frase a sinistra, le auto a destra */
