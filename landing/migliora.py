@@ -26,7 +26,12 @@ DATE = {**{k: ("2026-12-23", "2026-12-23") for k in ("guide/esenzione-bollo-auto
         **{k: ("2026-12-25", "2026-12-25") for k in ("calcolo-superbollo-auto", "calcolo-auto-neopatentati", "guide/contratto-vendita-auto-privati", "guide/testo-annuncio-auto", "guide/airbag-esplosi-conviene-riparare")},
         **{k: (OGGI, "2026-12-25") for k in ("guide", "calcolo-bollo-auto-lombardia", "dati/costo-ricambi-auto-usate", "guide/vendere-auto-incidentata", "guide/foto-annuncio-auto", "guide/documenti-per-vendere-auto", "guide/vendere-auto-subito")},
         **{k: ("2026-12-23", "2026-12-25") for k in ("guide/esenzione-bollo-auto-2027", "guide/vizi-occulti-auto-usata")},
-        **{k: ("2026-12-24", "2026-12-25") for k in ("guide/caparra-auto-usata", "guide/vendere-auto-guasta")}}
+        **{k: ("2026-12-24", "2026-12-25") for k in ("guide/caparra-auto-usata", "guide/vendere-auto-guasta")},
+        **{k: ("2026-12-26", "2026-12-26") for k in ("calcolo-permuta-auto", "calcolo-costo-auto-ferma", "guide/visura-pra-auto", "guide/multa-auto-venduta", "guide/vendere-auto-grandinata")},
+        **{k: (OGGI, "2026-12-26") for k in ("guide", "calcolo-margine-auto-usata", "guide/quanto-vale-la-mia-auto", "guide/minivoltura", "guide/vendere-auto-incidentata", "guide/vendere-auto-a-commerciante", "guide/vendere-auto-fermo-amministrativo")},
+        **{k: ("2026-12-23", "2026-12-26") for k in ("guide/bollo-auto-venduta-chi-paga",)},
+        **{k: ("2026-12-24", "2026-12-26") for k in ("guide/dove-comprano-auto-i-commercianti", "guide/vendere-auto-guasta")},
+        **{k: ("2026-12-25", "2026-12-26") for k in ("guide/contratto-vendita-auto-privati",)}}
 MESI = "gennaio febbraio marzo aprile maggio giugno luglio agosto settembre ottobre novembre dicembre".split()
 
 
