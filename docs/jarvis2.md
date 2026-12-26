@@ -68,3 +68,22 @@ I 10 comandi che devono essere PERFETTI prima di tutto il resto (100 volte su 10
 1 cosa ho oggi · 2 mostrami <auto> da comprare · 3 fissa/sposta/togli appuntamento · 4 ricordami · 5 cambia prezzo · 6 com'è messa <auto in stock> ·
 7 cosa mi hanno scritto / rispondi a <cliente> · 8 tienimi d'occhio <auto> per N giorni · 9 fammi un preventivo · 10 cosa hai fatto oggi.
 Il resto passa da `lavoro` e non si pubblicizza finché non regge.
+
+## CAMBIO DI ROTTA 26/12 12:40 (titolare): «voglio Claude al comando, con tutti gli strumenti, collegato a tutto il gestionale, senza tutto quel codice attorno»
+La testa unica è **Claude**, non il modello vocale. I 10 comandi sono la prova di qualità, non il limite: deve fare TUTTO.
+1. Un solo ciclo: messaggio -> Claude -> strumenti -> risultato -> Claude -> frase + scheda. Niente instradatori, espressioni regolari che indovinano l'intento,
+   liste di frasi, secondi modelli che riscrivono, riassunti intermedi. Oggi attorno al modello ci sono circa 9.000 righe: il nuovo ciclo deve stare sotto 600.
+2. Strumenti: i pochi di ogni giorno sempre caricati; gli altri (228 già scritti nei moduli) TUTTI raggiungibili con la ricerca strumenti dell'API (tool search,
+   defer_loading) senza pagarli a ogni frase. In più quelli generali: `leggi_dati` (qualsiasi dato del salone, sola lettura, viste filtrate per dealer_id dal
+   server, mai SQL libero sulle tabelle vere), `cerca_web` e lettura pagine, documenti/calcoli con l'esecuzione di codice dell'API, `memoria`, `programma` (lavori a
+   orario e di più giorni), `mostra` (la scheda). Claude li combina da solo.
+3. Istruzioni: una pagina (chi è, come parla, cosa non può fare). Le regole vere stanno nel SERVER dentro gli strumenti: soldi, invii a clienti, eliminazioni, orari 9-20,
+   isolamento del salone, numeri dei privati, antifrode. Lo strumento rifiuta e spiega; Claude si regola.
+4. Verifica: ogni strumento che scrive restituisce lo stato riletto dal database; la frase finale nasce da lì.
+5. Cache: istruzioni + definizioni stabili come prefisso (1 h), dati del momento in fondo. Modello predefinito Sonnet 5.6, Opus 5.6 per i lavori difficili o a scelta
+   (JARVIS2_MODEL), pensiero al minimo sulle frasi semplici. Listino vero dicembre 2026: Opus 5.5/5.6 4/20 $ per milione, cache riletta 0,20; Sonnet 5.6 2/10, cache 0,10.
+   In ai/client.py i prezzi sono vecchi (5/25) e la cache riletta è contata 0,1 invece di 0,05: correggere.
+6. Lavori lunghi (ore, web, file): stesso ciclo in sottofondo; predisporre Claude Managed Agents come opzione, spenta.
+7. Voce: orecchie e bocca SENZA testa. Trascrizione dal vivo -> Claude (in streaming) -> voce che parte dalla prima frase pronta. La scheda compare appena lo strumento
+   risponde. Il modello vocale tutto-in-uno resta come alternativa spenta (JARVIS2_VOCE=unico) per confrontare i tempi.
+Obiettivi misurati: prima parola a voce sotto 3 s, azione semplice sotto 1 centesimo-2 centesimi.
