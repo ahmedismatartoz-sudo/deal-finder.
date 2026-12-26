@@ -884,7 +884,7 @@ def feed_google(request: Request):
 def mini_sito_salone(conn, sal: dict, request: Request) -> HTMLResponse:
     """Il mini-sito di prima (una pagina con l'elenco), identico: per i saloni che NON hanno acceso il sito nuovo da
     Studio (sito_salone.sito_nuovo, opt-in). noindex salvo scelta del commerciante."""
-    auto = _per_uscite(conn, sal["dealer_id"], ("in_vendita",), pubblica=True)
+    auto = [a for a in _per_uscite(conn, sal["dealer_id"], ("in_vendita",), pubblica=True) if a.get("foto")]       # 26/12: senza foto non esce
     return HTMLResponse(U.pagina_salone(sal, auto, _base()), headers={"Cache-Control": "public, max-age=300", **_robots(sal)})
 
 
@@ -897,6 +897,8 @@ def mini_sito_auto(conn, sal: dict, request: Request) -> HTMLResponse:
     if not r:
         return HTMLResponse("Auto non più disponibile", status_code=404, headers={"X-Robots-Tag": "noindex, nofollow"})
     foto = _foto_di(conn, sal["dealer_id"], aid).get(aid, [])
+    if not foto:
+        return HTMLResponse("Auto non più disponibile", status_code=404, headers={"X-Robots-Tag": "noindex, nofollow"})
     pub = _piatta(_pubblica(r), foto)
     html = U.pagina_auto(sal, pub, _base())
     html = _ar()[1].inserisci(html, _ar()[1].blocco_scheda(sal, pub, request.query_params))   # aggancio annunci/rata

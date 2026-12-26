@@ -263,6 +263,8 @@ def test_aggiornamento_automatico_nuova_prezzo_venduta():
         # auto nuova: pagina nuova e nel sitemap
         nuova = db.execute("INSERT INTO gestionale_auto (dealer_id, marca, modello, anno, km, carburante, prezzo) "
                            "VALUES (1, 'Toyota', 'Yaris', 2021, 30000, 'ibrida', 15900) RETURNING id").fetchone()["id"]
+        assert f"/auto/{nuova}-" not in c.get("/salone/wrc-auto/sitemap.xml").text                   # 26/12: senza una foto non esce
+        db.execute("INSERT INTO gestionale_foto (auto_id, posizione, contenuto) VALUES (%s, 0, %s)", (nuova, _jpeg()))
         assert f"/auto/{nuova}-toyota-yaris-2021" in c.get("/salone/wrc-auto/sitemap.xml").text
         assert c.get(f"/salone/wrc-auto/auto/{nuova}-toyota-yaris-2021").status_code == 200
         # venduta da poco: pagina "Venduta" (SoldOut, senza prenotazione), fuori dal sitemap

@@ -384,7 +384,7 @@ def _automatici(conn, did: int, r: dict, foto: list, sal: dict | None) -> dict:
     sito = bool((sal or {}).get("sito_attivo"))
     mg = GA.motivi_google(pub) + GA.problemi_salone_google(sal)
     mm = GA.motivi_meta(pub) + GA.problemi_salone_meta(sal)
-    return {"sito": (in_vendita and sito, None if sito else "mini-sito spento"),
+    return {"sito": (in_vendita and sito and bool(foto), "mini-sito spento" if not sito else None if foto else "foto"),
             "google": (in_vendita and not mg, ", ".join(mg[:3]) or None),
             "meta": (in_vendita and not mm, ", ".join(mm[:3]) or None)}
 
