@@ -36,7 +36,10 @@ DATE = {**{k: ("2026-12-23", "2026-12-23") for k in ("guide/esenzione-bollo-auto
         **{k: (OGGI, "2026-12-27") for k in ("guide", "guide/vendere-auto-senza-revisione", "guide/documenti-per-vendere-auto", "guide/truffe-vendita-auto", "guide/quanto-vale-la-mia-auto", "guide/regime-del-margine-auto-usate", "guide/vendere-auto-ereditata")},
         **{k: ("2026-12-24", "2026-12-27") for k in ("guide/caparra-auto-usata", "guide/vendere-auto-guasta", "guide/dove-comprano-auto-i-commercianti")},
         "guide/chatbot-ai-act-obblighi": ("2026-12-27", "2026-12-27"),
-        **{k: ("2026-12-26", "2026-12-27") for k in ("guide/visura-pra-auto", "calcolo-costo-auto-ferma")}}
+        **{k: ("2026-12-26", "2026-12-27") for k in ("guide/visura-pra-auto", "calcolo-costo-auto-ferma")},
+        **{k: ("2026-12-27", "2026-12-27") for k in ("calcolo-vendita-auto-aziendale", "guide/vendere-auto-legge-104", "guide/diritto-di-recesso-auto-usata")},
+        **{k: (OGGI, "2026-12-27") for k in ("guide/garanzia-auto-usata-commerciante", "guide/vendere-auto-a-commerciante")},
+        "guide/whatsapp-autosalone": ("2026-12-24", "2026-12-27")}
 MESI = "gennaio febbraio marzo aprile maggio giugno luglio agosto settembre ottobre novembre dicembre".split()
 
 
