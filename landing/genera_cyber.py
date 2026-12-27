@@ -48,7 +48,7 @@ def genera(pagina, tab, fonti):
      [("I file cifrati si possono recuperare?", "A volte: da un backup sano, oppure con uno strumento pubblico se quel ransomware è già stato risolto."),
       ("Devo spegnere il computer colpito?", "No, se riesci a scollegarlo dalla rete. Spegnilo solo se non hai altro modo di fermarlo."),
       ("Quanto ci vuole per ripartire?", "Dipende da backup e numero di sistemi. Prima di averli visti, chi ti dà una data sta tirando a indovinare.")],
-     [{"@context": "https://schema.org", "@type": "VideoObject", "name": "Ransomware: cosa fare nella prima ora", "description": "I passi della prima ora dopo un attacco ransomware: scollegare, salvare le copie, raccogliere le prove, avvisare e ripartire.", "thumbnailUrl": [D + "/video/scovo-ransomware-prima-ora.jpg"], "contentUrl": D + "/video/scovo-ransomware-prima-ora.mp4", "uploadDate": "2026-12-27T15:10:00+01:00", "duration": "PT2M18S"}], su=SU)
+     [{"@context": "https://schema.org", "@type": "VideoObject", "name": "Ransomware: cosa fare nella prima ora", "description": "I passi della prima ora dopo un attacco ransomware: scollegare, salvare le copie, raccogliere le prove, avvisare e ripartire.", "thumbnailUrl": [D + "/video/scovo-ransomware-prima-ora.jpg"], "contentUrl": D + "/video/scovo-ransomware-prima-ora.mp4", "uploadDate": "2026-12-27T15:10:00+01:00", "duration": "PT2M18S", "sameAs": ["https://www.youtube.com/watch?v=asH1DPfkpPw"]}], su=SU)
 
     pagina(B + "server-sotto-attacco", "Server sotto attacco: cosa fare adesso · Scovo", "Server sotto attacco: cosa fare adesso",
      "Processore al massimo, utenti sconosciuti, traffico strano: i primi 15 minuti per fermare un attacco al server senza cancellare le prove.",
