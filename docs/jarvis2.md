@@ -147,3 +147,12 @@ Aggiunte al contratto server-pagina:
 Verità (`jarvis2_ciclo.Verita`): ogni esito che ha cambiato qualcosa porta `fatto`. «Fatto», «Segnato», «Mandato» passano solo se c'è; se no vale la frase dello strumento.
 Senza nessuno strumento la frase non esce: si richiama Claude una volta sola a usarne uno. Se il modello cade a metà si dice cosa era già stato fatto.
 Orecchio: `JARVIS2_ORECCHIO` senza valore è `high` (al massimo 2 s di attesa invece di 4): chi fa una pausa non viene tagliato, perché i due pezzi si ricuciono.
+
+## Simulatore per i video (27/12, `/studio/jarvis/simulatore`, prove: `tests/test_jarvis2_simulatore.py`)
+La schermata è quella vera (`jarvis2.html|css|js` + sfera): `jarvis2_simulatore.compone()` ci aggiunge i file `jarvis2_sim_*`. In `jarvis2.js` gli agganci dipendono da `SIM`
+(= `window.J2SIM`, null nel Jarvis vero): niente richieste, niente cronologia, foto caricate a mano, un pezzo in più nella scheda (`carta.sim.corpo`).
+- `_avvio` accende SIM e crea la scena a misura fissa; `_schede` i tipi di scheda; `_ascolto` il confronto delle frasi (nessun modello); `_memoria` copioni, foto, audio e voci in
+  IndexedDB, esporta/importa; `_motore` la battuta (frase, passaggi, pausa, voce, schede), i tre modi, la ripresa; `_regia` il pannello; `_esempio` il copione inventato.
+- Dice solo quello che c'è nel copione. Dal server usa due rotte: `GET /api/studio/j2/simulatore` (permesso, come Jarvis) e `POST /api/studio/j2/voce`, questa solo da
+  «Prepara le voci». Le voci restano nel browser: cambiata la voce nelle impostazioni, si preme «Rifalle tutte».
+- Chi cambia `jarvis2.html|css|js` cambia anche il simulatore. File autonomo: `python scripts/simulatore_jarvis.py "Simulatore Jarvis.html" [copione esportato.json]`.

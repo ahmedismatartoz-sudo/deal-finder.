@@ -184,7 +184,7 @@ function giro(ms) {
 function sveglia() { if (!raf && !document.hidden) raf = requestAnimationFrame(giro); }
 const occhio = window.IntersectionObserver && new IntersectionObserver(v => { for (const e of v) { const x = posti.find(q => q.c === e.target); if (x) x.vista = e.isIntersecting; } sveglia(); });
 window.StudioSfera = {
-  aggiungi(c, {piccolo = false, vivo = null} = {}) { const g = c.getContext("2d"); if (!g) return; const L = piccolo ? 128 : Math.round((tel.matches ? 250 : 400) * Math.min(2, devicePixelRatio || 1) * (tel.matches ? .85 : .8)); c.width = c.height = L; posti.push({c, g, lato: L, piccolo, vivo, vista: !occhio}); if (occhio) occhio.observe(c); else sveglia(); },
+  aggiungi(c, {piccolo = false, vivo = null, punti = 0} = {}) { const g = c.getContext("2d"); if (!g) return; const L = punti || (piccolo ? 128 : Math.round((tel.matches ? 250 : 400) * Math.min(2, devicePixelRatio || 1) * (tel.matches ? .85 : .8))); c.width = c.height = L; posti.push({c, g, lato: L, piccolo, vivo, vista: !occhio}); if (occhio) occhio.observe(c); else sveglia(); },
   voce, spinta(n) { spinta = Math.max(spinta, n); sveglia(); }, guarda(x, y) { mx = x; my = y; }, sveglia,
   /* un fotogramma preciso (video e prove): i valori li decide chi chiama */
   ritratto(v, px) { Object.assign(s, v); return dipingi(px) ? su : null; },
