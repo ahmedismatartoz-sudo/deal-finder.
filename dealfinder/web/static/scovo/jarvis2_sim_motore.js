@@ -170,9 +170,9 @@ function guasto(t) { M.guasto = t; M.avviso(t); }
 
 /* ================= si gira ================= */
 let lampada = null; const viaConto = () => { document.getElementById("sim-conto").hidden = true; };
-async function comincia({piena = false, da = 0} = {}) {      /* sempre dentro un tocco: schermo intero, suono e microfono si sbloccano qui */
+async function comincia({piena = false, da = 0, schermo = true} = {}) {      /* sempre dentro un tocco: schermo intero, suono e microfono si sbloccano qui */
   if (M.viva) smetti(); M.viva = true; M.piena = piena; M.guasto = ""; const g = ++M.giro; audio(); document.body.classList.add("sim-viva"); document.body.classList.toggle("sim-ripresa", piena);
-  try { if (window.speechSynthesis) speechSynthesis.getVoices(); } catch (e) {} if (piena && document.documentElement.requestFullscreen) document.documentElement.requestFullscreen({navigationUI: "hide"}).catch(() => {});
+  try { if (window.speechSynthesis) speechSynthesis.getVoices(); } catch (e) {} if (piena && schermo && document.documentElement.requestFullscreen) document.documentElement.requestFullscreen({navigationUI: "hide"}).catch(() => {});
   if (document.activeElement) document.activeElement.blur(); Simu.scena.misura(); try { if (navigator.wakeLock) lampada = await navigator.wakeLock.request("screen"); } catch (e) {} if (g !== M.giro || !M.viva) return;
   M.prossima = da; M.ultima = da - 1; Sk.togli(); porta("riposo", {frase: ""}); M.corre = true; await Promise.all([apriMicrofono(), scalda()]); if (g !== M.giro || !M.viva) return;
   if (piena && M.c.conto) { const e = document.getElementById("sim-conto"); for (const n of [3, 2, 1]) { e.textContent = n; e.hidden = false; e.style.animation = "none"; void e.offsetWidth; e.style.animation = ""; await sonno(900); if (g !== M.giro) return; } viaConto(); }
@@ -196,7 +196,7 @@ addEventListener("keydown", e => {
 }, true);
 /* niente di quello che c'è nella schermata di Jarvis fa la sua cosa vera: la sfera e il microfono passano di qui, un tasto della scheda vale «avanti» */
 document.getElementById("sim-scena").addEventListener("click", e => {
-  const x = e.target.closest("a, button"); if (!x || x.matches(".j2-altre")) return; e.preventDefault(); e.stopImmediatePropagation(); if (x.matches("#j2-sfera, #j2-mic")) return tocca(); if (x.matches(".j2-c-x")) return Sk.togli(); if (x.closest(".j2-tasti") && M.viva) avanti();
+  const x = e.target.closest("a, button"); if (!x || x.matches(".j2-altre")) return; e.preventDefault(); e.stopImmediatePropagation(); if (x.matches("#j2-sfera, #j2-mic")) return tocca(); if (x.matches(".j2-x") && M.viva && M.c.partenza === "oggi" && Simu.inizio) return smetti(); if (x.matches(".j2-c-x")) return Sk.togli(); if (x.closest(".j2-tasti") && M.viva) avanti();
 }, true);
 document.getElementById("j2-campo").addEventListener("submit", e => { e.preventDefault(); e.stopImmediatePropagation(); }, true);
 

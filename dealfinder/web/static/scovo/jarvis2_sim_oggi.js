@@ -14,6 +14,13 @@ window.fetch = async (dove, o = {}) => {
   let x = null; try { x = window.DatiDemo((o.method || "GET").toUpperCase(), u.pathname, u.searchParams, typeof o.body === "string" ? o.body : ""); } catch (e) {} if (/\/studio\/info$/.test(u.pathname) && x) x = {...x, nome: await nome()};
   return new Response(JSON.stringify(x == null ? {error: "non disponibile"} : x), {status: x == null ? 404 : 200, headers: {"Content-Type": "application/json"}});
 };
+/* si usa come il gestionale vero: sezioni, menu, schede. Solo la faccia (e «Chiedi a Jarvis») chiama chi sta fuori, e nessun collegamento porta via */
+const fuori = () => { try { return window.parent !== window && window.parent.Simu && window.parent.Simu.inizio; } catch (e) { return null; } }, VOLTI = ".nxj-volto, .nxj-campo, #st-fab, #st-orb, #nx-jarvis";
+const suVolto = e => e.target && e.target.closest && e.target.closest(VOLTI);
+for (const t of ["pointerdown", "pointerup", "mousedown", "mouseup", "touchstart", "touchend"]) window.addEventListener(t, e => { if (suVolto(e)) e.stopImmediatePropagation(); }, {capture: true, passive: true});
+window.addEventListener("click", e => { if (suVolto(e)) { e.preventDefault(); e.stopImmediatePropagation(); const f = fuori(); if (f) f.tocca(); return; } const a = e.target.closest && e.target.closest("a[href]"); if (a && !/^#/.test(a.getAttribute("href"))) e.preventDefault(); }, true);
+window.addEventListener("focusin", e => { if (suVolto(e) && /^INPUT$/.test(e.target.tagName)) e.target.blur(); }, true);
+window.addEventListener("keydown", e => { const f = fuori(); if (f && f.tasto(e.key)) { e.preventDefault(); e.stopImmediatePropagation(); } }, true); window.open = () => null;
 XMLHttpRequest.prototype.send = function () {}; navigator.sendBeacon = () => true;
 const mai = () => new Promise(() => {}); try { if (navigator.serviceWorker) navigator.serviceWorker.register = mai; } catch (e) {} try { if (navigator.mediaDevices) navigator.mediaDevices.getUserMedia = () => Promise.reject(new DOMException("simulatore", "NotAllowedError")); } catch (e) {}
 })();

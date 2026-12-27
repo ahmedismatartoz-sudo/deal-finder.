@@ -120,7 +120,7 @@ def browser():
 
 
 class Pagina:
-    def __init__(self, browser, schermo=(1440, 900), stato=200, indirizzo="http://studio.test/studio/jarvis/simulatore", **scelte):
+    def __init__(self, browser, schermo=(1440, 900), stato=200, indirizzo="http://studio.test/studio/jarvis/simulatore?regia=1", **scelte):
         self.c = browser.new_context(viewport={"width": schermo[0], "height": schermo[1]}, is_mobile=schermo[0] < 900, has_touch=schermo[0] < 900, locale="it-IT", accept_downloads=True)
         self.c.set_default_timeout(15000)
         self.c.add_init_script(FINTO)
@@ -131,8 +131,7 @@ class Pagina:
         self.p.goto(indirizzo)
         if stato == 200:
             self.p.wait_for_function("window.Simu && Simu.pronto")
-            self.p.evaluate("() => { const x = document.querySelector('.sim-porta'); if (x) x.hidden = true; }")      # la partenza ha la sua prova
-            self.js("([b, s]) => { Object.assign(Simu.motore.c, {conto: false, voce: 'muta'}, s, {battute: b.map(Simu.memoria.battuta)}); }", [BATTUTE, scelte])
+            self.js("([b, s]) => { Object.assign(Simu.motore.c, {conto: false, voce: 'muta', partenza: 'ascolta'}, s, {battute: b.map(Simu.memoria.battuta)}); }", [BATTUTE, scelte])
 
     def rotta(self, r):
         u = urlparse(r.request.url)
@@ -257,7 +256,7 @@ def test_ripresa_pulita_e_si_esce(browser):
     q = s.js("(() => { const r = document.getElementById('sim-scena').getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; })()")
     assert q == [0, 0, 393, 852]
     s.p.click(".j2-x")                                      # «Gestionale» non porta via
-    assert s.p.url.endswith("/simulatore") and s.js("Simu.motore.viva")
+    assert s.p.url.endswith("/simulatore?regia=1") and s.js("Simu.motore.viva")
     s.p.mouse.move(380, 12)
     s.p.mouse.down()
     s.fino("!Simu.motore.viva")
@@ -299,7 +298,6 @@ def test_scrivi_salva_esporta_importa(browser, tmp_path):
     s.p.wait_for_timeout(500)
     s.p.reload()                                            # si è salvato da solo
     s.p.wait_for_function("window.Simu && Simu.pronto")
-    s.p.evaluate("() => { const x = document.querySelector('.sim-porta'); if (x) x.hidden = true; }")      # la partenza ha la sua prova
     c = s.js("Simu.motore.c")
     assert c["nome"] == "Video di prova" and c["battute"][0]["dice"] == "Dodicimila euro." and c["battute"][0]["audio"] and c["battute"][0]["schede"][0]["foto"]
     with s.p.expect_download() as d:
