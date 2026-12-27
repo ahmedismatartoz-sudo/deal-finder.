@@ -85,7 +85,7 @@ def test_nessuna_altra_rotta_nel_codice():
 
 # ------------------------------------------------------------------ il browser
 pw = pytest.importorskip("playwright.sync_api")
-TIPI = {".js": "application/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png"}
+TIPI = {".js": "application/javascript", ".mp3": "audio/mpeg", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png"}
 CSP = A.CSP.replace("script-src 'self'", "script-src 'self' 'unsafe-eval'")             # quella vera; eval serve solo a Playwright
 FINTO = r"""
 window.webkitSpeechRecognition = window.SpeechRecognition = class { start() { window.R = this; window.accesi = (window.accesi || 0) + 1; } abort() { if (window.R === this) window.R = null; } stop() {} };
@@ -176,6 +176,23 @@ def test_chi_non_ha_jarvis_vede_solo_il_no(browser):
         s.c.close()
 
 
+def test_quale_copione_si_apre(browser):
+    """il nuovo si apre anche a chi ha già salvato quello di Marco; ?copione= vale per quella volta sola; parole, tempi, schede e audio tornano"""
+    s = Pagina(browser)
+    def apre(q=""):
+        s.p.goto("http://studio.test/studio/jarvis/simulatore" + q)
+        s.fino("window.Simu && Simu.pronto")
+        return s.js("Simu.motore.c.id")
+    s.js("""() => new Promise(ok => { const r = indexedDB.open("jarvis-simulatore", 1); r.onsuccess = () => { const t = r.result.transaction("copioni", "readwrite"), c = t.objectStore("copioni"); c.clear(); c.put(Simu.memoria.copione(Simu.MARCO), "marco4");
+      t.oncomplete = () => { localStorage.setItem("jarvis.sim.ultimo", "marco4"); r.result.close(); ok(); }; }; })""")
+    assert [apre(), apre("?copione=marco"), apre(), apre("?copione=cosafai"), apre("?copione=boh")] == ["cosafai1", "marco4", "cosafai1", "cosafai1", "cosafai1"]
+    for c in s.js("[Simu.COSAFAI, Simu.MARCO].map(c => { const b = c.battute[0]; return {parole: Simu.motore.frasiDi(b.dice).join(' ').split(' ').length, dice: b.dice, tempi: b.tempi, agganci: b.schede.map(x => x.parola), foto: b.schede.flatMap(x => [].concat(x.foto || [], (x.righe || []).map(r => r.foto))).filter(f => f && !J2SIM.foto(f)), audio: Simu.AUDIO[b.audio]}; })"):
+        assert c["parole"] == len(c["tempi"]) == len(c["dice"].split()) and c["tempi"] == sorted(c["tempi"]) and not c["foto"]
+        posti = [c["dice"].lower().find(x.lower()) for x in c["agganci"]]
+        assert -1 not in posti and posti == sorted(posti) and (SITO / c["audio"].rsplit("/", 1)[1]).stat().st_size > 100_000
+    s.c.close()
+
+
 def test_a_frase(browser):
     """parte solo la battuta giusta, dice solo il testo scritto, le schede al loro momento; una frase mai insegnata non fa niente"""
     s = Pagina(browser, modo="frase", voce="jarvis")
@@ -193,6 +210,7 @@ def test_a_frase(browser):
     s.fino("Jarvis2.S.luiParla")
     s.js("dici('compatta sotto 15.000 euro cercami')")
     s.fino("Simu.motore.ultima === 0 && !Simu.motore.corre")
+    s.fino("visti[visti.length - 1].endsWith('|Alla fine')")            # l'ultima scheda entra un attimo dopo la fine della voce
     v = s.js("visti")
     dopo = [x for x in v if x.startswith(("pensa", "parla"))]
     assert dopo[0].startswith("pensa|«Cercami una compatta") and any(x.startswith("pensa|Cerco in Germania…") for x in dopo)

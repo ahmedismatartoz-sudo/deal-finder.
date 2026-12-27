@@ -1,6 +1,7 @@
 """Simulatore di Jarvis per girare i video (docs/jarvis2.md, in fondo).
 
   GET /studio/jarvis/simulatore        la pagina: quella vera (jarvis2.html) più i file jarvis2_sim_*
+       ?copione=cosafai (quello di partenza) o ?copione=marco; ?regia=1 apre il pannello
   GET /studio/jarvis/simulatore/oggi   la schermata Oggi da cui si parte: la pagina vera di /studio, con dati finti e senza server (jarvis2_sim_oggi.js)
   GET /api/studio/j2/simulatore        ha il permesso? (stesso accesso di Jarvis) e la voce vera è accesa?
 
@@ -20,7 +21,7 @@ from starlette.routing import Route
 
 # l'ordine conta: «avvio» prima di jarvis2.js (accende il simulatore), gli altri dopo
 PRIMA = ("jarvis2_sim_avvio.js",)
-DOPO = ("jarvis2_sim_schede.js", "jarvis2_sim_ascolto.js", "jarvis2_sim_memoria.js", "jarvis2_sim_esempio.js", "jarvis2_sim_marco.js", "jarvis2_sim_motore.js", "jarvis2_sim_inizio.js", "jarvis2_sim_regia.js")
+DOPO = ("jarvis2_sim_schede.js", "jarvis2_sim_ascolto.js", "jarvis2_sim_memoria.js", "jarvis2_sim_esempio.js", "jarvis2_sim_marco.js", "jarvis2_sim_cosafai.js", "jarvis2_sim_motore.js", "jarvis2_sim_inizio.js", "jarvis2_sim_regia.js")
 FILE = ("jarvis2.html", "jarvis2.css", "jarvis2.js", "studio_nuovo_sfera.js", "jarvis2_sim.css", *PRIMA, *DOPO)
 
 FINTI = ("jarvis2_sim_dati.js", "jarvis2_sim_oggi.js")          # prima di ogni altro script della schermata Oggi
