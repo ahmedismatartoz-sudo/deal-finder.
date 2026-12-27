@@ -15,6 +15,8 @@
 (() => {
 "use strict";
 const $ = id => document.getElementById(id), radice = $("j2");
+/* il simulatore per i video (jarvis2_sim_*.js) usa questa stessa pagina: con SIM non parte nessuna richiesta al server. Nel Jarvis vero è sempre null */
+const SIM = window.J2SIM || null;
 const PASSAGGI = {
   riposo: ["riposo", "collego", "pensa", "errore"],
   collego: ["collego", "ascolta", "riposo", "errore"],
@@ -85,8 +87,8 @@ function carta() {
     casa.dataset.tipo = c.tipo; if (nuova) { casa.style.animation = "none"; void casa.offsetWidth; casa.style.animation = ""; }
     const testa = el("div", "j2-c-testa" + (c.grande ? " piccola" : "")); testa.append(el("h1", "", c.titolo));
     if (!S.conferma) { const x = el("button", "j2-c-x"); x.type = "button"; x.setAttribute("aria-label", "Chiudi la scheda"); x.append(svg("M6 6l12 12M18 6L6 18")); x.addEventListener("click", chiudiCarta); testa.append(x); }
-    casa.append(testa); if (c.grande) casa.append(grande(c.grande, !c.tutte));
-    const righe = c.righe.filter((r, i) => !c.grande || c.grande.togli !== i), poche = c.tutte || righe.length <= RIGHE + 1 ? righe : righe.slice(0, RIGHE);
+    casa.append(testa); if (c.grande) casa.append(grande(c.grande, !c.tutte)); if (SIM && c.corpo) casa.append(c.corpo);
+    const righe = c.righe.filter((r, i) => !c.grande || c.grande.togli !== i), poche = c.tutte || c.intera || righe.length <= RIGHE + 1 ? righe : righe.slice(0, RIGHE);
     if (righe.length) { const u = el("ul", "j2-righe"); for (const r of poche) u.append(riga(r));
       if (poche.length < righe.length) { const li = el("li", "j2-riga"), b = el("button", "j2-altre", `Mostra le altre ${righe.length - poche.length}`); b.type = "button"; b.addEventListener("click", () => { const y = casa.scrollTop; S.carta = {...S.carta, tutte: true}; disegna(); casa.scrollTop = y; }); li.append(b); u.append(li); }
       casa.append(u); }
@@ -136,7 +138,7 @@ function sali(e, finale, da) {
 function riga(r) {
   const li = el("li", "j2-riga"), dove = indirizzo(r.link), q = el(dove ? "a" : "div", dove ? "j2-l" : "");
   if (dove) { q.href = dove; if (/^http/.test(dove)) { q.target = "_blank"; q.rel = "noopener"; } }      /* sempre a parte: la conversazione resta qui */
-  const foto = r.foto && indirizzo(r.foto); if (foto && /^http/.test(foto)) { const i = el("img", "j2-foto"); i.alt = ""; i.decoding = "async"; i.addEventListener("error", () => i.remove(), {once: true}); i.src = foto; q.append(i); }
+  const foto = r.foto && (SIM ? SIM.foto(r.foto) : indirizzo(r.foto)); if (foto && (SIM || /^http/.test(foto))) { const i = el("img", "j2-foto"); i.alt = ""; i.decoding = "async"; i.addEventListener("error", () => i.remove(), {once: true}); i.src = foto; q.append(i); }
   const t = el("div", "j2-t"); t.append(el("b", "", r.testo)); if (r.sotto) t.append(el("small", "", r.sotto)); q.append(t);
   if (r.valore !== "") q.append(el("span", "j2-v", r.valore)); li.append(q); return li;
 }
@@ -153,6 +155,7 @@ function mostra(r) {
     if (conf && !S.carta.righe.length && conf.cosa) S.carta.righe.push({testo: conf.cosa, sotto: "", valore: "", foto: "", link: ""});
     S.carta.scelta = !conf && /\?$/.test(S.carta.titolo);      /* «Quale?»: i tasti sono scelte alla pari, nessuno è quello principale */
     S.carta.scelta0 = (c || {}).grande; S.carta.grande = scegliGrande({...S.carta, grande: (c || {}).grande}, r.dati && typeof r.dati === "object" ? r.dati : {}, !!conf);
+    if (SIM && c) Object.assign(S.carta, c.sim);
   }
   if (r.lavoro && r.lavoro.id != null) segui(String(r.lavoro.id));
   disegna();
@@ -166,7 +169,7 @@ function completa(dati) {
    Finché c'è qualcosa da chiudere nella cronologia c'è UN passo in più. Chiusa con la ✕, quel passo si toglie: indietro non va mai a vuoto */
 const P = {dentro: !!(history.state && history.state.j2), torno: false};
 function passo() {
-  if (P.torno) return; const serve = !!(S.scrivo || S.carta);
+  if (P.torno || SIM) return; const serve = !!(S.scrivo || S.carta);
   if (serve && !P.dentro) { P.dentro = true; history.pushState({j2: 1}, ""); } else if (!serve && P.dentro) { P.torno = true; history.back(); }
 }
 addEventListener("popstate", () => {
@@ -179,6 +182,7 @@ function chiudiCarta() { S.carta = S.conferma = null; disegna(); avanti(); }
 /* ================= il server ================= */
 let gettone = null; try { gettone = JSON.parse(localStorage.getItem("scovo.token")); } catch (e) {}
 async function chiama(dove, corpo, {limite = 12000, ferma = null, accetta = ""} = {}) {
+  if (SIM) throw new Error("Simulatore");
   const c = new AbortController(), t = limite ? setTimeout(() => c.abort(), limite) : 0; if (ferma) { if (ferma.aborted) c.abort(); ferma.addEventListener("abort", () => c.abort(), {once: true}); }
   let r, d = null;
   try { r = await fetch(dove, {method: corpo ? "POST" : "GET", signal: c.signal, headers: {...(corpo ? {"Content-Type": corpo instanceof Blob ? "application/octet-stream" : "application/json"} : {}), ...(accetta ? {Accept: accetta} : {}), ...(gettone ? {Authorization: "Bearer " + gettone} : {})}, body: corpo instanceof Blob ? corpo : corpo ? JSON.stringify(corpo) : undefined}); }
@@ -639,9 +643,10 @@ $("j2-scrivi").addEventListener("click", apriScrivi); $("j2-voce").addEventListe
 for (const id of ["j2-allega", "j2-allega2"]) $(id).addEventListener("click", () => $("j2-scegli").click());
 $("j2-scegli").addEventListener("change", e => { allega(e.target.files); e.target.value = ""; });
 $("j2-campo").addEventListener("submit", e => { e.preventDefault(); invia($("j2-testo").value); });
-if (window.StudioSfera) { window.StudioSfera.aggiungi($("j2-tela")); radice.dataset.sfera = "viva"; }      /* senza WebGL la sfera disegna da sé il viso semplice; senza il file resta quello della pagina */
+if (window.StudioSfera) { window.StudioSfera.aggiungi($("j2-tela"), SIM ? SIM.sfera : undefined); radice.dataset.sfera = "viva"; }      /* senza WebGL la sfera disegna da sé il viso semplice; senza il file resta quello della pagina */
 if (/^#(?:scrivi|chat)$/.test(location.hash)) S.scrivo = true;      /* /studio/jarvis#scrivi: subito il campo */
 misura(); disegna();
+if (SIM) { window.Jarvis2 = {S, V, vai, storia, rifiutati, disegna, mostra, riga, el, svg, forma, euro, misura, CALMO}; return; }      /* il resto è del Jarvis vero: lavori aperti, frasi in arrivo, nome del salone */
 try { for (const id of JSON.parse(localStorage.getItem("j2.lavori") || "[]")) S.lavori.add(String(id)); } catch (e) {} sonda(300);      /* i lavori lasciati aperti l'ultima volta */
 /* la frase toccata nel gestionale (studio_jarvis2_porta.js): parte da sola, una volta, solo se è di adesso */
 try { const p = JSON.parse(sessionStorage.getItem("j2.testo") || "null"); sessionStorage.removeItem("j2.testo"); if (p && p.testo && Date.now() - p.quando < 30000) invia(p.testo); } catch (e) {}

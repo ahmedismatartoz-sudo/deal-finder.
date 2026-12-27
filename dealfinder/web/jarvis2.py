@@ -32,6 +32,7 @@ from starlette.routing import Route
 
 from . import jarvis2_ciclo as CICLO
 from . import jarvis2_strumenti as S
+from .jarvis2_simulatore import ROTTE as SIMULATORE
 from . import studio_cervello as C
 from . import studio_dati as D
 from . import studio_voce_live as VL
@@ -786,4 +787,5 @@ ROTTE = [
     Route("/api/studio/j2/ferma", ferma, methods=["POST"]),
     Route("/api/studio/j2/voce", voce, methods=["POST"]),
     Route("/api/studio/j2/tempo", tempo, methods=["POST"]),
+    *SIMULATORE,
 ]

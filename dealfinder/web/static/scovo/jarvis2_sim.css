@@ -1,0 +1,120 @@
+/* Simulatore di Jarvis: SOLO quello che il Jarvis vero non ha. La schermata resta quella di jarvis2.css; qui ci sono la scena che la contiene,
+   lo sfondo scuro, le schede in più, il testo a tempo e il pannello della regia. */
+.sim{overflow:hidden}.sim [hidden]{display:none!important}
+.sim-chiuso .sim-scena{visibility:hidden}
+.sim[data-sfondo="scuro"]{background:#000}
+
+/* ---------- la scena: contain fa sì che .j2 (position:fixed) prenda le misure da qui e non dalla finestra ---------- */
+.sim-scena{position:fixed;contain:layout paint;overflow:hidden;--alt:100%;background:var(--fondo);color:var(--nero)}
+.sim:not(.sim-ripresa) .sim-scena{border-radius:18px;box-shadow:0 0 0 1px rgba(0,0,0,.08),0 24px 60px -30px rgba(0,0,0,.45)}
+.sim-dati{position:absolute;left:max(16px,env(safe-area-inset-left));bottom:calc(env(safe-area-inset-bottom) + 12px);font-size:11px;line-height:20px;color:var(--grigio);pointer-events:none}
+.sim-conto{position:absolute;inset:0;z-index:5;display:grid;place-items:center;background:var(--fondo);font-size:180px;line-height:1;font-weight:700;letter-spacing:-.05em;animation:sim-conto .9s both}
+@keyframes sim-conto{from{opacity:0;transform:scale(1.25)}20%{opacity:1;transform:none}}
+/* i formati fissi hanno sempre le stesse misure di carattere, su qualunque schermo */
+.sim-scena[data-formato="9:16"] .j2-frase{font-size:25px;line-height:31px}.sim-scena:is([data-formato="16:9"],[data-formato="1:1"]) .j2-frase{font-size:30px;line-height:37px}
+.sim-scena[data-formato] .j2-frase[data-lunga="1"]{font-size:20px;line-height:26px}.sim-scena:is([data-formato="16:9"],[data-formato="1:1"]) .j2-frase[data-lunga="1"]{font-size:26px;line-height:33px}
+/* microfono e tasti spenti: il loro spazio va alla scheda, resta la riga della scritta in basso */
+.sim-scena[data-tasti="no"] .j2-piede{height:36px;padding:0}.sim-scena[data-tasti="no"] .j2-piede>*{display:none}
+.sim-scena[data-tasti="no"] .j2{--aria:.7fr}.sim-scena[data-tasti="no"] .j2[data-scheda="si"]{--aria:0fr}
+.j2 .sim-metro{position:absolute;left:0;top:0;visibility:hidden;pointer-events:none;margin:0}
+/* le parole che compaiono con la voce */
+.j2-frase i{font-style:normal;opacity:0;transition:opacity .16s}.j2-frase i.si{opacity:1}
+
+/* ---------- sfondo scuro ---------- */
+.sim-scena[data-sfondo="scuro"]{--fondo:#0b0c10;--carta:#17191f;--nero:#f4f5f7;--grigio:#a3a6b0;--riga:#2b2e37;--blu:#5aa2ff;--rosso:#ff6b78;--verde:#3fbf74}
+.sim-scena[data-sfondo="scuro"] .j2-mic{color:#0b0c10}.sim-scena[data-sfondo="scuro"] .j2[data-stato="ascolta"] .j2-mic{color:#fff;background:#1f6fe0}
+.sim-scena[data-sfondo="scuro"] .j2[data-stato="parla"] .j2-mic{background:#17191f;color:#f4f5f7}
+.sim-scena[data-sfondo="scuro"] :is(.j2-scrivi,.j2-tondo,.j2-tasti button:not(.primo):not(.leggero)){background:#252831}
+.sim-scena[data-sfondo="scuro"] .j2-tasti button.primo{color:#0b0c10}
+.sim-scena[data-sfondo="scuro"] .j2-carta{box-shadow:0 0 0 1px #262932}
+
+/* ---------- le schede in più ---------- */
+.sim-pad{padding:4px 18px 18px}
+.sim-auto+.j2-righe{border-top:1px solid var(--riga)}
+/* schermo largo e basso: la foto sta a sinistra e i dati accanto, così la scheda si vede intera */
+.sim-scena:is([data-formato="16:9"],[data-formato="1:1"]) .sim-auto .j2-riga:only-child>*{flex-wrap:nowrap}.sim-scena:is([data-formato="16:9"],[data-formato="1:1"]) .sim-auto .j2-riga:only-child .j2-foto{width:44%}
+@media (min-width:900px){.sim-scena[data-formato="schermo"] .sim-auto .j2-riga:only-child>*{flex-wrap:nowrap}.sim-scena[data-formato="schermo"] .sim-auto .j2-riga:only-child .j2-foto{width:44%}}
+/* tabella */
+.sim-tab{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+.sim-tab :is(th,td){padding:11px 0 11px 12px;text-align:right;vertical-align:top;overflow-wrap:break-word;border-top:1px solid var(--riga)}
+.sim-tab :is(th,td):first-child{text-align:left;padding-left:0}
+.sim-tab th{border-top:0;padding-top:4px;font-size:15px;line-height:20px;font-weight:600;color:var(--grigio)}.sim-tab td{font-weight:550}.sim-tab td:first-child{font-weight:400}
+.sim-tab .sim-si td{font-weight:700;font-size:19px;border-top:2px solid var(--nero)}
+.sim-tab:is([data-colonne="4"],[data-colonne="5"],[data-colonne="6"]) :is(th,td){font-size:15px;line-height:20px;padding-left:8px}
+.sim-tab:is([data-colonne="4"],[data-colonne="5"],[data-colonne="6"]) :is(th,td):first-child{padding-left:0}.sim-tab[style*="font-size"] :is(th,td){font-size:inherit!important;padding-left:6px}.sim-tab.stretta :is(th,td){overflow-wrap:anywhere}
+.sim-tab tbody tr{animation:sim-sale .4s var(--esce) both;animation-delay:calc(var(--n)*.12s)}
+@keyframes sim-sale{from{opacity:0;transform:translateY(8px)}}
+/* grafico: una serie, un colore */
+.sim-graf{padding:0 18px 16px}.sim-g-area{position:relative;height:168px;margin-top:26px;display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr))}
+.sim-g-area::after{content:"";position:absolute;left:0;right:0;bottom:var(--zero);border-top:1px solid var(--grigio);opacity:.5}
+.sim-g-c{position:relative}.sim-g-c i{position:absolute;left:50%;width:min(46px,64%);transform:translateX(-50%);background:var(--blu);border-radius:5px 5px 0 0;transform-origin:50% 100%;animation:sim-cresce .7s var(--esce) both;animation-delay:calc(var(--i)*.07s)}
+@keyframes sim-cresce{from{transform:translateX(-50%) scaleY(0)}}
+.sim-g-c span{position:absolute;left:50%;transform:translate(-50%,-5px);white-space:nowrap;font-size:15px;line-height:20px;font-weight:600;font-variant-numeric:tabular-nums;animation:sim-vede .4s both;animation-delay:calc(var(--i)*.07s + .45s)}
+.sim-g-c:first-child span{left:0;transform:translate(0,-5px)}.sim-g-c:last-child span{left:auto;right:0;transform:translate(0,-5px)}.sim-graf:not(.linea) :is(.sim-g-c:first-child,.sim-g-c:last-child) span{left:50%;right:auto;transform:translate(-50%,-5px)}
+@keyframes sim-vede{from{opacity:0}}
+.sim-scena:is([data-formato="16:9"],[data-formato="1:1"]) .sim-g-area{height:118px}
+.sim-g-nomi{display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));margin-top:8px;font-size:14px;line-height:18px;color:var(--grigio);text-align:center}.sim-g-nomi span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sim-graf.tanti .sim-g-nomi span{overflow:visible;justify-self:center}
+.sim-graf svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible;animation:sim-scopre 1.1s var(--esce) both}@keyframes sim-scopre{from{clip-path:inset(-20px 100% -20px 0)}to{clip-path:inset(-20px -20px -20px 0)}}
+.j2 .sim-graf svg .filo{stroke:var(--blu);stroke-width:3;vector-effect:non-scaling-stroke}
+.sim-graf.linea .sim-g-c i{width:11px;height:11px!important;margin-bottom:-5.500px;border-radius:50%;box-shadow:0 0 0 2px var(--carta);animation-name:sim-vede}.sim-graf.linea .sim-g-c span{margin-bottom:6px}.sim-graf.linea .sim-g-c span.giu{margin-bottom:-36px}
+/* conversazione */
+.sim-chat{display:flex;flex-direction:column;gap:8px;padding:4px 14px 16px}
+.sim-b{position:relative;max-width:84%;padding:8px 12px;border-radius:17px;font-size:17px;line-height:23px;white-space:pre-line;overflow-wrap:anywhere;animation:sim-sale .28s var(--esce) both}
+.sim-b.loro{align-self:flex-start;background:#ededf1;color:#1d1d1f;border-bottom-left-radius:5px}.sim-b.noi{align-self:flex-end;background:#d5f2dc;color:#10281a;border-bottom-right-radius:5px}
+.sim-scena[data-sfondo="scuro"] .sim-b.loro{background:#292c35;color:#f4f5f7}.sim-scena[data-sfondo="scuro"] .sim-b.noi{background:#174a30;color:#effaf2}
+.sim-b img{display:block;width:100%;max-width:260px;border-radius:11px;margin:0 0 5px}
+.sim-b-ora{float:right;margin:6px 0 -2px 12px;font-size:12px;line-height:16px;opacity:.72;display:inline-flex;align-items:center;gap:4px}.j2 .sim-b-ora svg{width:18px;height:10px;stroke-width:1.700}.sim-b.letto .sim-b-ora svg{color:#0a6fd0}.sim-scena[data-sfondo="scuro"] .sim-b.letto .sim-b-ora svg{color:#7ab8ff}
+.sim-punti{display:flex;gap:5px;padding:8px 2px}.sim-punti i{width:8px;height:8px;border-radius:50%;background:currentColor;opacity:.35;animation:sim-punto 1s infinite}.sim-punti i:nth-child(2){animation-delay:.16s}.sim-punti i:nth-child(3){animation-delay:.32s}
+@keyframes sim-punto{30%{opacity:.85;transform:translateY(-3px)}60%{transform:none}}
+/* documento: carta bianca anche sullo sfondo scuro */
+.sim-foglio{background:#fff;color:#1d1d1f;border:1px solid #dcdce2;border-radius:6px;padding:18px 18px 16px;box-shadow:0 10px 26px -18px rgba(0,0,0,.5)}
+.sim-f-testa{display:flex;justify-content:space-between;gap:12px;font-size:14px;line-height:18px;padding-bottom:10px;border-bottom:2px solid #1d1d1f}.sim-f-testa span{color:#63636a;text-align:right}
+.sim-foglio h2{margin:14px 0 6px;font-size:21px;line-height:26px;letter-spacing:-.015em}
+.sim-foglio dl{margin:0}.sim-foglio dl div{display:flex;justify-content:space-between;gap:14px;padding:7px 0;border-bottom:1px solid #ececf0}.sim-foglio dt{color:#63636a;font-size:15px}.sim-foglio dd{margin:0;text-align:right;font-weight:600;font-size:16px;overflow-wrap:anywhere;min-width:0}
+.sim-foglio p{margin:12px 0 0;font-size:15px;line-height:21px;white-space:pre-line}
+.sim-firma{width:190px;margin:10px 0 0 auto;text-align:center;font-size:13px;line-height:18px;color:#63636a}.j2 .sim-firma svg{display:block;width:100%;height:48px;color:#17409a;stroke-width:2.200;border-bottom:1px solid #1d1d1f;margin-bottom:4px}
+.sim-firma path{stroke-dasharray:1;animation:j2-traccia 1.6s .7s ease-in-out both}
+/* foto e testo */
+.sim-galleria{display:grid;gap:8px}.sim-galleria img{width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:14px;background:var(--riga);display:block}
+.sim-galleria:is([data-n="2"],[data-n="3"],[data-n="4"]){grid-template-columns:1fr 1fr}.sim-galleria:is([data-n="2"],[data-n="3"],[data-n="4"]) img{aspect-ratio:4/3}.sim-galleria[data-n="3"] img:first-child{grid-column:1/-1;aspect-ratio:16/9}
+.sim-scena:is([data-formato="16:9"],[data-formato="1:1"]) .sim-galleria[data-n="1"] img{aspect-ratio:21/9}.sim-scena:is([data-formato="16:9"],[data-formato="1:1"]) .sim-galleria[data-n="3"]{grid-template-columns:repeat(3,1fr)}.sim-scena:is([data-formato="16:9"],[data-formato="1:1"]) .sim-galleria[data-n="3"] img:first-child{grid-column:auto;aspect-ratio:4/3}
+.sim-dida{margin:10px 0 0;font-size:15px;line-height:20px;color:var(--grigio)}.sim-testo{margin:0;font-size:20px;line-height:28px;white-space:pre-line;overflow-wrap:anywhere}
+
+/* ---------- la regia ---------- */
+.sim-regia{position:fixed;right:0;top:0;bottom:0;width:480px;overflow:hidden auto;overscroll-behavior:contain;background:#fff;color:#1d1d1f;border-left:1px solid #e4e4e9;padding:0 20px calc(env(safe-area-inset-bottom) + 28px);font-size:16px;line-height:22px;color-scheme:light;scroll-padding-top:128px}
+.simr-testa{position:sticky;top:0;z-index:3;background:#fff;margin:0 -20px;padding:calc(env(safe-area-inset-top) + 10px) 20px 12px;border-bottom:1px solid #e4e4e9}
+.simr-riga{display:flex;align-items:center;gap:12px;min-height:44px}.simr-testa h1{margin:0;font-size:19px;line-height:24px;letter-spacing:-.015em}.simr-via{display:inline-flex;align-items:center;min-height:44px;color:#0066d6;text-decoration:none;font-weight:600}
+.simr-t{min-height:44px;padding:9px 16px;border:0;border-radius:13px;background:#ececf0;color:#1d1d1f;font-weight:600;font-size:16px;line-height:20px;text-decoration:none;text-align:center}.simr-t:active{transform:scale(.98)}
+.simr-t.nero{background:#1d1d1f;color:#fff}.simr-t.rosso{background:#c4001a;color:#fff}.simr-t.leggero{background:none;color:#0066d6;padding:9px 8px}.simr-t.quadro{width:44px;padding:0;flex:none}.simr-t.largo{width:100%;margin-top:10px}.simr-t.chiaro{background:#fff;color:#1d1d1f}
+.simr-due{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:start}.simr-tt{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+.simr-d{border-bottom:1px solid #e4e4e9}.simr-d summary,.simr-d h2{margin:0;min-height:56px;display:flex;align-items:center;font-size:18px;font-weight:650;letter-spacing:-.01em;cursor:pointer;list-style:none}.simr-d h2{cursor:default}.simr-d summary::-webkit-details-marker{display:none}
+.simr-d summary::after{content:"";margin:0 6px 0 auto;width:9px;height:9px;border:solid #63636a;border-width:0 2px 2px 0;transform:rotate(45deg)}.simr-d[open] summary::after{transform:rotate(225deg)}
+.simr-d-c{padding-bottom:18px}.simr-d.fisso{padding-bottom:18px}
+.simr-c{margin:0 0 12px;min-width:0}.simr-c label,.simr-eti{display:block;margin:0 0 5px;font-size:15px;line-height:20px;font-weight:600}.simr-eti{margin-top:14px}
+.simr-c :is(input,select,textarea){width:100%;min-height:46px;padding:10px 12px;border:1px solid #b9b9c2;border-radius:11px;background:#fff;color:#1d1d1f;font:inherit;font-size:16px;line-height:22px}.simr-c textarea{resize:vertical;display:block}.simr-c ::placeholder{color:#74747c;opacity:1}
+.simr-c small,.simr-i small{display:block;margin-top:4px;font-size:14px;line-height:19px;font-weight:400;color:#63636a}
+.simr-aiuto{margin:8px 0 12px;font-size:15px;line-height:20px;color:#63636a}.simr-aiuto.no,.simr-b em.no{color:#a83a00}.simr-aiuto.fondo{margin-top:18px}
+.simr-i{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:50px;padding:6px 0;font-weight:600;cursor:pointer}
+.simr-i input{appearance:none;flex:none;width:52px;height:32px;margin:0;border-radius:16px;background:#8e8e98;position:relative;transition:background .15s;cursor:pointer}.simr-i input::after{content:"";position:absolute;left:3px;top:3px;width:26px;height:26px;border-radius:50%;background:#fff;transition:transform .15s}.simr-i input:checked{background:#14823b}.simr-i input:checked::after{transform:translateX(20px)}
+.simr-modi{display:grid;grid-template-columns:repeat(3,1fr);padding:3px;border-radius:14px;background:#ececf0}.simr-modi button{min-height:46px;border:0;border-radius:11px;background:none;font-weight:600}.simr-modi [aria-checked="true"]{background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.16)}
+.simr-b{border:1px solid #dcdce2;border-radius:16px;margin-bottom:10px}.simr-b.aperta{border-color:#1d1d1f}.simr-b.adesso{box-shadow:0 0 0 3px #0066d6}
+.simr-b-t{display:flex;gap:12px;width:100%;min-height:64px;padding:12px;border:0;background:none;text-align:left;border-radius:16px}.simr-n{flex:none;width:30px;height:30px;border-radius:50%;background:#1d1d1f;color:#fff;display:grid;place-items:center;font-weight:650;font-size:15px}
+.simr-b-x{min-width:0;flex:1}.simr-b-x b,.simr-b-x small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.simr-b-x b{font-weight:600}.simr-b-x small{font-size:15px;color:#63636a}.simr-b-x em{font-style:normal;font-size:14px;color:#14823b}
+.simr-b-c{padding:0 12px 14px}
+.simr-r{display:flex;gap:8px;align-items:flex-start;margin-bottom:8px}.simr-r>:first-child{flex:1;min-width:0}.simr-r-t{display:grid;gap:6px;flex:none;padding-top:25px}.simr-r .simr-c{margin-bottom:8px}
+.simr-g{border-left:3px solid #dcdce2;padding-left:12px}.simr-pa{display:grid;grid-template-columns:minmax(0,1fr) 92px;gap:8px}
+.simr-s{margin:16px 0;padding:12px;border-radius:14px;background:#f5f5f7}.simr-s-t{display:flex;align-items:center;gap:8px;margin-bottom:10px}.simr-s-t span{flex:1}.simr-s-t .simr-t{background:#e2e2e8}
+.simr-foto{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0 0 12px;font-size:15px;overflow-wrap:anywhere}.simr-foto img{width:84px;height:56px;object-fit:cover;border-radius:9px;background:#ececf0}
+.simr-k{margin:0}.simr-k div{padding:8px 0;border-top:1px solid #ececf0}.simr-k dt{font-weight:600}.simr-k dd{margin:0;color:#63636a}
+.simr-no{padding:22vh 8px 0}.simr-no h1{font-size:24px;line-height:30px;margin:0 0 8px}.simr-no p{margin:0 0 20px}.simr-no a{display:inline-block}
+.sim-avviso{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 18px);transform:translateX(-50%);z-index:9;display:flex;align-items:center;gap:14px;width:max-content;max-width:calc(100vw - 32px);padding:12px 18px;border-radius:16px;background:#1d1d1f;color:#fff;font-size:16px;line-height:21px;font-weight:550;box-shadow:0 14px 40px -12px rgba(0,0,0,.6)}
+.sim-torna{display:none;position:fixed;z-index:4;left:12px;top:calc(env(safe-area-inset-top) + 52px)}
+.sim-chiuso .sim-regia{width:auto;left:0;border:0;text-align:center}
+/* sul telefono: o il pannello, o Jarvis */
+@media (max-width:979px){.sim-regia{width:auto;left:0;border:0;padding-left:16px;padding-right:16px}.simr-testa{margin:0 -16px;padding-left:16px;padding-right:16px}.sim-guarda:not(.sim-ripresa) .sim-regia{display:none}.sim-guarda:not(.sim-ripresa) .sim-torna{display:block}.sim:not(.sim-ripresa) .sim-scena{border-radius:0;box-shadow:none}}
+
+/* ---------- ripresa: solo Jarvis ---------- */
+.sim-ripresa{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;background:var(--fondo)}.sim-ripresa[data-sfondo="scuro"]{background:#0b0c10}.sim-ripresa,.sim-ripresa *{cursor:none!important}
+.sim-ripresa :is(.sim-regia,.sim-torna){display:none!important}.sim-ripresa .j2 :focus-visible{outline:0}
+@media (prefers-reduced-motion:reduce){.sim-scena *{animation-duration:.01s!important;animation-delay:0s!important}}

@@ -6,7 +6,11 @@ const VOLTI = "#st-fab, #st-orb, #nx-jarvis, .nxj-volto", CAMPO = ".nxj-campo", 
 let aperta = false; try { aperta = localStorage.getItem(RICORDO) === "si"; } catch (e) {}
 let token = null; try { token = JSON.parse(localStorage.getItem("scovo.token")); } catch (e) {}
 const aggiorna = d => { if (!d) return; aperta = d.permesso === true && d.jarvis2 === true;
-  try { aperta ? localStorage.setItem(RICORDO, "si") : localStorage.removeItem(RICORDO); } catch (e) {} };
+  try { aperta ? localStorage.setItem(RICORDO, "si") : localStorage.removeItem(RICORDO); } catch (e) {} simulatore(); };
+/* 27/12: sotto «Chiedi a Jarvis», piccola, la strada per il simulatore dei video: solo a chi ha Jarvis */
+function simulatore() { const casa = document.querySelector("#nxj-eroe .nxj-centro"); let a = document.getElementById("j2-simulatore"); if (!aperta) { if (a) a.remove(); return; } if (!casa || a) return;
+  a = document.createElement("a"); a.id = "j2-simulatore"; a.href = "/studio/jarvis/simulatore"; a.textContent = "Simulatore per i video"; a.style.cssText = "display:inline-flex;align-items:center;min-height:44px;padding:0 12px;margin:2px 0 -10px;font-size:14px;line-height:20px;color:var(--muted);text-decoration:none"; casa.append(a); }
+document.addEventListener("DOMContentLoaded", simulatore);
 fetch("/api/studio/voce-live/stato", {headers: token ? {Authorization: "Bearer " + token} : {}}).then(r => r.ok ? r.json() : null).then(aggiorna).catch(() => {});
 /* gli altri ingressi (esempi, mosse, voce) passano da qui: true = se ne occupa il nuovo. La frase viaggia in sessionStorage, mai nell'indirizzo */
 const apri = testo => { testo = String(testo || "").trim().slice(0, 2000);
