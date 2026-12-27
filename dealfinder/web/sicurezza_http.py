@@ -109,6 +109,7 @@ _PERCORSI_RE = [
     _re.compile(r"(/api/studio/preventivo/\d+\?(?:[^#\s]*&)?s=)[^&#\s]+"),   # 14/12: PDF del preventivo dell'assistente
     _re.compile(r"(/studio/preventivo/)[^/?#\s]+"),
     _re.compile(r"(/studio/b2b/)[^/?#\s]+"),
+    _re.compile(r"(/documento/)[^/?#\s]{40,}(?:/[^/?#\s]*)?"),          # 27/12: documenti aperti da Jarvis (gettone e nome del cliente)
     _re.compile(r"(/api/studio/posta/in/)[^/?#\s]+"),
     _re.compile(r"(/api/studio/portali/feed/)[^/?#\s.]+"),
     _re.compile(r"(/mi/)[^/?#\s]+"),

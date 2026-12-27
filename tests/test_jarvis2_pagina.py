@@ -34,14 +34,14 @@ FINTO = r"""
   HTMLMediaElement.prototype.play = function () { F.audio.push(this.srcObject ? "flusso" : "silenzio"); return Promise.resolve(); };
   const e = F.ev = x => F.canale && F.canale.readyState === "open" && F.canale.onmessage({data: JSON.stringify(x)});
   const dopo = (ms, f) => setTimeout(f, ms);
-  F.rispondi = (o = {}) => { const id = "r" + (++F.n), r = F.attivo = {id}; e({type: "response.created", response: {id}});
+  F.rispondi = (o = {}) => { const id = "r" + (++F.n), r = F.attivo = {id}; e({type: "response.created", response: {id, metadata: o.metadata}});
     dopo(o.dopo ?? 20, () => { if (F.attivo !== r) return; const out = [];
       if (o.testo) { out.push({type: "message", content: [{type: "output_audio"}]}); e({type: "response.output_audio_transcript.delta", response_id: id, delta: o.testo}); F.suona = id; e({type: "output_audio_buffer.started", response_id: id}); }
       for (const c of o.chiama || []) { const i = {type: "function_call", name: c[0], call_id: "c" + (++F.n), arguments: JSON.stringify(c[1] || {})}; out.push(i); e({type: "response.output_item.done", response_id: id, item: i}); }
       F.attivo = null; e({type: "response.done", response: {id, status: o.stato || "completed", status_details: o.dettagli, output: out}});
       if (o.testo) dopo(F.durata, () => { if (F.suona === id) { F.suona = null; e({type: "output_audio_buffer.stopped", response_id: id}); } }); }); return id; };
   const riceve = m => { F.spediti.push(m);
-    if (m.type === "response.create") { if (F.attivo || F.suona) { F.doppie++; return e({type: "error", error: {code: "conversation_already_has_active_response"}}); } if (F.sordo) return; const d = /«(.*)»$/s.exec((m.response || {}).instructions || ""); F.rispondi({testo: d ? d[1] : "Va bene."}); }
+    if (m.type === "response.create") { if (F.attivo || F.suona) { F.doppie++; return e({type: "error", error: {code: "conversation_already_has_active_response"}}); } if (F.sordo) return; const d = /«(.*)»$/s.exec((m.response || {}).instructions || ""); F.rispondi({testo: d ? d[1] : "Va bene.", metadata: (m.response || {}).metadata, ...F.bocca}); }
     if (m.type === "response.cancel") { const r = F.attivo; F.attivo = null; r ? e({type: "response.done", response: {id: r.id, status: "cancelled", output: []}}) : e({type: "error", error: {code: "response_cancel_not_active"}}); }
     if (m.type === "output_audio_buffer.clear" && F.suona) { const id = F.suona; F.suona = null; e({type: "output_audio_buffer.cleared", response_id: id}); } };
   /* il titolare dice una frase; come risponde da solo il modello: chiama uno strumento o parla. trascrizione: ms di ritardo, null = mai */

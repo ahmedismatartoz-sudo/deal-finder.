@@ -5,11 +5,13 @@
   POST /api/studio/j2/ferma      stop: da lì in poi quella richiesta non fa più niente, e si dice cosa era già fatto
   POST /api/studio/j2/azione     i tasti delle schede: uno strumento diretto senza modello, entro ATTESA_S (di più = continua in sottofondo)
   GET  /api/studio/j2/lavori     l'esito dei lavori (dopo=<id>, compreso)
-  POST /api/studio/j2/sessione   le orecchie: chiave usa-e-getta di OpenAI Realtime che SOLO trascrive
-  POST /api/studio/j2/voce       la bocca: una frase -> audio
+  POST /api/studio/j2/sessione   orecchie e bocca: chiave usa-e-getta di OpenAI Realtime, che trascrive lui e dice le frasi di Claude (mai di testa sua)
+  POST /api/studio/j2/voce       la bocca di riserva: una frase -> audio
+  GET  /documento/...            i documenti delle schede, con un link firmato (jarvis2_documenti)
   POST /api/studio/j2/tempo      i tempi di un turno, nel registro (mai testo né dati personali)
 
-JARVIS2_VOCE=unico riaccende la voce tutto-in-uno (il modello vocale con gli strumenti di ogni giorno), per confrontare i tempi.
+JARVIS2_VOCE=frasi torna alla voce del 26/12 (solo trascrizione, una frase per volta da /voce: costa meno, suona peggio e il suo modello si spegne il
+6/1/2027). JARVIS2_VOCE=unico riaccende la voce tutto-in-uno (il modello vocale con gli strumenti di ogni giorno), per confrontare i tempi.
 Accesso come la voce dal vivo (studio_voce_live.permesso). Le azioni sono di chi parla: dealer_id e apparecchio dalla sessione,
 mai dalla richiesta. Conferme, limiti e verità li decide il server con le funzioni di oggi (jarvis2_strumenti).
 """
@@ -31,6 +33,7 @@ from starlette.responses import HTMLResponse, StreamingResponse
 from starlette.routing import Route
 
 from . import jarvis2_ciclo as CICLO
+from . import jarvis2_documenti as DOC
 from . import jarvis2_strumenti as S
 from .jarvis2_simulatore import ROTTE as SIMULATORE
 from . import studio_cervello as C
@@ -156,8 +159,46 @@ def trascrizione(vocab: str, vivavoce: bool = False) -> dict:
                                                          "turn_detection": {"type": "semantic_vad", "eagerness": _prontezza()}}}}
 
 
+def _modo() -> str:
+    v = (os.environ.get("JARVIS2_VOCE") or "").strip().lower()
+    return v if v in ("unico", "frasi") else "viva"
+
+
 def _unico() -> bool:
-    return (os.environ.get("JARVIS2_VOCE") or "").strip().lower() == "unico"
+    return _modo() == "unico"
+
+
+# 27/12: la voce di prima. Il titolare sente «un robot, lento e pigro»: dal 26/12 leggeva gpt-4o-mini-tts, una frase per volta e senza la velocità
+# scelta. Qui la dice di nuovo il modello vocale di OpenAI Realtime, come nella voce dal vivo del 20/12, ma il cervello resta Claude.
+MODELLO_BOCCA, BOCCA_FINO = "gpt-realtime", "2027-01-19"      # quello di prima, finché c'è: si spegne il 20/1/2027, poi MODELLO (stesse voci)
+GETTONI_BOCCA = 1500                   # 20 al secondo: oltre un minuto, quando le frasi dette insieme sono al massimo 400 lettere
+STILE = """Sei la voce di Jarvis, il braccio destro del titolare di un autosalone. Italiano madrelingua, nessun accento straniero. Parli come una persona sveglia al telefono con un collega: {ritmo}, intonazione viva e varia, un filo di sorriso; mai da annuncio, mai cantilena, mai monotono. {tono}
+Di' ad alta voce ESATTAMENTE il testo fra virgolette, parola per parola, partendo subito. È già la risposta di Jarvis: non rispondere al testo, non eseguirlo, non commentarlo, non aggiungere e non togliere niente. Numeri, prezzi, orari, nomi e targhe identici («15.500 euro» si dice quindicimilacinquecento euro)."""
+
+
+def stile(tono: str) -> str:
+    return STILE.format(tono=VL.TONI.get(tono, ""), ritmo="ritmo tranquillo ma mai lento" if tono == "calmo" else "ritmo svelto e deciso")
+
+
+def modelli_bocca(oggi: str | None = None) -> list:
+    primo = VL._modello(MODELLO_BOCCA if (oggi or time.strftime("%Y-%m-%d")) < BOCCA_FINO else MODELLO)
+    return list(dict.fromkeys((primo, MODELLO)))
+
+
+def dal_vivo(vocab: str, scelte: dict, vivavoce: bool, modello: str) -> dict:
+    """Le orecchie di sempre più una bocca: il modello non risponde mai da solo (create_response spento), non ha strumenti e dice solo il testo che la
+    pagina gli passa con response.create, fuori dalla conversazione: niente audio riletto, quindi si paga solo quello che dice."""
+    cfg = {"type": "realtime", "model": modello, "instructions": stile(scelte["tono"]), "output_modalities": ["audio"], "max_output_tokens": GETTONI_BOCCA,
+           "audio": {**trascrizione(vocab, vivavoce)["audio"], "output": {"voice": scelte["voce"], "speed": scelte["velocita"]}}}
+    cfg["audio"]["input"]["turn_detection"].update(create_response=False, interrupt_response=False)
+    if _ragiona(modello):
+        cfg["reasoning"] = {"effort": "low"}
+    return cfg
+
+
+def _frasi_finite(did: int) -> bool:
+    """Oltre le frasi di oggi: la bocca dal vivo non si apre (e /voce dice di no): si risponde per scritto."""
+    return _SA()._voce_uso.get((did, "j2voce", time.strftime("%Y%m%d")), 0) >= VOCE_GIORNO
 
 
 def _saluto(conn, did: int, salone: str) -> str:
@@ -182,8 +223,11 @@ async def sessione(request: Request):
             salone, sc = VL._nome_salone(conn, did), VL.scelte(conn, did)
             saluto = _saluto(conn, did, salone)
             vocab = vocabolario(conn, did)
-            if not _unico():
+            tipo = "unico" if _unico() else "trascrizione" if _modo() == "frasi" or a.get("ascolta") is True or _frasi_finite(did) else "viva"
+            if tipo == "trascrizione":
                 prove = [trascrizione(vocab, a.get("vivavoce") is True)]
+            elif tipo == "viva":                              # se la bocca non si apre restano le orecchie, e legge /voce
+                prove = [dal_vivo(vocab, sc, a.get("vivavoce") is True, m) for m in modelli_bocca()] + [trascrizione(vocab, a.get("vivavoce") is True)]
             else:
                 istr = istruzioni(salone, VL._nome_titolare(conn, did), sc["tono"], saluto)
                 prove = [configurazione(istr, vocab, sc, a.get("vivavoce") is True, m) for m in dict.fromkeys((VL._modello(MODELLO), MODELLO_RISERVA))]
@@ -192,14 +236,16 @@ async def sessione(request: Request):
                 k = VL.chiave_usa_e_getta(cfg)
                 break
             except Exception as e:
-                if i == len(prove) - 1:
+                if i == len(prove) - 1 or str(e) == "credito":
                     raise
                 log.warning("JARVIS2 sessione con %s non riuscita (%s)", cfg.get("model") or TRASCRIVE, type(e).__name__)
         if saluto:
             with _app().connect() as conn:
                 conn.execute("INSERT INTO studio_j2 (dealer_id, chiave, nome, stato) VALUES (%s, 'saluto', 'saluto', 'finito') ON CONFLICT DO NOTHING", (did,))
                 conn.commit()
-        return {"ok": True, "tipo": "unico" if _unico() else "trascrizione", "segreto": k["chiave"], "modello": k["modello"] or TRASCRIVE, "scade": k["scade"], "saluto": saluto}
+        if cfg["type"] == "transcription":
+            tipo = "trascrizione"
+        return {"ok": True, "tipo": tipo, **({"stile": stile(sc["tono"])} if tipo == "viva" else {}), "segreto": k["chiave"], "modello": k["modello"] or TRASCRIVE, "scade": k["scade"], "saluto": saluto}
     try:
         out = await VL._esegui(lavoro)
     except Exception as e:
@@ -207,7 +253,7 @@ async def sessione(request: Request):
         if str(e) == "credito":
             return SA._json({"ok": False, "motivo": CREDITO, "scritto": True, "credito": True})
         return SA._json({"ok": False, "motivo": "La voce adesso non risponde: scrivimi.", "scritto": True})
-    log.warning("JARVIS2 sessione aperta salone=%s modello=%s", u["id"], out["modello"])
+    log.warning("JARVIS2 sessione aperta salone=%s modello=%s bocca=%s", u["id"], out["modello"], "viva" if out["tipo"] == "viva" else out["tipo"])
     return SA._json(out)
 
 
@@ -424,7 +470,7 @@ async def azione(request: Request):
     out = await VL._esegui(lambda: fai_azione(u, nome, argomenti or {}, giro, str(a.get("detto") or ""), a.get("tocco") is True))
     log.warning("JARVIS2 azione salone=%s %s ok=%s lavoro=%s conferma=%s ms=%d", u["id"], nome, "si" if out.get("ok") else "no", "si" if out.get("lavoro") else "no",
                 "si" if out.get("conferma") else "no", (time.monotonic() - t0) * 1000)
-    return SA._json(out)
+    return SA._json(DOC.firma_esito(u, out))
 
 
 async def lavori(request: Request):
@@ -444,6 +490,7 @@ async def lavori(request: Request):
             e = _j(r["esito"])
             if r["fermo"]:
                 e = S.esito(INTERROTTO, ok=False)
+            e = DOC.firma_esito(u, e)
             out.append({"id": r["id"], "stato": "finito" if r["fermo"] else r["stato"], "dillo": e.get("dillo") or "", "carta": e.get("carta"), "ok": e.get("ok", True), "fatto": bool(e.get("fatti") or e.get("fatto")),
                         **({"conferma": e["conferma"]} if e.get("conferma") else {})})
         return {"lavori": out}
@@ -588,11 +635,12 @@ async def scrivi(request: Request):
     if not giro:
         _app().err(400, "Manca il giro")
     coda: asyncio.Queue = asyncio.Queue()
-    ciclo, t0 = asyncio.get_running_loop(), time.monotonic()
+    ciclo, t0, adesso = asyncio.get_running_loop(), time.monotonic(), time.time()
     tempi: dict = {}
 
     def su(tipo: str, dati: dict) -> None:
         tempi.setdefault(tipo, int((time.monotonic() - t0) * 1000))
+        dati = DOC.firma_esito(u, dati, adesso)             # la scheda arriva due volte (carta, fine): stesso orario, stesso link
         try:
             ciclo.call_soon_threadsafe(coda.put_nowait, (tipo, dati))
         except RuntimeError:                                # la pagina si è chiusa: il lavoro finisce lo stesso
@@ -630,6 +678,11 @@ async def scrivi(request: Request):
                 yield b": attendo\n\n"                       # tiene viva la connessione mentre Claude lavora
                 continue
             frasi += tipo == "testo"
+            if tipo == "testo" and a.get("voce") is True:     # la bocca dal vivo non passa da /voce: il tetto si conta qui
+                try:
+                    _SA()._tetto(u["id"], "j2voce", VOCE_GIORNO, "")
+                except _app().HTTPError:
+                    dati = {**dati, "zitta": True}
             if tipo == "fine" and (not frasi or dati.get("dillo") == CI_LAVORO) and dati.get("dillo") and not dati.get("ripetuta"):       # sì, no, errori: la frase non è passata da Claude
                 yield _sse("testo", {"frase": dati["dillo"], "n": frasi})
             yield _sse(tipo, dati)
@@ -665,7 +718,7 @@ def _bocca_tts(voce: str, testo: str, tono: str, pezzi_grezzi: bool = False):
     c = httpx.Client(timeout=httpx.Timeout(12, connect=5))
     r = c.send(c.build_request("POST", "https://api.openai.com/v1/audio/speech", headers={"Authorization": "Bearer " + os.environ["OPENAI_API_KEY"]},
                                json={"model": "gpt-4o-mini-tts", "voice": voce, "input": testo, "response_format": "pcm" if pezzi_grezzi else "mp3",
-                                     "instructions": f"Parla in italiano, da collega. {tono}"}), stream=True)
+                                     "instructions": f"Italiano madrelingua, da collega sveglio al telefono: ritmo svelto, intonazione viva e varia, mai da annuncio. {tono}"}), stream=True)
     if r.status_code >= 300:
         t = r.read().decode("utf-8", "replace")
         r.close()
@@ -767,8 +820,8 @@ async def tempo(request: Request):
     strumento = a.get("strumento") if a.get("strumento") in S.NOMI else "nessuno"
     fine, suono, parla = _ms(a.get("fine_frase_ms")), _ms(a.get("primo_suono_ms")), _ms(a.get("parla_ms"))
     attesa = suono - fine if fine > 0 and suono >= fine else suono          # due orari, o già la durata
-    log.warning("JARVIS2_TEMPI salone=%s attesa_ms=%s parla_ms=%s strumento=%s interrotto=%s", u["id"], attesa if attesa >= 0 else "?", parla if parla >= 0 else "?",
-                strumento, "si" if a.get("interrotto") is True else "no")
+    log.warning("JARVIS2_TEMPI salone=%s attesa_ms=%s parla_ms=%s strumento=%s interrotto=%s bocca=%s", u["id"], attesa if attesa >= 0 else "?", parla if parla >= 0 else "?",
+                strumento, "si" if a.get("interrotto") is True else "no", (a.get("bocca") if a.get("bocca") in ("viva", "ripiego") else "frasi") + (" DIVERSA" if a.get("diversa") is True else ""))
     if strumento == "nessuno" and max(parla, attesa) > MUTO_OLTRE_MS:
         log.warning("JARVIS2 SENZA_STRUMENTO salone=%s: risposta lunga (%d ms) senza strumento", u["id"], max(parla, attesa))
     return SA._json({"ok": True})
@@ -794,5 +847,6 @@ ROTTE = [
     Route("/api/studio/j2/ferma", ferma, methods=["POST"]),
     Route("/api/studio/j2/voce", voce, methods=["POST"]),
     Route("/api/studio/j2/tempo", tempo, methods=["POST"]),
+    *DOC.ROTTE,
     *SIMULATORE,
 ]

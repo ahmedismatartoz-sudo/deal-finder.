@@ -668,7 +668,7 @@ class _R:
 
 def test_sessione_trascrive_e_basta(web, db, monkeypatch):
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
-    monkeypatch.delenv("JARVIS2_VOCE", raising=False)
+    monkeypatch.setenv("JARVIS2_VOCE", "frasi")
     assert web.post("/api/studio/j2/sessione", json={}).json() == {"ok": False, "motivo": "La voce non è attiva: scrivimi.", "scritto": True}
     monkeypatch.setenv("OPENAI_API_KEY", "sk-vera")
     visti = []

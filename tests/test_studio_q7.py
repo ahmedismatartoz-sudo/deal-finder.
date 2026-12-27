@@ -148,6 +148,7 @@ PUBBLICHE = {
     # 14/12 Connect (studio_connect_meta.py)
     "/api/studio/meta/webhook": "webhook dei messaggi Meta: GET col Verify Token, POST firmato X-Hub-Signature-256 (App Secret)",
     "/api/studio/preventivo/{rid:int}": "PDF del preventivo per il cliente: link firmato HMAC (richiesta+salone), vale 30 giorni",
+    "/documento/{gettone}/{nome}": "27/12 documenti aperti dalle schede di Jarvis: link firmato HMAC (documento, salone, apparecchio) di 30 minuti, poi i controlli della rotta vera",
     "/studio/jarvis": "26/12 pagina del Jarvis nuovo: solo HTML, i dati passano dalle API /api/studio/j2 con accesso e permesso",
     "/studio/jarvis/simulatore/oggi": "27/12 la schermata Oggi dei video: la pagina di /studio con risposte finte dentro il file stesso, nessun dato del salone",
     "/studio/jarvis/simulatore": "27/12 simulatore di Jarvis per i video: solo HTML, parte dopo /api/studio/j2/simulatore con accesso e permesso",

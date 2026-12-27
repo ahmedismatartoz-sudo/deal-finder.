@@ -65,7 +65,12 @@ def _utente_del_token(data: dict | None, admin: bool = False) -> dict:
     return data
 
 
+UTENTE_FIRMATO = "scovo.utente_firmato"     # 27/12: lo mette SOLO jarvis2_documenti._apri dopo aver controllato la firma; da fuori non si può scrivere
+
+
 def current_user(request: Request, admin: bool = False) -> dict:
+    if not admin and request.scope.get(UTENTE_FIRMATO):         # il documento di un link firmato: stessi controlli di sessione e ruolo
+        return _utente_del_token(request.scope[UTENTE_FIRMATO])
     auth = request.headers.get("authorization", "")
     return _utente_del_token(read_token(auth[7:] if auth.lower().startswith("bearer ") else None), admin)
 
@@ -3516,6 +3521,10 @@ def seo_guida(request: Request):
 
 
 async def http_error(request: Request, exc: HTTPError):
+    if exc.status in (401, 402, 403):                  # 27/12: chi apre un indirizzo dal browser vede una pagina con il tasto, mai JSON
+        from . import jarvis2_documenti as DOC
+        if DOC.naviga(request):
+            return DOC.errore(exc.status, exc.message)
     return JSONResponse({"error": exc.message}, status_code=exc.status)
 
 

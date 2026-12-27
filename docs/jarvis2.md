@@ -108,6 +108,7 @@ La pagina non pensa e non decide: manda la frase, mostra quello che arriva, legg
   `tipo:"unico"` solo con JARVIS2_VOCE=unico sul server: la voce tutto-in-uno di prima, con strumenti e `azione` {.., detto}.
   Senza chiave: {ok:false, motivo, scritto:true}.
   Fine della frase: `semantic_vad` con `JARVIS2_ORECCHIO` (low, medium, high; senza: medium).
+  `tipo:"viva"` (predefinito dal 27/12): vedi «La voce dal vivo e i documenti» in fondo.
 - `POST /api/studio/j2/voce` {testo} -> `audio/mpeg` in streaming, con la voce e il tono scelti nelle impostazioni. Una frase per richiesta (max 400 caratteri).
   I pezzi partono appena arrivano da OpenAI. Con la voce di riserva il tipo è `audio/wav` (un pezzo solo): guardare `Content-Type`.
   Errore = JSON con stato 4xx/5xx: la frase resta scritta e basta.
@@ -158,3 +159,17 @@ La schermata è quella vera (`jarvis2.html|css|js` + sfera): `jarvis2_simulatore
 - `_inizio` è la partenza: si apre `/studio/jarvis/simulatore/oggi` in un riquadro, cioè la pagina vera di Oggi con risposte finte (`_dati`, `_oggi`), e si usa; premuta la faccia Jarvis ascolta, alla frase la faccia va al posto di quella di Jarvis. Esc torna al gestionale. La regia (copioni) sta in `?regia=1`. Con `ordine: true` basta che lui parli e smetta, anche se il browser non riconosce le parole.
 - Una scheda può comparire «Quando dice la parola…» (`quando: "parola"`, `parola`), con le righe una per volta (`passo`, secondi). `ordine: true` nel copione: si ascolta solo la battuta dopo. `_marco` è il copione del titolare «Il preventivo di Marco», quello che si apre la prima volta.
 - Chi cambia `jarvis2.html|css|js` cambia anche il simulatore. File autonomo: `python scripts/simulatore_jarvis.py "Simulatore Jarvis.html" [copione esportato.json]`.
+
+## La voce dal vivo e i documenti (27/12, prove: `tests/test_jarvis2_bocca.py`, `tests/test_jarvis2_documenti.py`)
+Titolare: «non è la voce di una settimana fa, è più lento, più pigro, sembra un robot».
+- Causa: dal 26/12 le frasi di Claude le leggeva `gpt-4o-mini-tts`, una per volta e senza la velocità scelta. Prima parlava `gpt-realtime`. In più `gpt-4o-mini-tts` si spegne il 6/1/2027.
+- Adesso la testa resta Claude, la bocca torna il modello vocale: `sessione` dà `tipo:"viva"` + `stile`, una sessione Realtime sola che trascrive lui e dice le frasi. `create_response:false`, nessuno strumento:
+  non risponde mai da sola. La pagina manda `response.create` {conversation:"none", input:[], instructions: stile + testo}: non rilegge la conversazione, si paga solo quello che dice.
+- Modello: `gpt-realtime` fino al 18/1/2027 (si spegne il 20), poi `gpt-realtime-2.1`, stesse voci. `VOCE_LIVE_MODEL` lo cambia. `JARVIS2_VOCE=frasi` torna alla voce del 26/12, `unico` alla voce tutto-in-uno.
+- La prima frase parte appena arriva; quelle che arrivano mentre parla si dicono insieme (400 lettere al massimo).
+- Se per 2,5 s non parte o dà errore, la stessa frase la legge `/voce`; al secondo guasto resta `/voce`. La voce del computer (speechSynthesis) in questa pagina non c'è: ultima spiaggia, il testo scritto.
+- Tetti: 80 sessioni e 1500 frasi al giorno per salone. `scrivi` {voce:true} conta le frasi; oltre, `testo` arriva con `zitta:true` e la sessione dopo è di sole orecchie.
+- Registri: `JARVIS2_TEMPI ... bocca=viva|ripiego|frasi`, `DIVERSA` = ha detto cifre o una lunghezza diverse dal testo.
+- Documenti: `/api/studio/chat/file/N` e simili vogliono l'accesso nell'intestazione, che un link toccato non porta mai. Le schede escono con `/documento/<gettone>/<nome>` (`jarvis2_documenti`):
+  HMAC, 25-30 minuti, un solo indirizzo, salone e apparecchio; all'apertura si rifanno sessione, permessi e proprietà. `POST /api/studio/j2/documento` {link} lo rinnova: la pagina lo fa ogni 10 minuti e quando torna
+  visibile. Un documento nuovo da far aprire si aggiunge a `APRE`. Errori 401/402/403 aperti dal browser: una paginetta con il tasto, mai JSON.
