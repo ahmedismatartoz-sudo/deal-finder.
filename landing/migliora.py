@@ -35,6 +35,7 @@ DATE = {**{k: ("2026-12-23", "2026-12-23") for k in ("guide/esenzione-bollo-auto
         **{k: ("2026-12-27", "2026-12-27") for k in ("guide/pagamento-auto-usata", "guide/certificato-di-proprieta-smarrito", "calcolo-svalutazione-auto", "guide/vendere-auto-gpl-metano", "guide/registro-auto-usate-commercianti")},
         **{k: (OGGI, "2026-12-27") for k in ("guide", "guide/vendere-auto-senza-revisione", "guide/documenti-per-vendere-auto", "guide/truffe-vendita-auto", "guide/quanto-vale-la-mia-auto", "guide/regime-del-margine-auto-usate", "guide/vendere-auto-ereditata")},
         **{k: ("2026-12-24", "2026-12-27") for k in ("guide/caparra-auto-usata", "guide/vendere-auto-guasta", "guide/dove-comprano-auto-i-commercianti")},
+        "guide/chatbot-ai-act-obblighi": ("2026-12-27", "2026-12-27"),
         **{k: ("2026-12-26", "2026-12-27") for k in ("guide/visura-pra-auto", "calcolo-costo-auto-ferma")}}
 MESI = "gennaio febbraio marzo aprile maggio giugno luglio agosto settembre ottobre novembre dicembre".split()
 
@@ -47,7 +48,7 @@ LOGO = ('<svg width="32" height="32" viewBox="0 0 48 48" aria-hidden="true"><rec
         'stroke-width="4.6" stroke-linecap="round"/><path d="M24.6 16.6a5.6 5.6 0 1 0 0 8.8M14.6 19.6h7.2M14.6 22.6h7.2" fill="none" '
         'stroke="#fff" stroke-width="2.1" stroke-linecap="round"/></svg>')
 TESTATA = f"""<!--sx-top--><header class="sx-top"><div class="sx"><a class="sx-logo" href="/">{LOGO}<span>scovo</span></a>
-<nav class="sx-nav" aria-label="Sezioni"><a href="/auto-per-commercianti">Per commercianti</a><a href="/guide/vendere-auto-subito">Vendere l'auto</a><a href="/guide">Guide</a><a href="/modelli">Difetti per modello</a><a href="/calcolo-passaggio-di-proprieta">Calcolo passaggio</a></nav>
+<nav class="sx-nav" aria-label="Sezioni"><a href="/auto-per-commercianti">Per commercianti</a><a href="/guide/vendere-auto-subito">Vendere l'auto</a><a href="/guide">Guide</a><a href="/modelli">Difetti per modello</a><a href="/cybersicurezza">Cybersicurezza</a></nav>
 <a class="sx-in" href="{APP}">Entra</a></div></header><!--/sx-top-->"""
 
 
@@ -57,7 +58,7 @@ def _a(v): return "".join(f'<a href="{u}">{t}</a>' for u, t in v)
 FONDO = ("""<!--sx-foot--><footer class="sx-foot"><div class="sx"><div><b>Commercianti</b>""" + _a([
     ("/auto-per-commercianti", "Auto per commercianti"), ("/auto-sotto-prezzo-milano", "Auto sotto prezzo a Milano"),
     ("/calcolo-margine-auto-usata", "Calcolo del margine"), ("/calcolo-iva-regime-del-margine", "Calcolo IVA sul margine"), ("/guide/regime-del-margine-auto-usate", "Regime del margine"),
-    ("/guide/garanzia-auto-usata-commerciante", "Garanzia sull'usato"), ("/assistente-ai-concessionarie", "Assistente AI")])
+    ("/guide/garanzia-auto-usata-commerciante", "Garanzia sull'usato"), ("/assistente-ai-concessionarie", "Assistente AI"), ("/calcolo-clienti-persi-autosalone", "Clienti persi"), ("/cybersicurezza", "Pronto intervento cyber"), ("/cybersicurezza/test-sicurezza-azienda", "Test di sicurezza")])
     + "</div><div><b>Vendere l'auto</b>" + _a([
         ("/guide/vendere-auto-subito", "Vendere subito"), ("/guide/quanto-vale-la-mia-auto", "Quanto vale la mia auto"),
         ("/guide/documenti-per-vendere-auto", "Documenti"), ("/guide/truffe-vendita-auto", "Truffe da evitare")])
@@ -72,7 +73,7 @@ FONDO = ("""<!--sx-foot--><footer class="sx-foot"><div class="sx"><div><b>Commer
         ("https://www.tiktok.com/@skovo.milano", "TikTok")]) + "</div></div></footer><!--/sx-foot-->")
 RIGA_HOME = ('  <p><b>Strumenti gratuiti:</b> <a href="/calcolo-passaggio-di-proprieta">Calcolo passaggio di proprietà</a> · '
              '<a href="/calcolo-bollo-auto-lombardia">Calcolo bollo Lombardia</a> · <a href="/calcolo-margine-auto-usata">Calcolo del margine</a> · '
-             '<a href="/dati/costo-ricambi-auto-usate">Costo dei ricambi</a> · <a href="/modelli">Difetti per modello</a> · <a href="/guide">Tutte le guide</a></p>\n')
+             '<a href="/dati/costo-ricambi-auto-usate">Costo dei ricambi</a> · <a href="/modelli">Difetti per modello</a> · <a href="/guide">Tutte le guide</a> · <a href="/cybersicurezza">Pronto intervento cybersicurezza</a> · <a href="/assistente-ai-concessionarie">Assistente AI</a></p>\n')
 # titolo e descrizione per le pagine in cui erano troppo lunghi (Google li taglia)
 TESTI = {
     "": ("Scovo · Auto usate da privati sotto prezzo, per commercianti",
