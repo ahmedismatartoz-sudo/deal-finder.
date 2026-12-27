@@ -12,7 +12,7 @@ let basso = J.S.basso; Object.defineProperty(J.S, "basso", {get: () => !!M.c && 
 function misura() {
   const c = M.c; if (!c) return; const pannello = !corpo.classList.contains("sim-ripresa") && !stretto.matches, W = innerWidth, H = innerHeight, zona = {x: 0, y: 0, w: pannello ? W - document.getElementById("sim-regia").offsetWidth : W, h: H}, bordo = pannello ? 28 : 0, [w0, h0] = MISURE[c.formato] || [W, H], w = w0 / c.grandezza, a = h0 / c.grandezza, k = Math.min((zona.w - bordo * 2) / w, (zona.h - bordo * 2) / a);
   Object.assign(scena.style, {width: w + "px", height: a + "px", left: (zona.x + (zona.w - w * k) / 2) / k + "px", top: (zona.y + (zona.h - a * k) / 2) / k + "px", zoom: String(k)}); scena.dataset.formato = c.formato; scena.dataset.sfondo = corpo.dataset.sfondo = c.sfondo; scena.dataset.tasti = c.tasti ? "si" : "no"; scena.dataset.testo = c.testo;
-  document.getElementById("sim-dati").hidden = !c.esempio; const m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = c.sfondo === "scuro" ? "#0b0c10" : "#f5f5f7"; J.S.nome = c.salone; J.disegna(); M.adatta();
+  document.getElementById("sim-dati").hidden = !c.esempio; const m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = c.sfondo === "scuro" ? "#000000" : "#f5f5f7"; J.S.nome = c.salone; J.disegna(); M.adatta();
 }
 scena.append(h("span", {id: "sim-dati", classe: "sim-dati", testo: "Dati di esempio"}), h("div", {id: "sim-conto", classe: "sim-conto", hidden: true}));
 Simu.scena = {misura}; addEventListener("resize", misura); stretto.addEventListener("change", misura);

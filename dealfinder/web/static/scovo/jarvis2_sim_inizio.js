@@ -34,7 +34,7 @@ function segna(su, testo = "Ti ascolto…") {
 }
 const regia = /[?&]regia\b/.test(location.search);
 async function tocca() {
-  if (!aperto) return; if (M.viva) return M.smetti(); M.audio();      /* il suono si sblocca qui, dentro il tocco */
+  if (!aperto) return; if (M.viva) return M.smetti(); M.audio(); M.intero();      /* il suono e lo schermo intero si sbloccano solo qui, dentro il tocco */
   if (!pronta) { segna(true, "Un attimo…"); await (prepara || apparecchia()); if (!aperto) return; if (!pronta) { segna(true, guaio || "La voce non è pronta, riprova"); setTimeout(() => { if (!M.viva) segna(false); }, 5000); return; } }
   await M.comincia({piena: true, schermo: false}); if (aperto && M.viva) segna(true);
 }

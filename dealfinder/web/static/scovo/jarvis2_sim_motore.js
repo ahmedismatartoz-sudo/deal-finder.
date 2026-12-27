@@ -178,12 +178,13 @@ function guasto(t) { M.guasto = t; M.avviso(t); }
 let lampada = null; const viaConto = () => { document.getElementById("sim-conto").hidden = true; };
 async function comincia({piena = false, da = 0, schermo = true} = {}) {      /* sempre dentro un tocco: schermo intero, suono e microfono si sbloccano qui */
   if (M.viva) smetti(); M.viva = true; M.piena = piena; M.guasto = ""; const g = ++M.giro; audio(); document.body.classList.add("sim-viva"); document.body.classList.toggle("sim-ripresa", piena);
-  try { if (window.speechSynthesis) speechSynthesis.getVoices(); } catch (e) {} if (piena && schermo && document.documentElement.requestFullscreen) document.documentElement.requestFullscreen({navigationUI: "hide"}).catch(() => {});
+  try { if (window.speechSynthesis) speechSynthesis.getVoices(); } catch (e) {} if (piena && schermo) intero();
   if (document.activeElement) document.activeElement.blur(); Simu.scena.misura(); try { if (navigator.wakeLock) lampada = await navigator.wakeLock.request("screen"); } catch (e) {} if (g !== M.giro || !M.viva) return;
   M.prossima = da; M.ultima = da - 1; Sk.togli(); porta("riposo", {frase: ""}); M.corre = true; await Promise.all([apriMicrofono(), scalda()]); if (g !== M.giro || !M.viva) return;
   if (piena && M.c.conto) { const e = document.getElementById("sim-conto"); for (const n of [3, 2, 1]) { e.textContent = n; e.hidden = false; e.style.animation = "none"; void e.offsetWidth; e.style.animation = ""; await sonno(900); if (g !== M.giro) return; } viaConto(); }
   M.corre = false; daCapo(da);
 }
+function intero() { const e = document.documentElement; if (e.requestFullscreen && !document.fullscreenElement) try { e.requestFullscreen({navigationUI: "hide"}).catch(() => {}); } catch (x) {} }
 function smetti() { ++M.giro; M.viva = M.corre = false; orecchio(false); zitto(); chiudiMicrofono(); viaConto(); const era = M.piena; M.piena = false; if (Simu.inizio) Simu.inizio.via(); document.body.classList.remove("sim-viva", "sim-ripresa"); if (lampada) { lampada.release().catch(() => {}); lampada = null; } if (era && document.fullscreenElement) document.exitFullscreen().catch(() => {}); porta("riposo", {frase: ""}); Simu.scena.misura(); Simu.regia && Simu.regia.finita(); }
 document.addEventListener("fullscreenchange", () => { if (!document.fullscreenElement && M.piena) smetti(); else Simu.scena.misura(); });
 document.addEventListener("visibilitychange", () => { if (document.hidden && M.viva) { ++M.giro; zitto(); M.corre = false; orecchio(false); } else if (!document.hidden && M.viva) { porta("ascolta", {frase: ""}); audio(); orecchio(true); } });
@@ -219,6 +220,6 @@ async function preparaVoci(frasi, avanza = () => {}) {
     if (!r || !r.ok) throw new Error(!r ? "Il server non risponde: riprova." : r.status === 402 ? "Il credito della voce è finito: carica i tuoi audio o usa la voce del browser." : r.status === 401 ? "Accesso scaduto: rientra nel gestionale." : r.status === 429 ? "Troppe frasi per oggi: riprova domani." : r.status === 503 ? "La voce di Jarvis non è attiva sul server." : "La voce non ha risposto: riprova.");
     const dati = await r.arrayBuffer(); try { prepara(await decodifica(dati)); } catch (e) { throw new Error("Una voce è arrivata rovinata: riprova."); } await Me.scrivi("voci", f, {tipo: (r.headers.get("Content-Type") || "audio/mpeg").split(";")[0], dati}); B.pronti.delete("voci|" + f); avanza(++n, frasi.length); }
 }
-Object.assign(M, {porta, adatta, esegui, ferma, avanti, ripeti, prima, daCapo, comincia, smetti, tocca, sentito, sente, frasiDi, discorsi, taglia, orari, frasiVoce, mancano, preparaVoci, server, audio, decodifica, suoniDi, B, O, riconosce: () => !!Riconosce()});
+Object.assign(M, {intero, porta, adatta, esegui, ferma, avanti, ripeti, prima, daCapo, comincia, smetti, tocca, sentito, sente, frasiDi, discorsi, taglia, orari, frasiVoce, mancano, preparaVoci, server, audio, decodifica, suoniDi, B, O, riconosce: () => !!Riconosce()});
 Simu.motore = M;
 })();
