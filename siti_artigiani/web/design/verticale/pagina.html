@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex"><title>{{seotitolo}}</title><meta name="description" content="{{seodescr}}"><meta name="format-detection" content="telephone=no">
+<link rel="stylesheet" href="{{design}}/stile.css"><script type="application/ld+json">{{{ld}}}</script></head>
+<body class="{{coppia}} {{palette}}" data-nicchia="{{nicchia}}" data-seme="{{seme}}" data-prima="{{prima}}" data-d1="{{d1}}" data-d2="{{d2}}" data-d3="{{d3}}">
+<a class="salta" href="#lavori">Vai ai lavori</a><p class="avviso">{{avviso}}</p>
+<header class="testa"><a class="chi" href="#inizio">{{nome}}</a><nav aria-label="Principale"><a href="#lavori">Lavori</a><a href="#metodo">Metodo</a><a href="#racconta">Richiesta</a><a href="#zona">Zona</a><a href="tel:+39{{tel}}">{{telbello}}</a></nav><button class="apri" type="button" aria-expanded="false" aria-controls="menu">Menu</button></header>
+<div class="menu" id="menu" hidden><nav aria-label="Menu">{{#prima}}<a href="#prima-dopo">Prima e dopo</a>{{/prima}}<a href="#lavori">Lavori</a><a href="#metodo">Metodo</a><a href="#racconta">Richiesta</a><a href="#consigli">Consigli</a><a href="#domande">Domande</a><a href="#zona">Zona</a><a href="#contatti">Contatti</a></nav></div>
+<main>
+<section class="ap" id="inizio"><div class="fermo griglia"><h1><span class="nome" id="nome">{{nome}}</span></h1>
+<div class="dati"><p class="cosa">{{mestiere}}{{#comune}}<br>{{comune}}{{/comune}}</p><p class="sot"><b>{{titolo}}.</b> {{sottotitolo}}</p><p class="az"><a class="t pieno" href="tel:+39{{tel}}">Chiama</a><a class="t" href="#racconta">Fai una richiesta</a></p></div>
+<div class="tela" id="tela"><picture><source media="(min-aspect-ratio:9/10)" srcset="{{dopo_l}}"><img id="fdopo" src="{{dopo}}" alt="{{mestiere}}: ambiente a lavoro finito, immagine illustrativa" fetchpriority="high"></picture></div><canvas class="gl" id="foglio" aria-hidden="true"></canvas><small class="ill">Immagini illustrative</small></div></section>
+
+{{#prima}}<section class="pd" id="prima-dopo" aria-label="Prima e dopo"><div class="fermo"><div class="asta" aria-hidden="true"><div class="nastro"><span>Prima</span><span>Dopo</span></div></div><div class="vano"><picture><source media="(min-aspect-ratio:9/10)" srcset="{{prima_l}}"><img id="fprima" src="{{prima}}" alt="Lo stesso ambiente prima del lavoro, immagine illustrativa" loading="lazy"></picture><canvas class="gl" id="passa" aria-hidden="true"></canvas><p class="gesto"></p></div><div class="righello"><h2>Prima e dopo</h2><div role="group" aria-label="Confronta"><button type="button" data-v="0" aria-pressed="true">Prima</button><button type="button" data-v="1" aria-pressed="false">Dopo</button></div><small>Immagini illustrative</small></div></div></section>{{/prima}}
+
+<section class="mf" aria-label="Il nostro modo di lavorare">{{#manifesto}}<div class="frase"><p>{{.}}</p></div>{{/manifesto}}</section>
+
+<section class="lv" id="lavori"><div class="fermo"><h2>Lavori</h2><canvas class="gl" id="rullo" aria-hidden="true"></canvas><div class="posto"></div><div class="schede">{{#lavori}}<article class="lav"><h3>{{nome}}</h3><p>{{testo}}</p><button type="button" class="piu">Leggi come si fa</button><div class="lu" hidden>{{lungo}}</div></article>{{/lavori}}</div><ol class="tacche" aria-hidden="true">{{#lavori}}<li></li>{{/lavori}}</ol></div></section>
+{{#dichiarati}}<p class="dic">{{.}}</p>{{/dichiarati}}
+
+<section class="cp" id="metodo"><div class="palco"><canvas class="gl" id="soffietto" aria-hidden="true"></canvas><div class="posto"></div></div><div class="testi"><h2>Metodo</h2>{{#capitoli}}<article class="passo"><h3>{{titolo}}</h3><p>{{testo}}</p></article>{{/capitoli}}</div></section>
+
+<section class="ma" aria-label="Da vicino"><div class="fermo"><img class="fondo" id="fmacro" src="{{#d1}}{{d1}}{{/d1}}{{^d1}}{{dopo}}{{/d1}}" alt="Particolare del lavoro visto da vicino, immagine illustrativa" loading="lazy"><canvas class="gl" id="lente" aria-hidden="true"></canvas><i class="mx"></i><i class="my"></i><h2>Millimetri</h2><p>Sposta il mirino e guarda i bordi: è lì che si vede la cura.</p></div></section>
+
+<section class="rc" id="racconta"><h2>Richiesta</h2><form id="conf"><p class="frasona">Buongiorno, mi serve <span class="s"><select name="tipo" aria-label="Che cosa serve"><option value="">che cosa?</option>{{#tipi}}<option>{{.}}</option>{{/tipi}}</select></span> per <span class="s"><select name="dove" aria-label="Dove"><option value="">quale posto?</option>{{#ambienti}}<option>{{.}}</option>{{/ambienti}}</select></span>. Grandezza: <span class="s"><select name="quanto" aria-label="Quanto è grande"><option value="">quanto?</option>{{#grandezze}}<option>{{.}}</option>{{/grandezze}}</select></span>. Tempi: <span class="s"><select name="quando" aria-label="Quando"><option value="">quando?</option>{{#quandi}}<option>{{.}}</option>{{/quandi}}</select></span>.</p></form><div class="invio"><p>Tocca le parole sottolineate e completa la frase. Poi la mandi così com’è, con due foto se le hai.</p><p class="az"><a class="t pieno" id="manda" data-base="{{contatto}}" href="{{contatto}}">Manda con {{contattonome}}</a><button class="t" type="button" id="copia">Copia il testo</button></p></div></section>
+
+<section class="cn" id="consigli"><h2>Da sapere prima</h2><div class="lista">{{#consigli}}<details><summary><h3>{{titolo}}</h3></summary><div class="corpo"><p>{{testo}}</p></div></details>{{/consigli}}</div></section>
+
+<section class="dm" id="domande"><h2>Domande</h2>{{#domande}}<article><h3>{{d}}</h3><p>{{r}}</p></article>{{/domande}}</section>
+
+<section class="zn" id="zona"><h2>{{#comune}}{{comune}}{{/comune}}{{^comune}}Zona{{/comune}}</h2><div class="tab"><p>Zona indicativa, da confermare con l’impresa.{{#indirizzo}}<br>{{indirizzo}}{{/indirizzo}}</p><ul>{{#vicini}}<li><span>{{nome}}</span><b>{{km}} km</b></li>{{/vicini}}</ul></div><div class="zm">{{{mappa}}}</div></section>
+
+<section class="ct" id="contatti"><div class="fermo"><a class="torre" href="tel:+39{{tel}}" aria-label="Chiama {{telbello}}"><span>{{telbello}}</span></a><div class="dentro"><h2>{{invito}}</h2><p>{{nome}}{{#indirizzo}}<br>{{indirizzo}}{{/indirizzo}}{{#comune}}<br>{{comune}}{{/comune}}{{#pr}} ({{pr}}){{/pr}}</p><p class="az"><a class="t pieno" href="tel:+39{{tel}}">Chiama</a><a class="t" href="{{contatto}}">{{contattonome}}</a></p></div></div></section>
+</main>
+<footer class="pi"><p class="grande" aria-hidden="true">{{nome}}</p><div class="col"><p>{{mestiere}}{{#comune}}<br>{{comune}}{{/comune}}{{#pr}} ({{pr}}){{/pr}}<br><a href="tel:+39{{tel}}">{{telbello}}</a></p><nav aria-label="Piede">{{#prima}}<a href="#prima-dopo">Prima e dopo</a>{{/prima}}<a href="#lavori">Lavori</a><a href="#metodo">Metodo</a><a href="#racconta">Richiesta</a><a href="#consigli">Consigli</a><a href="#domande">Domande</a><a href="#zona">Zona</a><a href="#contatti">Contatti</a></nav><p class="nota">{{avviso}}. Immagini illustrative: non sono lavori eseguiti dall’impresa. Testi da confermare.</p></div></footer>
+<div class="scheda" role="dialog" aria-modal="true" aria-label="Il lavoro spiegato" hidden><button type="button" class="chiudi">Chiudi</button><h3></h3><p></p><a class="t pieno" href="#racconta">Fai una richiesta</a></div>
+<div class="barra"><a href="tel:+39{{tel}}">Chiama</a><a href="{{contatto}}">{{contattonome}}</a></div>
+<script src="{{m}}/effetti.js"></script><script src="{{design}}/moto.js"></script></body></html>

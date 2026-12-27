@@ -1,0 +1,296 @@
+{
+ "mestiere": "Ristrutturazioni",
+ "titoli": [
+  "La casa che avevi in testa",
+  "Bagno vecchio, bagno nuovo",
+  "Un cantiere, una regia",
+  "Casa da sistemare? Parliamone",
+  "Dal grezzo alla cucina",
+  "Si rifà, per bene",
+  "Prima gli impianti, poi il bello",
+  "Muri che cambiano posto",
+  "Rinnovare senza confusione",
+  "Togliere, rifare, rifinire",
+  "Ogni lavoro al suo turno",
+  "Lo stesso tetto, un'altra casa"
+ ],
+ "sottotitoli": [
+  "Ristrutturazioni di case, bagni e locali a {comune} e dintorni.",
+  "Demolizioni, impianti, piastrelle e pittura, in un ordine sensato.",
+  "Hai comprato casa a {comune}? Vediamo insieme cosa rifare.",
+  "Bagno, cucina o tutto l'appartamento: si parte da un sopralluogo a {comune}.",
+  "Prima si capisce cosa serve davvero, poi si apre il cantiere.",
+  "Raccontami come la immagini e ti dico cosa comporta.",
+  "Devi ristrutturare casa a {comune}? Mandami foto e piantina.",
+  "Quello che finisce dentro i muri va deciso prima di chiuderli.",
+  "Anche solo una parete, un bagno o un pavimento da rifare."
+ ],
+ "servizi": [
+  {
+   "nome": "Rifacimento bagno",
+   "testo": "Scarichi, impianto, rivestimenti e sanitari, anche con la doccia al posto della vasca."
+  },
+  {
+   "nome": "Cucina",
+   "testo": "Attacchi spostati, pareti sistemate e rivestimenti nuovi, sulla misura dei mobili scelti."
+  },
+  {
+   "nome": "Pavimenti e piastrelle",
+   "testo": "Superfici nuove, con o senza rimozione delle vecchie."
+  },
+  {
+   "nome": "Muri e tramezzi",
+   "testo": "Pareti da costruire o da togliere per ridisegnare gli spazi."
+  },
+  {
+   "nome": "Cartongesso",
+   "testo": "Controsoffitti, pareti, velette e nicchie per luci e mensole."
+  },
+  {
+   "nome": "Impianti",
+   "testo": "Acqua, scarichi e luce organizzati insieme ai lavori sui muri."
+  },
+  {
+   "nome": "Intonaci e tinteggiatura",
+   "testo": "Fondi rifatti e lisciati, poi la pittura finale."
+  },
+  {
+   "nome": "Piccole opere murarie",
+   "testo": "Tracce, ripristini e riparazioni, anche senza rifare tutto."
+  }
+ ],
+ "passi": [
+  {
+   "titolo": "Sopralluogo",
+   "testo": "Si guarda la casa, ascolto cosa vuoi e si controlla lo stato attuale."
+  },
+  {
+   "titolo": "Si decide tutto",
+   "testo": "Lavori, materiali, ordine delle fasi e prezzo, prima di aprire il cantiere."
+  },
+  {
+   "titolo": "Cantiere e consegna",
+   "testo": "Si procede per fasi e alla fine si controlla insieme, stanza per stanza."
+  }
+ ],
+ "domande": [
+  {
+   "d": "Cosa fa salire il costo?",
+   "r": "Impianti da rifare, demolizioni, materiali scelti, piani alti e sorprese sotto i pavimenti."
+  },
+  {
+   "d": "Cosa mando per avere un'idea?",
+   "r": "Foto di ogni locale, piantina se l'hai, metri quadri e cosa vuoi cambiare."
+  },
+  {
+   "d": "Servono permessi?",
+   "r": "Dipende dal lavoro. Spostare muri di solito richiede una pratica: si verifica con un tecnico."
+  },
+  {
+   "d": "Posso abitare in casa durante i lavori?",
+   "r": "Per un bagno spesso sì, se ne hai un secondo. Per tutta la casa è difficile."
+  },
+  {
+   "d": "Quando scelgo le piastrelle?",
+   "r": "Prima di iniziare, così arrivano per tempo e il cantiere non si ferma."
+  }
+ ],
+ "invito": [
+  "Raccontami cosa vuoi rifare.",
+  "Chiamami e fissiamo un sopralluogo.",
+  "Mandami foto e piantina.",
+  "Hai un'idea in testa? Scrivimi."
+ ],
+ "colori": [
+  {
+   "fondo": "#f6f3ee",
+   "testo": "#221d17",
+   "accento": "#9a3412",
+   "scuro": "#2e251c"
+  },
+  {
+   "fondo": "#eef2f3",
+   "testo": "#132a30",
+   "accento": "#0f766e",
+   "scuro": "#0d2b31"
+  },
+  {
+   "fondo": "#22201e",
+   "testo": "#f5efe6",
+   "accento": "#e8a33d",
+   "scuro": "#131211"
+  },
+  {
+   "fondo": "#f3f1fa",
+   "testo": "#1e1a3a",
+   "accento": "#5b32c4",
+   "scuro": "#1f1747"
+  }
+ ],
+ "scena": "prima_dopo",
+ "manifesto": [
+  "Una casa si rifà nell'ordine giusto, oppure si rifà due volte.",
+  "I tubi non si vedono, ma sono la prima cosa da decidere.",
+  "Un muro in meno può valere più di una stanza in più.",
+  "L'ultima piastrella dipende da come è venuto il primo massetto."
+ ],
+ "lavori": [
+  {
+   "nome": "Rifacimento bagno",
+   "testo": "Si smonta fino al muro e si ricostruisce partendo dagli scarichi.",
+   "lungo": "Il bagno è la stanza più fitta della casa: acqua, scarichi, luce e piastrelle in pochi metri. Si toglie il vecchio, si rifanno i tubi, si prepara il massetto con le pendenze e si impermeabilizza la zona doccia. Solo dopo arrivano piastrelle, sanitari e rubinetti. La disposizione si decide all'inizio, perché lo scarico del vaso comanda su tutto."
+  },
+  {
+   "nome": "Cucina",
+   "testo": "Attacchi e prese messi dove li vuole il progetto dei mobili.",
+   "lungo": "Prima del muratore serve il disegno della cucina. Da lì si ricavano la posizione di lavello, lavastoviglie, piano cottura e prese sopra il top. Poi si aprono le tracce, si passano tubi e cavi, si richiude e si liscia. Il rivestimento dietro il piano si posa dritto e a filo, perché lì ogni sbaglio resta davanti agli occhi."
+  },
+  {
+   "nome": "Muri e tramezzi",
+   "testo": "Si apre o si divide lo spazio, dopo aver capito cosa regge.",
+   "lungo": "Prima di togliere un muro bisogna sapere se è portante, e questo lo dice un tecnico. Un tramezzo si demolisce, si raccordano pavimento e soffitto e la stanza cambia respiro. Per dividere si usano mattoni o cartongesso, secondo peso, rumore e cosa ci andrà appeso. Le porte si decidono subito, con il verso di apertura."
+  },
+  {
+   "nome": "Cartongesso",
+   "testo": "Controsoffitti, pareti e nicchie per nascondere impianti e portare luce.",
+   "lungo": "La struttura è di profili metallici, le lastre si avvitano sopra e i giunti si stuccano con il nastro. Dentro ci passano cavi, tubi e isolante. Dove andranno pensili o televisore si mette prima un rinforzo. In bagno si usano lastre adatte all'umidità. Fatto bene, una volta dipinto, il giunto non si trova nemmeno con la luce radente."
+  },
+  {
+   "nome": "Pavimenti e massetti",
+   "testo": "Il piano si controlla, si corregge e poi si posa.",
+   "lungo": "Un pavimento nuovo può andare sopra quello vecchio, se è fermo e piano, ma le porte vanno accorciate. Se invece si demolisce, si guarda il massetto: si ripara o si rifà, si lascia asciugare e si controlla l'umidità. Solo a quel punto si posa. Il disegno delle piastrelle si prova prima a secco, per evitare listelli stretti contro il muro."
+  },
+  {
+   "nome": "Intonaci e finiture",
+   "testo": "Pareti riprese, lisciate e pronte per luce e colore.",
+   "lungo": "Dopo gli impianti i muri sono pieni di tracce. Si richiudono, si mette la rete dove i materiali cambiano, si intonaca e si rasa. L'asciugatura va rispettata, altrimenti la pittura si macchia. Poi vengono battiscopa, porte, placche e pittura. Sono le ultime cose che si fanno e le prime che si guardano quando si entra."
+  }
+ ],
+ "capitoli": [
+  {
+   "titolo": "Si cammina per la casa",
+   "testo": "Si entra, si bussa sui muri, si aprono i rubinetti, si guarda il quadro elettrico. Tu racconti come vivi e cosa non sopporti più. Da qui nasce l'elenco vero dei lavori da fare."
+  },
+  {
+   "titolo": "Le scelte sulla carta",
+   "testo": "Si decide dove vanno prese, scarichi, porte e luci. Si scelgono piastrelle, sanitari e pavimenti. Un tecnico verifica le pratiche, se servono. Poi si concordano prezzo e ordine delle fasi, prima di toccare un mattone."
+  },
+  {
+   "titolo": "Polvere, tubi e massetti",
+   "testo": "Si protegge quello che resta e si demolisce il resto. Entrano gli impianti, si fotografano prima di coprirli, si chiudono le tracce e si getta il massetto. È la fase brutta da vedere e quella che conta di più."
+  },
+  {
+   "titolo": "La casa si veste",
+   "testo": "Piastrelle, porte, sanitari, pittura, placche. Ogni giorno la casa somiglia di più a quella che avevi in mente. Alla fine si gira stanza per stanza, si provano acqua e luci e si segna quello che manca."
+  }
+ ],
+ "consigli": [
+  {
+   "titolo": "Ristrutturare casa: da dove si comincia",
+   "testo": "Quando si vuole ristrutturare casa la tentazione è partire dalle piastrelle. Si parte invece da quello che non si vede. Primo: lo stato di impianti, tubi e scarichi, perché decide quanto bisogna aprire. Secondo: gli spazi, cioè quali muri restano e dove vanno bagno e cucina. Terzo: le pratiche, da verificare con un tecnico prima di iniziare. Solo dopo si scelgono materiali e finiture. L'ordine del cantiere segue la stessa logica: demolizioni, impianti, massetti, intonaci, pavimenti, porte, pittura. Se salti un passaggio, prima o poi torni indietro e rompi qualcosa di nuovo. Prepara una lista divisa in tre: indispensabile, importante, rimandabile. Ti aiuterà a tenere la spesa sotto controllo."
+  },
+  {
+   "titolo": "Rifare il bagno: le decisioni da prendere prima",
+   "testo": "Rifare il bagno vuol dire incastrare tante cose in poco spazio. La prima decisione è la disposizione: spostare il vaso è complicato, perché lo scarico ha bisogno di pendenza, mentre lavabo e doccia sono più facili. Poi vasca o doccia, pensando a chi userà il bagno anche fra molto tempo. Scegli presto i sanitari sospesi, perché vogliono una struttura dentro il muro, e i rubinetti a incasso, che si montano prima delle piastrelle. Prevedi una presa vicino allo specchio e un punto per lo scaldasalviette. Se il bagno è cieco serve l'aspirazione. Chiedi infine come verrà impermeabilizzata la doccia: è il lavoro che nessuno vede, e che evita la macchia sul soffitto di sotto."
+  },
+  {
+   "titolo": "Perché due preventivi di ristrutturazione sono così diversi",
+   "testo": "Capita spesso: stessa casa, due cifre lontane. Di solito non si parla dello stesso lavoro. Controlla se sono comprese demolizioni e trasporto delle macerie, tracce e ripristini, massetti, impermeabilizzazione, porte e pittura. Guarda se i materiali sono inclusi e fino a che livello, perché la voce piastrelle può voler dire tutto e niente. Chiedi cosa succede se sotto il pavimento esce una sorpresa e come si concordano i lavori in più. Un elenco chiaro, voce per voce, vale più di un totale tondo. Meglio averlo scritto, con le fasi in ordine. Se una voce non la capisci, chiedi: chi fa il lavoro deve saperla spiegare con parole semplici."
+  },
+  {
+   "titolo": "Togliere un muro: portante o tramezzo?",
+   "testo": "Aprire la cucina sul soggiorno è uno dei desideri più comuni. Prima però bisogna sapere che muro è. Un muro portante sostiene la casa e non si tocca senza il progetto di uno strutturista. Un tramezzo divide e basta, e in genere si può demolire. Lo spessore dà un indizio, non una risposta: ci sono tramezzi grossi e pilastri nascosti in pareti sottili. Serve un tecnico, che guarda le carte dell'edificio e segue la pratica in Comune. Dentro il muro possono poi passare tubi, cavi o una canna fumaria, da spostare prima. Infine resta il segno a terra: dove c'era la parete manca il pavimento, e quella striscia va pensata subito."
+  }
+ ],
+ "scelte": {
+  "tipo": [
+   "Bagno",
+   "Cucina",
+   "Appartamento completo",
+   "Muri o cartongesso",
+   "Pavimenti"
+  ],
+  "ambiente": [
+   "Casa abitata",
+   "Casa vuota",
+   "Casa appena comprata",
+   "Ufficio o negozio",
+   "Casa da affittare"
+  ],
+  "grandezza": [
+   "Un solo locale",
+   "Due o tre locali",
+   "Tutta la casa",
+   "Non lo so ancora"
+  ],
+  "quando": [
+   "Appena possibile",
+   "Tra qualche mese",
+   "Dopo il rogito",
+   "Sto solo valutando"
+  ]
+ },
+ "seo": {
+  "titolo": "Ristrutturazioni a {comune}: bagno e casa | {nome}",
+  "descrizione": "{nome}: ristrutturazione di case e bagni a {comune} e dintorni. Muri, impianti, pavimenti, cartongesso e finiture. Manda foto e piantina."
+ },
+ "varianti": [
+  {
+   "manifesto": [
+    "Una casa si rifà nell'ordine giusto, oppure si rifà due volte.",
+    "I tubi non si vedono, ma sono la prima cosa da decidere.",
+    "Un muro in meno può valere più di una stanza in più.",
+    "L'ultima piastrella dipende da come è venuto il primo massetto."
+   ],
+   "titoli": [
+    "La casa che avevi in testa",
+    "Bagno vecchio, bagno nuovo",
+    "Un cantiere, una regia",
+    "Casa da sistemare? Parliamone"
+   ],
+   "sottotitoli": [
+    "Ristrutturazioni di case, bagni e locali a {comune} e dintorni.",
+    "Demolizioni, impianti, piastrelle e pittura, in un ordine sensato.",
+    "Hai comprato casa a {comune}? Vediamo insieme cosa rifare."
+   ]
+  },
+  {
+   "manifesto": [
+    "Il cantiere più tranquillo è quello pensato prima di cominciare a demolire.",
+    "Spostare una presa sulla carta è facile, sul muro finito molto meno.",
+    "Sotto un vecchio pavimento c'è sempre qualcosa da raccontare.",
+    "Muratore, idraulico, elettricista: ognuno entra quando l'altro ha finito."
+   ],
+   "titoli": [
+    "Dal grezzo alla cucina",
+    "Si rifà, per bene",
+    "Prima gli impianti, poi il bello",
+    "Muri che cambiano posto"
+   ],
+   "sottotitoli": [
+    "Bagno, cucina o tutto l'appartamento: si parte da un sopralluogo a {comune}.",
+    "Prima si capisce cosa serve davvero, poi si apre il cantiere.",
+    "Raccontami come la immagini e ti dico cosa comporta."
+   ]
+  },
+  {
+   "manifesto": [
+    "Prima di scegliere il rubinetto, bisogna sapere dove passa l'acqua.",
+    "La polvere passa, le scelte fatte di fretta restano nei muri.",
+    "Una stanza riesce quando porte, luci e mobili non si pestano i piedi.",
+    "Si comincia dalle macerie, si finisce guardando le fughe da vicino."
+   ],
+   "titoli": [
+    "Rinnovare senza confusione",
+    "Togliere, rifare, rifinire",
+    "Ogni lavoro al suo turno",
+    "Lo stesso tetto, un'altra casa"
+   ],
+   "sottotitoli": [
+    "Devi ristrutturare casa a {comune}? Mandami foto e piantina.",
+    "Quello che finisce dentro i muri va deciso prima di chiuderli.",
+    "Anche solo una parete, un bagno o un pavimento da rifare."
+   ]
+  }
+ ]
+}

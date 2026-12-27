@@ -1,0 +1,296 @@
+{
+ "mestiere": "Elettricista",
+ "titoli": [
+  "Si riaccende tutto",
+  "Salta sempre la corrente?",
+  "La luce dove serve",
+  "Impianto in ordine",
+  "Guasto? Cerchiamo la causa",
+  "Prese, quadro, punti luce",
+  "Niente fili a caso",
+  "Un interruttore al posto giusto",
+  "La casa torna accesa",
+  "Prima si misura, poi si apre",
+  "Ogni linea ha il suo nome",
+  "Luce calda, mani asciutte"
+ ],
+ "sottotitoli": [
+  "Impianti e riparazioni elettriche a {comune} e nei dintorni.",
+  "Raccontami cosa succede e quando, così arrivo preparato.",
+  "Il salvavita scatta a {comune}? Meglio capire perché, senza tentativi.",
+  "Elettricista a {comune} per guasti, quadri, luci e prese.",
+  "Una presa in più o un impianto da rifare: parliamone.",
+  "Mandami una foto del quadro e due righe sul problema.",
+  "Luci, citofoni, prese e quadro di casa a {comune}.",
+  "Con la corrente non si improvvisa: si controlla e si sistema.",
+  "Forno, induzione, climatizzatore: ogni carico vuole la sua linea."
+ ],
+ "servizi": [
+  {
+   "nome": "Ricerca guasti",
+   "testo": "Si individua perché salta la corrente o non funziona una linea."
+  },
+  {
+   "nome": "Quadro elettrico",
+   "testo": "Interruttori e differenziale sostituiti, linee divise e segnate per zone."
+  },
+  {
+   "nome": "Rifacimento impianto",
+   "testo": "Cavi, scatole e prese nuove, anche durante una ristrutturazione."
+  },
+  {
+   "nome": "Prese e interruttori",
+   "testo": "Punti aggiunti o spostati dove ti servono davvero."
+  },
+  {
+   "nome": "Illuminazione",
+   "testo": "Lampadari, faretti e strisce a LED montati e collegati."
+  },
+  {
+   "nome": "Citofoni e videocitofoni",
+   "testo": "Apparecchi vecchi o guasti sostituiti e collegati."
+  },
+  {
+   "nome": "Linee per elettrodomestici",
+   "testo": "Linee adatte per forno, piano a induzione e climatizzatore."
+  },
+  {
+   "nome": "Automazioni",
+   "testo": "Comandi per luci, tapparelle e cancelli."
+  }
+ ],
+ "passi": [
+  {
+   "titolo": "Mi spieghi il problema",
+   "testo": "Cosa non va, da quando, e una foto del quadro elettrico."
+  },
+  {
+   "titolo": "Controllo sul posto",
+   "testo": "Misuro, cerco la causa, ti dico cosa fare e si concorda il prezzo."
+  },
+  {
+   "titolo": "Intervento e prova",
+   "testo": "Si ripara o si installa, poi proviamo insieme che funzioni."
+  }
+ ],
+ "domande": [
+  {
+   "d": "Il salvavita scatta, che faccio?",
+   "r": "Stacca gli apparecchi e riprova. Se scatta ancora non forzare: serve un controllo."
+  },
+  {
+   "d": "Cosa fa salire il costo?",
+   "r": "Guasti nascosti, tracce nei muri, impianto vecchio, molti punti e materiali scelti."
+  },
+  {
+   "d": "Cosa mando per avere un'idea?",
+   "r": "Foto del quadro con lo sportello aperto, dei punti da modificare e i metri quadri."
+  },
+  {
+   "d": "Serve la dichiarazione di conformità?",
+   "r": "Per impianti nuovi o modificati la legge la prevede. Parlane prima di iniziare i lavori."
+  },
+  {
+   "d": "Come preparo la casa?",
+   "r": "Libera l'accesso a quadro e prese. Metti in conto un po' di tempo senza corrente."
+  }
+ ],
+ "invito": [
+  "Scrivimi cosa non funziona.",
+  "Chiamami e descrivi il guasto.",
+  "Mandami una foto del quadro.",
+  "Sei al buio? Sentiamoci."
+ ],
+ "colori": [
+  {
+   "fondo": "#fffbe8",
+   "testo": "#1f1c0a",
+   "accento": "#8a6d00",
+   "scuro": "#24210d"
+  },
+  {
+   "fondo": "#111827",
+   "testo": "#f9fafb",
+   "accento": "#fde047",
+   "scuro": "#090d16"
+  },
+  {
+   "fondo": "#eef3ff",
+   "testo": "#101a4a",
+   "accento": "#3730d4",
+   "scuro": "#12184a"
+  },
+  {
+   "fondo": "#f5f5f5",
+   "testo": "#171717",
+   "accento": "#d11f2f",
+   "scuro": "#262626"
+  }
+ ],
+ "scena": "luce",
+ "manifesto": [
+  "La corrente non si vede, per questo si misura prima di toccare.",
+  "Un quadro ordinato si legge al buio, con una torcia in mano.",
+  "Il salvavita che scatta ti sta dicendo qualcosa: conviene ascoltarlo.",
+  "La luce giusta sul tavolo cambia anche il sapore della cena."
+ ],
+ "lavori": [
+  {
+   "nome": "Ricerca guasti",
+   "testo": "Si divide l'impianto in pezzi finché resta solo il colpevole.",
+   "lungo": "Si comincia dalle domande: quando scatta, cosa era acceso, se pioveva. Poi si stacca tutto, si riattiva una linea alla volta e si misura l'isolamento. Spesso è un elettrodomestico, a volte una scatola umida in balcone, a volte un filo allentato dietro una presa. I guasti che vanno e vengono chiedono più pazienza. Trovata la causa si ripara quella, senza cambiare pezzi a caso."
+  },
+  {
+   "nome": "Quadro elettrico",
+   "testo": "Ogni zona di casa con il suo interruttore e la sua etichetta.",
+   "lungo": "Un quadro vecchio con due soli interruttori spegne tutta la casa per una lampadina. Dividere le linee vuol dire separare luci, prese, cucina, bagno e climatizzatore. Il differenziale protegge le persone, i magnetotermici proteggono i cavi: servono tutti e due. Si stringono i morsetti, si ordinano i fili e si scrive cosa comanda ogni leva. Il tasto di prova del differenziale va premuto ogni tanto."
+  },
+  {
+   "nome": "Rifacimento impianto",
+   "testo": "Tubi, scatole, cavi e placche nuovi, partendo da come vivi le stanze.",
+   "lungo": "Prima si gira la casa e si segna dove andranno letto, scrivania, televisore e cucina. Da lì nascono prese, punti luce e comandi. Poi si aprono le tracce o si usano i tubi esistenti, quando il passaggio lo permette. Si tirano i cavi, si collegano le scatole, si monta il quadro. Al termine si prova ogni linea, una per una, prima di chiudere le placche."
+  },
+  {
+   "nome": "Illuminazione",
+   "testo": "Faretti, strisce e lampadari messi dove l'occhio ne ha bisogno.",
+   "lungo": "Una sola luce al centro del soffitto appiattisce la stanza. Meglio più punti: una generale, una sul piano di lavoro, una bassa per la sera. Le strisce a LED vogliono un profilo che le raffreddi e un alimentatore raggiungibile. La tonalità conta: calda dove si riposa, più neutra dove si lavora. Se vuoi regolare l'intensità, lampada e dimmer devono andare d'accordo, altrimenti sfarfallano."
+  },
+  {
+   "nome": "Prese e interruttori",
+   "testo": "Un punto in più dove oggi c'è una prolunga.",
+   "lungo": "Il comodino senza presa, la cucina con la ciabatta, il corridoio che si accende da un lato solo. Si guarda da dove prendere la linea e quale carico può reggere. A volte si passa nei tubi che ci sono, a volte serve una traccia o una canalina discreta. In bagno e vicino al lavello ci sono distanze da rispettare. Le placche si scelgono alla fine, l'altezza all'inizio."
+  },
+  {
+   "nome": "Linee per elettrodomestici",
+   "testo": "Forno, induzione e climatizzatore con una linea tutta loro.",
+   "lungo": "Il piano a induzione può assorbire molto, e una vecchia linea da cucina potrebbe non bastare. Si controllano sezione dei cavi, protezione nel quadro e potenza del contatore. Poi si porta una linea dedicata fino al punto giusto, con la presa o la morsettiera adatta. Si guarda anche cosa resta acceso insieme: forno, lavatrice e climatizzatore nello stesso momento possono far staccare tutto."
+  }
+ ],
+ "capitoli": [
+  {
+   "titolo": "Le domande giuste",
+   "testo": "Mi racconti cosa succede: scatta tutto o solo una stanza, sempre o quando piove, con quale apparecchio acceso. Una foto del quadro con lo sportello aperto aiuta molto. Se senti odore di bruciato, stacca subito il generale."
+  },
+  {
+   "titolo": "Strumenti in mano",
+   "testo": "Si parte dal quadro, si provano le linee una a una, si aprono le scatole che servono. Quando la causa è chiara te la mostro e ti dico come si può risolvere. Il prezzo si concorda prima di procedere."
+  },
+  {
+   "titolo": "Si toglie tensione e si lavora",
+   "testo": "Si stacca la corrente, si verifica che non ce ne sia e solo allora si mettono le mani. Cavi nuovi, morsetti stretti, scatole chiuse. Se c'è una traccia nel muro, si copre e si pulisce intorno."
+  },
+  {
+   "titolo": "Accendi tu",
+   "testo": "Si ridà corrente e si prova ogni punto: prese, luci, differenziale. Ti faccio vedere quale interruttore comanda quale zona e si segnano le etichette. Così la prossima volta sai dove mettere le mani anche con la torcia."
+  }
+ ],
+ "consigli": [
+  {
+   "titolo": "Salta la corrente in casa: cosa controllare subito",
+   "testo": "Quando salta la corrente guarda prima fuori: se è buio tutto il palazzo, il problema non è tuo. Poi apri il quadro. Se è scattato il contatore, probabilmente c'erano troppi apparecchi accesi insieme: spegnine qualcuno e riarma. Se è scattato il differenziale, cioè il salvavita, c'è una dispersione. Abbassa tutti gli interruttori, rialza il differenziale e poi le linee una alla volta: quella che lo fa scattare è la zona da controllare. Stacca le spine di quella zona e riprova, perché spesso è un elettrodomestico. Se scatta anche a vuoto, lascia giù quella linea e fai verificare l'impianto. Non bloccare mai la leva e non toccare nulla con le mani bagnate."
+  },
+  {
+   "titolo": "Impianto elettrico vecchio: i segnali da non ignorare",
+   "testo": "Un impianto elettrico vecchio spesso funziona, e per questo ci si dimentica di lui. Ci sono segnali da prendere sul serio: prese che scaldano o hanno macchie scure, luci che calano quando parte il forno, odore di plastica, piccole scosse toccando la lavatrice. Anche un quadro senza differenziale, le prese senza terra o i cavi rivestiti in tela vogliono un controllo. Le prolunghe fisse sono un altro indizio, perché dicono che i punti non bastano. Non sempre bisogna rifare tutto. A volte si parte da quadro, terra e linee della cucina, e si programma il resto con calma. Se stai per ristrutturare fallo vedere prima, quando i muri si possono ancora aprire."
+  },
+  {
+   "titolo": "Quante prese servono in casa e dove metterle",
+   "testo": "Quando si rifà un impianto, le prese sembrano sempre troppe sulla carta e poche dopo un mese. Parti dai mobili. In camera servono ai due lati del letto e vicino all'armadio, per l'aspirapolvere. In soggiorno raggruppale dietro il televisore e aggiungine qualcuna accanto al divano. In cucina conta il piano di lavoro, oltre ai punti nascosti per gli elettrodomestici. In bagno pensa allo specchio, rispettando le distanze dall'acqua. Non dimenticare ingresso, balcone, ripostiglio e il punto del router. Decidi anche gli interruttori: all'ingresso di ogni stanza, dal lato della maniglia, e doppi in corridoio e sulle scale. Segna tutto con il nastro sui muri e gira la casa come se ci vivessi già."
+  },
+  {
+   "titolo": "Piano a induzione: l'impianto di casa è pronto?",
+   "testo": "Passare dal gas al piano a induzione è comodo, ma prima va guardato l'impianto. Il piano può assorbire parecchia corrente quando accendi più zone insieme. Serve di solito una linea dedicata, che parta dal quadro con la sua protezione e arrivi fino al mobile. Poi c'è il contatore: se la potenza disponibile è bassa, usare piano, forno e lavatrice insieme lo farà staccare. Molti modelli hanno un limitatore, da impostare in base al contratto. Si può anche chiedere un aumento di potenza al fornitore. Controlla la scheda tecnica prima di comprare e manda la foto del quadro. Il vecchio attacco del gas, infine, va chiuso da chi può farlo, non solo nascosto dietro il mobile."
+  }
+ ],
+ "scelte": {
+  "tipo": [
+   "Guasto",
+   "Quadro elettrico",
+   "Prese o punti luce",
+   "Impianto da rifare",
+   "Citofono o automazione"
+  ],
+  "ambiente": [
+   "Appartamento",
+   "Casa indipendente",
+   "Ufficio",
+   "Negozio",
+   "Condominio"
+  ],
+  "grandezza": [
+   "Un solo punto",
+   "Una stanza",
+   "Tutta la casa",
+   "Non lo so ancora"
+  ],
+  "quando": [
+   "Appena possibile",
+   "Nelle prossime settimane",
+   "Durante una ristrutturazione",
+   "Sto solo valutando"
+  ]
+ },
+ "seo": {
+  "titolo": "Elettricista a {comune}: guasti, quadri, luci | {nome}",
+  "descrizione": "{nome}, elettricista a {comune}: ricerca guasti, quadri, prese, illuminazione e impianti da rifare. Manda una foto del quadro elettrico."
+ },
+ "varianti": [
+  {
+   "manifesto": [
+    "La corrente non si vede, per questo si misura prima di toccare.",
+    "Un quadro ordinato si legge al buio, con una torcia in mano.",
+    "Il salvavita che scatta ti sta dicendo qualcosa: conviene ascoltarlo.",
+    "La luce giusta sul tavolo cambia anche il sapore della cena."
+   ],
+   "titoli": [
+    "Si riaccende tutto",
+    "Salta sempre la corrente?",
+    "La luce dove serve",
+    "Impianto in ordine"
+   ],
+   "sottotitoli": [
+    "Impianti e riparazioni elettriche a {comune} e nei dintorni.",
+    "Raccontami cosa succede e quando, così arrivo preparato.",
+    "Il salvavita scatta a {comune}? Meglio capire perché, senza tentativi."
+   ]
+  },
+  {
+   "manifesto": [
+    "Dietro ogni presa c'è un lavoro che nessuno vede e tutti usano.",
+    "Il nastro isolante non è una riparazione, è un promemoria.",
+    "Prima si toglie tensione, poi si apre la scatola: sempre.",
+    "Tre prolunghe in fila sono la richiesta d'aiuto di una stanza."
+   ],
+   "titoli": [
+    "Guasto? Cerchiamo la causa",
+    "Prese, quadro, punti luce",
+    "Niente fili a caso",
+    "Un interruttore al posto giusto"
+   ],
+   "sottotitoli": [
+    "Elettricista a {comune} per guasti, quadri, luci e prese.",
+    "Una presa in più o un impianto da rifare: parliamone.",
+    "Mandami una foto del quadro e due righe sul problema."
+   ]
+  },
+  {
+   "manifesto": [
+    "Un interruttore si nota solo quando sta dalla parte sbagliata della porta.",
+    "Il guasto che va e viene è il più furbo, serve metodo.",
+    "I fili si pettinano, si stringono, si segnano: poi si chiude.",
+    "Accendi, spegni, riaccendi: il lavoro finisce con questo gesto."
+   ],
+   "titoli": [
+    "La casa torna accesa",
+    "Prima si misura, poi si apre",
+    "Ogni linea ha il suo nome",
+    "Luce calda, mani asciutte"
+   ],
+   "sottotitoli": [
+    "Luci, citofoni, prese e quadro di casa a {comune}.",
+    "Con la corrente non si improvvisa: si controlla e si sistema.",
+    "Forno, induzione, climatizzatore: ogni carico vuole la sua linea."
+   ]
+  }
+ ]
+}

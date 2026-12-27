@@ -1,0 +1,296 @@
+{
+ "mestiere": "Car detailing",
+ "titoli": [
+  "La tua auto, rinata",
+  "Nero che torna nero",
+  "Interni puliti fino in fondo",
+  "Fari chiari, sguardo nuovo",
+  "Lucida come si deve",
+  "Pannello per pannello",
+  "Sedili che tornano chiari",
+  "Il riflesso senza ragnatele",
+  "Cura sul dettaglio",
+  "Via il fango, fuori il colore",
+  "La vernice riprende fiato",
+  "Prima di venderla, sistemala"
+ ],
+ "sottotitoli": [
+  "Lavaggio curato, interni e lucidatura a {comune} e nei dintorni.",
+  "Un lavoro fatto a mano, pannello per pannello.",
+  "Sei di {comune}? Mandami due foto dell'auto e ne parliamo.",
+  "Car detailing a {comune}: carrozzeria, cerchi, sedili e fari.",
+  "Peli, sabbia, macchie: gli interni si recuperano con pazienza.",
+  "La vernice opaca spesso torna viva con una buona lucidatura.",
+  "Vuoi vendere l'auto a {comune}? Presentala pulita.",
+  "Prima si lava, poi si decontamina, solo dopo si lucida.",
+  "Ti dico cosa si può recuperare e cosa invece resta."
+ ],
+ "servizi": [
+  {
+   "nome": "Lavaggio a mano",
+   "testo": "Carrozzeria, cerchi, passaruota e vetri lavati con attenzione ai graffi."
+  },
+  {
+   "nome": "Pulizia interni",
+   "testo": "Aspirazione, plastiche, bocchette, vetri e baule."
+  },
+  {
+   "nome": "Lavaggio sedili",
+   "testo": "Tessuti e moquette lavati a estrazione per togliere le macchie."
+  },
+  {
+   "nome": "Cura della pelle",
+   "testo": "Sedili e volante puliti e nutriti con prodotti adatti."
+  },
+  {
+   "nome": "Lucidatura",
+   "testo": "Segni leggeri e opacità ridotti, così il colore torna profondo."
+  },
+  {
+   "nome": "Protezione vernice",
+   "testo": "Cera, sigillante o trattamento ceramico per facilitare i lavaggi."
+  },
+  {
+   "nome": "Ripristino fari",
+   "testo": "Plastiche ingiallite carteggiate, lucidate e protette."
+  },
+  {
+   "nome": "Igienizzazione abitacolo",
+   "testo": "Superfici e climatizzatore trattati contro i cattivi odori."
+  }
+ ],
+ "passi": [
+  {
+   "titolo": "Mi mandi le foto",
+   "testo": "Esterno, interni e i punti che ti danno più fastidio."
+  },
+  {
+   "titolo": "Scegliamo il lavoro",
+   "testo": "Ti dico cosa si può migliorare davvero, poi si concordano prezzo e giorno."
+  },
+  {
+   "titolo": "Lasci l'auto",
+   "testo": "Si lavora un pezzo alla volta e al ritiro la guardiamo insieme."
+  }
+ ],
+ "domande": [
+  {
+   "d": "I graffi vanno via tutti?",
+   "r": "No. Quelli che si sentono con l'unghia di solito richiedono il carrozziere."
+  },
+  {
+   "d": "Cosa preparo prima?",
+   "r": "Togli oggetti, documenti, monete e seggiolini, se non vanno puliti."
+  },
+  {
+   "d": "Cosa fa salire il costo?",
+   "r": "Dimensioni dell'auto, peli di animali, macchie vecchie, vernice molto segnata e protezioni."
+  },
+  {
+   "d": "Cosa mando per avere un'idea?",
+   "r": "Modello dell'auto, foto della vernice alla luce del giorno e foto dei sedili."
+  },
+  {
+   "d": "La protezione dura per sempre?",
+   "r": "No. Dipende dal prodotto, dall'uso dell'auto e da come la lavi."
+  }
+ ],
+ "invito": [
+  "Mandami due foto dell'auto.",
+  "Scrivimi modello e cosa serve.",
+  "Chiamami e la guardiamo.",
+  "Auto da rimettere a posto? Sentiamoci."
+ ],
+ "colori": [
+  {
+   "fondo": "#101114",
+   "testo": "#f2f2f2",
+   "accento": "#ff4d3d",
+   "scuro": "#060607"
+  },
+  {
+   "fondo": "#eef1f5",
+   "testo": "#101826",
+   "accento": "#1455d9",
+   "scuro": "#0c1424"
+  },
+  {
+   "fondo": "#0d1b1e",
+   "testo": "#e6fbff",
+   "accento": "#22d3ee",
+   "scuro": "#061012"
+  },
+  {
+   "fondo": "#f8f5ef",
+   "testo": "#1f1b14",
+   "accento": "#8c6412",
+   "scuro": "#2a2315"
+  }
+ ],
+ "scena": "carrozzeria",
+ "manifesto": [
+  "Lo sporco si solleva con l'acqua, non si trascina con la spugna.",
+  "La vernice va guardata sotto la luce, dove i graffi non si nascondono.",
+  "Tra il sedile e il tunnel ci vive mezza storia dell'auto.",
+  "Un cerchio pulito dentro si riconosce anche quando la ruota è ferma."
+ ],
+ "lavori": [
+  {
+   "nome": "Lavaggio a mano",
+   "testo": "Prelavaggio, due secchi, guanto morbido e asciugatura senza strofinare.",
+   "lungo": "Prima si stendono schiuma e acqua per staccare fango e sabbia. Poi si lava dall'alto verso il basso con due secchi: uno per il sapone, uno per sciacquare il guanto. I cerchi si fanno a parte, con pennelli e prodotti loro. Si asciuga tamponando con un panno grande. Sembra lento, ma quasi tutti i graffi sottili nascono proprio da lavaggi frettolosi."
+  },
+  {
+   "nome": "Lucidatura",
+   "testo": "La vernice si corregge con tampone e pasta, un quadrato alla volta.",
+   "lungo": "La carrozzeria deve essere pulita e liscia, quindi prima si toglie quello che è rimasto attaccato. Si guarda lo stato della vernice sotto una lampada e si prova la combinazione più delicata su un pezzo piccolo. Solo dopo si procede con tutta l'auto. I segni leggeri si riducono molto, quelli profondi si ammorbidiscono. Quello che si sente con l'unghia resta un lavoro da carrozziere."
+  },
+  {
+   "nome": "Interni e sedili",
+   "testo": "Aspirapolvere, pennello, vapore o estrazione, secondo il materiale.",
+   "lungo": "Si svuota tutto, si tolgono i tappetini e si aspira anche sotto i sedili. Il tessuto si pretratta e si lava a estrazione, che inietta e risucchia l'acqua sporca. Il cielo dell'auto va toccato pochissimo, perché può scollarsi. Bocchette e cuciture si fanno con il pennellino. Alla fine l'abitacolo deve asciugare con le portiere aperte, altrimenti torna l'odore di umido."
+  },
+  {
+   "nome": "Cura della pelle",
+   "testo": "Prima si pulisce il lucido, poi si protegge: la pelle sana è opaca.",
+   "lungo": "La pelle lucida spesso è solo sporca. Si pulisce con un detergente delicato e una spazzola morbida, un pannello alla volta, asciugando subito. Poi si stende il protettivo. Sul volante e sul fianco del sedile di guida serve più attenzione, perché il colore è consumato. Le crepe non spariscono con una crema: per quelle c'è il ripristino del colore, e va valutato dal vivo."
+  },
+  {
+   "nome": "Protezione vernice",
+   "testo": "Cera, sigillante o ceramica, secondo come usi e lavi l'auto.",
+   "lungo": "La protezione si mette su una vernice già pulita e corretta, perché quello che c'è sotto resta sotto. La cera dà calore al colore, il sigillante resiste di più, il trattamento ceramico richiede una preparazione accurata e lavaggi giusti dopo. Nessuna ferma i sassi o le strisciate. Aiutano però a far scivolare acqua e sporco, e rendono ogni lavaggio più leggero."
+  },
+  {
+   "nome": "Ripristino fari",
+   "testo": "Il giallo si toglie carteggiando fine, poi la plastica si protegge.",
+   "lungo": "I fari in plastica ingialliscono perché il sole consuma lo strato protettivo. Si maschera la carrozzeria intorno, si carteggia con grane sempre più fini, si lucida finché la plastica torna trasparente. Poi va messa una nuova protezione, altrimenti il giallo ritorna presto. Se l'opacità è dentro il faro, o c'è condensa, questo lavoro non basta: lo si vede da vicino prima di iniziare."
+  }
+ ],
+ "capitoli": [
+  {
+   "titolo": "Le foto, anche quelle brutte",
+   "testo": "Mi mandi l'auto com'è, senza lavarla prima. Un giro intorno, i sedili, il baule, i punti che ti pesano. Scrivimi se viaggiano cani, bambini o attrezzi: cambia parecchio il lavoro che c'è da fare."
+  },
+  {
+   "titolo": "Sotto la lampada",
+   "testo": "Quando arriva, la guardiamo insieme con la luce giusta. Si vedono i segni leggeri, quelli profondi, le macchie recuperabili e quelle no. Si decide cosa ha senso fare e si concorda il prezzo prima di cominciare."
+  },
+  {
+   "titolo": "Lavare, correggere, proteggere",
+   "testo": "Prima il lavaggio e i cerchi, poi gli interni, poi la vernice. La lucidatura si fa un quadrato alla volta, controllando spesso. La protezione è l'ultimo strato e va su una superficie pulita e asciutta."
+  },
+  {
+   "titolo": "Il giro insieme al ritiro",
+   "testo": "Si apre ogni portiera, si guarda la carrozzeria in controluce, si passa la mano sul cofano. Ti spiego come lavarla d'ora in poi, quali prodotti evitare e perché le spazzole dure rovinano il lavoro."
+  }
+ ],
+ "consigli": [
+  {
+   "titolo": "Graffi sulla macchina: quali si tolgono con la lucidatura",
+   "testo": "Per capire se un graffio va via con la lucidatura basta un'unghia. Passala di traverso, piano: se non senti nulla, il segno è nel trasparente e di solito si riduce molto. Se l'unghia si ferma, il graffio è più profondo e spesso serve il carrozziere. Se vedi bianco, grigio o metallo, la vernice non c'è più e lucidare intorno non la riporta. Le ragnatele che compaiono al sole, invece, sono segni sottili lasciati da spazzole e panni sporchi: sono il caso ideale. Ricorda che ogni lucidatura consuma un poco di trasparente, quindi non si fa ogni mese. Fai una foto con la luce di lato, non di fronte: è il modo migliore per mostrare un graffio a distanza."
+  },
+  {
+   "titolo": "Come togliere peli di cane e cattivi odori dall'auto",
+   "testo": "I peli di cane si infilano nella moquette come aghi, e l'aspirapolvere da solo non basta. Aiuta un guanto di gomma appena umido o una spazzola in gomma: si passa sempre nello stesso verso, si raccoglie il pelo in mucchietti e poi si aspira. Per gli odori bisogna trovare la fonte. Tappetini, cinture, vano della ruota di scorta e filtro abitacolo sono i posti dimenticati. Il profumatore copre, non risolve. Se il tessuto è impregnato serve un lavaggio a estrazione, seguito da un'asciugatura vera, con aria e portiere aperte. Dopo, un telo lavabile sul sedile posteriore fa risparmiare molta fatica. E se l'odore torna quando accendi l'aria, il problema è nel climatizzatore."
+  },
+  {
+   "titolo": "Pulire l'auto prima di venderla: cosa conviene fare",
+   "testo": "Chi compra un'auto usata decide molto nei primi minuti. Una macchina pulita fa pensare che sia stata seguita, una sporca fa venire dubbi anche sul motore. Non serve rifare tutto. Conviene partire dagli interni: sedili, volante, pomello, tappetini, odore. Poi il lavaggio esterno con cerchi e battute delle porte. I fari ingialliti si notano subito e vale la pena sistemarli. Una lucidatura ha senso se la vernice è opaca ma sana. Le ammaccature, invece, vanno valutate una per una. Non nascondere i difetti: mostrali e fotografali, eviti discussioni. E fai le foto dell'annuncio dopo la pulizia, all'aperto, con il cielo coperto e lo sfondo libero."
+  },
+  {
+   "titolo": "Lavare l'auto senza rovinarla: gli errori più comuni",
+   "testo": "Il primo errore è toccare la carrozzeria quando è ancora coperta di sabbia. Prima si bagna bene, magari con una schiuma, e si lascia che lo sporco si stacchi. Il secondo è lavare al sole: l'acqua asciuga in fretta e lascia macchie di calcare. Il terzo è usare la spugna dei piatti o il detersivo di casa, troppo aggressivo per la cera. Usa un guanto morbido, uno shampoo per auto e due secchi. Se il guanto cade a terra non si raccoglie, si cambia. I cerchi vanno lavati da freddi e con attrezzi separati. Resina ed escrementi di uccelli vanno tolti presto, ammorbidendoli con acqua, perché mangiano la vernice."
+  }
+ ],
+ "scelte": {
+  "tipo": [
+   "Lavaggio completo",
+   "Interni e sedili",
+   "Lucidatura",
+   "Protezione",
+   "Fari"
+  ],
+  "ambiente": [
+   "Utilitaria",
+   "Berlina o familiare",
+   "Fuoristrada",
+   "Furgone",
+   "Moto"
+  ],
+  "grandezza": [
+   "Solo un ritocco",
+   "Pulizia normale",
+   "Auto molto trascurata",
+   "Non lo so ancora"
+  ],
+  "quando": [
+   "Appena possibile",
+   "Prima di venderla",
+   "Tra qualche settimana",
+   "Sto solo valutando"
+  ]
+ },
+ "seo": {
+  "titolo": "Car detailing a {comune}: interni e lucidatura | {nome}",
+  "descrizione": "{nome}, car detailing a {comune}: lavaggio a mano, interni, sedili, lucidatura, protezione vernice e fari. Manda due foto dell'auto."
+ },
+ "varianti": [
+  {
+   "manifesto": [
+    "Lo sporco si solleva con l'acqua, non si trascina con la spugna.",
+    "La vernice va guardata sotto la luce, dove i graffi non si nascondono.",
+    "Tra il sedile e il tunnel ci vive mezza storia dell'auto.",
+    "Un cerchio pulito dentro si riconosce anche quando la ruota è ferma."
+   ],
+   "titoli": [
+    "La tua auto, rinata",
+    "Nero che torna nero",
+    "Interni puliti fino in fondo",
+    "Fari chiari, sguardo nuovo"
+   ],
+   "sottotitoli": [
+    "Lavaggio curato, interni e lucidatura a {comune} e nei dintorni.",
+    "Un lavoro fatto a mano, pannello per pannello.",
+    "Sei di {comune}? Mandami due foto dell'auto e ne parliamo."
+   ]
+  },
+  {
+   "manifesto": [
+    "Lucidare vuol dire togliere pochissimo, e sapere quando fermarsi.",
+    "Due secchi, un guanto morbido, e la carrozzeria smette di soffrire.",
+    "Il pennello arriva dove il panno rinuncia: bocchette, loghi, cuciture.",
+    "L'acqua che scivola via in gocce racconta una vernice protetta."
+   ],
+   "titoli": [
+    "Lucida come si deve",
+    "Pannello per pannello",
+    "Sedili che tornano chiari",
+    "Il riflesso senza ragnatele"
+   ],
+   "sottotitoli": [
+    "Car detailing a {comune}: carrozzeria, cerchi, sedili e fari.",
+    "Peli, sabbia, macchie: gli interni si recuperano con pazienza.",
+    "La vernice opaca spesso torna viva con una buona lucidatura."
+   ]
+  },
+  {
+   "manifesto": [
+    "L'auto si lava ogni tanto, si cura guardandola da vicino.",
+    "Il fango secco è carta vetrata: prima si bagna, poi si tocca.",
+    "Un faro giallo invecchia l'auto più di tanti chilometri.",
+    "Il lavoro finito si guarda in silenzio, girandoci intorno piano."
+   ],
+   "titoli": [
+    "Cura sul dettaglio",
+    "Via il fango, fuori il colore",
+    "La vernice riprende fiato",
+    "Prima di venderla, sistemala"
+   ],
+   "sottotitoli": [
+    "Vuoi vendere l'auto a {comune}? Presentala pulita.",
+    "Prima si lava, poi si decontamina, solo dopo si lucida.",
+    "Ti dico cosa si può recuperare e cosa invece resta."
+   ]
+  }
+ ]
+}

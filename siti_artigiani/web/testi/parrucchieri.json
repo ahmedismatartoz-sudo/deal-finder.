@@ -1,0 +1,296 @@
+{
+ "mestiere": "Barbiere e parrucchiere",
+ "titoli": [
+  "Un taglio fatto bene",
+  "Barba curata, viso pulito",
+  "Colore che ti somiglia",
+  "Siediti, ci pensiamo",
+  "La testa in ordine",
+  "Forbici, pettine, ascolto",
+  "Piega che tiene",
+  "Cambia look, con calma",
+  "Lo specchio ti dà ragione",
+  "Sfumature senza scalini",
+  "Il ciuffo cade dove deve",
+  "Esci che ti senti meglio"
+ ],
+ "sottotitoli": [
+  "Taglio, barba, colore e piega a {comune}.",
+  "Prima ti ascolto, poi prendo le forbici.",
+  "Sei di {comune}? Scrivimi e scegliamo quando passare.",
+  "Parrucchiere e barbiere a {comune} per ogni tipo di capello.",
+  "Porta una foto del taglio che hai in mente.",
+  "Un taglio che riesci a sistemare anche a casa.",
+  "Uomo, donna o bambino: chiedi per il servizio che ti serve.",
+  "Ricci, lisci, sottili: ogni capello ha le sue regole.",
+  "Vuoi cambiare colore a {comune}? Partiamo dai tuoi capelli di oggi."
+ ],
+ "servizi": [
+  {
+   "nome": "Taglio uomo",
+   "testo": "Forbice o macchinetta, sfumature e rifiniture su collo e basette."
+  },
+  {
+   "nome": "Taglio donna",
+   "testo": "Forma scelta in base al viso e al tipo di capello."
+  },
+  {
+   "nome": "Barba",
+   "testo": "Regolazione, contorni precisi e rasatura."
+  },
+  {
+   "nome": "Colore",
+   "testo": "Tinta piena, copertura dei bianchi o riflessi."
+  },
+  {
+   "nome": "Schiariture",
+   "testo": "Colpi di sole e sfumature, rispettando la salute del capello."
+  },
+  {
+   "nome": "Piega",
+   "testo": "Liscia, mossa o voluminosa, per tutti i giorni o per un'occasione."
+  },
+  {
+   "nome": "Trattamenti",
+   "testo": "Maschere e cure per capelli secchi, crespi o sfibrati."
+  },
+  {
+   "nome": "Taglio bambini",
+   "testo": "Con pazienza, anche per chi non sta fermo."
+  }
+ ],
+ "passi": [
+  {
+   "titolo": "Mi scrivi",
+   "testo": "Che servizio vuoi, lunghezza dei capelli e quando ti va."
+  },
+  {
+   "titolo": "Ne parliamo allo specchio",
+   "testo": "Si guarda il capello e si decide cosa fare davvero."
+  },
+  {
+   "titolo": "Taglio e consigli",
+   "testo": "Si lavora e ti spiego come mantenerlo a casa."
+  }
+ ],
+ "domande": [
+  {
+   "d": "Cosa fa salire il costo?",
+   "r": "Lunghezza e quantità di capelli, colore, schiariture e trattamenti aggiunti."
+  },
+  {
+   "d": "Cosa mando per avere un'idea?",
+   "r": "Una foto dei capelli di ora e una di come li vorresti."
+  },
+  {
+   "d": "Devo lavarli prima?",
+   "r": "Per il taglio non serve. Per il colore meglio non lavarli appena prima."
+  },
+  {
+   "d": "Posso schiarire capelli già tinti?",
+   "r": "Si può, ma a volte in più sedute. Racconta tutti i colori fatti."
+  },
+  {
+   "d": "Ho la pelle sensibile, come faccio?",
+   "r": "Dillo prima: per il colore conviene fare una prova sulla pelle."
+  }
+ ],
+ "invito": [
+  "Scrivimi e scegliamo il giorno.",
+  "Chiamami e prenotiamo.",
+  "Mandami la foto del taglio.",
+  "È ora di tagliare? Sentiamoci."
+ ],
+ "colori": [
+  {
+   "fondo": "#0f0f10",
+   "testo": "#f4efe6",
+   "accento": "#c9a227",
+   "scuro": "#070708"
+  },
+  {
+   "fondo": "#f7f4f0",
+   "testo": "#221a1f",
+   "accento": "#8e3b6c",
+   "scuro": "#2d1b28"
+  },
+  {
+   "fondo": "#edf3f4",
+   "testo": "#14272c",
+   "accento": "#a4432b",
+   "scuro": "#142e34"
+  },
+  {
+   "fondo": "#f4f4ea",
+   "testo": "#23240f",
+   "accento": "#2f6f3e",
+   "scuro": "#20301a"
+  }
+ ],
+ "scena": "specchio",
+ "manifesto": [
+  "Il taglio giusto si vede il giorno dopo, quando ti pettini da solo.",
+  "Prima si guarda come cade il capello, poi si apre la forbice.",
+  "Una sfumatura pulita non ha un punto dove comincia.",
+  "Lo specchio dietro la nuca è il momento della verità."
+ ],
+ "lavori": [
+  {
+   "nome": "Taglio uomo",
+   "testo": "Sfumatura, forbice sopra, collo e basette rifiniti con cura.",
+   "lungo": "Si decide prima quanto corto sui lati e quanta lunghezza tenere sopra. Si guarda il verso della crescita, la rosa sulla nuca, le orecchie. La sfumatura si costruisce a passaggi, cambiando altezza e finendo in punta di macchinetta. Sopra si lavora a forbice, per dare movimento e togliere peso dove serve. Il contorno del collo si può fare naturale o squadrato: il primo ricresce più pulito."
+  },
+  {
+   "nome": "Taglio donna",
+   "testo": "Lunghezze, scalature e frangia pensate per il tuo viso.",
+   "lungo": "Si parte da come porti i capelli ogni giorno: legati, sciolti, asciugati in fretta. Poi si guarda viso, collo, attaccatura e densità. Una scalatura dà volume ai capelli fini, ma può gonfiare quelli crespi. La frangia chiede qualche minuto di cura ogni mattina, meglio saperlo prima. Si taglia, si asciuga e si ricontrolla da asciutti, perché il capello bagnato inganna sempre sulla lunghezza."
+  },
+  {
+   "nome": "Barba",
+   "testo": "Contorni netti, volume regolato e pelle trattata con rispetto.",
+   "lungo": "La linea sotto la mascella decide tutto: troppo alta accorcia il viso, troppo bassa lo appesantisce. Si pettina, si regola il volume, si sistemano baffi e guance. La rasatura si fa con pelle ammorbidita, lama nuova e passate leggere, seguendo il pelo. Se la pelle si irrita facilmente o ha peli incarniti dillo subito, così si cambia tecnica. A casa bastano un pettine e un olio leggero."
+  },
+  {
+   "nome": "Colore",
+   "testo": "Tinta, riflessi e copertura dei bianchi, partendo dalla tua base.",
+   "lungo": "Prima si guarda il colore di partenza, quanti bianchi ci sono e cosa è stato fatto nei mesi scorsi. Da lì si sceglie il tono, tenendo conto di pelle e occhi. Coprire del tutto chiede ritocchi regolari, sfumare con i riflessi lascia una ricrescita più morbida. Chi ha avuto reazioni alle tinte deve dirlo prima. Dopo aiutano uno shampoo per capelli colorati e acqua non troppo calda."
+  },
+  {
+   "nome": "Schiariture",
+   "testo": "Punti luce messi dove il sole li metterebbe da solo.",
+   "lungo": "Schiarire vuol dire togliere pigmento, quindi il capello va rispettato. Si guarda se è sano, se è già tinto e fin dove può arrivare. Le ciocche si possono fare sottili, larghe o a mano libera, con la radice più scura per una ricrescita dolce. Da un nero tinto al biondo chiaro non si arriva in una volta: si procede a tappe. Poi si tonalizza per evitare i riflessi gialli."
+  },
+  {
+   "nome": "Piega e trattamenti",
+   "testo": "Capello pulito, nutrito e messo in forma con aria e spazzola.",
+   "lungo": "Una buona piega comincia dallo shampoo giusto e da un risciacquo lungo. Poi si asciuga la radice nella direzione voluta e si lavora ciocca per ciocca con la spazzola. Il calore va protetto e mai lasciato fermo. Per capelli secchi o sfibrati si aggiunge una maschera, senza appesantire quelli fini. Sulle punte spezzate nessuna crema fa miracoli: qualche centimetro in meno è la cura vera."
+  }
+ ],
+ "capitoli": [
+  {
+   "titolo": "Il messaggio",
+   "testo": "Mi scrivi cosa vorresti fare e mi mandi una foto di come sono adesso i capelli, con luce naturale. Se vuoi un colore, dimmi cosa hai fatto negli ultimi mesi. Poi scegliamo insieme il momento per passare."
+  },
+  {
+   "titolo": "Due parole allo specchio",
+   "testo": "Ti siedi e si parla prima di bagnare i capelli. Si guarda la foto, si capisce cosa ti piace davvero e cosa è possibile con il tuo capello. Si decide la lunghezza, mostrandola con le dita."
+  },
+  {
+   "titolo": "Forbici e mani",
+   "testo": "Si lava, si divide, si taglia con ordine, controllando un lato con l'altro. Per il colore si prepara, si applica e si segue la posa. Se durante il lavoro vuoi fermarti prima, basta dirlo."
+  },
+  {
+   "titolo": "Come rifarlo a casa",
+   "testo": "Si asciuga, si controlla da ogni lato e ti faccio vedere la nuca con lo specchio. Ti spiego come asciugarlo, quale prodotto usare e quanto poco ne basta. Così domani mattina il taglio funziona ancora."
+  }
+ ],
+ "consigli": [
+  {
+   "titolo": "Che taglio scegliere in base al viso",
+   "testo": "Il taglio giusto non segue una tabella, ma il viso dà indicazioni utili. Un viso tondo si allunga con volume sopra e lati più asciutti. Un viso lungo sta meglio con una frangia o con un po' di larghezza ai lati. Una mascella squadrata si addolcisce con linee morbide, oppure si mette in mostra con un taglio corto deciso. Poi c'è il capello: fine, spesso, riccio, con una rosa ribelle davanti. E c'è la tua mattina, perché un taglio che vuole la spazzola ogni giorno non è per chi esce di corsa. Porta due o tre foto, possibilmente di persone con capelli simili ai tuoi, e di' anche cosa non vuoi. Aiuta moltissimo."
+  },
+  {
+   "titolo": "Capelli bianchi: coprirli, sfumarli o lasciarli",
+   "testo": "Con i capelli bianchi ci sono tre strade. La prima è coprirli del tutto con una tinta: il risultato è uniforme, ma la ricrescita si vede e chiede ritocchi regolari. La seconda è sfumarli con riflessi chiari o scuri, così il bianco si confonde e la ricrescita diventa più morbida. La terza è lasciarli, curando taglio e lucentezza, perché il capello bianco tende a essere più secco e a ingiallire. Per passare dalla tinta al naturale ci vuole un piano: si accorcia, si schiarisce o si mescola un poco alla volta. Anche per la barba si può scegliere un effetto leggero, che attenua senza sembrare dipinto. Una foto alla luce del giorno aiuta a decidere."
+  },
+  {
+   "titolo": "Capelli ricci e crespi: come trattarli ogni giorno",
+   "testo": "Il riccio è asciutto di natura, perché il sebo fatica a scendere lungo la curva. Per questo va lavato con prodotti delicati e senza esagerare. Pettinalo solo da bagnato, con il balsamo e un pettine a denti larghi, cominciando dalle punte. Non strofinare con l'asciugamano: tampona, meglio con una vecchia maglietta di cotone. Metti la crema sui capelli ancora molto umidi, stringi le ciocche nel pugno e asciuga con il diffusore a calore medio, senza toccare. Il crespo spesso è solo un riccio trattato da liscio. Anche il taglio conta: troppo scalato gonfia, troppo pari fa il triangolo. Di notte una federa liscia o i capelli raccolti in alto aiutano a conservarlo."
+  },
+  {
+   "titolo": "Come curare la barba a casa tra un taglio e l'altro",
+   "testo": "Una barba curata chiede poco, ma con costanza. Lavala con un detergente delicato, perché lo shampoo dei capelli può seccare la pelle. Asciugala tamponando e pettinala verso il basso, poi verso l'esterno, per vedere i peli fuori posto. Un velo di olio, scaldato tra le mani, toglie il prurito e la rende morbida. Con le forbicine accorcia solo le punte che escono. Sul collo ripassa la linea già disegnata, senza alzarla: è l'errore più comune. Se compaiono brufoli o peli incarniti, sospendi la lama per qualche giorno. E prima di un'occasione importante non cambiare forma da solo la sera prima. Fatti sistemare i contorni, poi mantenere è facile."
+  }
+ ],
+ "scelte": {
+  "tipo": [
+   "Taglio",
+   "Barba",
+   "Colore",
+   "Schiariture",
+   "Piega o trattamento"
+  ],
+  "ambiente": [
+   "Donna",
+   "Uomo",
+   "Bambino",
+   "Bambina",
+   "Occasione speciale"
+  ],
+  "grandezza": [
+   "Corti",
+   "Medi",
+   "Lunghi",
+   "Molto lunghi"
+  ],
+  "quando": [
+   "Appena possibile",
+   "Questa settimana",
+   "Prima di un evento",
+   "Sto solo valutando"
+  ]
+ },
+ "seo": {
+  "titolo": "Parrucchiere e barbiere a {comune} | {nome}",
+  "descrizione": "{nome}: taglio uomo e donna, barba, colore, schiariture e piega a {comune}. Manda una foto dei tuoi capelli e di come li vorresti."
+ },
+ "varianti": [
+  {
+   "manifesto": [
+    "Il taglio giusto si vede il giorno dopo, quando ti pettini da solo.",
+    "Prima si guarda come cade il capello, poi si apre la forbice.",
+    "Una sfumatura pulita non ha un punto dove comincia.",
+    "Lo specchio dietro la nuca è il momento della verità."
+   ],
+   "titoli": [
+    "Un taglio fatto bene",
+    "Barba curata, viso pulito",
+    "Colore che ti somiglia",
+    "Siediti, ci pensiamo"
+   ],
+   "sottotitoli": [
+    "Taglio, barba, colore e piega a {comune}.",
+    "Prima ti ascolto, poi prendo le forbici.",
+    "Sei di {comune}? Scrivimi e scegliamo quando passare."
+   ]
+  },
+  {
+   "manifesto": [
+    "Due dita di lunghezza cambiano un viso più di quanto credi.",
+    "La foto è un'idea, i tuoi capelli dicono come arrivarci.",
+    "La barba si disegna sulla mascella, non sul rasoio.",
+    "Il colore bello è quello che regge anche alla luce del mattino."
+   ],
+   "titoli": [
+    "La testa in ordine",
+    "Forbici, pettine, ascolto",
+    "Piega che tiene",
+    "Cambia look, con calma"
+   ],
+   "sottotitoli": [
+    "Parrucchiere e barbiere a {comune} per ogni tipo di capello.",
+    "Porta una foto del taglio che hai in mente.",
+    "Un taglio che riesci a sistemare anche a casa."
+   ]
+  },
+  {
+   "manifesto": [
+    "Tra tagliare poco e tagliare bene c'è di mezzo una domanda.",
+    "Il riccio si taglia seguendo la molla, mai contro.",
+    "Un panno caldo sul viso, e la giornata rallenta.",
+    "La piega finisce quando muovi la testa e torna tutto al suo posto."
+   ],
+   "titoli": [
+    "Lo specchio ti dà ragione",
+    "Sfumature senza scalini",
+    "Il ciuffo cade dove deve",
+    "Esci che ti senti meglio"
+   ],
+   "sottotitoli": [
+    "Uomo, donna o bambino: chiedi per il servizio che ti serve.",
+    "Ricci, lisci, sottili: ogni capello ha le sue regole.",
+    "Vuoi cambiare colore a {comune}? Partiamo dai tuoi capelli di oggi."
+   ]
+  }
+ ]
+}

@@ -1,0 +1,296 @@
+{
+ "mestiere": "Serramentista",
+ "titoli": [
+  "Finestre che chiudono bene",
+  "Meno spifferi, più comfort",
+  "Si misura, poi si monta",
+  "Guarda fuori, stai dentro",
+  "Infissi nuovi, casa nuova",
+  "Il rumore resta fuori",
+  "La tapparella è bloccata?",
+  "Più vetro, più mattina",
+  "Porte e finestre su misura",
+  "Un clic, e il freddo è fuori",
+  "La luce entra, l'aria no",
+  "Il vecchio telaio ha dato tutto"
+ ],
+ "sottotitoli": [
+  "Finestre, porte e tapparelle a {comune} e nei dintorni.",
+  "PVC, alluminio o legno: si sceglie in base a casa tua.",
+  "Spifferi in casa a {comune}? Capiamo da dove entra l'aria.",
+  "Serramenti a {comune}: sostituzioni, riparazioni e regolazioni.",
+  "A volte basta una regolazione, a volte conviene cambiare.",
+  "Mandami una foto della finestra e le misure indicative.",
+  "Infissi nuovi a {comune}, con misure prese sul posto.",
+  "Vetro, telaio, posa: contano tutti e tre.",
+  "Maniglie dure, cinghie rotte, ante che toccano: si parte da lì."
+ ],
+ "servizi": [
+  {
+   "nome": "Finestre in PVC",
+   "testo": "Buon isolamento e poca manutenzione, in vari colori e aperture."
+  },
+  {
+   "nome": "Infissi in alluminio",
+   "testo": "Profili sottili e robusti, adatti anche a grandi vetrate."
+  },
+  {
+   "nome": "Finestre in legno",
+   "testo": "Calde da vedere, su misura, con la giusta cura nel tempo."
+  },
+  {
+   "nome": "Porte blindate",
+   "testo": "Ingresso più robusto, con serratura e rivestimento da scegliere."
+  },
+  {
+   "nome": "Porte interne",
+   "testo": "Battenti o scorrevoli, coordinate con pavimenti e pareti."
+  },
+  {
+   "nome": "Tapparelle e persiane",
+   "testo": "Teli, cinghie e avvolgitori sostituiti, anche motorizzati."
+  },
+  {
+   "nome": "Zanzariere",
+   "testo": "Su misura, a rullo o scorrevoli, per finestre e porte."
+  },
+  {
+   "nome": "Riparazioni e regolazioni",
+   "testo": "Ante che toccano, maniglie, guarnizioni e cerniere da sistemare."
+  }
+ ],
+ "passi": [
+  {
+   "titolo": "Mi mandi le foto",
+   "testo": "Finestra intera e dettaglio del problema, con misure indicative."
+  },
+  {
+   "titolo": "Prendo le misure",
+   "testo": "Si controllano muri e telai, si scelgono materiale e vetro, si concorda il prezzo."
+  },
+  {
+   "titolo": "Montaggio",
+   "testo": "Si toglie il vecchio, si posa il nuovo, si sigilla e si regola."
+  }
+ ],
+ "domande": [
+  {
+   "d": "Cosa fa salire il costo?",
+   "r": "Dimensioni, materiale, tipo di vetro, lavori sul muro, piani alti e accessori."
+  },
+  {
+   "d": "Cosa mando per avere un'idea?",
+   "r": "Quanti infissi, larghezza e altezza circa, foto da dentro e da fuori."
+  },
+  {
+   "d": "Serve rompere il muro?",
+   "r": "Non sempre. A volte si monta sul telaio esistente, se è sano."
+  },
+  {
+   "d": "Ci sono detrazioni fiscali?",
+   "r": "Possono esserci. Le regole cambiano: verifica con il commercialista prima di ordinare."
+  },
+  {
+   "d": "Come preparo la casa?",
+   "r": "Libera lo spazio davanti alle finestre, togli le tende e copri i mobili vicini."
+  }
+ ],
+ "invito": [
+  "Mandami foto e misure.",
+  "Chiamami e prendiamo le misure.",
+  "Scrivimi cosa non chiude.",
+  "Spifferi? Sentiamoci."
+ ],
+ "colori": [
+  {
+   "fondo": "#f3f6f8",
+   "testo": "#14222e",
+   "accento": "#0369a1",
+   "scuro": "#102535"
+  },
+  {
+   "fondo": "#1d2023",
+   "testo": "#f2f3f4",
+   "accento": "#7dd3fc",
+   "scuro": "#101214"
+  },
+  {
+   "fondo": "#faf6f0",
+   "testo": "#261f17",
+   "accento": "#a2461a",
+   "scuro": "#2f261c"
+  },
+  {
+   "fondo": "#eff7f2",
+   "testo": "#12291f",
+   "accento": "#0f766e",
+   "scuro": "#0f2a20"
+  }
+ ],
+ "scena": "finestra",
+ "manifesto": [
+  "Una finestra buona montata male resta una finestra che fischia.",
+  "Le misure si prendono tre volte, il muro non è mai dritto.",
+  "Il vetro lo guardi ogni giorno, il sigillante mai: contano entrambi.",
+  "Quando l'anta è regolata, la maniglia gira con due dita."
+ ],
+ "lavori": [
+  {
+   "nome": "Sostituzione finestre",
+   "testo": "Via il vecchio infisso, dentro il nuovo, sigillato e regolato.",
+   "lungo": "Si misura il vano in più punti, perché i muri fuori squadra sono la norma. Si sceglie se togliere anche il vecchio telaio o montare sopra, quando è sano. Il giorno della posa si protegge la stanza, si smonta, si mette in bolla e si fissa. Il giunto tra telaio e muro si sigilla dentro e fuori. Per ultima si regola l'anta, finché chiude morbida."
+  },
+  {
+   "nome": "Finestre in PVC",
+   "testo": "Isolano bene, si puliscono facilmente e non vanno riverniciate.",
+   "lungo": "Il profilo ha più camere interne che rallentano il freddo, e un'anima in metallo che lo tiene rigido. Si sceglie il colore, anche effetto legno, diverso tra dentro e fuori se serve. Le ante grandi pesano, quindi cerniere e rinforzi contano. Ogni tanto si puliscono i fori di scolo dell'acqua e si passa un prodotto adatto sulle guarnizioni, che così restano elastiche."
+  },
+  {
+   "nome": "Infissi in alluminio",
+   "testo": "Profili sottili per vetrate ampie e scorrevoli che non pesano.",
+   "lungo": "L'alluminio regge misure importanti con poco telaio, per questo si usa su terrazzi, verande e negozi. Deve essere a taglio termico, cioè con un materiale isolante tra dentro e fuori, altrimenti d'inverno si bagna di condensa. Gli scorrevoli vogliono una guida pulita e un pavimento in piano. Si decide presto come sarà la soglia, perché una soglia bassa va preparata nel massetto."
+  },
+  {
+   "nome": "Tapparelle e persiane",
+   "testo": "Cinghie, rulli, teli e motori riparati o cambiati.",
+   "lungo": "Una tapparella che si blocca di solito ha la cinghia consumata, una stecca uscita dalla guida o il rullo che cede. Si apre il cassonetto, si guarda e si decide se riparare o sostituire. Il cassonetto è anche uno dei punti da cui entra più freddo: finché è aperto si può isolare. Con il motore si comanda da un pulsante, ma serve portare la corrente fin lì."
+  },
+  {
+   "nome": "Porte blindate",
+   "testo": "Battente, serratura e cilindro scelti in base all'ingresso.",
+   "lungo": "Una porta blindata va guardata tutta: telaio fissato al muro, struttura, serratura, cilindro e spioncino. Il cilindro è un pezzo che si può cambiare anche da solo, quando si perdono le chiavi o si vuole qualcosa di più moderno. Sotto la porta serve una chiusura contro aria e rumore. Il pannello esterno in condominio spesso deve restare uguale agli altri, quindi si controlla prima."
+  },
+  {
+   "nome": "Riparazioni e regolazioni",
+   "testo": "Ante che strisciano, maniglie dure, spifferi: a volte basta poco.",
+   "lungo": "Con il tempo l'anta scende e comincia a toccare. Molte cerniere si regolano con una chiave, in altezza, di lato e in pressione. Si puliscono e si lubrificano i punti di chiusura, si cambiano le guarnizioni secche, si stringe la maniglia. Se il vetro è appannato dentro la camera, la vetrata ha perso tenuta: si cambia quella, spesso senza toccare il telaio."
+  }
+ ],
+ "capitoli": [
+  {
+   "titolo": "La foto con la mano sulla maniglia",
+   "testo": "Mi mandi l'infisso intero, da dentro e da fuori, e un dettaglio di quello che non va. Larghezza e altezza bastano indicative. Dimmi il piano e se c'è un balcone: serve per capire come portare su i pezzi."
+  },
+  {
+   "titolo": "Metro, livella e campioni",
+   "testo": "Si misura il vano in alto, al centro e in basso. Si guarda lo stato del muro, del davanzale e del cassonetto. Poi si toccano i campioni, si sceglie il vetro e si concorda il prezzo prima dell'ordine."
+  },
+  {
+   "titolo": "Il giorno del cambio",
+   "testo": "Si coprono mobili e pavimento, si toglie il vecchio e si pulisce il vano. Il telaio nuovo si mette in bolla, si fissa e si sigilla. Si lavora una finestra alla volta, per non lasciare la casa aperta."
+  },
+  {
+   "titolo": "Apri, chiudi, ascolta",
+   "testo": "Si regola ogni anta finché chiude senza forzare. Si controllano guarnizioni, maniglie e tapparelle, si puliscono i vetri e si raccoglie il materiale. Poi provi tu, e ti mostro come tenerle bene."
+  }
+ ],
+ "consigli": [
+  {
+   "titolo": "Cambiare le finestre o ripararle: come decidere",
+   "testo": "Cambiare le finestre è una spesa importante, quindi conviene prima capire se serve davvero. Un'anta che tocca, una maniglia dura o uno spiffero dal bordo spesso si risolvono con regolazione e guarnizioni nuove. Un vetro appannato all'interno si può sostituire da solo. Conviene cambiare quando il telaio è marcio, deformato o arrugginito, quando il vetro è singolo e la stanza resta fredda, o quando il rumore della strada entra come se fosse aperto. Fai la prova della candela o di un filo di lana in una giornata di vento: passalo lungo il bordo e guarda dove si muove. Se balla tra muro e telaio, il problema è la posa, non la finestra."
+  },
+  {
+   "titolo": "PVC, alluminio o legno: quale infisso scegliere",
+   "testo": "Il PVC isola bene, chiede poca cura e in genere è la scelta più accessibile. L'alluminio è sottile e resistente, ideale per vetrate grandi e zone di mare, purché sia a taglio termico. Il legno è il più bello da toccare, si ripara e si rivernicia, ma vuole manutenzione, soprattutto dove batte il sole. Esistono anche soluzioni miste, legno dentro e alluminio fuori. Più del materiale contano spesso il vetro e la posa. Chiedi la trasmittanza dell'intera finestra, non solo del vetro: più il valore è basso, meno calore scappa. E se vivi in condominio o in centro storico, controlla prima quali colori e forme sono ammessi."
+  },
+  {
+   "titolo": "Condensa sui vetri: perché si forma e cosa fare",
+   "testo": "Al mattino i vetri sono bagnati e viene voglia di dare la colpa alla finestra. La condensa nasce quando l'aria umida di casa tocca una superficie fredda. Se il vetro è vecchio e singolo, è normale che succeda lì. Se invece hai appena messo infissi nuovi, il motivo può essere che la casa ora è più chiusa e l'umidità non esce più dagli spifferi. La cura è semplice: aprire tutto pochi minuti più volte al giorno, usare la cappa, non asciugare i panni in camera. Condensa tra i due vetri vuol dire invece che la vetrata ha perso tenuta e va cambiata. Se compare muffa intorno al telaio, fai controllare la posa."
+  },
+  {
+   "titolo": "Tapparella bloccata: cosa controllare prima di chiamare",
+   "testo": "Se la tapparella non sale, non tirare la cinghia con forza: rischi di romperla o di far uscire il telo dalle guide. Guarda prima se una stecca è storta o spostata di lato. Controlla che non ci sia un fermo inserito, o ghiaccio nelle mattine d'inverno. Se la cinghia gira a vuoto, si è staccata dal rullo. Se la tapparella scende di colpo, può aver ceduto una molla o un gancio, e aprire il cassonetto da soli non è una buona idea, perché il rullo è pesante. Con il motore, prova il pulsante e controlla l'interruttore nel quadro. Poi manda una foto della tapparella e una del cassonetto."
+  }
+ ],
+ "scelte": {
+  "tipo": [
+   "Finestre nuove",
+   "Porta",
+   "Tapparelle o persiane",
+   "Zanzariere",
+   "Riparazione"
+  ],
+  "ambiente": [
+   "Appartamento",
+   "Casa indipendente",
+   "Negozio o ufficio",
+   "Condominio",
+   "Casa in ristrutturazione"
+  ],
+  "grandezza": [
+   "Un infisso",
+   "Due o tre infissi",
+   "Tutta la casa",
+   "Non lo so ancora"
+  ],
+  "quando": [
+   "Appena possibile",
+   "Prima dell'inverno",
+   "Durante i lavori in casa",
+   "Sto solo valutando"
+  ]
+ },
+ "seo": {
+  "titolo": "Serramenti a {comune}: finestre e porte | {nome}",
+  "descrizione": "{nome}: finestre in PVC, alluminio e legno, porte, tapparelle e riparazioni a {comune} e dintorni. Manda foto e misure indicative."
+ },
+ "varianti": [
+  {
+   "manifesto": [
+    "Una finestra buona montata male resta una finestra che fischia.",
+    "Le misure si prendono tre volte, il muro non è mai dritto.",
+    "Il vetro lo guardi ogni giorno, il sigillante mai: contano entrambi.",
+    "Quando l'anta è regolata, la maniglia gira con due dita."
+   ],
+   "titoli": [
+    "Finestre che chiudono bene",
+    "Meno spifferi, più comfort",
+    "Si misura, poi si monta",
+    "Guarda fuori, stai dentro"
+   ],
+   "sottotitoli": [
+    "Finestre, porte e tapparelle a {comune} e nei dintorni.",
+    "PVC, alluminio o legno: si sceglie in base a casa tua.",
+    "Spifferi in casa a {comune}? Capiamo da dove entra l'aria."
+   ]
+  },
+  {
+   "manifesto": [
+    "Il freddo non passa dal vetro soltanto, passa da come è posato.",
+    "Tra il telaio e il muro ci sono pochi millimetri che decidono tutto.",
+    "Una guarnizione schiacciata può far tremare una stanza intera.",
+    "Chiudi la finestra e ascolta: il silenzio dice se è fatta bene."
+   ],
+   "titoli": [
+    "Infissi nuovi, casa nuova",
+    "Il rumore resta fuori",
+    "La tapparella è bloccata?",
+    "Più vetro, più mattina"
+   ],
+   "sottotitoli": [
+    "Serramenti a {comune}: sostituzioni, riparazioni e regolazioni.",
+    "A volte basta una regolazione, a volte conviene cambiare.",
+    "Mandami una foto della finestra e le misure indicative."
+   ]
+  },
+  {
+   "manifesto": [
+    "Prima di cambiare tutto, si guarda se basta una cerniera.",
+    "La casa ha gli occhi, e ogni tanto vanno rifatti.",
+    "Sul davanzale di mattina si vede subito dove entra la luce giusta.",
+    "Livella, zeppe e pazienza: il montaggio è metà dell'infisso."
+   ],
+   "titoli": [
+    "Porte e finestre su misura",
+    "Un clic, e il freddo è fuori",
+    "La luce entra, l'aria no",
+    "Il vecchio telaio ha dato tutto"
+   ],
+   "sottotitoli": [
+    "Infissi nuovi a {comune}, con misure prese sul posto.",
+    "Vetro, telaio, posa: contano tutti e tre.",
+    "Maniglie dure, cinghie rotte, ante che toccano: si parte da lì."
+   ]
+  }
+ ]
+}

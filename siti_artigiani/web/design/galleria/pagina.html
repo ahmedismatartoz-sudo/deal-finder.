@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex"><title>{{seotitolo}}</title><meta name="description" content="{{seodescr}}">
+<link rel="stylesheet" href="{{design}}/stile.css"><script type="application/ld+json">{{{ld}}}</script></head>
+<body class="{{coppia}} {{palette}}" data-prima="{{prima}}" data-dopo="{{dopo}}" data-prof="{{prof}}" data-priml="{{prima_l}}" data-dopol="{{dopo_l}}" data-profl="{{prof_l}}" data-d1="{{d1}}" data-d2="{{d2}}" data-d3="{{d3}}" data-contatto="{{contatto}}" data-nome="{{nome}}" data-comune="{{comune}}">
+<p class="avviso">{{avviso}}</p>
+<header class="testa"><a class="marchio" href="#sala">{{nome}}</a><nav><a href="#opere-i">Lavori</a><a href="#commissione">Il tuo lavoro</a><a href="#uscita">Contatti</a><a class="tel" href="tel:+39{{tel}}">{{telbello}}</a></nav></header>
+<main>
+<section id="sala" class="sala"><div class="scena"><canvas aria-hidden="true"></canvas>
+ <div class="mondo">
+  <div class="vinile"><h1>{{titolo}}</h1><p>{{sottotitolo}}</p></div>
+  {{#lavori}}<article class="dida" data-k="{{i}}"><h2>{{nome}}</h2><p>{{testo}}</p><button type="button" class="apri">Leggi la scheda</button><div class="lungo" hidden>{{lungo}}</div></article>{{/lavori}}
+  {{#capitoli}}<article class="stendardo" data-k="{{i}}"><h2>{{titolo}}</h2><p>{{testo}}</p></article>{{/capitoli}}
+ </div>
+ <div class="restauro" aria-hidden="true"><p><b>Passa il dito sull’opera.</b> Sotto il prima c’è già il dopo.</p></div>
+ <p class="illus">Immagini illustrative</p>
+</div></section>
+<div id="opere-i" class="ancora"></div>
+<section class="lente"><div class="lente-t"><h2>Avvicinati quanto vuoi</h2><p>Trascina la lente. Un lavoro si giudica da qui, a un palmo dal muro.</p></div>
+ <div class="quadro3d"><figure class="quadro"><div class="tela"></div><div class="vetrino" role="img" aria-label="Lente di ingrandimento sul dettaglio"><i></i></div></figure></div>
+ <div class="provini"></div><p class="illus2">Immagini illustrative</p></section>
+<section class="manifesto">{{#manifesto}}<div class="frase"><p data-t="{{.}}">{{.}}</p></div>{{/manifesto}}</section>
+<section class="indice"><h2>In catalogo a {{comune}}</h2><ul>{{#servizi}}<li><h3>{{nome}}</h3><p>{{testo}}</p></li>{{/servizi}}</ul>{{#dichiarati}}<span class="tag">{{.}}</span>{{/dichiarati}}<div class="sbircio" aria-hidden="true"></div></section>
+<section class="commissione" id="commissione"><h2>Commissiona il tuo</h2><p class="sotto">La cornice è pronta. Scegli, e il cartellino si scrive da solo.</p>
+ <div class="banco"><div class="parete"><div class="chiodo"></div><div class="vuoto"><div class="cornice"><div class="dentro"></div></div></div><div class="cartellino"><b>{{nome}}</b><p id="msg"></p></div></div>
+ <form>
+ <fieldset><legend>Che lavoro</legend>{{#tipi}}<label><input type="radio" name="tipo" value="{{.}}"><span>{{.}}</span></label>{{/tipi}}</fieldset>
+ <fieldset><legend>Dove</legend>{{#ambienti}}<label><input type="radio" name="ambiente" value="{{.}}"><span>{{.}}</span></label>{{/ambienti}}</fieldset>
+ <fieldset><legend>Quanto è grande</legend>{{#grandezze}}<label><input type="radio" name="grandezza" value="{{.}}"><span>{{.}}</span></label>{{/grandezze}}</fieldset>
+ <fieldset><legend>Quando</legend>{{#quandi}}<label><input type="radio" name="quando" value="{{.}}"><span>{{.}}</span></label>{{/quandi}}</fieldset>
+ <a class="invia" href="{{contatto}}">Invia su {{contattonome}}</a></form></div></section>
+<section class="consigli"><h2>Dal banco dei libri</h2>{{#consigli}}<article class="foglio"><div class="piega a"><h3>{{titolo}}</h3></div><div class="piega b"><p>{{testo}}</p></div></article>{{/consigli}}</section>
+<section class="domande"><h2>Chiedi al custode</h2>{{#domande}}<details><summary>{{d}}</summary><div class="risp"><p>{{r}}</p></div></details>{{/domande}}</section>
+<section class="uscita" id="uscita"><div class="faro"></div><div class="u-in"><p class="chiude">Si spengono le luci. Resta il numero.</p><h2>{{invito}}</h2><a class="numero" href="tel:+39{{tel}}">{{telbello}}</a><p class="azioni"><a href="tel:+39{{tel}}">Chiama</a><a href="{{contatto}}">{{contattonome}}</a></p><p class="zona">{{#indirizzo}}{{indirizzo}}, {{/indirizzo}}{{comune}}{{#pr}} ({{pr}}){{/pr}}<br>Lavori a {{comune}} e nei comuni vicini</p></div>
+<footer><b>{{nome}}</b><p>{{mestiere}} a {{comune}}</p><p>{{avviso}}. Immagini illustrative: scene ricostruite in 3D, non lavori eseguiti da {{nome}}.</p></footer></section>
+</main>
+<nav class="barra" aria-label="Contatti"><a href="tel:+39{{tel}}">Chiama</a><a href="{{contatto}}">{{contattonome}}</a></nav>
+<dialog class="scheda"><button type="button" class="chiudi" aria-label="Chiudi">Chiudi</button><h2></h2><p></p><a href="tel:+39{{tel}}">Parliamone al {{telbello}}</a></dialog>
+<script src="{{design}}/moto.js" defer></script></body></html>

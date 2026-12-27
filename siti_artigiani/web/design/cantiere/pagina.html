@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex"><title>{{seotitolo}}</title><meta name="description" content="{{seodescr}}">
+<link rel="stylesheet" href="{{design}}/stile.css"><script type="application/ld+json">{{{ld}}}</script></head>
+<body class="{{coppia}} {{palette}}" data-seme="{{seme}}" data-comune="{{comune}}" data-contatto="{{contatto}}" data-prima="{{prima}}" data-dopo="{{dopo}}" data-prof="{{prof}}" data-prima-l="{{prima_l}}" data-dopo-l="{{dopo_l}}" data-prof-l="{{prof_l}}">
+<p class="avviso">{{avviso}}</p>
+<header class="testa"><a href="#inizio" class="nome">{{nome}}</a><nav aria-label="Sezioni"><a href="#lavori">Lavori</a><a href="#come">Come si lavora</a><a href="#monta">Il tuo lavoro</a><a href="#domande">Domande</a></nav></header>
+<main>
+<section class="muro" id="inizio" data-gl><div class="fermo">
+ {{#dopo}}<picture><source media="(min-aspect-ratio:1/1)" srcset="{{dopo_l}}"><img src="{{dopo}}" alt="{{mestiere}}: ambiente a lavoro finito, immagine illustrativa" fetchpriority="high"></picture>{{/dopo}}<canvas aria-hidden="true"></canvas>
+ <div class="targa"><i class="dado"></i><i class="dado"></i><i class="dado"></i><i class="dado"></i>
+  <h1>{{titolo}}</h1><p>{{sottotitolo}}</p>
+  <div class="tasti"><a class="tasto pieno" href="tel:+39{{tel}}">Chiama {{telbello}}</a><a class="tasto" href="#monta">Descrivi il lavoro</a></div></div>
+ <small class="illu">Immagini illustrative</small>
+</div></section>
+
+<section class="travi" id="idea" aria-label="Il nostro modo di vedere"><div class="scena3">{{#manifesto}}<p class="trave"><span>{{.}}</span></p>{{/manifesto}}</div></section>
+
+{{#prima}}<section class="cambio" id="prima-dopo" data-gl><div class="fermo">
+ <picture class="uno"><source media="(min-aspect-ratio:1/1)" srcset="{{prima_l}}"><img src="{{prima}}" alt="Prima del lavoro, immagine illustrativa" loading="lazy"></picture>
+ <picture class="due"><source media="(min-aspect-ratio:1/1)" srcset="{{dopo_l}}"><img src="{{dopo}}" alt="Dopo il lavoro, immagine illustrativa" loading="lazy"></picture><canvas></canvas>
+ <div class="pannello"><h2>Gira i blocchi</h2><p>Scorri, oppure passa il dito sul muro: ogni blocco ha il prima da un lato e il dopo dall'altro.</p><button type="button" class="leva" aria-pressed="false"><span>Prima</span><b></b><span>Dopo</span></button></div>
+ <small class="illu">Immagini illustrative</small>
+</div></section>{{/prima}}
+
+<section class="gru" id="lavori"><h2 class="grande">I lavori</h2>
+ <div class="pila">{{#lavori}}<article class="carico"><div class="lastra m{{i}}"><h3>{{nome}}</h3><p class="forte">{{testo}}</p><p>{{lungo}}</p></div></article>{{/lavori}}</div></section>
+
+<section class="materia" id="materia" data-gl><div class="fermo"><img src="{{d1}}" alt="Dettaglio del lavoro da vicino, immagine illustrativa" loading="lazy"><canvas></canvas>
+ <div class="pannello"><h2>La materia, da vicino</h2><p>Muovi il dito: la luce di taglio mostra ogni rilievo.</p><div class="provini" role="group" aria-label="Scegli il dettaglio">{{#d1}}<button type="button" data-d="{{d1}}" aria-pressed="true" aria-label="Primo dettaglio"><img src="{{d1}}" alt="" loading="lazy"></button>{{/d1}}{{#d2}}<button type="button" data-d="{{d2}}" aria-pressed="false" aria-label="Secondo dettaglio"><img src="{{d2}}" alt="" loading="lazy"></button>{{/d2}}{{#d3}}<button type="button" data-d="{{d3}}" aria-pressed="false" aria-label="Terzo dettaglio"><img src="{{d3}}" alt="" loading="lazy"></button>{{/d3}}</div></div>
+ <small class="illu">Immagini illustrative</small></div></section>
+
+<section class="come" id="come"><h2 class="grande">Un pezzo<br>tiene l'altro</h2><p class="intro">Come si lavora, dal primo contatto alla consegna.</p>
+ <ol class="incastri">{{#capitoli}}<li><div class="pezzo"><h3>{{titolo}}</h3><p>{{testo}}</p></div></li>{{/capitoli}}</ol></section>
+
+<section class="segnali" id="servizi"><h2 class="grande">Da che parte<br>si comincia?</h2><div class="palo"><i class="asta"></i><ul>{{#servizi}}<li><div class="freccia f{{i}}"><b>{{nome}}</b><span>{{testo}}</span></div></li>{{/servizi}}</ul></div>
+ <div class="detti"><h3>Dichiarati dall'impresa</h3><ul>{{#dichiarati}}<li>{{.}}</li>{{/dichiarati}}</ul></div></section>
+
+<section class="monta" id="monta"><div class="cantierino"><div class="torre" aria-hidden="true"><div class="piano3"><i class="base3"></i><div class="blocco fonda"><i></i><i></i><i></i><b>{{comune}}</b></div></div></div></div>
+ <form class="scelte" onsubmit="return false"><h2>Monta la tua richiesta</h2>
+ <fieldset data-k="tipo"><legend>Che lavoro ti serve?</legend>{{#tipi}}<button type="button">{{.}}</button>{{/tipi}}</fieldset>
+ <fieldset data-k="ambiente"><legend>Dove?</legend>{{#ambienti}}<button type="button">{{.}}</button>{{/ambienti}}</fieldset>
+ <fieldset data-k="grandezza"><legend>Quanto è grande?</legend>{{#grandezze}}<button type="button">{{.}}</button>{{/grandezze}}</fieldset>
+ <fieldset data-k="quando"><legend>Per quando?</legend>{{#quandi}}<button type="button">{{.}}</button>{{/quandi}}</fieldset>
+ <div class="esito"><p class="bolla" data-msg>Buongiorno, vi scrivo da {{comune}}. Vi mando le foto?</p><div class="tasti"><a class="tasto pieno" data-invia href="{{contatto}}">Invia con {{contattonome}}</a><button type="button" class="tasto rifai">Smonta e rifai</button></div></div></form></section>
+
+<section class="consigli" id="consigli"><h2 class="grande">Prima di<br>aprire il cantiere</h2><div class="binario" tabindex="0" role="region" aria-label="Consigli, scorri di lato">{{#consigli}}<article><div class="foglio"><h3>{{titolo}}</h3><p>{{testo}}</p></div></article>{{/consigli}}</div></section>
+
+<section class="domande" id="domande"><h2 class="grande">Domande</h2><div>{{#domande}}<details><summary>{{d}}</summary><div class="anta"><p>{{r}}</p></div></details>{{/domande}}</div></section>
+
+<section class="zona" id="zona"><div class="scena3"><div class="cartello"><div class="lamiera"><b>{{comune}}</b><i class="lampo"></i></div><i class="gamba"></i><i class="gamba"></i></div></div>
+ <div class="terra"><p>Si parte da {{comune}}{{#pr}} ({{pr}}){{/pr}} e si lavora nei dintorni. Per sapere se arriviamo da te, basta chiedere.</p>{{#indirizzo}}<p><strong>{{indirizzo}}</strong><br>{{comune}} {{#pr}}({{pr}}){{/pr}}</p>{{/indirizzo}}<a class="tasto" rel="noopener" href="https://www.google.com/maps/search/?api=1&amp;query={{indirizzo}} {{comune}} {{pr}}">Apri la mappa</a></div></section>
+
+<section class="chiudi" id="contatti" data-gl><div class="fermo"><picture><source media="(min-aspect-ratio:1/1)" srcset="{{dopo_l}}"><img src="{{dopo}}" alt="" loading="lazy"></picture><canvas aria-hidden="true"></canvas>
+ <div class="targa"><i class="dado"></i><i class="dado"></i><i class="dado"></i><i class="dado"></i><h2>{{invito}}</h2><a class="numero" href="tel:+39{{tel}}">{{telbello}}</a><div class="tasti"><a class="tasto pieno" href="tel:+39{{tel}}">Chiama</a><a class="tasto" data-invia href="{{contatto}}">{{contattonome}}</a></div></div><small class="illu">Immagini illustrative</small></div></section>
+</main>
+<footer class="piede"><p class="firma">{{nome}}</p><p>{{mestiere}} a {{comune}}{{#pr}} ({{pr}}){{/pr}}{{#indirizzo}}, {{indirizzo}}{{/indirizzo}}. Telefono <a href="tel:+39{{tel}}">{{telbello}}</a></p><nav aria-label="Piede"><a href="#lavori">Lavori</a><a href="#come">Come si lavora</a><a href="#consigli">Consigli</a><a href="#zona">Zona</a></nav><p class="nota">{{avviso}}. Immagini illustrative, realizzate in 3D: non mostrano lavori dell'impresa.</p></footer>
+<div class="barra"><a href="tel:+39{{tel}}">Chiama</a><a data-invia href="{{contatto}}">{{contattonome}}</a></div>
+<script src="{{design}}/moto.js" defer></script></body></html>

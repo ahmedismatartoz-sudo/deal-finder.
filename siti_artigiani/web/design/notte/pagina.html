@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex"><title>{{seotitolo}}</title><meta name="description" content="{{seodescr}}">
+<link rel="stylesheet" href="{{design}}/stile.css"><script type="application/ld+json">{{{ld}}}</script></head>
+<body class="{{coppia}} {{palette}}" data-seme="{{seme}}" data-comune="{{comune}}" data-contatto="{{contatto}}" data-prima="{{prima}}" data-dopo="{{dopo}}" data-prof="{{prof}}" data-prima-l="{{prima_l}}" data-dopo-l="{{dopo_l}}" data-prof-l="{{prof_l}}" data-d1="{{d1}}" data-d2="{{d2}}" data-d3="{{d3}}">
+<p class="avviso">{{avviso}}</p><i class="lume" aria-hidden="true"></i>
+<main>
+<section class="buio" id="inizio" data-gl><div class="fermo">{{#dopo}}<picture><source media="(min-aspect-ratio:1/1)" srcset="{{dopo_l}}"><img src="{{dopo}}" alt="{{mestiere}}: ambiente a lavoro finito, immagine illustrativa" fetchpriority="high"></picture>{{/dopo}}<canvas aria-hidden="true"></canvas>
+ <p class="nome">{{nome}}</p>
+ <div class="apre"><h1 class="luce">{{titolo}}</h1><p>{{sottotitolo}}</p><div class="tasti"><a class="acceso" href="tel:+39{{tel}}">Chiama {{telbello}}</a><a class="filo" href="#contatti">{{contattonome}}</a></div></div><small class="illu">Immagini illustrative</small></div></section>
+
+<section class="raggi" id="idea" data-gl aria-label="Come la vediamo"><div class="fermo"><canvas aria-hidden="true"></canvas>{{#manifesto}}<p class="frase luce">{{.}}</p>{{/manifesto}}</div></section>
+
+{{#prima}}<section class="scopri" id="prima-dopo" data-gl><div class="fermo"><picture><source media="(min-aspect-ratio:1/1)" srcset="{{dopo_l}}"><img src="{{dopo}}" alt="Dopo il lavoro, immagine illustrativa" loading="lazy"></picture><canvas></canvas>
+ <div class="sotto"><h2 class="luce">Passa la luce</h2><p>Sotto il buio c'è com'era prima. Dove passa la luce, resta il lavoro finito.</p><div class="misura" aria-hidden="true"><i></i></div><div class="tasti"><button type="button" class="filo tutto">Accendi tutto</button><button type="button" class="filo daccapo">Torna al prima</button></div></div><small class="illu">Immagini illustrative</small></div></section>{{/prima}}
+
+<section class="lanterna" id="lavori"><div class="fermo"><h2 class="luce">I lavori</h2><div class="stanza"><div class="prisma">{{#lavori}}<article class="vetro"><h3>{{nome}}</h3><p class="forte">{{testo}}</p><p>{{lungo}}</p></article>{{/lavori}}</div><i class="fiamma" aria-hidden="true"></i></div><nav class="elenco" aria-label="Scegli il lavoro">{{#lavori}}<button type="button"><span>{{nome}}</span></button>{{/lavori}}</nav></div></section>
+
+<section class="fili" id="come"><h2 class="luce">Come si lavora</h2>{{#capitoli}}<article class="capo"><div class="pendolo" aria-hidden="true"><i class="cavo"></i><i class="cono"></i><i class="bulbo"></i></div><div class="detto"><h3>{{titolo}}</h3><p>{{testo}}</p></div></article>{{/capitoli}}</section>
+
+{{#d1}}<section class="radente" id="materia" data-gl><div class="fermo"><img src="{{d1}}" alt="Dettaglio del lavoro, immagine illustrativa" loading="lazy"><canvas></canvas><div class="sotto"><h2 class="luce">Luce radente</h2><p>Di lato la luce non perdona. Muovi il dito e controlla tu ogni superficie.</p></div><small class="illu">Immagini illustrative</small></div></section>{{/d1}}
+
+<section class="cielo" id="richiesta"><canvas aria-hidden="true"></canvas><h2 class="luce">Unisci i punti</h2><p class="guida">Una stella per ogni risposta. La linea scrive il messaggio per te.</p>
+ <form class="stelle" onsubmit="return false"><svg aria-hidden="true"><path/></svg>
+ <fieldset data-k="tipo"><legend>Che lavoro ti serve?</legend>{{#tipi}}<button type="button" aria-pressed="false">{{.}}</button>{{/tipi}}</fieldset>
+ <fieldset data-k="ambiente"><legend>In quale spazio?</legend>{{#ambienti}}<button type="button" aria-pressed="false">{{.}}</button>{{/ambienti}}</fieldset>
+ <fieldset data-k="grandezza"><legend>Quanto è grande?</legend>{{#grandezze}}<button type="button" aria-pressed="false">{{.}}</button>{{/grandezze}}</fieldset>
+ <fieldset data-k="quando"><legend>Per quando?</legend>{{#quandi}}<button type="button" aria-pressed="false">{{.}}</button>{{/quandi}}</fieldset>
+ <div class="lettera"><p data-msg>Buongiorno, vi scrivo da {{comune}}. Vi mando le foto?</p><a class="acceso" data-invia href="{{contatto}}">Invia con {{contattonome}}</a></div></form></section>
+
+<section class="imposte" id="consigli"><h2 class="luce">Finestre accese</h2><p class="guida">Consigli da leggere con calma, anche di sera.</p>{{#consigli}}<article class="finestra"><div class="dentro"><h3>{{titolo}}</h3><p>{{testo}}</p></div><i class="anta sx" aria-hidden="true"></i><i class="anta dx" aria-hidden="true"></i></article>{{/consigli}}</section>
+
+<section class="domande" id="domande"><h2 class="luce">Domande</h2>{{#domande}}<details><summary><span class="luce">{{d}}</span></summary><p>{{r}}</p></details>{{/domande}}
+ <div class="anche"><h3>Si fa anche</h3><ul>{{#dichiarati}}<li>{{.}}</li>{{/dichiarati}}{{#servizi}}<li>{{nome}}</li>{{/servizi}}</ul></div></section>
+
+<section class="citta" id="zona" data-gl><div class="fermo"><canvas aria-hidden="true"></canvas><div class="sopra"><h2 class="luce">{{comune}}</h2><p>Da qui si parte, e si lavora nei dintorni. Se non sai se arriviamo da te, chiedi.</p>{{#indirizzo}}<p>{{indirizzo}}, {{comune}}{{#pr}} ({{pr}}){{/pr}}</p>{{/indirizzo}}<a class="filo" rel="noopener" href="https://www.google.com/maps/search/?api=1&amp;query={{indirizzo}} {{comune}} {{pr}}">Apri la mappa</a></div></div></section>
+
+<section class="accendi" id="contatti" data-gl><div class="fermo"><picture><source media="(min-aspect-ratio:1/1)" srcset="{{dopo_l}}"><img src="{{dopo}}" alt="" loading="lazy"></picture><canvas aria-hidden="true"></canvas><button type="button" class="corda" aria-pressed="false"><i></i><b></b><span>Tira per accendere</span></button>
+ <div class="ultimo"><h2>{{invito}}</h2><a class="numero" href="tel:+39{{tel}}">{{telbello}}</a><div class="tasti"><a class="acceso" href="tel:+39{{tel}}">Chiama</a><a class="filo" data-invia href="{{contatto}}">Scrivi con {{contattonome}}</a></div></div><small class="illu">Immagini illustrative</small></div></section>
+</main>
+<footer><p class="firma luce">{{nome}}</p><p>{{mestiere}} a {{comune}}{{#pr}} ({{pr}}){{/pr}}{{#indirizzo}}, {{indirizzo}}{{/indirizzo}}. Telefono <a href="tel:+39{{tel}}">{{telbello}}</a></p><nav aria-label="Piede"><a href="#lavori">Lavori</a><a href="#come">Come si lavora</a><a href="#consigli">Consigli</a><a href="#domande">Domande</a></nav><p class="nota">{{avviso}}. Immagini illustrative, realizzate in 3D: non mostrano lavori dell'impresa.</p></footer>
+<div class="barra"><a href="tel:+39{{tel}}">Chiama</a><a data-invia href="{{contatto}}">{{contattonome}}</a></div>
+<script src="{{design}}/moto.js" defer></script></body></html>

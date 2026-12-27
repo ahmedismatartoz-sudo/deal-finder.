@@ -1,0 +1,296 @@
+{
+ "mestiere": "Piastrellista",
+ "titoli": [
+  "Piastrelle posate dritte",
+  "Fughe pari, bagno nuovo",
+  "Prima il fondo, poi la posa",
+  "Il pavimento cambia tutto",
+  "Grandi formati, senza scalini",
+  "Bagno da rifare?",
+  "Posa fatta con pazienza",
+  "Via la piastrella rotta",
+  "Un taglio preciso negli angoli",
+  "Linee che tornano fino in fondo",
+  "L'acqua va dove deve andare",
+  "Sotto il gres c'è il mestiere"
+ ],
+ "sottotitoli": [
+  "Posa di pavimenti e rivestimenti a {comune} e nei dintorni.",
+  "Una buona posa parte da un massetto piano e asciutto.",
+  "Bagno o cucina da rifare a {comune}? Guardiamo il fondo.",
+  "Piastrellista a {comune} per bagni, cucine, balconi e terrazzi.",
+  "Mandami le misure e la piastrella che ti piace.",
+  "Tagli precisi agli angoli, dove si vede il lavoro fatto bene.",
+  "Anche solo qualche piastrella rotta a {comune}: chiedi.",
+  "Gres, ceramica, mosaico: ogni formato ha la sua colla.",
+  "Prima si fa il disegno a secco, poi si apre il secchio."
+ ],
+ "servizi": [
+  {
+   "nome": "Posa pavimenti",
+   "testo": "Gres, ceramica e altri formati posati in piano e allineati."
+  },
+  {
+   "nome": "Rivestimenti bagno",
+   "testo": "Pareti, nicchie e box doccia con tagli curati."
+  },
+  {
+   "nome": "Rivestimenti cucina",
+   "testo": "Paraschizzi e pareti facili da pulire."
+  },
+  {
+   "nome": "Massetti",
+   "testo": "Fondo rifatto e livellato prima della posa."
+  },
+  {
+   "nome": "Rimozione vecchio pavimento",
+   "testo": "Demolizione e pulizia, oppure posa sopra quando si può."
+  },
+  {
+   "nome": "Impermeabilizzazione",
+   "testo": "Guaina sotto doccia e balconi per fermare le infiltrazioni."
+  },
+  {
+   "nome": "Balconi e terrazzi",
+   "testo": "Superfici da esterno con pendenza per far scorrere l'acqua."
+  },
+  {
+   "nome": "Riparazioni e fughe",
+   "testo": "Piastrelle staccate sostituite e fughe rovinate rifatte."
+  }
+ ],
+ "passi": [
+  {
+   "titolo": "Mi mandi le foto",
+   "testo": "Il locale, le misure e la piastrella scelta, se l'hai."
+  },
+  {
+   "titolo": "Controllo il fondo",
+   "testo": "Si verifica se è piano e sano, poi si concorda il prezzo."
+  },
+  {
+   "titolo": "Posa e stuccatura",
+   "testo": "Si posa, si lascia asciugare e si chiudono le fughe."
+  }
+ ],
+ "domande": [
+  {
+   "d": "Posso posare sopra il vecchio?",
+   "r": "A volte sì, se è ben fermo e piano. Attenzione all'altezza delle porte."
+  },
+  {
+   "d": "Cosa fa salire il costo?",
+   "r": "Fondo da rifare, grandi formati, posa diagonale, molti tagli e demolizione."
+  },
+  {
+   "d": "Cosa mando per avere un'idea?",
+   "r": "Metri quadri, foto del pavimento attuale, formato scelto e il piano."
+  },
+  {
+   "d": "Quante piastrelle compro?",
+   "r": "Sempre qualcuna in più, per tagli e ricambi. La quantità dipende da formato e disegno."
+  },
+  {
+   "d": "Quando posso camminarci?",
+   "r": "Dipende dalla colla e dal locale. Prima di salirci si rispetta il tempo scritto sul prodotto."
+  }
+ ],
+ "invito": [
+  "Mandami le misure del locale.",
+  "Chiamami e vediamo il fondo.",
+  "Scrivimi che piastrella vuoi.",
+  "Bagno da rifare? Sentiamoci."
+ ],
+ "colori": [
+  {
+   "fondo": "#f3f7f6",
+   "testo": "#142624",
+   "accento": "#1f6f78",
+   "scuro": "#113236"
+  },
+  {
+   "fondo": "#fbf4ee",
+   "testo": "#2d1a12",
+   "accento": "#b0472a",
+   "scuro": "#38200f"
+  },
+  {
+   "fondo": "#1b2433",
+   "testo": "#eef2f7",
+   "accento": "#f4a261",
+   "scuro": "#0d131d"
+  },
+  {
+   "fondo": "#f6f6f1",
+   "testo": "#20231a",
+   "accento": "#5f6f1f",
+   "scuro": "#2a2e1c"
+  }
+ ],
+ "scena": "piastrelle",
+ "manifesto": [
+  "La prima piastrella decide tutte le altre, per questo va piano.",
+  "Batti con le nocche: se suona pieno, sotto è fatta bene.",
+  "La fuga è sottile, ma l'occhio la segue per tutta la stanza.",
+  "Un listello stretto sulla porta si nota ogni volta che entri."
+ ],
+ "lavori": [
+  {
+   "nome": "Posa pavimenti",
+   "testo": "Disegno provato a secco, colla piena e piano controllato di continuo.",
+   "lungo": "Si misura la stanza, si guarda da dove si entra e si sceglie la linea di partenza, così i tagli finiscono sotto i mobili e non davanti alla porta. Si stende la colla con la spatola dentata, si preme e si controlla con la staggia. I distanziatori livellanti aiutano, ma non raddrizzano un fondo storto. Lungo i muri si lascia un piccolo spazio, coperto poi dal battiscopa."
+  },
+  {
+   "nome": "Rivestimenti bagno",
+   "testo": "Pareti, nicchie e doccia con fughe che si incontrano.",
+   "lungo": "In bagno le linee del pavimento e quelle delle pareti si guardano in faccia, quindi si decide prima se farle coincidere. Si controlla che i muri siano dritti, si segnano rubinetti e scarichi, si studiano gli angoli. Le nicchie si progettano sulla misura della piastrella, non il contrario. Per i bordi si può usare un profilo oppure il taglio a quarantacinque gradi, più delicato ma molto pulito."
+  },
+  {
+   "nome": "Impermeabilizzazione",
+   "testo": "Uno strato che non vedrai mai, sotto la doccia e sul balcone.",
+   "lungo": "La piastrella non ferma l'acqua, e nemmeno la fuga. A fermarla è la guaina stesa sotto, con le bande negli angoli e intorno agli scarichi, dove quasi sempre nascono i guai. Si passano più strati incrociati e si rispetta l'asciugatura. In doccia si sale anche sulle pareti. Se c'è già una macchia sul soffitto di sotto, prima si capisce da dove arriva, poi si decide quanto demolire."
+  },
+  {
+   "nome": "Balconi e terrazzi",
+   "testo": "Pendenza giusta, giunti e gres che non teme il gelo.",
+   "lungo": "Fuori il pavimento lavora: si scalda, si raffredda, si bagna. Servono una pendenza verso lo scarico, una guaina integra, una colla elastica e i giunti che lasciano muovere le piastrelle. Il gres va scelto antiscivolo e adatto all'esterno. Il gocciolatoio sul bordo evita le colature sulla facciata. Se le vecchie piastrelle si staccano, spesso è entrata acqua sotto, e rimetterle con la colla non risolve."
+  },
+  {
+   "nome": "Grandi formati",
+   "testo": "Lastre ampie e poche fughe, su un fondo che non perdona.",
+   "lungo": "Una lastra grande dà respiro alla stanza, ma mostra ogni difetto di quello che c'è sotto. Il fondo si livella prima. La colla va sia a terra sia sul retro, per non lasciare vuoti che poi si spaccano. Si movimenta con le ventose, spesso in due. Conviene verificare in anticipo scale, ascensore e porte, perché una lastra intera deve prima riuscire ad arrivare nella stanza."
+  },
+  {
+   "nome": "Riparazioni e fughe",
+   "testo": "Una piastrella scheggiata o una fuga nera non chiedono sempre un bagno nuovo.",
+   "lungo": "Si taglia la fuga intorno, si rompe la piastrella dal centro verso l'esterno e si pulisce il fondo senza toccare le vicine. Poi si incolla quella nuova e si stucca. Il difficile è trovare il pezzo uguale: controlla in cantina se ne erano rimaste. Le fughe annerite si possono pulire o rifare, scavando quelle vecchie. Il silicone intorno alla vasca si toglie tutto prima di rimetterlo."
+  }
+ ],
+ "capitoli": [
+  {
+   "titolo": "Misure e piastrella",
+   "testo": "Mi mandi una foto della stanza da due angoli, i metri quadri e il formato che ti piace. Se la piastrella non l'hai ancora scelta, meglio: se ne parla prima, perché il formato cambia lavoro e resa."
+  },
+  {
+   "titolo": "Si bussa sul pavimento",
+   "testo": "Si cerca dove suona vuoto, si appoggia la staggia, si controllano umidità e scarichi. Si decide se posare sopra o demolire. Poi si sceglie il verso di posa, si pensa ai tagli e si concorda il prezzo."
+  },
+  {
+   "titolo": "Colla, livella, tagli",
+   "testo": "Si prepara il fondo e si prova la prima fila a secco. Poi si incolla, una piastrella dopo l'altra, controllando piano e allineamento. I tagli intorno a tubi e porte si fanno con calma, uno per uno."
+  },
+  {
+   "titolo": "Le fughe e la prima lavata",
+   "testo": "Quando la colla ha fatto presa si riempiono le fughe e si pulisce subito con la spugna. Si mette il silicone negli angoli e il battiscopa. Alla fine si toglie il velo grigio e si guarda in controluce."
+  }
+ ],
+ "consigli": [
+  {
+   "titolo": "Rifare il pavimento senza demolire: quando si può",
+   "testo": "Posare le nuove piastrelle sopra quelle vecchie evita macerie e rumore, ma il pavimento sotto deve meritarselo. Si batte con le nocche o con un manico di legno: se molte suonano vuote, meglio togliere. Poi si controlla se è piano e se ci sono crepe che attraversano più piastrelle, segno che si muove il massetto. Si puliscono cera e grasso, si irruvidisce o si passa un aggrappante e si usa una colla adatta. Resta il problema dell'altezza: porte da accorciare, soglie, lavastoviglie incassata, scalino con la stanza accanto. Esistono gres sottili pensati per questo. In bagno guarda anche gli scarichi a terra. Una foto delle porte chiuse, vista dal basso, aiuta a capire subito."
+  },
+  {
+   "titolo": "Gres, ceramica o mosaico: cosa scegliere per ogni stanza",
+   "testo": "Per i pavimenti il gres porcellanato è la scelta più pratica: è duro, assorbe pochissimo e regge bene passaggio, acqua e gelo. La ceramica smaltata è più tenera e più facile da tagliare, perfetta sulle pareti di bagno e cucina. Il mosaico segue curve e piani doccia, e le tante fughe danno presa al piede, però vanno pulite. Per l'esterno e la doccia guarda la resistenza allo scivolamento, indicata sulla scheda. Lucido fa luce ma mostra gocce e impronte, opaco nasconde di più. Occhio al tono: scatole di lotti diversi possono avere tinte diverse, quindi compra tutto insieme. E porta a casa un campione, da guardare sul pavimento e non in mano."
+  },
+  {
+   "titolo": "Fughe nere in bagno: pulirle o rifarle?",
+   "testo": "Le fughe diventano nere per muffa, sapone e umidità che non se ne va. Prima prova a pulirle: un detergente specifico, una spazzolina, tempo di posa e un buon risciacquo. Evita gli acidi forti, che mangiano lo stucco e possono rovinare marmo e rubinetti, e non mescolare mai prodotti diversi. Se lo stucco si sbriciola, manca a tratti o resta scuro, conviene rifarlo: si scava la vecchia fuga senza scheggiare i bordi, si aspira e si riempie con uno stucco nuovo, più resistente all'acqua. Il nero nel silicone invece non si pulisce, si cambia. Dopo ogni doccia bastano una passata con il tergivetro e una finestra aperta per farlo tornare molto più tardi."
+  },
+  {
+   "titolo": "Che formato di piastrelle scegliere per un bagno piccolo",
+   "testo": "In un bagno piccolo si pensa subito a piastrelle piccole, ma non è una regola. Un formato grande riduce le fughe e la stanza sembra più ampia, a patto che i muri siano dritti e i tagli ben studiati. Se ci sono molti angoli, tubi e nicchie, un formato medio spreca meno. Le piastrelle rettangolari in orizzontale allargano, in verticale alzano. Usare la stessa per pavimento e pareti dà continuità, magari con il mosaico solo nella doccia. La fuga in tono scompare, quella a contrasto disegna una griglia. Prima di comprare fai fare il disegno di posa con le misure vere: si vede subito dove cadono i pezzi stretti."
+  }
+ ],
+ "scelte": {
+  "tipo": [
+   "Pavimento",
+   "Bagno",
+   "Cucina",
+   "Balcone o terrazzo",
+   "Riparazione"
+  ],
+  "ambiente": [
+   "Appartamento",
+   "Casa indipendente",
+   "Negozio",
+   "Esterno",
+   "Condominio"
+  ],
+  "grandezza": [
+   "Pochi pezzi",
+   "Una stanza",
+   "Più stanze",
+   "Non lo so ancora"
+  ],
+  "quando": [
+   "Appena possibile",
+   "Nei prossimi mesi",
+   "Durante una ristrutturazione",
+   "Sto solo valutando"
+  ]
+ },
+ "seo": {
+  "titolo": "Piastrellista a {comune}: bagni e pavimenti | {nome}",
+  "descrizione": "{nome}, piastrellista a {comune}: posa di pavimenti e rivestimenti, bagni, terrazzi, impermeabilizzazione e riparazioni. Manda le misure."
+ },
+ "varianti": [
+  {
+   "manifesto": [
+    "La prima piastrella decide tutte le altre, per questo va piano.",
+    "Batti con le nocche: se suona pieno, sotto è fatta bene.",
+    "La fuga è sottile, ma l'occhio la segue per tutta la stanza.",
+    "Un listello stretto sulla porta si nota ogni volta che entri."
+   ],
+   "titoli": [
+    "Piastrelle posate dritte",
+    "Fughe pari, bagno nuovo",
+    "Prima il fondo, poi la posa",
+    "Il pavimento cambia tutto"
+   ],
+   "sottotitoli": [
+    "Posa di pavimenti e rivestimenti a {comune} e nei dintorni.",
+    "Una buona posa parte da un massetto piano e asciutto.",
+    "Bagno o cucina da rifare a {comune}? Guardiamo il fondo."
+   ]
+  },
+  {
+   "manifesto": [
+    "Il massetto non si vede mai più, e regge ogni passo.",
+    "La doccia si impermeabilizza prima, perché dopo è troppo tardi.",
+    "Più la piastrella è grande, meno il pavimento può mentire.",
+    "Il filo tirato all'inizio risparmia discussioni alla fine."
+   ],
+   "titoli": [
+    "Grandi formati, senza scalini",
+    "Bagno da rifare?",
+    "Posa fatta con pazienza",
+    "Via la piastrella rotta"
+   ],
+   "sottotitoli": [
+    "Piastrellista a {comune} per bagni, cucine, balconi e terrazzi.",
+    "Mandami le misure e la piastrella che ti piace.",
+    "Tagli precisi agli angoli, dove si vede il lavoro fatto bene."
+   ]
+  },
+  {
+   "manifesto": [
+    "Tagliare è facile, tagliare intorno a un tubo è un altro discorso.",
+    "Sul balcone comanda la pendenza, il disegno viene dopo.",
+    "Una spugna pulita al momento giusto salva la fuga.",
+    "Colla sotto tutta la piastrella, non cinque mucchietti e una speranza."
+   ],
+   "titoli": [
+    "Un taglio preciso negli angoli",
+    "Linee che tornano fino in fondo",
+    "L'acqua va dove deve andare",
+    "Sotto il gres c'è il mestiere"
+   ],
+   "sottotitoli": [
+    "Anche solo qualche piastrella rotta a {comune}: chiedi.",
+    "Gres, ceramica, mosaico: ogni formato ha la sua colla.",
+    "Prima si fa il disegno a secco, poi si apre il secchio."
+   ]
+  }
+ ]
+}

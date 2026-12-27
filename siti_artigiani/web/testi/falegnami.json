@@ -1,0 +1,296 @@
+{
+ "mestiere": "Falegname",
+ "titoli": [
+  "Su misura, davvero",
+  "Il legno fatto bene",
+  "Ci sta al centimetro",
+  "Mobile rotto? Si ripara",
+  "Armadi dove non stavano",
+  "Disegnato sulla tua casa",
+  "Porte che chiudono bene",
+  "Dalla tavola al mobile",
+  "Incastri, non scorciatoie",
+  "L'angolo difficile diventa bello",
+  "Nato per quel muro",
+  "Il cassetto scorre di nuovo"
+ ],
+ "sottotitoli": [
+  "Mobili su misura e riparazioni in legno a {comune} e nei dintorni.",
+  "Prima le misure e l'uso, poi il disegno e il legno.",
+  "Hai un angolo difficile a {comune}? Si disegna il mobile giusto.",
+  "Cucine, armadi, librerie e porte per case di {comune}.",
+  "Riparare un mobile buono spesso vale più che buttarlo.",
+  "Mandami una foto dello spazio e raccontami cosa ti serve.",
+  "Falegname a {comune} per nicchie, mansarde e sottoscala.",
+  "Il muro è storto? Il mobile si adatta, senza fessure.",
+  "Massello, multistrato o nobilitato: si sceglie in base all'uso."
+ ],
+ "servizi": [
+  {
+   "nome": "Armadi a muro",
+   "testo": "Su misura per nicchie, mansarde e sottoscala."
+  },
+  {
+   "nome": "Librerie e pareti attrezzate",
+   "testo": "Ripiani e vani pensati per quello che devi metterci."
+  },
+  {
+   "nome": "Cucine in legno",
+   "testo": "Mobili, ante e piani costruiti o adattati alle tue misure."
+  },
+  {
+   "nome": "Porte e finestre",
+   "testo": "Piallatura, serrature, cerniere e sostituzioni."
+  },
+  {
+   "nome": "Restauro mobili",
+   "testo": "Pezzi di famiglia sistemati, carteggiati e rifiniti."
+  },
+  {
+   "nome": "Riparazioni",
+   "testo": "Cassetti, ante e sedie che non reggono più."
+  },
+  {
+   "nome": "Piani e mensole",
+   "testo": "Tagliati su misura, con bordo e finitura a scelta."
+  },
+  {
+   "nome": "Lavori per negozi",
+   "testo": "Banconi, scaffali e arredi in legno."
+  }
+ ],
+ "passi": [
+  {
+   "titolo": "Mi mandi le foto",
+   "testo": "Lo spazio, le misure indicative e un esempio che ti piace."
+  },
+  {
+   "titolo": "Misure e disegno",
+   "testo": "Si misura sul posto, si scelgono legno e finitura, si concorda il prezzo."
+  },
+  {
+   "titolo": "Costruisco e monto",
+   "testo": "Il mobile si prepara in laboratorio, poi si installa e si regola."
+  }
+ ],
+ "domande": [
+  {
+   "d": "Cosa fa salire il costo?",
+   "r": "Essenza del legno, dimensioni, cassetti, ferramenta, finitura e forme curve."
+  },
+  {
+   "d": "Cosa mando per avere un'idea?",
+   "r": "Foto della parete, larghezza, altezza, profondità e cosa deve contenere."
+  },
+  {
+   "d": "Legno massello o nobilitato?",
+   "r": "Il massello si ripara e si riprende meglio. Il nobilitato è stabile e di solito costa meno."
+  },
+  {
+   "d": "Come preparo lo spazio?",
+   "r": "Libera la parete e segnala prese, tubi e battiscopa."
+  },
+  {
+   "d": "Il legno si muove?",
+   "r": "Un poco sì, con umidità e caldo. Per questo conta come si costruisce."
+  }
+ ],
+ "invito": [
+  "Mandami foto e misure.",
+  "Chiamami e raccontami l'idea.",
+  "Scrivimi cosa vuoi costruire.",
+  "Spazio sprecato? Sentiamoci."
+ ],
+ "colori": [
+  {
+   "fondo": "#f5ecdf",
+   "testo": "#2a1a0c",
+   "accento": "#7a3e12",
+   "scuro": "#3d240f"
+  },
+  {
+   "fondo": "#23170f",
+   "testo": "#f6e9d7",
+   "accento": "#cf9b5f",
+   "scuro": "#140c07"
+  },
+  {
+   "fondo": "#eef0ec",
+   "testo": "#1d241f",
+   "accento": "#2f6b52",
+   "scuro": "#1b2b23"
+  },
+  {
+   "fondo": "#fbf7f4",
+   "testo": "#31151a",
+   "accento": "#8c2f39",
+   "scuro": "#3b141a"
+  }
+ ],
+ "scena": "legno",
+ "manifesto": [
+  "Il legno si misura due volte e si taglia una volta sola.",
+  "Un cassetto ben fatto si chiude piano e non fa rumore.",
+  "Ogni casa è storta a modo suo, il mobile deve saperlo.",
+  "Passa la mano sul bordo: lì si capisce chi l'ha fatto."
+ ],
+ "lavori": [
+  {
+   "nome": "Armadi a muro",
+   "testo": "Dal pavimento al soffitto, anche dove il muro pende.",
+   "lungo": "Si misura il vano in più punti e con la livella, perché pareti e soffitti non sono mai dritti. Poi si parla di cosa ci andrà dentro: cappotti lunghi, scarpe, valigie, ferro da stiro. Da lì nascono ripiani, cassetti e barre. Le ante possono essere a battente o scorrevoli, secondo lo spazio davanti. I fianchi si adattano al muro sul posto, così non restano fessure."
+  },
+  {
+   "nome": "Librerie e pareti attrezzate",
+   "testo": "Ripiani che non si imbarcano, con cavi e prese nascosti.",
+   "lungo": "Una libreria piena pesa parecchio. Per questo contano lo spessore del ripiano, la distanza tra i sostegni e il fissaggio al muro. Si misurano i libri veri, quelli alti compresi, e si decide dove andranno televisore, luci e prese. I cavi passano dietro, con un pannello da aprire quando serve. Qualche vano chiuso in basso aiuta a tenere in ordine quello che non è bello da vedere."
+  },
+  {
+   "nome": "Cucine in legno",
+   "testo": "Basi, pensili, ante e piani costruiti intorno al tuo modo di cucinare.",
+   "lungo": "Si parte dai punti fissi: acqua, scarico, gas o induzione, finestra. Poi si pensa ai movimenti, tra lavello, fuochi e frigorifero. Il legno in cucina va protetto dal vapore, soprattutto vicino a lavastoviglie e forno. A volte non serve rifare tutto: se la struttura è sana si cambiano ante, piano e maniglie. Le misure degli elettrodomestici vanno conosciute prima di tagliare."
+  },
+  {
+   "nome": "Restauro mobili",
+   "testo": "Si pulisce, si consolida e si rifinisce senza cancellare la storia.",
+   "lungo": "Prima si guarda se la struttura regge e se i forellini del tarlo sono ancora attivi. Poi si incollano gli incastri, si sostituiscono le parti mancanti con legno simile e si pulisce la superficie. Non sempre conviene sverniciare tutto: la patina fa parte del mobile. Alla fine si sceglie una finitura a cera, olio o gommalacca, secondo come lo userai ogni giorno."
+  },
+  {
+   "nome": "Porte che non chiudono",
+   "testo": "Si pialla, si regola, si cambia la cerniera, e la porta torna docile.",
+   "lungo": "Una porta che striscia può essere gonfia per l'umidità, scesa sulle cerniere o montata su un telaio che si è mosso. Si guarda dove tocca, segnandolo con la matita, e si toglie solo quello che serve. Se la serratura non aggancia si sposta la contropiastra. Quando cambi il pavimento e le porte non passano più, si accorciano tutte, rifinendo bene il bordo sotto."
+  },
+  {
+   "nome": "Piani e mensole",
+   "testo": "Legno tagliato alla misura giusta, con il bordo che vuoi tu.",
+   "lungo": "Un piano da lavoro, una scrivania tra due muri, una mensola senza staffe a vista. Si sceglie l'essenza, lo spessore e il bordo: vivo, dritto o arrotondato. Per le mensole conta il muro, perché il cartongesso vuole rinforzi e fissaggi adatti. I piani larghi si costruiscono in modo che il legno possa muoversi senza spaccarsi. La finitura si decide in base ad acqua, calore e uso."
+  }
+ ],
+ "capitoli": [
+  {
+   "titolo": "Una foto e un'idea",
+   "testo": "Mi mandi lo spazio vuoto, o quello che c'è adesso, con larghezza e altezza circa. Aggiungi l'immagine di un mobile che ti piace e scrivi cosa ci metterai dentro. Anche uno schizzo a penna va benissimo."
+  },
+  {
+   "titolo": "Il metro sul muro",
+   "testo": "Si misura in alto, in basso e di lato, si cercano prese, tubi e pendenze. Si toccano campioni di legno e finitura. Poi si fa il disegno, si ragiona su ante e cassetti e si concorda il prezzo."
+  },
+  {
+   "titolo": "In mezzo alla segatura",
+   "testo": "Le tavole si scelgono, si tagliano, si uniscono. Si prova tutto a secco prima di incollare. Poi si carteggia, si rifinisce e si lascia asciugare. È la parte che non vedi e che decide quanto il mobile resterà fermo."
+  },
+  {
+   "titolo": "Montaggio in casa",
+   "testo": "Il mobile arriva a pezzi e si compone sul posto. Si mette in piano, si adatta al muro, si fissa e si regolano ante e cassetti. Alla fine si raccolgono i trucioli e si prova ogni apertura insieme."
+  }
+ ],
+ "consigli": [
+  {
+   "titolo": "Mobili su misura: quando convengono davvero",
+   "testo": "Un mobile su misura conviene quando lo spazio non perdona. Mansarde con il tetto inclinato, nicchie, sottoscala, pareti fuori squadra, corridoi stretti: qui un mobile standard lascia buchi pieni di polvere. Conviene anche quando devi contenere cose precise, come strumenti, vinili, attrezzi o libri molto alti. Se invece hai una parete dritta e un'esigenza semplice, un buon mobile già pronto può bastare, e un falegname onesto te lo può dire. Si può anche mescolare: struttura comune e ante, piano o fianchi fatti apposta. Prima di chiedere una cifra, misura larghezza, altezza e profondità, e fai un elenco di quello che ci metterai. È l'elenco, più del metro, a far nascere un mobile giusto."
+  },
+  {
+   "titolo": "Massello, multistrato, nobilitato: le differenze",
+   "testo": "Il massello è legno pieno. È bello, si carteggia e si ripara, ma si muove con l'umidità e va costruito tenendone conto. Il multistrato è fatto di fogli incrociati: è stabile e robusto, adatto a ripiani e strutture. Il listellare ha un'anima di listelli e pesa meno. Il nobilitato è un pannello di particelle con una superficie decorativa: resiste bene ai graffi leggeri, si pulisce facilmente e aiuta a contenere la spesa, ma se entra acqua si gonfia e non si recupera. Non c'è un materiale giusto per tutto. In un armadio possono convivere fianchi in nobilitato e ante in legno. Chiedi sempre di vedere un campione dal bordo: è lì che si capisce cosa c'è dentro."
+  },
+  {
+   "titolo": "Tarli nei mobili: come riconoscerli e cosa fare",
+   "testo": "I forellini nel legno non dicono da soli se il tarlo è ancora al lavoro. Controlla se sotto compare una polverina chiara e fresca: appoggia un foglio scuro e guarda dopo qualche giorno, in primavera e in estate soprattutto. Se la polvere torna, il tarlo è attivo. Allontana il mobile dagli altri e non limitarti a chiudere i buchi con la cera, perché l'insetto sta dentro. Esistono prodotti da far penetrare e trattamenti senza chimica, per esempio con assenza di ossigeno, da valutare secondo il pezzo. Premi con un dito vicino ai fori: se il legno cede va consolidato. E controlla anche dietro e sotto, dove il mobile non è verniciato."
+  },
+  {
+   "titolo": "Come prendere le misure per un armadio su misura",
+   "testo": "Per un armadio su misura le prime misure puoi prenderle tu, bastano per parlarne. Misura la larghezza in tre punti: a terra, a metà e in alto. Fai lo stesso con l'altezza, a sinistra, al centro e a destra. Segna sempre il valore più piccolo. Per la profondità controlla quanto spazio resta davanti, con ante aperte e letto al suo posto. Disegna porte, finestre, prese, interruttori, termosifoni, battiscopa e travi. Fotografa la parete intera e gli angoli. Poi conta: quanti cappotti lunghi, quante scarpe, quante valigie. Le misure definitive si prendono sul posto con livella e metro, perché bastano pochi millimetri sbagliati e un'anta non si apre."
+  }
+ ],
+ "scelte": {
+  "tipo": [
+   "Armadio",
+   "Libreria o parete",
+   "Cucina",
+   "Porte",
+   "Riparazione o restauro"
+  ],
+  "ambiente": [
+   "Camera",
+   "Soggiorno",
+   "Cucina",
+   "Mansarda o sottoscala",
+   "Negozio o ufficio"
+  ],
+  "grandezza": [
+   "Un pezzo",
+   "Una parete",
+   "Una stanza intera",
+   "Non lo so ancora"
+  ],
+  "quando": [
+   "Appena possibile",
+   "Nei prossimi mesi",
+   "Durante i lavori in casa",
+   "Sto solo valutando"
+  ]
+ },
+ "seo": {
+  "titolo": "Falegname a {comune}: mobili su misura | {nome}",
+  "descrizione": "{nome}, falegname a {comune}: armadi, librerie, cucine, porte su misura e restauro di mobili. Manda una foto dello spazio e le misure."
+ },
+ "varianti": [
+  {
+   "manifesto": [
+    "Il legno si misura due volte e si taglia una volta sola.",
+    "Un cassetto ben fatto si chiude piano e non fa rumore.",
+    "Ogni casa è storta a modo suo, il mobile deve saperlo.",
+    "Passa la mano sul bordo: lì si capisce chi l'ha fatto."
+   ],
+   "titoli": [
+    "Su misura, davvero",
+    "Il legno fatto bene",
+    "Ci sta al centimetro",
+    "Mobile rotto? Si ripara"
+   ],
+   "sottotitoli": [
+    "Mobili su misura e riparazioni in legno a {comune} e nei dintorni.",
+    "Prima le misure e l'uso, poi il disegno e il legno.",
+    "Hai un angolo difficile a {comune}? Si disegna il mobile giusto."
+   ]
+  },
+  {
+   "manifesto": [
+    "Prima di disegnare un armadio, bisogna aprire quello che hai adesso.",
+    "La venatura si sceglie, si gira e si accompagna da un'anta all'altra.",
+    "Una sedia che balla ha quasi sempre un incastro stanco.",
+    "Lo spazio sotto la scala aspetta soltanto qualcuno che lo misuri."
+   ],
+   "titoli": [
+    "Armadi dove non stavano",
+    "Disegnato sulla tua casa",
+    "Porte che chiudono bene",
+    "Dalla tavola al mobile"
+   ],
+   "sottotitoli": [
+    "Cucine, armadi, librerie e porte per case di {comune}.",
+    "Riparare un mobile buono spesso vale più che buttarlo.",
+    "Mandami una foto dello spazio e raccontami cosa ti serve."
+   ]
+  },
+  {
+   "manifesto": [
+    "La colla tiene, ma è l'incastro che porta il peso.",
+    "Il legno si muove con le stagioni: chi lo lavora ne tiene conto.",
+    "La segatura si spazza via, il profumo in casa resta.",
+    "Un piano buono invecchia bene e si lascia sistemare."
+   ],
+   "titoli": [
+    "Incastri, non scorciatoie",
+    "L'angolo difficile diventa bello",
+    "Nato per quel muro",
+    "Il cassetto scorre di nuovo"
+   ],
+   "sottotitoli": [
+    "Falegname a {comune} per nicchie, mansarde e sottoscala.",
+    "Il muro è storto? Il mobile si adatta, senza fessure.",
+    "Massello, multistrato o nobilitato: si sceglie in base all'uso."
+   ]
+  }
+ ]
+}

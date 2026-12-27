@@ -1,0 +1,296 @@
+{
+ "mestiere": "Imbianchino",
+ "titoli": [
+  "Pareti nuove, casa nuova",
+  "Il muro si prepara, poi si dipinge",
+  "Il bianco fatto bene",
+  "Via macchie e crepe",
+  "La tua stanza cambia faccia",
+  "Colore dove lo vuoi",
+  "Bordi dritti, muri lisci",
+  "Si dipinge senza pasticci",
+  "Una mano di freschezza",
+  "Muri puliti, lavoro ordinato",
+  "Dal giallo al bianco",
+  "La luce torna sui muri"
+ ],
+ "sottotitoli": [
+  "Imbiancatura di case, uffici e negozi a {comune} e nei dintorni.",
+  "Copro i mobili, stucco, carteggio e poi stendo il colore.",
+  "Sei a {comune}? Mandami due foto dei muri e ne parliamo.",
+  "Interni, soffitti, facciate e pareti colorate a {comune}.",
+  "Dal soffitto ingiallito alla parete colorata: si sistema con metodo.",
+  "Prima si guarda il muro, poi si sceglie la pittura giusta.",
+  "Cerchi un imbianchino a {comune}? Partiamo da come stanno i muri.",
+  "Crepe, muffa e vecchie macchie: si trattano, non si coprono.",
+  "Devi traslocare o rinnovare a {comune}? Comincia dalle pareti."
+ ],
+ "servizi": [
+  {
+   "nome": "Tinteggiatura interni",
+   "testo": "Pareti e soffitti di stanze, corridoi e scale, con colore uniforme."
+  },
+  {
+   "nome": "Pareti colorate",
+   "testo": "Una parete a contrasto o tutta la stanza, con il colore scelto insieme."
+  },
+  {
+   "nome": "Stucco e rasatura",
+   "testo": "Buchi, crepe e segni chiusi e lisciati prima di pitturare."
+  },
+  {
+   "nome": "Muffa sui muri",
+   "testo": "Pulizia della macchia, trattamento antimuffa e pittura adatta al locale."
+  },
+  {
+   "nome": "Smalto su porte e termosifoni",
+   "testo": "Vecchia vernice carteggiata, fondo dove serve e smalto steso sottile."
+  },
+  {
+   "nome": "Facciate e balconi",
+   "testo": "Esterni ripresi con pitture fatte per sole e pioggia."
+  },
+  {
+   "nome": "Uffici e negozi",
+   "testo": "Si lavora per zone, per intralciare il meno possibile l'attività."
+  },
+  {
+   "nome": "Finiture decorative",
+   "testo": "Velature, effetti materici e stucchi per dare carattere a una parete."
+  }
+ ],
+ "passi": [
+  {
+   "titolo": "Mi mandi le foto",
+   "testo": "Muri, soffitti e misure indicative. Scrivimi anche se ci sono macchie o crepe."
+  },
+  {
+   "titolo": "Guardiamo e scegliamo",
+   "testo": "Si controlla il fondo, si scelgono pittura e colore, si concorda il prezzo."
+  },
+  {
+   "titolo": "Proteggo e dipingo",
+   "testo": "Teli e nastro su mobili e pavimenti, preparazione del muro, poi il colore."
+  }
+ ],
+ "domande": [
+  {
+   "d": "Come preparo la stanza?",
+   "r": "Togli quadri, soprammobili e tende. I mobili grandi vanno al centro, coperti."
+  },
+  {
+   "d": "Cosa fa salire il costo?",
+   "r": "Crepe, muffa, carta da parati da togliere, soffitti alti e colori scuri da coprire."
+  },
+  {
+   "d": "Cosa mando per avere un'idea?",
+   "r": "Una foto per ogni parete e per il soffitto, i metri quadri circa e il colore che vorresti."
+  },
+  {
+   "d": "Posso stare in casa intanto?",
+   "r": "Di solito sì, lavorando una stanza per volta. Arieggia bene mentre asciuga."
+  },
+  {
+   "d": "Con la muffa basta pitturare?",
+   "r": "No. Va trattata e va capita la causa, altrimenti ritorna."
+  }
+ ],
+ "invito": [
+  "Mandami due foto dei muri.",
+  "Chiamami e parliamo del lavoro.",
+  "Scrivimi quante stanze sono.",
+  "Hai un muro da sistemare? Sentiamoci."
+ ],
+ "colori": [
+  {
+   "fondo": "#fbf8f2",
+   "testo": "#23201c",
+   "accento": "#c2410c",
+   "scuro": "#2b2118"
+  },
+  {
+   "fondo": "#f2f6fb",
+   "testo": "#14213d",
+   "accento": "#1d4ed8",
+   "scuro": "#0f1e3d"
+  },
+  {
+   "fondo": "#1f2a24",
+   "testo": "#f4f1e8",
+   "accento": "#f2b53a",
+   "scuro": "#111a15"
+  },
+  {
+   "fondo": "#f7eef0",
+   "testo": "#33161f",
+   "accento": "#9d174d",
+   "scuro": "#3a0f22"
+  }
+ ],
+ "scena": "rullo",
+ "manifesto": [
+  "Una parete bella comincia molto prima di aprire il barattolo.",
+  "Lo stucco che non vedi decide il colore che vedrai ogni giorno.",
+  "Il nastro si stacca alla fine, e il bordo deve restare dritto.",
+  "I tuoi mobili sotto il telo contano quanto il muro sopra."
+ ],
+ "lavori": [
+  {
+   "nome": "Tinteggiatura interni",
+   "testo": "Pareti e soffitti con colore pieno, senza stacchi né righe di rullo.",
+   "lungo": "Si comincia dal soffitto e si scende. Prima i bordi con il pennello, poi il campo con il rullo, lavorando sul bagnato per non lasciare segni. In cucina e in bagno serve una pittura che si possa lavare, in camera meglio una traspirante. Il colore si guarda asciutto, con la luce del giorno, prima di dire che basta."
+  },
+  {
+   "nome": "Stucco e rasatura",
+   "testo": "Crepe aperte, riempite e lisciate finché la mano non sente più nulla.",
+   "lungo": "La crepa si apre un poco, si pulisce e si riempie, con una retina se il muro lavora. Sui muri molto segnati si passa la rasatura su tutta la parete. Poi si carteggia, si toglie la polvere e si dà il fissativo. È la parte lunga del lavoro, ed è quella che fa la differenza."
+  },
+  {
+   "nome": "Muffa sui muri",
+   "testo": "La macchia si tratta, si asciuga e solo dopo si pittura.",
+   "lungo": "Prima si cerca il motivo: un muro freddo, poca aria, una perdita. Poi si bagna la macchia con un prodotto specifico, si lascia agire e si rimuove senza spargere polvere. Quando il fondo è asciutto si passa una pittura adatta. Se la causa resta, la muffa ritorna: per questo se ne parla prima di aprire il barattolo."
+  },
+  {
+   "nome": "Pareti colorate",
+   "testo": "Il colore si prova sul muro vero, non sulla cartella.",
+   "lungo": "Un colore sulla cartella è grande come un francobollo, sulla parete è tutta un'altra cosa. Meglio provarne un pezzo e guardarlo di mattina e di sera. Poi si traccia il confine con il nastro e si sigilla il bordo, così la riga resta netta. I toni scuri chiedono un fondo preparato e qualche mano in più."
+  },
+  {
+   "nome": "Smalto su porte e termosifoni",
+   "testo": "Legno e ferro carteggiati, riparati e verniciati con strati sottili.",
+   "lungo": "Le porte si puliscono dal grasso, si carteggiano e si stuccano dove sono ammaccate. Su ferro e termosifoni si toglie la ruggine e si passa un fondo adatto. Lo smalto va tirato sottile, perché quando è troppo cola. Le maniglie si smontano o si proteggono. I termosifoni si dipingono da freddi e si lasciano asciugare bene."
+  },
+  {
+   "nome": "Facciate e balconi",
+   "testo": "Intonaco controllato, parti staccate rifatte e pittura che regge il tempo brutto.",
+   "lungo": "Fuori il muro prende acqua, sole e gelo. Si batte l'intonaco per sentire dove suona vuoto, si toglie quello che non tiene e si ripristina. Poi fissativo e pittura da esterno. Si guarda anche il meteo: con pioggia o sole forte non si stende. Per i piani alti va capito prima come arrivarci in sicurezza."
+  }
+ ],
+ "capitoli": [
+  {
+   "titolo": "Le foto e due parole",
+   "testo": "Mi mandi le foto delle pareti con la luce accesa e con quella del giorno. Mi dici quante stanze sono, quanto è alto il soffitto e se ci sono macchie. Così capisco da dove partire."
+  },
+  {
+   "titolo": "Il muro da vicino",
+   "testo": "Si passa la mano sulla parete, si guarda se la vecchia pittura si sfoglia, si cercano umidità e crepe. Poi si sceglie il prodotto, si decide il colore e si concorda il prezzo."
+  },
+  {
+   "titolo": "Teli, stucco, carta vetrata",
+   "testo": "I mobili vanno al centro, i pavimenti sotto i teli, il nastro su battiscopa e infissi. Si stucca, si carteggia e si toglie la polvere. Solo quando il fondo è sano si apre la pittura."
+  },
+  {
+   "titolo": "Colore e pulizia finale",
+   "testo": "Prima il soffitto, poi le pareti, una mano dopo l'altra rispettando l'asciugatura. Si toglie il nastro, si piegano i teli e si guarda tutto insieme con la luce del giorno, angolo per angolo."
+  }
+ ],
+ "consigli": [
+  {
+   "titolo": "Quanto costa imbiancare casa: cosa incide davvero",
+   "testo": "Chi cerca il costo per imbiancare casa trova spesso un prezzo al metro quadro. Da solo dice poco. Conta prima di tutto lo stato dei muri: una parete sana si dipinge subito, una piena di crepe va stuccata, carteggiata e fissata. Poi contano l'altezza dei soffitti, i mobili da spostare, la carta da parati da togliere e il colore di partenza, perché coprire un rosso o un blu chiede più mani. Anche la pittura cambia: una lavabile per la cucina non è una traspirante per la camera. Per farti un'idea seria manda foto di ogni parete, metri quadri e altezza. E quando confronti due offerte, guarda che dentro ci siano la stessa preparazione e lo stesso numero di mani."
+  },
+  {
+   "titolo": "Muffa in casa: perché torna dopo aver pitturato",
+   "testo": "La muffa sui muri compare dove l'aria umida incontra una superficie fredda. Gli angoli verso l'esterno, il retro degli armadi, il soffitto del bagno. Se ci passi sopra il bianco, la nascondi per un po' e basta. Prima va trattata con un prodotto adatto, lasciato agire, poi rimossa con una spugna umida: a secco si spargono le spore. Quando il muro è asciutto si può dare una pittura antimuffa o traspirante. Intanto cambia le abitudini: apri le finestre pochi minuti ma spesso, stacca i mobili dalla parete, accendi la cappa quando cucini. Se invece la macchia ha un alone giallo, o cresce anche d'estate, può essere una perdita: in quel caso si cerca il tubo prima del pennello."
+  },
+  {
+   "titolo": "Come scegliere il colore delle pareti senza pentirsi",
+   "testo": "Il colore delle pareti cambia con la luce. Una stanza a nord raffredda i toni, una a sud li scalda, e la lampadina della sera cambia tutto di nuovo. Per questo conviene provare un riquadro grande sul muro vero e guardarlo a ore diverse. Tieni conto di quello che non cambierai: pavimento, porte, divano. In una stanza piccola i toni chiari danno respiro, ma anche una sola parete scura in fondo può dare profondità. In corridoio e in cucina scegli una pittura lavabile, perché le mani arrivano ovunque. Il soffitto bianco alza la stanza, uno colorato la rende più raccolta. E tieni da parte il codice del colore: servirà per i ritocchi."
+  },
+  {
+   "titolo": "Come preparare la stanza prima dell'imbianchino",
+   "testo": "Una stanza pronta fa partire bene il lavoro. Togli quadri, mensole, tende e soprammobili. Svuota le librerie se vanno spostate, perché piene non si muovono. I mobili grandi possono restare al centro, coperti. Se vuoi cambiare posto a un quadro, stacca anche il chiodo: il buco si chiude con lo stucco. Segnala le prese che non funzionano, i punti umidi e le crepe che si riaprono ogni inverno. Decidi il colore prima, non la mattina stessa. Pensa anche a dove dormire se si dipinge la camera, visto che l'ambiente va arieggiato. Bambini e animali è meglio tenerli in un'altra stanza: il muro fresco attira le mani, e anche le code."
+  }
+ ],
+ "scelte": {
+  "tipo": [
+   "Tinteggiatura",
+   "Parete colorata",
+   "Crepe e stucco",
+   "Muffa",
+   "Porte o termosifoni"
+  ],
+  "ambiente": [
+   "Soggiorno o camera",
+   "Cucina o bagno",
+   "Tutta la casa",
+   "Ufficio o negozio",
+   "Esterno"
+  ],
+  "grandezza": [
+   "Una stanza",
+   "Due o tre stanze",
+   "Casa intera",
+   "Non lo so ancora"
+  ],
+  "quando": [
+   "Appena possibile",
+   "Nelle prossime settimane",
+   "Tra qualche mese",
+   "Sto solo valutando"
+  ]
+ },
+ "seo": {
+  "titolo": "Imbianchino a {comune}: interni e facciate | {nome}",
+  "descrizione": "{nome}, imbianchino a {comune}: tinteggiatura interni, stucco, muffa, pareti colorate e facciate. Manda due foto dei muri e parliamone."
+ },
+ "varianti": [
+  {
+   "manifesto": [
+    "Una parete bella comincia molto prima di aprire il barattolo.",
+    "Lo stucco che non vedi decide il colore che vedrai ogni giorno.",
+    "Il nastro si stacca alla fine, e il bordo deve restare dritto.",
+    "I tuoi mobili sotto il telo contano quanto il muro sopra."
+   ],
+   "titoli": [
+    "Pareti nuove, casa nuova",
+    "Il muro si prepara, poi si dipinge",
+    "Il bianco fatto bene",
+    "Via macchie e crepe"
+   ],
+   "sottotitoli": [
+    "Imbiancatura di case, uffici e negozi a {comune} e nei dintorni.",
+    "Copro i mobili, stucco, carteggio e poi stendo il colore.",
+    "Sei a {comune}? Mandami due foto dei muri e ne parliamo."
+   ]
+  },
+  {
+   "manifesto": [
+    "Il colore costa poca fatica: è il fondo che chiede pazienza.",
+    "Una macchia coperta in fretta torna sempre a farsi vedere.",
+    "Prima carta vetrata e polvere, poi il rullo e la soddisfazione.",
+    "Si dipinge con la luce di lato, quella che non perdona."
+   ],
+   "titoli": [
+    "La tua stanza cambia faccia",
+    "Colore dove lo vuoi",
+    "Bordi dritti, muri lisci",
+    "Si dipinge senza pasticci"
+   ],
+   "sottotitoli": [
+    "Interni, soffitti, facciate e pareti colorate a {comune}.",
+    "Dal soffitto ingiallito alla parete colorata: si sistema con metodo.",
+    "Prima si guarda il muro, poi si sceglie la pittura giusta."
+   ]
+  },
+  {
+   "manifesto": [
+    "Il muro racconta tutto: umidità, chiodi, quadri spostati, vecchie mani di pittura.",
+    "Due mani stese bene valgono più di quattro date di corsa.",
+    "Un angolo pulito si nota appena entri, anche senza sapere perché.",
+    "Quando tolgo i teli, deve restare solo la stanza nuova."
+   ],
+   "titoli": [
+    "Una mano di freschezza",
+    "Muri puliti, lavoro ordinato",
+    "Dal giallo al bianco",
+    "La luce torna sui muri"
+   ],
+   "sottotitoli": [
+    "Cerchi un imbianchino a {comune}? Partiamo da come stanno i muri.",
+    "Crepe, muffa e vecchie macchie: si trattano, non si coprono.",
+    "Devi traslocare o rinnovare a {comune}? Comincia dalle pareti."
+   ]
+  }
+ ]
+}

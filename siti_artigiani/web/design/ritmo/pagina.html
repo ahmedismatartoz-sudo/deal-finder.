@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>{{seotitolo}}</title>
+<meta name="description" content="{{seodescr}}">
+<link rel="stylesheet" href="{{design}}/stile.css">
+<script type="application/ld+json">{{{ld}}}</script>
+<script defer src="{{design}}/moto.js"></script>
+</head>
+<body class="{{coppia}} {{palette}}" data-seme="{{seme}}" data-comune="{{comune}}" data-contatto="{{contatto}}" data-z="{{prof}}" data-zl="{{prof_l}}">
+<p class="avviso">{{avviso}}</p>
+<header class="testa"><a href="#via">{{nome}}</a><i class="corsa" aria-hidden="true"></i></header>
+<main id="via">
+
+<section class="trailer">
+  <div class="fermo">
+    <div class="pellicola">
+      <picture data-s="dopo"><source media="(min-aspect-ratio:1/1)" srcset="{{dopo_l}}"><img src="{{dopo}}" alt="{{mestiere}}: il lavoro finito, immagine illustrativa" fetchpriority="high"></picture>
+      <picture data-s="prima"><source media="(min-aspect-ratio:1/1)" srcset="{{prima_l}}"><img src="{{prima}}" alt=""></picture>
+      {{#d1}}<picture data-s="d1"><img src="{{d1}}" alt=""></picture>{{/d1}}
+      {{#d2}}<picture data-s="d2"><img src="{{d2}}" alt=""></picture>{{/d2}}
+      {{#d3}}<picture data-s="d3"><img src="{{d3}}" alt=""></picture>{{/d3}}
+      <canvas class="proiettore" aria-hidden="true"></canvas>
+    </div>
+    <div class="apre"><h1>{{titolo}}</h1><p>{{sottotitolo}}</p><small>Immagini illustrative</small></div>
+    {{#titoli}}<div class="cartello" data-t="{{.}}" aria-hidden="true"></div>{{/titoli}}
+    <i class="banda su" aria-hidden="true"></i><i class="banda giu" aria-hidden="true"></i>
+  </div>
+</section>
+
+<section class="rotore" id="prima-dopo">
+  <div class="fermo">
+    <h2>Prima. Dopo.</h2>
+    <div class="tabellone" data-p="{{prima}}" data-d="{{dopo}}" data-pl="{{prima_l}}" data-dl="{{dopo_l}}"><img class="base" src="{{dopo}}" alt="Confronto tra prima e dopo, immagini illustrative" loading="lazy"><div class="lame" aria-hidden="true"></div></div>
+    <div class="leva"><input type="range" min="0" max="100" step=".1" value="0" aria-label="Gira il tabellone dal prima al dopo"><p><span>Prima</span><small>Passa il dito sul tabellone. Immagini illustrative</small><span>Dopo</span></p></div>
+  </div>
+</section>
+
+<section class="voce">
+  <div class="fermo">
+    <div class="parolona" aria-hidden="true"></div>
+    <div class="frasi">{{#manifesto}}<p>{{.}}</p>{{/manifesto}}</div>
+  </div>
+</section>
+
+<section class="nastro" id="lavori">
+  <div class="fermo">
+    <h2>I lavori</h2>
+    <div class="giostra">{{#lavori}}<figure data-i="{{i}}"><img src="{{dopo_l}}" data-1="{{d1}}" data-3="{{d2}}" data-5="{{d3}}" alt="" loading="lazy"></figure>{{/lavori}}</div>
+    <div class="sotto">{{#lavori}}<article><h3>{{nome}}</h3><p>{{lungo}}</p></article>{{/lavori}}</div>
+    <small class="nota">Immagini illustrative</small>
+  </div>
+</section>
+
+<section class="montaggio" id="modo">
+  <div class="fermo">
+    <div class="moviola"><img src="{{dopo_l}}" alt="" loading="lazy"><canvas aria-hidden="true"></canvas></div>
+    <h2>Il montaggio</h2>
+    <div class="clip" aria-hidden="true">{{#capitoli}}<span><b></b></span>{{/capitoli}}<i></i></div>
+    <ol>{{#capitoli}}<li><h3>{{titolo}}</h3><p>{{testo}}</p></li>{{/capitoli}}</ol>
+  </div>
+</section>
+
+{{#d1}}<section class="fermoimmagine" id="vicino">
+  <div class="fermo">
+    <img src="{{d1}}" alt="Dettaglio del lavoro da vicino, immagine illustrativa" loading="lazy">
+    <canvas data-d1="{{d1}}" data-d2="{{d2}}" data-d3="{{d3}}" aria-hidden="true"></canvas>
+    <div class="scritta"><h2>Fermo immagine</h2><p>Striscia il dito per piegare la scena.</p><button type="button">Taglia al prossimo dettaglio</button><small>Immagini illustrative</small></div>
+  </div>
+</section>{{/d1}}
+
+<section class="provino" id="scrivi">
+  <h2 class="nascosto">Racconta il lavoro</h2>
+  <form onsubmit="return false">
+    <fieldset data-n="Lavoro"><legend>Che cosa serve?</legend>{{#tipi}}<button type="button">{{.}}</button>{{/tipi}}</fieldset>
+    <fieldset data-n="Dove"><legend>Dove si gira?</legend>{{#ambienti}}<button type="button">{{.}}</button>{{/ambienti}}</fieldset>
+    <fieldset data-n="Quanto"><legend>Quanto è grande?</legend>{{#grandezze}}<button type="button">{{.}}</button>{{/grandezze}}</fieldset>
+    <fieldset data-n="Quando"><legend>Quando si parte?</legend>{{#quandi}}<button type="button">{{.}}</button>{{/quandi}}</fieldset>
+    <div class="esito" aria-live="polite"><p class="gran">Buona la prima.</p><p class="testo"></p><a class="tasto" href="{{contatto}}">Manda su {{contattonome}}</a><button type="button" class="rifai">Rigira da capo</button></div>
+  </form>
+  <div class="tacche" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+</section>
+
+<section class="versione" id="consigli">
+  <h2>Versione lunga</h2>
+  {{#consigli}}<article><h3 data-t="{{titolo}}"><span>{{titolo}}</span></h3><p>{{testo}}</p></article>{{/consigli}}
+</section>
+
+<section class="coda" id="domande">
+  <div class="scorre"><h2>Domande in coda</h2><dl>{{#domande}}<div><dt>{{d}}</dt><dd>{{r}}</dd></div>{{/domande}}</dl></div>
+</section>
+
+<section class="chiusura" id="dove">
+  <p class="luogo" aria-hidden="true"><span></span></p>
+  <div class="dati"><p class="gran">{{invito}}</p><p>{{mestiere}} a {{comune}}{{#pr}} ({{pr}}){{/pr}} e dintorni{{#indirizzo}}<br>{{indirizzo}}{{/indirizzo}}</p></div>
+  <a class="numero" href="tel:+39{{tel}}" aria-label="Chiama {{telbello}}" data-t="{{telbello}}"><noscript>{{telbello}}</noscript></a>
+  <p class="tasti"><a class="tasto" href="tel:+39{{tel}}">Chiama</a><a class="tasto" href="{{contatto}}">{{contattonome}}</a><a class="tasto" rel="noopener" target="_blank" href="https://www.google.com/maps/search/?api=1&amp;query={{indirizzo}}+{{comune}}+{{pr}}">Mappa</a></p>
+</section>
+</main>
+<footer><div class="cartello fine" data-t="{{nome}}" aria-hidden="true"></div><p>{{avviso}}. Immagini illustrative: le scene mostrate non sono lavori eseguiti da {{nome}}. Contatti presi da elenchi pubblici.</p></footer>
+<div class="barra"><a href="tel:+39{{tel}}">Chiama</a><a href="{{contatto}}">{{contattonome}}</a></div>
+</body>
+</html>

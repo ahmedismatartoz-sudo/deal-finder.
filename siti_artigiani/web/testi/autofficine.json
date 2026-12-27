@@ -1,0 +1,296 @@
+{
+ "mestiere": "Autofficina",
+ "titoli": [
+  "L'auto torna a posto",
+  "Spia accesa? Controlliamo",
+  "Capire prima di cambiare",
+  "Freni, gomme, motore",
+  "Tagliando senza pensieri",
+  "Quel rumore non va",
+  "Sul ponte si vede tutto",
+  "Un meccanico che ti spiega",
+  "Pronti per la revisione",
+  "Il motore gira tondo",
+  "Olio nuovo, strada lunga",
+  "La frenata che ti aspetti"
+ ],
+ "sottotitoli": [
+  "Tagliandi e riparazioni auto a {comune} e nei dintorni.",
+  "Si controlla, ti spiego il guasto e poi decidi tu.",
+  "Spia accesa a {comune}? Meglio leggerla prima di andare lontano.",
+  "Officina per chi abita o lavora a {comune}.",
+  "Dimmi modello, chilometri e che cosa senti.",
+  "Manutenzione regolare per evitare fermate nel momento peggiore.",
+  "Meccanico a {comune} per freni, gomme, diagnosi e tagliandi.",
+  "Prima si ascolta il rumore, poi si apre il cofano.",
+  "Mandami una foto del cruscotto e partiamo da lì."
+ ],
+ "servizi": [
+  {
+   "nome": "Tagliando",
+   "testo": "Olio, filtri e controlli secondo il libretto della tua auto."
+  },
+  {
+   "nome": "Freni",
+   "testo": "Pastiglie, dischi e liquido controllati e sostituiti quando serve."
+  },
+  {
+   "nome": "Diagnosi",
+   "testo": "Lettura degli errori della centralina e verifica del guasto."
+  },
+  {
+   "nome": "Gomme",
+   "testo": "Controllo dell'usura, cambio stagionale ed equilibratura."
+  },
+  {
+   "nome": "Batteria e avviamento",
+   "testo": "Prova di batteria, alternatore e motorino."
+  },
+  {
+   "nome": "Frizione e cambio",
+   "testo": "Controllo di slittamenti, innesti duri e perdite."
+  },
+  {
+   "nome": "Sospensioni e sterzo",
+   "testo": "Ammortizzatori e giochi verificati per tenere la strada."
+  },
+  {
+   "nome": "Preparazione revisione",
+   "testo": "Controllo di luci, freni ed emissioni prima del collaudo."
+  }
+ ],
+ "passi": [
+  {
+   "titolo": "Mi descrivi il problema",
+   "testo": "Modello, chilometri e quando senti il difetto."
+  },
+  {
+   "titolo": "Controllo in officina",
+   "testo": "Si cerca la causa, ti dico cosa serve e si concorda il prezzo."
+  },
+  {
+   "titolo": "Riparazione e prova",
+   "testo": "Si interviene, si prova l'auto e la riconsegno."
+  }
+ ],
+ "domande": [
+  {
+   "d": "Spia motore accesa, posso guidare?",
+   "r": "Se è rossa o lampeggia, fermati. Se è gialla e fissa, falla controllare presto."
+  },
+  {
+   "d": "Cosa fa salire il costo?",
+   "r": "Ricambi, ore di smontaggio, modello, guasti collegati e tipo di motore."
+  },
+  {
+   "d": "Cosa mando per avere un'idea?",
+   "r": "Modello e motore, chilometri, foto del cruscotto e descrizione del difetto."
+  },
+  {
+   "d": "Cosa porto in officina?",
+   "r": "Libretto, chiave dei bulloni antifurto se c'è, e le ultime fatture di manutenzione."
+  },
+  {
+   "d": "Quando fare il tagliando?",
+   "r": "Ai chilometri o al tempo indicati dal costruttore, quello che arriva prima."
+  }
+ ],
+ "invito": [
+  "Scrivimi modello e problema.",
+  "Chiamami e fissiamo un passaggio.",
+  "Mandami una foto della spia.",
+  "Rumore strano? Sentiamoci."
+ ],
+ "colori": [
+  {
+   "fondo": "#f2f3f5",
+   "testo": "#15181d",
+   "accento": "#c92a1d",
+   "scuro": "#1a1e25"
+  },
+  {
+   "fondo": "#14181c",
+   "testo": "#eceff1",
+   "accento": "#ffb000",
+   "scuro": "#0a0c0f"
+  },
+  {
+   "fondo": "#eef5fb",
+   "testo": "#0b2038",
+   "accento": "#1763a6",
+   "scuro": "#0a1f3a"
+  },
+  {
+   "fondo": "#f7f8f2",
+   "testo": "#1e2210",
+   "accento": "#4f7300",
+   "scuro": "#232912"
+  }
+ ],
+ "scena": "ponte",
+ "manifesto": [
+  "Un rumore descritto bene è già metà della riparazione.",
+  "La centralina dà un codice, il meccanico deve trovare il motivo.",
+  "Il pezzo vecchio si guarda insieme, prima di finire nel cestino.",
+  "I freni si ascoltano prima, non alla discesa successiva."
+ ],
+ "lavori": [
+  {
+   "nome": "Tagliando",
+   "testo": "Olio, filtri e un controllo vero, seguendo il libretto dell'auto.",
+   "lungo": "Il tagliando non è solo olio. Si cambia il filtro, si guardano quelli di aria, abitacolo e carburante, si controllano cinghie, liquidi, freni, gomme, luci e perdite. L'olio deve avere la specifica richiesta dal costruttore, non uno qualsiasi della stessa gradazione. Si guarda anche quando va fatta la distribuzione, perché saltarla può costare il motore. Alla fine si azzera l'avviso e si segna tutto."
+  },
+  {
+   "nome": "Freni",
+   "testo": "Pastiglie, dischi e liquido guardati da vicino, ruota per ruota.",
+   "lungo": "Si toglie la ruota e si misura quanto materiale resta, dentro e fuori. Se il disco ha uno scalino sul bordo o vibra in frenata, si valuta la sostituzione sull'intero asse, mai da un lato solo. Si puliscono le guide della pinza, perché se si blocca consuma tutto da una parte. Il liquido assorbe umidità con il tempo e va cambiato quando previsto. Poi si prova su strada."
+  },
+  {
+   "nome": "Diagnosi",
+   "testo": "Dal codice d'errore alla causa, senza cambiare pezzi per tentativi.",
+   "lungo": "Collegare lo strumento è l'inizio. Il codice dice quale sistema si lamenta, non quale pezzo è rotto: un errore sulla sonda può nascere da un filo, da una perdita d'aria o dalla sonda stessa. Si leggono i valori in funzione, si controllano cablaggi e si fa una prova. Racconta quando si accende la spia, a freddo o in salita: è un'informazione che lo strumento non ha."
+  },
+  {
+   "nome": "Gomme",
+   "testo": "Usura, pressione ed equilibratura, con il cambio di stagione.",
+   "lungo": "Il battistrada racconta come lavora l'auto. Consumo al centro, pressione alta; ai lati, pressione bassa; da un solo lato, convergenza da vedere. Si controllano anche tagli, bolle e data di produzione. Al cambio stagionale si equilibrano le ruote e si serrano i bulloni con la chiave dinamometrica. Le gomme smontate si segnano con la posizione, così la volta dopo si possono alternare."
+  },
+  {
+   "nome": "Frizione e cambio",
+   "testo": "Pedale duro, marce che grattano, motore che sale a vuoto.",
+   "lungo": "Se acceleri in salita e i giri salgono ma l'auto non spinge, la frizione sta slittando. Se le marce entrano male, può essere il comando idraulico, un cavo o il cambio stesso. Si prova su strada, si guarda se ci sono perdite e si decide. Cambiare la frizione vuol dire smontare il cambio, quindi conviene controllare nello stesso momento volano e cuscinetto."
+  },
+  {
+   "nome": "Sospensioni e sterzo",
+   "testo": "Colpi sulle buche, volante che tira, auto che galleggia.",
+   "lungo": "Con l'auto sul ponte si muovono le ruote a mano e si cercano i giochi: testine, bracci, silent block, cuscinetti. Gli ammortizzatori si guardano per perdite d'olio e si provano su strada. Quando si cambia un pezzo dello sterzo va controllata la convergenza, altrimenti le gomme si mangiano in fretta. Segnala da quale lato senti il colpo e su quale tipo di strada: aiuta molto."
+  }
+ ],
+ "capitoli": [
+  {
+   "titolo": "Racconta il rumore",
+   "testo": "Mi scrivi modello, motore e chilometri. Poi spieghi il difetto come viene: fischia, batte, trema, si spegne. Dimmi se succede a freddo, in curva o in frenata. Un audio del rumore, registrato da fermi, spesso aiuta."
+  },
+  {
+   "titolo": "L'auto sul ponte",
+   "testo": "Si legge la centralina se serve, si alza l'auto e si guarda sotto con la luce. Si toccano i pezzi, si cercano perdite e giochi. Trovata la causa te la mostro, e si concordano lavoro e prezzo."
+  },
+  {
+   "titolo": "Chiavi, ricambi, pulizia",
+   "testo": "Si smonta con ordine, si puliscono le superfici e si montano i ricambi scelti insieme. I bulloni si stringono alla coppia giusta. Se durante lo smontaggio salta fuori altro, ci si sente prima di andare avanti."
+  },
+  {
+   "titolo": "La prova su strada",
+   "testo": "Si rifà il percorso in cui il difetto si sentiva: freddo, salita, frenata, buche. Si ricontrollano livelli e spie. Alla riconsegna ti spiego cosa è stato fatto e cosa conviene tenere d'occhio più avanti."
+  }
+ ],
+ "consigli": [
+  {
+   "titolo": "Spia motore accesa: cosa significa e cosa fare",
+   "testo": "La spia motore non dice quale pezzo è rotto, dice che la centralina ha letto un valore strano. Se è gialla e fissa, e l'auto va normale, in genere puoi arrivare in officina con calma, senza tirare. Se lampeggia, il motore probabilmente sta perdendo colpi: rallenta e fermati appena puoi, perché rischi di rovinare il catalizzatore. Una spia rossa di olio o temperatura vuol dire invece accostare e spegnere subito. Le cause più comuni della gialla sono sonda, candele, bobine, valvola di ricircolo dei gas, perdite d'aria. A volte basta un tappo carburante chiuso male. Non far cancellare l'errore e basta: prima si legge, si annota e si cerca il motivo."
+  },
+  {
+   "titolo": "Freni che fischiano o vibrano: quando preoccuparsi",
+   "testo": "Un fischio leggero al mattino, con umidità, spesso è solo ruggine sui dischi e sparisce dopo poche frenate. Se il fischio resta può essere polvere, una pastiglia vetrificata o l'avvisatore di usura che sfiora il disco. Un rumore di ferro contro ferro è un'altra cosa: le pastiglie sono finite e si sta rovinando il disco. Se il volante vibra quando freni, i dischi possono essere deformati o segnati. Se il pedale è molle o scende, non usare l'auto: può esserci aria o una perdita nel circuito. Se tira da un lato, una pinza può essere bloccata. Annota velocità e situazione in cui succede, sono indizi preziosi. I freni si guardano sempre a coppie, mai una ruota sola."
+  },
+  {
+   "titolo": "Come prepararsi alla revisione auto",
+   "testo": "Molte auto vengono respinte alla revisione per cose piccole. Prima di andarci fai un giro intorno alla macchina con qualcuno dentro: luci di posizione, anabbaglianti, abbaglianti, stop, frecce, targa, retronebbia. Controlla i tergicristalli, il liquido lavavetri e che il parabrezza non abbia crepe davanti a chi guida. Le gomme devono avere battistrada sufficiente e misure previste dal libretto. Prova clacson, cinture e freno a mano. Se c'è una spia accesa, falla vedere prima. Porta il libretto e controlla la scadenza riportata nei documenti. Un diesel che ha fatto solo città può aver bisogno di un giro in strada extraurbana, a motore caldo, prima della prova dei fumi. I freni meritano un controllo sul ponte."
+  },
+  {
+   "titolo": "Batteria scarica: come capire se è lei",
+   "testo": "L'auto non parte e il primo sospetto è la batteria. Se girando la chiave senti solo un clic, o le luci del quadro si abbassano, probabilmente è scarica. Se invece il motorino gira forte ma il motore non si avvia, il problema è altrove: carburante, candele, sensori. Con i cavi l'auto riparte, ma non hai ancora capito perché si è scaricata. Può essere vecchia, può essere l'alternatore che non la ricarica, può essere qualcosa che resta acceso da spenta. Per questo si prova tutto con lo strumento, prima di comprarne una nuova. Sulle auto con avvio e arresto automatico serve una batteria del tipo giusto, e spesso va comunicata alla centralina. Il freddo peggiora ogni cosa."
+  }
+ ],
+ "scelte": {
+  "tipo": [
+   "Tagliando",
+   "Spia accesa",
+   "Freni",
+   "Gomme",
+   "Rumore o guasto"
+  ],
+  "ambiente": [
+   "Benzina",
+   "Diesel",
+   "Ibrida",
+   "Elettrica",
+   "Metano o GPL"
+  ],
+  "grandezza": [
+   "Utilitaria",
+   "Berlina o familiare",
+   "Fuoristrada",
+   "Furgone"
+  ],
+  "quando": [
+   "Appena possibile",
+   "Nei prossimi giorni",
+   "Prima di un viaggio",
+   "Sto solo valutando"
+  ]
+ },
+ "seo": {
+  "titolo": "Officina auto a {comune}: tagliandi e freni | {nome}",
+  "descrizione": "{nome}, officina a {comune}: tagliandi, freni, diagnosi, gomme, frizione e controllo prima della revisione. Scrivi modello e problema."
+ },
+ "varianti": [
+  {
+   "manifesto": [
+    "Un rumore descritto bene è già metà della riparazione.",
+    "La centralina dà un codice, il meccanico deve trovare il motivo.",
+    "Il pezzo vecchio si guarda insieme, prima di finire nel cestino.",
+    "I freni si ascoltano prima, non alla discesa successiva."
+   ],
+   "titoli": [
+    "L'auto torna a posto",
+    "Spia accesa? Controlliamo",
+    "Capire prima di cambiare",
+    "Freni, gomme, motore"
+   ],
+   "sottotitoli": [
+    "Tagliandi e riparazioni auto a {comune} e nei dintorni.",
+    "Si controlla, ti spiego il guasto e poi decidi tu.",
+    "Spia accesa a {comune}? Meglio leggerla prima di andare lontano."
+   ]
+  },
+  {
+   "manifesto": [
+    "L'olio racconta come è stato trattato il motore, basta guardarlo.",
+    "Una spia gialla chiede attenzione, una rossa chiede di fermarsi.",
+    "Cambiare pezzi a caso costa più che cercare con calma.",
+    "Sotto il ponte non ci sono opinioni, ci sono giochi e perdite."
+   ],
+   "titoli": [
+    "Tagliando senza pensieri",
+    "Quel rumore non va",
+    "Sul ponte si vede tutto",
+    "Un meccanico che ti spiega"
+   ],
+   "sottotitoli": [
+    "Officina per chi abita o lavora a {comune}.",
+    "Dimmi modello, chilometri e che cosa senti.",
+    "Manutenzione regolare per evitare fermate nel momento peggiore."
+   ]
+  },
+  {
+   "manifesto": [
+    "L'auto avvisa quasi sempre, il problema è darle retta.",
+    "Una vite si stringe con la chiave giusta, non con la rabbia.",
+    "Dopo la riparazione si guida, perché l'officina non è la strada.",
+    "Le gomme consumate da un lato solo stanno indicando un altro guasto."
+   ],
+   "titoli": [
+    "Pronti per la revisione",
+    "Il motore gira tondo",
+    "Olio nuovo, strada lunga",
+    "La frenata che ti aspetti"
+   ],
+   "sottotitoli": [
+    "Meccanico a {comune} per freni, gomme, diagnosi e tagliandi.",
+    "Prima si ascolta il rumore, poi si apre il cofano.",
+    "Mandami una foto del cruscotto e partiamo da lì."
+   ]
+  }
+ ]
+}

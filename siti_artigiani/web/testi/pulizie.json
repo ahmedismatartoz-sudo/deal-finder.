@@ -1,0 +1,296 @@
+{
+ "mestiere": "Impresa di pulizie",
+ "titoli": [
+  "Pulito, dove si vede",
+  "Vetri senza aloni",
+  "Dopo i lavori, si respira",
+  "Scale sempre in ordine",
+  "E pulito dove non si vede",
+  "Casa fresca, finestre aperte",
+  "Via la polvere di cantiere",
+  "Tu pensa ad altro",
+  "Lo sporco vecchio se ne va",
+  "Il sole entra dai vetri",
+  "Dal soffitto al battiscopa",
+  "Un locale che accoglie"
+ ],
+ "sottotitoli": [
+  "Pulizie per case, uffici e condomìni a {comune} e nei dintorni.",
+  "Bagno, cucina, vetri e pavimenti, con i prodotti adatti.",
+  "Finiti i lavori in casa a {comune}? Resta da togliere la polvere.",
+  "Un intervento a fondo o passaggi regolari a {comune}.",
+  "Dimmi quanti locali sono e cosa ti pesa di più.",
+  "Negozi e uffici presentabili, senza intralciare chi lavora.",
+  "Cerchi un'impresa di pulizie a {comune}? Partiamo dalle stanze.",
+  "Ogni superficie ha il suo prodotto, e il suo panno.",
+  "Case da consegnare, scale, vetrate: mandami due foto."
+ ],
+ "servizi": [
+  {
+   "nome": "Pulizia casa",
+   "testo": "Cucina, bagni, pavimenti e superfici, una volta o con regolarità."
+  },
+  {
+   "nome": "Pulizie a fondo",
+   "testo": "Forno, piastrelle, sanitari, battiscopa e tutto quello che si rimanda."
+  },
+  {
+   "nome": "Dopo ristrutturazione",
+   "testo": "Polvere, residui di cantiere e aloni tolti prima di rientrare."
+  },
+  {
+   "nome": "Vetri e serramenti",
+   "testo": "Finestre, telai, davanzali e vetrate puliti senza aloni."
+  },
+  {
+   "nome": "Uffici",
+   "testo": "Scrivanie, pavimenti, bagni e cestini, nei momenti concordati."
+  },
+  {
+   "nome": "Scale condominiali",
+   "testo": "Gradini, ringhiere, androne e pulsantiere con passaggi programmati."
+  },
+  {
+   "nome": "Negozi",
+   "testo": "Vetrina, pavimento e banco in ordine per chi entra."
+  },
+  {
+   "nome": "Cambio inquilino",
+   "testo": "Casa o locale puliti prima di consegnare le chiavi o di entrare."
+  }
+ ],
+ "passi": [
+  {
+   "titolo": "Mi dici cosa serve",
+   "testo": "Metri quadri, numero di bagni, stato attuale e ogni quanto."
+  },
+  {
+   "titolo": "Ci accordiamo",
+   "testo": "Si elencano le cose da fare, il prezzo e il giorno."
+  },
+  {
+   "titolo": "Si pulisce",
+   "testo": "Stanza per stanza, dall'alto al basso, e alla fine si guarda insieme."
+  }
+ ],
+ "domande": [
+  {
+   "d": "Cosa preparo prima?",
+   "r": "Libera i piani, metti via gli oggetti di valore e segnala le superfici delicate."
+  },
+  {
+   "d": "Cosa fa salire il costo?",
+   "r": "Metratura, molti bagni e vetri, sporco vecchio, residui di cantiere e altezze."
+  },
+  {
+   "d": "Cosa mando per avere un'idea?",
+   "r": "Foto di cucina, bagno e vetrate, metri quadri e tipo di pulizia."
+  },
+  {
+   "d": "Prodotti e attrezzi chi li porta?",
+   "r": "Si decide prima. Dillo se preferisci prodotti particolari o se in casa ci sono allergie."
+  },
+  {
+   "d": "Il calcare va via?",
+   "r": "Spesso sì. Se ha già rovinato la superficie, il segno può restare."
+  }
+ ],
+ "invito": [
+  "Scrivimi quanti locali sono.",
+  "Chiamami e dimmi cosa serve.",
+  "Mandami qualche foto.",
+  "Serve una mano? Sentiamoci."
+ ],
+ "colori": [
+  {
+   "fondo": "#f2fafb",
+   "testo": "#0c2a33",
+   "accento": "#0b7285",
+   "scuro": "#08303b"
+  },
+  {
+   "fondo": "#fffaf0",
+   "testo": "#2d2410",
+   "accento": "#9a6700",
+   "scuro": "#3a2e0d"
+  },
+  {
+   "fondo": "#0e1e3a",
+   "testo": "#eff6ff",
+   "accento": "#5eead4",
+   "scuro": "#07122a"
+  },
+  {
+   "fondo": "#f7f3fb",
+   "testo": "#271637",
+   "accento": "#7e22ce",
+   "scuro": "#2e1545"
+  }
+ ],
+ "scena": "pulito",
+ "manifesto": [
+  "Il pulito vero si vede in controluce, non da lontano.",
+  "Si comincia dall'alto, perché la polvere sa solo cadere.",
+  "Un panno per il bagno, un altro per la cucina, mai lo stesso.",
+  "Il vetro finito bene è quello che non ti accorgi di avere."
+ ],
+ "lavori": [
+  {
+   "nome": "Pulizie a fondo",
+   "testo": "Tutto quello che nella pulizia di ogni settimana resta indietro.",
+   "lungo": "Si spostano i mobili leggeri, si puliscono battiscopa, porte, interruttori, termosifoni. In cucina si sgrassano forno, cappa e piastrelle. In bagno si lascia agire l'anticalcare e poi si sciacqua bene. Si va dall'alto verso il basso e dal fondo verso la porta, così non si ripassa mai sul pulito. I pavimenti sono sempre l'ultima cosa."
+  },
+  {
+   "nome": "Dopo ristrutturazione",
+   "testo": "Polvere fine, stucco e gocce di pittura tolti senza graffiare.",
+   "lungo": "La polvere di cantiere è fine come farina e si deposita anche dentro i cassetti. Prima si aspira ovunque, poi si passa il panno umido e solo dopo si lava. Le gocce di pittura e lo stucco secco si tolgono con lame e prodotti adatti alla superficie. Sulle piastrelle nuove resta spesso un velo della fuga: serve il detergente giusto, provato prima in un angolo."
+  },
+  {
+   "nome": "Vetri e serramenti",
+   "testo": "Acqua, tergivetro e panno asciutto, senza dimenticare telai e guide.",
+   "lungo": "Prima si puliscono telaio, guide e davanzale, altrimenti lo sporco cola sul vetro. Poi si bagna, si passa il tergivetro con la gomma pulita e si asciugano i bordi. Meglio evitare il sole diretto, che asciuga troppo in fretta e lascia righe. Per vetrate alte o difficili da raggiungere si guarda prima come arrivarci in sicurezza."
+  },
+  {
+   "nome": "Scale e condomìni",
+   "testo": "Gradini, corrimano, androne e vetri del portone, con passaggi regolari.",
+   "lungo": "Le scale si fanno dall'ultimo piano a scendere: si spazza o si aspira, poi si lava cambiando spesso l'acqua. Corrimano, pulsantiere e maniglie sono i punti più toccati e vanno trattati ogni volta. L'androne è il biglietto da visita del palazzo, soprattutto quando piove. Si concorda la frequenza e un elenco chiaro di cosa è compreso."
+  },
+  {
+   "nome": "Uffici e negozi",
+   "testo": "Pulizia fatta quando non disturba, con attenzione a scrivanie e vetrine.",
+   "lungo": "In ufficio le carte non si spostano, si pulisce intorno. Tastiere, telefoni e maniglie vogliono un panno appena umido, non bagnato. In negozio contano vetrina, ingresso e pavimento, che a fine giornata raccontano quanta gente è passata. Bagni e cestini si fanno per ultimi, con attrezzi separati. Si concorda quando entrare, come chiudere e chi tiene le chiavi."
+  },
+  {
+   "nome": "Cambio inquilino",
+   "testo": "Una casa vuota mostra tutto: si pulisce anche dove stava il frigorifero.",
+   "lungo": "Senza mobili escono gli aloni sul muro, la polvere dietro gli armadi, il grasso accanto ai fornelli. Si puliscono pensili dentro e fuori, forno, frigorifero, sanitari, finestre e pavimenti. Si controllano anche balcone e cantina, se fanno parte della consegna. È utile fare qualche foto alla fine, così proprietario e inquilino guardano la stessa cosa."
+  }
+ ],
+ "capitoli": [
+  {
+   "titolo": "Raccontami le stanze",
+   "testo": "Mi dici metri quadri, bagni, finestre e che tipo di sporco c'è: quello di tutti i giorni, quello rimandato o quello di cantiere. Due foto della cucina e del bagno spiegano più di mille parole."
+  },
+  {
+   "titolo": "L'elenco delle cose da fare",
+   "testo": "Si scrive cosa è compreso e cosa no: vetri, forno, armadi, balcone. Si guarda quali superfici sono delicate, come marmo e legno. Poi si concordano prezzo, giorno e chi porta i prodotti."
+  },
+  {
+   "titolo": "Dall'alto al basso",
+   "testo": "Si aprono le finestre, si toglie la polvere in alto, si lasciano agire i prodotti in bagno e in cucina, si passa ai vetri. I pavimenti si lavano alla fine, camminando all'indietro verso la porta."
+  },
+  {
+   "titolo": "Il controllo in controluce",
+   "testo": "Quando è asciutto si riguarda tutto con la luce di lato: vetri, rubinetti, piano della cucina. Se qualcosa non convince si ripassa. Se vuoi passaggi regolari, si decide insieme ogni quanto tornare."
+  }
+ ],
+ "consigli": [
+  {
+   "titolo": "Pulizie dopo ristrutturazione: in che ordine farle",
+   "testo": "Finito il cantiere, la polvere continua a cadere per giorni. Se lavi subito il pavimento, ottieni un impasto grigio che si infila nelle fughe. L'ordine giusto è un altro. Prima si arieggia e si aspirano soffitti, pareti, mensole e cassetti. Poi si puliscono infissi e vetri, togliendo con delicatezza schizzi di pittura e colla. Seguono sanitari, cucina, porte e interruttori. Il pavimento viene per ultimo, con il prodotto adatto: gres, marmo e parquet non vogliono la stessa cosa, e un acido sul marmo lascia il segno. Metti in conto un secondo passaggio leggero, quando la polvere rimasta nell'aria si è posata. E cambia o pulisci i filtri del climatizzatore prima di accenderlo."
+  },
+  {
+   "titolo": "Vetri senza aloni: il metodo che funziona",
+   "testo": "Gli aloni sui vetri nascono quasi sempre da tre errori: troppo detergente, panno sporco, sole diretto. Comincia dal telaio e dalle guide, con aspirapolvere e panno umido. Poi lava il vetro con acqua e pochissimo detersivo. Passa il tergivetro dall'alto verso il basso, asciugando la gomma a ogni passata, e rifinisci i bordi con un panno in microfibra asciutto. Se vuoi capire da che lato è rimasto il segno, passa dentro in orizzontale e fuori in verticale. L'acqua molto dura lascia calcare: in quel caso aiuta usarne di demineralizzata. Per finestre in alto o senza balcone non sporgerti mai: è il lavoro da lasciare a chi ha l'attrezzatura adatta."
+  },
+  {
+   "titolo": "Come togliere il calcare da bagno e rubinetti",
+   "testo": "Il calcare si scioglie con gli acidi, ma non tutte le superfici li sopportano. Su cromo, vetro e ceramica va bene un anticalcare delicato, lasciato agire poco e risciacquato con cura. Su marmo, travertino e pietra naturale niente aceto, limone o anticalcare: li corrodono e lasciano macchie opache. Per il soffione basta spesso smontarlo e metterlo a bagno. Non usare spugne abrasive sulla rubinetteria, perché i graffi trattengono ancora più sporco. E non mescolare mai prodotti diversi, soprattutto candeggina e acidi: si sprigiona un gas pericoloso. Il trucco migliore resta asciugare. Una passata di tergivetro sul box dopo la doccia toglie l'acqua prima che lasci il segno."
+  },
+  {
+   "titolo": "Pulizia delle scale condominiali: cosa chiedere",
+   "testo": "Quando un condominio cerca chi pulisca le scale, conviene chiarire bene cosa è compreso. Gradini e pianerottoli sono solo l'inizio. Chiedi di corrimano, ringhiere, pulsantiere, ascensore, vetri del portone, cassette della posta, cantine e cortile. Alcune cose si fanno a ogni passaggio, altre di tanto in tanto: meglio avere l'elenco con la frequenza accanto. Di' quanti piani e quante scale ci sono, se c'è un punto acqua e dove si tengono gli attrezzi. Segnala i materiali, perché marmo e cotto non vogliono gli stessi prodotti. Infine scegli un referente nel palazzo, uno solo: se qualcosa non va, è più facile dirselo e sistemare subito."
+  }
+ ],
+ "scelte": {
+  "tipo": [
+   "Pulizia a fondo",
+   "Pulizia regolare",
+   "Dopo ristrutturazione",
+   "Vetri",
+   "Scale condominiali"
+  ],
+  "ambiente": [
+   "Casa",
+   "Ufficio",
+   "Negozio",
+   "Condominio",
+   "Casa da consegnare"
+  ],
+  "grandezza": [
+   "Un locale",
+   "Due o tre locali",
+   "Quattro locali o più",
+   "Non lo so ancora"
+  ],
+  "quando": [
+   "Appena possibile",
+   "Ogni settimana",
+   "Una volta sola",
+   "Sto solo valutando"
+  ]
+ },
+ "seo": {
+  "titolo": "Impresa di pulizie a {comune}: case e uffici | {nome}",
+  "descrizione": "{nome}: pulizie di case, uffici, scale e vetri a {comune} e dintorni. Anche a fondo e dopo i lavori. Scrivi quanti locali sono."
+ },
+ "varianti": [
+  {
+   "manifesto": [
+    "Il pulito vero si vede in controluce, non da lontano.",
+    "Si comincia dall'alto, perché la polvere sa solo cadere.",
+    "Un panno per il bagno, un altro per la cucina, mai lo stesso.",
+    "Il vetro finito bene è quello che non ti accorgi di avere."
+   ],
+   "titoli": [
+    "Pulito, dove si vede",
+    "Vetri senza aloni",
+    "Dopo i lavori, si respira",
+    "Scale sempre in ordine"
+   ],
+   "sottotitoli": [
+    "Pulizie per case, uffici e condomìni a {comune} e nei dintorni.",
+    "Bagno, cucina, vetri e pavimenti, con i prodotti adatti.",
+    "Finiti i lavori in casa a {comune}? Resta da togliere la polvere."
+   ]
+  },
+  {
+   "manifesto": [
+    "Dietro il rubinetto e sotto il termosifone si capisce chi ha pulito.",
+    "Il calcare non ha fretta, per questo va preso in tempo.",
+    "Troppo sapone sporca quanto niente sapone: conta il risciacquo.",
+    "Una casa pulita non profuma forte, sa di aria."
+   ],
+   "titoli": [
+    "E pulito dove non si vede",
+    "Casa fresca, finestre aperte",
+    "Via la polvere di cantiere",
+    "Tu pensa ad altro"
+   ],
+   "sottotitoli": [
+    "Un intervento a fondo o passaggi regolari a {comune}.",
+    "Dimmi quanti locali sono e cosa ti pesa di più.",
+    "Negozi e uffici presentabili, senza intralciare chi lavora."
+   ]
+  },
+  {
+   "manifesto": [
+    "La polvere di cantiere entra ovunque, e da lì va fatta uscire.",
+    "Prima si aspira, poi si lava: al contrario si fa solo fango.",
+    "Gli angoli sono piccoli, ma sono i primi a tradire.",
+    "Aprire la porta e non trovare niente da fare: ecco il risultato."
+   ],
+   "titoli": [
+    "Lo sporco vecchio se ne va",
+    "Il sole entra dai vetri",
+    "Dal soffitto al battiscopa",
+    "Un locale che accoglie"
+   ],
+   "sottotitoli": [
+    "Cerchi un'impresa di pulizie a {comune}? Partiamo dalle stanze.",
+    "Ogni superficie ha il suo prodotto, e il suo panno.",
+    "Case da consegnare, scale, vetrate: mandami due foto."
+   ]
+  }
+ ]
+}

@@ -1,0 +1,296 @@
+{
+ "mestiere": "Toelettatura",
+ "titoli": [
+  "Pelo pulito, coda felice",
+  "Nodi via, senza fretta",
+  "Il tuo cane, curato",
+  "Taglio adatto al pelo",
+  "Un bagno fatto bene",
+  "Unghie, orecchie, spazzola",
+  "Meno pelo sul divano",
+  "Anche i gatti, con calma",
+  "Profumo di pulito",
+  "Il muso torna fuori",
+  "Piano piano, senza paura",
+  "Ogni razza, la sua forbice"
+ ],
+ "sottotitoli": [
+  "Toelettatura per cani e gatti a {comune} e nei dintorni.",
+  "Ogni pelo vuole il suo taglio e la sua spazzola.",
+  "Hai un cane a {comune}? Raccontami razza, taglia e carattere.",
+  "Bagno, taglio, unghie e snodatura per cani a {comune}.",
+  "Con calma e pazienza, soprattutto se è la prima volta.",
+  "Scrivimi da {comune} e scegliamo il giorno insieme.",
+  "Pelo annodato o muta abbondante: meglio non aspettare troppo.",
+  "Barboncini, terrier, pastori, meticci: il pelo cambia, la cura pure.",
+  "Mandami una foto del tuo cane e due righe su di lui."
+ ],
+ "servizi": [
+  {
+   "nome": "Bagno e asciugatura",
+   "testo": "Shampoo adatto a pelle e pelo, poi asciugatura accurata."
+  },
+  {
+   "nome": "Taglio",
+   "testo": "Forbice o macchinetta, secondo razza, stagione e tue preferenze."
+  },
+  {
+   "nome": "Snodatura",
+   "testo": "Nodi sciolti dove possibile, accorciando solo se serve."
+  },
+  {
+   "nome": "Stripping",
+   "testo": "Rimozione del pelo morto nelle razze a pelo duro."
+  },
+  {
+   "nome": "Muta e sottopelo",
+   "testo": "Spazzolatura profonda per perdere meno pelo in casa."
+  },
+  {
+   "nome": "Unghie",
+   "testo": "Accorciate con attenzione, un pezzetto alla volta."
+  },
+  {
+   "nome": "Orecchie e zampe",
+   "testo": "Pulizia delicata e pelo in eccesso rifinito."
+  },
+  {
+   "nome": "Cuccioli",
+   "testo": "Primi appuntamenti brevi per abituarsi senza paura."
+  }
+ ],
+ "passi": [
+  {
+   "titolo": "Mi presenti il cane",
+   "testo": "Razza, peso, età, problemi di pelle e una foto."
+  },
+  {
+   "titolo": "Fissiamo il giorno",
+   "testo": "Si sceglie il trattamento e si concorda il prezzo."
+  },
+  {
+   "titolo": "Bagno e taglio",
+   "testo": "Si lavora rispettando i suoi tempi e te lo riconsegno."
+  }
+ ],
+ "domande": [
+  {
+   "d": "Cosa fa salire il costo?",
+   "r": "Taglia, lunghezza del pelo, nodi, sottopelo folto e cane molto agitato."
+  },
+  {
+   "d": "Cosa mando per avere un'idea?",
+   "r": "Una foto intera, razza, peso e quando è stato lavato l'ultima volta."
+  },
+  {
+   "d": "Cosa faccio prima dell'appuntamento?",
+   "r": "Una passeggiata per farlo sfogare. Porta il libretto delle vaccinazioni."
+  },
+  {
+   "d": "Ha paura, si può fare?",
+   "r": "Dillo subito. Si va per gradi, anche con una prima visita breve."
+  },
+  {
+   "d": "Ogni quanto va lavato?",
+   "r": "Dipende da pelo, pelle e vita che fa. Si decide insieme dopo averlo visto."
+  }
+ ],
+ "invito": [
+  "Mandami una foto del tuo cane.",
+  "Scrivimi razza e taglia.",
+  "Chiamami e prendiamo appuntamento.",
+  "Pelo da sistemare? Sentiamoci."
+ ],
+ "colori": [
+  {
+   "fondo": "#fff5f7",
+   "testo": "#35121f",
+   "accento": "#c02663",
+   "scuro": "#4a1630"
+  },
+  {
+   "fondo": "#f1fbf6",
+   "testo": "#0e2a1f",
+   "accento": "#087f5b",
+   "scuro": "#0c3527"
+  },
+  {
+   "fondo": "#2a1d3d",
+   "testo": "#f7f0ff",
+   "accento": "#ffd166",
+   "scuro": "#170f23"
+  },
+  {
+   "fondo": "#f3f6ff",
+   "testo": "#17214d",
+   "accento": "#4353c9",
+   "scuro": "#1a2257"
+  }
+ ],
+ "scena": "cane",
+ "manifesto": [
+  "Prima si fa conoscenza, poi si apre l'acqua.",
+  "Un nodo dietro l'orecchio tira a ogni passo che fa.",
+  "Il pelo si asciuga fino alla pelle, altrimenti il lavoro è a metà.",
+  "La coda che si muove all'uscita vale più di uno specchio."
+ ],
+ "lavori": [
+  {
+   "nome": "Bagno e asciugatura",
+   "testo": "Acqua tiepida, shampoo giusto e pelo asciutto fino alla radice.",
+   "lungo": "Prima del bagno si spazzola, perché l'acqua stringe i nodi. Lo shampoo si sceglie in base a pelle e mantello, si diluisce e si massaggia senza toccare gli occhi. Il risciacquo deve essere lungo: i residui danno prurito. Poi si tampona e si asciuga con aria non troppo calda, tenendo conto di quanto il cane sopporta il rumore. L'umidità lasciata nel sottopelo può irritare la pelle."
+  },
+  {
+   "nome": "Taglio",
+   "testo": "A forbice o a macchinetta, tenendo conto di razza e vita quotidiana.",
+   "lungo": "Un cane che corre nei campi non ha bisogno dello stesso taglio di uno che vive in salotto. Si parla di lunghezza, muso, orecchie e zampe, magari guardando una foto. I mantelli a crescita continua, come quello del barboncino, chiedono tagli regolari. Quelli con sottopelo folto di solito non si rasano, perché il pelo li protegge anche dal sole. Intorno agli occhi si lavora per ultimo."
+  },
+  {
+   "nome": "Snodatura",
+   "testo": "I nodi si sciolgono con dita, pettine e pazienza.",
+   "lungo": "I nodi nascono dove il pelo sfrega: dietro le orecchie, sotto le ascelle, tra le cosce, sotto la pettorina. Si lavorano da asciutti, partendo dalle punte e tenendo ferma la radice per non tirare. Se il pelo è diventato un feltro compatto, scioglierlo fa male: in quel caso si accorcia e si ricomincia. Sotto i nodi la pelle può essere arrossata, e se non è sana va vista dal veterinario."
+  },
+  {
+   "nome": "Stripping",
+   "testo": "Il pelo duro morto si toglie a mano, senza tagliarlo.",
+   "lungo": "Terrier, schnauzer e bassotti a pelo ruvido hanno un mantello che muore e resta attaccato. Con lo stripping si estrae quel pelo maturo, a mano o con l'attrezzo adatto, seguendo il verso. Il nuovo cresce con la sua consistenza e il colore resta vivo. Tagliando sempre con la macchinetta, invece, il pelo tende a diventare morbido e spento. Si fa quando il pelo è pronto: basta provare un ciuffo."
+  },
+  {
+   "nome": "Muta e sottopelo",
+   "testo": "Soffiatore, spazzola e cardatore per tirare fuori il pelo che cade.",
+   "lungo": "Nei cambi di stagione pastori, husky, golden e labrador lasciano pelo ovunque. Un bagno seguito da un'asciugatura con aria forte stacca il sottopelo morto, poi si passa la spazzola a strati, fino alla pelle. Non serve accorciare. A casa bastano pochi minuti di spazzola più volte alla settimana per mantenere il risultato. Se il pelo cade a chiazze o c'è molto prurito, prima si sente il veterinario."
+  },
+  {
+   "nome": "Cuccioli e cani timorosi",
+   "testo": "Prime volte brevi, per far capire che non succede niente di male.",
+   "lungo": "Il primo appuntamento può servire solo a conoscersi: odori, tavolo, spazzola, il rumore del phon da lontano. Si va a piccoli passi e ci si ferma prima che si spaventi. A casa puoi aiutare toccandogli spesso zampe, orecchie e muso, con un premio dopo. Raccontami se ha già avuto brutte esperienze o se morde quando ha paura: non è un problema dirlo, è un problema scoprirlo dopo."
+  }
+ ],
+ "capitoli": [
+  {
+   "titolo": "Due righe su di lui",
+   "testo": "Mi scrivi nome, razza, peso ed età, e mi mandi una foto dove si vede bene il pelo. Aggiungi quello che conta: ha paura del phon, non vuole che gli tocchino le zampe, ha la pelle delicata."
+  },
+  {
+   "titolo": "Ci si annusa",
+   "testo": "All'arrivo gli si lascia il tempo di guardarsi intorno. Si controllano mantello, nodi, orecchie e pelle, e si decide insieme il taglio. Se c'è qualcosa che non convince te lo dico subito, prima di cominciare."
+  },
+  {
+   "titolo": "Acqua, aria, forbici",
+   "testo": "Si spazzola, si fa il bagno e si asciuga bene. Poi si passa a taglio, zampe, unghie e muso. Se si agita ci si ferma un momento, e quando si calma si riprende da dove eravamo."
+  },
+  {
+   "titolo": "Pronto per la passeggiata",
+   "testo": "Torna da te pulito e leggero. Ti mostro dove si formano i nodi, che spazzola usare e come tenerla in mano. Se vuoi, si pensa già a quando rivedersi, in base a come cresce il pelo."
+  }
+ ],
+ "consigli": [
+  {
+   "titolo": "Ogni quanto lavare il cane",
+   "testo": "Non esiste un numero uguale per tutti. Un cane a pelo corto che vive in casa va lavato di rado, uno a pelo lungo o che si rotola nei prati più spesso. Quello che fa male è il prodotto sbagliato: lo shampoo per persone ha un'acidità diversa e può irritare la pelle. Usa sempre uno shampoo per cani e risciacqua a lungo. Tra un bagno e l'altro bastano la spazzola e, sulle zampe, un panno umido. Se il cattivo odore torna subito, guarda orecchie, denti e pelle, perché può essere un segnale da mostrare al veterinario. E se usa un antiparassitario a gocce, leggi quanto aspettare prima e dopo il bagno."
+  },
+  {
+   "titolo": "Nodi nel pelo del cane: come evitarli",
+   "testo": "I nodi nel pelo del cane cominciano piccoli, dove qualcosa sfrega: collare, pettorina, ascelle, dietro le orecchie. Il trucco è spazzolare a strati. Alza il pelo con una mano e pettina sotto, dalle punte verso la pelle, poi scendi di una riga. Se passi solo sopra il mantello sembra in ordine, ma sotto si forma il feltro. Usa un cardatore morbido e controlla con un pettine: se si ferma, c'è un nodo. Non bagnarlo prima di averlo sciolto, perché si stringe. Non tagliarlo con le forbici da casa: la pelle si solleva insieme al pelo e ferirla è un attimo. Dopo pioggia e neve asciuga bene. Togli la pettorina quando è in casa."
+  },
+  {
+   "titolo": "Tosare il cane d'estate: sì o no?",
+   "testo": "Appena arriva il caldo viene voglia di rasare tutto. Per molti cani è un errore. Chi ha pelo e sottopelo, come pastore tedesco, husky, golden o maremmano, ha un mantello che isola anche dal calore e protegge la pelle dal sole. Rasato può scottarsi, e il pelo a volte ricresce male. A questi cani serve togliere il sottopelo morto con bagno, aria e spazzola. Diverso è il caso di barboncini, maltesi, shih tzu e simili, il cui pelo cresce sempre: accorciarlo dà sollievo, senza arrivare alla pelle. Per tutti valgono ombra, acqua fresca e passeggiate lontano dalle ore calde. Ventre e zampe si possono alleggerire. Nel dubbio manda una foto del mantello aperto con le dita."
+  },
+  {
+   "titolo": "Il primo bagno del cucciolo: come prepararlo",
+   "testo": "Il primo appuntamento dal toelettatore va preparato a casa, giocando. Tocca spesso le zampe, apri le dita, solleva le orecchie, sfiora il muso, e premia subito dopo. Fagli annusare una spazzola e passala per pochi secondi. Accendi il phon in un'altra stanza, lontano, mentre mangia qualcosa di buono. Chiedi al veterinario quando può incontrare altri cani, in base alle vaccinazioni. La prima volta non serve un taglio completo: un bagno leggero, due unghie e un po' di confidenza bastano. Portalo dopo una passeggiata e non a pancia piena. Resta tranquillo tu per primo, senza salutarlo come se partisse per sempre. I cuccioli che cominciano presto, da grandi salgono sul tavolo senza fare storie."
+  }
+ ],
+ "scelte": {
+  "tipo": [
+   "Bagno",
+   "Bagno e taglio",
+   "Nodi",
+   "Stripping o muta",
+   "Unghie e orecchie"
+  ],
+  "ambiente": [
+   "Cane a pelo corto",
+   "Cane a pelo lungo",
+   "Cane a pelo riccio",
+   "Cane a pelo duro",
+   "Gatto"
+  ],
+  "grandezza": [
+   "Taglia piccola",
+   "Taglia media",
+   "Taglia grande",
+   "Cucciolo"
+  ],
+  "quando": [
+   "Appena possibile",
+   "Questa settimana",
+   "Con regolarità",
+   "Sto solo valutando"
+  ]
+ },
+ "seo": {
+  "titolo": "Toelettatura a {comune}: cani e gatti | {nome}",
+  "descrizione": "{nome}: toelettatura per cani e gatti a {comune}. Bagno, taglio, snodatura, stripping e unghie. Manda una foto e scrivi razza e taglia."
+ },
+ "varianti": [
+  {
+   "manifesto": [
+    "Prima si fa conoscenza, poi si apre l'acqua.",
+    "Un nodo dietro l'orecchio tira a ogni passo che fa.",
+    "Il pelo si asciuga fino alla pelle, altrimenti il lavoro è a metà.",
+    "La coda che si muove all'uscita vale più di uno specchio."
+   ],
+   "titoli": [
+    "Pelo pulito, coda felice",
+    "Nodi via, senza fretta",
+    "Il tuo cane, curato",
+    "Taglio adatto al pelo"
+   ],
+   "sottotitoli": [
+    "Toelettatura per cani e gatti a {comune} e nei dintorni.",
+    "Ogni pelo vuole il suo taglio e la sua spazzola.",
+    "Hai un cane a {comune}? Raccontami razza, taglia e carattere."
+   ]
+  },
+  {
+   "manifesto": [
+    "Ogni cane ha un punto dove non vuole essere toccato: si impara presto.",
+    "Sotto il pelo lungo c'è una pelle che va guardata.",
+    "Le forbici si muovono piano, lui può muoversi quando vuole.",
+    "Un cane pulito dorme meglio, e il divano ringrazia."
+   ],
+   "titoli": [
+    "Un bagno fatto bene",
+    "Unghie, orecchie, spazzola",
+    "Meno pelo sul divano",
+    "Anche i gatti, con calma"
+   ],
+   "sottotitoli": [
+    "Bagno, taglio, unghie e snodatura per cani a {comune}.",
+    "Con calma e pazienza, soprattutto se è la prima volta.",
+    "Scrivimi da {comune} e scegliamo il giorno insieme."
+   ]
+  },
+  {
+   "manifesto": [
+    "Il phon fa paura finché qualcuno non lo spiega con dolcezza.",
+    "Il mantello non si rasa per abitudine, si cura per quello che è.",
+    "Le unghie lunghe cambiano il passo, anche se lui non lo dice.",
+    "Un gatto si tratta da gatto: poco rumore e nessuna fretta."
+   ],
+   "titoli": [
+    "Profumo di pulito",
+    "Il muso torna fuori",
+    "Piano piano, senza paura",
+    "Ogni razza, la sua forbice"
+   ],
+   "sottotitoli": [
+    "Pelo annodato o muta abbondante: meglio non aspettare troppo.",
+    "Barboncini, terrier, pastori, meticci: il pelo cambia, la cura pure.",
+    "Mandami una foto del tuo cane e due righe su di lui."
+   ]
+  }
+ ]
+}

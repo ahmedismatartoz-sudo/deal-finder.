@@ -1,0 +1,296 @@
+{
+ "mestiere": "Giardiniere",
+ "titoli": [
+  "Il giardino torna in ordine",
+  "Erba tagliata, siepi dritte",
+  "Potare al momento giusto",
+  "Fuori si sta meglio",
+  "Basta giungla dietro casa",
+  "Un prato da camminarci scalzi",
+  "Prato, siepi, alberi",
+  "Verde curato, ogni stagione",
+  "Diamo aria al giardino",
+  "La siepe torna una siepe",
+  "Rovi fuori, luce dentro",
+  "Il verde che ti eri scordato"
+ ],
+ "sottotitoli": [
+  "Cura di giardini e terrazzi a {comune} e nei dintorni.",
+  "Taglio, poto, pulisco e porto via gli sfalci se concordato.",
+  "Hai l'erba alta a {comune}? Mandami una foto del giardino.",
+  "Giardiniere a {comune} per prati, siepi, alberi e aiuole.",
+  "Ogni pianta ha il suo periodo: meglio non potare a caso.",
+  "Un intervento solo o una cura regolare, per case e condomìni.",
+  "Giardino incolto a {comune}? Si riparte dal terreno.",
+  "Rasaerba, cesoie e rastrello, poi i vialetti puliti.",
+  "Dimmi quanto sole prende e capiamo cosa può crescerci."
+ ],
+ "servizi": [
+  {
+   "nome": "Taglio del prato",
+   "testo": "Erba tagliata all'altezza giusta, bordi rifiniti e vialetti ripuliti."
+  },
+  {
+   "nome": "Potatura siepi",
+   "testo": "Siepi pareggiate in altezza e larghezza, senza buchi."
+  },
+  {
+   "nome": "Potatura alberi e arbusti",
+   "testo": "Rami secchi o ingombranti tagliati nel periodo adatto."
+  },
+  {
+   "nome": "Prato nuovo",
+   "testo": "Terreno preparato, poi semina o posa del prato a rotoli."
+  },
+  {
+   "nome": "Pulizia giardini incolti",
+   "testo": "Erbacce, rovi e foglie tolti per ripartire da capo."
+  },
+  {
+   "nome": "Messa a dimora",
+   "testo": "Piante e siepi scelte in base a sole, ombra e spazio."
+  },
+  {
+   "nome": "Irrigazione",
+   "testo": "Impianti a goccia o a pioggia, per non bagnare più a mano."
+  },
+  {
+   "nome": "Manutenzione regolare",
+   "testo": "Passaggi programmati per giardini privati e condominiali."
+  }
+ ],
+ "passi": [
+  {
+   "titolo": "Mi mandi le foto",
+   "testo": "Prato, siepi e alberi. Scrivimi più o meno quanto è grande."
+  },
+  {
+   "titolo": "Vediamo cosa serve",
+   "testo": "Si decidono il lavoro, il periodo, il prezzo e dove va il verde tagliato."
+  },
+  {
+   "titolo": "Lavoro e pulisco",
+   "testo": "Taglio, poto, raccolgo e lascio vialetti e terrazzo in ordine."
+  }
+ ],
+ "domande": [
+  {
+   "d": "Cosa fa salire il costo?",
+   "r": "Metratura, altezza di siepi e alberi, stato di abbandono, accesso e smaltimento del verde."
+  },
+  {
+   "d": "Cosa mando per avere un'idea?",
+   "r": "Qualche foto larga del giardino, una delle siepi e le misure indicative."
+  },
+  {
+   "d": "Quando si potano le siepi?",
+   "r": "In genere tra primavera e fine estate, evitando il gran caldo e controllando prima che non ci siano nidi."
+  },
+  {
+   "d": "Cosa preparo prima?",
+   "r": "Sposta giochi, vasi fragili e auto vicine. Segnala tubi e cavi interrati."
+  },
+  {
+   "d": "Ogni quanto si taglia il prato?",
+   "r": "Spesso in primavera, quando cresce in fretta. Meno d'estate, quasi mai d'inverno."
+  }
+ ],
+ "invito": [
+  "Mandami una foto del giardino.",
+  "Chiamami e diamo un'occhiata.",
+  "Scrivimi cosa vuoi sistemare.",
+  "Siepe fuori misura? Sentiamoci."
+ ],
+ "colori": [
+  {
+   "fondo": "#f3f8ec",
+   "testo": "#16270f",
+   "accento": "#3f7d20",
+   "scuro": "#1b3310"
+  },
+  {
+   "fondo": "#10271f",
+   "testo": "#eef7ee",
+   "accento": "#a3d65c",
+   "scuro": "#081a14"
+  },
+  {
+   "fondo": "#faf5ea",
+   "testo": "#2c2416",
+   "accento": "#8a5a12",
+   "scuro": "#33281a"
+  },
+  {
+   "fondo": "#eef7f8",
+   "testo": "#0f2b33",
+   "accento": "#0e7490",
+   "scuro": "#0b2e38"
+  }
+ ],
+ "scena": "giardino",
+ "manifesto": [
+  "Un giardino non si finisce mai, si tiene per mano tutto l'anno.",
+  "Il taglio giusto oggi è il fiore che vedrai a primavera.",
+  "Una siepe dritta comincia da un filo teso e da lame affilate.",
+  "Sotto i rovi c'è quasi sempre un giardino che aspetta."
+ ],
+ "lavori": [
+  {
+   "nome": "Taglio del prato",
+   "testo": "Lama affilata, altezza giusta per la stagione e bordi rifiniti.",
+   "lungo": "L'erba si taglia da asciutta e non troppo corta, soprattutto d'estate, perché le foglie fanno ombra alle radici. Se è molto alta si scende in più passaggi. Dopo il rasaerba si passano i bordi lungo muri, alberi e aiuole. L'erba tagliata si raccoglie, i vialetti si soffiano. Una lama che strappa invece di tagliare lascia le punte gialle."
+  },
+  {
+   "nome": "Potatura siepi",
+   "testo": "Fianchi dritti, testa in piano e base un po' più larga.",
+   "lungo": "Si tende un filo, si tagliano prima i fianchi e poi la testa. La base resta leggermente più larga, così la luce arriva anche in basso e la siepe non si spoglia. Prima di cominciare si controlla che non ci siano nidi. Sul lauro e sulle foglie grandi le cesoie a mano fanno un lavoro più pulito della macchina."
+  },
+  {
+   "nome": "Alberi e arbusti",
+   "testo": "Si toglie il secco, si apre la chioma, si rispetta la forma.",
+   "lungo": "Si parte dai rami secchi, spezzati o che si incrociano. Poi si alleggerisce, lasciando alla pianta la sua forma. Il taglio va fatto vicino al collare del ramo, senza monconi e senza scorticare il tronco. Capitozzare un albero lo indebolisce e fa ricrescere rami fragili. Per le piante molto alte si valuta prima l'accesso, e per alcune specie servono autorizzazioni."
+  },
+  {
+   "nome": "Giardini incolti",
+   "testo": "Rovi, infestanti e rifiuti verdi via, finché si rivede il terreno.",
+   "lungo": "Si comincia aprendo un passaggio, per capire cosa c'è sotto. Si tagliano rovi ed erbacce, si salvano le piante buone, si tolgono le radici più ostinate. Poi si rastrella e si livella. A quel punto si decide: prato, ghiaia, aiuole, qualche albero. Un solo passaggio non basta quasi mai, perché le infestanti ricrescono e vanno riprese giovani."
+  },
+  {
+   "nome": "Prato nuovo",
+   "testo": "Terra lavorata, livellata e concimata prima di vedere un filo d'erba.",
+   "lungo": "Il prato si fa sotto, non sopra. Si tolgono erbacce e sassi, si lavora la terra, si livella e si rulla. Poi si semina o si stende il rotolo, che dà subito il verde ma vuole più acqua all'inizio. I periodi migliori sono di solito la primavera e l'inizio dell'autunno. La miscela si sceglie in base a sole, ombra e bambini che ci giocano."
+  },
+  {
+   "nome": "Irrigazione",
+   "testo": "Acqua dove serve, la mattina presto, senza trascinare la gomma.",
+   "lungo": "Si misura la pressione del rubinetto, si disegnano le zone e si scavano le tracce. Il prato vuole irrigatori che si coprano tra loro, aiuole e siepi stanno meglio con la goccia. Una centralina apre e chiude da sola. Per l'inverno l'impianto va svuotato dove gela. Bagnare di rado ma a fondo fa scendere le radici."
+  }
+ ],
+ "capitoli": [
+  {
+   "titolo": "Una foto dal cancello",
+   "testo": "Mi mandi qualche foto larga e mi dici cosa ti dà più fastidio: l'erba, la siepe del vicino, un albero che fa ombra. Con le misure indicative si capisce subito che attrezzi servono."
+  },
+  {
+   "titolo": "Un giro tra le piante",
+   "testo": "Si cammina nel giardino, si guarda dove arriva il sole, si toccano le foglie e si controlla il terreno. Si decide cosa tagliare adesso e cosa lasciare alla stagione giusta. Poi si concorda il prezzo."
+  },
+  {
+   "titolo": "Lame, forbici, rastrello",
+   "testo": "Prima si toglie il secco e l'incolto, poi si potano siepi e arbusti, per ultimo il prato. Così quello che cade si raccoglie una volta sola. Le lame si tengono affilate e pulite, da una pianta all'altra."
+  },
+  {
+   "titolo": "Vialetti puliti e due consigli",
+   "testo": "Si soffiano foglie e rametti, si raccolgono i sacchi e si guarda il lavoro da lontano. Ti dico quanto bagnare, cosa tenere d'occhio e quando sarà il momento del prossimo taglio."
+  }
+ ],
+ "consigli": [
+  {
+   "titolo": "Quando potare: il periodo giusto per siepi e alberi",
+   "testo": "Sapere quando potare conta quanto saperlo fare. Molti alberi che perdono le foglie si potano a fine inverno, quando dormono e il gelo forte è passato. Gli arbusti che fioriscono presto, come il lillà e la forsizia, si toccano subito dopo la fioritura, altrimenti si tagliano via i fiori dell'anno dopo. Le siepi sempreverdi si pareggiano tra primavera e fine estate, lontano dal sole più duro e solo dopo aver controllato che non ci siano nidi. I rami secchi o pericolosi si possono togliere quasi sempre. Evita i tagli con pioggia o gelo, perché le ferite asciugano male. Nel dubbio aspetta: una pianta potata tardi si riprende, una potata male porta il segno a lungo."
+  },
+  {
+   "titolo": "Prato ingiallito: le cause più comuni",
+   "testo": "Un prato giallo non ha sempre sete. La prima cosa da guardare è il taglio: se è troppo basso, il sole brucia le radici. Poi la lama, che da consumata strappa e lascia le punte secche. Se le macchie sono tonde può essere un fungo, spesso figlio delle annaffiature serali. Se il giallo è vicino al cancello, pensa al cane. Prova anche a tirare un ciuffo: se viene via come un tappeto, sotto possono esserci larve. L'acqua va data presto la mattina, poche volte e a fondo, non un poco ogni sera. In autunno aiutano arieggiatura, un concime adatto e una risemina dei buchi. Una foto da vicino e una da lontano bastano spesso per orientarsi."
+  },
+  {
+   "titolo": "Recuperare un giardino abbandonato, un passo alla volta",
+   "testo": "Davanti a un giardino abbandonato viene voglia di tagliare tutto. Meglio andare per ordine. Prima si apre un varco e si guarda cosa c'è: spesso sotto i rovi spuntano rose, alberi da frutto, un vialetto. Si segnano le piante da salvare e si tolgono infestanti, legna secca e vecchi oggetti. Attenzione a fili, pozzetti e reti nascoste. Poi si rastrella e si lascia passare un poco di tempo, per vedere cosa ricresce. Le infestanti giovani si tolgono facilmente, quelle lasciate stare tornano padrone. Solo a questo punto si pensa a prato, siepi o ghiaia. Lo smaltimento del verde va deciso prima: da un giardino incolto ne esce molto più di quanto sembri."
+  },
+  {
+   "titolo": "Che siepe scegliere per avere privacy",
+   "testo": "La siepe giusta dipende da spazio, sole e voglia di potare. Il lauro cresce in fretta e copre bene, ma vuole tagli regolari. La fotinia ha le foglie nuove rosse e ama il sole. Il ligustro è robusto e si lascia modellare. Il tasso è lento e fitto, bello nel tempo, ma è velenoso per persone e animali. Il gelsomino su una rete occupa poco e profuma, dove l'inverno non è troppo duro. Controlla le distanze dal confine, che dipendono dalle regole locali e dall'altezza. Non piantare troppo fitto per avere subito la parete verde: le piante si soffocano e la base si spoglia. E pensa a chi dovrà potare anche dal lato del vicino."
+  }
+ ],
+ "scelte": {
+  "tipo": [
+   "Taglio del prato",
+   "Potatura siepi",
+   "Potatura alberi",
+   "Giardino incolto",
+   "Prato o piante nuove"
+  ],
+  "ambiente": [
+   "Giardino di casa",
+   "Terrazzo",
+   "Condominio",
+   "Azienda o locale",
+   "Terreno"
+  ],
+  "grandezza": [
+   "Piccolo",
+   "Medio",
+   "Grande",
+   "Non lo so ancora"
+  ],
+  "quando": [
+   "Appena possibile",
+   "Nella stagione giusta",
+   "Con regolarità",
+   "Sto solo valutando"
+  ]
+ },
+ "seo": {
+  "titolo": "Giardiniere a {comune}: prato, siepi, potature | {nome}",
+  "descrizione": "{nome}, giardiniere a {comune}: taglio del prato, potatura di siepi e alberi, giardini incolti e irrigazione. Manda una foto del giardino."
+ },
+ "varianti": [
+  {
+   "manifesto": [
+    "Un giardino non si finisce mai, si tiene per mano tutto l'anno.",
+    "Il taglio giusto oggi è il fiore che vedrai a primavera.",
+    "Una siepe dritta comincia da un filo teso e da lame affilate.",
+    "Sotto i rovi c'è quasi sempre un giardino che aspetta."
+   ],
+   "titoli": [
+    "Il giardino torna in ordine",
+    "Erba tagliata, siepi dritte",
+    "Potare al momento giusto",
+    "Fuori si sta meglio"
+   ],
+   "sottotitoli": [
+    "Cura di giardini e terrazzi a {comune} e nei dintorni.",
+    "Taglio, poto, pulisco e porto via gli sfalci se concordato.",
+    "Hai l'erba alta a {comune}? Mandami una foto del giardino."
+   ]
+  },
+  {
+   "manifesto": [
+    "Le piante non parlano, ma le foglie dicono parecchio.",
+    "Tagliare troppo in una volta fa più danni che aspettare una settimana.",
+    "Il profumo dell'erba tagliata è la parte migliore del mestiere.",
+    "Un bordo pulito cambia faccia anche al prato più semplice."
+   ],
+   "titoli": [
+    "Basta giungla dietro casa",
+    "Un prato da camminarci scalzi",
+    "Prato, siepi, alberi",
+    "Verde curato, ogni stagione"
+   ],
+   "sottotitoli": [
+    "Giardiniere a {comune} per prati, siepi, alberi e aiuole.",
+    "Ogni pianta ha il suo periodo: meglio non potare a caso.",
+    "Un intervento solo o una cura regolare, per case e condomìni."
+   ]
+  },
+  {
+   "manifesto": [
+    "Prima si guarda dove batte il sole, poi si sceglie la pianta.",
+    "L'erba alta nasconde sassi, tubi, giochi e un sacco di spazio.",
+    "Un ramo si taglia in un minuto e si rimpiange per molte stagioni.",
+    "Rastrello e scopa chiudono il lavoro, non lo sfalcio."
+   ],
+   "titoli": [
+    "Diamo aria al giardino",
+    "La siepe torna una siepe",
+    "Rovi fuori, luce dentro",
+    "Il verde che ti eri scordato"
+   ],
+   "sottotitoli": [
+    "Giardino incolto a {comune}? Si riparte dal terreno.",
+    "Rasaerba, cesoie e rastrello, poi i vialetti puliti.",
+    "Dimmi quanto sole prende e capiamo cosa può crescerci."
+   ]
+  }
+ ]
+}

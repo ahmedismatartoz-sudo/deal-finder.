@@ -1,0 +1,296 @@
+{
+ "mestiere": "Traslochi",
+ "titoli": [
+  "Cambi casa? Ci siamo",
+  "Scatole su, pensieri giù",
+  "Smontato, protetto, rimontato",
+  "Nuova casa, stesso ordine",
+  "Tutto da qui a lì",
+  "L'armadio passa dalle scale",
+  "Si carica con cura",
+  "Ogni scatola nella sua stanza",
+  "Trasloco fatto con la testa",
+  "Una casa intera su ruote",
+  "Il divano arriva come è partito",
+  "Una porta chiusa, una aperta"
+ ],
+ "sottotitoli": [
+  "Traslochi di case e uffici a {comune} e nei dintorni.",
+  "Smonto, proteggo, carico, trasporto e rimonto quello che concordiamo.",
+  "Parti da {comune} o ci arrivi? Organizziamo il trasporto.",
+  "Trasloco a {comune}: dimmi da dove, verso dove e cosa c'è.",
+  "Coperte, pellicola, cinghie e furgone caricato con criterio.",
+  "Un giorno pesante diventa più semplice se è preparato prima.",
+  "Anche un solo mobile o pochi scatoloni a {comune}: chiedi.",
+  "Piani, scale, ascensore, parcheggio: si guarda tutto prima.",
+  "Tu apri le finestre della casa nuova, al peso penso io."
+ ],
+ "servizi": [
+  {
+   "nome": "Trasloco abitazioni",
+   "testo": "Mobili e scatole spostati dalla vecchia casa alla nuova."
+  },
+  {
+   "nome": "Trasloco uffici",
+   "testo": "Scrivanie, archivi e computer imballati e riposizionati con ordine."
+  },
+  {
+   "nome": "Smontaggio e montaggio",
+   "testo": "Armadi, letti e librerie smontati e rimontati a destinazione."
+  },
+  {
+   "nome": "Imballaggio",
+   "testo": "Coperte e pellicola per i mobili, cartoni per oggetti e stoviglie."
+  },
+  {
+   "nome": "Piccoli trasporti",
+   "testo": "Un divano, un elettrodomestico o poche cose da consegnare."
+  },
+  {
+   "nome": "Salita ai piani",
+   "testo": "Scale, ascensore o piattaforma, secondo quello che permette il palazzo."
+  },
+  {
+   "nome": "Trasporto elettrodomestici",
+   "testo": "Lavatrice e frigorifero spostati in piedi e protetti."
+  },
+  {
+   "nome": "Ritiro del vecchio",
+   "testo": "I mobili che non porti con te si possono eliminare."
+  }
+ ],
+ "passi": [
+  {
+   "titolo": "Mi fai l'elenco",
+   "testo": "Foto di mobili e scatole, i due indirizzi, piani e ascensore."
+  },
+  {
+   "titolo": "Fissiamo giorno e prezzo",
+   "testo": "Si decide chi imballa, cosa si smonta e dove si parcheggia."
+  },
+  {
+   "titolo": "Si trasloca",
+   "testo": "Carico, trasporto e sistemo i mobili nelle stanze che indichi."
+  }
+ ],
+ "domande": [
+  {
+   "d": "Come mi preparo?",
+   "r": "Scrivi su ogni scatola stanza e contenuto. I libri vanno in cartoni piccoli."
+  },
+  {
+   "d": "Cosa fa salire il costo?",
+   "r": "Volume, piani senza ascensore, distanza, smontaggi, piattaforma e parcheggio difficile."
+  },
+  {
+   "d": "Cosa mando per avere un'idea?",
+   "r": "Foto delle stanze, indirizzi di partenza e arrivo, piano e ascensore."
+  },
+  {
+   "d": "Serve occupare la strada?",
+   "r": "A volte sì. Il permesso si chiede al Comune con un po' di anticipo."
+  },
+  {
+   "d": "Cosa porto io con me?",
+   "r": "Documenti, gioielli, soldi, medicine e chiavi: meglio non metterli sul furgone."
+  }
+ ],
+ "invito": [
+  "Scrivimi da dove a dove.",
+  "Chiamami e fissiamo la data.",
+  "Mandami le foto dei mobili.",
+  "Hai già il giorno? Sentiamoci."
+ ],
+ "colori": [
+  {
+   "fondo": "#fdf7ed",
+   "testo": "#2b1d0c",
+   "accento": "#b4530a",
+   "scuro": "#33220d"
+  },
+  {
+   "fondo": "#0f1b33",
+   "testo": "#eef2ff",
+   "accento": "#fb923c",
+   "scuro": "#081022"
+  },
+  {
+   "fondo": "#f1f5f9",
+   "testo": "#111827",
+   "accento": "#1d4ed8",
+   "scuro": "#111c34"
+  },
+  {
+   "fondo": "#fff4f2",
+   "testo": "#3a110c",
+   "accento": "#b91c1c",
+   "scuro": "#3d0f0a"
+  }
+ ],
+ "scena": "scatoloni",
+ "manifesto": [
+  "Un trasloco riuscito si decide prima, con un metro e un elenco.",
+  "Le viti di un armadio stanno in un sacchetto, attaccato all'armadio.",
+  "Il peso si porta con le gambe, il resto con la testa.",
+  "L'ultima scatola che carichi è la prima che ti servirà stasera."
+ ],
+ "lavori": [
+  {
+   "nome": "Trasloco abitazioni",
+   "testo": "Una casa intera spostata in ordine, stanza dopo stanza.",
+   "lungo": "Si parte dall'elenco dei mobili e delle scatole, poi si guardano porte, scale e parcheggio ai due indirizzi. Il giorno stabilito si proteggono i pezzi, si smonta quello che non passa e si carica mettendo sotto il pesante. A destinazione ogni cosa va nella stanza scritta sulla scatola. Letti e cucina vengono prima, perché la prima notte in casa nuova comincia da lì."
+  },
+  {
+   "nome": "Smontaggio e montaggio",
+   "testo": "Armadi e letti a pezzi, con le viti contate e segnate.",
+   "lungo": "Prima di svitare si fa una foto. Ogni mobile ha il suo sacchetto di viti, chiuso e attaccato a un pannello, e i pezzi si numerano. Gli armadi vecchi in truciolare soffrono a essere smontati più volte: si guarda se reggono e lo si dice prima. A destinazione si rimonta, si mette in piano e si regolano le ante, che su un pavimento diverso non tornano mai uguali."
+  },
+  {
+   "nome": "Imballaggio",
+   "testo": "Ogni oggetto fermo nel suo cartone, ogni spigolo coperto.",
+   "lungo": "I piatti vanno in verticale, avvolti uno per uno. I bicchieri con carta dentro e fuori. I libri in scatole piccole, perché un cartone grande pieno di libri non lo solleva nessuno. Gli specchi si proteggono sugli angoli e viaggiano in piedi. I vuoti si riempiono con carta o asciugamani: se scuoti la scatola non deve sentirsi nulla. Poi nastro doppio sul fondo."
+  },
+  {
+   "nome": "Trasloco uffici",
+   "testo": "Computer, archivi e scrivanie spostati seguendo una pianta.",
+   "lungo": "In ufficio conta ripartire. Si fa una pianta della sede nuova con le postazioni numerate, e lo stesso numero va su scrivania, sedia, scatole e monitor. I cavi si fotografano e si legano al loro computer. Gli archivi si spostano mantenendo l'ordine. Prima di spegnere tutto, chi segue l'informatica fa le copie dei dati e controlla che nella nuova sede ci siano rete e corrente."
+  },
+  {
+   "nome": "Salita ai piani",
+   "testo": "Scale strette, ascensore piccolo o piattaforma: si sceglie prima.",
+   "lungo": "Si misura il mobile nel punto più largo e si confronta con porte, pianerottoli e curva delle scale. Se non passa si smonta, oppure si usa una piattaforma dalla finestra, quando strada e facciata lo permettono. L'ascensore si protegge e si rispetta il carico. Conviene avvisare il condominio, liberare i pianerottoli e tenere aperto il portone."
+  },
+  {
+   "nome": "Piccoli trasporti",
+   "testo": "Un divano comprato usato, una lavatrice, dieci scatole per lo studente.",
+   "lungo": "Non sempre c'è da spostare una casa. A volte è un solo pezzo, ma pesante, delicato o troppo lungo per l'auto. Basta una foto, le misure e i due indirizzi con il piano. Si protegge con coperte, si ferma con le cinghie e si porta dentro. Se c'è da ritirare presso un venditore, si concorda prima chi apre e chi controlla il pezzo."
+  }
+ ],
+ "capitoli": [
+  {
+   "titolo": "Un giro con il telefono",
+   "testo": "Fai un video lento di ogni stanza, armadi aperti compresi, e non dimenticare cantina e balcone. Mi scrivi i due indirizzi, i piani e se c'è l'ascensore. Da lì si capisce quanto volume c'è da muovere."
+  },
+  {
+   "titolo": "Il piano della giornata",
+   "testo": "Si decide cosa viene, cosa resta e cosa si butta. Si stabilisce chi prepara le scatole, quali mobili si smontano e dove si ferma il furgone. Poi si concordano giorno e prezzo, senza lasciare zone grigie."
+  },
+  {
+   "titolo": "Dal pianerottolo al furgone",
+   "testo": "Si coprono gli spigoli, si fascia il divano, si smontano letti e armadi. Il pesante va in basso, il fragile in alto, i vuoti si riempiono. Le cinghie fermano tutto prima di chiudere il portellone."
+  },
+  {
+   "titolo": "La casa nuova prende forma",
+   "testo": "Ogni scatola va nella stanza che ha scritta sopra, i mobili dove dici tu. Si rimontano letti e armadi e si controlla che ogni cosa sia arrivata. Poi si raccolgono coperte e cartoni."
+  }
+ ],
+ "consigli": [
+  {
+   "titolo": "Come organizzare un trasloco: la lista delle cose da fare",
+   "testo": "Un trasloco si affronta meglio se diviso in tappe. Comincia eliminando: ogni oggetto che non porti è una scatola in meno da pagare e da aprire. Poi raccogli cartoni robusti, nastro e pennarelli. Imballa per prime le cose che non usi, come vestiti fuori stagione, libri e servizi buoni. Avvisa il condominio e, se serve fermare il furgone in strada, chiedi al Comune come ottenere il permesso. Sposta o chiudi luce, gas, acqua e internet, e cambia l'indirizzo per la posta. Prepara una borsa per la prima notte con lenzuola, medicine, caricatori e un cambio. Sbrina il frigorifero il giorno prima. Tieni a portata di mano forbici, carta igienica e una lampadina."
+  },
+  {
+   "titolo": "Come imballare piatti, bicchieri e oggetti fragili",
+   "testo": "Gli oggetti fragili si rompono quando si toccano tra loro, non quando si muove il furgone. Scegli cartoni piccoli e resistenti e raddoppia il nastro sul fondo. Metti uno strato di carta appallottolata, poi avvolgi ogni pezzo. I piatti vanno in piedi, di taglio, come dischi in uno scaffale. I bicchieri si riempiono di carta e stanno a testa in giù, i calici con lo stelo ben fasciato. I vuoti si chiudono con carta o strofinacci. La carta di giornale macchia, quindi a contatto con la porcellana usa quella bianca. Scrivi fragile su più lati e segna il verso. Prova finale: solleva e scuoti appena. Se senti un rumore, manca carta."
+  },
+  {
+   "titolo": "Quanto costa un trasloco: da cosa dipende",
+   "testo": "Il prezzo di un trasloco dipende più dal volume e dai piani che dai chilometri. Un monolocale al quarto piano senza ascensore può essere più faticoso di un appartamento a terra. Contano quanti mobili vanno smontati, chi prepara le scatole, quanto dista il furgone dal portone e se serve una piattaforma. Anche i pezzi speciali pesano: pianoforte, cassaforte, armadi a muro, piante grandi. Per ricevere una cifra sensata manda foto o video di ogni stanza, comprese cantina, balcone e soffitta, che si dimenticano sempre. Chiedi cosa è compreso: imballaggio, materiali, montaggio, permessi. E chiedi come vengono gestiti eventuali danni. Se la data è flessibile dillo, perché i fine settimana sono i giorni più richiesti."
+  },
+  {
+   "titolo": "Trasloco con bambini o animali: come renderlo più leggero",
+   "testo": "Per un bambino o per un gatto, il trasloco è il giorno in cui la casa sparisce. Si può rendere più leggero. Lascia la cameretta per ultima quando imballi e montala per prima all'arrivo, con le stesse lenzuola e gli stessi giochi. Fai preparare al bambino una scatola tutta sua, da tenere vicino. Il giorno del trasporto, se puoi, affidalo a nonni o amici: le scale piene di mobili non sono un posto per giocare. Gli animali vanno tenuti in una stanza chiusa, con acqua e la loro coperta, e un cartello sulla porta. Nella casa nuova apri al gatto una stanza alla volta e aggiorna l'indirizzo legato al microchip."
+  }
+ ],
+ "scelte": {
+  "tipo": [
+   "Trasloco casa",
+   "Trasloco ufficio",
+   "Pochi mobili",
+   "Solo smontaggio e montaggio",
+   "Imballaggio"
+  ],
+  "ambiente": [
+   "Appartamento",
+   "Casa indipendente",
+   "Ufficio",
+   "Negozio",
+   "Stanza singola"
+  ],
+  "grandezza": [
+   "Pochi pezzi",
+   "Uno o due locali",
+   "Tre locali o più",
+   "Non lo so ancora"
+  ],
+  "quando": [
+   "Ho già la data",
+   "Nelle prossime settimane",
+   "Tra qualche mese",
+   "Sto solo valutando"
+  ]
+ },
+ "seo": {
+  "titolo": "Traslochi a {comune}: case, uffici, mobili | {nome}",
+  "descrizione": "{nome}: traslochi di case e uffici a {comune} e dintorni. Smontaggio, imballaggio, trasporto e montaggio. Scrivi da dove a dove."
+ },
+ "varianti": [
+  {
+   "manifesto": [
+    "Un trasloco riuscito si decide prima, con un metro e un elenco.",
+    "Le viti di un armadio stanno in un sacchetto, attaccato all'armadio.",
+    "Il peso si porta con le gambe, il resto con la testa.",
+    "L'ultima scatola che carichi è la prima che ti servirà stasera."
+   ],
+   "titoli": [
+    "Cambi casa? Ci siamo",
+    "Scatole su, pensieri giù",
+    "Smontato, protetto, rimontato",
+    "Nuova casa, stesso ordine"
+   ],
+   "sottotitoli": [
+    "Traslochi di case e uffici a {comune} e nei dintorni.",
+    "Smonto, proteggo, carico, trasporto e rimonto quello che concordiamo.",
+    "Parti da {comune} o ci arrivi? Organizziamo il trasporto."
+   ]
+  },
+  {
+   "manifesto": [
+    "Ogni scatola ha un nome e una stanza, altrimenti diventa un enigma.",
+    "Il furgone si riempie come un muro: pesi sotto, vuoti chiusi.",
+    "Una coperta messa bene vale più di mille raccomandazioni.",
+    "La curva delle scale si misura prima, mai con il divano in mano."
+   ],
+   "titoli": [
+    "Tutto da qui a lì",
+    "L'armadio passa dalle scale",
+    "Si carica con cura",
+    "Ogni scatola nella sua stanza"
+   ],
+   "sottotitoli": [
+    "Trasloco a {comune}: dimmi da dove, verso dove e cosa c'è.",
+    "Coperte, pellicola, cinghie e furgone caricato con criterio.",
+    "Un giorno pesante diventa più semplice se è preparato prima."
+   ]
+  },
+  {
+   "manifesto": [
+    "Dentro gli scatoloni c'è la tua vita, e si tratta di conseguenza.",
+    "Lo specchio viaggia in piedi, i piatti di taglio, i libri in poche scatole.",
+    "Tra la vecchia casa e la nuova ci sono solo buone cinghie.",
+    "La sera, almeno il letto deve essere montato e pronto."
+   ],
+   "titoli": [
+    "Trasloco fatto con la testa",
+    "Una casa intera su ruote",
+    "Il divano arriva come è partito",
+    "Una porta chiusa, una aperta"
+   ],
+   "sottotitoli": [
+    "Anche un solo mobile o pochi scatoloni a {comune}: chiedi.",
+    "Piani, scale, ascensore, parcheggio: si guarda tutto prima.",
+    "Tu apri le finestre della casa nuova, al peso penso io."
+   ]
+  }
+ ]
+}

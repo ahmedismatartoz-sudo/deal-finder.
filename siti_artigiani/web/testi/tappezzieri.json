@@ -1,0 +1,296 @@
+{
+ "mestiere": "Tappezziere",
+ "titoli": [
+  "Il divano rinasce",
+  "Stoffa nuova, stessa poltrona",
+  "Sedute di nuovo comode",
+  "Cucito su misura",
+  "Non buttare il divano",
+  "Scegli il tessuto",
+  "Sedie come nuove",
+  "Bottone dopo bottone",
+  "Il pezzo di famiglia",
+  "Sotto la stoffa, il mestiere",
+  "Cuciture dritte, spigoli morbidi",
+  "Torna il tuo posto preferito"
+ ],
+ "sottotitoli": [
+  "Rifacimento di divani, poltrone e sedie a {comune} e nei dintorni.",
+  "Imbottitura, cinghie e rivestimento: si controlla tutto il pezzo.",
+  "Divano sfondato a {comune}? Spesso struttura e forma si salvano.",
+  "Tappezziere a {comune} per case, locali e sale d'attesa.",
+  "Mandami una foto davanti e una di lato.",
+  "Tessuto, pelle o ecopelle, scelti per come vivi la casa.",
+  "Poltrone della nonna, testiere, panche e cuscini a {comune}.",
+  "Si toglie la stoffa vecchia e si guarda cosa c'è sotto.",
+  "Il tessuto si tocca, si piega e si guarda alla luce."
+ ],
+ "servizi": [
+  {
+   "nome": "Rivestimento divani",
+   "testo": "Stoffa o pelle nuova, tagliata sulla forma del tuo divano."
+  },
+  {
+   "nome": "Poltrone",
+   "testo": "Imbottitura e rivestimento rifatti, anche su modelli d'epoca."
+  },
+  {
+   "nome": "Sedie",
+   "testo": "Sedute e schienali rinnovati, singoli o in serie."
+  },
+  {
+   "nome": "Cambio imbottitura",
+   "testo": "Gommapiuma nuova della densità adatta a te."
+  },
+  {
+   "nome": "Testiere letto",
+   "testo": "Testiere imbottite su misura per la camera."
+  },
+  {
+   "nome": "Cuscini e fodere",
+   "testo": "Cuscini su misura e fodere sfoderabili."
+  },
+  {
+   "nome": "Tendaggi",
+   "testo": "Tende confezionate e montate secondo la finestra."
+  },
+  {
+   "nome": "Sedute per locali",
+   "testo": "Panche e sedie di bar e ristoranti ripristinate."
+  }
+ ],
+ "passi": [
+  {
+   "titolo": "Mi mandi le foto",
+   "testo": "Il pezzo intero, i punti rovinati e le misure."
+  },
+  {
+   "titolo": "Scegliamo il tessuto",
+   "testo": "Si guardano campioni e imbottitura, poi si concordano prezzo e consegna."
+  },
+  {
+   "titolo": "Lavoro e riconsegna",
+   "testo": "Smonto, rifaccio, rivesto e te lo riporto come concordato."
+  }
+ ],
+ "domande": [
+  {
+   "d": "Conviene rifare o comprare?",
+   "r": "Se la struttura è solida e ti piace la forma, spesso conviene rifare."
+  },
+  {
+   "d": "Cosa fa salire il costo?",
+   "r": "Metri di tessuto, pelle, lavorazioni con bottoni e struttura da riparare."
+  },
+  {
+   "d": "Cosa mando per avere un'idea?",
+   "r": "Foto davanti, lato e retro, larghezza e numero di posti."
+  },
+  {
+   "d": "Quale tessuto con gli animali?",
+   "r": "Trame fitte e lisce, lavabili, che non si impigliano con le unghie."
+  },
+  {
+   "d": "Come preparo il ritiro?",
+   "r": "Togli oggetti e coperte, controlla porte e scale per il passaggio."
+  }
+ ],
+ "invito": [
+  "Mandami una foto del divano.",
+  "Chiamami e guardiamo i tessuti.",
+  "Scrivimi cosa vuoi rifare.",
+  "Poltrona da salvare? Sentiamoci."
+ ],
+ "colori": [
+  {
+   "fondo": "#f9f0f0",
+   "testo": "#2f1518",
+   "accento": "#a1303f",
+   "scuro": "#401a20"
+  },
+  {
+   "fondo": "#1f2233",
+   "testo": "#f1eef8",
+   "accento": "#e9a6b3",
+   "scuro": "#11131f"
+  },
+  {
+   "fondo": "#f4f6ee",
+   "testo": "#232a18",
+   "accento": "#6a6b14",
+   "scuro": "#2e3417"
+  },
+  {
+   "fondo": "#fdf4e7",
+   "testo": "#33210f",
+   "accento": "#a85507",
+   "scuro": "#402a12"
+  }
+ ],
+ "scena": "poltrona",
+ "manifesto": [
+  "Un divano si giudica da seduti, dopo mezz'ora, non dalla foto.",
+  "Sotto la stoffa ci sono cinghie, molle e una storia da rifare bene.",
+  "La riga del tessuto deve correre dritta dallo schienale al bracciolo.",
+  "La poltrona di tuo nonno ha solo bisogno di fiato nuovo."
+ ],
+ "lavori": [
+  {
+   "nome": "Rivestimento divani",
+   "testo": "Si smonta la vecchia pelle e si cuce quella nuova sulla forma.",
+   "lungo": "La fodera vecchia si toglie pezzo per pezzo e diventa il modello per tagliare quella nuova. Prima di rivestire si controllano telaio, cinghie e molle, perché coprire un guasto non serve. Se il tessuto ha righe o disegni si fanno combaciare tra seduta, schienale e braccioli. Dove possibile si mettono le cerniere, così i cuscini si sfoderano. I punti più usati si rinforzano."
+  },
+  {
+   "nome": "Poltrone",
+   "testo": "Molle, crine o gommapiuma: ogni modello si rifà a modo suo.",
+   "lungo": "Le poltrone d'epoca hanno spesso molle legate a mano e imbottitura naturale. Si può mantenere quella tecnica o passare a materiali moderni, e la seduta cambia. Si incollano gli incastri lenti, si ritendono le cinghie, si ricostruisce la forma. Bottoni, borchie e passamanerie si riprendono dal vecchio o si scelgono nuovi. Il legno a vista si può pulire e ritoccare prima di mettere la stoffa."
+  },
+  {
+   "nome": "Cambio imbottitura",
+   "testo": "La seduta torna su, con la densità giusta per chi la usa.",
+   "lungo": "Quando il cuscino resta schiacciato e senti la struttura, la gommapiuma ha finito il suo lavoro. Si sceglie quella nuova guardando densità e portanza: non è vero che duro vuol dire migliore. Per una seduta morbida ma sostenuta si uniscono strati diversi, con una falda intorno che riempie la fodera. Spesso il rivestimento resta lo stesso. Conviene rifare tutti i cuscini insieme, altrimenti uno resta più alto."
+  },
+  {
+   "nome": "Sedie",
+   "testo": "Una sola o tutte quelle del tavolo, con sedute rifatte uguali.",
+   "lungo": "La seduta di una sedia si rifà partendo dal fondo: cinghie, pannello o paglia. Si toglie la stoffa vecchia, si cambia l'imbottitura e si tira il tessuto nuovo in modo uniforme, senza pieghe negli angoli. Se sono tante si segna ogni pezzo, perché i telai non sono mai identici. In cucina conviene un materiale che si pulisca con un panno, in sala si può osare."
+  },
+  {
+   "nome": "Testiere letto",
+   "testo": "Una parete morbida dietro il cuscino, della misura che vuoi.",
+   "lungo": "Si decide se fissarla al letto o al muro, quanto deve essere alta con il materasso vero e se servono spazi per prese e comodini. La base è un pannello leggero, sopra vanno imbottitura e tessuto. Può essere liscia, a fasce verticali o trapuntata con i bottoni. Per chi legge a letto serve un'imbottitura più consistente. Una stoffa che si spolvera facilmente rende la vita più semplice."
+  },
+  {
+   "nome": "Sedute per locali",
+   "testo": "Panche, sgabelli e divanetti rimessi in ordine per chi si siede ogni giorno.",
+   "lungo": "In un locale le sedute si consumano in fretta: bordi, angoli e cuciture cedono per primi. Servono materiali resistenti, facili da pulire e, dove richiesto, con la reazione al fuoco prevista: chiedi sempre la scheda del tessuto. Si può lavorare a gruppi, così la sala non resta vuota. Le panche a muro si rifanno anche sul posto, quando lo spazio lo consente."
+  }
+ ],
+ "capitoli": [
+  {
+   "titolo": "Tre foto del pezzo",
+   "testo": "Davanti, di lato e dietro, più una dei punti rovinati. Mi scrivi la larghezza, quanti posti ha e cosa non va: è sfondato, macchiato, strappato o ti ha solo stancato. Così si capisce se vale la pena."
+  },
+  {
+   "titolo": "Campioni sul bracciolo",
+   "testo": "I tessuti si guardano appoggiati al divano, alla luce di casa. Si parla di chi lo usa, di animali, bambini, sole. Si prova la densità dell'imbottitura e si decide cosa rifare. Poi si concordano prezzo e ritiro."
+  },
+  {
+   "titolo": "Smontare fino al legno",
+   "testo": "Si tolgono graffette e vecchia stoffa, si controllano telaio e molle, si ripara quello che cede. Si tagliano i pezzi, si cuciono, si imbottisce. La forma torna un po' alla volta, tirando il tessuto sempre dallo stesso verso."
+  },
+  {
+   "titolo": "Di nuovo al suo posto",
+   "testo": "Il pezzo torna a casa e ti ci siedi subito, perché la prova vera è quella. Si guardano righe, cuciture e angoli. Ti spiego come pulirlo, come girare i cuscini e cosa evitare sulla stoffa."
+  }
+ ],
+ "consigli": [
+  {
+   "titolo": "Rifare il divano o comprarlo nuovo: come decidere",
+   "testo": "Prima di buttare un divano, sollevalo da un angolo. Se è pesante e non si torce, la struttura è probabilmente buona e vale la pena parlarne. Se scricchiola, si piega o ha il telaio in truciolare rotto, spesso conviene cambiare. Rifarlo ha senso quando la forma ti piace, entra giusto nella stanza, ha un valore affettivo o una misura che non trovi più. Tieni presente che il lavoro di un tappezziere può costare quanto un divano nuovo di fascia semplice: il confronto va fatto con un divano di pari qualità. In mezzo ci sono soluzioni più leggere, come cambiare solo le imbottiture o rifare i cuscini della seduta. Tre foto e la larghezza bastano per cominciare a ragionarci."
+  },
+  {
+   "titolo": "Quale tessuto scegliere per il divano",
+   "testo": "Il tessuto del divano va scelto pensando a chi ci si siede davvero. Con bambini servono fibre facili da smacchiare e, meglio ancora, fodere che si tolgono. Con gatti evita trame larghe e bouclé, perché le unghie si agganciano: il velluto corto e fitto di solito regge meglio. Vicino a una finestra al sole scegli tinte che resistono alla luce. Il cotone e il lino sono freschi ma si stropicciano, le fibre miste restano più tese. Guarda sulla scheda la resistenza all'abrasione, che cresce con il numero di cicli. La pelle dura e invecchia bene, l'ecopelle si pulisce in un attimo ma con il tempo può sfogliarsi. Chiedi un campione e lascialo qualche giorno sul bracciolo."
+  },
+  {
+   "titolo": "Divano sfondato: da cosa dipende e come si ripara",
+   "testo": "Quando il divano affonda, la colpa può essere di tre cose. La gommapiuma, che con l'uso perde corpo. Le cinghie elastiche, che si allentano o si staccano. Le molle o il telaio, che cedono. Per capirlo togli i cuscini e premi con la mano sulla base: se scende molto da un lato, il problema è sotto. Se la base è ferma, basta rifare le imbottiture. Mettere una tavola di legno sotto i cuscini è un rimedio che dura poco e rovina la seduta. Una riparazione fatta presto evita che il telaio si spezzi. Gira e scambia i cuscini di tanto in tanto, se sono uguali, e non sederti sempre sul bracciolo."
+  },
+  {
+   "titolo": "Come pulire divani e poltrone senza rovinarli",
+   "testo": "Aspirare è la prima cura del divano: polvere e briciole consumano la stoffa dall'interno. Usa la bocchetta morbida e arriva fino in fondo alle fessure. Per le macchie, tampona subito con un panno bianco, senza strofinare, partendo dal bordo verso il centro. Prova ogni prodotto in un punto nascosto. Leggi l'etichetta: alcune stoffe temono l'acqua e fanno aloni. Le fodere sfoderabili si lavano seguendo le indicazioni e si rimettono ancora appena umide, così si distendono meglio. La pelle vuole un panno poco umido e, ogni tanto, una crema adatta. Tieni il divano un po' lontano da termosifoni e sole diretto. E niente vapore sul velluto senza una prova, perché il pelo può schiacciarsi per sempre."
+  }
+ ],
+ "scelte": {
+  "tipo": [
+   "Divano",
+   "Poltrona",
+   "Sedie",
+   "Testiera o cuscini",
+   "Tende"
+  ],
+  "ambiente": [
+   "Casa",
+   "Bar o ristorante",
+   "Ufficio",
+   "Hotel o B&B",
+   "Studio o sala d'attesa"
+  ],
+  "grandezza": [
+   "Un pezzo",
+   "Due o tre pezzi",
+   "Quattro pezzi o più",
+   "Non lo so ancora"
+  ],
+  "quando": [
+   "Appena possibile",
+   "Nelle prossime settimane",
+   "Senza fretta",
+   "Sto solo valutando"
+  ]
+ },
+ "seo": {
+  "titolo": "Tappezziere a {comune}: divani e poltrone | {nome}",
+  "descrizione": "{nome}, tappezziere a {comune}: rifacimento di divani, poltrone, sedie, imbottiture e testiere su misura. Manda tre foto del pezzo."
+ },
+ "varianti": [
+  {
+   "manifesto": [
+    "Un divano si giudica da seduti, dopo mezz'ora, non dalla foto.",
+    "Sotto la stoffa ci sono cinghie, molle e una storia da rifare bene.",
+    "La riga del tessuto deve correre dritta dallo schienale al bracciolo.",
+    "La poltrona di tuo nonno ha solo bisogno di fiato nuovo."
+   ],
+   "titoli": [
+    "Il divano rinasce",
+    "Stoffa nuova, stessa poltrona",
+    "Sedute di nuovo comode",
+    "Cucito su misura"
+   ],
+   "sottotitoli": [
+    "Rifacimento di divani, poltrone e sedie a {comune} e nei dintorni.",
+    "Imbottitura, cinghie e rivestimento: si controlla tutto il pezzo.",
+    "Divano sfondato a {comune}? Spesso struttura e forma si salvano."
+   ]
+  },
+  {
+   "manifesto": [
+    "La stoffa si sceglie con le dita, prima che con gli occhi.",
+    "Una struttura in legno buono merita una seconda vita.",
+    "Ogni graffetta tolta racconta come era stato fatto il lavoro prima.",
+    "Un cordoncino ben cucito tiene insieme tutta la forma."
+   ],
+   "titoli": [
+    "Non buttare il divano",
+    "Scegli il tessuto",
+    "Sedie come nuove",
+    "Bottone dopo bottone"
+   ],
+   "sottotitoli": [
+    "Tappezziere a {comune} per case, locali e sale d'attesa.",
+    "Mandami una foto davanti e una di lato.",
+    "Tessuto, pelle o ecopelle, scelti per come vivi la casa."
+   ]
+  },
+  {
+   "manifesto": [
+    "Il cuscino giusto ti accoglie, poi ti rimanda su.",
+    "Si smonta con pazienza, perché la vecchia fodera fa da cartamodello.",
+    "Certe poltrone non si trovano più, per questo si tengono.",
+    "Tra comodo e sfondato ci sono pochi centimetri di gommapiuma."
+   ],
+   "titoli": [
+    "Il pezzo di famiglia",
+    "Sotto la stoffa, il mestiere",
+    "Cuciture dritte, spigoli morbidi",
+    "Torna il tuo posto preferito"
+   ],
+   "sottotitoli": [
+    "Poltrone della nonna, testiere, panche e cuscini a {comune}.",
+    "Si toglie la stoffa vecchia e si guarda cosa c'è sotto.",
+    "Il tessuto si tocca, si piega e si guarda alla luce."
+   ]
+  }
+ ]
+}

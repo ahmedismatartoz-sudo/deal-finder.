@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>{{seotitolo}}</title>
+<meta name="description" content="{{seodescr}}">
+<link rel="stylesheet" href="{{design}}/stile.css">
+<script type="application/ld+json">{{{ld}}}</script>
+<script>document.documentElement.classList.add('js')</script>
+</head>
+<body class="{{coppia}} {{palette}}" data-prima="{{prima}}" data-primal="{{prima_l}}" data-dopo="{{dopo}}" data-dopol="{{dopo_l}}" data-prof="{{prof}}" data-profl="{{prof_l}}" data-d1="{{d1}}" data-d2="{{d2}}" data-d3="{{d3}}" data-contatto="{{contatto}}" data-luogo="{{comune}}" data-mestiere="{{mestiere}}" data-nome="{{nome}}">
+<p class="avviso">{{avviso}}</p>
+
+<main>
+<section class="soglia" id="inizio" data-p>
+ <div class="palco">
+  <div class="quadro">
+   <header class="nome"><strong data-righe="2">{{nome}}</strong><span>{{mestiere}}{{#comune}}, {{comune}}{{/comune}}{{#pr}} ({{pr}}){{/pr}}</span></header>
+   <figure class="foto"><picture><source media="(min-aspect-ratio:1/1)" srcset="{{dopo_l}}"><img class="ripiego" src="{{dopo}}" alt="{{mestiere}}: lavoro finito, immagine illustrativa" fetchpriority="high"></picture></figure>
+   <h1 data-righe="4">{{titolo}}</h1>
+   <p class="sotto">{{sottotitolo}}</p>
+   <p class="nota">Immagini illustrative</p>
+  </div>
+  <canvas class="tela" id="v-soglia" aria-hidden="true"></canvas>
+ </div>
+</section>
+
+<section class="lastra" id="prima-dopo" data-p>
+ <div class="palco">
+  <picture class="meta"><source media="(min-aspect-ratio:1/1)" srcset="{{prima_l}}"><img class="ripiego" src="{{prima}}" alt="Prima del lavoro, immagine illustrativa" loading="lazy"></picture>
+  <picture class="meta due"><source media="(min-aspect-ratio:1/1)" srcset="{{dopo_l}}"><img class="ripiego" src="{{dopo}}" alt="Dopo il lavoro, immagine illustrativa" loading="lazy"></picture>
+  <canvas class="tela" id="v-lastra" aria-hidden="true"></canvas>
+  <input type="range" id="sposta" min="0" max="100" value="30" aria-label="Sposta la lastra: attraverso si vede il dopo">
+  <div class="cartiglio"><h2 data-righe="2">Attraverso, il dopo</h2><p>Fuori dal vetro com'era. Sposta la lastra con il dito. <small>Immagini illustrative</small></p></div>
+ </div>
+</section>
+
+<section class="profondo" id="manifesto" data-p>
+ <div class="palco">
+  <div class="frasi">{{#manifesto}}<p data-righe="7">{{.}}</p>{{/manifesto}}</div>
+  <canvas class="tela" id="v-profondo" aria-hidden="true"></canvas>
+ </div>
+</section>
+
+<section class="lavori" id="lavori" data-p>
+ <h2 data-righe="2">I lavori, faccia per faccia</h2>
+ <div class="blocchi">{{#lavori}}<article class="prisma"><div class="solido">
+  <div class="faccia davanti"><div class="lume" aria-hidden="true"></div><h3 data-righe="3">{{nome}}</h3></div>
+  <div class="faccia sopra"><p class="forte">{{testo}}</p><p>{{lungo}}</p></div>
+ </div></article>{{/lavori}}</div>
+ <p class="nota">Immagini illustrative</p>
+</section>
+
+<section class="strati" id="metodo" data-p>
+ <div class="palco">
+  <canvas class="tela" id="v-strati" aria-hidden="true"></canvas>
+  <h2 data-righe="2">Quattro strati, un lavoro</h2>
+  <div class="tempi">{{#capitoli}}<article><h3 data-righe="2">{{titolo}}</h3><p>{{testo}}</p></article>{{/capitoli}}</div>
+ </div>
+</section>
+
+<section class="canne" id="dettaglio" data-p>
+ <div class="palco">
+  <img class="ripiego" src="{{#d2}}{{d2}}{{/d2}}{{^d2}}{{dopo}}{{/d2}}" alt="Dettaglio ravvicinato, immagine illustrativa" loading="lazy">
+  <canvas class="tela" id="v-canne" aria-hidden="true"></canvas>
+  <div class="cartiglio"><h2 data-righe="2">Il dettaglio, nitido</h2><p>Appoggia il dito: il vetro cannettato si spiana. <small>Immagini illustrative</small></p></div>
+ </div>
+</section>
+
+<section class="lamelle" id="servizi" data-p>
+ <h2 data-righe="2">Si fa anche questo</h2>
+ {{#dichiarati}}<span class="detto">{{.}}</span>{{/dichiarati}}
+ <div class="elenco">{{#servizi}}<article><h3>{{nome}}</h3><p>{{testo}}</p></article>{{/servizi}}</div>
+</section>
+
+<section class="scelta" id="richiesta" data-p>
+ <h2 data-righe="5">Quattro tocchi e il messaggio è pronto</h2>
+ <form id="modulo">
+  <div class="mazzo">
+   <fieldset><legend>Che lavoro è?</legend>{{#tipi}}<label><input type="radio" name="tipo" value="{{.}}"><span>{{.}}</span></label>{{/tipi}}</fieldset>
+   <fieldset><legend>In quale ambiente?</legend>{{#ambienti}}<label><input type="radio" name="ambiente" value="{{.}}"><span>{{.}}</span></label>{{/ambienti}}</fieldset>
+   <fieldset><legend>Quanto è grande?</legend>{{#grandezze}}<label><input type="radio" name="grandezza" value="{{.}}"><span>{{.}}</span></label>{{/grandezze}}</fieldset>
+   <fieldset><legend>Per quando?</legend>{{#quandi}}<label><input type="radio" name="quando" value="{{.}}"><span>{{.}}</span></label>{{/quandi}}</fieldset>
+   <div class="fine"><p class="testo" data-testo aria-live="polite"></p><a class="tasto" data-manda href="{{contatto}}">Manda su {{contattonome}}</a></div>
+  </div>
+  <div class="comandi"><button type="button" data-passo="-1">Indietro</button><button type="button" data-passo="1">Avanti</button></div>
+ </form>
+</section>
+
+<section class="consigli" id="consigli" data-p>
+ {{#consigli}}<article class="spessa"><div class="corpo"><h2 data-righe="5">{{titolo}}</h2><p>{{testo}}</p></div></article>{{/consigli}}
+</section>
+
+<section class="domande" id="domande" data-p>
+ <h2 data-righe="2">Domande chiare</h2>
+ <div class="righe">{{#domande}}<details><summary>{{d}}</summary><div class="giu"><p>{{r}}</p></div></details>{{/domande}}</div>
+</section>
+
+<section class="zona" id="zona" data-p>
+ <canvas class="tela" id="v-zona" aria-hidden="true"></canvas>
+ <div class="dove"><h2 data-righe="3">{{#comune}}{{comune}}, e poco oltre{{/comune}}{{^comune}}In zona, e poco oltre{{/comune}}</h2>{{#indirizzo}}<p>{{indirizzo}}{{#comune}}, {{comune}}{{/comune}}{{#pr}} ({{pr}}){{/pr}}</p>{{/indirizzo}}<p>Indica il paese nel messaggio, così si capisce subito la strada.</p></div>
+</section>
+
+<section class="uscita" id="contatti" data-p>
+ <div class="palco">
+  <div class="chiusa">
+   <p class="invito" data-righe="4">{{invito}}</p>
+   <a class="numerone" data-righe="1" href="tel:+39{{tel}}">{{telbello}}</a>
+   <div class="due-tasti" data-no><a class="tasto" href="tel:+39{{tel}}">Chiama</a><a class="tasto vuoto" href="{{contatto}}">{{contattonome}}</a></div>
+   <footer><strong>{{nome}}</strong><span>{{mestiere}}{{#indirizzo}}, {{indirizzo}}{{/indirizzo}}{{#comune}}, {{comune}}{{/comune}}{{#pr}} ({{pr}}){{/pr}}</span><span>{{avviso}}. Immagini illustrative.</span></footer>
+  </div>
+  <canvas class="tela" id="v-uscita" aria-hidden="true"></canvas>
+ </div>
+</section>
+</main>
+
+<div class="sponda"><a href="tel:+39{{tel}}">Chiama</a><a href="{{contatto}}">{{contattonome}}</a></div>
+<script src="{{design}}/moto.js" defer></script>
+</body>
+</html>

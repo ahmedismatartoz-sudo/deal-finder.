@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex"><title>{{seotitolo}}</title><meta name="description" content="{{seodescr}}">
+<link rel="stylesheet" href="{{design}}/stile.css"><script type="application/ld+json">{{{ld}}}</script></head>
+<body class="{{coppia}} {{palette}}" data-prima="{{prima}}" data-dopo="{{dopo}}" data-prof="{{prof}}" data-priml="{{prima_l}}" data-dopol="{{dopo_l}}" data-profl="{{prof_l}}" data-d1="{{d1}}" data-d2="{{d2}}" data-d3="{{d3}}" data-contatto="{{contatto}}">
+<canvas id="mondo" aria-hidden="true"></canvas>
+<p class="avviso">{{avviso}}</p>
+<main>
+<section class="apre" data-s="torre" id="su"><div class="intro"><p class="nome">{{nome}}</p><h1 class="fit">{{titolo}}</h1><img class="solo" alt="Immagine illustrativa" hidden><div class="giu"><p>{{sottotitolo}}</p><small>Immagini illustrative</small></div></div></section>
+<section class="muro" data-s="muro"><div class="fermo"><div class="cartello"><h2>Gira i cubi col dito</h2><p>Da una parte il prima, dall’altra il lavoro finito.</p></div><small class="ill">Immagini illustrative</small></div></section>
+<section class="manifesto" data-s="onda">{{#manifesto}}<p class="frase">{{.}}</p>{{/manifesto}}</section>
+<section class="lavori" data-s="gira" id="lavori"><div class="fermo"><div class="prisma">{{#lavori}}<article><h2>{{nome}}</h2><p>{{testo}}</p><details><summary>Come lo faccio</summary><p>{{lungo}}</p></details></article>{{/lavori}}</div><small class="ill">Immagini illustrative</small></div></section>
+<section class="capitoli" data-s="scala"><div class="fermo"><h2 class="tit">Si costruisce in quattro mosse</h2><div class="rullo">{{#capitoli}}<article><h3>{{titolo}}</h3><p>{{testo}}</p></article>{{/capitoli}}</div></div></section>
+<section class="tocco" data-s="preme"><div class="fermo"><div class="cartello"><h2>Premi sul dettaglio</h2><p>Ogni tassello si muove. Scorri e cambia faccia.</p></div><small class="ill">Immagini illustrative</small></div></section>
+<section class="servizi" data-s="orbita"><h2 class="fit">Tutto quello che si può incastrare</h2><ul>{{#servizi}}<li><h3>{{nome}}</h3><p>{{testo}}</p></li>{{/servizi}}</ul></section>
+<section class="componi" data-s="piani" id="scegli"><div class="vista"><h2>Componi il tuo lavoro</h2><p id="msg" aria-live="polite"></p></div>
+ <form><fieldset><legend>Che lavoro</legend>{{#tipi}}<label><input type="radio" name="tipo" value="{{.}}"><span>{{.}}</span></label>{{/tipi}}</fieldset>
+ <fieldset><legend>Dove</legend>{{#ambienti}}<label><input type="radio" name="ambiente" value="{{.}}"><span>{{.}}</span></label>{{/ambienti}}</fieldset>
+ <fieldset><legend>Quanto è grande</legend>{{#grandezze}}<label><input type="radio" name="grandezza" value="{{.}}"><span>{{.}}</span></label>{{/grandezze}}</fieldset>
+ <fieldset><legend>Quando</legend>{{#quandi}}<label><input type="radio" name="quando" value="{{.}}"><span>{{.}}</span></label>{{/quandi}}</fieldset>
+ <a class="invia" href="{{contatto}}">Manda su {{contattonome}}</a></form></section>
+<section class="consigli" data-s="pioggia"><h2 class="fit">Prima di cominciare</h2>{{#consigli}}<article><h3>{{titolo}}</h3><p>{{testo}}</p></article>{{/consigli}}</section>
+<section class="domande" data-s="colonne"><h2 class="fit">Domande spigolose</h2>{{#domande}}<details><summary>{{d}}</summary><div class="risp"><p>{{r}}</p></div></details>{{/domande}}</section>
+<section class="fine" data-s="finale" id="contatti"><div class="f-in"><h2 class="fit">{{invito}}</h2><div class="vuoto"></div><a class="num" href="tel:+39{{tel}}">{{telbello}}</a><p class="az"><a class="tasto" href="tel:+39{{tel}}">Chiama</a><a class="tasto due" href="{{contatto}}">{{contattonome}}</a></p><p class="zona">{{#indirizzo}}{{indirizzo}}, {{/indirizzo}}{{comune}}{{#pr}} ({{pr}}){{/pr}}, e i comuni vicini</p></div></section>
+</main>
+<footer><b>{{nome}}</b><p>{{mestiere}} a {{comune}}</p><p>{{avviso}}. Immagini illustrative: scene ricostruite in 3D, non lavori eseguiti da {{nome}}.</p></footer>
+<nav class="barra" aria-label="Contatti"><a class="tasto" href="tel:+39{{tel}}">Chiama</a><a class="tasto due" href="{{contatto}}">{{contattonome}}</a></nav>
+<script src="{{design}}/moto.js" defer></script></body></html>

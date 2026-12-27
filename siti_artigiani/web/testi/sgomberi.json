@@ -1,0 +1,296 @@
+{
+ "mestiere": "Sgomberi",
+ "titoli": [
+  "Stanza piena? Si libera",
+  "Cantina di nuovo vuota",
+  "Spazio, finalmente",
+  "La casa torna libera",
+  "Via il superfluo",
+  "Si rivede il pavimento",
+  "Solai, box e cantine",
+  "Quello che resta lo decidi tu",
+  "Dalla catasta alla luce",
+  "La porta si riapre tutta",
+  "Un peso in meno, davvero",
+  "Svuotare con rispetto"
+ ],
+ "sottotitoli": [
+  "Sgombero di case, cantine e box a {comune} e nei dintorni.",
+  "Tu indichi cosa resta, il resto si porta via.",
+  "Devi consegnare un appartamento a {comune}? Parti dallo sgombero.",
+  "Sgombero cantine a {comune}: mandami una foto dalla porta.",
+  "Mobili vecchi, scatole dimenticate, elettrodomestici: si carica e si libera.",
+  "Un lavoro faticoso in meno per te, fatto con rispetto.",
+  "Solai, garage e case di famiglia da svuotare a {comune}.",
+  "Prima si guarda cosa tenere, poi si carica il furgone.",
+  "Piano, ascensore e quantità: con questo si parte."
+ ],
+ "servizi": [
+  {
+   "nome": "Sgombero appartamenti",
+   "testo": "Stanze svuotate da mobili e oggetti, tenendo da parte ciò che indichi."
+  },
+  {
+   "nome": "Cantine e solai",
+   "testo": "Scatole, ferraglia e vecchie cose portate fuori e caricate."
+  },
+  {
+   "nome": "Box e garage",
+   "testo": "Si libera lo spazio per rimettere l'auto o affittarlo."
+  },
+  {
+   "nome": "Uffici e negozi",
+   "testo": "Scrivanie, scaffali e archivi rimossi nei giorni concordati."
+  },
+  {
+   "nome": "Ritiro mobili ingombranti",
+   "testo": "Anche un solo armadio o divano da portare via."
+  },
+  {
+   "nome": "Smontaggio mobili",
+   "testo": "Cucine e armadi smontati per passare da porte e scale."
+  },
+  {
+   "nome": "Smaltimento materiali",
+   "testo": "Legno, ferro, vetro e apparecchi separati e destinati ai centri adatti."
+  },
+  {
+   "nome": "Case di famiglia",
+   "testo": "Si lavora con calma, mettendo da parte documenti e ricordi."
+  }
+ ],
+ "passi": [
+  {
+   "titolo": "Mi mandi le foto",
+   "testo": "Stanze, cantina o box. Dimmi il piano e se c'è l'ascensore."
+  },
+  {
+   "titolo": "Ci accordiamo",
+   "testo": "Si decide cosa resta, cosa va via, il prezzo e il giorno."
+  },
+  {
+   "titolo": "Carico e libero",
+   "testo": "Smonto quello che serve, porto giù e lascio lo spazio sgombro."
+  }
+ ],
+ "domande": [
+  {
+   "d": "Cosa devo fare prima?",
+   "r": "Metti da parte documenti, soldi, chiavi e ricordi. Segna cosa deve restare."
+  },
+  {
+   "d": "Cosa fa salire il costo?",
+   "r": "Quantità di roba, piani senza ascensore, smontaggi, parcheggio lontano e materiali speciali."
+  },
+  {
+   "d": "Cosa mando per avere un'idea?",
+   "r": "Foto di ogni locale con le ante aperte, piano, ascensore e zona."
+  },
+  {
+   "d": "Devo essere presente?",
+   "r": "Meglio all'inizio, per indicare cosa tenere. Poi ci si può accordare."
+  },
+  {
+   "d": "Vernici o batterie si portano via?",
+   "r": "Sono rifiuti particolari: segnalali prima, serve uno smaltimento apposito."
+  }
+ ],
+ "invito": [
+  "Mandami le foto di cosa c'è.",
+  "Chiamami e dimmi cosa va via.",
+  "Scrivimi piano e ascensore.",
+  "Hai un locale pieno? Sentiamoci."
+ ],
+ "colori": [
+  {
+   "fondo": "#f4f4f1",
+   "testo": "#1c1c1a",
+   "accento": "#b45309",
+   "scuro": "#232320"
+  },
+  {
+   "fondo": "#17212b",
+   "testo": "#f1f5f9",
+   "accento": "#fbbf24",
+   "scuro": "#0b1219"
+  },
+  {
+   "fondo": "#eef6f0",
+   "testo": "#102a1c",
+   "accento": "#15803d",
+   "scuro": "#0d2818"
+  },
+  {
+   "fondo": "#fdf6e3",
+   "testo": "#2a1f0e",
+   "accento": "#a12b1f",
+   "scuro": "#3b2a12"
+  }
+ ],
+ "scena": "stanza",
+ "manifesto": [
+  "Prima di portare via qualcosa, si guarda dentro ogni cassetto.",
+  "Sotto trent'inverni di scatole c'è ancora una stanza.",
+  "Le cose vecchie pesano due volte: sulle braccia e nella testa.",
+  "Una cantina vuota fa eco, ed è un bel rumore."
+ ],
+ "lavori": [
+  {
+   "nome": "Cantine e solai",
+   "testo": "Si apre un varco, si seleziona e si porta fuori tutto.",
+   "lungo": "In cantina si lavora con poca luce, soffitti bassi e corridoi stretti. Si parte dalla porta, si crea spazio e si procede verso il fondo. Le scatole si aprono prima di uscire, perché dentro possono esserci documenti o ricordi. Legno, ferro e apparecchi si dividono già al carico. Alla fine si toglie la polvere grossa e si passa la scopa."
+  },
+  {
+   "nome": "Sgombero appartamenti",
+   "testo": "Mobili, cucina, armadi e cassetti, una stanza per volta.",
+   "lungo": "Si gira la casa insieme e si mette un segno su quello che deve restare. Poi si svuotano i cassetti, si smontano i mobili grandi e si liberano le stanze una alla volta, tenendo libero il passaggio. Prima di staccare cucina ed elettrodomestici si controlla che acqua, gas e corrente siano chiusi. Quello che serve ancora si può lasciare da parte, già pulito."
+  },
+  {
+   "nome": "Case di famiglia",
+   "testo": "Si seleziona con calma: lettere, foto e documenti non finiscono nel mucchio.",
+   "lungo": "Svuotare la casa di una persona cara non è un lavoro come gli altri. Si decide un posto, un tavolo o una stanza, dove mettere tutto ciò che può avere un valore: fotografie, lettere, atti, chiavi, gioielli. Si guardano tasche, libri e fondi dei cassetti. Solo dopo il tuo sì si comincia a caricare. Se serve una pausa, si fa."
+  },
+  {
+   "nome": "Box e garage",
+   "testo": "Dal muro di roba al posto auto, passando per ferro e vernici.",
+   "lungo": "Nel garage si accumulano gomme, vernici, batterie, biciclette e scaffali arrugginiti. Molte di queste cose sono rifiuti particolari e vanno separate dal resto: meglio segnalarle già nelle foto. Si smontano gli scaffali, si porta fuori il pesante e si libera il pavimento fino in fondo. Se vuoi tenere gli attrezzi buoni, si fa prima un angolo solo per quelli."
+  },
+  {
+   "nome": "Ritiro mobili ingombranti",
+   "testo": "Un armadio, un divano o una cucina intera, smontati e portati fuori.",
+   "lungo": "Non serve avere una casa da svuotare. A volte c'è solo un armadio a quattro ante che non vuole nessuno, o il divano da far uscire prima che arrivi quello nuovo. Bastano una foto, le misure e il piano. Si smonta sul posto, si protegge il passaggio e si porta giù. Porte e pareti della scala vanno rispettate: sono di tutti."
+  },
+  {
+   "nome": "Uffici e negozi",
+   "testo": "Arredi, scaffalature e archivi tolti senza bloccare il palazzo.",
+   "lungo": "Quando si chiude o si cambia sede restano scrivanie, sedie, insegne, scaffali e carta. Gli archivi con dati personali non vanno nel mucchio: serve decidere prima chi li conserva o come distruggerli. Computer e stampanti seguono una strada diversa dal legno. Si concorda da dove uscire, quando usare l'ascensore e come deve restare il locale per la riconsegna."
+  }
+ ],
+ "capitoli": [
+  {
+   "titolo": "Foto dalla porta",
+   "testo": "Non serve riordinare. Fotografi il locale com'è, dalla porta e da un angolo, con gli armadi aperti. Mi dici il piano, se c'è l'ascensore e quanto dista la strada. Basta per capire quanto c'è da muovere."
+  },
+  {
+   "titolo": "Questo sì, questo no",
+   "testo": "Si gira insieme e si segna quello che resta. Documenti, foto e chiavi vanno in un posto sicuro prima di tutto. Si guarda anche se ci sono vernici, bombole o batterie, poi si concordano prezzo e giorno."
+  },
+  {
+   "titolo": "Si smonta e si carica",
+   "testo": "Si libera il passaggio e si lavora verso il fondo. I mobili grandi si smontano, le scatole si controllano, i materiali si dividono. Scale e pareti si proteggono, perché il palazzo resta di chi ci abita."
+  },
+  {
+   "titolo": "Il vuoto, pulito",
+   "testo": "Quando esce l'ultimo pezzo si raccolgono i resti e si passa la scopa. Poi si guarda il locale insieme, con la luce accesa e la porta spalancata. Quello che avevi scelto di tenere è ancora lì."
+  }
+ ],
+ "consigli": [
+  {
+   "titolo": "Come sgomberare una cantina senza impazzire",
+   "testo": "Sgomberare una cantina spaventa perché si guarda tutto insieme. Dividi il lavoro. Scegli tre zone: tengo, regalo, va via. Lavora un angolo alla volta, partendo dalla porta, e apri sempre le scatole prima di decidere. Se qualcosa non lo ricordavi nemmeno, probabilmente non ti serve. Metti guanti robusti, una mascherina e una buona lampada: polvere, chiodi e vetri rotti sono la regola. Controlla se c'è umidità, perché quello che rimetti dentro si rovinerà di nuovo. Tieni a parte vernici, solventi, batterie e bombole. Se la quantità è tanta o le scale sono strette, fatti aiutare: la schiena non si cambia. Alla fine monta uno scaffale e tieni il pavimento libero."
+  },
+  {
+   "titolo": "Dove si buttano mobili vecchi ed elettrodomestici",
+   "testo": "Mobili ed elettrodomestici non vanno lasciati accanto ai cassonetti: è vietato e si rischia una multa. Le strade corrette sono diverse. Molti Comuni hanno un centro di raccolta dove i residenti possono portare gli ingombranti, e spesso un servizio di ritiro su prenotazione: regole e quantità cambiano da un posto all'altro, quindi conviene informarsi. Quando compri un elettrodomestico nuovo, chiedi al venditore il ritiro di quello vecchio. I mobili ancora buoni possono interessare ad associazioni o a chi arreda casa con poco. Per grandi quantità serve qualcuno che carichi e trasporti. In quel caso chiedi sempre dove finirà il materiale e se riceverai un documento: la responsabilità di come viene smaltito riguarda anche chi lo consegna."
+  },
+  {
+   "titolo": "Svuotare la casa dei genitori: da dove cominciare",
+   "testo": "Svuotare la casa dei genitori è un lavoro di braccia, ma prima ancora di testa. Non cominciare dalle fotografie: ti fermeresti lì tutto il giorno. Parti dalle stanze più neutre, come bagno, ripostiglio e cucina. Metti subito al sicuro documenti, atti, libretti, polizze e chiavi. Se ci sono fratelli o altri eredi, decidete insieme cosa tenere e scrivetelo, prima di muovere i mobili. Controlla tasche, buste e libri, perché le cose importanti finivano spesso lì. Per ogni persona prepara una scatola dei ricordi, una sola: aiuta a scegliere. Quello che resta si può regalare, vendere o portare via. E se un giorno non te la senti, chiudi la porta e torna domani."
+  },
+  {
+   "titolo": "Quanto costa uno sgombero: cosa guarda chi fa il lavoro",
+   "testo": "Per calcolare uno sgombero si guarda prima di tutto il volume, cioè quanti viaggi di furgone servono. Poi la strada che ogni pezzo deve fare: piano, ascensore, corridoi, distanza dal parcheggio. Contano anche gli smontaggi, come cucine e armadi a muro, e i materiali che richiedono uno smaltimento a parte, per esempio vernici, batterie e apparecchi. A volte nel locale ci sono oggetti che hanno ancora mercato: si può chiedere se incidono sull'accordo. Per avere una cifra vicina al vero manda foto complete, con ante e cassetti aperti, e non nascondere la stanza peggiore. Chiedi se sono compresi trasporto, smaltimento e pulizia finale. Una sorpresa in meno per tutti."
+  }
+ ],
+ "scelte": {
+  "tipo": [
+   "Appartamento",
+   "Cantina o solaio",
+   "Box o garage",
+   "Pochi mobili",
+   "Ufficio o negozio"
+  ],
+  "ambiente": [
+   "Piano terra",
+   "Piano con ascensore",
+   "Piano senza ascensore",
+   "Interrato",
+   "Casa indipendente"
+  ],
+  "grandezza": [
+   "Pochi pezzi",
+   "Una stanza",
+   "Tutta la casa",
+   "Non lo so ancora"
+  ],
+  "quando": [
+   "Appena possibile",
+   "Prima di una consegna",
+   "Tra qualche settimana",
+   "Sto solo valutando"
+  ]
+ },
+ "seo": {
+  "titolo": "Sgomberi a {comune}: case, cantine, box | {nome}",
+  "descrizione": "{nome}: sgombero di appartamenti, cantine, solai e garage a {comune} e dintorni. Tu scegli cosa resta. Manda le foto di cosa c'è."
+ },
+ "varianti": [
+  {
+   "manifesto": [
+    "Prima di portare via qualcosa, si guarda dentro ogni cassetto.",
+    "Sotto trent'inverni di scatole c'è ancora una stanza.",
+    "Le cose vecchie pesano due volte: sulle braccia e nella testa.",
+    "Una cantina vuota fa eco, ed è un bel rumore."
+   ],
+   "titoli": [
+    "Stanza piena? Si libera",
+    "Cantina di nuovo vuota",
+    "Spazio, finalmente",
+    "La casa torna libera"
+   ],
+   "sottotitoli": [
+    "Sgombero di case, cantine e box a {comune} e nei dintorni.",
+    "Tu indichi cosa resta, il resto si porta via.",
+    "Devi consegnare un appartamento a {comune}? Parti dallo sgombero."
+   ]
+  },
+  {
+   "manifesto": [
+    "Si comincia dalla porta e ci si apre la strada un pezzo alla volta.",
+    "Il vecchio armadio non passa intero, ma smontato passa sempre.",
+    "Una fotografia trovata in una scatola non è mai roba da buttare.",
+    "Ferro, legno, vetro: ogni cosa ha il suo posto anche dopo."
+   ],
+   "titoli": [
+    "Via il superfluo",
+    "Si rivede il pavimento",
+    "Solai, box e cantine",
+    "Quello che resta lo decidi tu"
+   ],
+   "sottotitoli": [
+    "Sgombero cantine a {comune}: mandami una foto dalla porta.",
+    "Mobili vecchi, scatole dimenticate, elettrodomestici: si carica e si libera.",
+    "Un lavoro faticoso in meno per te, fatto con rispetto."
+   ]
+  },
+  {
+   "manifesto": [
+    "Quando l'ultimo scaffale esce, la stanza sembra il doppio.",
+    "Svuotare una casa di famiglia chiede mani forti e voce bassa.",
+    "Quello che non usi da una vita occupa lo spazio di domani.",
+    "Alla fine si passa la scopa, perché vuoto non basta."
+   ],
+   "titoli": [
+    "Dalla catasta alla luce",
+    "La porta si riapre tutta",
+    "Un peso in meno, davvero",
+    "Svuotare con rispetto"
+   ],
+   "sottotitoli": [
+    "Solai, garage e case di famiglia da svuotare a {comune}.",
+    "Prima si guarda cosa tenere, poi si carica il furgone.",
+    "Piano, ascensore e quantità: con questo si parte."
+   ]
+  }
+ ]
+}

@@ -1,0 +1,296 @@
+{
+ "mestiere": "Antennista",
+ "titoli": [
+  "Il segnale torna",
+  "Canali spariti? Sistemiamo",
+  "Antenna messa bene",
+  "Prima si misura, poi si sale",
+  "Basta immagini a scatti",
+  "Parabola puntata giusta",
+  "La TV si vede in ogni stanza",
+  "Dal tetto alla presa",
+  "Lo schermo nero si riaccende",
+  "Un cavo buono, nessuno sbalzo",
+  "Internet in ogni stanza",
+  "Un palo dritto contro il cielo"
+ ],
+ "sottotitoli": [
+  "Antenne TV e parabole a {comune} e nei dintorni.",
+  "Antenna, cavo o presa: si misura il segnale e si capisce.",
+  "Canali che saltano a {comune}? Il problema va cercato.",
+  "Antennista a {comune} per impianti singoli e condominiali.",
+  "Dimmi se il problema è solo tuo o anche dei vicini.",
+  "Sul tetto si lavora con attenzione, niente soluzioni di fortuna.",
+  "Immagine a quadretti a {comune}? Mandami una foto dello schermo.",
+  "Televisore, parabola e rete di casa messi in ordine.",
+  "Una presa in più in camera o un impianto da rinnovare."
+ ],
+ "servizi": [
+  {
+   "nome": "Antenna TV",
+   "testo": "Installazione o sostituzione, orientata verso il ripetitore giusto."
+  },
+  {
+   "nome": "Parabola satellitare",
+   "testo": "Montaggio e puntamento per ricevere i canali via satellite."
+  },
+  {
+   "nome": "Ricerca guasti",
+   "testo": "Misura del segnale per trovare cavo, presa o componente difettoso."
+  },
+  {
+   "nome": "Impianti condominiali",
+   "testo": "Centralino e distribuzione controllati e rinnovati."
+  },
+  {
+   "nome": "Prese TV",
+   "testo": "Punti aggiuntivi nelle stanze dove vuoi la televisione."
+  },
+  {
+   "nome": "Cavi e amplificatori",
+   "testo": "Cavi vecchi sostituiti e amplificazione regolata."
+  },
+  {
+   "nome": "Sintonizzazione",
+   "testo": "Canali risintonizzati e ordinati sul tuo televisore."
+  },
+  {
+   "nome": "Rete e Wi-Fi",
+   "testo": "Copertura migliorata con cavi o punti di accesso."
+  }
+ ],
+ "passi": [
+  {
+   "titolo": "Mi dici cosa vedi",
+   "testo": "Quali canali mancano, da quando e una foto dello schermo."
+  },
+  {
+   "titolo": "Misuro il segnale",
+   "testo": "Si controllano antenna, cavi e prese, poi si concorda il prezzo."
+  },
+  {
+   "titolo": "Sistemo e provo",
+   "testo": "Si ripara o si monta e controlliamo i canali insieme."
+  }
+ ],
+ "domande": [
+  {
+   "d": "Canali spariti, cosa provo prima?",
+   "r": "Rifai la sintonizzazione e controlla il cavo dietro il televisore."
+  },
+  {
+   "d": "Cosa fa salire il costo?",
+   "r": "Altezza e accesso al tetto, cavi da rifare, numero di prese e componenti."
+  },
+  {
+   "d": "Cosa mando per avere un'idea?",
+   "r": "Foto dell'antenna se si vede da terra, tipo di palazzo e messaggio sullo schermo."
+  },
+  {
+   "d": "In condominio chi chiamo?",
+   "r": "Se non vedono anche i vicini, avvisa l'amministratore: è l'impianto comune."
+  },
+  {
+   "d": "Serve che io sia in casa?",
+   "r": "Sì, per provare le prese e il televisore dopo il lavoro."
+  }
+ ],
+ "invito": [
+  "Scrivimi quali canali mancano.",
+  "Chiamami e descrivi il problema.",
+  "Mandami una foto dello schermo.",
+  "Schermo nero? Sentiamoci."
+ ],
+ "colori": [
+  {
+   "fondo": "#eef8fd",
+   "testo": "#092334",
+   "accento": "#04718f",
+   "scuro": "#073246"
+  },
+  {
+   "fondo": "#171226",
+   "testo": "#f1edff",
+   "accento": "#b69cff",
+   "scuro": "#0c0916"
+  },
+  {
+   "fondo": "#fff9ef",
+   "testo": "#2d1c05",
+   "accento": "#b35a00",
+   "scuro": "#362408"
+  },
+  {
+   "fondo": "#f0f4f4",
+   "testo": "#112224",
+   "accento": "#176b5b",
+   "scuro": "#10302c"
+  }
+ ],
+ "scena": "segnale",
+ "manifesto": [
+  "Quasi mai è colpa del televisore: si guarda il cavo prima.",
+  "Sul tetto pochi gradi di differenza decidono tutta la serata.",
+  "Il segnale si misura con lo strumento, non con il braccio alzato.",
+  "Un connettore bagnato basta a spegnere tutto il palazzo."
+ ],
+ "lavori": [
+  {
+   "nome": "Antenna TV",
+   "testo": "Palo saldo, orientamento preciso e cavo che non prende acqua.",
+   "lungo": "Si guarda da quale ripetitore arriva il segnale migliore, non sempre è il più vicino. Si fissa il palo, si monta l'antenna e si orienta leggendo lo strumento, perché a occhio si sbaglia. Il cavo si ferma con cura e si fa scendere con una curva che lasci gocciolare l'acqua. I connettori all'aperto si proteggono. Poi si controlla ogni presa, dalla più vicina alla più lontana."
+  },
+  {
+   "nome": "Parabola satellitare",
+   "testo": "Un disco fermo, puntato al grado, con il cielo libero davanti.",
+   "lungo": "La parabola vuole vista libera verso sud: un albero cresciuto o un palazzo nuovo possono bastare a oscurarla. Si fissa su una base che non si muova, si punta il satellite e si affina la posizione guardando la qualità, non solo la potenza. Anche il convertitore sul braccio si ruota di pochi gradi. In condominio si verifica prima dove è consentito montarla."
+  },
+  {
+   "nome": "Ricerca guasti",
+   "testo": "Strumento alla mano, si risale dalla presa fino al tetto.",
+   "lungo": "Si misura alla presa, poi in cassetta, poi al centralino, poi all'antenna. Dove il valore crolla, lì c'è il problema: un cavo schiacciato, un connettore ossidato, un amplificatore bruciato da un temporale. Se mancano solo alcuni canali, può essere una frequenza disturbata. Sapere se il guasto c'è sempre o solo con pioggia e vento accorcia molto la ricerca."
+  },
+  {
+   "nome": "Impianti condominiali",
+   "testo": "Un solo impianto che deve arrivare bene dal primo all'ultimo piano.",
+   "lungo": "Nei palazzi il segnale parte dal centralino e si divide tra tutti gli appartamenti. Se uno cambia la presa a modo suo, può disturbare gli altri. Si misurano le colonne, si controllano derivatori e alimentazione, si regolano i livelli. I vecchi impianti si possono rinnovare senza rifare tutto. Serve accesso a tetto e locali comuni, quindi conviene che sia l'amministratore a coordinare."
+  },
+  {
+   "nome": "Prese TV",
+   "testo": "Un punto nuovo in camera, in cucina o sul balcone.",
+   "lungo": "Aggiungere una presa vuol dire dividere il segnale, quindi prima si misura quanto ce n'è. Si sceglie il derivatore adatto, si passa il cavo nei tubi esistenti o in una canalina, e si controlla che le altre prese continuino a funzionare. Se il televisore va a parete, si prevedono anche corrente e rete alla stessa altezza. Così dopo non pendono fili."
+  },
+  {
+   "nome": "Rete e Wi-Fi",
+   "testo": "Segnale stabile dove il router da solo non arriva.",
+   "lungo": "Muri spessi, piani diversi e un router chiuso in un mobile: ecco perché in camera il Wi-Fi sparisce. Si misura stanza per stanza e si decide. Spesso il risultato migliore si ottiene portando un cavo e mettendo un punto di accesso dove serve. I ripetitori infilati nella presa sono comodi, ma riducono la velocità. Televisore e computer fisso, se si può, vanno collegati con il cavo."
+  }
+ ],
+ "capitoli": [
+  {
+   "titolo": "Cosa dice lo schermo",
+   "testo": "Mi mandi una foto del messaggio o dei quadretti e mi dici quali canali saltano. Chiedi al vicino se ha lo stesso problema. Scrivimi anche se succede sempre oppure solo con pioggia, vento o caldo forte."
+  },
+  {
+   "titolo": "Dalla presa al tetto",
+   "testo": "Si misura il segnale nel punto peggiore e si risale. Così si capisce se il guasto è in casa, nelle scale o sull'antenna. Quando la causa è chiara si decide cosa cambiare e si concorda il prezzo."
+  },
+  {
+   "titolo": "Lavoro in quota",
+   "testo": "Sul tetto si sale solo se il tempo lo permette e ci si può lavorare in sicurezza. Si fissa, si orienta, si collegano cavi nuovi dove servono e si proteggono i connettori. Tegole e camini restano come erano."
+  },
+  {
+   "titolo": "I canali al loro posto",
+   "testo": "Si risintonizza il televisore, si mettono in ordine i canali che guardi e si prova ogni presa. Ti spiego come rifare la ricerca da solo. Poi si raccolgono pezzi di cavo e attrezzi, dentro e fuori."
+  }
+ ],
+ "consigli": [
+  {
+   "titolo": "Canali TV spariti: cosa fare prima di chiamare l'antennista",
+   "testo": "Se i canali TV sono spariti, comincia dal gesto più semplice: la risintonizzazione. Ogni tanto le emittenti cambiano frequenza e il televisore continua a cercarle dove non sono più. Vai nel menu, scegli ricerca automatica e lascia finire. Se non basta, controlla il cavo dietro la TV: deve essere ben inserito, senza pieghe e con il filo centrale intero. Prova un altro televisore sulla stessa presa, o la stessa TV in un'altra stanza. Chiedi ai vicini: se manca anche a loro, il guasto è nell'impianto comune o nel ripetitore. Spegni e riaccendi eventuali amplificatori. Se vedi quadretti solo quando piove, annotalo: spesso è acqua in un cavo o in un connettore sul tetto."
+  },
+  {
+   "titolo": "Il televisore è compatibile con il nuovo digitale?",
+   "testo": "Il digitale terrestre cambia nel tempo, e un televisore vecchio può non leggere più tutti i canali. Per capire se il tuo è adatto guarda il manuale o la scheda del modello: devono comparire la sigla DVB-T2 e la codifica HEVC. Esistono anche canali di prova pensati per questo controllo. Se il televisore non è compatibile non devi per forza cambiarlo: basta un decoder esterno, collegato alla presa HDMI o alla vecchia scart. L'antenna, di solito, può restare la stessa, se è orientata bene e in buono stato. Attenzione quindi a chi propone di rifare tutto l'impianto senza aver misurato nulla. Prima si misura il segnale, poi si decide."
+  },
+  {
+   "titolo": "Antenna condominiale: diritti, spese e buon senso",
+   "testo": "In condominio l'antenna centralizzata è una cosa di tutti. Se il problema riguarda più appartamenti si avvisa l'amministratore, che fa controllare l'impianto e divide la spesa secondo le regole del palazzo. Se invece manca il segnale solo da te, conviene guardare la presa e il cavo interno. Chi vuole una parabola propria di solito può metterla, ma deve rispettare facciata, sicurezza e spazi degli altri: prima di forare un parapetto comune meglio chiedere. Una sola parabola condivisa evita una selva di dischi sui balconi. Non modificare da solo la cassetta sulle scale. Basta un derivatore sbagliato perché il vicino del piano di sotto resti senza canali. Chiedi sempre una misura prima e una dopo."
+  },
+  {
+   "titolo": "Wi-Fi lento in alcune stanze: come migliorarlo",
+   "testo": "Il Wi-Fi lento in camera raramente è colpa della linea. Più spesso è il router nel posto sbagliato: in un mobile, a terra, dietro il televisore o in fondo al corridoio. Prova a metterlo in alto e al centro della casa. I muri portanti, gli specchi e i termosifoni fermano molto segnale. Collega con il cavo gli apparecchi che non si spostano, come TV e computer fisso, così l'aria resta libera per i telefoni. Se una zona rimane scoperta, un punto di accesso collegato via cavo funziona meglio di un ripetitore. Fai una prova di velocità vicino al router e una nella stanza difficile. Se vanno male entrambe, il problema può essere la linea."
+  }
+ ],
+ "scelte": {
+  "tipo": [
+   "Canali che mancano",
+   "Antenna nuova",
+   "Parabola",
+   "Presa in più",
+   "Rete e Wi-Fi"
+  ],
+  "ambiente": [
+   "Appartamento",
+   "Casa indipendente",
+   "Condominio",
+   "Negozio o locale",
+   "Ufficio"
+  ],
+  "grandezza": [
+   "Una presa",
+   "Due o tre prese",
+   "Tutto l'impianto",
+   "Non lo so ancora"
+  ],
+  "quando": [
+   "Appena possibile",
+   "Nelle prossime settimane",
+   "Durante i lavori in casa",
+   "Sto solo valutando"
+  ]
+ },
+ "seo": {
+  "titolo": "Antennista a {comune}: TV, parabole, Wi-Fi | {nome}",
+  "descrizione": "{nome}, antennista a {comune}: antenne TV, parabole, canali spariti, impianti condominiali e rete di casa. Manda una foto dello schermo."
+ },
+ "varianti": [
+  {
+   "manifesto": [
+    "Quasi mai è colpa del televisore: si guarda il cavo prima.",
+    "Sul tetto pochi gradi di differenza decidono tutta la serata.",
+    "Il segnale si misura con lo strumento, non con il braccio alzato.",
+    "Un connettore bagnato basta a spegnere tutto il palazzo."
+   ],
+   "titoli": [
+    "Il segnale torna",
+    "Canali spariti? Sistemiamo",
+    "Antenna messa bene",
+    "Prima si misura, poi si sale"
+   ],
+   "sottotitoli": [
+    "Antenne TV e parabole a {comune} e nei dintorni.",
+    "Antenna, cavo o presa: si misura il segnale e si capisce.",
+    "Canali che saltano a {comune}? Il problema va cercato."
+   ]
+  },
+  {
+   "manifesto": [
+    "L'antenna guarda il ripetitore, e non deve distrarsi con il vento.",
+    "I quadretti sullo schermo sono un messaggio, basta saperlo leggere.",
+    "Tra il tetto e il divano ci sono venti punti dove perdersi.",
+    "Troppo segnale disturba quanto poco: ci vuole misura."
+   ],
+   "titoli": [
+    "Basta immagini a scatti",
+    "Parabola puntata giusta",
+    "La TV si vede in ogni stanza",
+    "Dal tetto alla presa"
+   ],
+   "sottotitoli": [
+    "Antennista a {comune} per impianti singoli e condominiali.",
+    "Dimmi se il problema è solo tuo o anche dei vicini.",
+    "Sul tetto si lavora con attenzione, niente soluzioni di fortuna."
+   ]
+  },
+  {
+   "manifesto": [
+    "Un palo ben fissato si dimentica, uno storto si sente a ogni temporale.",
+    "Il cavo vecchio beve acqua, e la restituisce sotto forma di disturbi.",
+    "Si parte dalla presa e si risale, finché il segnale torna buono.",
+    "Quando la partita non salta più, il lavoro è finito davvero."
+   ],
+   "titoli": [
+    "Lo schermo nero si riaccende",
+    "Un cavo buono, nessuno sbalzo",
+    "Internet in ogni stanza",
+    "Un palo dritto contro il cielo"
+   ],
+   "sottotitoli": [
+    "Immagine a quadretti a {comune}? Mandami una foto dello schermo.",
+    "Televisore, parabola e rete di casa messi in ordine.",
+    "Una presa in più in camera o un impianto da rinnovare."
+   ]
+  }
+ ]
+}

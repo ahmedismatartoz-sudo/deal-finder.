@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex"><title>{{seotitolo}}</title><meta name="description" content="{{seodescr}}">
+<link rel="stylesheet" href="{{design}}/stile.css"><script type="application/ld+json">{{{ld}}}</script></head>
+<body class="{{coppia}} {{palette}}" data-prima="{{prima}}" data-dopo="{{dopo}}" data-prof="{{prof}}" data-priml="{{prima_l}}" data-dopol="{{dopo_l}}" data-profl="{{prof_l}}" data-d1="{{d1}}" data-d2="{{d2}}" data-d3="{{d3}}" data-contatto="{{contatto}}">
+<p class="avviso">{{avviso}}</p>
+<main>
+<section class="apertura" id="su"><div class="scena"><canvas class="gran" aria-hidden="true"></canvas><img class="riserva" alt="" hidden>
+ <p class="dito"><b>Tocca la foto</b> e fai scoppiare il colore. Sotto c’è il lavoro finito.</p><p class="illus">Immagini illustrative</p>
+ <div class="anta sx"><div class="dentro"><p class="nome">{{nome}}</p><h1 class="fit">{{titolo}}</h1><p class="sot">{{sottotitolo}}</p></div></div>
+ <div class="anta dx" aria-hidden="true"><div class="dentro"><p class="nome">{{nome}}</p><p class="h1 fit">{{titolo}}</p><p class="sot">{{sottotitolo}}</p></div></div>
+</div></section>
+<section class="manifesto"><div class="scena">{{#manifesto}}<p class="frase">{{.}}</p>{{/manifesto}}<div class="lame" aria-hidden="true"></div></div></section>
+<section class="lavori" id="lavori"><div class="scena">{{#lavori}}<article class="campo" data-k="{{i}}"><div class="c-in"><h2 class="fit">{{nome}}</h2><div class="foto" data-k="{{i}}"><i class="p1"></i><i class="p2"></i></div><p>{{testo}}</p><details><summary>Come lo faccio</summary><p>{{lungo}}</p></details></div></article>{{/lavori}}</div></section>
+<section class="mazzetta"><div class="scena"><h2>Un passo per volta</h2><div class="perno">{{#capitoli}}<article class="tinta" data-k="{{i}}"><div class="pieno"><h3>{{titolo}}</h3></div><p>{{testo}}</p></article>{{/capitoli}}</div></div></section>
+<section class="grana"><canvas aria-hidden="true"></canvas><div class="g-t"><h2 class="fit">Dentro il dettaglio</h2><p>Muovi il dito: dove passa, la foto torna intera.</p></div><p class="illus">Immagini illustrative</p></section>
+<section class="scegli" id="scegli"><h2 class="fit">Il tuo lavoro, a colori</h2>
+ <div class="fascia" aria-live="polite"><div data-f="tipo"><b>Che lavoro?</b></div><div data-f="ambiente"><b>Dove?</b></div><div data-f="grandezza"><b>Quanto grande?</b></div><div data-f="quando"><b>Quando?</b></div></div>
+ <form><fieldset><legend>Che lavoro</legend>{{#tipi}}<label><input type="radio" name="tipo" value="{{.}}"><span>{{.}}</span></label>{{/tipi}}</fieldset>
+ <fieldset><legend>Dove</legend>{{#ambienti}}<label><input type="radio" name="ambiente" value="{{.}}"><span>{{.}}</span></label>{{/ambienti}}</fieldset>
+ <fieldset><legend>Quanto grande</legend>{{#grandezze}}<label><input type="radio" name="grandezza" value="{{.}}"><span>{{.}}</span></label>{{/grandezze}}</fieldset>
+ <fieldset><legend>Quando</legend>{{#quandi}}<label><input type="radio" name="quando" value="{{.}}"><span>{{.}}</span></label>{{/quandi}}</fieldset>
+ <a class="invia" href="{{contatto}}">Manda su {{contattonome}}</a></form></section>
+<section class="consigli">{{#consigli}}<article data-k="{{i}}"><div class="testo"><h3>{{titolo}}</h3><p>{{testo}}</p></div><div class="sp l" aria-hidden="true"><div><span>{{titolo}}</span></div></div><div class="sp r" aria-hidden="true"><div><span>{{titolo}}</span></div></div></article>{{/consigli}}</section>
+<section class="servizi"><h2>A {{comune}} faccio anche</h2><ul>{{#servizi}}<li><h3>{{nome}}</h3><p>{{testo}}</p></li>{{/servizi}}</ul></section>
+<section class="domande">{{#domande}}<details data-k="{{i}}"><summary>{{d}}</summary><div class="risp"><p>{{r}}</p></div></details>{{/domande}}</section>
+<section class="fine" id="contatti"><div class="scena"><div class="f-in"><p class="inv">{{invito}}</p><a class="num" href="tel:+39{{tel}}">{{telbello}}</a><p class="az"><a href="tel:+39{{tel}}">Chiama</a><a href="{{contatto}}">{{contattonome}}</a></p><p class="zona">{{#indirizzo}}{{indirizzo}}, {{/indirizzo}}{{comune}}{{#pr}} ({{pr}}){{/pr}}, e i comuni vicini</p></div><div class="stec" aria-hidden="true"></div></div></section>
+</main>
+<footer><b>{{nome}}</b><p>{{mestiere}} a {{comune}}</p><p>{{avviso}}. Immagini illustrative: scene ricostruite in 3D, non lavori eseguiti da {{nome}}.</p></footer>
+<nav class="barra" aria-label="Contatti"><a href="tel:+39{{tel}}">Chiama</a><a href="{{contatto}}">{{contattonome}}</a></nav>
+<script src="{{design}}/moto.js" defer></script></body></html>

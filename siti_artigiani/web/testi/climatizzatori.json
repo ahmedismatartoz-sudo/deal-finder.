@@ -1,0 +1,296 @@
+{
+ "mestiere": "Climatizzatori",
+ "titoli": [
+  "Aria fresca in casa",
+  "Caldo fuori, fresco dentro",
+  "Filtri puliti, aria migliore",
+  "Installato come si deve",
+  "La notte si dorme",
+  "Il clima perde colpi?",
+  "Muoviti prima dell'afa",
+  "Il motore dove non disturba",
+  "Fresco d'estate, tiepido d'inverno",
+  "Estate a finestre chiuse",
+  "La stanza giusta per ogni split",
+  "Un soffio, e l'afa resta fuori"
+ ],
+ "sottotitoli": [
+  "Installazione e manutenzione di climatizzatori a {comune} e nei dintorni.",
+  "La macchina giusta dipende dalle stanze, non solo dai metri.",
+  "Casa calda a {comune}? Vediamo quale impianto ha senso.",
+  "Climatizzatori a {comune}: montaggio, pulizia e ricerca guasti.",
+  "Se perde acqua o non raffredda, conviene farlo controllare.",
+  "Mandami foto delle stanze e del punto per il motore.",
+  "Pulizia e controllo a {comune} prima di accenderlo davvero.",
+  "Tubi corti, scarico in pendenza, split nel posto giusto.",
+  "Uno split o più stanze: si parte da come vivi la casa."
+ ],
+ "servizi": [
+  {
+   "nome": "Installazione monosplit",
+   "testo": "Una macchina per una stanza, con unità esterna dedicata."
+  },
+  {
+   "nome": "Impianti multisplit",
+   "testo": "Più stanze servite da un solo motore esterno."
+  },
+  {
+   "nome": "Sostituzione",
+   "testo": "Via il vecchio apparecchio, dentro uno nuovo, riutilizzando quello che si può."
+  },
+  {
+   "nome": "Pulizia e igienizzazione",
+   "testo": "Filtri e batterie puliti contro polvere e cattivi odori."
+  },
+  {
+   "nome": "Manutenzione",
+   "testo": "Controllo di scarico, collegamenti e funzionamento prima della stagione."
+  },
+  {
+   "nome": "Ricerca guasti",
+   "testo": "Perdite d'acqua, rumori o poco freddo: si trova la causa."
+  },
+  {
+   "nome": "Controllo gas refrigerante",
+   "testo": "Si cerca la perdita prima di ricaricare il circuito."
+  },
+  {
+   "nome": "Predisposizione",
+   "testo": "Tubi e scarichi preparati durante i lavori, per montare dopo."
+  }
+ ],
+ "passi": [
+  {
+   "titolo": "Mi mandi le foto",
+   "testo": "Stanze, misure, dove vorresti gli split e il motore."
+  },
+  {
+   "titolo": "Si sceglie l'impianto",
+   "testo": "Si controllano percorsi e scarico, poi si decidono potenza e prezzo."
+  },
+  {
+   "titolo": "Montaggio e prova",
+   "testo": "Si installa, si collauda e ti mostro come usarlo e pulirlo."
+  }
+ ],
+ "domande": [
+  {
+   "d": "Cosa fa salire il costo?",
+   "r": "Numero di split, lunghezza dei tubi, opere murarie, altezza del motore e modello."
+  },
+  {
+   "d": "Cosa mando per avere un'idea?",
+   "r": "Metri quadri per stanza, piano, esposizione e foto del balcone o della facciata."
+  },
+  {
+   "d": "Posso mettere il motore ovunque?",
+   "r": "No. Contano condominio, regole comunali, distanze e scarico della condensa."
+  },
+  {
+   "d": "Ogni quanto pulisco i filtri?",
+   "r": "Nei mesi d'uso spesso, anche ogni poche settimane. Segui il libretto."
+  },
+  {
+   "d": "Se non raffredda basta ricaricare?",
+   "r": "No. Se manca gas c'è di solito una perdita, da trovare prima."
+  }
+ ],
+ "invito": [
+  "Mandami le foto delle stanze.",
+  "Chiamami e vediamo dove montarlo.",
+  "Scrivimi che problema fa.",
+  "Fa già caldo? Sentiamoci."
+ ],
+ "colori": [
+  {
+   "fondo": "#f0f8ff",
+   "testo": "#0a2540",
+   "accento": "#0369a1",
+   "scuro": "#062a46"
+  },
+  {
+   "fondo": "#081c2c",
+   "testo": "#e8f6ff",
+   "accento": "#67e8f9",
+   "scuro": "#04111c"
+  },
+  {
+   "fondo": "#fff8f1",
+   "testo": "#33200f",
+   "accento": "#c2410c",
+   "scuro": "#3b2410"
+  },
+  {
+   "fondo": "#f2f7f4",
+   "testo": "#122620",
+   "accento": "#0b7a5c",
+   "scuro": "#0c2b22"
+  }
+ ],
+ "scena": "aria",
+ "manifesto": [
+  "Il fresco migliore è quello che non ti soffia addosso.",
+  "Uno split nel punto sbagliato raffredda il muro di fronte.",
+  "L'acqua deve scendere da sola: lo scarico si pensa prima dei tubi.",
+  "Un filtro sporco fa rumore, consuma e respira al posto tuo."
+ ],
+ "lavori": [
+  {
+   "nome": "Installazione monosplit",
+   "testo": "Uno split dentro, un motore fuori, il percorso più corto possibile.",
+   "lungo": "Si sceglie il punto dove l'aria attraversa la stanza senza colpire letto o divano. Si fora il muro con una leggera pendenza verso fuori, si passano tubi, cavo e scarico. Il motore va su staffe o piedini che fermano le vibrazioni. Poi si fa il vuoto nel circuito, si controlla che non ci siano perdite e si prova la macchina in freddo e in caldo."
+  },
+  {
+   "nome": "Impianti multisplit",
+   "testo": "Un solo motore per più stanze, ciascuna con il suo comando.",
+   "lungo": "È la soluzione quando sul balcone c'è posto per una sola unità esterna. Bisogna però calcolare bene la potenza totale e la lunghezza dei tubi verso ogni stanza. I percorsi si nascondono in canaline, controsoffitti o tracce. Va detto anche il limite: se il motore si guasta, si fermano tutte le stanze. Per questo in qualche casa due impianti separati hanno più senso."
+  },
+  {
+   "nome": "Sostituzione",
+   "testo": "Il vecchio si smonta recuperando il gas, il nuovo si collega e si prova.",
+   "lungo": "Prima si recupera il gas, che non va disperso nell'aria. Poi si guarda se tubi e scarico si possono riutilizzare: contano diametro, stato e pulizia. Le macchine vecchie usavano gas diversi, quindi non sempre conviene tenerli. Si controllano staffe, linea elettrica e foro nel muro. Il nuovo apparecchio spesso ha misure diverse, e dietro può restare un pezzo di parete da ritoccare."
+  },
+  {
+   "nome": "Pulizia e igienizzazione",
+   "testo": "Filtri, batteria, ventola e vaschetta liberati da polvere e muffa.",
+   "lungo": "I filtri li lavi anche tu, ma lo sporco più ostinato sta dietro. Si apre lo split, si protegge la parete e si lava la batteria con un prodotto adatto. Si puliscono la ventola, dove si forma la patina scura, e la vaschetta della condensa. Si controlla che l'acqua scorra. Fuori si libera il motore da foglie e polvere, così riprende a respirare."
+  },
+  {
+   "nome": "Ricerca guasti",
+   "testo": "Perde acqua, fa rumore, non raffredda: ogni sintomo ha una strada.",
+   "lungo": "L'acqua che gocciola dentro di solito viene da uno scarico tappato o senza pendenza. Il poco freddo può dipendere da filtri sporchi, motore coperto, sonda guasta o gas mancante. Il rumore può essere una staffa lenta. Se il display mostra un codice, fotografalo: è il primo indizio. Si misurano temperature e pressioni e si parte dalla causa più semplice."
+  },
+  {
+   "nome": "Predisposizione",
+   "testo": "Tubi, scarico e corrente messi nei muri prima di chiudere tutto.",
+   "lungo": "Se stai ristrutturando è il momento giusto, anche se il climatizzatore lo comprerai dopo. Si decide dove andranno split e motore, si posano tubi isolati, cavo e scarico in pendenza, e si lasciano le scatole pronte. Le estremità vanno chiuse bene, perché polvere e umidità dentro i tubi fanno danni. Una foto delle pareti aperte, con un metro accanto, servirà a tutti più avanti."
+  }
+ ],
+ "capitoli": [
+  {
+   "titolo": "Le stanze e il sole",
+   "testo": "Mi mandi una foto di ogni stanza e una del balcone. Dimmi quanti metri sono, a che piano abiti e dove batte il sole nel pomeriggio. Una mansarda a ponente e un piano terra ombroso non chiedono la stessa macchina."
+  },
+  {
+   "titolo": "Dove passano i tubi",
+   "testo": "Si guarda il percorso tra dentro e fuori, il punto dove far scendere l'acqua e la linea elettrica. Si controlla se il condominio pone limiti per la facciata. Poi si scelgono modello e potenza e si concorda il prezzo."
+  },
+  {
+   "titolo": "Foro, staffe, collegamenti",
+   "testo": "Si copre quello che sta sotto, si fora, si passano i tubi e si fissano le due unità. Si collega lo scarico e si prova con un po' d'acqua. Il circuito si mette in vuoto prima di aprire il gas."
+  },
+  {
+   "titolo": "La prima aria fresca",
+   "testo": "Si accende e si controllano temperatura, rumore, vibrazioni e scarico. Ti mostro come togliere i filtri, quale modalità usare di notte e cosa vuol dire se compare un codice. Poi si pulisce e si richiude tutto."
+  }
+ ],
+ "consigli": [
+  {
+   "titolo": "Quanti BTU servono: come scegliere la potenza del climatizzatore",
+   "testo": "Quanti BTU servono per una stanza? La risposta non è solo nei metri quadri. Contano altezza del soffitto, esposizione, finestre, isolamento, ultimo piano sotto il tetto, persone e apparecchi che scaldano. Una cucina aperta sul soggiorno chiede più di una camera della stessa misura. Prendere una macchina troppo grande per stare sicuri è un errore: raffredda in fretta, si ferma, riparte e lascia l'aria umida. Troppo piccola lavora sempre al massimo. I modelli inverter regolano la velocità, ma la taglia va comunque scelta bene. Per farti consigliare prepara misure delle stanze, piano, orientamento e foto delle finestre. E di' come usi la casa: chi lavora da casa ha bisogni diversi da chi rientra la sera."
+  },
+  {
+   "titolo": "Climatizzatore che perde acqua: le cause più comuni",
+   "testo": "Un climatizzatore in funzione produce acqua, è normale: deve però uscire dallo scarico. Se gocciola dentro casa, la prima cosa da guardare sono i filtri. Quando sono pieni di polvere l'aria passa male, la batteria ghiaccia e poi si scioglie tutta insieme. La seconda è il tubo di scarico: può essere tappato da sporco e alghe, piegato o senza pendenza. La terza è lo split montato storto. Se invece vedi ghiaccio sui tubi, può mancare gas. Spegnilo, metti un contenitore sotto e non infilare fili di ferro nello scarico, perché si può bucare. Pulisci i filtri e lasciali asciugare. Se riprende a gocciolare, manda un breve video: si vede molto di più che in una foto."
+  },
+  {
+   "titolo": "Dove mettere lo split in camera da letto",
+   "testo": "In camera da letto lo split non dovrebbe soffiare sulle persone. Il posto migliore spesso è sopra la testata, con l'aria che va verso il fondo della stanza, oppure su una parete laterale. Evita di metterlo proprio di fronte al letto. Lascia spazio sopra, perché l'aria entra da lì, e non incastrarlo tra armadio e soffitto. Tieni conto dello scarico: se la parete è interna può servire una pompa, che fa un po' di rumore. Il motore esterno non andrebbe sotto la tua finestra, né sotto quella dei vicini. Di notte usa la modalità silenziosa e una temperatura non troppo bassa: pochi gradi in meno rispetto a fuori bastano per dormire."
+  },
+  {
+   "titolo": "Pulizia del climatizzatore: cosa fare da soli e cosa no",
+   "testo": "Prima dell'estate il climatizzatore merita un'ora di attenzione. Da soli si può fare parecchio: spegnere l'apparecchio, aprire il pannello, togliere i filtri, aspirarli e lavarli con acqua tiepida. Vanno rimessi solo quando sono asciutti. Si può spolverare il mobile, pulire le alette con un panno e liberare il motore esterno da foglie e oggetti appoggiati. Meglio non spruzzare acqua o sgrassatori dentro lo split, perché c'è la parte elettrica. Batteria, ventola e vaschetta si lavano smontando, con prodotti adatti. Fai controllare anche lo scarico. Se all'accensione senti odore di chiuso, lo sporco è dietro i filtri, e il deodorante non risolve. Il circuito del gas, invece, non si tocca mai da soli."
+  }
+ ],
+ "scelte": {
+  "tipo": [
+   "Climatizzatore nuovo",
+   "Sostituzione",
+   "Pulizia o manutenzione",
+   "Guasto",
+   "Predisposizione"
+  ],
+  "ambiente": [
+   "Camera",
+   "Soggiorno",
+   "Tutta la casa",
+   "Ufficio",
+   "Negozio"
+  ],
+  "grandezza": [
+   "Una stanza",
+   "Due stanze",
+   "Tre stanze o più",
+   "Non lo so ancora"
+  ],
+  "quando": [
+   "Appena possibile",
+   "Prima dell'estate",
+   "Durante i lavori in casa",
+   "Sto solo valutando"
+  ]
+ },
+ "seo": {
+  "titolo": "Climatizzatori a {comune}: montaggio e pulizia | {nome}",
+  "descrizione": "{nome}: installazione, sostituzione, pulizia e ricerca guasti di climatizzatori a {comune} e dintorni. Manda le foto delle stanze."
+ },
+ "varianti": [
+  {
+   "manifesto": [
+    "Il fresco migliore è quello che non ti soffia addosso.",
+    "Uno split nel punto sbagliato raffredda il muro di fronte.",
+    "L'acqua deve scendere da sola: lo scarico si pensa prima dei tubi.",
+    "Un filtro sporco fa rumore, consuma e respira al posto tuo."
+   ],
+   "titoli": [
+    "Aria fresca in casa",
+    "Caldo fuori, fresco dentro",
+    "Filtri puliti, aria migliore",
+    "Installato come si deve"
+   ],
+   "sottotitoli": [
+    "Installazione e manutenzione di climatizzatori a {comune} e nei dintorni.",
+    "La macchina giusta dipende dalle stanze, non solo dai metri.",
+    "Casa calda a {comune}? Vediamo quale impianto ha senso."
+   ]
+  },
+  {
+   "manifesto": [
+    "Il climatizzatore si sceglie d'inverno e si ringrazia ad agosto.",
+    "Più potente non vuol dire più fresco, vuol dire più fastidio.",
+    "Sul balcone il motore deve respirare, e i vicini devono dormire.",
+    "Se manca il gas, da qualche parte è uscito: lì si guarda."
+   ],
+   "titoli": [
+    "La notte si dorme",
+    "Il clima perde colpi?",
+    "Muoviti prima dell'afa",
+    "Il motore dove non disturba"
+   ],
+   "sottotitoli": [
+    "Climatizzatori a {comune}: montaggio, pulizia e ricerca guasti.",
+    "Se perde acqua o non raffredda, conviene farlo controllare.",
+    "Mandami foto delle stanze e del punto per il motore."
+   ]
+  },
+  {
+   "manifesto": [
+    "La stanza a ponente vuole un conto diverso da quella a nord.",
+    "Il tubo si piega con dolcezza, una volta sola, nel verso giusto.",
+    "Prima del telecomando ci sono vuoto, tenuta e un buon collaudo.",
+    "Di notte lo split deve sentirsi sulla pelle, mai nelle orecchie."
+   ],
+   "titoli": [
+    "Fresco d'estate, tiepido d'inverno",
+    "Estate a finestre chiuse",
+    "La stanza giusta per ogni split",
+    "Un soffio, e l'afa resta fuori"
+   ],
+   "sottotitoli": [
+    "Pulizia e controllo a {comune} prima di accenderlo davvero.",
+    "Tubi corti, scarico in pendenza, split nel posto giusto.",
+    "Uno split o più stanze: si parte da come vivi la casa."
+   ]
+  }
+ ]
+}
