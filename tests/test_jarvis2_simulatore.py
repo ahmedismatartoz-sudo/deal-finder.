@@ -22,7 +22,7 @@ from dealfinder.web import studio_api as SA
 
 QUI = Path(__file__).resolve().parent.parent
 SITO = QUI / "dealfinder/web/static/scovo"
-NOSTRE = {"/studio/jarvis/simulatore", "/api/studio/j2/simulatore", "/api/studio/j2/voce"}
+NOSTRE = {"/studio/jarvis/simulatore", "/studio/jarvis/simulatore/oggi", "/api/studio/j2/simulatore", "/api/studio/j2/voce"}
 
 
 # ------------------------------------------------------------------ il server
@@ -51,6 +51,20 @@ def test_accesso_solo_a_chi_ha_jarvis(web, monkeypatch):
     assert web.get("/api/studio/j2/simulatore").status_code == 403
     web.chi["u"] = None
     assert web.get("/api/studio/j2/simulatore").status_code == 401
+
+
+def test_la_schermata_oggi_ha_solo_dati_finti_e_sta_solo_in_un_riquadro_nostro(web):
+    r = web.get("/studio/jarvis/simulatore/oggi")
+    primi = re.findall(r'<script src="/static/scovo/([\w.]+)', r.text)
+    assert r.status_code == 200 and "noindex" in r.headers["x-robots-tag"]
+    assert primi[:2] == ["jarvis2_sim_dati.js", "jarvis2_sim_oggi.js"] and r.text.index("jarvis2_sim_oggi.js") < r.text.index("pacco.js")
+    chiuse = TestClient(A.SecurityMiddleware(Starlette(routes=list(J.ROTTE))))
+    h = chiuse.get("/studio/jarvis/simulatore/oggi").headers
+    assert "frame-ancestors 'self'" in h["content-security-policy"] and h["x-frame-options"] == "SAMEORIGIN"
+    altre = chiuse.get("/studio/jarvis/simulatore").headers
+    assert "frame-ancestors 'none'" in altre["content-security-policy"] and altre["x-frame-options"] == "DENY"
+    copia, vero = (SITO / "jarvis2_sim_dati.js").read_text(encoding="utf-8"), (QUI / "docs/anteprima_nuovo/dati.js").read_text(encoding="utf-8")
+    assert copia.split("*/\n", 1)[1] == vero.replace("Marco Villa", "Paolo Villa").replace("Marco", "Davide")      # se cambia di là si ricopia
 
 
 def test_pagina_noindex_e_uguale_a_quella_vera(web):
@@ -117,6 +131,7 @@ class Pagina:
         self.p.goto(indirizzo)
         if stato == 200:
             self.p.wait_for_function("window.Simu && Simu.pronto")
+            self.p.evaluate("() => { const x = document.querySelector('.sim-porta'); if (x) x.hidden = true; }")      # la partenza ha la sua prova
             self.js("([b, s]) => { Object.assign(Simu.motore.c, {conto: false, voce: 'muta'}, s, {battute: b.map(Simu.memoria.battuta)}); }", [BATTUTE, scelte])
 
     def rotta(self, r):
@@ -284,6 +299,7 @@ def test_scrivi_salva_esporta_importa(browser, tmp_path):
     s.p.wait_for_timeout(500)
     s.p.reload()                                            # si è salvato da solo
     s.p.wait_for_function("window.Simu && Simu.pronto")
+    s.p.evaluate("() => { const x = document.querySelector('.sim-porta'); if (x) x.hidden = true; }")      # la partenza ha la sua prova
     c = s.js("Simu.motore.c")
     assert c["nome"] == "Video di prova" and c["battute"][0]["dice"] == "Dodicimila euro." and c["battute"][0]["audio"] and c["battute"][0]["schede"][0]["foto"]
     with s.p.expect_download() as d:

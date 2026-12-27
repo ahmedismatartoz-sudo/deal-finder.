@@ -104,7 +104,7 @@ function conBrowser(f, g, partita) {
 
 /* ================= una battuta ================= */
 async function esegui(i, {detta = "", battuta = null} = {}) {
-  const b = battuta || M.c.battute[i]; if (!b) return; const g = ++M.giro, mia = () => g === M.giro; viaConto(); zitto(); orecchio(false); audio(); M.corre = true; if (!battuta) { M.ultima = i; M.prossima = i + 1; Simu.regia && Simu.regia.segna(i); }
+  const b = battuta || M.c.battute[i]; if (!b) return; if (Simu.inizio) Simu.inizio.passa(); const g = ++M.giro, mia = () => g === M.giro; viaConto(); zitto(); orecchio(false); audio(); M.corre = true; if (!battuta) { M.ultima = i; M.prossima = i + 1; Simu.regia && Simu.regia.segna(i); }
   const frase = detta || b.frasi.find(f => f.trim()) || "", suoni = suoniDi(b).catch(() => null); if (b.pulisci) Sk.togli();
   if (!battuta) { porta("pensa", {frase: frase ? "«" + frase.slice(0, 200) + "»" : ""}); if (frase) await sonno(750); if (!mia()) return; }
   for (const p of b.passaggi) { if (!p.testo.trim()) continue; porta("pensa", {frase: p.testo}); await sonno(p.s * 1000); if (!mia()) return; }
@@ -119,11 +119,11 @@ async function esegui(i, {detta = "", battuta = null} = {}) {
 /* zitto subito, come il Jarvis vero quando lo tocchi */
 function ferma() { ++M.giro; viaConto(); zitto(); M.corre = false; if (!M.viva) return porta("riposo", {frase: ""}); porta("ascolta", {frase: ""}); orecchio(true); }
 const avanti = () => esegui(M.prossima), ripeti = () => esegui(Math.max(0, M.ultima)), prima = () => esegui(Math.max(0, M.ultima - 1));
-function daCapo(da = 0) { ++M.giro; zitto(); M.corre = false; M.prossima = da; M.ultima = da - 1; Sk.togli(); Simu.regia && Simu.regia.segna(-1); if (M.viva && M.c.partenza === "ascolta") { porta("ascolta", {frase: ""}); orecchio(true); } else { porta("riposo", {frase: ""}); if (M.viva) orecchio(true); } }
+function daCapo(da = 0) { ++M.giro; zitto(); M.corre = false; M.prossima = da; M.ultima = da - 1; Sk.togli(); Simu.regia && Simu.regia.segna(-1); if (Simu.inizio && M.viva && M.piena && !da) Simu.inizio.mostra(); if (M.viva && M.c.partenza !== "riposo") { porta("ascolta", {frase: ""}); orecchio(true); } else { porta("riposo", {frase: ""}); if (M.viva) orecchio(true); } }
 
 /* ================= l'orecchio ================= */
 const O = {vuole: false, rec: null, giro: 0, detto: [], tPausa: 0, tRipara: 0, guasti: 0, mic: null, an: null, tLiv: 0, rumore: .01, voce: 0, zitto: 0, suono: 0, forte: 0, eco: 0};
-const livello = x => { x = Math.max(0, Math.min(1, x)); radice.style.setProperty("--liv", x.toFixed(2)); window.ST3 = {liv: x}; }, Riconosce = () => window.SpeechRecognition || window.webkitSpeechRecognition, dito = matchMedia("(pointer: coarse)");
+const livello = x => { x = Math.max(0, Math.min(1, x)); radice.style.setProperty("--liv", x.toFixed(2)); window.ST3 = {liv: x}; if (Simu.inizio) Simu.inizio.livello(x); }, Riconosce = () => window.SpeechRecognition || window.webkitSpeechRecognition, dito = matchMedia("(pointer: coarse)");
 function orecchio(su) {
   O.vuole = su && M.viva && M.c.modo !== "mano"; O.voce = O.zitto = 0; clearTimeout(O.tPausa); if (!su) livello(0);
   if (O.vuole && M.c.modo === "frase") return riconosci(); const r = O.rec; O.rec = null; O.giro++; if (r) { r.onresult = r.onend = r.onerror = null; try { r.abort(); } catch (e) {} }
@@ -157,9 +157,14 @@ async function apriMicrofono() {
 function chiudiMicrofono() { clearInterval(O.tLiv); if (O.mic) O.mic.getTracks().forEach(t => t.stop()); O.mic = O.an = O.nodo = null; livello(0); }
 function sente(rms, dt) {
   if (M.corre) { if (!M.parla || !M.c.interrompi) return; O.suono += dt; const impara = O.suono < 300, forte = !impara && rms > Math.max(.05, O.eco * 2.5); if (!forte) O.eco += (rms - O.eco) * (impara ? .4 : .08); O.forte = Math.max(0, forte ? O.forte + dt : O.forte - dt * 1.5); if (O.forte >= 400) { O.forte = 0; ferma(); } return; }      /* come il Jarvis vero: voce forte per 4 decimi = basta */
-  O.suono = O.forte = 0; O.eco = .02; if (J.S.stato !== "ascolta" && J.S.stato !== "riposo") return; if (J.S.stato === "ascolta") livello(rms * 7); if (!O.vuole || M.c.modo !== "fila") return;
+  O.suono = O.forte = 0; O.eco = .02; if (J.S.stato !== "ascolta" && J.S.stato !== "riposo") return; if (J.S.stato === "ascolta") livello(rms * 7); if (M.c.modo === "frase" && M.c.ordine) return basta(rms, dt); if (!O.vuole || M.c.modo !== "fila") return;
   const parla = rms > Math.max(.018, O.rumore * 3); if (!parla && !O.voce) O.rumore += (rms - O.rumore) * .05;
   if (parla) { O.voce += dt; O.zitto = 0; if (O.voce > 160 && !J.S.luiParla) { sgombra(); porta("ascolta", {frase: "", luiParla: true}); } } else if (O.voce) { O.zitto += dt; if (O.voce < 260 && O.zitto >= Math.min(500, M.c.silenzio * 1000)) { O.voce = O.zitto = 0; if (J.S.luiParla) porta("ascolta", {frase: ""}); } else if (O.zitto >= M.c.silenzio * 1000) { O.voce = O.zitto = 0; if (M.prossima < M.c.battute.length) avanti(); else porta("ascolta", {frase: ""}); } }
+}
+/* «A frase» con le battute in ordine: se il browser non riconosce le parole (o non risponde) basta che lui abbia parlato e poi smesso. La frase può essere solo la prossima */
+function basta(rms, dt) {
+  if (M.prossima >= M.c.battute.length) return; if (rms > Math.max(.012, O.rumore * 2.6)) { O.voce += dt; O.zitto = 0; if (O.voce > 160 && !J.S.luiParla) { sgombra(); porta("ascolta", {frase: "", luiParla: true}); } return; }
+  if (!O.voce) { O.rumore += (rms - O.rumore) * .05; return; } O.zitto += dt; if (O.voce >= 900 && O.zitto >= 1300) { O.voce = O.zitto = 0; return avanti(); } if (O.zitto >= (O.voce < 260 ? 500 : 2600)) { O.voce = O.zitto = 0; if (J.S.luiParla) porta("ascolta", {frase: ""}); }
 }
 function guasto(t) { M.guasto = t; M.avviso(t); }
 
@@ -173,7 +178,7 @@ async function comincia({piena = false, da = 0} = {}) {      /* sempre dentro un
   if (piena && M.c.conto) { const e = document.getElementById("sim-conto"); for (const n of [3, 2, 1]) { e.textContent = n; e.hidden = false; e.style.animation = "none"; void e.offsetWidth; e.style.animation = ""; await sonno(900); if (g !== M.giro) return; } viaConto(); }
   M.corre = false; daCapo(da);
 }
-function smetti() { ++M.giro; M.viva = M.corre = false; orecchio(false); zitto(); chiudiMicrofono(); viaConto(); const era = M.piena; M.piena = false; document.body.classList.remove("sim-viva", "sim-ripresa"); if (lampada) { lampada.release().catch(() => {}); lampada = null; } if (era && document.fullscreenElement) document.exitFullscreen().catch(() => {}); porta("riposo", {frase: ""}); Simu.scena.misura(); Simu.regia && Simu.regia.finita(); }
+function smetti() { ++M.giro; M.viva = M.corre = false; orecchio(false); zitto(); chiudiMicrofono(); viaConto(); const era = M.piena; M.piena = false; if (Simu.inizio) Simu.inizio.via(); document.body.classList.remove("sim-viva", "sim-ripresa"); if (lampada) { lampada.release().catch(() => {}); lampada = null; } if (era && document.fullscreenElement) document.exitFullscreen().catch(() => {}); porta("riposo", {frase: ""}); Simu.scena.misura(); Simu.regia && Simu.regia.finita(); }
 document.addEventListener("fullscreenchange", () => { if (!document.fullscreenElement && M.piena) smetti(); else Simu.scena.misura(); });
 document.addEventListener("visibilitychange", () => { if (document.hidden && M.viva) { ++M.giro; zitto(); M.corre = false; orecchio(false); } else if (!document.hidden && M.viva) { porta("ascolta", {frase: ""}); audio(); orecchio(true); } });
 

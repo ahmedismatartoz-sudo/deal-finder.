@@ -1,6 +1,7 @@
 """Simulatore di Jarvis per girare i video (docs/jarvis2.md, in fondo).
 
   GET /studio/jarvis/simulatore        la pagina: quella vera (jarvis2.html) più i file jarvis2_sim_*
+  GET /studio/jarvis/simulatore/oggi   la schermata Oggi da cui si parte: la pagina vera di /studio, con dati finti e senza server (jarvis2_sim_oggi.js)
   GET /api/studio/j2/simulatore        ha il permesso? (stesso accesso di Jarvis) e la voce vera è accesa?
 
 Qui non c'è altro, apposta: copioni, foto e audio stanno nel browser di chi scrive; nessun modello, nessuna tabella, nessun invio. L'unica
@@ -19,8 +20,10 @@ from starlette.routing import Route
 
 # l'ordine conta: «avvio» prima di jarvis2.js (accende il simulatore), gli altri dopo
 PRIMA = ("jarvis2_sim_avvio.js",)
-DOPO = ("jarvis2_sim_schede.js", "jarvis2_sim_ascolto.js", "jarvis2_sim_memoria.js", "jarvis2_sim_esempio.js", "jarvis2_sim_marco.js", "jarvis2_sim_motore.js", "jarvis2_sim_regia.js")
+DOPO = ("jarvis2_sim_schede.js", "jarvis2_sim_ascolto.js", "jarvis2_sim_memoria.js", "jarvis2_sim_esempio.js", "jarvis2_sim_marco.js", "jarvis2_sim_motore.js", "jarvis2_sim_inizio.js", "jarvis2_sim_regia.js")
 FILE = ("jarvis2.html", "jarvis2.css", "jarvis2.js", "studio_nuovo_sfera.js", "jarvis2_sim.css", *PRIMA, *DOPO)
+
+FINTI = ("jarvis2_sim_dati.js", "jarvis2_sim_oggi.js")          # prima di ogni altro script della schermata Oggi
 
 
 def compone(cartella: Path) -> str:
@@ -46,6 +49,19 @@ def pagina(request: Request):
     return HTMLResponse(compone(A.SITE).replace("__V__", ver), headers={"Cache-Control": "no-cache", "X-Robots-Tag": "noindex, nofollow"})
 
 
+def oggi(request: Request):
+    """La pagina vera del gestionale, con davanti a tutto i due file che le danno risposte finte: niente dati del salone, niente memoria del browser."""
+    from . import app as A
+    from . import studio_api as SA
+    html = bytes(SA.pagina(request).body).decode("utf-8")
+    ver = hashlib.sha256(b"".join((A.SITE / f).read_bytes() for f in FINTI)).hexdigest()[:10]
+    if html.count("<head>") != 1:
+        raise ValueError("studio.html è cambiata: non trovo <head>")
+    A.versione_statica(ver)
+    primi = "".join(f'<script src="/static/scovo/{f}?v={ver}"></script>' for f in FINTI)
+    return HTMLResponse(html.replace("<head>", "<head>" + primi), headers={"Cache-Control": "no-cache", "X-Robots-Tag": "noindex, nofollow", "X-Frame-Options": "SAMEORIGIN"})
+
+
 def accesso(request: Request):
     """401 senza accesso, 403 a chi non ha Jarvis: la pagina resta chiusa."""
     from . import studio_api as SA
@@ -54,4 +70,4 @@ def accesso(request: Request):
     return SA._json({"ok": True, "voce": VL.chiave() or bool(os.environ.get("GOOGLE_TTS_KEY"))})
 
 
-ROTTE = [Route("/studio/jarvis/simulatore", pagina), Route("/api/studio/j2/simulatore", accesso)]
+ROTTE = [Route("/studio/jarvis/simulatore", pagina), Route("/studio/jarvis/simulatore/oggi", oggi), Route("/api/studio/j2/simulatore", accesso)]

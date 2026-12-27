@@ -22,7 +22,7 @@ function scheda(s) {
 }
 const battuta = b => ({id: id("b"), frasi: lista(b.frasi, 20).map(f => S(f)), dice: S(b.dice, 4000), audio: S(b.audio, 80), audioNome: S(b.audioNome, 120), passaggi: lista(b.passaggi, 12).map(p => ({testo: S(p.testo, 160), s: num(p.s, .2, 60, 1.5)})), pausa: num(b.pausa, 0, 60, .3), pulisci: !!b.pulisci, schede: lista(b.schede, 40).map(scheda)});
 const copione = c => ({v: 1, id: S(c.id, 60) || id("c"), nome: S(c.nome, 80) || "Copione senza nome", salone: S(c.salone, 60) || "Jarvis", modo: uno(c.modo, ["frase", "fila", "mano"]), nonCapita: S(c.nonCapita), tolleranza: uno(c.tolleranza, ["media", "poca", "tanta"]), silenzio: num(c.silenzio, .3, 4, .8),
-  voce: uno(c.voce, ["jarvis", "browser", "muta"]), vocePc: S(c.vocePc, 200), testo: uno(c.testo, ["tempo", "intero", "spento"]), formato: uno(c.formato, ["schermo", "9:16", "16:9", "1:1"]), sfondo: uno(c.sfondo, ["chiaro", "scuro"]), grandezza: num(c.grandezza, 1, 1.6, 1), partenza: uno(c.partenza, ["ascolta", "riposo"]),
+  voce: uno(c.voce, ["jarvis", "browser", "muta"]), vocePc: S(c.vocePc, 200), testo: uno(c.testo, ["tempo", "intero", "spento"]), formato: uno(c.formato, ["schermo", "9:16", "16:9", "1:1"]), sfondo: uno(c.sfondo, ["chiaro", "scuro"]), grandezza: num(c.grandezza, 1, 1.6, 1), partenza: uno(c.partenza, ["ascolta", "riposo", "oggi"]),
   conto: si(c.conto, true), esempio: si(c.esempio, true), tasti: si(c.tasti, true), scorre: si(c.scorre, true), interrompi: si(c.interrompi, false), ordine: si(c.ordine, false), battute: lista(c.battute, 200).map(battuta)});
 
 /* ---------- foto e audio ---------- */
