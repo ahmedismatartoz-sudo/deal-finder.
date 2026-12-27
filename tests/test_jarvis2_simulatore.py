@@ -271,7 +271,7 @@ def test_formati(browser, formato, misura):
     s.gira()
     r = s.js("(() => { const r = document.getElementById('sim-scena').getBoundingClientRect(); return [r.width, r.height]; })()")
     assert abs(r[0] - misura[0]) < 2 and abs(r[1] - misura[1]) < 2
-    assert s.js("getComputedStyle(document.getElementById('sim-scena')).backgroundColor") == "rgb(11, 12, 16)" and not s.js("document.getElementById('sim-dati').offsetWidth")
+    assert s.js("getComputedStyle(document.getElementById('sim-scena')).backgroundColor") == "rgb(0, 0, 0)" and not s.js("document.getElementById('sim-dati').offsetWidth")
     s.p.keyboard.press("Escape")
     s.fino("!Simu.motore.viva")
     s.chiude()
