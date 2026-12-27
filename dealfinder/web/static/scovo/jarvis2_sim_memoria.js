@@ -13,17 +13,17 @@ const leggi = (c, k) => fai(c, "readonly", s => s.get(k), m => m.get(k)), scrivi
 const S = (x, n = 400) => (typeof x === "string" || typeof x === "number" ? String(x) : "").slice(0, n), num = (x, da, a, se) => { x = Number(x); return isFinite(x) ? Math.min(a, Math.max(da, x)) : se; }, uno = (x, v) => v.includes(x) ? x : v[0], lista = (x, n) => Array.isArray(x) ? x.filter(y => y != null).slice(0, n) : [], si = (x, se) => typeof x === "boolean" ? x : se;
 const rigaPulita = r => ({testo: S(r.testo), sotto: S(r.sotto), valore: S(r.valore, 80), foto: S(r.foto, 80)});
 function scheda(s) {
-  const o = {id: id("s"), tipo: Object.hasOwn(TIPI, s.tipo) ? s.tipo : "testo", quando: uno(s.quando, ["inizio", "secondo", "fine", "prima"]), s: num(s.s, 0, 600, 2)};
+  const o = {id: id("s"), tipo: Object.hasOwn(TIPI, s.tipo) ? s.tipo : "testo", quando: uno(s.quando, ["inizio", "secondo", "fine", "prima", "parola"]), s: num(s.s, 0, 600, 2)}; if (s.parola) o.parola = S(s.parola, 120); if (s.passo) o.passo = num(s.passo, 0, 5, 0);
   for (const k of ["titolo", "nome", "dettagli", "prezzo", "margine", "numero", "sotto", "didascalia", "intestazione", "oggetto", "firma"]) if (s[k] != null) o[k] = S(s[k]);
   for (const k of ["tabella", "punti", "testo", "tasti"]) if (s[k] != null) o[k] = S(s[k], 4000);
   if (s.grande != null) o.grande = uno(s.grande, ["prezzo", "margine", "niente"]); if (s.stile != null) o.stile = uno(s.stile, ["barre", "linea"]); if (s.evidenzia != null) o.evidenzia = num(s.evidenzia, 0, 99, 0); if (s.intera != null) o.intera = !!s.intera;
   if (s.righe) o.righe = lista(s.righe, 60).map(rigaPulita); if (s.messaggi) o.messaggi = lista(s.messaggi, 60).map(m => ({chi: uno(m.chi, ["loro", "noi"]), testo: S(m.testo, 2000), foto: S(m.foto, 80), ora: S(m.ora, 20), attesa: num(m.attesa, 0, 60, 1.4)}));
   if (o.tipo === "foto") o.foto = lista(s.foto, 4).map(x => S(x, 80)); else if (s.foto) o.foto = S(s.foto, 80); return o;
 }
-const battuta = b => ({id: id("b"), frasi: lista(b.frasi, 20).map(f => S(f)), dice: S(b.dice, 4000), audio: S(b.audio, 80), audioNome: S(b.audioNome, 120), passaggi: lista(b.passaggi, 12).map(p => ({testo: S(p.testo, 160), s: num(p.s, .2, 60, 1.5)})), pausa: num(b.pausa, 0, 60, .3), pulisci: !!b.pulisci, schede: lista(b.schede, 8).map(scheda)});
+const battuta = b => ({id: id("b"), frasi: lista(b.frasi, 20).map(f => S(f)), dice: S(b.dice, 4000), audio: S(b.audio, 80), audioNome: S(b.audioNome, 120), passaggi: lista(b.passaggi, 12).map(p => ({testo: S(p.testo, 160), s: num(p.s, .2, 60, 1.5)})), pausa: num(b.pausa, 0, 60, .3), pulisci: !!b.pulisci, schede: lista(b.schede, 40).map(scheda)});
 const copione = c => ({v: 1, id: S(c.id, 60) || id("c"), nome: S(c.nome, 80) || "Copione senza nome", salone: S(c.salone, 60) || "Jarvis", modo: uno(c.modo, ["frase", "fila", "mano"]), nonCapita: S(c.nonCapita), tolleranza: uno(c.tolleranza, ["media", "poca", "tanta"]), silenzio: num(c.silenzio, .3, 4, .8),
   voce: uno(c.voce, ["jarvis", "browser", "muta"]), vocePc: S(c.vocePc, 200), testo: uno(c.testo, ["tempo", "intero", "spento"]), formato: uno(c.formato, ["schermo", "9:16", "16:9", "1:1"]), sfondo: uno(c.sfondo, ["chiaro", "scuro"]), grandezza: num(c.grandezza, 1, 1.6, 1), partenza: uno(c.partenza, ["ascolta", "riposo"]),
-  conto: si(c.conto, true), esempio: si(c.esempio, true), tasti: si(c.tasti, true), scorre: si(c.scorre, true), interrompi: si(c.interrompi, false), battute: lista(c.battute, 200).map(battuta)});
+  conto: si(c.conto, true), esempio: si(c.esempio, true), tasti: si(c.tasti, true), scorre: si(c.scorre, true), interrompi: si(c.interrompi, false), ordine: si(c.ordine, false), battute: lista(c.battute, 200).map(battuta)});
 
 /* ---------- foto e audio ---------- */
 const immagini = window.J2SIM.immagini;

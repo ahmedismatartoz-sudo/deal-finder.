@@ -322,7 +322,7 @@ def test_file_autonomo(browser, tmp_path):
     s.p.keyboard.press("Space")
     s.fino("Jarvis2.S.stato === 'parla'")
     s.fino("Simu.motore.ultima === 0 && !Simu.motore.corre")
-    assert s.titolo() == "Alla fine" and not [u for u in s.req if u.startswith("http")] and s.js("Jarvis2.S.nome") == "Autosalone Prova"
+    assert s.titolo() == "Alla fine" and not [u for u in s.req if u.startswith("http")] and s.js("Jarvis2.S.nome") == "Skovo"
     s.chiude()
 
 

@@ -155,4 +155,5 @@ La schermata è quella vera (`jarvis2.html|css|js` + sfera): `jarvis2_simulatore
   IndexedDB, esporta/importa; `_motore` la battuta (frase, passaggi, pausa, voce, schede), i tre modi, la ripresa; `_regia` il pannello; `_esempio` il copione inventato.
 - Dice solo quello che c'è nel copione. Dal server usa due rotte: `GET /api/studio/j2/simulatore` (permesso, come Jarvis) e `POST /api/studio/j2/voce`, questa solo da
   «Prepara le voci». Le voci restano nel browser: cambiata la voce nelle impostazioni, si preme «Rifalle tutte».
+- Una scheda può comparire «Quando dice la parola…» (`quando: "parola"`, `parola`), con le righe una per volta (`passo`, secondi). `ordine: true` nel copione: si ascolta solo la battuta dopo. `_marco` è il copione del titolare «Il preventivo di Marco», quello che si apre la prima volta.
 - Chi cambia `jarvis2.html|css|js` cambia anche il simulatore. File autonomo: `python scripts/simulatore_jarvis.py "Simulatore Jarvis.html" [copione esportato.json]`.

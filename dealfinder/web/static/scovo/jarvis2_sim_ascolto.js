@@ -36,8 +36,8 @@ function somiglia(detta, scritta) {
 }
 const SOGLIE = {poca: .78, media: .6, tanta: .45};
 /* la battuta giusta fra tutte, o null. detti = le trascrizioni possibili; prossima = a parità vince quella che viene dopo nel copione */
-function trova(detti, battute, {tolleranza = "media", prossima = 0} = {}) {
-  let meglio = null; battute.forEach((b, i) => { for (const f of b.frasi || []) for (const d of detti) { let v = somiglia(d, f); if (v && i === prossima) v += .04; if (!meglio || v > meglio.v) meglio = {i, v, frase: f}; } });
+function trova(detti, battute, {tolleranza = "media", prossima = 0, ordine = false} = {}) {
+  let meglio = null; battute.forEach((b, i) => { if (ordine && i !== prossima) return; for (const f of b.frasi || []) for (const d of detti) { let v = somiglia(d, f); if (v && i === prossima) v += .04; if (!meglio || v > meglio.v) meglio = {i, v, frase: f}; } });
   return meglio && meglio.v >= SOGLIE[tolleranza || "media"] ? meglio : null;
 }
 window.Simu.ascolto = {parole, somiglia, trova, numero};

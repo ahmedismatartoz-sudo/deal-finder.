@@ -65,10 +65,15 @@ function orari(segmenti) {      /* segmenti = [{testo, da, dura, somma?}] */
 function scrivi(p) {      /* tutte le parole ci sono già, trasparenti: la riga non si sposta mentre si riempie */
   porta("parla", {frase: M.c.testo === "spento" ? VUOTA : p.testo}); if (M.c.testo !== "tempo") return []; const s = document.querySelector("#j2-frase span"); if (!s) return []; const v = p.parole.map(x => { const e = document.createElement("i"); e.textContent = x; return e; }); s.replaceChildren(...v.flatMap((e, i) => i ? [" ", e] : [e])); return v;
 }
+/* le schede agganciate a una parola: indice della parola nel testo della battuta -> cosa fare. Le parole si contano mentre la voce le dice */
+const nuda = t => String(t).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
+let segnali = new Map(), detteFinora = 0;
+function dove(testo, parola) { const w = frasiDi(testo).join(" ").split(" ").map(nuda), q = nuda(parola).split(" ").filter(Boolean); if (!q.length) return -1; for (let i = 0; i < w.length; i++) { const da = w.slice(i, i + q.length + 2).join(" ").replace(/\s+/g, " ").trim(); if (w[i] && (da + " ").startsWith(q.join(" ") + " ")) return i; } return -1; }
+const suonaSegnale = n => { const f = segnali.get(n); if (f) { segnali.delete(n); f(); } };
 /* fa scorrere il testo con l'orologio della voce: ora() = secondi dall'inizio, null = non è ancora partita */
 function segui(pezzi, ora, g) {
-  let i = -1, parole = [], fatte = 0; const batti = () => { if (g !== M.giro) return clearInterval(t); const adesso = ora(); if (adesso == null) return; let k = i; while (k + 1 < pezzi.length && adesso >= pezzi[k + 1].t[0] - .02) k++; if (k !== i && k >= 0) { i = k; parole = scrivi(pezzi[i]); fatte = 0; } if (i < 0) return; while (fatte < parole.length && adesso >= pezzi[i].t[fatte] - .05) parole[fatte++].className = "si"; }, t = setInterval(batti, 33); batti();
-  return () => { clearInterval(t); if (g !== M.giro || !pezzi.length) return; if (i < pezzi.length - 1) { i = pezzi.length - 1; parole = scrivi(pezzi[i]); } parole.forEach(e => { e.className = "si"; }); };
+  let i = -1, parole = [], fatte = 0, n = 0; const tempi = pezzi.flatMap(p => p.t), base = detteFinora; const batti = () => { if (g !== M.giro) return clearInterval(t); const adesso = ora(); if (adesso == null) return; while (n < tempi.length && adesso >= tempi[n] - .05) suonaSegnale(base + n++); let k = i; while (k + 1 < pezzi.length && adesso >= pezzi[k + 1].t[0] - .02) k++; if (k !== i && k >= 0) { i = k; parole = scrivi(pezzi[i]); fatte = 0; } if (i < 0) return; while (fatte < parole.length && adesso >= pezzi[i].t[fatte] - .05) parole[fatte++].className = "si"; }, t = setInterval(batti, 33); batti();
+  return () => { clearInterval(t); if (g !== M.giro || !pezzi.length) return; while (n < tempi.length) suonaSegnale(base + n++); detteFinora = base + tempi.length; if (i < pezzi.length - 1) { i = pezzi.length - 1; parole = scrivi(pezzi[i]); } parole.forEach(e => { e.className = "si"; }); };
 }
 /* dice il testo; partita() si chiama quando il suono comincia davvero */
 async function dice(b, suoni, g, partita) {
@@ -105,7 +110,8 @@ async function esegui(i, {detta = "", battuta = null} = {}) {
   for (const p of b.passaggi) { if (!p.testo.trim()) continue; porta("pensa", {frase: p.testo}); await sonno(p.s * 1000); if (!mia()) return; }
   for (const s of b.schede) if (s.quando === "prima") { await Sk.mostra(s, M.c.scorre); if (!mia()) return; }      /* una conversazione si aspetta fino all'ultimo messaggio */
   if (b.pausa) await sonno(b.pausa * 1000); if (!mia()) return; const pronti = await suoni; if (!mia()) return;
-  const mostra = s => { if (mia()) Sk.mostra(s, M.c.scorre); }, partita = () => { for (const s of b.schede) if (s.quando === "inizio") mostra(s); else if (s.quando === "secondo") setTimeout(mostra, s.s * 1000, s); };
+  const mostra = s => { if (mia()) Sk.mostra(s, M.c.scorre); }; segnali = new Map(); detteFinora = 0; for (const s of b.schede) if (s.quando === "parola") { const n = dove(b.dice, s.parola || ""); if (n < 0) { M.avviso("Non trovo «" + (s.parola || "") + "» nel testo: la scheda compare all'inizio."); s.quando = "inizio"; } else { const era = segnali.get(n); segnali.set(n, () => { if (era) era(); mostra(s); }); } }
+  const partita = () => { for (const s of b.schede) if (s.quando === "inizio") mostra(s); else if (s.quando === "secondo") setTimeout(mostra, s.s * 1000, s); };
   await dice(b, pronti, g, partita); if (!mia()) return; if (!b.dice.trim() && !pronti) partita();
   for (const s of b.schede) if (s.quando === "fine") mostra(s); M.parla = M.corre = false; if (window.StudioSfera) window.StudioSfera.voce(null); const resta = M.c.testo === "spento" ? "" : J.S.stato === "parla" ? J.S.frase.trim() : "";
   if (!M.viva) return porta("riposo", {frase: resta || "Fatto."}); porta("ascolta", {frase: resta}); setTimeout(() => { if (mia() && M.viva) orecchio(true); }, 350);      /* la coda del suono nella stanza */
@@ -132,9 +138,11 @@ function riconosci() {
 }
 /* le parole arrivate finora. Frase riconosciuta = si parte; se no si aspetta un attimo, magari sta ancora parlando, e poi si lascia perdere */
 function sentito(detti, finita, scorda = () => {}) {
-  if (!detti.length || M.corre) return; if (!J.S.luiParla) { porta("ascolta", {frase: "", luiParla: true}); if (!O.an) livello(.4); } clearTimeout(O.tPausa); const prova = () => As.trova(detti, M.c.battute, {tolleranza: M.c.tolleranza, prossima: M.prossima}), via = m => { scorda(); esegui(m.i, {detta: m.frase}); }, no = () => { scorda(); nonCapita(); };
+  if (!detti.length || M.corre) return; if (!J.S.luiParla) { sgombra(); porta("ascolta", {frase: "", luiParla: true}); if (!O.an) livello(.4); } clearTimeout(O.tPausa); const prova = () => As.trova(detti, M.c.battute, {tolleranza: M.c.tolleranza, prossima: M.prossima, ordine: M.c.ordine}), via = m => { scorda(); esegui(m.i, {detta: m.frase}); }, no = () => { scorda(); nonCapita(); };
   if (finita) { const m = prova(); if (m) return via(m); O.tPausa = setTimeout(no, 1300); return; } O.tPausa = setTimeout(() => { const m = prova(); if (m) return via(m); O.tPausa = setTimeout(no, 1500); }, 750);
 }
+/* la battuta dopo parte da schermo pulito: la scheda sparisce appena lui ricomincia a parlare */
+function sgombra() { const b = M.c.battute[M.prossima]; if (b && b.pulisci && J.S.carta) Sk.togli(); }
 function nonCapita() { const t = M.c.nonCapita.trim(); if (!O.an) livello(0); if (!t) return porta("ascolta", {frase: ""}); esegui(-1, {battuta: {frasi: [], dice: t, audio: "", passaggi: [], pausa: .2, schede: []}}); }
 /* il microfono vero: serve a «In fila» (ha parlato e poi ha smesso) e a muovere la sfera. Sul telefono in «A frase» lo tiene già il riconoscimento */
 async function apriMicrofono() {
@@ -151,7 +159,7 @@ function sente(rms, dt) {
   if (M.corre) { if (!M.parla || !M.c.interrompi) return; O.suono += dt; const impara = O.suono < 300, forte = !impara && rms > Math.max(.05, O.eco * 2.5); if (!forte) O.eco += (rms - O.eco) * (impara ? .4 : .08); O.forte = Math.max(0, forte ? O.forte + dt : O.forte - dt * 1.5); if (O.forte >= 400) { O.forte = 0; ferma(); } return; }      /* come il Jarvis vero: voce forte per 4 decimi = basta */
   O.suono = O.forte = 0; O.eco = .02; if (J.S.stato !== "ascolta" && J.S.stato !== "riposo") return; if (J.S.stato === "ascolta") livello(rms * 7); if (!O.vuole || M.c.modo !== "fila") return;
   const parla = rms > Math.max(.018, O.rumore * 3); if (!parla && !O.voce) O.rumore += (rms - O.rumore) * .05;
-  if (parla) { O.voce += dt; O.zitto = 0; if (O.voce > 160 && !J.S.luiParla) porta("ascolta", {frase: "", luiParla: true}); } else if (O.voce) { O.zitto += dt; if (O.voce < 260 && O.zitto >= Math.min(500, M.c.silenzio * 1000)) { O.voce = O.zitto = 0; if (J.S.luiParla) porta("ascolta", {frase: ""}); } else if (O.zitto >= M.c.silenzio * 1000) { O.voce = O.zitto = 0; if (M.prossima < M.c.battute.length) avanti(); else porta("ascolta", {frase: ""}); } }
+  if (parla) { O.voce += dt; O.zitto = 0; if (O.voce > 160 && !J.S.luiParla) { sgombra(); porta("ascolta", {frase: "", luiParla: true}); } } else if (O.voce) { O.zitto += dt; if (O.voce < 260 && O.zitto >= Math.min(500, M.c.silenzio * 1000)) { O.voce = O.zitto = 0; if (J.S.luiParla) porta("ascolta", {frase: ""}); } else if (O.zitto >= M.c.silenzio * 1000) { O.voce = O.zitto = 0; if (M.prossima < M.c.battute.length) avanti(); else porta("ascolta", {frase: ""}); } }
 }
 function guasto(t) { M.guasto = t; M.avviso(t); }
 

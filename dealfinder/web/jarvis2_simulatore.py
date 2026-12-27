@@ -19,7 +19,7 @@ from starlette.routing import Route
 
 # l'ordine conta: «avvio» prima di jarvis2.js (accende il simulatore), gli altri dopo
 PRIMA = ("jarvis2_sim_avvio.js",)
-DOPO = ("jarvis2_sim_schede.js", "jarvis2_sim_ascolto.js", "jarvis2_sim_memoria.js", "jarvis2_sim_esempio.js", "jarvis2_sim_motore.js", "jarvis2_sim_regia.js")
+DOPO = ("jarvis2_sim_schede.js", "jarvis2_sim_ascolto.js", "jarvis2_sim_memoria.js", "jarvis2_sim_esempio.js", "jarvis2_sim_marco.js", "jarvis2_sim_motore.js", "jarvis2_sim_regia.js")
 FILE = ("jarvis2.html", "jarvis2.css", "jarvis2.js", "studio_nuovo_sfera.js", "jarvis2_sim.css", *PRIMA, *DOPO)
 
 

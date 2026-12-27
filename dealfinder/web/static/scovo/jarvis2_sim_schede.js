@@ -70,7 +70,12 @@ let conta = 0, scorre = 0;
 function mostra(s, daSola = true) {
   const tipo = TIPI[s.tipo]; if (!tipo) return; const {corpo = null, anima = null, intera = false, solita = false, assesta = null, ...carta} = tipo.crea(s);
   J.mostra({giro: "sim-" + ++conta, carta: {...carta, tasti: righeDi(s.tasti).map(x => ({testo: T(x), nome: "sim"})), sim: {corpo, intera, ...(solita ? {} : {grande: carta.grande ? {...carta.grande, valore: J.euro(carta.grande.valore), da: 0, togli: -1} : null})}}});
+  if (Number(s.passo) > 0 && !CALMO.matches) unaPerVolta(Number(s.passo));
   Simu.motore.adatta(); if (assesta) assesta(); if (anima) return anima(); if (daSola) scorri();
+}
+/* le righe della scheda compaiono una dopo l'altra (s.passo = secondi fra una e l'altra): il posto c'è già, quindi niente salta */
+function unaPerVolta(passo) {
+  const v = [...document.querySelectorAll("#j2-carta .j2-righe > li, #j2-carta .sim-tab tbody tr")]; v.forEach((e, i) => { e.style.opacity = "0"; e.style.animation = "none"; setTimeout(() => { e.style.transition = "opacity .28s ease, transform .28s ease"; e.style.transform = "none"; e.style.opacity = "1"; }, 180 + i * passo * 1000); e.style.transform = "translateY(8px)"; });
 }
 /* più lunga dello spazio: scorre piano da sola fino in fondo, così nel video si vede tutta; se in cima c'è il numero grande poi ci torna. Un tocco la ferma */
 function scorri(su = false) {
