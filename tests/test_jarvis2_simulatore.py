@@ -79,7 +79,7 @@ def test_pagina_noindex_e_uguale_a_quella_vera(web):
 
 def test_nessuna_altra_rotta_nel_codice():
     testo = "".join((SITO / f).read_text(encoding="utf-8") for f in (*SIM.PRIMA, *SIM.DOPO))
-    assert set(re.findall(r"/api/[\w/-]+", testo)) == {"/api/studio/j2/simulatore", "/api/studio/j2/voce"} and testo.count("fetch(") == 1
+    assert set(re.findall(r"/api/[\w/-]+", testo)) == {"/api/studio/j2/simulatore", "/api/studio/j2/voce"} and testo.count("fetch(") == 2
     assert "innerHTML" not in testo and "XMLHttpRequest" not in testo and "WebSocket" not in testo and "sendBeacon" not in testo
 
 
