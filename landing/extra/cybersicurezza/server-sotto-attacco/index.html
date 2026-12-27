@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Server sotto attacco: cosa fare adesso · Scovo</title>
+<meta name="description" content="Processore al massimo, utenti sconosciuti, traffico strano: i primi 15 minuti per fermare un attacco al server senza cancellare le prove.">
+<link rel="canonical" href="https://scovo.online/cybersicurezza/server-sotto-attacco">
+<meta name="robots" content="index,follow,max-image-preview:large">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Scovo">
+<meta property="og:locale" content="it_IT">
+<meta property="og:title" content="Server sotto attacco: cosa fare adesso">
+<meta property="og:url" content="https://scovo.online/cybersicurezza/server-sotto-attacco">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="/static/scovo/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/static/scovo/apple-touch-icon.png">
+<link rel="stylesheet" href="/static/scovo/app.css">
+<style>
+.page{max-width:760px}
+.seo-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:14px 0}
+.seo-stats div{background:var(--card);border-radius:14px;padding:12px 14px}
+.seo-stats b{display:block;font:800 24px/1.1 var(--disp)}
+.seo-stats span{font-size:13px;color:var(--muted)}
+.seo-tab{width:100%;border-collapse:collapse;font-size:15px;margin:8px 0}
+.seo-tab th,.seo-tab td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line)}
+.seo-tab td:last-child,.seo-tab th:last-child{text-align:right}
+.seo-links{display:flex;flex-wrap:wrap;gap:8px;padding:0;list-style:none}
+.seo-links a{display:inline-block;padding:7px 12px;border-radius:999px;background:var(--card);text-decoration:none;color:var(--ink);font-size:14px}
+.seo-cta{display:inline-block;margin:10px 0;padding:14px 20px;border-radius:12px;background:var(--tag);color:#fff!important;font-weight:700;text-decoration:none}
+.seo-faq details{background:var(--card);border-radius:12px;padding:12px 14px;margin:8px 0}
+.seo-faq summary{font-weight:700;cursor:pointer}
+</style>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Scovo", "item": "https://scovo.online/"}, {"@type": "ListItem", "position": 2, "name": "Cybersicurezza", "item": "https://scovo.online/cybersicurezza"}, {"@type": "ListItem", "position": 3, "name": "Server sotto attacco: cosa fare adesso", "item": "https://scovo.online/cybersicurezza/server-sotto-attacco"}]}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Riavviare il server aiuta?", "acceptedAnswer": {"@type": "Answer", "text": "Di solito no. Può cancellare le tracce presenti solo in memoria e far ripartire anche il programma malevolo."}}, {"@type": "Question", "name": "Posso continuare a usare il server mentre indagate?", "acceptedAnswer": {"@type": "Answer", "text": "Meglio di no. Si lavora su una copia o si sposta il servizio su una macchina pulita."}}]}</script>
+</head>
+<body>
+<main class="page">
+<nav aria-label="Percorso" style="font-size:14px;margin-bottom:8px"><a href="/">Scovo</a> › <a href="/cybersicurezza">Cybersicurezza</a> › <a href="/cybersicurezza/server-sotto-attacco">Server sotto attacco: cosa fare adesso</a></nav>
+<h1>Server sotto attacco: cosa fare adesso</h1><p><b>Isola il server, tienilo acceso e chiama.</b> I primi minuti servono a fermare il danno senza cancellare le prove.</p><p><a class='seo-cta' href='tel:+393482425633'>Chiama 348 242 5633</a><br><span class='sx-agg'>Rispondiamo 24 ore su 24, anche nei festivi.</span></p><h2>I primi 15 minuti</h2><ol><li>Togli il server dalla rete, dal pannello del fornitore o staccando il cavo</li><li>Fai uno snapshot del disco, se il sistema lo permette</li><li>Copia i log su un'altra macchina prima che vengano sovrascritti</li><li>Scollega i backup</li><li>Blocca gli accessi remoti: VPN, RDP, SSH da fuori</li></ol><h2>Intrusione o DDoS?</h2><div class='sx-tab'><table><thead><tr><th>Cosa vedi</th><th>Probabile</th><th>Prima mossa</th></tr></thead><tbody><tr><td>Sito irraggiungibile, server sano</td><td>DDoS</td><td>Chiama hosting o CDN</td></tr><tr><td>Processore al 100% di notte</td><td>Miner</td><td>Isola e copia i processi</td></tr><tr><td>Utenti o chiavi SSH nuove</td><td>Intrusione</td><td>Isola subito</td></tr><tr><td>Email inviate a tua insaputa</td><td>Intrusione</td><td>Ferma il servizio di posta</td></tr><tr><td>File con estensione strana</td><td>Ransomware</td><td>Scollega backup e rete</td></tr></tbody></table></div><p>Se i file sono cifrati passa subito alla <a href='/cybersicurezza/ransomware-cosa-fare'>guida sul ransomware</a>. La tabella orienta, non sostituisce l'analisi: un attacco può averne più d'uno.</p><h2>Sei controlli veloci su Linux</h2><p>Se il server è già isolato, questi comandi leggono e non modificano:</p><ul><li><code>last -a | head -30</code> · chi è entrato e da dove</li><li><code>ps aux --sort=-%cpu | head</code> · cosa sta consumando</li><li><code>ss -tunap</code> · connessioni aperte</li><li><code>crontab -l; ls -la /etc/cron.*</code> · attività programmate</li><li><code>find / -name authorized_keys 2>/dev/null</code> · chiavi SSH</li><li><code>find /var/www -mtime -3 -type f</code> · file del sito cambiati negli ultimi 3 giorni</li></ul><h2>Cosa non fare</h2><ul><li><b>Riavviare:</b> cancella ciò che esiste solo in memoria</li><li><b>Reinstallare subito:</b> se non sai da dove sono entrati, rientrano</li><li><b>Pulire a mano e basta:</b> chi entra lascia spesso una seconda porta</li></ul><h2>Prima di rimetterlo online</h2><ol><li>Sistema e programmi aggiornati</li><li>Chiavi e password nuove, create da un computer pulito</li><li>Accesso amministratore solo da VPN e con doppia verifica</li><li>Backup provato, con una copia scollegata</li><li>Avvisi attivi su accessi e consumo</li></ol><h2>Se ci sono dati di clienti o dipendenti</h2><p>Il titolare deve notificare la violazione al Garante senza ingiustificato ritardo e, ove possibile, entro <b>72 ore</b> da quando ne viene a conoscenza, salvo che il rischio per le persone sia improbabile. Il nostro <a href='/cybersicurezza/data-breach-72-ore'>calcolo delle 72 ore</a> ti dice la scadenza esatta.</p><div class='sx-fonti'><b>Fonti</b><ul><li><a href='https://www.cisa.gov/stopransomware/ransomware-guide' rel='noopener'>CISA: guida alla risposta al ransomware (in inglese)</a></li><li><a href='https://segnalazioni.acn.gov.it/' rel='noopener'>ACN: segnalazione di un incidente a CSIRT Italia</a></li><li><a href='https://www.garanteprivacy.it/data-breach' rel='noopener'>Garante privacy: violazioni di dati personali</a></li></ul></div><h2>Domande frequenti</h2><div class='seo-faq'><details><summary>Riavviare il server aiuta?</summary><p>Di solito no. Può cancellare le tracce presenti solo in memoria e far ripartire anche il programma malevolo.</p></details><details><summary>Posso continuare a usare il server mentre indagate?</summary><p>Meglio di no. Si lavora su una copia o si sposta il servizio su una macchina pulita.</p></details></div>
+</main>
+</body>
+</html>
