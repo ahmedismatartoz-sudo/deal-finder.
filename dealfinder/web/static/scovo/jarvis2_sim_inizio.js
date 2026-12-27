@@ -27,20 +27,27 @@ const livello = x => { if (aperto) try { quadro.contentWindow.ST3 = {liv: x}; } 
 
 /* mentre ascolta, la pagina Oggi fa quello che fa la vera: «Ti ascolto…» al posto della frase, e la faccia che si muove con la voce */
 
-function segna(su) {
+function segna(su, testo = "Ti ascolto…") {
   clearInterval(tSegna); tSegna = 0; let d = null; try { d = quadro.contentDocument; } catch (e) {} const h = d && d.querySelector("#nxj-eroe .nxj-frase"); if (!h) return;
   if (!su) { if (prima != null) { h.textContent = prima; prima = null; delete d.body.dataset.nxj; } return; }
-  if (prima == null) prima = h.textContent; const f = () => { if (d.body.dataset.nxj !== "ascolto") d.body.dataset.nxj = "ascolto"; if (h.textContent !== "Ti ascolto…") h.textContent = "Ti ascolto…"; }; f(); tSegna = setInterval(f, 150);
+  if (prima == null) prima = h.textContent; const f = () => { if (d.body.dataset.nxj !== "ascolto") d.body.dataset.nxj = "ascolto"; if (h.textContent !== testo) h.textContent = testo; }; f(); tSegna = setInterval(f, 150);
 }
 const regia = /[?&]regia\b/.test(location.search);
-function tocca() { if (!aperto) return; if (M.viva) return M.smetti(); M.comincia({piena: true, schermo: false}).then(() => { if (aperto && M.viva) segna(true); }); }
+async function tocca() {
+  if (!aperto) return; if (M.viva) return M.smetti(); M.audio();      /* il suono si sblocca qui, dentro il tocco */
+  if (!pronta) { segna(true, "Un attimo…"); await (prepara || apparecchia()); if (!aperto) return; if (!pronta) { segna(true, guaio || "La voce non è pronta, riprova"); setTimeout(() => { if (!M.viva) segna(false); }, 5000); return; } }
+  await M.comincia({piena: true, schermo: false}); if (aperto && M.viva) segna(true);
+}
 /* i tasti premuti dentro il riquadro: contano solo mentre si gira */
 function tasto(k) { if (!M.viva || !/^(?: |Enter|Escape|Arrow(?:Left|Right|Up|Down)|Page(?:Up|Down)|[0-9])$/.test(k)) return false; dispatchEvent(new KeyboardEvent("keydown", {key: k})); return true; }
 /* il gestionale normale a tutta finestra: qui si torna sempre, anche dopo Esc */
 function casa() { if (!vuole() || regia) return false; corpo.classList.add("sim-ripresa"); Simu.scena.misura(); mostra(); return true; }
-async function apre() {
-  if (!casa()) return; const c = M.c; if (c.voce !== "jarvis" || !M.voceVera) return;
-  try { const v = await M.mancano(c); if (v.length) await M.preparaVoci(v); } catch (e) { M.avviso("Voce di Jarvis non pronta: " + (e && e.message || "riprova") + " Per ora parla la voce del computer."); }
+/* la voce vera si prepara appena si apre; finché non c'è non si parte: mai la voce del computer al posto della sua */
+let pronta = false, prepara = null, guaio = "";
+function apparecchia() {
+  return prepara = (async () => { const c = M.c; if (c.voce !== "jarvis" || !M.voceVera) { pronta = true; return; }
+    try { const v = await M.mancano(c); if (v.length) await M.preparaVoci(v); pronta = true; } catch (e) { guaio = String(e && e.message || "").slice(0, 90); } prepara = null; })();
 }
+function apre() { if (casa()) apparecchia(); }
 Simu.inizio = {carica, mostra, passa, via, livello, tocca, tasto, benvenuto: apre, finita: casa, aperto: () => aperto};
 })();

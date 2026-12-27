@@ -143,7 +143,7 @@ class Pagina:
         if u.path == "/api/studio/j2/simulatore":
             return r.fulfill(status=self.stato, json={"ok": True, "voce": True})
         if u.path == "/api/studio/j2/voce":
-            return r.fulfill(content_type="audio/wav", body=suono(1.2))
+            return r.fulfill(content_type="audio/wav", body=suono(1.2 * max(1, sum(r.request.post_data_json["testo"].count(x) for x in ".?!"))))
         return r.fulfill(status=404, body="")
 
     def js(self, x, a=None):
@@ -182,7 +182,7 @@ def test_a_frase(browser):
     s.p.click("text=Prepara le voci")
     s.fino("/pront[ae]:/.test(document.getElementById('sim-voci').textContent)")
     chieste = [u for u in s.req if u.endswith("/j2/voce")]
-    assert len(chieste) == 4                                # 2 + 1 + 1: ogni frase una volta sola, anche se si ripete
+    assert len(chieste) == 3                                # un discorso per battuta, una volta sola anche se si ripete
     s.gira()
     s.fino("Jarvis2.S.stato === 'ascolta' && window.R")
     s.js("dici('raccontami una barzelletta')")

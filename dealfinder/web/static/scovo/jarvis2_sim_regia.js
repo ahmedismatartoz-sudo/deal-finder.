@@ -69,7 +69,7 @@ function schedaR(s, i, b, rifai) {
 
 /* ================= una battuta ================= */
 const nuovaBattuta = () => Me.battuta({frasi: [""], dice: "", passaggi: [], pausa: .3, schede: []});
-const statoVoce = b => !b.dice.trim() && !b.audio ? "" : b.audio ? "audio tuo" : M.c.voce === "muta" ? "senza voce" : M.c.voce === "browser" ? "voce del browser" : M.frasiDi(b.dice).some(f => mancanti.has(f)) ? "voce da preparare" : "voce pronta";
+const statoVoce = b => !b.dice.trim() && !b.audio ? "" : b.audio ? "audio tuo" : M.c.voce === "muta" ? "senza voce" : M.c.voce === "browser" ? "voce del browser" : M.discorsi(b.dice).some(f => mancanti.has(f)) ? "voce da preparare" : "voce pronta";
 function battutaR(b, i) {
   const c = M.c, su = aperta === b.id, casa = h("section", {classe: "simr-b" + (su ? " aperta" : ""), "data-n": String(i)}), titolo = h("b", {}), sotto = h("small", {}), stato = h("em", {});
   const testa = () => { titolo.textContent = b.frasi.find(f => f.trim()) || "Battuta senza frase"; sotto.textContent = b.dice || "Jarvis non dice niente"; stato.textContent = statoVoce(b); stato.className = /preparare/.test(stato.textContent) ? "no" : ""; }; testa(); casa.testa = testa;

@@ -7,7 +7,11 @@ const Simu = window.Simu, TIPI = Simu.schede.TIPI, id = p => p + Date.now().toSt
 const CASSE = ["copioni", "media", "voci"], finta = {copioni: new Map(), media: new Map(), voci: new Map()}; let base = null, soloQui = false;
 const apri = () => base = base || new Promise(ok => { try { const r = indexedDB.open("jarvis-simulatore", 1); r.onupgradeneeded = () => CASSE.forEach(c => r.result.createObjectStore(c)); r.onsuccess = () => ok(r.result); r.onerror = r.onblocked = () => { soloQui = true; ok(null); }; } catch (e) { soloQui = true; ok(null); } });
 async function fai(cassa, modo, f, riserva) { const d = await apri(); if (!d) return riserva(finta[cassa]); return new Promise((ok, no) => { const t = d.transaction(cassa, modo), r = f(t.objectStore(cassa)); t.oncomplete = () => ok(r && r.result); t.onerror = t.onabort = () => no(t.error || new Error("Memoria del browser piena")); }); }
-const leggi = (c, k) => fai(c, "readonly", s => s.get(k), m => m.get(k)), scrivi = (c, k, v) => fai(c, "readwrite", s => s.put(v, k), m => { m.set(k, v); }), togli = (c, k) => fai(c, "readwrite", s => s.delete(k), m => { m.delete(k); }), chiavi = c => fai(c, "readonly", s => s.getAllKeys(), m => [...m.keys()]), tutti = c => fai(c, "readonly", s => s.getAll(), m => [...m.values()]);
+/* ogni voce salvata porta il segno di chi l'ha letta: se cambia chi parla, quelle di prima non tornano fuori */
+const CHI = "uomo1|", vera = (c, k) => c === "voci" ? CHI + k : k;
+const leggi = (c, x, k = vera(c, x)) => fai(c, "readonly", s => s.get(k), m => m.get(k)), scrivi = (c, x, v, k = vera(c, x)) => fai(c, "readwrite", s => s.put(v, k), m => { m.set(k, v); }), togli = (c, x, k = vera(c, x)) => fai(c, "readwrite", s => s.delete(k), m => { m.delete(k); });
+const chiavi = async c => { const v = await fai(c, "readonly", s => s.getAllKeys(), m => [...m.keys()]); return c === "voci" ? v.filter(k => String(k).startsWith(CHI)).map(k => k.slice(CHI.length)) : v; };
+const tutti = c => fai(c, "readonly", s => s.getAll(), m => [...m.values()]);
 
 /* ---------- la forma di un copione: quello che arriva da un file passa sempre di qui, e resta solo ciò che si conosce ---------- */
 const S = (x, n = 400) => (typeof x === "string" || typeof x === "number" ? String(x) : "").slice(0, n), num = (x, da, a, se) => { x = Number(x); return isFinite(x) ? Math.min(a, Math.max(da, x)) : se; }, uno = (x, v) => v.includes(x) ? x : v[0], lista = (x, n) => Array.isArray(x) ? x.filter(y => y != null).slice(0, n) : [], si = (x, se) => typeof x === "boolean" ? x : se;

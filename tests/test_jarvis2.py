@@ -732,6 +732,8 @@ def test_voce_legge_una_frase(web, db, monkeypatch):
     monkeypatch.setattr(J, "_bocca_tts", lambda voce, testo, tono: letti.append((voce, testo)) or ("audio/mpeg", iter([b"abc", b"def"])))
     r = web.post("/api/studio/j2/voce", json={"testo": "Golf a 15.500 euro, chiama il 333 000 1122."})
     assert r.status_code == 200 and r.headers["content-type"] == "audio/mpeg" and r.content == b"abcdef" and letti == [("marin", "Golf a 15.500 euro, chiama il •••.")]
+    web.post("/api/studio/j2/voce", json={"testo": "Certamente.", "discorso": True})                     # simulatore dei video: sempre la voce da uomo
+    assert letti.pop() == (J.VOCE_VIDEO, "Certamente.") and J.VOCE_VIDEO in J._UOMO
     assert web.post("/api/studio/j2/voce", json={"testo": " "}).status_code == 400
     # il 6 gennaio 2027 il modello si spegne: si passa all'altro, e la volta dopo non si riprova quello morto
 

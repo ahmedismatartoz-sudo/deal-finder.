@@ -56,6 +56,11 @@ LAVORI_INSIEME = 3
 LAVORO_FERMO_MIN = 25
 MUTO_OLTRE_MS = 8000                   # una risposta così lunga senza strumento: nei registri (26/12: 26 secondi a memoria)
 FILE_MAX = 5                            # foto e PDF con una frase
+# simulatore dei video (27/12): sempre un uomo, sicuro di sé, che legge un discorso intero e non frasi staccate
+VOCE_VIDEO = "cedar"
+TONO_VIDEO = ("Voce maschile adulta, profonda e calda, molto sicura di sé: l'assistente di fiducia di un concessionario, elegante, padrone della situazione, con un filo di ironia. "
+              "Parla come una persona vera in una conversazione, mai come un annuncio: ritmo naturale e vario, deciso, senza fretta; piccole pause dove si respira; le frasi chiudono verso il basso, "
+              "con fermezza. Pronuncia italiana perfetta, nessun accento straniero. «Ah» e «quasi dimenticavo» come se ti venissero in mente adesso.")
 VOCE_MAX = 400                         # caratteri per una frase da leggere
 VOCE_GIORNO = 1500                     # frasi lette al giorno per salone
 
@@ -736,6 +741,8 @@ async def voce(request: Request):
     def lavoro():
         with _app().connect() as conn:
             sc = VL.scelte(conn, u["id"])
+        if a.get("discorso") is True:
+            return _leggi(VOCE_VIDEO, testo, TONO_VIDEO)
         return _leggi(sc["voce"], testo, VL.TONI[sc["tono"]], a.get("pezzi") is True)
     try:
         out = await VL._esegui(lavoro)
