@@ -47,10 +47,10 @@ function prepara(b) {
   da = Math.max(0, da - 2); a = Math.min(forza.length, a + 12); const somma = [0], pause = []; let zitta = 0; for (let i = da; i < a; i++) { const c = forza[i] >= soglia; somma.push(somma[somma.length - 1] + (c ? 1 : .12)); if (!c) zitta++; else { if (zitta >= 16 && i - da > zitta) pause.push({fine: i - da, dura: zitta}); zitta = 0; } } return {b, pause, da: da / 100, dura: Math.min(b.duration - da / 100, (a - da) / 100), somma};
 }
 /* una frase già in memoria -> pronta da suonare; null se manca */
-async function voceDi(cassa, chiave) { const k = cassa + "|" + chiave; if (B.pronti.has(k)) return B.pronti.get(k); const m = await Me.leggi(cassa, chiave); if (!m) return null; try { const p = prepara(await decodifica(m.dati)); B.pronti.set(k, p); return p; } catch (e) { return null; } }
+async function voceDi(cassa, chiave) { const k = cassa + "|" + chiave; if (B.pronti.has(k)) return B.pronti.get(k); const casa = cassa === "media" && (Simu.AUDIO || {})[chiave]; let m = null; if (casa) { try { const r = await fetch(casa); if (r.ok) m = {dati: await r.arrayBuffer()}; } catch (e) {} } else m = await Me.leggi(cassa, chiave); if (!m) return null; try { const p = prepara(await decodifica(m.dati)); B.pronti.set(k, p); return p; } catch (e) { return null; } }
 /* cosa suonerà quella battuta: audio suo, voce di Jarvis preparata, o niente (browser, muta) */
 async function suoniDi(b) {
-  if (b.audio) { const p = await voceDi("media", b.audio); if (p) return [{testo: b.dice, p}]; } if (!b.dice.trim() || M.c.voce !== "jarvis") return null;
+  if (b.audio) { const p = await voceDi("media", b.audio); if (p) return [{testo: b.dice, p, tempi: b.tempi && b.tempi.map(x => Math.max(0, x - p.da))}]; } if (!b.dice.trim() || M.c.voce !== "jarvis") return null;
   const out = []; for (const f of discorsi(b.dice)) { const p = await voceDi("voci", f); if (!p) return null; out.push({testo: f, p}); } return out;
 }
 async function scalda() { if (!audio()) return; for (const b of M.c.battute) await suoniDi(b).catch(() => null); }
@@ -59,7 +59,9 @@ function zitto() { for (const n of B.fonti) { n.onended = null; try { n.stop(); 
 /* ---------- le parole sullo schermo, a tempo ---------- */
 /* pezzi = [{parole, t: [inizio di ogni parola in secondi]}] */
 function orari(segmenti) {      /* segmenti = [{testo, da, dura, somma?}] */
-  const pezzi = []; for (const s of segmenti) { const frasi = frasiDi(s.testo), tot = frasi.join(" ").split(" ").reduce((q, p) => q + pesoParola(p), 0) || 1; let fatto = 0, k = 0;
+  const pezzi = []; for (const s of segmenti) { const frasi = frasiDi(s.testo), n = frasi.join(" ").split(" ").length;
+    if (s.tempi && s.tempi.length === n) { let i = 0; for (const f of frasi) for (const p of spezza(f, SCHERMO)) { const parole = p.split(" "); pezzi.push({testo: p, parole, t: parole.map(() => s.da + s.tempi[i++])}); } continue; }      /* tempi misurati sul suo audio */
+    const tot = frasi.join(" ").split(" ").reduce((q, p) => q + pesoParola(p), 0) || 1; let fatto = 0, k = 0;
     /* più frasi in un suono solo: l'inizio di ognuna si aggancia alla pausa più lunga lì vicino, e dentro la frase si va a quantità di voce */
     const punti = [[0, 0]]; if (s.somma) { const S = s.somma, U = S[S.length - 1], dove = v => { let i = 0; while (i < S.length - 1 && S[i] < v) i++; return i; }; let p = 0; for (const f of frasi.slice(0, -1)) { p += f.split(" ").reduce((q, x) => q + pesoParola(x), 0); const i = dove(U * p / tot), prima = punti[punti.length - 1][1]; let m = null; for (const x of s.pause || []) if (x.fine > prima + 40 && Math.abs(x.fine - i) < 170) { const v = x.dura - Math.abs(x.fine - i) * .22; if (!m || v > m.v) m = {v, i: x.fine}; } punti.push([p / tot, m ? m.i : Math.max(i, prima + 1)]); } punti.push([1, S.length - 1]); }
     const quando = q => { if (!s.somma) return s.da + s.dura * q; let j = 0; while (j < punti.length - 2 && q >= punti[j + 1][0] - 1e-9) j++; const [q0, i0] = punti[j], [q1, i1] = punti[j + 1], S = s.somma, v = S[i0] + (S[i1] - S[i0]) * (q1 > q0 ? (q - q0) / (q1 - q0) : 0); k = Math.max(k, i0); while (k < i1 && S[k] < v) k++; return s.da + Math.min(s.dura, k / 100); };
@@ -85,7 +87,7 @@ async function dice(b, suoni, g, partita) {
   if (suoni && B.ctx && B.ctx.state !== "running") await Promise.race([B.ctx.resume().catch(() => {}), sonno(500)]); if (g !== M.giro) return;
   if (suoni && B.ctx.state === "running") {
     if (window.StudioSfera && B.bocca) window.StudioSfera.voce({stream: B.bocca.stream}); const t0 = B.ctx.currentTime + .04; let t = 0; const seg = []; let ultimo = null;
-    for (const {testo, p} of suoni) { const n = B.ctx.createBufferSource(); n.buffer = p.b; n.connect(B.uscita); n.start(t0 + t, p.da, p.dura); B.fonti.add(n); ultimo = new Promise(ok => { n.onended = () => { B.fonti.delete(n); ok(); }; }); seg.push({testo, da: t, dura: p.dura, somma: p.somma, pause: p.pause}); t += p.dura + .14; }
+    for (const {testo, p, tempi} of suoni) { const n = B.ctx.createBufferSource(); n.buffer = p.b; n.connect(B.uscita); n.start(t0 + t, p.da, p.dura); B.fonti.add(n); ultimo = new Promise(ok => { n.onended = () => { B.fonti.delete(n); ok(); }; }); seg.push({testo, da: t, dura: p.dura, somma: p.somma, pause: p.pause, tempi}); t += p.dura + .14; }
     partita(); const ritardo = B.ctx.outputLatency || B.ctx.baseLatency || 0, basta = segui(orari(seg), () => Math.max(0, B.ctx.currentTime - t0 - ritardo), g); if (!testo) porta("parla", {frase: VUOTA}); await ultimo; basta(); return;
   }
   if (!testo) return; const frasi = frasiDi(testo); let da = null, detto = 0; const orologio = {t: null};

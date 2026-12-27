@@ -46,7 +46,7 @@ function casa() { if (!vuole() || regia) return false; corpo.classList.add("sim-
 let pronta = false, prepara = null, guaio = "";
 function apparecchia() {
   return prepara = (async () => { const c = M.c; if (c.voce !== "jarvis" || !M.voceVera) { pronta = true; return; }
-    try { const v = await M.mancano(c); if (v.length) await M.preparaVoci(v); pronta = true; } catch (e) { guaio = String(e && e.message || "").slice(0, 90); } prepara = null; })();
+    try { const v = await M.mancano(c); if (v.length) await M.preparaVoci(v); for (const b of c.battute) if ((b.dice || b.audio) && !await M.suoniDi(b)) throw new Error("La voce non si è caricata, riprova"); pronta = true; } catch (e) { guaio = String(e && e.message || "").slice(0, 90); } prepara = null; })();
 }
 function apre() { if (casa()) apparecchia(); }
 Simu.inizio = {carica, mostra, passa, via, livello, tocca, tasto, benvenuto: apre, finita: casa, aperto: () => aperto};
