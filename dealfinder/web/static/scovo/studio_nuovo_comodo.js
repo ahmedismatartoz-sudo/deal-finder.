@@ -52,7 +52,21 @@ const stato = () => history.state || {};
 const scriviSt = (nuova, st) => { try { history[nuova ? "pushState" : "replaceState"](st, ""); } catch (e) {} };
 let mioIndietro = false, eraChat = false, tSync = 0, tMio = 0;
 try { history.scrollRestoration = "manual"; } catch (e) {}
-if (!stato().chat) scriviSt(false, {nxc: 1, tab: S.tab, n: 0});
+let voce = S.tab;                                                       /* la sezione dell'ultima voce scritta */
+/* 26/12: ricaricando la pagina la voce c'è già: si tiene (prima ripartiva da zero: spariva la freccia e «indietro» usciva da Studio) */
+if (!stato().chat && !(stato().nxc && stato().tab)) scriviSt(false, {nxc: 1, tab: S.tab, n: 0});
+else if (stato().nxc) { voce = stato().tab; if (stato().su) setTimeout(() => poiSincro(), 0); }   /* ricaricata con una finestra aperta: la sua voce si toglie */
+let autoDopo = stato().auto || null;                                    /* ricaricata su una scheda di Occasioni: si riapre quella */
+function registra(t, disegnata) {                                                  /* una voce per sezione, scritta appena si sceglie */
+  if (!t || t === voce) { if (torna === t) torna = null; return; }
+  if (torna && torna !== t) return;                                     /* passaggio di mezzo (la Chat che si chiude) mentre si torna indietro */
+  const st = stato();
+  if (!disegnata && (mioIndietro || (st.chat && t !== "chat"))) return; /* un «indietro» nostro è in viaggio: si scrive a sezione disegnata */
+  if (t !== "chat" && torna !== t && !(st.nxc && st.tab === t && !st.su)) scriviSt(!st.su, {nxc: 1, tab: t, n: (st.n || 0) + 1, da: voce});   /* la Chat ha già la sua voce */
+  torna = null; voce = t;
+}
+let torna = null;
+addEventListener("studio:sezione", e => { registra(e.detail); freccia(); });
 const aperti = () => [                                                  /* dal più in alto al più in basso */
   dlg && dlg.open && (() => St.chiudi()), document.querySelector(".ch-lb") && (() => document.querySelectorAll(".ch-lb").forEach(x => x.remove())),
   document.querySelector("#ch.storia:not([hidden])") && (() => $("ch").classList.remove("storia")), menu && (() => chiudiMenu()), document.body.classList.contains("st-gio-su") && (() => chiudiPalco()),
@@ -70,30 +84,29 @@ addEventListener("popstate", e => {
   const su = aperti(); if (su.length) { su[0](); poiSincro(); return; }
   if (location.hash === "#chat") return;
   const st = e.state || {}, t = st.tab || "oggi", daChat = eraChat; eraChat = false;
-  if (daChat && !chatSu() && S.tab !== "oggi" && S.tab !== "chat") return;    /* dalla Chat si è andati in un'altra sezione: resta quella */
+  if (daChat && !chatSu() && S.tab !== "oggi" && S.tab !== "chat") { voce = t; registra(S.tab, true); return freccia(); }    /* dalla Chat si è andati in un'altra sezione: resta quella */
   const SA = window.StudioAuto;      /* 23/12: la scheda di un'auto ha la sua voce: Indietro torna all'elenco, non a Jarvis */
   if (t === S.tab) { if (t === "auto" && SA && SA.daStoria) SA.daStoria(st.auto || null); return freccia(); }
   if (SA && SA.elenco) SA.elenco();
   torna = t; if (!St.vaiA(t)) torna = null; else if (t === "auto" && st.auto && SA) SA.daStoria(st.auto);
 });
-let torna = null;
 const indietro = document.createElement("button"); indietro.type = "button"; indietro.className = "nxc-indietro"; indietro.hidden = true; indietro.innerHTML = ic("indietro");
 indietro.addEventListener("click", () => history.back()); if (testa) testa.prepend(indietro);
-function freccia() { const st = stato(), da = st.n > 0 && qui !== "oggi" && nomeTab(st.da || "oggi"); indietro.hidden = !da; if (da) { indietro.setAttribute("aria-label", "Torna a " + da); indietro.title = "Torna a " + da; } }
+function freccia() { const st = stato(), da = st.n > 0 && voce !== "oggi" && nomeTab(st.da || "oggi"); indietro.hidden = !da; if (da) { indietro.setAttribute("aria-label", "Torna a " + da); indietro.title = "Torna a " + da; } }
 
 /* ---------- dopo ogni disegno della sezione ---------- */
 let ultima = null, tastiera = false;
 function dopo() {
   const t = pan.dataset.tab; if (!t || pan.querySelector(":scope>.st-wait")) return;
-  const nuova = t !== qui, st = stato(); chiudiScorsa(true);
+  const nuova = t !== qui; chiudiScorsa(true);
   if (nuova) {
-    if (t === "chat") { qui = t; return freccia(); }                    /* la Chat ha già la sua voce di cronologia */
-    if (torna !== t && !(st.nxc && st.tab === t && !st.su)) { const v = {nxc: 1, tab: t, n: (st.n || 0) + 1, da: qui}; scriviSt(!st.su, v); }
-    torna = null; qui = t; ultima = null;
+    registra(t, true); qui = t; if (t === "chat") return freccia();
+    ultima = null;
   }
   if (t === "auto" && window.StudioAuto) {      /* 23/12: scheda aperta = una voce in più nella cronologia; chiusa in altro modo = la voce torna l'elenco */
     const id = window.StudioAuto.stato.aperta || null, s = stato();
     if (id && s.auto !== id) scriviSt(!s.su, {nxc: 1, tab: "auto", n: (s.n || 0) + 1, da: "auto", auto: id});
+    else if (!id && s.auto && autoDopo === s.auto) { autoDopo = null; window.StudioAuto.daStoria(s.auto); }
     else if (!id && s.auto && !s.su) scriviSt(false, {nxc: 1, tab: "auto", n: s.n, da: s.da});
   }
   vesti(); freccia(); scansaPoi(); setTimeout(scansa, 750);   /* e a righe ferme */
@@ -164,9 +177,21 @@ let yUlt = 0; addEventListener("scroll", () => { const y = scrollY; if (Math.abs
 /* e a pagina ferma non sta mai sopra un tasto: sale fin dove è libero */
 let tScansa = 0; const scansaPoi = () => { clearTimeout(tScansa); tScansa = setTimeout(scansa, 160); };
 function scansa() {
-  if (!tel.matches) return; nuovoTel.style.bottom = ""; const r = nuovoTel.getBoundingClientRect(); if (!r.width) return; const base = innerHeight - parseFloat(getComputedStyle(nuovoTel).bottom), su = base - 56, giu = base + 3, sx = innerWidth - 60;
-  const tt = [...pan.querySelectorAll("button,a[href],input,select")].map(b => b.getBoundingClientRect()).filter(b => b.width && b.height < 90 && b.right > sx && b.bottom > su - 150 && b.top < giu), libero = d => !tt.some(b => b.top < giu - d && b.bottom > su - d);
-  for (let d = 0; d <= 144; d += 4) if (libero(d)) { if (d) nuovoTel.style.bottom = innerHeight - base + d + "px"; return; }
+  if (!tel.matches) return; nuovoTel.classList.remove("via"); nuovoTel.style.bottom = ""; const r = nuovoTel.getBoundingClientRect(); if (!r.width) return;
+  const sotto = parseFloat(getComputedStyle(nuovoTel).bottom), base = innerHeight - sotto, su = base - 56, giu = base + 3, sx = innerWidth - 70;
+  /* 26/12: si guarda solo quello che si vede in quella striscia (prima si misuravano tutti i tasti della sezione: con 200 auto più di un secondo
+     di blocco) e contano anche scritte e prezzi, non solo i tasti */
+  const visti = new Set(), tt = [];
+  for (let y = giu; y > su - 160 && y > 0; y -= 13) for (const x of [sx + 3, sx + 28, innerWidth - 18]) for (const e of document.elementsFromPoint(x, y)) { if (e === pan) break; if (pan.contains(e)) visti.add(e); }
+  for (const e of visti) {
+    if (e.matches("button,a[href],input,select,textarea,label,summary,.sa-dock")) { const b = e.getBoundingClientRect(); if (b.height < 90) tt.push(b); }
+    for (const n of e.childNodes) if (n.nodeType === 3 && n.data.trim()) { const z = document.createRange(); z.selectNodeContents(n); tt.push(...z.getClientRects()); }
+  }
+  const occupa = tt.filter(b => b.width && b.right > sx), libero = d => !occupa.some(b => b.top < giu - d && b.bottom > su - d);
+  for (let d = 0; d <= 144; d += 4) if (libero(d)) { if (d) nuovoTel.style.bottom = sotto + d + "px"; return; }
+  /* tutto pieno: accanto al titolo, dove è sempre libero; se il titolo non si vede, si fa da parte finché si scorre */
+  const h = testa && testa.querySelector("h1"), c = h && h.getBoundingClientRect(), z = document.createRange(); if (h) z.selectNodeContents(h);
+  if (c && c.height && c.top > 58 && z.getBoundingClientRect().right < innerWidth - 74) nuovoTel.style.bottom = Math.round(innerHeight - (c.top + c.height / 2) - 26) + "px"; else nuovoTel.classList.add("via");
 }
 
 /* ---------- le righe: chi sono e cosa ci si può fare ---------- */
@@ -330,8 +355,8 @@ const BOZZE = /^(crm-contatto|crm-fattura|crm-nota|crm-messaggio|pg-prom)$/, chi
 const bozze = () => { const b = mem.get("nxc.bozze"); return b && typeof b === "object" ? b : {}; };
 const viaB = k => { const b = bozze(); if (b[k]) { delete b[k]; mem.set("nxc.bozze", b); } };
 const campiB = f => [...f.querySelectorAll("input[name],textarea[name],select[name]")].filter(i => !/^(file|checkbox|radio|hidden)$/.test(i.type));
-["input", "change"].forEach(t => document.addEventListener(t, e => { const f = e.target.form, k = chiaveB(f); if (!k || !f.isConnected) return; delete f.dataset.nxcMandato; const v = {}; let n = 0;
-  campiB(f).forEach(i => { v[i.name] = i.value.slice(0, 2000); if (i.tagName !== "SELECT" && i.value.trim() && i.value !== i.defaultValue) n++; }); const b = bozze(); if (n) b[k] = {v, t: Date.now()}; else delete b[k]; mem.set("nxc.bozze", b); }));
+["input", "change"].forEach(t => document.addEventListener(t, e => { const f = e.target.form, k = chiaveB(f); if (!k || !f.isConnected) return; delete f.dataset.nxcMandato; const v = {}, base = {}; let n = 0;
+  campiB(f).forEach(i => { v[i.name] = i.value.slice(0, 2000); if (i.tagName !== "SELECT" && i.defaultValue) base[i.name] = i.defaultValue; if (i.tagName !== "SELECT" && i.value.trim() && i.value !== i.defaultValue) n++; }); const b = bozze(); if (n) b[k] = {v, base, t: Date.now()}; else delete b[k]; mem.set("nxc.bozze", b); }));
 addEventListener("submit", e => { if (chiaveB(e.target)) e.target.dataset.nxcMandato = "1"; }, true);
 document.addEventListener("reset", e => { const k = chiaveB(e.target); if (k) setTimeout(() => viaB(k), 0); });
 const formVivi = new Map();                                             /* mandato e poi sparito (o finestra chiusa) = salvato: la bozza va via */
@@ -341,7 +366,7 @@ new MutationObserver(ms => ms.forEach(m => { const f = m.target; if (m.type === 
 function vestiFinestra() {
   guardaForm(); if (!dlg.open) return;
   dlg.querySelectorAll("form[id]").forEach(f => { const k = chiaveB(f); if (!k || formVivi.has(f)) return; formVivi.set(f, k); const d = bozze()[k]; if (!d || Date.now() - d.t > 864e5) return; let n = 0;
-    campiB(f).forEach(i => { if (d.v[i.name] && (i.tagName === "SELECT" || !i.value.trim())) { i.value = d.v[i.name]; if (i.tagName !== "SELECT") n++; } }); if (n) toast("Ho rimesso quello che avevi scritto", "ok"); });
+    campiB(f).forEach(i => { if (d.v[i.name] && d.v[i.name] !== i.value && (i.tagName === "SELECT" || !i.value.trim() || (d.base && i.value === i.defaultValue && d.base[i.name] && d.v[i.name] !== d.base[i.name]))) { i.value = d.v[i.name]; if (i.tagName !== "SELECT") n++; } }); if (n) toast("Ho rimesso quello che avevi scritto", "ok"); });
   const app = $("st-app-form");
   if (app && !app.dataset.nxc) {
     app.dataset.nxc = "1"; const chip = (a, v, t) => `<button type="button" class="st-chip" data-nxc-${a}="${esc(v)}" aria-pressed="false">${esc(t)}</button>`;
@@ -424,6 +449,9 @@ function foglioTasti() {
     <h3>Righe</h3>${riga("↑ ↓", "Scorri le righe")}${riga("Invio", "Apri")}${riga("M", "Menu della riga (o tasto destro)")}</section>
     <section><h3>Muoversi</h3>${riga("/", `Cerca (o ${cmd}+K)`)}${riga("Alt ←", "Torna dov'eri")}${riga(cmd + " J", "Jarvis")}${riga("Esc", "Chiudi")}<h3>Sezioni</h3><div class="nxc-sez">${sez.map(([n, t]) => `<p>${k(n)} ${esc(t)}</p>`).join("")}</div></section></div>`);
 }
+let ultLettera = -1e9, tLettera = 0, spazioVia = false;
+/* …e lo spazio in mezzo a una frase non è «parla con Jarvis» (apriva la sua pagina) */
+addEventListener("keyup", e => { if (e.code === "Space" && spazioVia) { spazioVia = false; e.preventDefault(); e.stopImmediatePropagation(); } }, true);
 const FRECCE = /^Arrow(Up|Down|Left|Right)$/;
 addEventListener("pointerdown", () => { tastiera = false; }, true);
 addEventListener("keydown", e => {
@@ -455,8 +483,13 @@ addEventListener("keydown", e => {
   if (e.repeat) return;
   if (k === "?") { ferma(); return foglioTasti(); }
   if (k === "+") { ferma(); return apriNuovo(tel.matches ? nuovoTel : nuovoPc); }
-  if (k === "m" && r) { ferma(); menuRiga(r); return; }
-  if (k === "a") { ferma(); appuntamento(); return; }
+  /* 26/12: una lettera da sola è una scorciatoia, una parola no: chi scriveva senza aver toccato il campo («aspetta») si trovava «Nuovo appuntamento» aperto */
+  if (k === " " && t === document.body && performance.now() - ultLettera < 1200) { ultLettera = performance.now(); clearTimeout(tLettera); spazioVia = true; return ferma(); }
+  if (/^[a-z]$/i.test(k)) {
+    const ora = performance.now(), parola = ora - ultLettera < 450; ultLettera = ora; clearTimeout(tLettera); ferma();
+    const fai = {m: r && (() => menuRiga(r)), a: () => appuntamento(), n: () => St.finestraAccetta && St.finestraAccetta(), c: haTab("crm") && (() => premi({"data-crm-az": "nuovo"})), p: haTab("notifiche") && (() => premi({"data-pg-prom": ""}))}[k];
+    if (!parola && fai) tLettera = setTimeout(() => { if (!menu && !(dlg && dlg.open) && !chatSu()) fai(); }, 190);
+  }
 }, true);
 
 /* ---------- colonna a sole icone (scelta ricordata; di suo stretta sotto i 1180 px) ---------- */

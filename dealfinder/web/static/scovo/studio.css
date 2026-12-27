@@ -261,7 +261,7 @@ p.st-tag,small.st-tag{white-space:normal;overflow-wrap:anywhere;border-radius:12
 .st-scheletro i.c{width:62%}
 .st-scheletro .st-num i{height:78px;border-radius:16px}
 @keyframes st-luccica{from{background-position:100% 0}to{background-position:0 0}}
-.st-pannello[aria-busy="true"]>.st-card:not(.st-scheletro){opacity:.55;transition:opacity .15s linear .25s}
+.st-pannello[aria-busy="true"]>.st-card:not(.st-scheletro,.st-lenta){opacity:.55;transition:opacity .15s linear .25s}
 .st-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .st-errore{display:flex;flex-direction:column;align-items:flex-start;gap:10px}
 .st-errore p{margin:0;font:var(--t-head)}

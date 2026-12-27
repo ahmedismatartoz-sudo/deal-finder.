@@ -257,6 +257,18 @@
     if (!x.card && !x.d) x.err = (c && c.errore) || x.dErr || "Questa auto non è più disponibile";
     if (A.aperta === id) ST().rendiTab();
   }
+  /* 26/12: sul telefono la barra «Contatta…» sta in basso sopra la scheda: quando finirebbe sopra nome, anno, km e zona si
+     fa da parte, e torna appena quelle righe sono più su */
+  let guardaNome = null;
+  function barraNome() {
+    if (guardaNome) { guardaNome.disconnect(); guardaNome = null; }
+    const b = document.querySelector("#st-pannello .sa-det .sa-dock"), n = document.querySelector("#st-pannello .sa-det .d-head");
+    if (!b || !n || !window.IntersectionObserver || getComputedStyle(b).position !== "sticky") return;
+    const sotto = parseFloat(getComputedStyle(b).bottom) || 0, alto = b.offsetHeight;
+    guardaNome = new IntersectionObserver(v => { for (const x of v) b.classList.toggle("sa-via", x.isIntersecting); }, {rootMargin: `-${Math.max(0, Math.round(innerHeight - sotto - alto))}px 0px -${Math.round(sotto)}px 0px`});
+    guardaNome.observe(n);
+  }
+  addEventListener("resize", () => { if (A.aperta) barraNome(); }, {passive: true});
   function cardDi(id) { id = Number(id); const x = A.dett[id] || {}; return (A.dati && L(A.dati.auto).find(c => c.id === id)) || x.card || A.sparite[id] || {id}; }
 
   /* ---------- tasti ---------- */
@@ -592,7 +604,7 @@
   }
 
   async function tab() {
-    if (A.aperta) return vistaDettaglio(A.aperta);
+    if (A.aperta) { setTimeout(barraNome, 0); return vistaDettaglio(A.aperta); }
     if (!A.dati && A.carica) return vistaElenco();
     if (!A.dati || Date.now() - A.ultimo > OGNI_MS) await carica(!!A.dati);
     return vistaElenco();

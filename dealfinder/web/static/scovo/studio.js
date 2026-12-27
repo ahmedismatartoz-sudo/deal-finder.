@@ -44,7 +44,25 @@ const ESEMPI = [["⏰", "Ricordami alle 17 l'appuntamento"], ["📦", "Mi sono a
                 ["🏷️", "Abbassa le auto ferme da 60 giorni"], ["🇩🇪", "Cercami una Golf in Germania sotto 15.000"]];
 
 /* ---------- rete ---------- */
-async function api(path, opts = {}) {
+/* 26/12: la stessa lettura chiesta due volte insieme (aprendo Stock mentre Oggi si sta ancora riempiendo: due volte lo stock, tre le
+   scadenze) è una richiesta sola. Mai a cavallo di una scrittura, e non se la prima è ferma da più di 5 secondi (Riprova deve ripartire). */
+const inVolo = new Map(), invii = new Map(); let scritto = 0;
+function api(path, opts = {}) {
+  if (opts.raw || opts.body || (opts.method && opts.method !== "GET")) {
+    /* doppio tocco su «Salva»: lo stesso invio, con gli stessi dati, già in viaggio non parte due volte, da nessun modulo */
+    const k = !opts.raw && !opts.blob && [opts.method || "POST", path, JSON.stringify(opts.body || null)].join(" "), gia = k && invii.get(k); if (gia) return gia;
+    scritto++; const p = chiama(path, opts); p.then(() => { scritto++; }, () => { scritto++; });
+    if (k) { invii.set(k, p); const via = () => invii.delete(k); p.then(via, via); }
+    return p;
+  }
+  if (Object.keys(opts).length) return chiama(path, opts);
+  const c = inVolo.get(path), ora = Date.now();
+  if (c && c.scritto === scritto && ora - c.t < 5000) return c.p.then(d => d && typeof d === "object" ? JSON.parse(JSON.stringify(d)) : d);
+  const v = {t: ora, scritto, p: chiama(path, opts)}; inVolo.set(path, v);
+  const via = () => { if (inVolo.get(path) === v) inVolo.delete(path); }; v.p.then(via, via);
+  return v.p;
+}
+async function chiama(path, opts) {
   const headers = {};
   if ((Jarvis.scena.accesa || window.StudioPalco) && (path === "/api/studio/chiedi" || path.startsWith("/api/studio/azioni/"))) headers["X-Studio-Scene"] = "1";
   if (opts.intestazioni) Object.assign(headers, opts.intestazioni);        /* es. la voce dal vivo: X-Voce-Live */
@@ -71,6 +89,8 @@ async function api(path, opts = {}) {
   let data = null;
   try { data = await res.json(); } catch (e) {}
   if (res.status === 401) { mostraLogin(data && (data.error || data.errore)); const e = new Error("Accesso scaduto: entra di nuovo"); e.status = 401; e.umano = true; throw e; }
+  /* una pagina al posto dei dati (server che riparte, rete dell'albergo): è un errore, non «non c'è niente» */
+  if (res.ok && data === null && /text\/html/i.test(res.headers.get("Content-Type") || "")) { const e = new Error(msgErrore(502)); e.status = 502; e.umano = true; throw e; }
   if (!res.ok) {
     const e = new Error(msgErrore(res.status, data && (data.error || data.errore))); e.status = res.status; e.umano = true; throw e;
   }
@@ -733,8 +753,9 @@ function fratelli() {
     `<button type="button" data-tab="${esc(b.dataset.tab)}" aria-current="${S.tab === b.dataset.tab}"${b.dataset.suMisura ? ` data-su-misura="${esc(b.dataset.suMisura)}"` : ""}>${esc(b.textContent.trim())}</button>`).join("");
   if (!f) { f = document.createElement("nav"); f.id = "st-fratelli"; f.className = "st-fratelli"; m.insertBefore(f, p); }
   f.setAttribute("aria-label", "Sezioni di " + g[1]);
-  if (f.innerHTML !== html) f.innerHTML = html;
+  const cambia = f.innerHTML !== html; if (cambia) f.innerHTML = html;
   f.hidden = !html;
+  if (!cambia) return;                                                 /* 26/12: niente misure (impaginazione intera) se non è cambiato niente */
   const c = f.querySelector('[aria-current="true"]');
   if (c && f.scrollWidth > f.clientWidth) { const rf = f.getBoundingClientRect(), rc = c.getBoundingClientRect(); if (rc.right > rf.right || rc.left < rf.left) f.scrollLeft += rc.left - rf.left - 24; }
 }
@@ -780,8 +801,16 @@ let giroTab = 0;
    quella di prima ferma; se si aggiorna la stessa sezione resta il contenuto, appena velato (aria-busy) */
 const scheletro = () => `<div class="st-card st-scheletro st-wait" aria-hidden="true"><i class="h"></i><div class="st-num"><i></i><i></i><i></i></div>
   <i></i><i></i><i class="c"></i></div><div class="st-card st-scheletro st-wait" aria-hidden="true"><i class="h"></i><i></i><i class="c"></i></div>`;
+/* 26/12: dopo qualche secondo senza risposta non resta la sagoma muta: si dice cosa succede e c'è un tasto per riprovare
+   (la barra delle sezioni resta sempre toccabile). Se intanto i dati arrivano, la sezione prende il suo posto. */
+const LENTA_MS = 8000;
+function avvisaLenta(p, tab) {
+  if (!p || p.querySelector(".st-lenta") || !p.querySelector(":scope>.st-wait")) return;
+  p.insertAdjacentHTML("afterbegin", `<div class="st-card st-lenta st-vuoto-box" role="status"><p>La connessione è lenta: sto ancora caricando.</p><div class="st-azioni"><button type="button" class="st-btn" ${tab ? `data-riprova data-tab="${esc(tab)}"` : "data-st4-aggiorna"}>Riprova</button></div></div>`);
+}
 async function rendiTab() {
   S.tab = tabValida(S.tab);
+  window.dispatchEvent(new CustomEvent("studio:sezione", {detail: S.tab}));   /* 26/12: la cronologia si scrive alla scelta, non a dati arrivati: con la rete lenta «indietro» saltava le sezioni */
   rendiTabs();
   document.body.classList.remove("st-guida-orb");
   const p0 = $("st-pannello");
@@ -791,6 +820,7 @@ async function rendiTab() {
   p0.setAttribute("aria-busy", "true");
   if (nuova && p0.dataset.tab && window.scrollY > 80) window.scrollTo({top: 0});
   const sagoma = nuova ? setTimeout(() => { if (mio === giroTab) p0.innerHTML = scheletro(); }, 180) : 0;
+  const lenta = setTimeout(() => { if (mio === giroTab) avvisaLenta(p0, S.tab); }, LENTA_MS);
   let html;
   try {
     const base = {oggi: tabOggi, officina: tabOfficina, agenda: tabAgenda, magazzino: tabMagazzino, stock: tabStock, germania: tabGermania,
@@ -799,7 +829,7 @@ async function rendiTab() {
   } catch (e) {    /* comodo-aspetto + comodo-primo-uso: riquadro d'errore riconoscibile, frase semplice, un tasto Riprova */
     html = `<div class="st-card st-errore st-vuoto-box" role="alert"><p>${esc(umano(e))}</p><div class="st-azioni"><button class="st-btn" data-riprova data-tab="${esc(S.tab)}">Riprova</button></div></div>`;
   }
-  clearTimeout(sagoma);
+  clearTimeout(sagoma); clearTimeout(lenta);
   const p = $("st-pannello");
   if (p && mio === giroTab) { const da = p.dataset.tab; p.innerHTML = html; p.dataset.tab = S.tab; p.removeAttribute("aria-busy");
     if (nuova) st3Entra(p, da, S.tab); }                              /* ondata3-animazioni: la sezione nuova entra morbida */
@@ -1468,16 +1498,19 @@ async function avvio() {
      (o tornando indietro da un'altra pagina) si resta nella sezione in cui si era */
   const rientro = (() => { try { return ["reload", "back_forward"].includes(performance.getEntriesByType("navigation")[0].type); } catch (e) { return false; } })();
   const partenza = () => { const p = ((mem.get("studio.su_misura") || {}).interfaccia || {}).partenza; return typeof p === "string" && p ? p : "oggi"; };   /* scelta dal salone (Su misura) */
-  const dovEro = () => { const t = tabValida(rientro ? mem.get("studio.tab") : partenza()); return t === "chat" ? "oggi" : t; };
+  /* 26/12: notifica o scorciatoia da pagina chiusa (/studio?vai=agenda): si apre quella sezione, non Oggi (si legge qui: studio_notifiche.js poi pulisce l'indirizzo) */
+  const chiesta = (() => { try { return new URLSearchParams(location.search).get("vai") || ""; } catch (e) { return ""; } })();
+  const dovEro = () => { if (chiesta && TABS.some(([k]) => k === chiesta)) return chiesta; const t = tabValida(rientro ? mem.get("studio.tab") : partenza()); return t === "chat" ? "oggi" : t; };
   const salvata = dovEro();
   S.tab = typeof salvata === "string" && salvata ? salvata : "oggi"; rendiTabs();
   const partita = S.tab;                     /* 25/12: chi tocca una sezione mentre la pagina parte (rete lenta) ci resta: prima tornava su Oggi */
   if (S.tab === "oggi") S.pre = {r: api("/api/studio/riepilogo").catch(e => e), ag: api("/api/studio/agenda?giorno=oggi").catch(e => e)};
   S.avvisiPronti = leggiAvvisi("avvio");
   /* 20/12: voce dal vivo (pagina /studio/voce, stessa app): il tasto compare solo a chi ce l'ha */
-  try { S.info = (await api("/api/studio/info")) || {}; }
+  const lentaInfo = setTimeout(() => avvisaLenta($("st-pannello"), ""), LENTA_MS);
+  try { S.info = (await api("/api/studio/info")) || {}; clearTimeout(lentaInfo); }
   catch (e) {
-    if (S.fuori) return;
+    clearTimeout(lentaInfo); if (S.fuori) return;
     const m = document.querySelector(".st-main"); if ($("st-fab")) $("st-fab").hidden = true;
     if (m) m.innerHTML = `<div class="st-card st-login"><h2>Studio</h2><p>${esc(e.message)}</p><div class="st-azioni"><button type="button" class="st-btn" data-st4-aggiorna>Riprova</button><a class="st-btn leggero" href="/">Torna al sito</a></div></div>`;
     addEventListener("online", () => location.reload(), {once: true});   /* nell'app sulla schermata Home non c'è un tasto per ricaricare */
@@ -1777,6 +1810,8 @@ function st3Piano(id) {
   let scansaT = 0;
   function scansa() {
     if (!fab) return;
+    /* 26/12: nell'aspetto nuovo il cerchio sta dentro la barra e non si sposta: misurare tutti i tasti della sezione bloccava la pagina per niente */
+    if (nxMenu()) { if (fab.style.translate) fab.style.translate = ""; delete fab.dataset.st3Scansa; return; }
     /* tema Argento: accanto al microfono c'è «Jarvis · Guidami» (.sx-assist, fisso in basso): si scansano insieme */
     const guida = document.querySelector(".sx-assist");
     if (fab.hidden || !telefono() || !pannello) { fab.style.translate = ""; if (guida) guida.style.translate = ""; delete fab.dataset.st3Scansa; return; }
@@ -1947,14 +1982,15 @@ const St4 = (function () {
     .filter(i => !/^(file|password|hidden|submit|button|checkbox|radio)$/i.test(i.type || ""));
   function salva(f) {
     const k = chiave(f); if (!k) return;
-    const v = {}; let cambiato = false;
+    const v = {}, base = {}; let cambiato = false;
     for (const i of campi(f)) {
+      if (i.tagName !== "SELECT" && i.defaultValue) base[i.name] = i.defaultValue;
       if (!String(i.value).trim()) continue;
       v[i.name] = String(i.value).slice(0, 2000);
       if (i.tagName === "SELECT" ? !(i.selectedOptions[0] && i.selectedOptions[0].defaultSelected) : i.value !== i.defaultValue) cambiato = true;
     }
     const b = tutte();
-    if (cambiato) b[k] = {v, t: Date.now()}; else delete b[k];
+    if (cambiato) b[k] = {v, base, t: Date.now()}; else delete b[k];
     mem.set(CHIAVE, b);
   }
   function rimetti(f) {
@@ -1962,7 +1998,10 @@ const St4 = (function () {
     f.dataset.st4Bozza = "1";
     const d = tutte()[k]; if (!d || !d.v) return;
     let n = 0;
-    for (const i of campi(f)) if (d.v[i.name] != null && !String(i.value).trim()) { i.value = d.v[i.name]; n++; }
+    /* 26/12: anche i campi che partono già scritti (quantità 1, durata 60) e le scelte: prima tornava il valore di partenza e si salvava quello */
+    for (const i of campi(f)) { const v = d.v[i.name]; if (v == null || v === i.value) continue;
+      if (i.tagName === "SELECT") { if ([...i.options].some(o => o.value === v)) i.value = v; }
+      else if (!String(i.value).trim() || (d.base && i.value === i.defaultValue && d.base[i.name] && v !== d.base[i.name])) { i.value = v; n++; } }
     if (n) toast("Ho rimesso quello che avevi scritto", "ok");
   }
   function bozzaVia(f) { const k = chiave(f); if (!k) return; const b = tutte(); delete b[k]; mem.set(CHIAVE, b); }

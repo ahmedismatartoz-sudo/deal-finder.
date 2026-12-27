@@ -103,7 +103,7 @@ su.addEventListener("webglcontextlost", e => { e.preventDefault(); rotto = true;
 try { rotto = !accendi(); } catch (e) { rotto = true; }
 
 /* ---------- lo stato, morbido: niente scatti fra ascolto, pensa e parla ---------- */
-const s = {en: 0, pe: 0, co: 0, as: 0, pa: 0, vo: 1, oc: 1, ap: 0, la: 0, so: .55, gr: 1.16, pu: 1, wi: 0, ap0: 1, x: 0, y: 0, vx: 0, vy: 0, t: 7}, posti = []; let spinta = 1, mx = 0, my = 0, raf = 0, ult = 0, prima = 0, qualita = 1, lenti = 0, conta = 0;
+const s = {en: 0, pe: 0, co: 0, as: 0, pa: 0, vo: 1, oc: 1, ap: 0, la: 0, so: .55, gr: 1.16, pu: 1, wi: 0, ap0: 1, x: 0, y: 0, vx: 0, vy: 0, t: 7}, posti = []; let spinta = 1, mx = 0, my = 0, raf = 0, ult = 0, prima = 0, qualita = 1, lenti = 0, conta = 0, costo = 0;
 /* «riduci movimento» acceso a metà di una frase: non resta con la bocca aperta o gli occhi chiusi */
 const CALMO = {en: 0, pe: 0, as: 0, pa: 0, oc: 1, ap: 0, la: 0, so: .55, wi: 0, vx: 0, vy: 0};
 const stato = () => { const b = document.body.dataset.nxj, v = (document.getElementById("st") || {dataset: {}}).dataset.voce || ""; return b || (v === "parlo" ? "parla" : v === "penso" ? "pensa" : v); };
@@ -166,16 +166,19 @@ const TAGLIO = .16;      /* le versioni piccole: via il vuoto attorno alla sfera
 const siVede = x => x.vista && x.c.isConnected && (!x.vivo || x.vivo());
 function giro(ms) {
   raf = 0; if (document.hidden) return; const vis = posti.filter(siVede); if (!vis.length) { ult = 0; return; }
-  const grande = vis.some(x => !x.piccolo), attivo = !!stato() || spinta > .05, ogni = fermo.matches ? 0 : grande ? (tel.matches && !attivo ? 32 : 15) : attivo ? 32 : 64;
+  const grande = vis.some(x => !x.piccolo), attivo = !!stato() || spinta > .05, base = fermo.matches ? 0 : grande ? (tel.matches && !attivo ? 32 : 15) : attivo ? 32 : 64;
+  /* 26/12: a riposo il disegno non prende mai più di un quarto del tempo: su un apparecchio lento le sezioni si aprono prima */
+  const ogni = attivo || !base ? base : Math.max(base, Math.min(400, costo * 4));
   if (ms - ult < ogni - 3) { raf = requestAnimationFrame(giro); return; }
-  const passato = ult ? ms - ult : 16, dt = Math.min(.1, passato / 1000); ult = ms; if (!fermo.matches) passa(dt, ms / 1000);
+  const inizio = performance.now(), passato = ult ? ms - ult : 16, dt = Math.min(.1, passato / 1000); ult = ms; if (!fermo.matches) passa(dt, ms / 1000);
   /* macchina lenta: meno punti, mai meno movimento */
-  if (grande && ult && passato < 400) { lenti = lenti * .92 + (passato - ogni) * .08; if (++conta > 25 && lenti > 14 && qualita > .4) { qualita *= .75; conta = 0; } }
+  if (grande && ult && passato < 400) { lenti = lenti * .92 + (passato - base) * .08; if (++conta > 25 && lenti > 14 && qualita > .4) { qualita *= .75; conta = 0; } }
   s.gr = grande ? 1.16 : 1.42;      /* solo versioni piccole in vista: occhi e bocca più grandi, sennò non si leggono */
   const max = Math.max(...vis.map(x => x.piccolo ? x.lato / (1 - 2 * TAGLIO) : x.lato)), ok = dipingi(Math.round(max * qualita / 4) * 4);
   for (const x of vis) { const g = x.g, L = x.lato; g.clearRect(0, 0, L, L);
     if (!ok) { semplice(g, L, x.piccolo ? .46 : .3); continue; }
     if (x.piccolo) { const k = lato * TAGLIO; g.save(); g.beginPath(); g.arc(L / 2, L / 2, L / 2, 0, 7); g.clip(); g.drawImage(su, k, k, lato - 2 * k, lato - 2 * k, 0, 0, L, L); g.restore(); } else g.drawImage(su, 0, 0, L, L); }
+  costo = costo * .8 + (performance.now() - inizio) * .2;
   if (!fermo.matches) raf = requestAnimationFrame(giro);
 }
 function sveglia() { if (!raf && !document.hidden) raf = requestAnimationFrame(giro); }

@@ -76,7 +76,7 @@
   .nxc-piu{display:none}.nxc-indietro{width:40px;height:40px;margin:0 0 -2px -4px;font-size:19px}
   /* due segni soli in alto a destra della barra: qui, sopra «Altro», dove arriva il pollice; il centro è di Jarvis */
   #nxc-nuovo-tel{display:grid;place-items:center;position:fixed;z-index:14;right:14px;bottom:calc(var(--st-barra) + max(6px,env(safe-area-inset-bottom)) + 14px);width:52px;height:52px;border:0;box-sizing:border-box;border-radius:50%;padding:0;background:var(--cta);color:#fff;font-size:22px;box-shadow:0 8px 20px -6px rgba(0,60,160,.55);transition:transform .22s ease-out,opacity .22s;-webkit-tap-highlight-color:transparent}
-  #nxc-nuovo-tel .nx-ic{stroke-width:2.2}#nxc-nuovo-tel.giu{transform:translateY(120px);opacity:0;pointer-events:none}
+  #nxc-nuovo-tel .nx-ic{stroke-width:2.2}#nxc-nuovo-tel:is(.giu,.via){transform:translateY(120px);opacity:0;pointer-events:none}
   body:is(.st-altro-su,.ch-su,.st-gio-su,.sm-modifica) #nxc-nuovo-tel,.st:has(.st-login)~#nxc-nuovo-tel,body:has(.st-jarvis.aperto,.st-porta:not([hidden]),input:focus,textarea:focus) #nxc-nuovo-tel{display:none}
   .nx .st-pannello{padding-bottom:calc(var(--st-barra) + 84px + env(safe-area-inset-bottom))}
   .nxc-velo{background:var(--scrim);animation:nxc-velo .18s ease-out}@keyframes nxc-velo{from{opacity:0}}
@@ -99,3 +99,20 @@
 /* telefono girato, o tastiera aperta su Android: studio.css rende l'intestazione «static» e il suo velo (::before, inset:0) copriva
    tutta la pagina: campi e tasti non si toccavano più */
 @media (max-width:979px) and (max-height:500px){.nx .st-top{position:relative}}
+
+/* ---------- 26/12: sul telefono ogni cosa da toccare è alta e larga almeno 44 px. I tasti restano disegnati uguali: si allarga
+   solo la zona che sente il dito; campi e tasti a tutta larghezza crescono di 2-6 px ---------- */
+@media (max-width:979px){
+  .nx body.st-body :is(.nxc-indietro,.nx-fatto,.sa-agg,.nx-tasto,.st-fratelli>button,.nx-seg>button,.nxs-seg>button,.st-pannello .st-chip){position:relative}
+  .nx body.st-body :is(#st-avvisi-btn,.nxj-invia,.nxc-indietro,.nx-fatto,.sa-agg,.nx-tasto,.st-fratelli>button,.nx-seg>button,.nxs-seg>button,.st-pannello .st-chip)::after{
+    content:"";position:absolute;inset:min(0px,calc((100% - 44px)/2));background:none;border:0}
+  .nx body.st-body .nx-tasto{z-index:1}
+  .nx body.st-body .st-main>.st-fratelli{padding-block:4px;margin-block:-4px}
+  .nx body.st-body :is(#pg-q,#pg-stock-q,#ib-q,#ib-canale,.nxj-mossa,.pm-grande,.nx-scorta,.co-avviso,.st-pannello :is(.pg-g,.sa-riga select,.sa-cerca input,.nx-cerca input,.st-campo input:not([type=checkbox],[type=radio]),summary)){min-height:44px}
+  .nx body.st-body .st-pannello .nx-gest a{display:inline-flex;align-items:center;min-height:44px}
+  .nx body.st-body .st-pannello .st-btn.pic{min-width:44px}
+}
+/* testi tagliati o andati a capo male su uno schermo stretto */
+.nx .st-pannello p.st-tag{white-space:normal;overflow-wrap:anywhere}
+.nx .ib p.st-vuoto{padding-inline:14px}
+@media (max-width:979px){.nx .nx-stock .nx-metrica b{white-space:nowrap;font-size:clamp(20px,6.6vw,27px)}}

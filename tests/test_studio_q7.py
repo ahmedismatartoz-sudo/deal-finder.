@@ -148,6 +148,7 @@ PUBBLICHE = {
     # 14/12 Connect (studio_connect_meta.py)
     "/api/studio/meta/webhook": "webhook dei messaggi Meta: GET col Verify Token, POST firmato X-Hub-Signature-256 (App Secret)",
     "/api/studio/preventivo/{rid:int}": "PDF del preventivo per il cliente: link firmato HMAC (richiesta+salone), vale 30 giorni",
+    "/studio/jarvis": "26/12 pagina del Jarvis nuovo: solo HTML, i dati passano dalle API /api/studio/j2 con accesso e permesso",
     "/studio/voce": "20/12 pagina della voce dal vivo: solo HTML, i dati passano dalle API /api/studio/voce-live con accesso",
     "/api/studio/runway/genera": "21/12 ponte verso Runway: vale l'intestazione X-Skovo-Media (impronta del gettone), spento senza chiave Runway",
     "/api/studio/runway/compito/{tid}": "21/12 ponte verso Runway: vale l'intestazione X-Skovo-Media (SKOVO_MEDIA_TOKEN)",
@@ -214,7 +215,11 @@ def test_senza_permesso_403_anche_con_json_rotto(c, path, metodo):
 # ------------------------------------------------------------------ 3. JSON non valido o non oggetto -> 400 chiaro
 @pytest.mark.parametrize("corpo", [b"{rotto", b"[1, 2]", b"\xff\xfe\x00"], ids=["rotto", "lista", "binario"])
 @pytest.mark.parametrize("path,metodo", POST_JSON)
-def test_json_non_valido_400(c, path, metodo, corpo):
+def test_json_non_valido_400(c, monkeypatch, path, metodo, corpo):
+    if path.startswith("/api/studio/j2/"):           # 26/12 Jarvis nuovo: oltre a Studio serve la voce dal vivo, guardata prima di leggere il corpo
+        r = c.request(metodo, _concreto(path), headers={**H(1), "content-type": "application/json"}, content=corpo)
+        assert r.status_code == 403 and "non è ancora attiva" in r.json()["error"], (path, r.status_code, r.text)
+        monkeypatch.setenv("VOCE_LIVE_SALONI", "1")
     r = c.request(metodo, _concreto(path), headers={**H(1), "content-type": "application/json"}, content=corpo)
     assert r.status_code == 400, (path, r.status_code, r.text)
     assert "JSON" in r.json()["error"]

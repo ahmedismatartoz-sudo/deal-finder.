@@ -294,7 +294,9 @@
     const testo = f.elements.testo.value.trim(), quando = f.elements.quando.value.trim() || mem.get("passaggi.quando") || "";
     if (!testo) { f.elements.testo.focus(); return toast("Scrivi cosa ricordarti"); }
     if (!quando) { f.elements.quando.focus(); return toast("Scegli quando"); }
-    const o = (await api("/api/studio/notifiche/promemoria", {body: {testo, quando}})) || {};
+    let o;
+    try { o = (await api("/api/studio/notifiche/promemoria", {body: {testo, quando}})) || {}; }
+    catch (e) { const b = $("pg-prom-out"); if (b) b.textContent = e.message; throw e; }        /* 26/12: si legge sotto il modulo, e quello scritto resta */
     if (!o.ok) { const b = $("pg-prom-out"); if (b) b.textContent = o.errore || "Non salvato"; return; }
     mem.set("passaggi.quando", quando);
     toast("Te lo ricordo " + (o.ripeti || o.quando_frase || o.quando || ""));

@@ -75,8 +75,10 @@ const vuota = c => { if (c && ![...c.children].some(x => !x.matches(".nx-doppio"
 function su(el, max = 9) {
   if (!el) return null; const casa = el.closest(".st-card"), b = fai("div", "nxs-su");
   if (el.matches("form,.nxs-seg,.co-periodi,.pm-grande")) b.append(el);
-  else { const h = testa.querySelector("h1"), r = document.createRange(); r.selectNodeContents(h); let posto = pan.clientWidth - r.getBoundingClientRect().width - 90;
-    for (const k of [...el.children].slice(0, max)) { const w = k.offsetWidth + 8; if (!tel.matches && w > posto && b.children.length) break; posto -= w; b.append(k); }
+  else {
+    if (tel.matches) b.append(...[...el.children].slice(0, max));       /* 26/12: sul telefono stanno tutti in fila: niente misure (con 200 auto in Occasioni un secondo di blocco) */
+    else { const h = testa.querySelector("h1"), r = document.createRange(); r.selectNodeContents(h); let posto = pan.clientWidth - r.getBoundingClientRect().width - 90;
+      for (const [k, w] of [...el.children].slice(0, max).map(k => [k, k.offsetWidth + 8])) { if (w > posto && b.children.length) break; posto -= w; b.append(k); } }
     if (!el.children.length) el.remove(); }
   pan.prepend(b); vuota(casa); return b;
 }

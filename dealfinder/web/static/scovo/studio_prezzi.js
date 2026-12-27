@@ -8,6 +8,7 @@
   const eur = n => ST().eur(n);
   const num = n => ST().num(n);
   const L = x => Array.isArray(x) ? x : [];
+  const breve = v => v.slice(0, 10).join(" · ") + (v.length > 10 ? ` · e altre ${v.length - 10}` : "");     /* 26/12: con 200 auto era un muro di righe */
   const linkOk = u => /^https:\/\//i.test(String(u ?? "").trim());
   const diff = d => `<span class="st-tag ${d < 0 ? "urg" : "verde"}">${d < 0 ? "−" : "+"}${eur(Math.abs(d || 0))}</span>`;
 
@@ -67,7 +68,7 @@
         ${L(c.fuori_mercato).map(x => `<div class="st-riga"><div class="t"><b>${esc(x.titolo)}</b><small>${eur(x.prezzo)} · mercato ${eur(x.mercato)} · ${num(x.giorni)} giorni</small></div>
           <div class="n"><span class="st-tag ${x.come === "alto" ? "urg" : "verde"}">${x.pct > 0 ? "+" : ""}${esc(String(x.pct).replace(".", ","))}%</span></div></div>`).join("")}
         ${portali(c.portali_da_aggiornare)}
-        ${L(c.senza_foto).length || L(c.senza_descrizione).length ? `<p class="st-vuoto">${esc([...L(c.senza_foto).map(x => `${x.titolo}: ${x.foto} foto`), ...L(c.senza_descrizione).map(x => `${x.titolo}: senza descrizione`)].join(" · "))}</p>` : ""}
+        ${L(c.senza_foto).length || L(c.senza_descrizione).length ? `<p class="st-vuoto">${esc(breve([...L(c.senza_foto).map(x => `${x.titolo}: ${x.foto} foto`), ...L(c.senza_descrizione).map(x => `${x.titolo}: senza descrizione`)]))}</p>` : ""}
         <p class="st-vuoto">${esc(c.nota_portali || "")}</p></div>
       <div class="st-card"><h2>Regole</h2><form class="st-form" id="prz-regole">
         <label class="st-campo">Margine minimo sopra il costo (€)<input name="margine_min" type="number" inputmode="numeric" min="0" max="20000" value="${esc(r.margine_min ?? 500)}"></label>

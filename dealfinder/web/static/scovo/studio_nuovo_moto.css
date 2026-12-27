@@ -78,3 +78,5 @@
 
 /* elenchi lunghi: le righe fuori dallo schermo non si disegnano finché non servono */
 .nx .nx-auto{content-visibility:auto;contain-intrinsic-size:auto 74px}
+/* 26/12: anche le schede di Occasioni lontane non si impaginano finché non servono (200 auto) */
+.nx .sa-card:nth-child(n+7){content-visibility:auto;contain-intrinsic-size:auto 560px}
