@@ -784,7 +784,8 @@ sc("accesso-scaduto-401-con-dialog", {vp: "pc"}, async h => {
 });
 sc("senza-token", {vp: "tel", mem: {token: null}}, async h => {
   await vero2(async () => (/Entra in Studio/.test(await h.page.locator(".st-main").innerText())), async () => "senza token non chiede l'accesso");
-  await vero2(async () => (h.srv.req.length === 0), async () => "chiamate senza token");
+  /* la porta del Jarvis nuovo chiede solo se è permesso: può esserci l'accesso col solo cookie (26/12); senza, il server risponde 401 */
+  await vero2(async () => (h.srv.req.every(r => /\/api\/studio\/voce-live\/stato$/.test(String(r.p || r.path || r.url || r)))), async () => "chiamate senza token: " + JSON.stringify(h.srv.req).slice(0, 300));
 });
 for (const st of [403, 500]) sc(`avvio-info-${st}`, {vp: "tel", over: {"/api/studio/info": {status: st, json: st === 403 ? {error: "Non hai il permesso Studio"} : null}}}, async h => {
   await vero2(async () => (/permesso|server/i.test(await h.page.locator(".st-main").innerText())), async () => "errore di avvio: " + await h.page.locator(".st-main").innerText());

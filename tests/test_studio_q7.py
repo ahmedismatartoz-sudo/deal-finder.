@@ -149,6 +149,7 @@ PUBBLICHE = {
     "/api/studio/meta/webhook": "webhook dei messaggi Meta: GET col Verify Token, POST firmato X-Hub-Signature-256 (App Secret)",
     "/api/studio/preventivo/{rid:int}": "PDF del preventivo per il cliente: link firmato HMAC (richiesta+salone), vale 30 giorni",
     "/studio/jarvis": "26/12 pagina del Jarvis nuovo: solo HTML, i dati passano dalle API /api/studio/j2 con accesso e permesso",
+    "/studio/jarvis/simulatore": "27/12 simulatore di Jarvis per i video: solo HTML, parte dopo /api/studio/j2/simulatore con accesso e permesso",
     "/studio/voce": "20/12 pagina della voce dal vivo: solo HTML, i dati passano dalle API /api/studio/voce-live con accesso",
     "/api/studio/runway/genera": "21/12 ponte verso Runway: vale l'intestazione X-Skovo-Media (impronta del gettone), spento senza chiave Runway",
     "/api/studio/runway/compito/{tid}": "21/12 ponte verso Runway: vale l'intestazione X-Skovo-Media (SKOVO_MEDIA_TOKEN)",
