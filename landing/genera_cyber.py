@@ -37,6 +37,7 @@ def genera(pagina, tab, fonti):
     pagina(B + "ransomware-cosa-fare", "Ransomware: cosa fare nella prima ora · Scovo", "Ransomware: cosa fare nella prima ora",
      "File cifrati e richiesta di riscatto? Isola i computer, salva i backup e non pagare d'impulso. I passi della prima ora e gli errori che peggiorano tutto.",
      "<p><b>Scollega, non spegnere.</b> Togli dalla rete i computer colpiti, metti al sicuro i backup e conserva il messaggio di riscatto. Poi chiama.</p>" + TEL
+     + "<video controls playsinline preload='none' poster='/video/scovo-ransomware-prima-ora.jpg' width='1920' height='1080' style='width:100%;height:auto;border-radius:20px;display:block'><source src='/video/scovo-ransomware-prima-ora.mp4' type='video/mp4'></video><p class='sx-agg'>Video di 2 minuti e 18. La voce è sintetica.</p>"
      + "<h2>La prima ora, minuto per minuto</h2>" + tab(["Quando", "Cosa fare"], [("0-10 min", "Stacca cavo e Wi-Fi dai computer colpiti. Se sono tanti, spegni lo switch di rete"), ("10-20 min", "Scollega i backup ancora sani: dischi, NAS, cloud sincronizzati"), ("20-30 min", "Fotografa il messaggio di riscatto e l'estensione dei file"), ("30-45 min", "Avvisa i colleghi a voce o per telefono, non per email"), ("45-60 min", "Sospendi VPN e accessi remoti. Segna orari e computer coinvolti")])
      + "<p>Perché non per email? Chi è entrato potrebbe leggerla e capire che l'hai scoperto.</p><h2>Spegnere o no?</h2><p>Solo se non riesci a scollegare il computer in altro modo e la cifratura va avanti. Spegnendo perdi le tracce che stanno in memoria, comprese quelle che aiutano a capire da dove sono entrati.</p>"
      "<h2>Pagare il riscatto?</h2><p>Pagare non garantisce di riavere i file e non impedisce che i dati rubati vengano pubblicati. Prima controlla due cose: un backup sano e gli strumenti gratuiti di No More Ransom, che funzionano solo per alcune famiglie già risolte.</p>"
@@ -46,7 +47,8 @@ def genera(pagina, tab, fonti):
      + f"<p>Vuoi sapere quanto sei esposto prima che succeda? Fai il <a href='/{B}test-sicurezza-azienda'>test in 10 domande</a>.</p>" + fonti([F_CISA, F_NMR, F_ACN, F_GAR, F_PS]),
      [("I file cifrati si possono recuperare?", "A volte: da un backup sano, oppure con uno strumento pubblico se quel ransomware è già stato risolto."),
       ("Devo spegnere il computer colpito?", "No, se riesci a scollegarlo dalla rete. Spegnilo solo se non hai altro modo di fermarlo."),
-      ("Quanto ci vuole per ripartire?", "Dipende da backup e numero di sistemi. Prima di averli visti, chi ti dà una data sta tirando a indovinare.")], su=SU)
+      ("Quanto ci vuole per ripartire?", "Dipende da backup e numero di sistemi. Prima di averli visti, chi ti dà una data sta tirando a indovinare.")],
+     [{"@context": "https://schema.org", "@type": "VideoObject", "name": "Ransomware: cosa fare nella prima ora", "description": "I passi della prima ora dopo un attacco ransomware: scollegare, salvare le copie, raccogliere le prove, avvisare e ripartire.", "thumbnailUrl": [D + "/video/scovo-ransomware-prima-ora.jpg"], "contentUrl": D + "/video/scovo-ransomware-prima-ora.mp4", "uploadDate": "2026-12-27T15:10:00+01:00", "duration": "PT2M18S"}], su=SU)
 
     pagina(B + "server-sotto-attacco", "Server sotto attacco: cosa fare adesso · Scovo", "Server sotto attacco: cosa fare adesso",
      "Processore al massimo, utenti sconosciuti, traffico strano: i primi 15 minuti per fermare un attacco al server senza cancellare le prove.",
