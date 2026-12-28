@@ -26,10 +26,10 @@ const PASSAGGI = {
   parla: ["parla", "ascolta", "pensa", "riposo", "errore"],
   errore: ["errore", "collego", "pensa", "riposo"]};
 const SCADE = {collego: 15000, ascolta: 25000, pensa: 20000, parla: 60000};
-const FRASI = {riposo: "Dimmi cosa ti serve", collego: "Arrivo subito", ascolta: "Dimmi pure", pensa: "Un attimo", parla: "Ecco", errore: "Qualcosa non va: riprova"};
-const ETICHETTE = {riposo: "Tocca e parla", collego: "Mi collego…", ascolta: "Ti ascolto", pensa: "Ci penso…", parla: "Tocca per fermarmi", errore: "Riprova"};
+const FRASI = {riposo: "Dimmi cosa ti serve", collego: "Dimmi cosa ti serve", ascolta: "Dimmi pure", pensa: "Un attimo", parla: "Ecco", errore: "Qualcosa non va: riprova"};
+const ETICHETTE = {riposo: "Tocca e parla", collego: "Un secondo…", ascolta: "Ti ascolto", pensa: "Ci penso…", parla: "Tocca per fermarmi", errore: "Riprova"};
 const AZIONE_TASTO = {riposo: "Parla con Jarvis", collego: "Annulla il collegamento", ascolta: "Smetti di ascoltare", pensa: "Ferma Jarvis", parla: "Interrompi Jarvis", errore: "Riprova a parlare con Jarvis"};
-const VISO = {collego: "pensa", ascolta: "ascolto", pensa: "pensa", parla: "parla"};      /* i nomi che conosce la sfera (studio_nuovo_sfera.js) */
+const VISO = {ascolta: "ascolto", pensa: "pensa", parla: "parla"};      /* i nomi che conosce la sfera (studio_nuovo_sfera.js). 28/12: mentre si collega resta calma, come a riposo */
 const RIPRESA = 10 * 60000, DOPPIO = 600, SONDA = 3000, MUTO = 25000, PAUSA = 2500;
 
 const S = {stato: "riposo", frase: "", luiParla: false, muto: false, carta: null, conferma: null, idCarta: 0, premuto: "", scrivo: false, nome: "Jarvis", basso: false,

@@ -164,8 +164,9 @@ function semplice(g, L, parte) {
 }
 const TAGLIO = .16;      /* le versioni piccole: via il vuoto attorno alla sfera */
 const siVede = x => x.vista && x.c.isConnected && (!x.vivo || x.vivo());
+let ferma = false;      /* studio_telefono.js: mentre si scorre sul telefono la sfera non si ridisegna (parlando sì) */
 function giro(ms) {
-  raf = 0; if (document.hidden) return; const vis = posti.filter(siVede); if (!vis.length) { ult = 0; return; }
+  raf = 0; if (document.hidden || ferma && !stato()) return; const vis = posti.filter(siVede); if (!vis.length) { ult = 0; return; }
   const grande = vis.some(x => !x.piccolo), attivo = !!stato() || spinta > .05, base = fermo.matches ? 0 : grande ? (tel.matches && !attivo ? 32 : 15) : attivo ? 32 : 64;
   /* 26/12: a riposo il disegno non prende mai più di un quarto del tempo: su un apparecchio lento le sezioni si aprono prima */
   const ogni = attivo || !base ? base : Math.max(base, Math.min(400, costo * 4));
@@ -185,7 +186,7 @@ function sveglia() { if (!raf && !document.hidden) raf = requestAnimationFrame(g
 const occhio = window.IntersectionObserver && new IntersectionObserver(v => { for (const e of v) { const x = posti.find(q => q.c === e.target); if (x) x.vista = e.isIntersecting; } sveglia(); });
 window.StudioSfera = {
   aggiungi(c, {piccolo = false, vivo = null, punti = 0} = {}) { const g = c.getContext("2d"); if (!g) return; const L = punti || (piccolo ? 128 : Math.round((tel.matches ? 250 : 400) * Math.min(2, devicePixelRatio || 1) * (tel.matches ? .85 : .8))); c.width = c.height = L; posti.push({c, g, lato: L, piccolo, vivo, vista: !occhio}); if (occhio) occhio.observe(c); else sveglia(); },
-  voce, spinta(n) { spinta = Math.max(spinta, n); sveglia(); }, guarda(x, y) { mx = x; my = y; }, sveglia,
+  voce, pausa(v) { if (ferma === v) return; ferma = v; if (!v) { ult = 0; sveglia(); } }, spinta(n) { spinta = Math.max(spinta, n); sveglia(); }, guarda(x, y) { mx = x; my = y; }, sveglia,
   /* un fotogramma preciso (video e prove): i valori li decide chi chiama */
   ritratto(v, px) { Object.assign(s, v); return dipingi(px) ? su : null; },
   dentro: () => ({webgl: !rotto, qualita, lato, visti: posti.filter(siVede).length, ...s})};

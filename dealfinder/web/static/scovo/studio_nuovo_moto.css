@@ -76,7 +76,7 @@
 }
 @media (prefers-reduced-motion:reduce){.nx *,.nx *::before,.nx *::after{animation-delay:0s!important;transition-delay:0s!important}}
 
-/* elenchi lunghi: le righe fuori dallo schermo non si disegnano finché non servono */
+/* elenchi lunghi: le righe fuori dallo schermo non si disegnano finché non servono (solo al computer: studio_telefono.css) */
 .nx .nx-auto{content-visibility:auto;contain-intrinsic-size:auto 74px}
 /* 26/12: anche le schede di Occasioni lontane non si impaginano finché non servono (200 auto) */
 .nx .sa-card:nth-child(n+7){content-visibility:auto;contain-intrinsic-size:auto 560px}

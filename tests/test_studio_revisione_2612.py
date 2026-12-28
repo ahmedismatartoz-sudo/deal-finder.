@@ -408,4 +408,4 @@ def test_stock_e_occasioni_con_200_auto_non_misurano_tutto(studio):
         x.apri(t, 1800)
         quante[t] = x.p.evaluate("() => window.__mis")
     assert max(quante.values()) < 400, quante                              # prima: più di mille misure a ogni disegno e a ogni scorrimento
-    assert x.p.evaluate("() => getComputedStyle(document.querySelectorAll('.sa-card')[50]).contentVisibility") == "auto"
+    assert x.p.evaluate("() => document.querySelectorAll('.sa-card').length") <= 24          # 28/12: a gruppi, non più content-visibility (vuoti su iPhone)
