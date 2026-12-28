@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>{{seotitolo}}</title>
+<meta name="description" content="{{seodescr}}">
+<meta name="theme-color" content="#d9d5cf">
+<link rel="stylesheet" href="{{design}}/stile.css">
+<script type="application/ld+json">{{{ld}}}</script>
+<script defer src="{{design}}/moto.js"></script>
+</head>
+<body class="{{coppia}} {{palette}}" data-seme="{{seme}}" data-comune="{{comune}}" data-contatto="{{contatto}}" data-sms="{{sms}}">
+<canvas id="cielo" aria-hidden="true"></canvas>
+<p class="avviso">{{avviso}}</p>
+<header class="testa">
+  <a class="nome" href="#alba">{{nome}}</a>
+  <nav aria-label="Pagina"><a href="#lavori">Lavori</a><a href="#modo">Come si lavora</a><a href="#consigli">Consigli</a><a href="#dove">Dove</a></nav>
+  <div class="giorno" aria-hidden="true"><i></i></div>
+</header>
+
+<main>
+<section class="alba" id="alba" data-ora="6.1,10" data-or=".56,.4">
+  <div class="fermo">
+    <div class="apre">
+      <h1 class="ombra" data-t="{{titolo}}">{{titolo}}</h1>
+      <p>{{sottotitolo}}</p>
+    </div>
+    <div class="quadro">
+      <picture><source media="(min-aspect-ratio:1/1)" srcset="{{dopo_l}}"><img class="f-dopo" src="{{dopo}}" alt="{{mestiere}}: il lavoro finito, immagine illustrativa" fetchpriority="high"></picture>
+      <canvas class="vista" data-p="{{prima}}" data-d="{{dopo}}" data-z="{{prof}}" data-pl="{{prima_l}}" data-dl="{{dopo_l}}" data-zl="{{prof_l}}" aria-hidden="true"></canvas>
+      <div class="sole-riga">
+        <div class="lati" aria-hidden="true"><b>Dopo</b><b>Prima</b></div>
+        <label class="sole"><span>Sposta il sole: la luce arriva da sinistra e il lavoro si compie</span><input type="range" min="0" max="100" value="100" step=".1" aria-label="Confronta prima e dopo"></label>
+        <small>Immagini illustrative</small>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="parole" id="parole" data-ora="10.4,12.6" data-or=".4,.46">
+  {{#manifesto}}<p class="sorge"><span>{{.}}</span></p>{{/manifesto}}
+</section>
+
+<section class="lavori" id="lavori" data-ora="13,16" data-or=".44,.44">
+  <div class="fermo">
+    <h2 class="ombra" data-t="I lavori, uno per volta">I lavori, uno per volta</h2>
+    <div class="campo"><div class="mondo">
+      {{#lavori}}<article class="lastra" data-i="{{i}}"><button type="button" class="gira" aria-expanded="false" aria-label="{{nome}}: leggi di più">
+        <span class="faccia fronte"><img src="{{dopo_l}}" data-1="{{d1}}" data-3="{{d2}}" data-5="{{d3}}" alt="" loading="lazy"><span class="scritta"><strong>{{nome}}</strong><span>{{testo}}</span><em>Gira la lastra</em></span></span>
+        <span class="faccia retro"><strong>{{nome}}</strong><span>{{lungo}}</span><em>Torna indietro</em></span>
+      </button></article>{{/lavori}}
+    </div></div>
+    <small class="nota">Immagini illustrative</small>
+  </div>
+</section>
+
+<section class="modo" id="modo" data-ora="16.2,18.2" data-or=".5,.36">
+  <div class="fermo">
+    <h2>Come si lavora</h2>
+    <ol class="tempi">
+      {{#capitoli}}<li><h3>{{titolo}}</h3><p>{{testo}}</p></li>{{/capitoli}}
+    </ol>
+    <canvas class="meridiana" aria-hidden="true"></canvas>
+  </div>
+</section>
+
+{{#d1}}<section class="radente" id="radente" data-ora="18.5,21" data-or=".36,.62">
+  <div class="fermo">
+    <img class="f-det" src="{{d1}}" alt="Dettaglio del lavoro da vicino, immagine illustrativa" loading="lazy">
+    <canvas class="lume" data-d1="{{d1}}" data-d2="{{d2}}" data-d3="{{d3}}" aria-hidden="true"></canvas>
+    <div class="didascalia">
+      <h2>La luce bassa non perdona</h2>
+      <p>Muovi il dito sulla superficie: la sera ogni segno si vede. È così che si controlla un lavoro.</p>
+      <div class="scelta" role="group" aria-label="Scegli il dettaglio">
+        <button type="button" aria-pressed="true" data-k="0"><img src="{{d1}}" alt="Primo dettaglio" loading="lazy"></button>
+        {{#d2}}<button type="button" aria-pressed="false" data-k="1"><img src="{{d2}}" alt="Secondo dettaglio" loading="lazy"></button>{{/d2}}
+        {{#d3}}<button type="button" aria-pressed="false" data-k="2"><img src="{{d3}}" alt="Terzo dettaglio" loading="lazy"></button>{{/d3}}
+      </div>
+      <small>Immagini illustrative</small>
+    </div>
+  </div>
+</section>{{/d1}}
+
+<section class="stelle notte" id="scrivi" data-ora="21.6,22.6" data-or=".8,.86">
+  <canvas class="costellazione" aria-hidden="true"></canvas>
+  <h2>Dimmi quattro cose, il messaggio si scrive da solo</h2>
+  <form class="frase" onsubmit="return false">
+    <p><span>Ciao, scrivo per</span> <select name="tipo" aria-label="Che lavoro"><option value="">un lavoro</option>{{#tipi}}<option>{{.}}</option>{{/tipi}}</select><span>.</span><br>
+      <span>Dove:</span> <select name="ambiente" aria-label="Dove"><option value="">da dire</option>{{#ambienti}}<option>{{.}}</option>{{/ambienti}}</select><span>.</span><br>
+      <span>Quanto:</span> <select name="grandezza" aria-label="Quanto grande"><option value="">da misurare</option>{{#grandezze}}<option>{{.}}</option>{{/grandezze}}</select><span>.</span><br>
+      <span>Quando:</span> <select name="quando" aria-label="Quando"><option value="">si vede insieme</option>{{#quandi}}<option>{{.}}</option>{{/quandi}}</select><span>.</span></p>
+    <a class="tasto pieno invia" href="{{contatto}}">Manda su {{contattonome}}</a>
+  </form>
+</section>
+
+<section class="consigli notte" id="consigli" data-ora="22.8,24" data-or=".84,.9">
+  <h2 class="ombra" data-t="Da leggere stasera">Da leggere stasera</h2>
+  <div class="pagine" tabindex="0" role="region" aria-label="Consigli, scorri di lato">
+    {{#consigli}}<article><h3>{{titolo}}</h3><p>{{testo}}</p></article>{{/consigli}}
+  </div>
+</section>
+
+<section class="domande notte" id="domande" data-ora="24.2,25.4" data-or=".9,.7">
+  <h2>Prima di dormirci su</h2>
+  <div class="arco">{{#domande}}<details><summary>{{d}}</summary><p>{{r}}</p></details>{{/domande}}</div>
+</section>
+
+<section class="dove notte" id="dove" data-ora="25.8,27.5" data-or=".44,.4">
+  <p class="vicino">{{mestiere}} a</p>
+  <h2 class="luogo">{{comune}}</h2>
+  <p class="via">{{#indirizzo}}{{indirizzo}}, {{/indirizzo}}{{comune}}{{#pr}} ({{pr}}){{/pr}} e dintorni</p>
+  <div class="luci" aria-hidden="true"></div>
+  <p class="invito">{{invito}}</p>
+  <p class="numero"><a href="tel:+39{{tel}}">{{telbello}}</a></p>
+  <div class="due"><a class="tasto pieno" href="tel:+39{{tel}}">Chiama</a><a class="tasto" href="{{contatto}}">{{contattonome}}</a><a class="tasto" rel="noopener" target="_blank" href="https://www.google.com/maps/search/?api=1&amp;query={{indirizzo}}+{{comune}}+{{pr}}">Apri la mappa</a></div>
+</section>
+</main>
+
+<footer class="notte" data-ora="28.4,29.6" data-or=".5,.34">
+  <p class="domani">E domani, di nuovo luce.</p>
+  <p class="nomone">{{nome}}</p>
+  <p class="legale">{{avviso}}. Immagini illustrative: le scene mostrate non sono lavori eseguiti da {{nome}}. Contatti presi da elenchi pubblici.</p>
+</footer>
+
+<div class="barra"><a href="tel:+39{{tel}}">Chiama</a><a href="{{contatto}}">{{contattonome}}</a></div>
+</body>
+</html>
