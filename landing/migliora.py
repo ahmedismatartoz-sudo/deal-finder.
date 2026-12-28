@@ -42,6 +42,13 @@ DATE = {**{k: ("2026-12-23", "2026-12-23") for k in ("guide/esenzione-bollo-auto
         "guide/whatsapp-autosalone": ("2026-12-24", "2026-12-27"),
         **{k: ("2026-12-28", "2026-12-28") for k in ("guide/targa-prova-auto-usate", "guide/procura-a-vendere-auto", "guide/quante-auto-puo-vendere-un-privato")},
         **{k: (OGGI, "2026-12-28") for k in ("guide", "guide/minivoltura", "comprare-auto-da-privati-per-rivendere")},
+        **{k: ("2026-12-27", "2026-12-27") for k in ("cybersicurezza/data-breach-72-ore", "cybersicurezza/iban-cambiato-truffa-bonifico", "cybersicurezza/server-sotto-attacco", "cybersicurezza/sito-hackerato")},
+        **{k: ("2026-12-27", "2026-12-28") for k in ("cybersicurezza", "cybersicurezza/ransomware-cosa-fare", "cybersicurezza/email-aziendale-violata", "cybersicurezza/test-sicurezza-azienda", "calcolo-clienti-persi-autosalone", "guide/chatbot-ai-act-obblighi")},
+        **{k: ("2026-12-28", "2026-12-28") for k in ("cybersicurezza/nis2-chi-e-obbligato", "cybersicurezza/phishing-cosa-fare", "cybersicurezza/backup-aziendale-regola-3-2-1", "calcolo-costo-assistente-ai-autosalone", "guide/acquirente-non-fa-passaggio-di-proprieta")},
+        "assistente-ai-concessionarie": (OGGI, "2026-12-28"),
+        "guide/multa-auto-venduta": ("2026-12-26", "2026-12-28"),
+        "guide/bollo-auto-venduta-chi-paga": ("2026-12-23", "2026-12-28"),
+        "guide/contratto-vendita-auto-privati": ("2026-12-25", "2026-12-28"),
         "calcolo-permuta-auto": ("2026-12-26", "2026-12-28"),
         "guide/conto-vendita-auto": ("2026-12-24", "2026-12-28"),
         "guide/registro-auto-usate-commercianti": ("2026-12-27", "2026-12-28")}
