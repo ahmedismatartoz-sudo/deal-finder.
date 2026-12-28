@@ -90,6 +90,27 @@
     </article>`;
   }
 
+  /* 28/12: sul telefono la lista si allunga a gruppi mentre scendi (prima content-visibility: su iPhone lasciava schede bianche).
+     Il posto delle schede che mancano resta riservato, così la barra di scorrimento e il ritorno al punto di prima sono giusti */
+  const GRUPPO = 12, ALTA = 560, telefono = () => matchMedia("(max-width: 979px)").matches;
+  let restanti = [];
+  const posto = () => restanti.length ? `<div class="sa-poi" aria-hidden="true" style="height:${restanti.length * ALTA}px"></div>` : "";
+  const vediPoi = window.IntersectionObserver && new IntersectionObserver(v => { if (v.some(x => x.isIntersecting)) allunga(); }, {rootMargin: "1600px 0px"});
+  function guardaPoi() { if (!vediPoi) return; vediPoi.disconnect(); const p = document.querySelector(".sa-lista .sa-poi"); if (p) vediPoi.observe(p); }
+  function aGruppi(lista) {
+    if (!vediPoi || !telefono()) { restanti = []; return lista.map(card).join(""); }
+    const n = Math.min(lista.length, Math.max(GRUPPO, A.fino || 0)); restanti = lista.slice(n); requestAnimationFrame(guardaPoi);
+    return lista.slice(0, n).map(card).join("") + posto();
+  }
+  function allunga() {
+    const p = document.querySelector(".sa-lista .sa-poi"); if (!p || !restanti.length) return;
+    /* tornando in un punto lontano ne mancano tante: si arriva subito fin lì, non un gruppo per volta */
+    const quante = Math.max(GRUPPO, Math.ceil((innerHeight + 1600 - p.getBoundingClientRect().top) / ALTA)), nuove = restanti.splice(0, quante), da = p.parentElement.querySelectorAll(".sa-card").length;
+    A.fino = da + nuove.length; p.insertAdjacentHTML("beforebegin", nuove.map((c, i) => card(c, da + i)).join(""));
+    if (restanti.length) p.style.height = restanti.length * ALTA + "px"; else p.remove();
+    guardaPoi();
+  }
+
   /* ---------- dati ---------- */
   function query() {
     const p = new URLSearchParams();
@@ -185,7 +206,7 @@
       ${filtriHtml()}
       <div class="st-azioni"><button class="st-btn sa-avv-f" data-sa-avvisa-filtri="1">🔔 Avvisami quando esce un'auto così</button>
         <button class="st-btn leggero" data-sa-pos="1">📍 Usa la mia posizione</button></div></div>
-    ${lista.length ? `<div class="sa-lista">${lista.map(card).join("")}</div>${d.altre ? `<p class="st-vuoto">E altre ${num(d.altre)}: restringi i filtri per vederle.</p>` : ""}`
+    ${lista.length ? `<div class="sa-lista">${aGruppi(lista)}</div>${d.altre ? `<p class="st-vuoto">E altre ${num(d.altre)}: restringi i filtri per vederle.</p>` : ""}`
       : `<div class="st-card"><p class="st-vuoto">Nessuna auto con questi filtri adesso. Tocca «Avvisami» e ti dico io quando esce.</p></div>`}`;
   }
 
@@ -506,6 +527,7 @@
     }
   }
   async function filtra(f, cambiato) {
+    A.fino = 0;                                                  /* filtri nuovi: la lista riparte dal primo gruppo */
     const d = Object.fromEntries(new FormData(f).entries());
     const nf = {};
     for (const k of ["nuove_ore", "sezione", "guadagno_min", "che_mi_piacciono"]) if (A.f[k]) nf[k] = A.f[k];      /* detti a voce: restano finché li togli */

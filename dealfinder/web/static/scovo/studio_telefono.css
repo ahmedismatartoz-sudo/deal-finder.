@@ -1,0 +1,17 @@
+/* studio_telefono.css · le regole che tengono fluido il telefono. SEMPRE L'ULTIMO FOGLIO (studio_api.NUOVI).
+   28/12, titolare: «ogni due giorni si rompe». Le correzioni per iPhone (17/12 e 21/12) stavano in studio_argento.css: dal 23/12
+   l'aspetto nuovo non lo carica più e sono sparite tutte insieme. Qui valgono per ogni foglio, anche quelli futuri, e le controlla
+   tests/test_studio_telefono_pulito.py aprendo la pagina vera: guarda ogni elemento, anche ::before e ::after.
+   1. niente sfocature dietro barre e finestre: a ogni scorrimento iPhone le ricalcola e resta indietro a disegnare il resto;
+   2. il colore della pagina sta sulla radice e il corpo è trasparente e alto quanto il contenuto: alto uno schermo solo, copriva o
+      tagliava le schede;
+   3. niente content-visibility: scorrendo in fretta Safari lascia il vuoto al posto delle schede. Le liste lunghe si allungano
+      a gruppi (studio_auto.js). */
+@media (hover:none),(pointer:coarse),(max-width:979px){
+  html:root.nx body.st-body *,html:root.nx body.st-body *::before,html:root.nx body.st-body *::after,html:root.nx body.st-body *::backdrop{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+  html:root.nx body.st-body *{content-visibility:visible!important}
+  html:root.nx{background:#f0f0f3!important;height:auto!important}
+  html:root.nx body.st-body{background:transparent!important;height:auto!important;min-height:100vh;min-height:100dvh}
+  html:root.nx .st-top::before{background:#f0f0f3!important}
+  html:root.nx .sa-nuova-tag{background:#fff!important}
+}
