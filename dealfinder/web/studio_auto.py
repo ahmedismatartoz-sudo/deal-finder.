@@ -1492,6 +1492,37 @@ def contatta_dal_tasto(conn, did: int, a: dict) -> dict:
 AVVISO_VERIFICA = "⚠️ Controlla più a fondo prima di pagare."
 
 
+def _dal_server(conn, did: int, user: dict, lid: int, k: dict, testo: str, c: dict, items: list, base: dict, tel=None) -> dict | None:
+    """Il WhatsApp del salone è collegato: scrive Jarvis, adesso. None = non collegato. `tel`: il numero letto da AutoScout24 al
+    tocco (29/12, titolare: «quando schiaccio Contatta è Jarvis che deve scrivere»: prima, per quelle auto, si apriva WhatsApp a mano)."""
+    from . import studio_whatsapp_unipile as WU
+    if not WU.attivo(conn, did):
+        return None
+    ct = _contatto_del_sito(user, lid)
+    if tel:
+        ct = {**ct, "tel": tel}
+    try:
+        wa = _wa_server(conn, user, lid, k, testo, ct)
+    except D.Errore as e:
+        if getattr(e, "motivo", "") == "gia_scritto":         # niente finestra per riscrivergli a mano
+            return {**base, "ok": False, "motivo": "gia_scritto",
+                    "frase": "Gli ho già scritto nelle ultime 24 ore: un messaggio solo, adesso aspetto che risponda."}
+        return {**base, "ok": False, "motivo": "whatsapp", "ripiego": True, "frase": _frase(e), **({"tel": tel} if tel else {})}
+    if wa is None:
+        return None
+    out = {**base, **wa, "messaggio": testo, "attivo": False, "mandato": wa.get("mandato") is not False,
+           "numero": _numero_leggibile(ct.get("tel"))}
+    out["frase"] = f"Ho scritto al venditore su WhatsApp: {out['numero']}" if wa.get("mandato") else wa["frase"]
+    try:
+        from . import studio_proattivo as PRO
+        salvata = PRO.dopo_contatto(conn, did, c, items)
+        if salvata:
+            out["ricerca"] = salvata
+    except Exception as e:
+        log.info("STUDIO auto: ricerca dopo il contatto non salvata (%s)", type(e).__name__)
+    return out
+
+
 def _contatta(conn, did: int, user: dict, lid: int, c: dict, items: list, base: dict, nome: str) -> dict:
     from . import studio_browser as B
     gia = _contatto_recente(did, lid)
@@ -1518,7 +1549,13 @@ def _contatta(conn, did: int, user: dict, lid: int, c: dict, items: list, base: 
                 return {**base, "ok": False, "motivo": "soppresso",
                         "frase": "Questo venditore ha già detto che non gli interessa: non gli scrivo."}
             if _cell(tel):
-                return {**base, "ok": False, "motivo": "whatsapp_telefono", "ripiego": True, "apri_wa": True, "tel": tel,
+                privato = not c.get("commerciante")
+                k = {"auto": c, "canale": "whatsapp", "ha_tel": True,
+                     "destinatario": f"{'venditore privato' if privato else 'venditore'} {_della(c.get('nome'))}"}
+                fatto = _dal_server(conn, did, user, lid, k, scrivi_messaggio(nome, c.get("fonte"), _nome_salone(conn, did)), c, items, base, tel)
+                if fatto is not None:
+                    return fatto
+                return {**base, "ok": False, "motivo": "whatsapp_telefono", "ripiego": True, "apri_wa": True, "tel": tel, "collega": True,
                         "frase": "Ti apro WhatsApp con il messaggio già pronto: controlli e tocchi Invia."}
             if tel:
                 return {**base, "ok": False, "motivo": "solo_fisso", "ripiego": True, "tel": tel,
@@ -1536,35 +1573,16 @@ def _contatta(conn, did: int, user: dict, lid: int, c: dict, items: list, base: 
         raise
     testo = scrivi_messaggio(nome, c.get("fonte"), _nome_salone(conn, did))          # il solo messaggio standard
     if k["canale"] == "whatsapp":         # 14/12: WhatsApp del salone collegato col QR -> parte dal server, subito
-        from . import studio_whatsapp_unipile as WU
-        if WU.attivo(conn, did):
-            ct = _contatto_del_sito(user, lid)
-            try:
-                wa = _wa_server(conn, user, lid, k, testo, ct)
-            except D.Errore as e:
-                if getattr(e, "motivo", "") == "gia_scritto":         # niente finestra per riscrivergli a mano
-                    return {**base, "ok": False, "motivo": "gia_scritto",
-                            "frase": "Gli ho già scritto nelle ultime 24 ore: un messaggio solo, adesso aspetto che risponda."}
-                return {**base, "ok": False, "motivo": "whatsapp", "ripiego": True, "frase": _frase(e)}
-            out = {**base, **wa, "messaggio": testo, "attivo": False, "mandato": wa.get("mandato") is not False,
-                   "numero": _numero_leggibile(ct.get("tel"))}
-            out["frase"] = (f"Ho scritto al venditore su WhatsApp: {out['numero']}" if wa.get("mandato")
-                            else wa["frase"])
-            try:
-                from . import studio_proattivo as PRO
-                salvata = PRO.dopo_contatto(conn, did, c, items)
-                if salvata:
-                    out["ricerca"] = salvata
-            except Exception as e:
-                log.info("STUDIO auto: ricerca dopo il contatto non salvata (%s)", type(e).__name__)
-            return out
+        fatto = _dal_server(conn, did, user, lid, k, testo, c, items, base)
+        if fatto is not None:
+            return fatto
     pr = B.prontezza(conn, did)
     if pr["stato"] != "pronta":
         # 21/12 (titolare: «quando schiaccio Contatta va direttamente su WhatsApp»): senza il Chrome del salone pronto
         # non si parla più dell'estensione. Col cellulare nell'annuncio si apre WhatsApp col messaggio già scritto
         # (lo manda il titolare); senza cellulare si dice perché e si propongono le simili che il numero ce l'hanno.
         if k["canale"] == "whatsapp":
-            return {**base, "ok": False, "motivo": "whatsapp_telefono", "ripiego": True, "apri_wa": True,
+            return {**base, "ok": False, "motivo": "whatsapp_telefono", "ripiego": True, "apri_wa": True, "collega": True,
                     "frase": "Ti apro WhatsApp con il messaggio già pronto: controlli e tocchi Invia."}
         return {**base, "ok": False, "motivo": "senza_numero", "ripiego": True, "simili": simili_con_numero(conn, user, c, items),
                 "frase": "Questo venditore il numero non lo scrive nell'annuncio: lo mostra solo su Subito, dietro "

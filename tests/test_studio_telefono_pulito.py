@@ -57,3 +57,18 @@ def test_la_sfera_aspetta_mentre_scorri(studio):  # noqa: F811
       await conta(400, () => {}); const scorre = await conta(900, () => scrollBy({top: 25, behavior: 'instant'})); await new Promise(r => setTimeout(r, 400)); const ferma = await conta(1500, () => {});
       return [scorre, ferma]; }""")
     assert r[0] <= 2 and r[1] >= 1, r
+
+
+def test_occasioni_tornando_da_un_altra_app_non_resta_bianca(studio):  # noqa: F811
+    """29/12, titolare (iPhone): esci e rientri nel browser e sotto la prima scheda resta il bianco."""
+    x = studio()
+    x.apri("auto", 900)
+    p = x.p
+    p.evaluate("() => scrollTo({top: 2600, behavior: 'instant'})")
+    p.wait_for_timeout(500)
+    y, alta = p.evaluate("() => [scrollY, (document.querySelector('.sa-poi') || {offsetHeight: 0}).offsetHeight]")
+    assert alta <= 1200                                       # mai decine di schermi vuoti riservati
+    r = p.evaluate("""async () => { let v = 0; const el = document.getElementById('st-pannello'), o = new MutationObserver(() => v++); o.observe(el, {attributes: true, attributeFilter: ['style']});
+      document.dispatchEvent(new Event('visibilitychange')); await new Promise(r => setTimeout(r, 900)); o.disconnect();
+      const e = document.elementFromPoint(innerWidth / 2, innerHeight / 2); return [v, scrollY, !!(e && e.closest('.sa-card, .sa-lista')), el.style.display]; }""")
+    assert r[0] >= 1 and abs(r[1] - y) < 3 and r[2] and r[3] == "" and not x.errori, (r, y, x.errori)

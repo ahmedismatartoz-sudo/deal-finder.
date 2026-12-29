@@ -259,3 +259,17 @@ def test_commerciante_tolto_resta_tolto_e_la_bozza_si_riprende(monkeypatch):
     assert riga()["bozza"] == n["proposta_id"]
     d.execute("UPDATE gestionale_auto SET prezzo=prezzo-500 WHERE id=%s", (aid,))
     assert riga()["bozza"] is None                                                # prezzo cambiato: l'email vecchia non vale
+
+
+def test_autoscout_col_whatsapp_collegato_scrive_jarvis(db, monkeypatch):
+    """29/12 titolare: «quando schiaccio Contatta è Jarvis che deve scrivere su WhatsApp»: col numero letto da AutoScout24 si apriva
+    WhatsApp a mano anche con il WhatsApp del salone collegato."""
+    monkeypatch.setattr(SAU, "_adesso", lambda: GIORNO)
+    monkeypatch.setattr(SAU, "_controlli_contatto", lambda *a, **k: (_ for _ in ()).throw(SAU._no("canale", "x")))
+    monkeypatch.setattr(SAU, "_telefono_autoscout", lambda url: ("+393450000009", True))
+    a_mano = SAU.contatta_dal_tasto(db, 1, {"id": 201})
+    assert a_mano["apri_wa"] is True and a_mano["collega"] is True
+    invii: list = []
+    _unipile(monkeypatch, invii)
+    out = SAU.contatta_dal_tasto(db, 1, {"id": 201})
+    assert out["ok"] is True and out["via"] == "unipile" and len(invii) == 1 and not out.get("apri_wa")

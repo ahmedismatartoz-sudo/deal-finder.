@@ -94,7 +94,10 @@
      Il posto delle schede che mancano resta riservato, così la barra di scorrimento e il ritorno al punto di prima sono giusti */
   const GRUPPO = 12, ALTA = 560, telefono = () => matchMedia("(max-width: 979px)").matches;
   let restanti = [];
-  const posto = () => restanti.length ? `<div class="sa-poi" aria-hidden="true" style="height:${restanti.length * ALTA}px"></div>` : "";
+  /* 29/12: il posto riservato è corto. Con tutte le schede mancanti la pagina era alta 100.000 px e iPhone, tornando da un'altra app,
+     non la ridisegnava più: restava il bianco sotto la prima scheda. */
+  const alto = () => Math.min(restanti.length * ALTA, 1200);
+  const posto = () => restanti.length ? `<div class="sa-poi" aria-hidden="true" style="height:${alto()}px"></div>` : "";
   const vediPoi = window.IntersectionObserver && new IntersectionObserver(v => { if (v.some(x => x.isIntersecting)) allunga(); }, {rootMargin: "1600px 0px"});
   function guardaPoi() { if (!vediPoi) return; vediPoi.disconnect(); const p = document.querySelector(".sa-lista .sa-poi"); if (p) vediPoi.observe(p); }
   function aGruppi(lista) {
@@ -107,9 +110,23 @@
     /* tornando in un punto lontano ne mancano tante: si arriva subito fin lì, non un gruppo per volta */
     const quante = Math.max(GRUPPO, Math.ceil((innerHeight + 1600 - p.getBoundingClientRect().top) / ALTA)), nuove = restanti.splice(0, quante), da = p.parentElement.querySelectorAll(".sa-card").length;
     A.fino = da + nuove.length; p.insertAdjacentHTML("beforebegin", nuove.map((c, i) => card(c, da + i)).join(""));
-    if (restanti.length) p.style.height = restanti.length * ALTA + "px"; else p.remove();
+    if (restanti.length) p.style.height = alto() + "px"; else p.remove();
     guardaPoi();
   }
+  /* se l'avviso del browser non arriva (pagina ripresa dallo sfondo) lo scorrimento allunga lo stesso */
+  const manca = () => { const p = document.querySelector(".sa-lista .sa-poi"); if (p && p.getBoundingClientRect().top < innerHeight + 1600) allunga(); };
+  let tManca = 0; addEventListener("scroll", () => { if (!tManca) tManca = setTimeout(() => { tManca = 0; manca(); }, 160); }, {passive: true});
+  /* tornando da un'altra app o scheda iPhone può tenere pezzi di pagina non disegnati: si rifà il disegno, stesso punto, senza
+     toccare i dati. Mai mentre si scrive in un campo. */
+  function ridisegna() {
+    const p = document.getElementById("st-pannello"), a = document.activeElement;
+    if (!p || document.hidden || !telefono() || (p.contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))) return;
+    const y = scrollY, h = p.style.minHeight; p.parentElement.style.minHeight = p.parentElement.offsetHeight + "px";
+    p.style.display = "none"; void p.offsetHeight; p.style.display = ""; void p.offsetHeight;
+    p.parentElement.style.minHeight = ""; p.style.minHeight = h; if (scrollY !== y) scrollTo({top: y, behavior: "instant"}); manca();
+  }
+  const tornato = () => { if (!document.hidden) [30, 450].forEach(ms => setTimeout(ridisegna, ms)); };
+  document.addEventListener("visibilitychange", tornato); addEventListener("pageshow", e => { if (e.persisted) tornato(); });
 
   /* ---------- dati ---------- */
   function query() {
@@ -303,7 +320,7 @@
   }
   /* la finestra con i link per farlo a mano (annunci da verificare, estensione non pronta, WhatsApp Web col QR):
      stessa apertura di "Parla col venditore" del sito (conta per il massimo di commercianti per auto) */
-  async function aMano(id, perche, soloAnnuncio, apriWa, tel) {
+  async function aMano(id, perche, soloAnnuncio, apriWa, tel, collega) {
     const c = cardDi(id);
     const r = (await ST().api(`/api/affari/${encodeURIComponent(id)}/contatto`, {method: "POST"})) || {};
     segnaContattata(id);
@@ -325,7 +342,8 @@
       <p class="st-vuoto">${r.tel ? "Il numero del venditore è nell'annuncio." : c.telefono ? "Il numero è sull'annuncio: aprilo e tocca «Mostra numero»." : c.chat_subito ? "Il venditore non mostra il numero: gli scrivi nella chat di Subito." : "Nessun numero: gli scrivi dall'annuncio."} Qui non mando niente io: tocchi tu.</p>
       <div class="st-azioni sa-contatti">${r.tel ? `<a class="st-btn" href="tel:${esc(String(r.tel).replace(/[^\d+]/g, ""))}">☎ Chiama</a>` : ""}
         ${wa ? `<a class="st-btn wa" href="${sicuro(wa)}" target="_blank" rel="noopener">Scrivi su WhatsApp</a>` : ""}${annuncio}</div>
-      ${wa ? `<p class="st-vuoto">Il messaggio è già pronto: lo controlli e lo mandi tu.</p>` : ""}`);
+      ${wa ? `<p class="st-vuoto">Il messaggio è già pronto: lo controlli e lo mandi tu.</p>` : ""}
+      ${collega ? `<p class="st-vuoto">Per farlo scrivere a Jarvis da solo, collega il WhatsApp del salone.</p><div class="st-azioni"><button class="st-btn leggero" type="button" data-posta-waqr>Collega WhatsApp</button></div>` : ""}`);
   }
   /* 13/12 (titolare, 21:27): «Contatta» fa tutto da solo. Il tocco è il sì per QUEL venditore e per il messaggio
      standard: il server (POST /api/studio/auto/<id>/contatta) prende il numero, apre WhatsApp Web nel Chrome del salone
@@ -403,7 +421,7 @@
     const b = rigaContatto(r);
     if (r.ok && r.compito && r.attivo !== false) segui(b, r.compito, Number(id));
     if (b && r.via === "unipile") b.classList.add(r.mandato ? "sa-c-ok" : "sa-c-no");   /* 14/12: dal WhatsApp collegato col QR */
-    if (r.ripiego) return aMano(id, r.frase, false, !!r.apri_wa, r.tel);
+    if (r.ripiego) return aMano(id, r.frase, false, !!r.apri_wa, r.tel, !!r.collega);
   }
   function filtriAuto(c) {
     const carb = String(c.carb || "").toLowerCase().startsWith("ibrid") ? "ibrida" : String(c.carb || "").toLowerCase();
