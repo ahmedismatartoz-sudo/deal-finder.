@@ -346,6 +346,12 @@ async def _esegui(fn):
     return await run_in_threadpool(fn)
 
 
+def porta_jarvis2() -> bool:
+    """La pagina di Jarvis da sola (/studio/jarvis). 29/12, titolare: «tutta quella pagina via, devo entrare e vedere subito Jarvis normale
+    con le cose attorno»: spenta di base, si sta nel gestionale. JARVIS2_PORTA=si la riapre."""
+    return (os.environ.get("JARVIS2_PORTA") or "").strip().lower() == "si"
+
+
 async def stato(request: Request):
     from . import studio_api as SA
     u = SA._utente(request)
@@ -356,7 +362,7 @@ async def stato(request: Request):
         with _app().connect() as conn:
             return scelte(conn, u["id"])
     s = await _esegui(lavoro)
-    return SA._json({"permesso": True, "jarvis2": (os.environ.get("JARVIS2_PORTA") or "").strip().lower() != "no", "chiave": chiave(), "modello": _modello(), **s,
+    return SA._json({"permesso": True, "jarvis2": porta_jarvis2(), "chiave": chiave(), "modello": _modello(), **s,
                      "voci": [{"id": v, "descrizione": d} for v, d in VOCI],
                      "toni": [{"id": k, "nome": k.capitalize()} for k in TONI]})
 

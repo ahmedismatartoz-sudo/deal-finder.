@@ -29,7 +29,7 @@ import threading
 import time
 
 from starlette.requests import Request
-from starlette.responses import HTMLResponse, StreamingResponse
+from starlette.responses import HTMLResponse, RedirectResponse, StreamingResponse
 from starlette.routing import Route
 
 from . import jarvis2_ciclo as CICLO
@@ -828,6 +828,8 @@ async def tempo(request: Request):
 
 
 def pagina(request: Request):
+    if not VL.porta_jarvis2():                              # 29/12: chi arriva da un link o da una notifica vecchia trova il gestionale
+        return RedirectResponse("/studio?vai=oggi", status_code=302, headers={"Cache-Control": "no-store"})
     cartella = _app().SITE
     file = [cartella / f"jarvis2.{e}" for e in ("html", "js", "css")]
     if not file[0].exists():

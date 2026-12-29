@@ -767,6 +767,10 @@ def test_registri_senza_dati_personali(web, caplog):
 def test_pagina_e_rotte_registrate(web, tmp_path, monkeypatch):
     percorsi = [r.path for r in SA.ROTTE]
     assert {r.path for r in J.ROTTE} <= set(percorsi) and len([p for p in percorsi if p == "/studio/jarvis"]) == 1
+    monkeypatch.delenv("JARVIS2_PORTA", raising=False)      # 29/12 titolare: «tutta quella pagina via»: si entra nel gestionale
+    r = web.get("/studio/jarvis", follow_redirects=False)
+    assert r.status_code == 302 and r.headers["location"] == "/studio?vai=oggi"
+    monkeypatch.setenv("JARVIS2_PORTA", "si")
     monkeypatch.setattr(A, "SITE", tmp_path)
     assert web.get("/studio/jarvis").status_code == 503
     (tmp_path / "jarvis2.html").write_text("<script src='/static/scovo/jarvis2.js?v=__V__'></script>", encoding="utf-8")

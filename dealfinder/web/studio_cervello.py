@@ -53,7 +53,7 @@ MANOPOLE = {
     "VOCE_LIVE_MODEL": ("studio_voce_live", "gpt-realtime", "il modello della voce dal vivo"),
     "VOCE_LIVE_SALONI": ("studio_voce_live", "", "i saloni (oltre all'amministratore) con la voce dal vivo"),
     "VOCE_LIVE_GIORNO": ("studio_voce_live", "80", "sessioni di voce dal vivo al giorno per salone"),
-    "JARVIS2_PORTA": ("studio_voce_live", "", "no: la faccia di Jarvis torna a quello di prima; senza, apre il Jarvis nuovo"),
+    "JARVIS2_PORTA": ("studio_voce_live", "", "si: la faccia di Jarvis apre la pagina da sola /studio/jarvis; senza, Jarvis resta nel gestionale"),
 }
 
 from .studio_cervello_strumenti import (  # noqa: F401
