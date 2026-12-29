@@ -60,7 +60,14 @@ DATE = {**{k: ("2026-12-23", "2026-12-23") for k in ("guide/esenzione-bollo-auto
         **{k: (OGGI, "2026-12-29") for k in ("guide", "guide/minivoltura", "assistente-ai-concessionarie")},
         **{k: ("2026-12-27", "2026-12-29") for k in ("cybersicurezza", "guide/chatbot-ai-act-obblighi")},
         "guide/bollo-auto-venduta-chi-paga": ("2026-12-23", "2026-12-29"),
-        "guide/whatsapp-autosalone": ("2026-12-24", "2026-12-29")}
+        "guide/whatsapp-autosalone": ("2026-12-24", "2026-12-29"),
+        **{k: ("2026-12-29", "2026-12-29") for k in ("cybersicurezza/truffa-del-ceo-voce-clonata", "guide/chatgpt-autosalone", "guide/vendere-auto-a-rate")},
+        **{k: (OGGI, "2026-12-29") for k in ("calcolo-bollo-auto-lombardia", "guide/vendere-auto-con-finanziamento")},
+        "guide/esenzione-bollo-auto-2027": ("2026-12-23", "2026-12-29"),
+        **{k: ("2026-12-25", "2026-12-29") for k in ("calcolo-superbollo-auto", "guide/testo-annuncio-auto", "guide/contratto-vendita-auto-privati")},
+        "guide/pagamento-auto-usata": ("2026-12-27", "2026-12-29"),
+        "guide/caparra-auto-usata": ("2026-12-24", "2026-12-29"),
+        "cybersicurezza/iban-cambiato-truffa-bonifico": ("2026-12-27", "2026-12-29")}
 MESI = "gennaio febbraio marzo aprile maggio giugno luglio agosto settembre ottobre novembre dicembre".split()
 
 
