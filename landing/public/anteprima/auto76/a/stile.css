@@ -87,3 +87,16 @@ footer .nome-s{color:#fff}
 .notte{opacity:1}
 .scena img{object-position:60% 100%}@media(max-width:760px){.scena img{object-position:50% 40%}}
 @media(min-width:761px){.apertura h1{font-size:clamp(40px,4.2vw,80px);width:min(35vw,680px)}}
+
+/* animazioni */
+#tre{position:absolute;inset:0;width:100%;height:100%;opacity:0;transition:opacity .45s;touch-action:pan-y}.viva #tre{opacity:1}.viva .scena .notte{opacity:0}
+.moto .griglia li{perspective:1100px}.moto .griglia button{transform-origin:50% 100%;transform:rotateX(calc(var(--p,1)*-32deg)) translateY(calc(var(--p,1)*70px)) scale(calc(1 - var(--p,1)*.07));will-change:auto}
+.griglia .foto{position:relative;transform:perspective(900px) rotateX(var(--rx,0deg)) rotateY(var(--ry,0deg));transition:transform .35s cubic-bezier(.2,.8,.2,1);transform-style:preserve-3d}.griglia .foto::after{content:"";position:absolute;inset:0;background:linear-gradient(105deg,#fff0 35%,#ffffff59 50%,#fff0 65%);transform:translateX(-110%);pointer-events:none}.griglia .lucida .foto::after{transition:transform .9s .15s;transform:translateX(110%)}
+.nolo li{perspective:700px}.moto .nolo a.o{transform-origin:50% 0;transform:rotateX(-88deg);opacity:0;transition:transform .7s cubic-bezier(.2,.9,.25,1.15),opacity .3s;transition-delay:calc(var(--i)*55ms)}.moto .nolo .su3 a.o{transform:none;opacity:1}
+.targa3,.civico3{perspective:900px}.targa3{margin-top:36px}.targa{display:inline-flex;align-items:stretch;height:92px;border-radius:12px;background:#fff;color:#111;overflow:hidden;box-shadow:0 1px 0 #cfd4da,0 2px 0 #c2c8cf,0 3px 0 #b5bcc4,0 4px 0 #a8b0b9,0 28px 40px -14px #0009;border:3px solid #1b1e22;transform:rotateX(14deg) rotateY(-24deg);animation:dondola 7s ease-in-out infinite alternate}.targa b{font:700 52px/86px Mona,sans-serif;font-stretch:80%;letter-spacing:.02em;padding:0 18px;white-space:nowrap}.targa i{width:32px;background:#0b36c9;color:#fff;font:700 17px/1 Mona;font-style:normal;display:flex;align-items:end;justify-content:center;padding-bottom:9px}
+.targa.colpo{animation:capriola .7s cubic-bezier(.3,.8,.3,1)}@keyframes dondola{to{transform:rotateX(-6deg) rotateY(22deg)}}@keyframes capriola{from{transform:rotateX(0) rotateY(0)}to{transform:rotateX(360deg) rotateY(0)}}
+.gira{display:flex}.gira span{display:block;height:1em;overflow:hidden}.gira em{display:block;font-style:normal;transition:transform 1.4s cubic-bezier(.2,.8,.15,1)}.gira em u{display:block;height:1em;text-decoration:none}
+.civico{position:relative;width:190px;height:140px;transform-style:preserve-3d;margin-bottom:34px;transform:rotateY(calc(var(--g,0)*1deg))}.civico span{position:absolute;inset:0;display:grid;place-items:center;border-radius:16px;background:var(--ros);color:#fff;font:700 86px/1 Mona;letter-spacing:-.05em;backface-visibility:hidden;box-shadow:inset 0 0 0 5px #ffffffd9,0 24px 34px -16px #0007}.civico .dietro{transform:rotateY(180deg);font-size:38px;background:var(--ink)}
+@media(max-width:760px){.targa{height:76px}.targa b{font-size:41px;line-height:70px;padding:0 13px}.targa i{width:26px}.scena{height:min(60svh,118vw)}}
+@media(prefers-reduced-motion:reduce){.targa{animation:none}}
+.voti .gira{display:flex}
