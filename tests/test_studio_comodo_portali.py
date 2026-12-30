@@ -484,3 +484,13 @@ def test_foto_dello_stock_solo_del_salone(pg):
     aid = _auto(db, foto=0)
     fid = db.execute("INSERT INTO gestionale_foto (auto_id, posizione, contenuto) VALUES (%s, 0, %s) RETURNING id", (aid, b"\xff\xd8jpeg")).fetchone()["id"]
     assert SP.foto_stock(db, 1, fid) == b"\xff\xd8jpeg" and SP.foto_stock(db, 2, fid) is None
+
+
+def test_col_pilota_potenza_e_cambio_non_fermano(pg, pilota):
+    db = pg["db"]
+    aid = _auto(db)
+    db.execute("UPDATE gestionale_auto SET potenza_kw=NULL, cambio=NULL WHERE id=%s", (aid,))
+    out = SP.pubblica(db, 1, {"id": aid, "portali": ["autoscout24"]})
+    assert out["pilota"] == ["AutoScout24"] and not out["mancano"] and "mai inventarli" in _compiti(pilota)[0].messaggi[0]["content"]
+    db.execute("UPDATE gestionale_auto SET prezzo=NULL WHERE id=%s", (aid,))
+    assert SP.pubblica(db, 1, {"id": aid, "portali": ["subito"]})["mancano"] == {"Subito": ["prezzo"]}

@@ -634,6 +634,13 @@ def pubblica(conn, did: int, auto_id: int, portali: list | None = None) -> dict:
             **_google(conn, did, r["id"])}
 
 
+def _mancanti_portale(conn, did: int, g: dict, foto: list, sal, p: str) -> list:
+    if _con_portali():
+        from . import studio_portali as SP
+        return SP.mancanti(conn, did, g, foto, sal, p)
+    return _GC().mancanti_canale(g, foto, sal, p)
+
+
 def prepara_online(conn, did: int, a: dict) -> tuple[dict, str]:
     g = _auto(conn, did, a)
     if g["stato"] == "venduta":
@@ -644,7 +651,7 @@ def prepara_online(conn, did: int, a: dict) -> tuple[dict, str]:
     GC, G = _GC(), _G()
     foto = G._foto_di(conn, did, g["id"]).get(g["id"], [])
     sal = _salone(conn, did)
-    manca = {GC.NOMI[p]: GC.mancanti_canale(g, foto, sal, p) for p in port}
+    manca = {GC.NOMI[p]: _mancanti_portale(conn, did, g, foto, sal, p) for p in port}
     nomi = ", ".join(GC.NOMI[p] for p in port)
     s = f"metto online la {_nome(g)}: mini-sito e Google subito, e preparo {nomi} con l'estensione (poi premi tu Pubblica)"
     m = sorted({x for v in manca.values() for x in v})

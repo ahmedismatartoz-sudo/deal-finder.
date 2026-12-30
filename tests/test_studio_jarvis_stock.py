@@ -552,3 +552,55 @@ def test_chat_pubblica_auto_gia_nello_stock_con_le_foto_nuove(monkeypatch):
     assert SC.decidi_in_chat(db, tel, out["chat"]["id"], az["id"], True)["ok"]
     dopo = [x["id"] for x in db.execute("SELECT id FROM gestionale_foto WHERE auto_id=%s", (golf,)).fetchall()]
     assert len(dopo) == 3 and not set(dopo) & set(vecchie)
+
+
+# ================================================================== 30/12: marca, anno e km bastano, il prezzo lo sceglie dal mercato
+_GOLF = {"marca": "Volkswagen", "modello": "Golf", "anno": 2019, "km": "80 mila", "carburante": "diesel", "pubblica": True, "portali": ["subito"]}
+
+
+@pytest.fixture()
+def prezzo(monkeypatch):
+    from dealfinder.ai import client as ai
+    r = {"nostro": 14500, "ai": {"prezzo": 14870, "confronti": 9, "perche": "in linea"}, "chieste": []}
+    monkeypatch.setattr(G, "prezzo_giusto_zone", lambda riga, basi: {"mercato": r["nostro"], "confronti": 23})
+
+    def finta(task, model, system, content, **k):
+        r["chieste"].append((content[0]["text"], k["web_search"]))
+        if r["ai"] is None:
+            raise RuntimeError("giù")
+        return types.SimpleNamespace(data=r["ai"])
+    monkeypatch.setattr(ai, "ask_json", finta)
+    db = _db()
+    if db is None:
+        pytest.skip("Postgres vero non disponibile")
+    return r, db
+
+
+def test_senza_prezzo_lo_decide_claude(prezzo):
+    r, db = prezzo
+    a, frase = S.prepara_aggiungi(db, 1, {**_GOLF, "targa": "AB123CD"})
+    assert a["dati"]["prezzo"] == 14850 and a["stato"] == "in_vendita" and "14.850 € (prezzo di mercato scelto da me su 9 auto simili)" in frase
+    assert "80000" in r["chieste"][0][0] and "AB123CD" not in r["chieste"][0][0], "la targa non esce"
+    s = S.esito_aggiungi({"ok": True, "auto": "Golf", "stato": "in_vendita", "prezzo_scelto": a["prezzo_scelto"], "prezzo_mercato": 14850})
+    assert "a 14.850 €: il prezzo l'ho scelto io dal mercato, su 9 auto simili" in s and s.count("14.850") == 1
+    a, _ = S.prepara_aggiungi(db, 1, {**_GOLF, "prezzo": 13900})
+    assert a["dati"]["prezzo"] == 13900 and "prezzo_scelto" not in a and len(r["chieste"]) == 1, "quello detto vince, senza spendere"
+    a, _ = S.prepara_aggiungi(db, 1, {**_GOLF, "pubblica": False})
+    assert a["stato"] == "bozza" and not a["dati"].get("prezzo") and len(r["chieste"]) == 1
+
+
+@pytest.mark.parametrize("ai,nostro,atteso", [(None, 14500, 14500), ({"prezzo": 1480, "confronti": 9}, 14500, 14500), ({"prezzo": None}, 14500, 14500),
+                                              ({"prezzo": 14800, "confronti": 2}, 14500, 14500), ({"prezzo": 14800, "confronti": 5}, None, 14800)])
+def test_prezzo_strano_o_claude_giu(prezzo, ai, nostro, atteso):
+    r, db = prezzo
+    r["ai"], r["nostro"] = ai, nostro
+    assert S.prepara_aggiungi(db, 1, dict(_GOLF))[0]["dati"]["prezzo"] == atteso
+
+
+def test_il_prezzo_non_si_inventa(prezzo):
+    r, db = prezzo
+    r["ai"], r["nostro"] = {"prezzo": None}, None
+    with pytest.raises(S.D.Errore, match="troppo poche auto simili"):
+        S.prepara_aggiungi(db, 1, dict(_GOLF))
+    with pytest.raises(S.D.Errore, match="alimentazione"):
+        S.prepara_aggiungi(db, 1, {k: v for k, v in _GOLF.items() if k != "carburante"})
