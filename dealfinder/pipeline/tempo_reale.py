@@ -1798,6 +1798,10 @@ _AS_SCOMPARSI_DB: set = set()
 
 
 _as_veloce_diag: Counter = Counter()
+# 30/12: secondi al massimo per le pagine degli annunci in un giro veloce. Dopo un riavvio (o con una zona nuova) i nuovi
+# possono essere centinaia: il giro superava i 12 minuti, il Guardiano chiudeva il processo senza aver salvato niente e
+# si ripartiva da capo. Il resto si legge al giro dopo.
+AS_DETTAGLI_S = 240
 _as_roma_ultimo = [0.0]   # 9/12: ultimo giro veloce AutoScout24 su Roma
 _as_romagna_ultimo = [0.0]   # 30/12: ultimo giro veloce AutoScout24 su Bologna e Romagna
 AS_ROMAGNA_MIN = 5
@@ -1837,6 +1841,7 @@ def _autoscout_nuovi(conn, pagine: int | None = None) -> list:
     for zip_c, zipr_c in centri:
         fermo_su_nota = False
         page = 0
+        inizio_centro = len(out)
         for page in range(1, pagine + 1):
             if fermato():
                 fermo_su_nota = True                   # arresto: non è un buco di copertura
@@ -1864,7 +1869,7 @@ def _autoscout_nuovi(conn, pagine: int | None = None) -> list:
                 break
             ids = [str(it.get("id")) for it in items if isinstance(it, dict)]
             noti = _as_noti(conn, ids)
-            gia = noti | (set(ids) & visti) | (set(ids) & raccolti)      # 30/12: i cerchi si toccano a Bologna
+            gia = noti | (set(ids) & visti)
             nuovi_pagina = set()
             for it in items:
                 l = parse_item(it)
@@ -1874,6 +1879,8 @@ def _autoscout_nuovi(conn, pagine: int | None = None) -> list:
                 if str(l.source_id) in gia or str(l.source_id) in nuovi_pagina:
                     continue
                 nuovi_pagina.add(str(l.source_id))
+                if str(l.source_id) in raccolti:       # 30/12: i cerchi si toccano a Bologna
+                    continue
                 if l.province and l.province.upper() not in zona:
                     visti.add(str(l.source_id))        # fuori zona: mai nel database, niente pagina di dettaglio
                     continue
@@ -1889,7 +1896,10 @@ def _autoscout_nuovi(conn, pagine: int | None = None) -> list:
             _as_veloce_diag["tetto_pagine"] += 1
             log.warning("TR autoscout veloce: %d pagine lette senza una pagina tutta già vista (%d volte da avvio): "
                         "il resto lo recupera la lettura completa", page, _as_veloce_diag["tetto_pagine"])
-    return _as_completa(client, out)
+        # 30/12: dal più vecchio al più nuovo, così se il tempo dei dettagli finisce restano fuori i più nuovi e il giro
+        # dopo li ritrova in cima (ci si ferma solo a una pagina tutta già vista)
+        out[inizio_centro:] = out[inizio_centro:][::-1]
+    return _as_completa(client, out, AS_DETTAGLI_S)
 
 
 def _solo_privati() -> bool:
@@ -1902,7 +1912,7 @@ def _ct() -> str:
     return "&custtype=P" if _solo_privati() else ""
 
 
-def _as_completa(client, out: list) -> list:
+def _as_completa(client, out: list, secondi: float | None = None) -> list:
     """Pagina dell'annuncio: dati completi e numero di telefono.
     17/11 (giudice): se la pagina dell'annuncio dice che non c'è più (404, rimando alla ricerca, "rimosso"), l'annuncio
     NON si salva: la ricerca di AutoScout24 mostra per ore anche annunci già tolti (indice in ritardo) e, siccome uno
@@ -1912,7 +1922,11 @@ def _as_completa(client, out: list) -> list:
     from ..collectors.autoscout import parse_item
     limitato = isinstance(client, ClienteLimitato)
     tenuti, tolti, dubbi = [], 0, 0
+    fine = time.monotonic() + secondi if secondi else None
     for i, l in enumerate(out):
+        if fine is not None and time.monotonic() > fine:
+            log.warning("TR autoscout: %d annunci letti in %.0f s, %d rimandati al giro dopo", i, secondi, len(out) - i)
+            break
         if fermato():
             # arresto: quelli senza dettaglio non si salvano e non si segnano visti: li rilegge il processo dopo
             log.warning("TR autoscout: arresto, %d annunci lasciati al prossimo avvio", len(out) - i)

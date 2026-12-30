@@ -229,7 +229,7 @@ def _as_finto(monkeypatch, pagine):
     monkeypatch.setattr(autoscout, "parse_item",
                         lambda it: SimpleNamespace(source="autoscout24", source_id=it["id"], province=it["pv"], seller_type=None))
     monkeypatch.setattr(T, "_client_as", lambda: None)
-    monkeypatch.setattr(T, "_as_completa", lambda c, out: out)
+    monkeypatch.setattr(T, "_as_completa", lambda c, out, *a: out)
     return lette
 
 
@@ -237,11 +237,11 @@ def test_2_autoscout_visto_solo_dopo_il_salvataggio(monkeypatch):
     monkeypatch.setenv("TR_AS_INTERVALLO_S", "0")
     lette = _as_finto(monkeypatch, {1: [{"id": "a1", "pv": "MI"}, {"id": "a2", "pv": "RM"}], 2: [{"id": "a3", "pv": "MI"}]})
     out = T._autoscout_nuovi(DB())
-    assert [l.source_id for l in out] == ["a1", "a3"]
+    assert [l.source_id for l in out] == ["a3", "a1"]          # 30/12: dal più vecchio
     for l in out:
         l._tr_ev = "errore"                                       # salvataggio fallito (o giro caduto prima)
     T._segna_visti(out)
-    assert [l.source_id for l in T._autoscout_nuovi(DB())] == ["a1", "a3"]   # non perso: si rilegge
+    assert [l.source_id for l in T._autoscout_nuovi(DB())] == ["a3", "a1"]   # non perso: si rilegge
     for l in out:
         l._tr_ev = "nuovo"
     T._segna_visti(out)

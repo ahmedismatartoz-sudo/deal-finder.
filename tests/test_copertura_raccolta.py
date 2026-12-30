@@ -48,7 +48,7 @@ def _prepara(monkeypatch, risposta):
     monkeypatch.setattr(autoscout, "parse_item",
                         lambda it: SimpleNamespace(source_id=it["id"], province=it["pv"], seller_type=None))
     monkeypatch.setattr(T, "_client_as", lambda: None)
-    monkeypatch.setattr(T, "_as_completa", lambda c, out: out)
+    monkeypatch.setattr(T, "_as_completa", lambda c, out, *a: out)
     monkeypatch.setenv("TR_AS_INTERVALLO_S", "0")
     T.FERMA.clear()
     T._AS_VISTI.clear()

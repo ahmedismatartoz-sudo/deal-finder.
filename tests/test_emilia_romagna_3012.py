@@ -46,3 +46,21 @@ def test_prima_lettura_una_volta_sola_e_riprende(monkeypatch):
     assert LC.prima_romagna(None, lettori=lettori) is None
     assert n == {"as": 1, "sub": 2}
     assert LC.RIGA not in stato                     # il ciclo giornaliero non si tocca
+
+
+def test_dettagli_a_tempo_il_resto_al_giro_dopo(monkeypatch):
+    """Un giro veloce con centinaia di annunci nuovi si salva a pezzi, dal più vecchio, invece di farsi chiudere."""
+    from types import SimpleNamespace
+    from dealfinder.pipeline import tempo_reale as T
+    ora = [0.0]
+    monkeypatch.setattr(T.time, "monotonic", lambda: ora[0])
+    monkeypatch.setattr(T.time, "sleep", lambda s: None)
+    T.FERMA.clear()
+
+    def dettaglio(client, url):
+        ora[0] += 100
+        return "attivo", None
+    monkeypatch.setattr(T, "_as_dettaglio", dettaglio)
+    ann = [SimpleNamespace(source_id=f"x{i}", url="u") for i in range(5)]
+    assert [l.source_id for l in T._as_completa(None, ann, 240)] == ["x0", "x1", "x2"]
+    assert len(T._as_completa(None, ann)) == 5            # la lettura completa resta senza limite

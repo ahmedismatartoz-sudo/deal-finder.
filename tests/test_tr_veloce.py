@@ -23,7 +23,7 @@ def test_fuori_zona_senza_dettaglio_e_stop_al_giro_dopo(monkeypatch):
     monkeypatch.setattr(base, "next_data", lambda t: {"props": {"pageProps": {"listings": pagine.get(int(t), [])}}})
     monkeypatch.setattr(autoscout, "parse_item", lambda it: SimpleNamespace(source_id=it["id"], province=it["pv"], seller_type=None))
     monkeypatch.setattr(T, "_client_as", lambda: None)
-    monkeypatch.setattr(T, "_as_completa", lambda c, out: out)
+    monkeypatch.setattr(T, "_as_completa", lambda c, out, *a: out)
     monkeypatch.setattr(T.time, "sleep", lambda s: None)
     T._AS_VISTI.clear()
     T.FERMA.clear()                                       # nessun arresto lasciato da altri test
