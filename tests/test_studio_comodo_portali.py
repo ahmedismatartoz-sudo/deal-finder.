@@ -409,3 +409,78 @@ def test_pagina_portali_nel_browser(tmp_path):
     falliti = {k: v for k, v in esito.items() if v != "ok"}
     assert not falliti, falliti
     assert len(esito) >= 6
+
+
+# ================================================================== 30/12: l'annuncio lo fa il pilota (Claude guarda la pagina)
+@pytest.fixture()
+def pilota(pg, monkeypatch):
+    from dealfinder.web import studio_browser as B
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "prova")
+    monkeypatch.setattr(B, "prontezza", lambda conn, did: {"stato": "pronta", "versione": "1.4.3"})
+    monkeypatch.setattr(B, "_connetti", lambda: pg["db"])
+    monkeypatch.setattr(SP, "foto_stock", lambda conn, did, fid: b"jpeg")
+    for d in (B._COMPITI, B._STORICO):
+        d.clear()
+    yield B
+    for d in (B._COMPITI, B._STORICO):
+        d.clear()
+
+
+def _compiti(B):
+    return [B.compito(i) for i in B._STORICO.get(1, [])]
+
+
+def test_pilota_pubblica_da_solo(pg, pilota):
+    db, B = pg["db"], pilota
+    aid = _auto(db)
+    out = SP.pubblica(db, 1, {"id": aid, "portali": ["subito"]})
+    assert out["pilota"] == ["Subito"] and "la sto mettendo adesso su Subito dal tuo Chrome" in out["frase"].lower().replace("subito", "Subito").replace("chrome", "Chrome")
+    c, = _compiti(B)
+    testo = c.messaggi[0]["content"]
+    assert c.preautorizzato and len(c.documenti) == 3 and "14900" in testo and "80000" in testo and "doc_3" in testo
+    assert "AB123CD" not in testo and "WVWZZZ" not in testo, "mai targa o telaio"
+    assert _canali(db, aid) == {"subito": "compilato"}, "la coda del vecchio compilatore non lo prende: niente doppioni"
+    SP.pubblica(db, 1, {"id": aid, "portali": ["subito"]})
+    assert len(_compiti(B)) == 1, "detto due volte: un annuncio solo"
+    c.premuti = 1
+    B._chiudi(c, "finito", esito="Pubblicata: https://www.subito.it/auto/volkswagen-golf-torino-612345678.htm")
+    r = db.execute("SELECT stato, url FROM gestionale_canali WHERE auto_id=%s", (aid,)).fetchone()
+    assert r["stato"] == "pubblicato" and r["url"].endswith("612345678.htm")
+
+
+@pytest.mark.parametrize("stato,premuti", [("errore", 0), ("errore", 1), ("fermato", 0), ("finito", 0)])
+def test_pilota_non_riuscito_non_dice_online(pg, pilota, stato, premuti):
+    db = pg["db"]
+    aid = _auto(db)
+    SP.pubblica(db, 1, {"id": aid, "portali": ["subito"]})
+    c, = _compiti(pilota)
+    c.premuti = premuti
+    pilota._chiudi(c, stato, "non riesco", esito="non riesco")
+    assert _canali(db, aid) == {"subito": "compilato"}
+    SP.pubblica(db, 1, {"id": aid, "portali": ["subito"]})
+    assert len(_compiti(pilota)) == 2, "richiesto di nuovo: riparte"
+
+
+def test_pilota_link_di_un_altro_sito_mai(pg, pilota):
+    db = pg["db"]
+    aid = _auto(db)
+    SP.pubblica(db, 1, {"id": aid, "portali": ["subito"]})
+    c, = _compiti(pilota)
+    c.premuti = 1
+    pilota._chiudi(c, "finito", esito="Fatto https://truffa.example/612345678")
+    r = db.execute("SELECT stato, url FROM gestionale_canali WHERE auto_id=%s", (aid,)).fetchone()
+    assert r["stato"] == "pubblicato" and r["url"] is None
+
+
+def test_pilota_spento_usa_la_coda(pg, pilota, monkeypatch):
+    monkeypatch.setenv("STUDIO_PORTALI_PILOTA", "no")
+    aid = _auto(pg["db"])
+    SP.pubblica(pg["db"], 1, {"id": aid, "portali": ["subito"]})
+    assert _canali(pg["db"], aid) == {"subito": "richiesto"} and not _compiti(pilota)
+
+
+def test_foto_dello_stock_solo_del_salone(pg):
+    db = pg["db"]
+    aid = _auto(db, foto=0)
+    fid = db.execute("INSERT INTO gestionale_foto (auto_id, posizione, contenuto) VALUES (%s, 0, %s) RETURNING id", (aid, b"\xff\xd8jpeg")).fetchone()["id"]
+    assert SP.foto_stock(db, 1, fid) == b"\xff\xd8jpeg" and SP.foto_stock(db, 2, fid) is None

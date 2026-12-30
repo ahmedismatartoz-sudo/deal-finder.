@@ -1056,5 +1056,12 @@ body.ch-su .st-fab{display:none}
   const ingressi = () => { tastoInAlto(); tastoInVoce(); };
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", ingressi); else ingressi();
   if (location.hash === "#chat") setTimeout(() => apri(), 300);
-  window.StudioChat = Object.assign(window.StudioChat, {apri, chiudi, nuova, stato: C});
+  /* 30/12: foto e file dati dalla barra «Chiedi a Jarvis»: si apre una conversazione nuova con quelli già dentro e la frase già scritta */
+  function conFile(files, testo) {
+    if (C.invio || decisioni.size) return toast("Attendi la risposta in corso.");
+    apri(""); aggiungi(files);
+    const ta = qui("#ch-testo"); if (ta && testo) { ta.value = testo; altezza(); bozza(); }
+    pronto();
+  }
+  window.StudioChat = Object.assign(window.StudioChat, {apri, chiudi, nuova, conFile, accetta: ACCETTA, stato: C});
 })();

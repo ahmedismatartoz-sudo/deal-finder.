@@ -15,6 +15,7 @@
   const eur = n => n == null || n === "" || isNaN(n) ? "–" : num(n) + " €";
   const sicuro = u => { const t = String(u ?? "").trim(); return /^(https?:\/\/|\/(?![\/\\]))/i.test(t) ? esc(t) : "#"; };  /* ondata4-sicurezza: anche "/\\sito.it" (il browser lo apre come //sito.it) */
   const OGNI_MS = 45000;
+  const FRECCIA = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>';
   const CAR_SVG = '<svg viewBox="0 0 72 40" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M6 28h60v-6l-8-3-8-9H24l-9 9-9 3z"/><circle cx="20" cy="30" r="5"/><circle cx="52" cy="30" r="5"/></svg>';
   const ORDINI = [["margine", "Più margine"], ["voto", "Voto più alto"], ["nuove", "Più nuove"], ["prezzo", "Prezzo più basso"], ["km", "Meno km"], ["vicine", "Più vicine"]];
   /* 13/12: gli stessi filtri e gli stessi valori del pannello Filtri di Skovo (app.js: P_STEPS, KM_STEPS, RAGGI, zone) */
@@ -255,7 +256,7 @@
       ${!a.avviso_verifica && !L(d.controlli).length ? '<p class="k5-none">Nessun avviso particolare. Guarda comunque l\'auto e i documenti dal vivo prima di pagare.</p>' : ""}`;
     return `<div class="sa-det">
       <div class="sa-det-top"><button class="st-btn leggero" data-sa-indietro="1">← Tutte le auto</button></div>
-      ${foto.length ? `<div class="sa-gal" aria-label="Foto">${foto.map((p, i) => `<img src="${sicuro(p)}" alt="Foto ${i + 1} di ${foto.length}" ${i ? 'loading="lazy"' : ""} decoding="async">`).join("")}</div>` : ""}
+      ${foto.length ? `<div class="sa-gal-w"><div class="sa-gal" aria-label="Foto" tabindex="0">${foto.map((p, i) => `<img src="${sicuro(p)}" alt="Foto ${i + 1} di ${foto.length}" ${i ? 'loading="lazy"' : ""} decoding="async" draggable="false">`).join("")}</div>${foto.length > 1 ? `<button type="button" class="sa-gal-f" data-sa-gal="-1" aria-label="Foto prima" disabled>${FRECCIA}</button><button type="button" class="sa-gal-f" data-sa-gal="1" aria-label="Foto dopo">${FRECCIA}</button><span class="sa-gal-n" aria-live="polite">1 / ${foto.length}</span>` : ""}</div>` : ""}
       <div class="d-body k5-d">
         <div class="d-head k5-dh"><h1 class="d-name"><span class="nm-1">${esc(nomeCorto(a))}</span>${resto(a) ? `<span class="nm-2">${esc(resto(a))}</span>` : ""}</h1>
           <div class="d-loc"><span>${esc([a.anno, a.km ? num(a.km) + " km" : "", a.carb, a.zona].filter(Boolean).join(" · "))}</span></div></div>
@@ -563,6 +564,14 @@
     await carica(false);
     ST().rendiTab();
   }
+  /* 30/12: «le foto non si possono scorrere»: col mouse non c'era modo. Frecce, tasti ← →, trascinando; col dito come prima */
+  const galA = (g, i) => { const im = g.children[i]; if (im) g.scrollTo({left: im.offsetLeft - g.children[0].offsetLeft, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth"}); };
+  const galQui = g => { const o = g.children[0].offsetLeft; let m = 0; [...g.children].forEach((x, i) => { if (Math.abs(x.offsetLeft - o - g.scrollLeft) < Math.abs(g.children[m].offsetLeft - o - g.scrollLeft)) m = i; }); return g.scrollLeft > 4 && g.scrollLeft + g.clientWidth >= g.scrollWidth - 4 ? g.children.length - 1 : m; };
+  document.addEventListener("scroll", e => { const g = e.target; if (!g.classList || !g.classList.contains("sa-gal")) return; const w = g.parentElement, i = galQui(g), n = w.querySelector(".sa-gal-n"), f = w.querySelectorAll(".sa-gal-f"); if (!n) return; n.textContent = `${i + 1} / ${g.children.length}`; f[0].disabled = i === 0; f[1].disabled = i === g.children.length - 1; }, true);
+  document.addEventListener("click", e => { const b = e.target.closest && e.target.closest("[data-sa-gal]"); if (!b) return; e.preventDefault(); const g = b.parentElement.querySelector(".sa-gal"); galA(g, galQui(g) + Number(b.dataset.saGal)); });
+  document.addEventListener("keydown", e => { const g = e.target.closest && e.target.closest(".sa-gal"); if (!g || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return; e.preventDefault(); galA(g, galQui(g) + (e.key === "ArrowRight" ? 1 : -1)); });
+  document.addEventListener("pointerdown", e => { const g = e.pointerType === "mouse" && e.button === 0 && e.target.closest && e.target.closest(".sa-gal"); if (!g || g.children.length < 2) return; const x0 = e.clientX, da = galQui(g);
+    const su = v => { removeEventListener("pointerup", su); const d = v.clientX - x0; if (Math.abs(d) > 40) galA(g, da + (d < 0 ? 1 : -1)); }; addEventListener("pointerup", su); });
   /* foto: compaiono a caricamento finito, come su Skovo (app.css: .photo img.ok) */
   document.addEventListener("load", e => { const t = e.target; if (t && t.tagName === "IMG" && t.closest(".sa-card")) t.classList.add("ok"); }, true);
   document.addEventListener("error", e => { const t = e.target; if (t && t.tagName === "IMG" && t.closest(".sa-card")) t.classList.add("ko"); }, true);

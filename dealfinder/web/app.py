@@ -3524,7 +3524,8 @@ async def http_error(request: Request, exc: HTTPError):
     if exc.status in (401, 402, 403):                  # 27/12: chi apre un indirizzo dal browser vede una pagina con il tasto, mai JSON
         from . import jarvis2_documenti as DOC
         if DOC.naviga(request):
-            return DOC.errore(exc.status, exc.message)
+            pagina = DOC.apro(request.url.path + (f"?{request.url.query}" if request.url.query else "")) if exc.status == 401 else None
+            return pagina or DOC.errore(exc.status, exc.message)
     return JSONResponse({"error": exc.message}, status_code=exc.status)
 
 

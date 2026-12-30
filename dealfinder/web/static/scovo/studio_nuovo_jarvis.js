@@ -14,7 +14,7 @@ const parole = n => ["", "un", "due", "tre", "quattro", "cinque", "sei", "sette"
 const taglia = (s, n) => { s = String(s || "").replace(/\s+/g, " ").trim(); return s.length > n ? s.slice(0, n).replace(/\s+\S*$/, "") + "…" : s; };
 
 /* ---------- i due posti dove sta: eroe (Oggi) e barra (altrove) ---------- */
-const campo = id => `<form class="nxj-campo" autocomplete="off"><input id="${id}" type="text" maxlength="2000" enterkeyhint="send" placeholder="Chiedi a Jarvis" aria-label="Chiedi a Jarvis"><button type="submit" class="nxj-invia"></button></form>`;
+const campo = id => `<form class="nxj-campo" autocomplete="off"><input id="${id}" type="text" maxlength="2000" enterkeyhint="send" placeholder="Chiedi a Jarvis" aria-label="Chiedi a Jarvis"><button type="button" class="nxj-allega" aria-label="Allega foto o file" title="Allega foto o file"></button><button type="submit" class="nxj-invia"></button></form>`;
 const volto = '<button type="button" class="nxj-volto" aria-label="Parla con Jarvis: tocca, oppure tieni premuto mentre parli"><canvas aria-hidden="true"></canvas></button>';
 const eroe = document.createElement("section"); eroe.id = "nxj-eroe"; eroe.className = "nxj-eroe"; eroe.setAttribute("aria-label", "Jarvis"); eroe.hidden = true;
 eroe.innerHTML = `<div class="nxj-in"><svg class="nxj-fili" aria-hidden="true"></svg><div class="nxj-centro">${volto}<p class="nxj-saluto"></p><h1 class="nxj-frase" aria-live="polite"></h1>${campo("nxj-testo-oggi")}</div><div class="nxj-mosse" role="group" aria-label="Le mosse di Jarvis"></div></div>`;
@@ -42,7 +42,15 @@ function apri(conferma) {
 let mandata = -1e4;
 const c_oggi = f => eroe.contains(f);
 for (const f of [eroe, barra].map(c => c.querySelector("form"))) {
-  const i = f.querySelector("input"), b = f.querySelector("button");
+  const i = f.querySelector("input"), b = f.querySelector(".nxj-invia"), g = f.querySelector(".nxj-allega");
+  /* 30/12, titolare: «non posso dargli 5 foto e dirgli caricamela su Subito»: graffetta, trascinando o incollando; continua nella Chat, che i file li legge */
+  const coiFile = v => { const l = [...(v || [])], ch = window.StudioChat; if (!l.length || !ch || !ch.conFile) return; const t = i.value.trim(); i.value = ""; i.dispatchEvent(new Event("input", {bubbles: true})); ch.conFile(l, t); };
+  g.innerHTML = ic("graffetta");
+  g.addEventListener("click", () => { const x = document.createElement("input"); x.type = "file"; x.multiple = true; x.accept = (window.StudioChat || {}).accetta || "image/*"; x.hidden = true; x.className = "nxj-file"; x.addEventListener("change", () => { coiFile(x.files); x.remove(); }); x.addEventListener("cancel", () => x.remove()); f.querySelectorAll(".nxj-file").forEach(y => y.remove()); f.append(x); x.click(); });
+  f.addEventListener("dragover", e => { if ([...((e.dataTransfer || {}).types || [])].includes("Files")) { e.preventDefault(); f.classList.add("sopra"); } });
+  f.addEventListener("dragleave", () => f.classList.remove("sopra"));
+  f.addEventListener("drop", e => { f.classList.remove("sopra"); const l = (e.dataTransfer || {}).files; if (l && l.length) { e.preventDefault(); e.stopPropagation(); coiFile(l); } });
+  i.addEventListener("paste", e => { const l = (e.clipboardData || {}).files; if (l && l.length) { e.preventDefault(); coiFile(l); } });
   const tasto = () => { const c = !!i.value.trim(); f.classList.toggle("pieno", c); b.innerHTML = ic(c ? "invia" : "chat"); b.setAttribute("aria-label", c ? "Invia" : "Apri la conversazione"); b.title = c ? "Invia" : "Apri la conversazione"; };
   f.addEventListener("submit", e => {
     e.preventDefault(); e.stopPropagation();                            /* studio.js ascolta tutti i moduli: questo è già gestito */

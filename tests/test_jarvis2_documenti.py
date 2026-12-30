@@ -157,3 +157,17 @@ def test_errore_di_permesso_dal_browser_e_una_pagina(web, monkeypatch):
     _no(web.get(_link(web)), 403)
     assert web.get(f"/api/studio/chat/file/{web.file[1]}", headers=web.H[1]).json()["error"]
     assert SA._utente
+
+
+def test_documento_aperto_in_una_scheda_nuova(web):
+    """30/12: «Scarica PDF» dal gestionale portava su Affari. La pagina chiede il link firmato con l'accesso salvato e apre il documento."""
+    vero = f"/api/studio/chat/file/{web.file[1]}"
+    r = web.get(vero, headers=NAVIGA)
+    assert r.status_code == 401 and "/static/scovo/documento.js" in r.text and PDF not in r.content
+    assert "documento.js" not in web.get("/api/studio/j2/lavori", headers=NAVIGA).text, "solo i documenti"
+    d = web.post("/api/studio/documento/apri", json={"percorso": vero}, headers=web.H[1])
+    assert d.status_code == 200 and web.get(d.json()["link"], headers=NAVIGA).content == PDF
+    assert web.post("/api/studio/documento/apri", json={"percorso": vero}).status_code == 401
+    assert web.post("/api/studio/documento/apri", json={"percorso": "/api/studio/conti"}, headers=web.H[1]).status_code == 400
+    altro = web.post("/api/studio/documento/apri", json={"percorso": vero}, headers=web.H[2]).json()["link"]
+    assert web.get(altro, headers=NAVIGA).status_code == 404 and PDF not in web.get(altro).content

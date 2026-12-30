@@ -12,10 +12,12 @@
 .nx .nxj-frase{margin:0;font:600 26px/32px var(--disp);letter-spacing:-.022em;min-height:64px;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;overflow-wrap:anywhere;text-wrap:balance}
 .nxj-campo{position:relative;display:flex;align-items:center;margin:0;min-width:0}
 .nxj-centro .nxj-campo{width:100%;margin-top:12px}
-.nxj-campo input{flex:1;min-width:0;width:100%;box-sizing:border-box;border:0;border-radius:999px;background:var(--card);color:var(--ink);font:400 16px/22px var(--body);min-height:48px;padding:0 54px 0 20px;box-shadow:0 0 0 1px var(--line);transition:box-shadow .2s}
+.nxj-campo input{flex:1;min-width:0;width:100%;box-sizing:border-box;border:0;border-radius:999px;background:var(--card);color:var(--ink);font:400 16px/22px var(--body);min-height:48px;padding:0 96px 0 20px;box-shadow:0 0 0 1px var(--line);transition:box-shadow .2s}
 .nxj-campo input::placeholder{color:var(--muted);opacity:1}
 .nx .nxj-campo input:focus{outline:0!important;box-shadow:0 0 0 1.5px var(--focus),0 0 0 4px rgba(0,113,227,.14)}
 .nxj-invia{position:absolute;right:5px;top:50%;width:38px;height:38px;margin-top:-19px;border:0;border-radius:50%;padding:0;display:grid;place-items:center;background:transparent;color:var(--muted);font-size:17px;cursor:pointer;transition:background .2s,color .2s,scale .45s var(--molla)}
+.nxj-allega{position:absolute;right:47px;top:50%;width:38px;height:38px;margin-top:-19px;border:0;border-radius:50%;padding:0;display:grid;place-items:center;background:transparent;color:var(--muted);font-size:18px;cursor:pointer;transition:background .2s}
+.nxj-allega:hover{background:var(--fill)}.nxj-allega:active{scale:.92}.nxj-campo.sopra input{box-shadow:0 0 0 2px var(--focus)}
 .nxj-invia:hover{background:var(--fill)}.pieno .nxj-invia{background:var(--cta);color:#fff}.nxj-invia:active{scale:.92}
 .nxj-mosse{display:flex;gap:8px;min-width:0}.nxj-in>.nxj-mosse{flex-wrap:wrap;justify-content:center;min-height:36px}
 .nxj-mossa{display:inline-flex;align-items:center;gap:7px;min-width:0;border:0;border-radius:999px;background:rgba(0,113,227,.09);color:#0058b0;font:500 14px/20px var(--body);padding:8px 15px;min-height:36px;cursor:pointer;white-space:nowrap;transition:background .2s,opacity .25s,scale .45s var(--molla)}
@@ -59,7 +61,7 @@ body[data-nxj="conferma"] .nxj-dice{--p:var(--nxj-si);background:var(--warn-soft
   .nx .st-main{padding-bottom:112px}
   .nxj-barra{left:var(--st-side);padding:36px 28px 18px;background:linear-gradient(rgba(245,245,247,0),rgba(245,245,247,.94) 62%)}
   .nxj-pillola{width:min(100%,820px);padding:6px;min-height:52px;container-type:inline-size}
-  .nxj-pillola .nxj-campo{display:contents}.nxj-pillola .nxj-campo input{flex:1 1 150px;min-height:40px;font-size:15px;box-shadow:none;background:transparent;padding:0 6px}.nxj-pillola .nxj-invia{position:static;margin:0;flex:none;order:4}
+  .nxj-pillola .nxj-campo{display:contents}.nxj-pillola .nxj-campo input{flex:1 1 150px;min-height:40px;font-size:15px;box-shadow:none;background:transparent;padding:0 6px}.nxj-pillola .nxj-invia{position:static;margin:0;flex:none;order:4}.nxj-pillola .nxj-allega{position:static;margin:0;flex:none;order:3}
   .nx .nxj-pillola .nxj-campo input:focus{box-shadow:none}.nxj-pillola:has(input:focus){box-shadow:0 14px 36px -12px rgba(0,0,0,.28),0 0 0 1.5px var(--focus),0 0 0 5px rgba(0,113,227,.14)}
   .nxj-pillola .nxj-mosse{flex:0 1 auto;order:2}.nxj-dice{order:3;min-width:0;flex:0 1 auto}.nxj-pillola .nxj-mossa{font-size:13px;line-height:18px}.nxj-pillola:has(.pieno) .nxj-mosse{display:none}
   @container (max-width:740px){.nxj-pillola .nxj-mossa+.nxj-mossa{display:none}}
@@ -79,7 +81,7 @@ body[data-nxj="conferma"] .nxj-dice{--p:var(--nxj-si);background:var(--warn-soft
   .nxj-eroe{padding-top:0}.nxj-in{gap:12px}.nxj-centro .nxj-volto{width:98px;height:98px}
   .nx .nxj-frase{font-size:22px;line-height:27px;min-height:54px}.nx .nxj-saluto{margin-top:4px;font-size:13px;line-height:18px}
   .nxj-in>.nxj-mosse{flex-wrap:nowrap;justify-content:flex-start;overflow-x:auto;scrollbar-width:none;margin:0 -16px;padding:0 16px}.nxj-in>.nxj-mosse::-webkit-scrollbar{display:none}
-  .nxj-mossa{flex:none;min-height:42px}.nxj-mossa.si{margin-inline:auto}.nxj-invia{width:42px;height:42px;margin-top:-21px;right:3px}
+  .nxj-mossa{flex:none;min-height:42px}.nxj-mossa.si{margin-inline:auto}.nxj-invia{width:42px;height:42px;margin-top:-21px;right:3px}.nxj-allega{width:42px;height:42px;margin-top:-21px;right:45px}
   .nx .nxj-in>.nx-strip{gap:8px}.nxj-eroe .nx-metrica{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;gap:1px 6px;padding:9px 12px;border-radius:14px}.nxj-eroe .nx-metrica small{white-space:nowrap}
   .nxj-eroe .nx-metrica b{font-size:18px;line-height:24px;min-height:24px}.nxj-eroe .nx-metrica span{grid-column:1/-1;font-size:12px;line-height:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   /* telefono: il cerchio resta nella barra in basso; qui sopra compare solo quello che sta facendo */

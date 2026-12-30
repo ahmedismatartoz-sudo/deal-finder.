@@ -71,6 +71,16 @@ for (const vp of ["pc", "tel"]) prova("oggi: tutto quello che c'era (" + vp + ")
   deve((await testo(p, "#nx-m-inc")).includes("1.270 €"), "da incassare non riempito");
   deve(/Fiat Panda/.test(await testo(p, ".nx-app small")), "manca il veicolo sull'appuntamento");
 });
+/* 30/12: «non posso dargli 5 foto e dirgli caricamela su Subito» */
+for (const vp of ["pc", "tel"]) { let n = 0; prova("jarvis: cinque foto dalla barra di Oggi (" + vp + ")", {vp, dati: (m, pp) => m === "POST" && pp === "/chat/file" ? {id: ++n, nome: "foto.png", genere: "foto"} : pp === "/chat" ? {chat: []} : undefined}, async ({p, req}) => {
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+  await p.fill("#nxj-testo-oggi", "caricamela su Subito a 12.500 euro"); if (process.env.NX_FOTO) await p.screenshot({path: process.env.NX_FOTO + vp + "1.png"});
+  const [f] = await Promise.all([p.waitForEvent("filechooser"), p.click("#nxj-eroe .nxj-allega")]); deve(f.isMultiple(), "una foto sola");
+  await f.setFiles([1, 2, 3, 4, 5].map(i => ({name: `auto${i}.png`, mimeType: "image/png", buffer: png}))); await p.waitForTimeout(1500);
+  if (process.env.NX_FOTO) await p.screenshot({path: process.env.NX_FOTO + vp + "2.png"});
+  deve(await p.inputValue("#ch-testo") === "caricamela su Subito a 12.500 euro", "la frase è andata persa"); deve(await visti(p, "#ch-pend .ch-pf") === 5, "foto in attesa: " + await visti(p, "#ch-pend .ch-pf"));
+  await p.click("#ch-invia"); await p.waitForTimeout(500); const r = req.find(x => /^POST \/chat\b(?!\/file)/.test(x) && x.includes("caricamela")); deve(r && [1, 2, 3, 4, 5].every(i => r.includes(String(i))), "messaggio non partito con le foto: " + r);
+}); }
 prova("menu: tutte le pagine sempre visibili e si aprono, niente modifica a tocco", {}, async ({p}) => {
   const t = await p.evaluate(() => [...document.querySelectorAll("#st-tabs [data-tab]")].map(b => [b.dataset.tab, b.offsetHeight > 0])); deve(t.length >= 28 && t.every(x => x[1]), "pagine nascoste: " + t.filter(x => !x[1]));
   deve(t.some(x => x[0] === "collegamenti"), "manca Collegamenti"); deve(!(await visti(p, "#sm-modifica-btn, .nxg-fondo")), "c'è ancora la matita");
@@ -245,6 +255,14 @@ const TANTE = Array.from({length: 24}, (_, i) => ({id: 100 + i, marca: i % 2 ? "
 const occasioni = (cerca = {}) => async (m, p, q) => { if (p === "/auto") { const mm = q.get("marca"), l = TANTE.filter(x => !mm || x.marca === mm); if (!mm && cerca.lento) await new Promise(r => setTimeout(r, cerca.lento)); return {auto: l, totale: l.length, scelte: {marche: [["Audi", 12], ["Fiat", 12]]}}; }
   if (p.startsWith("/auto/novita")) return {da_dire: []}; if (/^\/api\/affari\/\d+$/.test(p)) return {id: 1, foto_tutte: []};
   if (p === "/chiedi") return cerca.vuota ? {risposta: "", passi: [], auto: [], germania: [], link: [], azione: null, aggiorna: []} : {risposta: "Ecco 12 Audi.", passi: ["cerca_affari"], auto: TANTE.filter(x => x.marca === "Audi").slice(0, 10), germania: [], link: [], azione: null, aggiorna: [], schermo: {auto: {filtri: {marche: ["Audi"]}, ordina: "margine", titolo: "Audi", totale: 12}}}; return VOCE_LIVE(m, p); };
+/* 30/12: «qua non si possono scorrere le foto» */
+for (const vp of ["pc", "tel"]) { const tante = occasioni(); prova("Occasioni: le foto si scorrono (" + vp + ")", {vp, dati: (m, pp, q, c) => /^\/api\/affari\/\d+$/.test(pp) ? {id: 100, foto_tutte: [0, 1, 2, 3].map(i => "/static/scovo/icon-192.png?" + i)} : tante(m, pp, q, c)}, async ({p}) => {
+  await vai(p, "auto", 700); await p.evaluate(() => document.querySelector("[data-sa-apri]").click()); await p.waitForSelector(".sa-gal-n"); await p.waitForTimeout(500);
+  const n = () => testo(p, ".sa-gal-n"); deve(await n() === "1 / 4", "contatore: " + await n()); await p.click('.sa-gal-f[data-sa-gal="1"]'); await p.waitForTimeout(700); deve(await n() === "2 / 4", "freccia avanti: " + await n());
+  if (process.env.NX_FOTO) await p.screenshot({path: process.env.NX_FOTO + vp + "g.png"});
+  await p.focus(".sa-gal"); await p.keyboard.press("ArrowRight"); await p.waitForTimeout(700); deve(await n() === "3 / 4", "tasto destro: " + await n()); await p.click('.sa-gal-f[data-sa-gal="1"]'); await p.waitForTimeout(700); deve(await n() === "4 / 4" && await p.isDisabled('.sa-gal-f[data-sa-gal="1"]'), "ultima: " + await n());
+  if (vp === "pc") { const b = await p.locator(".sa-gal").boundingBox(); await p.mouse.move(b.x + 200, b.y + 100); await p.mouse.down(); await p.mouse.move(b.x + 320, b.y + 100); await p.mouse.up(); await p.waitForTimeout(700); deve(await n() === "3 / 4", "trascinando: " + await n()); }
+}); }
 const occ = p => p.evaluate(() => ({tab: S.tab, scheda: !!document.querySelector(".sa-det"), n: document.querySelectorAll(".sa-card").length, y: Math.round(scrollY), palco: !document.getElementById("palco").hidden, audi: [...document.querySelectorAll(".sa-card")].every(x => /Audi/.test(x.textContent))}));
 for (const vp of ["pc", "tel"]) {
   prova(`Occasioni: Indietro dalla scheda torna all'elenco dov'eri, non a Jarvis (${vp})`, {vp, dati: occasioni()}, async ({p}) => { await vai(p, "auto", 700);

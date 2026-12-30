@@ -585,6 +585,7 @@ class Compito:
     annunciato: float = 0.0              # quando Studio l'ha mostrato finito
     partito_detto: bool = False          # nel database c'è scritto che il lavoro è cominciato
     motivo_stop: str = ""                # giro a vuoto: si chiude al prossimo passo
+    annuncio: dict | None = None         # 30/12: pubblica un'auto su un portale {"auto_id", "portale", "scheda"} (studio_portali)
 
     def finito(self) -> bool:
         return self.stato in STATI_FINE
@@ -855,6 +856,12 @@ def _chiudi(c: Compito, stato: str, motivo: str = "", esito: str = "") -> None:
             log.warning("STUDIO browser: serie non salvata (%s)", type(e).__name__)
     else:
         _ricorda_fine(c)
+    if c.annuncio:
+        try:
+            from . import studio_portali as SP
+            SP.annuncio_chiuso(c)
+        except Exception as e:
+            log.warning("STUDIO browser: esito dell'annuncio non salvato (%s)", type(e).__name__)
     _segna_aperti(c.dealer_id)
     _avvia_coda(c.dealer_id)                                  # 13/12 agente: tocca al prossimo in fila
 
@@ -898,7 +905,7 @@ def ultimi_fatti(conn, did: int) -> list:
 
 def nuovo_compito(did: int, obiettivo: str, siti: list, sito: str | None = None, automatico: bool = False,
                   salone: str = "il salone", adesso: datetime | None = None, braccio: str = "estensione",
-                  preautorizzato: bool = False, documenti: dict | None = None) -> Compito:
+                  preautorizzato: bool = False, documenti: dict | None = None, annuncio: dict | None = None) -> Compito:
     obiettivo = _corto(obiettivo, 600)
     if len(obiettivo) < 4:
         raise D.Errore("Dimmi cosa devo fare nel browser")
@@ -921,7 +928,7 @@ def nuovo_compito(did: int, obiettivo: str, siti: list, sito: str | None = None,
     c = Compito(id=secrets.token_hex(6), dealer_id=did, obiettivo=obiettivo, siti=list(siti), sito=sito,
                 automatico=bool(automatico), salone=salone or "il salone", modo=modo_strumenti(),
                 braccio="cloud" if braccio == "cloud" else "estensione", preautorizzato=bool(preautorizzato),
-                documenti=dict(documenti or {}))
+                documenti=dict(documenti or {}), annuncio=annuncio)
     if c.braccio == "cloud":                                                # ondata4-browser-cloud
         c.stato = "avvio_cloud"
     c.messaggi = [{"role": "user", "content": _primo_messaggio(c, adesso)}]
@@ -951,6 +958,7 @@ def _primo_messaggio(c: Compito, adesso: datetime | None = None) -> str:
             + (f"Sito da usare: {c.sito}\n" if c.sito else "")
             + f"Adesso: {quando} (ora italiana).\nSiti consentiti: {siti_testo(c.siti) or 'nessuno'}.\n"
             + (_testo_documenti(c) + "\n" if c.documenti else "")
+            + (c.annuncio["scheda"] + "\n" if c.annuncio else "")
             + ("Il titolare ha già detto sì a questo compito: fallo tutto, fino all'invio o alla pubblicazione.\n"
                if c.preautorizzato else "")
             + "La tua finestra del browser è appena aperta e vuota: comincia aprendo il sito giusto con navigate.")
@@ -2996,6 +3004,15 @@ async def documento_rotta(request):
         if not r or r["contenuto"] is None:
             _app().err(404, "File non trovato")
         return Response(bytes(r["contenuto"]), media_type=doc.get("tipo") or "application/octet-stream", headers=head)
+    if doc["fonte"] == "stock":                             # 30/12: le foto dell'auto da pubblicare
+        def foto():
+            from . import studio_portali as SP
+            with _connetti() as conn:
+                return SP.foto_stock(conn, c.dealer_id, doc["id"])
+        b = await run_in_threadpool(foto)
+        if not b:
+            _app().err(404, "Foto non trovata")
+        return Response(b, media_type="image/jpeg", headers=head)
     from . import studio_video as SV
 
     def file_video():

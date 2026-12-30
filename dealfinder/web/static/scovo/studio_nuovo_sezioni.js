@@ -121,7 +121,7 @@ const SEZ = {
 };
 /* scheda di un'auto trovata: foto a sinistra, prezzo e tasti a destra; sotto, il resto su due colonne */
 function scheda(d) {
-  if (tel.matches) return; const g = d.querySelector(".sa-gal"), b = d.querySelector(".d-body"), h = b && b.querySelector(".d-head"), s = b && b.querySelector(".k5-sec"), k = d.querySelector(".sa-dock"); if (!g || !h || !s || !k) return;
+  if (tel.matches) return; const g = d.querySelector(".sa-gal-w"), b = d.querySelector(".d-body"), h = b && b.querySelector(".d-head"), s = b && b.querySelector(".k5-sec"), k = d.querySelector(".sa-dock"); if (!g || !h || !s || !k) return;
   const c = fai("div", "nxs-capo"), sx = fai("div", ""), x = fai("div", ""), poi = s.nextElementSibling; g.before(c); x.append(h, s, k); sx.append(g); if (poi && poi.matches(".k5-sec")) sx.append(poi); c.append(sx, x);
 }
 

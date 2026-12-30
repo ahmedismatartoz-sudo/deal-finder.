@@ -7,6 +7,7 @@ controlli di prima, con la stessa funzione della rotta vera: sessione ancora ape
 link non apre più niente.
 
   GET  /documento/{gettone}/{nome}     il documento, o una paginetta che dice perché no (mai JSON)
+  POST /api/studio/documento/apri             {percorso} -> {link} firmato: il documento aperto in una scheda nuova dal gestionale
   POST /api/studio/j2/documento        {link} -> {link} rinnovato: la scheda può restare aperta ore
 """
 from __future__ import annotations
@@ -145,6 +146,17 @@ def errore(stato: int, messaggio: str) -> HTMLResponse:
     return paginetta("Non si apre", messaggio or "Riprova tra poco.", "Torna a Skovo", "/studio", stato)
 
 
+def apro(percorso: str) -> HTMLResponse | None:
+    """30/12: «Scarica PDF» dal gestionale apre l'indirizzo vero in una scheda nuova, senza l'accesso (sta nella memoria del telefono, non nel
+    cookie): usciva «Entra» e si finiva su Affari. Qui la pagina chiede il link firmato con l'accesso già salvato e il documento si apre."""
+    if not _quale(percorso):
+        return None
+    r = paginetta("Apro il documento…", "Un attimo.", "Entra", "/#/entra", 401)
+    corpo = r.body.decode().replace("<a href=", "<a hidden href=").replace("a{display:block;", "a[hidden]{display:none!important}a{display:block;")
+    corpo = corpo.replace("</main>", '</main><script src="/static/scovo/documento.js?v=1"></script><noscript><a href="/#/entra">Entra</a></noscript>')
+    return HTMLResponse(corpo, status_code=401, headers={"Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow"})
+
+
 def naviga(request: Request) -> bool:
     """Un indirizzo aperto dal browser (un link toccato, l'indirizzo scritto a mano), non una richiesta fatta dalla pagina."""
     h = request.headers
@@ -205,4 +217,14 @@ async def rinnova(request: Request):
     return SA._json({"ok": True, "link": link(u, letto[0], m.group(2))})
 
 
-ROTTE = [Route("/documento/{gettone}/{nome}", documento), Route("/api/studio/j2/documento", rinnova, methods=["POST"])]
+async def firma(request: Request):
+    """Dal vero indirizzo di un documento al link firmato, per chi è entrato. Se il documento è suo lo controlla chi lo apre."""
+    from . import studio_api as SA
+    u = await run_in_threadpool(SA._utente, request)
+    percorso = str(SA._valida(await SA._corpo(request)).get("percorso") or "")
+    if not _quale(percorso):
+        _app().err(400, "Documento non riconosciuto")
+    return SA._json({"ok": True, "link": link(u, percorso)})
+
+
+ROTTE = [Route("/documento/{gettone}/{nome}", documento), Route("/api/studio/documento/apri", firma, methods=["POST"]), Route("/api/studio/j2/documento", rinnova, methods=["POST"])]
