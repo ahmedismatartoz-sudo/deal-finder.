@@ -420,6 +420,10 @@ def prepara_aggiungi(conn, did: int, a: dict) -> tuple[dict, str]:
     if pubblica and portali:
         analisi["destinazioni"] = portali
     mancano = [nome for k, nome in OBBLIGATORI if dati.get(k) in (None, "")]
+    fatti = {}
+    if pubblica and not mancano:                            # cavalli, kW, alimentazione, cambio: mini ricerca; il mese è gennaio
+        fatti = SP.completa(conn, dati)
+        dati.update(fatti)
     if pubblica and not dati["carburante"] and (not dati.get("prezzo") or SP.pilota_pronto(conn, did)):                 # senza non c'è né il prezzo di mercato né l'annuncio
         mancano.append("l'alimentazione (benzina, diesel…)")
     # 30/12, titolare: «gli dico la macchina, l'anno, i km e se voglio il prezzo, altrimenti vede lui un prezzo di mercato giusto e la mette»
@@ -495,6 +499,9 @@ def prepara_aggiungi(conn, did: int, a: dict) -> tuple[dict, str]:
            "bozza_id": bid, "migliora": migliora, "pubblica": pubblica}
     if pubblica:
         out["portali"] = portali or None
+    if fatti:
+        out["completati"] = fatti
+        s += ". Sulla scheda " + SP.frase_completati(fatti)
     if scelto:
         out["prezzo_scelto"] = {"prezzo": scelto["mercato"], "confronti": scelto["confronti"]}
     return out, s
@@ -583,6 +590,8 @@ def aggiungi_auto(conn, user: dict, a: dict) -> dict:
         out["prezzo_mercato"] = mercato
     if a.get("prezzo_scelto"):
         out["prezzo_scelto"] = a["prezzo_scelto"]
+    if a.get("completati"):
+        out["completati"] = a["completati"]
     try:                    # 15/12 simulazioni: cosa manca per i portali lo si dice subito, non al momento di pubblicare
         SP = _SP()
         manc = SP.dati_mancanti(conn, did, dict(riga), list(SP.CON_ESTENSIONE))
@@ -618,6 +627,8 @@ def esito_aggiungi(out: dict) -> str:
         s += f" a {_eur(ps['prezzo'])}: il prezzo l'ho scelto io dal mercato, su {ps['confronti']} auto simili. Se ne vuoi un altro dimmelo"
     elif out.get("prezzo_mercato"):
         s += f"; il mercato la dà sui {_eur(out['prezzo_mercato'])}"
+    if out.get("completati"):
+        s += ". Sulla scheda " + _SP().frase_completati(out["completati"])
     p = out.get("preparazione") or {}
     if p:
         s += ". " + (p.get("frase") or "Adesso preparo le foto e la pubblico: ti avviso quando è online")
@@ -860,7 +871,7 @@ def lavora(conn, user: dict, jid: int) -> dict:
         except D.Errore as e:
             conn.rollback()
             esito["errore_portali"] = str(e)
-            pezzi.append(f"non l'ho pubblicata: {e}")
+            pezzi.append("non l'ho pubblicata: " + str(e).split(". Chiedi questi dati")[0])
             stato = "errore"
         except Exception as e:
             conn.rollback()
@@ -1178,7 +1189,8 @@ STRUMENTI = [
                       "legge marca, modello, colore, targa e mette le foto in ordine) e/o dai dati detti. Servono marca, "
                       "modello, anno e km: se mancano lo strumento lo dice, tu chiedili tutti insieme e richiamalo con "
                       "bozza_id. Con prezzo va in vendita, senza resta in bozza; con pubblica=true e senza prezzo NON chiederlo: lo "
-                      "strumento sceglie il prezzo giusto di mercato e te lo dice. migliora_foto/pubblica = dopo il sì "
+                      "strumento sceglie il prezzo giusto di mercato e te lo dice. Con pubblica=true NON chiedere nemmeno "
+                      "alimentazione, cambio, cavalli, kW o mese: li ricava lo strumento. migliora_foto/pubblica = dopo il sì "
                       "migliora le foto e la pubblica da solo. AZIONE IMPORTANTE: chiede conferma.",
      {"targa": {"type": _S}, "marca": {"type": _S}, "modello": {"type": _S},
       "versione": {"type": _S, "description": "versione o allestimento"}, "anno": {"type": _I},

@@ -617,3 +617,32 @@ def test_permuta_auto_vecchia_niente_stima_statistica(prezzo, monkeypatch):
     assert PE.mercato_per(db, 1, v) == {"mercato": 7500, "confronti": 6, "perche": None, "fonte": "web"}
     r["ai"] = None
     assert PE.mercato_per(db, 1, v) is None
+
+
+# ================================================================== 30/12: «voglio che si arrangi»: cavalli, kW e mese li trova lui
+def test_dati_tecnici_ricavati_da_solo(prezzo, monkeypatch):
+    r, db = prezzo
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "prova")
+    r["ai"] = {"carburante": "benzina", "potenza_kw": 115, "cambio": "manuale", "km": 5}
+    a, frase = S.prepara_aggiungi(db, 1, {"marca": "Mercedes-Benz", "modello": "C 180", "anno": 2010, "km": "160 mila", "cambio": "automatico", "prezzo": 8000,
+                                          "pubblica": True, "portali": ["subito"]})
+    d = a["dati"]
+    assert (d["carburante"], d["potenza_kw"], d["mese"], d["cambio"], d["km"]) == ("benzina", 115, 1, "automatico", 160000), "quello detto non si tocca"
+    assert "ho messo io benzina, 115 kW (156 CV) e mese di immatricolazione gennaio" in frase
+    out = S.aggiungi_auto(db, {"id": 1}, {**a, "pubblica": False})
+    assert "115 kW (156 CV)" in S.esito_aggiungi(out)
+
+
+def test_auto_gia_in_stock_completata_prima_di_pubblicare(prezzo, monkeypatch):
+    from dealfinder.web import studio_portali as SP
+    r, db = prezzo
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "prova")
+    r["ai"] = {"carburante": "benzina", "potenza_kw": 5000, "cambio": None}
+    aid = db.execute("INSERT INTO gestionale_auto (dealer_id, stato, marca, modello, anno, km, prezzo) VALUES (1,'in_vendita','Mercedes-Benz','C 180',2010,160000,8000) RETURNING id").fetchone()["id"]
+    db.execute("INSERT INTO gestionale_foto (auto_id, posizione, contenuto) VALUES (%s, 0, %s)", (aid, b"x"))
+    out = SP.pubblica(db, 1, {"id": aid, "portali": ["subito"]})
+    g = db.execute("SELECT mese, carburante, potenza_kw, cambio FROM gestionale_auto WHERE id=%s", (aid,)).fetchone()
+    assert (g["mese"], g["carburante"], g["potenza_kw"], g["cambio"]) == (1, "benzina", None, None), "una potenza assurda non si scrive"
+    assert "ho messo io benzina e mese di immatricolazione gennaio" in out["frase"]
+    monkeypatch.setattr(SP, "pilota_pronto", lambda c, d: True)
+    assert SP.mancanti(db, 1, dict(g, marca="M", modello="C", anno=2010, km=1, prezzo=1), [1], None, "subito") == [], "una foto basta, il comune lo sa il portale"
