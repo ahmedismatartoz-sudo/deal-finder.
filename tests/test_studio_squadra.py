@@ -421,3 +421,74 @@ def test_prova_estensione_salva_file():
         pytest.skip("niente Playwright")
     p = subprocess.run(["node", str(r / "estensione_chrome/prove/prova_salva_file.js")], capture_output=True, text=True, timeout=200, env={**os.environ, "NODE_PATH": radice})
     assert p.returncode == 0, p.stdout + p.stderr
+
+
+# ------------------------------------------------------------------ due società, conti separati (ASC e Tolaris)
+ASC, TOL = "09876543210", "11111111115"
+
+
+def _due(db):
+    from dealfinder.web import studio_societa as SOC
+    db.execute("DELETE FROM studio_fatture")
+    db.execute("DELETE FROM gestionale_pratica_saloni")
+    db.execute("DELETE FROM studio_societa")
+    db.execute("INSERT INTO gestionale_pratica_saloni (dealer_id, ragione_sociale, piva) VALUES (1, 'ASC', %s)", (ASC,))
+    SOC.societa(db, U, {"azione": "aggiungi", "nome": "ASC", "piva": ASC})
+    SOC.societa(db, U, {"azione": "aggiungi", "nome": "Tolaris", "piva": "IT " + TOL})
+    return SOC
+
+
+def test_la_partita_iva_decide_la_societa(db, monkeypatch):
+    from dealfinder.web import studio_crm as CRM
+    SOC = _due(db)
+    _auto(db)
+    monkeypatch.setattr(DOC, "CHIEDI", _letta)
+    DOC.dal_browser(db, 1, "a.xml", XML.replace("NUM", "1").encode())
+    DOC.dal_browser(db, 1, "b.xml", XML.replace("NUM", "2").replace(ASC, TOL).encode())            # stesso Chrome, account dell'altra società
+    assert [d["numero"] for d in DOC.documenti(db, U, {"societa": "Tolaris"})["documenti"]] == ["2"]
+    assert [f["numero"] for f in CRM.fatture(db, 1, {"societa": "ASC"})["fatture"]] == ["1"]
+    assert CRM.scadenze(db, 1, {"societa": "tolaris", "dal": None, "periodo": "tutto"})["da_pagare"]["totale"] <= 61
+    assert SOC.andamento(db, U, {"societa": "Tolaris"})["da_pagare"] == 61 and SOC.andamento(db, U, {})["da_pagare"] == 122
+    x = DOC.archivia(db, U, "c.xml", b"c", "application/xml", [DOC.pulito(_bolla(numero="3", tipo="fattura", piva_intestatario="22222222220", intestatario="Un Altro"))])[0]
+    assert "Un Altro" in x["attenzione"] and "societa" not in x
+
+
+def test_la_fattura_1_di_una_non_e_la_1_dell_altra(db):
+    from dealfinder.web import studio_crm as CRM
+    _due(db)
+    f = lambda da, a: XML.replace("NUM", "1").replace(ASC, "TMP").replace("01234567890", da).replace("TMP", a).encode()
+    for da in (ASC, TOL):
+        r = CRM.importa_fattura_xml(db, 1, {"xml": f(da, "33333333339"), "origine": "pagina"})
+        assert r["ok"] and r["nuove"] == 1 and r["direzione"] == "emessa"
+    assert CRM.importa_fattura_xml(db, 1, {"xml": f(TOL, "33333333339"), "origine": "pagina"})["gia_presente"]
+
+
+def test_auto_della_societa_che_l_ha_comprata_e_niente_contratti_con_l_altra(db):
+    SOC = _due(db)
+    x = _metti(db, {**AUTO1, "intestatario": "Tolaris", "piva_intestatario": TOL})[0]
+    assert x["societa"] == "Tolaris" and SOC.altrui(db, 1, x["auto_id"]) == "Tolaris"
+    y = _metti(db, _bolla("GD111VN", piva_intestatario=ASC))[0]
+    assert "Tolaris" in y["attenzione"] and "ASC" in y["attenzione"]                                # pagata dall'una per l'auto dell'altra: si dice
+    aid = _auto(db)
+    assert SOC.altrui(db, 1, aid) is None
+    assert SOC.societa(db, U, {"azione": "assegna", "nome": "asc", "tutte_senza": True})["auto_assegnate"] == 1 and SOC.altrui(db, 1, aid) is None
+    from dealfinder.web import gestionale_pratica as P
+    db.execute("INSERT INTO gestionale_pratiche (dealer_id, auto_id, contratto) VALUES (1, %s, '{\"prezzo\": 1}'::jsonb)", (x["auto_id"],))
+    with pytest.raises(Exception) as e:
+        P._richiesta_pratica(db, U, x["auto_id"])
+    assert "Tolaris" in str(getattr(e.value, "message", "") or getattr(e.value, "detail", "") or e.value)
+
+
+def test_andamento(db):
+    SOC = _due(db)
+    a = _auto(db)
+    db.execute("UPDATE gestionale_auto SET in_stock_dal=CURRENT_DATE-130 WHERE id=%s", (a,))
+    b = _auto(db, "EE555EE", stato="venduta")
+    db.execute("UPDATE gestionale_auto SET venduta_a=7000, venduta_il=now() WHERE id=%s", (b,))
+    SOC.societa(db, U, {"azione": "assegna", "nome": "Tolaris", "auto": ["AB123CD"]})
+    _metti(db, _bolla(importi=(100,)))
+    t, tutte, asc = (SOC.andamento(db, U, {"societa": s}) for s in ("Tolaris", "", "ASC"))
+    assert (t["in_vendita"], t["valore_vendita"], t["eta"]["oltre_120"], t["guadagno_previsto_stock"], t["vendute_mese"]) == (1, 8900, 1, 3800, 0)
+    assert tutte["vendute_mese"] == 1 and tutte["guadagno_mese"] == 2000 and tutte["per_mese"][-1]["vendute"] == 1 and asc["in_vendita"] == 0
+    c, h, _p = _persona(db)
+    assert c.get("/api/studio/squadra/andamento", headers=h).status_code == 403                    # i conti solo al titolare

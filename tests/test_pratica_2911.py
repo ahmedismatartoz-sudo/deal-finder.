@@ -250,6 +250,8 @@ def _db():
                           "072_gestionale_pratica.sql")
             pg_vero.migra(db, "072_gestionale_pratica.sql")              # idempotente
             pg_vero.migra(db, "068_gestionale_inserimento.sql", "070_gestionale_comprata.sql", "071_gestionale_annunci_rata.sql", "072_gestionale_pratica.sql", "073_foto_risparmio.sql")   # 29/11 unione: tutte le migrazioni del gestionale (idempotenti)
+            db.execute("CREATE TABLE IF NOT EXISTS studio_societa (id BIGSERIAL PRIMARY KEY, dealer_id BIGINT, nome TEXT, piva TEXT)")      # 30/12: 118
+            db.execute("ALTER TABLE gestionale_auto ADD COLUMN IF NOT EXISTS societa_id BIGINT")
         _PG["db"] = db
     return _PG["db"]
 

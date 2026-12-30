@@ -135,7 +135,7 @@
   const caricati = []; let totFile = 0, fattiFile = 0;
   function voceDoc(d) {
     const cosa = [d.tipo, d.numero && "n. " + d.numero, d.fornitore].filter(Boolean).join(" ");
-    const dove = d.stato === "da_collegare" ? null : [d.auto, d.scheda && "scheda " + d.scheda].filter(Boolean).join(", ");
+    const dove = d.stato === "da_collegare" ? null : [d.auto, d.scheda && "scheda " + d.scheda, d.societa].filter(Boolean).join(", ");
     const li = el("li", {}, el("div", {}, el("b", {textContent: cosa || d.file}), dove ? el("div", {textContent: dove}) : null,
       d.riassunto && !dove ? el("div", {className: "piano", textContent: d.riassunto}) : null, d.attenzione ? el("div", {className: "at", textContent: d.attenzione}) : null),
       el("div", {}, d.costo != null ? el("b", {textContent: euro(d.costo)}) : null, el("div", {className: {archiviato: "ok", gia_presente: "piano", da_collegare: "at"}[d.stato] || "no",
@@ -246,9 +246,36 @@
       el("h2", {textContent: "Monitor dell'officina"}), el("div", {className: "fila"}, el("button", {className: "b", type: "button", textContent: "Mostra il link", onclick: link(false)}), el("button", {className: "b", type: "button", textContent: "Cambia link", onclick: link(true)})), posto));
   }
 
+  /* ---------------------------------------------------------------- società (solo il titolare) */
+  let soc = "";
+  async function vAndamento() {
+    vista.className = "";
+    let d; try { d = await api("/api/studio/squadra/andamento" + (soc ? "?societa=" + soc : "")); } catch (e) { avviso(e.message); return; }
+    const intero = n => n == null ? "" : n.toLocaleString("it-IT", {style: "currency", currency: "EUR", maximumFractionDigits: 0, useGrouping: "always"});
+    const dato = (v, t, c) => el("div", {className: "dato"}, el("b", {textContent: v, className: c || ""}), el("span", {textContent: t}));
+    const max = Math.max(1, ...d.per_mese.map(m => m.vendute));
+    const nome = el("input", {required: true, maxLength: 80}), piva = el("input", {inputMode: "numeric", required: true, maxLength: 16});
+    const scelta = [{id: "", nome: "Tutte"}, ...d.elenco_societa];
+    vista.replaceChildren(el("div", {className: "larga"},
+      d.elenco_societa.length ? el("div", {className: "fila scelta"}, scelta.map(s => el("button", {className: "b" + (String(s.id) === soc ? " forte" : ""), type: "button", ariaPressed: String(s.id) === soc, textContent: s.nome, onclick: () => { soc = String(s.id); vAndamento(); }}))) : null,
+      d.senza_societa ? el("p", {className: "at", textContent: d.senza_societa === 1 ? "1 auto non ha ancora una società: sceglila nell'elenco." : d.senza_societa + " auto non hanno ancora una società: sceglila nell'elenco."}) : null,
+      el("div", {className: "dati"}, dato(d.in_vendita, "in vendita"), dato(intero(d.valore_vendita), "valore di vendita"), dato(d.bozze, "da completare"), dato(d.vendute_mese, "vendute questo mese"), dato(intero(d.guadagno_mese), "guadagno del mese"), dato(d.vendute_12_mesi, "vendute in 12 mesi"),
+        dato(intero(d.da_pagare), "da pagare"), dato(intero(d.da_incassare), "da incassare")),
+      el("div", {className: "due"}, el("section", {}, el("h2", {textContent: "Da quanto sono ferme"}), [["Meno di 60 giorni", d.eta.meno_di_60, "ok"], ["Da 60 a 120 giorni", d.eta.da_60_a_120, "at"], ["Oltre 120 giorni", d.eta.oltre_120, "no"]].map(([t, n, c]) =>
+        el("div", {className: "riga"}, el("span", {textContent: t}), el("div", {className: "barra " + c}, el("i", {style: `width:${100 * n / Math.max(1, d.in_vendita)}%`})), el("b", {textContent: n})))),
+        el("section", {}, el("h2", {textContent: "Vendute per mese"}), el("div", {className: "mesi"}, d.per_mese.map(m => el("div", {}, el("b", {textContent: m.vendute || ""}), el("i", {style: `height:${90 * m.vendute / max}px`}), el("span", {textContent: new Date(m.mese + "-15").toLocaleDateString("it-IT", {month: "short"})})))))),
+      el("h2", {textContent: "Auto"}), d.auto.length ? el("div", {className: "tab"}, el("table", {}, el("thead", {}, el("tr", {}, ["Auto", "Giorni", "Richiesto", "Costi", "Guadagno", ...(d.elenco_societa.length ? ["Società"] : [])].map(t => el("th", {textContent: t})))), el("tbody", {}, d.auto.map(x => el("tr", {},
+        el("td", {}, el("b", {textContent: x.auto}), el("div", {className: "piano", textContent: [x.targa, x.stato === "bozza" && "da completare"].filter(Boolean).join(", ")})), el("td", {textContent: x.giorni}), el("td", {textContent: intero(x.richiesto)}), el("td", {textContent: intero(x.costi)}),
+        el("td", {className: x.guadagno < 0 ? "no" : "", textContent: intero(x.guadagno)}), d.elenco_societa.length ? el("td", {}, el("select", {ariaLabel: "Società di " + x.auto, onchange: prova(async e => { await api("/api/studio/squadra/societa", {azione: "assegna", nome: e.target.value, auto_ids: [x.id]}); avviso("Società salvata"); })},
+          x.societa_id ? null : el("option", {value: "", textContent: "Scegli", selected: true}), d.elenco_societa.map(s => el("option", {value: s.id, textContent: s.nome, selected: s.id === x.societa_id})))) : null))))) : el("p", {className: "piano", textContent: "Nessuna auto."}),
+      el("p", {className: "piano", textContent: "Guadagno prima delle tasse e dell'IVA del margine." + (d.senza_costo ? ` Per ${d.senza_costo} auto manca il prezzo d'acquisto: non sono contate.` : "")}),
+      el("h2", {textContent: "Aggiungi una società"}), el("form", {className: "colonna stretta", onsubmit: prova(async e => { e.preventDefault(); await api("/api/studio/squadra/societa", {azione: "aggiungi", nome: nome.value, piva: piva.value}); await vAndamento(); })},
+        el("label", {}, "Nome", nome), el("label", {}, "Partita IVA", piva), el("button", {className: "b", type: "submit", textContent: "Aggiungi società"}))));
+  }
+
   /* ---------------------------------------------------------------- avvio */
-  const SCHEDE = {chat: ["Jarvis", vChat], documenti: ["Documenti", vDocumenti], officina: ["Officina", vOfficina], squadra: ["Squadra", vSquadra]};
-  const mie = () => io.capo ? ["documenti", "officina", "squadra"] : ["chat", "documenti", "officina"];
+  const SCHEDE = {chat: ["Jarvis", vChat], documenti: ["Documenti", vDocumenti], officina: ["Officina", vOfficina], squadra: ["Squadra", vSquadra], societa: ["Società", vAndamento]};
+  const mie = () => io.capo ? ["societa", "documenti", "officina", "squadra"] : ["chat", "documenti", "officina"];
   function vai() {
     if (!io) return;
     clearInterval(giro); vista.ondragover = vista.ondrop = null;

@@ -470,6 +470,13 @@ def _doc(nome):
     return f
 
 
+def _soc(nome):
+    def f(conn, u, a):
+        from . import studio_societa as SOC
+        return getattr(SOC, nome)(conn, u, a)
+    return f
+
+
 ROTTE = [
     Route("/squadra", pagina), Route("/studio/squadra", pagina),
     Route("/api/squadra/entra", _entra, methods=["POST"]), Route("/api/squadra/schermo", _schermo_dati),
@@ -478,6 +485,7 @@ ROTTE = [
     Route("/api/studio/squadra/documenti", _rotta(_doc("documenti"))), Route("/api/studio/squadra/documenti", _carica, methods=["POST"]),
     Route("/api/studio/squadra/collega", _rotta(_doc("collega_documento")), methods=["POST"]),
     Route("/api/studio/squadra/documento/{id:int}", _documento),
+    Route("/api/studio/squadra/andamento", _rotta(_soc("andamento"), True)), Route("/api/studio/squadra/societa", _rotta(_soc("societa"), True), methods=["POST"]),
     Route("/api/studio/squadra/persone", _rotta(squadra, True), methods=["POST"]),
     Route("/api/studio/squadra/persone/{id:int}/invito", _rotta(lambda c, u, a: crea_invito(c, u["id"], a["id"]), True), methods=["POST"]),
     Route("/api/studio/squadra/istruzioni", _rotta(istruzioni_jarvis, True), methods=["POST"]),

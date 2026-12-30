@@ -592,6 +592,10 @@ def _richiesta_pratica(conn, u, aid):
     p = _pratica(conn, u["id"], aid)
     if not p:
         _err(400, "Prima compila e salva i dati del contratto")
+    from . import studio_societa as SOC                       # 30/12: mai un contratto o una fattura con la partita IVA dell'altra società
+    altra = SOC.altrui(conn, u["id"], aid)
+    if altra:
+        _err(409, f"Quest'auto è di {altra}: qui contratti e fatture escono con i dati dell'altra società. Falla da Aruba con l'account di {altra}")
     priv = _privati(p)
     if priv.get("_illeggibile"):
         _err(409, "I dati dell'acquirente non sono più leggibili: riscrivili e salva")

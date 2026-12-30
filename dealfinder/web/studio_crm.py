@@ -955,7 +955,7 @@ COLONNE_ELENCO_FATTURE = (
     "id, dealer_id, direzione, origine, tipo_documento, numero, data, controparte, controparte_piva, controparte_cf, "
     "cliente_id, lavoro_id, pratica_id, ordine_id, imponibile, iva, totale, ritenuta, netto, residuo, scadenza, pagata, "
     "pagata_il, scadenze, controllo, chiave, provider_id, solleciti, sollecitata_il, note, creato, aggiornato, "
-    "(xml IS NOT NULL) AS xml")
+    "societa_id, (xml IS NOT NULL) AS xml")
 
 
 def _riga_fattura(r, oggi: date | None = None, completa: bool = False) -> dict:
@@ -1034,6 +1034,10 @@ def fatture(conn, did: int, a: dict) -> dict:
     if a.get("direzione") in ("emessa", "ricevuta"):
         sql += " AND direzione=%s"
         par.append(a["direzione"])
+    if a.get("societa"):                                      # 30/12: conti separati
+        from . import studio_societa as SOC
+        f_soc, p_soc = SOC.delle_fatture(conn, did, SOC.trova(conn, did, a["societa"]))
+        sql, par = sql + f_soc, par + p_soc
     chi = D.testo(a.get("fornitore") or a.get("cliente") or a.get("testo"), 100)
     if chi:
         parole = parole_nome(chi) or [chi.lower()]
@@ -1171,6 +1175,11 @@ def scadenze(conn, did: int, a: dict) -> dict:
     fine, nome = _periodo_scadenze(a, oggi)
     righe = conn.execute(f"SELECT {COLONNE_ELENCO_FATTURE} FROM studio_fatture WHERE dealer_id=%s AND NOT pagata AND scadenza <= %s::date "
                          "ORDER BY scadenza, id LIMIT 2000", (did, fine)).fetchall()
+    if a.get("societa"):
+        from . import studio_societa as SOC
+        f_soc, p_soc = SOC.delle_fatture(conn, did, SOC.trova(conn, did, a["societa"]))
+        sue = {r["id"] for r in conn.execute(f"SELECT id FROM studio_fatture WHERE dealer_id=%s{f_soc}", (did, *p_soc)).fetchall()}
+        righe = [r for r in righe if r["id"] in sue]
     out = {d: {"nel_periodo": Decimal(0), "scaduto": Decimal(0), "elenco": []} for d in ("ricevuta", "emessa")}
     for r in righe:
         x = dict(r)
@@ -1518,19 +1527,28 @@ def importa_xml(conn, did: int, dati, origine: str = "xml", canale: str | None =
     except Exception:
         conn.rollback()
         noi = {}
+    from . import studio_societa as SOC                 # 30/12: più società, ognuna con la sua partita IVA
     nostra_piva = _piva(noi.get("piva"))
+    nostre = {p for p in [nostra_piva, *(_piva(x["piva"]) for x in SOC.elenco(conn, did))] if p}
     ced, cess = letto["cedente"], letto["cessionario"]
-    emessa = bool(nostra_piva and _piva(ced.get("piva")) == nostra_piva)
+    emessa = _piva(ced.get("piva")) in nostre
+    soc = SOC.per_piva(conn, did, (ced if emessa else cess).get("piva"))
     direzione = "emessa" if emessa else "ricevuta"
     controparte = cess if emessa else ced
     avvertenze = []
-    if not emessa and nostra_piva and cess.get("piva") and _piva(cess.get("piva")) != nostra_piva:
+    if emessa and _piva(cess.get("piva")) in nostre:
+        avvertenze.append(f"è una fattura tra le vostre società: qui è tra le emesse di {ced.get('nome') or 'una'}; quella ricevuta dall'altra va segnata a parte")
+    if not emessa and nostre and cess.get("piva") and _piva(cess.get("piva")) not in nostre:
         avvertenze.append(f"la fattura è intestata a {cess.get('nome') or 'un altro'} (partita IVA diversa da quella del salone)")
     da_tenere = _xml_da_tenere(xml)
     importate, gia = [], []
     for doc in letto["documenti"]:
         campi = _campi_da_documento(doc, controparte, direzione, origine)
         campi["xml"] = da_tenere if len(letto["documenti"]) == 1 else None
+        if soc:
+            campi["societa_id"] = soc["id"]
+            if emessa and soc["piva"] != nostra_piva:         # ognuna ha la sua numerazione: la 1 di una non è la 1 dell'altra
+                campi["chiave"] += f":S{soc['id']}"
         if emessa:
             campi["cliente_id"] = _cliente_per_codici(conn, did, cess.get("piva"), cess.get("codice_fiscale"))
         if avvertenze:
@@ -1798,11 +1816,11 @@ STRUMENTI = [
      _p(cliente=_STR, telefono=_STR, cliente_id=_INT), [], False),
     ("fatture", "Fatture emesse e ricevute: da pagare, da incassare, scadute, pagate, di un fornitore o cliente, con differenze "
                 "dagli ordini; in più le fatture dell'officina del periodo, quelle non pagate e le schede ancora da fatturare.",
-     _p(filtro=["tutte", "da_pagare", "da_incassare", "scadute", "pagate", "emesse", "ricevute", "differenze"],
+     _p(societa=(_STR, "se il salone ha più società: quale"), filtro=["tutte", "da_pagare", "da_incassare", "scadute", "pagate", "emesse", "ricevute", "differenze"],
         fornitore=(_STR, "nome del fornitore o del cliente"), dal=_STR, al=_STR,
         periodo=["oggi", "settimana", "mese", "mese_scorso", "anno"]), [], False),
     ("scadenze", "Scadenzario: quanto devo pagare e quanto devo incassare (oggi, settimana, mese) e quanto è già scaduto.",
-     _p(periodo=["oggi", "settimana", "mese", "30_giorni"]), [], False),
+     _p(societa=(_STR, "se il salone ha più società: quale"), periodo=["oggi", "settimana", "mese", "30_giorni"]), [], False),
     ("segna_pagata", "Segna pagata (fornitore) o incassata (cliente) una fattura o una sua rata. AZIONE IMPORTANTE: chiede conferma.",
      _p(fattura_id=_INT, numero=_STR, fornitore=(_STR, "fornitore o cliente della fattura"), rata=(_INT, "numero della rata da 0"),
         data=(_STR, "data del pagamento AAAA-MM-GG"),
