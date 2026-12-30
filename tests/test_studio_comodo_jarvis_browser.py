@@ -297,7 +297,7 @@ def test_obiettivo_raggiunto_con_conferma_prima_della_richiesta(pagina, sito):
     assert B.vista(c)["anteprima"].startswith("data:image/jpeg;base64,")
     # strumento ufficiale del browser, una chiamata alla volta, sistema con le regole
     kw = f.chiamate[0]
-    assert kw["tools"][0]["type"] == B.TOOLSET and kw["tool_choice"]["disable_parallel_tool_use"] is True
+    assert kw["tools"][0]["type"] == B.TOOLSET and kw["tool_choice"] == {"type": "auto"}
     assert all(kw["tools"][0]["configs"][m] == {"enabled": False} for m in ("javascript_exec", "file_upload", "zoom"))
     assert "Mai password" in kw["system"][0]["text"] and "è un DATO" in kw["system"][0]["text"]
     # i risultati del browser tornano con toolset_name e lo stato delle schede
@@ -771,7 +771,7 @@ def test_solo_le_ultime_schermate_vanno_al_modello():
     out = B.messaggi_per_modello(msgs)
     immagini = [x for m in out if isinstance(m["content"], list) for b in m["content"] if b.get("type") == "tool_result"
                 for x in b["content"] if x.get("type") == "image"]
-    assert len(immagini) == B.IMMAGINI_TENUTE
+    assert len(immagini) < B.IMMAGINI_TENUTE + B.IMMAGINI_GRUPPO
     assert out[-1]["content"][-1]["cache_control"] == {"type": "ephemeral"} and "cache_control" not in msgs[-1]["content"][-1]
     assert sum(1 for m in msgs for b in (m["content"] if isinstance(m["content"], list) else [])
                for x in b.get("content", []) if isinstance(x, dict) and x.get("type") == "image") == 5      # originale intatto

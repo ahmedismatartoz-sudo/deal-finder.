@@ -96,6 +96,8 @@ RIPARTENZE_MAX = 2                      # 13/12 agente: conversazioni ricostruit
 PREAUTO_MAX = 40                        # 13/12 agente: pulsanti confermati da soli dopo il sì del piano (per compito)
 DOCUMENTI_MAX = 10                      # 13/12 agente: file da caricare per compito
 IMMAGINI_TENUTE = 2                     # schermate tenute nella conversazione (le vecchie costano e non servono)
+IMMAGINI_GRUPPO = 4                     # 30/12: le vecchie si tolgono a quattro per volta: a ogni taglio la cache della conversazione riparte da zero
+INSIEME_MAX = 10                        # 30/12: azioni che il modello può dare in una risposta sola (i campi di un modulo)
 REGISTRO_MAX, MINI_TENUTE, STORICO_MAX = 200, 40, 8
 TESTO_PAGINA_MAX = 30000
 IMMAGINE_MAX = 2_000_000                # base64 di una schermata (jpeg 1280x800 ~ 150-300 KB)
@@ -193,7 +195,7 @@ INJ_RE = re.compile("|".join(f"(?:{p})" for p in _INJ), re.I)
 
 SYSTEM = """Sei Jarvis, l'assistente del salone e officina {salone}. Stai usando il browser Chrome del salone (con le sessioni già aperte dal titolare) per un compito che non ha un'API. Lavori in una finestra tua del browser.
 
-Lavora come una persona esperta e porta il compito fino in fondo da solo: guarda la pagina (read_page con filter "interactive" o find, e agisci con i ref; screenshot quando serve vedere), un passo alla volta. Se qualcosa non va (un popup, un pulsante che non c'è, una pagina lenta) trova un'altra strada: chiudi il popup, rileggi, aspetta, prova un altro percorso. Fermati solo se davvero non si può andare avanti.
+Lavora come una persona esperta e porta il compito fino in fondo da solo: guarda la pagina (read_page con filter "interactive" o find, e agisci con i ref; screenshot quando serve vedere). Sii veloce: quando gli elementi sono già visibili dai più azioni nella stessa risposta (fino a 10: per esempio tutti i campi di un modulo con form_input e type), e metti read_page per ultima; una sola azione quando il passo dopo dipende da quello che compare, e da soli i pulsanti che inviano, pubblicano o cambiano pagina. Se qualcosa non va (un popup, un pulsante che non c'è, una pagina lenta) trova un'altra strada: chiudi il popup, rileggi, aspetta, prova un altro percorso. Fermati solo se davvero non si può andare avanti.
 File: per caricare una foto o un video usa file_upload con il suo document_id sul campo di caricamento o sul pulsante «Seleziona dal computer» (non cliccarlo: aprirebbe la finestra dei file). Didascalie, hashtag e messaggi che il titolare non ha dettato li scrivi tu, belli e veri.
 Prima di ogni azione scrivi una frase brevissima (al massimo 12 parole) su cosa fai: la legge il titolare sul pannello. Il pulsante rosso «FERMA JARVIS» è suo: non toccarlo. Alla fine, o se non puoi andare avanti, chiama fine_compito con un riassunto di 1-3 frasi (cosa hai fatto, cifre e numeri, cosa resta a lui).
 
@@ -574,6 +576,7 @@ class Compito:
     serie: dict | None = None            # messaggi in serie su WhatsApp Web (studio_whatsapp_web, a copione)
     avvio: object = None                 # compito in coda nel cloud: si fa partire quando tocca a lui
     errori_modello: int = 0
+    senza_ragionamento: bool = False     # il modello non accetta block_binding/effort: si toglie il ragionamento vecchio a mano
     ripartenze: int = 0
     # 23/12 (caccia)
     attesa_presa: float = ESTENSIONE_NON_TROVATA_S   # quanto aspettare l'estensione (di più se il sito è appena ripartito)
@@ -1412,6 +1415,9 @@ def _attr(b, k):
 
 def messaggi_per_modello(msgs: list) -> list:
     """Copia della conversazione con solo le ultime IMMAGINI_TENUTE schermate (le vecchie diventano una riga)."""
+    quante = sum(1 for m in msgs if isinstance(m.get("content"), list) for b in m["content"] if isinstance(b, dict) and b.get("type") == "tool_result"
+                 and isinstance(b.get("content"), list) for x in b["content"] if isinstance(x, dict) and x.get("type") == "image")
+    tenute = quante - max(0, quante - IMMAGINI_TENUTE) // IMMAGINI_GRUPPO * IMMAGINI_GRUPPO
     viste = 0
     out = []
     for m in reversed(msgs):
@@ -1423,7 +1429,7 @@ def messaggi_per_modello(msgs: list) -> list:
                     for x in b["content"]:
                         if isinstance(x, dict) and x.get("type") == "image":
                             viste += 1
-                            if viste > IMMAGINI_TENUTE:
+                            if viste > tenute:
                                 interni.append({"type": "text", "text": "[schermata vecchia tolta]"})
                                 continue
                         interni.append(x)
@@ -1546,17 +1552,27 @@ def _chiama(c: Compito, crea, conn, adesso=None):
     if c.braccio == "cloud":                                                # ondata4-browser-cloud
         testo_sys = testo_sys.replace(INTRO_ESTENSIONE, INTRO_CLOUD) + REGOLA_CLOUD
     system = [{"type": "text", "text": testo_sys, "cache_control": {"type": "ephemeral"}}]
-    for tentativo in range(2):
-        kw = dict(model=model, max_tokens=1024, system=system, tools=strumenti(c.modo, bool(c.documenti)),
-                  tool_choice={"type": "auto", "disable_parallel_tool_use": True},
-                  messages=messaggi_per_modello(c.messaggi))
+    for tentativo in range(3):
+        kw = dict(model=model, max_tokens=4000, system=system, tools=strumenti(c.modo, bool(c.documenti)),
+                  tool_choice={"type": "auto"}, messages=messaggi_per_modello(c.messaggi))
+        if c.senza_ragionamento:
+            kw["messages"] = [{**m, "content": [b for b in m["content"] if not (isinstance(b, dict) and b.get("type") in ("thinking", "redacted_thinking"))]
+                               or [{"type": "text", "text": "…"}]} if isinstance(m.get("content"), list) else m for m in kw["messages"]]
+        else:
+            # le schermate vecchie si tolgono: senza drop_block il ragionamento di prima dava 400 e Jarvis ricominciava da capo (30/12, due volte in un annuncio)
+            kw.update(thinking={"type": "adaptive", "block_binding": {"prefix_mismatch_behavior": "drop_block"}},
+                      extra_headers={"anthropic-beta": "thinking-binding-controls-2026-08-01"}, extra_body={"output_config": {"effort": "low"}})
         try:
             resp = crea(**kw)
         except Exception as e:
-            if tentativo == 0 and "browser_state" in str(e) and _ripara_stato(c):
+            if not c.senza_ragionamento and _stato_http(e) == 400 and re.search(r"thinking|block_binding|effort|output_config|anthropic-beta", str(e), re.I):
+                log.warning("STUDIO browser: ragionamento non accettato da %s (%s): vado senza", model, str(e)[:120])
+                c.senza_ragionamento = True
+                continue
+            if tentativo < 2 and "browser_state" in str(e) and _ripara_stato(c):
                 log.warning("STUDIO browser: risultato senza browser_state riparato e riprovo (%s)", str(e)[:120])
                 continue
-            if c.modo == "toolset" and tentativo == 0 and _rifiuta_toolset(e):
+            if c.modo == "toolset" and tentativo < 2 and _rifiuta_toolset(e):
                 log.warning("STUDIO browser: %s non accettato da %s (%s): passo agli strumenti propri", TOOLSET, model,
                             str(e)[:160])
                 c.modo = "propri"
@@ -1635,6 +1651,7 @@ def passo(cid: str, firma: str, dati: dict, crea=None, conn=None, adesso: dateti
             return {"comando": c.pendente["comando"]}
         da_mandare = None                                # tool_result da aggiungere prima di chiamare il modello
         extra = list((c.pendente or {}).get("extra") or [])  # risultati per chiamate in più nello stesso turno
+        fila, fatti = list((c.pendente or {}).get("fila") or []), list((c.pendente or {}).get("fatti") or [])      # 30/12: azioni dello stesso turno
         if c.stop:
             _chiudi(c, "fermato", "STOP premuto")
             return _fine(c)
@@ -1701,10 +1718,44 @@ def passo(cid: str, firma: str, dati: dict, crea=None, conn=None, adesso: dateti
             else:
                 da_mandare = _esito_comando(c, r)
         if da_mandare is not None:
-            c.messaggi.append({"role": "user", "content": [da_mandare] + extra})
+            fatti.append(da_mandare)
+            if fila and not da_mandare.get("is_error") and not c.da_guardare and not c.stop and not _limite(c, adesso):
+                prossimo = _della_fila(c, fila, fatti)
+                if prossimo is not None:
+                    return prossimo
+            else:
+                fatti += [_risultato_nostro(c, x["pend"], NON_FATTA, True) for x in fila]
+            c.messaggi.append({"role": "user", "content": fatti + extra})
         return _avanti(c, crea, conn, adesso)
     finally:
         c.lock.release()
+
+
+NON_FATTA = "Not executed: an earlier action in this turn failed."
+
+
+def _della_fila(c: Compito, fila: list, fatti: list) -> dict | None:
+    """30/12: la prossima azione dello stesso turno, senza richiamare il modello (stessi controlli di sempre). None = fila finita o fermata: i
+    risultati di quelle non fatte sono già in `fatti`."""
+    x, resto = fila[0], fila[1:]
+    cmd = comando_da(c, x["nome"], x["inp"]) if x["nome"] in MEMBRI or x["nome"] in PROPRI else "Error: questo strumento va usato da solo, in un turno suo."
+    if isinstance(cmd, str):
+        _nota(c, f"Non lo faccio: {cmd.removeprefix('Error: ')}", "avviso")
+        fatti.append(_risultato_nostro(c, x["pend"], cmd, True))
+        fatti += [_risultato_nostro(c, y["pend"], NON_FATTA, True) for y in resto]
+        return None
+    c.passi += 1
+    cmd["passo"] = c.passi
+    c.pendente = {**x["pend"], "comando": cmd, "fila": resto, "fatti": fatti}
+    c.adesso_fa = descrivi(cmd)
+    return _parti_comando(c, cmd)
+
+
+def _parti_comando(c: Compito, cmd: dict) -> dict:
+    if cmd.get("delicato"):                                 # indirizzo che fa da solo un'azione (logout, checkout...)
+        r_ = {"serve_conferma": {"elemento": cmd["url"]}, "url": cmd["url"]}
+        return _conferma_da_sola(c, r_) if _gia_confermato(c, r_) else _chiedi_conferma(c, r_)      # coperto dal sì del piano (mai i soldi)
+    return {"comando": cmd}
 
 
 def _esito_vecchio(c: Compito, r: dict) -> bool:
@@ -1875,10 +1926,9 @@ def _avanti(c: Compito, crea, conn, adesso) -> dict:
         nome = str(_attr(b, "name") or "")
         inp = _attr(b, "input") if isinstance(_attr(b, "input"), dict) else {}
         pend = {"id": _attr(b, "id"), "nome": nome, "toolset": _attr(b, "toolset_name"), "pensiero": testo}
-        risposte = []
-        for altro in chiamate[1:]:                         # non dovrebbero arrivare (disable_parallel_tool_use)
-            p2 = {"id": _attr(altro, "id"), "toolset": _attr(altro, "toolset_name")}
-            risposte.append(_risultato_nostro(c, p2, "Not executed: an earlier action in this turn failed.", True))
+        fila = [{"pend": {"id": _attr(x, "id"), "nome": str(_attr(x, "name") or ""), "toolset": _attr(x, "toolset_name"), "pensiero": testo},
+                 "nome": str(_attr(x, "name") or ""), "inp": _attr(x, "input") if isinstance(_attr(x, "input"), dict) else {}} for x in chiamate[1:]]
+        risposte = [_risultato_nostro(c, x["pend"], NON_FATTA, True) for x in fila]        # se la prima non parte
         if nome == "fine_compito":
             riass = _corto(inp.get("riassunto") or testo or "Finito.", 800)
             if inp.get("esito") == "non_riuscito":
@@ -1931,19 +1981,14 @@ def _avanti(c: Compito, crea, conn, adesso) -> dict:
             _nota(c, f"Non lo faccio: {cmd.removeprefix('Error: ')}", "avviso")
             c.messaggi.append({"role": "user", "content": [_risultato_nostro(c, pend, cmd, True)] + risposte})
             continue
-        if risposte:                                       # i risultati delle chiamate in più li aggiunge il prossimo passo
-            pend["extra"] = risposte
+        if fila:                                           # 30/12: le altre partono una dopo l'altra, senza richiamare il modello
+            pend["fila"], pend["extra"] = fila[:INSIEME_MAX - 1], risposte[INSIEME_MAX - 1:]
         cmd["passo"] = c.passi + 1
         c.pendente = {**pend, "comando": cmd}
         c.passi += 1
         if not testo:
             c.adesso_fa = descrivi(cmd)
-        if cmd.get("delicato"):                             # indirizzo che fa da solo un'azione (logout, checkout...)
-            r_ = {"serve_conferma": {"elemento": cmd["url"]}, "url": cmd["url"]}
-            if _gia_confermato(c, r_):                      # 13/12 agente: coperto dal sì del piano (mai i soldi)
-                return _conferma_da_sola(c, r_)
-            return _chiedi_conferma(c, r_)
-        return {"comando": cmd}
+        return _parti_comando(c, cmd)
     _chiudi(c, "fermato", "mi sono girato troppo intorno: riprova con un compito più semplice")
     return _fine(c)
 

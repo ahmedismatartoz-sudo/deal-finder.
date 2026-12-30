@@ -376,3 +376,92 @@ def test_stesse_regole_nel_server_e_nell_estensione():
         assert pezzo in mani and pezzo in B.ACQUISTO_RE.pattern, pezzo
     for d in ("bbva", "bcc[a-z]*", "sumup"):
         assert d in jarvis and d in B.BLOCCATI.pattern, d
+
+
+# ================================================================== 30/12: lento e fermo a metà annuncio
+def cervello(*turni):
+    """Ogni turno è una lista di blocchi; un'eccezione si solleva. .kw = quello che è arrivato al modello."""
+    kw_visti = []
+
+    def crea(**kw):
+        kw_visti.append(kw)
+        t = turni[min(len(kw_visti), len(turni)) - 1]
+        if isinstance(t, Exception):
+            raise t
+        return types.SimpleNamespace(content=t, usage={"input_tokens": 1, "output_tokens": 1})
+    crea.kw = kw_visti
+    return crea
+
+
+def az(i, nome, **inp):
+    return Bl(type="tool_use", id=f"t{i}", name=nome, input=inp)
+
+
+def campo(i, v):
+    return az(i, "form_input", target={"type": "ref", "ref": f"ref_{i}"}, value=v)
+
+
+URL = "https://www.subito.it/inserisci"
+
+
+def test_piu_campi_in_una_risposta_sola(br):
+    c = B.nuovo_compito(1, "Pubblica la C 180", ["*"], preautorizzato=True)
+    crea = cervello([campo(1, "2010"), campo(2, "160000"), campo(3, "8000")], [az(9, "read_page")])
+    assert passo(c, crea)["comando"]["passo"] == 1
+    a = passo(c, crea, {"testo": "scritto 1", "url": URL})
+    b = passo(c, crea, {"testo": "scritto 2", "url": URL})
+    assert (a["comando"]["passo"], b["comando"]["passo"], len(crea.kw)) == (2, 3, 1), "tre campi, una chiamata al modello"
+    assert passo(c, crea, {"testo": "scritto 3", "url": URL})["comando"]["azione"] == "read_page"
+    ris = [x for x in c.messaggi if x["role"] == "user"][-1]["content"]
+    assert [x["tool_use_id"] for x in ris] == ["t1", "t2", "t3"] and not any(x.get("is_error") for x in ris), "un esito per ogni azione, in ordine"
+
+
+def test_una_non_va_le_altre_non_partono(br):
+    c = B.nuovo_compito(1, "Pubblica la C 180", ["*"], preautorizzato=True)
+    crea = cervello([campo(1, "2010"), campo(2, "160000"), az(3, "fine_compito", esito="fatto", riassunto="ok")], [az(9, "read_page")])
+    passo(c, crea)
+    out = passo(c, crea, {"errore": "elemento non trovato", "url": URL})
+    ris = c.messaggi[-2]["content"]
+    assert out["comando"]["azione"] == "read_page" and [x["tool_use_id"] for x in ris] == ["t1", "t2", "t3"] and all(x["is_error"] for x in ris)
+    assert ris[1]["content"][0]["text"] == B.NON_FATTA and not c.finito()
+
+
+def test_nella_fila_valgono_le_stesse_regole(br):
+    c = B.nuovo_compito(1, "Pubblica la C 180", ["*"])
+    crea = cervello([campo(1, "2010"), az(2, "left_click", target={"type": "ref", "ref": "ref_2"}), campo(3, "x")], [az(9, "read_page")])
+    passo(c, crea)
+    passo(c, crea, {"testo": "scritto", "url": URL})
+    out = passo(c, crea, {"serve_conferma": {"elemento": "Pubblica"}, "url": URL})
+    assert out["attesa"] == "conferma" and len(crea.kw) == 1, "senza il sì al piano il pulsante aspetta il titolare"
+    c2 = B.nuovo_compito(2, "Pubblica la C 180", ["*"], preautorizzato=True)
+    crea = cervello([campo(1, "2010"), az(2, "left_click", target={"type": "ref", "ref": "ref_2"}), campo(3, "x")], [az(9, "read_page")])
+    passo(c2, crea)
+    passo(c2, crea, {"testo": "scritto", "url": URL})
+    assert passo(c2, crea, {"serve_conferma": {"elemento": "Pubblica"}, "url": URL})["comando"]["confermato"]
+    assert passo(c2, crea, {"testo": "Cliccato", "url": URL})["comando"]["azione"] == "read_page" and c2.premuti == 1, "dopo Pubblica prima si riguarda la pagina"
+    c3 = B.nuovo_compito(3, "Pubblica la C 180", ["*"])
+    crea = cervello([campo(1, "2010"), az(2, "navigate", url="https://www.paypal.com")], [az(9, "read_page")])
+    passo(c3, crea)
+    assert passo(c3, crea, {"testo": "scritto", "url": URL})["comando"]["azione"] == "read_page"
+    assert c3.messaggi[-2]["content"][1]["is_error"]
+
+
+class E400(Exception):
+    status_code = 400
+
+
+def test_il_ragionamento_vecchio_non_ferma_piu_il_lavoro(br):
+    pensa = Bl(type="thinking", thinking="…", signature="s")
+    c = B.nuovo_compito(1, "Pubblica la C 180", ["*"], preautorizzato=True)
+    crea = cervello([pensa, az(1, "screenshot")], E400("thinking.block_binding: Extra inputs are not permitted"), [az(2, "read_page")])
+    passo(c, crea)
+    assert crea.kw[0]["thinking"]["block_binding"] == {"prefix_mismatch_behavior": "drop_block"} and "thinking-binding-controls" in crea.kw[0]["extra_headers"]["anthropic-beta"]
+    assert passo(c, crea, {"testo": "ok", "url": URL})["comando"]["azione"] == "read_page"
+    assert c.ripartenze == 0 and "thinking" not in crea.kw[2] and '"thinking"' not in json.dumps(crea.kw[2]["messages"], default=str)
+
+
+def test_schermate_vecchie_tolte_a_gruppi():
+    img = {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": "x"}}
+    m = lambda n: [{"role": "user", "content": [{"type": "tool_result", "tool_use_id": str(i), "content": [img]}]} for i in range(n)]
+    tenute = [sum(b["content"][0]["type"] == "image" for x in B.messaggi_per_modello(m(n)) for b in x["content"]) for n in range(1, 11)]
+    assert tenute == [1, 2, 3, 4, 5, 2, 3, 4, 5, 2]
