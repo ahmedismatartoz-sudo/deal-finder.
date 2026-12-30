@@ -91,6 +91,10 @@ PROVINCE_200KM = _entro()
 # le montagne di confine): rileggerli raddoppierebbe le richieste senza annunci nuovi.
 # zipr=200 era già usato dal tempo reale (19/10, TR_RAGGIO 200) e dalla raccolta FOCUS_RAGGIO.
 CENTRI_AS_200KM = (("20121", "200"), ("18100", "50"), ("38122", "70"))
+# 30/12 (cliente: "fai subito per tutta l'Emilia-Romagna"): Bologna, Ferrara, Ravenna, Forlì-Cesena e Rimini stanno sul
+# bordo o fuori dal cerchio di Milano: un centro in più, Ravenna 110 km (Bologna 68, Cattolica 66, Porretta 101).
+CENTRO_AS_ROMAGNA = ("48121", "110")
+CENTRI_AS_200KM = CENTRI_AS_200KM + (CENTRO_AS_ROMAGNA,)
 # 30/11: Roma, 100 km da CG Auto Roma Group (CAP 00191) quando SITO_ROMA è acceso
 if SITO_ROMA:
     CENTRI_AS_200KM = CENTRI_AS_200KM + (("00191", str(int(RAGGIO_ROMA_KM))),)

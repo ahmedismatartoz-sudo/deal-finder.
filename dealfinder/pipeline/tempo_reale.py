@@ -30,7 +30,7 @@ from . import copertura_lettura as _CL          # 25/11: riga COPERTURA_LETTURA 
 REGIONI = {
     "lombardia": ["MI", "MB", "BG", "BS", "CO", "VA", "LC", "LO", "PV", "CR", "MN", "SO"],
     "piemonte": ["NO", "VC", "BI", "VB", "AL", "AT", "TO", "CN"],        # 9/11: CN per Torino e dintorni
-    "emilia-romagna": ["PC", "PR", "RE", "MO"],
+    "emilia-romagna": ["PC", "PR", "RE", "MO", "BO", "FE", "RA", "FC", "RN"],      # 30/12: tutta la regione
     "liguria": ["GE", "SV", "SP", "IM"],
     # 28/11 (Subito 200 km, decisione del cliente: "leggere Subito in tutte le province entro 200 km"): le province di
     # zone.PROVINCE_200KM che mancavano, SOLO quelle (non le intere regioni: Padova, Bolzano, Lucca... restano fuori).
@@ -1799,6 +1799,8 @@ _AS_SCOMPARSI_DB: set = set()
 
 _as_veloce_diag: Counter = Counter()
 _as_roma_ultimo = [0.0]   # 9/12: ultimo giro veloce AutoScout24 su Roma
+_as_romagna_ultimo = [0.0]   # 30/12: ultimo giro veloce AutoScout24 su Bologna e Romagna
+AS_ROMAGNA_MIN = 5
 
 
 def _autoscout_nuovi(conn, pagine: int | None = None) -> list:
@@ -1826,6 +1828,12 @@ def _autoscout_nuovi(conn, pagine: int | None = None) -> list:
             _as_roma_ultimo[0] = time.time()
     except Exception:
         pass
+    # 30/12 (cliente: tutta l'Emilia-Romagna): il cerchio di Milano finisce a Bologna; stesso passo di Roma
+    if time.time() - _as_romagna_ultimo[0] >= AS_ROMAGNA_MIN * 60:
+        from ..zone import CENTRO_AS_ROMAGNA
+        centri.append(CENTRO_AS_ROMAGNA)
+        _as_romagna_ultimo[0] = time.time()
+    raccolti: set = set()                          # già presi da un altro centro in questo giro
     for zip_c, zipr_c in centri:
         fermo_su_nota = False
         page = 0
@@ -1856,7 +1864,7 @@ def _autoscout_nuovi(conn, pagine: int | None = None) -> list:
                 break
             ids = [str(it.get("id")) for it in items if isinstance(it, dict)]
             noti = _as_noti(conn, ids)
-            gia = noti | (set(ids) & visti)
+            gia = noti | (set(ids) & visti) | (set(ids) & raccolti)      # 30/12: i cerchi si toccano a Bologna
             nuovi_pagina = set()
             for it in items:
                 l = parse_item(it)
@@ -1872,6 +1880,7 @@ def _autoscout_nuovi(conn, pagine: int | None = None) -> list:
                 if _solo_privati():
                     l.seller_type = "privato"
                 out.append(l)                          # in zona: "visto" solo dopo il salvataggio (_segna_visti)
+                raccolti.add(str(l.source_id))
             if len(gia) >= len(ids):           # pagina tutta già vista: i successivi sono più vecchi
                 fermo_su_nota = True
                 _CL.nota("autoscout24", "veloce", motivo="gia_visto")

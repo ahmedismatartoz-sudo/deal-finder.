@@ -214,10 +214,10 @@ def test_lavori_registrati_solo_nel_sito():
 def test_subito_regioni_coprono_tutte_le_33_province_e_solo_quelle():
     from dealfinder.collectors.subito import PROVINCE_KEYS_NOTE, REGION_CODES
     from dealfinder.pipeline import lettura_completa as LC, tempo_reale as tr
-    from dealfinder.zone import MILANO, PROVINCE_200KM, TORINO
+    from dealfinder.zone import MILANO, PROVINCE_200KM, RAVENNA, TORINO
     tutte = {p for v in tr.REGIONI.values() for p in v}
     assert set(PROVINCE_200KM) <= tutte
-    assert tutte <= set(PROVINCE_200KM) | set(MILANO) | set(TORINO)          # niente Padova, Bolzano, Lucca...
+    assert tutte <= set(PROVINCE_200KM) | set(MILANO) | set(TORINO) | set(RAVENNA)   # 30/12 Romagna; niente Padova, Bolzano, Lucca...
     for reg, provs in tr.REGIONI.items():
         codice = REGION_CODES[reg]
         for p in provs:

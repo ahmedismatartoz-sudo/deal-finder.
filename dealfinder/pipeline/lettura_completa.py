@@ -248,8 +248,9 @@ def province_subito(zona: set) -> list:
 def zona_subito() -> set:
     """Province di Subito della lettura completa: la zona attiva (zone.tutte()) e, dal 28/11 (Subito 200 km, decisione
     del cliente), tutte le province entro 200 km da Milano (zone.PROVINCE_200KM). Mai Roma."""
-    from ..zone import PROVINCE_200KM, ROMA, ROMA_SITO, tutte
-    return ((set(tutte()) | set(PROVINCE_200KM)) - set(ROMA)) | set(ROMA_SITO)     # 30/11: Roma entro 100 km da CG
+    from ..zone import PROVINCE_200KM, RAVENNA, ROMA, ROMA_SITO, tutte
+    # 30/11: Roma entro 100 km da CG; 30/12: Bologna, Ferrara e Romagna (tutta l'Emilia-Romagna)
+    return ((set(tutte()) | set(PROVINCE_200KM) | set(RAVENNA)) - set(ROMA)) | set(ROMA_SITO)
 
 
 # 29/11 (mercato per zona, decisione del cliente 28/11 23:41): i COMMERCIANTI di Subito delle province nuove dei 200 km
@@ -429,9 +430,9 @@ def leggi_autoscout(L: Lettore, client, fasce=None, centri=None, anno_min: int |
 
 # ------------------------------------------------------------------ stato del ciclo (tabella tempo_reale)
 
-def _stato(conn) -> dict:
+def _stato(conn, riga: str = RIGA) -> dict:
     try:
-        r = conn.execute("SELECT stats FROM tempo_reale WHERE giro=%s", (RIGA,)).fetchone()
+        r = conn.execute("SELECT stats FROM tempo_reale WHERE giro=%s", (riga,)).fetchone()
     except Exception:
         try:
             conn.rollback()
@@ -447,11 +448,11 @@ def _stato(conn) -> dict:
     return s if isinstance(s, dict) else {}
 
 
-def _scrivi_stato(conn, s: dict) -> None:
+def _scrivi_stato(conn, s: dict, riga: str = RIGA) -> None:
     try:
         conn.execute("INSERT INTO tempo_reale (giro, ultimo_at, stats) VALUES (%s, now(), %s) "
                      "ON CONFLICT (giro) DO UPDATE SET ultimo_at=EXCLUDED.ultimo_at, stats=EXCLUDED.stats",
-                     (RIGA, json.dumps(s)))
+                     (riga, json.dumps(s)))
         conn.commit()
     except Exception as e:
         try:
@@ -591,12 +592,108 @@ def giro(conn, minuti: float | None = None, forza: bool = False, fonti=FONTI, le
     return esito
 
 
+# ------------------------------------------------------------------ 30/12 prima lettura di Bologna, Ferrara e Romagna
+# Cliente: "fai subito per tutta l'Emilia-Romagna". Il ciclo giornaliero dura circa un giorno e legge quel centro per
+# ultimo: qui, UNA volta sola, si leggono subito le cinque province nuove, a pezzi di GIRO_MINUTI, riprendendo da dove
+# si era arrivati (passi). Stessi client, pause, lucchetto e regole; con un blocco del portale si smette e il resto lo
+# legge il ciclo giornaliero.
+ROMAGNA_JOB = "lettura_romagna:3012"
+ROMAGNA_PAUSA_MIN = 3
+
+
+def prima_romagna(conn, minuti: float | None = None, lettori: dict | None = None, adesso=time.time) -> dict | None:
+    """Un pezzo della prima lettura, None se è già finita (o se la lettura completa è spenta)."""
+    from .. import automatismi
+    if not automatismi.attivo("lettura_completa"):
+        return None
+    s = _stato(conn, ROMAGNA_JOB)
+    if s.get("finito"):
+        return None
+    from . import passi, tempo_reale as tr
+    from ..zone import CENTRO_AS_ROMAGNA, RAVENNA
+    per_fonte: dict = s.setdefault("salvati", {})
+
+    def salva(listings: list) -> int:
+        from collections import Counter
+        c: Counter = Counter()
+        try:
+            tr._salva(conn, listings, c)
+            tr.coda_dopo_lettura(conn, listings, "lettura_romagna", c)
+            conn.commit()
+        except Exception as e:
+            conn.rollback()
+            log.warning("LETTURA_ROMAGNA salvataggio non riuscito: %s", type(e).__name__)
+            return 0
+        nuovi = sum(1 for l in listings if getattr(l, "_tr_ev", None) == "nuovo")
+        if listings:
+            f = listings[0].source
+            per_fonte[f] = per_fonte.get(f, 0) + int(c.get("salvati", 0))
+            s["nuovi"] = int(s.get("nuovi") or 0) + nuovi
+        return nuovi
+
+    if lettori is None:
+        def _sub(L):
+            from ..collectors.subito import SubitoCollector
+            from ..db import db_pieno
+            leggi_subito(L, SubitoCollector(proxy=None), set(RAVENNA), solo_privati=bool(db_pieno(conn)))
+        lettori = {"autoscout24": lambda L: leggi_autoscout(L, client_autoscout(tr), centri=[CENTRO_AS_ROMAGNA]),
+                   "subito": _sub}
+    scadenza = adesso() + float(minuti if minuti is not None else GIRO_MINUTI) * 60
+    fatte = s.setdefault("fatte", {})
+    tempo = False
+    m = CL.apri("lettura_romagna")
+    with passi.locale(ROMAGNA_JOB):
+        for fonte, leggi in lettori.items():
+            if fatte.get(fonte):
+                continue
+            L = Lettore(salva, scadenza=scadenza, dormi=tr._dormi, fermato=tr.fermato, adesso=adesso)
+            try:
+                leggi(L)
+                fatte[fonte] = "incompleta" if L.incompleta else "letta"
+            except Tempo:
+                tempo = True
+                break
+            except Blocco as b:
+                fatte[fonte] = f"blocco {str(b)[:60]}"
+            except Exception as e:
+                fatte[fonte] = f"errore {type(e).__name__}"
+        CL.chiudi(m, extra={"salvati": dict(per_fonte), "fermato_tempo": tempo})
+    if not tempo:
+        s["finito"] = adesso()
+        try:
+            passi.finito(ROMAGNA_JOB)
+        except Exception as e:
+            log.warning("LETTURA_ROMAGNA passi non cancellati: %s", type(e).__name__)
+    _scrivi_stato(conn, s, ROMAGNA_JOB)
+    return s
+
+
 # ------------------------------------------------------------------ avvii
+
+def _filo_romagna(fine, guardiano, tr) -> None:
+    while not fine.ev.is_set():
+        if guardiano is not None:
+            guardiano.inizio = time.time()
+        try:
+            s = tr.con_lucchetto("lettura", prima_romagna)
+            log.warning("LETTURA_ROMAGNA %s", json.dumps(s, ensure_ascii=False))
+        except Exception as e:
+            log.warning("LETTURA_ROMAGNA non riuscita: %s", type(e).__name__)
+            return                        # la zona la legge comunque il ciclo giornaliero
+        finally:
+            if guardiano is not None:
+                guardiano.inizio = None
+        if s is None or s.get("finito"):
+            return
+        fine.ev.wait(ROMAGNA_PAUSA_MIN * 60)
+
 
 def filo_worker(fine, guardiano=None, tr=None) -> None:
     """Filo del worker del tempo reale: un pezzo ogni PAUSA_GIRI_MIN minuti, con un lucchetto suo ('lettura')."""
     if tr is None:
         from . import tempo_reale as tr
+    fine.ev.wait(ROMAGNA_PAUSA_MIN * 60)
+    _filo_romagna(fine, guardiano, tr)
     fine.ev.wait(PRIMO_GIRO_MIN * 60)
     while not fine.ev.is_set():
         if guardiano is not None:

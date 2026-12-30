@@ -72,7 +72,8 @@ PROVINCE_KEYS_NOTE = {
     4: {"BG": "1", "BS": "2", "CO": "3", "CR": "4", "LC": "5", "LO": "6", "MN": "7", "MI": "8", "MB": "9", "PV": "10",
         "SO": "11", "VA": "12"},                                                       # Lombardia
     2: {"AL": "1", "AT": "2", "BI": "3", "CN": "4", "NO": "5", "TO": "6", "VB": "7", "VC": "8"},   # Piemonte
-    8: {"MO": "4", "PR": "5", "PC": "6", "RE": "8"},                                    # Emilia-Romagna
+    # 30/12: Bologna, Ferrara, Forlì-Cesena, Ravenna e Rimini dalla stessa regola alfabetica (MO 4, PR 5, PC 6, RE 8 visti)
+    8: {"BO": "1", "FE": "2", "FC": "3", "MO": "4", "PR": "5", "PC": "6", "RA": "7", "RE": "8", "RN": "9"},
     3: {"GE": "1", "IM": "2", "SP": "3", "SV": "4"},                                    # Liguria
     # 28/11 (Subito 200 km): codici DEDOTTI dall'ordine alfabetico dentro la regione (regola valida per tutti quelli
     # visti: Lombardia, Piemonte, Emilia-Romagna, Liguria; Imperia = 2 tra Genova 1 e La Spezia 3). Solo ripiego:

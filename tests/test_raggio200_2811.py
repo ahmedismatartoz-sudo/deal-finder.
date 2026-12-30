@@ -98,7 +98,8 @@ def test_centri_autoscout_coprono_il_cerchio_e_le_province():
     finally:
         if vecchio is not None:
             os.environ["TR_RAGGIO_AS"] = vecchio
-    assert centri == [("20121", "200"), ("18100", "50"), ("38122", "70")] == list(zone.CENTRI_AS_200KM)
+    assert centri == [("20121", "200"), ("18100", "50"), ("38122", "70"),
+                      ("48121", "110")] == list(zone.CENTRI_AS_200KM)      # 30/12: Bologna e Romagna
 
     def coperto(pt):
         return any(geo.km(CAP[c], pt) <= float(r) for c, r in centri)
