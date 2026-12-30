@@ -40,13 +40,46 @@
   }
 
   /* ---------------------------------------------------------------- chat */
-  let chat = null, allegati = [], parlando = false;
-  const detti = [];
+  let chat = null, allegati = [], parlando = false, ripresa = false;
+  const detti = [], coda = [];
+  /* il testo di Jarvis: grassetti, elenchi e tabelle; sempre come testo, mai come HTML */
+  const grassi = t => String(t).split(/\*\*(.+?)\*\*/g).map((x, i) => i % 2 ? el("b", {textContent: x}) : x.replace(/^#+\s*/, "").replace(/`/g, ""));
+  function scritto(t) {
+    const fuori = []; let lista = null, righe = null;
+    for (const g of String(t || "").split("\n")) {
+      const r = g.replace(/^\s{0,3}>\s?/, "");
+      const punto = r.match(/^\s*(?:[-*•]|(\d+)[.)])\s+(.*)$/), cella = /^\s*\|.*\|\s*$/.test(r);
+      if (cella) {
+        if (/^[\s|:-]+$/.test(r)) continue;
+        if (!righe) { righe = el("table"); fuori.push(el("div", {className: "tab"}, righe)); }
+        righe.append(el("tr", {}, r.trim().slice(1, -1).split("|").map(c => el(righe.children.length ? "td" : "th", {}, grassi(c.trim())))));
+        lista = null; continue;
+      }
+      righe = null;
+      if (punto) { if (!lista || (lista.tagName === "OL") !== !!punto[1]) { lista = el(punto[1] ? "ol" : "ul"); fuori.push(lista); } lista.append(el("li", {}, grassi(punto[2]))); continue; }
+      lista = null; if (r.trim()) fuori.push(el("p", {}, grassi(r)));
+    }
+    return fuori;
+  }
+  /* la conversazione di oggi resta anche se il telefono ricarica la pagina */
+  async function riprendi() {
+    if (ripresa || capo) return; ripresa = true;
+    try {
+      const u = ((await api("/api/studio/chat")).chat || [])[0], quando = u && new Date(u.aggiornato || u.creato);
+      if (!u || isNaN(quando) || Date.now() - quando > 14 * 3600e3 || detti.length) return;
+      const d = await api("/api/studio/chat/" + u.id);
+      if (detti.length) return;
+      chat = u.id;
+      for (const x of (d.messaggi || []).slice(-30)) detti.push(x.ruolo === "user" ? {io: true, testo: x.testo, file: (x.file || []).map(f => f.nome)} : {testo: x.testo, file: x.file, link: x.link, azione: x.azione, deciso: !!x.deciso});
+      mostraChat();
+    } catch (e) {}
+  }
   function disegnaMessaggio(m) {
     if (m.io) return el("div", {className: "m io"}, el("div", {}, m.testo, m.file?.length ? el("div", {}, el("small", {textContent: m.file.join(", ")})) : null));
-    const e = el("div", {className: "m"}, el("div", {textContent: m.testo || (m.passo ? "" : "Un attimo…")}));
+    const e = el("div", {className: "m"}, el("div", {className: "detto"}, m.testo ? scritto(m.testo) : m.passo ? "" : "Un attimo…"));
     if (m.passo) e.append(el("small", {textContent: m.passo + "…"}));
     if (m.file?.length) e.append(el("div", {className: "fila"}, m.file.map(f => el("button", {className: "b", type: "button", onclick: () => apriFile("/api/studio/chat/file/" + f.id), textContent: f.nome}))));
+    m.link = m.link?.filter(l => !m.file?.some(f => String(l.testo || "").includes(f.nome)));      // lo stesso file due volte
     if (m.link?.length) e.append(el("div", {className: "fila"}, m.link.map(l => el("button", {className: "b", type: "button", onclick: () => apriFile(l.url), textContent: l.testo || "Apri il documento"}))));
     if (m.azione?.id && !m.deciso) {
       const decidi = si => async () => {
@@ -61,12 +94,13 @@
   }
   function mostraChat() {
     const z = $(".messaggi"); if (!z) return;
-    z.replaceChildren(...(detti.length ? detti.map(disegnaMessaggio) : [el("div", {className: "vuota"}, el("div", {className: "sfera"}), el("h1", {textContent: "Ciao " + io.nome}),
+    z.replaceChildren(...(detti.length ? [...detti.map(disegnaMessaggio), ...coda.map(testo => disegnaMessaggio({io: true, testo}))] : [el("div", {className: "vuota"}, el("div", {className: "sfera"}), el("h1", {textContent: "Ciao " + io.nome}),
       el("p", {className: "piano", textContent: io.ruolo === "meccanico" ? "Dimmi che lavoro inizi, cosa hai montato, che pezzi servono. Le bolle mandamele in foto." : "Chiedimi di un'auto, un cliente o un appuntamento. Le bolle e le fatture mandamele qui, anche tutte insieme."}))]));
     z.scrollTop = z.scrollHeight;
   }
   async function manda(testo) {
-    if (parlando || (!testo && !allegati.length)) return;
+    if (!testo && !allegati.length) return;
+    if (parlando) { coda.push(testo); mostraChat(); return; }          // scritto mentre Jarvis risponde: parte appena ha finito
     const file = allegati; allegati = []; parlando = true; disegnaScrivi();
     detti.push({io: true, testo, file: file.map(f => f.name)});
     const m = {testo: "", passo: file.length ? "Carico i file" : ""}; detti.push(m); mostraChat();
@@ -96,6 +130,7 @@
       }
     } catch (e) { m.testo = m.testo || e.message; m.passo = ""; }
     parlando = false; mostraChat(); disegnaScrivi();
+    if (coda.length) manda(coda.splice(0).join("\n"));
   }
   let reg = null;
   async function voce() {
@@ -113,22 +148,23 @@
   }
   function disegnaScrivi() {
     const z = $(".scrivi"); if (!z) return;
-    const prima = $("#testo")?.value || "";
-    const testo = el("textarea", {id: "testo", rows: 1, placeholder: "Scrivi a Jarvis", ariaLabel: "Scrivi a Jarvis", value: parlando ? "" : prima,
+    const prima = $("#testo")?.value || "", scriveva = document.activeElement?.id === "testo";
+    const testo = el("textarea", {id: "testo", rows: 1, placeholder: "Scrivi a Jarvis", ariaLabel: "Scrivi a Jarvis", value: prima,
       onkeydown: e => { if (e.key === "Enter" && !e.shiftKey && matchMedia("(pointer:fine)").matches) { e.preventDefault(); e.target.form.requestSubmit(); } },
       oninput: e => { e.target.style.height = "auto"; e.target.style.height = e.target.scrollHeight + "px"; }});
     const scegli = el("input", {type: "file", multiple: true, hidden: true, onchange: e => { allegati = [...allegati, ...e.target.files].slice(0, 40); disegnaScrivi(); }});
     z.replaceChildren(...(allegati.length ? [el("div", {className: "file"}, allegati.length === 1 ? allegati[0].name : allegati.length + " file pronti", " ", el("button", {className: "b", type: "button", textContent: "Togli", onclick: () => { allegati = []; disegnaScrivi(); }}))] : []),
-      el("form", {onsubmit: e => { e.preventDefault(); const t = testo.value.trim(); if (!parlando) { testo.value = ""; manda(t); } }}, scegli,
+      el("form", {onsubmit: e => { e.preventDefault(); const t = testo.value.trim(); testo.value = ""; testo.style.height = "auto"; manda(t); }}, scegli,
         el("button", {className: "b", type: "button", textContent: "File", onclick: () => scegli.click()}),
         el("button", {className: "b" + (reg ? " registra" : ""), type: "button", textContent: reg ? "Ferma" : "Parla", onclick: voce}), testo,
-        el("button", {className: "b forte", type: "submit", disabled: parlando, textContent: "Manda"})));
+        el("button", {className: "b forte", type: "submit", textContent: "Manda"})));
+    if (scriveva) testo.focus();
   }
   function vChat() {
     vista.className = "chat"; vista.replaceChildren(el("div", {className: "messaggi", ariaLive: "polite"}), el("div", {className: "scrivi"}));
     vista.ondragover = e => e.preventDefault();
     vista.ondrop = e => { e.preventDefault(); allegati = [...allegati, ...e.dataTransfer.files].slice(0, 40); disegnaScrivi(); };
-    mostraChat(); disegnaScrivi();
+    mostraChat(); disegnaScrivi(); riprendi();
   }
 
   /* ---------------------------------------------------------------- documenti */
@@ -195,7 +231,7 @@
   const lavoro = x => el("div", {className: "lav" + (x.al_lavoro ? " ora" : "")}, el("b", {textContent: x.auto}), el("div", {}, x.targa ? el("span", {className: "targa", textContent: x.targa}) : null, x.quando ? (x.quando.includes("/") ? x.quando : "alle " + x.quando) : ""),
     el("div", {textContent: x.lavoro}), el("div", {className: x.ricambi_mancanti ? "at" : "piano", textContent: x.al_lavoro ? "Ci lavora " + x.al_lavoro : x.ricambi_mancanti ? (x.ricambi_mancanti === 1 ? "Manca 1 ricambio" : `Mancano ${x.ricambi_mancanti} ricambi`) : x.stato_testo}));
   function tabellone(d) {
-    const col = [...d.operatori, ...(d.da_assegnare.length || !d.operatori.length ? [{operatore: "Da assegnare", auto: d.da_assegnare}] : [])];
+    const col = [...d.operatori, ...(d.da_assegnare.length || !d.operatori.length ? [{operatore: "Da assegnare", auto: d.da_assegnare}] : []), ...(d.pronte?.length ? [{operatore: "Pronte", auto: d.pronte}] : [])];
     return el("div", {className: "monitor"}, col.map(c => el("section", {}, el("h2", {}, c.operatore, el("span", {textContent: c.auto.length === 1 ? "1 auto" : c.auto.length + " auto"})), c.auto.length ? c.auto.map(lavoro) : el("p", {className: "piano", textContent: "Niente da fare."}))));
   }
   function vOfficina() {

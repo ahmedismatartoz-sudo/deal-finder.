@@ -525,3 +525,52 @@ def test_archiviare_pastiglie_non_e_un_guasto():
     assert CH.prudenza("ho montato i freni", r, squadra=True) == r
     assert "Per sicurezza" in CH.prudenza("i freni fischiano, posso guidarla?", "Pastiglie finite.", squadra=True)
     assert "Per sicurezza" in CH.prudenza("cos'è questo pezzo dei freni?", "Un disco freno rotto.", True)
+
+
+def test_bolla_e_meccanico_un_pezzo_solo():
+    """31/12 prova dal vivo: il meccanico segna i pezzi montati e la segreteria archivia la bolla. Il costo è uno solo, in qualunque ordine."""
+    db = _db()
+    a = _auto(db, "ZZ101PR")
+    l = D.apri_lavoro(db, 1, {"descrizione": "Tagliando", "targa": "ZZ 101 PR"})
+    assert db.execute("SELECT gestionale_auto_id AS g FROM studio_lavori WHERE id=%s", (l["id"],)).fetchone()["g"] == a      # detta la targa: è l'auto dello stock
+    for d, q, c in (("filtro olio", 1, 11.5), ("olio 5W30 litri", 5, 8.6)):
+        D.aggiungi_riga(db, 1, {"lavoro_id": l["numero"], "descrizione": d, "quantita": q, "costo": c, "gia_montato": True})
+    _metti(db, _bolla(numero="1301", targa="ZZ101PR", imponibile=60.5, righe=[{"codice": "FO", "descrizione": "Filtro olio", "quantita": 1, "importo": 11.5},
+                                                                             {"codice": "OL", "descrizione": "Olio 5W30 1L", "quantita": 5, "importo": 43}, {"codice": "GU", "descrizione": "Guarnizione coppa", "quantita": 1, "importo": 6}]))
+    assert DOC.costi_di(db, 1, auto_id=a) == 60.5
+    r = D.aggiungi_riga(db, 1, {"lavoro_id": l["numero"], "descrizione": "guarnizione della coppa", "quantita": 1, "costo": 6, "gia_montato": True})
+    assert r.get("gia_sulla_scheda") and DOC.costi_di(db, 1, auto_id=a) == 60.5
+    k = D.cambia_stato_lavoro(db, 1, {"lavoro_id": l["numero"], "km": "198.003"})
+    assert k["km_segnati"] == 198003 and db.execute("SELECT km FROM gestionale_auto WHERE id=%s", (a,)).fetchone()["km"] == 198003
+    assert "km_non_cambiati" in D.cambia_stato_lavoro(db, 1, {"lavoro_id": l["numero"], "km": 120})
+
+
+def test_scheda_delle_spese_non_e_un_lavoro():
+    from dealfinder.web import studio_stock as S
+    db = _db()
+    a = _auto(db, "ZZ102PR")
+    S._scheda_preparazione(db, 1, dict(db.execute("SELECT * FROM gestionale_auto WHERE id=%s", (a,)).fetchone()))
+    assert not [x for x in D.lavori(db, 1, {})["lavori"] if x["targa"] == "ZZ102PR"]
+    assert [x for x in D.lavori(db, 1, {"testo": "ZZ102PR"})["lavori"]]
+
+
+def test_contratto_porta_la_societa_dell_auto():
+    from dealfinder.web import studio_carte as CA, studio_societa as SOC
+    db = _db()
+    a = _auto(db, "ZZ103PR")
+    db.execute("DELETE FROM studio_societa")
+    SOC.societa(db, U, {"azione": "aggiungi", "nome": "Tolaris Prova", "piva": "11111111115"})
+    db.execute("UPDATE gestionale_auto SET societa_id=(SELECT id FROM studio_societa WHERE nome='Tolaris Prova') WHERE id=%s", (a,))
+    d, presi, _g = CA.raccogli(db, U, "vendita", {"id": a, "prezzo": 9000})
+    assert d["salone"]["ragione_sociale"] == "Tolaris Prova" and d["salone"]["piva"] == "11111111115" and "indirizzo" not in d["salone"]
+
+
+def test_cosa_ha_fatto_oggi():
+    db = _db()
+    _auto(db, "ZZ104PR")
+    l = D.apri_lavoro(db, 1, {"descrizione": "Freni", "targa": "ZZ104PR"})
+    D.ore_inizia(db, 1, {"lavoro_id": l["numero"], "operatore": "Tani"})
+    D.ore_ferma(db, 1, {"operatore": "Tani"})
+    f = SQ.GESTORI["monitor_officina"](db, U, {})["fatto"]
+    assert [(x["operatore"], x["lavoro"]) for x in f if x["scheda"] == l["numero"]] == [("Tani", "Freni")] and all("alle" in x for x in f if x["scheda"] == l["numero"])
+    assert SQ.GESTORI["monitor_officina"](db, U, {"dal": "2020-01-01", "al": "2020-01-02"})["fatto"] == []

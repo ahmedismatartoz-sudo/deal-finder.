@@ -583,8 +583,8 @@ def piano_ai(richiesta: str, base: dict, ctx: dict, chiedi, auto: dict | None = 
             problemi.append("il modello non ha dato un piano")
         except PianoErrore as e:
             problemi += e.problemi
-        except Exception as e:                      # rete, chiave, limiti: si va avanti con le regole
-            problemi.append(f"modello non disponibile ({type(e).__name__})")
+        except Exception:                           # rete, chiave, limiti: si va avanti con le regole
+            problemi.append("l'AI non ha risposto: ho montato il video con le regole di base")
     grezzo = applica_regole(base, richiesta, ctx)
     try:
         return valida_piano(grezzo, ctx), "regole", problemi

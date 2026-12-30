@@ -320,6 +320,11 @@ def raccogli(conn, user: dict, tipo: str, a: dict) -> tuple[dict, list[str], int
             pratica["numero"] = p.get("contratto_numero")
     d: dict = {"salone": salone(conn, did), "data_contratto": str(GP.oggi()), "cliente": _cliente(conn, did, a, pratica),
                "auto": _auto_doc(g) if g else {}}
+    from . import studio_societa as SOC
+    sua = SOC.di_auto(conn, did, g["id"]) if g else None
+    if sua and sua["piva"] != d["salone"].get("piva"):      # l'auto è dell'altra società: il contratto porta i dati di quella, mai mescolati
+        d["salone"] = {"ragione_sociale": sua["nome"], "piva": sua["piva"], **({"telefono": d["salone"]["telefono"]} if d["salone"].get("telefono") else {})}
+        presi.append(f"venditore {sua['nome']}, la società di quest'auto")
     if pratica:
         for k in ("targa", "telaio"):
             if pratica.get(k):

@@ -264,9 +264,16 @@ def _scrivi_costi(conn, did: int, doc_id: int, lavoro_id: int, d: dict, cliente:
     if not ok and netto is not None:            # i conti delle righe non tornano: vale il totale scritto sulla carta
         cose = ", ".join(r["descrizione"] for r in righe)
         righe = [{"descrizione": f"{nome}: {cose}" if cose else nome, "codice": None, "quantita": 1, "importo": -netto if d["tipo"] == "nota_credito" else netto}]
+    tolti: list = []
     for r in righe:
         q = r["quantita"]
         costo = round(r["importo"] / q, 4) if r["importo"] is not None else None
+        gia = D.stesso_pezzo(conn, did, lavoro_id, r["descrizione"], q, costo, da_bolla=False, tolti=tolti)          # il meccanico l'aveva già segnato montandolo: la bolla completa quella riga, non ne aggiunge un'altra
+        if gia:
+            tolti.append(gia["id"])
+            conn.execute("UPDATE studio_righe SET documento_id=%s, codice=COALESCE(codice, %s), costo_unit=COALESCE(%s, costo_unit), stato=CASE WHEN stato IN ('da_ordinare','ordinato') THEN 'ok' ELSE stato END WHERE id=%s",
+                         (doc_id, r["codice"], costo, gia["id"]))
+            continue
         if costo is not None and abs(round(costo, 2) * q - r["importo"]) > 0.005:       # 10 € in 3 pezzi: la riga resta di 10 €
             r, q, costo = {**r, "descrizione": f"{r['descrizione']} (x{q:g})"}, 1, r["importo"]
         conn.execute("INSERT INTO studio_righe (lavoro_id, dealer_id, tipo, descrizione, codice, quantita, prezzo_unit, costo_unit, stato, documento_id) "

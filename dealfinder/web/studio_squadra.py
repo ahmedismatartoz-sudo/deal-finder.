@@ -163,7 +163,7 @@ def sezione(conn, did: int, p: dict) -> str:
         "degli strumenti che hai: per il resto digli di sentire il titolare.", *no,
         "Frasi corte e pratiche. Fai subito quello che chiede con gli strumenti; se manca un dato chiedi solo quello."
         + (" Quando dice che inizia o finisce un lavoro segna le ore a suo nome. Se dice che ha messo o usato un pezzo, segnalo gia_montato; il prezzo che dice lui è il nostro "
-           "costo, quello al cliente lo calcola il gestionale." if p["ruolo"] == "meccanico" else ""),
+           "costo, quello al cliente lo calcola il gestionale. I chilometri che ti dice li segni (km in ore_ferma o cambia_stato_lavoro)." if p["ruolo"] == "meccanico" else ""),
         *([f"ISTRUZIONI DEL TITOLARE PER TUTTI ({_CONFINE}):\n{t}"] if t else []),
         *([f"ISTRUZIONI DEL TITOLARE PER {p['nome'].upper()}:\n{p['istruzioni']}"] if p.get("istruzioni") else []),
         *(["Cose che ti ha chiesto di ricordare:\n" + "\n".join(f"- {f['testo']} [id {f['id']}]" for f in ff[-60:])] if ff else [])])
@@ -323,6 +323,7 @@ def officina(conn, did: int) -> dict:
         " AND NOT (l.descrizione LIKE 'Spese di preparazione%%' AND l.meccanico IS NULL) ORDER BY quando NULLS LAST, l.id LIMIT 200", (did,)).fetchall()
     col = {o.lower(): {"operatore": o, "auto": []} for o in ops}
     libere: list = []
+    pronte: list = []
     oggi = D.ora().date()
     for r in righe:
         q = D.dt(r["quando"]) if r["quando"] else None
@@ -330,9 +331,25 @@ def officina(conn, did: int) -> dict:
         x = {"scheda": r["numero"], "auto": " ".join(t for t in (r["marca"], r["modello"]) if t) or "Auto", "targa": r["targa"], "lavoro": r["descrizione"], "stato": r["stato"],
              "stato_testo": D.NOMI_STATO.get(r["stato"], r["stato"]), "nostra": bool(r["nostra"]), "al_lavoro": r["al_lavoro"], "ricambi_mancanti": int(r["mancano"] or 0),
              "quando": (q.strftime("%H:%M") if q.date() == oggi else q.strftime("%d/%m %H:%M")) if q else None}
+        if r["stato"] == "pronto" and not r["al_lavoro"]:          # finita: non è più da fare né da assegnare
+            pronte.append(x)
+            continue
         (col[r["meccanico"].lower()]["auto"] if r["meccanico"] and r["meccanico"].lower() in col else libere).append(x)
     sal = conn.execute("SELECT name FROM dealers WHERE id=%s", (did,)).fetchone()
-    return {"salone": (sal or {}).get("name"), "operatori": list(col.values()), "da_assegnare": libere, "totale": len(righe), "ora": D.ora().strftime("%H:%M")}
+    return {"salone": (sal or {}).get("name"), "operatori": list(col.values()), "da_assegnare": libere, "pronte": pronte, "totale": len(righe), "ora": D.ora().strftime("%H:%M")}
+
+
+def _fatto(conn, did: int, a: dict) -> list[dict]:
+    """Chi ha lavorato, su quale auto e quanto: dalle ore segnate."""
+    dal = D.giorno(a["dal"]) if a.get("dal") else D.ora().date()
+    al = D.giorno(a["al"]) if a.get("al") else (dal if a.get("dal") else D.ora().date())
+    righe = conn.execute(
+        "SELECT o.operatore, l.numero, l.descrizione, l.stato, v.marca, v.modello, v.targa, min(o.inizio) AS dalle, max(COALESCE(o.fine, now())) AS alle, bool_or(o.fine IS NULL) AS adesso, "
+        "round(sum(EXTRACT(EPOCH FROM (COALESCE(o.fine, now()) - o.inizio)) / 60))::int AS minuti FROM studio_ore o JOIN studio_lavori l ON l.id=o.lavoro_id LEFT JOIN studio_veicoli v ON v.id=l.veicolo_id "
+        "WHERE o.dealer_id=%s AND (o.inizio AT TIME ZONE 'Europe/Rome')::date BETWEEN %s AND %s GROUP BY 1,2,3,4,5,6,7 ORDER BY 1, dalle LIMIT 200", (did, dal, al)).fetchall()
+    return [{"operatore": r["operatore"] or "non detto", "auto": " ".join(t for t in (r["marca"], r["modello"], r["targa"]) if t), "scheda": r["numero"], "lavoro": r["descrizione"], "minuti": int(r["minuti"] or 0),
+             "dalle": D.dt(r["dalle"]).astimezone(D.ROMA).strftime("%d/%m %H:%M"), **({"ci_lavora_adesso": True} if r["adesso"] else {"alle": D.dt(r["alle"]).astimezone(D.ROMA).strftime("%d/%m %H:%M")}),
+             "adesso_la_scheda_e": D.NOMI_STATO.get(r["stato"], r["stato"])} for r in righe]
 
 
 def _firma(did: int, versione: int) -> str:
@@ -505,11 +522,12 @@ STRUMENTI = [
     ("istruzioni_jarvis", "Le istruzioni scritte di Jarvis, che il titolare cambia quando vuole («da oggi quando arriva una bolla...», «a Simone non parlare di...»): per tutti o per una "
                           "persona. Senza testo le legge; il testo nuovo SOSTITUISCE quello vecchio: riscrivilo intero, tenendo quello che non ha chiesto di cambiare.",
      {"per": {"type": _S, "description": "tutti, o il nome della persona"}, "testo": {"type": _S}}, [], False),
-    ("monitor_officina", "Le auto da fare in officina adesso, divise per operatore, e quelle da assegnare: lo stesso elenco dello schermo in officina. Per assegnare: pianifica_scheda.",
-     {}, [], False),
+    ("monitor_officina", "Le auto da fare in officina adesso, divise per operatore, e quelle da assegnare: lo stesso elenco dello schermo in officina. In «fatto» chi ha lavorato su cosa e per quanto "
+     "(oggi, o i giorni chiesti con dal e al): «cosa ha fatto Tani oggi?», «quante ore questa settimana?». Per assegnare: pianifica_scheda.",
+     {"dal": {"type": "string", "description": "AAAA-MM-GG, di solito oggi"}, "al": {"type": "string", "description": "AAAA-MM-GG compreso"}}, [], False),
 ]
 GESTORI = {"squadra": squadra, "istruzioni_jarvis": istruzioni_jarvis,
-           "monitor_officina": lambda c, u, a: {**officina(c, u["id"]), **({} if di(u) else {"link": {"url": "/studio/squadra#officina", "testo": "Apri il monitor"}})}}
+           "monitor_officina": lambda c, u, a: {**officina(c, u["id"]), "fatto": _fatto(c, u["id"], a), **({} if di(u) else {"link": {"url": "/studio/squadra#officina", "testo": "Apri il monitor"}})}}
 NOTA = [nota]
 REGISTRA = {"squadra": lambda a, o: f"squadra: {a.get('azione')} {a.get('nome') or ''}".strip(), "istruzioni_jarvis": lambda a, o: f"istruzioni cambiate per {o.get('per')}"}
 PROMPT = ("Squadra: il titolare può avere segreteria e meccanici, ognuno con il suo Jarvis e i suoi permessi (squadra). Quando dice come vuole che lavori da adesso in poi, "

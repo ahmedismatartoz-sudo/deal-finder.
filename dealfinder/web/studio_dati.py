@@ -1482,7 +1482,8 @@ def trova_lavoro(conn, did: int, a: dict) -> dict:
     tg = targa_pulita(testo(a.get("targa"), 40))
     if tg:
         r = conn.execute("SELECT l.* FROM studio_lavori l JOIN studio_veicoli v ON v.id=l.veicolo_id WHERE l.dealer_id=%s "
-                         "AND upper(v.targa)=%s ORDER BY (l.stato IN ('consegnato','fatturato','annullato')), l.id DESC LIMIT 1",
+                         "AND upper(v.targa)=%s ORDER BY (l.stato IN ('consegnato','fatturato','annullato')), "
+                         "(l.descrizione LIKE 'Spese di preparazione%%' AND l.meccanico IS NULL), l.id DESC LIMIT 1",
                          (did, tg)).fetchone()
         if r:
             return dict(r)
@@ -1514,6 +1515,11 @@ def apri_lavoro(conn, did: int, a: dict) -> dict:
     if km is None and a.get("km") not in (None, "", 0) and re.search(r"\d", str(a.get("km"))) \
             and num(a.get("km")) != 0:
         raise Errore("km non validi")                  # negativi o assurdi (10^12): Errore chiaro, non 'sconosciuti'
+    if not auto_id and targa_pulita(a.get("targa")) and not any(a.get(k) for k in ("cliente", "telefono", "_cliente_id")):
+        # 31/12: detta la targa di un'auto dello stock, la scheda è sua (dati già pieni, costi nel suo margine)
+        g = conn.execute("SELECT id FROM gestionale_auto WHERE dealer_id=%s AND stato<>'venduta' AND upper(regexp_replace(targa, '[^A-Za-z0-9]', '', 'g'))=%s ORDER BY id DESC LIMIT 1",
+                         (did, targa_pulita(a["targa"]))).fetchone()
+        auto_id = g["id"] if g else None
     if auto_id:
         try:
             auto_id = int(auto_id)
@@ -1563,6 +1569,8 @@ def _altro_numero(c: dict | None, telefono) -> str | None:
 
 
 APERTI_SQL = "l.stato NOT IN ('consegnato','fatturato','annullato')"
+# 31/12: la scheda che tiene solo i costi di un'auto nostra (bolle, spese) non è un lavoro da fare: non riempie la bacheca, i conteggi e l'arretrato
+DA_FARE_SQL = "NOT (l.descrizione LIKE 'Spese di preparazione%%' AND l.meccanico IS NULL AND NOT EXISTS (SELECT 1 FROM studio_ore oo WHERE oo.lavoro_id=l.id))"
 
 
 def messaggi_partiti(conn, did: int) -> list:
@@ -1600,7 +1608,7 @@ def gia_avvisato(conn, did: int, cliente, dal=None, partiti: list | None = None)
 def lavori(conn, did: int, a: dict) -> dict:
     stati = testo(a.get("stato"), 40)
     if stati in (None, "", "aperti"):
-        filtro, par = APERTI_SQL, []
+        filtro, par = APERTI_SQL + ("" if testo(a.get("testo"), 200) else " AND " + DA_FARE_SQL), []
     elif stati == "tutti":
         filtro, par = "TRUE", []
     else:
@@ -1730,6 +1738,23 @@ def lavoro(conn, did: int, a: dict) -> dict:
             **totali(conn, did, l["id"])}
 
 
+def stesso_pezzo(conn, did: int, lavoro_id: int, desc, qta, costo, da_bolla: bool, tolti=()) -> dict | None:
+    """Lo stesso ricambio già sull'auto, arrivato dall'altra strada (31/12: il meccanico lo segna montandolo, la segreteria archivia la bolla: era contato
+    due volte). Stessa quantità, due parole in comune (o l'unica), costo uguale o non ancora detto. da_bolla: cerco una riga nata da un documento."""
+    parole = lambda t: {w[:5] for w in re.findall(r"[a-z0-9]{3,}", str(t or "").lower())}      # noqa: E731
+    mie = parole(desc)
+    for x in conn.execute(
+            "SELECT r.id, r.lavoro_id, r.descrizione, r.quantita, r.costo_unit, l.numero FROM studio_righe r JOIN studio_lavori l ON l.id=r.lavoro_id WHERE r.dealer_id=%s AND r.tipo<>'manodopera' AND "
+            + APERTI_SQL + f" AND r.documento_id IS {'NOT ' if da_bolla else ''}NULL AND (l.id=%s OR l.gestionale_auto_id=(SELECT gestionale_auto_id FROM studio_lavori WHERE id=%s)) ORDER BY (l.id=%s) DESC, r.id",
+            (did, lavoro_id, lavoro_id, lavoro_id)).fetchall():
+        sue = parole(x["descrizione"])
+        if x["id"] in tolti or float(x["quantita"] or 0) != float(qta or 0) or not mie & sue or len(mie & sue) < min(2, len(mie), len(sue)):
+            continue
+        if not x["costo_unit"] or costo is None or abs(float(x["costo_unit"]) - float(costo)) < 0.02:
+            return dict(x)
+    return None
+
+
 def aggiungi_riga(conn, did: int, a: dict) -> dict:
     l = trova_lavoro(conn, did, a)
     if l["stato"] in ("fatturato", "annullato"):
@@ -1743,6 +1768,10 @@ def aggiungi_riga(conn, did: int, a: dict) -> dict:
     codice = testo(a.get("codice"), 80)
     rid, costo, prezzo, stato = None, importo(a.get("costo"), "costo"), importo(a.get("prezzo"), "prezzo"), "ok"
     simile = None
+    if tipo != "manodopera" and a.get("gia_montato") is True:
+        gia = stesso_pezzo(conn, did, l["id"], desc, qta, costo, da_bolla=True)
+        if gia:
+            return {"ok": True, "scheda": gia["numero"], "gia_sulla_scheda": f"{gia['descrizione']}: c'è già con la sua bolla, non l'ho contato due volte", "riga_id": gia["id"]}
     if tipo == "ricambio":
         m = None
         if codice:
@@ -1857,7 +1886,27 @@ def ore_inizia(conn, did: int, a: dict) -> dict:
             "chiuse_prima": [o["numero"] for o in aperte if o["numero"] != l["numero"]]}
 
 
+def segna_km(conn, did: int, l: dict, detti) -> dict:
+    """I chilometri letti dal meccanico: sulla scheda, sul veicolo e sull'auto dello stock. Mai all'indietro."""
+    km = _km(detti)
+    if km is None:
+        raise Errore("km non validi")
+    r = conn.execute("SELECT l.veicolo_id, l.gestionale_auto_id, GREATEST(v.km, g.km, l.km_ingresso) AS prima FROM studio_lavori l LEFT JOIN studio_veicoli v ON v.id=l.veicolo_id "
+                     "LEFT JOIN gestionale_auto g ON g.id=l.gestionale_auto_id WHERE l.id=%s AND l.dealer_id=%s", (l["id"], did)).fetchone()
+    if r["prima"] and km < int(r["prima"]):
+        return {"km_non_cambiati": f"mi hai detto {km} km ma ne risultavano già {int(r['prima'])}: controlla il contachilometri"}
+    conn.execute("UPDATE studio_lavori SET km_ingresso=%s WHERE id=%s", (km, l["id"]))
+    conn.execute("UPDATE studio_veicoli SET km=%s WHERE id=%s AND dealer_id=%s", (km, r["veicolo_id"], did))
+    conn.execute("UPDATE gestionale_auto SET km=%s, aggiornato=now() WHERE id=%s AND dealer_id=%s", (km, r["gestionale_auto_id"], did))
+    conn.commit()
+    return {"km_segnati": km}
+
+
 def ore_ferma(conn, did: int, a: dict) -> dict:
+    if a.get("km") not in (None, "") and any(a.get(k) for k in ("lavoro_id", "numero", "targa", "cliente", "_id")):
+        segnati = segna_km(conn, did, trova_lavoro(conn, did, a), a["km"])
+        out = ore_ferma(conn, did, {k: v for k, v in a.items() if k != "km"})
+        return {**out, **segnati, "ok": True}
     op = testo(a.get("operatore"), 80)
     par, filtro = [did], "o.dealer_id=%s AND o.fine IS NULL"
     if any(a.get(k) for k in ("lavoro_id", "numero", "targa", "cliente", "_id")):   # mai fermare tutti per sbaglio
@@ -1900,6 +1949,11 @@ def cambia_stato_lavoro(conn, did: int, a: dict) -> dict:
     st = a.get("stato")
     st = re.sub(r"[\s-]+", "_", str(st).strip().lower()) if st not in (None, "") else None
     pagato = _si_no(a.get("pagato"))
+    if a.get("km") not in (None, ""):                  # «61.000 km» detti a lavoro finito: anche da soli, senza cambiare lo stato
+        segnati = segna_km(conn, did, l, a["km"])
+        if st is None and pagato is None:
+            return {"ok": "km_segnati" in segnati, "scheda": l["numero"], **segnati}
+        return {**cambia_stato_lavoro(conn, did, {k: v for k, v in a.items() if k != "km"}), **segnati}
     if st is None and pagato is not None:              # "segna pagata la scheda 3": solo il pagamento
         conn.execute("UPDATE studio_lavori SET pagato=%s WHERE id=%s AND dealer_id=%s", (pagato, l["id"], did))
         _riapri_fattura(conn, did, l, pagato)
@@ -2711,7 +2765,7 @@ def cambia_prezzo(conn, did: int, a: dict) -> dict:
                  (p, g["id"], did))
     conn.commit()
     out = {"ok": True, "auto": f"{g['marca']} {g['modello']}", "prima": g["prezzo"], "adesso": p,
-           "automatici": "mini-sito e feed Google hanno già il prezzo nuovo"}
+           "automatici": "mini-sito e feed Google hanno già il prezzo nuovo" if g["stato"] == "in_vendita" else "è in bozza: non è online da nessuna parte"}
     # 12/12: aggiorna prezzo sui portali. Per ogni portale dove è pubblicata: "si aggiorna da solo" (estensione attiva)
     # o "da fare a mano" con il link dell'annuncio (estensione_prezzi.portali_auto)
     from . import estensione_prezzi as EP
@@ -2824,7 +2878,7 @@ def conti(conn, did: int, a: dict) -> dict:
                        "FROM studio_ore WHERE dealer_id=%s AND inizio >= %s AND inizio < %s", (did, ini, fin)).fetchone()["h"]
     # q9: TUTTI i lavori aperti (prima: i primi 200 dell'elenco, conteggio e valore tagliati a 200)
     # q4: le schede delle auto del salone non sono valore da incassare
-    righe_aperte = conn.execute(f"SELECT id, gestionale_auto_id FROM studio_lavori l WHERE dealer_id=%s AND {APERTI_SQL}",
+    righe_aperte = conn.execute(f"SELECT id, gestionale_auto_id FROM studio_lavori l WHERE dealer_id=%s AND {APERTI_SQL} AND {DA_FARE_SQL}",
                                 (did,)).fetchall()
     tot_aperti = totali_molti(conn, did, [r["id"] for r in righe_aperte])
     aperti = [{**tot_aperti[r["id"]], "gestionale_auto_id": r["gestionale_auto_id"]} for r in righe_aperte]

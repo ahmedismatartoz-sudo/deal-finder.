@@ -1150,14 +1150,16 @@ async function apriLavoro(id) {
   const l = d.lavoro || {}, v = d.veicolo || {}, c = d.cliente || {}, lid = esc(l.id ?? id);
   const fatt = fatturataL(l);
   const ops = L(((S.info || {}).impostazioni || {}).operatori).map(o => typeof o === "string" ? o : (o && o.nome) || "").filter(Boolean);
+  const nostra = !!l.gestionale_auto_id && !c.nome, quanto = r => nostra ? r.costo_unit ?? r.prezzo_unit : r.prezzo_unit;    /* auto dello stock: conta quello che ci costa, non un prezzo al cliente */
   const corpo = `<p><b>${esc([v.marca, v.modello, v.targa].filter(Boolean).join(" ") || "Veicolo")}</b>${c.nome ? " · " + esc(c.nome) : ""} ${c.telefono ? "· ✆" : ""}<br>
       ${esc(l.descrizione || "")}<br><span class="st-tag ${esc(l.stato)}">${esc(STATI[l.stato] || l.stato || "")}</span> · ore ${dec(d.ore ?? 0)}</p>
-    <table class="st-tab"><tr><th>Riga</th><th class="n">Q.tà</th><th class="n">Prezzo</th><th></th></tr>
+    <table class="st-tab"><tr><th>Riga</th><th class="n">Q.tà</th><th class="n">${nostra ? "Costo" : "Prezzo"}</th><th></th></tr>
       ${L(d.righe).map(r => `<tr><td>${esc(r.descrizione)}${r.stato && r.stato !== "ok" ? ` <span class="st-tag urg">${esc(String(r.stato).replace("_", " "))}</span>` : ""}</td>
-        <td class="n">${dec(r.quantita)}</td><td class="n">${eur2(r.prezzo_unit)}</td><td class="n">${r.id && !fatt ? `<button class="st-btn pic leggero" data-riga-via="${esc(r.id)}" data-lav="${lid}" aria-label="Togli la riga">✕</button>` : ""}</td></tr>`).join("")}
-      <tr><td colspan="2"><b>Imponibile</b></td><td class="n">${eur2(d.imponibile)}</td><td></td></tr>
+        <td class="n">${dec(r.quantita)}</td><td class="n">${eur2(quanto(r))}</td><td class="n">${r.id && !fatt ? `<button class="st-btn pic leggero" data-riga-via="${esc(r.id)}" data-lav="${lid}" aria-label="Togli la riga">✕</button>` : ""}</td></tr>`).join("")}
+      ${nostra ? `<tr class="st-totale"><td colspan="2"><b>Quanto ci è costato</b></td><td class="n"><b>${eur2(L(d.righe).reduce((t, r) => t + (Number(r.quantita) || 0) * (Number(quanto(r)) || 0), 0))}</b></td><td></td></tr></table>`
+      : `<tr><td colspan="2"><b>Imponibile</b></td><td class="n">${eur2(d.imponibile)}</td><td></td></tr>
       <tr><td colspan="2">IVA ${num(d.aliquota_iva)}%</td><td class="n">${eur2(d.iva)}</td><td></td></tr>
-      <tr class="st-totale"><td colspan="2"><b>Totale</b></td><td class="n"><b>${eur2(d.totale)}</b></td><td></td></tr></table>
+      <tr class="st-totale"><td colspan="2"><b>Totale</b></td><td class="n"><b>${eur2(d.totale)}</b></td><td></td></tr></table>`}
     ${!fatt && l.stato !== "annullato" ? `<form class="st-form" id="st-riga-form" data-lav="${lid}">
       <label class="st-campo">Tipo<select name="tipo"><option value="ricambio">Ricambio</option><option value="manodopera">Manodopera (ore)</option><option value="altro">Altro</option></select></label>
       ${campo("descrizione", "Descrizione")}${campo("codice", "Codice")}${campo("quantita", "Quantità", 1, "number")}${campo("prezzo", "Prezzo € (IVA escl.)", "", "number")}

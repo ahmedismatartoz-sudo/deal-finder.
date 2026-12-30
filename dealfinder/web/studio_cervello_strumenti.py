@@ -73,9 +73,9 @@ STRUMENTI = [
         righe={"type": "array", "description": "tutte le righe da aggiungere insieme", "items": {"type": "object", "properties": _p(
             tipo=["ricambio", "manodopera", "altro"], descrizione=_STR, codice=_STR, quantita=_NUM, prezzo=_NUM, costo=_NUM, gia_montato=("boolean", "già messo o usato"))}}), [], False),
     ("ore_inizia", "Un meccanico inizia a lavorare su una scheda (parte il conteggio delle ore).", _p(**LAVORO, operatore=_STR), [], False),
-    ("ore_ferma", "Ferma il conteggio delle ore (di una scheda e/o di un operatore).", _p(**LAVORO, operatore=_STR), [], False),
-    ("cambia_stato_lavoro", "Cambia lo stato di una scheda. 'pronto' prepara anche il messaggio al cliente. Per annullarla: annulla_scheda.",
-     _p(**LAVORO, stato=["aperto", "in_lavorazione", "attesa_ricambi", "pronto", "consegnato"], pagato={"type": "boolean"}), ["stato"], False),
+    ("ore_ferma", "Ferma il conteggio delle ore (di una scheda e/o di un operatore).", _p(**LAVORO, operatore=_STR, km=(_INT, "chilometri dell'auto, se li ha detti")), [], False),
+    ("cambia_stato_lavoro", "Cambia lo stato di una scheda, o segna i chilometri dell'auto (km, anche da soli senza stato). 'pronto' prepara anche il messaggio al cliente. Per annullarla: annulla_scheda.",
+     _p(**LAVORO, stato=["aperto", "in_lavorazione", "attesa_ricambi", "pronto", "consegnato"], km=(_INT, "chilometri letti sull'auto"), pagato={"type": "boolean"}), [], False),
     ("fattura_lavoro", "Emette la fattura elettronica della scheda (IVA ordinaria). AZIONE IMPORTANTE: chiede conferma.",
      _p(**LAVORO, pagamento=["contanti", "bonifico", "carta", "assegno"], righe_a_zero={"type": "boolean"}), [], True),  # ondata 3
     # clienti e segreteria

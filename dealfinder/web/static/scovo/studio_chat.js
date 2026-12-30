@@ -42,6 +42,13 @@
     const chiudiPar = () => { if (par.length) { out.push("<p>" + par.map(inline).join("<br>") + "</p>"); par = []; } };
     while (i < righe.length) {
       const r = righe[i];
+      if (/^\s{0,3}>\s?/.test(r)) {            // testo citato (la descrizione di un annuncio): senza il segno «>»
+        chiudiPar();
+        const corpo = [];
+        while (i < righe.length && /^\s{0,3}>\s?/.test(righe[i])) corpo.push(righe[i++].replace(/^\s{0,3}>\s?/, ""));
+        out.push(`<blockquote>${md(corpo.join("\n").replace(/^>+\s?/gm, ""))}</blockquote>`);
+        continue;
+      }
       const fence = r.match(/^\s*```\s*([\w+-]{0,20})\s*$/);
       if (fence) {
         chiudiPar();

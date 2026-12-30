@@ -1941,8 +1941,8 @@ def nuova_chat(conn, did: int, da: str, titolo: str | None = None) -> dict:
 def titolo_da(testo: str, files: list[dict] | None = None) -> str:
     """Titolo automatico: le prime parole che dicono qualcosa (senza saluti), o il nome del file."""
     t = re.sub(r"\s+", " ", str(testo or "")).strip()
-    t = re.sub(r"(?i)^(?:ciao|ehi|ehilà|buongiorno|buonasera|salve|jarvis|senti|allora|ok|dai)\b[\s,!.]*", "", t)
-    t = re.sub(r"(?i)^(?:jarvis)\b[\s,!.]*", "", t).strip()
+    t = re.sub(r"(?i)^(?:ciao|ehi|ehilà|buongiorno|buonasera|salve|jarvis|senti|allora|ok|dai)\b[\s,!.:;]*", "", t)
+    t = re.sub(r"(?i)^(?:jarvis)\b[\s,!.:;]*", "", t).strip()
     if len(t) >= 4:
         parole = t.split(" ")
         out = ""

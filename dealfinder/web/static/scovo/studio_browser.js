@@ -181,7 +181,7 @@
           ${c.braccio_testo ? `<span class="st-tag stb-braccio ${cloud ? "cloud" : ""}">${cloud ? "☁️" : "💻"} ${esc(c.braccio_testo)}</span>` : ""}
           ${c.sito ? `<span class="st-tag">${esc(c.sito)}</span>` : ""}
           <span class="stb-passo">Passo ${esc(c.passi)} di massimo ${esc(c.passi_max)}</span>
-          <span class="stb-adesso">${esc(c.adesso || "")}</span></div></div>`}
+          <span class="stb-adesso">${esc(attivo ? c.adesso || "" : "")}</span></div></div>`}
         ${!attivo && c.esito && c.esito !== c.motivo ? `<p class="stb-esito">${esc(c.esito)}</p>` : ""}${!attivo && c.motivo && c.stato !== "finito" && !c.estensione_manca ? `<p class="stb-avv">${esc(c.motivo)}</p>` : ""}
         ${sospetti}${registroHtml(c, false)}</div>`;
     const html = testa + corpo;

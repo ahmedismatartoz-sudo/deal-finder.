@@ -22,12 +22,12 @@
     try {
       const dati = await ST().api("/api/studio/connect/inbox");
       const chat = L(dati && dati.conversazioni);
-      if (chat.length) inbox = `<div class="st-card ss"><h2>Inbox Connect</h2>
+      if (chat.length) inbox = `<div class="st-card ss"><h2>Ultimi messaggi</h2>
         <p>Ultimi messaggi ricevuti. Gli invii automatici sono disattivati.</p>
-        ${chat.map(c => `<div class="st-riga"><div class="t"><b>${esc(c.contatto)} · ${esc(c.nome)} (${esc(c.canale)})</b>
+        ${chat.map(c => `<div class="st-riga"><div class="t"><b>${esc(/^[0-9a-f]{16,}$|^\d{10,}$/i.test(c.contatto || "") ? "Cliente" : c.contatto)} · ${esc(c.nome)} (${esc(c.canale)})</b>
         <small>${esc(c.testo)}</small></div><button class="st-btn pic" type="button"
         data-ss-chat="${esc(c.id)}" data-manuale="${c.manuale ? "0":"1"}">${c.manuale ? "Riattiva bozze":"Gestisci tu"}</button></div>`).join("")}</div>`;
-    } catch (_) { inbox = '<p class="st-vuoto">Inbox Connect momentaneamente non disponibile.</p>'; }
+    } catch (_) { inbox = '<p class="st-vuoto">I messaggi non si caricano in questo momento: riprova tra poco.</p>'; }
     return `${inbox}<div class="st-card ss"><h2>I tuoi profili</h2>${profili(d)}</div>
       <div class="st-card ss"><h2>Video pronti da pubblicare</h2>${pronti(d)}</div>
       <div class="st-card ss"><h2>Calendario dei post</h2><div id="ss-cal">${calendario(d)}</div></div>

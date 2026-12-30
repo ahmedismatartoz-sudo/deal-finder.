@@ -467,8 +467,8 @@ def carico_officina(conn, did: int, a: dict) -> dict:
 def _arretrato(conn, did: int, adesso: datetime, elenco: list[str], solo=None) -> list[dict]:
     """Schede aperte con ore ancora da fare e non ancora messe in agenda (da adesso in poi)."""
     righe = conn.execute("SELECT l.id, l.numero, l.descrizione, l.stato, l.ore_stimate, l.meccanico, l.consegna_il "
-                         "FROM studio_lavori l WHERE l.dealer_id=%s AND l.stato IN ('aperto','in_lavorazione','attesa_ricambi') "
-                         "ORDER BY l.consegna_il NULLS LAST, l.numero LIMIT 300", (did,)).fetchall()
+                         "FROM studio_lavori l WHERE l.dealer_id=%s AND l.stato IN ('aperto','in_lavorazione','attesa_ricambi') AND " + D.DA_FARE_SQL +
+                         " ORDER BY l.consegna_il NULLS LAST, l.numero LIMIT 300", (did,)).fetchall()
     if not righe:
         return []
     ids = [r["id"] for r in righe]

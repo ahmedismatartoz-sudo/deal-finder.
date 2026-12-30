@@ -47,6 +47,12 @@ def delle_fatture(conn, did: int, s: dict) -> tuple[str, list]:
     return " AND societa_id=%s", [s["id"]]
 
 
+def di_auto(conn, did: int, auto_id) -> dict | None:
+    """La società di un'auto, se ha la partita IVA."""
+    r = conn.execute("SELECT s.nome, s.piva FROM gestionale_auto g JOIN studio_societa s ON s.id=g.societa_id WHERE g.id=%s AND g.dealer_id=%s AND s.piva IS NOT NULL", (auto_id, did)).fetchone()
+    return dict(r) if r else None
+
+
 def altrui(conn, did: int, auto_id) -> str | None:
     """Il nome della società dell'auto, se NON è quella con cui Skovo fa contratti e fatture."""
     r = conn.execute("SELECT s.nome, s.piva FROM gestionale_auto g JOIN studio_societa s ON s.id=g.societa_id WHERE g.id=%s AND g.dealer_id=%s", (auto_id, did)).fetchone()

@@ -1013,6 +1013,10 @@ def _scheda_preparazione(conn, did: int, g: dict) -> dict:
     """La scheda d'officina aperta dell'auto del salone (o una nuova "Spese di preparazione")."""
     r = conn.execute("SELECT id, numero FROM studio_lavori l WHERE l.dealer_id=%s AND l.gestionale_auto_id=%s AND "
                      + D.APERTI_SQL + " ORDER BY l.id DESC LIMIT 1", (did, g["id"])).fetchone()
+    if not r and g.get("targa"):      # una scheda aperta per targa prima che l'auto fosse nello stock (senza cliente): è la sua
+        r = conn.execute("UPDATE studio_lavori l SET gestionale_auto_id=%s FROM studio_veicoli v WHERE l.id=(SELECT l2.id FROM studio_lavori l2 JOIN studio_veicoli v2 ON v2.id=l2.veicolo_id "
+                         "WHERE l2.dealer_id=%s AND l2.gestionale_auto_id IS NULL AND l2.cliente_id IS NULL AND upper(v2.targa)=%s AND " + D.APERTI_SQL.replace("l.", "l2.")
+                         + " ORDER BY l2.id DESC LIMIT 1) AND v.id=l.veicolo_id RETURNING l.id, l.numero", (g["id"], did, D.targa_pulita(g["targa"]))).fetchone()
     if r:
         return dict(r)
     nuova = D.apri_lavoro(conn, did, {"descrizione": f"Spese di preparazione {_nome(g)}", "auto_salone_id": g["id"]})

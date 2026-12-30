@@ -284,7 +284,7 @@ async function vistaStock() {
   const riga = a => { const g = N(a.giorni), nome = veic(a);
     return `<div class="st-riga nx-auto" data-pg-auto="${esc(a.id)}" data-pg-prezzo="${esc(a.prezzo ?? "")}" data-pg-nome="${esc(nome)}" data-pg-targa="${esc(a.targa || "")}" data-nx-q="${esc((nome + " " + (a.targa || "")).toLowerCase())}">
       ${foto(a)}<div class="t"><b>${esc(nome)}</b><small>${esc([a.anno, a.km != null ? num(a.km) + " km" : "", a.targa].filter(Boolean).join(" · "))}</small>${portaliPrezzo(a.portali)}</div>
-      <div class="nx-gio ${g >= 60 ? "fermo" : g > 30 ? "medio" : ""}"><b>${num(a.giorni)}</b> giorni<i><u style="--w:${Math.min(1, g / 90)}"></u></i></div>
+      <div class="nx-gio ${g >= 60 ? "fermo" : g > 30 ? "medio" : ""}"><b>${num(a.giorni)}</b> ${Number(a.giorni) === 1 ? "giorno" : "giorni"}<i><u style="--w:${Math.min(1, g / 90)}"></u></i></div>
       <div class="nx-mar">${a.stato === "bozza" ? '<span class="st-tag urg">Bozza</span>' : `<small>margine</small>${eur(a.margine_previsto)}`}</div><div class="nx-pre">${eur(a.prezzo)}</div>
       <div class="nx-az"><button type="button" class="st-btn pic leggero" data-pg-apri="prezzo">Prezzo</button><button type="button" class="st-btn pic leggero" data-pg-apri="venduta">Venduta</button></div></div>`; };
   return `<div class="st-card nx-vista nx-stock"><div class="nx-strip tre nx-entra nx-ferma"><div class="nx-metrica"><small>In vendita</small><b class="nx-cifra">${num(d.in_vendita ?? d.totale ?? auto.length)}</b></div><div class="nx-metrica"><small>Valore a listino</small><b class="nx-cifra">${eur(d.valore_vendita)}</b></div><div class="nx-metrica"><small>Margine previsto</small><b class="nx-cifra">${eur(mg)}</b></div></div>
