@@ -74,7 +74,11 @@ DATE = {**{k: ("2026-12-23", "2026-12-23") for k in ("guide/esenzione-bollo-auto
         **{k: ("2026-12-30", "2026-12-30") for k in ("cybersicurezza/computer-telefono-aziendale-rubato", "guide/formazione-ai-dipendenti-obbligatoria", "guide/motore-puretech-usato")},
         **{k: (OGGI, "2026-12-30") for k in ("guide", "modelli/peugeot-208", "modelli/peugeot-308", "modelli/peugeot-2008", "modelli/peugeot-3008", "modelli/citroen-c3", "modelli/citroen-c4", "modelli/opel-corsa")},
         **{k: ("2026-12-27", "2026-12-30") for k in ("cybersicurezza", "cybersicurezza/data-breach-72-ore", "guide/chatbot-ai-act-obblighi")},
-        "guide/chatgpt-autosalone": ("2026-12-29", "2026-12-30")}
+        "guide/chatgpt-autosalone": ("2026-12-29", "2026-12-30"),
+        **{k: ("2026-12-30", "2026-12-30") for k in ("cybersicurezza/sito-aziendale-clonato", "guide/diesel-euro-5-blocco-vendere", "guide/recensioni-autosalone")},
+        "guide/area-b-milano-auto-diesel": (OGGI, "2026-12-30"),
+        "cybersicurezza/sito-hackerato": ("2026-12-27", "2026-12-30"),
+        "guide/whatsapp-autosalone": ("2026-12-24", "2026-12-30")}
 MESI = "gennaio febbraio marzo aprile maggio giugno luglio agosto settembre ottobre novembre dicembre".split()
 
 
