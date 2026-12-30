@@ -64,3 +64,29 @@ def test_dettagli_a_tempo_il_resto_al_giro_dopo(monkeypatch):
     ann = [SimpleNamespace(source_id=f"x{i}", url="u") for i in range(5)]
     assert [l.source_id for l in T._as_completa(None, ann, 240)] == ["x0", "x1", "x2"]
     assert len(T._as_completa(None, ann)) == 5            # la lettura completa resta senza limite
+
+
+def test_valutazione_a_blocchi_si_ferma_e_chiude_quello_fatto(monkeypatch):
+    from dealfinder.pipeline import tempo_reale as T
+    T.FERMA.clear()
+    ora, arretrati, chiusi, rilasciati = [0.0], list(range(1000, 1500)), [], []
+    monkeypatch.setattr(T.time, "time", lambda: ora[0])
+    monkeypatch.setattr(T, "_lettore_nuovi", lambda *a, **k: None)
+
+    def prendi(conn, escludi, stats, limite=None):
+        presi = arretrati[:limite]
+        del arretrati[:limite]
+        return presi
+
+    def valuta(conn, ids, stats, pubblicate=None):
+        ora[0] += 100
+    monkeypatch.setattr(T, "_coda_prendi", prendi)
+    monkeypatch.setattr(T, "valuta_e_pubblica", valuta)
+    monkeypatch.setattr(T, "_coda_fatti", lambda c, ids, pub, st: chiusi.extend(ids))
+    monkeypatch.setattr(T, "_coda_rilascia", lambda c, ids: rilasciati.extend(ids))
+    T._valuta(None, range(80), Counter(), True, 420)              # 80 nuovi, poi gli arretrati finché c'è tempo
+    assert chiusi[:80] == list(range(80)) and len(chiusi) == 80 + 3 * 60 and ora[0] == 500 and not rilasciati
+    ora[0], chiusi[:] = 0.0, []
+    st = Counter()
+    T._valuta(None, range(400), st, True, 420)                    # troppi nuovi: il resto torna libero in coda
+    assert len(chiusi) == 300 and rilasciati == list(range(300, 400)) and st["coda:rimandati"] == 100

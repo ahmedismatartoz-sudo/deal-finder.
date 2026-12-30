@@ -2493,7 +2493,7 @@ def _coda_metti(conn, lid: int, l, ev: str, stats: Counter) -> None:
         log.warning("TR coda: annuncio %s non messo in coda: %s", lid, str(e)[:150])
 
 
-def _coda_prendi(conn, escludi: list, stats: Counter) -> list[int]:
+def _coda_prendi(conn, escludi: list, stats: Counter, limite: int | None = None) -> list[int]:
     """Annunci rimasti in coda (giro caduto, riavvio, arresto): si prendono (preso_at) per non valutarli in due."""
     try:
         righe = conn.execute(
@@ -2502,7 +2502,7 @@ def _coda_prendi(conn, escludi: list, stats: Counter) -> list[int]:
             " AND (preso_at IS NULL OR preso_at < now() - make_interval(mins => %s))"
             " AND NOT (listing_id = ANY(%s::bigint[])) ORDER BY letto_at LIMIT %s FOR UPDATE SKIP LOCKED) RETURNING listing_id",
             (_intenv("TR_CODA_TENTATIVI", CODA_TENTATIVI), _intenv("TR_CODA_RIPRESA_MIN", CODA_RIPRESA_MIN),
-             [int(i) for i in escludi], _intenv("TR_CODA_MAX", CODA_MAX))).fetchall()
+             [int(i) for i in escludi], min(_intenv("TR_CODA_MAX", CODA_MAX), limite or CODA_MAX))).fetchall()
         conn.commit()
     except Exception as e:
         try:
@@ -2645,9 +2645,35 @@ def segna_sul_sito(conn, ids) -> dict:
 _avvio = {"primo": True}
 
 
-def _valuta(conn, ids: list, stats: Counter, coda: bool) -> None:
+# 30/12: con molti annunci arretrati (zona nuova, riavvii) valutare tutto in un colpo solo portava il giro veloce oltre i 12
+# minuti del Guardiano e la coda non si chiudeva mai. Nel giro veloce si va a blocchi, ognuno chiuso appena finito, e
+# non se ne comincia uno nuovo dopo VALUTA_FINO_S secondi dall'inizio del giro: il resto al giro dopo.
+VALUTA_BLOCCO = 60
+VALUTA_FINO_S = 420
+
+
+def _valuta_a_blocchi(conn, ids: list, stats: Counter, fine: float) -> None:
+    resto = list(dict.fromkeys(int(i) for i in ids))
+    while time.time() < fine and not fermato():
+        blocco, resto = resto[:VALUTA_BLOCCO], resto[VALUTA_BLOCCO:]
+        if not blocco:
+            blocco = _coda_prendi(conn, [], stats, VALUTA_BLOCCO)
+            if not blocco:
+                return
+        _lettore_nuovi(conn, blocco, stats)
+        pubblicate: list = []
+        valuta_e_pubblica(conn, blocco, stats, pubblicate=pubblicate)
+        _coda_fatti(conn, blocco, pubblicate, stats)
+    if resto:
+        stats["coda:rimandati"] += len(resto)
+        _coda_rilascia(conn, resto)
+
+
+def _valuta(conn, ids: list, stats: Counter, coda: bool, fine: float | None = None) -> None:
     """Lettore AI + valutazione + pubblicazione. Con la coda: anche gli annunci rimasti da giri caduti o riavvii, e
     all'arresto non si valuta (restano in coda e li prende il processo dopo)."""
+    if coda and fine is not None and not fermato():
+        return _valuta_a_blocchi(conn, ids, stats, fine)
     tutti = list(dict.fromkeys(int(i) for i in ids))
     if coda:
         tutti += _coda_prendi(conn, tutti, stats)
@@ -2745,7 +2771,7 @@ def giro_nuovi(conn, completo: bool = False) -> Counter:
         _ritardo_subito(letti, stats)                       # 16/11: solo sugli annunci NUOVI (dopo il salvataggio)
         stats["tempo_salva_s"] = round(time.time() - t0, 1)
         t0 = time.time()
-        _valuta(conn, ids, stats, coda)
+        _valuta(conn, ids, stats, coda, t_giro + VALUTA_FINO_S)
         stats["tempo_valuta_s"] = round(time.time() - t0, 1)
         _avvio["primo"] = False
     stats["tempo_giro_s"] = round(time.time() - t_giro, 1)
