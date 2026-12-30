@@ -345,6 +345,10 @@ def strumenti_ammessi(c: Contesto | None = None) -> frozenset:
         nomi -= set(M.solo_chat())
     if not foto_ai_attive():
         nomi -= FOTO_AI_STRUMENTI
+    from . import studio_squadra as SQ
+    p = SQ.adesso()
+    if p:                                                  # 30/12: segreteria e meccanico vedono solo gli strumenti del loro ruolo
+        nomi &= SQ.strumenti(p)
     return frozenset(nomi)
 
 

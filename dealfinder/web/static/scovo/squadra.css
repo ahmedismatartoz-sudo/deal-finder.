@@ -1,0 +1,48 @@
+/* Jarvis per la squadra (30/12): chat, documenti, officina, squadra. Una pagina sola, senza il resto di Studio. */
+@font-face{font-family:Inter;src:url(/static/scovo/studio-inter.woff2) format("woff2");font-weight:100 900;font-display:swap}
+:root{color-scheme:light;--fondo:#fff;--carta:#f3f4f6;--testo:#101214;--piano:#5c636b;--riga:#dfe2e6;--forte:#101214;--sul-forte:#fff;--via:#0a7d4b;--attesa:#a85a00;--male:#b3261e}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--fondo:#0c0d0f;--carta:#191b1f;--testo:#f2f3f5;--piano:#a3aab3;--riga:#2c3036;--forte:#f2f3f5;--sul-forte:#0c0d0f;--via:#4cc38a;--attesa:#f0a848;--male:#ff8a80}}
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
+html,body{height:100%}body{margin:0;background:var(--fondo);color:var(--testo);font:16px/1.5 Inter,system-ui,sans-serif;display:flex;flex-direction:column}
+button,input,select,textarea{font:inherit;color:inherit}button{cursor:pointer}
+:focus-visible{outline:3px solid #2f7bff;outline-offset:2px}
+header{display:flex;flex-wrap:wrap;gap:4px 24px;align-items:center;padding:calc(10px + env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) 0 max(16px,env(safe-area-inset-left));border-bottom:1px solid var(--riga)}
+header b{font-weight:700}nav{display:flex;overflow-x:auto}
+nav a{padding:12px 14px;color:var(--piano);text-decoration:none;border-bottom:3px solid transparent;white-space:nowrap}
+nav a[aria-current=page]{color:var(--testo);border-color:var(--testo);font-weight:600}
+main{flex:1;overflow-y:auto;padding:24px max(16px,env(safe-area-inset-right)) 24px max(16px,env(safe-area-inset-left))}
+.colonna{max-width:760px;margin:0 auto}.larga{max-width:1200px;margin:0 auto}
+h1{font-size:28px;line-height:1.15;margin:0 0 6px;font-weight:750;letter-spacing:-.02em}h2{font-size:19px;margin:36px 0 10px}p{margin:0 0 14px}.piano{color:var(--piano)}
+.b{border:1px solid var(--riga);background:var(--fondo);border-radius:10px;padding:10px 16px;min-height:44px;font-weight:600}.b.forte{background:var(--forte);color:var(--sul-forte);border-color:var(--forte)}.b:disabled{opacity:.5}
+.b.male{color:var(--male)}
+input,select,textarea{width:100%;background:var(--fondo);border:1px solid var(--riga);border-radius:10px;padding:10px 12px;font-size:16px;min-height:44px}textarea{resize:vertical;line-height:1.5}
+label{display:block;font-weight:600;margin:0 0 14px}label>*{margin-top:6px;font-weight:400}
+.fila{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+/* chat */
+.chat{display:flex;flex-direction:column;padding:0;overflow:hidden}.chat .messaggi{flex:1;overflow-y:auto;padding:24px 16px}
+.m{max-width:760px;margin:0 auto 18px;white-space:pre-wrap;overflow-wrap:anywhere}.m.io{display:flex;justify-content:flex-end}.m.io>div{background:var(--carta);padding:10px 14px;border-radius:14px;max-width:85%}
+.m .fila{margin-top:10px}.m small{color:var(--piano)}
+.sfera{width:84px;height:84px;border-radius:50%;margin:8vh auto 20px;background:radial-gradient(circle at 34% 28%,#7d848e 0,#2a2e34 26%,#08090a 62%,#1c1f24 100%);box-shadow:0 18px 30px -16px rgba(0,0,0,.55)}
+.vuota{text-align:center;max-width:420px;margin:0 auto}
+.scrivi{border-top:1px solid var(--riga);padding:12px max(16px,env(safe-area-inset-right)) calc(12px + env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
+.scrivi form{max-width:760px;margin:0 auto;display:flex;gap:8px;align-items:flex-end}.scrivi textarea{resize:none;max-height:160px}
+.scrivi .b{flex:none;padding:10px 14px}.scrivi .file{max-width:760px;margin:0 auto 8px;color:var(--piano)}
+.registra{background:var(--male)!important;color:#fff!important}
+/* documenti */
+.zona{display:block;border:2px dashed var(--riga);border-radius:14px;padding:32px 20px;text-align:center;cursor:pointer;margin:0 0 20px}.zona.sopra{border-color:var(--testo);background:var(--carta)}.zona b{display:block;font-size:19px}.zona span{font-weight:400;color:var(--piano)}
+.voci{list-style:none;margin:0;padding:0}.voci li{padding:14px 0;border-top:1px solid var(--riga);display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 16px}
+.voci li>div:last-child{text-align:right}.voci .tutta{grid-column:1/-1}.ok{color:var(--via)}.at{color:var(--attesa)}.no{color:var(--male)}
+.barra{height:6px;border-radius:3px;background:var(--carta);overflow:hidden;margin:0 0 20px}.barra i{display:block;height:100%;background:var(--testo);transition:width .3s}
+/* officina */
+.monitor{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:0 40px;align-items:start}
+.monitor section{border-top:4px solid var(--testo);padding-top:12px;margin-bottom:32px}.monitor h2{margin:0 0 6px;font-size:28px;display:flex;justify-content:space-between;align-items:baseline}.monitor h2 span{font-size:18px;color:var(--piano);font-weight:500}
+.lav{padding:14px 0;border-bottom:1px solid var(--riga)}.lav b{font-size:20px;line-height:1.25;display:block}.lav .targa{display:inline-block;border:2px solid var(--testo);border-radius:5px;padding:0 8px;font-weight:700;letter-spacing:.04em;margin:6px 10px 6px 0}
+.lav.ora b::before{content:"";display:inline-block;width:12px;height:12px;border-radius:50%;background:var(--via);margin-right:10px}
+.schermo main{padding:2vw 3vw}.schermo{font-size:clamp(16px,1.25vw,26px)}.schermo h1{font-size:2.2em;display:flex;justify-content:space-between}.schermo .larga{max-width:none}.schermo .monitor h2{font-size:1.9em}.schermo .lav b{font-size:1.35em}
+/* squadra */
+.persona{border-top:1px solid var(--riga);padding:18px 0}.persona h3{margin:0;font-size:19px}.persona .fila{margin:10px 0}.persona label.segno{display:inline-flex;align-items:center;gap:8px;font-weight:400;margin:0;min-height:44px}.segno input{width:20px;height:20px;min-height:0;margin:0}
+.link{display:flex;gap:8px;margin:10px 0}.link input{font-size:16px}
+#avviso{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--forte);color:var(--sul-forte);padding:12px 18px;border-radius:10px;max-width:90vw}#avviso:empty{display:none}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+.zona b{font-weight:700}.lav>div:last-child::first-letter{text-transform:uppercase}
+@media(max-width:560px){.scrivi form{flex-wrap:wrap}.scrivi textarea{order:-1;flex:1 0 100%}.scrivi .b.forte{margin-left:auto}}

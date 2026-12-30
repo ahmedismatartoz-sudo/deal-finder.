@@ -158,7 +158,8 @@ def chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None, all
     allegati: foto mandate in chat con la frase (JPEG già ridotti), per aggiungi_foto."""
     tok_u, tok_f = UTENTE.set(user), FRASE.set({"testo": str(testo or "")[:2000], "freno": _freno(conn, user["id"])})
     try:
-        return _chiedi(conn, user, testo, gate, log_use, crea, allegati)
+        from . import studio_squadra as SQ
+        return SQ.esito(user, _chiedi(conn, user, testo, gate, log_use, crea, allegati))
     finally:
         FRASE.reset(tok_f)
         UTENTE.reset(tok_u)
@@ -270,7 +271,8 @@ def _chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None, al
             _salva_scambio(conn, did, testo, pronte["risposta"])
             return {**vuoto, **pronte}
     # 15/12 velocità: «apri lo stock», «cerca la Golf nello stock»: subito, senza modello (e senza toccare un sì in attesa)
-    diretto = None if di_prima or (chat is None and _foto_per_il_modello()) else comando_diretto(conn, did, testo)
+    persona = user.get("persona")                           # 30/12 squadra: niente scorciatoie, tutto passa dagli strumenti del suo ruolo
+    diretto = None if persona or di_prima or (chat is None and _foto_per_il_modello()) else comando_diretto(conn, did, testo)
     if diretto:
         # 23/12: le auto trovate così sono «quella», «la seconda» della frase dopo (prima «abbassala» prendeva l'auto di prima)
         ctx = dict(chat["ctx"]) if chat and isinstance(chat.get("ctx"), dict) else contesto(conn, did)
@@ -639,7 +641,7 @@ def _chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None, al
     if not guasto:
         risposta = CARTE.coda(risposta, turno)
     proposta = None
-    if not guasto and not azione and "?" not in risposta and not D.in_silenzio():
+    if not guasto and not azione and not persona and "?" not in risposta and not D.in_silenzio():
         p = proposte(conn, did, ctx, turno) if passi else []
         if not p and passi:
             p = _suggerimento(conn, did, ctx, turno)          # 12/12 "tutto": uno al massimo, di sua iniziativa
@@ -647,7 +649,7 @@ def _chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None, al
             proposta = p[0]
             risposta = risposta.rstrip() + " " + proposta["testo"]
             ctx["proposta"] = {k: proposta[k] for k in ("testo", "strumento", "argomenti") if k in proposta}
-    if not guasto:
+    if not guasto and not persona:                          # diario e memoria imparata sono del titolare
         # 13/12 proattivo: ha fatto fatica? (errori degli strumenti, «non funziona», la stessa cosa richiesta): si
         # conta solo l'argomento, mai il testo; il giorno dopo Jarvis gli spiega come si fa
         try:

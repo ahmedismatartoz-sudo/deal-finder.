@@ -33,8 +33,10 @@ def open_session(conn, dealer_id: int, method: str, user_agent: str | None) -> s
     sid = secrets.token_urlsafe(18)
     conn.execute("INSERT INTO dealer_sessions (id, dealer_id, method, user_agent) VALUES (%s,%s,%s,%s)",
                  (sid, dealer_id, method, (user_agent or "")[:200]))
-    old = conn.execute("SELECT id FROM dealer_sessions WHERE dealer_id=%s AND revoked_at IS NULL "
-                       "ORDER BY last_seen_at DESC OFFSET %s", (dealer_id, MAX_DISPOSITIVI)).fetchall()
+    # 30/12 squadra: gli accessi di segreteria e meccanici non chiudono quelli del titolare, e viceversa: ognuno ha i suoi 2 dispositivi
+    di_chi = ("method=%s", (method,)) if method.startswith("persona:") else ("method NOT LIKE %s", ("persona:%",))
+    old = conn.execute(f"SELECT id FROM dealer_sessions WHERE dealer_id=%s AND revoked_at IS NULL AND {di_chi[0]} "
+                       "ORDER BY last_seen_at DESC OFFSET %s", (dealer_id, *di_chi[1], MAX_DISPOSITIVI)).fetchall()
     for r in old:
         revoke(conn, r["id"], "altro_dispositivo", commit=False)
     conn.commit()
@@ -76,8 +78,15 @@ def dimentica_account(dealer_id: int) -> None:
         _cache.pop(k, None)
 
 
-def check(sid: str | None, dealer_id: int) -> tuple[bool, str | None]:
-    """(valida, motivo se chiusa)."""
+def persona(sid: str | None) -> dict | None:
+    """30/12: la persona della squadra che ha aperto questa sessione (dall'ultimo controllo), None = il titolare."""
+    hit = _cache.get(sid or "")
+    return (hit[1] or {}).get("persona") if hit else None
+
+
+def check(sid: str | None, dealer_id: int, squadra: bool = False) -> tuple[bool, str | None]:
+    """(valida, motivo se chiusa). La sessione di una persona della squadra vale SOLO per chi la aspetta (squadra=True): chi
+    non sa distinguerla dal titolare la vede come non valida."""
     if not sid:
         return False, None
     now = time.time()
@@ -90,7 +99,7 @@ def check(sid: str | None, dealer_id: int) -> tuple[bool, str | None]:
             row = conn.execute(
                 "UPDATE dealer_sessions s SET last_seen_at=now() FROM dealers d, dealer_sessions p "
                 "WHERE s.id=%s AND d.id=s.dealer_id AND p.id=s.id "
-                "RETURNING s.dealer_id, s.revoked_why, (s.revoked_at IS NULL) AS open, d.active, d.role, "
+                "RETURNING s.dealer_id, s.method, s.revoked_why, (s.revoked_at IS NULL) AS open, d.active, d.role, "
                 "(d.accesso_fino IS NOT NULL AND d.accesso_fino < now()) AS scaduto, "
                 "(p.last_seen_at < now() - make_interval(days => %s)) AS inattiva",
                 (sid, SESSIONE_GIORNI)).fetchone()
@@ -99,11 +108,15 @@ def check(sid: str | None, dealer_id: int) -> tuple[bool, str | None]:
                              "AND revoked_at IS NULL", (sid,))
                 row = dict(row, open=False, revoked_why="inattiva")
             conn.commit()
+            if row and str(row.get("method") or "").startswith("persona:"):
+                from . import studio_squadra as SQ
+                p = SQ.persona(conn, row["dealer_id"], SQ.persona_id(row["method"]) or 0)
+                row = dict(row, persona=p, di_squadra=True, open=bool(row["open"] and p), revoked_why=row["revoked_why"] or (None if p else "uscita"))
         _cache[sid] = (now, row)
         if len(_cache) > 5000:
             for k in [k for k, v in _cache.items() if now - v[0] > CACHE_SECONDS]:
                 _cache.pop(k, None)
-    if not row or row["dealer_id"] != dealer_id:
+    if not row or row["dealer_id"] != dealer_id or (row.get("di_squadra") and not squadra):
         return False, None
     if not row["active"]:
         return False, "account_disattivato"

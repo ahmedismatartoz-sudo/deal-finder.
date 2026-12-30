@@ -1165,7 +1165,9 @@ def documenti_auto(conn, user: dict, a: dict) -> dict:
     docs = [{"titolo": d["titolo"], "scarica": d["url"], "testo": d["titolo"], "attuale": bool(d.get("attuale"))}
             for d in s["documenti"] if d.get("attuale", True)][:6]
     f = s["fattura"]
-    return {"auto_id": g["id"], "auto": _nome(g), "pratica_aperta": bool(p), "documenti": docs,
+    from . import studio_documenti as DOC                # 30/12: bolle, fatture e contratti archiviati dentro quest'auto
+    arch = DOC.documenti(conn, user, {"auto_id": g["id"]})
+    return {"archivio": arch["documenti"][:40], "costi_totali": arch["costi_totali"], "auto_id": g["id"], "auto": _nome(g), "pratica_aperta": bool(p), "documenti": docs,
             "mancano_per_il_contratto": s["mancano"]["contratto"][:8], "mancano_per_la_fattura": s["mancano"]["fattura"][:8],
             "firma": s["firma"].get("stato"), "fattura": (f"n. {f['numero']}/{f['anno']}" if f.get("numero") else None),
             "fattura_sdi": f.get("sdi_stato"), "passaggio": {k: s["passaggio"].get(k) for k in ("totale", "carico") if k in s["passaggio"]},

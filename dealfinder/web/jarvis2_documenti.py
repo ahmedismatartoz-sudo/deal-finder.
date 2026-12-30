@@ -54,6 +54,11 @@ def _fattura(request):
     return M.fattura_xml(request)
 
 
+def _archivio(request):
+    from . import studio_squadra as M
+    return M._documento(request)
+
+
 def _nota(request):
     from . import studio_officina as M
     return M._nota_xml(request)
@@ -62,6 +67,7 @@ def _nota(request):
 # SOLO questi indirizzi si possono firmare: ognuno apre un documento, e chi risponde è la funzione della rotta vera. Il resto resta com'è
 APRE = [(re.compile(p), f, nome) for p, f, nome in (
     (r"/api/studio/chat/file/(\d{1,18})", _chat, "documento"),
+    (r"/api/studio/squadra/documento/(\d{1,18})", _archivio, "documento"),
     (r"/api/gestionale/pratica/documento/(\d{1,18})(?:\?inline=1)?", _pratica, "documento"),
     (r"/api/gestionale/auto/(\d{1,18})/foto\.zip", _foto, "foto.zip"),
     (r"/api/studio/lavori/(\d{1,18})/fattura\.xml", _fattura, "fattura.xml"),

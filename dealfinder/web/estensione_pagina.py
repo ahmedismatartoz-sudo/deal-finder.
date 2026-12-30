@@ -127,13 +127,14 @@ def pagina_html() -> str:
 
 PRIVACY = """
 <h1>Estensione Skovo: informativa sulla privacy</h1>
-<p class="es-agg">Ultimo aggiornamento: 14 dicembre 2026 (versione 1.4.5). Vale per l'estensione per Chrome «Skovo - compila annunci».</p>
+<p class="es-agg">Ultimo aggiornamento: 30 dicembre 2026 (versione 1.4.6). Vale per l'estensione per Chrome «Skovo - compila annunci».</p>
 <h2>In breve</h2>
 <ul>
 <li>L'estensione lavora <b>nel browser del salone</b>, sui portali dove il salone pubblica le sue auto.</li>
 <li><b>Non legge</b> password, email, messaggi privati, cronologia, cookie, dati bancari o di pagamento.</li>
 <li><b>Non vende e non cede</b> dati a nessuno. Niente pubblicità, niente tracciamento, niente analisi del comportamento.</li>
 <li>«Pubblica» (o «Condividi») l'estensione lo preme solo per l'annuncio o il post a cui il salone ha detto sì in Studio; senza quel sì lo preme una persona. «Acquista» e «Paga» non li preme mai.</li>
+<li>Quando il salone chiede di salvare un documento (una fattura, un contratto), quel file viene mandato all'archivio del salone su Skovo. Solo quello, solo durante il compito. Offerte alle aste non le fa mai.</li>
 <li>Per caricare foto e video scarica il file solo dal sito di Skovo (link firmato del compito), mai dal computer.</li>
 </ul>
 <h2>Cosa legge</h2>

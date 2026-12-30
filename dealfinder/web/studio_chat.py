@@ -58,7 +58,8 @@ log = logging.getLogger("studio")
 # ------------------------------------------------------------------ limiti (si cambiano dall'ambiente)
 MB = 1024 * 1024
 FILE_MAX = int(float(os.environ.get("STUDIO_CHAT_FILE_MB", "10")) * MB)        # un file (il sito accetta 12 MB a richiesta)
-FILE_PER_MESSAGGIO = 10
+FILE_PER_MESSAGGIO = 40                # 30/12: le bolle si caricano tutte insieme (era 10)
+PDF_GUARDATI = 10                     # oltre, il modello riceve solo il nome: li legge archivia_documenti, uno per uno
 FILE_PER_CHAT = 80
 SALONE_MAX = int(float(os.environ.get("STUDIO_CHAT_SALONE_MB", "500")) * MB)   # spazio dei file non scaduti di un salone
 FILE_GIORNO = int(os.environ.get("STUDIO_CHAT_FILE_GIORNO", "300"))            # file caricati al giorno per salone
@@ -816,7 +817,7 @@ def testo_per_modello(f: dict, da_riga: int = 0, foglio: str | None = None) -> s
 def blocchi_per_modello(files: list[dict], conn=None, did: int | None = None) -> list[dict]:
     """Foto -> blocco image (jpeg base64); PDF -> blocco document (base64) + il testo letto; il resto -> testo.
     Prima i file, poi il testo della domanda (come consiglia la guida di Anthropic)."""
-    out, testi, n_foto, tot = [], [], 0, 0
+    out, testi, n_foto, tot, n_pdf = [], [], 0, 0, 0
     for f in files:
         g = f["genere"]
         if g in ("foto", "pdf") and f.get("contenuto") is None and conn is not None:
@@ -825,13 +826,16 @@ def blocchi_per_modello(files: list[dict], conn=None, did: int | None = None) ->
             f = {**f, "estratto": _estratto(conn, did, f["id"])}
         if g == "foto":
             if n_foto >= FOTO_MODELLO or not f.get("contenuto"):
-                testi.append(f'<file id="{f["id"]}" nome="{_xml_ok(f["nome"])}" tipo="foto">(foto non rimandata: troppe)</file>')
+                testi.append(f'<file id="{f["id"]}" nome="{_xml_ok(f["nome"])}" tipo="foto">(foto non rimandata: troppe; se è una bolla o un documento la legge archivia_documenti)</file>')
                 continue
             n_foto += 1
             out.append({"type": "text", "text": f'Foto «{_xml_ok(f["nome"])}» (file {f["id"]}):'})
             out.append({"type": "image", "source": {"type": "base64", "media_type": "image/jpeg",
                                                     "data": base64.b64encode(bytes(f["contenuto"])).decode()}})
+        elif g == "pdf" and f.get("contenuto") and n_pdf >= PDF_GUARDATI:
+            testi.append(f'<file id="{f["id"]}" nome="{_xml_ok(f["nome"])}" tipo="pdf">(non allegato: sono tanti. Bolle, fatture e contratti li legge tutti archivia_documenti; per uno solo leggi_file)</file>')
         elif g == "pdf" and f.get("contenuto"):
+            n_pdf += 1
             pag = (f.get("estratto") or {}).get("pagine")
             out.append({"type": "text", "text": f'PDF «{_xml_ok(f["nome"])}» (file {f["id"]}, {pag or "?"} pagine'
                                                 + (f", qui le prime {PDF_PAGINE}" if pag and pag > PDF_PAGINE else "") + f"). {AVVISO}"})
@@ -2535,9 +2539,10 @@ STRUMENTI_LIBERI_CON_FILE = frozenset({
     "permuta_da_foto", "valuta_permuta", "aggiorna_permuta", "aggiungi_foto",
     "migliora_foto_chat",                                   # 13/12 studio_stock: versioni nuove, gli originali restano
     "crea_immagine", "crea_audio", "crea_video", "ritocca_creazione", "trascrivi_audio", "ritrova_creazione",      # 23/12 studio_crea
+    "archivia_documenti", "importa_auto",                   # 30/12: i suoi documenti nel suo archivio, le auto solo in bozza
 })
 
-ETICHETTE = {"leggi_file": "Rileggo il file", "modifica_excel": "Preparo l'Excel nuovo", "crea_excel": "Preparo l'Excel",
+ETICHETTE = {"archivia_documenti": "Leggo e archivio i documenti", "leggi_file": "Rileggo il file", "modifica_excel": "Preparo l'Excel nuovo", "crea_excel": "Preparo l'Excel",
              "modifica_word": "Preparo il Word nuovo", "scrivi_word": "Scrivo il documento", "modifica_foto": "Sistemo la foto",
              "confronta_listino": "Confronto con i nostri dati", "registra_fattura_file": "Preparo la registrazione",
              "permuta_da_foto": "Valuto la permuta", "valuta_permuta": "Valuto la permuta", "stock": "Guardo lo stock",

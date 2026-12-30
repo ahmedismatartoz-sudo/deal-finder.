@@ -66,7 +66,7 @@ def test_ruolo_admin_dal_database_non_dal_token():
     P = _Patch()
     try:
         P.set(A, "read_token", lambda t: {"id": 5, "role": "admin", "sid": "s1"})
-        P.set(sessions, "check", lambda sid, did: (True, None))
+        P.set(sessions, "check", lambda sid, did, **k: (True, None))
         P.set(sessions, "ruolo", lambda sid: "commerciante")
         P.set(sessions, "ruolo_fresco", lambda did: "commerciante")        # declassato nel database
         r = _req({"Authorization": "Bearer x"})

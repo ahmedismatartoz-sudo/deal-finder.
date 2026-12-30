@@ -3235,13 +3235,13 @@ def cosa_mi_sono_perso(conn, did: int, a: dict | None = None) -> dict:
 
 
 # ------------------------------------------------------------------ memoria lunga (fatti detti dal titolare)
-FATTI_MAX = 300
+FATTI_MAX = 3000             # 30/12: memoria larga (era 300)
 
 
 def fatti(conn, did: int, a: dict | None = None) -> dict:
     """I fatti ricordati (tutti, o quelli che parlano di un testo)."""
     t = _radici((a or {}).get("testo"))
-    righe = conn.execute("SELECT id, testo, soggetto, creato FROM studio_memoria WHERE dealer_id=%s AND attivo ORDER BY id",
+    righe = conn.execute("SELECT id, testo, soggetto, creato FROM studio_memoria WHERE dealer_id=%s AND persona_id IS NULL AND attivo ORDER BY id",
                          (did,)).fetchall()
     out = [{"id": r["id"], "testo": r["testo"], "soggetto": r["soggetto"]} for r in righe
            if not t or t & _radici(f"{r['testo']} {r['soggetto'] or ''}")]
@@ -3254,10 +3254,10 @@ def ricorda_fatto(conn, did: int, a: dict) -> dict:
     if not t:
         raise Errore("cosa mi devo ricordare?")
     sog = _spazi(testo(a.get("soggetto"), 120))
-    gia = conn.execute("SELECT id FROM studio_memoria WHERE dealer_id=%s AND attivo AND lower(testo)=lower(%s)", (did, t)).fetchone()
+    gia = conn.execute("SELECT id FROM studio_memoria WHERE dealer_id=%s AND persona_id IS NULL AND attivo AND lower(testo)=lower(%s)", (did, t)).fetchone()
     if gia:
         return {"ok": True, "id": gia["id"], "testo": t, "gia_saputo": True}
-    n = conn.execute("SELECT count(*) AS n FROM studio_memoria WHERE dealer_id=%s AND attivo", (did,)).fetchone()["n"]
+    n = conn.execute("SELECT count(*) AS n FROM studio_memoria WHERE dealer_id=%s AND persona_id IS NULL AND attivo", (did,)).fetchone()["n"]
     if n >= FATTI_MAX:
         raise Errore("ho già troppe cose da ricordare: dimmi prima cosa posso dimenticare")
     r = conn.execute("INSERT INTO studio_memoria (dealer_id, testo, soggetto) VALUES (%s, %s, %s) RETURNING id",
@@ -3304,11 +3304,11 @@ def _dimentica_imparati(conn, did: int, testo) -> list[str]:
         return []
 
 
-def fatti_pertinenti(conn, did: int, frase: str, quanti: int = 8) -> list[dict]:
+def fatti_pertinenti(conn, did: int, frase: str, quanti: int = 25) -> list[dict]:
     """I fatti da richiamare per questa frase: tutti se sono pochi, altrimenti quelli che hanno parole in comune con la
     frase (o con le cose appena toccate), i più pertinenti per primi."""
     tutti = fatti(conn, did)["fatti"]
-    if len(tutti) <= quanti:
+    if len(tutti) <= 8:
         return tutti
     cerca = _radici(frase)
     punti = [(len(cerca & _radici(f"{x['testo']} {x['soggetto'] or ''}")), -x["id"], x) for x in tutti]

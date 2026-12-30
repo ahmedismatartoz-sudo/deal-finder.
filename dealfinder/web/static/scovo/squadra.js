@@ -1,0 +1,274 @@
+/* Jarvis per la squadra (30/12). La stessa pagina per tutti: chi è entrato lo dice il server (/api/studio/squadra/io), qui si disegna soltanto.
+   /studio/squadra = il titolare, con l'accesso di Studio; /squadra = una persona, con l'accesso del suo invito; /squadra#schermo=... = il monitor.
+   Tutto quello che arriva dal server (documenti letti, nomi, risposte) entra come testo, mai come HTML. */
+"use strict";
+(() => {
+  const capo = location.pathname.startsWith("/studio"), CHIAVE = capo ? "scovo.token" : "skovo.squadra";
+  const $ = s => document.querySelector(s), vista = $("#vista");
+  const el = (nome, attr = {}, ...figli) => {
+    const e = document.createElement(nome);
+    for (const [k, v] of Object.entries(attr)) k.startsWith("on") ? e.addEventListener(k.slice(2), v) : k in e && k !== "list" ? e[k] = v : e.setAttribute(k, v);
+    e.append(...figli.flat().filter(x => x !== null && x !== undefined && x !== false && x !== ""));
+    return e;
+  };
+  const leggiToken = () => { try { return JSON.parse(localStorage.getItem(CHIAVE) || "null"); } catch (e) { return null; } };
+  let token = leggiToken(), io = null, timerAvviso, giro;
+  const avviso = t => { $("#avviso").textContent = t; clearTimeout(timerAvviso); timerAvviso = setTimeout(() => { $("#avviso").textContent = ""; }, 4500); };
+  const euro = n => n == null ? "" : n.toLocaleString("it-IT", {style: "currency", currency: "EUR"});
+
+  async function api(via, corpo, altro = {}) {
+    const r = await fetch(via, {method: corpo === undefined ? "GET" : "POST", ...altro,
+      headers: {...(token ? {Authorization: "Bearer " + token} : {}), ...(corpo !== undefined && !(corpo instanceof Blob) ? {"Content-Type": "application/json"} : {}), ...altro.headers},
+      body: corpo === undefined ? undefined : corpo instanceof Blob ? corpo : JSON.stringify(corpo)});
+    const nuovo = r.headers.get("x-scovo-token");
+    if (nuovo) { token = nuovo; try { localStorage.setItem(CHIAVE, JSON.stringify(token)); } catch (e) {} }
+    const d = await r.json().catch(() => ({}));
+    if (r.status === 401 && !via.startsWith("/api/squadra/")) { fuori(); throw new Error("Entra di nuovo"); }
+    if (!r.ok) throw new Error(d.errore || d.error || "Non ha funzionato: riprova");
+    return d;
+  }
+  async function apriFile(via) {
+    const w = window.open("", "_blank");
+    try { const d = await api("/api/studio/documento/apri", {percorso: via}); if (w) w.location = d.link; else location.href = d.link; }
+    catch (e) { if (w) w.close(); avviso(e.message); }
+  }
+  const messaggio = (titolo, testo, ...sotto) => { $("#testa").hidden = true; vista.className = ""; vista.replaceChildren(el("div", {className: "vuota"}, el("div", {className: "sfera"}), el("h1", {textContent: titolo}), el("p", {className: "piano", textContent: testo}), ...sotto)); };
+  function fuori() {
+    clearInterval(giro);
+    if (capo) messaggio("Entra per continuare", "Serve l'accesso di Studio.", el("a", {className: "b forte", href: "/#/entra", textContent: "Entra"}));
+    else messaggio("Serve il tuo invito", "Apri il link che ti ha mandato il titolare. Se è scaduto, chiedigliene uno nuovo.");
+  }
+
+  /* ---------------------------------------------------------------- chat */
+  let chat = null, allegati = [], parlando = false;
+  const detti = [];
+  function disegnaMessaggio(m) {
+    if (m.io) return el("div", {className: "m io"}, el("div", {}, m.testo, m.file?.length ? el("div", {}, el("small", {textContent: m.file.join(", ")})) : null));
+    const e = el("div", {className: "m"}, el("div", {textContent: m.testo || (m.passo ? "" : "Un attimo…")}));
+    if (m.passo) e.append(el("small", {textContent: m.passo + "…"}));
+    if (m.file?.length) e.append(el("div", {className: "fila"}, m.file.map(f => el("button", {className: "b", type: "button", onclick: () => apriFile("/api/studio/chat/file/" + f.id), textContent: f.nome}))));
+    if (m.link?.length) e.append(el("div", {className: "fila"}, m.link.map(l => el("button", {className: "b", type: "button", onclick: () => apriFile(l.url), textContent: l.testo || "Apri il documento"}))));
+    if (m.azione?.id && !m.deciso) {
+      const decidi = si => async () => {
+        m.deciso = true; mostraChat();
+        try { const d = await api(`/api/studio/chat/${chat}/azione/${m.azione.id}/${si ? "conferma" : "annulla"}`, {}); if (d.messaggio) detti.push({testo: d.messaggio.testo, file: d.messaggio.file}); }
+        catch (e) { m.deciso = false; avviso(e.message); }
+        mostraChat();
+      };
+      e.append(el("div", {className: "fila"}, el("button", {className: "b forte", type: "button", onclick: decidi(true), textContent: "Sì, fallo"}), el("button", {className: "b", type: "button", onclick: decidi(false), textContent: "No"})));
+    }
+    return e;
+  }
+  function mostraChat() {
+    const z = $(".messaggi"); if (!z) return;
+    z.replaceChildren(...(detti.length ? detti.map(disegnaMessaggio) : [el("div", {className: "vuota"}, el("div", {className: "sfera"}), el("h1", {textContent: "Ciao " + io.nome}),
+      el("p", {className: "piano", textContent: io.ruolo === "meccanico" ? "Dimmi che lavoro inizi, cosa hai montato, che pezzi servono. Le bolle mandamele in foto." : "Chiedimi di un'auto, un cliente o un appuntamento. Le bolle e le fatture mandamele qui, anche tutte insieme."}))]));
+    z.scrollTop = z.scrollHeight;
+  }
+  async function manda(testo) {
+    if (parlando || (!testo && !allegati.length)) return;
+    const file = allegati; allegati = []; parlando = true; disegnaScrivi();
+    detti.push({io: true, testo, file: file.map(f => f.name)});
+    const m = {testo: "", passo: file.length ? "Carico i file" : ""}; detti.push(m); mostraChat();
+    try {
+      const ids = [];
+      for (const f of file) { ids.push((await api(`/api/studio/chat/file?nome=${encodeURIComponent(f.name)}${chat ? "&chat=" + chat : ""}`, f)).id); }
+      m.passo = "";
+      const r = await fetch("/api/studio/chat/invia", {method: "POST", headers: {"Content-Type": "application/json", Authorization: "Bearer " + token}, body: JSON.stringify({chat, testo, file_ids: ids})});
+      if (r.status === 401) { fuori(); return; }
+      if (!r.ok || !r.body) throw new Error((await r.json().catch(() => ({}))).errore || "Non ha funzionato: riprova");
+      const lett = r.body.getReader(), dec = new TextDecoder(); let resto = "";
+      for (;;) {
+        const {done, value} = await lett.read(); if (done) break;
+        resto += dec.decode(value, {stream: true});
+        const pezzi = resto.split("\n\n"); resto = pezzi.pop();
+        for (const p of pezzi) {
+          const riga = p.split("\n").filter(x => x.startsWith("data:")).map(x => x.slice(5)).join("\n"); if (!riga) continue;
+          let ev; try { ev = JSON.parse(riga); } catch (e) { continue; }
+          if (ev.tipo === "utente") chat = ev.chat.id;
+          else if (ev.tipo === "passo") m.passo = ev.testo || ev.etichetta || "Ci lavoro";
+          else if (ev.tipo === "ricomincia") m.testo = "";
+          else if (ev.tipo === "testo") { m.testo += ev.delta; m.passo = ""; }
+          else if (ev.tipo === "fine") { Object.assign(m, {testo: ev.messaggio.testo, file: ev.messaggio.file, azione: ev.messaggio.azione, link: ev.messaggio.link, passo: ""}); }
+          else if (ev.tipo === "errore") throw new Error(ev.errore || "Non ha funzionato: riprova");
+          mostraChat();
+        }
+      }
+    } catch (e) { m.testo = m.testo || e.message; m.passo = ""; }
+    parlando = false; mostraChat(); disegnaScrivi();
+  }
+  let reg = null;
+  async function voce() {
+    if (reg) { reg.stop(); return; }
+    let flusso;
+    try { flusso = await navigator.mediaDevices.getUserMedia({audio: true}); } catch (e) { avviso("Per parlare serve il permesso del microfono"); return; }
+    const pezzi = []; reg = new MediaRecorder(flusso);
+    reg.ondataavailable = e => pezzi.push(e.data);
+    reg.onstop = async () => {
+      flusso.getTracks().forEach(t => t.stop()); const tipo = reg.mimeType; reg = null; disegnaScrivi();
+      try { const d = await api("/api/studio/trascrivi", new Blob(pezzi, {type: tipo}), {headers: {"Content-Type": tipo}}); if (d.testo) manda(d.testo); else avviso("Non ho sentito niente"); }
+      catch (e) { avviso(e.message); }
+    };
+    reg.start(); disegnaScrivi();
+  }
+  function disegnaScrivi() {
+    const z = $(".scrivi"); if (!z) return;
+    const prima = $("#testo")?.value || "";
+    const testo = el("textarea", {id: "testo", rows: 1, placeholder: "Scrivi a Jarvis", ariaLabel: "Scrivi a Jarvis", value: parlando ? "" : prima,
+      onkeydown: e => { if (e.key === "Enter" && !e.shiftKey && matchMedia("(pointer:fine)").matches) { e.preventDefault(); e.target.form.requestSubmit(); } },
+      oninput: e => { e.target.style.height = "auto"; e.target.style.height = e.target.scrollHeight + "px"; }});
+    const scegli = el("input", {type: "file", multiple: true, hidden: true, onchange: e => { allegati = [...allegati, ...e.target.files].slice(0, 40); disegnaScrivi(); }});
+    z.replaceChildren(...(allegati.length ? [el("div", {className: "file"}, allegati.length === 1 ? allegati[0].name : allegati.length + " file pronti", " ", el("button", {className: "b", type: "button", textContent: "Togli", onclick: () => { allegati = []; disegnaScrivi(); }}))] : []),
+      el("form", {onsubmit: e => { e.preventDefault(); const t = testo.value.trim(); if (!parlando) { testo.value = ""; manda(t); } }}, scegli,
+        el("button", {className: "b", type: "button", textContent: "File", onclick: () => scegli.click()}),
+        el("button", {className: "b" + (reg ? " registra" : ""), type: "button", textContent: reg ? "Ferma" : "Parla", onclick: voce}), testo,
+        el("button", {className: "b forte", type: "submit", disabled: parlando, textContent: "Manda"})));
+  }
+  function vChat() {
+    vista.className = "chat"; vista.replaceChildren(el("div", {className: "messaggi", ariaLive: "polite"}), el("div", {className: "scrivi"}));
+    vista.ondragover = e => e.preventDefault();
+    vista.ondrop = e => { e.preventDefault(); allegati = [...allegati, ...e.dataTransfer.files].slice(0, 40); disegnaScrivi(); };
+    mostraChat(); disegnaScrivi();
+  }
+
+  /* ---------------------------------------------------------------- documenti */
+  const caricati = []; let totFile = 0, fattiFile = 0;
+  function voceDoc(d) {
+    const cosa = [d.tipo, d.numero && "n. " + d.numero, d.fornitore].filter(Boolean).join(" ");
+    const dove = d.stato === "da_collegare" ? null : [d.auto, d.scheda && "scheda " + d.scheda].filter(Boolean).join(", ");
+    const li = el("li", {}, el("div", {}, el("b", {textContent: cosa || d.file}), dove ? el("div", {textContent: dove}) : null,
+      d.riassunto && !dove ? el("div", {className: "piano", textContent: d.riassunto}) : null, d.attenzione ? el("div", {className: "at", textContent: d.attenzione}) : null),
+      el("div", {}, d.costo != null ? el("b", {textContent: euro(d.costo)}) : null, el("div", {className: {archiviato: "ok", gia_presente: "piano", da_collegare: "at"}[d.stato] || "no",
+        textContent: {archiviato: d.auto_nuova ? "Auto nuova in bozza" : d.scheda_nuova ? "Scheda nuova aperta" : "Archiviato", gia_presente: "C'era già", da_collegare: "Da collegare"}[d.stato] || "Non archiviato"})));
+    if (d.motivo) li.append(el("div", {className: "tutta at", textContent: d.motivo}));
+    const azioni = el("div", {className: "tutta fila"});
+    if (d.documento_id) azioni.append(el("button", {className: "b", type: "button", textContent: "Apri", onclick: () => apriFile("/api/studio/squadra/documento/" + d.documento_id)}));
+    if (d.stato === "da_collegare" && d.documento_id) {
+      const t = el("input", {placeholder: "Targa", ariaLabel: "Targa dell'auto", value: "", style: "width:140px"});
+      azioni.append(t, el("button", {className: "b forte", type: "button", textContent: "Collega", onclick: async e => {
+        if (!t.value.trim()) { t.focus(); return; }
+        e.target.disabled = true;
+        try { Object.assign(d, {motivo: null, attenzione: null}, await api("/api/studio/squadra/collega", {documento_id: d.documento_id, targa: t.value})); li.replaceWith(voceDoc(d)); }
+        catch (x) { avviso(x.message); e.target.disabled = false; }
+      }}));
+    }
+    if (azioni.childElementCount) li.append(azioni);
+    return li;
+  }
+  function vDocumenti() {
+    vista.className = "";
+    const scegli = el("input", {type: "file", multiple: true, accept: "image/*,.pdf,.xml,.p7m,.zip", hidden: true, onchange: e => carica([...e.target.files])});
+    const zona = el("label", {className: "zona"}, scegli, el("b", {textContent: "Carica bolle, fatture e contratti"}), el("span", {textContent: "Anche tutti insieme: foto, PDF, fatture XML o zip. Jarvis legge la targa, li mette nell'auto giusta e segna i costi."}));
+    zona.ondragover = e => { e.preventDefault(); zona.classList.add("sopra"); }; zona.ondragleave = () => zona.classList.remove("sopra");
+    zona.ondrop = e => { e.preventDefault(); zona.classList.remove("sopra"); carica([...e.dataTransfer.files]); };
+    const cerca = el("input", {type: "search", placeholder: "Cerca per targa, fornitore o numero", ariaLabel: "Cerca nell'archivio", onchange: e => archivio(e.target.value)});
+    vista.replaceChildren(el("div", {className: "colonna"}, zona, el("div", {id: "avanza"}), el("ul", {className: "voci", id: "nuovi"}), el("h2", {textContent: "Archivio"}), cerca, el("ul", {className: "voci", id: "archivio"})));
+    disegnaCaricati(); archivio("");
+  }
+  function disegnaCaricati() {
+    if (!$("#nuovi")) return;
+    const tot = caricati.reduce((s, d) => s + (d.stato === "archiviato" ? d.costo || 0 : 0), 0);
+    $("#avanza").replaceChildren(...(totFile ? [el("p", {}, el("b", {textContent: fattiFile < totFile ? `Leggo ${fattiFile + 1} di ${totFile}` : `${totFile === 1 ? "File letto" : totFile + " file letti"}, ${euro(tot)} di costi IVA esclusa`})),
+      el("div", {className: "barra"}, el("i", {style: `width:${100 * fattiFile / totFile}%`}))] : []));
+    $("#nuovi").replaceChildren(...caricati.map(voceDoc));
+  }
+  async function carica(file) {
+    totFile += file.length; disegnaCaricati();
+    const fila = [...file];
+    const uno = async () => {
+      for (let f; (f = fila.shift());) {
+        try { const d = await api("/api/studio/squadra/documenti?nome=" + encodeURIComponent(f.name), f); caricati.unshift(...d.documenti.map(x => ({...x, file: f.name}))); }
+        catch (e) { caricati.unshift({file: f.name, stato: "errore", motivo: e.message}); }
+        fattiFile++; disegnaCaricati();
+      }
+    };
+    await Promise.all([uno(), uno(), uno()]); archivio("");
+  }
+  async function archivio(testo) {
+    try {
+      const d = await api("/api/studio/squadra/documenti" + (testo ? "?testo=" + encodeURIComponent(testo) : "")), z = $("#archivio");
+      if (z) z.replaceChildren(...(d.documenti.length ? d.documenti.map(voceDoc) : [el("li", {}, el("div", {className: "piano", textContent: testo ? "Non trovo niente." : "Qui arrivano i documenti che carichi."}))]));
+    } catch (e) { avviso(e.message); }
+  }
+
+  /* ---------------------------------------------------------------- officina */
+  const lavoro = x => el("div", {className: "lav" + (x.al_lavoro ? " ora" : "")}, el("b", {textContent: x.auto}), el("div", {}, x.targa ? el("span", {className: "targa", textContent: x.targa}) : null, x.quando ? (x.quando.includes("/") ? x.quando : "alle " + x.quando) : ""),
+    el("div", {textContent: x.lavoro}), el("div", {className: x.ricambi_mancanti ? "at" : "piano", textContent: x.al_lavoro ? "Ci lavora " + x.al_lavoro : x.ricambi_mancanti ? (x.ricambi_mancanti === 1 ? "Manca 1 ricambio" : `Mancano ${x.ricambi_mancanti} ricambi`) : x.stato_testo}));
+  function tabellone(d) {
+    const col = [...d.operatori, ...(d.da_assegnare.length || !d.operatori.length ? [{operatore: "Da assegnare", auto: d.da_assegnare}] : [])];
+    return el("div", {className: "monitor"}, col.map(c => el("section", {}, el("h2", {}, c.operatore, el("span", {textContent: c.auto.length === 1 ? "1 auto" : c.auto.length + " auto"})), c.auto.length ? c.auto.map(lavoro) : el("p", {className: "piano", textContent: "Niente da fare."}))));
+  }
+  function vOfficina() {
+    vista.className = "";
+    const agg = async () => { try { const d = await api("/api/studio/squadra/officina"); vista.replaceChildren(el("div", {className: "larga"}, tabellone(d))); } catch (e) { avviso(e.message); } };
+    agg(); giro = setInterval(agg, 30000);
+  }
+  function monitor(gettone) {
+    document.body.classList.add("schermo"); $("#testa").hidden = true; let mai = true;
+    const agg = async () => {
+      try { const d = await api("/api/squadra/schermo", undefined, {headers: {"X-Schermo": gettone}}); mai = false; vista.replaceChildren(el("div", {className: "larga"}, el("h1", {}, el("span", {textContent: "Officina " + (d.salone || "")}), el("span", {textContent: d.ora})), tabellone(d))); }
+      catch (e) { if (mai) messaggio("Monitor non collegato", e.message); }          // senza rete resta quello di prima
+    };
+    agg(); setInterval(agg, 20000);
+    navigator.wakeLock?.request("screen").catch(() => {});
+  }
+
+  /* ---------------------------------------------------------------- squadra (solo il titolare) */
+  const PUO = {guadagni: "Vede prezzi d'acquisto e guadagni", fatture: "Fatture e scadenze", prezzi: "Cambia prezzi e dati delle auto", pubblicare: "Pubblica sui portali", vendere: "Segna le auto vendute"};
+  async function aggiorna() { io = await api("/api/studio/squadra/io"); vSquadra(); }
+  const prova = f => async e => { const b = e.submitter || e.target; b.disabled = true; try { await f(e); } catch (x) { avviso(x.message); } b.disabled = false; };
+  function mostraLink(dove, link, testo) {
+    const c = el("input", {readOnly: true, value: link, ariaLabel: "Link", onclick: e => e.target.select()});
+    dove.replaceChildren(el("p", {className: "piano", textContent: testo}), el("div", {className: "link"}, c, el("button", {className: "b forte", type: "button", textContent: "Copia", onclick: async () => { try { await navigator.clipboard.writeText(link); avviso("Link copiato"); } catch (e) { c.select(); } }})));
+  }
+  function persona(p) {
+    const posto = el("div"), ist = el("textarea", {rows: 3, value: p.istruzioni || "", placeholder: "Es. Quando finisce un lavoro chiedigli sempre i chilometri."});
+    const segni = Object.entries(PUO).map(([k, t]) => el("label", {className: "segno"}, el("input", {type: "checkbox", checked: p.puo.includes(k), onchange: prova(async () => {
+      await api("/api/studio/squadra/persone", {azione: "modifica", nome: p.nome, puo: segni.map((s, i) => s.querySelector("input").checked && Object.keys(PUO)[i]).filter(Boolean)}); avviso("Permessi salvati"); })}), t));
+    let sicuro = false;
+    return el("div", {className: "persona"}, el("h3", {textContent: p.nome}), el("div", {className: "piano", textContent: (p.ruolo === "meccanico" ? "Officina" : "Segreteria") + (p.visto ? ", è già entrato" : p.invitato ? ", invito mandato" : ", non è ancora entrato")}),
+      el("div", {className: "fila"}, segni), el("label", {}, "Istruzioni per il suo Jarvis", ist),
+      el("div", {className: "fila"}, el("button", {className: "b", type: "button", textContent: "Salva istruzioni", onclick: prova(async () => { await api("/api/studio/squadra/istruzioni", {per: p.nome, testo: ist.value}); avviso("Istruzioni salvate"); })}),
+        el("button", {className: "b", type: "button", textContent: "Crea il link per entrare", onclick: prova(async () => { const d = await api(`/api/studio/squadra/persone/${p.id}/invito`, {}); mostraLink(posto, d.link, `Mandalo a ${d.nome}: vale ${d.giorni} giorni e una volta sola.`); })}),
+        el("button", {className: "b male", type: "button", textContent: "Togli", onclick: prova(async e => { if (!sicuro) { sicuro = true; e.target.textContent = "Sicuro? Togli l'accesso"; return; } await api("/api/studio/squadra/persone", {azione: "togli", nome: p.nome}); await aggiorna(); })})), posto);
+  }
+  function vSquadra() {
+    vista.className = "";
+    const ist = el("textarea", {rows: 8, value: io.istruzioni, placeholder: "Es. Quando arriva una bolla senza targa chiedi sempre a Tani. Per le auto sopra i 15.000 € proponi la garanzia di 24 mesi."}), posto = el("div");
+    const nome = el("input", {required: true, maxLength: 60}), ruolo = el("select", {}, el("option", {value: "segreteria", textContent: "Segreteria"}), el("option", {value: "meccanico", textContent: "Officina"}));
+    const link = nuovo => prova(async () => { const d = await api("/api/studio/squadra/schermo", {nuovo}); mostraLink(posto, d.link, "Aprilo sul computer o sulla TV dell'officina: si aggiorna da solo. Non mostra prezzi né clienti."); });
+    vista.replaceChildren(el("div", {className: "colonna"},
+      el("h1", {textContent: "Istruzioni di Jarvis"}), el("p", {className: "piano", textContent: "Valgono per tutta la squadra. Puoi cambiarle quando vuoi, qui o dicendolo a Jarvis."}), el("label", {}, ist),
+      el("button", {className: "b forte", type: "button", textContent: "Salva istruzioni", onclick: prova(async () => { await api("/api/studio/squadra/istruzioni", {per: "tutti", testo: ist.value}); io.istruzioni = ist.value; avviso("Istruzioni salvate"); })}),
+      el("h2", {textContent: "Persone"}), io.squadra.map(persona),
+      el("form", {className: "persona", onsubmit: prova(async e => { e.preventDefault(); await api("/api/studio/squadra/persone", {azione: "aggiungi", nome: nome.value, ruolo: ruolo.value}); await aggiorna(); })},
+        el("label", {}, "Nome", nome), el("label", {}, "Dove lavora", ruolo), el("button", {className: "b", type: "submit", textContent: "Aggiungi persona"})),
+      el("h2", {textContent: "Monitor dell'officina"}), el("div", {className: "fila"}, el("button", {className: "b", type: "button", textContent: "Mostra il link", onclick: link(false)}), el("button", {className: "b", type: "button", textContent: "Cambia link", onclick: link(true)})), posto));
+  }
+
+  /* ---------------------------------------------------------------- avvio */
+  const SCHEDE = {chat: ["Jarvis", vChat], documenti: ["Documenti", vDocumenti], officina: ["Officina", vOfficina], squadra: ["Squadra", vSquadra]};
+  const mie = () => io.capo ? ["documenti", "officina", "squadra"] : ["chat", "documenti", "officina"];
+  function vai() {
+    if (!io) return;
+    clearInterval(giro); vista.ondragover = vista.ondrop = null;
+    const q = mie().includes(location.hash.slice(1)) ? location.hash.slice(1) : mie()[0];
+    $("#schede").replaceChildren(...(io.capo ? [el("a", {href: "/studio", textContent: "Studio"})] : []), ...mie().map(k => el("a", {href: "#" + k, textContent: SCHEDE[k][0], ...(k === q ? {"aria-current": "page"} : {})})));
+    SCHEDE[q][1]();
+  }
+  async function avvia() {
+    const h = new URLSearchParams(location.hash.slice(1));
+    if (h.get("schermo")) return monitor(h.get("schermo"));
+    if (h.get("entra") && !capo) {                 // un tocco: l'anteprima di WhatsApp non consuma l'invito
+      const codice = h.get("entra");
+      return messaggio("Benvenuto", "Da qui parli con Jarvis, carichi i documenti e vedi i lavori dell'officina.", el("button", {className: "b forte", type: "button", textContent: "Entra", onclick: prova(async () => {
+        const d = await api("/api/squadra/entra", {codice}); token = d.token; try { localStorage.setItem(CHIAVE, JSON.stringify(token)); } catch (e) {}
+        history.replaceState(null, "", "/squadra"); await avvia(); })}));
+    }
+    if (!token) return fuori();
+    try { io = await api("/api/studio/squadra/io"); } catch (e) { if (vista.childElementCount === 0) messaggio("Non si apre", e.message); return; }
+    $("#salone").textContent = io.salone || "Skovo"; $("#testa").hidden = false; vai();
+  }
+  addEventListener("hashchange", vai);
+  avvia();
+})();

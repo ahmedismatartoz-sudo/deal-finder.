@@ -328,6 +328,115 @@ var SkovoJarvis = (function () {
     return nellaPagina(id, {azione: "file_upload", target: cmd.target, file: pronti});
   }
 
+  /* ---------------------------------------------------------------- 1.4.6: salva_file (fatture da Aruba, PDF da AUTO1)
+     Il documento che il pulsante scarica entra in Skovo invece di restare solo sul PC. Tre strade, nell'ordine: il file già aperto nella
+     scheda, il link diretto, il clic con l'ascolto della risposta (Fetch di chrome.debugger) e dei file creati dalla pagina (blob).
+     Il clic passa dagli stessi controlli di tutti gli altri (agisci): acquisti, offerte e campi protetti restano vietati. */
+  const SALVA_MAX = 30 * 1024 * 1024, SALVA_ATTESA_MS = 20000;
+  const TIPO_FILE = /application\/(?:pdf|zip|x-zip|x-zip-compressed|octet-stream|pkcs7-mime|x-pkcs7-mime|force-download|x-download)|binary\/octet-stream/i;
+  function nomeFile(disp, url) {
+    const m = /filename\*=(?:UTF-8'')?([^;]+)/i.exec(disp || "") || /filename="?([^";]+)"?/i.exec(disp || "");
+    let n = m ? m[1] : "";
+    try { n = decodeURIComponent(n || new URL(url).pathname.split("/").pop() || ""); } catch (e) {}
+    return n.replace(/[\\/:*?"<>|]/g, "_").slice(0, 150) || "documento";
+  }
+  const daBase64 = b => Uint8Array.from(atob(b), c => c.charCodeAt(0));
+  /* nella pagina: un indirizzo -> {nome, b64}; le pagine web non sono documenti */
+  async function prendi(id, url) {
+    const [r] = await chrome.scripting.executeScript({target: {tabId: id}, args: [url, SALVA_MAX], func: async (u, max) => {
+      try {
+        const x = await fetch(u, {credentials: "include"});
+        const tipo = x.headers.get("content-type") || "", disp = x.headers.get("content-disposition") || "";
+        if (!x.ok || (/text\/html|javascript|text\/css|json/i.test(tipo))) return null;
+        const b = await x.blob();
+        if (!b.size || b.size > max) return null;
+        const d = await new Promise((ok, no) => { const f = new FileReader(); f.onload = () => ok(f.result); f.onerror = no; f.readAsDataURL(b); });
+        return {disp, b64: String(d).split(",")[1] || ""};
+      } catch (e) { return null; }
+    }});
+    return r && r.result && r.result.b64 ? {nome: nomeFile(r.result.disp, url), dati: daBase64(r.result.b64)} : null;
+  }
+  async function clicEAscolta(id, cmd) {
+    const presi = [];
+    if (!(await attacca(id))) return {r: {errore: "Per salvare i file serve il permesso ai clic veri di Jarvis."}, presi};
+    const senti = async (src, m, p) => {
+      if (src.tabId !== id || m !== "Fetch.requestPaused") return;
+      try {
+        const h = {}; (p.responseHeaders || []).forEach(x => { h[x.name.toLowerCase()] = x.value; });
+        const tipo = h["content-type"] || "", disp = h["content-disposition"] || "";
+        const file = p.responseStatusCode === 200 && (/attachment/i.test(disp) || TIPO_FILE.test(tipo)) && !/text\/html|javascript|text\/css|^image\/|^font\//i.test(tipo) && Number(h["content-length"] || 0) <= SALVA_MAX;
+        if (file) {
+          const c = await CDP(id, "Fetch.getResponseBody", {requestId: p.requestId});
+          const dati = c.base64Encoded ? daBase64(c.body) : new TextEncoder().encode(c.body);
+          if (dati.length && dati.length <= SALVA_MAX) presi.push({nome: nomeFile(disp, p.request.url), dati});
+        }
+      } catch (e) {}
+      try { await CDP(id, "Fetch.continueRequest", {requestId: p.requestId}); } catch (e) {}
+    };
+    chrome.debugger.onEvent.addListener(senti);
+    let r;
+    try {
+      /* i file che la pagina si costruisce da sola (base64 dentro una risposta JSON): si prendono quando li crea */
+      await chrome.scripting.executeScript({target: {tabId: id}, world: "MAIN", func: () => {
+        window.__skovoFile = [];
+        if (window.__skovoCrea) return;
+        window.__skovoCrea = URL.createObjectURL;
+        URL.createObjectURL = function (b) { const u = window.__skovoCrea.call(URL, b); try { if (b instanceof Blob && b.size && window.__skovoFile) window.__skovoFile.push(b); } catch (e) {} return u; };
+      }});
+      await CDP(id, "Fetch.enable", {patterns: [{urlPattern: "*", requestStage: "Response"}]});
+      r = await agisci(id, {...cmd, azione: "left_click"});
+      if (r && (r.serve_conferma || r.acquisto_vietato || r.campo_protetto || r.errore)) return {r, presi: []};
+      for (let t = 0; t < SALVA_ATTESA_MS && !presi.length && !J.fermo; t += 500) {
+        await dormi(500);
+        const [b] = await chrome.scripting.executeScript({target: {tabId: id}, world: "MAIN", args: [SALVA_MAX], func: async max => {
+          const f = (window.__skovoFile || []).find(x => x.size <= max && !/^(?:image|audio|video)\/|javascript|html|css/i.test(x.type)); if (!f) return null;
+          window.__skovoFile = [];
+          return await new Promise(ok => { const l = new FileReader(); l.onload = () => ok({tipo: f.type, b64: String(l.result).split(",")[1] || ""}); l.onerror = () => ok(null); l.readAsDataURL(f); });
+        }}).catch(() => [null]);
+        if (b && b.result && b.result.b64 && !presi.length) presi.push({nome: "documento", dati: daBase64(b.result.b64)});
+      }
+    } finally {
+      try { await CDP(id, "Fetch.disable"); } catch (e) {}
+      chrome.debugger.onEvent.removeListener(senti);
+      try { await chrome.scripting.executeScript({target: {tabId: id}, world: "MAIN", func: () => { if (window.__skovoCrea) { URL.createObjectURL = window.__skovoCrea; delete window.__skovoCrea; } delete window.__skovoFile; }}); } catch (e) {}
+    }
+    return {r, presi};
+  }
+  async function salvaFile(L, id, cmd) {
+    let presi = [], r = {};
+    if (!cmd.target) {
+      const t = await chrome.tabs.get(id), f = await prendi(id, t.url);
+      if (f) presi = [f];
+      else return {errore: "In questa scheda non c'è un documento: indicami il pulsante o il link che lo scarica."};
+    } else {
+      const v = await nellaPagina(id, {...cmd, azione: "left_click", solo_controllo: true});      // gli stessi divieti di un clic, prima di tutto
+      if (v.serve_conferma || v.acquisto_vietato || v.campo_protetto || v.errore) return v;
+      const [a] = v.vero ? await chrome.scripting.executeScript({target: {tabId: id}, args: [v.vero.x, v.vero.y], func: (x, y) => {
+        const l = (document.elementFromPoint(x, y) || document.body).closest("a[href]"); return l && /^https?:/.test(l.href) && l.href.split("#")[0] !== location.href.split("#")[0] ? l.href : null; }}) : [];
+      const f = a && a.result && ammesso(a.result, L.c.siti) ? await prendi(id, a.result) : null;
+      if (f) presi = [f];
+      else { const x = await clicEAscolta(id, cmd); r = x.r || {}; presi = x.presi; }
+      if (r.serve_conferma || r.acquisto_vietato || r.campo_protetto || r.errore) return r;
+      if (!presi.length) {                                       // il documento si è aperto in una scheda nuova
+        const prima = L.attiva; await seguiNuove(L, id);
+        const n = tabId(L, L.attiva), t = L.attiva !== prima && await chrome.tabs.get(n).catch(() => null);
+        if (t && ammesso(t.url, L.c.siti)) {
+          const f = await prendi(id, t.url).catch(() => null) || await prendi(n, t.url).catch(() => null);
+          if (f) { presi = [f]; await chrome.tabs.remove(n).catch(() => {}); delete L.schede[L.attiva]; L.attiva = prima; }
+        }
+      }
+      if (!presi.length) return {errore: "Ho premuto ma non è arrivato nessun file. Guarda la pagina: forse chiede prima il formato o apre un menu."};
+    }
+    const testi = [];
+    for (const f of presi.slice(0, 10)) {
+      const res = await fetch(L.origine + "/api/studio/browser/file?" + new URLSearchParams({id: L.c.id, firma: L.c.firma, nome: f.nome}), {method: "POST", credentials: "omit", headers: {"Content-Type": "application/octet-stream"}, body: f.dati});
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok || !d.ok) return {errore: "Skovo non ha salvato il file: " + (d.errore || d.error || res.status)};
+      testi.push(d.testo);
+    }
+    return {testo: testi.join("\n")};
+  }
+
   /* ---------------------------------------------------------------- un comando */
   async function esegui(L, cmd) {
     const a = cmd.azione;
@@ -365,6 +474,9 @@ var SkovoJarvis = (function () {
       const t = await chrome.tabs.get(id);
       if (!ammesso(t.url, L.c.siti)) r = /^https?:/.test(t.url || "") ? {sito_vietato: true} : {errore: "La finestra è vuota: apri il sito con navigate."};
       else r = await caricaFile(L, id, cmd);
+    } else if (a === "salva_file") {                             // 1.4.6
+      const t = await chrome.tabs.get(id);
+      r = ammesso(t.url, L.c.siti) ? await salvaFile(L, id, cmd) : /^https?:/.test(t.url || "") ? {sito_vietato: true} : {errore: "La finestra è vuota: apri il sito con navigate."};
     } else if (a === "screenshot" || PAGINA.has(a)) {
       const t = await chrome.tabs.get(id);
       if (!ammesso(t.url, L.c.siti)) {

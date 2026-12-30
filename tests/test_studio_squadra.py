@@ -1,0 +1,423 @@
+"""30/12, Jarvis per la squadra (Gruppo ASC): bolle caricate insieme -> targa, scheda, costi, archivio; segreteria e meccanico entrano con l'invito e
+vedono solo il loro; istruzioni e memoria; monitor dell'officina. Postgres vero; Claude è finto (DOC.CHIEDI)."""
+from __future__ import annotations
+
+import io
+import json
+
+import pytest
+
+from dealfinder.web import app as A
+from dealfinder.web import sessions
+from dealfinder.web import studio_cervello as C
+from dealfinder.web import studio_cervello_percorso as P
+from dealfinder.web import studio_cervello_prompt as PR
+from dealfinder.web import studio_cervello_strumenti as S
+from dealfinder.web import studio_dati as D
+from dealfinder.web import studio_documenti as DOC
+from dealfinder.web import studio_squadra as SQ
+
+_PG: dict = {}
+U = {"id": 1, "role": "commerciante", "sid": "capo"}
+
+
+def _db():
+    if "db" not in _PG:
+        from tests import pg_vero
+        db = pg_vero.nuovo_db("studio_squadra_prova")
+        if db is not None:
+            db.execute("CREATE TABLE dealers (id BIGSERIAL PRIMARY KEY, name TEXT NOT NULL, email TEXT, permessi TEXT[] DEFAULT '{auto,studio}', role TEXT DEFAULT 'commerciante', "
+                       "active BOOLEAN DEFAULT true, accesso_fino TIMESTAMPTZ, password_hash TEXT)")
+            db.execute("INSERT INTO dealers (name) VALUES ('Prova Auto'), ('Altro')")
+            db.execute("CREATE TABLE service_usage (dealer_id BIGINT, service TEXT, ok BOOLEAN, at TIMESTAMPTZ DEFAULT now())")
+            db.execute("CREATE TABLE ai_usage (task TEXT, model TEXT, input_tokens INT, output_tokens INT, web_searches INT, listing_id BIGINT, at TIMESTAMPTZ DEFAULT now())")
+            pg_vero.migra(db, "012_sessioni.sql")
+            pg_vero.migra_studio(db)
+        _PG["db"] = db
+    if _PG["db"] is None:
+        pytest.skip("niente Postgres")
+    return _PG["db"]
+
+
+@pytest.fixture
+def db(monkeypatch):
+    d = _db()
+    for t in ("studio_documenti", "studio_memoria", "studio_persone", "studio_istruzioni", "dealer_sessions", "studio_righe", "studio_ore", "studio_agenda", "studio_lavori",
+              "studio_veicoli", "gestionale_auto", "studio_registro", "studio_impostazioni"):
+        d.execute(f"DELETE FROM {t}")
+    sessions._cache.clear()
+    monkeypatch.setattr(sessions, "connect", lambda: d)
+    monkeypatch.setattr(A, "connect", lambda: d)
+    monkeypatch.setenv("SECRET_KEY", "prova")
+    return d
+
+
+def _auto(db, targa="AB123CD", did=1, stato="in_vendita", comprata=5000):
+    return db.execute("INSERT INTO gestionale_auto (dealer_id, stato, marca, modello, anno, km, prezzo, targa, comprata_a) VALUES (%s,%s,'Fiat','Panda',2019,60000,8900,%s,%s) RETURNING id",
+                      (did, stato, targa, comprata)).fetchone()["id"]
+
+
+def _bolla(targa="AB123CD", numero="100", importi=(50.0,), **k):
+    return {"tipo": "bolla", "fornitore": "Ricambi Prova", "numero": numero, "data": "2026-12-30", "targa": targa, "targa_sicura": True,
+            "righe": [{"descrizione": f"pezzo {i}", "codice": f"C{i}", "quantita": 1, "importo": v} for i, v in enumerate(importi)], "imponibile": sum(importi), **k}
+
+
+def _metti(db, *docs, chi=U, raw=None):
+    raw = raw or json.dumps(docs).encode()
+    return DOC.archivia(db, chi, "bolla.jpg", raw, "image/jpeg", [DOC.pulito(d) for d in docs])
+
+
+# ------------------------------------------------------------------ documenti
+def test_bolla_di_un_auto_dello_stock_costi_e_archivio(db):
+    aid = _auto(db)
+    a, b = _metti(db, _bolla(importi=(50.0, 20.5)), _bolla(numero="101", importi=(10,)))
+    assert (a["stato"], a["auto_id"], a["costo"]) == ("archiviato", aid, 70.5) and b["costi_totali"] == 80.5 and a["scheda"] == b["scheda"]
+    from dealfinder.web import studio_stock as ST
+    assert ST.spese_auto(db, U, {"id": aid})["costo_totale"] == 5080.5                     # finisce nel conto dell'auto
+    dd = DOC.documenti(db, U, {"auto_id": aid})
+    assert dd["totale"] == 2 and dd["costi_totali"] == 80.5 and dd["documenti"][0]["scarica"].startswith("/api/studio/squadra/documento/")
+
+
+def test_la_stessa_bolla_non_conta_due_volte(db):
+    aid = _auto(db)
+    _metti(db, _bolla(), raw=b"foto uno")
+    assert _metti(db, _bolla(), raw=b"foto uno")[0]["stato"] == "gia_presente"
+    assert _metti(db, _bolla(), raw=b"un'altra foto della stessa bolla")[0]["stato"] == "gia_presente"
+    assert DOC.costi_di(db, 1, auto_id=aid) == 50
+
+
+def test_fattura_che_riassume_le_bolle_non_raddoppia(db):
+    aid = _auto(db)
+    _metti(db, _bolla(numero="100"), _bolla(numero="0101", importi=(30,)))
+    f = _metti(db, _bolla(tipo="fattura", numero="9/A", importi=(80,), bolle_citate=["100", "101"]))[0]
+    assert f["costo"] is None and "già contati" in f["attenzione"] and DOC.costi_di(db, 1, auto_id=aid) == 80
+
+
+def test_targa_di_un_cliente_apre_una_scheda_sola(db):
+    x, y = _metti(db, _bolla("ZZ999ZZ", lavoro="Cambio supporto motore", marca="Fiat", modello="Panda"), _bolla("ZZ999ZZ", "102"))
+    assert x["scheda_nuova"] and not y.get("scheda_nuova") and x["scheda"] == y["scheda"]
+    l = D.lavoro(db, 1, {"lavoro_id": x["scheda"]})
+    assert l["lavoro"]["descrizione"] == "Cambio supporto motore" and float(l["totale"]) >= 100      # al cliente mai sotto costo
+
+
+@pytest.mark.parametrize("targa,sicura", [("AB128CD", True), ("AB12BCD", True), (None, True), ("GH456KL", False)])
+def test_targa_dubbia_non_si_indovina(db, targa, sicura):
+    aid = _auto(db)
+    x = _metti(db, _bolla(targa, targa_sicura=sicura))[0]
+    assert x["stato"] == "da_collegare" and x["motivo"] and DOC.costi_di(db, 1, auto_id=aid) == 0
+    assert db.execute("SELECT count(*) AS n FROM studio_lavori").fetchone()["n"] == 0
+    y = DOC.collega_documento(db, U, {"documento_id": x["documento_id"], "targa": "ab 123 cd"})
+    assert y["stato"] == "archiviato" and y["auto_id"] == aid and DOC.costi_di(db, 1, auto_id=aid) == 50
+
+
+def test_spostare_e_eliminare_porta_via_i_costi(db):
+    a, b = _auto(db), _auto(db, "EE555EE")
+    x = _metti(db, _bolla())[0]
+    with pytest.raises(D.Errore):
+        DOC.collega_documento(db, U, {"documento_id": x["documento_id"], "auto_id": 999999})
+    assert DOC.costi_di(db, 1, auto_id=a) == 50                                             # l'auto sbagliata non fa sparire i costi
+    DOC.collega_documento(db, U, {"documento_id": x["documento_id"], "auto_id": b})
+    assert (DOC.costi_di(db, 1, auto_id=a), DOC.costi_di(db, 1, auto_id=b)) == (0, 50)
+    DOC.elimina_documento(db, U, {"documento_id": x["documento_id"]})
+    assert DOC.costi_di(db, 1, auto_id=b) == 0 and DOC.documenti(db, U, {})["totale"] == 0
+
+
+def test_conti_della_bolla(db):
+    aid = _auto(db)
+    x = _metti(db, _bolla(importi=(10,), imponibile=25))[0]                                 # le righe non tornano: vale il totale scritto
+    assert x["costo"] == 25 == DOC.costi_di(db, 1, auto_id=aid)
+    _metti(db, _bolla(numero="7", righe=[{"descrizione": "viti", "quantita": 3, "importo": 10}], imponibile=10))
+    assert DOC.costi_di(db, 1, auto_id=aid) == 35                                           # 10 € in 3 pezzi restano 10
+    senza = _metti(db, _bolla(numero="8", righe=[{"descrizione": "filtro"}], imponibile=None))[0]
+    assert senza["costo"] is None and "prezzi" in senza["attenzione"]
+    _metti(db, _bolla(numero="9", tipo="nota_credito", importi=(5,)))
+    assert DOC.costi_di(db, 1, auto_id=aid) == 30
+
+
+AUTO1 = {"tipo": "contratto_acquisto", "fornitore": "AUTO1", "numero": "ITPROVA1", "data": "2026-12-28", "targa": "GD111VN", "telaio": "W1K1770031N000000", "marca": "Mercedes-Benz",
+         "modello": "A 180 d", "anno": 2021, "mese": 3, "km": 110235, "prezzo_auto": 12000, "righe": [{"descrizione": "Gestione documenti", "importo": 339}, {"descrizione": "Gestione auto", "importo": 239}],
+         "totale": 12578}
+
+
+def test_contratto_auto1_crea_l_auto_in_bozza(db):
+    x = _metti(db, AUTO1)[0]
+    g = db.execute("SELECT * FROM gestionale_auto WHERE id=%s", (x["auto_id"],)).fetchone()
+    assert x["auto_nuova"] and (g["stato"], g["targa"], g["km"], g["comprata_a"], g["mese"]) == ("bozza", "GD111VN", 110235, 12000, 3) and x["costo"] == 578
+    assert _metti(db, AUTO1, raw=b"altro file")[0]["stato"] == "gia_presente"
+    assert db.execute("SELECT count(*) AS n FROM gestionale_auto").fetchone()["n"] == 1
+
+
+def test_importa_auto_nuove_in_bozza_e_quelle_che_ci_sono_solo_completate(db):
+    aid = _auto(db, comprata=None)
+    r = DOC.importa_auto(db, U, {"auto": [{"marca": "Fiat", "modello": "Panda", "targa": "AB123CD", "km": 1, "colore": "blu", "comprata_a": 5200}, {"marca": "BMW", "modello": "116d", "targa": "FH111MY"},
+                                          {"marca": "", "modello": ""}]})
+    g = db.execute("SELECT km, colore, comprata_a, stato FROM gestionale_auto WHERE id=%s", (aid,)).fetchone()
+    assert (g["km"], g["colore"], g["comprata_a"], g["stato"]) == (60000, "blu", 5200, "in_vendita")
+    assert len(r["nuove"]) == 1 and len(r["aggiornate"]) == 1 and len(r["non_messe"]) == 1
+
+
+def test_un_altro_salone_non_vede_niente(db):
+    _auto(db)
+    x = _metti(db, _bolla())[0]
+    altro = {"id": 2, "role": "commerciante"}
+    assert DOC.documenti(db, altro, {})["totale"] == 0
+    for f in (DOC.collega_documento, DOC.elimina_documento):
+        with pytest.raises(D.Errore):
+            f(db, altro, {"documento_id": x["documento_id"], "targa": "AB123CD"})
+
+
+def test_pdf_diviso_per_pagine():
+    from pypdf import PdfReader, PdfWriter
+    w = PdfWriter()
+    for _ in range(3):
+        w.add_blank_page(100, 100)
+    b = io.BytesIO()
+    w.write(b)
+    assert len(PdfReader(io.BytesIO(DOC._pagine(b.getvalue(), "application/pdf", [2, 3]))).pages) == 2
+    assert DOC._pagine(b"rotto", "application/pdf", [1]) == b"rotto"
+
+
+# ------------------------------------------------------------------ squadra: accesso
+def _client():
+    from starlette.testclient import TestClient
+    return TestClient(A.app, raise_server_exceptions=False)
+
+
+def _persona(db, nome="Simone", ruolo="meccanico", **k):
+    SQ.squadra(db, U, {"azione": "aggiungi", "nome": nome, "ruolo": ruolo, **k})
+    p = SQ._trova(db, 1, nome)
+    cod = SQ.crea_invito(db, 1, p["id"])["link"].split("#entra=")[1]
+    c = _client()
+    r = c.post("/api/squadra/entra", json={"codice": cod})
+    assert r.status_code == 200, r.text
+    assert c.post("/api/squadra/entra", json={"codice": cod}).status_code == 401           # una volta sola
+    return c, {"Authorization": "Bearer " + r.json()["token"]}, p
+
+
+def test_il_meccanico_apre_solo_la_sua_pagina(db):
+    c, h, _p = _persona(db)
+    io_ = c.get("/api/studio/squadra/io", headers=h).json()
+    assert io_["nome"] == "Simone" and io_["capo"] is False and "squadra" not in io_
+    aperte = []
+    for r in A.app.routes:                                                                  # TUTTE le rotte del sito, anche quelle che verranno
+        via = getattr(r, "path", "")
+        if not via.startswith("/api/"):
+            continue
+        import re
+        via = re.sub(r"\{[^}]*\}", "1", via)
+        for m in getattr(r, "methods", None) or ():
+            if m in ("HEAD", "OPTIONS") or SQ.percorso_permesso(m, via):
+                continue
+            st = c.request(m, via, headers=h, json={} if m in ("POST", "PUT", "PATCH") else None).status_code
+            if st < 400:
+                aperte.append((m, via, st))
+    pubbliche = [x for x in aperte if c.request(x[0], x[1], json={} if x[0] in ("POST", "PUT", "PATCH") else None).status_code < 400]
+    assert [x for x in aperte if x not in pubbliche] == []                                  # quello che si apre, si apre anche senza accesso
+
+
+def test_togliere_la_persona_chiude_subito(db):
+    c, h, _p = _persona(db)
+    assert c.get("/api/studio/squadra/io", headers=h).status_code == 200
+    SQ.squadra(db, U, {"azione": "togli", "nome": "Simone"})
+    assert c.get("/api/studio/squadra/io", headers=h).status_code == 401
+
+
+def test_la_squadra_non_butta_fuori_il_titolare(db):
+    capo = [sessions.open_session(db, 1, "password", "x") for _ in range(2)]
+    for n in ("Tani", "Simone", "Anna"):
+        _persona(db, n)
+    assert all(sessions.check(s, 1)[0] for s in capo)
+    assert sessions.check(sessions.open_session(db, 1, "persona:1", "x"), 1) == (False, None)      # chi non aspetta una persona non la fa entrare
+
+
+def test_la_squadra_di_un_amministratore_non_e_amministratore(db):
+    db.execute("UPDATE dealers SET role='admin' WHERE id=1")
+    try:
+        c, h, _p = _persona(db)
+        assert c.get("/api/studio/squadra/io", headers=h).status_code == 200
+        assert c.get("/api/admin/dealers", headers=h).status_code in (401, 403, 404)
+    finally:
+        db.execute("UPDATE dealers SET role='commerciante' WHERE id=1")
+
+
+# ------------------------------------------------------------------ squadra: Jarvis
+def _come(p):
+    return {**U, "sid": "persona", "persona": SQ.persona(_db(), 1, p["id"])}
+
+
+def test_strumenti_e_prompt_del_ruolo(db):
+    SQ.istruzioni_jarvis(db, U, {"per": "tutti", "testo": "Rispondi sempre col numero di scheda."})
+    D.ricorda_fatto(db, 1, {"testo": "Rossi paga in ritardo"})
+    _c, _h, p = _persona(db, istruzioni="Chiedigli i chilometri.")
+    u = _come(p)
+    tok = C.UTENTE.set(u)
+    try:
+        nomi = P.strumenti_ammessi(P.Contesto(chat=True)) if "chat" in P.Contesto.__dataclass_fields__ else P.strumenti_ammessi()
+        testo = PR.system_per(db, 1, frase="Rossi")
+    finally:
+        C.UTENTE.reset(tok)
+    assert "apri_lavoro" in nomi and not nomi & {"margine_auto", "usa_browser", "squadra", "istruzioni_jarvis", "vendi_auto", "cerca_clienti", "posta"}
+    assert "SIMONE" in testo and "Chiedigli i chilometri." in testo and "numero di scheda" in testo and "Rossi paga" not in testo
+    assert "numero di scheda" in PR.system_per(db, 1, frase="ciao")                         # valgono anche per il titolare
+
+
+def test_strumento_vietato_non_parte_e_i_guadagni_non_escono(db):
+    aid = _auto(db)
+    _c, _h, p = _persona(db, "Anna", "segreteria")
+    u = _come(p)
+    assert "titolare" in S.esegui(db, u, "margine_auto", {"id": aid})["errore"]
+    out = json.dumps(S.esegui(db, u, "stock", {}), default=str)
+    assert "Panda" in out and "8900" in out and "comprata_a" not in out and "margine" not in out and "5000" not in out
+    _metti(db, AUTO1)
+    assert DOC.documenti(db, u, {})["totale"] == 0                                          # il contratto d'acquisto dice quanto è stata pagata
+    SQ.squadra(db, U, {"azione": "modifica", "nome": "Anna", "puo": ["guadagni"]})
+    u = _come(p)
+    assert "comprata_a" in json.dumps(S.esegui(db, u, "stock", {}), default=str) and DOC.documenti(db, u, {})["totale"] == 1
+    assert "5000" in json.dumps(S.esegui(db, U, "stock", {}), default=str)                  # il titolare vede tutto
+
+
+def test_memoria_divisa(db):
+    _c, _h, p = _persona(db)
+    u = _come(p)
+    S.esegui(db, u, "ricorda_fatto", {"testo": "la chiave dinamometrica è nel cassetto due"})
+    D.ricorda_fatto(db, 1, {"testo": "comprare a Cuneo"})
+    assert [f["testo"] for f in S.esegui(db, u, "fatti", {})["fatti"]] == ["la chiave dinamometrica è nel cassetto due"]
+    assert [f["testo"] for f in D.fatti(db, 1)["fatti"]] == ["comprare a Cuneo"]
+    mio = D.fatti(db, 1)["fatti"][0]["id"]
+    assert "errore" in S.esegui(db, u, "dimentica_fatto", {"id": mio}) and D.fatti(db, 1)["totale"] == 1
+
+
+def test_contratto_caricato_dal_meccanico_si_ferma(db):
+    _c, _h, p = _persona(db)
+    assert _metti(db, AUTO1, chi=_come(p))[0]["stato"] == "non_archiviato"
+    assert db.execute("SELECT count(*) AS n FROM gestionale_auto").fetchone()["n"] == 0
+
+
+# ------------------------------------------------------------------ monitor
+def test_monitor_per_operatore_senza_dati_riservati(db):
+    _persona(db, "Tani"), _persona(db, "Simone")
+    a = D.apri_lavoro(db, 1, {"descrizione": "Tagliando", "targa": "AA111AA", "marca": "Fiat", "modello": "500", "cliente": "Mario Prova", "telefono": "3331234567"})
+    D.apri_lavoro(db, 1, {"descrizione": "Freni", "targa": "BB222BB", "marca": "BMW", "modello": "116d"})
+    db.execute("UPDATE studio_lavori SET meccanico='Tani' WHERE id=%s", (a["id"],))
+    link = SQ.schermo(db, 1)["link"].split("#schermo=")[1]
+    c = _client()
+    d = c.get("/api/squadra/schermo", headers={"X-Schermo": link})
+    assert d.status_code == 200
+    j = d.json()
+    assert [(o["operatore"], len(o["auto"])) for o in j["operatori"]] == [("Tani", 1), ("Simone", 0)] and len(j["da_assegnare"]) == 1
+    assert "Mario" not in d.text and "333" not in d.text and "totale_scheda" not in d.text
+    SQ.schermo(db, 1, nuovo=True)
+    assert c.get("/api/squadra/schermo", headers={"X-Schermo": link}).status_code == 401
+    assert c.get("/api/squadra/schermo", headers={"X-Schermo": "2" + link[1:]}).status_code == 401
+
+
+def test_caricamento_dalla_pagina(db, monkeypatch):
+    from PIL import Image
+    aid = _auto(db)
+    monkeypatch.setattr(DOC, "CHIEDI", lambda dati, mime, nome: {"documenti": [_bolla()]})
+    c, h, _p = _persona(db)
+    b = io.BytesIO()
+    Image.new("RGB", (400, 300), "white").save(b, "JPEG")
+    r = c.post("/api/studio/squadra/documenti?nome=bolla.jpg", content=b.getvalue(), headers=h).json()
+    assert r["documenti"][0]["auto_id"] == aid
+    did = r["documenti"][0]["documento_id"]
+    f = c.get(f"/api/studio/squadra/documento/{did}", headers=h)
+    assert f.status_code == 200 and f.headers["content-type"] == "image/jpeg"
+    assert c.post("/api/studio/squadra/documenti?nome=x.exe", content=b"MZ", headers=h).json()["documenti"][0]["stato"] == "non_archiviato"
+    link = c.post("/api/studio/documento/apri", json={"percorso": f"/api/studio/squadra/documento/{did}"}, headers=h).json()["link"]
+    assert c.get(link).status_code == 200                                                   # si apre in una scheda nuova, senza l'accesso
+
+
+# ------------------------------------------------------------------ AUTO1: mai offerte
+def test_alle_aste_non_si_offre(monkeypatch):
+    from dealfinder.web import studio_browser as B
+    for t in ("Fai un'offerta", "Invia offerta", "Place bid", "Rilancia", "Conferma la tua offerta"):
+        assert B.acquisto(t), t
+    assert not B.acquisto("Scarica documento") and not B.acquisto("Offerte ricevute")
+    c = B.Compito(id="x", dealer_id=1, obiettivo="vai su AUTO1", siti=[B.TUTTI_I_SITI])
+    for v, va in (("1.4.5", False), ("1.4.6", True)):
+        monkeypatch.setitem(B._ESTENSIONE, 1, {"visto": 0, "versione": v})
+        assert isinstance(B.comando_da(c, "navigate", {"url": "https://www.auto1.com/it/merchant"}), dict) is va
+
+
+# ------------------------------------------------------------------ Aruba e AUTO1 dal browser
+XML = """<?xml version="1.0" encoding="UTF-8"?><p:FatturaElettronica versione="FPR12" xmlns:p="http://ivaservizi.agenziaentrate.gov.it/docs/xsd/fatture/v1.2"><FatturaElettronicaHeader><DatiTrasmissione>
+<IdTrasmittente><IdPaese>IT</IdPaese><IdCodice>01234567890</IdCodice></IdTrasmittente><ProgressivoInvio>1</ProgressivoInvio><FormatoTrasmissione>FPR12</FormatoTrasmissione><CodiceDestinatario>0000000</CodiceDestinatario></DatiTrasmissione>
+<CedentePrestatore><DatiAnagrafici><IdFiscaleIVA><IdPaese>IT</IdPaese><IdCodice>01234567890</IdCodice></IdFiscaleIVA><Anagrafica><Denominazione>Ricambi Prova</Denominazione></Anagrafica><RegimeFiscale>RF01</RegimeFiscale></DatiAnagrafici>
+<Sede><Indirizzo>Via Prova 1</Indirizzo><CAP>12042</CAP><Comune>Bra</Comune><Provincia>CN</Provincia><Nazione>IT</Nazione></Sede></CedentePrestatore><CessionarioCommittente><DatiAnagrafici><IdFiscaleIVA><IdPaese>IT</IdPaese>
+<IdCodice>09876543210</IdCodice></IdFiscaleIVA><Anagrafica><Denominazione>Prova Auto</Denominazione></Anagrafica></DatiAnagrafici><Sede><Indirizzo>Via Prova 2</Indirizzo><CAP>12042</CAP><Comune>Bra</Comune><Nazione>IT</Nazione></Sede>
+</CessionarioCommittente></FatturaElettronicaHeader><FatturaElettronicaBody><DatiGenerali><DatiGeneraliDocumento><TipoDocumento>TD01</TipoDocumento><Divisa>EUR</Divisa><Data>2026-12-29</Data><Numero>NUM</Numero>
+<ImportoTotaleDocumento>61.00</ImportoTotaleDocumento></DatiGeneraliDocumento></DatiGenerali><DatiBeniServizi><DettaglioLinee><NumeroLinea>1</NumeroLinea><Descrizione>Supporto motore targa AB123CD</Descrizione><Quantita>1.00</Quantita>
+<PrezzoUnitario>50.00</PrezzoUnitario><PrezzoTotale>50.00</PrezzoTotale><AliquotaIVA>22.00</AliquotaIVA></DettaglioLinee><DatiRiepilogo><AliquotaIVA>22.00</AliquotaIVA><ImponibileImporto>50.00</ImponibileImporto><Imposta>11.00</Imposta>
+</DatiRiepilogo></DatiBeniServizi></FatturaElettronicaBody></p:FatturaElettronica>"""
+
+
+def _letta(dati, mime, nome):
+    assert mime == "application/xml" and b"AB123CD" in dati
+    return {"documenti": [{"tipo": "fattura", "fornitore": "ricambi prova", "numero": "letto male", "targa": "AB123CD", "imponibile": 999,
+                           "righe": [{"descrizione": "Supporto motore", "quantita": 1, "importo": 50}]}]}
+
+
+def test_zip_di_fatture_elettroniche(db, monkeypatch):
+    import zipfile
+    aid = _auto(db)
+    monkeypatch.setattr(DOC, "CHIEDI", _letta)
+    b = io.BytesIO()
+    with zipfile.ZipFile(b, "w") as z:
+        z.writestr("dentro/a.xml", XML.replace("NUM", "11/A"))
+        z.writestr("b.xml", XML.replace("NUM", "12/A"))
+        z.writestr("leggimi.txt", "niente")
+    t = DOC.dal_browser(db, 1, "fatture.zip", b.getvalue())
+    assert "11/A" in t and "12/A" in t and "costi 50.00" in t and "letto male" not in t                 # numeri e importi dell'XML, non quelli letti
+    assert DOC.costi_di(db, 1, auto_id=aid) == 100
+    assert "c'era già" in DOC.dal_browser(db, 1, "a.xml", XML.replace("NUM", "11/A").encode())          # il giro del giorno dopo non raddoppia
+    assert DOC.costi_di(db, 1, auto_id=aid) == 100
+    with pytest.raises(D.Errore):
+        DOC.dal_browser(db, 1, "x.zip", b"PK\x03\x04rotto")
+
+
+def test_auto1_ordine_e_poi_fatture_gli_stessi_soldi_una_volta(db):
+    x = _metti(db, AUTO1)[0]
+    y = _metti(db, {**AUTO1, "numero": "FT1", "fornitore": "AUTO1 Car Trade S.r.l."})[0]
+    z = _metti(db, {"tipo": "fattura", "fornitore": "AUTO1 Car Trade", "numero": "FT2", "telaio": AUTO1["telaio"], "righe": AUTO1["righe"], "imponibile": 578})[0]
+    assert "già contate" in y["attenzione"] and "già contate" in z["attenzione"] and DOC.costi_di(db, 1, auto_id=x["auto_id"]) == 578
+
+
+def test_fattura_di_vendita_non_e_un_costo(db):
+    aid = _auto(db)
+    x = _metti(db, _bolla(tipo="fattura_vendita", importi=(8900,)))[0]
+    assert x["stato"] == "archiviato" and x["auto_id"] == aid and DOC.costi_di(db, 1, auto_id=aid) == 0
+    y = _metti(db, _bolla("QQ111QQ", tipo="libretto", numero=None))[0]
+    assert y["stato"] == "da_collegare" and db.execute("SELECT count(*) AS n FROM studio_lavori").fetchone()["n"] == 0
+
+
+def test_salva_file_dal_browser(db, monkeypatch):
+    from dealfinder.web import studio_browser as B
+    aid = _auto(db)
+    monkeypatch.setattr(DOC, "CHIEDI", _letta)
+    monkeypatch.setattr(B, "_connetti", lambda: db)
+    c = B.Compito(id="ab12cd", dealer_id=1, obiettivo="scarica le fatture da Aruba", siti=[B.TUTTI_I_SITI], stato="in_corso") if "stato" in B.Compito.__dataclass_fields__ else None
+    monkeypatch.setattr(B, "compito", lambda cid: c if cid == "ab12cd" else None)
+    nomi = lambda: [t.get("name") for t in B.strumenti("toolset", False, B._sa_salvare(c))]
+    monkeypatch.setitem(B._ESTENSIONE, 1, {"visto": 0, "versione": "1.4.5"})
+    assert "salva_file" not in nomi() and isinstance(B.comando_da(c, "salva_file", {}), str)
+    monkeypatch.setitem(B._ESTENSIONE, 1, {"visto": 0, "versione": "1.4.6"})
+    assert "salva_file" in nomi() and B.comando_da(c, "salva_file", {"target": {"type": "ref", "ref": "ref_3"}}) == {"azione": "salva_file", "target": {"ref": "ref_3"}}
+    cl, dati = _client(), XML.replace("NUM", "20").encode()
+    r = cl.post(f"/api/studio/browser/file?id=ab12cd&firma={B.firma_compito(c)}&nome=f.xml", content=dati).json()
+    assert r["ok"] and "Fiat Panda" in r["testo"] and DOC.costi_di(db, 1, auto_id=aid) == 50
+    assert cl.post("/api/studio/browser/file?id=ab12cd&firma=sbagliata&nome=f.xml", content=dati).status_code == 403
+    c.stato = "finito"
+    assert cl.post(f"/api/studio/browser/file?id=ab12cd&firma={B.firma_compito(c)}&nome=f.xml", content=dati).status_code == 403
+
+
+def test_prova_estensione_salva_file():
+    import os
+    import subprocess
+    from pathlib import Path
+    r = Path(__file__).resolve().parent.parent
+    radice = subprocess.run(["npm", "root", "-g"], capture_output=True, text=True).stdout.strip()
+    if not os.path.isdir(os.path.join(radice, "playwright")):
+        pytest.skip("niente Playwright")
+    p = subprocess.run(["node", str(r / "estensione_chrome/prove/prova_salva_file.js")], capture_output=True, text=True, timeout=200, env={**os.environ, "NODE_PATH": radice})
+    assert p.returncode == 0, p.stdout + p.stderr

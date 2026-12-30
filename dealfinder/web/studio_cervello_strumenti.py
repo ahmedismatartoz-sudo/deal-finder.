@@ -168,6 +168,7 @@ DA_FUORI = frozenset({
 
 SICURI_DOPO_FUORI = frozenset({
     # leggono
+    "archivio_documenti", "monitor_officina",
     "lavori", "lavoro", "cerca_clienti", "agenda", "riepilogo", "magazzino", "ordini", "stock", "conti", "cerca_germania",
     "dettaglio_germania", "ricambi_arrivati", "fatti", "piano_prezzi", "controlla_stock", "posta", "cosa_e_arrivato",
     "collega_gmail", "promemoria_elenco", "notifiche_stato", "trattative", "scheda_cliente", "fatture", "scadenze",
@@ -765,6 +766,12 @@ def esegui(conn, user: dict, nome: str, a: dict, gate=None, log_use=None, azione
 
 def _esegui(conn, user: dict, nome: str, a: dict, g: dict, azione_id=None, riassunto: str | None = None) -> dict:
     from . import studio_moduli as M
+    from . import studio_squadra as SQ
+    no = SQ.vietato(user, nome)                             # 30/12: segreteria e meccanico, ricontrollato qui qualunque cosa abbia visto il modello
+    if no:
+        return {"errore": no}
+    if SQ.di(user) and nome in SQ.SUOI:
+        g = {**g, nome: SQ.SUOI[nome]}
     if nome in FOTO_AI_STRUMENTI and not foto_ai_attive():
         return {"errore": FOTO_AI_TOLTE}
     a = _senza_foto_ai(nome, a)
@@ -816,8 +823,9 @@ def _esegui(conn, user: dict, nome: str, a: dict, g: dict, azione_id=None, riass
         CR.segna_letto(nome, out)
     except Exception as e:
         log.info("STUDIO letto non segnato: %s", type(e).__name__)
-    _nel_registro(conn, user["id"], nome, a, out, annulla, azione_id, riassunto)
-    return out
+    p = SQ.di(user)
+    _nel_registro(conn, user["id"], nome, a, out, annulla, azione_id, f"{p['nome']}: {riassunto}" if p and riassunto else riassunto)
+    return SQ.pulisci(user, nome, out)
 
 
 # strumenti di base che cambiano qualcosa senza conferma: nel registro con una frase breve (la memoria lunga no: quello

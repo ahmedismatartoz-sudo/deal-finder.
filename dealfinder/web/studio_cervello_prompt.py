@@ -169,6 +169,8 @@ def sezioni_system(conn, did: int, nota: str = "", ctx: dict | None = None, fras
     """Il prompt come elenco di (nome della sezione, testo), nell'ordine di ORDINE_SEZIONI; le sezioni vuote mancano.
     nota: le note di percorso (note_di_percorso)."""
     from . import studio_moduli as M
+    from . import studio_squadra as SQ
+    persona = SQ.adesso()                                  # 30/12: chi parla non è il titolare ma segreteria o meccanico
     adesso = D.ora()
     sal = conn.execute("SELECT name FROM dealers WHERE id=%s", (did,)).fetchone()
     imp = D.impostazioni(conn, did)
@@ -179,9 +181,9 @@ def sezioni_system(conn, did: int, nota: str = "", ctx: dict | None = None, fras
     s["regole"] = (SYSTEM_FISSO.replace("__SALONE__", (sal or {}).get("name") or "il salone")
                    .replace("__TARIFFA__", f"{float(imp.get('tariffa_oraria') or 0):g}")
                    .replace("__OPERATORI__", ops))
-    s["carattere"] = CAR.scheda(nome_titolare(conn, did))      # 20/12 carattere: come parla (voce e chat)
+    s["carattere"] = "" if persona else CAR.scheda(nome_titolare(conn, did))      # 20/12 carattere: come parla (voce e chat)
     s["mestiere"] = MANUALE                                    # ondata 3 manuale: glossario e mappa
-    s["moduli"] = _senza_si_vecchi(M.prompt())
+    s["moduli"] = "" if persona else _senza_si_vecchi(M.prompt())
     # --- che cambiano a ogni frase
     ora = [SYSTEM_ORA.replace("__OGGI__", f"{GIORNI[adesso.weekday()]} {adesso.strftime('%d/%m/%Y')}")
            .replace("__ISO__", adesso.strftime("%Y-%m-%d")).replace("__ORA__", adesso.strftime("%H:%M"))]
@@ -189,10 +191,10 @@ def sezioni_system(conn, did: int, nota: str = "", ctx: dict | None = None, fras
         ora.append(RIPOSO)
     s["adesso"] = "\n".join(ora)
     salone = []
-    sm = M.note(conn, did)                                 # 12/12 su misura: cosa ha scelto questo salone
+    sm = "" if persona else M.note(conn, did)                                 # 12/12 su misura: cosa ha scelto questo salone
     if sm:
         salone.append(sm)
-    for f in M.contesti():                                  # 12/12 "tutto": stile, soprannomi, gusti, ultime azioni
+    for f in () if persona else M.contesti():                                  # 12/12 "tutto": stile, soprannomi, gusti, ultime azioni
         try:                                                # 13/12 proattivo: e le ultime ricerche di auto
             t = f(conn, did, frase)
             if t:
@@ -200,11 +202,11 @@ def sezioni_system(conn, did: int, nota: str = "", ctx: dict | None = None, fras
         except Exception as e:
             conn.rollback()
             log.info("STUDIO contesto modulo: %s", type(e).__name__)
-    s["salone"] = "\n".join(salone)
+    s["salone"] = SQ.sezione(conn, did, persona) if persona else "\n".join(salone)      # niente note, gusti e memoria del titolare
     s["memoria"] = _testo_memoria(ctx, proposta)
     nomi = " ".join(str((ctx.get(k) or {}).get(c) or "") for k, c in (("scheda", "cliente"), ("cliente", "nome"),
                                                                        ("auto", "nome"), ("ordine", "fornitore")))
-    s["ricordi"] = _testo_fatti(conn, did, f"{frase} {nomi}")
+    s["ricordi"] = "" if persona else _testo_fatti(conn, did, f"{frase} {nomi}")
     s["percorso"] = nota
     if not foto_ai_attive():                                # le foto con l'AI tolte: le parti fisse non le nominano
         for n in SEZIONI_FISSE:

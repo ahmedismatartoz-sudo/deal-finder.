@@ -15,7 +15,7 @@
    Lo usano anche le prove (prove/prova_mani.js, tests/test_studio_comodo_jarvis_browser.py) sulle pagine finte. */
 "use strict";
 (function () {
-  if (window.SkovoMani && window.SkovoMani.versione === 7) return;   // 5 = 1.3.0, 6 = 1.4.3 (file_upload), 7 = 1.4.5
+  if (window.SkovoMani && window.SkovoMani.versione === 8) return;   // 5 = 1.3.0, 6 = 1.4.3 (file_upload), 7 = 1.4.5, 8 = 1.4.6 (aste)
   const MAX_TESTO = 50000;
   const st = {n: 0, refs: new Map(), di: new WeakMap()};
 
@@ -26,7 +26,7 @@
     "acquist\\w*", "compra\\w*", "paga\\w*", "pagamento", "checkout", "elimina\\w*", "cancella\\w*", "rimuovi", "disattiva\\w*",
     "pubblica\\w*", "ripubblica\\w*", "condividi\\w*", "share", "rinnova\\w*", "metti\\s+in\\s+evidenza", "abbonat\\w*", "sottoscriv\\w*", "accett\\w*", "firma",
     "prenota\\w*", "submit", "send", "order", "checkout", "buy", "pay", "purchase", "delete", "remove", "publish",
-    "renew", "subscribe", "accept", "agree", "confirm", "place\\s+order"].join("|") + ")\\b", "i");
+    "renew", "subscribe", "accept", "agree", "confirm", "place\\s+order", "bid", "rilancia", "offri", "offerta"].join("|") + ")\\b", "i");
   /* unione 12/12: «Aggiungi al carrello» si preme SENZA conferma (non compra niente); i pulsanti che comprano, pagano o
      mandano l'ordine («Acquista ora», «Procedi all'ordine», «Procedi al pagamento», «Paga», «Compra», «Invia ordine», «Conferma ordine») Jarvis NON li preme MAI, nemmeno
      con il sì: si ferma e l'acquisto lo completa il titolare -> {acquisto_vietato: {elemento, contesto}}.
@@ -49,6 +49,8 @@
     "(?:invia|conferma|inoltra|trasmetti|concludi|finalizza|termina|completa|effettua|procedi\\s+con)\\s+(?:l['’]\\s*|il\\s+|un\\s+)?(?:(?:tuo|mio|nostro|vostro|suo)\\s+)?(?:ordine|acquisto|pagamento)",
     "ordina\\s+(?:ora|adesso|subito|con\\s+(?:obbligo|pagamento))", "conferma\\s+e\\s+(?:ordina|acquista)", "compral[oaie]", "acquistal[oaie]",
     "order\\s+now", "jetzt\\s+(?:kaufen|bestellen|bezahlen)", "(?:zahlungs|kosten)pflichtig\\s+bestellen",
+    /* 1.4.6: le aste (AUTO1): un'offerta impegna il salone come un acquisto */
+    "(?:fai|invia|conferma|piazza)\\s+(?:un['’]\\s*|una\\s+|l['’]\\s*|la\\s+(?:tua\\s+)?)?offerta", "rilancia", "place\\s+(?:a\\s+|your\\s+)?bid", "bid\\s+now",
     "bestellung\\s+(?:absenden|abschicken|aufgeben)", "acheter", "payer", "(?:valider|passer)\\s+(?:la\\s+|ma\\s+)?commande"].join("|") + ")\\b", "i");
   /* 1.4.5: riquadri di pagamento di altri siti dentro la pagina (PayPal, carta, Google Pay): dentro non si può guardare, quindi
      non si clicca e non si scrive */
@@ -604,5 +606,5 @@
     }
     return {...stato(), ...r};
   }
-  window.SkovoMani = {versione: 7, esegui, pezzo, protetto, pericoloso, acquisto, carrello, nome};
+  window.SkovoMani = {versione: 8, esegui, pezzo, protetto, pericoloso, acquisto, carrello, nome};
 })();

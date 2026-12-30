@@ -93,6 +93,9 @@ def discorsi_altrove(conn, did: int, da: str | None, chat: dict | None) -> str:
     """23/12 («non si ricorda»): voce/pannello e Chat hanno due conversazioni separate, e dopo 8 ore quella della voce si azzera:
     detto a voce «prepara il testo per Ahmed», poi in Chat «mandalo», o la mattina dopo, e non sapeva di cosa si parlava.
     Le ultime battute dette DALL'ALTRA PARTE (stesso apparecchio), solo se sono più recenti di quelle di qui."""
+    from . import studio_squadra as SQ
+    if SQ.adesso():                                         # quello che ha detto il titolare non si racconta alla squadra
+        return ""
     try:
         r = conn.execute("SELECT messaggi, aggiornato, extract(epoch FROM now() - aggiornato) / 3600 AS ore "
                          "FROM studio_conversazioni WHERE dealer_id=%s", (did,)).fetchone()

@@ -23,7 +23,7 @@
 "use strict";
 
 var SKOVO = {
-  versione: "1.4.5",                 // 1.4.5: caccia ai difetti 23/12 (lib/jarvis.js, lib/mani.js); 1.4.3: file_upload (foto/video), pausa serie WhatsApp, «Pubblica» con il sì in Studio;
+  versione: "1.4.6",                 // 1.4.6: mai offerte alle aste (AUTO1); 1.4.5: caccia ai difetti 23/12 (lib/jarvis.js, lib/mani.js); 1.4.3: file_upload (foto/video), pausa serie WhatsApp, «Pubblica» con il sì in Studio;
                                      // 1.4.0: zero passi (si collega da sola, Jarvis acceso, permesso all'installazione)
                                      // 1.3.0: acquisti mai (mani.js), portali da Studio, Jarvis nel browser
   // siti di Skovo (produzione). In prova anche http://localhost: vedi manifest.json.

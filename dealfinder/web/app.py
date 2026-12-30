@@ -48,16 +48,22 @@ def err(status: int, message: str):
     raise HTTPError(status, message)
 
 
-def _utente_del_token(data: dict | None, admin: bool = False) -> dict:
+def _utente_del_token(data: dict | None, admin: bool = False, richiesta: Request | None = None) -> dict:
     """Token valido + sessione aperta. Il ruolo NON si prende dal token (dura anni): si rilegge dal database a ogni
     richiesta (con la memoria di 60 s della sessione; per le pagine admin senza memoria). Un admin declassato o
     spento perde subito l'accesso alle pagine di amministrazione."""
     if not data:
         err(401, "Accesso richiesto")
-    ok, why = sessions.check(data.get("sid"), data["id"])
+    ok, why = sessions.check(data.get("sid"), data["id"], squadra=richiesta is not None and not admin)
     if not ok:
         err(401, sessions.REVOKED_MSG.get(why or "", "Accesso scaduto: entra di nuovo"))
-    data = dict(data)
+    data = {k: v for k, v in data.items() if k != "persona"}
+    p = sessions.persona(data.get("sid"))
+    if p:                       # 30/12 segreteria e meccanici: solo gli indirizzi di studio_squadra.PERCORSI, mai da amministratore
+        from . import studio_squadra as SQ
+        if admin or richiesta is None or not SQ.percorso_permesso(richiesta.method, richiesta.scope.get("path")):
+            err(403, "Questa parte la vede solo il titolare")
+        return {**data, "role": "commerciante", "persona": p}
     ruolo = sessions.ruolo_fresco(data["id"]) if admin else sessions.ruolo(data.get("sid"))
     data["role"] = ruolo or "commerciante"
     if admin and data["role"] != "admin":
@@ -70,9 +76,9 @@ UTENTE_FIRMATO = "scovo.utente_firmato"     # 27/12: lo mette SOLO jarvis2_docum
 
 def current_user(request: Request, admin: bool = False) -> dict:
     if not admin and request.scope.get(UTENTE_FIRMATO):         # il documento di un link firmato: stessi controlli di sessione e ruolo
-        return _utente_del_token(request.scope[UTENTE_FIRMATO])
+        return _utente_del_token(request.scope[UTENTE_FIRMATO], richiesta=request)
     auth = request.headers.get("authorization", "")
-    return _utente_del_token(read_token(auth[7:] if auth.lower().startswith("bearer ") else None), admin)
+    return _utente_del_token(read_token(auth[7:] if auth.lower().startswith("bearer ") else None), admin, request)
 
 
 PERMESSI = ("auto", "incentivi", "appuntamenti", "studio")   # appuntamenti: abbonati da 200 €; studio: Skovo Studio (12/12)
@@ -119,7 +125,8 @@ def richiede(request: Request, permesso: str) -> dict:
     user = current_user(request)
     if user.get("role") != "admin":
         with connect() as conn:
-            if permesso not in permessi_di(conn, user):
+            # una persona della squadra vale quanto l'account del salone (anche se il titolare è amministratore)
+            if permesso not in permessi_di(conn, {**user, "role": sessions.ruolo(user.get("sid"))} if user.get("persona") else user):
                 err(403, "Il tuo account non ha accesso a questa sezione")
             if permesso == "auto" and not puo_vedere_auto(conn, user["id"]):
                 err(402, "Per vedere le auto serve l'abbonamento")

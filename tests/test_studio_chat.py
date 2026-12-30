@@ -1480,7 +1480,7 @@ def test_rotta_streaming_non_trattenuta_dai_proxy(cliente):
 
 @pytest.mark.parametrize("corpo,frase", [({"testo": 5}, "Messaggio"), ({"testo": "x" * 20000}, "Messaggio"),
                                          ({"testo": "a", "file_ids": "1"}, "File"), ({"testo": "a", "file_ids": [True]}, "File"),
-                                         ({"testo": "a", "file_ids": list(range(1, 12))}, "File"), ({"testo": "a", "chat": "abc"}, "Conversazione"),
+                                         ({"testo": "a", "file_ids": list(range(1, S.FILE_PER_MESSAGGIO + 2))}, "File"), ({"testo": "a", "chat": "abc"}, "Conversazione"),
                                          ({"testo": "a", "file_ids": [-1]}, "File")])
 def test_rotta_invio_dati_non_validi(cliente, corpo, frase):
     r = cliente.post("/api/studio/chat/invia", json=corpo, headers=H)
