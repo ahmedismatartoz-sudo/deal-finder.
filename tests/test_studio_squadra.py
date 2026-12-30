@@ -492,3 +492,36 @@ def test_andamento(db):
     assert tutte["vendute_mese"] == 1 and tutte["guadagno_mese"] == 2000 and tutte["per_mese"][-1]["vendute"] == 1 and asc["in_vendita"] == 0
     c, h, _p = _persona(db)
     assert c.get("/api/studio/squadra/andamento", headers=h).status_code == 403                    # i conti solo al titolare
+
+
+# ------------------------------------------------------------------ trovati provando dal vivo (30/12 sera)
+def test_stesso_fornitore_scritto_in_due_modi_non_raddoppia(db):
+    aid = _auto(db)
+    _metti(db, _bolla(numero="100", fornitore="RICAMBI ROSSI S.r.l."))
+    f = _metti(db, _bolla(tipo="fattura", numero="9", fornitore="Ricambi Rossi Srl", bolle_citate=["100"]))[0]
+    assert "già contati" in f["attenzione"] and DOC.costi_di(db, 1, auto_id=aid) == 50
+    assert _metti(db, _bolla(numero="100", fornitore="Ricambi Rossi"), raw=b"altra foto")[0]["stato"] == "gia_presente"
+    assert _metti(db, _bolla(numero="100", fornitore="Gomme Bianchi"), raw=b"terza")[0]["stato"] == "archiviato"       # stesso numero, altra ditta
+    s = DOC.stesso_fornitore
+    assert s("Rossi Ricambi", "01234567890", "R.R. Group", "IT01234567890") and not s("Rossi", "01234567890", "Rossi", "11111111115") and not s("Auto", None, "Autofficina Verdi", None)
+
+
+def test_chi_inizia_la_scheda_se_la_prende_e_il_pezzo_montato_non_si_ordina(db):
+    _c, _h, p = _persona(db)
+    u = _come(p)
+    l = D.apri_lavoro(db, 1, {"descrizione": "Distribuzione", "targa": "AA111AA"})
+    S.esegui(db, u, "ore_inizia", {"lavoro_id": l["numero"], "operatore": "Simone"})
+    assert [len(o["auto"]) for o in SQ.officina(db, 1)["operatori"]] == [1]
+    r = S.esegui(db, u, "aggiungi_riga", {"lavoro_id": l["numero"], "righe": [{"tipo": "ricambio", "descrizione": "liquido", "quantita": 1, "costo": 8, "gia_montato": True}]})
+    assert r["ok"] and D.lavoro(db, 1, {"lavoro_id": l["numero"]})["lavoro"]["stato"] == "in_lavorazione"
+    SQ.squadra(db, U, {"azione": "togli", "nome": "Simone"})
+    assert "Simone" not in [o["operatore"] for o in SQ.officina(db, 1)["operatori"]]
+
+
+def test_archiviare_pastiglie_non_e_un_guasto():
+    from dealfinder.web import studio_chat as CH
+    r = "Archiviate: pastiglie e dischi freno, 102,70 euro."
+    assert CH.prudenza("archivia queste bolle", r, True) == r == CH.prudenza("questa bolla di ieri mettila in archivio", r, True)
+    assert CH.prudenza("ho montato i freni", r, squadra=True) == r
+    assert "Per sicurezza" in CH.prudenza("i freni fischiano, posso guidarla?", "Pastiglie finite.", squadra=True)
+    assert "Per sicurezza" in CH.prudenza("cos'è questo pezzo dei freni?", "Un disco freno rotto.", True)

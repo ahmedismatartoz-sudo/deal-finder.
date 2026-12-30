@@ -708,6 +708,8 @@ PUBBLICHE = {
     "/api/studio/preventivo/{rid:int}",
     # 21/12 ponte verso Runway: vale l'intestazione X-Skovo-Media (impronta del gettone), spento senza chiave Runway
     "/api/studio/runway/genera", "/api/studio/runway/compito/{tid}", "/api/studio/runway/scarica/{tid}/{n:int}",
+    # 30/12 squadra: la pagina è solo HTML (i dati chiedono l'accesso); il file di Jarvis vale la firma del compito in corso (403 senza)
+    "/studio/squadra", "/api/studio/browser/file",
 }
 
 

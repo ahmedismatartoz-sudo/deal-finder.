@@ -1773,7 +1773,7 @@ def aggiungi_riga(conn, did: int, a: dict) -> dict:
                                 "AND quantita >= %s RETURNING id", (qta, m["id"], did, qta)).fetchone():
                 stato = "da_ordinare"
         else:
-            stato = "da_ordinare" if a.get("da_ordinare", True) else "ok"
+            stato = "da_ordinare" if a.get("da_ordinare", True) and a.get("gia_montato") is not True else "ok"
             desc = desc or (codice and f"Ricambio cod. {codice}") or ""   # detto solo il codice: si ordina lo stesso
         if prezzo is None and costo is not None:
             prezzo = round(costo * (1 + float(imp["ricarico_pct"]) / 100), 2)
@@ -1848,6 +1848,8 @@ def ore_inizia(conn, did: int, a: dict) -> dict:
     for o in aperte:                                   # un meccanico lavora su una scheda alla volta
         conn.execute("UPDATE studio_ore SET fine=now() WHERE id=%s", (o["id"],))
     conn.execute("INSERT INTO studio_ore (lavoro_id, dealer_id, operatore) VALUES (%s, %s, %s)", (l["id"], did, op))
+    if op:                                             # 30/12: chi inizia una scheda di nessuno se la prende (monitor dell'officina)
+        conn.execute("UPDATE studio_lavori SET meccanico=%s WHERE id=%s AND meccanico IS NULL", (op, l["id"]))
     if l["stato"] == "aperto":
         conn.execute("UPDATE studio_lavori SET stato='in_lavorazione' WHERE id=%s", (l["id"],))
     conn.commit()

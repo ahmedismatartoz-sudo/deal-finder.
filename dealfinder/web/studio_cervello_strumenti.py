@@ -69,8 +69,9 @@ STRUMENTI = [
      "(mai una chiamata per riga); un prezzo che non sai resta vuoto e NON si corregge dopo da soli.",
      _p(**LAVORO, tipo=["ricambio", "manodopera", "altro"], descrizione=_STR, codice=_STR, quantita=_NUM,
         prezzo=(_NUM, "prezzo unitario al cliente IVA esclusa (se non lo sai lascia vuoto)"), costo=(_NUM, "nostro costo unitario"),
+        gia_montato=("boolean", "true se il pezzo l'ha già messo o usato («ho montato», «ho messo»): non va ordinato"),
         righe={"type": "array", "description": "tutte le righe da aggiungere insieme", "items": {"type": "object", "properties": _p(
-            tipo=["ricambio", "manodopera", "altro"], descrizione=_STR, codice=_STR, quantita=_NUM, prezzo=_NUM, costo=_NUM)}}), [], False),
+            tipo=["ricambio", "manodopera", "altro"], descrizione=_STR, codice=_STR, quantita=_NUM, prezzo=_NUM, costo=_NUM, gia_montato=("boolean", "già messo o usato"))}}), [], False),
     ("ore_inizia", "Un meccanico inizia a lavorare su una scheda (parte il conteggio delle ore).", _p(**LAVORO, operatore=_STR), [], False),
     ("ore_ferma", "Ferma il conteggio delle ore (di una scheda e/o di un operatore).", _p(**LAVORO, operatore=_STR), [], False),
     ("cambia_stato_lavoro", "Cambia lo stato di una scheda. 'pronto' prepara anche il messaggio al cliente. Per annullarla: annulla_scheda.",

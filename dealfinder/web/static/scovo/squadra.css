@@ -31,7 +31,7 @@ label{display:block;font-weight:600;margin:0 0 14px}label>*{margin-top:6px;font-
 /* documenti */
 .zona{display:block;border:2px dashed var(--riga);border-radius:14px;padding:32px 20px;text-align:center;cursor:pointer;margin:0 0 20px}.zona.sopra{border-color:var(--testo);background:var(--carta)}.zona b{display:block;font-size:19px}.zona span{font-weight:400;color:var(--piano)}
 .voci{list-style:none;margin:0;padding:0}.voci li{padding:14px 0;border-top:1px solid var(--riga);display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 16px}
-.voci li>div:last-child{text-align:right}.voci .tutta{grid-column:1/-1}.ok{color:var(--via)}.at{color:var(--attesa)}.no{color:var(--male)}
+.voci li>div:nth-child(2){text-align:right}.voci .tutta{grid-column:1/-1}.ok{color:var(--via)}.at{color:var(--attesa)}.no{color:var(--male)}
 .barra{height:6px;border-radius:3px;background:var(--carta);overflow:hidden;margin:0 0 20px}.barra i{display:block;height:100%;background:var(--testo);transition:width .3s}
 /* officina */
 .monitor{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:0 40px;align-items:start}

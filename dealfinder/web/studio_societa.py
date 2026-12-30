@@ -70,6 +70,9 @@ def societa(conn, user: dict, a: dict) -> dict:
         else:
             conn.execute("INSERT INTO studio_societa (dealer_id, nome, piva) VALUES (%s,%s,%s)", (did, nome, piva))
         conn.commit()
+    elif az == "togli":                                          # auto, documenti e fatture restano, senza società
+        conn.execute("DELETE FROM studio_societa WHERE id=%s AND dealer_id=%s", (trova(conn, did, a.get("nome"))["id"], did))
+        conn.commit()
     elif az == "assegna":
         s = trova(conn, did, a.get("nome"))
         if a.get("tutte_senza"):
@@ -140,8 +143,8 @@ def nota(conn, did: int) -> str:
 
 _S, _I = "string", "integer"
 STRUMENTI = [
-    ("societa", "Le società del salone con conti separati (partite IVA diverse): elenco, aggiungi (nome e partita IVA), modifica, assegna le auto a una società.",
-     {"azione": {"type": _S, "enum": ["elenco", "aggiungi", "modifica", "assegna"]}, "nome": {"type": _S}, "nuovo_nome": {"type": _S}, "piva": {"type": _S},
+    ("societa", "Le società del salone con conti separati (partite IVA diverse): elenco, aggiungi (nome e partita IVA), modifica, togli, assegna le auto a una società.",
+     {"azione": {"type": _S, "enum": ["elenco", "aggiungi", "modifica", "togli", "assegna"]}, "nome": {"type": _S}, "nuovo_nome": {"type": _S}, "piva": {"type": _S},
       "auto": {"type": "array", "items": {"type": _S}, "description": "assegna: targhe o nomi delle auto"},
       "tutte_senza": {"type": "boolean", "description": "assegna tutte le auto che non hanno ancora una società"}}, ["azione"], False),
     ("andamento_societa", "I numeri di una società o di tutte: auto in vendita e valore, da quanti giorni sono ferme, vendute del mese e degli ultimi 12 mesi, guadagno, da pagare "

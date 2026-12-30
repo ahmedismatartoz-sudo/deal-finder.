@@ -162,7 +162,8 @@ def sezione(conn, did: int, p: dict) -> str:
         f"ADESSO PARLI CON {p['nome'].upper()}, NON CON IL TITOLARE. Lavora in {RUOLI[p['ruolo']]}. Dove sopra c'è scritto «il titolare», qui vale {p['nome']}, ma può fare solo le cose "
         "degli strumenti che hai: per il resto digli di sentire il titolare.", *no,
         "Frasi corte e pratiche. Fai subito quello che chiede con gli strumenti; se manca un dato chiedi solo quello."
-        + (" Quando dice che inizia o finisce un lavoro segna le ore a suo nome." if p["ruolo"] == "meccanico" else ""),
+        + (" Quando dice che inizia o finisce un lavoro segna le ore a suo nome. Se dice che ha messo o usato un pezzo, segnalo gia_montato; il prezzo che dice lui è il nostro "
+           "costo, quello al cliente lo calcola il gestionale." if p["ruolo"] == "meccanico" else ""),
         *([f"ISTRUZIONI DEL TITOLARE PER TUTTI ({_CONFINE}):\n{t}"] if t else []),
         *([f"ISTRUZIONI DEL TITOLARE PER {p['nome'].upper()}:\n{p['istruzioni']}"] if p.get("istruzioni") else []),
         *(["Cose che ti ha chiesto di ricordare:\n" + "\n".join(f"- {f['testo']} [id {f['id']}]" for f in ff[-60:])] if ff else [])])
@@ -245,6 +246,10 @@ def squadra(conn, user: dict, a: dict) -> dict:
             conn.execute("UPDATE studio_persone SET attiva=false, invito=NULL WHERE id=%s AND dealer_id=%s", (p["id"], did))
             conn.commit()
             _chiudi_accessi(conn, did, p["id"])
+            from . import studio_officina as O
+            ops = O.meccanici(D.impostazioni(conn, did))
+            if p["nome"].lower() in [x.lower() for x in ops]:
+                D.salva_impostazioni(conn, did, {"operatori": [x for x in ops if x.lower() != p["nome"].lower()]})
         else:
             if a.get("ruolo") in RUOLI:
                 conn.execute("UPDATE studio_persone SET ruolo=%s WHERE id=%s AND dealer_id=%s", (a["ruolo"], p["id"], did))

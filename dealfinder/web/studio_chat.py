@@ -2481,6 +2481,7 @@ _SINTOMO = re.compile(r"(?i)(rumor|fischi|cigol|vibr|fuma|fumo|odore|puzza|perde
                      r"si puo guidar|è grave|e grave|pericolos|cos['’ ]?è|cosa (?:devo|faccio))")
 _GESTIONE = re.compile(r"(?i)\b(magazzin\w*|scort\w*|ordin\w*|listino|fattur\w*|stock|carica\w*|giacenz\w*|inventari\w*|"
                        r"quant[ie]\b|excel|preventiv\w*|permut\w*|valut\w*|libretto|ritir\w*)")
+_CARTE = re.compile(r"(?i)\b(archivi\w*|bolle|ddt|document\w*|contratt\w*|bolla (?:di|n|del|numero|dei|delle)\b)")
 _PERICOLI = [
     ("freni", re.compile(r"(?i)\b(fren\w*|pastigli\w*|dischi?\b|pinz\w*|pedale (?:lungo|morbido|spugnoso|duro)|abs\b|"
                          r"liquido (?:dei )?freni)")),
@@ -2508,10 +2509,13 @@ AVVERTENZE = {
 }
 
 
-def prudenza(domanda: str, risposta: str, con_foto: bool = False) -> str:
+def prudenza(domanda: str, risposta: str, con_foto: bool = False, squadra: bool = False) -> str:
     """Se si parla di un guasto su freni, sterzo, airbag, gas/carburante, spie rosse o gomme e la risposta non ha già la
     frase di sicurezza, la aggiunge (in fondo, in grassetto). Altrimenti la risposta resta com'è."""
     domanda, risposta = str(domanda or ""), str(risposta or "")
+    # 30/12: «archivia queste bolle» (di pastiglie) e il meccanico che dice cosa ha montato non sono un guasto; «bolla» qui è il DDT
+    if (_CARTE.search(domanda) or squadra) and not _SINTOMO.search(re.sub(r"(?i)\bboll[ae]\b(?! sul)", "", domanda)):
+        return risposta
     if not _SINTOMO.search(domanda):
         # una domanda di gestione ("quante pastiglie dei freni ho in magazzino?", "valutamela in permuta") non è un guasto
         if _GESTIONE.search(domanda) or not (con_foto or _DOMANDA_MECCANICA.search(domanda)):
@@ -2736,7 +2740,7 @@ def rispondi(conn, user: dict, cid, testo: str, file_ids: list, su_evento=None, 
     finally:
         C.CHAT.reset(tok_c)
         ATTUALE.reset(tok_a)
-    risposta = prudenza(domanda, out.get("risposta") or "", con_foto=bool(foto))
+    risposta = prudenza(domanda, out.get("risposta") or "", con_foto=bool(foto), squadra=bool(user.get("persona")))
     if "ctx_finale" in cfg:
         try:
             conn.execute("UPDATE studio_chat SET ctx=%s WHERE id=%s AND dealer_id=%s",
