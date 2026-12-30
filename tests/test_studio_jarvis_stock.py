@@ -604,3 +604,16 @@ def test_il_prezzo_non_si_inventa(prezzo):
         S.prepara_aggiungi(db, 1, dict(_GOLF))
     with pytest.raises(S.D.Errore, match="alimentazione"):
         S.prepara_aggiungi(db, 1, {k: v for k, v in _GOLF.items() if k != "carburante"})
+
+
+def test_permuta_auto_vecchia_niente_stima_statistica(prezzo, monkeypatch):
+    """30/12: Classe C 2010 con 160.000 km stimata 27.850 € dal modello statistico."""
+    from dealfinder.web import studio_permuta as PE
+    r, db = prezzo
+    monkeypatch.setattr(PE, "MERCATO", None)
+    monkeypatch.setattr(GI, "basi_per", lambda *a, **k: None)
+    v = {"marca": "Mercedes-Benz", "modello": "Classe C", "anno": 2010, "km": 160000, "carburante": "benzina"}
+    r["ai"] = {"prezzo": 7520, "confronti": 6}
+    assert PE.mercato_per(db, 1, v) == {"mercato": 7500, "confronti": 6, "perche": None, "fonte": "web"}
+    r["ai"] = None
+    assert PE.mercato_per(db, 1, v) is None

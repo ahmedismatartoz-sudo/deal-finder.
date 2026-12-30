@@ -1078,7 +1078,7 @@ def _visura(conn, did: int, p: dict) -> None:
 
 def mercato_per(conn, did: int, v: dict) -> dict | None:
     """Rivendita al dettaglio in zona dai NOSTRI confronti (prezzo giusto del gestionale sulla catena delle zone del
-    salone, mediana prudente); se non ci sono, la stima del servizio "Vendi" (fonte "stima", rischio in più)."""
+    salone, mediana prudente); se non ci sono, Claude cerca le auto uguali in vendita (fonte "web")."""
     if MERCATO is not None:
         return MERCATO(conn, did, v)
     from . import gestionale_inserimento as GIN
@@ -1093,17 +1093,11 @@ def mercato_per(conn, did: int, v: dict) -> dict | None:
     except Exception as e:
         conn.rollback()
         log.warning("STUDIO permuta: confronti non letti (%s)", type(e).__name__)
-    try:
-        from . import assistente
-        pr = assistente.prezzo_mercato(conn, {"id": did}, {"marca": v.get("marca"), "modello": v.get("modello"),
-                                                           "anno": v.get("anno"), "carburante": v.get("carburante"),
-                                                           "km": v.get("km"), "cambio": v.get("cambio")})
-        if pr.get("ok") and pr.get("giusto"):
-            return {"mercato": int(pr["giusto"]) // 50 * 50, "confronti": int(pr.get("confronti") or 0), "fonte": "stima"}
-    except Exception as e:
-        conn.rollback()
-        log.warning("STUDIO permuta: stima di mercato non riuscita (%s)", type(e).__name__)
-    return None
+    # 30/12: qui c'era la stima di «Vendi», che con meno di 5 auto simili usa il solo modello statistico: una Classe C del 2010 «si rivendeva» a
+    # 27.850 € (vale 7.500). Ora cerca Claude le auto uguali in vendita; se non ne trova, nessun numero
+    from . import studio_stock as ST
+    m = ST.prezzo_ai(conn, v)
+    return {**m, "fonte": "web"} if m else None
 
 
 MIN_CONFRONTI = 1                  # ondata 3: senza nemmeno un'auto simile il numero sarebbe inventato

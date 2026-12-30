@@ -504,10 +504,23 @@ PREZZO_AI = """Sei un commerciante di auto usate italiano. Cerca sul web le auto
 Rispondi solo con JSON: {"prezzo": euro interi, "confronti": quanti annunci hai visto, "perche": "una frase breve"}. Se ne hai visti meno di 3: {"prezzo": null}."""
 
 
-def prezzo_di_mercato(conn, did: int, dati: dict) -> dict | None:
-    """30/12, titolare: il prezzo lo decide Claude cercando le auto uguali, come farebbe in chat. Se non risponde vale il mercato del gestionale;
-    se dice una cifra lontana oltre il 30% da quello, pure. Nessuno dei due: None (si chiede, mai inventato)."""
+def prezzo_ai(conn, dati: dict) -> dict | None:
+    """Claude cerca le auto uguali in vendita e decide il prezzo: {"mercato", "confronti", "perche"}, None se ne ha viste meno di 3 o non risponde."""
     from ..ai import client as ai
+    try:
+        auto = {k: dati[k] for k in ("marca", "modello", "versione", "anno", "km", "carburante", "cambio", "potenza_kw", "dotazioni") if dati.get(k)}
+        r = ai.ask_json("prezzo_auto", ai.MODEL_DEEP, PREZZO_AI, [{"type": "text", "text": json.dumps(auto, ensure_ascii=False, default=str)}],
+                        max_tokens=3000, web_search={"max_uses": 4}, usage_sink=ai.db_usage_sink(conn)).data
+        p, n = int(r.get("prezzo") or 0) // 50 * 50, int(r.get("confronti") or 0)
+        return {"mercato": p, "confronti": n, "perche": D.testo(r.get("perche"), 160)} if 300 <= p <= 300000 and n >= 3 else None
+    except Exception as e:
+        log.warning("STUDIO prezzo: Claude non ha risposto (%s)", type(e).__name__)
+        return None
+
+
+def prezzo_di_mercato(conn, did: int, dati: dict) -> dict | None:
+    """30/12, titolare: il prezzo lo decide Claude cercando le auto uguali, come farebbe in chat. Se non risponde, o dice una cifra lontana oltre
+    il 30% dal mercato del gestionale, vale quest'ultimo. Nessuno dei due: None (si chiede, mai inventato)."""
     nostro = None
     try:
         m = _G().prezzo_giusto_zone(dati, _GI().basi_per(conn, did, dict(dati)) or [])
@@ -516,16 +529,8 @@ def prezzo_di_mercato(conn, did: int, dati: dict) -> dict | None:
     except Exception as e:
         conn.rollback()
         log.info("STUDIO prezzo: mercato del gestionale non letto (%s)", type(e).__name__)
-    try:
-        auto = {k: dati[k] for k in ("marca", "modello", "versione", "anno", "km", "carburante", "cambio", "potenza_kw", "dotazioni") if dati.get(k)}
-        r = ai.ask_json("prezzo_auto", ai.MODEL_DEEP, PREZZO_AI, [{"type": "text", "text": json.dumps(auto, ensure_ascii=False, default=str)}],
-                        max_tokens=3000, web_search={"max_uses": 4}, usage_sink=ai.db_usage_sink(conn)).data
-        p, n = int(r.get("prezzo") or 0) // 50 * 50, int(r.get("confronti") or 0)
-        if 500 <= p <= 300000 and n >= 3 and (not nostro or .7 <= p / nostro["mercato"] <= 1.3):
-            return {"mercato": p, "confronti": n, "perche": D.testo(r.get("perche"), 160)}
-    except Exception as e:
-        log.warning("STUDIO prezzo: Claude non ha risposto (%s)", type(e).__name__)
-    return nostro
+    suo = prezzo_ai(conn, dati)
+    return suo if suo and (not nostro or .7 <= suo["mercato"] / nostro["mercato"] <= 1.3) else nostro
 
 
 def aggiungi_auto(conn, user: dict, a: dict) -> dict:
