@@ -2628,9 +2628,9 @@ def crea_in_flusso(su_testo):
     normale (ai.client.crea, con le stesse pause per il credito finito)."""
     from ..ai import client as ai
 
-    def intera(kw):                                        # credito finito: risponde la riserva, il testo arriva tutto insieme
+    def intera(e, kw):                                     # credito finito: risponde la riserva, il testo arriva tutto insieme
+        r = ai.dalla_riserva(e, **kw)
         su_testo(None)
-        r = ai.crea_viva(**kw)
         su_testo("".join(getattr(b, "text", "") for b in r.content if b.type == "text"))
         return r
 
@@ -2641,7 +2641,7 @@ def crea_in_flusso(su_testo):
         if su_testo is None:
             return ai.crea_viva(**kw)
         if _t.time() < ai._CREDITO["fino"] and ai._CREDITO["errore"] is not None:
-            return intera(kw)
+            return intera(ai._CREDITO["errore"], kw)
         try:
             # come ai.client._crea: niente "ragionamento"; il modello che non lo accetta è ricordato (26/12)
             extra = {} if "thinking" in kw or kw.get("model") in ai.SENZA_SPEGNERE else {"thinking": {"type": "disabled"}}
@@ -2659,7 +2659,7 @@ def crea_in_flusso(su_testo):
                     return s.get_final_message()
         except Exception as e:
             if ai._credito_finito(e):
-                return intera(kw)
+                return intera(e, kw)
             log.info("STUDIO chat: streaming non riuscito (%s), chiamata normale", type(e).__name__)
             su_testo(None)                                  # la pagina ricomincia il testo
             return ai.crea(**kw)

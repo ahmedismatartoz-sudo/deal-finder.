@@ -199,14 +199,20 @@ def crea_viva(**kwargs):
     try:
         return crea(**kwargs)
     except Exception as e:
-        from . import riserva
-        if not _credito_finito(e) or not riserva.attiva():
+        if not _credito_finito(e):
             raise
+        return dalla_riserva(e, **kwargs)
+
+
+def dalla_riserva(e: Exception, **kwargs):
+    """Il credito è finito (errore e): risponde la riserva; se non c'è o non riesce vale l'errore di prima."""
+    from . import riserva
+    if riserva.attiva():
         try:
             return riserva.crea(**kwargs)
         except Exception as e2:
             log.warning("AI_RISERVA non riuscita: %s %s", type(e2).__name__, str(e2)[:160])
-            raise e
+    raise e.with_traceback(None)
 
 
 SENZA_SPEGNERE: set = set()        # 26/12: i modelli che rifiutano thinking "disabled", ricordati dopo il primo 400
