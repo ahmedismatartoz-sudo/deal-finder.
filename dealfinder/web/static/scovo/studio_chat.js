@@ -36,6 +36,7 @@
   }
   const cellaTab = r => r.replace(/^\s*\|/, "").replace(/\|\s*$/, "").split("|").map(c => c.trim());
   function md(testo) {
+    testo = String(testo ?? "").replace(/<br\s*\/?>/gi, "\n");
     const righe = String(testo ?? "").replace(/\r\n?/g, "\n").replace(/[\u0000\u0001]/g, "").split("\n");
     const out = [];
     let i = 0, par = [];
@@ -143,7 +144,7 @@ body.ch-su .st-fab{display:none}
 .ch-top{display:flex;align-items:center;gap:6px;padding:8px 10px;padding-top:max(8px,env(safe-area-inset-top));border-bottom:1px solid var(--line,rgba(0,0,0,.08));background:var(--bg,#eeece7)}
 .ch-top h1{flex:1;min-width:0;margin:0;font:700 17px/22px var(--disp,inherit);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:left;border:0;background:none;color:inherit;padding:8px 6px;border-radius:10px;cursor:pointer}
 .ch-top h1:hover{background:var(--fill,#f1efe9)}
-.ch-msgs{flex:1;overflow:auto;padding:18px 16px 8px;overscroll-behavior:contain;scroll-behavior:smooth}
+.ch-msgs{contain:layout paint style;flex:1;overflow:auto;padding:18px 16px 8px;overscroll-behavior:contain;scroll-behavior:smooth}
 .ch-col{max-width:780px;margin:0 auto;display:flex;flex-direction:column;gap:14px}
 .ch-m{display:flex;flex-direction:column;gap:6px;max-width:100%}
 .ch-m.user{align-items:flex-end}
@@ -676,7 +677,9 @@ body.ch-su .st-fab{display:none}
     giu(); pronto();
     let flusso = "", fine = null, errore = null, salvato = !!rigenera, fuori = "";
     const vivo = () => document.getElementById("ch-vivo");
-    const mostraFlusso = () => { const f = document.getElementById("ch-flusso"); if (f) { f.innerHTML = md(flusso); const s = vivo() && vivo().querySelector(".ch-scrive"); if (s && flusso) s.hidden = true; } giu(); };
+    let atteso = 0;      /* 31/12: a ogni parola rifaceva l'impaginazione di tutta la pagina (mezzo secondo fermo): adesso al massimo dieci volte al secondo */
+    const mostraFlusso = () => { if (!atteso) atteso = setTimeout(() => { atteso = 0; scriviFlusso(); }, 100); };
+    const scriviFlusso = () => { const f = document.getElementById("ch-flusso"); if (f) { f.innerHTML = md(flusso); const s = vivo() && vivo().querySelector(".ch-scrive"); if (s && flusso) s.hidden = true; } giu(); };
     const evento = ev => {
       if (!ev || typeof ev !== "object") return;
       if (ev.tipo === "utente") {

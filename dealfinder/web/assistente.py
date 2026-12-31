@@ -226,6 +226,10 @@ def _plate_tools(gate: Callable, log_use: Callable):
     def controlla_targa(conn, user, a):
         if user.get("role") == "ospite":
             return {"errore": "per le targhe serve entrare con il proprio account"}
+        g = conn.execute("SELECT marca, modello, versione, anno, km, carburante, stato FROM gestionale_auto WHERE dealer_id=%s AND stato<>'venduta' AND "
+                         "upper(regexp_replace(targa, '[^A-Za-z0-9]', '', 'g'))=%s LIMIT 1", (user.get("id"), re.sub(r"[^A-Z0-9]", "", str(a.get("targa") or "").upper()))).fetchone()
+        if g:                                  # 31/12: è un'auto dello stock: i dati ci sono già, niente ricerca a pagamento
+            return {"dello_stock": True, **{k: v for k, v in dict(g).items() if v is not None}}
         gate(conn, user, "vendi")
         v = plates.cached_lookup(conn, a.get("targa", ""), plates.lookup)
         log_use(conn, user, "vendi", bool(v))

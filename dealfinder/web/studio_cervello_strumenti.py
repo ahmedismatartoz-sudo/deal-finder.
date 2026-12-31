@@ -70,10 +70,11 @@ STRUMENTI = [
      _p(**LAVORO, tipo=["ricambio", "manodopera", "altro"], descrizione=_STR, codice=_STR, quantita=_NUM,
         prezzo=(_NUM, "prezzo unitario al cliente IVA esclusa (se non lo sai lascia vuoto)"), costo=(_NUM, "nostro costo unitario"),
         gia_montato=("boolean", "true se il pezzo l'ha già messo o usato («ho montato», «ho messo»): non va ordinato"),
+        un_altro=("boolean", "true solo se in scheda c'è già un pezzo uguale e questo è davvero un secondo"),
         righe={"type": "array", "description": "tutte le righe da aggiungere insieme", "items": {"type": "object", "properties": _p(
             tipo=["ricambio", "manodopera", "altro"], descrizione=_STR, codice=_STR, quantita=_NUM, prezzo=_NUM, costo=_NUM, gia_montato=("boolean", "già messo o usato"))}}), [], False),
-    ("ore_inizia", "Un meccanico inizia a lavorare su una scheda (parte il conteggio delle ore).", _p(**LAVORO, operatore=_STR), [], False),
-    ("ore_ferma", "Ferma il conteggio delle ore (di una scheda e/o di un operatore).", _p(**LAVORO, operatore=_STR, km=(_INT, "chilometri dell'auto, se li ha detti")), [], False),
+    ("ore_inizia", "Un meccanico inizia a lavorare su una scheda (parte il conteggio delle ore).", _p(**LAVORO, operatore=_STR, dalle=(_STR, "HH:MM di oggi, solo se ha iniziato prima di adesso")), [], False),
+    ("ore_ferma", "Ferma il conteggio delle ore (di una scheda e/o di un operatore).", _p(**LAVORO, operatore=_STR, km=(_INT, "chilometri dell'auto, se li ha detti"), alle=(_STR, "HH:MM di oggi, solo se ha finito prima di adesso («un'ora fa»)")), [], False),
     ("cambia_stato_lavoro", "Cambia lo stato di una scheda, o segna i chilometri dell'auto (km, anche da soli senza stato). 'pronto' prepara anche il messaggio al cliente. Per annullarla: annulla_scheda.",
      _p(**LAVORO, stato=["aperto", "in_lavorazione", "attesa_ricambi", "pronto", "consegnato"], km=(_INT, "chilometri letti sull'auto"), pagato={"type": "boolean"}), [], False),
     ("fattura_lavoro", "Emette la fattura elettronica della scheda (IVA ordinaria). AZIONE IMPORTANTE: chiede conferma.",
@@ -101,8 +102,8 @@ STRUMENTI = [
     ("carica_ricambio", "Carica ricambi in magazzino (arrivo merce; quantità negativa = rettifica; inventario=true = la quantità contata sostituisce quella che c'era).",
      _p(descrizione=_STR, codice=_STR, quantita=_NUM, costo=_NUM, prezzo=_NUM, fornitore=_STR, scorta_min=_NUM, marca=_STR, ubicazione=_STR,
         inventario={"type": "boolean"}), [], False),
-    ("prepara_ordine", "Prepara una bozza d'ordine: i ricambi da ordinare di una scheda (o di tutte) o quelli sotto scorta.",
-     _p(**LAVORO, sotto_scorta={"type": "boolean"}, fornitore=_STR), [], False),
+    ("prepara_ordine", "Prepara una bozza d'ordine: i ricambi da ordinare di una scheda (o di tutte), quelli sotto scorta, o pezzi liberi detti da chi ordina (righe) senza nessuna scheda.",
+     _p(**LAVORO, sotto_scorta={"type": "boolean"}, fornitore=_STR, righe={"type": "array", "items": {"type": "object", "properties": _p(descrizione=_STR, codice=_STR, quantita=_NUM, costo=_NUM)}}), [], False),
     ("invia_ordine", "Manda l'ordine al fornitore (prepara il messaggio e segna i ricambi come ordinati). AZIONE IMPORTANTE: chiede conferma.",
      _p(ordine_id=_INT, fornitore=_STR), ["ordine_id"], True),
     ("ordine_arrivato", "Ordine arrivato: carica i ricambi e sblocca le schede in attesa.", _p(ordine_id=_INT), ["ordine_id"], False),
@@ -579,13 +580,23 @@ def _gestori(gate, log_use) -> dict:
 RIGHE_INSIEME = 30
 
 
+def _firma_riga(conn, did: int, o: dict) -> dict:
+    """Chi della squadra ha messo la riga: un collega non la toglie credendola un errore."""
+    from . import studio_squadra as SQ
+    p = SQ.adesso()
+    if p and o.get("riga_id") and not o.get("gia_sulla_scheda"):
+        conn.execute("UPDATE studio_righe SET messa_da=%s WHERE id=%s AND dealer_id=%s AND messa_da IS NULL", (p["nome"], o["riga_id"], did))
+        conn.commit()
+    return o
+
+
 def _aggiungi_righe(conn, did: int, a: dict) -> dict:
     """21/12 (un preventivo a voce: 44 secondi, 11 giri del modello, una riga per giro e poi le correzioni): con
     righe=[...] tutte le righe della scheda in una chiamata sola. Senza righe è l'aggiungi_riga di sempre."""
     a = dict(a) if isinstance(a, dict) else {}
     righe = a.pop("righe", None)
     if not isinstance(righe, list) or not righe:
-        return D.aggiungi_riga(conn, did, a)
+        return _firma_riga(conn, did, D.aggiungi_riga(conn, did, a))
     scheda = {k: a[k] for k in ("lavoro_id", "targa", "cliente", "_lavoro") if a.get(k) not in (None, "")}
     if a.get("descrizione"):                                   # una riga detta anche «fuori»: vale come le altre
         righe = [{k: v for k, v in a.items() if k not in scheda}] + list(righe)
@@ -596,9 +607,9 @@ def _aggiungi_righe(conn, did: int, a: dict) -> dict:
         if not isinstance(r, dict):
             continue
         try:
-            ultimo = D.aggiungi_riga(conn, did, {**r, **scheda})
+            ultimo = _firma_riga(conn, did, D.aggiungi_riga(conn, did, {**r, **scheda}))
             scheda = {"lavoro_id": ultimo["scheda"]} if ultimo.get("scheda") and not scheda.get("lavoro_id") else scheda
-            fatte.append({k: ultimo[k] for k in ("riga_id", "descrizione", "quantita", "prezzo_unit", "da_ordinare", "attenzione")
+            fatte.append({k: ultimo[k] for k in ("riga_id", "descrizione", "quantita", "prezzo_unit", "da_ordinare", "attenzione", "gia_sulla_scheda", "completata")
                           if ultimo.get(k) not in (None, False)})
         except D.Errore as e:
             conn.rollback()

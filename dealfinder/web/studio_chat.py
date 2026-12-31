@@ -2509,12 +2509,12 @@ AVVERTENZE = {
 }
 
 
-def prudenza(domanda: str, risposta: str, con_foto: bool = False, squadra: bool = False) -> str:
+def prudenza(domanda: str, risposta: str, con_foto: bool = False, squadra: bool = False, fatto: bool = False) -> str:
     """Se si parla di un guasto su freni, sterzo, airbag, gas/carburante, spie rosse o gomme e la risposta non ha già la
     frase di sicurezza, la aggiunge (in fondo, in grassetto). Altrimenti la risposta resta com'è."""
     domanda, risposta = str(domanda or ""), str(risposta or "")
     # 30/12: «archivia queste bolle» (di pastiglie) e il meccanico che dice cosa ha montato non sono un guasto; «bolla» qui è il DDT
-    if (_CARTE.search(domanda) or squadra) and not _SINTOMO.search(re.sub(r"(?i)\bboll[ae]\b(?! sul)", "", domanda)):
+    if (_CARTE.search(domanda) or squadra or fatto) and not _SINTOMO.search(re.sub(r"(?i)\bboll[ae]\b(?! sul)", "", domanda)):
         return risposta
     if not _SINTOMO.search(domanda):
         # una domanda di gestione ("quante pastiglie dei freni ho in magazzino?", "valutamela in permuta") non è un guasto
@@ -2740,7 +2740,8 @@ def rispondi(conn, user: dict, cid, testo: str, file_ids: list, su_evento=None, 
     finally:
         C.CHAT.reset(tok_c)
         ATTUALE.reset(tok_a)
-    risposta = prudenza(domanda, out.get("risposta") or "", con_foto=bool(foto), squadra=bool(user.get("persona")))
+    risposta = prudenza(domanda, out.get("risposta") or "", con_foto=bool(foto), squadra=bool(user.get("persona")),
+                        fatto=bool(out.get("passi")))      # 31/12: «assegna a Nino il controllo dei freni» è un ordine, non un guasto
     if "ctx_finale" in cfg:
         try:
             conn.execute("UPDATE studio_chat SET ctx=%s WHERE id=%s AND dealer_id=%s",

@@ -1837,7 +1837,7 @@ def _g(f):
 def prepara_elimina_cliente(conn, did: int, a: dict) -> tuple[dict, str]:
     """26/12 (prova dal vivo: un cliente di prova non si poteva togliere). Chi ha schede, fatture o auto comprate resta: servono ai conti."""
     c = _cliente(conn, did, a)
-    n = conn.execute("SELECT (SELECT count(*) FROM studio_lavori WHERE dealer_id=%s AND cliente_id=%s) AS schede, (SELECT count(*) FROM studio_fatture WHERE dealer_id=%s AND cliente_id=%s) AS fatture, "
+    n = conn.execute("SELECT (SELECT count(*) FROM studio_lavori WHERE dealer_id=%s AND cliente_id=%s AND NOT (stato='annullato' AND fattura_numero IS NULL)) AS schede, (SELECT count(*) FROM studio_fatture WHERE dealer_id=%s AND cliente_id=%s) AS fatture, "
                      "(SELECT count(*) FROM studio_trattative WHERE dealer_id=%s AND cliente_id=%s AND stato='vinto') AS vendite, "
                      "(SELECT count(*) FROM studio_agenda WHERE dealer_id=%s AND cliente_id=%s AND stato='fissato' AND inizio > now()) AS impegni", (did, c["id"]) * 4).fetchone()
     ha = [f"{n[k]} {uno if n[k] == 1 else tanti}" for k, uno, tanti in (("schede", "scheda d'officina", "schede d'officina"), ("fatture", "fattura", "fatture"), ("vendite", "auto trattata", "auto trattate")) if n[k]]

@@ -1744,7 +1744,7 @@ def stesso_pezzo(conn, did: int, lavoro_id: int, desc, qta, costo, da_bolla: boo
     parole = lambda t: {w[:5] for w in re.findall(r"[a-z0-9]{3,}", str(t or "").lower())}      # noqa: E731
     mie = parole(desc)
     for x in conn.execute(
-            "SELECT r.id, r.lavoro_id, r.descrizione, r.quantita, r.costo_unit, l.numero FROM studio_righe r JOIN studio_lavori l ON l.id=r.lavoro_id WHERE r.dealer_id=%s AND r.tipo<>'manodopera' AND "
+            "SELECT r.id, r.lavoro_id, r.descrizione, r.quantita, r.costo_unit, r.stato, r.messa_da, l.numero FROM studio_righe r JOIN studio_lavori l ON l.id=r.lavoro_id WHERE r.dealer_id=%s AND r.tipo<>'manodopera' AND "
             + APERTI_SQL + f" AND r.documento_id IS {'NOT ' if da_bolla else ''}NULL AND (l.id=%s OR l.gestionale_auto_id=(SELECT gestionale_auto_id FROM studio_lavori WHERE id=%s)) ORDER BY (l.id=%s) DESC, r.id",
             (did, lavoro_id, lavoro_id, lavoro_id)).fetchall():
         sue = parole(x["descrizione"])
@@ -1772,6 +1772,17 @@ def aggiungi_riga(conn, did: int, a: dict) -> dict:
         gia = stesso_pezzo(conn, did, l["id"], desc, qta, costo, da_bolla=True)
         if gia:
             return {"ok": True, "scheda": gia["numero"], "gia_sulla_scheda": f"{gia['descrizione']}: c'è già con la sua bolla, non l'ho contato due volte", "riga_id": gia["id"]}
+        gia = None if _si(a.get("un_altro")) else stesso_pezzo(conn, did, l["id"], desc, qta, costo, da_bolla=False)
+        if gia and gia["lavoro_id"] == l["id"]:
+            if gia["stato"] in ("da_ordinare", "ordinato") or (costo is not None and not float(gia["costo_unit"] or 0)):      # era da ordinare o senza costo: adesso è montato
+                conn.execute("UPDATE studio_righe SET stato=CASE WHEN stato IN ('da_ordinare','ordinato') THEN 'ok' ELSE stato END, costo_unit=COALESCE(%s, costo_unit), "
+                             "prezzo_unit=CASE WHEN COALESCE(prezzo_unit, 0)=0 THEN COALESCE(%s, prezzo_unit) ELSE prezzo_unit END WHERE id=%s",
+                             (costo, prezzo if prezzo is not None else (round(costo * (1 + float(impostazioni(conn, did)["ricarico_pct"]) / 100), 2) if costo is not None else None), gia["id"]))
+                _sblocca_scheda(conn, did, l["id"])
+                conn.commit()
+                return {"ok": True, "scheda": gia["numero"], "completata": f"{gia['descrizione']}: era già in scheda, adesso risulta montato", "riga_id": gia["id"]}
+            return {"ok": True, "scheda": gia["numero"], "riga_id": gia["id"],
+                    "gia_sulla_scheda": f"{gia['descrizione']}: c'è già uguale" + (f", messo da {gia['messa_da']}" if gia.get("messa_da") else "") + ". Non l'ho aggiunto: se ne ha montato un ALTRO, riprova con un_altro=true"}
     if tipo == "ricambio":
         m = None
         if codice:
@@ -1866,8 +1877,22 @@ def togli_riga(conn, did: int, a: dict) -> dict:
     return {"ok": True, "rientrato_in_magazzino": bool(rientro)}
 
 
+def _orario_vero(v, nome: str) -> datetime | None:
+    """«ho finito un'ora fa», «ho iniziato alle 8»: l'orario di oggi detto a voce (HH:MM). Mai nel futuro."""
+    if v in (None, ""):
+        return None
+    m = re.fullmatch(r"\s*(\d{1,2})[:.](\d{2})\s*", str(v))
+    if not m or int(m[1]) > 23 or int(m[2]) > 59:
+        raise Errore(f"{nome}: scrivi l'orario di oggi come HH:MM")
+    q = ora().replace(hour=int(m[1]), minute=int(m[2]), second=0, microsecond=0)
+    if q > ora() + timedelta(minutes=1):
+        raise Errore(f"{nome}: le {m[1]}:{m[2]} devono ancora arrivare")
+    return q
+
+
 def ore_inizia(conn, did: int, a: dict) -> dict:
     l = trova_lavoro(conn, did, a)
+    dalle = _orario_vero(a.get("dalle"), "inizio")
     if l["stato"] in ("fatturato", "annullato"):
         raise Errore("la scheda è già chiusa")
     op = testo(a.get("operatore"), 80)
@@ -1875,8 +1900,8 @@ def ore_inizia(conn, did: int, a: dict) -> dict:
                           "WHERE o.dealer_id=%s AND o.fine IS NULL AND lower(coalesce(o.operatore,''))=lower(coalesce(%s,''))",
                           (did, op)).fetchall()
     for o in aperte:                                   # un meccanico lavora su una scheda alla volta
-        conn.execute("UPDATE studio_ore SET fine=now() WHERE id=%s", (o["id"],))
-    conn.execute("INSERT INTO studio_ore (lavoro_id, dealer_id, operatore) VALUES (%s, %s, %s)", (l["id"], did, op))
+        conn.execute("UPDATE studio_ore SET fine=GREATEST(inizio, COALESCE(%s, now())) WHERE id=%s", (dalle, o["id"]))
+    conn.execute("INSERT INTO studio_ore (lavoro_id, dealer_id, operatore, inizio) VALUES (%s, %s, %s, COALESCE(%s, now()))", (l["id"], did, op, dalle))
     if op:                                             # 30/12: chi inizia una scheda di nessuno se la prende (monitor dell'officina)
         conn.execute("UPDATE studio_lavori SET meccanico=%s WHERE id=%s AND meccanico IS NULL", (op, l["id"]))
     if l["stato"] == "aperto":
@@ -1915,8 +1940,11 @@ def ore_ferma(conn, did: int, a: dict) -> dict:
     if op:
         filtro += " AND lower(coalesce(o.operatore,''))=lower(%s)"
         par.append(op)
-    righe = conn.execute(f"UPDATE studio_ore o SET fine=now() WHERE {filtro} RETURNING o.lavoro_id, "
-                         "EXTRACT(EPOCH FROM (now() - o.inizio))/3600.0 AS h", par).fetchall()
+    alle = _orario_vero(a.get("alle"), "fine")
+    if alle and conn.execute(f"SELECT 1 FROM studio_ore o WHERE {filtro} AND o.inizio > %s", (*par, alle)).fetchone():
+        raise Errore("a quell'ora il conteggio non era ancora partito: a che ora ha iniziato?")
+    righe = conn.execute(f"UPDATE studio_ore o SET fine=COALESCE(%s, now()) WHERE {filtro} RETURNING o.lavoro_id, "
+                         "EXTRACT(EPOCH FROM (o.fine - o.inizio))/3600.0 AS h", (alle, *par)).fetchall()
     conn.commit()
     if not righe:
         return {"ok": False, "motivo": "nessun lavoro in corso"}
@@ -2125,7 +2153,20 @@ def prepara_ordine(conn, did: int, a: dict) -> dict:
     forn_detto = str(a.get("fornitore") or "").strip() or None
     righe, gia = [], set()
     lid = None
-    if _si(a.get("sotto_scorta")):
+    libere = a.get("righe") if isinstance(a.get("righe"), list) else []
+    if libere:                                         # 31/12: «ordina a Rossi 4 pastiglie e 2 dischi», senza nessuna scheda: arrivati, vanno in magazzino
+        for r in libere[:100]:
+            d = testo((r or {}).get("descrizione"), 300) if isinstance(r, dict) else None
+            if not d:
+                raise Errore("manca la descrizione di un pezzo")
+            q = _qta(r.get("quantita"), 1)
+            if q <= 0:
+                raise Errore("la quantità deve essere più di zero")
+            m = conn.execute("SELECT id, costo, codice, fornitore FROM studio_ricambi WHERE dealer_id=%s AND (upper(codice)=upper(%s) OR lower(descrizione)=lower(%s)) ORDER BY id LIMIT 1",
+                             (did, testo(r.get("codice"), 60) or "", d)).fetchone() or {}
+            righe.append({"descrizione": d, "codice": testo(r.get("codice"), 60) or m.get("codice"), "quantita": float(q), "costo": importo(r.get("costo"), "costo", 0) if r.get("costo") not in (None, "") else num(m.get("costo")),
+                          "ricambio_id": m.get("id"), "fornitore": m.get("fornitore")})
+    elif _si(a.get("sotto_scorta")):
         _, in_ordine = _in_ordini_aperti(conn, did, ("bozza", "inviato"))
         for r in conn.execute(f"SELECT * FROM studio_ricambi WHERE dealer_id=%s AND {SOTTO_SCORTA_SQL} ORDER BY descrizione, id",
                               (did,)).fetchall():
@@ -2941,7 +2982,7 @@ def riepilogo(conn, did: int, a: dict | None = None) -> dict:
     e 200 auto, con i totali di ogni scheda calcolati e poi buttati) e "da fare" = appuntamenti non ancora passati."""
     adesso = ora()
     oggi = agenda(conn, did, {"giorno": "oggi"})["appuntamenti"]
-    lav = conn.execute(f"SELECT numero, stato FROM studio_lavori l WHERE dealer_id=%s AND {APERTI_SQL} ORDER BY numero",
+    lav = conn.execute(f"SELECT numero, stato FROM studio_lavori l WHERE dealer_id=%s AND {APERTI_SQL} AND {DA_FARE_SQL} ORDER BY numero",
                        (did,)).fetchall()
     st = conn.execute("SELECT count(*) AS n, count(*) FILTER (WHERE in_stock_dal <= %s) AS ferme FROM gestionale_auto "
                       "WHERE dealer_id=%s AND stato='in_vendita'", (adesso.date() - timedelta(days=60), did)).fetchone()
@@ -3115,7 +3156,8 @@ def correggi_riga(conn, did: int, a: dict) -> dict:
                 conn.execute("UPDATE studio_ordini SET righe=%s, totale=%s WHERE id=%s AND dealer_id=%s", (J(righe), tot or None, o["id"], did))
     elif nuova != vecchia and r["stato"] == "ordinato":
         attenzione.append("l'ordine è già partito con la quantità di prima: avvisa il fornitore")
-    if prezzo is None and costo is not None and r["tipo"] == "ricambio" and not float(r.get("prezzo_unit") or 0):
+    if prezzo is None and costo is not None and r["tipo"] == "ricambio" and (not float(r.get("prezzo_unit") or 0) or (    # il prezzo l'aveva fatto il ricarico: segue il costo giusto
+            r.get("costo_unit") is not None and abs(float(r["prezzo_unit"]) - round(float(r["costo_unit"]) * (1 + float(impostazioni(conn, did)["ricarico_pct"]) / 100), 2)) < 0.02)):
         prezzo = round(costo * (1 + float(impostazioni(conn, did)["ricarico_pct"]) / 100), 2)
     conn.execute("UPDATE studio_righe SET quantita=%s, prezzo_unit=COALESCE(%s, prezzo_unit), costo_unit=COALESCE(%s, costo_unit), "
                  "descrizione=COALESCE(%s, descrizione), stato=%s, ricambio_id=%s WHERE id=%s AND dealer_id=%s",

@@ -471,6 +471,8 @@ def _chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None, al
                 msgs[-1] = _con_nota(msgs[-1], _NOTA_VUOTA)
                 continue
             pigra = None if (passi or riprovata) else risposta_pigra(testo, risposta)
+            if pigra == "rifiuto" and (UTENTE.get() or {}).get("persona"):      # 31/12: a un dipendente il «non posso» è quasi sempre giusto (permessi): rifarlo costa e dà «anche riprovando…»
+                pigra = None
             if pigra:
                 # 20/12: «non riesco», domande inutili o auto a memoria senza aver usato strumenti: una volta sola si
                 # rifà col modello forte e la nota giusta (la risposta pigra non la sente nessuno)

@@ -204,6 +204,8 @@ def voce_danno(codice: str, quantita=1, descrizione: str | None = None, da: str 
     tab = tabella or costi_tabella({})
     try:
         q = max(1, min(8, int(quantita or 1)))
+        if codice not in PIU_VOLTE:               # 31/12: «gomme finite» = 4 pneumatici per il prezzo del TRENO da 4: 1.920 € invece di 480
+            q = 1
     except (TypeError, ValueError):
         q = 1
     if codice in tab:
@@ -999,6 +1001,15 @@ def aggiungi_foto(conn, did: int, a: dict) -> dict:
     return scheda(conn, did, p["id"])
 
 
+def elimina(conn, did: int, a: dict) -> dict:
+    """Una valutazione fatta per prova o per sbaglio."""
+    r = conn.execute("DELETE FROM studio_permute WHERE id=%s AND dealer_id=%s RETURNING id", (a["id"], did)).fetchone()
+    conn.commit()
+    if not r:
+        raise D.Errore("questa permuta non c'è più")
+    return {"ok": True}
+
+
 def togli_foto(conn, did: int, a: dict) -> dict:
     p = _carica(conn, did, a.get("id"))
     fid = D.intero(a.get("fid"), "foto")
@@ -1674,6 +1685,7 @@ ROTTE = [
     Route("/api/studio/permuta/{id:int}", _rotta(lambda conn, did, a: scheda(conn, did, a["id"]), ("id",))),
     Route("/api/studio/permuta/{id:int}/foto", _rotta(aggiungi_foto, ("id",)), methods=["POST"]),
     Route("/api/studio/permuta/{id:int}/foto/{fid:int}", _rotta(togli_foto, ("id", "fid")), methods=["DELETE"]),
+    Route("/api/studio/permuta/{id:int}/elimina", _rotta(elimina, ("id",)), methods=["POST"]),
     Route("/api/studio/permuta/{id:int}/nota", _rotta(_nota, ("id",)), methods=["POST"]),
     Route("/api/studio/permuta/{id:int}/valuta", _rotta(_valuta_post, ("id",)), methods=["POST"]),
     Route("/api/studio/permuta/{id:int}/danno", _rotta(_danno, ("id",)), methods=["POST"]),

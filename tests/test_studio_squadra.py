@@ -574,3 +574,86 @@ def test_cosa_ha_fatto_oggi():
     f = SQ.GESTORI["monitor_officina"](db, U, {})["fatto"]
     assert [(x["operatore"], x["lavoro"]) for x in f if x["scheda"] == l["numero"]] == [("Tani", "Freni")] and all("alle" in x for x in f if x["scheda"] == l["numero"])
     assert SQ.GESTORI["monitor_officina"](db, U, {"dal": "2020-01-01", "al": "2020-01-02"})["fatto"] == []
+
+
+def test_messaggi_tra_colleghi():
+    db = _db()
+    for n, r in (("Anna Rossi", "segreteria"), ("Beppe", "meccanico")):
+        SQ.squadra(db, U, {"azione": "aggiungi", "nome": n, "ruolo": r})
+    pp = {p["nome"]: dict(p) for p in SQ.elenco(db, 1)}
+    chi = lambda n: {**U, "persona": {**pp[n], "puo": []}}                                         # noqa: E731
+    assert SQ.messaggio_squadra(db, chi("Anna Rossi"), {"a": "beppe", "testo": "controlla il tubo <b>"})["consegnato_a"] == ["Beppe"]
+    t = SQ.sezione(db, 1, chi("Beppe")["persona"])
+    assert "MESSAGGI NUOVI" in t and "Anna Rossi: controlla il tubo ‹b›" in t
+    assert "MESSAGGI NUOVI" not in SQ.sezione(db, 1, chi("Beppe")["persona"]) and SQ.messaggi_nuovi(db, chi("Beppe"))["messaggi"] == []
+    SQ.messaggio_squadra(db, chi("Beppe"), {"a": "capo", "testo": "è a posto"})
+    assert "Beppe: è a posto" in SQ.nota(db, 1) and "a posto" not in SQ.sezione(db, 1, chi("Anna Rossi")["persona"])
+    SQ.messaggio_squadra(db, U, {"a": "tutti", "testo": "domani chiusi"})
+    assert SQ.messaggi_nuovi(db, chi("Anna Rossi"))["messaggi"] == [{"da": "Titolare", "testo": "domani chiusi"}]
+    with pytest.raises(D.Errore):
+        SQ.messaggio_squadra(db, U, {"a": "Pippo", "testo": "ciao"})
+    assert "messaggio_squadra" in SQ.strumenti(chi("Beppe")["persona"])
+
+
+def test_ore_vere_pezzi_doppi_ordine_libero_e_prezzo_che_segue():
+    db = _db()
+    _auto(db, "ZZ105PR")
+    l = {"lavoro_id": D.apri_lavoro(db, 1, {"descrizione": "Supporto", "targa": "ZZ105PR"})["numero"]}
+    from datetime import timedelta
+    adesso = D.ora()
+    if adesso.hour >= 2:
+        D.ore_inizia(db, 1, {**l, "operatore": "Lia", "dalle": (adesso - timedelta(hours=2)).strftime("%H:%M")})
+        assert 0.9 < D.ore_ferma(db, 1, {"operatore": "Lia", "alle": (adesso - timedelta(hours=1)).strftime("%H:%M")})["ore"] < 1.1
+        D.ore_inizia(db, 1, {**l, "operatore": "Lia"})
+        with pytest.raises(D.Errore):
+            D.ore_ferma(db, 1, {"operatore": "Lia", "alle": (adesso - timedelta(hours=1)).strftime("%H:%M")})
+    a = D.aggiungi_riga(db, 1, {**l, "descrizione": "supporto motore destro", "quantita": 1})                    # la segreteria lo mette da ordinare
+    assert "completata" in D.aggiungi_riga(db, 1, {**l, "descrizione": "supporto motore destro", "quantita": 1, "costo": 50, "gia_montato": True})
+    assert "gia_sulla_scheda" in D.aggiungi_riga(db, 1, {**l, "descrizione": "supporto motore destro", "quantita": 1, "costo": 50, "gia_montato": True})
+    assert D.aggiungi_riga(db, 1, {**l, "descrizione": "supporto motore destro", "quantita": 1, "costo": 50, "gia_montato": True, "un_altro": True})["riga_id"] != a["riga_id"]
+    r = db.execute("SELECT stato, costo_unit, prezzo_unit FROM studio_righe WHERE id=%s", (a["riga_id"],)).fetchone()
+    assert r["stato"] == "ok" and float(r["prezzo_unit"]) == 65
+    D.correggi_riga(db, 1, {"riga_id": a["riga_id"], "costo": 60})
+    assert float(db.execute("SELECT prezzo_unit FROM studio_righe WHERE id=%s", (a["riga_id"],)).fetchone()["prezzo_unit"]) == 78
+    o = D.prepara_ordine(db, 1, {"fornitore": "Ricambi Prova", "righe": [{"descrizione": "pastiglie freno", "quantita": 4}, {"descrizione": "dischi", "quantita": 2, "costo": 30}]})
+    assert o["ok"] and o["fornitore"] == "Ricambi Prova" and [x["quantita"] for x in o["righe"]] == [4, 2] and o["totale_stimato"] == 60
+    assert D.ordine_arrivato(db, 1, {"ordine_id": o["ordine_id"]})["caricati_in_magazzino"] == 2
+
+
+def test_ordinare_un_controllo_non_e_un_guasto():
+    from dealfinder.web import studio_chat as CH
+    d = "assegna a Nino il controllo dei freni della Kuga"
+    assert "Per sicurezza" not in CH.prudenza(d, "Fatto.", fatto=True)
+
+
+def test_gomme_finite_un_treno_solo():
+    from dealfinder.web import studio_permuta as PE
+    assert PE.voce_danno("pneumatici", 4)["costo"] == PE.voce_danno("pneumatici", 1)["costo"]
+
+
+def test_vendita_annullata():
+    from dealfinder.web import studio_stock as S
+    db = _db()
+    a = _auto(db, "ZZ106PR")
+    D.vendi_auto(db, 1, {"id": a, "prezzo": 9200})
+    o = S.annulla_vendita(db, U, {"targa": "ZZ106PR"})
+    g = db.execute("SELECT stato, venduta_il, venduta_a FROM gestionale_auto WHERE id=%s", (a,)).fetchone()
+    assert o["adesso"] == "in bozza" and (g["stato"], g["venduta_il"], g["venduta_a"]) == ("bozza", None, None)
+    with pytest.raises(D.Errore):
+        S.annulla_vendita(db, U, {"targa": "ZZ106PR"})
+
+
+def test_sei_bolle_da_eliminare_sono_sei_passi():
+    from dealfinder.web import studio_cervello_conferme as CF
+    assert CF._bersaglio("elimina_documento", {"documento_id": 1}, None) != CF._bersaglio("elimina_documento", {"documento_id": 2}, None)
+
+
+def test_cliente_con_sola_scheda_annullata_si_toglie():
+    from dealfinder.web import studio_crm as CRM, studio_officina as O
+    db = _db()
+    c = D.salva_cliente(db, 1, {"nome": "Prova Verdi"})["cliente"]["id"]
+    l = D.apri_lavoro(db, 1, {"cliente": "Prova Verdi", "descrizione": "Rumore", "targa": "ZZ902PR"})
+    with pytest.raises(D.Errore):
+        CRM.elimina_cliente(db, 1, {"cliente_id": c})
+    db.execute("UPDATE studio_lavori SET stato='annullato' WHERE id=%s", (l["id"],))
+    assert CRM.elimina_cliente(db, 1, {"cliente_id": c})["ok"]

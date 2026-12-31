@@ -855,7 +855,7 @@ def _annulla_uno(conn, did: int, x: dict) -> str:
     return "non si può annullare"
 
 
-SENZA_RITORNO = {"vendi_auto": "se non era venduta rimettila in vendita dal gestionale",
+SENZA_RITORNO = {"vendi_auto": "se non era venduta la rimetto come prima con annulla_vendita",
                  "elimina_auto": "l'auto va reinserita",
                  "pubblica_auto": "se la vuoi togliere dimmi «toglila dai portali»",
                  "togli_auto": "se la vuoi rimettere dimmi «rimettila sui portali»"}

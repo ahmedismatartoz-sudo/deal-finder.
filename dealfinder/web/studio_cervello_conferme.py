@@ -374,7 +374,8 @@ def _auto_del_passo(nome: str, a: dict):
 # 26/12: «annulla le schede 1, 2 e 3» ne annullava una sola: dopo la preparazione la scheda sta in «_id», che qui non c'era, e ogni
 # scheda cancellava quella prima. Lo stesso per due richieste, due fatture, due email a persone diverse.
 _CHIAVI_BERSAGLIO = ("conversazione_id", "lavoro_id", "ordine_id", "cliente_id", "id", "permuta_id", "auto_id", "punto", "azione",
-                     "_id", "richiesta_id", "fattura_id", "rata", "proposta_id", "destinatario_id", "movimento_id", "incarico", "post_id", "a")
+                     "_id", "richiesta_id", "fattura_id", "rata", "proposta_id", "destinatario_id", "movimento_id", "incarico", "post_id", "a",
+                     "documento_id")      # 31/12: «elimina queste 6 bolle»: senza, ogni passo sostituiva quello di prima e ne partiva una sola
 
 
 def _bersaglio(nome: str, a: dict, auto_id) -> str:

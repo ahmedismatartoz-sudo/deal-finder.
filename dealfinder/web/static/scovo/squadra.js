@@ -46,7 +46,7 @@
   const grassi = t => String(t).split(/\*\*(.+?)\*\*/g).map((x, i) => i % 2 ? el("b", {textContent: x}) : x.replace(/^#+\s*/, "").replace(/`/g, ""));
   function scritto(t) {
     const fuori = []; let lista = null, righe = null;
-    for (const g of String(t || "").split("\n")) {
+    for (const g of String(t || "").replace(/<br\s*\/?>/gi, "\n").split("\n")) {
       const r = g.replace(/^\s{0,3}>\s?/, "");
       const punto = r.match(/^\s*(?:[-*•]|(\d+)[.)])\s+(.*)$/), cella = /^\s*\|.*\|\s*$/.test(r);
       if (cella) {
@@ -75,6 +75,7 @@
     } catch (e) {}
   }
   function disegnaMessaggio(m) {
+    if (m.da) return el("div", {className: "m da"}, el("div", {className: "detto"}, el("small", {textContent: "Messaggio da " + m.da}), scritto(m.testo)));
     if (m.io) return el("div", {className: "m io"}, el("div", {}, m.testo, m.file?.length ? el("div", {}, el("small", {textContent: m.file.join(", ")})) : null));
     const e = el("div", {className: "m"}, el("div", {className: "detto"}, m.testo ? scritto(m.testo) : m.passo ? "" : "Un attimo…"));
     if (m.passo) e.append(el("small", {textContent: m.passo + "…"}));
@@ -125,13 +126,24 @@
           else if (ev.tipo === "testo") { m.testo += ev.delta; m.passo = ""; }
           else if (ev.tipo === "fine") { Object.assign(m, {testo: ev.messaggio.testo, file: ev.messaggio.file, azione: ev.messaggio.azione, link: ev.messaggio.link, passo: ""}); }
           else if (ev.tipo === "errore") throw new Error(ev.errore || "Non ha funzionato: riprova");
-          mostraChat();
+          if (ev.tipo === "testo") scorri(m); else mostraChat();
         }
       }
     } catch (e) { m.testo = m.testo || e.message; m.passo = ""; }
     parlando = false; mostraChat(); disegnaScrivi();
     if (coda.length) manda(coda.splice(0).join("\n"));
   }
+  /* mentre scrive ridisegna solo l'ultima risposta, al massimo una volta a fotogramma */
+  let atteso = 0;
+  function scorri(m) {
+    if (atteso) return;
+    atteso = setTimeout(() => { atteso = 0; const u = $(".messaggi")?.lastElementChild?.querySelector(".detto"); if (!u || !parlando) return; u.replaceChildren(...scritto(m.testo)); const z = $(".messaggi"); z.scrollTop = z.scrollHeight; }, 90);
+  }
+  async function arrivati() {
+    if (capo || !io || document.hidden) return;
+    try { const d = await api("/api/studio/squadra/messaggi"); if (d.messaggi?.length) { detti.push(...d.messaggi); if ($(".messaggi")) mostraChat(); else avviso("Messaggio da " + d.messaggi[0].da); } } catch (e) {}
+  }
+  setInterval(arrivati, 40000); addEventListener("visibilitychange", arrivati);
   let reg = null;
   async function voce() {
     if (reg) { reg.stop(); return; }
@@ -164,7 +176,7 @@
     vista.className = "chat"; vista.replaceChildren(el("div", {className: "messaggi", ariaLive: "polite"}), el("div", {className: "scrivi"}));
     vista.ondragover = e => e.preventDefault();
     vista.ondrop = e => { e.preventDefault(); allegati = [...allegati, ...e.dataTransfer.files].slice(0, 40); disegnaScrivi(); };
-    mostraChat(); disegnaScrivi(); riprendi();
+    mostraChat(); disegnaScrivi(); riprendi().then(arrivati);
   }
 
   /* ---------------------------------------------------------------- documenti */
@@ -179,6 +191,13 @@
     if (d.motivo) li.append(el("div", {className: "tutta at", textContent: d.motivo}));
     const azioni = el("div", {className: "tutta fila"});
     if (d.documento_id) azioni.append(el("button", {className: "b", type: "button", textContent: "Apri", onclick: () => apriFile("/api/studio/squadra/documento/" + d.documento_id)}));
+    if (capo && d.documento_id) {                      // due tocchi: il primo chiede, il secondo elimina
+      const b = el("button", {className: "b", type: "button", textContent: "Elimina", onclick: async () => {
+        if (!b.dataset.si) { b.dataset.si = "1"; b.textContent = "Elimina anche i costi?"; setTimeout(() => { delete b.dataset.si; b.textContent = "Elimina"; }, 4000); return; }
+        try { await api(`/api/studio/squadra/documento/${d.documento_id}/elimina`, {}); li.remove(); avviso("Eliminato"); } catch (e) { avviso(e.message); }
+      }});
+      azioni.push(b);
+    }
     if (d.stato === "da_collegare" && d.documento_id) {
       const t = el("input", {placeholder: "Targa", ariaLabel: "Targa dell'auto", value: "", style: "width:140px"});
       azioni.append(t, el("button", {className: "b forte", type: "button", textContent: "Collega", onclick: async e => {

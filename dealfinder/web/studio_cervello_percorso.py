@@ -534,12 +534,16 @@ _ORDINE_RE = re.compile(
     r"chiud\w+|ordin\w+|carica\w*|salva\w*|aggiorn\w+|controll\w+|cerca\w*|trova\w*|mostra\w*|fammi\s+vedere|vendi\w*|registr\w+)\b")
 
 
+for _k in _NOTE_PIGRA:
+    _NOTE_PIGRA[_k] += " Rispondi alla sua ULTIMA frase come se fosse la prima volta: mai nominare questa nota, mai «anche riprovando» o «ho ricontrollato»."
+
+
 def risposta_pigra(testo: str, risposta: str) -> str | None:
     """Perché una risposta data senza strumenti va rifatta («rifiuto», «domanda», «memoria»), o None se va bene così."""
     if (os.environ.get("STUDIO_RIPROVA") or "on").strip().lower() in ("off", "0", "no", "false"):
         return None
     t, r = str(testo or ""), str(risposta or "")
-    if not t.strip() or not r.strip():
+    if not t.strip() or not r.strip() or re.search(r"(?i)\b(?:barzellett\w+|battuta|come stai|chi sei|come ti chiami)\b", t):      # due chiacchiere: nessuno strumento da usare
         return None
     if _RIFIUTO_RE.search(r):
         return "rifiuto"

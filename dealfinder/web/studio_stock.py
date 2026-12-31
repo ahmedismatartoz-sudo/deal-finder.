@@ -1012,7 +1012,7 @@ def prepara_spesa(conn, did: int, a: dict) -> tuple[dict, str]:
 def _scheda_preparazione(conn, did: int, g: dict) -> dict:
     """La scheda d'officina aperta dell'auto del salone (o una nuova "Spese di preparazione")."""
     r = conn.execute("SELECT id, numero FROM studio_lavori l WHERE l.dealer_id=%s AND l.gestionale_auto_id=%s AND "
-                     + D.APERTI_SQL + " ORDER BY l.id DESC LIMIT 1", (did, g["id"])).fetchone()
+                     + D.APERTI_SQL + " ORDER BY (l.descrizione LIKE 'Spese di preparazione%%') DESC, l.id DESC LIMIT 1", (did, g["id"])).fetchone()      # prima quella delle spese: la carrozzeria non sporca il lavoro ai freni
     if not r and g.get("targa"):      # una scheda aperta per targa prima che l'auto fosse nello stock (senza cliente): è la sua
         r = conn.execute("UPDATE studio_lavori l SET gestionale_auto_id=%s FROM studio_veicoli v WHERE l.id=(SELECT l2.id FROM studio_lavori l2 JOIN studio_veicoli v2 ON v2.id=l2.veicolo_id "
                          "WHERE l2.dealer_id=%s AND l2.gestionale_auto_id IS NULL AND l2.cliente_id IS NULL AND upper(v2.targa)=%s AND " + D.APERTI_SQL.replace("l.", "l2.")
@@ -1068,6 +1068,25 @@ def togli_spesa(conn, user: dict, a: dict) -> dict:
     D.togli_riga(conn, did, {"riga_id": r["id"]})
     tot = round(sum(float(x["costo"] or 0) for x in _spese(conn, did, g["id"])), 2)
     return {"ok": True, "auto_id": g["id"], "auto": _nome(g), "descrizione": r["descrizione"], "importo": float(r["costo"] or 0), "spese_totali": tot}
+
+
+def annulla_vendita(conn, user: dict, a: dict) -> dict:
+    """«Ho sbagliato, non è venduta»: torna in bozza (o in vendita, se lo dice), senza data e prezzo di vendita."""
+    from . import gestionale as G
+    did, tg, t = user["id"], D.targa_pulita(a.get("targa")), D.testo(a.get("testo"), 80)
+    vendute = conn.execute("SELECT * FROM gestionale_auto WHERE dealer_id=%s AND stato='venduta' AND venduta_il > now()-interval '180 days' ORDER BY venduta_il DESC, id DESC", (did,)).fetchall()
+    trovate = [g for g in vendute if (a.get("id") and str(g["id"]) == str(a["id"])) or (tg and D.targa_pulita(g["targa"]) == tg)
+               or (t and not a.get("id") and not tg and (all(w in f"{g['marca']} {g['modello']} {g['versione'] or ''} {g['targa'] or ''}".lower() for w in t.lower().split())))]
+    if not (a.get("id") or tg or t):
+        trovate = vendute[:1]                              # «l'ho segnata venduta per sbaglio»: l'ultima
+    if len(trovate) != 1:
+        raise D.Errore("quale? " + ", ".join(f"{_nome(g)} {g['targa'] or ''}".strip() for g in (trovate or vendute)[:5]) if vendute else "nessuna auto risulta venduta")
+    g = dict(trovate[0])
+    st = "in_vendita" if a.get("stato") == "in_vendita" else "bozza"
+    G.aggiorna_auto(conn, did, g["id"], {"stato": st})
+    conn.execute("UPDATE gestionale_auto SET venduta_il=NULL, venduta_a=NULL, togli_ovunque_dal=NULL, sparita_il=NULL, togli_da=NULL, aggiornato=now() WHERE id=%s AND dealer_id=%s", (g["id"], did))
+    conn.commit()
+    return {"ok": True, "auto_id": g["id"], "auto": _nome(g), "adesso": "in vendita" if st == "in_vendita" else "in bozza", "nota": "se era sui portali e l'annuncio è già stato tolto, va ripubblicata"}
 
 
 def spese_auto(conn, user: dict, a: dict) -> dict:
@@ -1245,6 +1264,8 @@ STRUMENTI = [
      ["descrizione", "importo"], True),
     ("togli_spesa", "Toglie una spesa segnata per sbaglio su un'auto dello stock («togli i 300 € di gomme dalla Golf»): descrizione o importo di quella da togliere.",
      {**_AUTO, "descrizione": {"type": _S}, "importo": {"type": "number"}}, [], False),
+    ("annulla_vendita", "Un'auto segnata venduta per sbaglio, o la vendita è saltata: torna in bozza o in vendita (guadagno e incasso si tolgono).",
+     {**_AUTO, "stato": {"type": _S, "enum": ["bozza", "in_vendita"]}}, [], False),
     ("spese_auto", "Quanto è costata un'auto dello stock: prezzo d'acquisto, spese segnate, costo totale, prezzo e margine stimato.",
      _AUTO, [], False),
     ("nota", "Segna una nota («segna che...», «annota...», «scrivi sulla scheda che...») su un'auto dello stock (note "
@@ -1256,7 +1277,7 @@ STRUMENTI = [
                        "scaricarli e cosa manca.", _AUTO, [], False),
 ]
 GESTORI = {"migliora_foto_chat": migliora_foto_chat, "aggiungi_auto": aggiungi_auto, "prepara_e_pubblica": prepara_e_pubblica, "stato_preparazione": stato_preparazione,
-           "elimina_auto": elimina_auto, "spesa_auto": spesa_auto, "togli_spesa": togli_spesa, "spese_auto": spese_auto, "nota": nota, "leggi_note": leggi_note,
+           "elimina_auto": elimina_auto, "spesa_auto": spesa_auto, "togli_spesa": togli_spesa, "spese_auto": spese_auto, "annulla_vendita": annulla_vendita, "nota": nota, "leggi_note": leggi_note,
            "documenti_auto": documenti_auto}
 PREPARA = {"aggiungi_auto": prepara_aggiungi, "prepara_e_pubblica": prepara_pubblicazione, "elimina_auto": prepara_elimina,
            "spesa_auto": prepara_spesa}

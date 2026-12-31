@@ -1150,7 +1150,7 @@ async function apriLavoro(id) {
   const l = d.lavoro || {}, v = d.veicolo || {}, c = d.cliente || {}, lid = esc(l.id ?? id);
   const fatt = fatturataL(l);
   const ops = L(((S.info || {}).impostazioni || {}).operatori).map(o => typeof o === "string" ? o : (o && o.nome) || "").filter(Boolean);
-  const nostra = !!l.gestionale_auto_id && !c.nome, quanto = r => nostra ? r.costo_unit ?? r.prezzo_unit : r.prezzo_unit;    /* auto dello stock: conta quello che ci costa, non un prezzo al cliente */
+  const nostra = !!l.gestionale_auto_id && !c.nome, quanto = r => nostra ? r.costo_unit ?? (r.tipo === "manodopera" ? 0 : r.prezzo_unit) : r.prezzo_unit;    /* auto dello stock: conta quello che ci costa, non un prezzo al cliente */
   const corpo = `<p><b>${esc([v.marca, v.modello, v.targa].filter(Boolean).join(" ") || "Veicolo")}</b>${c.nome ? " · " + esc(c.nome) : ""} ${c.telefono ? "· ✆" : ""}<br>
       ${esc(l.descrizione || "")}<br><span class="st-tag ${esc(l.stato)}">${esc(STATI[l.stato] || l.stato || "")}</span> · ore ${dec(d.ore ?? 0)}</p>
     <table class="st-tab"><tr><th>Riga</th><th class="n">Q.tà</th><th class="n">${nostra ? "Costo" : "Prezzo"}</th><th></th></tr>
