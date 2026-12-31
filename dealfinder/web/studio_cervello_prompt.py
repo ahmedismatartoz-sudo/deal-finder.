@@ -254,6 +254,33 @@ def strumenti_con_cache(strumenti: list, solo_chat: set) -> list:
     return comuni + chat
 
 
+# 31/12 (titolare: «risparmiare pesantemente senza perdere qualità»): 235 strumenti sono 135 mila caratteri portati dietro a ogni frase, e
+# riscritti in cache dopo ogni ora di silenzio (40 centesimi). Qui partono col modello solo i più usati (contati nei registri veri); gli
+# altri ci sono tutti, ma il modello legge la loro scheda solo quando li cerca per nome (ricerca strumenti di Anthropic). Spento di
+# fabbrica: STUDIO_STRUMENTI_A_RICHIESTA=on solo dopo aver confrontato le risposte.
+SEMPRE_PRONTI = frozenset("""stock lavori lavoro apri_lavoro aggiungi_riga cambia_stato_lavoro ore_inizia ore_ferma monitor_officina
+controlla_targa agenda crea_appuntamento sposta_appuntamento cerca_clienti fatture spesa_auto spese_auto cambia_prezzo archivio_documenti
+ricorda_fatto istruzioni_jarvis promemoria nota messaggio_squadra magazzino leggi_file prezzo_mercato riepilogo""".split())
+_CERCA = {"type": "tool_search_tool_regex_20251119", "name": "tool_search_tool_regex"}
+
+
+def a_richiesta() -> bool:
+    return os.environ.get("STUDIO_STRUMENTI_A_RICHIESTA", "off").lower() in ("on", "1", "si", "sì")
+
+
+def strumenti_a_richiesta(strumenti: list) -> tuple[list, str]:
+    """(strumenti, elenco per il prompt). Il segno della cache va sull'ultimo dei pronti: su uno rimandato l'API rifiuta la richiesta."""
+    pronti = [dict(t) for t in strumenti if t["name"] in SEMPRE_PRONTI]
+    altri = [t for t in strumenti if t["name"] not in SEMPRE_PRONTI]
+    if len(altri) < 15 or not pronti:                      # il meccanico ne ha pochi: tutti pronti
+        return strumenti_con_cache(strumenti, set()), ""
+    pronti[-1]["cache_control"] = _CACHE_FISSA
+    elenco = ("\nALTRI STRUMENTI. Hai anche questi, veri come gli altri: prima di usarne uno leggi la sua scheda cercandolo col nome esatto "
+              "(tool_search_tool_regex, es. «^(contratto_auto|correggi_documento)$»; se te ne servono più d'uno cercali insieme). Prima di dire che una cosa non si può "
+              "fare, o di farla a metà con un altro strumento, guarda qui: " + ", ".join(t["name"] for t in altri) + ".")
+    return [dict(_CERCA), *pronti, *({**{k: v for k, v in t.items() if k != "cache_control"}, "defer_loading": True} for t in altri)], elenco
+
+
 def _cache_attiva() -> bool:
     return os.environ.get("STUDIO_CACHE", "on").lower() not in ("off", "0", "no", "false")
 
@@ -278,4 +305,5 @@ def _blocco(b) -> dict:
         return {"type": "text", "text": g("text") or ""}
     if t == "tool_use":
         return {"type": "tool_use", "id": g("id"), "name": g("name"), "input": g("input") or {}}
-    return b.model_dump() if hasattr(b, "model_dump") else dict(b)
+    d = b.model_dump(exclude_none=True) if hasattr(b, "model_dump") else dict(b)
+    return {k: d[k] for k in ("type", "id", "name", "input") if k in d} if t == "server_tool_use" else d
