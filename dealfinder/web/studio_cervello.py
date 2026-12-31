@@ -141,6 +141,7 @@ def _firma(nome: str, a: dict) -> str:
 
 def _registra_uso(conn, model: str, resp) -> None:
     from ..ai import client as ai
+    model = getattr(resp, "riserva", None) or model         # 31/12: col credito finito ha risposto la riserva
     try:
         u = resp.usage
         inp = ai.token_equivalenti(model, u)                 # cache compresa: scritta 1,25 o 2 volte, riletta quasi gratis
@@ -331,7 +332,7 @@ def _chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None, al
     if crea is None:
         if not os.environ.get("ANTHROPIC_API_KEY") or ai.provider() != "anthropic":
             return {**vuoto, "risposta": "L'assistente non è attivo in questo momento (manca la chiave AI).", "errore": True}
-        crea = ai.crea
+        crea = ai.crea_viva
     gestori = _gestori(gate or (lambda *x: None), log_use or (lambda *x: None))
     if chat is not None:                                    # chat-jarvis: la conversazione della chat, con i file
         storia = list(chat.get("storia") or [])

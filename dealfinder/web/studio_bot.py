@@ -469,15 +469,15 @@ def _chiedi(system: str, utente: str) -> dict:
               timeout=MODELLO_TIMEOUT_S)
     adattivo = {"thinking": {"type": "adaptive"}, "extra_body": {"output_config": {"effort": "low"}}}
     if modello in _ADATTIVO:
-        resp = ai.crea(**kw, **adattivo)
+        resp = ai.crea_viva(**kw, **adattivo)
     else:
         try:
-            resp = ai.crea(**kw, thinking={"type": "disabled"})
+            resp = ai.crea_viva(**kw, thinking={"type": "disabled"})
         except Exception as e:
             if "thinking" not in str(e).lower():
                 raise
             _ADATTIVO.add(modello)
-            resp = ai.crea(**kw, **adattivo)
+            resp = ai.crea_viva(**kw, **adattivo)
     testo = "".join(getattr(b, "text", "") for b in resp.content if getattr(b, "type", "") == "text")
     return ai.extract_json(testo) or {}
 

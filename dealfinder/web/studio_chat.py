@@ -2628,14 +2628,20 @@ def crea_in_flusso(su_testo):
     normale (ai.client.crea, con le stesse pause per il credito finito)."""
     from ..ai import client as ai
 
+    def intera(kw):                                        # credito finito: risponde la riserva, il testo arriva tutto insieme
+        su_testo(None)
+        r = ai.crea_viva(**kw)
+        su_testo("".join(getattr(b, "text", "") for b in r.content if b.type == "text"))
+        return r
+
     def crea(**kw):
         import time as _t
         if CREA is not None:                               # test: modello finto (a_pezzi = sa anche dare il testo a pezzi)
             return CREA(su_testo=su_testo, **kw) if su_testo is not None and getattr(CREA, "a_pezzi", False) else CREA(**kw)
         if su_testo is None:
-            return ai.crea(**kw)
+            return ai.crea_viva(**kw)
         if _t.time() < ai._CREDITO["fino"] and ai._CREDITO["errore"] is not None:
-            raise ai._CREDITO["errore"].with_traceback(None)
+            return intera(kw)
         try:
             # come ai.client._crea: niente "ragionamento"; il modello che non lo accetta è ricordato (26/12)
             extra = {} if "thinking" in kw or kw.get("model") in ai.SENZA_SPEGNERE else {"thinking": {"type": "disabled"}}
@@ -2653,7 +2659,7 @@ def crea_in_flusso(su_testo):
                     return s.get_final_message()
         except Exception as e:
             if ai._credito_finito(e):
-                raise
+                return intera(kw)
             log.info("STUDIO chat: streaming non riuscito (%s), chiamata normale", type(e).__name__)
             su_testo(None)                                  # la pagina ricomincia il testo
             return ai.crea(**kw)

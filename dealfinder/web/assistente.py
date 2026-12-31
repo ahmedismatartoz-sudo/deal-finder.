@@ -268,9 +268,9 @@ def ask_ai(conn, user: dict, messages: list[dict], gate, log_use) -> dict:
     cars, steps, filtri = [], [], None
     model = os.environ.get("ASSISTENTE_MODEL", ai.MODEL_FAST)    # economico; ASSISTENTE_MODEL per cambiarlo
     for _ in range(MAX_PASSI):
-        resp = ai.client().messages.create(model=model, max_tokens=900, system=SYSTEM, tools=TOOLS, messages=msgs)
+        resp = ai.crea_viva(model=model, max_tokens=900, system=SYSTEM, tools=TOOLS, messages=msgs)
         try:
-            ai.db_usage_sink(conn)("assistente", ai.AIResult(data=None, model=model, input_tokens=resp.usage.input_tokens,
+            ai.db_usage_sink(conn)("assistente", ai.AIResult(data=None, model=getattr(resp, "riserva", None) or model, input_tokens=resp.usage.input_tokens,
                                                              output_tokens=resp.usage.output_tokens), None)
             conn.commit()
         except Exception:

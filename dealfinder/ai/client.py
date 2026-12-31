@@ -28,10 +28,10 @@ SCREEN_IMAGE_SIDE = int(os.environ.get("AI_FOTO_LATO_FILTRO", "768"))  # filtro:
 # 26/12: listino di dicembre 2026 (platform.claude.com/docs, pricing): i modelli 5.5 e 5.6 costano meno e la cache riletta è scontata di più.
 # Vale il primo nome che sta nel modello: i nuovi prima delle famiglie vecchie. Haiku 5.5 oggi è a 0,10/0,50 (0,50/2,50 oltre 100.000 token)
 # ma resta contato 1/5: contarlo meno allarga di dieci volte il tetto AI_BUDGET_GIORNO, e quella è una scelta del titolare (AI_PREZZI).
-PREZZI = {"sonnet-5-5": (2.0, 10.0), "sonnet-5-6": (2.0, 10.0), "opus-5": (4.0, 20.0),
+PREZZI = {"gpt-6.2-sol": (2.0, 10.0), "sonnet-5-5": (2.0, 10.0), "sonnet-5-6": (2.0, 10.0), "opus-5": (4.0, 20.0),
           "haiku": (1.0, 5.0), "sonnet": (3.0, 15.0), "opus": (5.0, 25.0), "gemini": (0.0, 0.0)}
 # quanto costa rileggere dalla cache, in frazione del prezzo d'entrata (scrivere: 1,25 volte per 5 minuti, 2 per un'ora)
-CACHE_RILETTA = {"sonnet-5-5": 0.05, "sonnet-5-6": 0.05, "opus-5": 0.05}
+CACHE_RILETTA = {"gpt-6.2-sol": 0.05, "sonnet-5-5": 0.05, "sonnet-5-6": 0.05, "opus-5": 0.05}
 PREZZO_RICERCA_WEB = 0.01
 try:
     PREZZI.update({k: tuple(v) for k, v in json.loads(os.environ.get("AI_PREZZI", "{}")).items()})
@@ -192,6 +192,21 @@ def crea(**kwargs):
             log.warning("AI_CREDITO_FINITO: tutte le chiamate AI ferme per %s s (%s)",
                         os.environ.get("AI_PAUSA_CREDITO_S", "600"), str(e)[:160])
         raise
+
+
+def crea_viva(**kwargs):
+    """Come crea, per chi sta aspettando una risposta (Jarvis, assistente dei clienti): col credito finito risponde la riserva."""
+    try:
+        return crea(**kwargs)
+    except Exception as e:
+        from . import riserva
+        if not _credito_finito(e) or not riserva.attiva():
+            raise
+        try:
+            return riserva.crea(**kwargs)
+        except Exception as e2:
+            log.warning("AI_RISERVA non riuscita: %s %s", type(e2).__name__, str(e2)[:160])
+            raise e
 
 
 SENZA_SPEGNERE: set = set()        # 26/12: i modelli che rifiutano thinking "disabled", ricordati dopo il primo 400
