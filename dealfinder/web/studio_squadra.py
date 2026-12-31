@@ -233,8 +233,12 @@ def sezione(conn, did: int, p: dict) -> str:
 
 def istruzioni_jarvis(conn, user: dict, a: dict) -> dict:
     did, per = user["id"], str(a.get("per") or "tutti").strip()
-    if a.get("testo") is None:
+    piu = str(a.get("aggiungi") or "").strip()
+    if a.get("testo") is None and not piu:
         return {"tutti": _istruzioni(conn, did)["testo"], "persone": [{"nome": p["nome"], "istruzioni": p["istruzioni"] or ""} for p in elenco(conn, did)]}
+    if piu:                                                # 31/12: una regola nuova si mette in coda: le vecchie non passano dal modello, non se ne perde una
+        gia = _istruzioni(conn, did)["testo"] if per.lower() in ("tutti", "tutta la squadra", "titolare", "capo", "me") else _trova(conn, did, per)["istruzioni"] or ""
+        a = {**a, "testo": f"{gia}\n{piu}".strip()}
     t = str(a["testo"]).strip()
     if len(t) > TESTO_MAX:
         raise Errore(f"le istruzioni sono troppo lunghe: al massimo {TESTO_MAX} caratteri")
@@ -584,8 +588,8 @@ STRUMENTI = [
      {"azione": {"type": _S, "enum": ["elenco", "aggiungi", "modifica", "togli"]}, "nome": {"type": _S}, "ruolo": {"type": _S, "enum": list(RUOLI)}, "istruzioni": {"type": _S},
       "puo": {"type": "array", "items": {"type": _S, "enum": list(IN_PIU)}, "description": "TUTTI i permessi in più che deve avere (quelli di adesso compresi)"}}, ["azione"], False),
     ("istruzioni_jarvis", "Le istruzioni scritte di Jarvis, che il titolare cambia quando vuole («da oggi quando arriva una bolla...», «a Simone non parlare di...»): per tutti o per una "
-                          "persona. Senza testo le legge; il testo nuovo SOSTITUISCE quello vecchio: riscrivilo intero, tenendo quello che non ha chiesto di cambiare.",
-     {"per": {"type": _S, "description": "tutti, o il nome della persona"}, "testo": {"type": _S}}, [], False),
+                          "persona. Una regola nuova = aggiungi, solo quella. Per cambiarne o toglierne una = testo, che SOSTITUISCE tutto: riscrivilo intero, tenendo il resto parola per parola. Senza niente le legge.",
+     {"per": {"type": _S, "description": "tutti, o il nome della persona"}, "aggiungi": {"type": _S}, "testo": {"type": _S}}, [], False),
     ("messaggio_squadra", "Manda un messaggio a una persona della squadra (o al titolare, o a tutti): «di' a Beppe che...», «avvisa il capo che...». Lo legge nel suo Jarvis. "
      "Se riguarda un lavoro su un'auto scrivilo anche in scheda.", {"a": {"type": _S, "description": "nome, titolare o tutti"}, "testo": {"type": _S}}, ["a", "testo"], False),
     ("monitor_officina", "Le auto da fare in officina adesso, divise per operatore, e quelle da assegnare: lo stesso elenco dello schermo in officina. In «fatto» chi ha lavorato su cosa e per quanto "
@@ -597,4 +601,6 @@ GESTORI = {"messaggio_squadra": messaggio_squadra, "squadra": squadra, "istruzio
 NOTA = [nota]
 REGISTRA = {"squadra": lambda a, o: f"squadra: {a.get('azione')} {a.get('nome') or ''}".strip(), "istruzioni_jarvis": lambda a, o: f"istruzioni cambiate per {o.get('per')}"}
 PROMPT = ("Squadra: il titolare può avere segreteria e meccanici, ognuno con il suo Jarvis e i suoi permessi (squadra). Quando dice come vuole che lavori da adesso in poi, "
-          "riscrivi le istruzioni con istruzioni_jarvis.")
+          "(«per i contratti fai sempre così», «se dico un anno di garanzia sono 500, due anni 800») scrivi la regola con istruzioni_jarvis, con TUTTI i casi e le cifre che ha detto, "
+          "e dilla in una frase per conferma. Vale per sempre: quando il caso torna applicala subito senza richiedere niente (in un contratto prezzo e condizioni finiscono davvero nel documento) "
+          "e di' quale regola hai usato. Se una frase nuova ne contraddice una vecchia, cambia quella. Un caso che la regola non prevede: chiedi solo quello.")

@@ -657,3 +657,20 @@ def test_cliente_con_sola_scheda_annullata_si_toglie():
         CRM.elimina_cliente(db, 1, {"cliente_id": c})
     db.execute("UPDATE studio_lavori SET stato='annullato' WHERE id=%s", (l["id"],))
     assert CRM.elimina_cliente(db, 1, {"cliente_id": c})["ok"]
+
+
+def test_regole_per_sempre():
+    """«Un anno di garanzia sono 500, due anni 800»: resta parola per parola, si aggiunge senza perdere le altre, e la vede anche la segretaria."""
+    from dealfinder.web import studio_squadra as SQ
+    db = _db()
+    for i in range(12):
+        SQ.istruzioni_jarvis(db, U, {"aggiungi": f"Regola {i}: caso {i}."})
+    SQ.istruzioni_jarvis(db, U, {"aggiungi": "Contratti: 1 anno di garanzia 500 €, 2 anni 800 €."})
+    t = SQ.nota(db, 1)
+    assert all(f"Regola {i}: caso {i}." in t for i in range(12)) and "1 anno di garanzia 500 €, 2 anni 800 €" in t
+    SQ.squadra(db, U, {"azione": "aggiungi", "nome": "Anna Regole", "ruolo": "segreteria"})
+    p = next(x for x in SQ.elenco(db, 1) if x["nome"] == "Anna Regole")
+    assert "2 anni 800 €" in SQ.sezione(db, 1, {**p, "puo": p.get("puo") or []})
+    SQ.istruzioni_jarvis(db, U, {"per": "Anna Regole", "aggiungi": "Saluta."})
+    SQ.istruzioni_jarvis(db, U, {"per": "Anna Regole", "aggiungi": "Dai del lei."})
+    assert next(x for x in SQ.elenco(db, 1) if x["nome"] == "Anna Regole")["istruzioni"] == "Saluta.\nDai del lei."
