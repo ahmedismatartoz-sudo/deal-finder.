@@ -84,6 +84,13 @@ DATE = {**{k: ("2026-12-23", "2026-12-23") for k in ("guide/esenzione-bollo-auto
         "guide/airbag-esplosi-conviene-riparare": ("2026-12-25", "2026-12-30"),
         "calcolo-costo-assistente-ai-autosalone": ("2026-12-28", "2026-12-30"),
         **{k: ("2026-12-27", "2026-12-30") for k in ("cybersicurezza/phishing-cosa-fare", "cybersicurezza/iban-cambiato-truffa-bonifico", "calcolo-svalutazione-auto", "guide/vendere-auto-gpl-metano")},
+        **{k: ("2026-12-31", "2026-12-31") for k in ("cybersicurezza/sim-swap-numero-rubato", "cybersicurezza/fornitore-hackerato", "guide/chatbot-ai-whatsapp-regole", "guide/fattura-auto-usata-regime-margine")},
+        **{k: (OGGI, "2026-12-31") for k in ("guide", "guide/regime-del-margine-auto-usate")},
+        **{k: ("2026-12-27", "2026-12-31") for k in ("cybersicurezza", "cybersicurezza/data-breach-72-ore", "cybersicurezza/iban-cambiato-truffa-bonifico", "cybersicurezza/ransomware-cosa-fare", "guide/chatbot-ai-act-obblighi")},
+        "cybersicurezza/whatsapp-aziendale-rubato": ("2026-12-29", "2026-12-31"),
+        "guide/whatsapp-autosalone": ("2026-12-24", "2026-12-31"),
+        "calcolo-iva-regime-del-margine": ("2026-12-23", "2026-12-31"),
+        "calcolo-superbollo-auto": ("2026-12-25", "2026-12-31"),
         "cybersicurezza/phishing-cosa-fare": ("2026-12-28", "2026-12-30")}
 MESI = "gennaio febbraio marzo aprile maggio giugno luglio agosto settembre ottobre novembre dicembre".split()
 
