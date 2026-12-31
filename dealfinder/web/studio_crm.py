@@ -665,7 +665,7 @@ def _inserisci(conn, did: int, campi: dict) -> int | None:
         if k in campi:
             campi[k] = D.J(campi[k])
     r = conn.execute(f"INSERT INTO studio_fatture (dealer_id, {', '.join(campi)}) VALUES (%s, {', '.join(['%s'] * len(campi))}) "
-                     "ON CONFLICT (dealer_id, chiave) DO NOTHING RETURNING id", [did] + list(campi.values())).fetchone()
+                     "ON CONFLICT DO NOTHING RETURNING id", [did] + list(campi.values())).fetchone()      # 31/12: anche la stessa scheda: due pagine aperte insieme davano errore 500
     return r["id"] if r else None
 
 
