@@ -990,7 +990,7 @@ def scaduto_di(f: dict, oggi: date) -> Decimal:
 
 _SQL_APERTE = ("SELECT direzione, COALESCE(sum(residuo), 0) AS residuo, COALESCE(jsonb_agg(jsonb_build_object('data', data, "
                "'scadenza', scadenza, 'residuo', residuo, 'scadenze', scadenze)) FILTER (WHERE residuo > 0 AND scadenza < %s::date), "
-               "'[]'::jsonb) AS scadute FROM studio_fatture WHERE dealer_id=%s AND NOT pagata GROUP BY direzione")
+               "'[]'::jsonb) AS scadute FROM studio_fatture WHERE dealer_id=%s AND NOT pagata{} GROUP BY direzione")
 
 
 def _somma_scaduti(righe, oggi: date) -> dict:
@@ -1004,7 +1004,7 @@ def _somma_scaduti(righe, oggi: date) -> dict:
 def scaduti(conn, did: int, oggi: date) -> dict:
     """{direzione: (euro scaduti, quante fatture)}: UN conto solo per l'elenco, la pagina Conti e gli avvisi. Prima una
     fattura in 3 rate con la prima scaduta contava scaduta tutta: 3.000 in Fatture, 1.000 nello scadenzario."""
-    return _somma_scaduti(conn.execute(_SQL_APERTE, (oggi, did)).fetchall(), oggi)
+    return _somma_scaduti(conn.execute(_SQL_APERTE.format(""), (oggi, did)).fetchall(), oggi)
 
 
 def fatture(conn, did: int, a: dict) -> dict:
@@ -1034,9 +1034,12 @@ def fatture(conn, did: int, a: dict) -> dict:
     if a.get("direzione") in ("emessa", "ricevuta"):
         sql += " AND direzione=%s"
         par.append(a["direzione"])
+    f_soc, p_soc, officina = "", [], True
     if a.get("societa"):                                      # 30/12: conti separati
         from . import studio_societa as SOC
-        f_soc, p_soc = SOC.delle_fatture(conn, did, SOC.trova(conn, did, a["societa"]))
+        soc = SOC.trova(conn, did, a["societa"])
+        f_soc, p_soc = SOC.delle_fatture(conn, did, soc)
+        officina = bool(soc["piva"]) and soc["piva"] == SOC._del_salone(conn, did)      # l'officina fattura con la partita IVA del salone
         sql, par = sql + f_soc, par + p_soc
     chi = D.testo(a.get("fornitore") or a.get("cliente") or a.get("testo"), 100)
     if chi:
@@ -1056,7 +1059,7 @@ def fatture(conn, did: int, a: dict) -> dict:
     righe = conn.execute(f"SELECT {COLONNE_ELENCO_FATTURE} FROM studio_fatture {sql} ORDER BY (CASE WHEN pagata THEN 1 ELSE 0 END), "
                          "scadenza NULLS LAST, data DESC, id DESC LIMIT 200", par).fetchall()
     out = [_riga_fattura(r, oggi) for r in righe]
-    tot = conn.execute(_SQL_APERTE, (oggi, did)).fetchall()
+    tot = conn.execute(_SQL_APERTE.format(f_soc), [oggi, did] + p_soc).fetchall()      # con una società: i totali suoi, mai di tutte e due
     t = {r["direzione"]: r for r in tot}
     g = lambda d, k: round(float((t.get(d) or {}).get(k) or 0), 2)
     sc = _somma_scaduti(tot, oggi)
@@ -1078,7 +1081,8 @@ def fatture(conn, did: int, a: dict) -> dict:
     # e le schede pronte o consegnate ancora da fatturare (studio_dati.fatture)
     try:
         off = D.fatture(conn, did, {"periodo": a.get("periodo") or "mese"})
-        ris.update({k: off[k] for k in ("periodo", "emesse", "totale_emesse", "non_pagate", "da_fatturare")})
+        if officina:
+            ris.update({k: off[k] for k in ("periodo", "emesse", "totale_emesse", "non_pagate", "da_fatturare")})
     except Exception as e:
         conn.rollback()
         log.info("STUDIO crm fatture, parte dell'officina: %s %s", type(e).__name__, str(e)[:160])
@@ -1086,6 +1090,7 @@ def fatture(conn, did: int, a: dict) -> dict:
 
 
 def trova_fattura(conn, did: int, a: dict) -> dict:
+    allinea(conn, did)                                     # quella appena emessa dalla scheda c'è già («Neri ha pagato» un minuto dopo)
     fid = a.get("fattura_id") if a.get("fattura_id") not in (None, "") else a.get("id")
     if fid not in (None, ""):
         try:
@@ -1876,6 +1881,9 @@ def _esito_pagata(out: dict) -> str:
 
 
 ESITO = {"segna_pagata": _esito_pagata, "elimina_cliente": lambda out: f"Fatto: {out.get('cliente')} non è più in rubrica." if out.get("ok") else f"Non l'ho tolto: {out.get('motivo')}."}
+REGISTRA = {"nuovo_contatto": lambda a, o: f"segnato il contatto {o.get('cliente') or a.get('nome') or a.get('telefono') or ''}" + (f" per {o.get('auto') or o.get('interesse')}" if o.get("auto") or o.get("interesse") else ""),
+            "aggiorna_trattativa": lambda a, o: f"trattativa di {o.get('cliente') or a.get('cliente') or ''}: " + ", ".join(str(x)[:120] for x in (
+                a.get("stato") and NOMI_STATO.get(a["stato"], a["stato"]), a.get("prossimo_passo"), a.get("quando"), a.get("nota"), D.vero(a.get("richiamato")) and "richiamato") if x)}
 SEZIONE = {"elimina_cliente": "crm", "nuovo_contatto": "crm", "trattative": "crm", "aggiorna_trattativa": "crm", "scheda_cliente": "crm",
            "fatture": "fatture", "scadenze": "fatture", "segna_pagata": "fatture", "sollecito": "fatture"}
 PROMPT = ("Clienti e fatture (CRM): quando arriva un cliente (in salone, al telefono, su WhatsApp, dal portale) usa nuovo_contatto: "

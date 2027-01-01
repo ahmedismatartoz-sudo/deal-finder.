@@ -42,7 +42,7 @@ _LEGGE_SE = {
     "regole_b2b": lambda a: not any(v not in (None, "") for v in a.values()),
 }
 # ok = partito, non finito (come è andata si sa dopo)
-PARTONO = frozenset({"usa_browser", "scrivi_su_whatsapp", "crea_video_auto", "monta_video", "video_vetrina", "sottotitoli_video",
+PARTONO = frozenset({"usa_browser", "scrivi_su_whatsapp", "avvisa_cliente", "crea_video_auto", "monta_video", "video_vetrina", "sottotitoli_video",
                      "video_presentatore"})
 _TUTTE = frozenset({"invio", "agenda", "promemoria", "prezzo", "pubblica", "cancella", "vendita", "fattura", "ordine", "video",
                     "documento", "registra"})
@@ -50,6 +50,8 @@ _FAMIGLIE = {
     "rispondi_cliente": "invio", "rispondi_richiesta": "invio", "invia_email": "invio", "contatta_venditore": "invio",
     "scrivi_su_whatsapp": "invio", "serie_whatsapp": "invio", "invia_b2b": "invio", "messaggio_cliente": "invio",
     "rispondi": "invio", "sollecito": "invio", "proponi_b2b": "invio", "richiesta_modifica": "invio registra",
+    "avvisa_cliente": "invio", "messaggio_squadra": "invio registra",
+    "pagamenti_auto": "registra cancella", "societa": "registra cancella", "promemoria_sposta": "promemoria agenda registra", "collega_documento": "registra",
     "invia_ordine": "invio ordine", "prepara_ordine": "ordine", "appuntamento_privato": "invio agenda",
     "crea_appuntamento": "agenda registra", "sposta_appuntamento": "agenda cancella registra", "fissa_visita": "agenda registra",
     "pianifica_scheda": "agenda registra", "sito_conferma": "agenda registra", "imposta_consegna": "agenda registra",
@@ -67,7 +69,7 @@ _FAMIGLIE = {
     "documento_pdf": "documento", "preventivo": "documento", "proposta_acquisto": "documento", "scrivi_word": "documento",
     "crea_excel": "documento", "lettera_consegna": "documento", "modifica_word": "documento", "modifica_excel": "documento",
 }
-for _n in ("apri_lavoro", "aggiungi_riga", "cambia_stato_lavoro", "salva_cliente", "nuovo_contatto", "aggiorna_trattativa",
+for _n in ("apri_lavoro", "correggi_scheda", "ore_inizia", "ore_ferma", "aggiungi_riga", "cambia_stato_lavoro", "salva_cliente", "nuovo_contatto", "aggiorna_trattativa",
            "modifica_auto", "spesa_auto", "nota", "segna_pagata", "registra_fattura_file", "carica_ricambio", "ordine_arrivato",
            "arrivo_parziale", "data_arrivo_ricambi", "ricorda_fatto", "ricorda_preferenza", "salva_caccia", "avvisami_auto",
            "aggiungi_foto", "voci_contratto", "auto_comprata", "ritira_permuta", "sito_modifica", "sito_testo_auto", "cambia_gusti"):
@@ -103,7 +105,7 @@ class Esito:
                 return "letto"
             if _NON_CHIESTO_RE.search(m):
                 return "escluso"
-            return "gia" if re.search(r"(?i)\bgi[àa]\b", m) else "errore"
+            return "gia" if re.search(r"(?i)\bgi[àa]\b", m) and not re.match(r"(?i)\W*non\b", m) else "errore"      # «Non trovo l'estensione… se c'è già aprila» è un errore
         if legge or o.get("braccio") == "ricerca_web":
             return "letto"
         if self.nome in PREPARANO:
@@ -251,7 +253,7 @@ def _pretese(risposta: str) -> tuple[list, bool]:
 # ------------------------------------------------------------------ cosa aveva chiesto
 _DOMANDA_RE = re.compile(r"(?i)\?|^\W*(?:hai|ha|hanno|abbiamo|avete|quand\w*|chi|cosa|che|come|quant\w*|perch[eé]|dove|è|sono)\b")
 _CHIESTO = {
-    "invio": re.compile(r"(?i)\b(?:rimanda|manda|invia|scrivi|rispondi|inoltra|gira)(?:gli|le|l[oiae]|gliel[oiae]|\s+(?!(?:mi|a\s+me)\b))|\b(?:avvisa|contatta|avverti)(?!mi)\w*|\bdi(?:gli|lle)\b|"
+    "invio": re.compile(r"(?i)\b(?:rimanda|manda|invia|scrivi|rispondi|inoltra|gira)(?:gli|le|l[oiae]|gliel[oiae]|\s+(?!(?:mi|a\s+me)\b))|\b(?:avvisa|contatta|avverti)(?!mi)\w*|\bdi(?:gli|lle)\b|\bd[iì]'?\s+(?:a|ad|al|alla|ai)\s|"
                         r"\b(?:rispondi|scrivi)\b"),
     "agenda": re.compile(r"(?i)\b(?:fissa|prenota|sposta|annulla)\w*|\bappuntament\w*|\bmett\w+\s+in\s+agenda"),
     "promemoria": re.compile(r"(?i)\bricordami\b|\bpromemoria\b"),

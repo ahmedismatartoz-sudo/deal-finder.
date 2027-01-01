@@ -195,7 +195,7 @@ def aggiorna_contesto(conn, did: int, ctx: dict, nome: str, a: dict, out, turno:
     try:
         if nome == "apri_lavoro" and out.get("numero"):
             _scheda_ctx(conn, did, ctx, turno, out["numero"], aperta=True)
-        elif nome in ("aggiungi_riga", "ore_inizia", "cambia_stato_lavoro", "togli_riga", "correggi_riga") and out.get("scheda"):
+        elif nome in ("aggiungi_riga", "ore_inizia", "cambia_stato_lavoro", "togli_riga", "correggi_riga", "correggi_scheda", "pianifica_scheda", "imposta_consegna") and out.get("scheda"):
             _scheda_ctx(conn, did, ctx, turno, out["scheda"])
         elif nome == "lavoro" and isinstance(out.get("lavoro"), dict):
             _scheda_ctx(conn, did, ctx, turno, out["lavoro"].get("numero"))
@@ -243,7 +243,8 @@ def aggiorna_contesto(conn, did: int, ctx: dict, nome: str, a: dict, out, turno:
             vecchio = ctx.get("appuntamento") if (ctx.get("appuntamento") or {}).get("id") == _int(a["id"]) else {}
             _metti(ctx, "appuntamento", {**(vecchio or {}), "id": _int(a["id"]),
                                          "titolo": out.get("titolo") or out.get("annullato") or out.get("fatto") or (vecchio or {}).get("titolo"),
-                                         "quando": out.get("nuovo_orario") or (vecchio or {}).get("quando"),
+                                         "quando": out.get("nuovo_orario") or (out.get("quando") if out.get("corretto") else None) or (vecchio or {}).get("quando"),
+                                         **{k: out["corretto"][k] for k in ("cliente", "cliente_id") if (out.get("corretto") or {}).get(k)},
                                          "stato": "annullato" if out.get("annullato") else ("fatto" if out.get("fatto") else "fissato")})
         elif nome == "agenda":
             voci = [x for x in (out.get("appuntamenti") or []) if x.get("fonte") == "studio"]

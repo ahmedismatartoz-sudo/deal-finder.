@@ -300,7 +300,7 @@ def trova_meccanico(nome, elenco: list[str]) -> str | None:
     raise Errore(f"non trovo il meccanico «{n}»: i meccanici sono {', '.join(elenco)}")
 
 
-def _occupazioni(conn, did: int, da: datetime, a_: datetime, elenco: list[str]):
+def _occupazioni(conn, did: int, da: datetime, a_: datetime, elenco: list[str], senza=frozenset()):
     """Blocchi di officina in agenda tra da e a_: (per meccanico {nome: [(ini, fine, voce)]}, comuni [(ini, fine, voce)]).
     Senza meccanici nelle impostazioni c'è una sola risorsa (None) e tutto la occupa. Un blocco senza meccanico (o con
     un nome che non è tra i meccanici) occupa "uno qualsiasi"."""
@@ -315,7 +315,7 @@ def _occupazioni(conn, did: int, da: datetime, a_: datetime, elenco: list[str]):
     low = {m.lower(): m for m in elenco}
     for r in righe:
         ini = D.dt(r["inizio"])
-        if not ini:
+        if not ini or r["id"] in senza:                    # senza: i blocchi che si stanno spostando
             continue
         fine = ini + timedelta(minutes=int(r["durata_min"] or 60))
         voce = {"id": r["id"], "titolo": r["titolo"], "lavoro_id": r["lavoro_id"], "scheda": r.get("numero"),
@@ -522,6 +522,31 @@ def agenda_meccanici(conn, did: int, a: dict) -> dict:
     return {"da": da.isoformat(), "giorni": giorni, "meccanici": out, "da_assegnare": voci(comuni)}
 
 
+_BLOCCHI_SQL = ("SELECT id, inizio, durata_min, meccanico FROM studio_agenda WHERE dealer_id=%s AND lavoro_id=%s AND stato='fissato' "
+                "AND inizio + make_interval(mins => durata_min) > %s ORDER BY inizio")
+
+
+def passa_a(conn, did: int, l: dict, mecc: str | None, blocchi: list | None = None) -> dict | None:
+    """Il lavoro passa a un altro meccanico: scheda, ore già in agenda e avviso a chi ce l'aveva. None = era già suo (o di nessuno)."""
+    prima = l.get("meccanico")
+    if not mecc or not prima or prima.lower() == mecc.lower():
+        return None
+    if blocchi is None:
+        blocchi = [dict(r) for r in conn.execute(_BLOCCHI_SQL, (did, l["id"], D.ora())).fetchall()]
+    conn.execute("UPDATE studio_lavori SET meccanico=%s WHERE id=%s AND dealer_id=%s", (mecc, l["id"], did))
+    conn.execute("UPDATE studio_agenda SET meccanico=%s WHERE dealer_id=%s AND id = ANY(%s::bigint[])", (mecc, did, [b["id"] for b in blocchi]))
+    conn.commit()
+    l["meccanico"] = mecc
+    from .studio_squadra import al_meccanico
+    al_meccanico(conn, did, l, prima, f"Non è più tua: {{auto}}, {l['descrizione'][:250]}. La fa {mecc}.")
+    out = {"era_di": prima}
+    suoi, _c = _occupazioni(conn, did, min(D.dt(b["inizio"]) for b in blocchi), max(D.dt(b["inizio"]) for b in blocchi) + timedelta(days=1), [mecc],
+                            {b["id"] for b in blocchi}) if blocchi else ({}, [])
+    if any(_sovr(D.dt(b["inizio"]), D.dt(b["inizio"]) + timedelta(minutes=b["durata_min"]), x[0], x[1]) for b in blocchi for x in suoi.get(mecc) or []):
+        out["attenzione"] = f"a quell'ora {mecc} ha già un altro lavoro"
+    return out
+
+
 def pianifica(conn, did: int, a: dict) -> dict:
     """Mette in agenda le ore che mancano a una scheda: al primo orario libero (o a quello detto), con il meccanico
     della scheda (o quello detto, o il primo libero); un lavoro lungo si divide su più giorni."""
@@ -535,15 +560,29 @@ def pianifica(conn, did: int, a: dict) -> dict:
     elenco = meccanici(imp)
     mecc = trova_meccanico(a.get("meccanico") or l.get("meccanico"), elenco) if (a.get("meccanico") or l.get("meccanico")) else None
     ore = D.importo(a.get("ore"), "ore", 0.25, 200) if a.get("ore") not in (None, "") else None
+    if a.get("quando") and pezzi_lavoro(D.quando_con_ora(a["quando"]), 0.5, O, stesso_giorno=False) is None:
+        raise Errore(f"{_quando_txt(D.quando_con_ora(a['quando']))} l'officina è chiusa: dimmi un altro orario")      # prima di toccare qualcosa
+    gia = [dict(r) for r in conn.execute(_BLOCCHI_SQL, (did, l["id"], adesso)).fetchall()]
+    passata = passa_a(conn, did, l, mecc, gia) if a.get("meccanico") else None      # «no, la Clio dalla a Luca»
+    spostati = []
     if ore is None:
-        gia = _f(conn.execute("SELECT COALESCE(sum(durata_min), 0)/60.0 AS h FROM studio_agenda WHERE dealer_id=%s AND lavoro_id=%s "
-                              "AND stato='fissato' AND inizio + make_interval(mins => durata_min) > %s",
-                              (did, l["id"], adesso)).fetchone()["h"])
-        ore = round(_residuo_scheda(conn, did, l, adesso) - gia, 2)
-        if ore <= 0.05:
-            return {"ok": False, "motivo": f"la scheda {l['numero']} è già tutta in agenda"}
+        in_agenda = sum(r["durata_min"] for r in gia) / 60
+        ore = round(_residuo_scheda(conn, did, l, adesso) - in_agenda, 2)
+        if a.get("quando") and gia:                        # «anzi domani pomeriggio»: le ore già in agenda si spostano, non si aggiungono
+            ore, spostati = round(max(ore, 0) + in_agenda, 2), gia
+        elif ore <= 0.05 and not gia:
+            return {"ok": False, "motivo": f"alla scheda {l['numero']} non mancano ore: dimmi quante metterne in agenda"}
+        elif ore <= 0.05:
+            conn.commit()
+            quando_ = "; ".join(_quando_txt(D.dt(r["inizio"])) for r in gia[:4])
+            if not passata:
+                return {"ok": False, "motivo": f"la scheda {l['numero']} è già in agenda ({quando_}" + (f", {gia[0]['meccanico']}" if gia[0]["meccanico"] else "")
+                                               + "): per spostarla dimmi quando, per darla a un altro dimmi chi"}
+            from .studio_squadra import assegnata
+            assegnata(conn, did, l["id"], mecc, quando_)
+            return {"ok": True, "scheda": l["numero"], "meccanico": mecc, "quando": quando_, **passata}
     da = D.quando_con_ora(a["quando"]) if a.get("quando") else adesso
-    per, comuni = _occupazioni(conn, did, da, da + timedelta(days=GIORNI_RICERCA + 1), elenco)
+    per, comuni = _occupazioni(conn, did, da, da + timedelta(days=GIORNI_RICERCA + 1), elenco, {r["id"] for r in spostati})
     risorse = elenco or [None]
     if mecc is not None and mecc not in per:
         per[mecc] = []
@@ -580,6 +619,8 @@ def pianifica(conn, did: int, a: dict) -> dict:
         if l.get("veicolo_id") else None
     titolo = f"Scheda {l['numero']}: {l['descrizione']}"[:200]
     fatti = []
+    if spostati:
+        conn.execute("UPDATE studio_agenda SET stato='annullato' WHERE dealer_id=%s AND id = ANY(%s::bigint[])", (did, [r["id"] for r in spostati]))
     for ini, fin, h in blocchi:
         r = conn.execute("INSERT INTO studio_agenda (dealer_id, tipo, titolo, inizio, durata_min, cliente_id, veicolo_id, "
                          "lavoro_id, meccanico, note) VALUES (%s, 'officina', %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id",
@@ -592,9 +633,13 @@ def pianifica(conn, did: int, a: dict) -> dict:
     conn.commit()
     if mecc:
         from .studio_squadra import assegnata
-        assegnata(conn, did, l["id"], mecc, _quando_txt(blocchi[0][0]))
+        assegnata(conn, did, l["id"], mecc, _quando_txt(blocchi[0][0]), "Cambio orario" if spostati and not passata else "")
     out = {"ok": True, "scheda": l["numero"], "meccanico": mecc, "ore": round(sum(b[2] for b in blocchi), 2),
-           "blocchi": fatti, "veicolo": D.nome_veicolo(dict(v) if v else None)}
+           "blocchi": fatti, "veicolo": D.nome_veicolo(dict(v) if v else None), **(passata or {})}
+    if spostati:
+        out["spostata_da"] = "; ".join(_quando_txt(D.dt(r["inizio"])) for r in spostati[:4])
+    if out.get("attenzione"):
+        attenzione.append(out["attenzione"])
     if resto > 0.05:
         attenzione.append(f"restano {_ore_txt(resto)} da mettere in agenda")
     cons = D.dt(l.get("consegna_il"))
@@ -866,8 +911,6 @@ def imposta_consegna(conn, did: int, a: dict) -> dict:
         out["ore_stimate"] = h
     if a.get("meccanico") not in (None, ""):
         m = trova_meccanico(a["meccanico"], meccanici(imp))
-        sets.append("meccanico=%s")
-        vals.append(m)
         out["meccanico"] = m
     prima = D.dt(l.get("consegna_il"))
     nuova = None
@@ -886,6 +929,12 @@ def imposta_consegna(conn, did: int, a: dict) -> dict:
             if not aperto_il(nuova.astimezone(ROMA).date(), O):
                 festa = D.festivo(nuova.astimezone(ROMA).date())
                 attenzione.append(f"{D.GIORNI_SETTIMANA[nuova.astimezone(ROMA).weekday()]} l'officina è chiusa" + (f" ({festa})" if festa else ""))
+    if out.get("meccanico"):
+        passata = passa_a(conn, did, l, m) or {}
+        attenzione += [passata.pop("attenzione")] if passata.get("attenzione") else []
+        out.update(passata)
+        sets.append("meccanico=%s")
+        vals.append(m)
     if not sets and "consegna_il" not in out:
         raise Errore("dimmi la data di consegna (o le ore stimate, o il meccanico)")
     if sets:
@@ -938,8 +987,6 @@ def ricambi_in_arrivo(conn, did: int, a: dict) -> dict:
         (did, list(per_riga))).fetchall()} if per_riga else {}
     gruppi = {"in_ritardo": [], "oggi": [], "domani": [], "prossimi": [], "senza_data": []}
     for o in ordini:
-        if o["stato"] != "inviato":
-            continue
         for i, r in enumerate(o["righe"], 1):
             if not isinstance(r, dict) or _rimasto(r) <= 0:
                 continue
@@ -947,6 +994,8 @@ def ricambi_in_arrivo(conn, did: int, a: dict) -> dict:
             sua = _data(dette.get(D._intero(r.get("riga_id")) or 0))
             if sua:
                 prev, stima = sua, False
+            if o["stato"] != "inviato" and not (sua or o.get("arrivo_previsto")):
+                continue                                   # una bozza con la data d'arrivo detta («arriva oggi») è stata ordinata per telefono
             x = {"ordine_id": o["id"], "riga": i, "fornitore": o.get("fornitore"), "descrizione": r.get("descrizione"),
                  "codice": r.get("codice"), "quantita": _rimasto(r), "arrivati": _f(r.get("arrivata")),
                  "scheda": r.get("scheda"), "arrivo_previsto": prev.isoformat() if prev else None, "stimato": stima}
@@ -1183,8 +1232,9 @@ def arrivo_parziale(conn, did: int, a: dict) -> dict:
                       q, chi, adesso))
         arrivati_.append({"descrizione": r.get("descrizione"), "quantita": q, "scheda": r.get("scheda") if sul_lavoro else None,
                           "in_magazzino": not sul_lavoro})
-    sbloccate = _sblocca(conn, did, lavori)
+    sbloccate = D.sblocca(conn, did, lavori)
     conn.commit()
+    D.avvisa_arrivati(conn, did, sbloccate)
     manca = [{"riga": i + 1, "descrizione": r.get("descrizione"), "quantita": _rimasto(r)} for i, r in enumerate(righe)
              if _rimasto(r) > 0]
     return {"ok": True, "ordine_id": o["id"], "arrivati": arrivati_, "mancano": manca, "completo": completo,
@@ -1212,20 +1262,6 @@ def _firma_ultimo(conn, did: int, rid: int, dati: dict) -> None:
         return
     conn.execute(f"UPDATE studio_movimenti SET {', '.join(k + '=%s' for k in campi)} WHERE id = (SELECT max(id) FROM "
                  "studio_movimenti WHERE dealer_id=%s AND ricambio_id=%s)", list(campi.values()) + [did, rid])
-
-
-def _sblocca(conn, did: int, lavori) -> list[int]:
-    """Schede in attesa ricambi a cui non manca più niente: tornano in lavorazione. Ritorna i numeri."""
-    out = []
-    for lid in sorted(x for x in lavori if x):
-        n = conn.execute("SELECT count(*) AS n FROM studio_righe WHERE lavoro_id=%s AND dealer_id=%s "
-                         "AND stato IN ('da_ordinare','ordinato')", (lid, did)).fetchone()["n"]
-        if not n:
-            x = conn.execute("UPDATE studio_lavori SET stato='in_lavorazione' WHERE id=%s AND dealer_id=%s "
-                             "AND stato='attesa_ricambi' RETURNING numero", (lid, did)).fetchone()
-            if x:
-                out.append(x["numero"])
-    return out
 
 
 # ------------------------------------------------------------------ movimenti di magazzino
@@ -1613,6 +1649,58 @@ def prepara_annulla(conn, did: int, a: dict) -> tuple[dict, str]:
     return {"_id": l["id"], "rimetti_ricambi": rimetti, **({"chi": a["chi"]} if a.get("chi") else {})}, testo
 
 
+def correggi_scheda(conn, did: int, a: dict) -> dict:
+    """«No, è di Giulia Neri», «la targa è FF333FF», «non i freni, le gomme»: la stessa scheda, corretta (righe, ore e agenda restano)."""
+    l = D.trova_lavoro(conn, did, {"lavoro_id": a.get("lavoro_id")})
+    if l["stato"] in ("fatturato", "annullato") or l.get("fattura_numero"):
+        raise Errore(f"la scheda {l['numero']} è {'annullata' if l['stato'] == 'annullato' else 'già fatturata'}: non si corregge più")
+    sets, fatto = {}, []
+    c = D.cliente(conn, did, a.get("cliente"), a.get("telefono")) if D.testo(a.get("cliente"), 200) or a.get("telefono") else None
+    if c:
+        sets["cliente_id"] = c["id"]
+        sets["gestionale_auto_id"] = None                  # è il lavoro di un cliente, non un costo nostro
+        fatto.append(f"cliente {c['nome']}")
+    cid = c["id"] if c else l.get("cliente_id")
+    dati = {k: a[k] for k in ("marca", "modello", "anno") if a.get(k) not in (None, "")}
+    vid = l.get("veicolo_id")
+    if D.targa_pulita(a.get("targa")) or (dati and not vid):
+        tg = D.targa_pulita(a.get("targa"))
+        if not cid:                                        # senza cliente, la targa di un'auto dello stock è la nostra
+            g = conn.execute("SELECT id, marca, modello FROM gestionale_auto WHERE dealer_id=%s AND stato<>'venduta' AND upper(regexp_replace(targa, '[^A-Za-z0-9]', '', 'g'))=%s "
+                             "ORDER BY id DESC LIMIT 1", (did, tg)).fetchone()
+            sets["gestionale_auto_id"] = g["id"] if g else None
+            dati = {**({"marca": g["marca"], "modello": g["modello"], "gestionale_auto_id": g["id"]} if g else {}), **dati}
+        elif not dati and vid:                             # targa scritta male: l'auto è la stessa
+            dati = {k: x for k, x in dict(conn.execute("SELECT marca, modello, anno, km FROM studio_veicoli WHERE id=%s AND dealer_id=%s", (vid, did)).fetchone()).items() if x}
+        if vid and tg and not conn.execute("SELECT 1 FROM studio_veicoli WHERE dealer_id=%s AND upper(targa)=%s", (did, tg)).fetchone():
+            conn.execute("UPDATE studio_veicoli v SET targa=%s WHERE v.id=%s AND v.dealer_id=%s AND v.creato >= %s AND NOT EXISTS (SELECT 1 FROM studio_lavori x WHERE x.veicolo_id=v.id AND x.id<>%s)",
+                         (tg, vid, did, D.dt(l["aperto_il"]) - timedelta(minutes=1), l["id"]))      # l'auto nata con questa scheda: le si cambia la targa, non ne resta una sbagliata
+        vid = D.veicolo(conn, did, tg, cid, **dati)["id"]
+        sets["veicolo_id"] = vid
+    elif dati:
+        conn.execute(f"UPDATE studio_veicoli SET {', '.join(k + '=%s' for k in dati)} WHERE id=%s AND dealer_id=%s", [*dati.values(), vid, did])
+    if c and vid:                                          # l'auto segue il cliente giusto
+        conn.execute("UPDATE studio_veicoli SET cliente_id=%s WHERE id=%s AND dealer_id=%s AND (cliente_id IS NULL OR cliente_id=%s)", (cid, vid, did, l.get("cliente_id")))
+    if D.testo(a.get("descrizione"), 1000):
+        sets["descrizione"] = D.testo(a["descrizione"], 1000)
+        fatto.append(f"lavoro: {sets['descrizione'][:120]}")
+    if not sets and not dati:
+        raise Errore("dimmi cosa correggo: cliente, targa, auto o lavoro da fare")
+    if sets:
+        conn.execute(f"UPDATE studio_lavori SET {', '.join(k + '=%s' for k in sets)} WHERE id=%s AND dealer_id=%s", [*sets.values(), l["id"], did])
+    l = D.trova_lavoro(conn, did, {"_id": l["id"]})
+    conn.execute("UPDATE studio_agenda SET cliente_id=%s, veicolo_id=%s, titolo=CASE WHEN titolo LIKE %s THEN %s ELSE titolo END WHERE lavoro_id=%s AND dealer_id=%s AND stato='fissato'",
+                 (l.get("cliente_id"), l.get("veicolo_id"), f"Scheda {l['numero']}: %", f"Scheda {l['numero']}: {l['descrizione']}"[:200], l["id"], did))
+    conn.commit()
+    v = conn.execute("SELECT * FROM studio_veicoli WHERE id=%s AND dealer_id=%s", (l["veicolo_id"], did)).fetchone() if l.get("veicolo_id") else None
+    if l["stato"] not in FINITI and ("veicolo_id" in sets or "descrizione" in sets or dati):
+        from .studio_squadra import al_meccanico
+        al_meccanico(conn, did, l, l.get("meccanico"), "Corretto: {auto}, " + l["descrizione"][:250])
+    cli = D.trova_cliente(conn, did, cliente_id=l["cliente_id"]) if l.get("cliente_id") else None
+    return {"ok": True, "scheda": l["numero"], "corretto": fatto or ["i dati dell'auto"], "veicolo": D.nome_veicolo(dict(v) if v else None),
+            "cliente": cli["nome"] if cli else None, "descrizione": l["descrizione"]}
+
+
 def annulla_scheda(conn, did: int, a: dict) -> dict:
     """Annulla la scheda: i ricambi presi per lei tornano a magazzino (movimento "rientro"), le righe ancora in un
     ordine non sono più della scheda (in bozza si tolgono; se arrivano vanno sullo scaffale), le ore si fermano, i
@@ -1665,6 +1753,8 @@ def annulla_scheda(conn, did: int, a: dict) -> dict:
                  (l["id"], did))
     conn.commit()
     log.info("STUDIO scheda annullata: commerciante %s, scheda %s, ricambi rimessi %d", did, l["id"], len(rimessi))
+    from .studio_squadra import al_meccanico
+    al_meccanico(conn, did, l, l.get("meccanico"), "Annullata: {auto}, " + l["descrizione"][:250] + ". Non farla.")
     return {"ok": True, "scheda": l["numero"], "rimessi_a_magazzino": rimessi, "ordini": ordini_toccati,
             "appuntamenti_annullati": len(app)}
 
@@ -2098,14 +2188,17 @@ STRUMENTI = [
      {"giorni": {"type": _I}, "da": {"type": _S}, "meccanico": {"type": _S}}, [], False),
     ("agenda_meccanici", "Agenda di ogni meccanico per un giorno (o più).",
      {"giorno": {"type": _S}, "giorni": {"type": _I}, "meccanico": {"type": _S}}, [], False),
-    ("pianifica_scheda", "Mette in agenda le ore che mancano a una scheda al primo orario libero (o a quello detto), "
-                         "con il meccanico; un lavoro lungo va su più giorni.",
+    ("pianifica_scheda", "Dà una scheda a un meccanico e ne mette in agenda le ore, al primo orario libero o a quello detto; un lavoro lungo va su più "
+                         "giorni. Se è già in agenda la SPOSTA (quando) o la passa a un altro (meccanico): senza ore.",
      {"lavoro_id": _SCHEDA, "meccanico": {"type": _S}, "quando": {"type": _S}, "ore": {"type": _N}}, ["lavoro_id"], False),
     ("movimenti_magazzino", "Storico dei movimenti di magazzino (carichi, scarichi, rientri, resi, inventario: chi e quando).",
      {"testo": {"type": _S, "description": "codice o descrizione"}, "tipo": {"type": _S, "enum": list(TIPI_MOVIMENTO)},
       "giorni": {"type": _I}, "lavoro_id": _SCHEDA}, [], False),
     ("scadenze_clienti", "Tagliandi e revisioni dei clienti in scadenza, con il messaggio pronto.",
      {"giorni": {"type": _I}, "tipo": {"type": _S, "enum": ["tagliando", "revisione"]}}, [], False),
+    ("correggi_scheda", "Corregge una scheda sbagliata («no, è di Neri», «la targa è un'altra», «non i freni, le gomme»): cliente, targa, auto o lavoro. Mai aprirne un'altra.",
+     {"lavoro_id": _SCHEDA, "cliente": {"type": _S}, "telefono": {"type": _S}, "targa": {"type": _S}, "marca": {"type": _S}, "modello": {"type": _S},
+      "anno": {"type": _I}, "descrizione": {"type": _S}}, ["lavoro_id"], False),
     ("annulla_scheda", "Annulla una scheda: i ricambi presi per lei tornano a magazzino. Serve la conferma.",
      {"lavoro_id": _SCHEDA, "rimetti_ricambi": {"type": _B}}, ["lavoro_id"], True),
     ("nota_di_credito", "Nota di credito (TD04) che storna la fattura di una scheda. Serve la conferma.",
@@ -2117,7 +2210,15 @@ _FUNZIONI = {
     "data_arrivo_ricambi": imposta_arrivo, "arrivo_parziale": arrivo_parziale, "preventivo": _preventivo,
     "primi_orari_liberi": primi_orari_liberi, "carico_officina": carico_officina, "agenda_meccanici": agenda_meccanici,
     "pianifica_scheda": pianifica, "movimenti_magazzino": movimenti, "scadenze_clienti": scadenze_clienti,
-    "annulla_scheda": annulla_scheda, "nota_di_credito": nota_di_credito,
+    "annulla_scheda": annulla_scheda, "nota_di_credito": nota_di_credito, "correggi_scheda": correggi_scheda,
+}
+REGISTRA = {
+    "pianifica_scheda": lambda a, o: f"scheda {o.get('scheda')}" + (f" a {o['meccanico']}" if o.get("meccanico") else "") + f", in agenda {o.get('quando') or '; '.join(b['quando'] for b in (o.get('blocchi') or [])[:3])}",
+    "imposta_consegna": lambda a, o: f"scheda {o.get('scheda')}: " + ", ".join(x for x in (o.get("quando") and f"consegna {o['quando']}", o.get("meccanico") and f"la fa {o['meccanico']}",
+                                                                                          o.get("ore_stimate") and f"{o['ore_stimate']:g} ore stimate".replace(".", ",")) if x),
+    "data_arrivo_ricambi": lambda a, o: f"ricambi attesi per {o.get('quando')}" + (f" (ordine {o['ordine_id']})" if o.get("ordine_id") else f" (scheda {a['lavoro_id']})" if a.get("lavoro_id") else ""),
+    "arrivo_parziale": lambda a, o: f"arrivati dall'ordine {o.get('ordine_id')}: " + ", ".join(str(x.get("descrizione")) for x in (o.get("arrivati") or [])[:5]),
+    "correggi_scheda": lambda a, o: f"corretta la scheda {o.get('scheda')}: {', '.join(o.get('corretto') or [])}",
 }
 GESTORI = {k: (lambda f: (lambda conn, user, a: f(conn, user["id"], a)))(f) for k, f in _FUNZIONI.items()}
 PREPARA = {"annulla_scheda": prepara_annulla, "nota_di_credito": prepara_nota_credito}

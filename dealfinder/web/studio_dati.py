@@ -1297,6 +1297,29 @@ def _crea_appuntamento(conn, did: int, a: dict) -> dict:
     return out
 
 
+def _correggi_app(conn, did: int, r: dict, a: dict) -> dict:
+    """«No, era la signora Romano», «è per la Clio»: cliente, titolo, durata o note di un appuntamento che c'è già."""
+    nuovi = {}
+    if testo(a.get("cliente"), 200) or a.get("telefono"):
+        c = cliente(conn, did, a.get("cliente"), a.get("telefono"))
+        if c and c["id"] != r.get("cliente_id"):
+            nuovi.update(cliente_id=c["id"], cliente=c["nome"])
+            if r.get("veicolo_id"):                        # l'auto era del cliente di prima
+                v = conn.execute("SELECT cliente_id FROM studio_veicoli WHERE id=%s AND dealer_id=%s", (r["veicolo_id"], did)).fetchone()
+                if v and v["cliente_id"] == r.get("cliente_id"):
+                    nuovi["veicolo_id"] = None
+    if testo(a.get("titolo"), 200):
+        nuovi["titolo"] = testo(a["titolo"], 200)
+    if testo(a.get("note"), 1000):
+        nuovi["note"] = testo(a["note"], 1000)
+    if a.get("durata_min") not in (None, "") and a.get("quando") in (None, ""):
+        nuovi["durata_min"] = durata_valida(a["durata_min"], int(r["durata_min"] or 60))
+    campi = {k: v for k, v in nuovi.items() if k != "cliente"}
+    if campi:
+        conn.execute(f"UPDATE studio_agenda SET {', '.join(k + '=%s' for k in campi)} WHERE id=%s AND dealer_id=%s", [*campi.values(), r["id"], did])
+    return nuovi
+
+
 def sposta_appuntamento(conn, did: int, a: dict) -> dict:
     grezzo = str(a.get("id") if a.get("id") is not None else "").strip()
     if grezzo.lower().startswith("p"):
@@ -1313,12 +1336,16 @@ def sposta_appuntamento(conn, did: int, a: dict) -> dict:
         conn.execute("UPDATE studio_agenda SET stato='annullato' WHERE id=%s AND dealer_id=%s", (aid, did))
         _via_avvisi_app(conn, did, aid)
         conn.commit()
-        return {"ok": True, "annullato": r["titolo"]}
+        return {"ok": True, "annullato": r["titolo"], "prima": dt(r["inizio"]).astimezone(ROMA).strftime("%Y-%m-%d %H:%M")}
     if vero(a.get("fatto")):
         conn.execute("UPDATE studio_agenda SET stato='fatto' WHERE id=%s AND dealer_id=%s", (aid, did))
         _via_avvisi_app(conn, did, aid)
         conn.commit()
         return {"ok": True, "fatto": r["titolo"]}
+    corrette = _correggi_app(conn, did, r, a)
+    if corrette and a.get("quando") in (None, ""):
+        conn.commit()
+        return {"ok": True, "titolo": corrette.get("titolo") or r["titolo"], "quando": fmt_ora(r["inizio"]), "corretto": corrette}
     ini = quando_con_ora(a.get("quando"))
     detto = ore_in_cifre(a["quando"]) if isinstance(a.get("quando"), str) else ""
     if detto and not re.match(r"\s*(?:tra|fra)\s", detto, re.I) and _data_a_voce(detto, ora().date())[0] is None:
@@ -1333,7 +1360,9 @@ def sposta_appuntamento(conn, did: int, a: dict) -> dict:
     if ini != dt(r["inizio"]) or r["stato"] != "fissato":
         _via_avvisi_app(conn, did, aid, ini)
     conn.commit()
-    out = {"ok": True, "titolo": r["titolo"], "nuovo_orario": fmt_ora(ini)}
+    r = {**dict(r), **{k: v for k, v in corrette.items() if k in ("titolo", "cliente_id", "veicolo_id")}}
+    out = {"ok": True, "titolo": r["titolo"], "nuovo_orario": fmt_ora(ini), "prima": dt(r["inizio"]).astimezone(ROMA).strftime("%Y-%m-%d %H:%M"),
+           **({"corretto": corrette} if corrette else {})}
     if attenzione:
         out["attenzione"] = "; ".join(attenzione)
     c = trova_cliente(conn, did, cliente_id=r["cliente_id"]) if r.get("cliente_id") else None
@@ -1441,7 +1470,8 @@ def messaggio_cliente(conn, did: int, a: dict) -> dict:
         auto = " ".join(str(x) for x in ((v or {}).get("marca"), (v or {}).get("modello")) if x) or "auto"
         nome = _saluto(c.get("nome"))
         msg = modello.format(nome=nome, auto=auto,
-                             totale=(f" (totale {eur_it(t['totale'])} IVA inclusa)" if t.get("totale") else ""),
+                             totale=(f" (totale {eur_it(t['totale'])} IVA inclusa)" if t.get("totale") and not any(      # manca un prezzo: quel totale non è il suo
+                                 r["tipo"] == "ricambio" and not float(r["prezzo_unit"] or 0) for r in t.get("righe") or []) else ""),
                              totale_eur=eur_it(t.get("totale", 0)), lavori=lavori or "come concordato")
         msg = msg.replace("Buongiorno ,", "Buongiorno,")
     return {"cliente": c["nome"], "testo": msg,
@@ -1552,9 +1582,12 @@ def apri_lavoro(conn, did: int, a: dict) -> dict:
     log.info("STUDIO scheda aperta: commerciante %s, scheda %s", did, r["id"])
     out = {"ok": True, "id": r["id"], "numero": r["numero"], "veicolo": nome_veicolo(v),
            "cliente": c["nome"] if c else ("auto del salone" if auto_id else None)}
-    altro = _altro_numero(c, a.get("telefono"))
-    if altro:
-        out["attenzione"] = altro
+    gia = conn.execute("SELECT l.numero, l.descrizione, c.nome FROM studio_lavori l LEFT JOIN studio_clienti c ON c.id=l.cliente_id WHERE l.dealer_id=%s AND l.veicolo_id=%s AND l.id<>%s AND "
+                       + APERTI_SQL + " AND " + DA_FARE_SQL + " ORDER BY l.id DESC LIMIT 1", (did, v["id"], r["id"])).fetchone() if v else None
+    attenzione = [x for x in (_altro_numero(c, a.get("telefono")), gia and f"su quest'auto è già aperta la scheda {gia['numero']} ({gia['descrizione'][:80]}"
+                              + (f", {gia['nome']}" if gia["nome"] else "") + "): se era quella da correggere usa correggi_scheda e annulla questa") if x]
+    if attenzione:
+        out["attenzione"] = "; ".join(attenzione)
     return out
 
 
@@ -1579,7 +1612,7 @@ def messaggi_partiti(conn, did: int) -> list:
         return [(r["creato"], str(r["riassunto"] or "").lower()) for r in conn.execute(
             "SELECT creato, riassunto FROM studio_registro WHERE dealer_id=%s AND esito='fatto' AND annullato_il IS NULL AND "
             "strumento = ANY(%s) AND creato > now() - interval '7 days' AND riassunto ~* '\\mpront[aoie]\\M' ORDER BY id DESC LIMIT 200",
-            (did, ["rispondi_cliente", "scrivi_su_whatsapp", "browser_fine", "invia_email"])).fetchall()]
+            (did, ["rispondi_cliente", "scrivi_su_whatsapp", "avvisa_cliente", "browser_fine", "invia_email"])).fetchall()]
     except Exception:
         conn.rollback()
         return []
@@ -2002,6 +2035,9 @@ def cambia_stato_lavoro(conn, did: int, a: dict) -> dict:
         # riaprirla lascerebbe sulla scheda pezzi già tornati sullo scaffale (e un secondo annullo li caricherebbe due volte)
         raise Errore(f"la scheda {l['numero']} è annullata: per rifare il lavoro apri una scheda nuova")
     extra = ""
+    mancano = [r["descrizione"] for r in conn.execute("SELECT descrizione FROM studio_righe WHERE lavoro_id=%s AND stato IN ('da_ordinare','ordinato') ORDER BY id", (l["id"],)).fetchall()]
+    fermate = [r["operatore"] for r in conn.execute("SELECT DISTINCT operatore FROM studio_ore WHERE lavoro_id=%s AND fine IS NULL AND operatore IS NOT NULL", (l["id"],)).fetchall()] \
+        if st in ("pronto", "consegnato") else []
     if st in ("pronto", "consegnato"):
         # 23/12 caccia: anche consegnata senza passare da «pronta» le ore si fermano (prima correvano per giorni e il
         # totale saliva da solo); ridetta «pronta» o «consegnata» resta l'ora vera, se no si riproponeva l'avviso già dato
@@ -2014,10 +2050,22 @@ def cambia_stato_lavoro(conn, did: int, a: dict) -> dict:
         conn.execute("UPDATE studio_lavori SET pagato=%s WHERE id=%s", (pagato, l["id"]))
         _riapri_fattura(conn, did, l, pagato)
     conn.commit()
-    out = {"ok": True, "scheda": l["numero"], "stato": NOMI_STATO[st]}
-    if st == "pronto" and l["stato"] != st:
-        from .studio_squadra import finita
-        finita(conn, did, l)
+    out = {"ok": True, "scheda": l["numero"], "stato": NOMI_STATO[st], "era": l["stato"]}
+    from . import studio_squadra as SQ
+    manca = f"{'risulta' if len(mancano) == 1 else 'risultano'} ancora da montare: {', '.join(mancano)[:200]}" if mancano else ""
+    if st == "pronto" and l["stato"] not in ("pronto", "consegnato"):
+        SQ.finita(conn, did, l, manca)
+    elif l["stato"] == "pronto" and st not in ("pronto", "consegnato"):        # «no, non è pronta»: chi lo sapeva deve saperlo, prima che chiami il cliente
+        SQ.finita(conn, did, l, manca or NOMI_STATO[st], pronta=False)
+        chi = {l.get("meccanico")} | {r["operatore"] for r in conn.execute("SELECT DISTINCT operatore FROM studio_ore WHERE lavoro_id=%s", (l["id"],)).fetchall()}
+        for m in sorted(x for x in chi if x):              # in due sulla stessa auto: tutti e due
+            SQ.al_meccanico(conn, did, l, m, f"{{auto}} non è finita ({manca or NOMI_STATO[st]}): {l['descrizione'][:200]}")
+    io = (SQ.adesso() or {}).get("nome") or ""
+    altri = [x for x in fermate if x.lower() != io.lower()] if io else []
+    attenzione = ([manca + ". Chiedi se li ha montati (prendi_dal_magazzino o gia_montato) o se non è ancora finita"] if manca and st in ("pronto", "consegnato") else []) + (
+        [f"ho fermato anche le ore di {', '.join(altri)}, che ci stava lavorando"] if altri else [])
+    if attenzione:
+        out["attenzione"] = "; ".join(attenzione)
     if st == "pronto" and l.get("cliente_id"):
         try:
             out["messaggio_cliente"] = messaggio_cliente(conn, did, {"_id": l["id"], "modello": "pronta"})
@@ -2310,16 +2358,9 @@ def ordine_arrivato(conn, did: int, a: dict) -> dict:
             _carica(conn, did, {"codice": r.get("codice"), "descrizione": r.get("descrizione"), "quantita": q,
                                 "costo": r.get("costo"), "fornitore": o["fornitore"]})
         caricati += 1
-    sbloccate = []
-    for lid in sorted(pronte):
-        n = conn.execute("SELECT count(*) AS n FROM studio_righe WHERE lavoro_id=%s AND dealer_id=%s "
-                         "AND stato IN ('da_ordinare','ordinato')", (lid, did)).fetchone()["n"]
-        if not n:
-            x = conn.execute("UPDATE studio_lavori SET stato='in_lavorazione' WHERE id=%s AND dealer_id=%s "
-                             "AND stato='attesa_ricambi' RETURNING numero", (lid, did)).fetchone()
-            if x:
-                sbloccate.append(x["numero"])
+    sbloccate = sblocca(conn, did, pronte)
     conn.commit()
+    avvisa_arrivati(conn, did, sbloccate)
     return {"ok": True, "ordine_id": o["id"], "schede_sbloccate": sbloccate, "caricati_in_magazzino": caricati}
 
 
@@ -2761,9 +2802,23 @@ def nome_distinto(conn, did: int, g: dict) -> str:
     return nome + (f" ({', '.join(segni)})" if segni else "")
 
 
-def _auto_salone(conn, did: int, a: dict) -> dict:
-    """Auto dello stock per id (anche venduta) o per testo (marca, modello, anno, colore, targa; mai le vendute).
-    Più auto per lo stesso testo: errore con l'elenco, così il titolare sceglie."""
+def _venduta(conn, did: int, t: str, giorni: int) -> dict | None:
+    """L'ultima venduta con quel nome o targa (due nello stesso mese: si chiede quale)."""
+    tg = targa_nel_testo(t)
+    f, p = ("upper(regexp_replace(coalesce(g.targa,''), '[^A-Za-z0-9]', '', 'g'))=%s", [tg]) if tg else _filtro_testo(t.lower())
+    righe = [dict(r) for r in conn.execute(f"SELECT * FROM gestionale_auto g WHERE g.dealer_id=%s AND g.stato='venduta' AND COALESCE(g.venduta_il, now()) > now() - make_interval(days => %s) AND {f} "
+                                           "ORDER BY g.venduta_il DESC NULLS LAST, g.id DESC LIMIT 3", [did, giorni] + p).fetchall()]
+    if len(righe) > 1 and all(r.get("venduta_il") for r in righe[:2]) and (dt(righe[0]["venduta_il"]) - dt(righe[1]["venduta_il"])).days < 31:
+        raise Errore("ne hai vendute più di una: " + "; ".join(" ".join(str(x) for x in (r["marca"], r["modello"], r.get("anno"), r.get("targa")) if x) for r in righe) + ". Quale?")
+    return righe[0] if righe else None
+
+
+VENDUTE_GIORNI = 180                 # il saldo, una spesa, il passaggio, una nota: si parla ancora dell'auto dopo averla venduta
+
+
+def _auto_salone(conn, did: int, a: dict, vendute: int = 0) -> dict:
+    """Auto dello stock per id (anche venduta) o per testo (marca, modello, anno, colore, targa). vendute = giorni: se non è
+    nello stock vale quella venduta da poco. Più auto per lo stesso testo: errore con l'elenco, così il titolare sceglie."""
     if a.get("id") not in (None, ""):
         try:
             aid = intero(a["id"], "auto")
@@ -2792,7 +2847,7 @@ def _auto_salone(conn, did: int, a: dict) -> dict:
                     quali = "; ".join(" ".join(str(x) for x in (g["marca"], g["modello"], g.get("anno"), g.get("colore"),
                                                                 g.get("targa")) if x) for g in righe[:5])
                     raise Errore(f"ci sono più auto con questo nome ({quali}): dimmi quale (anno, colore o targa)")
-                r = righe[0] if righe else None
+                r = righe[0] if righe else _venduta(conn, did, t, vendute) if vendute else None
     if not r:
         raise Errore("auto non trovata nel tuo stock")
     return dict(r)
@@ -2811,7 +2866,7 @@ def _segui_portali(conn, did: int, out: dict, cosa: str, auto_id: int, portali: 
 
 def prepara_cambio_prezzo(conn, did: int, a: dict) -> tuple[dict, int]:
     """Controlli di cambia_prezzo (anche prima della conferma, per il riassunto)."""
-    g = _auto_salone(conn, did, a)
+    g = _auto_salone(conn, did, a, VENDUTE_GIORNI)
     p = prezzo_auto_valido(a.get("prezzo"))
     if g["stato"] == "venduta":
         raise Errore(f"la {g['marca']} {g['modello']} è già venduta: il prezzo di vendita si corregge con vendi_auto")
@@ -2852,6 +2907,23 @@ def prepara_vendita(conn, did: int, a: dict) -> tuple[dict, int | None]:
     return g, (prezzo_auto_valido(p, "prezzo di vendita") if p not in (None, "", 0) else None)
 
 
+def _trattativa_vinta(conn, did: int, auto_id: int) -> str | None:
+    """Venduta a chi ha il contratto: la sua trattativa è vinta, se no Jarvis chiede ancora di richiamarlo."""
+    try:
+        from . import studio_crm as CRM
+        from .studio_incassi import accordo
+        x = accordo(conn, did, auto_id)
+        t = x and x["cliente_id"] and conn.execute("SELECT id FROM studio_trattative WHERE dealer_id=%s AND cliente_id=%s AND stato IN ('nuovo','in_corso','preventivo') AND "
+                                                   "(gestionale_auto_id=%s OR gestionale_auto_id IS NULL) ORDER BY (gestionale_auto_id IS NULL), id DESC LIMIT 1", (did, x["cliente_id"], auto_id)).fetchone()
+        if t:
+            CRM.aggiorna_trattativa(conn, did, {"trattativa_id": t["id"], "stato": "vinto"})
+            return x["cliente"]
+    except Exception as e:                                 # l'auto è già venduta: questo è in più
+        conn.rollback()
+        log.info("STUDIO vendita: trattativa non chiusa (%s)", type(e).__name__)
+    return None
+
+
 def vendi_auto(conn, did: int, a: dict) -> dict:
     """Auto venduta: come "Venduta / Togli ovunque" del gestionale (gestionale_canali.togli_ovunque): esce da mini-sito
     e feed, la proposta alla rete si ritira e parte la coda "togli ovunque" dell'estensione; in più il prezzo vero.
@@ -2878,6 +2950,9 @@ def vendi_auto(conn, did: int, a: dict) -> dict:
                          "AND url IS NULL ORDER BY portale", (g["id"], did)).fetchall()
     if senza:
         out["togli_a_mano"] = [GC.NOMI.get(r["portale"], r["portale"]) for r in senza]
+    chiusa = None if gia else _trattativa_vinta(conn, did, g["id"])
+    if chiusa:
+        out["trattativa_chiusa"] = chiusa
     if venduta_a and g.get("comprata_a"):
         out["margine"] = int(venduta_a - g["comprata_a"] - costo_lavori(conn, did, g["id"]))
     _segui_portali(conn, did, out, "vendi", g["id"], [x["portale"] for x in lista])
@@ -3102,6 +3177,19 @@ def _sblocca_scheda(conn, did: int, lid: int) -> bool:
                              "RETURNING id", (lid, did)).fetchone())
 
 
+def sblocca(conn, did: int, lavori_) -> list[int]:
+    """Le schede a cui non manca più niente tornano in lavorazione: i loro numeri."""
+    return [conn.execute("SELECT numero FROM studio_lavori WHERE id=%s", (lid,)).fetchone()["numero"] for lid in sorted(x for x in lavori_ if x) if _sblocca_scheda(conn, did, lid)]
+
+
+def avvisa_arrivati(conn, did: int, numeri: list) -> None:
+    """Sono arrivati tutti i pezzi: lo sa chi ha quell'auto (dopo il commit)."""
+    from .studio_squadra import al_meccanico
+    for n in numeri:
+        l = trova_lavoro(conn, did, {"lavoro_id": n})
+        al_meccanico(conn, did, l, l.get("meccanico"), "Sono arrivati i pezzi per {auto}: puoi andare avanti.")
+
+
 def correggi_riga(conn, did: int, a: dict) -> dict:
     """Correzione a voce di una riga: quantità, prezzo, costo, descrizione; prendi_dal_magazzino=true per una riga che
     aspettava il pezzo quando il pezzo adesso c'è sullo scaffale (si scala e la scheda riparte). Quantità 0 = togli.
@@ -3189,6 +3277,7 @@ def correggi_riga(conn, did: int, a: dict) -> dict:
            "totale_scheda": totali(conn, did, r["lavoro_id"])["totale"]}
     if sbloccata:
         out["scheda_ripartita"] = True
+        avvisa_arrivati(conn, did, [r["numero"]])
     if attenzione:
         out["attenzione"] = "; ".join(attenzione)
     return out

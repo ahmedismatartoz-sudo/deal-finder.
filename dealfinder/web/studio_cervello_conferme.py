@@ -82,7 +82,7 @@ def _prepara_argomenti(conn, did: int, nome: str, a: dict) -> dict:
                 a["id"] = int(a["id"])
             except (TypeError, ValueError):
                 raise D.Errore("non ho capito quale auto: dimmi marca e modello")
-        g = D._auto_salone(conn, did, a)
+        g = D._auto_salone(conn, did, a, D.VENDUTE_GIORNI)
         a["id"] = g["id"]                                       # si conferma QUELLA auto, non "la prima che somiglia"
         if nome == "vendi_auto" and g.get("stato") == "venduta":           # mai vendere due volte
             raise D.Errore(f"la {g['marca']} {g['modello']} risulta già venduta")
@@ -339,7 +339,7 @@ def _nomi_del_bersaglio(conn, did: int, nome: str, a: dict) -> set:
     elif nome == "elimina_cliente":
         dati = [(D.trova_cliente(conn, did, a.get("cliente"), None, a.get("cliente_id")) or {}).get("nome")]
     else:
-        g = D._auto_salone(conn, did, a)
+        g = D._auto_salone(conn, did, a, D.VENDUTE_GIORNI)
         dati = [g.get("marca"), g.get("modello"), g.get("targa")]
     return {p for x in dati if x not in (None, "") for p in D._parole(x) if len(p) > 1 or p.isdigit()}
 
@@ -744,7 +744,7 @@ def _si_confermato(conn, user: dict, att: dict, testo: str, gate=None, log_use=N
 
 
 # dopo il sì questi sono solo PARTITI: come è andata si sa dopo (stato_browser)
-SOLO_PARTITI = frozenset({"usa_browser", "scrivi_su_whatsapp"})
+SOLO_PARTITI = frozenset({"usa_browser", "scrivi_su_whatsapp", "avvisa_cliente"})
 
 
 def _nota_fatto(strumento: str, arg: dict, out: dict, cosa: str) -> str:

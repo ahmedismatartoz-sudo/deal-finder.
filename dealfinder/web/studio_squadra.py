@@ -33,7 +33,7 @@ INVITO_GIORNI = 7
 METODO = "persona:"
 
 # ------------------------------------------------------------------ che cosa può fare ogni ruolo
-_TUTTI = frozenset("""apri_lavoro lavori lavoro aggiungi_riga correggi_riga togli_riga ore_inizia ore_ferma cambia_stato_lavoro agenda crea_appuntamento sposta_appuntamento
+_TUTTI = frozenset("""apri_lavoro correggi_scheda lavori lavoro aggiungi_riga correggi_riga togli_riga ore_inizia ore_ferma cambia_stato_lavoro agenda crea_appuntamento sposta_appuntamento
 magazzino carica_ricambio movimenti_magazzino ordini prepara_ordine ordine_arrivato ricambi_arrivati ricambi_in_arrivo data_arrivo_ricambi arrivo_parziale prezzi_ricambi
 consegne imposta_consegna primi_orari_liberi carico_officina avvisa_cliente agenda_meccanici pianifica_scheda stock controlla_targa manuale_mestiere leggi_file cerca_web leggi_pagina
 ricorda_fatto dimentica_fatto fatti archivia_documenti collega_documento archivio_documenti monitor_officina messaggio_squadra nota leggi_note""".split())
@@ -215,36 +215,60 @@ def _entro(t) -> str:
     return f"oggi alle {t:%H:%M}" if t.date() == D.ora().astimezone(D.ROMA).date() else O._quando_txt(t)
 
 
+def _meccanico(conn, did: int, nome) -> dict | None:
+    """Il meccanico della squadra con quel nome, se non è chi sta parlando."""
+    n = str(nome or "").strip().lower()
+    p = next((x for x in elenco(conn, did) if n and x["ruolo"] == "meccanico" and (x["nome"].lower() == n or x["nome"].lower().split()[0] == n.split()[0])), None)
+    return None if p and (adesso() or {}).get("id") == p["id"] else p
+
+
+def al_meccanico(conn, did: int, l: dict, nome, testo: str) -> None:
+    """Una cosa che cambia il lavoro di chi ha quell'auto («non è più tua», «sono arrivati i pezzi»): gli arriva da sola. {auto} = l'auto."""
+    try:
+        p, io = _meccanico(conn, did, nome), adesso() or {}
+        if p:
+            _consegna(conn, did, io.get("nome") or "Titolare", io.get("id"), [p], testo.replace("{auto}", _auto_di(conn, did, l)))
+    except Exception as e:                                 # il dato è già salvato: l'avviso è in più
+        conn.rollback()
+        log.info("STUDIO squadra: meccanico non avvisato (%s)", type(e).__name__)
+
+
 def assegnata(conn, did: int, lid: int, nome, quando: str = "", allarme: str = "") -> None:
     """Un lavoro dato a un meccanico della squadra (o una scadenza nuova, o che sta per saltare): gli arriva subito, una volta sola.
     Niente se se l'è preso da solo."""
     try:
-        io, n = adesso(), str(nome or "").strip().lower()
-        p = next((x for x in elenco(conn, did) if n and x["ruolo"] == "meccanico" and (x["nome"].lower() == n or x["nome"].lower().split()[0] == n.split()[0])), None)
-        if not p or (io or {}).get("id") == p["id"]:
+        io, p = adesso(), _meccanico(conn, did, nome)
+        if not p:
             return
         l = D.trova_lavoro(conn, did, {"_id": lid})
+        if not quando and not allarme:                     # passata di mano con le ore già in agenda: gli si dice anche quando
+            r = conn.execute("SELECT min(inizio) AS i FROM studio_agenda WHERE dealer_id=%s AND lavoro_id=%s AND stato='fissato' AND inizio > now()", (did, lid)).fetchone()
+            quando = _entro(r["i"]) if r and r["i"] else ""
         entro, auto = _entro(l["consegna_il"]) if l.get("consegna_il") else "", _auto_di(conn, did, l)
         if allarme.startswith("Attento") and conn.execute("SELECT 1 FROM studio_squadra_messaggi WHERE dealer_id=%s AND a_id=%s AND starts_with(testo, %s) AND creato > now()-interval '1 hour'",
                                                           (did, p["id"], f"Da fare: {auto},")).fetchone():
             return                                         # gliel'hanno appena dato: l'ora la sa già
         t = f"{allarme or 'Da fare'}: {auto}, {l['descrizione'][:250]}" + (f", da finire entro {entro}" if entro else "")
-        if not conn.execute("SELECT 1 FROM studio_squadra_messaggi WHERE dealer_id=%s AND a_id=%s AND starts_with(testo, %s) AND creato > now()-interval '12 hours'", (did, p["id"], t)).fetchone():
-            _consegna(conn, did, (io or {}).get("nome") or ("Jarvis" if allarme else "Titolare"), (io or {}).get("id"), [p], t + (f" ({quando})" if quando else ""))
+        ultimo = conn.execute("SELECT testo FROM studio_squadra_messaggi WHERE dealer_id=%s AND a_id=%s AND strpos(testo, %s) > 0 AND creato > now()-interval '12 hours' ORDER BY id DESC LIMIT 1",
+                              (did, p["id"], auto)).fetchone()
+        if not ultimo or not ultimo["testo"].startswith(t) or allarme == "Cambio orario":      # già detto, e da allora niente di nuovo su quest'auto
+            _consegna(conn, did, (io or {}).get("nome") or ("Jarvis" if allarme.startswith(("Attento", "Scadenza")) else "Titolare"), (io or {}).get("id"), [p], t + (f" ({quando})" if quando else ""))
     except Exception as e:                                 # il lavoro è già assegnato: l'avviso è in più
         conn.rollback()
         log.info("STUDIO squadra: assegnazione non avvisata (%s)", type(e).__name__)
 
 
-def finita(conn, did: int, l: dict) -> None:
-    """Auto appena segnata pronta: lo sanno il titolare e la segreteria (non chi l'ha segnata)."""
+def finita(conn, did: int, l: dict, manca: str = "", pronta: bool = True) -> None:
+    """Auto appena segnata pronta (o che non lo è più): lo sanno il titolare e la segreteria, non chi l'ha segnata."""
     try:
-        conn.execute("UPDATE studio_avvisi SET letto_il=now() WHERE dealer_id=%s AND letto_il IS NULL AND chiave LIKE %s", (did, f"consegna:{l['id']}:%"))      # finita: la consegna non è più a rischio
+        if pronta:
+            conn.execute("UPDATE studio_avvisi SET letto_il=now() WHERE dealer_id=%s AND letto_il IS NULL AND chiave LIKE %s", (did, f"consegna:{l['id']}:%"))      # finita: la consegna non è più a rischio
         conn.commit()
         io, tutti = adesso(), elenco(conn, did)
         verso = ([None] if io else []) + [p for p in tutti if p["ruolo"] == "segreteria" and p["id"] != (io or {}).get("id")]
         if verso:
-            _consegna(conn, did, io["nome"] if io else "Titolare", (io or {}).get("id"), verso, f"{_auto_di(conn, did, l)} è pronta: {l['descrizione']}"[:400])
+            _consegna(conn, did, io["nome"] if io else "Titolare", (io or {}).get("id"), verso, (f"{_auto_di(conn, did, l)} è pronta: {l['descrizione']}" + (f". Attenzione, {manca}" if manca else "") if pronta else
+                      f"{_auto_di(conn, did, l)} NON è più pronta ({manca}): {l['descrizione']}")[:400])
     except Exception as e:
         conn.rollback()
         log.info("STUDIO squadra: auto pronta non avvisata (%s)", type(e).__name__)
@@ -258,13 +282,14 @@ def _a_chi(conn, did: int, l: dict) -> dict:
         p = GP._pratica(conn, did, l["gestionale_auto_id"])
         a = (GP._privati(p).get("acquirente") or {}) if p else {}
         c = {"nome": " ".join(str(a[k]) for k in ("nome", "cognome") if a.get(k)) or a.get("denominazione"), "telefono": a.get("telefono")} if a else None
+        if not (c or {}).get("telefono"):                  # il contratto fatto da Jarvis
+            from .studio_incassi import accordo
+            x = accordo(conn, did, l["gestionale_auto_id"])
+            c = {"nome": x["cliente"], "telefono": x["telefono"]} if x else c
     return {"nome": (c or {}).get("nome") or "", "telefono": (c or {}).get("telefono")}
 
 
-def avvisa_cliente(conn, user: dict, a: dict) -> dict:
-    """Scrive davvero al cliente di una scheda dal WhatsApp del salone: il numero lo prende dalla scheda. Senza testo = «è pronta»."""
-    from . import studio_whatsapp_web as WW
-    did = user["id"]
+def _testo_avviso(conn, did: int, a: dict) -> tuple[dict, str, str, dict]:
     l = D.trova_lavoro(conn, did, a)
     t, c, auto = str(a.get("testo") or "").strip(), _a_chi(conn, did, l), _auto_di(conn, did, l)
     if not t and l["stato"] not in ("pronto", "consegnato", "fatturato"):
@@ -274,9 +299,17 @@ def avvisa_cliente(conn, user: dict, a: dict) -> dict:
     if not t:
         s = D._saluto(c["nome"])
         t = f"Buongiorno{' ' + s if s else ''}, la sua {auto} è pronta: può passare a ritirarla quando vuole. A presto!"
+    return c, auto, t, l
+
+
+def avvisa_cliente(conn, user: dict, a: dict) -> dict:
+    """Scrive davvero al cliente di una scheda dal WhatsApp del salone: il numero lo prende dalla scheda. Senza testo = «è pronta»."""
+    from . import studio_whatsapp_web as WW
+    did = user["id"]
+    c, auto, t, _l = _testo_avviso(conn, did, a)
     arg, _r, _m = WW.prepara(conn, did, {"contatti": [c], "testo": t})
     out = WW.scrivi_su_whatsapp(conn, user, arg)
-    return {"ok": bool(out.get("ok")), "cliente": c["nome"], "auto": auto, "testo": t, "frase": out.get("frase")}
+    return {"ok": bool(out.get("ok")), "cliente": c["nome"], "auto": auto, "testo": t, "frase": out.get("frase"), **{k: out[k] for k in ("compito", "in_sottofondo") if out.get(k)}}
 
 
 def lavoro(conn, user: dict, a: dict) -> dict:
@@ -741,7 +774,15 @@ STRUMENTI = [
 GESTORI = {"messaggio_squadra": messaggio_squadra, "avvisa_cliente": avvisa_cliente, "squadra": squadra, "istruzioni_jarvis": istruzioni_jarvis,
            "monitor_officina": lambda c, u, a: {**officina(c, u["id"]), "fatto": _fatto(c, u["id"], a), **({} if di(u) else {"link": {"url": "/studio/squadra#officina", "testo": "Apri il monitor"}})}}
 NOTA = [nota]
-REGISTRA = {"avvisa_cliente": lambda a, o: f"WhatsApp a {o.get('cliente') or 'un cliente'} per {o.get('auto')}", "squadra": lambda a, o: f"squadra: {a.get('azione')} {a.get('nome') or ''}".strip(), "istruzioni_jarvis": lambda a, o: f"istruzioni cambiate per {o.get('per')}"}
+def prepara_avviso(conn, did: int, a: dict) -> tuple[dict, str]:
+    """Chi e cosa, prima di scrivergli: «scrivo a Mario Rossi su WhatsApp: ...»."""
+    c, auto, t, _l = _testo_avviso(conn, did, a)
+    return {k: v for k, v in a.items() if v not in (None, "")}, f"scrivo a {c['nome'] or 'il cliente'} su WhatsApp per {auto}: «{t}»"
+
+
+PREPARA = {"avvisa_cliente": prepara_avviso}
+REGISTRA = {"messaggio_squadra": lambda a, o: f"detto a {', '.join(o.get('consegnato_a') or [])}: {str(a.get('testo') or '')[:160]}",
+            "avvisa_cliente": lambda a, o: f"WhatsApp a {o.get('cliente') or 'un cliente'} per {o.get('auto')}: {o.get('testo') or ''}"[:300], "squadra": lambda a, o: f"squadra: {a.get('azione')} {a.get('nome') or ''}".strip(), "istruzioni_jarvis": lambda a, o: f"istruzioni cambiate per {o.get('per')}"}
 PROMPT = ("Squadra: il titolare può avere segreteria e meccanici, ognuno con il suo Jarvis e i suoi permessi (squadra). Quando dice come vuole che lavori da adesso in poi, "
           "(«per i contratti fai sempre così», «se dico un anno di garanzia sono 500, due anni 800») scrivi la regola con istruzioni_jarvis, con TUTTI i casi e le cifre che ha detto, "
           "e dilla in una frase per conferma. Vale per sempre: quando il caso torna applicala subito senza richiedere niente (in un contratto prezzo e condizioni finiscono davvero nel documento) "

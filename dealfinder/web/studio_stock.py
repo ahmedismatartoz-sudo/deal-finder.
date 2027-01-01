@@ -1096,6 +1096,8 @@ def annulla_vendita(conn, user: dict, a: dict) -> dict:
     cm = g.get("carmove")
     tolta = ((json.loads(cm) if isinstance(cm, str) else cm) or {}).get("stato") in ("in_corso", "fatto")
     conn.execute("UPDATE gestionale_auto SET carmove=NULL WHERE id=%s AND dealer_id=%s", (g["id"], did))
+    conn.execute("UPDATE studio_trattative SET stato='in_corso', chiuso_il=NULL, aggiornato=now() WHERE dealer_id=%s AND gestionale_auto_id=%s AND stato='vinto' AND chiuso_il >= %s::timestamptz - interval '1 minute'",
+                 (did, g["id"], g.get("venduta_il")))      # la vendita è saltata: con quel cliente si riparte
     conn.commit()
     if tolta:
         return {"ok": True, "auto_id": g["id"], "auto": _nome(g), "adesso": "in vendita" if st == "in_vendita" else "in bozza",

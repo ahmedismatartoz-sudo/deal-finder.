@@ -356,7 +356,7 @@ def modo(coll: dict, portale: str) -> str:
 
 # ------------------------------------------------------------------ auto e canali
 def _auto(conn, did: int, a: dict, anche_vendute: bool = False) -> dict:
-    g = D._auto_salone(conn, did, a)
+    g = D._auto_salone(conn, did, a, D.VENDUTE_GIORNI)
     G = _G()
     r = conn.execute(f"SELECT {G.COLONNE} FROM gestionale_auto WHERE id=%s AND dealer_id=%s", (G.PREZZO_ORE, g["id"], did)).fetchone()
     if not r:

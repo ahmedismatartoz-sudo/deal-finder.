@@ -2746,8 +2746,11 @@ def rispondi(conn, user: dict, cid, testo: str, file_ids: list, su_evento=None, 
     finally:
         C.CHAT.reset(tok_c)
         ATTUALE.reset(tok_a)
-    risposta = prudenza(domanda, out.get("risposta") or "", con_foto=bool(foto), squadra=bool(user.get("persona")),
-                        fatto=bool(out.get("passi")))      # 31/12: «assegna a Nino il controllo dei freni» è un ordine, non un guasto
+    passi = [str(p) for p in out.get("passi") or []]
+    risposta = out.get("risposta") or ""
+    from . import studio_moduli as M
+    if "?" in domanda or not any(p in C._REGISTRA_BASE or p in M.registra() for p in passi):      # «apri una scheda, rumore ai freni» è un lavoro preso, non un guasto da chiedere
+        risposta = prudenza(domanda, risposta, con_foto=bool(foto), squadra=bool(user.get("persona")), fatto=bool(passi))      # 31/12: «assegna a Nino il controllo dei freni» è un ordine
     if "ctx_finale" in cfg:
         try:
             conn.execute("UPDATE studio_chat SET ctx=%s WHERE id=%s AND dealer_id=%s",

@@ -16,6 +16,7 @@ import threading
 import unicodedata
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
 
 from . import studio_dati as D
 from .studio_dati import Errore
@@ -129,6 +130,7 @@ def _pagine(contenuto: bytes, mime: str, pagine: list) -> bytes:
 
 
 # ------------------------------------------------------------------ di chi è: regole di codice
+DOPO_VENDITA = 30                       # giorni
 _SIMILI = str.maketrans("OQILZSGB", "00112568")
 _TG = "upper(regexp_replace(coalesce({}, ''), '[^A-Za-z0-9]', '', 'g'))"
 
@@ -138,7 +140,7 @@ def _vicine(a: str, b: str) -> bool:
 
 
 def _auto_riga(conn, did: int, dove: str, par: tuple) -> dict | None:
-    r = conn.execute("SELECT id, marca, modello, targa, stato, comprata_a FROM gestionale_auto WHERE dealer_id=%s AND " + dove
+    r = conn.execute("SELECT id, marca, modello, targa, stato, comprata_a, venduta_il FROM gestionale_auto WHERE dealer_id=%s AND " + dove
                      + " ORDER BY (stato='venduta'), id DESC LIMIT 1", (did, *par)).fetchone()
     return dict(r) if r else None
 
@@ -169,6 +171,9 @@ def di_chi(conn, did: int, d: dict, scelta: dict | None = None) -> dict:
     l = _scheda_aperta(conn, did, targa)
     if l:
         return {"scheda": l}
+    venduta = D.dt(g["venduta_il"]).date() if g and g.get("venduta_il") else None
+    if venduta and (D.giorno(d["data"]) if d.get("data") else D.ora().date()) <= venduta + timedelta(days=DOPO_VENDITA):
+        return {"auto": g}                                 # la bolla dei lavori fatti prima della consegna arriva quasi sempre dopo: è ancora un costo nostro
     if not detta and not g:
         note = {D.targa_pulita(r["targa"]): r for r in conn.execute(
             "SELECT targa, marca, modello FROM gestionale_auto WHERE dealer_id=%s AND stato<>'venduta' AND targa IS NOT NULL UNION ALL "
@@ -605,7 +610,13 @@ def collega_documento(conn, user: dict, a: dict) -> dict:
     with _uno_alla_volta(conn, did):
         di_chi(conn, did, doc["dati"], scelta)          # se l'auto non c'è si ferma qui, prima di toccare i costi di adesso
         _togli_costi(conn, did, doc)
-        return {"ok": True, **_applica(conn, did, doc["id"], doc["dati"], scelta)}
+        out = {"ok": True, **_applica(conn, did, doc["id"], doc["dati"], scelta)}
+        # la scheda nata da sola con questa bolla, rimasta vuota, non resta in officina tra i lavori da fare
+        conn.execute("UPDATE studio_lavori l SET stato='annullato', annullato_il=now() WHERE l.id=%s AND l.dealer_id=%s AND l.descrizione LIKE 'Lavori da %%' AND l.stato='aperto' AND l.cliente_id IS NULL "
+                     "AND NOT EXISTS (SELECT 1 FROM studio_righe r WHERE r.lavoro_id=l.id) AND NOT EXISTS (SELECT 1 FROM studio_ore o WHERE o.lavoro_id=l.id) "
+                     "AND NOT EXISTS (SELECT 1 FROM studio_documenti x WHERE x.lavoro_id=l.id)", (doc.get("lavoro_id"), did))
+        conn.commit()
+        return out
 
 
 def documenti(conn, user: dict, a: dict) -> dict:

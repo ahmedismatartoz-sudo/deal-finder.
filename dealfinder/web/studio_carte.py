@@ -281,17 +281,6 @@ def _fatture_aperte(conn, did: int, cli: dict, solo: str | None = None) -> list[
     return out
 
 
-def _venduta(conn, did: int, t: str) -> dict | None:
-    """«il contratto della Q5» quando la Q5 è già segnata venduta: l'ultima venduta con quel nome (due nello stesso mese: si chiede)."""
-    f, p = D._filtro_testo(t.lower())
-    righe = [dict(r) for r in conn.execute(f"SELECT * FROM gestionale_auto g WHERE g.dealer_id=%s AND g.stato='venduta' AND {f} "
-                                           "ORDER BY g.venduta_il DESC NULLS LAST, g.id DESC LIMIT 3", [did] + p).fetchall()]
-    if len(righe) > 1 and all(r.get("venduta_il") for r in righe[:2]) and (D.dt(righe[0]["venduta_il"]) - D.dt(righe[1]["venduta_il"])).days < 31:
-        raise D.Errore("ne hai vendute più di una: " + "; ".join(" ".join(str(x) for x in (r["marca"], r["modello"], r.get("anno"), r.get("targa")) if x)
-                                                                for r in righe) + ". Quale?")
-    return righe[0] if righe else None
-
-
 def salone(conn, did: int) -> dict:
     from . import gestionale as G
     from . import gestionale_pratica as GP
@@ -317,7 +306,7 @@ def raccogli(conn, user: dict, tipo: str, a: dict) -> tuple[dict, list[str], int
         except D.Errore as e:
             if "più auto" in str(e) or a.get("id") not in (None, ""):
                 raise
-            g = _venduta(conn, did, testo_auto) if tipo in ("vendita", "consegna", "ricevuta") else None
+            g = D._venduta(conn, did, testo_auto, 3650) if tipo in ("vendita", "consegna", "ricevuta") else None
             if g is None and tipo in ("vendita", "caparra", "consegna"):
                 raise
         if g is None:

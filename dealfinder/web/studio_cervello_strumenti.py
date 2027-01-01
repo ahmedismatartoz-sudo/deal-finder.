@@ -94,8 +94,8 @@ STRUMENTI = [
      "ha detti o se ne stavate parlando; poi di' in una riga cosa hai segnato.",
      _p(quando=QUANDO, tipo=["officina", "vendita", "acquisto", "altro"], titolo=_STR, cliente=_STR, telefono=_STR, targa=_STR,
         durata_min=_INT, note=_STR, lavoro_id=_INT), ["quando"], False),
-    ("sposta_appuntamento", "Sposta, annulla o segna come fatto un appuntamento (id dall'agenda).",
-     _p(id=_INT, quando=QUANDO, annulla={"type": "boolean"}, fatto={"type": "boolean"}), ["id"], False),
+    ("sposta_appuntamento", "Sposta, corregge («era la signora Romano»: cliente, titolo, durata), annulla o segna come fatto un appuntamento (id dall'agenda). Mai farne un altro.",
+     _p(id=_INT, quando=QUANDO, cliente=_STR, telefono=_STR, titolo=_STR, durata_min=_INT, annulla={"type": "boolean"}, fatto={"type": "boolean"}), ["id"], False),
     ("riepilogo", "Situazione del giorno: appuntamenti, lavori, ricambi, stock, avvisi.", {}, [], False),
     # magazzino
     ("magazzino", "Ricambi in magazzino (cerca o solo quelli sotto scorta).", _p(testo=_STR, sotto_scorta={"type": "boolean"}), [], False),
@@ -877,9 +877,15 @@ _REGISTRA_BASE = {
     "apri_lavoro": lambda a, o: f"aperta la scheda {o.get('numero')}" + (f" ({a.get('descrizione')})" if a.get("descrizione") else ""),
     "aggiungi_riga": lambda a, o: (f"aggiunto {a.get('descrizione') or ', '.join(str(x.get('descrizione')) for x in (o.get('righe') or [])[:6])}"
                                    f" alla scheda {o.get('scheda') or a.get('lavoro_id') or ''}").strip(),
-    "cambia_stato_lavoro": lambda a, o: f"scheda {o.get('scheda') or a.get('lavoro_id') or ''} {D.NOMI_STATO.get(a.get('stato'), a.get('stato'))}",
+    "cambia_stato_lavoro": lambda a, o: f"scheda {o.get('scheda') or a.get('lavoro_id') or ''}: " + ", ".join(x for x in (
+        a.get("stato") and D.NOMI_STATO.get(a["stato"], str(a["stato"])), o.get("km_segnati") and f"{o['km_segnati']} km",
+        None if a.get("pagato") in (None, "") else "pagata" if D.vero(a["pagato"]) else "non pagata") if x),
     "crea_appuntamento": lambda a, o: f"appuntamento {o.get('titolo') or ''} {o.get('quando') or a.get('quando') or ''}".strip(),
-    "sposta_appuntamento": lambda a, o: "appuntamento " + ("annullato" if o.get("annullato") else "spostato"),
+    "sposta_appuntamento": lambda a, o: f"appuntamento «{o.get('annullato') or o.get('fatto') or o.get('titolo') or ''}» " + (
+        "annullato" if o.get("annullato") else "fatto" if o.get("fatto") else f"spostato a {o['nuovo_orario']}" if o.get("nuovo_orario") else "corretto"),
+    "prepara_ordine": lambda a, o: f"preparato l'ordine {o.get('ordine_id') or ''}" + (f" per {o['fornitore']}" if o.get("fornitore") else ""),
+    "ore_inizia": lambda a, o: f"iniziata la scheda {o.get('scheda')}" + (f" ({o['operatore']})" if o.get("operatore") else ""),
+    "ore_ferma": lambda a, o: f"fermate le ore{' di ' + str(a['operatore']) if a.get('operatore') else ''}: {str(o.get('ore') or 0).replace('.', ',')}",
     "carica_ricambio": lambda a, o: f"caricato in magazzino {a.get('descrizione') or a.get('codice') or 'un ricambio'}",
     "salva_cliente": lambda a, o: f"salvato il cliente {a.get('nome') or (o.get('cliente') or {}).get('nome') or ''}".strip(),
     "togli_riga": lambda a, o: f"tolto {o.get('descrizione') or a.get('descrizione') or 'una riga'} da una scheda",
@@ -892,8 +898,33 @@ _REGISTRA_BASE = {
 }
 
 
+def _righe_nuove(a: dict, o: dict) -> list:
+    righe = o.get("righe") if isinstance(o.get("righe"), list) else [o]
+    return [] if any(r.get("completata") for r in righe) else [("togli_riga", {"riga_id": r["riga_id"]}) for r in righe if r.get("riga_id") and not r.get("gia_sulla_scheda")]
+
+
+# «annulla» detto subito dopo: le azioni che hanno un contrario esatto -> [(strumento, argomenti)]. Le altre le sistema il modello con i suoi strumenti
+CONTRARIO = {
+    "crea_appuntamento": lambda a, o: [("sposta_appuntamento", {"id": o["id"], "annulla": True})],
+    "sposta_appuntamento": lambda a, o: [("sposta_appuntamento", {"id": a["id"], "quando": o["prima"]})] if o.get("prima") and not o.get("corretto") else [],
+    "apri_lavoro": lambda a, o: [("annulla_scheda", {"lavoro_id": o["numero"]})],
+    "aggiungi_riga": _righe_nuove,
+    "spesa_auto": lambda a, o: [("togli_riga", {"riga_id": o["riga_id"]})],
+    "cambia_stato_lavoro": lambda a, o: [("cambia_stato_lavoro", {"lavoro_id": o["scheda"], "stato": o["era"]})] if o.get("era") and a.get("pagato") in (None, "") and not a.get("km") else [],
+    "pagamenti_auto": lambda a, o: [("pagamenti_auto", {"azione": "togli", "pagamento_id": o["pagamenti"][-1]["id"]})]
+    if a.get("azione") in ("segna", "aspetta") and not a.get("pagamento_id") and not o.get("gia_arrivato") and o.get("pagamenti") else [],
+    "promemoria": lambda a, o: [("promemoria_togli", {"id": o["id"]})],
+}
+
+
 def _nel_registro(conn, did: int, nome: str, a: dict, out: dict, annulla, azione_id, riassunto) -> None:
     ok = not out.get("errore") and out.get("ok") is not False
+    if ok and not annulla and nome in CONTRARIO:
+        try:
+            passi = CONTRARIO[nome](a, out)
+            annulla = {"tipo": "strumento", "passi": passi} if passi else None
+        except (KeyError, IndexError, TypeError):
+            annulla = None
     if riassunto is None:
         from . import studio_moduli as M
         f = {**_REGISTRA_BASE, **M.registra()}.get(nome)
@@ -903,6 +934,9 @@ def _nel_registro(conn, did: int, nome: str, a: dict, out: dict, annulla, azione
             riassunto = f(a, out)
         except Exception:
             riassunto = nome.replace("_", " ")
+        from . import studio_squadra as SQ
+        p = SQ.adesso()
+        riassunto = f"{p['nome']}: {riassunto}" if p and riassunto else riassunto      # chi l'ha chiesto: «cosa hanno fatto oggi?»
         if not riassunto:
             return                                            # niente da segnare (anche correggi_documento che ha solo riletto)
     if ok and nome == "cambia_prezzo" and out.get("prima") and out.get("adesso"):
@@ -910,7 +944,7 @@ def _nel_registro(conn, did: int, nome: str, a: dict, out: dict, annulla, azione
     auto_id = out.get("auto_id") or (a.get("id") if nome in ("vendi_auto", "cambia_prezzo") else None)
     try:
         from . import studio_tutto as T
-        T.registra(conn, did, nome, riassunto if ok else f"{riassunto} (non riuscito: {out.get('errore') or out.get('motivo')})",
+        T.registra(conn, did, nome, riassunto if ok else f"{riassunto} (non riuscito: {out.get('errore') or out.get('motivo') or out.get('frase') or 'non si può'})",
                    "fatto" if ok else "errore", azione_id, _int(auto_id) if auto_id else None, annulla if ok else None)
     except ImportError:
         pass
@@ -1033,8 +1067,11 @@ def link_da(out) -> list:
                             else:
                                 visita(f)
                     continue
-                if k in ("whatsapp", "email", "scarica") and isinstance(v, str) and v:
-                    metti(k, v, x.get("testo") or x.get("cliente") or x.get("fornitore"))
+                if k in ("whatsapp", "email", "scarica") and isinstance(v, str) and (v.startswith(("https://", "mailto:")) if k != "scarica" else v):
+                    # l'email di un cliente in rubrica è un dato, non un link; il nome del link è sempre una frase
+                    nome = next((t for t in (x.get("testo"), x.get("cliente"), (x["cliente"].get("nome") if isinstance(x.get("cliente"), dict) else None), x.get("nome"), x.get("fornitore"), x.get("tipo")) if isinstance(t, str) and t),
+                                {"whatsapp": "Scrivi su WhatsApp", "email": "Email"}.get(k) or (f"Scarica {x['numero']}" if x.get("numero") else "Scarica"))
+                    metti(k, v, f"Email: {nome}" if k == "email" and nome != "Email" else nome)
                 elif k == "vai" and isinstance(v, dict) and isinstance(v.get("url"), str) and \
                         re.match(r"^(https://|/(?![/\\]))", v["url"]):        # ondata4-sicurezza: niente "/\\sito"
                     metti("vai", v["url"], v.get("testo") or "Apri")                 # 12/12 "tutto": gestionale, mini-sito

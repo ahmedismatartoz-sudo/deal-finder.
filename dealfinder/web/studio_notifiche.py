@@ -1332,6 +1332,9 @@ GESTORI = {
 }
 SEZIONE = {"promemoria": "notifiche", "promemoria_elenco": "notifiche", "promemoria_togli": "notifiche", "promemoria_sposta": "notifiche",
            "notifiche_stato": "notifiche"}
+REGISTRA = {"promemoria": lambda a, o: f"promemoria «{o.get('testo') or a.get('testo')}» {o.get('quando_frase') or ''}".strip(),
+            "promemoria_sposta": lambda a, o: f"promemoria «{o.get('testo') or a.get('testo') or ''}» spostato a {o.get('quando_frase') or o.get('quando') or ''}",
+            "promemoria_togli": lambda a, o: "tolto un promemoria" + (f": {a['testo']}" if a.get("testo") else "")}
 PROMPT = ("Promemoria e notifiche: per \"ricordami...\" usa promemoria con quando detto come lo dice il titolare "
           "('alle 17', 'tra 20 minuti', 'domattina', 'ogni lunedì alle 9'): arriva come notifica sul telefono all'ora esatta. "
           "Conferma in una frase con quando_frase (e la ripetizione). Dalle 22 alle 8 niente notifiche, tranne i promemoria a cui "

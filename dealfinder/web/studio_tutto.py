@@ -60,7 +60,7 @@ def _auto(conn, did: int, a: dict) -> dict:
         a["id"] = a["auto_id"]
     if a.get("id") in (None, "") and not (a.get("testo") or a.get("auto")):
         raise D.Errore("quale auto? dimmi marca e modello")
-    return D._auto_salone(conn, did, a)
+    return D._auto_salone(conn, did, a, D.VENDUTE_GIORNI)
 
 
 def _nome(g: dict) -> str:
@@ -800,6 +800,14 @@ _NON_ANNULLATE = frozenset({"il prezzo era già stato cambiato di nuovo", "l'aut
 def _annulla_uno(conn, did: int, x: dict) -> str:
     G = _G()
     tipo, aid = x.get("tipo"), x.get("auto_id")
+    if tipo == "strumento":                       # 01/01: il contrario esatto di un'azione (studio_cervello_strumenti.CONTRARIO)
+        from . import studio_cervello_strumenti as S
+        g = S._gestori(lambda *y: None, lambda *y: None)
+        for nome, arg in reversed(x["passi"]):
+            out = g[nome](conn, {"id": did}, dict(arg))
+            if isinstance(out, dict) and out.get("ok") is False:
+                raise D.Errore(str(out.get("motivo") or "non si può"))
+        return "tolto" if nome not in ("sposta_appuntamento", "cambia_stato_lavoro") or arg.get("annulla") else "come prima"
     if tipo == "prezzo":
         g = conn.execute("SELECT prezzo FROM gestionale_auto WHERE id=%s AND dealer_id=%s", (aid, did)).fetchone()
         if not g or int(g["prezzo"] or 0) != int(x["dopo"]):
@@ -864,18 +872,20 @@ SENZA_RITORNO = {"vendi_auto": "se non era venduta la rimetto come prima con ann
 def annulla_ultima_azione(conn, user: dict, a: dict | None = None) -> dict:
     """Entro ANNULLA_MIN minuti: l'ultima azione (o tutto l'ultimo piano confermato con un sì) torna come prima,
     passo per passo al contrario. Se l'ultima cosa era un piano dei prezzi, lo annulla il modulo prezzi."""
-    did = user["id"]
+    did, mie = user["id"], "NOT (riassunto LIKE ANY(%s::text[]))"
+    colleghi = [r["nome"].replace("%", "") + ": %" for r in conn.execute("SELECT nome FROM studio_persone WHERE dealer_id=%s", (did,)).fetchall()]      # quello che ha fatto un collega non lo annulla lui
     ultimo = conn.execute("SELECT id, azione_id FROM studio_registro WHERE dealer_id=%s AND annulla IS NOT NULL AND annullato_il IS NULL "
-                          "AND esito='fatto' AND creato > now() - make_interval(mins => %s) ORDER BY id DESC LIMIT 1",
-                          (did, ANNULLA_MIN)).fetchone()
-    # 23/12: «annulla» subito dopo «è venduta» o «toglila dai portali» disfaceva la cosa PRIMA (un prezzo, un colore)
+                          f"AND esito='fatto' AND creato > now() - make_interval(mins => %s) AND {mie} ORDER BY id DESC LIMIT 1",
+                          (did, ANNULLA_MIN, colleghi)).fetchone()
+    # 23/12: «annulla» subito dopo «è venduta» o «toglila dai portali» disfaceva la cosa PRIMA (un prezzo, un colore). 01/01: vale per
+    # ogni azione senza ritorno: dopo un contratto o un messaggio tornava indietro un prezzo cambiato prima
     dopo = conn.execute("SELECT id, strumento, riassunto, azione_id FROM studio_registro WHERE dealer_id=%s AND esito='fatto' AND "
-                        "strumento = ANY(%s) AND creato > now() - make_interval(mins => %s) ORDER BY id DESC LIMIT 1",
-                        (did, list(SENZA_RITORNO), ANNULLA_MIN)).fetchone()
+                        f"annulla IS NULL AND strumento NOT IN ('annulla_ultima_azione', 'applica_piano') AND creato > now() - make_interval(mins => %s) AND {mie} ORDER BY id DESC LIMIT 1",
+                        (did, ANNULLA_MIN, colleghi)).fetchone()
     if dopo and dopo["id"] > (ultimo or {"id": 0})["id"] and (not ultimo or dopo["azione_id"] is None
                                                               or dopo["azione_id"] != ultimo["azione_id"]):
         return {"ok": False, "motivo": f"l'ultima cosa fatta è «{passato(dopo['riassunto'])}» e da qui non la so annullare: "
-                                       + SENZA_RITORNO[dopo["strumento"]]}
+                                       + SENZA_RITORNO.get(dopo["strumento"], "se vuole quella, sistemala con lo strumento giusto; se no chiedi quale")}
     if not ultimo:
         try:
             from . import studio_prezzi as P

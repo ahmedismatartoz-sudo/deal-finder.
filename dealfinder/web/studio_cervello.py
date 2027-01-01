@@ -210,6 +210,15 @@ def _appena_fatta(conn, did: int, chat: dict | None) -> dict | None:
     return dict(r) if r else None
 
 
+_PARTITI = ("invia_email", "rispondi_cliente", "rispondi_richiesta", "contatta_venditore", "scrivi_su_whatsapp", "avvisa_cliente")
+
+
+def _ultima(conn, did: int) -> str | None:
+    """Lo strumento dell'ultima cosa fatta davvero."""
+    r = conn.execute("SELECT strumento FROM studio_registro WHERE dealer_id=%s AND esito='fatto' ORDER BY id DESC LIMIT 1", (did,)).fetchone()
+    return r["strumento"] if r else None
+
+
 def _auto_di_prima(conn, did: int, testo: str) -> bool:
     """«mostrami LE auto» subito dopo averne cercate (Germania, stock, una ricerca precisa): vuole quelle, non le migliori."""
     if not re.search(r"(?i)\b(?:le|quelle)\s+(?:auto|automobili|macchine|vetture)[\s.!?]*$", testo):
@@ -300,9 +309,8 @@ def _chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None, al
         risposta = "Prego." if "grazie" in testo.lower() else "Perfetto."
         _salva_scambio(conn, did, testo, risposta)
         return {**vuoto, "risposta": risposta, "ok": True}
-    if fatta and not _ultima_si_annulla(conn, did):          # un messaggio partito non torna indietro: si dice, non si promette
-        risposta = "Ormai è partito, non lo posso ritirare. Se vuoi gli scrivo una correzione." if fatta["strumento"] in (
-            "invia_email", "rispondi_cliente", "rispondi_richiesta", "contatta_venditore", "scrivi_su_whatsapp") else "Questa l'ho già fatta e da qui non torna indietro: dimmi come la sistemo."
+    if fatta and fatta["strumento"] in _PARTITI and _ultima(conn, did) == fatta["strumento"]:      # un messaggio partito non torna indietro: si dice, non si promette
+        risposta = "Ormai è partito, non lo posso ritirare. Se vuoi gli scrivo una correzione."
         _salva_scambio(conn, did, testo, risposta)
         return {**vuoto, "risposta": risposta, "ok": False}
     if not att and (fatta or ANNULLA_RE.match(testo)) and _ultima_si_annulla(conn, did):

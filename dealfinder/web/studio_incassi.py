@@ -4,6 +4,7 @@ Un pagamento può essere arrivato (acconto, contanti, bonifico) o atteso. Quello
 estratto conto caricato) compare un'entrata con quell'importo e quel nome. Importo giusto ma nome diverso, o il contrario: si avvisa, non si segna."""
 from __future__ import annotations
 
+import json
 import re
 
 from . import studio_dati as D
@@ -36,14 +37,35 @@ def riepilogo(conn, did: int, ids: list[int]) -> dict:
         "WHERE dealer_id=%s AND auto_id = ANY(%s::bigint[]) GROUP BY auto_id", (did, list(ids))).fetchall()}
 
 
+def accordo(conn, did: int, auto_id: int) -> dict | None:
+    """Cosa dice l'ultimo contratto di vendita (o la prenotazione) di quest'auto: totale con le voci, permuta, finanziato, chi compra. Da lì si
+    sa quanto manca davvero, a chi scrivere e quale trattativa è chiusa."""
+    from . import contratto_voci as CV
+    r = conn.execute("SELECT id, estratto->'carta'->'dati' AS d FROM studio_chat_file WHERE dealer_id=%s AND estratto->'carta'->>'auto_id'=%s AND estratto->'carta'->>'tipo' IN ('vendita','caparra') "
+                     "ORDER BY (estratto->'carta'->>'tipo'='vendita') DESC, id DESC LIMIT 1", (did, str(int(auto_id)))).fetchone()
+    d = r["d"] if r else None
+    d = json.loads(d) if isinstance(d, str) else d
+    if not isinstance(d, dict):
+        return None
+    perm, c = d.get("permuta") or {}, d.get("cliente") or {}
+    cli = D.trova_cliente(conn, did, cliente_id=c["_id"]) if c.get("_id") else None
+    return {"totale": CV.totale(d), "permuta": float(perm.get("valore") or 0) if perm.get("presente") else 0.0, "finanziato": float(d.get("finanziato") or 0),
+            "cliente_id": (cli or {}).get("id"), "cliente": (cli or {}).get("nome") or " ".join(str(c[k]) for k in ("nome", "cognome") if c.get(k)) or c.get("denominazione"),
+            "telefono": (cli or {}).get("telefono") or c.get("telefono")}
+
+
 def _scheda(conn, did: int, g: dict) -> dict:
     rr = [dict(r) for r in conn.execute("SELECT id, importo, da, stato, data::text AS data, nota FROM studio_incassi WHERE dealer_id=%s AND auto_id=%s ORDER BY id", (did, g["id"])).fetchall()]
     for r in rr:
         r["importo"] = float(r["importo"])
     prezzo = float(g.get("venduta_a") or g.get("prezzo") or 0)
     arr = round(sum(r["importo"] for r in rr if r["stato"] == "arrivato"), 2)
+    a, in_meno, dal_contratto = accordo(conn, did, g["id"]), 0.0, {}
+    if a and a["totale"]:                                  # il prezzo concordato, non quello esposto; la permuta è già un pagamento
+        prezzo, in_meno = a["totale"], a["permuta"] + a["finanziato"]
+        dal_contratto = {"cliente": a["cliente"], "dal_contratto": True, **({"permuta": a["permuta"]} if a["permuta"] else {}), **({"finanziato": a["finanziato"]} if a["finanziato"] else {})}
     return {"auto_id": g["id"], "auto": _nome(g), "prezzo": prezzo or None, "incassati": arr, "attesi": round(sum(r["importo"] for r in rr if r["stato"] == "atteso"), 2),
-            "manca": round(max(0.0, prezzo - arr), 2) if prezzo else None, "pagamenti": rr}
+            "manca": round(max(0.0, prezzo - in_meno - arr), 2) if prezzo else None, **dal_contratto, "pagamenti": rr}
 
 
 def abbina(conn, did: int, ids: list[int] | None = None) -> dict:
@@ -97,18 +119,7 @@ def storni(conn, did: int, ids: list[int]) -> int:
 
 def _auto(conn, did: int, a: dict) -> dict:
     """L'auto detta, anche appena venduta (il saldo arriva quasi sempre dopo la vendita)."""
-    try:
-        return dict(D._auto_salone(conn, did, {"id": a.get("id"), "testo": a.get("testo")}))
-    except D.Errore as e:
-        parole = re.findall(r"\w+", str(a.get("testo") or "").lower())
-        vendute = [dict(r) for r in conn.execute("SELECT * FROM gestionale_auto WHERE dealer_id=%s AND stato='venduta' AND venduta_il > now() - interval '180 days' ORDER BY venduta_il DESC",
-                                                 (did,)).fetchall()] if parole and a.get("id") in (None, "") else []
-        trovate = [g for g in vendute if all(w in f"{g['marca']} {g['modello']} {g['versione'] or ''} {g['anno'] or ''} {g['targa'] or ''}".lower() for w in parole)]
-        if len(trovate) > 1:
-            raise D.Errore("quale? tra le vendute ci sono " + ", ".join(f"{_nome(g)} {g['targa'] or ''}".strip() for g in trovate[:5]))
-        if not trovate:
-            raise e
-        return trovate[0]
+    return D._auto_salone(conn, did, {"id": a.get("id"), "testo": a.get("testo")}, D.VENDUTE_GIORNI)
 
 
 def pagamenti_auto(conn, user: dict, a: dict) -> dict:
@@ -159,4 +170,6 @@ STRUMENTI = [("pagamenti_auto", "I soldi che il cliente paga per un'auto dello s
 GESTORI = {"pagamenti_auto": pagamenti_auto}
 USA_AUTO = {"pagamenti_auto"}
 SEZIONE = {"pagamenti_auto": "stock"}
-REGISTRA = {"pagamenti_auto": lambda a, o: None if a.get("azione") == "elenco" else f"pagamento {a.get('azione')} sulla {o.get('auto')}"}
+REGISTRA = {"pagamenti_auto": lambda a, o: None if a.get("azione") == "elenco" else (
+    f"tolto un pagamento dalla {o.get('auto')}" if a.get("azione") == "togli" else
+    f"{'aspetto' if a.get('azione') == 'aspetta' else 'segnato pagamento'} {_eur(a.get('importo')) if a.get('importo') else ''}{' da ' + str(a['da']) if a.get('da') else ''} per la {o.get('auto')}")}
