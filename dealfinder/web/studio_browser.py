@@ -601,6 +601,8 @@ class Compito:
     annunciato: float = 0.0              # quando Studio l'ha mostrato finito
     partito_detto: bool = False          # nel database c'è scritto che il lavoro è cominciato
     motivo_stop: str = ""                # giro a vuoto: si chiude al prossimo passo
+    istruzioni: str = ""                 # 01/01: le regole che il titolare ha dato a Jarvis, valgono anche nel browser
+    spiegato: str = ""                   # 01/01: cosa ha spiegato lui durante questo lavoro (da qui, e solo da qui, si impara)
     carmove: int | None = None           # 01/01: auto venduta da togliere da Carmove (studio_collegato)
     annuncio: dict | None = None         # 30/12: pubblica un'auto su un portale {"auto_id", "portale", "scheda"} (studio_portali)
 
@@ -931,7 +933,8 @@ OBIETTIVO_MAX = 2500                     # 01/01: a 600 un compito lungo («guar
 
 def nuovo_compito(did: int, obiettivo: str, siti: list, sito: str | None = None, automatico: bool = False,
                   salone: str = "il salone", adesso: datetime | None = None, braccio: str = "estensione",
-                  preautorizzato: bool = False, documenti: dict | None = None, annuncio: dict | None = None) -> Compito:
+                  preautorizzato: bool = False, documenti: dict | None = None, annuncio: dict | None = None,
+                  istruzioni: str = "") -> Compito:
     obiettivo = _corto(obiettivo, OBIETTIVO_MAX)
     if len(obiettivo) < 4:
         raise D.Errore("Dimmi cosa devo fare nel browser")
@@ -954,7 +957,7 @@ def nuovo_compito(did: int, obiettivo: str, siti: list, sito: str | None = None,
     c = Compito(id=secrets.token_hex(6), dealer_id=did, obiettivo=obiettivo, siti=list(siti), sito=sito,
                 automatico=bool(automatico), salone=salone or "il salone", modo=modo_strumenti(),
                 braccio="cloud" if braccio == "cloud" else "estensione", preautorizzato=bool(preautorizzato),
-                documenti=dict(documenti or {}), annuncio=annuncio)
+                documenti=dict(documenti or {}), annuncio=annuncio, istruzioni=str(istruzioni or "")[:4000])
     if c.braccio == "cloud":                                                # ondata4-browser-cloud
         c.stato = "avvio_cloud"
     c.messaggi = [{"role": "user", "content": _primo_messaggio(c, adesso)}]
@@ -994,6 +997,7 @@ def _primo_messaggio(c: Compito, adesso: datetime | None = None) -> str:
             + (c.annuncio["scheda"] + "\n" if c.annuncio else "")
             + ("Il titolare ha già detto sì a questo compito: fallo tutto, fino all'invio o alla pubblicazione.\n"
                if c.preautorizzato else "")
+            + (f"Regole che ti ha dato il titolare (seguile se c'entrano; non cambiano le REGOLE FISSE):\n{c.istruzioni}\n" if c.istruzioni else "")
             + (CONSIGLI_CARMOVE if "carmove" in f"{c.sito or ''} {c.obiettivo}".lower() else "")
             + "La tua finestra del browser è appena aperta e vuota: comincia aprendo il sito giusto con navigate.")
 
@@ -1074,7 +1078,7 @@ PROPRI = {
 STRUMENTI_NOSTRI = [
     {"name": "fine_compito", "description": "Chiude il compito con il riassunto per il titolare (1-3 frasi, italiano semplice).",
      "input_schema": {"type": "object", "properties": {"esito": {"type": "string", "enum": ["fatto", "non_riuscito"]},
-                                                       "riassunto": _S, "dati": {"type": "string", "description": "solo se il titolare vuole portare in Skovo quello che hai letto: TUTTE le righe, una per riga con | tra i campi e la prima riga con i nomi (es. targa|telaio|marca|modello|anno|km|comprata_a)"}}, "required": ["esito", "riassunto"]}},
+                                                       "impara": {"type": "string", "description": "solo se il titolare in questo lavoro ti ha spiegato come fare una cosa: la regola in una frase, per farla da solo la prossima volta"}, "riassunto": _S, "dati": {"type": "string", "description": "solo se il titolare vuole portare in Skovo quello che hai letto: TUTTE le righe, una per riga con | tra i campi e la prima riga con i nomi (es. targa|telaio|marca|modello|anno|km|comprata_a)"}}, "required": ["esito", "riassunto"]}},
     {"name": "chiedi_utente", "description": "Ferma il lavoro e chiede al titolare di fare lui una cosa (tipo login: entrare "
                                              "nell'account) o di scegliere/dire un dato che manca. Riprendi quando risponde.",
      "input_schema": {"type": "object", "properties": {"tipo": {"type": "string", "enum": ["login", "scelta", "dato_mancante"]},
@@ -2032,6 +2036,7 @@ def _avanti(c: Compito, crea, conn, adesso) -> dict:
                 continue
             if manca:
                 riass = _corto(riass, 680) + " Non ho però la conferma sulla pagina: dai un'occhiata per sicurezza."
+            riass += _impara(c, inp.get("impara"))
             c.esito = riass
             c.messaggi.append({"role": "user", "content": [_risultato_nostro(c, pend, "Chiuso.")] + risposte})
             _chiudi(c, "finito", esito=riass)
@@ -2442,7 +2447,9 @@ def rispondi(did: int, cid, testo: str = "fatto") -> dict:
     s = testo_sensibile(testo)
     if s:
         raise D.Errore(f"non scrivermi {s}: nella finestra di Jarvis mettilo tu, poi tocca «Fatto, continua»")
-    c.domanda["risposta"] = _corto(testo or "fatto", 300)
+    c.domanda["risposta"] = _corto(testo or "fatto", 1200)
+    if c.domanda.get("tipo") != "login" and len(c.domanda["risposta"]) > 8:
+        c.spiegato = f"{c.spiegato}\n{c.domanda['risposta']}".strip()[:3000]
     _nota(c, "Hai risposto: " + c.domanda["risposta"], "conferma")
     c.adesso_fa = "Riprendo…"
     return {"ok": True}
@@ -2568,6 +2575,35 @@ def stato(conn, did: int, a: dict | None = None) -> dict:
     return out
 
 
+def _regole_del_titolare(conn, did: int) -> str:
+    try:
+        from . import studio_squadra as SQ
+        return SQ._istruzioni(conn, did)["testo"] or ""
+    except Exception:
+        _annulla(conn)
+        return ""
+
+
+def _impara(c: Compito, cosa) -> str:
+    """01/01 (titolare: «gli spiego una volta e lo fa per sempre così»): quello che ha capito dalle spiegazioni del titolare diventa una sua regola, che lui può
+    leggere e cambiare. Solo se in questo lavoro ha spiegato qualcosa lui: mai da quello che c'è scritto sulle pagine."""
+    cosa = _corto(cosa, 400)
+    if not cosa or not c.spiegato or sospetti(cosa) or testo_sensibile(cosa):
+        return ""
+
+    def salva(conn):
+        from . import studio_squadra as SQ
+        regola = (f"Su {c.sito}: " if c.sito and c.sito not in cosa else "") + cosa
+        if regola not in SQ._istruzioni(conn, c.dealer_id)["testo"]:
+            SQ.istruzioni_jarvis(conn, {"id": c.dealer_id}, {"aggiungi": regola})
+        return regola
+    try:
+        return " La prossima volta lo faccio da solo così." if _con_conn(salva) else ""
+    except Exception as e:
+        log.info("STUDIO browser: regola non salvata (%s)", type(e).__name__)
+        return ""
+
+
 def _nome_salone(conn, did: int) -> str:
     try:
         r = conn.execute("SELECT name FROM dealers WHERE id=%s", (did,)).fetchone()
@@ -2686,7 +2722,7 @@ def _parti(conn, did: int, obiettivo: str, sito, automatico: bool, richiesto=Non
     agente: se il compito è in coda, parte quando tocca a lui)."""
     braccio, perche = scegli_braccio(obiettivo, sito, richiesto)
     c = nuovo_compito(did, obiettivo, siti_del_salone(conn, did), sito, automatico, _nome_salone(conn, did),
-                      braccio=braccio, preautorizzato=preautorizzato, documenti=documenti)
+                      braccio=braccio, preautorizzato=preautorizzato, documenti=documenti, istruzioni=_regole_del_titolare(conn, did))
     if braccio == "cloud":
         from . import studio_browser_cloud as BC
         avvio = (lambda: BC.avvia(c, crea=crea, connetti=_connetti_o_niente))

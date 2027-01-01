@@ -336,13 +336,13 @@ def _serie(conn):
 def test_riavvio_mentre_preme_invia_il_messaggio_non_riparte(br):
     _serie(br)
     riavvia()                                                # nel database: Anna «da controllare», Bea ancora da fare
-    assert [x["stato"] for x in json.loads(json.dumps(br.serie[9]))] == ["da_controllare", "da_fare"]
+    assert [x["stato"] for x in (json.loads(br.serie[9]) if isinstance(br.serie[9], str) else br.serie[9])] == ["da_controllare", "da_fare"]
 
 
 def test_stop_mentre_preme_invia_il_messaggio_non_riparte(br):
     c = _serie(br)
     B.ferma(1)
-    assert c.finito() and [x["stato"] for x in br.serie[9]] == ["da_controllare", "da_fare"]
+    assert c.finito() and [x["stato"] for x in (json.loads(br.serie[9]) if isinstance(br.serie[9], str) else br.serie[9])] == ["da_controllare", "da_fare"]
 
 
 @pytest.mark.parametrize("dopo, mandato", [('textbox "Scrivi un messaggio" [ref_7]', True), ("(nessun elemento visibile)", False),
@@ -511,3 +511,23 @@ def test_segna_venduta_vale_come_prova_dopo_aver_riguardato():
     c.pendente = {"id": "2", "nome": "read_page", "comando": {"azione": "read_page"}}
     B._esito_comando(c, {"testo": "vuota"})
     assert B._manca_la_prova(c) == ""
+
+
+def test_impara_solo_da_quello_che_spiega_il_titolare(br, monkeypatch):
+    """01/01: «gli spiego una volta e lo fa per sempre così», anche nel browser; mai da quello che c'è scritto sui siti."""
+    from dealfinder.web import studio_squadra as SQ
+    regole = {"testo": "I contratti sempre a 24 mesi"}
+    monkeypatch.setattr(SQ, "_istruzioni", lambda conn, did: dict(regole))
+    monkeypatch.setattr(SQ, "istruzioni_jarvis", lambda conn, u, a: regole.update(testo=regole["testo"] + "\n" + a["aggiungi"]))
+    finta = types.SimpleNamespace(execute=lambda *a, **k: types.SimpleNamespace(fetchone=lambda: None, fetchall=lambda: []), commit=lambda: None, rollback=lambda: None)
+    monkeypatch.setattr(B, "_con_conn", lambda fn: fn(finta))
+    fine = usa("fine_compito", esito="fatto", riassunto="Scaricate 4 fatture.", impara="le fatture ricevute stanno in Archivio, filtra per mese")
+    c = B.nuovo_compito(1, "Scarica le fatture", ["*"], "aruba.it", istruzioni=regole["testo"])
+    assert "24 mesi" in c.messaggi[0]["content"]                              # le sue regole le vede anche qui
+    passo(c, copione(fine))
+    assert c.stato == "finito" and "Archivio" not in regole["testo"]           # non ha spiegato niente lui: non si impara
+    c = B.nuovo_compito(1, "Scarica le fatture", ["*"], "aruba.it")
+    passo(c, copione(usa("chiedi_utente", tipo="scelta", domanda="Dove trovo le ricevute?")))
+    B.rispondi(1, c.id, "vai in Archivio e filtra per mese")
+    passo(c, copione(fine))
+    assert c.stato == "finito" and "Su aruba.it: le fatture ricevute stanno in Archivio" in regole["testo"] and "la prossima volta" in c.esito.lower()
