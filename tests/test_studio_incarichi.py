@@ -410,3 +410,17 @@ def test_un_prezzo_inventato_non_parte(db, posta):
     assert manda("manda un'email a Bianchi col prezzo della Clio", "La Clio è a 12.000 euro.") is None              # è il prezzo vero
     assert manda("scrivi a Bianchi per email che gliela faccio a 11.200", "Va bene 11.200 €, l'aspetto.") is None    # l'ha detto lui
     assert len(posta) == 2
+
+
+def test_ogni_mattina_le_fatture_da_aruba_partono_da_sole(db, monkeypatch):
+    """01/01: un lavoro fisso nel browser (leggere e scaricare) parte da solo all'ora detta, senza sì."""
+    from dealfinder.web import studio_browser as B
+    partiti = []
+    monkeypatch.setattr(B, "prontezza", lambda *a, **k: {"stato": "pronta"})
+    monkeypatch.setattr(B, "_parti", lambda conn, did, ob, sito, *a, **k: partiti.append((ob, sito, k.get("preautorizzato"))) or (types.SimpleNamespace(id="c1", stato="in_corso", preautorizzato=False), "estensione", ""))
+    giri = iter([_tool("usa_browser", {"obiettivo": "Scarica da Aruba le fatture ricevute nuove e salvale", "sito": "aruba.it"}), _testo("Ho iniziato a scaricare le fatture da Aruba.")])
+    monkeypatch.setattr(INC, "CREA", lambda **k: next(giri))
+    INC.nuovo(db, U, {"tipo": "compito", "titolo": "Fatture Aruba", "richiesta": "ogni mattina scarica le fatture da Aruba", "da_solo": []})
+    INC.giro(db, 1, LUN)
+    assert partiti == [("Scarica da Aruba le fatture ricevute nuove e salvale", "aruba.it", False)]
+    assert db.execute("SELECT count(*) AS n FROM studio_incarichi_voci WHERE genere='attesa'").fetchone()["n"] == 0
