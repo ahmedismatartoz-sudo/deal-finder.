@@ -343,7 +343,7 @@ INTERNE = frozenset({                                     # restano nel gestiona
 FUORI = frozenset({                                       # escono dal salone: subito, se le ha chieste lui
     "invia_email", "cambia_prezzo", "applica_piano", "appuntamento_privato", "contatta_venditore", "pubblica_auto", "togli_auto",
     "migliora_foto", "in_vetrina", "pubblica_social", "sito_pubblica", "sito_annulla", "sito_orari", "sito_impostazioni",
-    "prepara_e_pubblica", "scrivi_su_whatsapp", "rispondi_cliente", "fissa_visita", "rispondi_richiesta", "usa_browser",
+    "prepara_e_pubblica", "scrivi_su_whatsapp", "avvisa_cliente", "rispondi_cliente", "fissa_visita", "rispondi_richiesta", "usa_browser",
     "incarico_nuovo", "incarichi",
 })
 DA_SOLO = INTERNE | FUORI

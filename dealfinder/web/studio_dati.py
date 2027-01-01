@@ -2015,6 +2015,9 @@ def cambia_stato_lavoro(conn, did: int, a: dict) -> dict:
         _riapri_fattura(conn, did, l, pagato)
     conn.commit()
     out = {"ok": True, "scheda": l["numero"], "stato": NOMI_STATO[st]}
+    if st == "pronto" and l["stato"] != st:
+        from .studio_squadra import finita
+        finita(conn, did, l)
     if st == "pronto" and l.get("cliente_id"):
         try:
             out["messaggio_cliente"] = messaggio_cliente(conn, did, {"_id": l["id"], "modello": "pronta"})

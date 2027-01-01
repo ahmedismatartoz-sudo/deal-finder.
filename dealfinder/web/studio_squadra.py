@@ -35,7 +35,7 @@ METODO = "persona:"
 # ------------------------------------------------------------------ che cosa può fare ogni ruolo
 _TUTTI = frozenset("""apri_lavoro lavori lavoro aggiungi_riga correggi_riga togli_riga ore_inizia ore_ferma cambia_stato_lavoro agenda crea_appuntamento sposta_appuntamento
 magazzino carica_ricambio movimenti_magazzino ordini prepara_ordine ordine_arrivato ricambi_arrivati ricambi_in_arrivo data_arrivo_ricambi arrivo_parziale prezzi_ricambi
-consegne imposta_consegna primi_orari_liberi carico_officina agenda_meccanici pianifica_scheda stock controlla_targa manuale_mestiere leggi_file cerca_web leggi_pagina
+consegne imposta_consegna primi_orari_liberi carico_officina avvisa_cliente agenda_meccanici pianifica_scheda stock controlla_targa manuale_mestiere leggi_file cerca_web leggi_pagina
 ricorda_fatto dimentica_fatto fatti archivia_documenti collega_documento archivio_documenti monitor_officina messaggio_squadra nota leggi_note""".split())
 _SEGRETERIA = frozenset("""cerca_clienti salva_cliente messaggio_cliente scheda_cliente scadenze_clienti nuovo_contatto trattative aggiorna_trattativa preventivo
 documenti_auto documenti_vendita lettera_consegna contratto_auto correggi_documento ritrova_documento documento_pdf crea_excel modifica_excel scrivi_word modifica_word
@@ -53,7 +53,7 @@ PERCORSI = [(m, re.compile(p)) for m, p in (
     ("GET", r"/api/studio/chat"), ("GET", r"/api/studio/chat/\d+"), ("DELETE", r"/api/studio/chat/\d+"), ("POST", r"/api/studio/chat/(?:invia|file)"),
     ("GET", r"/api/studio/chat/file/\d+(?:/mini)?"), ("POST", r"/api/studio/chat/\d+/(?:rinomina|rigenera)"),
     ("POST", r"/api/studio/chat/\d+/azione/\d+/(?:conferma|annulla)"), ("POST", r"/api/studio/trascrivi"), ("POST", r"/api/studio/documento/apri"),
-    ("GET", r"/api/studio/squadra/(?:io|documenti|officina|messaggi|notifiche|documento/\d+)"), ("POST", r"/api/studio/squadra/(?:documenti|collega|notifiche)"), ("POST", r"/api/auth/esci"))]
+    ("GET", r"/api/studio/squadra/(?:io|documenti|officina|messaggi|notifiche|documento/\d+)"), ("POST", r"/api/studio/squadra/(?:documenti|collega|notifiche|lavoro)"), ("POST", r"/api/auth/esci"))]
 
 
 def _j(v, vuoto):
@@ -166,13 +166,24 @@ def messaggio_squadra(conn, user: dict, a: dict) -> dict:
         verso = [p for p in tutti if p["id"] != sono]
     elif chi.lower() in ("titolare", "capo", "il titolare", "il capo"):
         verso = [None] if io else []
+    elif chi.lower() in _POSTI:                            # «avvisa in ufficio che servono questi pezzi»: a chi sta lì, o al titolare se non c'è nessuno
+        verso = [p for p in tutti if p["ruolo"] == _POSTI[chi.lower()] and p["id"] != sono] or ([None] if io else [])
     else:
         verso = [p for p in tutti if p["nome"].lower() == chi.lower()] or [p for p in tutti if chi.lower() in p["nome"].lower().split()]
         if len(verso) > 1:
             raise Errore("ce n'è più di uno: " + ", ".join(p["nome"] for p in verso))
     if not verso:
         raise Errore(f"in squadra non c'è «{chi}». Ci sono: " + (", ".join(p["nome"] for p in tutti) or "nessuno"))
-    da = io["nome"] if io else "Titolare"
+    suonato = _consegna(conn, did, io["nome"] if io else "Titolare", sono, verso, t)
+    return {"ok": True, "consegnato_a": [p["nome"] if p else "titolare" for p in verso], "notifica_sul_telefono": suonato,
+            "nota": "chi ha la notifica lo vede subito; gli altri lo leggono quando aprono il loro Jarvis (di notte niente notifiche)"}
+
+
+_POSTI = {x: r for r, v in {"segreteria": "segreteria ufficio amministrazione segretaria", "meccanico": "meccanico meccanici officina"}.items() for x in v.split()}
+
+
+def _consegna(conn, did: int, da: str, sono, verso: list, t: str) -> list[str]:
+    """Il messaggio nel Jarvis di ognuno (None = il titolare) e la notifica sul telefono. Ritorna a chi ha suonato."""
     for p in verso:
         conn.execute("INSERT INTO studio_squadra_messaggi (dealer_id, da, da_id, a_id, testo) VALUES (%s,%s,%s,%s,%s)", (did, da, sono, p["id"] if p else None, t))
     conn.commit()
@@ -186,8 +197,88 @@ def messaggio_squadra(conn, user: dict, a: dict) -> dict:
         except Exception as e:                             # la notifica è in più: il messaggio c'è già
             conn.rollback()
             log.info("STUDIO squadra: notifica non partita (%s)", type(e).__name__)
-    return {"ok": True, "consegnato_a": [p["nome"] if p else "titolare" for p in verso], "notifica_sul_telefono": suonato,
-            "nota": "chi ha la notifica lo vede subito; gli altri lo leggono quando aprono il loro Jarvis (di notte niente notifiche)"}
+    return suonato
+
+
+# ------------------------------------------------------------------ il giro dell'officina (01/01: «gli assegno la Golf, gli arriva; quando preme Pronta lo sappiamo noi e il cliente»)
+def _auto_di(conn, did: int, l: dict) -> str:
+    v = conn.execute("SELECT marca, modello, targa FROM studio_veicoli WHERE id=%s AND dealer_id=%s", (l.get("veicolo_id"), did)).fetchone() or {}
+    return " ".join(str(v[k]) for k in ("marca", "modello", "targa") if v.get(k)) or f"scheda {l['numero']}"
+
+
+def assegnata(conn, did: int, lid: int, nome, quando: str = "", allarme: str = "") -> None:
+    """Un lavoro dato a un meccanico della squadra (o una scadenza nuova, o che sta per saltare): gli arriva subito, una volta sola.
+    Niente se se l'è preso da solo."""
+    from . import studio_officina as O
+    try:
+        io, n = adesso(), str(nome or "").strip().lower()
+        p = next((x for x in elenco(conn, did) if n and x["ruolo"] == "meccanico" and (x["nome"].lower() == n or x["nome"].lower().split()[0] == n.split()[0])), None)
+        if not p or (io or {}).get("id") == p["id"]:
+            return
+        l = D.trova_lavoro(conn, did, {"_id": lid})
+        entro = O._quando_txt(D.dt(l["consegna_il"])) if l.get("consegna_il") else ""
+        t = f"{allarme or 'Da fare'}: {_auto_di(conn, did, l)}, {l['descrizione'][:250]}" + (f", da finire entro {entro}" if entro else "")
+        if not conn.execute("SELECT 1 FROM studio_squadra_messaggi WHERE dealer_id=%s AND a_id=%s AND starts_with(testo, %s) AND creato > now()-interval '12 hours'", (did, p["id"], t)).fetchone():
+            _consegna(conn, did, (io or {}).get("nome") or "Titolare", (io or {}).get("id"), [p], t + (f" ({quando})" if quando else ""))
+    except Exception as e:                                 # il lavoro è già assegnato: l'avviso è in più
+        conn.rollback()
+        log.info("STUDIO squadra: assegnazione non avvisata (%s)", type(e).__name__)
+
+
+def finita(conn, did: int, l: dict) -> None:
+    """Auto appena segnata pronta: lo sanno il titolare e la segreteria (non chi l'ha segnata)."""
+    try:
+        io, tutti = adesso(), elenco(conn, did)
+        verso = ([None] if io else []) + [p for p in tutti if p["ruolo"] == "segreteria" and p["id"] != (io or {}).get("id")]
+        if verso:
+            _consegna(conn, did, io["nome"] if io else "Titolare", (io or {}).get("id"), verso, f"{_auto_di(conn, did, l)} è pronta: {l['descrizione']}"[:400])
+    except Exception as e:
+        conn.rollback()
+        log.info("STUDIO squadra: auto pronta non avvisata (%s)", type(e).__name__)
+
+
+def _a_chi(conn, did: int, l: dict) -> dict:
+    """Il cliente della scheda o, per un'auto nostra venduta, chi l'ha comprata: {nome, telefono}."""
+    c = D.trova_cliente(conn, did, cliente_id=l["cliente_id"]) if l.get("cliente_id") else None
+    if not c and l.get("gestionale_auto_id"):
+        from . import gestionale_pratica as GP
+        p = GP._pratica(conn, did, l["gestionale_auto_id"])
+        a = (GP._privati(p).get("acquirente") or {}) if p else {}
+        c = {"nome": " ".join(str(a[k]) for k in ("nome", "cognome") if a.get(k)) or a.get("denominazione"), "telefono": a.get("telefono")} if a else None
+    return {"nome": (c or {}).get("nome") or "", "telefono": (c or {}).get("telefono")}
+
+
+def avvisa_cliente(conn, user: dict, a: dict) -> dict:
+    """Scrive davvero al cliente di una scheda dal WhatsApp del salone: il numero lo prende dalla scheda. Senza testo = «è pronta»."""
+    from . import studio_whatsapp_web as WW
+    did = user["id"]
+    l = D.trova_lavoro(conn, did, a)
+    t, c, auto = str(a.get("testo") or "").strip(), _a_chi(conn, did, l), _auto_di(conn, did, l)
+    if not t and l["stato"] not in ("pronto", "consegnato", "fatturato"):
+        raise Errore(f"{auto} non è ancora segnata pronta")
+    if not c["telefono"]:
+        raise Errore(f"non c'è il numero {'di ' + c['nome'] if c['nome'] else 'del cliente'} per {auto}: dimmelo e gli scrivo")
+    if not t:
+        s = D._saluto(c["nome"])
+        t = f"Buongiorno{' ' + s if s else ''}, la sua {auto} è pronta: può passare a ritirarla quando vuole. A presto!"
+    arg, _r, _m = WW.prepara(conn, did, {"contatti": [c], "testo": t})
+    out = WW.scrivi_su_whatsapp(conn, user, arg)
+    return {"ok": bool(out.get("ok")), "cliente": c["nome"], "auto": auto, "testo": t, "frase": out.get("frase")}
+
+
+def lavoro(conn, user: dict, a: dict) -> dict:
+    """I tasti sull'auto nella pagina dell'officina: inizio, pronta, avvisa."""
+    p, fai, s = di(user), a.get("fai"), {"lavoro_id": a.get("scheda")}
+    if fai == "inizio":
+        D.ore_inizia(conn, user["id"], {**s, "operatore": p["nome"] if p else a.get("operatore")})
+        return {"ok": True}
+    if fai == "avvisa":
+        return avvisa_cliente(conn, user, s)
+    if fai != "pronta":
+        raise Errore("azione non valida")
+    D.cambia_stato_lavoro(conn, user["id"], {**s, "stato": "pronto"})
+    c = _a_chi(conn, user["id"], D.trova_lavoro(conn, user["id"], s))
+    return {"ok": True, "cliente": c["nome"], "si_puo_avvisare": bool(c["telefono"])}
 
 
 def _mandati(conn, did: int, da_id) -> str:
@@ -408,7 +499,7 @@ def officina(conn, did: int) -> dict:
     from . import studio_officina as O
     ops = O.meccanici(D.impostazioni(conn, did))
     righe = conn.execute(
-        "SELECT l.numero, l.descrizione, l.stato, l.meccanico, l.aperto_il, v.marca, v.modello, v.targa, (l.gestionale_auto_id IS NOT NULL) AS nostra, "
+        "SELECT l.numero, l.descrizione, l.stato, l.meccanico, l.aperto_il, l.consegna_il, v.marca, v.modello, v.targa, (l.gestionale_auto_id IS NOT NULL) AS nostra, "
         "(SELECT min(g.inizio) FROM studio_agenda g WHERE g.lavoro_id=l.id AND g.dealer_id=l.dealer_id AND g.stato='fissato' "
         " AND g.inizio + make_interval(mins => g.durata_min) > now()) AS quando, "
         "(SELECT string_agg(DISTINCT o.operatore, ', ') FROM studio_ore o WHERE o.lavoro_id=l.id AND o.fine IS NULL) AS al_lavoro, "
@@ -424,6 +515,7 @@ def officina(conn, did: int) -> dict:
         q = q.astimezone(D.ROMA) if q else None
         x = {"scheda": r["numero"], "auto": " ".join(t for t in (r["marca"], r["modello"]) if t) or "Auto", "targa": r["targa"], "lavoro": r["descrizione"], "stato": r["stato"],
              "stato_testo": D.NOMI_STATO.get(r["stato"], r["stato"]), "nostra": bool(r["nostra"]), "al_lavoro": r["al_lavoro"], "ricambi_mancanti": int(r["mancano"] or 0),
+             "entro": O._quando_txt(D.dt(r["consegna_il"])) if r["consegna_il"] else None, "in_ritardo": bool(r["consegna_il"] and D.dt(r["consegna_il"]) < D.ora()),
              "quando": (q.strftime("%H:%M") if q.date() == oggi else q.strftime("%d/%m %H:%M")) if q else None}
         if r["stato"] == "pronto" and not r["al_lavoro"]:          # finita: non è più da fare né da assegnare
             pronte.append(x)
@@ -600,6 +692,7 @@ ROTTE = [
     Route("/api/studio/squadra/messaggi", _rotta(messaggi_nuovi)),
     Route("/api/studio/squadra/notifiche", _rotta(notifiche)), Route("/api/studio/squadra/notifiche", _rotta(notifiche), methods=["POST"]),
     Route("/api/studio/squadra/officina", _rotta(lambda c, u, a: officina(c, u["id"]))),
+    Route("/api/studio/squadra/lavoro", _rotta(lavoro), methods=["POST"]),
     Route("/api/studio/squadra/documenti", _rotta(_doc("documenti"))), Route("/api/studio/squadra/documenti", _carica, methods=["POST"]),
     Route("/api/studio/squadra/collega", _rotta(_doc("collega_documento")), methods=["POST"]),
     Route("/api/studio/squadra/documento/{id:int}", _documento),
@@ -620,16 +713,21 @@ STRUMENTI = [
                           "persona. Una regola nuova = aggiungi, solo quella. Per cambiarne o toglierne una = testo, che SOSTITUISCE tutto: riscrivilo intero, tenendo il resto parola per parola. Senza niente le legge.",
      {"per": {"type": _S, "description": "tutti, o il nome della persona"}, "aggiungi": {"type": _S}, "testo": {"type": _S}}, [], False),
     ("messaggio_squadra", "Manda un messaggio a una persona della squadra (o al titolare, o a tutti): «di' a Beppe che...», «avvisa il capo che...». Lo legge nel suo Jarvis. "
-     "Se riguarda un lavoro su un'auto scrivilo anche in scheda.", {"a": {"type": _S, "description": "nome, titolare o tutti"}, "testo": {"type": _S}}, ["a", "testo"], False),
+     "Se riguarda un lavoro su un'auto scrivilo anche in scheda.", {"a": {"type": _S, "description": "nome, titolare, ufficio, officina o tutti"}, "testo": {"type": _S}}, ["a", "testo"], False),
+    ("avvisa_cliente", "Scrive SUBITO su WhatsApp al cliente di un'auto in officina (o a chi ha comprato un'auto nostra): il numero lo prende dalla scheda. «Avvisa il cliente che la Golf è pronta» = senza testo. "
+     "Solo quando te lo chiede chi ti parla. L'auto si trova per numero di scheda, targa o nome del cliente (col telefono: prima cerca_clienti).",
+     {"lavoro_id": {"type": "integer"}, "targa": {"type": _S}, "cliente": {"type": _S}, "testo": {"type": _S, "description": "se non è il solito «è pronta»"}}, [], False),
     ("monitor_officina", "Le auto da fare in officina adesso, divise per operatore, e quelle da assegnare: lo stesso elenco dello schermo in officina. In «fatto» chi ha lavorato su cosa e per quanto "
      "(oggi, o i giorni chiesti con dal e al): «cosa ha fatto Tani oggi?», «quante ore questa settimana?». Per assegnare: pianifica_scheda.",
      {"dal": {"type": "string", "description": "AAAA-MM-GG, di solito oggi"}, "al": {"type": "string", "description": "AAAA-MM-GG compreso"}}, [], False),
 ]
-GESTORI = {"messaggio_squadra": messaggio_squadra, "squadra": squadra, "istruzioni_jarvis": istruzioni_jarvis,
+GESTORI = {"messaggio_squadra": messaggio_squadra, "avvisa_cliente": avvisa_cliente, "squadra": squadra, "istruzioni_jarvis": istruzioni_jarvis,
            "monitor_officina": lambda c, u, a: {**officina(c, u["id"]), "fatto": _fatto(c, u["id"], a), **({} if di(u) else {"link": {"url": "/studio/squadra#officina", "testo": "Apri il monitor"}})}}
 NOTA = [nota]
-REGISTRA = {"squadra": lambda a, o: f"squadra: {a.get('azione')} {a.get('nome') or ''}".strip(), "istruzioni_jarvis": lambda a, o: f"istruzioni cambiate per {o.get('per')}"}
+REGISTRA = {"avvisa_cliente": lambda a, o: f"WhatsApp a {o.get('cliente') or 'un cliente'} per {o.get('auto')}", "squadra": lambda a, o: f"squadra: {a.get('azione')} {a.get('nome') or ''}".strip(), "istruzioni_jarvis": lambda a, o: f"istruzioni cambiate per {o.get('per')}"}
 PROMPT = ("Squadra: il titolare può avere segreteria e meccanici, ognuno con il suo Jarvis e i suoi permessi (squadra). Quando dice come vuole che lavori da adesso in poi, "
           "(«per i contratti fai sempre così», «se dico un anno di garanzia sono 500, due anni 800») scrivi la regola con istruzioni_jarvis, con TUTTI i casi e le cifre che ha detto, "
           "e dilla in una frase per conferma. Vale per sempre: quando il caso torna applicala subito senza richiedere niente (in un contratto prezzo e condizioni finiscono davvero nel documento) "
-          "e di' quale regola hai usato. Se una frase nuova ne contraddice una vecchia, cambia quella. Un caso che la regola non prevede: chiedi solo quello.")
+          "e di' quale regola hai usato. Chiunque ti parli, chiediti sempre CHI ALTRO deve saperlo e avvisalo con messaggio_squadra senza che te lo dicano: pezzi che servono = in scheda "
+          "da ordinare e avviso in ufficio; lavori di oggi = pianifica_scheda col nome, una per auto (se la scheda non c'è aprila), e «entro le 17» = imposta_consegna: la notifica parte da sola, non mandarne un'altra; «avvisami quando "
+          "ha finito» succede già da solo; quanto ci ha messo = monitor_officina; auto pronta = lo sanno già tutti, chiedi solo se avvisare il cliente (avvisa_cliente). Se una frase nuova ne contraddice una vecchia, cambia quella. Un caso che la regola non prevede: chiedi solo quello.")

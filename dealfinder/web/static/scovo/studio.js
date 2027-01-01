@@ -1399,7 +1399,10 @@ async function clic(t) {
   if (ds.ore) { const op = ($("st-op") || {}).value || ""; const o = (await api(`/api/studio/lavori/${id(ds.lav)}/ore/${ds.ore}`, {body: {operatore: op}})) || {};
     toast(ds.ore === "inizia" ? "Ore partite" : (o.ok ? `Fermate: ${dec(o.ore)} h` : "Nessun lavoro in corso"), ds.ore === "inizia" || o.ok ? "ok" : ""); delete S.dati.officina; return apriLavoro(ds.lav); }
   if (ds.stato) { const o = (await api(`/api/studio/lavori/${id(ds.lav)}/stato`, {body: {stato: ds.stato}})) || {}; delete S.dati.officina; await apriLavoro(ds.lav);
-    if (o.messaggio_cliente) mostraLinks($("st-lav-out"), o.messaggio_cliente); rendiTab(); return; }
+    if (o.messaggio_cliente) mostraLinks($("st-lav-out"), o.messaggio_cliente);
+    if (ds.stato === "pronto" && $("st-lav-out")) $("st-lav-out").insertAdjacentHTML("afterbegin", `<button class="st-btn st-lav-primo" data-avvisa="${esc(o.scheda)}">Jarvis, scrivigli che è pronta</button>`);
+    rendiTab(); return; }
+  if (ds.avvisa) { const o = (await api("/api/studio/squadra/lavoro", {body: {scheda: Number(ds.avvisa), fai: "avvisa"}})) || {}; return toast(o.frase || "Fatto", o.ok ? "ok" : ""); }
   if (ds.msg) { const o = await api(`/api/studio/lavori/${id(ds.msg)}/messaggio`, {body: {}}); return mostraLinks($("st-lav-out"), o); }
   /* fattura: il tasto chiede e basta; emette solo "Sì, emetti" (un doppio tocco non fattura per sbaglio) */
   if ("lavAltro" in ds) { const g = $("st-lav-altro"), on = !(g && g.classList.contains("aperto"));   /* ondata 3 manuale */

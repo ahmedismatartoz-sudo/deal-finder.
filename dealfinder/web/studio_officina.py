@@ -590,6 +590,9 @@ def pianifica(conn, did: int, a: dict) -> dict:
     if mecc and not l.get("meccanico"):
         conn.execute("UPDATE studio_lavori SET meccanico=%s WHERE id=%s AND dealer_id=%s", (mecc, l["id"], did))
     conn.commit()
+    if mecc:
+        from .studio_squadra import assegnata
+        assegnata(conn, did, l["id"], mecc, _quando_txt(blocchi[0][0]))
     out = {"ok": True, "scheda": l["numero"], "meccanico": mecc, "ore": round(sum(b[2] for b in blocchi), 2),
            "blocchi": fatti, "veicolo": D.nome_veicolo(dict(v) if v else None)}
     if resto > 0.05:
@@ -888,6 +891,9 @@ def imposta_consegna(conn, did: int, a: dict) -> dict:
     if sets:
         conn.execute(f"UPDATE studio_lavori SET {', '.join(sets)} WHERE id=%s AND dealer_id=%s", vals + [l["id"], did])
         conn.commit()
+        if out.get("meccanico") or nuova and l.get("meccanico") and l["stato"] not in FINITI:
+            from .studio_squadra import assegnata
+            assegnata(conn, did, l["id"], out.get("meccanico") or l["meccanico"])
     if nuova:
         if prima:
             out["spostata_da"] = _quando_txt(prima)
@@ -1944,13 +1950,17 @@ def controllo_consegne(conn, did: int, adesso: datetime) -> int:
     c = consegne(conn, did, {"_adesso": adesso, "giorni": 3})
     lista = c["in_ritardo"] + [x for g in c["calendario"] for x in g["consegne"]]
     lista = [x for x in lista if x["rischio"] == "alto"]
-    chiave = lambda x: f"consegna:{x['id']}:{int(D.dt(x['consegna_il']).timestamp())}"
+    passata = lambda x: D.dt(x["consegna_il"]) < adesso                                            # noqa: E731
+    chiave = lambda x: f"consegna:{x['id']}:{int(D.dt(x['consegna_il']).timestamp())}" + (":passata" if passata(x) else "")
     nuove = _nuove(conn, did, [chiave(x) for x in lista])
     n = 0
     for x in lista:
         if chiave(x) in nuove:
-            n += D.avviso(conn, did, "lavoro", chiave(x), f"Consegna a rischio: scheda {x['numero']} ({x['quando']})",
+            n += D.avviso(conn, did, "lavoro", chiave(x), f"{'Non ancora finita' if passata(x) else 'Consegna a rischio'}: {x['veicolo'] or 'auto'}, scheda {x['numero']} ({x['quando']})",
                           "; ".join(x["motivi"])[:900], dati={"_id": x["id"]}, urgente=True, quando_=adesso)
+            if x.get("meccanico"):                          # lo sa anche chi ci deve lavorare
+                from .studio_squadra import assegnata
+                assegnata(conn, did, x["id"], x["meccanico"], allarme="Scadenza passata" if passata(x) else "Attento ai tempi")
     return n
 
 

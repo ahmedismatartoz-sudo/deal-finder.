@@ -44,7 +44,7 @@ label{display:block;font-weight:600;margin:0 0 14px}label>*{margin-top:6px;font-
 .link{display:flex;gap:8px;margin:10px 0}.link input{font-size:16px}
 #avviso{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--forte);color:var(--sul-forte);padding:12px 18px;border-radius:10px;max-width:90vw}#avviso:empty{display:none}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
-.zona b{font-weight:700}.lav>div:last-child::first-letter{text-transform:uppercase}
+.zona b{font-weight:700}.lav>div:last-of-type::first-letter{text-transform:uppercase}
 @media(max-width:560px){.scrivi form{flex-wrap:wrap}.scrivi textarea{order:-1;flex:1 0 100%}.scrivi .b.forte{margin-left:auto}}
 /* società */
 .scelta{margin-bottom:14px}.dati{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:24px 28px;margin:24px 0 8px}.dato b{display:block;font-size:27px;line-height:1.15;letter-spacing:-.02em}.dato span{color:var(--piano)}

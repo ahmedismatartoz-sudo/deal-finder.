@@ -273,8 +273,17 @@
   }
 
   /* ---------------------------------------------------------------- officina */
+  const tasti = x => {                                   // 01/01: finita la Golf si preme «Pronta»: lo sanno tutti e, se vuoi, anche il cliente
+    const f = el("p", {className: "fila"}), fai = (k, dopo) => prova(async () => dopo(await api("/api/studio/squadra/lavoro", {scheda: x.scheda, fai: k})));
+    const b = (t, k, dopo, forte) => el("button", {className: "b" + (forte ? " forte" : ""), type: "button", textContent: t, onclick: fai(k, dopo)});
+    const scrivi = nome => b("Scrivi " + (nome ? "a " + nome : "al cliente") + " su WhatsApp", "avvisa", r => { avviso(r.frase || "Fatto"); if (r.ok) chiedo = null; rifai(); }, true);
+    if (x.stato === "pronto") f.append(scrivi(chiedo?.scheda === x.scheda ? chiedo.cliente : ""));
+    else f.append(x.al_lavoro ? "" : b("Inizio", "inizio", () => rifai()), b("Pronta", "pronta", r => { avviso(r.si_puo_avvisare ? "Pronta. Vuoi avvisare il cliente?" : "Pronta: l'ho detto agli altri"); chiedo = {scheda: x.scheda, cliente: r.cliente}; rifai(); }, true));
+    return f;
+  };
+  let chiedo = null, rifai = () => {};
   const lavoro = x => el("div", {className: "lav" + (x.al_lavoro ? " ora" : "")}, el("b", {textContent: x.auto}), el("div", {}, x.targa ? el("span", {className: "targa", textContent: x.targa}) : null, x.quando ? (x.quando.includes("/") ? x.quando : "alle " + x.quando) : ""),
-    el("div", {textContent: x.lavoro}), el("div", {className: x.ricambi_mancanti ? "at" : "piano", textContent: x.al_lavoro ? "Ci lavora " + x.al_lavoro : x.ricambi_mancanti ? (x.ricambi_mancanti === 1 ? "Manca 1 ricambio" : `Mancano ${x.ricambi_mancanti} ricambi`) : x.stato_testo}));
+    el("div", {textContent: x.lavoro}), x.entro && x.stato !== "pronto" ? el("div", {className: x.in_ritardo ? "at" : "", textContent: (x.in_ritardo ? "In ritardo: era per " : "Da finire entro ") + x.entro}) : null, el("div", {className: x.ricambi_mancanti ? "at" : "piano", textContent: x.al_lavoro ? "Ci lavora " + x.al_lavoro : x.ricambi_mancanti ? (x.ricambi_mancanti === 1 ? "Manca 1 ricambio" : `Mancano ${x.ricambi_mancanti} ricambi`) : x.stato_testo}), io ? tasti(x) : null);
   function tabellone(d) {
     const col = [...d.operatori, ...(d.da_assegnare.length || !d.operatori.length ? [{operatore: "Da assegnare", auto: d.da_assegnare}] : []), ...(d.pronte?.length ? [{operatore: "Pronte", auto: d.pronte}] : [])];
     return el("div", {className: "monitor"}, col.map(c => el("section", {}, el("h2", {}, c.operatore, el("span", {textContent: c.auto.length === 1 ? "1 auto" : c.auto.length + " auto"})), c.auto.length ? c.auto.map(lavoro) : el("p", {className: "piano", textContent: "Niente da fare."}))));
@@ -282,7 +291,7 @@
   function vOfficina() {
     vista.className = "";
     const agg = async () => { try { const d = await api("/api/studio/squadra/officina"); vista.replaceChildren(el("div", {className: "larga"}, tabellone(d))); } catch (e) { avviso(e.message); } };
-    agg(); giro = setInterval(agg, 30000);
+    rifai = agg; agg(); giro = setInterval(agg, 30000);
   }
   function monitor(gettone) {
     document.body.classList.add("schermo"); $("#testa").hidden = true; let mai = true;
