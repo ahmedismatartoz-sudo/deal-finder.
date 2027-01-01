@@ -65,12 +65,13 @@
   async function riprendi() {
     if (ripresa || capo) return; ripresa = true;
     try {
-      const u = ((await api("/api/studio/chat")).chat || [])[0], quando = u && new Date(u.aggiornato || u.creato);
-      if (!u || isNaN(quando) || Date.now() - quando > 14 * 3600e3 || detti.length) return;
-      const d = await api("/api/studio/chat/" + u.id);
+      const [c, letti] = await Promise.all([api("/api/studio/chat"), api("/api/studio/squadra/messaggi?oggi=1")]), righe = letti.messaggi || [];
+      const u = (c.chat || [])[0], quando = u && new Date(u.aggiornato || u.creato), viva = u && Date.now() - quando <= 14 * 3600e3;
+      const d = viva ? await api("/api/studio/chat/" + u.id) : {};
       if (detti.length) return;
-      chat = u.id;
-      for (const x of (d.messaggi || []).slice(-30)) detti.push(x.ruolo === "user" ? {io: true, testo: x.testo, file: (x.file || []).map(f => f.nome)} : {testo: x.testo, file: x.file, link: x.link, azione: x.azione, deciso: !!x.deciso});
+      if (viva) chat = u.id;
+      for (const x of (d.messaggi || []).slice(-30)) righe.push({quando: x.creato, ...(x.ruolo === "user" ? {io: true, testo: x.testo, file: (x.file || []).map(f => f.nome)} : {testo: x.testo, file: x.file, link: x.link, azione: x.azione, deciso: !!x.deciso})});
+      detti.push(...righe.sort((a, b) => new Date(a.quando) - new Date(b.quando)));      // i messaggi dei colleghi al loro posto
       mostraChat();
     } catch (e) {}
   }
@@ -222,7 +223,7 @@
         if (!b.dataset.si) { b.dataset.si = "1"; b.textContent = "Elimina anche i costi?"; setTimeout(() => { delete b.dataset.si; b.textContent = "Elimina"; }, 4000); return; }
         try { await api(`/api/studio/squadra/documento/${d.documento_id}/elimina`, {}); li.remove(); avviso("Eliminato"); } catch (e) { avviso(e.message); }
       }});
-      azioni.push(b);
+      azioni.append(b);
     }
     if (d.stato === "da_collegare" && d.documento_id) {
       const t = el("input", {placeholder: "Targa", ariaLabel: "Targa dell'auto", value: "", style: "width:140px"});
@@ -277,13 +278,14 @@
     const f = el("p", {className: "fila"}), fai = (k, dopo) => prova(async () => dopo(await api("/api/studio/squadra/lavoro", {scheda: x.scheda, fai: k})));
     const b = (t, k, dopo, forte) => el("button", {className: "b" + (forte ? " forte" : ""), type: "button", textContent: t, onclick: fai(k, dopo)});
     const scrivi = nome => b("Scrivi " + (nome ? "a " + nome : "al cliente") + " su WhatsApp", "avvisa", r => { avviso(r.frase || "Fatto"); if (r.ok) chiedo = null; rifai(); }, true);
-    if (x.stato === "pronto") f.append(scrivi(chiedo?.scheda === x.scheda ? chiedo.cliente : ""));
-    else f.append(x.al_lavoro ? "" : b("Inizio", "inizio", () => rifai()), b("Pronta", "pronta", r => { avviso(r.si_puo_avvisare ? "Pronta. Vuoi avvisare il cliente?" : "Pronta: l'ho detto agli altri"); chiedo = {scheda: x.scheda, cliente: r.cliente}; rifai(); }, true));
+    if (x.stato === "pronto" && chiedo?.scheda === x.scheda && !chiedo.numero) f.append(el("span", {className: "piano", textContent: "Manca il numero del cliente"}));
+    else if (x.stato === "pronto") f.append(scrivi(chiedo?.scheda === x.scheda ? chiedo.cliente : ""));
+    else f.append(Object.assign(b("Inizio", "inizio", () => rifai()), {disabled: !!x.al_lavoro}), b("Pronta", "pronta", r => { avviso(r.si_puo_avvisare ? "Pronta. Vuoi avvisare il cliente?" : "Pronta: l'ho detto agli altri"); chiedo = {scheda: x.scheda, cliente: r.cliente, numero: r.si_puo_avvisare}; rifai(); }, true));
     return f;
   };
   let chiedo = null, rifai = () => {};
   const lavoro = x => el("div", {className: "lav" + (x.al_lavoro ? " ora" : "")}, el("b", {textContent: x.auto}), el("div", {}, x.targa ? el("span", {className: "targa", textContent: x.targa}) : null, x.quando ? (x.quando.includes("/") ? x.quando : "alle " + x.quando) : ""),
-    el("div", {textContent: x.lavoro}), x.entro && x.stato !== "pronto" ? el("div", {className: x.in_ritardo ? "at" : "", textContent: (x.in_ritardo ? "In ritardo: era per " : "Da finire entro ") + x.entro}) : null, el("div", {className: x.ricambi_mancanti ? "at" : "piano", textContent: x.al_lavoro ? "Ci lavora " + x.al_lavoro : x.ricambi_mancanti ? (x.ricambi_mancanti === 1 ? "Manca 1 ricambio" : `Mancano ${x.ricambi_mancanti} ricambi`) : x.stato_testo}), io ? tasti(x) : null);
+    el("div", {textContent: x.lavoro}), x.entro && x.stato !== "pronto" ? el("div", {className: x.in_ritardo ? "at" : "", textContent: (x.in_ritardo ? "In ritardo: era per " : "Da finire entro ") + x.entro}) : null, el("div", {className: x.ricambi_mancanti ? "at" : "piano", textContent: [x.al_lavoro && "Ci lavora " + x.al_lavoro, x.ricambi_mancanti && (x.ricambi_mancanti === 1 ? "Manca 1 ricambio" : `Mancano ${x.ricambi_mancanti} ricambi`)].filter(Boolean).join(". ") || x.stato_testo}), io ? tasti(x) : null);
   function tabellone(d) {
     const col = [...d.operatori, ...(d.da_assegnare.length || !d.operatori.length ? [{operatore: "Da assegnare", auto: d.da_assegnare}] : []), ...(d.pronte?.length ? [{operatore: "Pronte", auto: d.pronte}] : [])];
     return el("div", {className: "monitor"}, col.map(c => el("section", {}, el("h2", {}, c.operatore, el("span", {textContent: c.auto.length === 1 ? "1 auto" : c.auto.length + " auto"})), c.auto.length ? c.auto.map(lavoro) : el("p", {className: "piano", textContent: "Niente da fare."}))));

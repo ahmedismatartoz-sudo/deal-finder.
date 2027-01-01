@@ -890,6 +890,8 @@ def imposta_consegna(conn, did: int, a: dict) -> dict:
         raise Errore("dimmi la data di consegna (o le ore stimate, o il meccanico)")
     if sets:
         conn.execute(f"UPDATE studio_lavori SET {', '.join(sets)} WHERE id=%s AND dealer_id=%s", vals + [l["id"], did])
+        if nuova:                                          # l'avviso sulla data di prima non vale più
+            conn.execute("UPDATE studio_avvisi SET letto_il=now() WHERE dealer_id=%s AND letto_il IS NULL AND chiave LIKE %s", (did, f"consegna:{l['id']}:%"))
         conn.commit()
         if out.get("meccanico") or nuova and l.get("meccanico") and l["stato"] not in FINITI:
             from .studio_squadra import assegnata

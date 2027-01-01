@@ -89,3 +89,29 @@ def test_tre_auto_con_scadenza_e_ritardo(db, giro, monkeypatch):                
     monkeypatch.setattr(D, "ora", lambda: sera)
     assert O.controllo_consegne(db, 1, sera) == 2 and O.controllo_consegne(db, 1, sera) == 0          # il capo lo sa delle due non finite, una volta
     assert sorted(x.split(",")[0] for x in _arrivati(db, giro["Beppe"])) == ["Scadenza passata: A3 BB222BB", "Scadenza passata: Panda CC333CC"]
+
+
+def test_niente_doppioni_e_messaggi_dopo_il_ricarico(db, giro, monkeypatch):                       # noqa: F811
+    """01/01 (prova dal vivo): tre lavori = sei messaggi, spariti ricaricando la pagina; l'auto di domani prima di quelle di oggi; avviso vecchio in campanella."""
+    from datetime import timedelta
+    giorno = D.ora().astimezone(D.ROMA).replace(hour=10, minute=0, second=0, microsecond=0) + timedelta(days=4)
+    while giorno.weekday() > 3:
+        giorno += timedelta(days=1)
+    monkeypatch.setattr(D, "ora", lambda: giorno)
+    db.execute("DELETE FROM studio_avvisi")
+    nn = []
+    for t, m, q in (("DD111DD", "Panda", giorno + timedelta(days=1)), ("EE222EE", "Golf", giorno.replace(hour=11))):
+        s = D.apri_lavoro(db, 1, {"descrizione": "tagliando", "targa": t, "modello": m, "ore_stimate": 5})
+        nn.append(s.get("scheda") or s.get("numero") or s["lavoro"]["numero"])
+        _come(U, lambda: O.imposta_consegna(db, 1, {"lavoro_id": nn[-1], "meccanico": "Beppe", "ore_stimate": 5, "quando": q.isoformat()}))
+    assert O.controllo_consegne(db, 1, giorno) >= 1                                               # il capo ha l'avviso...
+    m = _arrivati(db, giro["Beppe"])
+    assert len(m) == 2 and "entro oggi alle 11:00" in m[1] and not any("Attento" in x for x in m)    # ...lui l'ha appena saputo
+    assert _arrivati(db, giro["Beppe"]) == []
+    assert [x["testo"] for x in SQ.messaggi_nuovi(db, giro["Beppe"], {"oggi": "1"})["messaggi"]] == m
+    assert [x["targa"] for x in SQ.officina(db, 1)["operatori"][0]["auto"]] == ["EE222EE", "DD111DD"]
+    aperti = lambda: db.execute("SELECT count(*) AS n FROM studio_avvisi WHERE letto_il IS NULL AND titolo LIKE '%%Golf%%'").fetchone()["n"]      # noqa: E731
+    assert aperti() == 1
+    _come(U, lambda: O.imposta_consegna(db, 1, {"lavoro_id": nn[1], "quando": (giorno + timedelta(days=1)).isoformat()}))
+    assert aperti() == 0
+    assert "aggiungi_riga" in SQ.sezione(db, 1, giro["Beppe"]["persona"])

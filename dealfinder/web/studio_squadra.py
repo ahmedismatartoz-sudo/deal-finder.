@@ -206,20 +206,29 @@ def _auto_di(conn, did: int, l: dict) -> str:
     return " ".join(str(v[k]) for k in ("marca", "modello", "targa") if v.get(k)) or f"scheda {l['numero']}"
 
 
+def _entro(t) -> str:
+    """«oggi alle 19:00» o «sabato 02/01 alle 18:00»."""
+    from . import studio_officina as O
+    t = D.dt(t).astimezone(D.ROMA)
+    return f"oggi alle {t:%H:%M}" if t.date() == D.ora().astimezone(D.ROMA).date() else O._quando_txt(t)
+
+
 def assegnata(conn, did: int, lid: int, nome, quando: str = "", allarme: str = "") -> None:
     """Un lavoro dato a un meccanico della squadra (o una scadenza nuova, o che sta per saltare): gli arriva subito, una volta sola.
     Niente se se l'è preso da solo."""
-    from . import studio_officina as O
     try:
         io, n = adesso(), str(nome or "").strip().lower()
         p = next((x for x in elenco(conn, did) if n and x["ruolo"] == "meccanico" and (x["nome"].lower() == n or x["nome"].lower().split()[0] == n.split()[0])), None)
         if not p or (io or {}).get("id") == p["id"]:
             return
         l = D.trova_lavoro(conn, did, {"_id": lid})
-        entro = O._quando_txt(D.dt(l["consegna_il"])) if l.get("consegna_il") else ""
-        t = f"{allarme or 'Da fare'}: {_auto_di(conn, did, l)}, {l['descrizione'][:250]}" + (f", da finire entro {entro}" if entro else "")
+        entro, auto = _entro(l["consegna_il"]) if l.get("consegna_il") else "", _auto_di(conn, did, l)
+        if allarme.startswith("Attento") and conn.execute("SELECT 1 FROM studio_squadra_messaggi WHERE dealer_id=%s AND a_id=%s AND starts_with(testo, %s) AND creato > now()-interval '1 hour'",
+                                                          (did, p["id"], f"Da fare: {auto},")).fetchone():
+            return                                         # gliel'hanno appena dato: l'ora la sa già
+        t = f"{allarme or 'Da fare'}: {auto}, {l['descrizione'][:250]}" + (f", da finire entro {entro}" if entro else "")
         if not conn.execute("SELECT 1 FROM studio_squadra_messaggi WHERE dealer_id=%s AND a_id=%s AND starts_with(testo, %s) AND creato > now()-interval '12 hours'", (did, p["id"], t)).fetchone():
-            _consegna(conn, did, (io or {}).get("nome") or "Titolare", (io or {}).get("id"), [p], t + (f" ({quando})" if quando else ""))
+            _consegna(conn, did, (io or {}).get("nome") or ("Jarvis" if allarme else "Titolare"), (io or {}).get("id"), [p], t + (f" ({quando})" if quando else ""))
     except Exception as e:                                 # il lavoro è già assegnato: l'avviso è in più
         conn.rollback()
         log.info("STUDIO squadra: assegnazione non avvisata (%s)", type(e).__name__)
@@ -228,6 +237,8 @@ def assegnata(conn, did: int, lid: int, nome, quando: str = "", allarme: str = "
 def finita(conn, did: int, l: dict) -> None:
     """Auto appena segnata pronta: lo sanno il titolare e la segreteria (non chi l'ha segnata)."""
     try:
+        conn.execute("UPDATE studio_avvisi SET letto_il=now() WHERE dealer_id=%s AND letto_il IS NULL AND chiave LIKE %s", (did, f"consegna:{l['id']}:%"))      # finita: la consegna non è più a rischio
+        conn.commit()
         io, tutti = adesso(), elenco(conn, did)
         verso = ([None] if io else []) + [p for p in tutti if p["ruolo"] == "segreteria" and p["id"] != (io or {}).get("id")]
         if verso:
@@ -285,7 +296,7 @@ def _mandati(conn, did: int, da_id) -> str:
     """«Beppe l'ha letto?»: i messaggi mandati da chi parla nell'ultimo giorno, con l'ora in cui sono stati letti."""
     ora = lambda v: D.dt(v).astimezone(D.ROMA).strftime("%H:%M")      # noqa: E731
     rr = conn.execute("SELECT m.testo, m.creato, m.letto, COALESCE(p.nome, 'titolare') AS a FROM studio_squadra_messaggi m LEFT JOIN studio_persone p ON p.id=m.a_id WHERE m.dealer_id=%s "
-                      "AND m.da_id IS NOT DISTINCT FROM %s AND m.creato > now()-interval '24 hours' ORDER BY m.id DESC LIMIT 8", (did, da_id)).fetchall()[::-1]
+                      "AND m.da_id IS NOT DISTINCT FROM %s AND m.da <> 'Jarvis' AND m.creato > now()-interval '24 hours' ORDER BY m.id DESC LIMIT 8", (did, da_id)).fetchall()[::-1]
     return "\n".join(["Messaggi che ha mandato alla squadra chi ti parla:"] + [f"- {ora(r['creato'])} a {r['a']}: «{pulito_riga(r['testo'])[:120]}» "
                      + (f"letto alle {ora(r['letto'])}" if r["letto"] else "NON ancora letto") for r in rr]) if rr else ""
 
@@ -310,7 +321,11 @@ def pulito_riga(t) -> str:
 
 
 def messaggi_nuovi(conn, user: dict, a: dict | None = None) -> dict:
-    """La pagina del dipendente li mostra appena arrivano."""
+    """La pagina del dipendente li mostra appena arrivano; con oggi, quelli già letti: se ricarica la pagina non li perde."""
+    if (a or {}).get("oggi"):
+        return {"messaggi": [{"da": r["da"], "testo": r["testo"], "quando": D.dt(r["creato"]).isoformat()} for r in conn.execute(
+            "SELECT da, testo, creato FROM studio_squadra_messaggi WHERE dealer_id=%s AND a_id IS NOT DISTINCT FROM %s AND letto IS NOT NULL AND creato > now()-interval '12 hours' ORDER BY id",
+            (user["id"], (di(user) or {}).get("id"))).fetchall()]}
     rr = conn.execute("UPDATE studio_squadra_messaggi SET letto=now() WHERE dealer_id=%s AND a_id IS NOT DISTINCT FROM %s AND letto IS NULL RETURNING id, da, testo", (user["id"], (di(user) or {}).get("id"))).fetchall()
     conn.commit()
     return {"messaggi": [{"da": r["da"], "testo": r["testo"]} for r in sorted(rr, key=lambda r: r["id"])]}
@@ -326,7 +341,7 @@ def sezione(conn, did: int, p: dict) -> str:
         "degli strumenti che hai: per il resto digli di sentire il titolare.", *no,
         "Frasi corte e pratiche. Fai subito quello che chiede con gli strumenti; se manca un dato chiedi solo quello. Una cosa già chiesta non ripeterla a ogni risposta: torna su quella quando si parla di quell'auto. "
         "Se dice che ha controllato o visto qualcosa, scrivilo SUBITO con nota sulla scheda (su=lavoro): non dire «segnato» se non l'hai scritto. Le righe messe da un collega (messa_da) "
-        "non toglierle: chiedi a lui o lascialo dire al titolare. «Di' a X che...», «avvisa il capo» = messaggio_squadra."
+        "non toglierle: chiedi a lui o lascialo dire al titolare. Un pezzo che serve = aggiungi_riga sulla scheda (resta da ordinare), non una nota, e poi avviso in ufficio. «Di' a X che...», «avvisa il capo» = messaggio_squadra."
         + (" Quando dice che inizia o finisce un lavoro segna le ore a suo nome. Se dice che ha messo o usato un pezzo, segnalo gia_montato; il prezzo che dice lui è il nostro "
            "costo, quello al cliente lo calcola il gestionale. I chilometri che ti dice li segni (km in ore_ferma o cambia_stato_lavoro)." if p["ruolo"] == "meccanico" else ""),
         *([f"ISTRUZIONI DEL TITOLARE PER TUTTI ({_CONFINE}):\n{t}"] if t else []),
@@ -499,13 +514,13 @@ def officina(conn, did: int) -> dict:
     from . import studio_officina as O
     ops = O.meccanici(D.impostazioni(conn, did))
     righe = conn.execute(
-        "SELECT l.numero, l.descrizione, l.stato, l.meccanico, l.aperto_il, l.consegna_il, v.marca, v.modello, v.targa, (l.gestionale_auto_id IS NOT NULL) AS nostra, "
+        "SELECT * FROM (SELECT l.id, l.numero, l.descrizione, l.stato, l.meccanico, l.aperto_il, l.consegna_il, v.marca, v.modello, v.targa, (l.gestionale_auto_id IS NOT NULL) AS nostra, "
         "(SELECT min(g.inizio) FROM studio_agenda g WHERE g.lavoro_id=l.id AND g.dealer_id=l.dealer_id AND g.stato='fissato' "
         " AND g.inizio + make_interval(mins => g.durata_min) > now()) AS quando, "
         "(SELECT string_agg(DISTINCT o.operatore, ', ') FROM studio_ore o WHERE o.lavoro_id=l.id AND o.fine IS NULL) AS al_lavoro, "
         "(SELECT count(*) FROM studio_righe r WHERE r.lavoro_id=l.id AND r.stato IN ('da_ordinare','ordinato')) AS mancano "
         "FROM studio_lavori l LEFT JOIN studio_veicoli v ON v.id=l.veicolo_id WHERE l.dealer_id=%s AND " + D.APERTI_SQL +
-        " AND NOT (l.descrizione LIKE 'Spese di preparazione%%' AND l.meccanico IS NULL) ORDER BY quando NULLS LAST, l.id LIMIT 200", (did,)).fetchall()
+        " AND NOT (l.descrizione LIKE 'Spese di preparazione%%' AND l.meccanico IS NULL)) x ORDER BY LEAST(quando, consegna_il) NULLS LAST, id LIMIT 200", (did,)).fetchall()
     col = {o.lower(): {"operatore": o, "auto": []} for o in ops}
     libere: list = []
     pronte: list = []
@@ -515,7 +530,7 @@ def officina(conn, did: int) -> dict:
         q = q.astimezone(D.ROMA) if q else None
         x = {"scheda": r["numero"], "auto": " ".join(t for t in (r["marca"], r["modello"]) if t) or "Auto", "targa": r["targa"], "lavoro": r["descrizione"], "stato": r["stato"],
              "stato_testo": D.NOMI_STATO.get(r["stato"], r["stato"]), "nostra": bool(r["nostra"]), "al_lavoro": r["al_lavoro"], "ricambi_mancanti": int(r["mancano"] or 0),
-             "entro": O._quando_txt(D.dt(r["consegna_il"])) if r["consegna_il"] else None, "in_ritardo": bool(r["consegna_il"] and D.dt(r["consegna_il"]) < D.ora()),
+             "entro": _entro(r["consegna_il"]) if r["consegna_il"] else None, "in_ritardo": bool(r["consegna_il"] and D.dt(r["consegna_il"]) < D.ora()),
              "quando": (q.strftime("%H:%M") if q.date() == oggi else q.strftime("%d/%m %H:%M")) if q else None}
         if r["stato"] == "pronto" and not r["al_lavoro"]:          # finita: non è più da fare né da assegnare
             pronte.append(x)
