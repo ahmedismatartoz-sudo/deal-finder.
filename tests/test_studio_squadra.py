@@ -335,7 +335,7 @@ def test_alle_aste_non_si_offre(monkeypatch):
         assert B.acquisto(t), t
     assert not B.acquisto("Scarica documento") and not B.acquisto("Offerte ricevute")
     c = B.Compito(id="x", dealer_id=1, obiettivo="vai su AUTO1", siti=[B.TUTTI_I_SITI])
-    for v, va in (("1.4.5", False), ("1.4.6", True)):
+    for v, va in (("1.4.5", False), ("1.4.7", True)):
         monkeypatch.setitem(B._ESTENSIONE, 1, {"visto": 0, "versione": v})
         assert isinstance(B.comando_da(c, "navigate", {"url": "https://www.auto1.com/it/merchant"}), dict) is va
 
@@ -401,7 +401,7 @@ def test_salva_file_dal_browser(db, monkeypatch):
     nomi = lambda: [t.get("name") for t in B.strumenti("toolset", False, B._sa_salvare(c))]
     monkeypatch.setitem(B._ESTENSIONE, 1, {"visto": 0, "versione": "1.4.5"})
     assert "salva_file" not in nomi() and isinstance(B.comando_da(c, "salva_file", {}), str)
-    monkeypatch.setitem(B._ESTENSIONE, 1, {"visto": 0, "versione": "1.4.6"})
+    monkeypatch.setitem(B._ESTENSIONE, 1, {"visto": 0, "versione": "1.4.7"})
     assert "salva_file" in nomi() and B.comando_da(c, "salva_file", {"target": {"type": "ref", "ref": "ref_3"}}) == {"azione": "salva_file", "target": {"ref": "ref_3"}}
     cl, dati = _client(), XML.replace("NUM", "20").encode()
     r = cl.post(f"/api/studio/browser/file?id=ab12cd&firma={B.firma_compito(c)}&nome=f.xml", content=dati).json()
@@ -697,3 +697,55 @@ def test_browser_carmove_consigli_e_dati_letti():
     assert "Carmove" not in str(B.nuovo_compito(992, "apri subito e leggi", ["*"]).messaggi[0])
     fine = next(x for x in B.STRUMENTI_NOSTRI if x["name"] == "fine_compito")
     assert "dati" in fine["input_schema"]["properties"] and "dati" not in fine["input_schema"]["required"]
+
+
+def test_notifica_al_collega_con_la_pagina_chiusa(db, monkeypatch):
+    """01/01: «di' a Beppe che...» suona sul telefono di Beppe, mai su quello del titolare (e il contrario); tolto lui, muore l'iscrizione."""
+    from types import SimpleNamespace
+
+    from dealfinder.web import studio_notifiche as N
+    from tests.test_studio_notifiche import _telefono
+    db.execute("DELETE FROM studio_push")
+    monkeypatch.setattr(N, "configurate", lambda: True)
+    monkeypatch.setattr(N, "intestazione_vapid", lambda ep: "vapid prova")
+    giorno = D.ora().replace(hour=11)
+    monkeypatch.setattr(D, "ora", lambda: giorno)
+    suonati = []
+    monkeypatch.setattr(N, "_http", lambda: SimpleNamespace(post=lambda ep, **k: suonati.append(ep[-5:]) or SimpleNamespace(status_code=201), close=lambda: None))
+    c, h, p = _persona(db, "Beppe")
+    _persona(db, "Anna", "segreteria")
+
+    def tel(n):
+        _k, chiave, auth = _telefono()
+        return {"endpoint": f"https://fcm.googleapis.com/fcm/send/{n}", "p256dh": chiave, "auth": auth}
+    N.iscrivi(db, 1, tel("TITOL"))
+    assert c.get("/api/studio/squadra/notifiche", headers=h).status_code == 200
+    r = c.post("/api/studio/squadra/notifiche", headers=h, json=tel("BEPPE"))
+    assert r.status_code == 200 and r.json()["dispositivi"] == 1, r.text
+    assert c.post("/api/studio/notifiche/iscrivi", headers=h, json=tel("FURBO")).status_code == 403                        # mai quelle del titolare
+    out = SQ.messaggio_squadra(db, U, {"a": "tutti", "testo": "la Golf è urgente"})
+    assert suonati == ["BEPPE"] and out["notifica_sul_telefono"] == ["Beppe"] and len(out["consegnato_a"]) == 2
+    N.manda(db, 1, {"titolo": "guadagno", "testo": "solo per lui"})
+    assert suonati == ["BEPPE", "TITOL"] and len(N.dispositivi(db, 1)) == 1
+    assert "a Beppe: «la Golf è urgente» NON ancora letto" in SQ.nota(db, 1)
+    assert c.get("/api/studio/squadra/messaggi", headers=h).json()["messaggi"][0]["testo"] == "la Golf è urgente"
+    assert "a Beppe: «la Golf è urgente» letto alle" in SQ.nota(db, 1)
+    monkeypatch.setattr(D, "ora", lambda: giorno.replace(hour=23))
+    assert SQ.messaggio_squadra(db, U, {"a": "Beppe", "testo": "domani"})["notifica_sul_telefono"] == [] and len(suonati) == 2          # di notte no, ma resta da leggere
+    monkeypatch.setattr(D, "ora", lambda: giorno)
+    db.execute("UPDATE dealer_sessions SET last_seen_at=now() - interval '91 days' WHERE method=%s", (f"persona:{p['id']}",))
+    SQ.messaggio_squadra(db, U, {"a": "Beppe", "testo": "ci sei?"})
+    assert len(suonati) == 2 and db.execute("SELECT count(*) AS n FROM studio_push WHERE persona_id IS NOT NULL").fetchone()["n"] == 0
+    c, h, p = _persona(db, "Carlo")
+    c.post("/api/studio/squadra/notifiche", headers=h, json=tel("CARLO"))
+    cod = c.post("/api/studio/squadra/notifiche", headers=h, json={"icona": True}).json()["codice"]                          # icona dell'iPhone: rientra da solo, una volta
+    assert _client().post("/api/squadra/entra", json={"codice": cod}).json()["nome"] == "Carlo"
+    SQ.squadra(db, U, {"azione": "togli", "nome": "Carlo"})
+    assert db.execute("SELECT count(*) AS n FROM studio_push WHERE persona_id IS NOT NULL").fetchone()["n"] == 0
+
+
+def test_la_notifica_di_un_collega_apre_solo_la_sua_pagina():
+    from dealfinder.web import studio_notifiche as N
+    assert N.url_sicuro("/squadra") == "/squadra" and N.url_sicuro("/squadra/../admin") == "/studio"
+    c = _client()
+    assert c.get("/squadra-sw.js").headers["service-worker-allowed"] == "/squadra" and c.get("/studio-sw.js").headers["service-worker-allowed"] == "/studio"

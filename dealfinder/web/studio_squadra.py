@@ -53,7 +53,7 @@ PERCORSI = [(m, re.compile(p)) for m, p in (
     ("GET", r"/api/studio/chat"), ("GET", r"/api/studio/chat/\d+"), ("DELETE", r"/api/studio/chat/\d+"), ("POST", r"/api/studio/chat/(?:invia|file)"),
     ("GET", r"/api/studio/chat/file/\d+(?:/mini)?"), ("POST", r"/api/studio/chat/\d+/(?:rinomina|rigenera)"),
     ("POST", r"/api/studio/chat/\d+/azione/\d+/(?:conferma|annulla)"), ("POST", r"/api/studio/trascrivi"), ("POST", r"/api/studio/documento/apri"),
-    ("GET", r"/api/studio/squadra/(?:io|documenti|officina|messaggi|documento/\d+)"), ("POST", r"/api/studio/squadra/(?:documenti|collega)"), ("POST", r"/api/auth/esci"))]
+    ("GET", r"/api/studio/squadra/(?:io|documenti|officina|messaggi|notifiche|documento/\d+)"), ("POST", r"/api/studio/squadra/(?:documenti|collega|notifiche)"), ("POST", r"/api/auth/esci"))]
 
 
 def _j(v, vuoto):
@@ -150,8 +150,7 @@ def nota(conn, did: int) -> str:
     righe = [f"ISTRUZIONI DEL TITOLARE (seguile sempre. {_CONFINE}):\n{t}"] if t else []
     if pp:
         righe.append("In squadra: " + "; ".join(f"{p['nome']} ({p['ruolo']})" + (f", istruzioni per il suo Jarvis: {p['istruzioni']}" if p["istruzioni"] else "") for p in pp))
-    m = _da_dire(conn, did, None)
-    return "\n".join(righe + ([m] if m else []))
+    return "\n".join(righe + [m for m in (_da_dire(conn, did, None), _mandati(conn, did, None)) if m])
 
 
 # ------------------------------------------------------------------ i messaggi tra titolare e dipendenti
@@ -177,13 +176,27 @@ def messaggio_squadra(conn, user: dict, a: dict) -> dict:
     for p in verso:
         conn.execute("INSERT INTO studio_squadra_messaggi (dealer_id, da, da_id, a_id, testo) VALUES (%s,%s,%s,%s,%s)", (did, da, sono, p["id"] if p else None, t))
     conn.commit()
-    if None in verso and 8 <= D.ora().hour < 22:
+    suonato = []
+    for p in verso if not D.in_silenzio() else []:
         try:
             from . import studio_notifiche as N
-            N.manda(conn, did, {"titolo": da, "testo": t[:200], "url": "/studio", "tag": f"squadra-{sono}", "tipo": "messaggio"})
-        except Exception:                                  # la notifica è in più: il messaggio c'è già
+            r = N.manda(conn, did, {"titolo": da, "testo": t[:200], "url": "/squadra" if p else "/studio", "tag": f"squadra-{sono}", "tipo": "messaggio", "ttl": 12 * 3600},
+                        persona=p["id"] if p else None)
+            suonato += [p["nome"] if p else "titolare"] if r["inviate"] else []
+        except Exception as e:                             # la notifica è in più: il messaggio c'è già
             conn.rollback()
-    return {"ok": True, "consegnato_a": [p["nome"] if p else "titolare" for p in verso], "nota": "lo legge appena apre il suo Jarvis"}
+            log.info("STUDIO squadra: notifica non partita (%s)", type(e).__name__)
+    return {"ok": True, "consegnato_a": [p["nome"] if p else "titolare" for p in verso], "notifica_sul_telefono": suonato,
+            "nota": "chi ha la notifica lo vede subito; gli altri lo leggono quando aprono il loro Jarvis (di notte niente notifiche)"}
+
+
+def _mandati(conn, did: int, da_id) -> str:
+    """«Beppe l'ha letto?»: i messaggi mandati da chi parla nell'ultimo giorno, con l'ora in cui sono stati letti."""
+    ora = lambda v: D.dt(v).astimezone(D.ROMA).strftime("%H:%M")      # noqa: E731
+    rr = conn.execute("SELECT m.testo, m.creato, m.letto, COALESCE(p.nome, 'titolare') AS a FROM studio_squadra_messaggi m LEFT JOIN studio_persone p ON p.id=m.a_id WHERE m.dealer_id=%s "
+                      "AND m.da_id IS NOT DISTINCT FROM %s AND m.creato > now()-interval '24 hours' ORDER BY m.id DESC LIMIT 8", (did, da_id)).fetchall()[::-1]
+    return "\n".join(["Messaggi che ha mandato alla squadra chi ti parla:"] + [f"- {ora(r['creato'])} a {r['a']}: «{pulito_riga(r['testo'])[:120]}» "
+                     + (f"letto alle {ora(r['letto'])}" if r["letto"] else "NON ancora letto") for r in rr]) if rr else ""
 
 
 def _da_dire(conn, did: int, persona_id) -> str:
@@ -215,7 +228,7 @@ def messaggi_nuovi(conn, user: dict, a: dict | None = None) -> dict:
 def sezione(conn, did: int, p: dict) -> str:
     """Il prompt di una persona della squadra, al posto di note, memoria e gusti del titolare."""
     t = _istruzioni(conn, did)["testo"]
-    ff, mm = _fatti(conn, did, p["id"]), _da_dire(conn, did, p["id"])
+    ff, mm = _fatti(conn, did, p["id"]), "\n".join(x for x in (_da_dire(conn, did, p["id"]), _mandati(conn, did, p["id"])) if x)
     no = [] if "guadagni" in p["puo"] else ["Prezzi d'acquisto, margini e guadagni non li vedi: se li chiede, digli di sentire il titolare. Non stimarli."]
     return "\n".join([
         f"ADESSO PARLI CON {p['nome'].upper()}, NON CON IL TITOLARE. Lavora in {RUOLI[p['ruolo']]}. Dove sopra c'è scritto «il titolare», qui vale {p['nome']}, ma può fare solo le cose "
@@ -255,6 +268,19 @@ def istruzioni_jarvis(conn, user: dict, a: dict) -> dict:
     return {"ok": True, "per": chi, "istruzioni": t, "prima": prima}
 
 
+def notifiche(conn, user: dict, a: dict) -> dict:
+    """Il telefono di un collega: la chiave per iscriversi (GET), l'iscrizione, o il codice per rientrare dall'icona dell'iPhone (che non ha l'accesso di Safari)."""
+    from . import studio_notifiche as N
+    p = di(user)
+    if not p:
+        raise Errore("le tue notifiche si accendono da Studio, sezione Notifiche")
+    if a.get("icona"):
+        return {"codice": crea_invito(conn, user["id"], p["id"])["link"].split("#entra=")[1]}
+    if a.get("endpoint"):
+        return N.iscrivi(conn, user["id"], a, p["id"], user.get("sid"))
+    return {"chiave": N.chiave_pubblica() if N.configurate() else None}
+
+
 # ------------------------------------------------------------------ persone
 def elenco(conn, did: int) -> list[dict]:
     return [{**dict(r), "puo": _j(r["puo"], [])} for r in conn.execute(
@@ -279,6 +305,8 @@ def _dimentica_sessioni(did: int) -> None:
 
 def _chiudi_accessi(conn, did: int, pid: int) -> None:
     conn.execute("UPDATE dealer_sessions SET revoked_at=now(), revoked_why='uscita' WHERE dealer_id=%s AND method=%s AND revoked_at IS NULL", (did, f"{METODO}{pid}"))
+    conn.execute("DELETE FROM studio_push WHERE dealer_id=%s AND persona_id=%s", (did, pid))
+    conn.commit()
     _dimentica_sessioni(did)
 
 
@@ -570,6 +598,7 @@ ROTTE = [
     Route("/api/squadra/entra", _entra, methods=["POST"]), Route("/api/squadra/schermo", _schermo_dati),
     Route("/api/studio/squadra/io", _rotta(_io)),
     Route("/api/studio/squadra/messaggi", _rotta(messaggi_nuovi)),
+    Route("/api/studio/squadra/notifiche", _rotta(notifiche)), Route("/api/studio/squadra/notifiche", _rotta(notifiche), methods=["POST"]),
     Route("/api/studio/squadra/officina", _rotta(lambda c, u, a: officina(c, u["id"]))),
     Route("/api/studio/squadra/documenti", _rotta(_doc("documenti"))), Route("/api/studio/squadra/documenti", _carica, methods=["POST"]),
     Route("/api/studio/squadra/collega", _rotta(_doc("collega_documento")), methods=["POST"]),

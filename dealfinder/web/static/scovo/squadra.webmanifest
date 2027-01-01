@@ -1,0 +1,13 @@
+{
+  "name": "Jarvis, la squadra",
+  "short_name": "Jarvis",
+  "lang": "it",
+  "scope": "/squadra",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#101214",
+  "icons": [
+    {"src": "/static/scovo/icon-192.png", "sizes": "192x192", "type": "image/png"},
+    {"src": "/static/scovo/icon-512.png", "sizes": "512x512", "type": "image/png"}
+  ]
+}

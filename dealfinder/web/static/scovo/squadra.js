@@ -144,6 +144,32 @@
     try { const d = await api("/api/studio/squadra/messaggi"); if (d.messaggi?.length) { detti.push(...d.messaggi); if ($(".messaggi")) mostraChat(); else avviso("Messaggio da " + d.messaggi[0].da); } } catch (e) {}
   }
   setInterval(arrivati, 40000); addEventListener("visibilitychange", arrivati);
+  /* la notifica con la pagina chiusa: iscrizione di questa persona, service worker /squadra-sw.js (studio_sw.js) */
+  const iPhone = /iPhone|iPad/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  const puo = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+  async function iscrivi(chiede) {
+    const permesso = chiede ? await Notification.requestPermission() : "granted";             // subito, dentro il tocco: l'iPhone lo vuole
+    if (permesso !== "granted") throw new Error("Notifiche bloccate: riaccendile nelle impostazioni del telefono per questa pagina");
+    const {chiave} = await api("/api/studio/squadra/notifiche");
+    if (!chiave) throw new Error("Le notifiche non sono ancora accese per il salone");
+    const r = await navigator.serviceWorker.register("/squadra-sw.js", {scope: "/squadra"}); await navigator.serviceWorker.ready;
+    const byte = Uint8Array.from(atob(chiave.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - chiave.length % 4) % 4)), c => c.charCodeAt(0));
+    let s = await r.pushManager.getSubscription();
+    if (s && String(new Uint8Array(s.options.applicationServerKey || [])) !== String(byte)) { await s.unsubscribe(); s = null; }
+    const j = (s || await r.pushManager.subscribe({userVisibleOnly: true, applicationServerKey: byte})).toJSON();
+    await api("/api/studio/squadra/notifiche", {endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth, dispositivo: iPhone ? "iPhone" : /Android/.test(navigator.userAgent) ? "Android" : "Computer"});
+  }
+  async function avvisami(e) {
+    const z = e.target.parentElement;
+    if (!puo) {              // l'icona sulla Home non ha l'accesso di Safari: l'indirizzo porta con sé un codice per rientrare
+      const {codice} = await api("/api/studio/squadra/notifiche", {icona: true}); history.replaceState(null, "", "/squadra#casa=" + codice);
+      return z.replaceChildren(el("p", {className: "piano", textContent: "Su iPhone serve l'icona: tocca Condividi, poi «Aggiungi alla schermata Home». Apri Jarvis da lì e tocca di nuovo «Avvisami»."}));
+    }
+    await iscrivi(true); z.remove(); avviso("Fatto: ti avviso quando arriva un messaggio");
+  }
+  const avvisi = () => (puo ? Notification.permission === "default" : iPhone)
+    ? el("div", {className: "fila avvisami"}, el("button", {className: "b", type: "button", textContent: "Avvisami quando arriva un messaggio", onclick: prova(avvisami)})) : "";
+  if (!capo && puo) navigator.serviceWorker.addEventListener("message", e => { if (e.data?.studio === "apri") { location.hash = "chat"; arrivati(); } });
   let reg = null;
   async function voce() {
     if (reg) { reg.stop(); return; }
@@ -173,7 +199,7 @@
     if (scriveva) testo.focus();
   }
   function vChat() {
-    vista.className = "chat"; vista.replaceChildren(el("div", {className: "messaggi", ariaLive: "polite"}), el("div", {className: "scrivi"}));
+    vista.className = "chat"; vista.replaceChildren(avvisi(), el("div", {className: "messaggi", ariaLive: "polite"}), el("div", {className: "scrivi"}));
     vista.ondragover = e => e.preventDefault();
     vista.ondrop = e => { e.preventDefault(); allegati = [...allegati, ...e.dataTransfer.files].slice(0, 40); disegnaScrivi(); };
     mostraChat(); disegnaScrivi(); riprendi().then(arrivati);
@@ -347,9 +373,13 @@
         const d = await api("/api/squadra/entra", {codice}); token = d.token; try { localStorage.setItem(CHIAVE, JSON.stringify(token)); } catch (e) {}
         history.replaceState(null, "", "/squadra"); await avvia(); })}));
     }
+    if (h.get("casa") && !token) try {               // prima apertura dall'icona dell'iPhone
+      token = (await api("/api/squadra/entra", {codice: h.get("casa")})).token; localStorage.setItem(CHIAVE, JSON.stringify(token));
+    } catch (e) {}
     if (!token) return fuori();
     try { io = await api("/api/studio/squadra/io"); } catch (e) { if (vista.childElementCount === 0) messaggio("Non si apre", e.message); return; }
     $("#salone").textContent = io.salone || "Skovo"; $("#testa").hidden = false; vai();
+    if (!capo && puo && Notification.permission === "granted") iscrivi().catch(() => {});       // accesso nuovo o chiave cambiata: l'iscrizione lo segue
   }
   addEventListener("hashchange", vai);
   avvia();

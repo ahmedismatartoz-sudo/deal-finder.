@@ -47,7 +47,8 @@ self.addEventListener("fetch", e => {
 });
 
 /* solo pagine di Studio: un messaggio non può aprire altri siti */
-const sicuro = u => /^\/studio(?:\/jarvis)?(\?[A-Za-z0-9_=&%.\-]*)?$/.test(String(u || "")) ? String(u) : "/studio";
+const SQUADRA = /\/squadra$/.test((self.registration || {}).scope || ""), CASA = SQUADRA ? "/squadra" : "/studio";   /* 01/01: il telefono di un collega apre solo la sua pagina */
+const sicuro = u => (SQUADRA ? /^\/squadra$/ : /^\/studio(?:\/jarvis)?(\?[A-Za-z0-9_=&%.\-]*)?$/).test(String(u || "")) ? String(u) : CASA;
 
 self.addEventListener("push", e => {
   let d = {};
@@ -81,7 +82,7 @@ self.addEventListener("notificationclick", e => {
     for (const c of finestre) {
       let p = "";
       try { p = new URL(c.url).pathname; } catch (err) {}
-      if (p === "/studio" || p.startsWith("/studio/")) {
+      if (p === CASA || p.startsWith(CASA + "/")) {
         try { await c.focus(); } catch (err) {}
         /* 26/12: la pagina del Jarvis nuovo non ha le sezioni: una notifica che non è per lui porta quella finestra nel gestionale */
         if (p === "/studio/jarvis" && url === "/studio/jarvis") return;      /* un lavoro finito: il risultato è già lì */

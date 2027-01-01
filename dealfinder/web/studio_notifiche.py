@@ -328,32 +328,33 @@ def chiavi_valide(p256dh, auth) -> tuple[str, str]:
     return b64u(pub), b64u(a)
 
 
-def iscrivi(conn, did: int, a: dict) -> dict:
+def iscrivi(conn, did: int, a: dict, persona: int | None = None, sessione: str | None = None) -> dict:
+    """persona/sessione (01/01): il telefono di un collega della squadra. NULL = del titolare: le due cose non si mischiano mai."""
     if not configurate():
         raise D.Errore("le notifiche non sono ancora attive sul server (mancano le chiavi): avvisa l'assistenza")
     ep = endpoint_valido(a.get("endpoint"))
     p, au = chiavi_valide(a.get("p256dh"), a.get("auth"))
     nome = D.testo(a.get("dispositivo"), 60)
     # stesso telefono iscritto di nuovo (o passato a un altro account del salone): una riga sola, all'ultimo che l'ha chiesto
-    r = conn.execute("INSERT INTO studio_push (dealer_id, endpoint, p256dh, auth, dispositivo) VALUES (%s, %s, %s, %s, %s) "
+    r = conn.execute("INSERT INTO studio_push (dealer_id, endpoint, p256dh, auth, dispositivo, persona_id, sessione) VALUES (%s, %s, %s, %s, %s, %s, %s) "
                      "ON CONFLICT (endpoint) DO UPDATE SET dealer_id=EXCLUDED.dealer_id, p256dh=EXCLUDED.p256dh, auth=EXCLUDED.auth, "
-                     "dispositivo=COALESCE(EXCLUDED.dispositivo, studio_push.dispositivo), errori=0 RETURNING id",
-                     (did, ep, p, au, nome)).fetchone()
-    conn.execute("DELETE FROM studio_push WHERE dealer_id=%s AND id NOT IN (SELECT id FROM studio_push WHERE dealer_id=%s "
-                 "ORDER BY id DESC LIMIT %s)", (did, did, DISPOSITIVI_MAX))
+                     "persona_id=EXCLUDED.persona_id, sessione=EXCLUDED.sessione, dispositivo=COALESCE(EXCLUDED.dispositivo, studio_push.dispositivo), errori=0 RETURNING id",
+                     (did, ep, p, au, nome, persona, sessione)).fetchone()
+    conn.execute("DELETE FROM studio_push WHERE dealer_id=%s AND persona_id IS NOT DISTINCT FROM %s AND id NOT IN (SELECT id FROM studio_push WHERE "
+                 "dealer_id=%s AND persona_id IS NOT DISTINCT FROM %s ORDER BY id DESC LIMIT %s)", (did, persona, did, persona, DISPOSITIVI_MAX))
     conn.commit()
-    n = conn.execute("SELECT count(*) AS n FROM studio_push WHERE dealer_id=%s", (did,)).fetchone()["n"]
+    n = conn.execute("SELECT count(*) AS n FROM studio_push WHERE dealer_id=%s AND persona_id IS NOT DISTINCT FROM %s", (did, persona)).fetchone()["n"]
     log.info("STUDIO notifiche: commerciante %s, telefono iscritto (%s dispositivi)", did, n)
     return {"ok": True, "id": r["id"] if r else None, "dispositivi": int(n)}
 
 
-def disiscrivi(conn, did: int, a: dict) -> dict:
+def disiscrivi(conn, did: int, a: dict, persona: int | None = None) -> dict:
     if a.get("id") not in (None, ""):
         i = D.intero(a.get("id"), "dispositivo")
-        r = conn.execute("DELETE FROM studio_push WHERE dealer_id=%s AND id=%s RETURNING id", (did, i)).fetchall()
+        r = conn.execute("DELETE FROM studio_push WHERE dealer_id=%s AND persona_id IS NOT DISTINCT FROM %s AND id=%s RETURNING id", (did, persona, i)).fetchall()
     elif a.get("endpoint"):
-        r = conn.execute("DELETE FROM studio_push WHERE dealer_id=%s AND endpoint=%s RETURNING id",
-                         (did, str(a["endpoint"]).strip()[:2000])).fetchall()
+        r = conn.execute("DELETE FROM studio_push WHERE dealer_id=%s AND persona_id IS NOT DISTINCT FROM %s AND endpoint=%s RETURNING id",
+                         (did, persona, str(a["endpoint"]).strip()[:2000])).fetchall()
     else:
         raise D.Errore("quale telefono tolgo?")
     conn.commit()
@@ -379,7 +380,7 @@ def rinnova(conn, a: dict) -> dict:
 
 
 def dispositivi(conn, did: int) -> list:
-    righe = conn.execute("SELECT id, dispositivo, creato, ultimo_ok, errori FROM studio_push WHERE dealer_id=%s ORDER BY id",
+    righe = conn.execute("SELECT id, dispositivo, creato, ultimo_ok, errori FROM studio_push WHERE dealer_id=%s AND persona_id IS NULL ORDER BY id",
                          (did,)).fetchall()
     return [D._riga(r) for r in righe]
 
@@ -445,16 +446,21 @@ def corpo_messaggio(msg: dict) -> bytes:
 def url_sicuro(u) -> str:
     """Il tocco sulla notifica apre solo pagine di Studio."""
     s = str(u or "").strip()
-    return s if re.fullmatch(r"/studio(?:/jarvis)?(?:\?[A-Za-z0-9_=&%.\-]*)?", s) else "/studio"
+    return s if re.fullmatch(r"/(?:studio(?:/jarvis)?|squadra)(?:\?[A-Za-z0-9_=&%.\-]*)?", s) else "/studio"
 
 
-def manda(conn, did: int, msg: dict, http=None, adesso: datetime | None = None) -> dict:
-    """Manda una notifica a tutti i telefoni del salone. Ritorna {inviate, tolte, errori, transitori, dispositivi}.
+def manda(conn, did: int, msg: dict, http=None, adesso: datetime | None = None, persona: int | None = None) -> dict:
+    """Manda una notifica ai telefoni del titolare o, con persona, solo a quelli di quel collega. Ritorna {inviate, tolte, errori, transitori, dispositivi}.
     404/410: iscrizione scaduta, si cancella. 429/5xx/rete: errore passeggero (si conta). Mai endpoint o chiavi nei log."""
     out = {"inviate": 0, "tolte": 0, "errori": 0, "transitori": 0, "dispositivi": 0, "configurate": configurate()}
     if not out["configurate"]:
         return out
-    subs = conn.execute("SELECT id, endpoint, p256dh, auth FROM studio_push WHERE dealer_id=%s ORDER BY id", (did,)).fetchall()
+    if persona is not None:                                 # tolto dalla squadra, uscito o fermo da 90 giorni: il suo telefono non riceve più
+        from .sessions import SESSIONE_GIORNI
+        conn.execute("DELETE FROM studio_push p WHERE p.dealer_id=%s AND p.persona_id=%s AND NOT EXISTS (SELECT 1 FROM dealer_sessions s JOIN studio_persone x ON "
+                     "x.id=p.persona_id AND x.dealer_id=p.dealer_id AND x.attiva WHERE s.id=p.sessione AND s.dealer_id=p.dealer_id AND s.method='persona:' || p.persona_id "
+                     "AND s.revoked_at IS NULL AND s.last_seen_at > now() - make_interval(days => %s))", (did, persona, SESSIONE_GIORNI))
+    subs = conn.execute("SELECT id, endpoint, p256dh, auth FROM studio_push WHERE dealer_id=%s AND persona_id IS NOT DISTINCT FROM %s ORDER BY id", (did, persona)).fetchall()
     out["dispositivi"] = len(subs)
     if not subs:
         return out
@@ -869,7 +875,7 @@ def crea_promemoria(conn, did: int, a: dict, adesso: datetime | None = None) -> 
                      "VALUES (%s, 'promemoria', %s, 'Promemoria', %s, %s, %s, true) ON CONFLICT (dealer_id, chiave) DO NOTHING",
                      (did, _chiave_avviso(q, testo), testo, D.J({"promemoria_id": pid}), q))
     conn.commit()
-    n = conn.execute("SELECT count(*) AS n FROM studio_push WHERE dealer_id=%s", (did,)).fetchone()["n"]
+    n = conn.execute("SELECT count(*) AS n FROM studio_push WHERE dealer_id=%s AND persona_id IS NULL", (did,)).fetchone()["n"]
     pref = preferenze(conn, did)
     out = {"ok": True, "id": pid, "testo": testo, "quando": D.fmt_ora(q), "quando_frase": frase_quando(q, adesso),
            "ripeti": frase_ripeti(w["ripeti"], w["ora_locale"], w["giorno"])}
@@ -1265,9 +1271,10 @@ async def _rinnova(request):
 
 
 def service_worker(request):
+    """Lo stesso file per il titolare (/studio-sw.js, pagine /studio) e per la squadra (/squadra-sw.js, pagina /squadra): due iscrizioni separate."""
     from starlette.responses import FileResponse
     return FileResponse(CARTELLA / "studio_sw.js", media_type="text/javascript",
-                        headers={"Cache-Control": "no-cache", "Service-Worker-Allowed": "/studio"})
+                        headers={"Cache-Control": "no-cache", "Service-Worker-Allowed": "/squadra" if request.url.path.startswith("/squadra") else "/studio"})
 
 
 def manifest(request):
@@ -1279,7 +1286,7 @@ def manifest(request):
 def _rotte():
     from starlette.routing import Route
     return [
-        Route("/studio-sw.js", service_worker),
+        Route("/studio-sw.js", service_worker), Route("/squadra-sw.js", service_worker),
         Route("/studio.webmanifest", manifest),
         Route("/api/studio/notifiche", _api(_r_stato)),
         Route("/api/studio/notifiche/iscrivi", _api(iscrivi), methods=["POST"]),
