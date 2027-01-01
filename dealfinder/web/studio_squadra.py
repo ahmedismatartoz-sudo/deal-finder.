@@ -44,7 +44,7 @@ STRUMENTI_DI = {"meccanico": _TUTTI, "segreteria": _TUTTI | _SEGRETERIA}
 # permessi in più che il titolare può dare a una persona, a parole: «la segreteria può vedere i guadagni»
 IN_PIU = {"guadagni": frozenset({"margine_auto", "spese_auto", "spesa_auto", "conto_economico"}),
           "fatture": frozenset({"fatture", "scadenze", "segna_pagata", "sollecito", "fattura_lavoro"}),
-          "prezzi": frozenset({"cambia_prezzo", "modifica_auto", "aggiungi_auto", "prezzo_mercato", "valuta_vendita"}),
+          "prezzi": frozenset({"cambia_prezzo", "modifica_auto", "aggiungi_auto", "prezzo_mercato", "valuta_vendita", "voci_contratto"}),
           "pubblicare": frozenset({"pubblica_auto", "prepara_e_pubblica", "togli_auto", "in_vetrina"}),
           "vendere": frozenset({"vendi_auto"})}
 _SEGRETI = re.compile(r"(?i)comprata_a|acquisto|margin|guadagn|profitt|utile$|rivendita|prezzo_minimo|costo_totale|costo_lavori|valore_stock")
