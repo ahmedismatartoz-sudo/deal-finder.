@@ -84,6 +84,7 @@ async function schede() {
 addEventListener("studio:today", async e => { r = e.detail || {}; scrivi(); await schede(); scrivi(); });
 
 function fraseOggi() {                                                  /* al massimo due fatti, il più urgente davanti */
+  if (window.StudioRitorno && window.StudioRitorno.testo) return window.StudioRitorno.testo;      /* 01/01: cosa è successo mentre era via (studio_ritorno.js) */
   if (!r) return "Guardo la giornata…";
   if (S.oggiVuoto) return "Sono pronto. Da dove cominciamo?";
   const fatti = [], p = pronte[0], nP = pronte.length || L(r.lavori_pronti_da_avvisare).length, adesso = new Date().toTimeString().slice(0, 5);
@@ -114,7 +115,7 @@ const DOMANDE = {officina: ["Lavori aperti"], agenda: ["Cosa ho oggi?", "Che imp
   crm: ["Chi devo richiamare?"], fatture: ["Chi mi deve pagare?"], conti: ["Come va questo mese?"], posta: ["Cosa c'è da gestire in posta?"], inbox: ["Chi aspetta una risposta?"], commercianti: ["Quali auto conviene proporre ai commercianti?"], magazzino: ["Cosa manca in magazzino?"]};
 const DATI = {officina: ["pronta", "attesa"], stock: ["ferme"], magazzino: ["scorta"], consegne: ["pronta"], crm: ["urgente"]};
 function mosse(tab) {
-  const v = (tab === "oggi" ? ["pronta", "urgente", "ferme", "scorta", "attesa"] : DATI[tab] || []).map(k => M[k]()).filter(Boolean);
+  const rit = tab === "oggi" && window.StudioRitorno || {}, v = rit.si ? [chiede("chat", "Sì: " + taglia(rit.si, 90), rit.si)] : rit.testo ? [] : (tab === "oggi" ? ["pronta", "urgente", "ferme", "scorta", "attesa"] : DATI[tab] || []).map(k => M[k]()).filter(Boolean);
   const max = tab === "oggi" ? 3 : 2, altre = tab === "oggi" ? ["Cosa ho oggi?", "Lavori aperti"] : DOMANDE[tab] || [];
   for (const d of altre) if (v.length < max && (tab !== "oggi" || r)) v.push(chiede(tab === "oggi" ? "chat" : "assistente", d));
   return v.slice(0, max);
@@ -138,6 +139,7 @@ function scrivi() {
     const sentito = $("st-sentito"), capito = sentito && !sentito.hidden ? sentito.textContent : "", ultimo = [...chat.querySelectorAll(".st-msg.lui")].map(x => x.textContent.trim()).filter(Boolean).pop();
     const t = stato === "conferma" ? NOMI.conferma + (fatto ? ": " + fatto : "") : stato === "ascolto" ? capito || (/^Ti ascolto/.test($("st-stato").textContent) ? $("st-stato").textContent : NOMI.ascolto) : stato === "pensa" ? NOMI.pensa
       : stato === "parla" ? taglia(ultimo, 170) || NOMI.parla : detto || fraseOggi();
+    frase.classList.toggle("racconta", !detto && !stato && !!(window.StudioRitorno || {}).testo);
     if (frase.textContent !== t) dilla(t);
     const spunta = metti(eroe.querySelector(".nxj-mosse"), stato === "conferma" ? '<button type="button" class="nxj-mossa si" data-nxj-rivedi><span>Rivedi e rispondi</span></button>' : htmlMosse(mosse("oggi")));
     if (spunta && !fermo.matches) [...eroe.querySelectorAll(".nxj-mosse>*")].forEach((b, i) => b.animate([{opacity: 0, transform: "translateY(18px) scale(.86)"}, {opacity: 1, transform: "none"}], {duration: 560, delay: 380 + i * 90, easing: "cubic-bezier(.32,1.28,.45,1)", fill: "backwards"}));

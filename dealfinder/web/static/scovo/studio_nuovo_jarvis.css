@@ -168,3 +168,6 @@ body[data-nxj="conferma"] .nxj-dice{--p:var(--nxj-si);background:var(--warn-soft
 }
 @media (min-width:980px) and (max-height:760px){.nx .nxj-frase{font-size:28px;line-height:34px}@container (min-width:940px){.nxj-in{gap:14px 28px}.nxj-in .nx-metrica{min-height:150px}.nxj-in .nx-metrica b{font-size:40px;line-height:46px}}}
 @media (prefers-reduced-motion:reduce){.nxj-centro .nxj-volto::before{animation:none}}
+
+/* 01/01: il racconto di quando rientra: più lungo della frase di sempre, tutto leggibile */
+.nx .nxj-frase.racconta{font-size:21px;line-height:29px;-webkit-line-clamp:unset;min-height:0}@media (min-width:980px){.nx .nxj-frase.racconta{font-size:20px;line-height:28px}}
