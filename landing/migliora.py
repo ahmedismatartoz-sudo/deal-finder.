@@ -99,7 +99,10 @@ DATE = {**{k: ("2026-12-23", "2026-12-23") for k in ("guide/esenzione-bollo-auto
         "guide/esenzione-bollo-auto-2027": ("2026-12-23", "2026-12-31"),
         "guide/recensioni-autosalone": ("2026-12-30", "2026-12-31"),
         **{k: ("2026-12-31", "2026-12-31") for k in ("cybersicurezza/windows-10-azienda-aggiornamenti", "guide/cambiare-gestionale-assistente-ai-data-act", "guide/eurotax-blu-giallo-differenza")},
-        **{k: (OGGI, "2026-12-31") for k in ("guide", "guide/quanto-vale-la-mia-auto", "guide/vendere-auto-a-commerciante", "assistente-ai-concessionarie")}}
+        **{k: (OGGI, "2026-12-31") for k in ("guide", "guide/quanto-vale-la-mia-auto", "guide/vendere-auto-a-commerciante", "assistente-ai-concessionarie")},
+        **{k: ("2027-01-01", "2027-01-01") for k in ("cybersicurezza/registrazione-nis2-portale-acn", "guide/farsi-trovare-da-chatgpt-autosalone", "guide/importare-auto-germania-rivendere", "guide/dove-mettere-annuncio-auto")},
+        **{k: (OGGI, "2027-01-01") for k in ("guide", "guide/regime-del-margine-auto-usate", "guide/vendere-auto-subito", "guide/foto-annuncio-auto", "assistente-ai-concessionarie")},
+        "guide/fattura-auto-usata-regime-margine": ("2026-12-31", "2027-01-01"), "cybersicurezza/nis2-chi-e-obbligato": ("2026-12-28", "2027-01-01"), "guide/chatgpt-autosalone": ("2026-12-29", "2027-01-01")}
 MESI = "gennaio febbraio marzo aprile maggio giugno luglio agosto settembre ottobre novembre dicembre".split()
 
 
