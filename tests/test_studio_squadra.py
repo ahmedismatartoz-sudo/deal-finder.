@@ -674,3 +674,26 @@ def test_regole_per_sempre():
     SQ.istruzioni_jarvis(db, U, {"per": "Anna Regole", "aggiungi": "Saluta."})
     SQ.istruzioni_jarvis(db, U, {"per": "Anna Regole", "aggiungi": "Dai del lei."})
     assert next(x for x in SQ.elenco(db, 1) if x["nome"] == "Anna Regole")["istruzioni"] == "Saluta.\nDai del lei."
+
+
+def test_importa_auto_con_targa_riconosce_quelle_prese_dagli_annunci(db):
+    """01/01 (Gruppo ASC): 71 auto da AutoScout24 senza targa, poi l'elenco del vecchio gestionale con le targhe: nessun doppione."""
+    db.execute("DELETE FROM gestionale_auto")
+    for m, v, km in (("318", "d Touring", 125000), ("318", "2.0 D Sport", 169000), ("116", "1.5 d", 125000)):
+        db.execute("INSERT INTO gestionale_auto (dealer_id, stato, marca, modello, versione, anno, km, prezzo, origine, origine_id) VALUES (1,'bozza','BMW',%s,%s,2014,%s,9950,'autoscout24',%s)",
+                   (m, v, km, f"{m}-{km}"))
+    r = DOC.importa_auto(db, U, {"auto": [{"marca": "BMW", "modello": "318 Touring", "anno": 2014, "km": 125000, "targa": "EX111AA", "comprata_a": 7000},
+                                          {"marca": "Bmw", "modello": "Serie 1 116", "anno": 2014, "km": 125000, "targa": "EX222BB", "comprata_a": 8000},
+                                          {"marca": "BMW", "modello": "X1", "anno": 2014, "km": 99000, "targa": "EX333CC"}]})
+    assert (len(r["aggiornate"]), len(r["nuove"])) == (2, 1), r
+    t = {x["targa"]: (x["modello"], x["comprata_a"]) for x in db.execute("SELECT targa, modello, comprata_a FROM gestionale_auto WHERE targa IS NOT NULL").fetchall()}
+    assert t["EX111AA"] == ("318", 7000) and t["EX222BB"] == ("116", 8000)
+
+
+def test_browser_carmove_consigli_e_dati_letti():
+    from dealfinder.web import studio_browser as B
+    c = B.nuovo_compito(991, "prendi targhe e prezzi d'acquisto da Carmove", ["*"])
+    assert "Report Vendite" in str(c.messaggi[0]) and B.scegli_braccio("leggi le auto", "app.carmove.it", cloud_ok=True)[0] == "estensione"
+    assert "Carmove" not in str(B.nuovo_compito(992, "apri subito e leggi", ["*"]).messaggi[0])
+    fine = next(x for x in B.STRUMENTI_NOSTRI if x["name"] == "fine_compito")
+    assert "dati" in fine["input_schema"]["properties"] and "dati" not in fine["input_schema"]["required"]

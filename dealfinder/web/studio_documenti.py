@@ -660,6 +660,24 @@ def elimina_documento(conn, user: dict, a: dict) -> dict:
 
 
 # ------------------------------------------------------------------ molte auto insieme (AUTO1, il file del vecchio gestionale)
+def _stessa_senza_targa(conn, did: int, x: dict):
+    """01/01 (Gruppo ASC): le auto prese dagli annunci non hanno la targa; quando arriva l'elenco con le targhe è la stessa auto, non
+    un'altra. Solo se marca, anno e km sono identici e ce n'è UNA sola (con due uguali decide il modello, se no si fa nuova)."""
+    try:
+        anno, km = int(x.get("anno") or 0), int(x.get("km") or 0)
+    except (TypeError, ValueError):
+        return None
+    if not (anno and km and x.get("marca")):
+        return None
+    marca = re.split(r"[\s-]", str(x["marca"]).strip().lower())[0]
+    righe = conn.execute("SELECT id, modello, versione FROM gestionale_auto WHERE dealer_id=%s AND stato<>'venduta' AND COALESCE(targa,'')='' AND COALESCE(telaio,'')='' "
+                         "AND lower(marca) LIKE %s AND anno=%s AND km=%s LIMIT 5", (did, marca + "%", anno, km)).fetchall()
+    if len(righe) > 1:
+        parole = set(re.findall(r"[a-z0-9]+", f"{x.get('modello') or ''}".lower()))
+        righe = [r for r in righe if parole & set(re.findall(r"[a-z0-9]+", str(r["modello"] or "").lower()))]
+    return _auto_riga(conn, did, "id=%s", (righe[0]["id"],)) if len(righe) == 1 else None
+
+
 def importa_auto(conn, user: dict, a: dict) -> dict:
     """Un elenco di auto già lette (dal browser, da un Excel): le nuove in bozza, quelle che ci sono completate solo dove è vuoto."""
     from . import gestionale as G
@@ -675,7 +693,7 @@ def importa_auto(conn, user: dict, a: dict) -> dict:
         try:
             targa, telaio = D.targa_pulita(x.get("targa")), re.sub(r"[^A-Z0-9]", "", str(x.get("telaio") or "").upper())
             g = (_auto_riga(conn, did, "upper(telaio)=%s", (telaio,)) if len(telaio) == 17 else None) or (
-                _auto_riga(conn, did, _TG.format("targa") + "=%s", (targa,)) if targa else None)
+                _auto_riga(conn, did, _TG.format("targa") + "=%s", (targa,)) if targa else None) or _stessa_senza_targa(conn, did, x)
             comprata = D.importo_auto(x.get("comprata_a"))
             soc = None
             if x.get("societa"):
