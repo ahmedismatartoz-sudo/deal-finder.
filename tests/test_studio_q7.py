@@ -156,11 +156,16 @@ PUBBLICHE = {
     "/api/studio/runway/genera": "21/12 ponte verso Runway: vale l'intestazione X-Skovo-Media (impronta del gettone), spento senza chiave Runway",
     "/api/studio/runway/compito/{tid}": "21/12 ponte verso Runway: vale l'intestazione X-Skovo-Media (SKOVO_MEDIA_TOKEN)",
     "/api/studio/runway/scarica/{tid}/{n:int}": "21/12 ponte verso Runway: vale l'intestazione X-Skovo-Media, solo file del compito",
+    "/squadra-sw.js": "01/01 service worker delle notifiche ai colleghi (file statico)",
+    "/squadra": "30/12 pagina di segreteria e meccanico: solo HTML, i dati passano dalle API con la loro sessione",
+    "/api/squadra/entra": "30/12 il codice dell'invito, una volta sola, diventa la sessione della persona",
+    "/api/squadra/schermo": "30/12 monitor dell'officina: vale il gettone firmato del link (401 senza), niente clienti né prezzi",
+    "/api/studio/browser/file": "30/12 il file scaricato da Jarvis nel Chrome del salone: vale la firma del compito in corso",
     "/api/studio/zernio/webhook": "webhook di Zernio (messaggi e account social): POST firmato X-Zernio-Signature (HMAC del nostro segreto)",
 }
 # corpo grezzo (file), non JSON: si provano a parte con il database
 GREZZI = {"/api/studio/crm/fatture/xml", "/api/studio/video/carica", "/api/studio/conti/estratto",
-          "/api/studio/chat/file"}                     # chat-jarvis: il file arriva così com'è (byte), non in JSON
+          "/api/studio/chat/file", "/api/studio/squadra/documenti"}                     # chat-jarvis: il file arriva così com'è (byte), non in JSON
 ENDPOINT = sorted({(r.path, m) for r in SA.ROTTE for m in (r.methods or {"GET"}) if m != "HEAD"})
 PERCORSI = sorted({p for p, _m in ENDPOINT})
 CONSENTITI = {p: {m for q, m in ENDPOINT if q == p} for p in PERCORSI}
@@ -171,7 +176,7 @@ SBAGLIATI = [(p, m) for p in PERCORSI for m in ("GET", "POST", "PUT", "PATCH", "
 
 def test_rotte_tutte_note():
     assert len(ENDPOINT) >= 40 and ("/studio", "GET") in ENDPOINT
-    assert all(p == "/studio" or p.startswith("/api/studio/") or p in PUBBLICHE for p in PERCORSI)
+    assert all(p in ("/studio", "/studio/squadra") or p.startswith("/api/studio/") or p in PUBBLICHE for p in PERCORSI)
     assert set(PUBBLICHE) <= set(PERCORSI)                          # l'elenco delle pubbliche non resta vecchio
 
 
@@ -186,7 +191,7 @@ def test_rotte_collegamenti_coperte():
     assert "/api/studio/conti/banca/ritorno" in PUBBLICHE and ("/api/studio/conti/banca/collega", "POST") in API
 
 
-@pytest.mark.parametrize("path", sorted(GREZZI))
+@pytest.mark.parametrize("path", sorted(GREZZI - {"/api/studio/squadra/documenti"}))    # lì un file illeggibile si dice file per file
 def test_file_grezzo_rovinato_400(cdb, path):
     """Le rotte che ricevono un file (fattura XML, clip video) con dentro spazzatura: 400 chiaro, mai 500."""
     r = cdb.post(path, headers={**H(1), "content-type": "application/octet-stream"}, content=b"{rotto\xff\xfe\x00")
