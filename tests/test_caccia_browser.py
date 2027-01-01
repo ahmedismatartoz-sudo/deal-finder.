@@ -531,3 +531,38 @@ def test_impara_solo_da_quello_che_spiega_il_titolare(br, monkeypatch):
     B.rispondi(1, c.id, "vai in Archivio e filtra per mese")
     passo(c, copione(fine))
     assert c.stato == "finito" and "Su aruba.it: le fatture ricevute stanno in Archivio" in regole["testo"] and "la prossima volta" in c.esito.lower()
+
+
+# ================================================================== 01/01: provato sui siti veri (Carmove, Aruba, AUTO1, AutoScout24)
+def test_la_spiegazione_arriva_intera_e_gli_si_dice_di_impararla(br):
+    c = B.nuovo_compito(1, "Leggi le Panda su AutoScout24", ["*"], "autoscout24.it")
+    passo(c, copione(usa("chiedi_utente", tipo="scelta", domanda="In che ordine le vuoi?")))
+    B.rispondi(1, c.id, "x" * 600 + " sempre per prezzo crescente")
+    crea = copione(usa("read_page"))
+    passo(c, crea)
+    assert "sempre per prezzo crescente" in crea.visti[0] and "impara" in crea.visti[0]
+
+
+def test_login_non_fatto_non_tiene_ferma_la_fila(br):
+    c = B.nuovo_compito(1, "Leggi le auto su Carmove", ["*"], "carmove.it")
+    passo(c, copione(usa("chiedi_utente", tipo="login", domanda="Entra tu in Carmove")))
+    br.orologio["t"] += B.LOGIN_IN_FILA_S + 5
+    c.visto = br.orologio["t"]
+    passo(c)
+    assert c.stato == "attesa_utente"                       # da solo aspetta come prima
+    altro = B.nuovo_compito(1, "Guarda i prezzi su Subito", ["*"])
+    assert altro.stato == "in_coda"
+    passo(c)
+    assert c.stato == "interrotto" and "carmove.it" in c.motivo and altro.stato == "in_attesa_estensione"
+
+
+def test_estensione_vecchia_si_dice_prima_di_partire(br, monkeypatch):
+    monkeypatch.setattr(B, "prontezza", lambda conn, did: {"stato": "pronta", "versione": "1.4.3"})
+    out = B.usa_browser(br, {"id": 1}, {"obiettivo": "Guarda i preferiti di AUTO1", "sito": "auto1.com"})
+    assert not out["ok"] and "1.4.6" in out["frase"] and not B._STORICO.get(1)
+    B._ESTENSIONE[1] = {"visto": br.orologio["t"], "versione": "1.4.3"}
+    testo = lambda ob: B.nuovo_compito(1, ob, ["*"]).messaggi[0]["content"]
+    assert "non puoi salvare file" in testo("Scarica le ultime due fatture da Aruba")
+    assert "non puoi salvare file" not in testo("Leggi le auto, non scaricare niente")
+    B._ESTENSIONE[1]["versione"] = "1.4.7"
+    assert "non puoi salvare file" not in testo("Scarica le ultime due fatture da Aruba")

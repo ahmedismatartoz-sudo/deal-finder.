@@ -372,6 +372,7 @@ def test_tante_cose_insieme_non_se_ne_perde_nessuna(db, monkeypatch):
     """«metti questa macchina, fammi un preventivo, analizza i preferiti di AUTO1 e prendi la fattura su Aruba»."""
     from tests.test_studio_q6 import Modello
     monkeypatch.setenv("ANTHROPIC_API_KEY", "x")
+    B._ESTENSIONE[1] = {"visto": B._adesso_s(), "versione": "1.4.7", "jarvis": True, "permesso": True}      # con la 1.4.3 AUTO1 non parte (01/01)
     for frase in ("Analizza i miei preferiti di AUTO1 e dimmi quali comprare", "Cerca su AUTO1 le Golf e confrontale"):
         assert B.scegli_braccio(frase)[1] == "serve_login"                  # mai la ricerca web pubblica
     m = Modello([("aggiungi_auto", {"marca": "Peugeot", "modello": "207", "targa": "AB123CD", "anno": 2010, "km": "140 mila", "prezzo": 3900}),
