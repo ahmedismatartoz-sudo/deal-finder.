@@ -586,7 +586,8 @@ def aggiungi_auto(conn, user: dict, a: dict) -> dict:
         if U.riga_valutazione(riga):
             G._salva_mercato(conn, aid, G.prezzo_giusto_zone(riga, GI.basi_per(conn, did, dict(riga)) or []))
             conn.commit()
-            mercato = D.prezzo_giusto(G._mia(conn, did, aid).get("mercato"))
+            from . import prezzi_as24 as PA                 # 01/01: la media che si dice è quella di AutoScout24, se c'è
+            mercato = (PA.cerca(dict(riga)) or {}).get("mercato") or D.prezzo_giusto(G._mia(conn, did, aid).get("mercato"))
     except Exception as e:
         conn.rollback()
         log.info("STUDIO aggiungi_auto: prezzo di mercato non calcolato (%s)", type(e).__name__)

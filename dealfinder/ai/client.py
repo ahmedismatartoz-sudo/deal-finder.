@@ -241,6 +241,8 @@ def _crea(**kwargs):
         except Exception as e:
             if not rifiuta_spegnere(kwargs.get("model"), e):
                 raise
+    if "thinking" not in kwargs and str(kwargs.get("model") or "") in SENZA_SPEGNERE:         # 01/01: ragiona comunque, e con 500 token finiva prima di rispondere
+        kwargs["max_tokens"] = int(kwargs.get("max_tokens") or 0) + 2000
     return client().messages.create(**kwargs)
 
 
