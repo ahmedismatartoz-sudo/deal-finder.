@@ -10,7 +10,7 @@ with sync_playwright() as p:
     g.goto("http://localhost:8099/guide/")
     for f in sorted(P.rglob("index.html")):
         k=str(f.parent.relative_to(P)).strip("."); s=f.read_text(); q=O/((k.replace("/","-") or "home")+".jpg")
-        if q.exists() and k!="guide": continue
+        if k.startswith("anteprima/") or q.exists() and k!="guide": continue  # le anteprime dei clienti non si toccano
         t=html.unescape(re.sub("<[^>]+>","",re.search(r"<h1[^>]*>(.*?)</h1>",s,re.S)[1]))
         sub="Dati di Scovo, 2026" if k.startswith(("modelli","dati")) else "Guida gratuita" if k.startswith("guide") else "Pronto intervento, 24 ore su 24" if k.startswith("cyber") else "Calcolatore gratuito" if k.startswith("calcolo") else "Milano e Lombardia"
         z=104 if len(t)<34 else 86 if len(t)<52 else 74
