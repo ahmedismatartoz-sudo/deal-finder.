@@ -1287,7 +1287,7 @@ def test_nota_di_credito_completa(db):
     d = salone(db, fiscale=True)
     l = _fatturata(db, d)
     arg, testo = O.prepara_nota_credito(db, d, {"_id": l["id"]})
-    assert "storna la fattura 1/2026" in testo and "311,10 €" in testo
+    assert f"storna la fattura 1/{D.ora().year}" in testo and "311,10 €" in testo
     nc = O.nota_di_credito(db, d, {**arg, "_adesso": LUN})
     assert nc["ok"] and nc["numero"] == "2/2026" and nc["totale"] == 311.1
     xml, nome = O.nota_credito_xml(db, d, l["id"])
