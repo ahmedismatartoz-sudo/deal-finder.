@@ -189,7 +189,7 @@ def _canali(db, aid):
 
 
 def _spenta_da(db, minuti, did=1):
-    db.execute("INSERT INTO gestionale_estensione (dealer_id, prezzi_visto_il, versione) VALUES (%s, now() - make_interval(mins => %s), '1.4.6') "
+    db.execute("INSERT INTO gestionale_estensione (dealer_id, prezzi_visto_il, versione) VALUES (%s, now() - make_interval(mins => %s), '1.4.7') "
                "ON CONFLICT (dealer_id) DO UPDATE SET prezzi_visto_il=EXCLUDED.prezzi_visto_il", (did, minuti))
     db.execute("INSERT INTO studio_posta_collegamenti (dealer_id, tipo, stato, ultimo_giro) VALUES (%s, 'portale:estensione', 'attivo', "
                "now() - make_interval(mins => %s)) ON CONFLICT (dealer_id, tipo) DO UPDATE SET ultimo_giro=EXCLUDED.ultimo_giro", (did, minuti))

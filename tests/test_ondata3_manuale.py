@@ -605,7 +605,7 @@ def test_versione_chiesta(qs, atteso):
 def test_estensione_1_3_0_ovunque():
     man = json.loads((EST / "manifest.json").read_text(encoding="utf-8"))
     # 1.4.0 (zero passi) contiene tutti i paletti della 1.3.0, che resta la versione minima per Jarvis
-    assert man["version"] == "1.4.6" and 'versione: "1.4.6"' in (EST / "config.js").read_text(encoding="utf-8")
+    assert man["version"] == "1.4.7" and 'versione: "1.4.7"' in (EST / "config.js").read_text(encoding="utf-8")
     assert SB.VERSIONE_MIN_ESTENSIONE == "1.3.0"
     assert "<b>1.3.0</b>" in (SCOVO / "studio_browser.js").read_text(encoding="utf-8")
     readme = (EST / "README.md").read_text(encoding="utf-8")
@@ -614,7 +614,7 @@ def test_estensione_1_3_0_ovunque():
 
 def test_mani_versione_alzata_e_invio_non_perde_l_acquisto_vietato():
     m = (EST / "lib" / "mani.js").read_text(encoding="utf-8")
-    assert "versione: 8" in m and "versione === 8" in m          # 1.4.5
+    assert "versione: 9" in m and "versione === 9" in m          # 1.4.7
     assert "if (r.serve_conferma || r.acquisto_vietato || r.campo_protetto || r.errore) return r;" in m
 
 
