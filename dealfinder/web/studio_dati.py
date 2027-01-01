@@ -2718,6 +2718,16 @@ def stock(conn, did: int, a: dict) -> dict:
         if prezzi_portali.get(x["id"]):
             x["portali"] = prezzi_portali[x["id"]]          # 12/12: prezzo sui portali (da solo / a mano con link)
         out.append(x)
+    if out:
+        try:                                                # 01/01: quanto ha già pagato il cliente
+            from . import studio_incassi as INC
+            soldi = INC.riepilogo(conn, did, [x["id"] for x in out])
+            for x in out:
+                if x["id"] in soldi:
+                    x["pagato_dal_cliente"] = soldi[x["id"]]
+        except Exception as e:
+            conn.rollback()
+            log.info("STUDIO stock: pagamenti non letti (%s)", type(e).__name__)
     if out:                                                 # 14/12: le foto dell'annuncio nello Stock (anche delle bozze)
         try:
             from . import gestionale as G
