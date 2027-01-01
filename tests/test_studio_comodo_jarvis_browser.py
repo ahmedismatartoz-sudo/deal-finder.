@@ -608,6 +608,7 @@ def test_carta_e_iban_rifiutati_prima_del_browser(pagina, sito):
 
 def test_tetto_di_passi(pagina, sito, monkeypatch):
     monkeypatch.setenv("STUDIO_BROWSER_PASSI", "3")
+    monkeypatch.setattr(B, "LETTURE_MAX", 3)                     # 01/01: le letture hanno un tetto loro
     c, pacco = nuovo()
     f = Finto(lambda f, kw: f.usa("read_page", {}) if f.n > 1 else f.usa("navigate", {"url": sito + "/index.html"}))
     out, _ = gira(c, pacco, Estensione(pagina, c.siti), f)

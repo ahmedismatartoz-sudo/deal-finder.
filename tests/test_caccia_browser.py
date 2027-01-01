@@ -465,3 +465,49 @@ def test_schermate_vecchie_tolte_a_gruppi():
     m = lambda n: [{"role": "user", "content": [{"type": "tool_result", "tool_use_id": str(i), "content": [img]}]} for i in range(n)]
     tenute = [sum(b["content"][0]["type"] == "image" for x in B.messaggi_per_modello(m(n)) for b in x["content"]) for n in range(1, 11)]
     assert tenute == [1, 2, 3, 4, 5, 2, 3, 4, 5, 2]
+
+
+# ================================================================== 01/01: tante auto, tetti, prova (prove con l'estensione vera in Chrome)
+def _conversazione(turni, per_turno, lungo=0):
+    out = [{"role": "user", "content": "vai"}]
+    for t in range(turni):
+        out.append({"role": "user", "content": [{"type": "tool_result", "tool_use_id": f"{t}-{k}", "content": [{"type": "text", "text": f"pagina {t}-{k} " + "x" * lungo},
+                    {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": "aa"}}]} for k in range(per_turno)]})
+    return out
+
+
+def _foto_in(m):
+    return sum(1 for b in m["content"] for x in b["content"] if x["type"] == "image")
+
+
+def test_le_foto_appena_scattate_arrivano_tutte_al_modello():
+    m = B.messaggi_per_modello(_conversazione(4, 5))
+    assert _foto_in(m[-1]) == 5 and sum(_foto_in(x) for x in m[1:]) < 5 + B.IMMAGINI_GRUPPO
+
+
+def test_cinquanta_pagine_lette_non_riempiono_la_conversazione():
+    msgs = _conversazione(10, 5, 20000)
+    m = B.messaggi_per_modello(msgs)
+    testi = [x["text"] for y in m[1:] for b in y["content"] for x in b["content"] if x["type"] == "text"]
+    assert sum(map(len, testi)) < 100_000 + B.TESTI_TENUTI + 50 * 2700 and testi[0].startswith("pagina 0-0") and "accorciato" in testi[0]
+    assert "accorciato" not in "".join(testi[-5:]) and "accorciato" not in json.dumps(msgs)
+
+
+def test_leggere_non_conta_nelle_azioni_ma_ha_un_tetto():
+    c = B.Compito(id="ab", dealer_id=991, obiettivo="x", siti=["*"], passi=250, letture=200)
+    assert B._limite(c) is None
+    c.letture = 160
+    assert "tetto di 80" in B._limite(c)
+    c.passi = c.letture = B.LETTURE_MAX
+    assert "tetto" in B._limite(c)
+
+
+def test_segna_venduta_vale_come_prova_dopo_aver_riguardato():
+    c = B.Compito(id="ab", dealer_id=992, obiettivo="x", siti=["*"], preautorizzato=True)
+    assert "nessun pulsante" in B._manca_la_prova(c)
+    c.pendente = {"id": "1", "nome": "left_click", "comando": {"azione": "left_click", "target": {"ref": "ref_3"}}}
+    B._esito_comando(c, {"testo": 'Cliccato button "Segna venduta".'})
+    assert "non hai ancora riguardato" in B._manca_la_prova(c)
+    c.pendente = {"id": "2", "nome": "read_page", "comando": {"azione": "read_page"}}
+    B._esito_comando(c, {"testo": "vuota"})
+    assert B._manca_la_prova(c) == ""

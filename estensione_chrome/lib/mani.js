@@ -15,7 +15,7 @@
    Lo usano anche le prove (prove/prova_mani.js, tests/test_studio_comodo_jarvis_browser.py) sulle pagine finte. */
 "use strict";
 (function () {
-  if (window.SkovoMani && window.SkovoMani.versione === 8) return;   // 5 = 1.3.0, 6 = 1.4.3 (file_upload), 7 = 1.4.5, 8 = 1.4.6 (aste)
+  if (window.SkovoMani && window.SkovoMani.versione === 9) return;   // 5 = 1.3.0, 6 = 1.4.3 (file_upload), 7 = 1.4.5, 8 = 1.4.6 (aste), 9 = riquadri e pezzi chiusi
   const MAX_TESTO = 50000;
   const st = {n: 0, refs: new Map(), di: new WeakMap()};
 
@@ -219,6 +219,17 @@
   }
 
   /* ---------------------------------------------------------------- lettura */
+  /* 01/01: tanti gestionali stanno in un riquadro (iframe dello stesso sito) o in componenti chiusi (shadow DOM): lì dentro Jarvis era cieco */
+  function dentroDi(el) {
+    if (el.shadowRoot) return el.shadowRoot;
+    if (el.tagName !== "IFRAME") return null;
+    try { return el.contentDocument && el.contentDocument.body; } catch (e) { return null; }
+  }
+  function radici() {
+    const out = [document];
+    for (let i = 0; i < out.length && out.length < 60; i++) for (const el of out[i].querySelectorAll("*")) { const d = dentroDi(el); if (d) out.push(d); }
+    return out;
+  }
   function leggi(cmd) {
     const radice = cmd.ref ? daRef(cmd.ref) : document.body;
     if (!radice) return {errore: `${cmd.ref} non c'è più sulla pagina: rileggi la pagina per avere ref nuovi.`};
@@ -226,16 +237,17 @@
     const tutti = cmd.filter === "all";
     const prof = Math.max(1, Math.min(40, Number(cmd.depth) || 15));
     const righe = [];
-    let car = 0;
+    let car = 0, sotto = false;
     (function giro(el, livello, d) {
       if (car > MAX_TESTO || d > prof + 25) return;
       for (const f of el.children) {
         if (["SCRIPT", "STYLE", "NOSCRIPT", "TEMPLATE", "SVG"].includes(f.tagName) || f.hasAttribute("data-skovo-jarvis")) continue;
         if (!visibile(f)) { if (f.tagName !== "DETAILS") continue; }
-        if (!tutti && !inVista(f) && !f.contains(document.activeElement) && f.getBoundingClientRect().top > innerHeight * 3) continue;
+        if (!tutti && !inVista(f) && !f.contains(document.activeElement) && f.getBoundingClientRect().top > innerHeight * 3) { sotto = true; continue; }
         const r = ruolo(f);
-        const interattivo = f.matches(CLICCABILI);
+        const interattivo = f.matches(CLICCABILI), dd = dentroDi(f);
         let riga = null;
+        if (f.tagName === "IFRAME" && !dd && /^https?:/.test(f.src)) riga = `riquadro di un altro sito "${taglia(f.title || f.name, 60)}" href="${taglia(f.src, 200)}"`;
         if (interattivo) {
           let extra = "";
           const tag = f.tagName.toLowerCase();
@@ -259,18 +271,20 @@
           car += riga.length;
           prossimo = livello + 1;
         }
+        if (dd) giro(dd, prossimo, d + 1);
         if (!interattivo || f.tagName === "FORM" || f.getAttribute("role") === "dialog") giro(f, prossimo, d + 1);
         else if (f.tagName === "LABEL" || f.tagName === "SUMMARY") giro(f, prossimo, d + 1);
       }
     })(radice, 0, 0);
     let testo = righe.join("\n");
     if (testo.length > MAX_TESTO) testo = testo.slice(0, MAX_TESTO) + "\n[pagina tagliata a 50.000 caratteri]";
+    if (sotto) testo += "\n[più in basso c'è altro: scorri e rileggi, o get_page_text per tutto il testo]";
     return {testo: testo || "(nessun elemento visibile)"};
   }
   function trova(cmd) {
     const parole = pulisci(cmd.query).toLowerCase().split(/\s+/).filter(p => p.length > 1 && !["il", "la", "lo", "le", "di", "del", "della", "un", "una", "the", "a", "per", "con"].includes(p));
     const vocabolario = {pulsante: "button", bottone: "button", tasto: "button", link: "link", campo: "textbox", casella: "textbox", ricerca: "search", cerca: "search"};
-    const candidati = [...document.querySelectorAll(CLICCABILI + ",h1,h2,h3,label,img[alt]")].filter(x => visibile(x) && !x.hasAttribute("data-skovo-jarvis"));
+    const candidati = radici().flatMap(x => [...x.querySelectorAll(CLICCABILI + ",h1,h2,h3,label,img[alt]")]).filter(x => visibile(x) && !x.hasAttribute("data-skovo-jarvis"));
     const punti = candidati.map(el => {
       const testo = (descrivi(el) + " " + (el.name || "") + " " + (el.id || "") + " " + (el.getAttribute("placeholder") || "") + " " + (el.type || "")).toLowerCase();
       let p = 0;
@@ -284,6 +298,7 @@
     const base = document.querySelector("main,article,[role=main]") || document.body;
     let t = (base.innerText || "").replace(/\n{3,}/g, "\n\n").trim();
     if (base !== document.body && t.length < 200) t = (document.body.innerText || "").trim();
+    for (const x of radici().slice(1)) { const y = pulisci(x.innerText || [...x.children].filter(k => !/^(STYLE|SCRIPT)$/.test(k.tagName)).map(k => k.innerText).join("\n")); if (y) t += "\n\n" + y; }
     if (t.length > MAX_TESTO) t = t.slice(0, MAX_TESTO) + "\n[testo tagliato]";
     return {testo: `${document.title}\n\n${t}`};
   }
@@ -606,5 +621,5 @@
     }
     return {...stato(), ...r};
   }
-  window.SkovoMani = {versione: 8, esegui, pezzo, protetto, pericoloso, acquisto, carrello, nome};
+  window.SkovoMani = {versione: 9, esegui, pezzo, protetto, pericoloso, acquisto, carrello, nome};
 })();

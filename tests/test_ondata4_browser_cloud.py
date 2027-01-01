@@ -526,6 +526,7 @@ def test_stop_a_voce_ferma_anche_il_cloud(cdp, sito):
 
 def test_tetto_di_passi(cdp, sito, monkeypatch):
     monkeypatch.setenv("STUDIO_BROWSER_PASSI", "3")
+    monkeypatch.setattr(B, "LETTURE_MAX", 3)                     # 01/01: le letture hanno un tetto loro
     c = compito()
     out = gira(c, Finto(lambda f, u, kw: f.usa("navigate", {"url": sito + "/altra.html"})))
     assert out["fine"]["stato"] == "fermato" and "tetto di 3 azioni" in c.motivo and c.passi == 3

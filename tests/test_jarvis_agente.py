@@ -368,6 +368,30 @@ def test_senza_con_invio_parte_subito_senza_si(db):
     assert not out["azione"] and B.attivo_di(1) and not B.attivo_di(1).preautorizzato
 
 
+def test_tante_cose_insieme_non_se_ne_perde_nessuna(db, monkeypatch):
+    """«metti questa macchina, fammi un preventivo, analizza i preferiti di AUTO1 e prendi la fattura su Aruba»."""
+    from tests.test_studio_q6 import Modello
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "x")
+    for frase in ("Analizza i miei preferiti di AUTO1 e dimmi quali comprare", "Cerca su AUTO1 le Golf e confrontale"):
+        assert B.scegli_braccio(frase)[1] == "serve_login"                  # mai la ricerca web pubblica
+    m = Modello([("aggiungi_auto", {"marca": "Peugeot", "modello": "207", "targa": "AB123CD", "anno": 2010, "km": "140 mila", "prezzo": 3900}),
+                 ("documento_pdf", {"tipo": "preventivo", "cliente": "Mario Rossi", "voci": [{"descrizione": "Tagliando", "importo": 180}]}),
+                 ("usa_browser", {"obiettivo": "Analizza i miei preferiti di AUTO1, foto comprese"}),
+                 ("usa_browser", {"obiettivo": "Scarica la fattura 12 da Aruba e allegala alla Peugeot 207"})], "Fatto, e intanto guardo AUTO1.")
+    C.chiedi(db, U1, "metti questa 207, fai il preventivo a Rossi, analizza i preferiti di auto1 e prendi la fattura su aruba", crea=m)
+    assert [r for r in m.risultati[0] if r.get("errore") or r.get("ok") is False] == [] and len(m.risultati[0]) == 4
+    C.chiedi(db, U1, "sì", crea=lambda **kw: (_ for _ in ()).throw(AssertionError("niente modello per il sì")))    # l'auto: un solo sì
+    assert db.execute("SELECT count(*) AS n FROM gestionale_auto WHERE dealer_id=1 AND targa='AB123CD'").fetchone()["n"] == 1
+    primo, (secondo,) = B.attivo_di(1), B.coda_di(1)
+    assert "AUTO1" in primo.obiettivo and "Aruba" in secondo.obiettivo
+    assert C.chiedi(db, U1, "che ore sono?", crea=Modello("Le undici."))["risposta"]        # la chat risponde mentre lavora
+    assert B.attivo_di(1) is primo
+    for c, esito in ((primo, "Su 12 auto ne comprerei 2."), (secondo, "Fattura allegata alla 207.")):
+        assert B.attivo_di(1) is c
+        B._chiudi(c, "finito", esito=esito)
+    assert B.attivo_di(1) is None and [x["esito"] for x in B.stato(db, 1)["recenti"]] == ["Fattura allegata alla 207.", "Su 12 auto ne comprerei 2."]
+
+
 # ------------------------------------------------------------------ il copione della serie (estensione finta)
 def _pagina_chat(invia=True):
     righe = ['textbox "Scrivi un messaggio" value="Ciao" [ref_8]']

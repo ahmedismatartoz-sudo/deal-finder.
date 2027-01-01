@@ -18,7 +18,7 @@
    automatici mai dalle 22 alle 8. */
 "use strict";
 var SkovoJarvis = (function () {
-  const ATTESA_MS = 2000, NAV_MAX_MS = 30000, LARGHEZZA = 1280, ALTEZZA = 900, MINI_LATO = 360, REGISTRO_MAX = 30;
+  const ATTESA_MS = 2000, NAV_MAX_MS = 30000, LEGGIBILE_MS = 3000, LARGHEZZA = 1280, ALTEZZA = 900, MINI_LATO = 360, REGISTRO_MAX = 30;
   /* 1.4.3 (13/12 agente): file da caricare (foto e video di Studio) per file_upload: scaricati da Skovo (indirizzo
      firmato del compito) e passati alla pagina a pezzi (executeScript ha un limite per messaggio) */
   const CARICO_MAX = 200 * 1024 * 1024, PEZZO = 6 * 1024 * 1024, DOCUMENTO_RE = /^\/api\/studio\/browser\/documento\/[0-9a-f]{6,32}\/doc_\d{1,2}\?f=[0-9a-f]{20,64}$/;
@@ -190,6 +190,18 @@ var SkovoJarvis = (function () {
       const senti = (tid, info) => { if (tid === id && info.status === "complete") fine(); };
       const t = setTimeout(fine, ms || NAV_MAX_MS);
       chrome.tabs.onUpdated.addListener(senti);
+      /* 01/01: una pubblicità o una foto che non finisce mai teneva fermo Jarvis 30 secondi: dal momento in cui la pagina si può leggere aspetta al massimo LEGGIBILE_MS */
+      (async () => {
+        for (let pronta = 0; !finito;) {
+          await dormi(300);
+          try {
+            const y = await chrome.tabs.get(id);
+            const [r] = y.pendingUrl ? [] : await chrome.scripting.executeScript({target: {tabId: id}, injectImmediately: true, func: () => document.readyState !== "loading"});
+            pronta = r && r.result ? pronta || Date.now() : 0;
+          } catch (e) { pronta = 0; }
+          if (pronta && Date.now() - pronta > LEGGIBILE_MS) fine();
+        }
+      })();
       chrome.tabs.get(id).then(x => { if (x.status === "complete") setTimeout(() => { chrome.tabs.get(id).then(y => { if (y.status === "complete") fine(); }, fine); }, 250); }, fine);
     });
   }
@@ -506,6 +518,25 @@ var SkovoJarvis = (function () {
     return r;
   }
 
+  /* 01/01: il titolare è entrato? La pagina chiedeva una password (o un codice) e, per due guardate di fila, non la chiede più */
+  async function entrato(L) {
+    try {
+      const id = tabId(L, L.attiva), t = await chrome.tabs.get(id);
+      if (t.status !== "complete" || !ammesso(t.url, L.c.siti)) return false;
+      const s = await nellaPagina(id, {azione: "stato"});
+      if (s.protetti) { L.chiedeva = true; L.libera = 0; return false; }
+      return !!L.chiedeva && ++L.libera >= 2;
+    } catch (e) { return false; }
+  }
+  /* la notifica «Serve te» porta alla scheda di Jarvis: da soli non la si trova */
+  try {
+    chrome.notifications.onClicked.addListener(async k => {
+      const L = J.lavoro;
+      if (!/^jarvis-/.test(k) || !L || !L.schede[L.attiva]) return;
+      try { await chrome.tabs.update(L.schede[L.attiva], {active: true}); await chrome.windows.update(L.finestra, {focused: true}); } catch (e) {}
+    });
+  } catch (e) {}
+
   /* ---------------------------------------------------------------- il lavoro */
   async function lavora(c, origine, ripresa) {
     if (J.lavoro) return;
@@ -561,7 +592,8 @@ var SkovoJarvis = (function () {
             avvisa(d.attesa === "conferma" ? "Jarvis aspetta il tuo sì" : "Jarvis ha bisogno di te", (d.riassunto || d.domanda || "") + " (rispondi in Studio)");
           }
           await dormi(ATTESA_MS);
-          invio = {};
+          invio = d.tipo === "login" && await entrato(L) ? {entrato: true} : {};
+          if (invio.entrato) L.chiedeva = false;
           continue;
         }
         if (d.comando) {

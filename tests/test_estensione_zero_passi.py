@@ -426,7 +426,10 @@ def test_prova_versione_e_clic_fidati():
 def test_jarvis_lavora_in_secondo_piano():
     # 1.4.2 (titolare 13/12): Jarvis non porta mai la sua scheda davanti; la schermata la fa Chrome dalla scheda di Jarvis
     js = (EST / "lib" / "jarvis.js").read_text(encoding="utf-8")
-    assert "active: true" not in js and "{active: true}" not in js
+    # 01/01: davanti ci va solo se il titolare tocca la notifica «Serve te»
+    prima, tocco = js.split("chrome.notifications.onClicked.addListener(", 1)
+    tocco, dopo = tocco.split("});\n", 1)
+    assert tocco.count("active: true") == 1 and "active: true" not in prima + dopo
     assert "Page.captureScreenshot" in js and "chrome.tabs.group" in js
 
 
