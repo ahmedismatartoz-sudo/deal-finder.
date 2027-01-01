@@ -1,0 +1,173 @@
+"""01/01 (Gruppo ASC e titolare: «lui usa i prezzi di AutoScout24, non vuole il sistema interno»): quanto vale un'auto secondo AutoScout24.
+
+Si cercano su AutoScout24 Italia le auto uguali vendute dai concessionari (stesso modello, alimentazione, cambio, potenza, anno e km vicini), si
+aprono le più vicine e si prende il prezzo medio che AutoScout24 calcola per ognuna. Se non lo mostra, vale la mediana dei prezzi chiesti.
+Poche auto uguali o sito che non risponde: None, mai un numero inventato. Solo pagine pubbliche, poche e tenute in memoria un giorno.
+La caccia agli affari (Occasioni) non passa di qui: quella resta prudente com'è."""
+from __future__ import annotations
+
+import logging
+import os
+import statistics as S
+import time
+
+log = logging.getLogger("gestionale")
+MINIMO, APERTE, ORE = 3, 3, 24
+_CACHE: dict = {}
+
+
+def _n(v) -> int | None:
+    try:
+        return int(float(v)) if v not in (None, "") and not isinstance(v, bool) else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _forma(v: dict) -> dict | None:
+    from . import studio_germania as G
+    from ..core.normalize import canon_make, canon_model, slug
+    a = {"marca": str(v.get("marca") or "").strip(), "modello": str(v.get("modello") or "").strip(), "anno": _n(v.get("anno")), "km": _n(v.get("km"))}
+    if not (a["marca"] and a["modello"] and a["anno"]) or a["km"] is None:
+        return None
+    m = canon_make(slug(a["marca"]))
+    a["canone"] = (m, canon_model(m, slug(a["modello"])))
+    return {**a, "carburante": G.carburante(v.get("carburante")), "cambio": G.cambio(v.get("cambio")), "kw": _n(v.get("potenza_kw"))}
+
+
+def _indirizzo(a: dict, largo: bool) -> str:
+    from . import studio_germania as G
+    from ..collectors.autoscout import BASE
+    anni, km = (2, .6) if largo else (1, .3)
+    gioco = max(20000, int(a["km"] * km))
+    q = ["atype=C", "cy=I", "ustate=N%2CU", "damaged_listing=exclude", "custtype=D", "sort=standard", "desc=0", f"fregfrom={a['anno'] - anni}",
+         f"fregto={a['anno'] + anni}", f"kmfrom={max(0, a['km'] - gioco)}", f"kmto={a['km'] + gioco}"]
+    if G.CARBURANTI.get(a["carburante"] or ""):
+        q.append(f"fuel={G.CARBURANTI[a['carburante']]}")
+    if G.CAMBI.get(a["cambio"] or ""):
+        q.append(f"gear={G.CAMBI[a['cambio']]}")
+    if a["kw"]:
+        q += ["powertype=kw", f"powerfrom={int(a['kw'] * .9)}", f"powerto={int(a['kw'] * 1.1) + 1}"]
+    return f"{BASE}/lst/{G.slug(a['marca'])}/{G.slug_modello(a['marca'], a['modello'])}?{'&'.join(q)}"
+
+
+def _uguali(items: list, a: dict, largo: bool, mio: str) -> list:
+    """Gli annunci che sono davvero la stessa auto (i filtri dell'indirizzo si ricontrollano qui), dal più vicino."""
+    from . import studio_germania as G
+    from ..collectors.autoscout import parse_item
+    from ..core.normalize import canon_make, canon_model, slug
+    anni, gioco = (2, max(20000, int(a["km"] * .6))) if largo else (1, max(20000, int(a["km"] * .3)))
+    fam, out = G.famiglia(a["marca"], a["modello"]), {}
+    for it in items:
+        l = parse_item(it)
+        if not l or not l.price_eur or not l.year or l.mileage_km is None or l.seller_type == "privato" or (mio and l.url == mio) or G.danneggiata(it, l):
+            continue
+        m = canon_make(slug(l.make))
+        if m != a["canone"][0] or not (canon_model(m, slug(l.model)) == a["canone"][1] or fam(l.model)):
+            continue
+        kw = G._kw(l, it)
+        if (abs(l.year - a["anno"]) > anni or abs(l.mileage_km - a["km"]) > gioco or (a["kw"] and kw and abs(kw - a["kw"]) > a["kw"] * .11 + 1)
+                or (a["carburante"] and l.fuel and G.carburante(l.fuel) != a["carburante"]) or (a["cambio"] and l.gearbox and G.cambio(l.gearbox) != a["cambio"])):
+            continue
+        out[l.url] = (abs(l.mileage_km - a["km"]) / 15000 + abs(l.year - a["anno"]), l)
+    return [l for _, l in sorted(out.values(), key=lambda x: x[0])]
+
+
+def _scheda(url: str) -> dict:
+    """La valutazione che AutoScout24 dà a quell'annuncio. {} se non la mostra o non risponde."""
+    if os.environ.get("PYTEST_CURRENT_TEST") and not os.environ.get("STUDIO_RETE_NEI_TEST"):
+        return {}
+    import httpx
+    from ..collectors.autoscout import UA
+    from .stock_as24 import leggi_scheda
+    try:
+        r = httpx.get(url, timeout=12, follow_redirects=True, headers={"User-Agent": UA, "Accept-Language": "it-IT,it;q=0.9"})
+        return ((leggi_scheda(r.text) if r.status_code == 200 else None) or {}).get("as24") or {}
+    except Exception as e:
+        log.info("AS24 scheda non letta: %s", type(e).__name__)
+        return {}
+
+
+def cerca(v: dict, leggi=None, apri=None) -> dict | None:
+    """v: marca, modello, anno, km, carburante, cambio, potenza_kw, origine_url. -> {"mercato", "confronti", "fonte": "autoscout24", "metodo",
+    "veloce", "alto", "da", "a", "annunci"} o None."""
+    a = _forma(v)
+    if not a:
+        return None
+    if leggi is None:
+        from .studio_germania import _leggi_autoscout as leggi
+    apri = apri or _scheda
+    mio = str(v.get("origine_url") or "")
+    chiave = (a["canone"], a["anno"], round(a["km"] / 5000), a["carburante"], a["cambio"], a["kw"], mio)
+    c = _CACHE.get(chiave)
+    if c and time.time() - c[0] < ORE * 3600:
+        return dict(c[1])
+    uguali = []
+    for largo in (False, True):
+        uguali = _uguali(leggi(_indirizzo(a, largo)) or [], a, largo, mio)
+        if len(uguali) >= MINIMO:
+            break
+    if len(uguali) < MINIMO:
+        return None
+    viste = [x for x in (apri(l.url) for l in uguali[:APERTE]) if x.get("medio")]
+    chiesti = sorted(l.price_eur for l in uguali)
+
+    def tetto(nome):
+        t = [max(f["a"] for f in x.get("fasce") or [] if f.get("etichetta") == nome and f.get("a")) for x in viste
+             if any(f.get("etichetta") == nome and f.get("a") for f in x.get("fasce") or [])]
+        return int(S.median(t)) // 50 * 50 if t else None
+    medio = int(S.median([x["medio"] for x in viste] if viste else chiesti)) // 50 * 50
+    out = {"mercato": medio, "confronti": len(uguali), "fonte": "autoscout24", "metodo": "prezzo medio di AutoScout24" if viste else "prezzi chiesti su AutoScout24",
+           "veloce": tetto("Ottimo prezzo"), "alto": tetto("Buon prezzo"), "da": int(chiesti[0]), "a": int(chiesti[-1]),
+           "annunci": [{"auto": str(l.title or "")[:80], "anno": l.year, "km": l.mileage_km, "prezzo": int(l.price_eur), "link": l.url} for l in uguali[:5]]}
+    if len(_CACHE) > 500:
+        _CACHE.clear()
+    _CACHE[chiave] = (time.time(), out)
+    return dict(out)
+
+
+def strumento(conn, user: dict, a: dict) -> dict:
+    """Jarvis, «quanto vale una...»: prima AutoScout24. La stima di Skovo resta solo se lì non ci sono auto uguali, e si dice."""
+    from . import assistente
+    import datetime as _dt
+    v = dict(a or {})
+    if v.get("km") in (None, "") and _n(v.get("anno")):
+        v["km"] = max(10000, (_dt.date.today().year - _n(v["anno"])) * 15000)
+    try:
+        m = cerca(v)
+    except Exception as e:
+        log.warning("AS24 prezzo: %s", type(e).__name__)
+        m = None
+    if m:
+        return {"ok": True, "auto": f"{v['marca']} {v['modello']} {v['anno']}", "giusto": m["mercato"], "km_usati_per_la_stima": _n(v["km"]),
+                **{k: m[k] for k in ("veloce", "alto", "confronti", "da", "a", "annunci") if m.get(k)}, "fonte": f"{m['metodo']}, {m['confronti']} auto uguali"}
+    out = assistente.prezzo_mercato(conn, user, a)
+    if isinstance(out, dict) and out.get("ok"):
+        out["non_e_autoscout24"] = "su AutoScout24 non ho trovato abbastanza auto uguali: questa è la stima di Skovo, dillo chiaro"
+    return out
+
+
+def consiglio(medio: int, prezzo, confronti=None, metodo: str = "prezzo medio di AutoScout24") -> dict:
+    """Il prezzo di mercato di un'auto dello stock nella stessa forma di gestionale_uscite.prezzo_giusto."""
+    from . import gestionale_uscite as U
+    p, medio = _n(prezzo), int(medio)
+    out = {"mercato": medio, "confronti": confronti, "fonte": "autoscout24", "vendute": None, "n_vendute": 0, "motivo": None}
+    dove = metodo[0].upper() + metodo[1:] + (f" ({confronti} auto uguali)" if confronti else "")
+    if not p:
+        return {**out, "consiglio": "senza_prezzo", "differenza": None, "pct": None, "testo": f"{dove}: {U.euro(medio)}. Metti il prezzo per il consiglio."}
+    diff = p - medio
+    cons, frase = (("alto", f"Prezzo alto: {U.euro(diff)} sopra") if diff > medio * U.SOGLIA_PREZZO else
+                   ("basso", f"Prezzo basso: {U.euro(-diff)} sotto") if diff < -medio * U.SOGLIA_PREZZO else ("in_linea", "Prezzo in linea con"))
+    return {**out, "consiglio": cons, "differenza": diff, "pct": round(diff / medio * 100, 1), "testo": f"{frase} la media. {dove}: {U.euro(medio)}."}
+
+
+def per_riga(as24, prezzo) -> dict | None:
+    """Il mercato di un'auto dello stock da quello che si è letto su AutoScout24 (colonna as24). None se lì non c'è una media."""
+    import json
+    if isinstance(as24, str):
+        as24 = json.loads(as24 or "null")
+    if not isinstance(as24, dict):
+        return None
+    if as24.get("medio"):
+        return consiglio(as24["medio"], prezzo)
+    s = as24.get("simili") or {}
+    return consiglio(s["mercato"], prezzo, s.get("confronti"), s.get("metodo") or "prezzi chiesti su AutoScout24") if s.get("mercato") else None

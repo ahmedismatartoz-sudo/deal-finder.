@@ -1069,7 +1069,8 @@ def test_cache_nella_chiamata(g, db, monkeypatch):
     k0, k1 = g.m.chiamate
     assert k0["system"][0]["cache_control"] == {"type": "ephemeral", "ttl": "1h"} and "cache_control" not in k0["system"][1]
     assert "WRC Auto" in k0["system"][0]["text"] and D.ora().strftime("%H:%M")[:2] in k0["system"][1]["text"]
-    assert k0["tools"][-1]["cache_control"] == {"type": "ephemeral", "ttl": "1h"} and all("cache_control" not in t for t in k0["tools"][:-1])
+    pronti = [t for t in k0["tools"] if not t.get("defer_loading")]                     # 01/01: quelli a richiesta non si pagano, il segno sta sull'ultimo pronto
+    assert pronti[-1]["cache_control"] == {"type": "ephemeral", "ttl": "1h"} and all("cache_control" not in t for t in k0["tools"] if t is not pronti[-1])
     assert k0["messages"][-1]["content"] == "com'è la 1?"                  # prima chiamata: la domanda così com'è
     assert k1["messages"][-1]["content"][-1]["cache_control"] == {"type": "ephemeral"}
     segni = sum(1 for b in k1["system"] if "cache_control" in b) + 1 + sum(

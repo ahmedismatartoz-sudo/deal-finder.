@@ -113,7 +113,7 @@ function consiglio(a) {
   if (a.stato === "venduta") return "";
   const m = a.mercato;
   if (!m) return `<div class="gs-adv"><strong>Prezzo di mercato</strong>${G.prezzi ? "Lo sto calcolando…" : "Non ancora calcolato"}</div>`;
-  const conf = m.confronti ? `<br>${m.confronti} confronti${m.fonte === "vendute" ? " (auto vendute)" : " (commercianti)"}` : "";
+  const conf = m.confronti ? `<br>${m.confronti} confronti${m.fonte === "vendute" ? " (auto vendute)" : m.fonte === "autoscout24" ? " (AutoScout24)" : " (commercianti)"}` : "";
   const merc = m.mercato ? `Mercato ${eur(m.mercato)}` : esc(m.testo || "");
   const diff = m.differenza != null && m.consiglio !== "in_linea" ? ` · ${m.differenza > 0 ? "+" : "−"}${eur(Math.abs(m.differenza))}` : "";
   return `<div class="gs-adv ${esc(m.consiglio)}" title="${esc(m.testo || "")}"><strong>${CONSIGLIO[m.consiglio] || ""}</strong>${merc}${diff}${conf}</div>`;
@@ -154,7 +154,7 @@ function vistaStock() {
     : `<div class="gs-empty"><p>Nessuna auto in questo elenco.</p></div>`;
   return `${strisciaCosaFa()}<div class="gs-sum">${box("attive", c.in_vendita + c.bozze, "nel piazzale")}${box("bozze", c.bozze, "da controllare")}
       ${box("ferme", c.ferme, "ferme da 30 giorni o più", c.ferme ? "warn" : "")}${box("vendute", c.vendute, "vendute")}</div>
-    <div class="gs-bar"><span class="gs-note" style="margin:0">Il prezzo di mercato viene dalle auto simili dei commercianti e da quelle vendute nella tua zona. Con pochi confronti non diamo nessun numero.</span>
+    <div class="gs-bar"><span class="gs-note" style="margin:0">Il prezzo di mercato è la media di AutoScout24 per auto uguali. Se lì non c'è, viene dalle auto simili dei commercianti della tua zona.</span>
       <span style="display:flex;gap:8px;flex-wrap:wrap"><button class="gs-btn" data-act="prezzi" ${G.prezzi ? "disabled" : ""}>${G.prezzi ? "Calcolo i prezzi…" : "Ricalcola i prezzi"}</button>
       <button class="gs-btn main" data-act="nuova">Aggiungi un'auto</button></span></div>
     ${lista.length ? `<ul class="gs-list">${lista.map(riga).join("")}</ul>` : vuoto}`;

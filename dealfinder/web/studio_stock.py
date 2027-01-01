@@ -528,6 +528,13 @@ def prezzo_ai(conn, dati: dict) -> dict | None:
 def prezzo_di_mercato(conn, did: int, dati: dict) -> dict | None:
     """30/12, titolare: il prezzo lo decide Claude cercando le auto uguali, come farebbe in chat. Se non risponde, o dice una cifra lontana oltre
     il 30% dal mercato del gestionale, vale quest'ultimo. Nessuno dei due: None (si chiede, mai inventato)."""
+    from . import prezzi_as24 as PA
+    try:                                                # 01/01: la media di AutoScout24 vale da sola, senza chiedere a nessuno
+        m = PA.cerca(dati)
+        if m:
+            return {"mercato": m["mercato"], "confronti": m["confronti"]}
+    except Exception as e:
+        log.info("STUDIO prezzo: AutoScout24 non letto (%s)", type(e).__name__)
     nostro = None
     try:
         m = _G().prezzo_giusto_zone(dati, _GI().basi_per(conn, did, dict(dati)) or [])
@@ -1085,7 +1092,13 @@ def annulla_vendita(conn, user: dict, a: dict) -> dict:
     st = "in_vendita" if a.get("stato") == "in_vendita" else "bozza"
     G.aggiorna_auto(conn, did, g["id"], {"stato": st})
     conn.execute("UPDATE gestionale_auto SET venduta_il=NULL, venduta_a=NULL, togli_ovunque_dal=NULL, sparita_il=NULL, togli_da=NULL, aggiornato=now() WHERE id=%s AND dealer_id=%s", (g["id"], did))
+    cm = g.get("carmove")
+    tolta = ((json.loads(cm) if isinstance(cm, str) else cm) or {}).get("stato") in ("in_corso", "fatto")
+    conn.execute("UPDATE gestionale_auto SET carmove=NULL WHERE id=%s AND dealer_id=%s", (g["id"], did))
     conn.commit()
+    if tolta:
+        return {"ok": True, "auto_id": g["id"], "auto": _nome(g), "adesso": "in vendita" if st == "in_vendita" else "in bozza",
+                "nota": "su Carmove l'avevo già tolta: chiedi se la rimetto in vendita lì"}
     return {"ok": True, "auto_id": g["id"], "auto": _nome(g), "adesso": "in vendita" if st == "in_vendita" else "in bozza", "nota": "se era sui portali e l'annuncio è già stato tolto, va ripubblicata"}
 
 

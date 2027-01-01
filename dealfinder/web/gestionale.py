@@ -468,6 +468,8 @@ def aggiorna_auto(conn, dealer_id: int, aid: int, data: dict, testo_da: str = "m
         sets = [f"{k}=%s" for k in d]
         if any(k in d and d[k] != prima.get(k) for k in CAMPI_MERCATO):
             sets += ["mercato=NULL", "mercato_at=NULL"]
+            if any(k != "prezzo" and k in d and d[k] != prima.get(k) for k in CAMPI_MERCATO):
+                sets += ["as24=as24 - 'simili' - 'simili_il'"]           # 01/01: auto cambiata, le auto uguali di prima non valgono più
         if "testo_annuncio" in d or "titolo_annuncio" in d:
             sets.append("testo_da=%s")
         conn.execute(f"UPDATE gestionale_auto SET {', '.join(sets)}, aggiornato=now() WHERE id=%s AND dealer_id=%s",
@@ -703,6 +705,10 @@ def calcola_prezzi(conn, dealer_id: int, tutte: bool = False, max_gruppi: int = 
 
 
 def _salva_mercato(conn, auto_id: int, m: dict) -> None:
+    # 01/01: se AutoScout24 dà un prezzo medio per quest'auto vale quello, non la stima di Skovo
+    from . import prezzi_as24 as PA
+    r = conn.execute("SELECT as24, prezzo FROM gestionale_auto WHERE id=%s", (auto_id,)).fetchone()
+    m = (PA.per_riga(r["as24"], r["prezzo"]) if r else None) or m
     conn.execute("UPDATE gestionale_auto SET mercato=%s::jsonb, mercato_at=now() WHERE id=%s",
                  (json.dumps(m, ensure_ascii=False), auto_id))
 
