@@ -106,7 +106,12 @@ DATE = {**{k: ("2026-12-23", "2026-12-23") for k in ("guide/esenzione-bollo-auto
         **{k: ("2027-01-01", "2027-01-01") for k in ("cybersicurezza/denuncia-polizia-postale-azienda", "cybersicurezza/polizza-cyber-cosa-copre", "guide/vendere-auto-bolli-non-pagati", "guide/istruzioni-assistente-ai-autosalone")},
         **{k: (OGGI, "2027-01-01") for k in ("guide/bollo-auto-venduta-chi-paga", "guide/vendere-auto-fermo-amministrativo")},
         **{k: ("2026-12-27", "2027-01-01") for k in ("cybersicurezza/iban-cambiato-truffa-bonifico", "cybersicurezza/ransomware-cosa-fare")},
-        "guide/visura-pra-auto": ("2026-12-26", "2027-01-01"), "guide/chatbot-prezzo-sbagliato": ("2026-12-29", "2027-01-01")}
+        "guide/visura-pra-auto": ("2026-12-26", "2027-01-01"), "guide/chatbot-prezzo-sbagliato": ("2026-12-29", "2027-01-01"),
+        **{k: ("2027-01-01", "2027-01-01") for k in ("cybersicurezza/email-in-blacklist", "cybersicurezza/password-aziendali-rubate-infostealer", "guide/maxirata-finale-auto-vendere-o-restituire", "guide/centralino-ai-autosalone")},
+        **{k: (OGGI, "2027-01-01") for k in ("assistente-ai-concessionarie", "guide/vendere-auto-con-finanziamento")},
+        **{k: ("2026-12-27", "2027-01-01") for k in ("cybersicurezza", "cybersicurezza/email-aziendale-violata", "calcolo-clienti-persi-autosalone")},
+        **{k: ("2026-12-28", "2027-01-01") for k in ("cybersicurezza/phishing-cosa-fare", "cybersicurezza/email-false-spf-dkim-dmarc", "guide/chiamate-ai-clienti-regole")},
+        "calcolo-estinzione-finanziamento-auto": ("2026-12-24", "2027-01-01")}
 MESI = "gennaio febbraio marzo aprile maggio giugno luglio agosto settembre ottobre novembre dicembre".split()
 
 
@@ -275,7 +280,7 @@ def quattrocentoquattro() -> None:
 
 
 def main() -> None:
-    for f in sorted(P.rglob("index.html")):
+    for f in sorted(x for x in P.rglob("index.html") if "anteprima" not in x.parts):   # le anteprime dei clienti non si toccano
         pagina(f)
     sitemap()
     quattrocentoquattro()
