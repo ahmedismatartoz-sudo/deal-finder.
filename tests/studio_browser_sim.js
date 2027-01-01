@@ -97,6 +97,31 @@ async function main() {
          if (!h.req.some(x => x.path === "/api/studio/browser/ferma" && x.corpo.id === "c0ffee12ab34")) throw new Error("ferma non mandato");
          if (!msg.some(m => m && m.skovo === "skovo-gestionale" && m.tipo === "browser_stop")) throw new Error("STOP non passato all'estensione dello stesso Chrome");
        }},
+      /* 01/01: «Salta questo» accanto allo STOP; e tutti e due (con «Serve te») sopra la Chat a tutto schermo */
+      {nome: "salta", stato: () => ({attivo: compito({anteprima: shot, registro}), estensione: {viva: true}}),
+       prova: async (h) => {
+         await h.page.click("#stb [data-stb=salta]");
+         await h.page.waitForTimeout(200);
+         if (!h.req.some(x => x.path === "/api/studio/browser/salta" && x.corpo.id === "c0ffee12ab34")) throw new Error("salta non mandato");
+         if (h.req.some(x => x.path === "/api/studio/browser/ferma")) throw new Error("salta ha fermato tutto");
+       }},
+      {nome: "chat-aperta", chat: true, stato: () => ({attivo: compito({stato: "attesa_utente", stato_testo: "Serve te", domanda: {testo: "Entra tu nell'area clienti di ricambi-rossi.it", tipo: "login"}, registro}), estensione: {viva: true}}),
+       prova: async (h) => {
+         await h.page.waitForSelector("#stb [data-stb=fatto]");
+         await h.page.evaluate(() => window.StudioChat.apri());
+         await h.page.waitForSelector("body.ch-su .ch");
+         await h.page.waitForTimeout(300);
+         const sopra = await h.page.evaluate(() => {
+           const tocca = q => { const e = document.querySelector(q); if (!e) return q + " non c'è"; const r = e.getBoundingClientRect(), t = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+             return t && (t === e || e.contains(t)) ? "" : q + " coperto da " + (t && (t.id || t.className)); };
+           return ["#stb [data-stb=stop]", "#stb [data-stb=salta]", "#stb [data-stb=fatto]", ".ch [data-ch=chiudi]", ".ch textarea"].map(tocca).filter(Boolean);
+         });
+         if (FOTO) { fs.mkdirSync(FOTO, {recursive: true}); await h.page.screenshot({path: path.join(FOTO, `browser-chat-${h.phone ? "tel" : "pc"}.png`)}); }
+         if (sopra.length) throw new Error(sopra.join(", "));
+         await h.page.click("#stb [data-stb=fatto]");
+         await h.page.waitForTimeout(200);
+         if (!h.req.some(x => x.path === "/api/studio/browser/rispondi")) throw new Error("«Serve te» non si tocca con la Chat aperta");
+       }},
       {nome: "aspetta-chrome", stato: () => ({attivo: compito({stato: "in_attesa_estensione", stato_testo: "Aspetto il browser del salone", passi: 0, adesso: "Aspetto il browser del salone…"}), estensione: {viva: false}}),
        prova: async (h) => {
          if (h.phone) await h.page.click("#stb .stb-apri");
@@ -167,7 +192,7 @@ async function main() {
           if (u.host !== "studio.test") return route.fulfill({status: 204, body: ""});
           if (u.pathname === "/studio") {
             const html = nuova(fs.readFileSync(path.join(STATICO, "studio.html"), "utf8").replace(/__V__/g, "b1")
-              .replace("</head>", '<script src="/static/scovo/studio_browser.js?v=b1" defer></script></head>'));
+              .replace("</head>", (sc.chat ? '<script src="/static/scovo/studio_chat.js?v=b1" defer></script>' : "") + '<script src="/static/scovo/studio_browser.js?v=b1" defer></script></head>'));
             return route.fulfill({status: 200, contentType: TIPI[".html"], body: html});
           }
           if (u.pathname.startsWith("/static/scovo/")) {

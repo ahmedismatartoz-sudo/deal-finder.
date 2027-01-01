@@ -111,6 +111,12 @@ def parse_vehicle(data: dict) -> dict | None:
     return out if out.get("make") and out.get("model") else None
 
 
+def perche_no(altrimenti: str) -> str:
+    """Nessun dato dalla targa: se il servizio è fermo (abbonamento, chiave, credito) si dice quello, non «targa non trovata»."""
+    from ..integrazioni import visura_targa as VT
+    return VT.fermo() or altrimenti
+
+
 PARSER = 2          # 15/12: versione di come si legge la risposta (anno dai blocchi annidati, revisioni): vedi cached_lookup
 
 
@@ -144,6 +150,11 @@ def lookup(plate: str, http=None) -> dict | None:
         return None
     try:
         import httpx
+
+        from ..integrazioni import visura_targa as VT
+        if http is None and not os.environ.get("REGCHECK_USERNAME") and VT.fermo():
+            return None
+        diretto = http
         http = http or httpx.Client(timeout=20)
         if os.environ.get("REGCHECK_USERNAME"):
             r = http.get(os.environ.get("REGCHECK_URL", REGCHECK_URL),
@@ -153,8 +164,7 @@ def lookup(plate: str, http=None) -> dict | None:
         tok = (os.environ.get("OPENAPI_TOKEN") or "").strip()
         if tok.lower().startswith("infotarga:"):
             # 13/12: la chiave è di InfoTarga (OPENAPI_TOKEN=infotarga:<chiave>): prima finiva a openapi.com -> 401
-            from ..integrazioni import visura_targa as VT
-            d = VT.InfotargaProvider(tok[len("infotarga:"):].strip(), http).cerca(plate)
+            d = VT.InfotargaProvider(tok[len("infotarga:"):].strip(), diretto).cerca(plate)
             return _da_infotarga(d) if d else None
         if os.environ.get("OPENAPI_TOKEN"):
             url = os.environ.get("OPENAPI_PLATE_URL", OPENAPI_DEFAULT_URL).format(plate=plate)
@@ -165,7 +175,6 @@ def lookup(plate: str, http=None) -> dict | None:
         r = http.get(url, headers=headers)
         if r.status_code in (401, 403) and tok and not os.environ.get("OPENAPI_PLATE_URL"):
             # 13/12 sera: chiave InfoTarga incollata senza «infotarga:» davanti (openapi.com la rifiuta): si prova lì
-            from ..integrazioni import visura_targa as VT
             d = VT.InfotargaProvider(tok, None).cerca(plate)
             return _da_infotarga(d) if d else None
         r.raise_for_status()

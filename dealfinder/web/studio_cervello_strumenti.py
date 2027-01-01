@@ -51,6 +51,7 @@ def _p(**kw):
 
 
 QUANDO = (_STR, "data e ora 'AAAA-MM-GG HH:MM' (ora italiana)")
+_CHIUSO = ("boolean", "true solo se sa che il salone è chiuso e ha detto di sì")
 
 
 LAVORO = dict(lavoro_id=(_INT, "numero della scheda"), targa=_STR, cliente=(_STR, "nome del cliente"))
@@ -93,9 +94,9 @@ STRUMENTI = [
      "facoltativo e NON va chiesto (senza altro: titolo «Appuntamento», un'ora). Metti cliente, targa o titolo solo se li "
      "ha detti o se ne stavate parlando; poi di' in una riga cosa hai segnato.",
      _p(quando=QUANDO, tipo=["officina", "vendita", "acquisto", "altro"], titolo=_STR, cliente=_STR, telefono=_STR, targa=_STR,
-        durata_min=_INT, note=_STR, lavoro_id=_INT), ["quando"], False),
+        durata_min=_INT, note=_STR, lavoro_id=_INT, anche_se_chiuso=_CHIUSO), ["quando"], False),
     ("sposta_appuntamento", "Sposta, corregge («era la signora Romano»: cliente, titolo, durata), annulla o segna come fatto un appuntamento (id dall'agenda). Mai farne un altro.",
-     _p(id=_INT, quando=QUANDO, cliente=_STR, telefono=_STR, titolo=_STR, durata_min=_INT, annulla={"type": "boolean"}, fatto={"type": "boolean"}), ["id"], False),
+     _p(id=_INT, quando=QUANDO, cliente=_STR, telefono=_STR, titolo=_STR, durata_min=_INT, annulla={"type": "boolean"}, fatto={"type": "boolean"}, anche_se_chiuso=_CHIUSO), ["id"], False),
     ("riepilogo", "Situazione del giorno: appuntamenti, lavori, ricambi, stock, avvisi.", {}, [], False),
     # magazzino
     ("magazzino", "Ricambi in magazzino (cerca o solo quelli sotto scorta).", _p(testo=_STR, sotto_scorta={"type": "boolean"}), [], False),
@@ -591,7 +592,7 @@ def _gestori(gate, log_use) -> dict:
         "ore_inizia": D.ore_inizia, "ore_ferma": D.ore_ferma, "cambia_stato_lavoro": _cambia_stato,
         "fattura_lavoro": D.fattura_lavoro, "cerca_clienti": D.cerca_clienti, "salva_cliente": D.salva_cliente_voce,
         "messaggio_cliente": D.messaggio_cliente, "agenda": D.agenda, "crea_appuntamento": _crea_appuntamento,
-        "sposta_appuntamento": D.sposta_appuntamento, "riepilogo": D.riepilogo,
+        "sposta_appuntamento": _sposta_appuntamento, "riepilogo": D.riepilogo,
         "magazzino": D.magazzino, "carica_ricambio": D.carica_ricambio, "prepara_ordine": D.prepara_ordine,
         "invia_ordine": D.invia_ordine, "ordine_arrivato": D.ordine_arrivato, "ordini": D.ordini, "stock": D.stock,
         "cambia_prezzo": D.cambia_prezzo, "vendi_auto": D.vendi_auto, "conti": D.conti,
@@ -664,12 +665,33 @@ def _cambia_stato(conn, did: int, a: dict) -> dict:
     return D.cambia_stato_lavoro(conn, did, a)
 
 
+def _aperti_o_lo_sa(conn, did: int, a: dict, tipo: str) -> None:
+    """01/01: una visita quando il salone è chiuso non si fissa prima che lui lo sappia e dica di sì."""
+    if D.vero(a.get("anche_se_chiuso")) or not a.get("quando"):
+        return
+    chiuso = D.salone_chiuso(conn, did, D.quando_con_ora(a["quando"]), tipo)
+    if chiuso:
+        raise D.Errore(f"non l'ho ancora fissato: {chiuso}. Diglielo e chiedi se va bene lo stesso; solo se dice di sì richiama con anche_se_chiuso=true")
+
+
+def _sposta_appuntamento(conn, did: int, a: dict) -> dict:
+    a = dict(a) if isinstance(a, dict) else {}
+    if a.get("quando") and not D.vero(a.get("annulla")) and not D.vero(a.get("fatto")) and str(a.get("id") or "").isdigit():
+        r = conn.execute("SELECT tipo, cliente_id, inizio FROM studio_agenda WHERE id=%s AND dealer_id=%s", (int(a["id"]), did)).fetchone()
+        if r and (r["tipo"] != "altro" or r["cliente_id"]):
+            _aperti_o_lo_sa(conn, did, {**a, "quando": D.ora_nuova(a.get("quando"), r["inizio"])}, r["tipo"])
+    return D.sposta_appuntamento(conn, did, a)
+
+
 def _crea_appuntamento(conn, did: int, a: dict) -> dict:
     """20/12 («mettimi un appuntamento domani alle 12» -> tre domande): detto solo il quando, l'appuntamento è un
     «Appuntamento» generico di un'ora (non un lavoro d'officina, che occuperebbe il ponte)."""
     a = dict(a) if isinstance(a, dict) else {}
     if not any(a.get(k) not in (None, "") for k in ("tipo", "titolo", "lavoro", "targa", "lavoro_id", "_lavoro")):
         a["tipo"], a["titolo"] = "altro", "Appuntamento"
+    tipo = str(a.get("tipo") or "officina").strip().lower()
+    if tipo != "altro" or a.get("cliente"):                 # un impegno suo (il dentista) può stare anche di domenica
+        _aperti_o_lo_sa(conn, did, a, tipo)
     return D.crea_appuntamento(conn, did, a)
 
 

@@ -56,6 +56,7 @@ import json
 import logging
 import os
 import re
+import time
 
 log = logging.getLogger("gestionale.visura")
 
@@ -558,18 +559,47 @@ def da_infotarga(risposta: dict) -> dict | None:
     }
 
 
+# 01/01: con la chiave o l'abbonamento che non vanno InfoTarga risponde sempre no: per un'ora non si richiama (chiave -> (fino a, motivo))
+_FERMO: dict = {}
+FERMO_S = 3600
+
+
+def _senza_prefisso(chiave: str) -> str:
+    k = (chiave or "").strip().strip('"\'').strip()
+    while k.lower().startswith("infotarga:"):
+        k = k[len("infotarga:"):].strip().strip('"\'').strip()
+    return k
+
+
+def fermo() -> str | None:
+    """Se il servizio targhe è fermo: cosa manca e cosa si può fare lo stesso (per il titolare e per Jarvis). None = funziona."""
+    fino, motivo = _FERMO.get(_senza_prefisso(os.environ.get("OPENAPI_TOKEN") or ""), (0, ""))
+    if time.time() >= fino:
+        return None
+    return (f"{motivo}. Non riprovare con la targa finché non è sistemato. Intanto si può fare lo stesso: dalla foto del libretto, o con marca, modello, "
+            "anno e km, l'auto si riconosce, si valuta e si mette in stock.")
+
+
 class InfotargaProvider(Provider):
     nome = "infotarga"
     _NOMI_SCRITTI = False                 # i nomi dei campi si scrivono nei log solo alla prima risposta
 
     def __init__(self, chiave: str, http=None):
         # 13/12 notte: chiave ripulita (spazi, virgolette, «infotarga:» scritto due volte o con lo spazio)
-        k = (chiave or "").strip().strip('"\'').strip()
-        while k.lower().startswith("infotarga:"):
-            k = k[len("infotarga:"):].strip().strip('"\'').strip()
-        self.chiave, self.http = k, http
+        self.chiave, self.http = _senza_prefisso(chiave), http
 
     def cerca(self, targa: str) -> dict | None:
+        fino, motivo = _FERMO.get(self.chiave, (0, ""))
+        if self.http is None and time.time() < fino:
+            raise Errore(motivo)
+        try:
+            return self._cerca(targa)
+        except Errore as e:
+            if self.http is None and e.status in (401, 402, 403, 429):
+                _FERMO[self.chiave] = (time.time() + FERMO_S, e.motivo)
+            raise
+
+    def _cerca(self, targa: str) -> dict | None:
         import httpx
         http = self.http or httpx.Client(timeout=25)
         try:
@@ -736,6 +766,8 @@ def dati_da_targa(targa, conn=None, provider: Provider | str | None = None, solo
         return {**out, "motivo": "nessun_provider",
                 "messaggio": "Servizio targhe non attivo: marca e modello dalle foto, versione da scegliere"}
     out["provider"] = p.nome
+    if getattr(p, "http", p) is None and fermo():
+        return {**out, "motivo": "errore", "messaggio": fermo()}     # si sa già che non va: niente chiamata né costo
     out["costo_eur"] = costo_eur(p.nome)                   # la richiesta si paga anche se va male
     conta("chiamate_pagate")
     try:

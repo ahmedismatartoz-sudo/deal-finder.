@@ -218,6 +218,9 @@ def _salva(conn, did: int, r: dict, filtri: dict, origine: str, adesso: datetime
     except ValueError:                                       # già 20 ricerche salvate: non si insiste
         _annulla(conn)
         return None
+    if s.get("gia"):                                         # l'aveva già salvata lui: non diventa «di Jarvis»
+        conn.commit()
+        return None
     riga = conn.execute("INSERT INTO studio_ricerche_auto (dealer_id, chiave, ricerca_id, origine, nome, creato) "
                         "VALUES (%s, %s, %s, %s, %s, %s) RETURNING id",
                         (did, r["chiave"], s["id"], origine, s["nome"], adesso)).fetchone()

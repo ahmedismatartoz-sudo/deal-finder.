@@ -296,6 +296,7 @@ def filtri_da(a: dict, items: list) -> dict:
         "stato": stato or "tutte",
         "zona": ZONE_DETTE.get(zona, zona) or "tutte",
         "guadagno_min": _euro(a.get("guadagno_min")),
+        "vicino_a": a.get("vicino_a"),
     }
     # ondata 3: "tra 20 e 10 mila" (minimo e massimo scambiati) = zero auto; si rimettono in ordine
     for lo, hi in (("min", "max"), ("kmMin", "kmMax"), ("annoMin", "annoMax")):
@@ -357,6 +358,8 @@ def non_applicati(a: dict, f: dict) -> list[str]:
     zona = str(a.get("zona") or a.get("regione") or "").strip()
     if zona and zona.lower() not in ("tutte", "tutta", "italia", "tutta italia") and f.get("zona") == "tutte":
         fuori.append(f"zona {zona}")
+    if a.get("vicino_a") and not f.get("vicino_a"):
+        fuori.append(f"vicino a {a['vicino_a']} (posto non trovato: prova il capoluogo di provincia)")
     for k, nome, dove in (("carburante", "carburante", "carb"), ("cambio", "cambio", "cambio"), ("prezzo_max", "prezzo massimo", "max"),
                           ("prezzo_min", "prezzo minimo", "min"), ("km_max", "km massimi", "kmMax"), ("anno_min", "anno minimo", "annoMin"),
                           ("anno_max", "anno massimo", "annoMax")):
@@ -679,8 +682,8 @@ def _come_il_salone(conn, did: int, trovate: list, centro) -> list:
 
 
 def controlla_ricerche(conn, did: int, adesso=None, user: dict | None = None) -> list[dict]:
-    """Auto nuove che corrispondono alle ricerche salvate del salone -> un avviso in Studio per auto e ricerca (una
-    volta sola: chiave "rs:<ricerca>:<auto>"; la stessa auto di una caccia in Italia ha la sua). Mai tra le 22 e le 8:
+    """Auto nuove che corrispondono alle ricerche salvate del salone -> un avviso in Studio per auto (una
+    volta sola anche se la trovano più ricerche: chiave "rs:<ricerca>:<auto>"; la stessa auto di una caccia in Italia ha la sua). Mai tra le 22 e le 8:
     quello che è ancora nuovo alle 8 si avvisa alle 8. Ritorna gli avvisi appena creati (per farli dire a Jarvis)."""
     if D.in_silenzio(adesso):
         return []
@@ -693,6 +696,9 @@ def controlla_ricerche(conn, did: int, adesso=None, user: dict | None = None) ->
     for g in _novita_ricerche(conn, user, ore=24):
         r = g["ricerca"]
         for c in g["auto"][:5]:
+            if conn.execute("SELECT 1 FROM studio_avvisi WHERE dealer_id=%s AND tipo='affare_it' AND chiave LIKE %s LIMIT 1",
+                            (did, f"rs:%:{c['id']}")).fetchone():
+                continue                                   # già detta per un'altra ricerca (o un doppione della stessa)
             titolo = f"È uscita: {_frase_auto(c)}"
             testo = f"Corrisponde alla tua ricerca «{r['nome']}»" + (f" · {c.get('zona')}" if c.get("zona") else "")
             if D.avviso(conn, did, "affare_it", f"rs:{r['id']}:{c['id']}", titolo, testo,
@@ -726,8 +732,9 @@ _FILTRI_P = {
     "sezione": {"type": "string", "enum": ["affari", "trattare", "incidentate", "economiche"],
                 "description": "affari = tutte quelle col margine; trattare = da trattare; economiche = sotto 3.000 €"},
     "zona": {"type": "string", "enum": ["tutte", "milano", "torino", "novara", "ravenna", "roma"],
-             "description": "milano = Lombardia e dintorni, roma = Lazio"},
-    "raggio": {"type": "integer", "description": "km dalla sede del salone"},
+             "description": "le zone larghe del sito (milano arriva a 200 km, anche Trento e Genova): solo se vuole tutta l'area"},
+    "vicino_a": {"type": "string", "description": "comune o provincia: 'zona Milano', 'vicino a Monza' = solo auto davvero vicine lì (distanza vera, 50 km se non dice quanti)"},
+    "raggio": {"type": "integer", "description": "km dalla sede del salone, o da vicino_a se c'è"},
     "guadagno_min": {"type": "integer"},
 }
 STRUMENTI = [
@@ -898,6 +905,7 @@ def t_avvisami(conn, user: dict, a: dict) -> dict:
     adesso = len(RS.filtra(items, f, _centro(conn, user["id"]), RS.soglie_sito(), 10, RS.costi_sito()))
     av = RS.stato_avvisi(conn, user["id"])
     return {"ok": True, "id": r["id"], "nome": r["nome"], "auto_adesso": adesso,
+            **({"gia_salvata": "questa ricerca c'era già: non ne ho fatta un'altra"} if r.get("gia") else {}),
             "email": "attiva" if av.get("pronti") else "da attivare dal sito (Ricerche salvate)",
             "nota": "ti avviso qui in Studio appena entra un'auto così (mai tra le 22 e le 8)",
             "_schermo": {"auto": {"filtri": f, "ordina": "nuove", "titolo": r["nome"], "totale": adesso}}}
@@ -917,15 +925,20 @@ def t_ricerche(conn, user: dict, a: dict) -> dict:
                      "quello", "salvata", "salvate", "togli", "cancella", "elimina", "sulla", "sulle", "per", "una", "uno"}
             parole = [_norm(p) for p in re.split(r"\W+", t.lower()) if len(p) > 2 and _norm(p) not in vuote]
             parole = [p for p in parole if p]
-            trovate = [r for r in righe if parole and all(p in _norm(r["nome"]) for p in parole)]
+            trovate = list({RS.criteri(r["filtri"]): r for r in righe if parole and all(p in _norm(r["nome"]) for p in parole)}.values())
             if len(trovate) > 1:
                 return {"errore": "ce ne sono più di una: " + "; ".join(f"{r['nome']} (id {r['id']})" for r in trovate[:5])}
             rid = trovate[0]["id"] if trovate else None
-        if not rid or not RS.elimina(conn, user["id"], rid):
+        quella = next((r for r in righe if r["id"] == rid), None)
+        if not quella:
             return {"errore": "non trovo quella ricerca salvata"}
+        # anche i suoi doppioni identici, se no l'avviso continuerebbe ad arrivare
+        via = {r["id"] for r in righe if RS.criteri(r["filtri"]) == RS.criteri(quella["filtri"])}
+        for i in via:
+            RS.elimina(conn, user["id"], i)
         conn.commit()
-        tolta = next((r["nome"] for r in righe if r["id"] == rid), str(rid))
-        righe = [r for r in righe if r["id"] != rid]
+        tolta = quella["nome"]
+        righe = [r for r in righe if r["id"] not in via]
     for k, att in (("pausa", False), ("riattiva", True)):
         if _n(a.get(k)):
             if not RS.modifica(conn, user["id"], _n(a[k]), {"attiva": att}):

@@ -233,7 +233,7 @@ def _plate_tools(gate: Callable, log_use: Callable):
         gate(conn, user, "vendi")
         v = plates.cached_lookup(conn, a.get("targa", ""), plates.lookup)
         log_use(conn, user, "vendi", bool(v))
-        return v or {"errore": "targa non trovata"}
+        return v or {"errore": plates.perche_no("targa non trovata")}
 
     def valuta_vendita(conn, user, a):
         if user.get("role") == "ospite":

@@ -602,6 +602,15 @@ def _richiesta_pratica(conn, u, aid):
     return auto, p, dati_contratto(salone_fiscale(conn, u["id"]), auto, p, priv)
 
 
+def _nome_contratto(c: dict) -> str:
+    """contratto-7-2026-Fiat-Panda-Rossi.pdf: due contratti si distinguono già dal nome."""
+    from . import carte_modelli as CM
+    from .jarvis2_documenti import nome_pulito
+    auto, a = c.get("auto") or {}, c.get("acquirente") or {}
+    chi = a.get("cognome") or CM.nome_di(a)
+    return nome_pulito(" ".join(str(x) for x in ("contratto", c["numero"], auto.get("marca"), auto.get("modello"), chi) if x)[:90] + ".pdf")
+
+
 def genera_contratto(request: Request):
     """POST /api/gestionale/auto/<id>/pratica/contratto: PDF da firmare (numero progressivo alla prima volta)."""
     u = G._utente(request)
@@ -626,7 +635,7 @@ def genera_contratto(request: Request):
         conn.execute("UPDATE gestionale_pratiche SET contratto=%s, firma_stato=NULL, firma_id=NULL, firma_provider=NULL, "
                      "aggiornato=now() WHERE id=%s AND dealer_id=%s",
                      (json.dumps(contratto, ensure_ascii=False), p["id"], u["id"]))
-        did = salva_documento(conn, u["id"], p["id"], "contratto", f"contratto-{c['numero'].replace('/', '-')}.pdf",
+        did = salva_documento(conn, u["id"], p["id"], "contratto", _nome_contratto(c),
                               "application/pdf", pdf)
         out = _stato_json(conn, u["id"], auto, _pratica(conn, u["id"], aid))
     log.info("PRATICA contratto generato: commerciante %s, auto %s, documento %s, %d byte", u["id"], aid, did, len(pdf))

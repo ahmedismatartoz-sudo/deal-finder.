@@ -55,6 +55,7 @@ SITO_DEFAULT = "https://scovo.onrender.com"
 SEZIONI = ("affari", "trattare", "incidentate", "economiche")
 CARB = ("benzina", "diesel", "gpl", "metano", "ibrida", "elettrica")
 CAMBI = ("manuale", "automatico")
+VICINO_KM = 50                    # «zona Milano» senza dire quanti km
 RAGGI = (0, 20, 50, 100, 200, 500)
 ZONE = ("tutte", "milano", "torino", "novara", "ravenna", "roma")
 STATI = ("tutte", "sane", "danni")
@@ -104,6 +105,11 @@ def pulisci_filtri(d: dict | None) -> dict:
         "zona": d.get("zona") if d.get("zona") in ZONE else "tutte",
         "guadagno_min": _intero(d.get("guadagno_min"), 1, 1_000_000),
     }
+    if d.get("vicino_a"):                     # «zona Milano»: distanza vera da quel posto (la zona «milano» del sito arriva a 200 km)
+        from ..geo import luogo
+        p = luogo(d["vicino_a"])
+        if p:
+            out.update(vicino_a=p["comune"], raggio=raggio or VICINO_KM)
     return out
 
 
@@ -153,7 +159,7 @@ def nome_ricerca(f: dict) -> str:
     if f["guadagno_min"]:
         parti.append(f"guadagno da {_n(f['guadagno_min'])} €")
     if f["raggio"]:
-        parti.append(f"entro {f['raggio']} km")
+        parti.append(f"entro {f['raggio']} km" + (f" da {f['vicino_a']}" if f.get("vicino_a") else ""))
     if f["sezione"] in ("incidentate", "trattare") and (f["modello"] or f["marche"]):
         parti.append("(" + {"incidentate": "incidentate", "trattare": "da trattare"}[f["sezione"]] + ")")
     return " ".join(parti)[:120]
@@ -322,6 +328,11 @@ def corrisponde(c: dict, f: dict, centro: tuple | None = None, soglie=None, scon
 
 def filtra(items: list, f: dict, centro: tuple | None = None, soglie=None, sconto: float = 10, costi: float = 200) -> list:
     f = pulisci_filtri(f)
+    if f.get("vicino_a"):
+        from ..geo import luogo
+        p = luogo(f["vicino_a"])
+        centro = (p["lat"], p["lon"])
+        items = [c for c in items or () if isinstance(c, dict) and _vero(c.get("geo"))]        # senza posizione non si può dire che è vicina
     return [c for c in items or () if isinstance(c, dict) and corrisponde(c, f, centro, soglie, sconto, costi)]
 
 
@@ -599,8 +610,23 @@ def elenco(conn, dealer_id: int) -> list[dict]:
     return righe
 
 
+def criteri(f: dict | None) -> str:
+    """Gli stessi criteri danno lo stesso testo (ordine delle marche, maiuscole e frequenza non contano)."""
+    f = pulisci_filtri(f)
+    return json.dumps({**f, "marche": sorted(m.lower() for m in f["marche"]), "modello": f["modello"].lower(),
+                       "versione": f["versione"].lower()}, sort_keys=True)
+
+
 def crea(conn, dealer_id: int, dati: dict) -> dict:
+    """Una ricerca uguale a una che ha già non si doppia: torna quella ("gia": True), riaccesa se era in pausa."""
     f = pulisci_filtri(dati.get("filtri"))
+    conn.execute("SELECT pg_advisory_xact_lock(%s::int, hashtext('ricerche_salvate'))", (dealer_id,))      # due tocchi insieme
+    uguale = min((r for r in elenco(conn, dealer_id) if criteri(r["filtri"]) == criteri(f)), key=lambda r: (not r["attiva"], r["id"]), default=None)
+    if uguale:
+        freq = dati.get("frequenza") if dati.get("frequenza") in ("subito", "giorno") else uguale["frequenza"]
+        if not uguale["attiva"] or freq != uguale["frequenza"]:
+            modifica(conn, dealer_id, uguale["id"], {"attiva": True, "frequenza": freq})
+        return {"id": uguale["id"], "nome": uguale["nome"], "filtri": uguale["filtri"], "frequenza": freq, "attiva": True, "gia": True}
     n = _una(conn, "SELECT count(*) AS n FROM ricerche_salvate WHERE dealer_id = %s", (dealer_id,))
     if int((n or {}).get("n") or 0) >= LIMITE:
         raise ValueError(f"Hai già {LIMITE} ricerche salvate: eliminane una per salvarne un'altra")
@@ -872,6 +898,14 @@ def giro(conn, adesso: datetime | None = None, base_items: list | None = None, i
     # ---- invii
     for r in ricerche:
         dealer_info.setdefault(int(r["dealer_id"]), r)
+    # la stessa auto trovata da più ricerche dello stesso salone (anche doppioni salvati prima): un avviso solo
+    doppie = conn.execute(
+        "UPDATE ricerche_notifiche n SET stato = 'scartata' WHERE n.stato = 'in_attesa' AND EXISTS (SELECT 1 FROM ricerche_notifiche m "
+        "WHERE m.dealer_id = n.dealer_id AND m.listing_id = n.listing_id AND m.id <> n.id AND (m.stato = 'inviata' OR "
+        "(m.stato = 'in_attesa' AND (m.modo = 'subito', -m.id) > (n.modo = 'subito', -n.id))))").rowcount
+    if doppie:
+        st["doppie"] = doppie
+        conn.commit()
     attese = _righe(conn, "SELECT n.id, n.ricerca_id, n.dealer_id, n.listing_id, n.modo, n.tentativi, "
                           "extract(epoch FROM n.creata_at)::float8 AS t FROM ricerche_notifiche n "
                           "WHERE n.stato = 'in_attesa' ORDER BY n.creata_at, n.id")

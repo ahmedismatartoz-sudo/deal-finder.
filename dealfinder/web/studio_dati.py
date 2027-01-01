@@ -1214,6 +1214,30 @@ def _via_avvisi_app(conn, did: int, aid: int, nuovo: datetime | None = None) -> 
                                          re.sub(r"\d{2}/\d{2}/\d{4} alle \d{1,2}:\d{2}", quando_, str(p["testo"] or "")), p["id"]))
 
 
+def salone_chiuso(conn, did: int, ini: datetime, tipo: str = "vendita") -> str | None:
+    """«domenica 03/01 il salone è chiuso» se in quel giorno e a quell'ora non c'è nessuno (orari del sito del salone, se no quelli
+    delle impostazioni; feste comprese, se non ha detto che lavora anche lì). None = aperto, o orari non scritti."""
+    from . import sito_salone as SS
+    t = ini.astimezone(ROMA)
+    quale = "officina" if tipo == "officina" else "salone"
+    try:
+        r = conn.execute("SELECT orari FROM studio_sito WHERE dealer_id=%s", (did,)).fetchone()
+        imp = impostazioni(conn, did).get("orari") or {}
+        o = SS.orari(conn, {"dealer_id": did}, dict(r) if r else {}, quale) or SS.orari_da_studio(imp if isinstance(imp, dict) else {})
+    except Exception:
+        conn.rollback()
+        return None
+    chi = "l'officina è chiusa" if quale == "officina" else "il salone è chiuso"
+    g = f"{GIORNI_SETTIMANA[t.weekday()]} {t:%d/%m}"
+    festa = None if vero((imp if isinstance(imp, dict) else {}).get("festivi_aperti")) else festivo(t.date())
+    fasce = o.get(str(t.isoweekday())) or []
+    if festa or not fasce:
+        return f"{g} {chi}" + (f" ({festa})" if festa else "")
+    if not fasce[0][0] <= f"{t:%H:%M}" < fasce[-1][1]:        # la pausa pranzo non conta: lì una visita si prende
+        return f"{g} alle {t:%H:%M} {chi} (orario {fasce[0][0]}-{fasce[-1][1]})"
+    return None
+
+
 def _avvertenze(conn, did: int, tipo: str, ini: datetime) -> list[str]:
     """Cose da dire prima di fissare: data già passata, giorno di chiusura dell'officina."""
     out = []
@@ -1320,6 +1344,17 @@ def _correggi_app(conn, did: int, r: dict, a: dict) -> dict:
     return nuovi
 
 
+def ora_nuova(quando_, prima) -> datetime:
+    """A quando si sposta un appuntamento che era a `prima`."""
+    ini = quando_con_ora(quando_)
+    detto = ore_in_cifre(quando_) if isinstance(quando_, str) else ""
+    if detto and not re.match(r"\s*(?:tra|fra)\s", detto, re.I) and _data_a_voce(detto, ora().date())[0] is None:
+        # 23/12 caccia: "spostalo alle 16" cambia l'ora, non il giorno (prima finiva a oggi)
+        g = dt(prima).astimezone(ROMA).date()
+        ini = datetime(g.year, g.month, g.day, ini.hour, ini.minute, tzinfo=ROMA)
+    return ini
+
+
 def sposta_appuntamento(conn, did: int, a: dict) -> dict:
     grezzo = str(a.get("id") if a.get("id") is not None else "").strip()
     if grezzo.lower().startswith("p"):
@@ -1346,12 +1381,7 @@ def sposta_appuntamento(conn, did: int, a: dict) -> dict:
     if corrette and a.get("quando") in (None, ""):
         conn.commit()
         return {"ok": True, "titolo": corrette.get("titolo") or r["titolo"], "quando": fmt_ora(r["inizio"]), "corretto": corrette}
-    ini = quando_con_ora(a.get("quando"))
-    detto = ore_in_cifre(a["quando"]) if isinstance(a.get("quando"), str) else ""
-    if detto and not re.match(r"\s*(?:tra|fra)\s", detto, re.I) and _data_a_voce(detto, ora().date())[0] is None:
-        # 23/12 caccia: "spostalo alle 16" cambia l'ora, non il giorno (prima finiva a oggi)
-        g = dt(r["inizio"]).astimezone(ROMA).date()
-        ini = datetime(g.year, g.month, g.day, ini.hour, ini.minute, tzinfo=ROMA)
+    ini = ora_nuova(a.get("quando"), r["inizio"])
     durata = durata_valida(a.get("durata_min"), int(r["durata_min"] or 60))
     attenzione = [x for x in [_accavallati(conn, did, r["tipo"], ini, durata, aid, dict(r).get("meccanico"))] + _avvertenze(conn, did, r["tipo"], ini) if x]
     # spostato = di nuovo fissato (anche se era stato annullato per sbaglio) e promemoria da rifare
@@ -3054,10 +3084,20 @@ def avviso(conn, did: int, tipo: str, chiave: str, titolo: str, testo: str = "",
     return bool(r)
 
 
+# «Richiama Rossi» di un cliente tolto dalla rubrica, di una trattativa chiusa (o già richiamato) e la fattura già pagata non si mostrano più
+_ANCORA_VERO_SQL = """
+    (v.tipo <> 'cliente' OR v.dati->>'cliente_id' IS NULL OR EXISTS (SELECT 1 FROM studio_clienti c WHERE c.dealer_id=v.dealer_id AND c.id::text=v.dati->>'cliente_id'))
+    AND (v.tipo <> 'cliente' OR v.dati->>'trattativa_id' IS NULL OR EXISTS (SELECT 1 FROM studio_trattative t WHERE t.dealer_id=v.dealer_id
+         AND t.id::text=v.dati->>'trattativa_id' AND t.stato IN ('nuovo','in_corso','preventivo') AND NOT (v.chiave LIKE 'richiamo:%%' AND t.richiamato_il IS NOT NULL)
+         AND NOT (v.chiave LIKE 'passo:%%' AND (t.prossimo_il IS NULL OR t.prossimo_il > now()))))
+    AND (v.tipo <> 'pagamenti' OR v.dati->>'fattura_id' IS NULL OR EXISTS (SELECT 1 FROM studio_fatture f WHERE f.dealer_id=v.dealer_id
+         AND f.id::text=v.dati->>'fattura_id' AND NOT f.pagata))"""
+
+
 def avvisi_nuovi(conn, did: int, limite: int = 30) -> list:
     limite = max(1, min(_intero(limite) or 30, 200))
-    righe = conn.execute("SELECT id, tipo, titolo, testo, dati, urgente, quando FROM studio_avvisi WHERE dealer_id=%s AND letto_il IS NULL "
-                         "AND quando <= now() AND tipo <> 'fattura' ORDER BY urgente DESC, quando DESC LIMIT %s",
+    righe = conn.execute("SELECT id, tipo, titolo, testo, dati, urgente, quando FROM studio_avvisi v WHERE dealer_id=%s AND letto_il IS NULL "
+                         f"AND quando <= now() AND tipo <> 'fattura' AND {_ANCORA_VERO_SQL} ORDER BY urgente DESC, quando DESC LIMIT %s",
                          (did, limite)).fetchall()
     return [_riga(r) for r in righe]
 

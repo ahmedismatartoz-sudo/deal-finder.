@@ -195,7 +195,7 @@ def run(conn, targa: str, km: int | None, foto: list[str] | None = None, note: s
         return {"ok": False, "errore": "Targa non valida: scrivila come AB123CD"}
     vehicle = plates.cached_lookup(conn, targa, lookup)
     if not vehicle:
-        return {"ok": False, "errore": "Non troviamo questa targa. Controlla di averla scritta giusta."}
+        return {"ok": False, "errore": plates.perche_no("Non troviamo questa targa. Controlla di averla scritta giusta.")}
     l = to_listing(vehicle, km, cambio, conn)
     from ..pricing.train import load_active
     from ..store import load_market

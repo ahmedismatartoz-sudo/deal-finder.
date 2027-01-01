@@ -1856,6 +1856,13 @@ def prepara_elimina_cliente(conn, did: int, a: dict) -> tuple[dict, str]:
 def elimina_cliente(conn, did: int, a: dict) -> dict:
     a, _t = prepara_elimina_cliente(conn, did, a)         # di nuovo: nel frattempo può essere nata una scheda
     r = conn.execute("DELETE FROM studio_clienti WHERE id=%s AND dealer_id=%s RETURNING nome", (a["cliente_id"], did)).fetchone()
+    nome = D._spazi(r["nome"]) if r else ""
+    if " " in nome and not conn.execute("SELECT 1 FROM studio_clienti WHERE dealer_id=%s AND lower(nome)=lower(%s) LIMIT 1", (did, nome)).fetchone():
+        # i promemoria con il suo nome e cognome («Richiama Mario Rossi») vanno via con lui
+        via = [x["id"] for x in conn.execute("UPDATE studio_promemoria SET stato='tolto', preso_il=NULL WHERE dealer_id=%s AND stato='attivo' "
+                                             "AND strpos(lower(testo), lower(%s)) > 0 RETURNING id", (did, nome)).fetchall()]
+        conn.execute("UPDATE studio_avvisi SET letto_il=now() WHERE dealer_id=%s AND tipo='promemoria' AND letto_il IS NULL AND "
+                     "(dati->>'promemoria_id' = ANY(%s::text[]) OR strpos(lower(testo), lower(%s)) > 0)", (did, [str(i) for i in via], nome))
     conn.commit()
     return {"ok": True, "cliente": r["nome"]} if r else {"ok": False, "motivo": "il cliente non c'è più"}
 

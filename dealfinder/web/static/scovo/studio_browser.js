@@ -174,7 +174,7 @@
           <span class="stb-pallino ${attivo ? "on" : ""}" aria-hidden="true"></span>
           <span class="stb-tit"><b>${attivo ? (cloud ? "Jarvis cerca dal suo browser" : "Jarvis sta usando il tuo browser") : c.estensione_manca ? "Non trovo l'estensione" : c.stato === "finito" ? "Jarvis ha finito nel browser" : "Jarvis si è fermato nel browser"}</b>
           <small>${esc(attivo ? (conf ? "Aspetta il tuo sì" : dom ? "Serve te" : c.adesso || c.stato_testo) : (c.stato === "finito" ? c.esito || c.stato_testo : `${c.stato_testo}: ${c.motivo || ""}`))}</small></span><span class="stb-giu" aria-hidden="true">${B.aperto ? "Riduci" : "Apri"}</span></button>
-        ${attivo ? `<button class="st-btn stb-stop" data-stb="stop" data-id="${esc(c.id)}">■ STOP</button>` : `<button class="st-btn leggero pic" data-stb="chiudi" data-id="${esc(c.id)}">Chiudi</button>`}
+        ${attivo ? `<button class="st-btn leggero stb-salta" data-stb="salta" data-id="${esc(c.id)}">Salta questo</button><button class="st-btn stb-stop" data-stb="stop" data-id="${esc(c.id)}">■ STOP</button>` : `<button class="st-btn leggero pic" data-stb="chiudi" data-id="${esc(c.id)}">Chiudi</button>`}
       </div>`;
     const corpo = !B.aperto ? "" : `<div class="stb-corpo">
         <p class="stb-ob"><b>Compito:</b> ${esc(c.obiettivo)}</p>
@@ -188,7 +188,7 @@
         ${sospetti}${registroHtml(c, false)}</div>`;
     const html = testa + corpo;
     const firma = html.replace(/src="data:[^"]{40,}"/g, m => m.length + m.slice(-40));
-    if (p.dataset.firma !== firma) {
+    if (p.dataset.firma !== firma && !B.premuto) {       /* col dito giù non si ridisegna: il tasto cambiava sotto il dito e il tocco si perdeva */
       const reg = p.querySelector(".stb-reg"), eraAperto = reg && reg.open;
       const focus = document.activeElement && p.contains(document.activeElement) && document.activeElement.name === "t" ? document.activeElement.value : null;
       p.innerHTML = html;
@@ -196,6 +196,7 @@
       if (eraAperto) { const r = p.querySelector(".stb-reg"); if (r) r.open = true; }
       if (focus !== null) { const i = p.querySelector(".stb-risp input"); if (i) { i.value = focus; i.focus(); } }
     }
+    p.classList.toggle("vivo", attivo);
     p.classList.toggle("aperto", !!B.aperto);
     p.classList.toggle("chiede", !!(conf || dom));
     p.classList.toggle("fatto", !attivo && c.stato === "finito");
@@ -204,6 +205,8 @@
   }
 
   /* ---------- tocchi ---------- */
+  document.addEventListener("pointerdown", e => { B.premuto = !!e.target.closest("#stb"); });
+  ["pointerup", "pointercancel"].forEach(x => document.addEventListener(x, () => setTimeout(() => { B.premuto = false; }, 0)));
   document.addEventListener("click", async e => {
     const t = e.target.closest("[data-stb]");
     if (!t) return;
@@ -212,13 +215,17 @@
       if (d.stb === "apri") { B.aperto = !B.aperto; return disegna(B.stato); }
       if (d.stb === "consenti") { apriConsenti(); toast("Sul PC del salone si apre la pagina di Skovo: tocca «Consenti»"); return; }
       if (d.stb === "chiudi") { B.finiti.add(d.id); ricorda("stb.chiusi", d.id); return disegna(B.stato); }
-      if (B.occupato) return;
+      if (B.occupato && d.stb !== "stop") return;                /* lo STOP vale sempre, anche se un altro tasto aspetta risposta */
       B.occupato = true;
       if (d.stb === "stop") {
         allEstensione("browser_stop");
         t.textContent = "Fermo…";
         await api("/api/studio/browser/ferma", {body: {id: d.id, tutti: true}});   /* 23/12: anche la fila, se no partiva subito il prossimo */
         toast("Fermato");
+      } else if (d.stb === "salta") {
+        t.textContent = "Salto…";
+        await api("/api/studio/browser/salta", {body: {id: d.id}});
+        toast("Lo salto e vado avanti");
       } else if (d.stb === "si" || d.stb === "no") {
         await api("/api/studio/browser/decidi", {body: {id: d.id, si: d.stb === "si", conferma: d.conf}});
         toast(d.stb === "si" ? "Ok, procedo" : "Ok, non lo faccio");
@@ -339,6 +346,9 @@
 .stb{position:fixed;z-index:40;right:16px;bottom:16px;width:400px;max-width:calc(100vw - 32px);box-sizing:border-box;background:var(--card);color:var(--ink);
   border-radius:var(--r-card,18px);box-shadow:var(--sh-3,0 8px 30px rgba(0,0,0,.25));border:2px solid #b3261e;max-height:calc(100vh - 32px);display:flex;flex-direction:column;overflow:hidden}
 .stb[hidden]{display:none}
+.stb.vivo{z-index:75}                                       /* sopra la Chat a tutto schermo (60) e le sue foto (70): STOP e «Serve te» si toccano sempre */
+body.ch-su .stb.vivo.vivo{top:calc(64px + env(safe-area-inset-top));bottom:auto;max-height:45vh}   /* sotto la barra della Chat: non copre né la ✕ né il campo per scrivere */
+.stb.vivo .stb-testa{flex-wrap:wrap}.stb.vivo .stb-apri{flex:1 0 100%}.stb.vivo .stb-testa .st-btn{flex:1;justify-content:center;text-align:center}
 .stb.chiede{border-color:#c27c0e;box-shadow:0 0 0 4px rgba(194,124,14,.25),var(--sh-3,0 8px 30px rgba(0,0,0,.25))}
 .stb-testa{display:flex;align-items:center;gap:8px;padding:10px 10px 10px 12px}
 .stb-apri{flex:1;min-width:0;display:flex;align-items:center;gap:10px;border:0;background:transparent;color:inherit;text-align:left;cursor:pointer;padding:4px 0;min-height:44px}
@@ -350,6 +360,7 @@
 .stb-pallino.on{background:#d93025;animation:stb-pulsa 1.2s ease-in-out infinite alternate}
 @keyframes stb-pulsa{from{opacity:1}to{opacity:.35}}
 .stb-stop{flex:none;background:#b3261e!important;color:#fff!important;font-weight:800;min-height:48px;min-width:96px;font-size:16px;border-radius:14px}
+.stb-salta{flex:none;min-height:48px;padding:0 12px;border-radius:14px;font-size:15px;white-space:nowrap}
 .stb-corpo{overflow:auto;padding:0 14px 14px;display:flex;flex-direction:column;gap:10px}
 .stb-ob{margin:0;font-size:14px;overflow-wrap:anywhere}
 .stb-vista{display:flex;flex-direction:column;gap:6px}

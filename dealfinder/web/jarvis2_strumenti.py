@@ -62,7 +62,8 @@ TABELLA = [
       "testo": _d(_S, "la nota, o per cosa è la spesa")}, ["cosa"]),
     ("appuntamento", "Fissa, sposta, toglie o segna fatto un appuntamento.",
      {"azione": _e("crea", "sposta", "togli", "fatto"), "quando": _QUANDO, "cliente": _S, "titolo": _S,
-      "quale": _d(_S, "per sposta, togli, fatto: cliente, titolo o giorno")}, ["azione"]),
+      "quale": _d(_S, "per sposta, togli, fatto: cliente, titolo o giorno"),
+      "anche_se_chiuso": _d(_B, "true solo se sa che il salone è chiuso e ha detto di sì")}, ["azione"]),
     ("cliente", "Cerca, salva o elimina un cliente, segna una nota, o l'auto che cerca (richiesta).",
      {"azione": _e("cerca", "crea", "nota", "richiesta", "elimina"), "nome": _CLIENTE, "telefono": _S, "email": _S,
       "testo": _d(_S, "la nota, o l'auto che cerca")}, ["azione"]),
@@ -852,6 +853,14 @@ def _cognome(chi: str) -> str:
     return p[-1] if len(p) == 2 and all(re.fullmatch(r"[A-ZÀ-Ý][\w'’]+", x) for x in p) else _breve(chi, 2)
 
 
+def _se_chiuso(g: Giro, a: dict, tipo: str, quando) -> None:
+    """Il salone è chiuso: si dice e si chiede prima di fissare (il sì arriva a voce o col tasto)."""
+    chiuso = None if a.get("anche_se_chiuso") else D.salone_chiuso(g.conn, g.did, quando, tipo)
+    if chiuso:
+        raise Domanda(f"{chiuso[0].upper()}{chiuso[1:]}: lo fisso lo stesso?", carta("agenda", "Salone chiuso", [riga(a.get("titolo") or "Appuntamento", chiuso, quando_voce(D.fmt_ora(quando)))],
+                                                                     [("Sì, fissalo", "appuntamento", {**a, "anche_se_chiuso": True})]))
+
+
 def appuntamento(g: Giro, a: dict) -> dict:
     az = a.get("azione") or "crea"
     if az in ("crea", "sposta") and not a.get("quando"):
@@ -863,8 +872,11 @@ def appuntamento(g: Giro, a: dict) -> dict:
             if a["cliente"].startswith("#"):
                 c = {"cliente": _cliente(g, a["cliente"])["nome"]}
         titolo = a.get("titolo")
+        tipo = "vendita" if titolo and re.search(r"(?i)prova|visita|veder|consegn|contratt", titolo) else "altro"
+        if c or tipo != "altro":
+            _se_chiuso(g, a, tipo, D.quando_con_ora(a["quando"]))
         out = g.fai("crea_appuntamento", {"quando": a["quando"], "titolo": titolo or ("Appuntamento" if c else None), **c,
-                                          "tipo": "vendita" if titolo and re.search(r"(?i)prova|visita|veder|consegn|contratt", titolo) else "altro"})
+                                          "tipo": tipo, "anche_se_chiuso": a.get("anche_se_chiuso")})
         chi = _breve(out.get("cliente") or (titolo if titolo != "Appuntamento" else ""), 3)
         att = str(out.get("attenzione") or "")
         q = quando_voce(out["quando"])
@@ -884,7 +896,11 @@ def appuntamento(g: Giro, a: dict) -> dict:
                       carta("agenda", "Lo tolgo?", [riga(x.get("titolo"), x.get("cliente"), quando_voce(x["quando"]) if x.get("quando") else "")], [("Togli", "appuntamento", {"azione": "togli", "quale": f"#{x['id']}"})]))
     if not q and not (g.ctx.get("appuntamento") or {}).get("id"):
         raise Domanda("Quale appuntamento?")
-    out = g.fai("sposta_appuntamento", {**q, "quando": a.get("quando") if az == "sposta" else None, "annulla": az == "togli" or None, "fatto": az == "fatto" or None})
+    if az == "sposta":
+        r = g.conn.execute("SELECT tipo, cliente_id, inizio FROM studio_agenda WHERE id=%s AND dealer_id=%s", (q.get("id") or x["id"], g.did)).fetchone()
+        if r and (r["tipo"] != "altro" or r["cliente_id"]):
+            _se_chiuso(g, {**a, "quale": f"#{q.get('id') or x['id']}"}, r["tipo"], D.ora_nuova(a["quando"], r["inizio"]))
+    out = g.fai("sposta_appuntamento", {**q, "anche_se_chiuso": a.get("anche_se_chiuso"), "quando": a.get("quando") if az == "sposta" else None, "annulla": az == "togli" or None, "fatto": az == "fatto" or None})
     if az == "togli":
         return esito(f"Tolto: {_breve(out['annullato'], 4)}.", carta("agenda", "Tolto dall'agenda", [riga(out["annullato"])]))
     if az == "fatto":

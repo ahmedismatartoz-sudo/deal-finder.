@@ -593,6 +593,7 @@ class Compito:
     motivo: str = ""
     sospetti: list = field(default_factory=list)
     stop: bool = False
+    salta: bool = False                  # 01/01 «Salta questo»: detto al modello con il prossimo risultato
     carrello: int = 0                    # «Aggiungi al carrello» premuti (unione 12/12)
     acquisto_fermo: str = ""             # pulsante d'acquisto trovato e NON premuto
     finito_il: float = 0.0
@@ -1818,8 +1819,8 @@ def passo(cid: str, firma: str, dati: dict, crea=None, conn=None, adesso: dateti
                 if c.pendente:
                     da_mandare = _risultato_nostro(c, c.pendente, (
                         "Error: il titolare NON ha confermato" + (" (nessuna risposta in tempo)" if conf.get("scaduta") else "")
-                        + ": il pulsante non è stato premuto. Non riprovare: chiudi con fine_compito e spiega cosa "
-                          "resta da fare a lui."), True)
+                        + ": il pulsante non è stato premuto. Non riprovare" + ("." if c.salta else ": chiudi con fine_compito e spiega cosa "
+                          "resta da fare a lui.")), True)
                     c.pendente = None
         elif c.stato == "attesa_utente":
             dom = c.domanda or {}
@@ -1869,12 +1870,15 @@ def passo(cid: str, firma: str, dati: dict, crea=None, conn=None, adesso: dateti
                 da_mandare = _esito_comando(c, r)
         if da_mandare is not None:
             fatti.append(da_mandare)
-            if fila and not da_mandare.get("is_error") and (not c.da_guardare or fila[0]["nome"] in LETTURE) and not c.stop and not _limite(c, adesso):
+            if fila and not c.salta and not da_mandare.get("is_error") and (not c.da_guardare or fila[0]["nome"] in LETTURE) and not c.stop and not _limite(c, adesso):
                 prossimo = _della_fila(c, fila, fatti)
                 if prossimo is not None:
                     return prossimo
             else:
                 fatti += [_risultato_nostro(c, x["pend"], "Not executed: guarda prima la pagina, poi rifalla." if c.da_guardare else NON_FATTA, True) for x in fila]
+            if c.salta:
+                c.salta = False
+                extra.append({"type": "text", "text": SALTA})
             c.messaggi.append({"role": "user", "content": fatti + extra})
         return _avanti(c, crea, conn, adesso)
     finally:
@@ -2543,6 +2547,28 @@ def ferma(did: int, cid=None, da: str = "Studio") -> dict:
     return {"ok": True, "fermati": n}
 
 
+SALTA = ("Il titolare ha toccato «Salta questo»: lascia perdere la cosa che stavi facendo adesso e vai avanti con il resto del compito. "
+         "Se non c'è altro da fare, chiudi con fine_compito dicendo cosa hai saltato.")
+
+
+def salta(did: int, cid) -> dict:
+    """«Salta questo»: lascia la cosa di adesso e va avanti (cosa viene dopo lo capisce il modello). I lavori a copione o non ancora
+    partiti non hanno un «dopo»: si chiude quel lavoro e parte il prossimo in fila."""
+    c = _mio(did, cid)
+    if c.finito():
+        raise D.Errore("Questo lavoro è già finito")
+    if c.copione is not None or c.serie is not None or c.stato in ("in_coda", "in_attesa_estensione", "avvio_cloud"):
+        return ferma(did, cid, da="Studio (salta questo)")
+    _nota(c, "Hai detto di saltare questo", "conferma")
+    if c.stato == "attesa_utente" and c.domanda:
+        c.domanda["risposta"] = "salta questo"
+    elif c.stato == "attesa_conferma" and c.conferma and c.conferma.get("decisione") is None:
+        c.conferma["decisione"] = False
+    c.salta = True
+    c.adesso_fa = "Salto questo e vado avanti…"
+    return {"ok": True}
+
+
 def decidi(did: int, cid, si: bool, conferma_id=None) -> dict:
     c = _mio(did, cid)
     if c.stato != "attesa_conferma" or not c.conferma or c.conferma.get("decisione") is not None:
@@ -3164,6 +3190,10 @@ def _r_ferma(conn, did, a):
     return ferma(did, None if D.vero(a.get("tutti")) else a.get("id"))      # tutti: lo STOP grande ferma anche la fila
 
 
+def _r_salta(conn, did, a):
+    return salta(did, a.get("id"))
+
+
 def _r_decidi(conn, did, a):
     return decidi(did, a.get("id"), a.get("si") is True or D.vero(a.get("si")), a.get("conferma"))   # ondata 3: bool("false") era un sì
 
@@ -3389,6 +3419,7 @@ def _rotte():
         Route("/api/studio/browser/qui", _api(_r_qui), methods=["POST"]),      # semplice: estensione nello stesso browser
         Route("/api/studio/browser/collega", _api(_r_collega)),                # zero-passi: chiave presa da sola (ponte 1.4.0)
         Route("/api/studio/browser/ferma", _api(_r_ferma), methods=["POST"]),
+        Route("/api/studio/browser/salta", _api(_r_salta), methods=["POST"]),
         Route("/api/studio/browser/decidi", _api(_r_decidi), methods=["POST"]),
         Route("/api/studio/browser/rispondi", _api(_r_rispondi), methods=["POST"]),
         Route("/api/studio/browser/siti", _api(_r_siti), methods=["POST"]),

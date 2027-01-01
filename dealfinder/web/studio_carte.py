@@ -415,6 +415,16 @@ def costruisci(tipo: str, d: dict) -> dict:
 
 
 # ================================================================== il file: salvarlo, ritrovarlo
+def _nome_suo(conn, did: int, nome: str, genere: str, numero=None) -> str:
+    """Due contratti diversi per la stessa auto e lo stesso cliente non hanno lo stesso nome: numero del contratto, data, poi un conto."""
+    from . import studio_chat as CH
+    gia = {r["nome"].lower() for r in conn.execute("SELECT DISTINCT nome FROM studio_chat_file WHERE dealer_id=%s AND genere=%s", (did, genere)).fetchall()}
+    oggi = D.ora().astimezone(D.ROMA).strftime("%d-%m-%Y")
+    code = ["", *([" n. " + str(numero).replace("/", "-")] if numero else []), f" {oggi}", *(f" {oggi} - {i}" for i in range(2, 100))]
+    nomi = [CH.nome_file(nome[:85 if x else 110].strip() + x + CH.ESTENSIONE[genere], genere) for x in code]
+    return next((n for n in nomi if n.lower() not in gia), nomi[-1])
+
+
 def consegna_file(conn, user: dict, doc: dict, tipo: str, dati: dict | None, auto_id=None, formato: str = "pdf", origine: dict | None = None,
                   modifiche: list | None = None, nome: str | None = None, fatto: list | None = None) -> dict:
     """Disegna il documento, lo mette in chat (o sullo schermo) e tra i documenti dell'auto. -> esito di studio_chat."""
@@ -438,6 +448,8 @@ def consegna_file(conn, user: dict, doc: dict, tipo: str, dati: dict | None, aut
         ext = CH.ESTENSIONE[genere]
         base = re.sub(r"\s*\(v\d+\)$", "", re.sub(r"\.\w{2,5}$", "", origine["nome"]))
         nome = f"{base} (v{int(origine.get('versione') or 1) + 1}){ext}"
+    else:
+        nome = _nome_suo(conn, did, nome, genere, (dati or {}).get("numero"))
     out = CH._nuova_versione(conn, did, da, origine, genere, contenuto, nome, fatto=fatto)
     carta = json.loads(json.dumps({"tipo": tipo, "doc": doc, "dati": dati, "modifiche": modifiche or [], "auto_id": auto_id}, ensure_ascii=False, default=str))
     conn.execute("UPDATE studio_chat_file SET estratto = COALESCE(estratto, '{}'::jsonb) || %s::jsonb, scade = NULL WHERE id=%s AND dealer_id=%s",

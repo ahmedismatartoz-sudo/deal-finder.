@@ -551,6 +551,7 @@
     const nf = {};
     for (const k of ["nuove_ore", "sezione", "guadagno_min", "che_mi_piacciono"]) if (A.f[k]) nf[k] = A.f[k];      /* detti a voce: restano finché li togli */
     for (const k of CAMPI) if (d[k]) nf[k] = d[k];
+    if (A.f.vicino_a && nf.raggio) nf.vicino_a = A.f.vicino_a;
     if (cambiato === "marca") delete nf.modello;                 /* marca nuova: i modelli sono altri */
     const testo = String(d.testo || "").trim();
     if (cambiato === "marca" || cambiato === "modello") { /* scelta dalla tendina: la casella di testo si svuota */ }
@@ -622,6 +623,7 @@
         for (const k of ["cambio"]) if (f[k]) nf[k] = f[k];
         if (f.stato && f.stato !== "tutte") nf.stato = f.stato;
         if (f.zona && f.zona !== "tutte") nf.zona = f.zona;
+        if (f.vicino_a) nf.vicino_a = f.vicino_a;                 /* «zona Milano»: i km della Distanza si contano da lì */
         if (f.sezione && f.sezione !== "affari") nf.sezione = f.sezione;
         if (x.nuove_ore) nf.nuove_ore = x.nuove_ore;
         if (x.che_mi_piacciono) nf.che_mi_piacciono = 1;

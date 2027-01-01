@@ -73,7 +73,7 @@ def run(conn, targa: str, pezzi: list[str], lookup=plates.lookup, searcher=searc
         return {"ok": False, "errore": "Scrivi almeno un pezzo (es. faro anteriore sinistro)"}
     vehicle = plates.cached_lookup(conn, targa, lookup)
     if not vehicle:
-        return {"ok": False, "errore": "Non troviamo questa targa. Controlla di averla scritta giusta."}
+        return {"ok": False, "errore": plates.perche_no("Non troviamo questa targa. Controlla di averla scritta giusta.")}
     if searcher is search and not ai.available():
         return {"ok": False, "errore": "Ricerca ricambi non attiva: manca la chiave del servizio AI"}
     vkey = "servizio|" + vehicle_name(vehicle).lower()
