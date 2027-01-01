@@ -154,6 +154,13 @@ def _pulisci_auto(x: dict) -> dict:
     return out
 
 
+def _valori(veicolo) -> dict:
+    """Il veicolo di una permuta: lì ogni dato è {"v": valore, "da": chi l'ha detto}, nel contratto va solo il valore."""
+    v = json.loads(veicolo or "{}") if isinstance(veicolo, str) else (veicolo or {})
+    v = {k: x.get("v") if isinstance(x, dict) else x for k, x in v.items()}
+    return {k: v[k] for k in _CAMPI_AUTO if v.get(k) not in (None, "")}
+
+
 def _da_targa(conn, did: int, auto: dict) -> dict:
     """Di un'auto che non è nello stock si sa già qualcosa se è stata in officina o valutata in permuta."""
     if not auto.get("targa"):
@@ -161,9 +168,7 @@ def _da_targa(conn, did: int, auto: dict) -> dict:
     r = conn.execute("SELECT marca, modello, versione, telaio, anno, km, carburante FROM studio_veicoli WHERE dealer_id=%s AND upper(targa)=%s "
                      "ORDER BY id DESC LIMIT 1", (did, auto["targa"])).fetchone()
     p = conn.execute("SELECT veicolo FROM studio_permute WHERE dealer_id=%s AND upper(targa)=%s ORDER BY id DESC LIMIT 1", (did, auto["targa"])).fetchone()
-    v = (p or {}).get("veicolo") if p else None
-    v = json.loads(v) if isinstance(v, str) else (v or {})
-    noti = {**{k: v.get(k) for k in _CAMPI_AUTO if v.get(k)}, **{k: x for k, x in dict(r or {}).items() if x}}
+    noti = {**_valori((p or {}).get("veicolo")), **{k: x for k, x in dict(r or {}).items() if x}}
     return {**noti, **auto}
 
 
@@ -258,8 +263,7 @@ def _permuta_dal_gestionale(conn, did: int, cliente_id) -> dict | None:
                      "stato IN ('valutata','ritirata') ORDER BY id DESC LIMIT 1", (did, cliente_id)).fetchone()
     if not r:
         return None
-    v = r["veicolo"] if isinstance(r["veicolo"], dict) else json.loads(r["veicolo"] or "{}")
-    return {**{k: v.get(k) for k in _CAMPI_AUTO if v.get(k)}, "targa": r["targa"], "valore": r["ritirata_a"] or r["offerta"], "presente": True}
+    return {**_valori(r["veicolo"]), "targa": r["targa"], "valore": r["ritirata_a"] or r["offerta"], "presente": True}
 
 
 def _fatture_aperte(conn, did: int, cli: dict, solo: str | None = None) -> list[dict]:

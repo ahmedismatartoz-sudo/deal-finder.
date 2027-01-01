@@ -460,10 +460,11 @@ def test_contratto_di_un_auto_gia_segnata_venduta(db, audi, rossi):
 
 def test_permuta_dal_gestionale_mai_il_prezzo_massimo(db, audi, rossi):
     db.execute("INSERT INTO studio_permute (dealer_id, stato, cliente_id, targa, veicolo, offerta, prezzo_max) VALUES "
-               "(1,'valutata',%s,'AB123CD',%s,2800,3600)", (rossi, json.dumps({"marca": "Fiat", "modello": "Punto", "km": 145000})))
-    v = CA.contratto_auto(db, U1, {"tipo": "vendita", "id": audi, "cliente": "Mario Rossi", "permuta": {}})
-    t = leggi_pdf(contenuto(db, v))
-    assert "Fiat Punto" in t and "€ 2.800,00" in t and "3.600" not in t + json.dumps(v)
+               "(1,'valutata',%s,'AB123CD',%s,2800,3600)", (rossi, json.dumps({k: {"v": v, "da": "voce"} for k, v in (("marca", "Fiat"), ("modello", "Punto"), ("versione", "1.2 69 CV"), ("km", 145000))})))
+    for chiesta in ({}, {"marca": "Fiat", "modello": "Punto", "targa": "AB123CD", "valore": 2800}):                      # anche detta a voce: il resto viene dalla valutazione
+        v = CA.contratto_auto(db, U1, {"tipo": "vendita", "id": audi, "cliente": "Mario Rossi", "permuta": chiesta})
+        t = leggi_pdf(contenuto(db, v))
+        assert "Fiat Punto 1.2 69 CV" in t and "145.000 km" in t and "€ 2.800,00" in t and "3.600" not in t + json.dumps(v) and "voce" not in t
 
 
 def test_proposta_con_finanziamento_mai_un_tan_d_esempio(db, audi):

@@ -138,3 +138,22 @@ def test_nome_sconosciuto_li_si_cerca_nella_marca_e_motori_diversi_si_chiede():
     misti = [ann(1, 9000), ann(2, 10900), ann(3, 19900, modello="330", kw=190)]
     PA._CACHE.clear()
     assert PA.trova(vaga, lambda u: misti)["incerto"] is True and PA.cerca(vaga, lambda u: misti) is None
+
+
+def test_cavalli_scritti_nella_versione_st_e_integrali():
+    fiesta = {"marca": "Ford", "modello": "Fiesta", "versione": "1.1 75 CV manuale", "anno": 2019, "km": 65000, "carburante": "benzina", "cambio": "manuale"}
+    assert PA._forma(fiesta)["kw"] == 55 and "powerfrom=49" in PA._indirizzo(PA._forma(fiesta), False)
+    f = {"marca": "Ford", "modello": "Fiesta", "fuel": "Benzina", "cambio": "Manuale"}
+    assert _quante(fiesta, {**f, "kw": 55, "ver": "1.1 75 CV ST-Line"}) == 1 and _quante(fiesta, {**f, "kw": 147, "ver": "1.5 ST"}) == 0
+    assert _quante({**fiesta, "versione": "Titanium"}, {**f, "kw": 147, "ver": "1.5 ST"}) == 0
+    golf = {"marca": "Volkswagen", "modello": "Golf", "versione": "2.0 TDI 150 CV DSG", "anno": 2021, "km": 80000, "potenza_kw": 110}
+    g = {"marca": "Volkswagen", "modello": "Golf"}
+    assert _quante(golf, {**g, "ver": "2.0 TDI 4Motion"}) == 0 and _quante(golf, {**g, "ver": "2.0 TDI Life"}) == 1
+    assert _quante({**golf, "versione": None}, {**g, "ver": "2.0 TDI 4Motion"}) == 1                       # non si sa: non si scarta
+
+
+def test_due_motori_diversi_non_si_scambiano_il_prezzo_in_memoria():
+    base = {"marca": "BMW", "modello": "Serie 3", "anno": 2015, "km": 120000}
+    assert PA.cerca({**base, "versione": "318d"}, lambda u: TRE, lambda u: {})["mercato"] == 10900
+    trenta = [ann(i, 20000 + i, modello="330", kw=190) for i in range(3)]
+    assert PA.cerca({**base, "versione": "330d"}, lambda u: trenta, lambda u: {})["mercato"] == 20000

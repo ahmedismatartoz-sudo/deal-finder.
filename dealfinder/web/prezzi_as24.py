@@ -24,12 +24,22 @@ def _n(v) -> int | None:
         return None
 
 
-_SPORT = r"gti|gtd|gte|rs|amg|abarth|cupra|quadrifoglio|jcw|opc|vrs|type r|cross|aircross"
+_SPORT = r"gti|gtd|gte|st|rs|amg|abarth|cupra|quadrifoglio|jcw|opc|vrs|type r|cross|aircross"
 
 
 def _sportiva(t) -> set:
     """GTI, RS, AMG, Cross...: un'altra auto, non un'altra versione. «AMG Line» e «RS Line» sono solo allestimenti."""
     return set(re.findall(rf"\b({_SPORT})\b(?![ -]?(?:line|pack|premium|styling|look))", re.sub(r"[^a-z0-9]+", " ", str(t or "").lower())))
+
+
+def _integrale(t) -> bool:
+    return bool(re.search(r"(?i)\b(?:4x4|4wd|awd|quattro|x-?drive|4-?matic|4-?motion|all-?grip|q4)", str(t or "")))
+
+
+def _kw_detti(t) -> int | None:
+    """«1.1 75 CV» -> 55: i cavalli scritti nella versione quando la potenza non è a parte."""
+    m = re.search(r"(?i)(?<![\d.,])(\d{2,3}) ?(cv|hp|ps|kw)\b", str(t or ""))
+    return (int(m.group(1)) if m.group(2).lower() == "kw" else round(int(m.group(1)) * .7355)) if m else None
 
 
 def _sigla(marca: str, canone: str, *testi) -> str | None:
@@ -55,7 +65,9 @@ def _forma(v: dict) -> dict | None:
     a["canone"] = (m, canon_model(m, slug(a["modello"])))
     a["sigla"], a["sportiva"] = _sigla(m, a["canone"][1], a["modello"], v.get("versione")), _sportiva(f"{a['modello']} {v.get('versione') or ''}")
     a["versione_detta"] = bool(v.get("versione") or a["sigla"])
-    return {**a, "carburante": G.carburante(v.get("carburante")), "cambio": G.cambio(v.get("cambio")), "kw": _n(v.get("potenza_kw"))}
+    kw = _n(v.get("potenza_kw")) or (None if a["sigla"] else _kw_detti(f"{a['modello']} {v.get('versione') or ''}"))
+    a["due_ruote"] = bool(v.get("versione")) and not _integrale(f"{a['modello']} {v['versione']}")
+    return {**a, "carburante": G.carburante(v.get("carburante")), "cambio": G.cambio(v.get("cambio")), "kw": kw}
 
 
 def _indirizzo(a: dict, largo: bool, solo_marca: bool = False) -> str:
@@ -97,6 +109,8 @@ def _uguali(items: list, a: dict, largo: bool, mio: str) -> list:
         sua = _sigla(m, canon_model(m, slug(l.model)), l.model, l.version_raw)
         if (a["sigla"] and sua and sua != a["sigla"]) or _sportiva(f"{l.model} {l.version_raw or ''}") != a["sportiva"]:
             continue
+        if a["due_ruote"] and _integrale(f"{l.model} {l.version_raw or ''}"):
+            continue
         kw = G._kw(l, it)
         if (abs(l.year - a["anno"]) > anni or abs(l.mileage_km - a["km"]) > gioco or (a["kw"] and kw and abs(kw - a["kw"]) > a["kw"] * .11 + 1)
                 or (a["carburante"] and l.fuel and G.carburante(l.fuel) != a["carburante"]) or (a["cambio"] and l.gearbox and G.cambio(l.gearbox) != a["cambio"])):
@@ -136,7 +150,7 @@ def trova(v: dict, leggi=None, apri=None) -> dict | None:
         from .studio_germania import _leggi_autoscout as leggi
     apri = apri or _scheda
     mio = str(v.get("origine_url") or "")
-    chiave = (a["canone"], a["anno"], round(a["km"] / 5000), a["carburante"], a["cambio"], a["kw"], mio)
+    chiave = (a["canone"], a["anno"], round(a["km"] / 5000), a["carburante"], a["cambio"], a["kw"], a["sigla"], tuple(sorted(a["sportiva"])), a["due_ruote"], mio)
     c = _CACHE.get(chiave)
     if c and time.time() - c[0] < ORE * 3600:
         return dict(c[1])
