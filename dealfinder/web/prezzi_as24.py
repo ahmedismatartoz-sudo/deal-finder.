@@ -146,6 +146,26 @@ def strumento(conn, user: dict, a: dict) -> dict:
     return out
 
 
+def dalla_targa(valuta):
+    """valuta_vendita (targa e km): i dati dalla targa come prima, i prezzi da AutoScout24. La stima di Skovo resta solo se lì non c'è niente."""
+    def f(conn, user, a):
+        out = valuta(conn, user, a)
+        if not isinstance(out, dict) or not out.get("ok"):
+            return out
+        try:
+            m = cerca({k: v for k, v in (out.get("auto") or {}).items()})
+        except Exception as e:
+            log.warning("AS24 targa: %s", type(e).__name__)
+            m = None
+        if m:
+            out["prezzi"] = {"ok": True, "giusto": m["mercato"], **{k: m[k] for k in ("veloce", "alto", "confronti", "da", "a", "annunci") if m.get(k)},
+                             "fonte": f"{m['metodo']}, {m['confronti']} auto uguali"}
+        elif (out.get("prezzi") or {}).get("ok"):
+            out["prezzi"]["non_e_autoscout24"] = "su AutoScout24 non ho trovato abbastanza auto uguali: questa è la stima di Skovo, dillo chiaro"
+        return out
+    return f
+
+
 def consiglio(medio: int, prezzo, confronti=None, metodo: str = "prezzo medio di AutoScout24") -> dict:
     """Il prezzo di mercato di un'auto dello stock nella stessa forma di gestionale_uscite.prezzo_giusto."""
     from . import gestionale_uscite as U

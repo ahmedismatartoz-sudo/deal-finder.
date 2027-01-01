@@ -89,3 +89,15 @@ def test_lo_stock_usa_autoscout_ovunque():
     a = next(x for x in D.stock(db, 1, {"stato": "tutte"})["auto"] if x["id"] == 2)["autoscout24"]
     assert (a["medio"], a["differenza"], a["medio_da"]) == (10700, -1700, "6 auto uguali")
     AS.cerca_simili(1, connetti, lambda v: 1 / 0, 0)                                           # già cercata: non si rifà ogni giorno
+
+
+def test_permuta_e_targa_partono_da_autoscout(monkeypatch):
+    from dealfinder.web import studio_permuta as P
+    monkeypatch.setattr(PA, "cerca", lambda v: {"mercato": 10700, "confronti": 3, "fonte": "autoscout24", "metodo": "prezzo medio di AutoScout24", "veloce": 10000, "alto": 11500})
+    m = P.mercato_per(None, 1, BMW)
+    assert m["mercato"] == 10700 and P.mercato_affidabile(m)
+    out = PA.dalla_targa(lambda c, u, a: {"ok": True, "auto": BMW, "prezzi": {"ok": True, "giusto": 7700}})(None, {"id": 1}, {"targa": "AB123CD", "km": 120000})
+    assert out["prezzi"]["giusto"] == 10700 and out["prezzi"]["veloce"] == 10000 and "AutoScout24" in out["prezzi"]["fonte"]
+    monkeypatch.setattr(PA, "cerca", lambda v: None)
+    out = PA.dalla_targa(lambda c, u, a: {"ok": True, "auto": BMW, "prezzi": {"ok": True, "giusto": 7700}})(None, {"id": 1}, {})
+    assert out["prezzi"]["giusto"] == 7700 and "stima di Skovo" in out["prezzi"]["non_e_autoscout24"]

@@ -583,6 +583,8 @@ def rischi(v: dict, mercato: dict, tempi: dict | None, danni: list, pregi: list,
     n = int(mercato.get("confronti") or 0)
     if mercato.get("fonte") == "stima":
         r("confronti", 5, "Pochi confronti in zona: rivendita stimata", "la rivendita solo stimata")
+    elif mercato.get("metodo") == "prezzo medio di AutoScout24":
+        pass                                        # 01/01: la media la calcola AutoScout24 su tutte le sue auto, non è una stima su poche
     elif n < 6:
         r("confronti", 4, f"Pochi confronti ({n})", f"i pochi confronti ({n})")
     elif n < 10:
@@ -694,7 +696,7 @@ def frase(c: dict) -> str:
         return (f"Non conviene ritirarla: si rivende sui {eur(c['rivendita'])} ma tra lavori e costi non resta margine"
                 f"{pesano}.")
     return (f"Ritirala al massimo a {eur(c['prezzo_max'])}, parti offrendo {eur(c['offerta'])}. "
-            f"In zona si rivende sui {eur(c['rivendita'])} ({dove}){pesano}.")
+            f"{'Su AutoScout24' if c.get('fonte') == 'autoscout24' else 'In zona'} si rivende sui {eur(c['rivendita'])} ({dove}){pesano}.")
 
 
 def da_controllare(v: dict, c: dict | None, danni: list, pregi: list, provenienza: dict, tabella: dict,
@@ -1098,7 +1100,7 @@ def mercato_per(conn, did: int, v: dict) -> dict | None:
     try:                                                     # 01/01: prima la media di AutoScout24, è quella che i saloni guardano
         m = PA.cerca(v)
         if m:
-            return {k: m[k] for k in ("mercato", "confronti", "fonte")}
+            return {k: m[k] for k in ("mercato", "confronti", "fonte", "metodo")}
     except Exception as e:
         log.warning("STUDIO permuta: AutoScout24 non letto (%s)", type(e).__name__)
     try:

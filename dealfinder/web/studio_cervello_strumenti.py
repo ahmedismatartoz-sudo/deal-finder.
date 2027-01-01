@@ -585,6 +585,7 @@ def _gestori(gate, log_use) -> dict:
     from . import assistente
     from . import prezzi_as24 as PA
     pt = assistente._plate_tools(gate, log_use)
+    pt["valuta_vendita"] = PA.dalla_targa(pt["valuta_vendita"])
     g = {
         "apri_lavoro": D.apri_lavoro, "lavori": D.lavori, "lavoro": D.lavoro, "aggiungi_riga": _aggiungi_righe,
         "ore_inizia": D.ore_inizia, "ore_ferma": D.ore_ferma, "cambia_stato_lavoro": _cambia_stato,
