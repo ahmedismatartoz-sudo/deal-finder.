@@ -83,7 +83,7 @@
 .nx-testa h1{margin:0;font:600 32px/38px var(--disp);letter-spacing:-.024em}.nx-testa p{margin:0 0 2px;font:500 14px/20px var(--body);color:var(--muted)}
 .nx-testa p[hidden]{display:none}.nx-testa>div{min-width:0}.nx-testa h1{overflow-wrap:anywhere}.nx-due-t{display:flex;align-items:center;gap:18px}.nx .nx-riep{gap:5px}.nx .nx-riep .nx-ic{width:15px;height:15px;transform:none!important}.nx-posto{height:38px}.nx .pg-subito~.nx-posto{display:none}.nx .st-altro-in .nx-modp{width:100%;justify-content:center;margin-top:20px;background:#fff}
 .nx .sm-sub b{min-width:0;overflow-wrap:break-word;font:600 14px/18px var(--body);letter-spacing:-.02em}.nx .sm-sub i{position:absolute;top:-7px;right:-7px}
-.nx .st-guida .st-azioni{margin-top:12px}.nx .st-coll-passi summary{color:var(--link)}
+.nx .st-guida .st-azioni{margin-top:12px}.nx .st-coll-passi summary{color:var(--link)}.nx .st-coll-passi summary::before{content:none}
 /* fuori dall'account: resta solo «Entra» (barra, ricerca e Jarvis non servono) */
 .nx .nx-fuori :is(.st-tabs,.pg-cerca,.st-top-r,.st-fratelli),.nx .nx-fuori #nx-jarvis,.nx .nx-fuori .st-fab{display:none!important}.nx .nx-fuori .st-main{margin:0 auto!important}.nx .nx-fuori .st-login{max-width:420px;margin:10vh auto;box-sizing:border-box}
 

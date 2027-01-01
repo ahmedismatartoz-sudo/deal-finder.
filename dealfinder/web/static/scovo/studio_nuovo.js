@@ -45,7 +45,7 @@ foglio.textContent = Object.keys(P).map(k => `.nx [data-tab="${k}"]{--ic:${uri(k
 document.head.append(foglio);
 
 /* le emoji rimaste nei testi dei moduli: icona se ne esiste una, altrimenti via */
-const EMO = {"🔧": "officina", "📅": "agenda", "🙋": "utente_piu", "🚘": "permuta", "🚗": "stock", "🏷": "prezzi", "⏰": "orologio", "📷": "camera", "🔊": "voce", "💬": "chat", "✏": "matita", "🔔": "notifiche", "📦": "magazzino", "💶": "euro",
+const EMO = {"🔧": "officina", "📅": "agenda", "🙋": "utente_piu", "🚘": "permuta", "🚗": "stock", "🏷": "prezzi", "⏰": "orologio", "📷": "camera", "📸": "camera", "🎵": "video", "🔊": "voce", "💬": "chat", "✏": "matita", "🔔": "notifiche", "📦": "magazzino", "💶": "euro",
   "🏦": "banca", "🎙": "mic", "🎤": "mic", "📣": "social", "🌐": "sito", "🤝": "commercianti", "📎": "graffetta", "📧": "posta", "✉": "posta", "⏱": "orologio", "📱": "video", "📞": "telefono", "☎": "telefono", "🧩": "portali", "🔍": "cerca", "🔎": "cerca", "📄": "fatture", "📊": "conti", "🎬": "video", "🛒": "magazzino", "🇩": "germania"};
 const EMOJI = /^\s*((?:[\u{1F000}-\u{1FAFF}]|[⏰⏱⏳✅✏✉☀⚙⚠☎])\uFE0F?(?:\u200D[\u{1F000}-\u{1FAFF}]\uFE0F?)*)\s*/u;
 function pulisci(da) {
@@ -322,7 +322,7 @@ async function vistaClienti() {
   const riga = t => `<div class="st-riga st-click" data-crm-cliente="${esc(t.cliente_id)}"><div class="t"><b>${esc(t.cliente || "Cliente")}</b><small>${esc([t.auto || t.interesse, t.fonte_nome].filter(Boolean).join(" · "))}</small>${passo(t)}</div><div class="n"><span class="st-tag ${t.stato === "vinto" ? "verde" : ""}">${esc((TRAT.find(x => x[0] === t.stato) || ["", maiusc(t.stato)])[1])}</span><span>${t.valore ? eur(t.valore) : ""}</span></div></div>`;
   const filtri = [["aperte", "Aperte"], ["da_richiamare", "Da richiamare"], ["scadute", "In ritardo"], ["vinto", "Vinte"], ["perso", "Perse"], ["tutte", "Tutte"]];
   return `<div class="st-card nx-vista nx-clienti"><div class="nx-barra nx-entra"><div class="st-azioni"><button class="st-btn" data-crm-az="nuovo">${ic("utente_piu")}È arrivato un cliente</button>
-      <form class="nx-cerca" id="crm-cerca" autocomplete="off"><input name="testo" type="search" value="${esc(testo)}" placeholder="Cliente o auto" aria-label="Cerca cliente o auto"></form></div>${tel.matches ? "" : seg("clienti", modo, [["bacheca", "Bacheca"], ["elenco", "Elenco"]])}</div>
+      <form class="nx-cerca" id="crm-cerca" autocomplete="off"><input name="testo" type="search" value="${esc(testo)}" placeholder="Cerca" aria-label="Cerca cliente o auto"></form></div>${tel.matches ? "" : seg("clienti", modo, [["bacheca", "Bacheca"], ["elenco", "Elenco"]])}</div>
     ${bacheca ? `<div class="nx-bacheca">${TRAT.map(([k, t]) => { const v = tt.filter(x => x.stato === k), tot = v.reduce((s, x) => s + N(x.valore), 0), quante = testo ? v.length : Math.max(v.length, N(c[k])); return `<section class="nx-colonna nx-entra"><h3><i class="t-${k}"></i>${t}<span>${num(quante)}</span></h3>${tot ? `<p class="nx-tot">${eur(tot)}</p>` : ""}<div>${v.slice(0, 30).map(carta).join("")}</div>${quante > Math.min(30, v.length) ? `<button type="button" class="nx-tasto" data-nx-tutte="${k === "vinto" ? "vinto" : "aperte"}">Vedi tutte in elenco</button>` : ""}</section>`; }).join("")}</div>`
       : `<div class="st-azioni nx-entra nx-scorre">${filtri.map(([k, t]) => `<button class="st-chip" data-crm-filtro="${k}" aria-pressed="${k === f}">${t}</button>`).join("")}</div><section class="st-card nx-entra">${tt.map(riga).join("") || vuoto("Nessuna trattativa qui.")}</section>`}</div>`;
 }

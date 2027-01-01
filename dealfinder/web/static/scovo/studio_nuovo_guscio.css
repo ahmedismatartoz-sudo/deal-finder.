@@ -87,7 +87,7 @@
 
 /* un riquadro che entra di lato non deve far scorrere la pagina */
 html.nx body{overflow-x:clip}
-.nx #st-pannello .st-tag{max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.nx #st-pannello .st-tag{max-width:100%;overflow:hidden;text-overflow:ellipsis}@media(max-width:760px){.nx #st-pannello .st-tag{white-space:normal;text-align:left}}
 .nx .st-main{overflow-x:clip}
 @media (max-width:979px){html.nxg,.nxg body.st-body{background:#f0f0f3}}
 /* chi apre senza essere entrato: solo «Entra», al centro (gli script della grafica partono dopo l'accesso) */

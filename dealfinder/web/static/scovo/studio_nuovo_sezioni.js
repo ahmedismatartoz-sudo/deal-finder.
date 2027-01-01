@@ -40,7 +40,7 @@ function testi(da) {
 }
 
 /* ---------- stati: grigio da iniziare, blu in corso, arancio attesa, verde pronto o pagato, rosso scaduto o urgente ---------- */
-const COL = [["grigio", /^(non |bozza|nuov|apert|da iniziare|annullat|spent)/i], ["rosso", /scadut|urgent|rischio|riuscit|errore|ricollegare|ritardo|important|^pers|rifiutat/i],
+const COL = [["grigio", /^(non |ness[uo]|bozza|nuov|apert|da iniziare|annullat|spent)/i], ["rosso", /scadut|urgent|rischio|riuscit|errore|ricollegare|ritardo|important|^pers|rifiutat/i],
   ["arancio", /attesa|da (pagare|incassare|ordinare|approvare|sistemare|fare|versare)|scorta|occhio|sta uscendo|parzial|preventivo|differenz/i],
   ["blu", /lavorazione|in corso|^ore|programmat|inviat|valutat/i], ["verde", /pagat|incassat|pront|collegat|pubblicat|conferm|attiv|vint|arrivat|consegnat|ricevut/i]];
 function stati(da) {
@@ -104,7 +104,7 @@ const SEZ = {
     carte().filter(k => k !== s && !y.includes(k)).forEach(k => y[0].before(k)); if (tel.matches || !s || !y.length) return;
     const g = fai("div", "nxs-due"), u = fai("div", ""), v = fai("div", ""); y[0].before(g); g.append(u, v); u.append(s); v.append(...y); },
   commercianti() { due(["Regole"]); },
-  portali() { pan.querySelectorAll(".stp-ico").forEach(i => { if (i.textContent.trim() === "•") i.textContent = (i.nextElementSibling ? i.nextElementSibling.textContent.trim()[0] : "") || ""; }); pan.querySelectorAll(".stp-come").forEach(x => { if (/^[·\s]*$/.test(x.textContent)) x.hidden = true; }); due(["Estensione", "Link dei feed"]); },
+  portali() { pan.querySelectorAll(".stp-ico").forEach(i => { const z = ((i.nextElementSibling || {}).textContent || "").trim().slice(0, 1).toUpperCase(); if (z && i.textContent !== z) i.textContent = z; });   /* l'iniziale per tutti: tolte le emoji restavano quadratini vuoti */ pan.querySelectorAll(".stp-come").forEach(x => { if (/^[·\s]*$/.test(x.textContent)) x.hidden = true; }); due(["Estensione", "Link dei feed"]); },
   assistente() { due(["Assistente clienti", "Ultimi"]); },
   posta() { due(["Collegamenti"]); const c = q("[data-posta-cancella-tutto]"); if (c) c.classList.add("nxs-via"); },
   fatture() {

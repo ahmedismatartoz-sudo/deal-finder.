@@ -93,7 +93,7 @@ function fraseOggi() {                                                  /* al ma
   const ora = a => a.ora || (/T(\d{2}:\d{2})/.exec(String(a.inizio || "")) || [])[1] || "";
   const app = L(r.appuntamenti_da_fare || r.appuntamenti_oggi).find(a => ora(a) >= adesso);
   if (app) fatti.push(`alle ${ora(app)} ${app.cliente ? "hai " + taglia(app.cliente, 32) : "hai un appuntamento"}`);
-  const u = urgente(); if (fatti.length < 2 && u) return taglia(u.titolo, 110).replace(/[.\s]+$/, "") + (fatti.length ? ". E " + fatti[0] : "") + ".";
+  const u = urgente(); if (fatti.length < 2 && u) { const x = taglia(u.titolo, 110).replace(/[.\s]+$/, ""); return x + (fatti.length && x.length + fatti[0].length < 82 ? ". E " + fatti[0] : "") + (/…$/.test(x) ? "" : "."); }   /* 01/01: due fatti solo se ci stanno: la frase usciva tagliata */
   if (fatti.length < 2 && N(r.auto_ferme_oltre_60)) fatti.push(N(r.auto_ferme_oltre_60) === 1 ? "un'auto è ferma da più di 60 giorni" : `${parole(N(r.auto_ferme_oltre_60))} auto sono ferme da più di 60 giorni`);
   if (fatti.length < 2 && N(r.ricambi_sotto_scorta)) fatti.push(N(r.ricambi_sotto_scorta) === 1 ? "un ricambio è sotto scorta" : `${parole(N(r.ricambi_sotto_scorta))} ricambi sono sotto scorta`);
   if (!fatti.length) return "È tutto a posto: niente di urgente.";
@@ -139,7 +139,7 @@ function scrivi() {
     const sentito = $("st-sentito"), capito = sentito && !sentito.hidden ? sentito.textContent : "", ultimo = [...chat.querySelectorAll(".st-msg.lui")].map(x => x.textContent.trim()).filter(Boolean).pop();
     const t = stato === "conferma" ? NOMI.conferma + (fatto ? ": " + fatto : "") : stato === "ascolto" ? capito || (/^Ti ascolto/.test($("st-stato").textContent) ? $("st-stato").textContent : NOMI.ascolto) : stato === "pensa" ? NOMI.pensa
       : stato === "parla" ? taglia(ultimo, 170) || NOMI.parla : detto || fraseOggi();
-    frase.classList.toggle("racconta", !detto && !stato && !!(window.StudioRitorno || {}).testo);
+    frase.classList.toggle("racconta", t.length > 85 || (!detto && !stato && !!(window.StudioRitorno || {}).testo));   /* lunga = più piccola e intera, mai tagliata */
     if (frase.textContent !== t) dilla(t);
     const spunta = metti(eroe.querySelector(".nxj-mosse"), stato === "conferma" ? '<button type="button" class="nxj-mossa si" data-nxj-rivedi><span>Rivedi e rispondi</span></button>' : htmlMosse(mosse("oggi")));
     if (spunta && !fermo.matches) [...eroe.querySelectorAll(".nxj-mosse>*")].forEach((b, i) => b.animate([{opacity: 0, transform: "translateY(18px) scale(.86)"}, {opacity: 1, transform: "none"}], {duration: 560, delay: 380 + i * 90, easing: "cubic-bezier(.32,1.28,.45,1)", fill: "backwards"}));

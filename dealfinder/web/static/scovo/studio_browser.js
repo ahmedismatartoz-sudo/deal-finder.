@@ -120,7 +120,9 @@
     if (B.aperto === null) B.aperto = !telefono();
     const attivo = !!st.attivo;
     const conf = c.conferma, dom = c.domanda;
-    if (conf || dom || c.estensione_manca) B.aperto = true;      /* semplice: «Non trovo l'estensione» si vede subito */
+    const chiede = conf ? "c" + conf.id : dom ? "d" + c.id + dom.testo : c.estensione_manca ? "m" + c.id : "";
+    if (chiede && chiede !== B.chiesto) B.aperto = true;      /* si apre a ogni richiesta nuova; poi si può ridurre: copriva la pagina finché non si rispondeva */
+    B.chiesto = chiede;
     if (attivo && c.id !== B.visto) {
       B.visto = c.id;
       allEstensione("browser_via");                         // stesso Chrome: parte subito
@@ -171,7 +173,7 @@
         <button class="stb-apri" data-stb="apri" aria-expanded="${B.aperto ? "true" : "false"}">
           <span class="stb-pallino ${attivo ? "on" : ""}" aria-hidden="true"></span>
           <span class="stb-tit"><b>${attivo ? (cloud ? "Jarvis cerca dal suo browser" : "Jarvis sta usando il tuo browser") : c.estensione_manca ? "Non trovo l'estensione" : c.stato === "finito" ? "Jarvis ha finito nel browser" : "Jarvis si è fermato nel browser"}</b>
-          <small>${esc(attivo ? (conf ? "Aspetta il tuo sì" : dom ? "Serve te" : c.adesso || c.stato_testo) : (c.stato === "finito" ? c.esito || c.stato_testo : `${c.stato_testo}: ${c.motivo || ""}`))}</small></span></button>
+          <small>${esc(attivo ? (conf ? "Aspetta il tuo sì" : dom ? "Serve te" : c.adesso || c.stato_testo) : (c.stato === "finito" ? c.esito || c.stato_testo : `${c.stato_testo}: ${c.motivo || ""}`))}</small></span><span class="stb-giu" aria-hidden="true">${B.aperto ? "Riduci" : "Apri"}</span></button>
         ${attivo ? `<button class="st-btn stb-stop" data-stb="stop" data-id="${esc(c.id)}">■ STOP</button>` : `<button class="st-btn leggero pic" data-stb="chiudi" data-id="${esc(c.id)}">Chiudi</button>`}
       </div>`;
     const corpo = !B.aperto ? "" : `<div class="stb-corpo">
@@ -342,6 +344,7 @@
 .stb-apri{flex:1;min-width:0;display:flex;align-items:center;gap:10px;border:0;background:transparent;color:inherit;text-align:left;cursor:pointer;padding:4px 0;min-height:44px}
 .stb-tit{min-width:0}.stb-tit b{display:block;font:600 15px/20px var(--body,inherit)}
 .stb-tit small{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;color:var(--muted);font-size:13px;line-height:18px;overflow:hidden;overflow-wrap:anywhere}
+.stb-giu{flex:none;margin-left:auto;color:var(--muted);font-size:13px;text-decoration:underline}
 .stb.fatto{border-color:var(--good,#1a7f37)}
 .stb-pallino{flex:none;width:12px;height:12px;border-radius:50%;background:var(--muted)}
 .stb-pallino.on{background:#d93025;animation:stb-pulsa 1.2s ease-in-out infinite alternate}

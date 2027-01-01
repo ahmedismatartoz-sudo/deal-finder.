@@ -81,7 +81,7 @@
         + (l.stato === "pronto" || l.stato === "errore" || l.stato === "annullato" ? `<div class="st-azioni sv-az">
           ${l.stato === "pronto" ? `<button type="button" class="st-btn pic" data-sv-social="${esc(l.id)}">📅 Programma sui social</button>` : ""}
           <button type="button" class="st-btn pic leggero" data-sv-rifai="${esc(l.id)}">↻ Rifai</button></div>` : "");
-      const note = L(l.note).length ? `<p class="st-vuoto">${L(l.note).map(esc).join(" · ")}</p>` : "";
+      const note = L(l.note).length ? `<p class="st-vuoto">${L(l.note).map(n => esc(String(n).replace(/\s*\(\w*(?:Error|Exception|Timeout)\)/g, ""))).join(" · ")}</p>` : "";
       const video = us.map(u => `<figure class="sv-video ${u.formato === "16:9" ? "oriz" : ""}">
           <video controls playsinline preload="metadata" ${l.anteprima ? `poster="${sicuro(l.anteprima)}"` : ""} src="${sicuro(u.url)}"></video>
           <figcaption>${esc(u.formato)} · ${sec(u.durata)} · ${mb(u.mb * 1e6)}
