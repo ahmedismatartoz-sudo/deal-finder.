@@ -17,7 +17,7 @@ from urllib.parse import urlsplit
 
 log = logging.getLogger("gestionale")
 MAX_AUTO_IMPORT = 300
-MAX_FOTO_IMPORT = 12
+MAX_FOTO_IMPORT = 20                 # 01/01: tutte (AutoScout24 ne ha 15 per auto), come gestionale.MAX_FOTO
 PAGINE_SUBITO = 10
 
 

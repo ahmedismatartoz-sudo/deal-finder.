@@ -36,8 +36,10 @@ def test_pesa_meno_di_un_quarto():
     assert dopo < prima / 4
 
 
-def test_spento_finche_non_lo_si_accende(monkeypatch):
+def test_acceso_e_si_spegne_da_render(monkeypatch):
     monkeypatch.delenv("STUDIO_STRUMENTI_A_RICHIESTA", raising=False)
+    assert P.a_richiesta()
+    monkeypatch.setenv("STUDIO_STRUMENTI_A_RICHIESTA", "off")
     assert not P.a_richiesta()
 
 

@@ -109,7 +109,7 @@ STRUMENTI = [
     ("ordine_arrivato", "Ordine arrivato: carica i ricambi e sblocca le schede in attesa.", _p(ordine_id=_INT), ["ordine_id"], False),
     ("ordini", "Ordini ai fornitori.", _p(stato=["bozza", "inviato", "arrivato"]), [], False),
     # stock e conti
-    ("stock", "Auto del salone: in vendita, vendute o tutte; ferme da N giorni; margini.",
+    ("stock", "Auto del salone: in vendita, vendute o tutte; ferme da N giorni; margini. «autoscout24» = come la valuta AutoScout24 (Super, Ottimo o Buon prezzo), prezzo medio, fino a quanto si può alzare restando in quella fascia, visite e preferiti, se va bene ai neopatentati.",
      _p(stato=["in_vendita", "venduta", "bozza", "tutte"], testo=_STR, ferme_da_giorni=_INT), [], False),
     ("cambia_prezzo", "Cambia il prezzo di un'auto dello stock. AZIONE IMPORTANTE: chiede conferma.",
      _p(id=_INT, testo=(_STR, "marca/modello/targa se non sai l'id"), prezzo=_INT), ["prezzo"], True),
@@ -219,6 +219,25 @@ def cambia_qualcosa(nome: str) -> bool:
 RISULTATO_MAX = 14000
 
 
+def _snello(x):
+    """01/01 (71 auto di Gruppo ASC: il modello ne vedeva 14, il resto erano indirizzi di foto): senza caselle vuote, le foto
+    come numero, e un elenco lungo come tabella (i nomi delle colonne una volta sola)."""
+    if isinstance(x, dict):
+        return {k: (len(v) if k == "foto" and isinstance(v, list) else _snello(v)) for k, v in x.items() if v not in (None, "", [], {})}
+    if not isinstance(x, list):
+        return x
+    righe = [_snello(r) for r in x]
+    if len(righe) < 12 or not all(isinstance(r, dict) for r in righe):
+        return righe
+    righe = [{kk: vv for k, v in r.items() for kk, vv in (((f"{k}.{s}", y) for s, y in v.items()) if isinstance(v, dict) else ((k, v),))} for r in righe]
+    col, uguali = list(dict.fromkeys(k for r in righe for k in r)), {}
+    for k in list(col):                                       # una colonna uguale per tutte si dice una volta
+        if not isinstance(righe[0].get(k), (dict, list)) and all(k in r and r[k] == righe[0][k] for r in righe):
+            uguali[k] = righe[0][k]
+            col.remove(k)
+    return {**({"uguale_per_tutte": uguali} if uguali else {}), "colonne": col, "righe": [[r.get(k, "") for k in col] for r in righe]}
+
+
 def risultato_json(out, massimo: int = RISULTATO_MAX) -> str:
     """L'esito di uno strumento per il modello, entro `massimo` caratteri e SEMPRE JSON intero. 23/12: si tagliava la stringa
     a 14.000 caratteri: elenco rotto a metà di una riga, totali in fondo spariti, e il modello credeva che le auto fossero
@@ -228,7 +247,12 @@ def risultato_json(out, massimo: int = RISULTATO_MAX) -> str:
     t = dump(out)
     if len(t) <= massimo:
         return t
-    dati = json.loads(t)
+    dati = _snello(json.loads(t))
+    t = dump(dati)
+    if len(t) <= massimo * 1.5 and '"colonne"' in t:          # una tabella intera pesa poco per riga: meglio tutta che a pezzi
+        return t
+    if len(t) <= massimo:
+        return t
     if not isinstance(dati, dict):
         dati = {"risultato": dati}
     tolte: dict = {}

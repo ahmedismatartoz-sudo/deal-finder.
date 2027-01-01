@@ -2693,12 +2693,13 @@ def stock(conn, did: int, a: dict) -> dict:
     giorni_min = intero_voce(a.get("ferme_da_giorni"), "giorni", 0, 100_000) or 0
     # giorni in stock come nel gestionale: per le vendute fino al giorno della vendita
     righe = conn.execute(
-        "SELECT g.id, g.stato, g.marca, g.modello, g.versione, g.anno, g.km, g.carburante, g.prezzo, g.comprata_a, g.venduta_a, "
-        "g.in_stock_dal, g.venduta_il, g.mercato, g.targa, "
+        "SELECT g.id, g.stato, g.marca, g.modello, g.versione, g.anno, g.km, g.carburante, g.cambio, g.potenza_kw, g.colore, g.prezzo, g.comprata_a, g.venduta_a, "
+        "g.in_stock_dal, g.venduta_il, g.mercato, g.targa, g.as24, "
         "(CASE WHEN g.stato='venduta' THEN COALESCE(g.venduta_il::date, CURRENT_DATE) ELSE CURRENT_DATE END - g.in_stock_dal) AS giorni, "
         f"{_COSTO_LAVORI} AS costo_lavori "
         f"FROM gestionale_auto g WHERE {filtro} ORDER BY g.in_stock_dal, g.id LIMIT 300", par).fetchall()
     from . import estensione_prezzi as EP
+    from . import stock_as24 as AS
     from . import studio_su_misura as SM
     prezzi_portali = EP.riepilogo_dealer(conn, did) if righe else {}
     prudenza = SM.parametri(conn, did).get("prudenza_stime_pct") if righe else None   # 12/12 su misura: solo questo salone
@@ -2707,6 +2708,9 @@ def stock(conn, did: int, a: dict) -> dict:
         x = _riga(r)
         x["prezzo_giusto"] = SM.stima(prezzo_giusto(x.pop("mercato")), prudenza)
         x["costo_lavori"] = euro(x.get("costo_lavori"))
+        x["autoscout24"] = AS.per_stock(x.pop("as24"), x.get("prezzo"))        # 01/01: Super/Ottimo/Buon prezzo, prezzo medio, visite, preferiti
+        if not x["autoscout24"]:
+            del x["autoscout24"]
         if (x["giorni"] or 0) < giorni_min:
             continue
         incasso = x.get("venduta_a") or x.get("prezzo")
@@ -2724,7 +2728,9 @@ def stock(conn, did: int, a: dict) -> dict:
             conn.rollback()
             log.info("STUDIO stock: foto non lette (%s)", type(e).__name__)
     # 23/12: "in_vendita" senza le bozze: con una bozza la scheda Stock diceva 14 in vendita e Oggi 13
+    bozze = conn.execute("SELECT count(*) AS n FROM gestionale_auto WHERE dealer_id=%s AND stato='bozza'", (did,)).fetchone()["n"] if st == "in_vendita" else 0
     return {"auto": out, "totale": len(out), "in_vendita": sum(1 for x in out if x["stato"] == "in_vendita"),
+            **({"bozze_non_mostrate": f"{bozze} auto sono ancora in bozza (stato=bozza o tutte per vederle): se parla delle sue auto contano anche quelle"} if bozze else {}),
             "valore_vendita": sum(int(x.get("prezzo") or 0) for x in out if x["stato"] == "in_vendita"),
             "ferme_oltre_60": sum(1 for x in out if x["stato"] == "in_vendita" and (x["giorni"] or 0) >= U.FERMA_GIORNI[1])}
 

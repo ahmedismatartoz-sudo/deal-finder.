@@ -1296,7 +1296,12 @@ def _registra_nota(a: dict, out: dict) -> str:
 
 
 REGISTRA = {"nota": _registra_nota}
-CONTROLLI = [("preparazioni", controllo_preparazioni)]
+def controllo_as24(conn, did: int, adesso) -> int:
+    from . import stock_as24 as AS
+    return AS.controllo(conn, did, adesso)
+
+
+CONTROLLI = [("preparazioni", controllo_preparazioni), ("stock_as24", controllo_as24)]
 SOLO_CHAT = {"migliora_foto_chat"}
 PROMPT = ("ANNUNCI AUTO. Sei tu a scrivere titolo e descrizione originali dai dati certi e a elaborare le foto con il software "
           "del salone. Non chiedere screenshot, copia del testo del venditore o optional per scrivere il tuo annuncio. Se mancano "

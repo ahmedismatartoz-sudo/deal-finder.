@@ -684,7 +684,7 @@ def test_api_importa_lo_stock_una_volta_senza_doppioni():
                      "foto": ["https://prod.pictures.autoscout24.net/a/1.webp", "https://evil.example/x.jpg"]}
                     for i in range(3)]
         GI.leggi = leggi
-        G._in_sottofondo = lambda fn, *a: fn(*a, connetti=lambda: db)
+        G._in_sottofondo = lambda fn, *a: fn(*a, connetti=lambda: db) if fn is G.importa else None     # 01/01: poi parte stock_as24, provato a parte
         assert c.post("/api/gestionale/import", json={"link": "https://evil.example/concessionari/x"}).status_code == 400
         assert c.post("/api/gestionale/import", json={"link": "http://localhost:5432/"}).status_code == 400
         assert letti == []

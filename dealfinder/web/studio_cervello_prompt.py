@@ -256,8 +256,8 @@ def strumenti_con_cache(strumenti: list, solo_chat: set) -> list:
 
 # 31/12 (titolare: «risparmiare pesantemente senza perdere qualità»): 235 strumenti sono 135 mila caratteri portati dietro a ogni frase, e
 # riscritti in cache dopo ogni ora di silenzio (40 centesimi). Qui partono col modello solo i più usati (contati nei registri veri); gli
-# altri ci sono tutti, ma il modello legge la loro scheda solo quando li cerca per nome (ricerca strumenti di Anthropic). Spento di
-# fabbrica: STUDIO_STRUMENTI_A_RICHIESTA=on solo dopo aver confrontato le risposte.
+# altri ci sono tutti, ma il modello legge la loro scheda solo quando li cerca per nome (ricerca strumenti di Anthropic). 01/01 (titolare:
+# «metti il nuovo online»): acceso di fabbrica; STUDIO_STRUMENTI_A_RICHIESTA=off torna a portarli tutti.
 SEMPRE_PRONTI = frozenset("""stock lavori lavoro apri_lavoro aggiungi_riga cambia_stato_lavoro ore_inizia ore_ferma monitor_officina
 controlla_targa agenda crea_appuntamento sposta_appuntamento cerca_clienti fatture spesa_auto spese_auto cambia_prezzo archivio_documenti
 ricorda_fatto istruzioni_jarvis promemoria nota messaggio_squadra magazzino leggi_file prezzo_mercato riepilogo""".split())
@@ -265,7 +265,7 @@ _CERCA = {"type": "tool_search_tool_regex_20251119", "name": "tool_search_tool_r
 
 
 def a_richiesta() -> bool:
-    return os.environ.get("STUDIO_STRUMENTI_A_RICHIESTA", "off").lower() in ("on", "1", "si", "sì")
+    return os.environ.get("STUDIO_STRUMENTI_A_RICHIESTA", "on").lower() in ("on", "1", "si", "sì")
 
 
 def strumenti_a_richiesta(strumenti: list) -> tuple[list, str]:

@@ -67,15 +67,16 @@ def test_risposta_vuota_senza_aver_fatto_niente_non_e_fatto(db):
 
 # ================================================================== risultati lunghi: JSON sempre intero
 def test_risultato_lungo_resta_json_e_dice_quante_ne_mancano(db):
-    for i in range(120):
-        auto(db, marca="Fiat", modello=f"Panda numero {i} allestimento molto lungo da raccontare", targa=f"AA{i:03d}BB")
+    for i in range(120):                                                     # 01/01: 120 normali ormai ci stanno tutte (in tabella): qui nomi lunghissimi
+        auto(db, marca="Fiat", modello=f"Panda numero {i} allestimento molto lungo da raccontare " + "e ancora " * 20, targa=f"AA{i:03d}BB")
     m = Modello([("stock", {"stato": "tutte"})], "Hai 120 auto.")
     C.chiedi(db, U1, "quante auto ho in tutto?", crea=m)
     grezzo = m.chiamate[-1]["messages"][-1]["content"][0]["content"]
     assert len(grezzo) <= 14000
     r = json.loads(grezzo)                                                 # prima: tagliato a metà di una parola
     assert r["totale"] == 120 and r["valore_vendita"] == 120 * 12000         # i totali in fondo non si perdono
-    assert 0 < len(r["auto"]) < 120 and str(120 - len(r["auto"])) in json.dumps(r["_tagliato"])
+    n = len(r["auto"]["righe"])
+    assert 0 < n < 120 and str(120 - n) in json.dumps(r["_tagliato"])
 
 
 def test_accorcia_testo_lunghissimo_e_casi_strani():

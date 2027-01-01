@@ -968,6 +968,9 @@ def importa(imp_id: int, dealer_id: int, fonte: str, indirizzo: str, connetti=No
                                      imp_id))
         conn.commit()
     log.info("GESTIONALE_IMPORT %s: commerciante %s, trovate %d, nuove %d", fonte, dealer_id, len(schede), nuove)
+    if nuove and fonte == "autoscout24":                   # 01/01: descrizione, dotazioni e valutazione del prezzo di ogni annuncio
+        from . import stock_as24 as AS
+        _in_sottofondo(AS.aggiorna, dealer_id)
     return {"trovate": len(schede), "nuove": nuove}
 
 
