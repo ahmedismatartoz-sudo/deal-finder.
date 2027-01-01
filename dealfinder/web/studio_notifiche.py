@@ -1274,7 +1274,7 @@ def service_worker(request):
     """Lo stesso file per il titolare (/studio-sw.js, pagine /studio) e per la squadra (/squadra-sw.js, pagina /squadra): due iscrizioni separate."""
     from starlette.responses import FileResponse
     return FileResponse(CARTELLA / "studio_sw.js", media_type="text/javascript",
-                        headers={"Cache-Control": "no-cache", "Service-Worker-Allowed": "/squadra" if request.url.path.startswith("/squadra") else "/studio"})
+                        headers={"Cache-Control": "no-cache", "Service-Worker-Allowed": "/squadra" if request is not None and request.url.path.startswith("/squadra") else "/studio"})
 
 
 def manifest(request):
