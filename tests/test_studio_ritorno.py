@@ -76,3 +76,12 @@ def test_salone_nuovo_tace_e_i_colleghi_hanno_il_coordinamento(db):
     finally:
         C.UTENTE.reset(tok)
     assert "sei tu il filo tra i colleghi" not in str(P.sezioni_system(db, 1))
+
+
+def test_resta_posto_per_la_risposta_dopo_il_ragionamento(monkeypatch):
+    from types import SimpleNamespace as N
+    from dealfinder.ai import client as ai
+    monkeypatch.setattr(ai, "available", lambda: True)
+    monkeypatch.setattr(ai, "db_usage_sink", lambda c: None)
+    monkeypatch.setattr(ai, "ask_json", lambda *a, **k: N(data={"racconto": "x", "max": k["max_tokens"]}))
+    assert R._claude(None, {})["max"] >= 2000

@@ -19,6 +19,7 @@ log = logging.getLogger("studio")
 PAUSA_MIN = 30                     # rientrato prima = sta ancora lavorando: niente racconto
 SALUTO_ORE = 3
 FATTI_MAX, GIORNI_MAX = 40, 7
+MAX_TOKEN = 2500                   # il modello ragiona prima di scrivere: con 500 i token finivano lì e il racconto non usciva mai
 
 SYSTEM = """Sei Jarvis, il braccio destro del titolare di un salone di auto usate con officina. Lui è appena entrato: digli a voce cosa è successo da quando è andato via, come un collaboratore sveglio che lo vede arrivare.
 Ricevi i FATTI veri (colleghi, lavori finiti da te, avvisi, clienti) e l'agenda di oggi.
@@ -76,7 +77,7 @@ def _claude(conn, dati: dict) -> dict | None:
     if not ai.available():
         return None
     return ai.ask_json("studio_ritorno", os.environ.get("STUDIO_RITORNO_MODEL") or ai.MODEL_DEEP, SYSTEM,
-                       [{"type": "text", "text": json.dumps(dati, ensure_ascii=False, default=str)}], max_tokens=500, usage_sink=ai.db_usage_sink(conn)).data
+                       [{"type": "text", "text": json.dumps(dati, ensure_ascii=False, default=str)}], max_tokens=MAX_TOKEN, usage_sink=ai.db_usage_sink(conn)).data
 
 
 def ritorno(conn, did: int, a: dict | None = None, scrivi=None, adesso=None) -> dict:
