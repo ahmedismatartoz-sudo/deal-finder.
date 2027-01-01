@@ -594,6 +594,7 @@ class Compito:
     annunciato: float = 0.0              # quando Studio l'ha mostrato finito
     partito_detto: bool = False          # nel database c'è scritto che il lavoro è cominciato
     motivo_stop: str = ""                # giro a vuoto: si chiude al prossimo passo
+    carmove: int | None = None           # 01/01: auto venduta da togliere da Carmove (studio_collegato)
     annuncio: dict | None = None         # 30/12: pubblica un'auto su un portale {"auto_id", "portale", "scheda"} (studio_portali)
 
     def finito(self) -> bool:
@@ -871,6 +872,12 @@ def _chiudi(c: Compito, stato: str, motivo: str = "", esito: str = "") -> None:
             SP.annuncio_chiuso(c)
         except Exception as e:
             log.warning("STUDIO browser: esito dell'annuncio non salvato (%s)", type(e).__name__)
+    if c.carmove:
+        try:
+            from . import studio_collegato as CO
+            CO.compito_chiuso(c)
+        except Exception as e:
+            log.warning("STUDIO browser: esito di Carmove non salvato (%s)", type(e).__name__)
     _segna_aperti(c.dealer_id)
     _avvia_coda(c.dealer_id)                                  # 13/12 agente: tocca al prossimo in fila
 

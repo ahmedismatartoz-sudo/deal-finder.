@@ -1094,6 +1094,13 @@ def mercato_per(conn, did: int, v: dict) -> dict | None:
         return MERCATO(conn, did, v)
     from . import gestionale_inserimento as GIN
     from . import gestionale_uscite as U
+    from . import prezzi_as24 as PA
+    try:                                                     # 01/01: prima la media di AutoScout24, è quella che i saloni guardano
+        m = PA.cerca(v)
+        if m:
+            return {k: m[k] for k in ("mercato", "confronti", "fonte")}
+    except Exception as e:
+        log.warning("STUDIO permuta: AutoScout24 non letto (%s)", type(e).__name__)
     try:
         riga = GIN.riga_auto(v, int(v["km"]))
         basi = GIN.basi_per(conn, did, v)

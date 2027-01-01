@@ -494,7 +494,12 @@ def conferme() -> set:
 def tools_skovo() -> list:
     from . import assistente
     nostri = {n for n, *_r in tutti_strumenti()}
-    return [t for t in assistente.TOOLS if t["name"] not in nostri]          # mai due strumenti con lo stesso nome
+    mercato = {"description": "Quanto vale oggi un'auto usata: il prezzo medio di AutoScout24 sulle auto uguali vendute dai concessionari in Italia (con gli "
+               "annunci visti). Passa tutto quello che sai: versione, km, kW, cambio, alimentazione, così confronta auto davvero uguali. Auto dello stock: la "
+               "media è già in stock (autoscout24). Se AutoScout24 non ne ha abbastanza risponde con la stima di Skovo e lo dice: dillo anche tu."}
+    extra = {"versione": {"type": "string"}, "potenza_kw": {"type": "integer"}}
+    return [{**t, **mercato, "input_schema": {**t["input_schema"], "properties": {**t["input_schema"]["properties"], **extra}}} if t["name"] == "prezzo_mercato" else t
+            for t in assistente.TOOLS if t["name"] not in nostri]          # mai due strumenti con lo stesso nome
 
 
 # ---------- 15/12: le foto con l'AI sono state tolte dal titolare (integrazioni/foto_ai.attiva, FOTO_AI=on per riaverle).
@@ -578,6 +583,7 @@ def tools(ammessi=None) -> list:
 
 def _gestori(gate, log_use) -> dict:
     from . import assistente
+    from . import prezzi_as24 as PA
     pt = assistente._plate_tools(gate, log_use)
     g = {
         "apri_lavoro": D.apri_lavoro, "lavori": D.lavori, "lavoro": D.lavoro, "aggiungi_riga": _aggiungi_righe,
@@ -595,7 +601,7 @@ def _gestori(gate, log_use) -> dict:
     }
     out = {k: (lambda f: (lambda conn, user, a: f(conn, user["id"], a)))(f) for k, f in g.items()}
     out.update({"cerca_affari": assistente.cerca_affari, "dettaglio_auto": assistente.dettaglio_auto,
-                "prezzo_mercato": assistente.prezzo_mercato, **pt})
+                "prezzo_mercato": PA.strumento, **pt})
     from . import studio_moduli as M
     out.update(M.gestori())
     return out

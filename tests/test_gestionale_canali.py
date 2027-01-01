@@ -23,11 +23,11 @@ def _db():
         if db is not None:
             db.execute("CREATE TABLE dealers (id BIGSERIAL PRIMARY KEY, name TEXT NOT NULL, email TEXT)")
             db.execute("INSERT INTO dealers (name, email) VALUES ('Rossi', 'rossi@example.it'), ('Bianchi', 'b@example.it')")
-            pg_vero.migra(db, "066_gestionale.sql")
-            pg_vero.migra(db, "067_gestionale_canali.sql")
-            pg_vero.migra(db, "067_gestionale_canali.sql")       # idempotente: due volte senza errori
-            pg_vero.migra(db, "070_gestionale_comprata.sql")     # 29/11: doppio controllo (sospetto_il)
-            pg_vero.migra(db, "068_gestionale_inserimento.sql", "070_gestionale_comprata.sql", "071_gestionale_annunci_rata.sql", "072_gestionale_pratica.sql", "073_foto_risparmio.sql")   # 29/11 unione: tutte le migrazioni del gestionale (idempotenti)
+            pg_vero.migra(db, "066_gestionale.sql", "120_stock_as24.sql")
+            pg_vero.migra(db, "067_gestionale_canali.sql", "120_stock_as24.sql")
+            pg_vero.migra(db, "067_gestionale_canali.sql", "120_stock_as24.sql")       # idempotente: due volte senza errori
+            pg_vero.migra(db, "070_gestionale_comprata.sql", "120_stock_as24.sql")     # 29/11: doppio controllo (sospetto_il)
+            pg_vero.migra(db, "068_gestionale_inserimento.sql", "070_gestionale_comprata.sql", "071_gestionale_annunci_rata.sql", "072_gestionale_pratica.sql", "073_foto_risparmio.sql", "120_stock_as24.sql")   # 29/11 unione: tutte le migrazioni del gestionale (idempotenti)
         _PG["db"] = db
     return _PG["db"]
 
