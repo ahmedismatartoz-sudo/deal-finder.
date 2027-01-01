@@ -403,6 +403,12 @@ def dopo_import(conn, did: int, nuovi: list[int], ia="vera") -> dict:
         conn.rollback()
         log.info("STUDIO conti: allinea prima dei collegamenti %s", type(e).__name__)
     r = riconcilia(conn, did, nuovi)
+    from . import studio_incassi as INC
+    try:
+        r["collegati"] += INC.abbina(conn, did, nuovi)["arrivati"]        # 01/01: «quando arriva il bonifico di Rossi segnalo nella 207»
+    except Exception as e:
+        conn.rollback()
+        log.warning("STUDIO conti: pagamenti attesi %s %s", type(e).__name__, str(e)[:160])
     ins = segna_insolite(conn, did, nuovi)
     n_altro = conn.execute("SELECT count(*) AS n FROM studio_conti_movimenti WHERE dealer_id=%s AND id = ANY(%s) AND categoria='altro'",
                            (did, nuovi)).fetchone()["n"]
