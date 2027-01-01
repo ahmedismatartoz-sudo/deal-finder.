@@ -179,7 +179,7 @@ def test_vapid_cita_lo_script_ed_esiste():
 
 def test_estensione_versione_del_manifest():
     man = json.loads((RADICE / "estensione_chrome/manifest.json").read_text())
-    assert man["version"] == K.VERSIONE_ESTENSIONE == "1.4.7"
+    assert man["version"] == K.VERSIONE_ESTENSIONE == "1.4.8"
     assert any("chrome://extensions" in p for p in K.PER_ID["estensione"]["passi"])
 
 

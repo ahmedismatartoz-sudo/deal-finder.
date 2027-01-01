@@ -15,7 +15,7 @@
    Lo usano anche le prove (prove/prova_mani.js, tests/test_studio_comodo_jarvis_browser.py) sulle pagine finte. */
 "use strict";
 (function () {
-  if (window.SkovoMani && window.SkovoMani.versione === 9) return;   // 5 = 1.3.0, 6 = 1.4.3 (file_upload), 7 = 1.4.5, 8 = 1.4.6 (aste), 9 = riquadri e pezzi chiusi
+  if (window.SkovoMani && window.SkovoMani.versione === 10) return;   // 5 = 1.3.0, 6 = 1.4.3 (file_upload), 7 = 1.4.5, 8 = 1.4.6 (aste), 9 = riquadri e pezzi chiusi, 10 = 1.4.8
   const MAX_TESTO = 50000;
   const st = {n: 0, refs: new Map(), di: new WeakMap()};
 
@@ -51,6 +51,8 @@
     "order\\s+now", "jetzt\\s+(?:kaufen|bestellen|bezahlen)", "(?:zahlungs|kosten)pflichtig\\s+bestellen",
     /* 1.4.6: le aste (AUTO1): un'offerta impegna il salone come un acquisto */
     "(?:fai|invia|conferma|piazza)\\s+(?:un['’]\\s*|una\\s+|l['’]\\s*|la\\s+(?:tua\\s+)?)?offerta", "rilancia", "place\\s+(?:a\\s+|your\\s+)?bid", "bid\\s+now",
+    /* 1.4.8: «Offri 9.900 €» partiva con il sì del piano */
+    "offri(?=\\s*(?:$|[\\d€]|ora\\b|adesso\\b|subito\\b))", "(?:presenta|imposta|aumenta|alza)\\s+(?:un['’]\\s*|l['’]\\s*|la\\s+(?:tua\\s+)?)?offerta", "bid(?=\\s*[\\d€$])", "gebot\\s+abgeben", "jetzt\\s+bieten",
     "bestellung\\s+(?:absenden|abschicken|aufgeben)", "acheter", "payer", "(?:valider|passer)\\s+(?:la\\s+|ma\\s+)?commande"].join("|") + ")\\b", "i");
   /* 1.4.5: riquadri di pagamento di altri siti dentro la pagina (PayPal, carta, Google Pay): dentro non si può guardare, quindi
      non si clicca e non si scrive */
@@ -75,7 +77,7 @@
     return r.bottom > 0 && r.right > 0 && r.top < innerHeight && r.left < innerWidth;
   }
   function etichettaDi(el) {
-    if (el.labels && el.labels.length) return pulisci([...el.labels].map(l => l.innerText).join(" "));
+    if (el.labels && el.labels.length) return pulisci([...el.labels].map(l => el.tagName === "SELECT" ? l.innerText.replace(el.innerText, "") : l.innerText).join(" "));
     const id = el.getAttribute("aria-labelledby");
     if (id) return pulisci(id.split(/\s+/).map(x => (document.getElementById(x) || {}).innerText || "").join(" "));
     return "";
@@ -88,8 +90,11 @@
     if (tag === "input" && (el.type || "").toLowerCase() === "image") return taglia(el.alt || el.title || el.value || "", 100);  /* ondata 3 */
     if (tag === "input" || tag === "textarea" || tag === "select") return taglia(el.getAttribute("placeholder") || el.getAttribute("title") || el.name || "", 100);
     if (tag === "img") return taglia(el.alt || el.title || "", 100);
-    return taglia(el.innerText || el.textContent || el.getAttribute("title") || el.getAttribute("alt") || el.value || "", 100);
+    const scritto = pulisci(el.innerText || el.textContent), titolo = el.getAttribute("title");
+    if (scritto.length < 3 && titolo) return taglia(titolo, 100);                       // 1.4.8: «🗑» e basta non dice niente, «Elimina» sì
+    return taglia(scritto || el.getAttribute("title") || el.getAttribute("alt") || el.value || icone(el) || "", 100);
   }
+  const icone = el => [...el.querySelectorAll("img[alt],svg[aria-label],[aria-label],[title]")].slice(0, 6).map(x => x.getAttribute("alt") || x.getAttribute("aria-label") || x.getAttribute("title") || "").join(" ");
   function ruolo(el) {
     const r = el.getAttribute("role");
     if (r) return r;
@@ -135,8 +140,12 @@
     return `${ruolo(el)} "${nome(el)}"`;
   }
   /* testo vicino a un pulsante "pericoloso": serve al titolare per capire cosa conferma (totale, quantità...) */
+  const COOKIE = "[id*=cookie i],[class*=cookie i],[id*=consent i],[class*=consent i],[id*=onetrust i],[id*=didomi i],[aria-label*=cookie i]";
   function contesto(el) {
-    const box = el.closest("form,[role=dialog],section,article,main,.carrello,.cart,.riepilogo") || el.parentElement;
+    const ck = el.closest(COOKIE);
+    if (ck && ck !== document.body && ck !== document.documentElement) return taglia("Avviso dei cookie · " + pulisci(ck.innerText), 260);
+    const riga = el.closest("tr,li,[role=row],[role=listitem]"), propria = riga && pulisci(riga.innerText).length > nome(el).length + 8;      // 1.4.8: quale auto sto per togliere
+    const box = propria ? riga : el.closest("form,[role=dialog],section,article,main,.carrello,.cart,.riepilogo") || el.parentElement;
     if (!box) return "";
     const t = pulisci(box.innerText || "");
     const tot = t.match(/(totale|total|importo|subtotale)[^€\d]{0,30}[€]?\s?[\d.,]+\s?€?/i);
@@ -186,12 +195,11 @@
     const tag = el.tagName.toLowerCase();
     /* ondata 3: un pulsante fatto solo di icona (<button><img alt="Acquista ora"></button>, <svg aria-label="Paga">)
        aveva il nome vuoto e passava i controlli */
-    const icone = el.querySelectorAll && !nome(el) ? [...el.querySelectorAll("img[alt],svg[aria-label],[aria-label],[title]")].slice(0, 6)
-      .map(x => x.getAttribute("alt") || x.getAttribute("aria-label") || x.getAttribute("title") || "") : [];
+    const disegni = el.querySelectorAll && !pulisci(el.innerText) ? icone(el) : "";
     /* 1.4.5: le parole scritte sul pulsante contano anche se l'etichetta nascosta (aria-label) ne dice altre */
     const scritto = pulisci(el.innerText || el.textContent || ""), extra = scritto.length <= 60 && scritto !== nome(el) ? scritto : "";
-    return [nome(el), extra, tag.includes("-") ? tag.replace(/-/g, " ") : "", el.getAttribute("value"), el.getAttribute("title"), el.getAttribute("aria-label"), el.getAttribute("alt"), ...icone,
-            tag === "a" ? (el.getAttribute("href") || "").replace(/^https?:\/\/[^/]+/, "").replace(/[-_/]/g, " ") : ""].filter(Boolean).join(" ");
+    return [nome(el), extra, tag.includes("-") ? tag.replace(/-/g, " ") : "", el.getAttribute("value"), el.getAttribute("title"), el.getAttribute("aria-label"), el.getAttribute("alt"), disegni,
+            tag === "a" ? (el.getAttribute("href") || "").replace(/^https?:\/\/[^/]+/, "").replace(/([?&])(?:order|ordina|ordine|sort)[\w-]*=[^&#]*/gi, "$1").replace(/[-_/]/g, " ") : ""].filter(Boolean).join(" ");
   }
   /* compra o paga: mai, nemmeno con il sì (il carrello sì) */
   function acquisto(el) {
@@ -230,13 +238,45 @@
     for (let i = 0; i < out.length && out.length < 60; i++) for (const el of out[i].querySelectorAll("*")) { const d = dentroDi(el); if (d) out.push(d); }
     return out;
   }
+  /* 1.4.8: un tasto fatto con un <div> o un <a> senza indirizzo (voci dei menu a tendina, freccette delle pagine) si riconosce solo dalla manina */
+  function manina(el) {
+    if (getComputedStyle(el).cursor !== "pointer" || el.querySelector(CLICCABILI)) return false;
+    const p = sopra(el);
+    return !p || p === document.body || getComputedStyle(p).cursor !== "pointer";
+  }
+  /* «🗑» quindici volte, «Dettagli» cinquanta: a quale riga o scheda appartiene */
+  function vicino(el) {
+    const n = nome(el);
+    for (let x = sopra(el), i = 0; x && x !== document.body && i < 7; i++, x = sopra(x)) {
+      const t = pulisci(x.innerText);
+      if (t.length > n.length + 8) return t.length < 400 ? taglia(t.replace(n, ""), 90) : "";
+    }
+    return "";
+  }
+  const mancano = form => [...form.elements].filter(x => x.willValidate && !x.validity.valid);
+  const incompleto = vuoti => ` Il modulo NON è partito, prima vanno sistemati: ${vuoti.slice(0, 8).map(x => `«${nome(x)}» (${taglia(x.validationMessage, 60)}) [${ref(x)}]`).join(", ")}.`;
+  function segni(el) {
+    const id = el.getAttribute("aria-errormessage") || el.getAttribute("aria-describedby"), v = el.validity;
+    const male = el.getAttribute("aria-invalid") === "true" || (v && el.willValidate && !v.valid && el.value);
+    return (el.required || el.getAttribute("aria-required") === "true" ? " (obbligatorio)" : "") +
+      (male ? ` (non va bene: ${taglia((id && (document.getElementById(id.split(/\s+/)[0]) || {}).innerText) || el.validationMessage || "controlla", 100)})` : "");
+  }
+  const ERRORE = /(?:^|[\s_-])(?:err|errore?|errors?|invalid|alert|warning|danger)(?:[\s_-]|$)/i;
+  function riquadroSopra() {
+    for (let x = nelPunto(innerWidth / 2, innerHeight / 2); x && x !== document.body && x !== document.documentElement; x = sopra(x)) {
+      if (getComputedStyle(x).position !== "fixed" && !x.matches("dialog[open],[role=dialog],[aria-modal=true]")) continue;
+      const t = pulisci(x.innerText);
+      return t && t.length < pulisci(document.body.innerText).length * 0.7 ? taglia(t, 120) : "";
+    }
+    return "";
+  }
   function leggi(cmd) {
     const radice = cmd.ref ? daRef(cmd.ref) : document.body;
     if (!radice) return {errore: `${cmd.ref} non c'è più sulla pagina: rileggi la pagina per avere ref nuovi.`};
     const soloInterattivi = cmd.filter === "interactive";
     const tutti = cmd.filter === "all";
     const prof = Math.max(1, Math.min(40, Number(cmd.depth) || 15));
-    const righe = [];
+    const righe = [], tasti = [];
     let car = 0, sotto = false;
     (function giro(el, livello, d) {
       if (car > MAX_TESTO || d > prof + 25) return;
@@ -245,7 +285,7 @@
         if (!visibile(f)) { if (f.tagName !== "DETAILS") continue; }
         if (!tutti && !inVista(f) && !f.contains(document.activeElement) && f.getBoundingClientRect().top > innerHeight * 3) { sotto = true; continue; }
         const r = ruolo(f);
-        const interattivo = f.matches(CLICCABILI), dd = dentroDi(f);
+        const interattivo = f.matches(CLICCABILI) || manina(f), dd = dentroDi(f);
         let riga = null;
         if (f.tagName === "IFRAME" && !dd && /^https?:/.test(f.src)) riga = `riquadro di un altro sito "${taglia(f.title || f.name, 60)}" href="${taglia(f.src, 200)}"`;
         if (interattivo) {
@@ -257,14 +297,18 @@
           if (["checkbox", "radio"].includes((f.type || "").toLowerCase())) extra = f.checked ? " (spuntato)" : " (non spuntato)";
           if (tag === "a" && f.getAttribute("href")) extra += ` href="${taglia(f.getAttribute("href"), 120)}"`;
           if (f.disabled) extra += " (disattivato)";
-          riga = `${r} "${nome(f)}"${extra} [${ref(f)}]`;
+          if (["input", "textarea", "select"].includes(tag)) extra += segni(f);
+          const n = nome(f);
+          riga = `${r} "${n}"${extra} [${ref(f)}]`;
+          if (livello <= prof) tasti.push({f, k: r + n, i: righe.length, corto: n.length < 3});
         } else if (!soloInterattivi) {
           if (r === "heading" || r === "img") riga = `${r} "${nome(f)}" [${ref(f)}]`;
           else {
             const proprio = [...f.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join(" ");
             if (pulisci(proprio).length > 1) riga = `text "${taglia(proprio, 300)}"`;
           }
-        }
+        } else if ((ERRORE.test(typeof f.className === "string" ? f.className : "") || f.getAttribute("role") === "alert") && pulisci(f.innerText).length > 2 && pulisci(f.innerText).length < 300)
+          riga = `avviso "${taglia(f.innerText, 200)}"`;
         let prossimo = livello;
         if (riga && livello <= prof) {
           righe.push("  ".repeat(Math.min(livello, 12)) + riga);
@@ -276,7 +320,15 @@
         else if (f.tagName === "LABEL" || f.tagName === "SUMMARY") giro(f, prossimo, d + 1);
       }
     })(radice, 0, 0);
-    let testo = righe.join("\n");
+    const quanti = {};
+    tasti.forEach(t => { quanti[t.k] = (quanti[t.k] || 0) + 1; });
+    for (const t of tasti) {
+      if (quanti[t.k] < 2 && !t.corto) continue;
+      const v = vicino(t.f);
+      if (v) righe[t.i] = righe[t.i].replace(/ \[ref_\d+\]$/, m => ` di "${v.replace(/"/g, "'")}"` + m);
+    }
+    const copre = cmd.ref ? "" : riquadroSopra();
+    let testo = (copre ? `[sopra la pagina c'è un riquadro aperto: "${copre}"]\n` : "") + righe.join("\n");
     if (testo.length > MAX_TESTO) testo = testo.slice(0, MAX_TESTO) + "\n[pagina tagliata a 50.000 caratteri]";
     if (sotto) testo += "\n[più in basso c'è altro: scorri e rileggi, o get_page_text per tutto il testo]";
     return {testo: testo || "(nessun elemento visibile)"};
@@ -284,7 +336,8 @@
   function trova(cmd) {
     const parole = pulisci(cmd.query).toLowerCase().split(/\s+/).filter(p => p.length > 1 && !["il", "la", "lo", "le", "di", "del", "della", "un", "una", "the", "a", "per", "con"].includes(p));
     const vocabolario = {pulsante: "button", bottone: "button", tasto: "button", link: "link", campo: "textbox", casella: "textbox", ricerca: "search", cerca: "search"};
-    const candidati = radici().flatMap(x => [...x.querySelectorAll(CLICCABILI + ",h1,h2,h3,label,img[alt]")]).filter(x => visibile(x) && !x.hasAttribute("data-skovo-jarvis"));
+    const scelti = CLICCABILI + ",h1,h2,h3,label,img[alt]";
+    const candidati = radici().flatMap(x => [...x.querySelectorAll("*")].filter(e => e.matches(scelti) || manina(e))).filter(x => visibile(x) && !x.hasAttribute("data-skovo-jarvis"));
     const punti = candidati.map(el => {
       const testo = (descrivi(el) + " " + (el.name || "") + " " + (el.id || "") + " " + (el.getAttribute("placeholder") || "") + " " + (el.type || "")).toLowerCase();
       let p = 0;
@@ -292,7 +345,11 @@
       return {el, p};
     }).filter(x => x.p > 0).sort((a, b) => b.p - a.p).slice(0, 20);
     if (!punti.length) return {testo: "Nessun elemento trovato: prova read_page."};
-    return {testo: punti.map(x => `${descrivi(x.el)}${protetto(x.el) ? " (campo protetto: lo compila il titolare)" : ""} [${ref(x.el)}]`).join("\n")};
+    const uguali = d => punti.filter(y => descrivi(y.el) === d).length > 1;
+    return {testo: punti.map(x => {
+      const d = descrivi(x.el), v = uguali(d) ? vicino(x.el) : "";
+      return `${d}${protetto(x.el) ? " (campo protetto: lo compila il titolare)" : ""}${v ? ` di "${v.replace(/"/g, "'")}"` : ""} [${ref(x.el)}]`;
+    }).join("\n")};
   }
   function testoPagina() {
     const base = document.querySelector("main,article,[role=main]") || document.body;
@@ -329,6 +386,10 @@
     const el = b.el, punto = b.punto || null;
     if (!visibile(el)) return {errore: `${descrivi(el)} non è visibile: scorri o rileggi la pagina.`};
     if (cmd.azione !== "hover" && acquisto(el)) return {acquisto_vietato: {elemento: nome(el) || descrivi(el), contesto: contesto(el)}};
+    /* 1.4.8: il fumetto «Compila questo campo» di Chrome non sta nella pagina: Jarvis premeva «Salva» e credeva fosse andata */
+    const mod = cmd.azione !== "hover" && el.type === "submit" && moduloDi(el), vuoti = mod && !mod.noValidate && !el.formNoValidate ? mancano(mod) : [];
+    const manca = vuoti.length ? incompleto(vuoti) : "";
+    if (manca && pericoloso(el) && st.incompleto !== el) { st.incompleto = el; return {errore: manca.trim()}; }
     if (cmd.azione !== "hover" && pericolosoRiferito(el, cmd)) return {serve_conferma: {elemento: nome(el) || descrivi(el), contesto: contesto(el)}};
     if (!punto && !inVista(el)) el.scrollIntoView({block: "center", behavior: "instant"});    // 1.4.5: con lo scorrimento «morbido» il clic cadeva altrove
     /* 1.4.0 clic veri: i controlli sopra sono passati; il clic lo fa Chrome (debugger di Chrome, isTrusted) nel centro */
@@ -340,7 +401,7 @@
       if (!punto && cmd.azione !== "hover") { const chi = nelPunto(px, py); if (!chi || !dentro(el, chi)) return {simulato: true}; }
       return {vero: {x: px, y: py,
                      volte: cmd.azione === "double_click" ? 2 : cmd.azione === "triple_click" ? 3 : cmd.azione === "hover" ? 0 : 1},
-              testo: `${cmd.azione === "hover" ? "Sopra" : "Cliccato"} ${descrivi(el)}.`};
+              testo: `${cmd.azione === "hover" ? "Sopra" : "Cliccato"} ${descrivi(el)}.${manca}`};
     }
     if (cmd.azione === "hover") { evento(el, "pointerover"); evento(el, "mouseover"); evento(el, "mouseenter"); return {testo: `Sopra ${descrivi(el)}.`}; }
     const volte = cmd.azione === "double_click" ? 2 : cmd.azione === "triple_click" ? 3 : 1;
@@ -352,7 +413,7 @@
     }
     if (volte === 2) evento(el, "dblclick", {detail: 2});
     if (volte === 3 && typeof el.select === "function") el.select();
-    return {testo: `Cliccato ${descrivi(el)}.`};
+    return {testo: `Cliccato ${descrivi(el)}.${manca}`};
   }
   function modificabile(el) {
     if (!el) return false;
@@ -440,7 +501,8 @@
         const ok = el.dispatchEvent(new KeyboardEvent("keydown", o));
         if (ok) { if (typeof form.requestSubmit === "function") form.requestSubmit(inv || undefined); else form.submit(); }
         el.dispatchEvent(new KeyboardEvent("keyup", o));
-        return {testo: "Premuto Invio: modulo inviato."};
+        const vuoti = form.noValidate ? [] : mancano(form);
+        return {testo: vuoti.length ? "Premuto Invio." + incompleto(vuoti) : "Premuto Invio: modulo inviato."};
       }
       /* 1.4.5: in una chat (WhatsApp Web, Messenger, Instagram) l'Invio MANDA il messaggio: vale come il tasto «Invia» */
       if (!o.shiftKey && modificabile(el) && pulisci(el.value || el.innerText) && CASELLA_CHAT.test([el.getAttribute("aria-label"), el.getAttribute("placeholder"),
@@ -595,7 +657,9 @@
   /* ---------------------------------------------------------------- ingresso */
   function stato() {
     const campiProtetti = [...document.querySelectorAll("input")].filter(x => visibile(x) && protetto(x)).length;
+    const t = pulisci((document.body || {}).innerText);
     return {url: location.href, titolo: document.title, protetti: campiProtetti,
+            carica: !t || (t.length < 600 && /caricamento|\bloading\b|attendere|un attimo/i.test(t)) || [...document.querySelectorAll("[aria-busy=true]")].some(x => visibile(x) && inVista(x)),      // 1.4.8
             larghezza: innerWidth, altezza: innerHeight};
   }
   function esegui(cmd) {
@@ -621,5 +685,5 @@
     }
     return {...stato(), ...r};
   }
-  window.SkovoMani = {versione: 9, esegui, pezzo, protetto, pericoloso, acquisto, carrello, nome};
+  window.SkovoMani = {versione: 10, esegui, pezzo, protetto, pericoloso, acquisto, carrello, nome};
 })();

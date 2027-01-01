@@ -27,7 +27,7 @@ var SkovoJarvis = (function () {
   const ACQUISTO_URL = /(?:^|[/?&=._-])(?:buy-?now|buynow|1-?click|one-?click|place-?order|placeorder|acquista-?ora|compra-?ora|paga-?ora|pay-?now|submit-?order|confirm-?(?:order|payment)|conferma-?(?:pagamento|acquisto)|gp\/buy)(?:$|[/?&=._-])/i;
   const PAGINA = new Set(["read_page", "find", "get_page_text", "left_click", "double_click", "triple_click", "hover", "type", "key",
                           "scroll", "scroll_to", "form_input"]);
-  const J = {lavoro: null, fermo: false, attendo: false, ultimaAttesa: ""};
+  const J = {lavoro: null, fermo: false, attendo: false, ultimaAttesa: "", finestre: [], si: false};
   const dormi = ms => new Promise(r => setTimeout(r, ms));
 
   /* ---------------------------------------------------------------- memoria e stato per il popup */
@@ -205,8 +205,14 @@ var SkovoJarvis = (function () {
       chrome.tabs.get(id).then(x => { if (x.status === "complete") setTimeout(() => { chrome.tabs.get(id).then(y => { if (y.status === "complete") fine(); }, fine); }, 250); }, fine);
     });
   }
+  /* 1.4.8: una pagina piantata non deve piantare Jarvis */
+  const entro = (p, ms) => { let t; return Promise.race([p, new Promise((_, no) => { t = setTimeout(() => no(new Error("la pagina non risponde")), ms || 30000); })]).finally(() => clearTimeout(t)); };
   async function nellaPagina(id, cmd) {
-    await chrome.scripting.executeScript({target: {tabId: id}, files: ["lib/mani.js"]});
+    try { await entro(chrome.scripting.executeScript({target: {tabId: id}, files: ["lib/mani.js"]})); }
+    catch (e) {
+      if (/error page/i.test(String(e && e.message))) return {errore: "Il sito non si apre: non risponde o l'indirizzo è sbagliato."};
+      throw e;
+    }
     try {
       await chrome.scripting.executeScript({target: {tabId: id}, func: () => {
         if (document.getElementById("skovo-jarvis-ferma")) return;
@@ -219,7 +225,7 @@ var SkovoJarvis = (function () {
         document.documentElement.appendChild(b);
       }});
     } catch (e) {}
-    const [r] = await chrome.scripting.executeScript({target: {tabId: id}, func: c => window.SkovoMani ? window.SkovoMani.esegui(c) : {errore: "pagina non pronta"}, args: [cmd]});
+    const [r] = await entro(chrome.scripting.executeScript({target: {tabId: id}, func: c => window.SkovoMani ? window.SkovoMani.esegui(c) : {errore: "pagina non pronta"}, args: [cmd]}));
     return (r && r.result) || {errore: "La pagina non ha risposto"};
   }
 
@@ -235,7 +241,28 @@ var SkovoJarvis = (function () {
   async function attacca(id) {
     if (attaccate.has(id)) return true;
     if (!chrome.debugger || (await leggiL("jarvis_clic_veri", true)) === false) return false;
-    try { await chrome.debugger.attach({tabId: id}, "1.3"); attaccate.add(id); return true; } catch (e) { return false; }
+    try { await chrome.debugger.attach({tabId: id}, "1.3"); attaccate.add(id); } catch (e) { return false; }
+    try { await CDP(id, "Page.enable", {}); } catch (e) {}
+    return true;
+  }
+  /* 1.4.8: le finestrelle del sito (alert, confirm) fermavano la pagina e Jarvis restava lì per sempre. Gli avvisi si chiudono e si
+     riferiscono; a una domanda si dice «OK» solo con il sì del titolare, e mai se parla di soldi */
+  const SOLDI = /acquist|compra|\bordin[ei]\b|pagament|\bpaga|offert|\bbid|\bbuy|purchase|\bpay|\border\b/i;
+  try {
+    chrome.debugger.onEvent.addListener((src, m, p) => {
+      if (m !== "Page.javascriptDialogOpening" || !attaccate.has(src.tabId)) return;
+      const testo = String(p.message || "").slice(0, 200), si = p.type === "alert" || p.type === "beforeunload" || (p.type === "confirm" && J.si && !SOLDI.test(testo));
+      J.finestre.push({tipo: p.type, testo, si});
+      CDP(src.tabId, "Page.handleJavaScriptDialog", {accept: si}).catch(() => {});
+    });
+  } catch (e) {}
+  function conFinestre(r) {
+    for (const f of J.finestre.splice(0)) {
+      if (f.tipo === "confirm" && !f.si) r = SOLDI.test(f.testo) ? {acquisto_vietato: {elemento: f.testo}} : {serve_conferma: {elemento: f.testo, contesto: "", finestra: true}};
+      else if (f.tipo === "prompt") r = {errore: `La pagina ha chiesto di scrivere in una sua finestra («${f.testo}») e l'ho chiusa.`};
+      else if (f.tipo !== "beforeunload") r.testo = `${r.testo || ""} La pagina ha ${f.tipo === "alert" ? "mostrato l'avviso" : "chiesto, e ho detto OK,"} «${f.testo}».`.trim();
+    }
+    return r;
   }
   async function stacca() {
     for (const id of [...attaccate]) { try { await chrome.debugger.detach({tabId: id}); } catch (e) {} attaccate.delete(id); }
@@ -452,10 +479,12 @@ var SkovoJarvis = (function () {
   /* ---------------------------------------------------------------- un comando */
   async function esegui(L, cmd) {
     const a = cmd.azione;
+    J.finestre = []; J.si = !!cmd.confermato;
     if (!(await finestraViva(L))) await apriFinestra(L);
     if (cmd.tab_id && L.schede[cmd.tab_id] && !["switch_tab", "close_tab"].includes(a)) L.attiva = cmd.tab_id;
     let id = await schedaMia(L);
     let r = {};
+    if (a === "navigate" || a === "screenshot" || PAGINA.has(a)) await attacca(id);
     if (a === "navigate") {
       const u = String(cmd.url || "");
       if (u === "back") await chrome.tabs.goBack(id).catch(() => {});
@@ -466,7 +495,11 @@ var SkovoJarvis = (function () {
         r = {acquisto_vietato: {elemento: u.slice(0, 120)}};
       else if (cmd.delicato && !cmd.confermato) r = {serve_conferma: {elemento: u}};
       else await chrome.tabs.update(id, {url: u});
-      if (!r.sito_vietato && !r.serve_conferma && !r.acquisto_vietato) { await caricata(id); r.testo = "Pagina aperta."; }
+      if (!r.sito_vietato && !r.serve_conferma && !r.acquisto_vietato) {
+        await caricata(id); r.testo = "Pagina aperta.";
+        const t = await chrome.tabs.get(id), s = ammesso(t.url, L.c.siti) ? await nellaPagina(id, {azione: "stato"}).catch(() => ({})) : {};
+        if (s.errore) r = {errore: s.errore};
+      }
     } else if (a === "new_tab") {
       const t = await chrome.tabs.create({windowId: L.finestra, url: chrome.runtime.getURL("jarvis.html"), active: false});
       if (L.gruppo != null) await nelGruppo(L, t.id);
@@ -499,6 +532,8 @@ var SkovoJarvis = (function () {
         try { r.immagine = await scatto(L, 0); r.testo = `Schermata ${L.vista.w}x${L.vista.h}.`; }
         catch (e) { r = {errore: "Schermata non disponibile adesso: usa read_page o get_page_text."}; }
       } else {
+        /* 1.4.8: «Caricamento…»: si aspetta qui, invece di far leggere al modello una pagina vuota */
+        if (["read_page", "find", "get_page_text"].includes(a)) for (let k = 0; k < 10 && !J.fermo && (await nellaPagina(id, {azione: "stato"})).carica; k++) await dormi(700);
         r = await agisci(id, cmd);
         if (r.larghezza) L.vista = {w: r.larghezza, h: r.altezza};
         if (["left_click", "double_click", "triple_click", "key", "type", "form_input"].includes(a) && !r.serve_conferma && !r.acquisto_vietato && !r.campo_protetto) {
@@ -511,6 +546,7 @@ var SkovoJarvis = (function () {
     } else {
       r.errore = `Comando ${a} non previsto.`;
     }
+    r = conFinestre(r);
     id = tabId(L, L.attiva);
     try { const t = await chrome.tabs.get(id); r.url = t.url; r.titolo = t.title; } catch (e) {}
     r.schede = await schede(L);
@@ -566,7 +602,7 @@ var SkovoJarvis = (function () {
         guasti = 0;
         if (!r.ok) {
           await nota("Compito non più valido (" + r.status + ")");
-          if (!J.fermo) avvisa("Jarvis si è fermato", "Skovo si è riavviato mentre lavoravo: controlla com'è rimasto e richiedimelo. " + c.obiettivo);
+          if (!J.fermo) avvisa("Jarvis si è fermato", "Skovo si è riavviato mentre lavoravo: se stavo solo guardando ricomincio da solo, se no controlla com'è rimasto. " + c.obiettivo);
           break;
         }
         const d = r.dati || {};
@@ -616,6 +652,7 @@ var SkovoJarvis = (function () {
       badge("");
       await scriviL({jarvis_lavoro: null});
       await statoPopup(null);
+      if (!J.fermo) setTimeout(() => { attendi(true).catch(() => {}); }, 800);        // 1.4.8: il prossimo in fila parte subito, non al giro dei 30 secondi
     }
   }
 

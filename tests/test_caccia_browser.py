@@ -197,7 +197,7 @@ def test_finito_a_studio_chiuso_si_dice_alla_prima_apertura_e_poi_basta(br):
 # ================================================================== riavvio del sito
 def test_dopo_un_riavvio_dice_com_e_rimasto_e_non_lo_rifa(br):
     a = B.nuovo_compito(1, "Manda il preventivo a Rossi", ["*"], preautorizzato=True)
-    B.nuovo_compito(1, "Rinnova la Golf", ["*"])
+    B.nuovo_compito(1, "Rinnova la Golf", ["*"], preautorizzato=True)
     passo(a, copione(usa("read_page")))
     riavvia()
     s = B.stato(None, 1)
@@ -552,8 +552,13 @@ def test_login_non_fatto_non_tiene_ferma_la_fila(br):
     assert c.stato == "attesa_utente"                       # da solo aspetta come prima
     altro = B.nuovo_compito(1, "Guarda i prezzi su Subito", ["*"])
     assert altro.stato == "in_coda"
-    passo(c)
-    assert c.stato == "interrotto" and "carmove.it" in c.motivo and altro.stato == "in_attesa_estensione"
+    out = passo(c)
+    assert out["fine"]["stato"] == c.stato == "in_coda" and "carmove.it" in c.adesso_fa and altro.stato == "in_attesa_estensione"
+    B._chiudi(altro, "finito", esito="ok")                  # finito l'altro tocca di nuovo a lui, con la conversazione di prima
+    assert c.stato == "in_attesa_estensione"
+    crea = copione(usa("chiedi_utente", tipo="login", domanda="Entra tu in Carmove"))
+    passo(c, crea)
+    assert "intanto ho fatto altri lavori" in crea.visti[0] and len(c.messaggi) == 4 and c.stato == "attesa_utente"
 
 
 def test_estensione_vecchia_si_dice_prima_di_partire(br, monkeypatch):

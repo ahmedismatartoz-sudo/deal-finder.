@@ -22,7 +22,7 @@ function mondo(opz) {
   const t0 = Date.parse(opz.ora || "2026-12-12T10:00:00Z");
   const orologio = {t: t0};
   const negozio = {local: {...(opz.local || {})}, session: {}};
-  const schede = {}, finestre = {}, aperte = [], iniettati = [], aggiornati = [], richieste = [], notifiche = [], badge = [], cdp = [];
+  const eventi = [], schede = {}, finestre = {}, aperte = [], iniettati = [], aggiornati = [], richieste = [], notifiche = [], badge = [], cdp = [];
   let prossimo = 500, prossimaFin = 50;
   const area = nome => ({
     async get(k) { const ks = Array.isArray(k) ? k : [k]; const o = {}; for (const x of ks) if (x in negozio[nome]) o[x] = JSON.parse(JSON.stringify(negozio[nome][x])); return o; },
@@ -53,7 +53,7 @@ function mondo(opz) {
       async attach(t) { if (opz.debugger === "no") throw new Error("Another debugger is already attached"); cdp.push({attach: t.tabId}); },
       async detach(t) { cdp.push({detach: t.tabId}); },
       async sendCommand(t, metodo, p) { cdp.push({metodo, p}); return {}; },
-      onDetach: {addListener() {}}}} : {}),
+      onDetach: {addListener() {}}, onEvent: {addListener: f => eventi.push(f), removeListener() {}}}} : {}),
     scripting: {
       async executeScript(x) {
         iniettati.push(x);
@@ -90,7 +90,7 @@ function mondo(opz) {
   for (const f of ["config.js", "lib/ritmo.js", "lib/jarvis.js"]) vm.runInContext(fs.readFileSync(path.join(EXT, f), "utf8"), ctx, {filename: f});
   // base64() sta in background.js: qui la stessa
   vm.runInContext("function base64(buf){const b=new Uint8Array(buf);let s='';for(let i=0;i<b.length;i++)s+=String.fromCharCode(b[i]);return btoa(s);}", ctx);
-  return {ctx, cdp, J: ctx.SkovoJarvis, negozio, schede, aperte, iniettati, aggiornati, richieste, notifiche, badge, orologio};
+  return {ctx, cdp, eventi, J: ctx.SkovoJarvis, negozio, schede, aperte, iniettati, aggiornati, richieste, notifiche, badge, orologio};
 }
 const calma = async (n = 400) => { for (let i = 0; i < n; i++) await new Promise(r => setImmediate(r)); };
 const ACCESO = {jarvis_acceso: true, chiave: {origine: ORIGINE, k: "1.1999999999." + "a".repeat(32)}};
@@ -252,7 +252,8 @@ function skovo(sequenza, compito) {
     const r = await m.J.attendi(false);
     await calma(800);
     ok(r.ripreso === true && m.richieste.find(x => x.url.endsWith("/passo")).corpo.ripreso === true, "ripresa dopo un riavvio: «ripreso», niente azione rifatta");
-    ok(!m.richieste.some(x => x.url.includes("/attendi")), "ripresa: non prende un compito nuovo");
+    const ordine = m.richieste.map(x => x.url.includes("/attendi") ? "a" : "p").join("");
+    ok(/^p+a/.test(ordine), "ripresa: prima finisce il suo, poi chiede subito il prossimo (1.4.8); non prende un compito nuovo");
   }
 
   /* 1.4.0: clic e tasti VERI con chrome.debugger, dopo i controlli di mani.js */
@@ -302,6 +303,27 @@ function skovo(sequenza, compito) {
     await m.J.attendi(true);
     await calma(2000);
     ok(esiti[1].risultato.testo === "fatto nella pagina" && !esiti[1].risultato.clic_veri && !m.cdp.some(x => x.metodo), "debugger non disponibile: clic simulato come prima");
+  }
+  /* 1.4.8: le finestrelle del sito non fermano Jarvis: avviso chiuso e riferito, domanda con «OK» solo dopo il sì, mai se parla di soldi */
+  {
+    const esiti = [], clic = (passo, piu) => c => { if (c.risultato) esiti.push(c.risultato); return {dati: {comando: {azione: "left_click", target: {ref: "ref_1"}, passo, ...(piu || {})}}}; };
+    const dialoghi = [["alert", "Ricordati il bollo"], ["confirm", "Archiviare la scheda?"], ["confirm", "Archiviare la scheda?"], ["confirm", "Confermi l'acquisto?"]];
+    let n = 0, m;
+    const pagina = c => {
+      if (!c.solo_controllo) return {testo: "", larghezza: 1280, altezza: 800};
+      const [type, message] = dialoghi[n++];
+      m.eventi.forEach(f => f({tabId: m.cdp.find(x => x.attach).attach}, "Page.javascriptDialogOpening", {type, message}));
+      return {vero: {x: 1, y: 1, volte: 1}, testo: "Cliccato."};
+    };
+    m = mondo({local: ACCESO, permesso: true, debugger: "ok", pagina, skovo: skovo([
+      {dati: {comando: {azione: "navigate", url: "https://www.ricambi-rossi.it/", passo: 1}}}, clic(2), clic(3), clic(4, {confermato: true, elemento_atteso: "x"}), clic(5, {confermato: true, elemento_atteso: "x"}),
+      c => { esiti.push(c.risultato); return {dati: {fine: {stato: "finito"}}}; }])});
+    await m.J.attendi(true);
+    await calma(3000);
+    const risposte = m.cdp.filter(x => x.metodo === "Page.handleJavaScriptDialog").map(x => x.p.accept).join();
+    ok(risposte === "true,false,true,false", "finestre del sito: avviso chiuso, domanda «no» senza sì, «OK» con il sì, mai sull'acquisto (" + risposte + ")");
+    ok(/Ricordati il bollo/.test(esiti[1].testo), "l'avviso del sito arriva a Jarvis");
+    ok(esiti[2].serve_conferma.finestra && /Archiviare la scheda/.test(esiti[2].serve_conferma.elemento) && /ho detto OK/.test(esiti[3].testo) && esiti[4].acquisto_vietato, "domanda del sito: si chiede al titolare; acquisto: vietato anche con il sì");
   }
   /* 1.4.0: STOP stacca il debugger */
   {

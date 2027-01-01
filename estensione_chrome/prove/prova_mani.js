@@ -194,6 +194,25 @@ const server = http.createServer((req, res) => {
         const M = window.SkovoMotore; return M.PULSANTE_PUBBLICA.test(M.norm(t)) && !M.MAI_SOLDI.test(t.toLowerCase()); }, t);
       ok(v === atteso, `«${t}»: ${atteso ? "si preme con il sì" : "mai"}`);
     }
+
+    /* 1.4.8: difficoltà vere: menu fatto di <div>, tasti tutti uguali, modulo incompleto, riquadro sopra la pagina, indirizzo con «order=», offerta */
+    await page.goto(BASE + "/difficile.html");
+    r = await mani({azione: "read_page", filter: "interactive"});
+    ok(/riquadro aperto: "La tua privacy/.test(r.testo), "read_page dice che c'è un riquadro sopra la pagina");
+    ok(/button "Elimina" di "ZZ002ZZ Fiat Tipo[^"]*" \[ref_\d+\]/.test(r.testo), "tasti uguali: dice di quale riga sono");
+    ok(/generic "Più recenti"/.test(r.testo) && /link "›"/.test(r.testo), "voci di menu e freccette senza role si vedono");
+    ok(/textbox "Chilometri" \(obbligatorio\)/.test(r.testo) && /avviso "Manca la targa"/.test(r.testo) && /combobox "Cambio" value/.test(r.testo), "campi obbligatori, errori e tendina con il suo nome");
+    const u = r.testo, cl = x => mani({azione: "left_click", target: {ref: x}});
+    r = await cl(ref(u, "Accetta tutti"));
+    ok(r.serve_conferma && /^Avviso dei cookie/.test(r.serve_conferma.contesto), "avviso dei cookie riconoscibile dal server");
+    r = await cl(ref(u, "Salva veicolo"));
+    ok(/NON è partito.*«Chilometri»/.test(r.testo), "Salva con un campo vuoto: dice quale manca");
+    r = await cl(ref(u, "Pubblica"));
+    ok(/NON è partito/.test(r.errore || "") && (await cl(ref(u, "Pubblica"))).serve_conferma, "Pubblica con un campo vuoto: prima lo dice, senza disturbare il titolare");
+    r = await cl(u.match(/"Elimina" di "ZZ002ZZ[^\n]*\[(ref_\d+)\]/)[1]);
+    ok(r.serve_conferma && /ZZ002ZZ/.test(r.serve_conferma.contesto), "la conferma dice quale riga si elimina");
+    ok(!(await cl(ref(u, "Pagina dopo"))).serve_conferma, "«?order=price» nell'indirizzo non è un ordine");
+    ok((await cl(ref(u, "Offri 9.900"))).acquisto_vietato, "«Offri 9.900 €»: mai");
   } catch (e) {
     falliti++;
     console.error("NO  errore: " + (e && e.stack || e));
