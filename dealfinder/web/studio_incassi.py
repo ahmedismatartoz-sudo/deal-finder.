@@ -59,19 +59,20 @@ def abbina(conn, did: int, ids: list[int] | None = None) -> dict:
                                           (did, did, GIORNI_INDIETRO, ids, ids)).fetchall()]
     chi = lambda m: _parole(f"{m['controparte'] or ''} {m['descrizione'] or ''}")          # noqa: E731
     stesso_nome = lambda a, m: bool(_parole(a["da"])) and _parole(a["da"]) <= chi(m)        # noqa: E731
+    nome_in_parte = lambda a, m: bool(_parole(a["da"]) & chi(m))                           # noqa: E731  «Mario Rossi» e in banca «ROSSI M.»
     uguale = lambda a, m: abs(float(a["importo"]) - float(m["importo"])) < .01              # noqa: E731
     for m in movs:
         giusti = [a for a in attesi if uguale(a, m) and stesso_nome(a, m)]
-        if len(giusti) == 1:
+        if giusti and len({a["auto_id"] for a in giusti}) == 1:               # due rate uguali della stessa auto: una per bonifico
             a = giusti[0]
             conn.execute("UPDATE studio_incassi SET stato='arrivato', data=%s, movimento_id=%s WHERE id=%s AND stato='atteso'", (m["data"], m["id"], a["id"]))
-            conn.execute("UPDATE studio_conti_movimenti SET gestionale_auto_id=COALESCE(gestionale_auto_id, %s), categoria='vendita_auto', categoria_da='collegamento', proposta=NULL "
+            conn.execute("UPDATE studio_conti_movimenti SET gestionale_auto_id=%s, categoria='vendita_auto', categoria_da='collegamento', proposta=NULL "
                          "WHERE id=%s AND dealer_id=%s AND fattura_id IS NULL", (a["auto_id"], m["id"], did))
             attesi.remove(a)
             out["arrivati"] += 1
             D.avviso(conn, did, "conti", f"incasso:{a['id']}", f"Arrivati {_eur(a['importo'])} da {a['da']}", f"L'ho segnato nella {_nome(a)}.", {"auto_id": a["auto_id"]})
             continue
-        vicini = giusti or [a for a in attesi if stesso_nome(a, m) or (uguale(a, m) and not _parole(a["da"]))]
+        vicini = giusti or [a for a in attesi if stesso_nome(a, m) or (uguale(a, m) and (nome_in_parte(a, m) or not _parole(a["da"])))]
         if vicini:
             out["dubbi"] += 1
             a = vicini[0]
@@ -81,18 +82,49 @@ def abbina(conn, did: int, ids: list[int] | None = None) -> dict:
     return out
 
 
+def storni(conn, did: int, ids: list[int]) -> int:
+    """Un'uscita uguale a un pagamento già segnato, con lo stesso nome: può essere uno storno. Si avvisa, non si toglie niente da soli."""
+    n = 0
+    for r in conn.execute("SELECT m.id, m.importo, m.controparte, m.descrizione, i.da, i.auto_id, g.marca, g.modello, g.anno FROM studio_conti_movimenti m JOIN studio_incassi i ON "
+                          "i.dealer_id=m.dealer_id AND i.stato='arrivato' AND i.importo = -m.importo AND m.data >= i.data JOIN gestionale_auto g ON g.id=i.auto_id "
+                          "WHERE m.dealer_id=%s AND m.id = ANY(%s::bigint[]) AND m.importo < 0", (did, ids)).fetchall():
+        if _parole(r["da"]) and _parole(r["da"]) & _parole(f"{r['controparte'] or ''} {r['descrizione'] or ''}"):
+            n += D.avviso(conn, did, "conti", f"incasso_storno:{r['id']}", f"Usciti {_eur(-r['importo'])} con il nome di {r['da']}",
+                          f"È uguale al pagamento segnato nella {_nome(r)}: se è tornato indietro dimmelo e lo tolgo.", {"auto_id": r["auto_id"]}, urgente=True)
+    conn.commit()
+    return n
+
+
+def _auto(conn, did: int, a: dict) -> dict:
+    """L'auto detta, anche appena venduta (il saldo arriva quasi sempre dopo la vendita)."""
+    try:
+        return dict(D._auto_salone(conn, did, {"id": a.get("id"), "testo": a.get("testo")}))
+    except D.Errore as e:
+        parole = re.findall(r"\w+", str(a.get("testo") or "").lower())
+        vendute = [dict(r) for r in conn.execute("SELECT * FROM gestionale_auto WHERE dealer_id=%s AND stato='venduta' AND venduta_il > now() - interval '180 days' ORDER BY venduta_il DESC",
+                                                 (did,)).fetchall()] if parole and a.get("id") in (None, "") else []
+        trovate = [g for g in vendute if all(w in f"{g['marca']} {g['modello']} {g['versione'] or ''} {g['anno'] or ''} {g['targa'] or ''}".lower() for w in parole)]
+        if len(trovate) > 1:
+            raise D.Errore("quale? tra le vendute ci sono " + ", ".join(f"{_nome(g)} {g['targa'] or ''}".strip() for g in trovate[:5]))
+        if not trovate:
+            raise e
+        return trovate[0]
+
+
 def pagamenti_auto(conn, user: dict, a: dict) -> dict:
     did, az = user["id"], str(a.get("azione") or "elenco")
     if az == "elenco" and not (a.get("id") or a.get("testo")):
         rr = conn.execute("SELECT DISTINCT auto_id FROM studio_incassi WHERE dealer_id=%s AND (stato='atteso' OR creato > now() - interval '60 days') LIMIT 60", (did,)).fetchall()
         return {"ok": True, "auto": [_scheda(conn, did, dict(conn.execute("SELECT * FROM gestionale_auto WHERE id=%s AND dealer_id=%s", (r["auto_id"], did)).fetchone())) for r in rr]}
     if az == "togli":
-        r = conn.execute("DELETE FROM studio_incassi WHERE id=%s AND dealer_id=%s RETURNING auto_id", (D.intero(a.get("pagamento_id"), "pagamento"), did)).fetchone()
+        r = conn.execute("DELETE FROM studio_incassi WHERE id=%s AND dealer_id=%s RETURNING auto_id, movimento_id", (D.intero(a.get("pagamento_id"), "pagamento"), did)).fetchone()
+        if r and r["movimento_id"]:
+            conn.execute("UPDATE studio_conti_movimenti SET gestionale_auto_id=NULL, categoria='altro' WHERE id=%s AND dealer_id=%s AND fattura_id IS NULL", (r["movimento_id"], did))
         conn.commit()
         if not r:
             raise D.Errore("non trovo quel pagamento")
         return {"ok": True, **_scheda(conn, did, dict(conn.execute("SELECT * FROM gestionale_auto WHERE id=%s", (r["auto_id"],)).fetchone()))}
-    g = dict(D._auto_salone(conn, did, {"id": a.get("id"), "testo": a.get("testo")}))
+    g = _auto(conn, did, a)
     if az in ("segna", "aspetta"):
         da, imp = D.testo(a.get("da"), 120), D.num(a.get("importo"))
         pid = a.get("pagamento_id")

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import statistics as S
 import time
 
@@ -23,6 +24,27 @@ def _n(v) -> int | None:
         return None
 
 
+_SPORT = r"gti|gtd|gte|rs|amg|abarth|cupra|quadrifoglio|jcw|opc|vrs|type r|cross|aircross"
+
+
+def _sportiva(t) -> set:
+    """GTI, RS, AMG, Cross...: un'altra auto, non un'altra versione. «AMG Line» e «RS Line» sono solo allestimenti."""
+    return set(re.findall(rf"\b({_SPORT})\b(?![ -]?(?:line|pack|premium|styling|look))", re.sub(r"[^a-z0-9]+", " ", str(t or "").lower())))
+
+
+def _sigla(marca: str, canone: str, *testi) -> str | None:
+    """Il numero del motore di BMW e Mercedes («318», «C 220»): una 318 non si confronta con una 330."""
+    serie = re.match(r"serie-(\d)$", canone or "")
+    if not (marca == "mercedes-benz" or (marca == "bmw" and serie)):
+        return None
+    numero = rf"{serie.group(1)}\d\d" if serie else r"[1-6]\d0"
+    for t in testi:
+        m = re.search(rf"(?<![\d.])({numero})(?!\d|\.\d|\s*(?:cv|kw|hp|ps)\b)", str(t or "").lower())
+        if m:
+            return m.group(1)
+    return None
+
+
 def _forma(v: dict) -> dict | None:
     from . import studio_germania as G
     from ..core.normalize import canon_make, canon_model, slug
@@ -31,10 +53,12 @@ def _forma(v: dict) -> dict | None:
         return None
     m = canon_make(slug(a["marca"]))
     a["canone"] = (m, canon_model(m, slug(a["modello"])))
+    a["sigla"], a["sportiva"] = _sigla(m, a["canone"][1], a["modello"], v.get("versione")), _sportiva(f"{a['modello']} {v.get('versione') or ''}")
+    a["versione_detta"] = bool(v.get("versione") or a["sigla"])
     return {**a, "carburante": G.carburante(v.get("carburante")), "cambio": G.cambio(v.get("cambio")), "kw": _n(v.get("potenza_kw"))}
 
 
-def _indirizzo(a: dict, largo: bool) -> str:
+def _indirizzo(a: dict, largo: bool, solo_marca: bool = False) -> str:
     from . import studio_germania as G
     from ..collectors.autoscout import BASE
     anni, km = (2, .6) if largo else (1, .3)
@@ -47,7 +71,13 @@ def _indirizzo(a: dict, largo: bool) -> str:
         q.append(f"gear={G.CAMBI[a['cambio']]}")
     if a["kw"]:
         q += ["powertype=kw", f"powerfrom={int(a['kw'] * .9)}", f"powerto={int(a['kw'] * 1.1) + 1}"]
-    return f"{BASE}/lst/{G.slug(a['marca'])}/{G.slug_modello(a['marca'], a['modello'])}?{'&'.join(q)}"
+    mk, md = G.slug(a["marca"]), G.slug_modello(a["marca"], a["modello"])
+    classe = re.match(r"classe-([a-z]+)$", a["canone"][1] or "")
+    if a["sigla"] and (mk == "bmw" or classe):                               # /bmw/318, /mercedes-benz/c-220: proprio quel motore
+        md = a["sigla"] if mk == "bmw" else f"{classe.group(1)}-{a['sigla']}"
+    elif re.match(r"(?:serie-\d|classe-[a-z]+)$", md):
+        md += "-(tutto)"                                                     # così AutoScout24 chiama tutta la serie
+    return f"{BASE}/lst/{mk}{'' if solo_marca else '/' + md}?{'&'.join(q)}"
 
 
 def _uguali(items: list, a: dict, largo: bool, mio: str) -> list:
@@ -62,7 +92,10 @@ def _uguali(items: list, a: dict, largo: bool, mio: str) -> list:
         if not l or not l.price_eur or not l.year or l.mileage_km is None or l.seller_type == "privato" or (mio and l.url == mio) or G.danneggiata(it, l):
             continue
         m = canon_make(slug(l.make))
-        if m != a["canone"][0] or not (canon_model(m, slug(l.model)) == a["canone"][1] or fam(l.model)):
+        if m != a["canone"][0] or not (canon_model(m, slug(l.model)) == a["canone"][1] or (m in ("bmw", "mercedes-benz") and fam(l.model))):
+            continue
+        sua = _sigla(m, canon_model(m, slug(l.model)), l.model, l.version_raw)
+        if (a["sigla"] and sua and sua != a["sigla"]) or _sportiva(f"{l.model} {l.version_raw or ''}") != a["sportiva"]:
             continue
         kw = G._kw(l, it)
         if (abs(l.year - a["anno"]) > anni or abs(l.mileage_km - a["km"]) > gioco or (a["kw"] and kw and abs(kw - a["kw"]) > a["kw"] * .11 + 1)
@@ -88,6 +121,12 @@ def _scheda(url: str) -> dict:
 
 
 def cerca(v: dict, leggi=None, apri=None) -> dict | None:
+    """Come trova(), ma senza le risposte incerte: il prezzo c'è o non c'è."""
+    m = trova(v, leggi, apri)
+    return None if m and m.get("incerto") else m
+
+
+def trova(v: dict, leggi=None, apri=None) -> dict | None:
     """v: marca, modello, anno, km, carburante, cambio, potenza_kw, origine_url. -> {"mercato", "confronti", "fonte": "autoscout24", "metodo",
     "veloce", "alto", "da", "a", "annunci"} o None."""
     a = _forma(v)
@@ -101,15 +140,20 @@ def cerca(v: dict, leggi=None, apri=None) -> dict | None:
     c = _CACHE.get(chiave)
     if c and time.time() - c[0] < ORE * 3600:
         return dict(c[1])
-    uguali = []
+    uguali, pagina = [], []
     for largo in (False, True):
-        uguali = _uguali(leggi(_indirizzo(a, largo)) or [], a, largo, mio)
+        pagina = leggi(_indirizzo(a, largo)) or []
+        if not pagina and largo:                             # il nome del modello lì è scritto in un altro modo: si cerca nella marca
+            pagina = leggi(_indirizzo(a, largo, solo_marca=True)) or []
+        uguali = _uguali(pagina, a, largo, mio)
         if len(uguali) >= MINIMO:
             break
     if len(uguali) < MINIMO:
         return None
-    viste = [x for x in (apri(l.url) for l in uguali[:APERTE]) if x.get("medio")]
     chiesti = sorted(l.price_eur for l in uguali)
+    if not a["kw"] and not a["versione_detta"] and chiesti[-1] > chiesti[0] * 1.7:
+        return {"incerto": True, "da": int(chiesti[0]), "a": int(chiesti[-1]), "confronti": len(uguali)}         # motori diversi insieme: nessuna media
+    viste = [x for x in (apri(l.url) for l in uguali[:APERTE]) if x.get("medio")]
 
     def tetto(nome):
         t = [max(f["a"] for f in x.get("fasce") or [] if f.get("etichetta") == nome and f.get("a")) for x in viste
@@ -133,10 +177,13 @@ def strumento(conn, user: dict, a: dict) -> dict:
     if v.get("km") in (None, "") and _n(v.get("anno")):
         v["km"] = max(10000, (_dt.date.today().year - _n(v["anno"])) * 15000)
     try:
-        m = cerca(v)
+        m = trova(v)
     except Exception as e:
         log.warning("AS24 prezzo: %s", type(e).__name__)
         m = None
+    if m and m.get("incerto"):
+        return {"ok": False, "serve": "versione", "da": m["da"], "a": m["a"], "confronti": m["confronti"],
+                "motivo": "su AutoScout24 con questi dati ci sono motori e allestimenti troppo diversi: chiedi la versione o i cavalli, poi richiamami"}
     if m:
         return {"ok": True, "auto": f"{v['marca']} {v['modello']} {v['anno']}", "giusto": m["mercato"], "km_usati_per_la_stima": _n(v["km"]),
                 **{k: m[k] for k in ("veloce", "alto", "confronti", "da", "a", "annunci") if m.get(k)}, "fonte": f"{m['metodo']}, {m['confronti']} auto uguali"}

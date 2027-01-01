@@ -629,8 +629,8 @@ def test_api_import_e_isolamento(db):
         assert c.post(f"/api/studio/conti/movimenti/{mid}/categoria", json={"categoria": "banca"}).json()["ok"]
         assert c.get("/api/studio/conti/movimenti", headers={"X-Chi": "2"}).json()["trovati"] == 0
         r = c.get("/api/studio/conti/banca/ritorno?state=falso&code=x", follow_redirects=False)
-        assert r.status_code == 303 and r.headers["location"] == "/studio?conti=errore"
-        assert c.get("/api/studio/conti/banca/ritorno?error=access_denied", follow_redirects=False).headers["location"] == "/studio?conti=annullato"
+        assert r.status_code == 303 and r.headers["location"] == "/studio?vai=conti&conti=errore"
+        assert c.get("/api/studio/conti/banca/ritorno?error=access_denied", follow_redirects=False).headers["location"] == "/studio?vai=conti&conti=annullato"
     finally:
         A.connect, A.richiede = prima
 

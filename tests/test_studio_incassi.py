@@ -75,3 +75,26 @@ def test_arrivato_prima_contanti_togli_e_altro_salone(db):
     for a in ({"importo": 0, "da": "Rossi"}, {"importo": 100}):
         with pytest.raises(D.Errore):
             I.pagamenti_auto(db, U, {"azione": "aspetta", "testo": "207", **a})
+
+
+def test_nomi_come_li_scrive_la_banca_rate_uguali_e_centesimi(db):
+    for da, imp in (("Nicolò D'Angelo", 1000.50), ("Rossi S.r.l.", 700), ("Rossi S.r.l.", 700)):
+        I.pagamenti_auto(db, U, {"azione": "aspetta", "testo": "207", "da": da, "importo": imp})
+    banca(db, (1000.50, "D ANGELO NICOLO", "acconto"), (700, "ROSSI SRL", "rata 1"), (700, "ROSSI SRL", "rata 2"))
+    r = I.pagamenti_auto(db, U, {"azione": "elenco", "testo": "207"})
+    assert r["attesi"] == 0 and r["incassati"] == 2400.50 and len({x["da"] for x in r["pagamenti"]}) == 2
+    I.pagamenti_auto(db, U, {"azione": "aspetta", "testo": "208", "da": "Mario Bianchi", "importo": 300})
+    banca(db, (300, "BIANCHI M.", "saldo"))                                                        # nome scritto a metà: si chiede
+    assert I.pagamenti_auto(db, U, {"azione": "elenco", "testo": "208"})["incassati"] == 0 and avvisi(db)[-1] == "Arrivati 300 € da BIANCHI M."
+
+
+def test_auto_gia_venduta_estratto_due_volte_e_storno(db):
+    db.execute("UPDATE gestionale_auto SET stato='venduta', venduta_il=now(), venduta_a=5000 WHERE modello='207'")
+    assert I.pagamenti_auto(db, U, {"azione": "aspetta", "testo": "peugeot 207", "da": "Rossi", "importo": 1000})["manca"] == 5000
+    for _ in range(2):
+        banca(db, (1000, "ROSSI MARIO", "saldo"))
+    assert I.pagamenti_auto(db, U, {"azione": "elenco", "testo": "207"})["incassati"] == 1000 and len(avvisi(db)) == 1
+    banca(db, (-1000, "ROSSI MARIO", "storno bonifico"), (-1000, "Fornitore", "ricambi"))
+    assert avvisi(db)[1:] == ["Usciti 1.000 € con il nome di Rossi"] and I.pagamenti_auto(db, U, {"azione": "elenco", "testo": "207"})["incassati"] == 1000
+    with pytest.raises(D.Errore):
+        I.pagamenti_auto(db, U, {"azione": "elenco", "testo": "ferrari"})

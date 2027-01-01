@@ -120,7 +120,7 @@
         <div class="pm-off"><small>Offerta di partenza</small><b>${eur(c.offerta)}</b></div>
         <p class="pm-frase">${esc(c.frase || "")}</p></div>
       <div class="st-num">
-        <div><b>${eur(c.rivendita)}</b><small>rivendita in zona · ${c.fonte === "stima" ? "stima" : esc(num(c.confronti)) + " auto simili"}</small></div>
+        <div><b>${eur(c.rivendita)}</b><small>${c.fonte === "autoscout24" ? "rivendita su AutoScout24" : "rivendita in zona, non da AutoScout24"} · ${c.fonte === "stima" ? "stima" : esc(num(c.confronti)) + " auto simili"}</small></div>
         <div><b>${eur(c.margine_atteso)}</b><small>margine atteso</small></div>
         <div><b>${c.giorni_previsti ? esc(num(c.giorni_previsti)) + " giorni" : "–"}</b><small>per venderla (con la preparazione)</small></div>
         <div><b>−${esc(num(c.sotto_mercato_pct))}%</b><small>sotto il mercato</small></div></div>

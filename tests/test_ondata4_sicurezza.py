@@ -557,10 +557,10 @@ def test_banca_ritorno_senza_cookie_rifiutato(monkeypatch):
     c, K = _client_conti(monkeypatch)
     monkeypatch.setattr(K, "fine_collegamento", lambda *a, **k: (_ for _ in ()).throw(AssertionError("non doveva collegare")))
     r = c.get("/api/studio/conti/banca/ritorno?state=STATO-VERO&code=abc", follow_redirects=False)
-    assert r.status_code == 303 and r.headers["location"] == "/studio?conti=errore"
+    assert r.status_code == 303 and r.headers["location"] == "/studio?vai=conti&conti=errore"
     c.cookies.set(K.COOKIE_BANCA, "UN-ALTRO-STATO", path="/api/studio/conti/banca")
     r = c.get("/api/studio/conti/banca/ritorno?state=STATO-VERO&code=abc", follow_redirects=False)
-    assert r.headers["location"] == "/studio?conti=errore"
+    assert r.headers["location"] == "/studio?vai=conti&conti=errore"
 
 
 def test_banca_ritorno_con_il_cookie_giusto_collega(monkeypatch):
@@ -569,7 +569,7 @@ def test_banca_ritorno_con_il_cookie_giusto_collega(monkeypatch):
     monkeypatch.setattr(K, "fine_collegamento", lambda conn, stato, codice: fatti.append((stato, codice)) or 1)
     c.cookies.set(K.COOKIE_BANCA, "STATO-VERO", path="/api/studio/conti/banca")
     r = c.get("/api/studio/conti/banca/ritorno?state=STATO-VERO&code=abc", follow_redirects=False)
-    assert r.headers["location"] == "/studio?conti=collegato" and fatti == [("STATO-VERO", "abc")]
+    assert r.headers["location"] == "/studio?vai=conti&conti=collegato" and fatti == [("STATO-VERO", "abc")]
 
 
 # ================================================================== 7-8. commercianti (b2b): CSV, scadenza, dati minimi

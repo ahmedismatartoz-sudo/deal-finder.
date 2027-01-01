@@ -405,6 +405,7 @@ def dopo_import(conn, did: int, nuovi: list[int], ia="vera") -> dict:
     r = riconcilia(conn, did, nuovi)
     from . import studio_incassi as INC
     try:
+        INC.storni(conn, did, nuovi)
         r["collegati"] += INC.abbina(conn, did, nuovi)["arrivati"]        # 01/01: «quando arriva il bonifico di Rossi segnalo nella 207»
     except Exception as e:
         conn.rollback()
@@ -1562,11 +1563,11 @@ async def ritorno_banca(request: Request):
     stato = (request.query_params.get("state") or "")[:100]
     codice = (request.query_params.get("code") or "")[:2000]
     if request.query_params.get("error") or not stato or not codice:
-        return RedirectResponse("/studio?conti=annullato", status_code=303)
+        return RedirectResponse("/studio?vai=conti&conti=annullato", status_code=303)
     cookie = request.cookies.get(COOKIE_BANCA) or ""
     if not cookie or not hmac.compare_digest(cookie.encode(), stato.encode()):
         log.warning("STUDIO conti: ritorno dalla banca da un altro browser (state non legato): rifiutato")
-        r = RedirectResponse("/studio?conti=errore", status_code=303)
+        r = RedirectResponse("/studio?vai=conti&conti=errore", status_code=303)
         r.delete_cookie(COOKIE_BANCA, path="/api/studio/conti/banca")
         return r
 
@@ -1580,7 +1581,7 @@ async def ritorno_banca(request: Request):
                 log.info("STUDIO conti: ritorno dalla banca non riuscito: %s", str(e)[:120])
                 return False
     ok = await run_in_threadpool(lavoro)
-    r = RedirectResponse("/studio?conti=" + ("collegato" if ok else "errore"), status_code=303)
+    r = RedirectResponse("/studio?vai=conti&conti=" + ("collegato" if ok else "errore"), status_code=303)
     r.delete_cookie(COOKIE_BANCA, path="/api/studio/conti/banca")
     return r
 

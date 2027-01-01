@@ -9,8 +9,8 @@ from dealfinder.web import stock_as24 as AS
 BMW = {"marca": "BMW", "modello": "318", "anno": 2015, "km": 120000, "carburante": "diesel", "cambio": "automatico", "potenza_kw": 110}
 
 
-def ann(i, prezzo, km=120000, anno=2015, modello="318", kw=110, fuel="Diesel", cambio="Automatico", tipo="Dealer"):
-    return {"id": str(i), "url": f"/annunci/{i}", "vehicle": {"make": "BMW", "model": modello, "modelVersionInput": "d Touring", "fuel": fuel, "transmission": cambio},
+def ann(i, prezzo, km=120000, anno=2015, modello="318", kw=110, fuel="Diesel", cambio="Automatico", tipo="Dealer", marca="BMW", ver="d Touring"):
+    return {"id": str(i), "url": f"/annunci/{i}", "vehicle": {"make": marca, "model": modello, "modelVersionInput": ver, "fuel": fuel, "transmission": cambio},
             "tracking": {"price": str(prezzo), "mileage": str(km), "firstRegistration": f"03-{anno}"}, "seller": {"type": tipo}, "location": {"zip": "20100", "city": "Milano"},
             "vehicleDetails": [{"iconName": "speedometer", "data": f"{kw} kW (150 CV)"}]}
 
@@ -49,10 +49,10 @@ def test_senza_media_vale_la_mediana_dei_prezzi_e_con_poche_auto_niente():
 def test_jarvis_usa_autoscout_e_se_manca_lo_dice(monkeypatch):
     from dealfinder.web import assistente
     monkeypatch.setattr(assistente, "prezzo_mercato", lambda c, u, a: {"ok": True, "giusto": 7700})
-    monkeypatch.setattr(PA, "cerca", lambda v: {"mercato": 10700, "confronti": 3, "metodo": "prezzo medio di AutoScout24", "veloce": None, "alto": 11500})
+    monkeypatch.setattr(PA, "trova", lambda v: {"mercato": 10700, "confronti": 3, "metodo": "prezzo medio di AutoScout24", "veloce": None, "alto": 11500})
     r = PA.strumento(None, {"id": 1}, {"marca": "BMW", "modello": "318", "anno": 2015})
     assert r["giusto"] == 10700 and "AutoScout24" in r["fonte"] and "veloce" not in r and "non_e_autoscout24" not in r
-    monkeypatch.setattr(PA, "cerca", lambda v: None)
+    monkeypatch.setattr(PA, "trova", lambda v: None)
     r = PA.strumento(None, {"id": 1}, {"marca": "BMW", "modello": "318", "anno": 2015})
     assert r["giusto"] == 7700 and "stima di Skovo" in r["non_e_autoscout24"]
     from dealfinder.web import studio_cervello_strumenti as ST
@@ -101,3 +101,40 @@ def test_permuta_e_targa_partono_da_autoscout(monkeypatch):
     monkeypatch.setattr(PA, "cerca", lambda v: None)
     out = PA.dalla_targa(lambda c, u, a: {"ok": True, "auto": BMW, "prezzi": {"ok": True, "giusto": 7700}})(None, {"id": 1}, {})
     assert out["prezzi"]["giusto"] == 7700 and "stima di Skovo" in out["prezzi"]["non_e_autoscout24"]
+
+
+def _quante(v, *annunci):
+    return len(PA._uguali([ann(i, 10000 + i, v["km"] + 1000, v["anno"], **a) for i, a in enumerate(annunci)], PA._forma(v), False, ""))
+
+
+@pytest.mark.parametrize("v, marca, si, no", [
+    ({"marca": "BMW", "modello": "Serie 3", "versione": "318d Touring 150cv"}, "BMW", ("318", "d"), ("330", "d xDrive")),
+    ({"marca": "Mercedes", "modello": "Classe C", "versione": "C 220 d 170cv"}, "Mercedes-Benz", ("C 220", "d Sport"), ("C 180", "d Sport")),
+    ({"marca": "Mercedes", "modello": "Classe C"}, "Mercedes-Benz", ("C 200", "d"), ("CLA 200", "d")),
+    ({"marca": "BMW", "modello": "X3", "versione": "xDrive20d 190"}, "BMW", ("X3", "xdrive20d xLine 190"), ("X1", "xdrive20d")),
+    ({"marca": "Volkswagen", "modello": "Golf", "versione": "1.5 TSI"}, "Volkswagen", ("Golf", "1.5 TSI R-Line"), ("Golf GTI", "2.0 TSI")),
+    ({"marca": "Volkswagen", "modello": "Golf", "versione": "GTI"}, "Volkswagen", ("Golf GTI", "2.0 TSI Performance"), ("Golf", "1.0 TSI")),
+    ({"marca": "Toyota", "modello": "Yaris"}, "Toyota", ("Yaris", "1.5"), ("Yaris Cross", "1.5")),
+    ({"marca": "Fiat", "modello": "500"}, "Fiat", ("500", "1.2 Lounge"), ("500L", "1.3")),
+    ({"marca": "Mercedes", "modello": "Classe A", "versione": "A 180 d AMG Line"}, "Mercedes-Benz", ("A 180", "d Sport"), ("A 45 AMG", "4Matic"))])
+def test_modelli_difficili(v, marca, si, no):
+    v = {"anno": 2018, "km": 90000, **v}
+    assert _quante(v, {"marca": marca, "modello": si[0], "ver": si[1]}) == 1, si
+    assert _quante(v, {"marca": marca, "modello": no[0], "ver": no[1]}) == 0, no
+
+
+def test_indirizzi_come_li_scrive_autoscout():
+    url = lambda **v: PA._indirizzo(PA._forma({"anno": 2018, "km": 90000, **v}), False).split("/lst/")[1].split("?")[0]          # noqa: E731
+    assert url(marca="BMW", modello="Serie 3") == "bmw/serie-3-(tutto)" and url(marca="BMW", modello="Serie 3", versione="320d") == "bmw/320"
+    assert url(marca="Mercedes", modello="Classe C") == "mercedes-benz/classe-c-(tutto)" and url(marca="Mercedes", modello="Classe C", versione="C220 d") == "mercedes-benz/c-220"
+    assert url(marca="Audi", modello="A4") == "audi/a4" and "fregfrom=2017" in PA._indirizzo(PA._forma({"marca": "Audi", "modello": "A4", "anno": "2018", "km": 320000}), False)
+
+
+def test_nome_sconosciuto_li_si_cerca_nella_marca_e_motori_diversi_si_chiede():
+    giri = []
+    m = PA.cerca({**BMW, "modello": "Serie 3"}, lambda u: giri.append(u) or ([] if "serie-3" in u else TRE), lambda u: {})
+    assert m["mercato"] == 10900 and len(giri) == 3 and "/lst/bmw?" in giri[2]
+    vaga = {"marca": "BMW", "modello": "Serie 3", "anno": 2015, "km": 120000, "carburante": "diesel"}
+    misti = [ann(1, 9000), ann(2, 10900), ann(3, 19900, modello="330", kw=190)]
+    PA._CACHE.clear()
+    assert PA.trova(vaga, lambda u: misti)["incerto"] is True and PA.cerca(vaga, lambda u: misti) is None

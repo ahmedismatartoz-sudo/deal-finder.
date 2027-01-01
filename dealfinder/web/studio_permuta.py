@@ -690,6 +690,8 @@ def frase(c: dict) -> str:
     m = motivi(c)
     pesano = f": pesano {' e '.join(m)}" if m else ""
     dove = f"{c['confronti']} auto simili" if c.get("fonte") != "stima" else "stima, pochi confronti"
+    if c.get("fonte") != "autoscout24":                     # 01/01: il salone guarda AutoScout24: se il numero non viene da lì lo sa
+        dove += ", non da AutoScout24: lì non ho trovato abbastanza auto uguali"
     if c.get("prudenza_pct"):                       # ondata 3: la prudenza di «Su misura» si dice
         dove += f", già {c['prudenza_pct']:g}% più prudente come hai chiesto"
     if c.get("non_conviene"):
