@@ -52,7 +52,7 @@ def test_assegna_notifica_pronta_cliente(db, giro):                             
     _come(giro["Beppe"], lambda: SQ.lavoro(db, giro["Beppe"], {"scheda": n, "fai": "inizio"}))
     r = _come(giro["Beppe"], lambda: SQ.lavoro(db, giro["Beppe"], {"scheda": n, "fai": "pronta"}))
     assert r == {"ok": True, "cliente": "Mario Rossi", "si_puo_avvisare": True} and giro["mandati"] == []          # al cliente solo se lo si chiede
-    assert "Golf EF456GH è pronta" in _arrivati(db, giro["Anna"])[0] and "è pronta" in SQ.nota(db, 1) and _arrivati(db, giro["Beppe"]) == []
+    assert "Golf EF456GH è pronta" in _arrivati(db, giro["Anna"])[0] and db.execute("SELECT count(*) AS n FROM studio_avvisi WHERE chiave LIKE 'squadra:%' AND titolo LIKE '%è pronta%' AND push_il IS NOT NULL AND letto_il IS NULL").fetchone()["n"] == 1 and "è pronta" in SQ.nota(db, 1) and _arrivati(db, giro["Beppe"]) == []
     SQ.avvisa_cliente(db, U, {"targa": "ef456gh"})
     assert giro["mandati"] == [("3331234567", "Buongiorno Mario, la sua Volkswagen Golf EF456GH è pronta: può passare a ritirarla quando vuole. A presto!")]
 

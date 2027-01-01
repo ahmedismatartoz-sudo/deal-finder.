@@ -277,13 +277,13 @@
   const tasti = x => {                                   // 01/01: finita la Golf si preme «Pronta»: lo sanno tutti e, se vuoi, anche il cliente
     const f = el("p", {className: "fila"}), fai = (k, dopo) => prova(async () => dopo(await api("/api/studio/squadra/lavoro", {scheda: x.scheda, fai: k})));
     const b = (t, k, dopo, forte) => el("button", {className: "b" + (forte ? " forte" : ""), type: "button", textContent: t, onclick: fai(k, dopo)});
-    const scrivi = nome => b("Scrivi " + (nome ? "a " + nome : "al cliente") + " su WhatsApp", "avvisa", r => { avviso(r.frase || "Fatto"); if (r.ok) chiedo = null; rifai(); }, true);
+    const scrivi = nome => sicuro !== x.scheda ? el("button", {className: "b forte", type: "button", textContent: "Scrivi " + (nome ? "a " + nome : "al cliente") + " su WhatsApp", onclick: () => { sicuro = x.scheda; avviso("Tocca ancora per mandare davvero il messaggio"); rifai(); }}) : b("Sì, manda: «è pronta»", "avvisa", r => { sicuro = null; avviso(r.frase || "Fatto"); if (r.ok) chiedo = null; rifai(); }, true);
     if (x.stato === "pronto" && chiedo?.scheda === x.scheda && !chiedo.numero) f.append(el("span", {className: "piano", textContent: "Manca il numero del cliente"}));
     else if (x.stato === "pronto") f.append(scrivi(chiedo?.scheda === x.scheda ? chiedo.cliente : ""));
     else f.append(Object.assign(b("Inizio", "inizio", () => rifai()), {disabled: !!x.al_lavoro}), b("Pronta", "pronta", r => { avviso(r.si_puo_avvisare ? "Pronta. Vuoi avvisare il cliente?" : "Pronta: l'ho detto agli altri"); chiedo = {scheda: x.scheda, cliente: r.cliente, numero: r.si_puo_avvisare}; rifai(); }, true));
     return f;
   };
-  let chiedo = null, rifai = () => {};
+  let chiedo = null, sicuro = null, rifai = () => {};
   const lavoro = x => el("div", {className: "lav" + (x.al_lavoro ? " ora" : "")}, el("b", {textContent: x.auto}), el("div", {}, x.targa ? el("span", {className: "targa", textContent: x.targa}) : null, x.quando ? (x.quando.includes("/") ? x.quando : "alle " + x.quando) : ""),
     el("div", {textContent: x.lavoro}), x.entro && x.stato !== "pronto" ? el("div", {className: x.in_ritardo ? "at" : "", textContent: (x.in_ritardo ? "In ritardo: era per " : "Da finire entro ") + x.entro}) : null, el("div", {className: x.ricambi_mancanti ? "at" : "piano", textContent: [x.al_lavoro && "Ci lavora " + x.al_lavoro, x.ricambi_mancanti && (x.ricambi_mancanti === 1 ? "Manca 1 ricambio" : `Mancano ${x.ricambi_mancanti} ricambi`)].filter(Boolean).join(". ") || x.stato_testo}), io ? tasti(x) : null);
   function tabellone(d) {

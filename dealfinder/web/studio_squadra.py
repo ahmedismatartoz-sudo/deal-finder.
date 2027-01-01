@@ -185,7 +185,9 @@ _POSTI = {x: r for r, v in {"segreteria": "segreteria ufficio amministrazione se
 def _consegna(conn, did: int, da: str, sono, verso: list, t: str) -> list[str]:
     """Il messaggio nel Jarvis di ognuno (None = il titolare) e la notifica sul telefono. Ritorna a chi ha suonato."""
     for p in verso:
-        conn.execute("INSERT INTO studio_squadra_messaggi (dealer_id, da, da_id, a_id, testo) VALUES (%s,%s,%s,%s,%s)", (did, da, sono, p["id"] if p else None, t))
+        mid = conn.execute("INSERT INTO studio_squadra_messaggi (dealer_id, da, da_id, a_id, testo) VALUES (%s,%s,%s,%s,%s) RETURNING id", (did, da, sono, p["id"] if p else None, t)).fetchone()["id"]
+        if p is None and D.avviso(conn, did, "lavoro", f"squadra:{mid}", f"{da}: {t}"[:200], t if len(t) > 180 else "", dati={"link": "/studio/squadra#officina"}):      # il titolare lo vede anche in campanella; il telefono suona qui sotto, non due volte
+            conn.execute("UPDATE studio_avvisi SET push_il=now() WHERE dealer_id=%s AND chiave=%s", (did, f"squadra:{mid}"))
     conn.commit()
     suonato = []
     for p in verso if not D.in_silenzio() else []:
