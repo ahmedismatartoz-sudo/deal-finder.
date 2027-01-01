@@ -566,3 +566,10 @@ def test_estensione_vecchia_si_dice_prima_di_partire(br, monkeypatch):
     assert "non puoi salvare file" not in testo("Leggi le auto, non scaricare niente")
     B._ESTENSIONE[1]["versione"] = "1.4.7"
     assert "non puoi salvare file" not in testo("Scarica le ultime due fatture da Aruba")
+
+
+def test_ragiona_di_piu_quando_qualcosa_va_storto(br):
+    c = B.nuovo_compito(1, "Scarica le fatture", ["*"], "aruba.it")
+    assert B._quanto_pensare(c) == "medium"
+    c.messaggi.append({"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t", "is_error": True, "content": "pulsante non trovato"}]})
+    assert B._quanto_pensare(c) == "high"
