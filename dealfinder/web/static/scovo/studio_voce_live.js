@@ -184,10 +184,11 @@ async function parti() {
   V.avvio = Date.now(); V.segnalati.clear(); V.audioPartito = false;
   avviso(""); stato("pensa", "Mi collego…"); tasto(true); preparaAudio();
   try {
-    const mic = await navigator.mediaDevices.getUserMedia({audio: {echoCancellation: true, noiseSuppression: true, autoGainControl: true}});
+    const prima = navigator.permissions && navigator.permissions.query ? navigator.permissions.query({name: "microphone"}).then(p => p.state, () => "?") : "?";
+    const mic = await navigator.mediaDevices.getUserMedia({audio: {echoCancellation: true, noiseSuppression: true, autoGainControl: true}}); if (window.micSempre) window.micSempre(prima);
     if (!vivo()) return mic.getTracks().forEach(t => t.stop());
     V.mic = mic;
-    const s = await api("/api/studio/voce-live/sessione", {method: "POST", body: {turni: "pagina"}}); if (!vivo()) return;
+    const s = await api("/api/studio/voce-live/sessione", {method: "POST", body: {turni: "pagina"}, tempo: 15000}); if (!vivo()) return;
     const pc = new RTCPeerConnection(); V.pc = pc;
     V.tCanale = setTimeout(() => { if (vivo() && V.avvio) riparti("canale non aperto", "Non riesco a collegare la voce"); }, ATTESA_CANALE);
     pc.ontrack = ev => { if (!vivo()) return; V.audio.removeAttribute("src"); V.audio.srcObject = ev.streams[0]; suona(); if (window.StudioSfera && StudioSfera.voce) StudioSfera.voce({stream: ev.streams[0]}); };      /* la bocca di Jarvis segue la voce */
@@ -224,7 +225,7 @@ function ferma(ricollego) {      /* ricollego === true: la conversazione continu
   if (ricollego !== true) { V.conv++; V.daDire = []; }
   if (V.ripiegando === V.giro) window.Voce.zitto();      /* «basta»: tace anche la voce di riserva */
   V.finisco = false; V.altro = V.detta = V.tagliata = V.ultima = null; V.suona = false; V.detto = V.dettoPrima = "";
-  V.giro++; V.avvio = 0; for (const k of ["tFrase", "tMuto", "tRete", "tCanale", "tBloccata", "tRisposta", "tMic", "tFinisco"]) clearTimeout(V[k]);
+  V.giro++; V.avvio = 0; for (const k of ["tFrase", "tMuto", "tRete", "tCanale", "tBloccata", "tRisposta", "tMic", "tFinisco", "tFuori"]) clearTimeout(V[k]);
   try { if (V.dc) V.dc.close(); } catch (e) {}
   try { if (V.pc) V.pc.close(); } catch (e) {}
   if (V.mic) V.mic.getTracks().forEach(t => { t.onended = t.onmute = null; t.stop(); });
@@ -499,7 +500,7 @@ async function decidiTasto(si) {
   bolla(esito, "nota"); risultato(null, {esito: `Il titolare ha premuto «${si ? "Conferma" : "Annulla"}». ${esito}`}, esito);
 }
 /* 20/12: fuori dall'app (schermo spento, altra app) la conversazione si chiude e il microfono si spegne davvero */
-document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden" && inUso()) chiudi(); });
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden" && inUso() && !(IN_STUDIO && window.Voce.fisso)) chiudi(); });
 addEventListener("pagehide", () => { if (inUso()) ferma(); });
 if (!IN_STUDIO) { carica(); return; }
 /* dentro Studio: chi ha la voce dal vivo usa sempre quella (la voce di prima non torna). Il server è chi decide; chi
@@ -522,6 +523,8 @@ addEventListener("pageshow", e => { if (e.persisted) leggiStato(); });          
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && !inUso()) leggiStato(); });
 /* a giro finito lo schermo torna a quello che la conversazione sta facendo davvero */
 const riposa = () => { if (V.pc) stato(V.lavori ? "pensa" : "ascolta", V.lavori ? "Jarvis ci pensa…" : "Ti ascolto…"); };
-window.Voce.registra("live", {usa, attiva: inUso, tocca, parti, ferma: chiudi, ricordata, riposa});
+/* 01/01: finestra nascosta sul PC: microfono muto, collegamento aperto; dopo cinque minuti si chiude davvero */
+const nascosta = via => { clearTimeout(V.tFuori); if (V.mic) V.mic.getTracks().forEach(t => { t.enabled = !via; }); if (via) { clearTimeout(V.tMuto); V.tFuori = setTimeout(chiudi, 5 * 60000); } else if (!V.suona) riposa(); };
+window.Voce.registra("live", {usa, pausa: nascosta, attiva: inUso, tocca, parti, ferma: chiudi, ricordata, riposa});
 window.VoceLive = {parti, ferma, tocca, usa, attiva: inUso};
 })();

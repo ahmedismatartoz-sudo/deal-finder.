@@ -260,6 +260,11 @@ window.Voce = {
   attesa() { return this.live || !voci.classica ? "Tocca il cerchio e parla" : classica("attesa"); },
   /* fuori dall'app, o uscendo: microfono spento davvero e voce ferma, tutte e due le voci */
   spegni() { try { classica("spegni"); } catch (e) {} try { if (voci.live && voci.live.attiva()) voci.live.ferma(); } catch (e) {} },
+  /* 01/01 («si frizza quando cambio finestra e torno»): sul PC cambiare scheda o finestra mette in pausa il microfono e basta; la conversazione
+     resta aperta (cinque minuti) e al ritorno continua subito. Sul telefono si spegne tutto come prima. rientra() = true: ha ripreso da sola */
+  get fisso() { return !!(window.matchMedia && matchMedia("(hover: hover) and (pointer: fine)").matches) && !/Android|iP(hone|ad|od)/.test(navigator.userAgent); },
+  fuori() { if (!this.fisso) return this.spegni(); try { classica("fuori"); } catch (e) {} if (this.liveAttiva) voci.live.pausa(true); },
+  rientra() { if (!this.fisso) return false; if (this.liveAttiva) { voci.live.pausa(false); return true; } return !!classica("rientra"); },
   /* il resto è solo della voce classica (ascolto sempre acceso, finestra della conversazione, audio da sbloccare) */
   classica(nome, ...a) { return this.live ? undefined : classica(nome, ...a); }
 };

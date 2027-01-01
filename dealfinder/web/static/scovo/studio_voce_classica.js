@@ -158,7 +158,8 @@ async function microfono(quieto) {
   }
   if (V.stream) { if (V.ctx && V.ctx.state !== "running") try { V.ctx.resume().catch(() => {}); } catch (e) {} return true; }
   try {
-    V.stream = await navigator.mediaDevices.getUserMedia({audio: {echoCancellation: true, noiseSuppression: true, autoGainControl: true}});
+    const prima = statoMic();
+    V.stream = await navigator.mediaDevices.getUserMedia({audio: {echoCancellation: true, noiseSuppression: true, autoGainControl: true}}); micSempre(prima);
     V.ctx = new (window.AudioContext || window.webkitAudioContext)();
     const src = V.ctx.createMediaStreamSource(V.stream);
     V.an = V.ctx.createAnalyser(); V.an.fftSize = 1024; src.connect(V.an);
@@ -528,8 +529,7 @@ function mostraPorta(mic) {
   $("st-porta-t").textContent = `${h >= 5 && h < 13 ? "Buongiorno" : h < 18 && h >= 13 ? "Buon pomeriggio" : "Buonasera"}${S.info && S.info.nome ? " " + S.info.nome : ""} 👋`;
   const giorno = giornataDovuta() ? "Ti dico cosa c'è oggi" : "";
   $("st-porta-info").textContent = !S.libere || !haAscolto() ? (giorno || "Eccomi") + "."
-    : (giorno ? giorno + ", poi ti ascolto sempre" : "Ti ascolto sempre") + (mic === "granted" ? ": parlami quando vuoi."
-      : ". Il telefono ti chiederà il microfono: tocca «Consenti».");
+    : (giorno ? giorno + ", poi ti ascolto sempre" : "Ti ascolto sempre") + (mic === "granted" ? ": parlami quando vuoi." : ": tocca Jarvis e parla.");
   p.hidden = false; sessione.set("porta", "1");
   const via = () => {
     p.removeEventListener("click", via); p.removeEventListener("keydown", via);
@@ -546,7 +546,7 @@ async function presenza() {
   if (S.fuori) return;
   J.audioOk = audioOk;
   if (S.libere && mic === "denied") { S.libere = false; J.attivo = false; if ($("st-libere")) $("st-libere").checked = false; senzaVoce("negato", true); }
-  const serveTocco = (S.libere && haAscolto() && mic !== "granted" && mic !== "denied") || (giornataDovuta() && !audioOk);
+  const serveTocco = giornataDovuta() && !audioOk;              /* 01/01: il permesso del microfono si chiede solo quando tocca Jarvis, mai entrando */
   if (S.tab === "oggi") {
     // At entry leave the dashboard visible. Ask for microphone permission only on a voice gesture.
     if (S.libere && haAscolto() && mic === "granted" && !IOS) maniLibere(true);   /* 20/12: su iPhone solo dopo un tocco */
@@ -554,11 +554,11 @@ async function presenza() {
     return;
   }
   if (serveTocco && !sessione.get("porta") && mostraPorta(mic)) return;
-  avviaPresenza(false);
+  avviaPresenza(false, mic);
 }
 
-async function avviaPresenza(daTocco) {
-  if (S.libere && (daTocco || !IOS)) maniLibere(true);          /* 20/12: su iPhone il microfono parte solo dopo un tocco */
+async function avviaPresenza(daTocco, mic) {
+  if (S.libere && !IOS && (mic || await statoMic()) === "granted") maniLibere(true);          /* 20/12: su iPhone il microfono parte solo dopo un tocco */
   try { await S.primoGiro; } catch (e) {}
   if (!giornataDovuta() || primoUso()) { if (S.libere) riposo(); return; }
   if (daTocco || J.audioOk) giornata({auto: true});
@@ -568,7 +568,7 @@ async function avviaPresenza(daTocco) {
 /* 20/12 (titolare: «su iPhone resta in ascolto anche a schermata chiusa, e quando rientro dice ti ascolto»): fuori
    dall'app il microfono si spegne DAVVERO (riconoscimento, registrazione e flusso del microfono, così sparisce il
    pallino arancione) e la voce si ferma; al rientro non riparte da solo: si tocca il cerchio. */
-function spegniMicrofono() {
+function spegniMicrofono(tieniVoce) {
   clearTimeout(J.tRip); clearInterval(V.timer);
   if (V.riconosce) { const r = V.riconosce; V.riconosce = null; try { r.abort(); } catch (e) {} }
   try { if (V.rec && V.rec.state !== "inactive") V.rec.stop(); } catch (e) {}
@@ -576,9 +576,13 @@ function spegniMicrofono() {
   try { if (V.stream) V.stream.getTracks().forEach(t => t.stop()); } catch (e) {}
   try { if (V.ctx && V.ctx.close) V.ctx.close().catch(() => {}); } catch (e) {}
   V.stream = null; V.ctx = null; V.an = null;
-  try { fermaParlato(); } catch (e) {}
+  if (tieniVoce !== true) try { fermaParlato(); } catch (e) {}
   J.attivo = false; J.finestra = 0; segnaPresente();
 }
+/* 01/01: sul PC, finestra nascosta: il microfono si spegne, la frase che sta dicendo la finisce; al ritorno, se ascoltava sempre, riprende da solo */
+let ascoltava = false;
+const fuori = () => { ascoltava = J.attivo && S.libere; spegniMicrofono(true); };
+const rientra = () => { const si = ascoltava; ascoltava = false; if (si && !S.fuori) maniLibere(true); return si || !!S.audio; };
 /* chat-jarvis: con la Chat aperta l'ascolto sempre acceso si ferma (quello che si dice in officina non finisce nella
    conversazione a voce mentre si scrive); chiusa la Chat riparte com'era. Non tocca la scelta salvata («Ti ascolto sempre»). */
 function zittisci(on) {
@@ -605,7 +609,7 @@ window.Voce.registra("classica", {
   audio: testo => S.voceServer ? api("/api/studio/voce", {body: {testo}, blob: true}) : null,
   occupata: () => !!(S.audio || V.parlando),
   attesa,
-  spegni: spegniMicrofono,
+  spegni: spegniMicrofono, fuori, rientra,
   sempre: maniLibere,                    /* la spunta «Ti ascolto sempre» */
   finestra: apriFinestra,                /* per un po' ogni frase è per Jarvis */
   sblocca: sbloccaAudio,                 /* dentro il primo tocco */

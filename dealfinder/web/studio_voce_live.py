@@ -92,7 +92,9 @@ def _modello(predefinito: str = "gpt-realtime") -> str:
 
 
 def chiave() -> bool:
-    return bool(os.environ.get("OPENAI_API_KEY"))
+    """01/01: una chiave di un altro servizio (sk-ant-…) messa qui per sbaglio faceva partire la voce dal vivo, che restava su «Mi collego…» e cadeva."""
+    k = (os.environ.get("OPENAI_API_KEY") or "").strip()
+    return bool(k) and not k.startswith("sk-ant-")
 
 
 def permesso(u: dict) -> bool:

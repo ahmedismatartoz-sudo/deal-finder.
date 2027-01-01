@@ -74,20 +74,30 @@ async function chiama(path, opts) {
   const ctrl = typeof AbortController === "function" ? new AbortController() : null;
   /* letture 1 minuto; invii (foto, voce, assistente, ricerche lunghe) 3 minuti: l'IA del server può metterci un po' */
   const lim = opts.tempo || (opts.raw || opts.body || (opts.method && opts.method !== "GET") || /^\/api\/studio\/(chiedi|germania|trascrivi)/.test(path) ? 180000 : 60000);
-  const tLim = ctrl ? setTimeout(() => ctrl.abort(), lim) : 0;
+  const tLim = ctrl ? setTimeout(() => ctrl.abort(), lim) : 0, attesa = ctrl && {ctrl, scade: Date.now() + lim};
+  if (attesa) inAttesa.add(attesa);
+  const finita = () => { clearTimeout(tLim); inAttesa.delete(attesa); if (opts.raw || opts.body || (opts.method && opts.method !== "GET")) viste.clear(); };
   try {
     res = await fetch(path, {method: opts.method || (opts.body ? "POST" : "GET"), headers, signal: ctrl ? ctrl.signal : undefined,
                              body: opts.raw ? opts.raw : (opts.body ? JSON.stringify(opts.body) : undefined)});
   } catch (e) {
-    const x = new Error(e && e.name === "AbortError" ? "La connessione è lenta: riprova tra poco"
+    finita(); const x = new Error(e && e.name === "AbortError" ? "La connessione è lenta: riprova tra poco"
       : navigator.onLine === false ? "Sei senza connessione: riprova quando torna la rete" : "Il server non risponde, riprova");
     x.umano = true; x.rete = true; throw x;
-  } finally { clearTimeout(tLim); }
+  }
+  try { return await leggiRisposta(res, opts); }
+  catch (e) { if (!e || e.name !== "AbortError") throw e; const x = new Error("La connessione è lenta: riprova tra poco"); x.umano = true; x.rete = true; throw x; }
+  finally { finita(); }
+}
+/* 01/01 («Jarvis si frizza»): con la rete caduta a metà risposta il corpo non arrivava mai e Jarvis restava su «Ci penso…» */
+const inAttesa = new Set(), viste = new Map();      /* viste: l'ultimo disegno di ogni sezione (vedi rendiTab), buttato a ogni modifica e all'uscita */
+document.addEventListener("visibilitychange", () => { if (!document.hidden) for (const x of [...inAttesa]) if (Date.now() > x.scade) x.ctrl.abort(); });      /* PC addormentato: i timer erano fermi */
+async function leggiRisposta(res, opts) {
   const nuovo = res.headers.get("X-Scovo-Token");
   if (nuovo && S.token) { S.token = nuovo; mem.set("token", nuovo); }
   if (opts.blob && res.ok) return res.blob();
   let data = null;
-  try { data = await res.json(); } catch (e) {}
+  try { data = await res.json(); } catch (e) { if (e && e.name === "AbortError") throw e; }
   if (res.status === 401) { mostraLogin(data && (data.error || data.errore)); const e = new Error("Accesso scaduto: entra di nuovo"); e.status = 401; e.umano = true; throw e; }
   /* una pagina al posto dei dati (server che riparte, rete dell'albergo): è un errore, non «non c'è niente» */
   if (res.ok && data === null && /text\/html/i.test(res.headers.get("Content-Type") || "")) { const e = new Error(msgErrore(502)); e.status = 502; e.umano = true; throw e; }
@@ -132,7 +142,7 @@ async function scarica(path, nome) {
 /* ondata4-giornata: il perché arriva dal server («Sei entrato da un altro dispositivo...»): prima il meccanico che entrava
    sul suo telefono buttava fuori il titolare con un generico «Entra in Studio», senza capire cos'era successo */
 function mostraLogin(perche) {
-  S.token = null; S.fuori = true;
+  S.token = null; S.fuori = true; viste.clear();
   clearInterval(S.giro); Voce.spegni(); Jarvis.contesto({fuori: true}); chiudi();
   try { const ch = window.StudioChat; if (ch && ch.stato && ch.stato.aperta) ch.chiudi(); if (window.StudioPalco) window.StudioPalco.chiudi("sezione"); } catch (e) {}   /* la Chat (e Jarvis al lavoro) coprivano «Entra» */
   if ($("st-fab")) $("st-fab").hidden = true;
@@ -816,22 +826,25 @@ async function rendiTab() {
   const p0 = $("st-pannello");
   if (!p0) return;
   const mio = ++giroTab;                                               /* tocchi veloci: vince l'ultima sezione scelta */
-  const nuova = p0.dataset.tab !== S.tab;
+  let nuova = p0.dataset.tab !== S.tab;
   p0.setAttribute("aria-busy", "true");
   if (nuova && p0.dataset.tab && window.scrollY > 80) window.scrollTo({top: 0});
-  const sagoma = nuova ? setTimeout(() => { if (mio === giroTab) p0.innerHTML = scheletro(); }, 180) : 0;
+  /* 01/01 («deve essere velocissimo»): una sezione già vista negli ultimi 10 minuti si riapre subito com'era, velata, mentre arriva quella fresca */
+  const gia = nuova && viste.get(S.tab), subito = !!gia && Date.now() - gia.quando < 600000;
+  if (subito) { const da = p0.dataset.tab; p0.innerHTML = gia.html; p0.dataset.tab = S.tab; st3Entra(p0, da, S.tab); nuova = false; }
+  const tab = S.tab, sagoma = nuova ? setTimeout(() => { if (mio === giroTab) p0.innerHTML = scheletro(); }, 180) : 0;
   const lenta = setTimeout(() => { if (mio === giroTab) avvisaLenta(p0, S.tab); }, LENTA_MS);
   let html;
   try {
     const base = {oggi: tabOggi, officina: tabOfficina, agenda: tabAgenda, magazzino: tabMagazzino, stock: tabStock, germania: tabGermania,
                   conti: EXTRA.conti || tabConti};                     /* 12/12: il modulo conti estende la scheda Conti */
-    html = await ((window.Studio.viste || {})[S.tab] || base[S.tab] || EXTRA[S.tab] || tabOggi)();   /* aspetto nuovo: studio_nuovo.js disegna alcune sezioni a modo suo, stessi dati e stessi tasti */
+    html = await ((window.Studio.viste || {})[S.tab] || base[S.tab] || EXTRA[S.tab] || tabOggi)(); viste.set(tab, {html, quando: Date.now()});   /* aspetto nuovo: studio_nuovo.js disegna alcune sezioni a modo suo, stessi dati e stessi tasti */
   } catch (e) {    /* comodo-aspetto + comodo-primo-uso: riquadro d'errore riconoscibile, frase semplice, un tasto Riprova */
     html = `<div class="st-card st-errore st-vuoto-box" role="alert"><p>${esc(umano(e))}</p><div class="st-azioni"><button class="st-btn" data-riprova data-tab="${esc(S.tab)}">Riprova</button></div></div>`;
   }
   clearTimeout(sagoma); clearTimeout(lenta);
   const p = $("st-pannello");
-  if (p && mio === giroTab) { const da = p.dataset.tab; p.innerHTML = html; p.dataset.tab = S.tab; p.removeAttribute("aria-busy");
+  if (p && mio === giroTab) { const da = p.dataset.tab; if (!subito || html !== gia.html) p.innerHTML = html; p.dataset.tab = S.tab; p.removeAttribute("aria-busy");
     if (nuova) st3Entra(p, da, S.tab); }                              /* ondata3-animazioni: la sezione nuova entra morbida */
 }
 function rigaLavoro(l) {
@@ -1537,8 +1550,8 @@ async function avvio() {
   /* 20/12: fuori dall'app il microfono si spegne DAVVERO (tutte e due le voci, vedi Voce.spegni) e la voce si ferma;
      al rientro non riparte da solo: si tocca il cerchio. */
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "hidden") { Voce.spegni(); return; }
-    if (!S.fuori && !Voce.liveAttiva) statoVoce("", "Tocca il cerchio e parla");
+    if (document.visibilityState === "hidden") { Voce.fuori(); return; }
+    if (!S.fuori && !Voce.rientra()) statoVoce("", "Tocca il cerchio e parla");
   });
   addEventListener("pagehide", () => Voce.spegni());
   document.addEventListener("keydown", e => { if (e.key === "Escape" && $("st-gio") && !$("st-gio").hidden && !$("st-dlg").open) chiudiPalco(); });
@@ -1970,13 +1983,21 @@ function st3Piano(id) {
      «C'è una versione nuova» con «Aggiorna» (mai bloccati sulla vecchia, mai perso quello che si scrive);
    - microfono bloccato: i passi giusti per iPhone, Android e app sulla schermata Home. ---------- */
 const installataApp = () => { try { return matchMedia("(display-mode: standalone)").matches || navigator.standalone === true; } catch (e) { return false; } };
+/* 01/01 («ogni volta devo dare accesso al microfono»): l'aveva già dato e il browser l'ha richiesto = lo ha dato «solo per questa volta», o il browser
+   (Safari) lo chiede a ogni apertura finché non si mette «Consenti» nelle impostazioni del sito. Lo può cambiare solo lui: glielo si dice, una volta al giorno */
+window.micSempre = async prima => {
+  const dato = mem.get("mic.dato"), oggi = oggiQui(); mem.set("mic.dato", "si");
+  if (await prima !== "prompt" || dato !== "si" || mem.get("mic.detto") === oggi) return; mem.set("mic.detto", oggi);
+  toast("Per non farti chiedere il microfono ogni volta: " + comeSbloccareMic());
+};
 function comeSbloccareMic() {
   const app = installataApp(), android = /Android/i.test(navigator.userAgent || "");
   if (IOS) return app ? "apri Impostazioni › Studio (o Impostazioni › Safari) › Microfono e consenti"
                       : "tocca «aA» nella barra di Safari › Impostazioni sito web › Microfono › Consenti";
   if (android) return app ? "tieni premuta l'icona di Studio › Info app › Autorizzazioni › Microfono › Consenti"
                           : "tocca il lucchetto accanto all'indirizzo › Autorizzazioni › Microfono › Consenti";
-  return "tocca il lucchetto accanto all'indirizzo e consenti il microfono";
+  return /^((?!chrome|chromium).)*safari/i.test(navigator.userAgent || "") ? "menu Safari › Impostazioni per questo sito › Microfono › Consenti"
+    : "tocca l'icona a sinistra dell'indirizzo › Microfono › consenti sempre, non «solo questa volta»";
 }
 const St4 = (function () {
   const CHIAVE = "studio.bozze", CHAT = "studio.bozza_chat", FORM = /^st-(acc|app|car|riga|fisc)-form$/, DURATA = 864e5;
