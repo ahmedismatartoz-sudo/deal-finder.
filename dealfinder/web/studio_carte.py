@@ -24,6 +24,7 @@ from datetime import datetime, timedelta
 
 from . import carte_modelli as CM
 from . import carte_motore as MO
+from . import contratto_voci as CV
 from . import studio_dati as D
 
 log = logging.getLogger("studio")
@@ -172,7 +173,7 @@ def _auto_doc(g: dict) -> dict:
 
 
 # ================================================================== i dati di un documento
-def _applica(d: dict, a: dict, tipo: str) -> dict:
+def _applica(d: dict, a: dict, tipo: str, listino: dict | None = None) -> dict:
     """Quello che ha detto il titolare (alla creazione o con una correzione) sopra i dati del documento."""
     for k, dove in (("prezzo", "prezzo"), ("prezzo_minimo", "prezzo_minimo"), ("caparra", "caparra"), ("importo", "importo"), ("saldo", "saldo")):
         if a.get(k) not in (None, ""):
@@ -200,6 +201,12 @@ def _applica(d: dict, a: dict, tipo: str) -> dict:
         d["regime"] = a["regime_iva"]
     if a.get("passaggio_a_carico") in ("acquirente", "venditore"):
         d["passaggio_carico"] = a["passaggio_a_carico"]
+    if tipo == "vendita":
+        m = a.get("garanzia_mesi")
+        piu = [v for v in (listino or {}).get("voci") or [] if CV.garanzia(v) and str(v.get("mesi")) == str(m)] if str(m).isdigit() and int(m) > 24 else []
+        if len(piu) == 1:                                      # «garanzia 36 mesi»: è quella a pagamento del suo listino, la legale resta la sua
+            a = {**a, "garanzia_mesi": None, "voci": [*(a.get("voci") or []), piu[0]["nome"]]}
+        CV.applica(d, a, listino or {}, soldi, _giorno)
     if a.get("garanzia_mesi") not in (None, ""):
         d["garanzia_mesi"] = D.intero(a["garanzia_mesi"], "mesi di garanzia", 1, 60)
         d.pop("garanzia_di_serie", None)
@@ -220,6 +227,9 @@ def _applica(d: dict, a: dict, tipo: str) -> dict:
 def _controlla(d: dict, tipo: str) -> None:
     """Gli errori che un documento firmato non può avere: si dicono subito, non si scrivono."""
     prezzo, cap, perm = float(d.get("prezzo") or 0), float(d.get("caparra") or 0), float((d.get("permuta") or {}).get("valore") or 0)
+    if tipo == "vendita":
+        prezzo = CV.totale(d)
+        CV.controlla(d, CM.LIMITE_CONTANTI)
     if prezzo and cap + perm > prezzo:
         raise D.Errore(f"caparra e permuta insieme ({CM.eur(cap + perm)}) superano il prezzo ({CM.eur(prezzo)}): ricontrolla gli importi")
     if tipo == "vendita" and d["cliente"].get("tipo") != "azienda":
@@ -228,9 +238,9 @@ def _controlla(d: dict, tipo: str) -> None:
             raise D.Errore(f"a un privato non si può dare una garanzia di {m} mesi: sull'usato il minimo è 12, e solo con accordo scritto "
                            "(art. 133, comma 4, Codice del consumo). Dimmi 12 o 24")
         if m and m > 24:
-            raise D.Errore("la garanzia legale è di 24 mesi: di più è una garanzia in più del salone, dimmi le condizioni e la metto tra gli altri accordi")
+            raise D.Errore("la garanzia legale è di 24 mesi: di più è una garanzia in più del salone, dimmi quanto costa e la metto tra le voci del contratto")
     if d.get("pagamento") == "contanti":
-        quanto = {"vendita": prezzo - perm, "acquisto": prezzo, "caparra": cap, "ricevuta": float(d.get("importo") or 0)}.get(tipo, 0)
+        quanto = {"vendita": prezzo - perm - float(d.get("finanziato") or 0) - CV.diviso(d, prezzo - cap - perm - float(d.get("finanziato") or 0))[0], "acquisto": prezzo, "caparra": cap, "ricevuta": float(d.get("importo") or 0)}.get(tipo, 0)
         if quanto >= CM.LIMITE_CONTANTI:
             raise D.Errore(f"{CM.eur(quanto)} in contanti non si può: il limite di legge è sotto {CM.eur(CM.LIMITE_CONTANTI)} in tutto, anche a rate. "
                            "Dimmi bonifico o assegno circolare")
@@ -352,7 +362,17 @@ def raccogli(conn, user: dict, tipo: str, a: dict) -> tuple[dict, list[str], int
     elif isinstance(a.get("permuta"), dict) and a["permuta"].get("targa"):
         a = {**a, "permuta": {**{k: v for k, v in _da_targa(conn, did, {"targa": D.targa_pulita(a["permuta"]["targa"])}).items()}, **{
             k: v for k, v in a["permuta"].items() if v not in (None, "")}}}
-    _applica(d, {**a, "auto": detta}, tipo)
+    listino = CV.leggi(conn, did) if tipo == "vendita" else {}
+    if tipo == "vendita":
+        if g and g.get("potenza_kw"):
+            d["costo_passaggio"] = GP.promemoria_passaggio(g["potenza_kw"], contratto.get("ipt_maggiorazione"))["totale"]
+        mie = CV.sempre(listino, a)
+        if mie:
+            d["voci"] = [{k: v[k] for k in ("nome", "prezzo", "mesi") if v.get(k) is not None} for v in mie]
+            presi.append(", ".join(f"{v['nome']} {CM.eur(v['prezzo'])}" for v in mie) + " (la metti in ogni contratto)")
+    _applica(d, {**a, "auto": detta, "_nuovo": True}, tipo, listino)
+    if tipo == "vendita":
+        presi += CV.da_segnalare(listino, {**(g or {}), **{k: v for k, v in d["auto"].items() if v}}, d.get("voci") or [])
     if not g and d["auto"]:
         d["auto"] = _da_targa(conn, did, d["auto"])
         if d["auto"].get("anno") and not d["auto"].get("immatricolazione"):
@@ -372,8 +392,6 @@ def raccogli(conn, user: dict, tipo: str, a: dict) -> tuple[dict, list[str], int
         presi.append("nessun difetto scritto (se ce ne sono dimmeli: con un privato valgono solo se scritti e firmati a parte)")
     if tipo == "vendita":
         d["passaggio_carico"] = d.get("passaggio_carico") or "acquirente"
-        if g and g.get("potenza_kw"):
-            d["costo_passaggio"] = GP.promemoria_passaggio(g["potenza_kw"], contratto.get("ipt_maggiorazione"))["totale"]
     if tipo == "sollecito":
         fatt = _fatture_aperte(conn, did, d["cliente"], a.get("fattura"))
         tot = round(sum(f["residuo"] for f in fatt), 2)
@@ -394,10 +412,12 @@ def costruisci(tipo: str, d: dict) -> dict:
     _controlla(d, tipo)
     if tipo == "vendita":
         return CM.vendita({**{k: d.get(k) for k in ("numero", "data_contratto", "data_consegna", "luogo_consegna", "luogo_firma", "garanzia_mesi",
-                                                    "passaggio_carico", "costo_passaggio", "clausole_extra", "foro")},
+                                                    "passaggio_carico", "costo_passaggio", "clausole_extra", "foro", "voci", "degrado", "listino_nuovo",
+                                                    "guasto_data", "guasto_km")},
                            "dicitura_iva": CM.dicitura_iva(d.get("regime"), d.get("data_contratto")), "venditore": d["salone"],
                            "acquirente": d["cliente"], "auto": d["auto"], "permuta": d.get("permuta") or {}, "stato_note": d.get("difetti"),
-                           "economico": {k: d.get(k) for k in ("prezzo", "caparra", "caparra_tipo", "pagamento", "pagamento_note")}})
+                           "economico": {k: d.get(k) for k in ("prezzo", "caparra", "caparra_tipo", "pagamento", "pagamento_note", "sconto", "finanziato",
+                                                                "finanziaria", "saldo_diviso")}})
     return CM.MODELLI[tipo](d)
 
 
@@ -503,7 +523,7 @@ def contratto_auto(conn, user: dict, a: dict) -> dict:
     doc = costruisci(tipo, d)
     f = consegna_file(conn, user, doc, tipo, d, auto_id, str(a.get("formato") or "pdf").lower())
     chi, cosa = CM.nome_di(d["cliente"]), CM.veicolo(d["auto"])
-    imp = d.get("importo") if tipo in ("ricevuta", "sollecito") else d.get("caparra") if tipo == "caparra" else d.get("prezzo")
+    imp = d.get("importo") if tipo in ("ricevuta", "sollecito") else d.get("caparra") if tipo == "caparra" else CV.totale(d) if tipo == "vendita" else d.get("prezzo")
     if tipo == "sollecito" and not imp:
         imp = sum(x["residuo"] for x in d.get("fatture") or [])
     pezzi = [x for x in (f"per {chi}" if chi else "", cosa if tipo not in ("lettera", "diffida", "sollecito") else "", CM.eur(imp) if imp else "") if x]
@@ -671,7 +691,7 @@ def correggi_documento(conn, user: dict, a: dict) -> dict:
             dati["cliente"] = {**_persona({**vecchio, **nuovi}), "_id": cid}
         if isinstance(campi.get("auto"), str):
             campi.pop("auto")
-        _applica(dati, campi, tipo)
+        _applica(dati, campi, tipo, CV.leggi(conn, user["id"]) if tipo == "vendita" else None)
         doc = costruisci(tipo, dati)
         for m in modifiche:                                    # le clausole già corrette a mano restano corrette
             _cambia_clausola(doc, m)
@@ -867,10 +887,20 @@ _PERMUTA = {"type": _O, "description": "auto che il cliente dà in permuta; {} v
     **{k: {"type": _S} for k in ("marca", "modello", "targa", "telaio")}, "km": {"type": _I}, "valore": {"type": _N}}}
 _CAMPI = {
     "cliente": {"type": _S, "description": "nome del cliente (o venditore, proprietario, destinatario): i suoi dati li prendo dal gestionale"},
-    "cliente_dati": _CLIENTE_DATI, "auto": _AUTO_DATI, "permuta": _PERMUTA, "prezzo": {"type": _N}, "prezzo_minimo": {"type": _N},
+    "cliente_dati": _CLIENTE_DATI, "auto": _AUTO_DATI, "permuta": _PERMUTA, "prezzo": {"type": _N, "description": "solo l'auto: garanzie e spese vanno in voci"}, "prezzo_minimo": {"type": _N},
     "caparra": {"type": _N}, "tipo_caparra": {"type": _S, "enum": ["confirmatoria", "penitenziale", "acconto"]},
     "pagamento": {"type": _S, "description": "bonifico, assegno_circolare, assegno, contanti, carta, finanziamento, misto"},
-    "pagamento_note": {"type": _S}, "garanzia_mesi": {"type": _I, "description": "24 di legge; 12 solo se lui dice che l'hanno concordata"},
+    "pagamento_note": {"type": _S}, "garanzia_mesi": {"type": _I, "description": "quella di legge: 24; 12 solo se lui dice che l'hanno concordata. Quella a pagamento va in voci"},
+    "voci": {"type": "array", "description": "vendita: cosa si somma al prezzo dell'auto (garanzia a pagamento, passaggio di proprietà, minivoltura, messa su strada, "
+             "extra). Senza prezzo = quello del suo listino (il passaggio lo calcolo io); mai un prezzo tuo", "items": {"type": _O, "properties": {
+                 "nome": {"type": _S}, "prezzo": {"type": _N}}, "required": ["nome"]}},
+    "senza_voci": {"type": "array", "items": {"type": _S}, "description": "vendita: voci da togliere, anche quelle che mette sempre"},
+    "sconto": {"type": _N}, "finanziato": {"type": _N, "description": "vendita: parte del totale pagata con finanziamento"}, "finanziaria": {"type": _S},
+    "bonifico": {"type": _N, "description": "vendita: parte del saldo in bonifico (il resto è in contanti)"},
+    "contanti": {"type": _N, "description": "vendita: parte del saldo in contanti (il resto è in bonifico)"},
+    "degrado": {"type": _B, "description": "vendita: metti (true) o togli (false) il foglio degrado"},
+    "listino_nuovo": {"type": _N, "description": "foglio degrado: prezzo di listino dell'auto da nuova"},
+    "data_guasto": {"type": _S}, "km_guasto": {"type": _I},
     "difetti": {"type": _S, "description": "difetti e danni dichiarati"}, "consegna": {"type": _S, "description": "giorno della consegna"},
     "entro": {"type": _S, "description": "giorno di scadenza (caparra, incarico, procura)"}, "ora": {"type": _S}, "chiavi": {"type": _S},
     "compenso": {"type": _S, "description": "conto vendita: es. 5% o 800"}, "assicurazione": {"type": _S, "description": "conto vendita: chi la paga"},
@@ -882,6 +912,7 @@ _CAMPI = {
     "testo": {"type": _S, "description": "lettera: il testo, scritto da te"}, "clausole_extra": {"type": _S}, "finanziamento": {"type": _B},
     "data": {"type": _S, "description": "data del documento (di serie oggi)"}, "luogo_firma": {"type": _S}}
 STRUMENTI = [
+    CV.STRUMENTO,
     ("contratto_auto", "Prepara SUBITO un contratto o un atto del salone, pronto da stampare e firmare (PDF o Word), con i dati veri di "
      "auto, cliente e salone presi dal gestionale. tipo: vendita (usato, con garanzia legale e permuta), acquisto (da privato), caparra "
      "(prenotazione), conto_vendita, incarico (di vendita, l'auto resta al cliente), procura (a vendere), ricevuta, sollecito (fatture "
@@ -911,15 +942,17 @@ STRUMENTI = [
       "auto_ids": {"type": "array", "items": {"type": _I}}, "da_file_id": {"type": _I}, "cambia": {"type": "array", "items": {"type": _O}},
       "nome": {"type": _S}}, [], False),
 ]
-GESTORI = {"contratto_auto": contratto_auto, "correggi_documento": correggi_documento, "ritrova_documento": ritrova_documento,
+GESTORI = {"voci_contratto": CV.t_voci, "contratto_auto": contratto_auto, "correggi_documento": correggi_documento, "ritrova_documento": ritrova_documento,
            "crea_presentazione": crea_presentazione}
 USA_AUTO = {"contratto_auto"}
-SEZIONE = {"contratto_auto": "chat", "correggi_documento": "chat", "ritrova_documento": "chat", "crea_presentazione": "chat"}
-REGISTRA = {"contratto_auto": lambda a, o: f"fatto il documento {o.get('nome')}",
+SEZIONE = {"voci_contratto": "chat", "contratto_auto": "chat", "correggi_documento": "chat", "ritrova_documento": "chat", "crea_presentazione": "chat"}
+REGISTRA = {"voci_contratto": lambda a, o: None if str(a.get("azione") or "") == "leggi" else f"listino del contratto: {o.get('frase')}"[:300],
+            "contratto_auto": lambda a, o: f"fatto il documento {o.get('nome')}",
             "correggi_documento": lambda a, o: None if o.get("solo_letto") else f"corretto il documento {o.get('nome')} ({'; '.join(o.get('cambiate') or [])})"[:300],
             "crea_presentazione": lambda a, o: f"fatta la presentazione {o.get('nome')}"}
 PROMPT = ("Contratti e atti (vendita, acquisto da privato, caparra, conto vendita, incarico, procura, ricevuta, sollecito, diffida, lettera) = "
           "contratto_auto, subito, con quello che ha detto. Correzioni («cambia la clausola 3», «il prezzo è 14.500», «mettici il telaio», «in Word») = "
-          "correggi_documento, mai rifarlo da capo. File già fatti = ritrova_documento. Slide e PowerPoint = crea_presentazione. "
+          "correggi_documento, mai rifarlo da capo. Garanzie a pagamento, messa su strada, minivoltura, sconto, metà bonifico e metà contanti = stesso contratto_auto (voci, sconto, "
+          "bonifico, contanti); i prezzi fissi che ti detta = voci_contratto. File già fatti = ritrova_documento. Slide e PowerPoint = crea_presentazione. "
           "Excel di stock, vendute, magazzino, fatture, clienti = crea_excel con dati (i numeri li legge il server). Un contratto lo chiudi sempre "
           "dicendo cosa è rimasto in bianco e che va fatto vedere a un professionista: nella risposta, mai dentro il contratto.")

@@ -254,6 +254,34 @@ def _luogo(d: dict, ven: dict, b: Buchi) -> str:
     return f"{b.v(d.get('luogo_firma') or ven.get('comune'), 'luogo della firma')}, {data_it(d.get('data_contratto'))}"
 
 
+def _perc(x) -> str:
+    return f"{float(x):.2f}".rstrip("0").rstrip(".").replace(".", ",") + "%"
+
+
+def _degrado(c: dict, b: Buchi) -> dict:
+    """Il foglio degrado con la regola del salone: quello che si saprà solo al guasto resta in bianco, da riempire allora."""
+    from . import contratto_voci as CV
+    r, auto = c["degrado"], c.get("auto") or {}
+    x = CV.degrado({**c, "prezzo": (c.get("economico") or {}).get("prezzo")})
+    al = lambda v, scritto: scritto if v is not None else "________"                     # noqa: E731
+    regola = [f"{_perc(r['perc_km'])} ogni {km_it(r['ogni_km'])} completi percorsi dopo il contratto" if r.get("perc_km") else "",
+              f"{_perc(r['perc_mese'])} per ogni mese intero tra la data del contratto e la data del guasto" if r.get("perc_mese") else ""]
+    righe = [["Prezzo di vendita del Veicolo", eur(c["economico"]["prezzo"]) if c["economico"].get("prezzo") else "€ ________"],
+             ["Prezzo di listino da nuovo", eur(c["listino_nuovo"]) if c.get("listino_nuovo") else "€ " + b.v(None, "prezzo di listino da nuovo", "________")],
+             ["Degrado di partenza: (1 – prezzo di vendita / listino da nuovo) × 100", al(x["base"], _perc(x["base"] or 0))],
+             ["Data del guasto", data_it(c.get("guasto_data"))]]
+    if r.get("perc_km"):
+        righe += [["Chilometri al contratto / al guasto", f"{km_it(auto['km']) if auto.get('km') not in (None, '') else '________'} / {al(c.get('guasto_km'), km_it(c.get('guasto_km')))}"],
+                  ["Aumento per i chilometri" + (f" ({km_it(x['km_fatti'])} percorsi)" if x["km_fatti"] is not None else ""), al(x["km"], _perc(x["km"] or 0))]]
+    if r.get("perc_mese"):
+        righe.append(["Aumento per i mesi" + (f" ({x['n_mesi']} mesi interi)" if x["n_mesi"] is not None else ""), al(x["mesi"], _perc(x["mesi"] or 0))])
+    righe.append(["Degrado totale", al(x["totale"], _perc(x["totale"] or 0))])
+    return _c("degrado", "Foglio degrado vettura",
+              "Il degrado del Veicolo si calcola in percentuale: al degrado di partenza si sommano " + " e ".join(t for t in regola if t) + ", fino a un massimo del 100%.",
+              tabella=righe, totale=True, soldi=True, insieme=True, dopo=[t.strip() for t in re.split(r"\n+", r["condizioni"]) if t.strip()] if str(r.get("condizioni") or "").strip()
+              else [f"Condizioni: {b.v(None, 'condizioni del foglio degrado')}"])
+
+
 # ================================================================== vendita
 def vendita(c: dict) -> dict:
     """c come lo prepara gestionale_pratica.dati_contratto."""
@@ -266,23 +294,39 @@ def vendita(c: dict) -> dict:
     cl = [_c("oggetto", "Oggetto",
              "Il Venditore vende all'Acquirente, che acquista, l'autoveicolo usato descritto qui sotto (di seguito «Veicolo»).",
              tabella=righe_veicolo(auto, b))]
-    prezzo, caparra = float(ec.get("prezzo") or 0), float(ec.get("caparra") or 0)
+    from . import contratto_voci as CV
+    voci, sconto = c.get("voci") or [], float(ec.get("sconto") or 0)
+    solo_auto, caparra = float(ec.get("prezzo") or 0), float(ec.get("caparra") or 0)
+    prezzo = CV.totale({"prezzo": solo_auto, "voci": voci, "sconto": sconto})            # con le voci è il totale pattuito
     vperm = float(perm.get("valore") or 0) if perm.get("presente") else 0.0
-    saldo = max(0.0, prezzo - caparra - vperm)
+    vfin = float(ec.get("finanziato") or 0)
+    saldo = max(0.0, round(prezzo - caparra - vperm - vfin, 2))
+    bonifico, contanti = CV.diviso(ec, saldo)
     tipo = ec.get("caparra_tipo")
     tipo_cap = {"confirmatoria": "caparra confirmatoria (art. 1385 c.c.)", "penitenziale": "caparra penitenziale (art. 1386 c.c.)"}.get(
         tipo, "acconto sul prezzo")
-    pag = PAGAMENTI.get(ec.get("pagamento") or "") or b.v(ec.get("pagamento"), "modalità di pagamento")
-    cl.append(_c("prezzo", "Prezzo e pagamento",
-                 f"Il prezzo complessivo è di **{eur(prezzo) if prezzo else '€ ' + b.v(None, 'prezzo')}** ({c.get('dicitura_iva') or dicitura_iva(None, data)}).",
+    come = [f"{eur(x)} {y}" for x, y in ((bonifico, "con bonifico bancario"), (contanti, "in contanti")) if x]
+    pag = "mediante " + (PAGAMENTI.get(ec.get("pagamento") or "") or b.v(ec.get("pagamento"), "modalità di pagamento")) if not come else "per " + " e per ".join(come)
+    iva = c.get("dicitura_iva") or dicitura_iva(None, data)
+    pezzi = [
                  f"L'Acquirente versa alla firma {eur(caparra)} a titolo di {tipo_cap}." if caparra else "",
                  f"Una parte del prezzo, pari a {eur(vperm)}, è pagata con la cessione del veicolo in permuta descritto nel presente contratto."
                  if vperm else "",
-                 (f"Il saldo di **{eur(saldo) if prezzo else '€ ' + VUOTO}** sarà pagato mediante {pag} entro la consegna del Veicolo"
+                 f"Una parte, pari a {eur(vfin)}, è pagata con finanziamento" + (f" di {ec['finanziaria']}" if ec.get("finanziaria") else "") + "." if vfin else "",
+                 (f"Il saldo di **{eur(saldo) if prezzo else '€ ' + VUOTO}** sarà pagato {pag} entro la consegna del Veicolo"
                   + (f" ({ec['pagamento_note']})" if ec.get("pagamento_note") else "") + ". Il Veicolo resta di proprietà del Venditore "
                   "fino al pagamento dell'intero prezzo (art. 1523 c.c.). I pagamenti in contanti sono ammessi solo se il totale "
                   "è inferiore a € 5.000,00 (art. 49 del D.Lgs. 231/2007).") if saldo or not prezzo
-                 else "Il prezzo risulta interamente pagato alla firma."))
+                 else "Il prezzo risulta interamente pagato alla firma." if not vfin else ""]
+    if voci or sconto:
+        cl.append(_c("prezzo", "Prezzo e pagamento",
+                     f"Il totale pattuito è di **{eur(prezzo) if prezzo else '€ ' + b.v(None, 'prezzo')}**, composto come segue (per il Veicolo: {iva}).",
+                     tabella=[["Prezzo del Veicolo", eur(solo_auto) if solo_auto else "€ ________"], *[[v["nome"], eur(v["prezzo"])] for v in voci],
+                              *([["Sconto", "– " + eur(sconto)]] if sconto else []), ["Totale pattuito", eur(prezzo) if prezzo else "€ ________"]],
+                     totale=True, soldi=True, dopo=[x for x in pezzi if x]))
+    else:
+        cl.append(_c("prezzo", "Prezzo e pagamento",
+                     f"Il prezzo complessivo è di **{eur(prezzo) if prezzo else '€ ' + b.v(None, 'prezzo')}** ({iva}).", *pezzi))
     if perm.get("presente"):
         cl.append(_c("permuta", "Permuta",
                      f"L'Acquirente cede al Venditore il veicolo {b.v(veicolo(perm), 'marca e modello della permuta')}, targa "
@@ -335,10 +379,18 @@ def vendita(c: dict) -> dict:
                      "L'Acquirente agisce nell'esercizio della propria attività imprenditoriale o professionale: non si applica la "
                      "garanzia del Codice del consumo e vale la garanzia per i vizi prevista dagli artt. 1490 e seguenti del codice "
                      "civile, nei termini dell'art. 1495 c.c."))
+    gar = next((v for v in voci if CV.garanzia(v)), None)
+    if gar:
+        cl.append(_c("garanzia_piu", "Garanzia aggiuntiva",
+                     f"In più rispetto alla garanzia {'legale di conformità, che resta dovuta per intero e senza costi' if consumatore else 'per i vizi, che resta ferma'}, "
+                     f"l'Acquirente sceglie la copertura «{gar['nome']}»" + (f", della durata di {gar['mesi']} mesi dalla consegna" if gar.get("mesi") else "")
+                     + f", al prezzo di {eur(gar['prezzo'])} già compreso nel totale pattuito. Coperture, limiti e modalità sono quelli indicati nel documento "
+                     "della garanzia consegnato all'Acquirente."))
+    nel_totale = next((v for v in voci if v.get("tipo") == "passaggio"), None)
     carico = "dell'Acquirente" if c.get("passaggio_carico") != "venditore" else "del Venditore"
     cl += [_c("passaggio", "Passaggio di proprietà",
               f"Le spese del passaggio di proprietà (imposta provinciale di trascrizione, emolumenti, bolli e diritti) sono a carico {carico}"
-              + (f", per un importo indicativo di {eur(c['costo_passaggio'])}" if c.get("costo_passaggio") else "") + ". Il Venditore cura "
+              + (f", per {eur(nel_totale['prezzo'])} già compresi nel totale pattuito" if nel_totale else f", per un importo indicativo di {eur(c['costo_passaggio'])}" if c.get("costo_passaggio") else "") + ". Il Venditore cura "
               "l'autentica della firma e la presentazione della pratica presso uno Sportello Telematico dell'Automobilista (STA) "
               "entro 60 giorni dall'autentica (art. 94 del Codice della strada).",
               "Dalla consegna l'Acquirente è custode del Veicolo e risponde delle violazioni commesse con esso."),
@@ -352,16 +404,17 @@ def vendita(c: dict) -> dict:
     else:
         cl.append(_c("foro", "Foro competente", f"Per ogni controversia è competente in via esclusiva il Foro di "
                                                 f"{b.v(c.get('foro') or ven.get('comune'), 'foro competente')}."))
-    cl += _extra(c) + [_finali(consumatore)]
+    cl += _extra(c) + ([_degrado(c, b)] if c.get("degrado") else []) + [_finali(consumatore)]
     app = []
     if consumatore and difetti:
         app.append({"ruolo": "acquirente_difetti", "nome": "L'Acquirente (accettazione dei difetti dichiarati)", "chiavi": ["stato"],
                     "testo": "L'Acquirente dichiara di essere stato informato in modo specifico dei difetti e delle particolarità "
                              "descritti nel contratto e di accettarli espressamente e separatamente (art. 130, comma 4, del Codice "
                              "del consumo): {articoli}."})
-    chiave = "garanzia" if consumatore and mesi < 24 else "foro" if not consumatore else None
-    if chiave:
-        app.append({"ruolo": "acquirente_clausole", "nome": "L'Acquirente (approvazione specifica)", "chiavi": [chiave],
+    chiavi = ["garanzia"] if consumatore and mesi < 24 else ["foro"] if not consumatore else []
+    chiavi += ["degrado"] if c.get("degrado") else []
+    if chiavi:
+        app.append({"ruolo": "acquirente_clausole", "nome": "L'Acquirente (approvazione specifica)", "chiavi": chiavi,
                     "testo": "Ai sensi degli artt. 1341 e 1342 c.c. l'Acquirente dichiara di approvare specificamente {articoli}."})
     num = c.get("numero")
     return _fine({"tipo": "vendita", "titolo": "Contratto di vendita di autoveicolo usato", "numerate": True, "salone": salone_testa(ven),

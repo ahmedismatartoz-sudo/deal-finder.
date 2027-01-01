@@ -36,6 +36,7 @@ _LEGGE_SE = {
     and a.get("ricontatto") is None,
     "prezzi_officina": lambda a: str(a.get("azione") or "leggi").lower() == "leggi",
     "sapere_assistente": lambda a: str(a.get("azione") or "leggi").lower() == "leggi",
+    "voci_contratto": lambda a: str(a.get("azione") or ("aggiungi" if a.get("voci") or a.get("degrado") else "leggi")).lower() == "leggi",
     "serie_whatsapp": lambda a: str(a.get("azione") or "stato").lower() == "stato",
     "regole_prezzi": lambda a: not any(v not in (None, "") for v in a.values()),
     "regole_b2b": lambda a: not any(v not in (None, "") for v in a.values()),
@@ -69,7 +70,7 @@ _FAMIGLIE = {
 for _n in ("apri_lavoro", "aggiungi_riga", "cambia_stato_lavoro", "salva_cliente", "nuovo_contatto", "aggiorna_trattativa",
            "modifica_auto", "spesa_auto", "nota", "segna_pagata", "registra_fattura_file", "carica_ricambio", "ordine_arrivato",
            "arrivo_parziale", "data_arrivo_ricambi", "ricorda_fatto", "ricorda_preferenza", "salva_caccia", "avvisami_auto",
-           "aggiungi_foto", "auto_comprata", "ritira_permuta", "sito_modifica", "sito_testo_auto", "cambia_gusti"):
+           "aggiungi_foto", "voci_contratto", "auto_comprata", "ritira_permuta", "sito_modifica", "sito_testo_auto", "cambia_gusti"):
     _FAMIGLIE[_n] = "registra"
 _FAMIGLIE = {k: frozenset(v.split()) for k, v in _FAMIGLIE.items()} | {"usa_browser": _TUTTE - {"registra"}}
 

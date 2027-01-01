@@ -90,7 +90,7 @@
   "permuta_da_foto valuta_permuta".split(" ").forEach(k => views.set(k,"Stima permuta"));
   "agenda agenda_meccanici appuntamento_privato crea_appuntamento fissa_visita orari_visita pianifica_scheda primi_orari_liberi sposta_appuntamento".split(" ").forEach(k => views.set(k,"Calendario"));
   "notifiche_stato promemoria promemoria_elenco promemoria_togli".split(" ").forEach(k => views.set(k,"Promemoria"));
-  "documenti_vendita fattura_lavoro fatture nota_di_credito preventivo proposta_acquisto registra_fattura_file scadenze segna_pagata".split(" ").forEach(k => views.set(k,"Documenti e scadenze"));
+  "documenti_vendita fattura_lavoro fatture nota_di_credito preventivo proposta_acquisto registra_fattura_file scadenze segna_pagata voci_contratto".split(" ").forEach(k => views.set(k,"Documenti e scadenze"));
   "banca categoria_movimento collega_movimento conti conto_economico importa_estratto_conto margine_auto spesa_auto spese_auto".split(" ").forEach(k => views.set(k,"Indicatori economici"));
   "calcola_finanziamento costi_cliente prezzo_minimo".split(" ").forEach(k => views.set(k,"Simulazione"));
   "assistente_clienti prezzi_officina sapere_assistente".split(" ").forEach(k => views.set(k,"Assistente clienti"));

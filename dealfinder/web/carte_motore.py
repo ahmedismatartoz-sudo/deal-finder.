@@ -8,7 +8,7 @@ sola («correggi la clausola 3») lasciando le altre identiche.
    "parti": [{"ruolo", "righe": [...]}],
    "numerate": True,                                                                      (clausole con il numero)
    "clausole": [{"chiave", "titolo", "testo": [paragrafi], "tabella": [[a, b], ...], "totale": bool, "dopo": [...],
-                 "piccolo": bool}],
+                 "piccolo": bool, "insieme": bool}],                          (insieme = mai spezzata fra due pagine)
    "firme": [{"ruolo", "nome"}], "approvazioni": [{"ruolo", "nome", "testo", "chiavi": [...]}], "riquadro": "testo"}
 
 Nei testi **così** è grassetto; tutto il resto è testo semplice (mai HTML: viene sempre protetto). Nelle approvazioni
@@ -241,7 +241,7 @@ def pdf(doc: dict) -> tuple[bytes, list]:
             blocco.append(P(x, st))
         if i == n_cl - 1 and len(blocco) <= 6 and not c.get("tabella") and doc.get("firme"):
             ultima = blocco
-        elif len(blocco) <= 5 and not (c.get("tabella") and len(c["tabella"]) > 12):
+        elif c.get("insieme") or (len(blocco) <= 5 and not (c.get("tabella") and len(c["tabella"]) > 12)):
             el.append(KeepTogether(blocco))
         else:
             el.append(CondPageBreak(32 * mm))
