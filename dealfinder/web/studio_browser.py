@@ -238,7 +238,7 @@ SERVE_LOGIN_RE = re.compile(
     r"(?:i\s+miei|i\s+nostri|mie|nostre)\s+annunci|(?:il\s+mio|il\s+nostro)\s+(?:profilo|account|annuncio|ordine|carrello)|"
     r"listino\s+(?:riservato|netto|nostro)|prezz[oi]\s+(?:riservat\w*|nett\w*)|nostro\s+sconto|fattur\w*|"
     r"prenot\w*|iscriv\w*)\b", re.I)
-SITI_CON_LOGIN = ("facebook.com", "carmove.it", "carmove.io")                 # senza account non si vede niente
+SITI_CON_LOGIN = ("facebook.com", "carmove.it", "carmove.io", "aruba.it")                 # senza account non si vede niente
 DAL_MIO_CHROME_RE = re.compile(r"\b(?:dal|col|con\s+il|nel|usa\s+il)\s+(?:mio|nostro)\s+(?:chrome|browser|computer|pc)\b|"
                                r"\bchrome\s+del\s+salone\b|\bestensione\b", re.I)
 DAL_TUO_RE = re.compile(r"\b(?:dal|col|con\s+il|nel|usa\s+il)\s+tuo\s+browser\b|\bnel\s+cloud\b", re.I)
