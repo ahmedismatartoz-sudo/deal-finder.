@@ -230,7 +230,7 @@ function azioni(r) {
   if (d.pgAuto) {
     const targa = d.pgTarga || "", prova = {t: "Fissa una prova", ic: "agenda", fai: () => appuntamento({titolo: "Prova su strada " + d.pgNome, tipo: "vendita", targa})}, foto = b("[data-stock-foto]");
     return {nome: d.pgNome || nome, sotto: [targa, d.pgPrezzo ? St.eur(d.pgPrezzo) : ""].filter(Boolean).join(" · "), scorri: [prova], voci: [
-      b('[data-pg-apri="prezzo"]') && {t: "Cambia il prezzo", ic: "prezzi", fai: () => b('[data-pg-apri="prezzo"]').click()}, b('[data-pg-apri="venduta"]') && {t: "Segna venduta", ic: "spunta", fai: () => b('[data-pg-apri="venduta"]').click()},
+      r.classList.contains("nx-auto") && {t: "Apri la scheda", ic: "stock", fai: () => r.click()}, b('[data-pg-apri="prezzo"]') && {t: "Cambia il prezzo", ic: "prezzi", fai: () => b('[data-pg-apri="prezzo"]').click()}, b('[data-pg-apri="venduta"]') && {t: "Segna venduta", ic: "spunta", fai: () => b('[data-pg-apri="venduta"]').click()},
       prova, foto && {t: "Vedi le foto", ic: "camera", fai: () => foto.click()}, targa && {t: "Copia la targa", s: targa, ic: "copia", fai: () => copia(targa)}].filter(Boolean)};
   }
   if (d.crmCliente) { const id = d.crmCliente, coi = f => dettaglio("c", id).then(x => x, () => ({})).then(x => f({cliente: x.nome || nome, telefono: x.telefono || ""}));

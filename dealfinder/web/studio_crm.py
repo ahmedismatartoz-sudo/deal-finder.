@@ -1691,9 +1691,8 @@ def controllo_richiami(conn, did: int, adesso: datetime) -> int:
             dati["whatsapp"] = D.link_whatsapp(r["telefono"], f"Buongiorno {D._saluto(r['cliente'])}, la richiamo per la sua "
                                                               f"richiesta{(' sulla ' + cosa) if cosa else ''}: quando posso chiamarla?")
             dati["link"] = "tel:" + (D._telefono(r["telefono"]) or "")
-        n += D.avviso(conn, did, "cliente", k, f"Richiama {r['cliente']}: contatto da {r.get('fonte_dettaglio') or NOMI_FONTE.get(r['fonte'], r['fonte'])} "
-                                               f"delle {arrivato.strftime('%H:%M')} non ancora richiamato",
-                      (f"Interessato a {cosa}." if cosa else ""), dati=dati, urgente=True, quando_=adesso)
+        n += D.avviso(conn, did, "cliente", k, f"Richiama {r['cliente']}",
+                      f"Arrivato alle {arrivato.strftime('%H:%M')} da {r.get('fonte_dettaglio') or NOMI_FONTE.get(r['fonte'], r['fonte'])}." + (f" Cerca: {cosa}." if cosa else ""), dati=dati, urgente=True, quando_=adesso)
     return n
 
 

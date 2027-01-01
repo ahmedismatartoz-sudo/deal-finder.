@@ -742,7 +742,7 @@ def controllo(conn, did: int, oggi=None) -> dict:
     return {"auto_in_vendita": len(st), "fuori_mercato": fuori, "portali_da_aggiornare": agg,
             "per_portale": _per_portale(agg), "senza_foto": foto, "senza_descrizione": descr, "sotto_minimo": sotto,
             "senza_mercato": sum(1 for a in st if not a["mercato"]),
-            "nota_portali": ("il prezzo sul portale è quello con cui l'annuncio è stato pubblicato o segnato aggiornato "
+            "nota_portali": ("Il prezzo sul portale è quello con cui l'annuncio è stato pubblicato o segnato aggiornato "
                              "nel gestionale: Skovo non legge i prezzi dai portali")}
 
 

@@ -711,6 +711,14 @@ def fattura_xml(request: Request):
                              "X-Content-Type-Options": "nosniff"})
 
 
+def _auto_stock(conn, did: int, a: dict) -> dict:
+    """01/01: toccando un'auto dello Stock si vede quello che Jarvis ci ha segnato: costi, soldi del cliente, documenti."""
+    from . import studio_documenti as DOC, studio_incassi as INC, studio_stock as ST
+    u = {"id": did, "role": "commerciante"}
+    return {"costi": ST.spese_auto(conn, u, {"id": a["id"]}), "soldi": INC.pagamenti_auto(conn, u, {"id": a["id"]}),
+            "documenti": DOC.documenti(conn, u, {"auto_id": a["id"]})["documenti"]}
+
+
 ROTTE = [
     Route("/studio", pagina),
     Route("/studio/pacco.{tipo:str}", pacco),
@@ -757,6 +765,7 @@ ROTTE = [
     Route("/api/studio/ordini/{id:int}/invia", api(_ordine(D.invia_ordine), ("id",)), methods=["POST"]),
     Route("/api/studio/ordini/{id:int}/arrivato", api(_ordine(D.ordine_arrivato), ("id",)), methods=["POST"]),
     # stock, conti, Germania
+    Route("/api/studio/stock/{id:int}", api(_auto_stock, ("id",))),
     Route("/api/studio/stock", api(lambda conn, did, a: D.stock(conn, did, {**a, "stato": a.get("stato") or "visibili"}))),
     Route("/api/studio/conti", api(D.conti)),
     Route("/api/studio/germania", api(_germania), methods=["GET", "POST"]),

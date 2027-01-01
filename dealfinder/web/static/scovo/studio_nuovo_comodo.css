@@ -116,3 +116,23 @@
 .nx .st-pannello p.st-tag{white-space:normal;overflow-wrap:anywhere}
 .nx .ib p.st-vuoto{padding-inline:14px}
 @media (max-width:979px){.nx .nx-stock .nx-metrica b{white-space:nowrap;font-size:clamp(20px,6.6vw,27px)}}
+
+/* 01/01 giro di comodità: scheda dell'auto, «Da fare» sul telefono, tastiera, «Squadra e documenti» nel menu */
+.nx-sa-f{display:block;width:100%;padding:0;border:0;background:none;cursor:pointer}.nx-sa-f img{display:block;width:100%;max-height:220px;object-fit:cover;border-radius:16px}
+.nx-sa-d{color:var(--muted);font:400 14px/20px var(--body);margin:12px 0}.nx-sa-n{display:flex;gap:10px}.nx-sa-n>div{flex:1;background:var(--soft);border-radius:14px;padding:10px;min-width:0}.nx-sa-n small{display:block;color:var(--muted);font:400 12.5px/17px var(--body)}.nx-sa-n b{white-space:nowrap;font:600 16px/22px var(--body);letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+#nx-sa-r{margin-top:6px}.nx #nx-sa-r h3{font:600 15px/20px var(--body);margin:20px 0 2px;border:0}.nx #nx-sa-r h3+.st-riga{border-top:0}#nx-sa-r>.nx-osso{margin-top:18px}
+.nx-clienti section:empty{display:none}.nx #st-pannello tr[data-crm-fattura] .st-tag{white-space:nowrap!important}
+.nx .st-tabs .st-pagina{display:none}
+@media (min-width:980px){
+  .nx .st-tabs .st-pagina{display:block;flex:none;border:0;background:none;text-align:left;cursor:pointer;font:400 14px/18px var(--body);color:#f2f2f5;padding:8px 10px 8px 40px;min-height:34px;border-radius:9px}.nx .st-tabs .st-pagina:hover{background:rgba(255,255,255,.1)}
+  .nxc-stretta .st-tabs .st-pagina{font-size:0;padding:0;min-height:32px;background:#8e8e96;-webkit-mask:var(--ic) center/20px no-repeat;mask:var(--ic) center/20px no-repeat}
+  /* le sezioni in alto non finiscono più sotto la ricerca quando Jarvis è aperto di lato */
+  .nxg .st-fratelli{max-width:calc(100vw - 790px)!important}.nxg .st-fratelli button{padding-inline:11px}.nxg body.nx-j-su .pg-cerca{flex-basis:150px}.nxg body.nx-j-su .pg-kbd{display:none}.nxg body.nx-j-su .st-fratelli{max-width:calc(100vw - 690px - var(--nx-j))!important}
+}
+@media (min-width:980px) and (max-width:1180px){.nxg .st-fratelli{max-width:calc(100vw - 820px)!important}}
+@media (max-width:979px){
+  .nx .st-toast{width:max-content;max-width:calc(100vw - 32px);border-radius:22px;box-sizing:border-box}   /* gli avvisi lunghi non diventano un cerchio */
+  body.st-tastiera :is(.st-tabs,.st-fab,#nxc-nuovo-tel){display:none!important}
+  /* testo largo quanto la riga, i tasti sotto: prima la scritta si stringeva in una colonna di due parole */
+  .nx .nx-fare:has(.n>:nth-child(2)){flex-wrap:wrap;gap:10px 14px}.nx .nx-fare:has(.n>:nth-child(2)) .t{flex:1 1 calc(100% - 40px)}.nx .nx-fare:has(.n>:nth-child(2)) .n{flex:1 1 100%;max-width:none;justify-content:flex-start;padding-left:22px}.nx .nx-fare .n .nx-fatto{margin-left:auto}
+}

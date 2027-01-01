@@ -117,7 +117,7 @@
     const verso = f.direzione === "emessa" ? "↗" : "↙";
     return `<tr class="st-click" data-crm-fattura="${esc(f.id)}"><td>${esc(verso)} ${esc(f.controparte || "")}<br><small>${esc(f.tipo_nome || "")} ${esc(f.numero)} · ${esc(giorno(f.data))}
         ${f.differenze ? ` <span class="st-tag urg">${esc(f.differenze)} differenze</span>` : ""}</small></td>
-      <td class="n">${eur2(f.totale)}<br><small>${f.pagata ? "" : "resta " + eur2(f.residuo)}</small></td>
+      <td class="n">${eur2(f.totale)}${f.pagata || Math.abs(Number(f.totale) - Number(f.residuo)) < 0.01 ? "" : `<br><small>resta ${eur2(f.residuo)}</small>`}</td>
       <td class="n"><span class="st-tag ${TAG_F[f.stato] || ""}">${esc(f.stato_nome || "")}</span><br><small>${f.scadenza && !f.pagata ? esc(giorno(f.scadenza)) : ""}</small></td></tr>`;
   }
   async function tabFatture() {

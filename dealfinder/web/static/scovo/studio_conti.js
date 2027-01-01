@@ -13,6 +13,7 @@
   const N = v => { const x = Number(v); return isFinite(x) ? x : 0; };
   const mig = n => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ".");          /* 4.653 anche dove il telefono non mette il punto */
   const e0 = v => (v == null || v === "" || !isFinite(Number(v))) ? "–" : mig(Math.round(Math.abs(Number(v)))) + " €";
+  const meno = v => (Math.round(Number(v) || 0) ? "−" : "") + e0(v);      /* mai «−0 €» */
   const conSegno = v => (v == null || !isFinite(Number(v))) ? "–" : (Number(v) < 0 ? "−" : Number(v) > 0 ? "+" : "") + e0(v);
   const e2 = v => { if (v == null || !isFinite(Number(v))) return "–"; const [i, d] = Math.abs(Number(v)).toFixed(2).split(".");
     return (Number(v) < 0 ? "−" : "") + mig(i) + "," + d + " €"; };
@@ -75,14 +76,14 @@
     const s = c.salone || {}, o = c.officina || {}, sp = c.spese || {};
     return `<div class="st-card"><h2>Salone e officina</h2><div class="co-due">
       <div><h3>🚗 Salone</h3>${riga("Auto vendute", esc(s.auto_vendute ?? 0))}${riga("Incassato", e0(s.ricavi))}
-        ${riga("Costo delle auto (acquisto + lavori)", "−" + e0(s.costo_auto))}${s.iva_margine ? riga("IVA delle auto", "−" + e0(s.iva_margine)) : ""}
+        ${riga("Costo delle auto (acquisto + lavori)", meno(s.costo_auto))}${s.iva_margine ? riga("IVA delle auto", meno(s.iva_margine)) : ""}
         ${riga("Margine", conSegno(s.margine), true, segno(s.margine))}
         ${s.senza_acquisto ? `<small class="co-nota">${esc(s.senza_acquisto)} auto senza prezzo d'acquisto: scrivilo nel gestionale.</small>` : ""}</div>
       <div><h3>🔧 Officina</h3>${riga("Lavori chiusi", esc(o.lavori ?? 0))}${riga("Fatturato (IVA esclusa)", e0(o.ricavi))}
-        ${riga("Ricambi usati", "−" + e0(o.ricambi))}${riga("Margine", conSegno(o.margine), true, segno(o.margine))}</div></div>
-      ${riga("Spese generali", "−" + e0(sp.totale))}
+        ${riga("Ricambi usati", meno(o.ricambi))}${riga("Margine", conSegno(o.margine), true, segno(o.margine))}</div></div>
+      ${riga("Spese generali", meno(sp.totale))}
       ${riga("Utile prima delle tasse", conSegno(c.utile), true, segno(c.utile))}
-      ${sp.fisco_totale ? riga("Tasse e F24 pagati", "−" + e0(sp.fisco_totale)) + riga("Dopo tasse e F24", conSegno(c.utile_dopo_fisco), true, segno(c.utile_dopo_fisco)) : ""}
+      ${sp.fisco_totale ? riga("Tasse e F24 pagati", meno(sp.fisco_totale)) + riga("Dopo tasse e F24", conSegno(c.utile_dopo_fisco), true, segno(c.utile_dopo_fisco)) : ""}
       </div>`;
   }
   function parteBanca(c) {
@@ -138,7 +139,7 @@
     const i = c.iva || {};
     return `<div class="st-card"><h2>IVA indicativa ${esc(c.periodo || "")}</h2>
       ${riga("IVA sulle fatture emesse", e0(i.vendite))}${i.sul_margine ? riga("IVA sul margine delle auto", e0(i.sul_margine)) : ""}
-      ${riga("IVA sulle fatture ricevute", "−" + e0(i.acquisti))}
+      ${riga("IVA sulle fatture ricevute", meno(i.acquisti))}
       ${riga(N(i.da_versare) >= 0 ? "Da versare (circa)" : "A credito (circa)", e0(i.da_versare), true)}
       ${i.auto_senza_calcolo ? `<small class="co-nota">${esc(i.auto_senza_calcolo)} auto senza fattura nel gestionale: la loro IVA non è contata.</small>` : ""}
       <p class="co-nota forte">${esc(c.nota || "Numeri indicativi: per tasse e dichiarazione chiedi al commercialista.")}</p></div>`;

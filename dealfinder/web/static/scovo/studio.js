@@ -522,6 +522,8 @@ function rispostaProposta(si) {
 
 
 /* ---------- avvisi proattivi ---------- */
+/* 01/01: le auto ferme sono una riga sola in «Da fare», e una sola nel numero */
+const quantiAvvisi = () => { const f = S.avvisi.filter(a => a.tipo === "ferma").length; return S.avvisi.length - (f > 2 ? f - 1 : 0); };
 async function leggiAvvisi(primo) {
   if (S.fuori) return;
   try {
@@ -529,7 +531,7 @@ async function leggiAvvisi(primo) {
     const vecchi = new Set(S.avvisi.map(a => a.id));
     S.avvisi = L(out.avvisi).filter(a => a && typeof a === "object");
     S.silenzio = !!out.silenzio;                                       /* dalle 22 alle 8 niente voce da sola */
-    $("st-avvisi-n").hidden = !S.avvisi.length; $("st-avvisi-n").textContent = S.avvisi.length;
+    $("st-avvisi-n").hidden = !S.avvisi.length; $("st-avvisi-n").textContent = quantiAvvisi();
     const nuovi = S.avvisi.filter(a => !vecchi.has(a.id));
     if (!primo) for (const a of nuovi.slice(0, 3)) {
       const d = bolla("🔔 " + (a.titolo || "") + (a.testo ? " — " + a.testo : ""), "avviso");
@@ -707,6 +709,7 @@ function rendiTabs() {
     const cl = !altro || PRINCIPALI.includes(k) ? "" : "st-sec";
     h += `<button data-tab="${k}" aria-current="${S.tab === k}"${cl ? ` class="${cl}"` : ""}>${l}</button>`;
   }
+  if (!altro) h += '<button type="button" class="st-pagina" data-pagina="/studio/squadra">Squadra e documenti</button>';   /* 01/01: prima ci si arrivava solo chiedendo a Jarvis */
   n.innerHTML = h + (altro ? `<button type="button" class="st-altro-b${qui ? " qui" : ""}" data-altro aria-haspopup="dialog" aria-expanded="false" aria-controls="st-altro"${qui ? ` aria-label="Altro: ${esc(qui)}"` : ""}>Altro</button>` : "");
   chiudiAltro();
   sistemaGruppi();
@@ -725,6 +728,7 @@ function sistemaGruppi() {
   let i = 0;
   const pos = {}; GRUPPI.forEach((g, j) => { pos[g[0]] = j; });
   for (const el of n.children) {
+    if (el.dataset.pagina) { el.style.setProperty("--st-o", "9000"); continue; }
     const k = el.dataset.tab, g = k ? gruppoDi(k)[0] : el.dataset.gr;
     const v = el.dataset.altro != null ? "9999" : String(pos[g] * 100 + (el.dataset.gr ? 0 : ++i));
     if (el.style.getPropertyValue("--st-o") !== v) el.style.setProperty("--st-o", v);
@@ -780,7 +784,7 @@ function apriAltro() {
   f.innerHTML = `<div class="st-altro-in"><h2>Altre sezioni</h2>${GRUPPI.map(g => {
     const t = tasti.filter(b => gruppoDi(b.dataset.tab) === g);
     return t.length ? `<h3 class="st-altro-t"><span aria-hidden="true">${esc(g[2])}</span> ${esc(g[1])}</h3><div class="st-altro-g" role="group" aria-label="${esc(g[1])}">${t.map(b =>
-      `<button type="button" data-tab="${esc(b.dataset.tab)}" aria-current="${S.tab === b.dataset.tab}">${esc(b.textContent.trim())}</button>`).join("")}</div>` : ""; }).join("")}</div>`;
+      `<button type="button" data-tab="${esc(b.dataset.tab)}" aria-current="${S.tab === b.dataset.tab}">${esc(b.textContent.trim())}</button>`).join("")}${g[0] === "altro" ? '<button type="button" class="st-pagina" data-pagina="/studio/squadra">Squadra e documenti</button>' : ""}</div>` : ""; }).join("")}</div>`;
   f.hidden = false; document.body.classList.add("st-altro-su");
   const b = document.querySelector("#st-tabs [data-altro]"); if (b) b.setAttribute("aria-expanded", "true");
 }
@@ -1372,6 +1376,7 @@ async function clic(t) {
   const ds = t.dataset;
   if ("altro" in ds) return apriAltro();
   if (ds.gr) return apriGruppo(ds.gr);                                   /* ondata4-comodita-finale: gruppo aperto/chiuso */
+  if (ds.pagina) return location.assign(ds.pagina);
   if (ds.tab) { chiudiAltro(); S.tab = ds.tab; mem.set("studio.tab", S.tab); return rendiTab(); }
   if ("chiudi" in ds) return chiudi();
   if (ds.conferma) return decidi(ds.conferma, true);
@@ -1396,7 +1401,7 @@ async function clic(t) {
   if (ds.vai) { S.tab = tabValida(ds.vai); mem.set("studio.tab", S.tab); window.scrollTo(0, 0); return rendiTab(); }
   if ("checklistVia" in ds) { mem.set("studio.checklist_via", 1); S.checklistVia = true; return rendiTab(); }
   if (ds.lavoro) return toccaLavoro(ds.lavoro);
-  if (ds.letto) return segnaLetti([Number(ds.letto)]);
+  if (ds.letto) return segnaLetti(ds.letto.split(",").map(Number));   /* anche un gruppo: «9 auto ferme» */
   if (ds.periodo) { mem.set("studio.periodo", ds.periodo); return rendiTab(); }
   const id = x => encodeURIComponent(x);
   if (ds.appFatto) { await api("/api/studio/agenda", {body: {id: Number(ds.appFatto), fatto: true}}); delete S.dati.agenda; return rendiTab(); }
@@ -1563,6 +1568,7 @@ async function avvio() {
 }
 window.Studio = {api, esc, eur, eur2, num, toast, finestra, chiudi, bolla, parla, chiedi, rendiTab, registraTab, linkHtml, mem, S, $, mostraRisposta, senzaNiente, statoVoce, vaiA, schedaFile, scarica, chiudiFoglio};
 Object.assign(window.Studio, {finestraAccetta, apriLavoro});
+Object.assign(window.Studio, {comeSbloccareMic, quantiAvvisi});
 window.Studio.gruppoDi = k => gruppoDi(k)[0];                          /* ondata4-comodita-finale: gruppo di una sezione */
 /* ondata 3 manuale: la fattura bloccata dalla lista (Passaggi) apre la scheda con il mini-modulo dei dati che mancano */
 Object.assign(window.Studio, {cfOk, pivaOk, erroreFiscale, fatturaBloccata: async (lid, o) => { await apriLavoro(lid); if (!moduloFiscale(lid, o || {})) { const b = $("st-lav-out"); if (b) b.textContent = (o && o.motivo) || "Fattura non emessa"; } }});      /* comodo-passaggi: scorciatoie e ricerca unica */
@@ -1602,6 +1608,12 @@ avvio();
       document.documentElement.style.setProperty("--st-kb", (kb > 80 ? kb : 0) + "px"); };
     vv.addEventListener("resize", su); vv.addEventListener("scroll", su);
   }
+  /* 01/01 Android: con la tastiera la pagina si accorcia e la barra in basso finiva sopra il campo: mentre si scrive si fa da parte */
+  let alta = innerHeight, larga = innerWidth;
+  const scrivendo = () => { if (innerWidth !== larga) { larga = innerWidth; alta = innerHeight; } alta = Math.max(alta, innerHeight);
+    const a = document.activeElement, si = alta - innerHeight > 140 && !!a && a.matches("input, textarea"), prima = document.body.classList.contains("st-tastiera");
+    document.body.classList.toggle("st-tastiera", si); if (si && !prima && a.closest("#st-pannello")) try { a.scrollIntoView({block: "center"}); } catch (x) {} };
+  addEventListener("resize", scrivendo); document.addEventListener("focusin", scrivendo); document.addEventListener("focusout", () => setTimeout(scrivendo, 50));
   document.addEventListener("focusin", e => {
     const t = e.target;
     if (!t.matches || !t.matches("input, textarea, select") || !t.closest("#st-dlg, #st-jarvis")) return;

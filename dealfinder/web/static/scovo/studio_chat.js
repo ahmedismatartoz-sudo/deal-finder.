@@ -203,6 +203,8 @@ body.ch-su .st-fab{display:none}
 .ch-link a{display:inline-flex;align-items:center;gap:6px;border-radius:12px;padding:9px 12px;background:var(--fill,#f1efe9);color:inherit;text-decoration:none;font-weight:600;font-size:14px;min-height:40px}
 .ch-comp{padding:8px 12px;padding-bottom:max(10px,env(safe-area-inset-bottom));background:var(--bg,#eeece7)}
 .ch-scatola{max-width:780px;margin:0 auto;border:1px solid var(--line,rgba(0,0,0,.14));border-radius:24px;background:var(--card,#fff);box-shadow:0 2px 10px rgba(0,0,0,.06);padding:6px}
+#ch #ch-testo:focus-visible{outline:0!important;box-shadow:none}.ch-scatola:focus-within{border-color:var(--ink,#111)}
+body.st4-offline #ch{top:calc(max(8px,env(safe-area-inset-top)) + 48px)}@media (min-width:700px){body.st4-offline #ch{top:36px}body.ch-su .st-toast{top:72px!important;bottom:auto!important}}
 .ch-pend{display:flex;gap:8px;overflow-x:auto;padding:6px 6px 2px}
 .ch-pend:empty{display:none}
 .ch-pf{position:relative;flex:none;display:flex;align-items:center;gap:8px;border-radius:12px;background:var(--fill,#f1efe9);padding:6px 34px 6px 8px;max-width:220px;font-size:13px}
@@ -240,8 +242,8 @@ body.ch-su .st-fab{display:none}
 .ch-errore{color:var(--bad,#b3261e);font-weight:600}
 .ch-apri-chat{display:inline-flex;align-items:center;gap:6px}
 @media (max-width:899px){
-  .ch-lato{position:fixed;left:0;top:0;bottom:0;z-index:5;width:min(86vw,340px);transform:translateX(-102%);transition:transform .22s var(--st3-morbido,ease);box-shadow:var(--sh-3,0 10px 40px rgba(0,0,0,.25));padding-top:env(safe-area-inset-top)}
-  .ch.storia .ch-lato{transform:none}
+  .ch-lato{position:fixed;left:0;top:0;bottom:0;z-index:5;width:min(86vw,340px);transform:translateX(-102%);transition:transform .22s var(--st3-morbido,ease);padding-top:env(safe-area-inset-top)}
+  .ch.storia .ch-lato{transform:none;box-shadow:var(--sh-3,0 10px 40px rgba(0,0,0,.25))}
   .ch.storia .ch-velo{display:block;position:fixed;inset:0;z-index:4;background:rgba(0,0,0,.35)}
   .ch-msgs{padding:14px 12px 6px}
   .ch-esempi{grid-template-columns:1fr}
@@ -923,7 +925,7 @@ body.ch-su .st-fab{display:none}
     if (puo && (S.voceServer !== false)) {
       let stream;
       try { stream = await navigator.mediaDevices.getUserMedia({audio: true}); }
-      catch (e) { toast("Serve il permesso del microfono", "errore"); return; }
+      catch (e) { toast(St.comeSbloccareMic && /NotAllowed|Security/.test((e || {}).name || "") ? "Microfono bloccato: " + St.comeSbloccareMic() : "Non trovo un microfono: scrivi pure", "errore"); return; }
       const tipi = ["audio/webm;codecs=opus", "audio/mp4", "audio/webm", "audio/ogg"].filter(t => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t));
       let rec; try { rec = new MediaRecorder(stream, tipi[0] ? {mimeType: tipi[0]} : undefined); } catch (e) { rec = new MediaRecorder(stream); }
       C.rec = rec; C.pezzi = [];

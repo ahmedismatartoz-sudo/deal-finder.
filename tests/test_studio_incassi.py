@@ -98,3 +98,14 @@ def test_auto_gia_venduta_estratto_due_volte_e_storno(db):
     assert avvisi(db)[1:] == ["Usciti 1.000 € con il nome di Rossi"] and I.pagamenti_auto(db, U, {"azione": "elenco", "testo": "207"})["incassati"] == 1000
     with pytest.raises(D.Errore):
         I.pagamenti_auto(db, U, {"azione": "elenco", "testo": "ferrari"})
+
+
+def test_scheda_dell_auto_costi_soldi_e_documenti_solo_del_suo_salone(db):
+    """Toccando un'auto dello Stock: quello che ci ha segnato Jarvis, e mai l'auto di un altro salone."""
+    from dealfinder.web import studio_api as SA
+    db.execute("UPDATE gestionale_auto SET comprata_a=4000 WHERE id=1")
+    I.pagamenti_auto(db, U, {"azione": "aspetta", "testo": "207", "da": "Rossi", "importo": 1000})
+    r = SA._auto_stock(db, 1, {"id": 1})
+    assert float(r["costi"]["acquisto"]) == 4000 and [(p["da"], p["stato"]) for p in r["soldi"]["pagamenti"]] == [("Rossi", "atteso")] and r["documenti"] == []
+    with pytest.raises(D.Errore):
+        SA._auto_stock(db, 2, {"id": 1})

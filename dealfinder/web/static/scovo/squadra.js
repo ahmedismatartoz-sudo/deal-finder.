@@ -287,7 +287,8 @@
   const lavoro = x => el("div", {className: "lav" + (x.al_lavoro ? " ora" : "")}, el("b", {textContent: x.auto}), el("div", {}, x.targa ? el("span", {className: "targa", textContent: x.targa}) : null, x.quando ? (x.quando.includes("/") ? x.quando : "alle " + x.quando) : ""),
     el("div", {textContent: x.lavoro}), x.entro && x.stato !== "pronto" ? el("div", {className: x.in_ritardo ? "at" : "", textContent: (x.in_ritardo ? "In ritardo: era per " : "Da finire entro ") + x.entro}) : null, el("div", {className: x.ricambi_mancanti ? "at" : "piano", textContent: [x.al_lavoro && "Ci lavora " + x.al_lavoro, x.ricambi_mancanti && (x.ricambi_mancanti === 1 ? "Manca 1 ricambio" : `Mancano ${x.ricambi_mancanti} ricambi`)].filter(Boolean).join(". ") || x.stato_testo}), io ? tasti(x) : null);
   function tabellone(d) {
-    const col = [...d.operatori, ...(d.da_assegnare.length || !d.operatori.length ? [{operatore: "Da assegnare", auto: d.da_assegnare}] : []), ...(d.pronte?.length ? [{operatore: "Pronte", auto: d.pronte}] : [])];
+    const mia = c => c.operatore.toLowerCase() === String(io?.nome || "").toLowerCase() ? 0 : 1;      // il meccanico vede per prime le sue auto
+    const col = [...[...d.operatori].sort((x, y) => mia(x) - mia(y)), ...(d.da_assegnare.length || !d.operatori.length ? [{operatore: "Da assegnare", auto: d.da_assegnare}] : []), ...(d.pronte?.length ? [{operatore: "Pronte", auto: d.pronte}] : [])];
     return el("div", {className: "monitor"}, col.map(c => el("section", {}, el("h2", {}, c.operatore, el("span", {textContent: c.auto.length === 1 ? "1 auto" : c.auto.length + " auto"})), c.auto.length ? c.auto.map(lavoro) : el("p", {className: "piano", textContent: "Niente da fare."}))));
   }
   function vOfficina() {

@@ -35,7 +35,7 @@
     const top = document.querySelector(".st-top");
     if (!top || $("pg-cerca")) return;
     top.insertAdjacentHTML("beforeend", `<form class="pg-cerca" id="pg-cerca" role="search" autocomplete="off">
-      <input id="pg-q" type="search" enterkeyhint="search" placeholder="${matchMedia("(max-width: 979px)").matches ? "Cerca tutto…" : "Cerca targa, cliente, auto, permuta, fattura…"}"
+      <input id="pg-q" type="search" enterkeyhint="search" placeholder="${matchMedia("(max-width: 979px)").matches ? "Cerca tutto…" : "Cerca targa o cliente"}"
         aria-label="Cerca targa, cliente, auto, scheda, permuta, richiesta dal sito, post, commerciante o numero di fattura">
       <kbd class="pg-kbd" aria-hidden="true">/</kbd></form>`);
     const r = top.querySelector(".st-top-r");
@@ -269,12 +269,12 @@
     }
   }
   async function tuttiVisti() {
-    const ids = [...document.querySelectorAll("#st-pannello [data-letto]")].map(b => Number(b.dataset.letto)).filter(Boolean);
+    const ids = [...document.querySelectorAll("#st-pannello [data-letto]")].flatMap(b => b.dataset.letto.split(",").map(Number)).filter(Boolean);
     if (!ids.length) return;
     await api("/api/studio/avvisi", {body: {letti: ids}});
     S.avvisi = L(S.avvisi).filter(a => !ids.includes(Number(a.id)));
-    const n = $("st-avvisi-n"); if (n) { n.hidden = !S.avvisi.length; n.textContent = S.avvisi.length; }
-    toast(ids.length + " avvisi segnati come visti");
+    const n = $("st-avvisi-n"); if (n) { n.hidden = !S.avvisi.length; n.textContent = St.quantiAvvisi(); }
+    toast("Tutti segnati come visti");
     return St.rendiTab();
   }
 
@@ -315,7 +315,7 @@
         `<button type="button" class="st-chip" data-pg-lavoro="${esc(l)}">${esc(l)}</button>`).join("")}</div>`);
       acc.insertAdjacentHTML("afterbegin", '<p class="st-campo largo pg-nota" id="pg-acc-nota" role="status"></p>');
       if (C.nuova) { acc.elements.targa.value = C.nuova.targa; if (C.nuova.cliente) acc.elements.intestatario.value = C.nuova.cliente; const n = C.nuova; C.nuova = null; trovaTarga(acc, n.targa); if (desc) desc.focus(); }
-      else if (acc.elements.targa) acc.elements.targa.focus();
+      else if (acc.elements.targa && !matchMedia("(max-width: 979px)").matches) acc.elements.targa.focus();   /* sul telefono la tastiera copriva «Foto del libretto» */
     }
     const op = d.querySelector("#st-op");
     if (op && !op.dataset.pg) {                                     /* l'ultimo meccanico scelto resta */

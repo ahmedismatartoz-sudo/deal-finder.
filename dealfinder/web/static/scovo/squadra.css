@@ -34,9 +34,9 @@ label{display:block;font-weight:600;margin:0 0 14px}label>*{margin-top:6px;font-
 .voci li>div:nth-child(2){text-align:right}.voci .tutta{grid-column:1/-1}.ok{color:var(--via)}.at{color:var(--attesa)}.no{color:var(--male)}
 .barra{height:6px;border-radius:3px;background:var(--carta);overflow:hidden;margin:0 0 20px}.barra i{display:block;height:100%;background:var(--testo);transition:width .3s}
 /* officina */
-.monitor{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:0 40px;align-items:start}
-.monitor section{border-top:4px solid var(--testo);padding-top:12px;margin-bottom:32px}.monitor h2{margin:0 0 6px;font-size:28px;display:flex;justify-content:space-between;align-items:baseline}.monitor h2 span{font-size:18px;color:var(--piano);font-weight:500}
-.lav{padding:14px 0;border-bottom:1px solid var(--riga)}.lav b{font-size:20px;line-height:1.25;display:block}.lav .targa{display:inline-block;border:2px solid var(--testo);border-radius:5px;padding:0 8px;font-weight:700;letter-spacing:.04em;margin:6px 10px 6px 0}
+.monitor{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:0 20px;align-items:start}
+.monitor section{background:var(--carta);border-radius:16px;padding:16px 18px 6px;margin-bottom:20px}.monitor h2{margin:0 0 6px;font-size:28px;display:flex;justify-content:space-between;align-items:baseline}.monitor h2 span{font-size:18px;color:var(--piano);font-weight:500}
+.lav{padding:14px 0;border-top:1px solid var(--riga)}.lav .fila{margin-top:10px}.lav b{font-size:20px;line-height:1.25;display:block}.lav .targa{display:inline-block;border:2px solid var(--testo);border-radius:5px;padding:0 8px;font-weight:700;letter-spacing:.04em;margin:6px 10px 6px 0}
 .lav.ora b::before{content:"";display:inline-block;width:12px;height:12px;border-radius:50%;background:var(--via);margin-right:10px}
 .schermo main{padding:2vw 3vw}.schermo{font-size:clamp(16px,1.25vw,26px)}.schermo h1{font-size:2.2em;display:flex;justify-content:space-between}.schermo .larga{max-width:none}.schermo .monitor h2{font-size:1.9em}.schermo .lav b{font-size:1.35em}
 /* squadra */
@@ -49,11 +49,11 @@ label{display:block;font-weight:600;margin:0 0 14px}label>*{margin-top:6px;font-
 /* società */
 .scelta{margin-bottom:14px}.dati{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:24px 28px;margin:24px 0 8px}.dato b{display:block;font-size:27px;line-height:1.15;letter-spacing:-.02em}.dato span{color:var(--piano)}
 .due{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:0 56px}.riga{display:grid;grid-template-columns:150px 1fr 32px;gap:14px;align-items:center;padding:7px 0}.riga .barra{margin:0;height:12px}.riga b{text-align:right}
-.barra.ok i{background:var(--via)}.barra.at i{background:var(--attesa)}.barra.no i{background:var(--male)}
 .mesi{display:flex;gap:6px;align-items:flex-end;height:140px}.mesi>div{flex:1;text-align:center;font-size:13px}.mesi i{display:block;background:var(--testo);border-radius:3px 3px 0 0;min-height:2px}.mesi span{color:var(--piano)}
 .tab{overflow-x:auto}table{border-collapse:collapse;width:100%;min-width:620px}th,td{text-align:right;padding:10px 12px;border-top:1px solid var(--riga);vertical-align:top;font-variant-numeric:tabular-nums}th{color:var(--piano);font-weight:500;border:0}th:first-child,td:first-child{text-align:left;padding-left:0}td select{width:auto;min-width:120px}.stretta{max-width:420px;margin:0}
 .detto{white-space:normal}.detto p{margin:0 0 8px}.detto ul,.detto ol{margin:0 0 8px;padding-left:20px}.detto li{margin:3px 0}.detto>:last-child{margin-bottom:0}
 .tab{overflow-x:auto;margin:0 0 8px}.tab table{border-collapse:collapse}.tab th,.tab td{text-align:left;padding:6px 14px 6px 0;border-bottom:1px solid var(--riga);white-space:nowrap}
-.m.da{border-left:3px solid var(--testo);padding-left:12px}.m.da small{display:block;margin-bottom:4px}
+.m.da{background:var(--carta);border-radius:14px;padding:12px 14px}.m.da small{display:block;margin-bottom:4px}
 /* avvisi */
 .avvisami{justify-content:center;padding:12px 16px 0}.avvisami p{margin:0;max-width:560px}
+@media(max-width:560px){nav{width:100%}nav a{padding:12px 7px;font-size:15px}nav a:first-child{padding-left:0}}

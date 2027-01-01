@@ -36,12 +36,12 @@ const P = {
   spunta: "M5 12.5l4.5 4.5L19 7.5", chiudi: "M6 6l12 12M18 6L6 18", invia: "M12 19V5M6 11l6-6 6 6", euro: "M18 6.5A7 7 0 1 0 18 17.5M4 10.5h9M4 13.5h8", utente_piu: "M10 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8M3 20.5a7 7 0 0 1 14 0M19 8v6M16 11h6",
   telefono: "M6 3h3l2 5-2.500 1.500a11 11 0 0 0 6 6L16 13l5 2v3a3 3 0 0 1-3 3A15 15 0 0 1 3 6a3 3 0 0 1 3-3",
   menu: "M4 7h16M4 12h16M4 17h16", scarica: "M12 4v11M7 10.500l5 5 5-5M5 20h14", copia: "M9 9h10a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V10a1 1 0 0 1 1-1M4 15V5a1 1 0 0 1 1-1h10", rifai: "M20 5v5h-5M19.500 10a8 8 0 1 0 .3 4",
-  attenzione: "M12 4l9 16H3zM12 10v4M12 17h.01", regola: "M4 7h9M17 7h3M4 17h3M11 17h9M13 5v4M7 15v4"};
+  collegamenti: "M10 14a4 4 0 0 0 5.700 0l3-3a4 4 0 0 0-5.700-5.700l-1 1M14 10a4 4 0 0 0-5.700 0l-3 3a4 4 0 0 0 5.700 5.700l1-1", attenzione: "M12 4l9 16H3zM12 10v4M12 17h.01", regola: "M4 7h9M17 7h3M4 17h3M11 17h9M13 5v4M7 15v4"};
 const ic = (k, cl = "") => `<svg class="nx-ic ${cl}" viewBox="0 0 24 24" aria-hidden="true"><path d="${P[k] || P.altro}"/></svg>`;
 const uri = k => `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='#000' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'><path d='${P[k]}'/></svg>`)}")`;
 /* nelle barre l'icona è solo stile: il testo dei tasti resta quello che scrivono studio.js e Su misura */
 const foglio = document.createElement("style");
-foglio.textContent = Object.keys(P).map(k => `.nx [data-tab="${k}"]{--ic:${uri(k)}}`).join("") + `.nx [data-altro]{--ic:${uri("altro")}}.nx{--ic-cerca:${uri("cerca")};--ic-giu:${uri("freccia")}}`;
+foglio.textContent = Object.keys(P).map(k => `.nx [data-tab="${k}"]{--ic:${uri(k)}}`).join("") + `.nx [data-altro]{--ic:${uri("altro")}}.nx [data-pagina]{--ic:${uri("crm")}}.nx{--ic-cerca:${uri("cerca")};--ic-giu:${uri("freccia")}}`;
 document.head.append(foglio);
 
 /* le emoji rimaste nei testi dei moduli: icona se ne esiste una, altrimenti via */
@@ -157,9 +157,14 @@ async function vistaOggi() {
     ${metrica("off", "officina", "In officina", num(r.lavori_aperti), pronte ? `${num(pronte)} ${pronte === 1 ? "pronta" : "pronte"} da consegnare` : attesa ? `${num(attesa)} in attesa di ricambi` : "Tutto in corso", pronte ? "verde" : "")}
     ${metrica("stk", "stock", "In vendita", num(r.auto_in_vendita), N(r.auto_ferme_oltre_60) ? `${num(r.auto_ferme_oltre_60)} ferme da 60 giorni` : "Nessuna ferma", N(r.auto_ferme_oltre_60) ? "arancio" : "")}
     ${metrica("inc", "fatture", "Da incassare", '<i class="nx-osso"></i>', "&nbsp;", "", 'data-pg-ffiltro="da_incassare"')}</div>`;
-  const fare = av.map(a => { const x = a.dati || {}; return `<div class="st-riga nx-fare"><span class="nx-punto ${a.urgente ? "rosso" : ""}" aria-hidden="true"></span><div class="t"><b>${esc(a.titolo)}</b><small>${esc(a.testo || "")}</small></div>
+  /* 01/01: nove auto ferme erano nove righe uguali: da tre in su è una sola, con il tasto per i prezzi */
+  const ferme = av.filter(a => a.tipo === "ferma"), nomiF = ferme.map(a => ((/^La (.+) è ferma/.exec(a.titolo || "") || [])[1] || "")).filter(Boolean);
+  const righeAv = ferme.length < 3 ? av : av.filter(a => a.tipo !== "ferma" || a === ferme[0]).map(a => a !== ferme[0] ? a : {id: ferme.map(x => x.id).join(","), titolo: `${num(ferme.length)} auto ferme da più di 60 giorni`,
+    testo: nomiF.slice(0, 3).join(", ") + (ferme.length > 3 ? ` e altre ${num(ferme.length - 3)}` : ""), dati: {}, prezzi: true});
+  const fare = righeAv.map(a => { const x = a.dati || {}; return `<div class="st-riga nx-fare"><span class="nx-punto ${a.urgente ? "rosso" : ""}" aria-hidden="true"></span><div class="t"><b>${esc(a.titolo)}</b><small>${esc(a.testo || "")}</small></div>
       <div class="n">${linkOk(x.whatsapp) ? `<a class="st-btn pic" href="${sicuro(x.whatsapp)}" target="_blank" rel="noopener">WhatsApp</a>` : ""}
-      ${linkOk(x.link) ? `<a class="st-btn pic leggero" href="${sicuro(x.link)}" target="_blank" rel="noopener">Apri</a>` : ""}
+      ${linkOk(x.link) ? `<a class="st-btn pic leggero" href="${sicuro(x.link)}" ${/^tel:/i.test(x.link) ? "" : 'target="_blank" '}rel="noopener">${/^tel:/i.test(x.link) ? "Chiama" : "Apri"}</a>` : ""}
+      ${a.prezzi ? '<button class="st-btn pic leggero" data-tab="prezzi">Rivedi prezzi</button>' : ""}
       ${x.ricerca_auto ? `<button class="st-btn pic leggero" data-pro-via="${esc(x.ricerca_auto)}" data-pro-avviso="${esc(a.id)}">Non mi serve</button>` : ""}
       <button class="nx-fatto" data-letto="${esc(a.id)}" aria-label="Segna come visto" title="Segna come visto">${ic("spunta")}</button></div></div>`; }).join("");
   const passati = app.filter(a => ora(a.inizio) && ora(a.inizio) < adesso).length;
@@ -288,7 +293,7 @@ async function vistaStock() {
     return `<p class="nx-as" title="Dalla pagina pubblica dell'annuncio su AutoScout24">${x.etichetta ? `<b class="${k}">${esc(x.etichetta)}</b>` : ""}${[x.medio ? `media ${eur(x.medio)}` : "", fai, x.visite != null ? `${num(x.visite)} visite${x.preferiti ? `, ${num(x.preferiti)} ${x.preferiti === 1 ? "preferito" : "preferiti"}` : ""}` : ""].filter(Boolean).map(t => `<span>${t}</span>`).join("")}</p>`; };
   const soldi = a => { const p = a.pagato_dal_cliente; return !p ? "" : `<p class="nx-as"><span>${[p.arrivati ? `incassati ${eur(p.arrivati)}` : "", p.attesi ? `in arrivo ${eur(p.attesi)}` : ""].filter(Boolean).join(" · ")}</span></p>`; };
   const riga = a => { const g = N(a.giorni), nome = veic(a);
-    return `<div class="st-riga nx-auto" data-pg-auto="${esc(a.id)}" data-pg-prezzo="${esc(a.prezzo ?? "")}" data-pg-nome="${esc(nome)}" data-pg-targa="${esc(a.targa || "")}" data-nx-q="${esc((nome + " " + (a.versione || "") + " " + (a.targa || "")).toLowerCase())}">
+    return `<div class="st-riga st-click nx-auto" data-pg-auto="${esc(a.id)}" data-pg-prezzo="${esc(a.prezzo ?? "")}" data-pg-nome="${esc(nome)}" data-pg-targa="${esc(a.targa || "")}" data-nx-q="${esc((nome + " " + (a.versione || "") + " " + (a.targa || "")).toLowerCase())}">
       ${foto(a)}<div class="t"><b>${esc(nome)}</b><small>${esc([a.versione, a.anno, a.km != null ? num(a.km) + " km" : "", a.targa].filter(Boolean).join(" · "))}</small>${as24(a)}${soldi(a)}${portaliPrezzo(a.portali)}</div>
       <div class="nx-gio ${g >= 60 ? "fermo" : g > 30 ? "medio" : ""}"><b>${num(a.giorni)}</b> ${Number(a.giorni) === 1 ? "giorno" : "giorni"}<i><u style="--w:${Math.min(1, g / 90)}"></u></i></div>
       <div class="nx-mar">${a.stato === "bozza" ? '<span class="st-tag urg">Bozza</span>' : `<small>margine</small>${eur(a.margine_previsto)}`}</div><div class="nx-pre">${eur(a.prezzo)}</div>
@@ -299,6 +304,31 @@ async function vistaStock() {
     <section class="st-card nx-entra nx-lista"><div class="nx-ord"><span>Ordina per</span>${seg("stock_ordine", ord, [["giorni", "Giorni"], ["prezzo", "Prezzo"], ["margine", "Margine"]])}</div>${v.map(riga).join("") || vuoto("Nessuna auto qui.")}<p class="nx-nota nx-niente" hidden>Nessuna auto con questo nome o targa.</p></section>
     <p class="nx-nota nx-gest">Foto, annunci e dati dell'auto si cambiano nel <a href="/gestionale">gestionale</a>.${auto.some(a => a.autoscout24) ? " Valutazione del prezzo, media, visite e preferiti arrivano ogni giorno da AutoScout24." : ""}</p></div>`;
 }
+/* 01/01: un'auto toccata non faceva niente. Si apre la sua scheda: costi, soldi del cliente e documenti che Jarvis ha segnato */
+const rigaS = (t, s, v, extra = "") => `<div class="st-riga"${extra}><div class="t"><b>${esc(t)}</b>${s ? `<small>${esc(s)}</small>` : ""}</div><div class="n">${v}</div></div>`;
+async function schedaAuto(id) {
+  const a = L((S.dati.stock || {}).auto).find(x => String(x.id) === String(id)); if (!a) return;
+  const d = St.finestra([a.marca, a.modello].filter(Boolean).join(" ") || "Auto", `<div class="nx-sa" data-auto="${esc(a.id)}">${L(a.foto).length && /^\/salone-foto\//.test(a.foto[0]) ? `<button type="button" class="nx-sa-f" data-stock-foto="${esc(a.id)}" aria-label="Vedi le foto"><img src="${sicuro(a.foto[0])}" alt=""></button>` : ""}
+    <p class="nx-sa-d">${esc([a.versione, a.anno, a.km != null ? num(a.km) + " km" : "", a.carburante, a.targa].filter(Boolean).join(" · "))}</p>
+    <div class="nx-sa-n"><div><small>Prezzo</small><b>${eur(a.prezzo)}</b></div>${a.margine_previsto == null ? "" : `<div><small>Margine</small><b>${eur(a.margine_previsto)}</b></div>`}<div><small>In vendita da</small><b>${num(a.giorni)} ${Number(a.giorni) === 1 ? "giorno" : "giorni"}</b></div></div>
+    <div id="nx-sa-r"><i class="nx-osso l"></i><i class="nx-osso"></i></div></div>`,
+    `<button type="button" class="st-btn" data-nx-sa="prezzo">Cambia prezzo</button><button type="button" class="st-btn leggero" data-nx-sa="venduta">Venduta</button><a class="st-btn leggero" href="/gestionale#auto=${esc(a.id)}">Modifica</a>`);
+  const dove = () => d.open && d.querySelector(`.nx-sa[data-auto="${CSS.escape(String(a.id))}"] #nx-sa-r`);
+  let r; try { r = (await api("/api/studio/stock/" + encodeURIComponent(a.id))) || {}; } catch (e) { const q = dove(); if (q) q.innerHTML = `<p class="nx-nota">${esc(e.message)}</p>`; return; }
+  const q = dove(); if (!q) return;
+  const c = r.costi || {}, sp = L(c.spese), pp = L((r.soldi || {}).pagamenti), dd = L(r.documenti), m = St.eur2;
+  q.innerHTML = `<h3>Costi</h3>${rigaS("Acquisto", "", c.acquisto == null ? "Non segnato" : m(c.acquisto))}${sp.map(x => rigaS(x.cosa || "Spesa", "", m(x.costo))).join("")}${c.costo_totale == null || !sp.length ? "" : rigaS("Totale", "", `<b>${m(c.costo_totale)}</b>`)}
+    <h3>Soldi del cliente</h3>${pp.map(x => rigaS(x.da || "Cliente", x.stato === "atteso" ? "In arrivo" : "Arrivato" + (x.data ? " il " + String(x.data).slice(0, 10).split("-").reverse().join("/") : ""), m(x.importo))).join("") || '<p class="nx-nota">Ancora niente. Di\' a Jarvis «arriva un bonifico di 1.000 € da Rossi per questa auto» e quando arriva lo segna lui.</p>'}
+    <h3>Documenti</h3>${dd.map(x => rigaS([x.tipo, x.numero ? "n. " + x.numero : ""].filter(Boolean).join(" "), [x.fornitore, x.data ? String(x.data).split("-").reverse().join("/") : ""].filter(Boolean).join(" · "), `<button type="button" class="st-btn pic" data-nx-doc="${esc(x.scarica)}">Apri</button>`)).join("") || '<p class="nx-nota">Ancora niente. Manda la foto della bolla a Jarvis: legge la targa e la mette qui.</p>'}`;
+}
+pan.addEventListener("click", e => { const r = e.target.closest(".nx-auto"); if (r && pan.dataset.tab === "stock" && !e.target.closest("button,a,input,.pg-form-box,.nxc-lato")) schedaAuto(r.dataset.pgAuto); });
+document.addEventListener("click", async e => {
+  const b = e.target.closest && e.target.closest("[data-nx-sa],[data-nx-doc]"); if (!b) return;
+  if (b.dataset.nxSa) { const id = b.closest("dialog").querySelector(".nx-sa").dataset.auto; St.chiudi();
+    const t = pan.querySelector(`.nx-auto[data-pg-auto="${CSS.escape(id)}"] [data-pg-apri="${b.dataset.nxSa}"]`); if (t) { t.scrollIntoView({block: "center"}); setTimeout(() => t.click(), 120); } return; }
+  const w = window.open("", "_blank");                                /* il documento si apre in una scheda nuova con un link firmato, come in Squadra */
+  try { const o = await api("/api/studio/documento/apri", {body: {percorso: b.dataset.nxDoc}}); if (w) w.location = o.link; else location.href = o.link; } catch (x) { if (w) w.close(); St.toast(x.message, "errore"); }
+});
 /* la ricerca si chiama come nella pagina classica (pg-stock-q): la riempie anche Jarvis con «cerca la Golf nello stock»; resta dopo un cambio di prezzo */
 let cercaStock = "";
 function filtraStock() {
@@ -314,17 +344,21 @@ const quando = s => { const x = new Date(s); if (!s || isNaN(x)) return ""; cons
   return (g === o ? "oggi" : g === giorno(dom) ? "domani" : x.toLocaleDateString("it-IT", {day: "numeric", month: "short"})) + (h ? ", " + h : ""); };
 async function vistaClienti() {
   const modo = mem.get("nx.clienti") || "bacheca", testo = mem.get("crm.testo") || "", f = mem.get("crm.filtro") || "aperte", bacheca = modo === "bacheca" && !tel.matches;
-  const d = (await api(`/api/studio/crm/trattative?stato=${encodeURIComponent(bacheca ? "tutte" : f)}${testo ? "&testo=" + encodeURIComponent(testo) : ""}`)) || {};
+  const rubrica = tel.matches ? f === "rubrica" : modo === "rubrica";        /* 01/01: tutti i clienti salvati, anche quelli senza una trattativa (prima si trovavano solo dalla ricerca in alto) */
+  const d = (await api(`/api/studio/crm/trattative?stato=${encodeURIComponent(bacheca || (rubrica && testo) ? "tutte" : f === "rubrica" ? "aperte" : f)}${testo ? "&testo=" + encodeURIComponent(testo) : ""}`)) || {};
   const c = d.conteggi || {}, tt = L(d.trattative), aperte = N(c.nuovo) + N(c.in_corso) + N(c.preventivo);
   if (!aperte && !c.vinto && !c.perso && !testo) return EXTRA.crm();
   const passo = t => t.prossimo_passo ? `<span class="nx-passo ${t.passo_scaduto ? "tardi" : ""}">${ic("orologio")}${esc(t.prossimo_passo)}${t.prossimo_il ? " · " + esc(quando(t.prossimo_il)) : ""}</span>` : t.richiamare_entro ? `<span class="nx-passo tardi">${ic("orologio")}Richiamare entro ${esc(quando(t.richiamare_entro))}</span>` : "";
   const carta = t => `<article class="nx-sch nx-tr" data-crm-cliente="${esc(t.cliente_id)}" tabindex="0"><div class="t"><b>${esc(t.cliente || "Cliente")}</b><small>${esc(t.fonte_nome || "")}</small><p>${esc(t.auto || t.interesse || "")}</p></div>${passo(t)}${t.valore ? `<div class="n"><b>${eur(t.valore)}</b></div>` : ""}</article>`;
   const riga = t => `<div class="st-riga st-click" data-crm-cliente="${esc(t.cliente_id)}"><div class="t"><b>${esc(t.cliente || "Cliente")}</b><small>${esc([t.auto || t.interesse, t.fonte_nome].filter(Boolean).join(" · "))}</small>${passo(t)}</div><div class="n"><span class="st-tag ${t.stato === "vinto" ? "verde" : ""}">${esc((TRAT.find(x => x[0] === t.stato) || ["", maiusc(t.stato)])[1])}</span><span>${t.valore ? eur(t.valore) : ""}</span></div></div>`;
-  const filtri = [["aperte", "Aperte"], ["da_richiamare", "Da richiamare"], ["scadute", "In ritardo"], ["vinto", "Vinte"], ["perso", "Perse"], ["tutte", "Tutte"]];
+  const gia = new Set(rubrica ? [] : tt.map(t => String(t.cliente_id))), altri = rubrica || testo ? L(((await api("/api/studio/clienti" + (testo ? "?testo=" + encodeURIComponent(testo) : "")).catch(() => null)) || {}).clienti).filter(x => !gia.has(String(x.id))) : [];
+  const elencoC = altri.map(x => `<div class="st-riga st-click" data-crm-cliente="${esc(x.id)}"><div class="t"><b>${esc(x.nome || "Cliente")}</b><small>${esc([x.telefono, x.veicoli].filter(Boolean).join(" · "))}</small></div></div>`).join("");
+  const resto = altri.length && !rubrica ? `<section class="st-card nx-entra"><h2>Altri clienti</h2>${elencoC}</section>` : "";
+  const filtri = [["aperte", "Aperte"], ...(tel.matches ? [["rubrica", "Tutti i clienti"]] : []), ["da_richiamare", "Da richiamare"], ["scadute", "In ritardo"], ["vinto", "Vinte"], ["perso", "Perse"], ["tutte", "Tutte"]];
   return `<div class="st-card nx-vista nx-clienti"><div class="nx-barra nx-entra"><div class="st-azioni"><button class="st-btn" data-crm-az="nuovo">${ic("utente_piu")}È arrivato un cliente</button>
-      <form class="nx-cerca" id="crm-cerca" autocomplete="off"><input name="testo" type="search" value="${esc(testo)}" placeholder="Cerca" aria-label="Cerca cliente o auto"></form></div>${tel.matches ? "" : seg("clienti", modo, [["bacheca", "Bacheca"], ["elenco", "Elenco"]])}</div>
+      <form class="nx-cerca" id="crm-cerca" autocomplete="off"><input name="testo" type="search" value="${esc(testo)}" placeholder="Cerca" aria-label="Cerca cliente o auto"></form></div>${tel.matches ? "" : seg("clienti", modo, [["bacheca", "Bacheca"], ["elenco", "Elenco"], ["rubrica", "Tutti i clienti"]])}</div>
     ${bacheca ? `<div class="nx-bacheca">${TRAT.map(([k, t]) => { const v = tt.filter(x => x.stato === k), tot = v.reduce((s, x) => s + N(x.valore), 0), quante = testo ? v.length : Math.max(v.length, N(c[k])); return `<section class="nx-colonna nx-entra"><h3><i class="t-${k}"></i>${t}<span>${num(quante)}</span></h3>${tot ? `<p class="nx-tot">${eur(tot)}</p>` : ""}<div>${v.slice(0, 30).map(carta).join("")}</div>${quante > Math.min(30, v.length) ? `<button type="button" class="nx-tasto" data-nx-tutte="${k === "vinto" ? "vinto" : "aperte"}">Vedi tutte in elenco</button>` : ""}</section>`; }).join("")}</div>`
-      : `<div class="st-azioni nx-entra nx-scorre">${filtri.map(([k, t]) => `<button class="st-chip" data-crm-filtro="${k}" aria-pressed="${k === f}">${t}</button>`).join("")}</div><section class="st-card nx-entra">${tt.map(riga).join("") || vuoto("Nessuna trattativa qui.")}</section>`}</div>`;
+      : `${rubrica && !tel.matches ? "" : `<div class="st-azioni nx-entra nx-scorre">${filtri.map(([k, t]) => `<button class="st-chip" data-crm-filtro="${k}" aria-pressed="${k === f}">${t}</button>`).join("")}</div>`}<section class="st-card nx-entra">${rubrica ? (elencoC || vuoto("Nessun cliente trovato.")) + (!testo && altri.length >= 50 ? '<p class="nx-nota">Gli ultimi 50. Per gli altri scrivi il nome in Cerca.</p>' : "") : tt.map(riga).join("") || (resto ? "" : vuoto("Nessuna trattativa qui."))}</section>`}${resto}</div>`;
 }
 document.addEventListener("click", e => { const b = e.target.closest && e.target.closest("[data-nx-tutte]"); if (!b) return; mem.set("crm.filtro", b.dataset.nxTutte); mem.set("nx.clienti", "elenco"); St.rendiTab(); });
 St.viste = {oggi: vistaOggi, officina: vistaOfficina, agenda: vistaAgenda, stock: vistaStock, crm: vistaClienti};
