@@ -7,7 +7,7 @@ FASCE = [(None, 32600, 0), (32601, 36600, 1), (36601, 38900, 2), (38901, 42200, 
 
 
 def pagina(prezzo=38950, cat=3, assente=False, desc="RS Q3<br />TAGLIANDI &amp; GARANZIA<br /><strong>dotata di:</strong>"):
-    d = {"images": [f"https://prod.pictures.autoscout24.net/listing-images/f{i}.jpg/720x540.webp" for i in range(15)], "description": desc, "createdTimestampWithOffset": "2026-12-03T07:43:43.488Z", "dpvStatistics": {"interaction": 236, "favorites": 9},
+    d = {"description": desc, "createdTimestampWithOffset": "2026-12-03T07:43:43.488Z", "dpvStatistics": {"interaction": 236, "favorites": 9},
          "prices": {"public": {"priceRaw": prezzo, "category": 0 if assente else cat, "isCategoryAbsent": assente, "median": None if assente else 39100,
                                "evaluationRanges": None if assente else [{"minimum": a, "maximum": b, "category": c} for a, b, c in FASCE]}},
          "vehicle": {"bodyColor": "Grigio", "bodyColorOriginal": None, "numberOfDoors": 5, "numberOfSeats": 5, "newDriverSuitable": False, "bodyType": "SUV/Fuoristrada/Pick-up",
@@ -67,16 +67,12 @@ def test_giro_vero_riempie_solo_i_vuoti_e_si_ferma_se_bloccati():
     @contextmanager
     def connetti():
         yield db
-    for i in range(12):
-        db.execute("INSERT INTO gestionale_foto (auto_id, posizione, origine_url) SELECT min(id), %s, %s FROM gestionale_auto", (i, f"https://prod.pictures.autoscout24.net/listing-images/f{i}.jpg/1280x960.webp"))
     pagine = {"a": (200, pagina()), "b": (404, ""), "c": (403, "")}
     n = AS.aggiorna(1, connetti, lambda u: pagine[u[-1]], pausa=0)
     assert (n["lette"], n["sparite"]) == (1, 1)
     r = [dict(x) for x in db.execute("SELECT descrizione, colore, porte, carrozzeria, dotazioni, in_stock_dal::text AS dal, as24, as24_at FROM gestionale_auto ORDER BY id").fetchall()]
     assert (r[0]["descrizione"], r[0]["colore"], r[0]["porte"], r[0]["carrozzeria"], r[0]["dal"]) == ("la mia", "Grigio", 5, "suv", "2026-12-03")
     assert "Navigatore" in str(r[0]["dotazioni"]) and AS.per_stock(r[1]["as24"], 38950) == {"tolta": True} and r[2]["as24_at"] is None
-    f = [x["origine_url"] for x in db.execute("SELECT origine_url FROM gestionale_foto ORDER BY posizione").fetchall()]
-    assert len(f) == 15 == len(set(f)) and f[-1].endswith("f14.jpg/1280x960.webp")
     from dealfinder.web import studio_dati as D
     s = D.stock(db, 1, {"stato": "tutte"})
     assert next(x for x in s["auto"] if x.get("autoscout24", {}).get("medio"))["autoscout24"]["etichetta"] == "Buon prezzo"

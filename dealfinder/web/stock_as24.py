@@ -47,7 +47,6 @@ def leggi_scheda(pagina: str) -> dict | None:
             "scheda": {"descrizione": re.sub(r"\n{3,}", "\n\n", testo).strip()[:5000] or None, "dotazioni": list(dict.fromkeys(dot))[:60] or None,
                        "colore": str(v.get("bodyColorOriginal") or v.get("bodyColor") or "")[:40] or None, "carrozzeria": CARROZZERIE.get(str(v.get("bodyType") or "").lower()),
                        "porte": _int(v.get("numberOfDoors")), "posti": _int(v.get("numberOfSeats"))},
-            "foto": [re.sub(r"/\d+x\d+\.(?:webp|jpg)$", "/1280x960.webp", f) for f in d.get("images") or [] if isinstance(f, str)],
             "euro": eu.get("formatted") if isinstance(eu, dict) else None}
 
 
@@ -61,15 +60,6 @@ def salva(conn, did: int, aid: int, letto: dict) -> None:
                  "WHERE id=%s AND dealer_id=%s",
                  (json.dumps(a, ensure_ascii=False), s["descrizione"], s["colore"], a.get("online_dal"), s["carrozzeria"], s["porte"], s["posti"],
                   json.dumps(s["dotazioni"], ensure_ascii=False) if s["dotazioni"] else None, aid, did))
-    # le foto che mancano, solo se quelle che ci sono vengono tutte dall'annuncio: se il salone le ha cambiate restano le sue
-    from . import gestionale_import as GI
-    ho = [r["u"] for r in conn.execute("SELECT f.origine_url AS u FROM gestionale_foto f JOIN gestionale_auto g ON g.id=f.auto_id WHERE g.id=%s AND g.dealer_id=%s ORDER BY f.posizione",
-                                       (aid, did)).fetchall()]
-    chiave = lambda u: str(u).rsplit("/", 1)[0]
-    if all(ho):
-        nuove = [f for f in letto.get("foto") or [] if GI.foto_ammessa(f) and chiave(f) not in {chiave(u) for u in ho}]
-        for i, f in enumerate(nuove[:max(0, GI.MAX_FOTO_IMPORT - len(ho))]):
-            conn.execute("INSERT INTO gestionale_foto (auto_id, posizione, origine_url) VALUES (%s,%s,%s)", (aid, len(ho) + i, f))
 
 
 def aggiorna(did: int, connetti=None, scarica=None, pausa: float = PAUSA_S) -> dict:
