@@ -38,7 +38,8 @@ STRUTTURATI = {"dati": dict, "letti": (list, str), "operatori": list, "orari": d
                "clip": list, "reti": (list, str),      # 12/12 video-social: video da montare (id), social dove pubblicare
                # 15/12 simulazioni: «Salva orari» del calendario social manda {slot: {"1": ["12:30"], ...}}: senza questa
                # riga il tasto rispondeva sempre «Campo non valido: slot» (gli orari li controlla studio_planner.salva_orari)
-               "slot": dict}
+               "slot": dict,
+               "ct_campi": dict, "ct_opzioni": dict, "ct_cliente_dati": dict, "ct_auto_dati": dict, "ct_permuta": dict, "ct_voci": list}      # 02/01: contratto e vendita
 
 
 def _app():

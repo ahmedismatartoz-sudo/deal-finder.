@@ -4,7 +4,6 @@ Un pagamento può essere arrivato (acconto, contanti, bonifico) o atteso. Quello
 estratto conto caricato) compare un'entrata con quell'importo e quel nome. Importo giusto ma nome diverso, o il contrario: si avvisa, non si segna."""
 from __future__ import annotations
 
-import json
 import re
 
 from . import studio_dati as D
@@ -41,11 +40,9 @@ def accordo(conn, did: int, auto_id: int) -> dict | None:
     """Cosa dice l'ultimo contratto di vendita (o la prenotazione) di quest'auto: totale con le voci, permuta, finanziato, chi compra. Da lì si
     sa quanto manca davvero, a chi scrivere e quale trattativa è chiusa."""
     from . import contratto_voci as CV
-    r = conn.execute("SELECT id, estratto->'carta'->'dati' AS d FROM studio_chat_file WHERE dealer_id=%s AND estratto->'carta'->>'auto_id'=%s AND estratto->'carta'->>'tipo' IN ('vendita','caparra') "
-                     "ORDER BY (estratto->'carta'->>'tipo'='vendita') DESC, id DESC LIMIT 1", (did, str(int(auto_id)))).fetchone()
-    d = r["d"] if r else None
-    d = json.loads(d) if isinstance(d, str) else d
-    if not isinstance(d, dict):
+    from . import studio_contratto as SC
+    d = SC.del_contratto(conn, did, auto_id)
+    if d is None:
         return None
     perm, c = d.get("permuta") or {}, d.get("cliente") or {}
     cli = D.trova_cliente(conn, did, cliente_id=c["_id"]) if c.get("_id") else None

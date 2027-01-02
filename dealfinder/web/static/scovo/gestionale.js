@@ -45,6 +45,9 @@ function toast(msg) {
   el.textContent = msg; el.hidden = false;
   clearTimeout(toastT); toastT = setTimeout(() => { el.hidden = true; }, 3200);
 }
+/* 02/01: chi ha Studio vende dalla finestra (studio_venduta.js): cliente, garanzia, contratto, Carmove. false = si fa come prima */
+const chiamaStudio = (p, body) => api(p, body ? {method: "POST", body} : {});
+async function vendita(id) { const a = auto(id), sv = window.SkovoVenduta; if (!sv) return false; try { return await sv.apri({id, nome: [a.marca, a.modello].filter(Boolean).join(" "), chiama: chiamaStudio, scarica, dopo: carica}); } catch (e) { toast(e.message); return true; } }
 const mancaAuto = a => (a.google_manca || []).filter(x => !x.startsWith("codice negozio"));   /* il codice negozio è del salone, non dell'auto */
 const auto = id => (G.dati.auto || []).find(a => a.id === Number(id));
 
@@ -353,6 +356,7 @@ const AZIONI = {
   },
   async rimetti(el) { return AZIONI.conferma(el); },
   async venduta(el) {
+    if (await vendita(el.dataset.id)) return;
     if (!confirm("Segno l'auto come venduta? Esce dal mini-sito e dal feed.")) return;
     try { await api(`/api/gestionale/auto/${el.dataset.id}/venduta`, {method: "POST"}); carica(); } catch (e) { toast(e.message); }
   },
@@ -425,11 +429,11 @@ document.addEventListener("submit", async e => {
       if (f.dataset.pubblica) v.stato = "in_vendita";
       v.dotazioni = f.querySelector("#dotazioni").value.split("\n").map(x => x.trim()).filter(Boolean);
       if (window.GSC) Object.assign(v, GSC.valoriScheda(f));
-      const id = f.dataset.id;
+      const id = f.dataset.id, prima = id ? (auto(id) || {}).prezzo : null;
       const r = await api(id ? `/api/gestionale/auto/${id}` : "/api/gestionale/auto", {method: id ? "PUT" : "POST", body: v});
       sostituisci(r.auto);
       if (id && f.dataset.pubblica && window.GSC) { $dlg.close(); toast("In vendita: scegli dove pubblicarla"); GSC.apriPubblica(r.auto); carica(true); }
-      else if (id) { $dlg.close(); toast("Salvata"); carica(); } else { apriScheda(r.auto); toast("Salvata: ora aggiungi le foto"); carica(true); }
+      else if (id) { $dlg.close(); toast("Salvata"); carica(); if (window.SkovoVenduta && prima && r.auto.prezzo !== prima) window.SkovoVenduta.dopoPrezzo({id, chiama: chiamaStudio}); } else { apriScheda(r.auto); toast("Salvata: ora aggiungi le foto"); carica(true); }
     } else if (f.id === "f-annuncio") {
       errore("e-annuncio", "");
       const r = await api(`/api/gestionale/auto/${f.dataset.id}`, {method: "PUT", body: valori(f, ["titolo_annuncio", "testo_annuncio"])});

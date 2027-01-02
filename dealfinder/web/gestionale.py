@@ -476,8 +476,9 @@ def aggiorna_auto(conn, dealer_id: int, aid: int, data: dict, testo_da: str = "m
                      list(d.values()) + ([testo_da] if "testo_da=%s" in sets else []) + [aid, dealer_id])
         conn.commit()
         from . import studio_collegato as CO
-        if prima["stato"] == "venduta" and d.get("stato"):        # 02/01: «non era venduta», da ogni strada: si ferma anche Carmove
-            CO.non_era_venduta(conn, dealer_id, aid)
+        if prima["stato"] == "venduta" and d.get("stato"):        # 02/01: «non era venduta», da ogni strada: si fermano anche Carmove e il contratto nato dalla vendita
+            from . import studio_venduta as SV
+            SV.non_era_venduta(conn, dealer_id, aid)
         if d.get("prezzo") and d["prezzo"] != prima["prezzo"]:    # 02/01: prezzo cambiato dal salone: anche su Carmove
             CO.prezzo_cambiato(conn, dealer_id, aid, prima["prezzo"], d["prezzo"])
     return _mia(conn, dealer_id, aid)
@@ -1023,7 +1024,7 @@ def pagina(request: Request):
              cartella / "gestionale_canali.js", cartella / "gestionale_canali.css",          # aggancio canali
              cartella / "gestionale_inserimento.js", cartella / "gestionale_inserimento.css",
              cartella / "gestionale_annunci.js", cartella / "gestionale_rata.js", cartella / "gestionale_annunci.css",  # aggancio annunci/rata
-             cartella / "gestionale_pratica.js", cartella / "gestionale_pratica.css"]                 # aggancio pratica
+             cartella / "gestionale_pratica.js", cartella / "gestionale_pratica.css", cartella / "studio_venduta.js"]                 # aggancio pratica
     chiave = tuple(f.stat().st_mtime_ns for f in files)
     if _pagina_cache.get("chiave") != chiave:
         ver = hashlib.sha256(b"".join(f.read_bytes() for f in files[1:])).hexdigest()[:10]

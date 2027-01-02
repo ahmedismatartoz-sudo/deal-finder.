@@ -193,6 +193,7 @@ const GSC = (() => {
   /* ---------- vendita ---------- */
   async function togli(id) {
     const a = auto(id);
+    if (a.stato !== "venduta" && typeof vendita === "function" && await vendita(id)) return;
     const pub = PORTALI.filter(p => ["pubblicato", "da_aggiornare", "da_togliere"].includes(((a.canali || {})[p.id] || {}).stato));
     if (!confirm(`Segno ${a.titolo} come venduta e la tolgo da ${pub.length ? pub.map(p => p.nome).join(", ") : "mini-sito e feed"}?`)) return;
     try {

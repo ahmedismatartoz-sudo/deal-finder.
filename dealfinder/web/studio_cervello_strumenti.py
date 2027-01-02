@@ -114,8 +114,9 @@ STRUMENTI = [
      _p(stato=["in_vendita", "venduta", "bozza", "tutte"], testo=_STR, ferme_da_giorni=_INT), [], False),
     ("cambia_prezzo", "Cambia il prezzo di un'auto dello stock. AZIONE IMPORTANTE: chiede conferma.",
      _p(id=_INT, testo=(_STR, "marca/modello/targa se non sai l'id"), prezzo=_INT), ["prezzo"], True),
-    ("vendi_auto", "Segna venduta un'auto dello stock e la toglie da tutti i portali. AZIONE IMPORTANTE: chiede conferma.",
-     _p(id=_INT, testo=_STR, prezzo_vendita=_INT), [], True),
+    ("vendi_auto", "Segna venduta un'auto dello stock, la toglie da tutti i portali e, se sai a chi, prepara il contratto in bozza (un solo strumento: non aggiungere contratto_auto). AZIONE IMPORTANTE: chiede conferma.",
+     _p(id=_INT, testo=_STR, prezzo_vendita=_INT, cliente=(_STR, "a chi, se l'ha detto"), garanzia=(_STR, "quella a pagamento che ha detto: «3 anni»"), caparra=_INT, sconto=_INT,
+        senza_contratto=("boolean", "true solo se dice che il contratto non lo vuole")), [], True),
     ("conti", "Conti del periodo: auto vendute e margini, officina, ore, lavori aperti, valore dello stock.",
      _p(periodo=["oggi", "settimana", "mese", "mese_scorso", "anno"]), [], False),
     # Germania
@@ -595,7 +596,7 @@ def _gestori(gate, log_use) -> dict:
         "sposta_appuntamento": _sposta_appuntamento, "riepilogo": D.riepilogo,
         "magazzino": D.magazzino, "carica_ricambio": D.carica_ricambio, "prepara_ordine": D.prepara_ordine,
         "invia_ordine": D.invia_ordine, "ordine_arrivato": D.ordine_arrivato, "ordini": D.ordini, "stock": D.stock,
-        "cambia_prezzo": D.cambia_prezzo, "vendi_auto": D.vendi_auto, "conti": D.conti,
+        "cambia_prezzo": D.cambia_prezzo, "vendi_auto": _vendi_auto, "conti": D.conti,
         "cerca_germania": G.cerca, "salva_caccia": G.salva_caccia, "cacce": G.cacce_voce, "dettaglio_germania": G.dettaglio,
         "togli_riga": D.togli_riga_voce, "correggi_riga": D.correggi_riga,
         "ricambi_arrivati": D.ricambi_arrivati, "cosa_mi_sono_perso": D.cosa_mi_sono_perso, "ricorda_fatto": D.ricorda_fatto,
@@ -607,6 +608,12 @@ def _gestori(gate, log_use) -> dict:
     from . import studio_moduli as M
     out.update(M.gestori())
     return out
+
+
+def _vendi_auto(conn, did: int, a: dict) -> dict:
+    """02/01: venduta a qualcuno = anche il contratto in bozza, come dal tasto (studio_venduta)."""
+    from . import studio_venduta as SV
+    return SV.da_voce(conn, did, a)
 
 
 RIGHE_INSIEME = 30
@@ -1007,6 +1014,8 @@ def frase_esito(nome: str, out: dict) -> str:
         n = out.get("annunci_da_togliere")
         s += f". La tolgo da {n} portal{'e' if n == 1 else 'i'}." if n else "."
         mano = out.get("togli_a_mano")
+        from . import studio_venduta as SV
+        s += SV.coda_frase(out)
         return s + (f" Su {', '.join(mano)} non ho il link dell'annuncio: toglilo tu dal portale." if mano else "")
     if nome == "cambia_prezzo":
         from . import estensione_prezzi as EP

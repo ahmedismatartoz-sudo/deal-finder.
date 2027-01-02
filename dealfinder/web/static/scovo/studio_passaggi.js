@@ -134,6 +134,8 @@
   function apriFormAuto(btn) {
     const r = btn.closest("[data-pg-auto]");
     if (!r) return;
+    const sv = window.SkovoVenduta;                                  /* 02/01: «Venduta» ha la sua finestra (studio_venduta.js): cliente, garanzia, contratto, Carmove */
+    if (btn.dataset.pgApri === "venduta" && sv && sv.studio) { ricorda("auto", r.dataset.pgAuto, r.dataset.pgNome, "auto del salone"); chiudiEsiti(); sv.apri({id: r.dataset.pgAuto, nome: r.dataset.pgNome, ...sv.studio}).catch(e => toast(e.message, "errore")); return; }
     const tipo = btn.dataset.pgApri, id = r.dataset.pgAuto, html = formAuto(tipo, id, r.dataset.pgPrezzo, r.dataset.pgNome);
     document.querySelectorAll(".pg-form-box").forEach(x => x.remove());
     let box;
@@ -168,6 +170,7 @@
       const box = f.closest(".pg-form-box");
       if (box && box.closest("#pg-esiti")) { box.innerHTML = `<p class="st-ok">${esc(o.risposta || "Fatto")}</p>`; if (C.q) cerca(C.q); }
       else St.rendiTab();
+      if (strumento === "cambia_prezzo" && window.SkovoVenduta && window.SkovoVenduta.studio) window.SkovoVenduta.dopoPrezzo({id: f.dataset.pgId, ...window.SkovoVenduta.studio});
     } catch (e) { out.textContent = e.message; }
     finally { tasto.disabled = false; }
   }
@@ -442,7 +445,7 @@
         /* ondata 3 manuale: mancano i dati del cliente -> si apre la scheda con il mini-modulo (solo i campi che mancano) */
         if (!o.ok && Array.isArray(o.campi) && o.campi.length && o.cliente_id != null && St.fatturaBloccata) return await St.fatturaBloccata(ds.pgFatturaSi, o);
         if (!o.ok) { const box = t.closest(".pg-tasti"); if (box) box.innerHTML = `<small>${esc(o.motivo || "Fattura non emessa")}</small>`; return; }
-        toast(`Fattura ${o.numero || ""} emessa`); delete S.dati.officina; return St.rendiTab();
+        toast(o.frase || `Fattura ${o.numero || ""} emessa`); delete S.dati.officina; return St.rendiTab();
       }
       if ("pgTutti" in ds) return await tuttiVisti();
       if ("pgProm" in ds) return finestraPromemoria();

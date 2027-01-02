@@ -84,7 +84,7 @@ def applica(d: dict, a: dict, listino: dict, soldi, giorno) -> None:
         x = x if isinstance(x, dict) else {"nome": x}
         nome = _pulito(x.get("nome"))
         prezzo = soldi(x["prezzo"], nome) if x.get("prezzo") not in (None, "") else None
-        simili = trova(lis, nome)
+        simili = [v for v in lis if _norma(v["nome"]) == _norma(nome)] if x.get("esatta") else trova(lis, nome)      # esatta: dalla schermata, dove la voce si tocca
         if len(simili) > 1:
             raise D.Errore(f"«{nome}» nel listino può essere più di una voce: {_elenco(simili)}. Quale?")
         voce = {"nome": simili[0]["nome"] if simili else nome[:1].upper() + nome[1:], "prezzo": prezzo if prezzo is not None else simili[0]["prezzo"] if simili else None}
@@ -165,20 +165,25 @@ def totale(d: dict) -> float:
     return round(p + sum(float(v["prezzo"]) for v in d.get("voci") or []) - float(d.get("sconto") or 0), 2) if p else 0.0
 
 
+def saldo(d: dict) -> float:
+    """Quanto resta da pagare alla consegna: totale meno caparra, permuta e finanziamento. Sotto zero = importi che non tornano."""
+    perm = d.get("permuta") or {}
+    return round(totale(d) - float(d.get("caparra") or 0) - (float(perm.get("valore") or 0) if perm.get("presente", True) else 0.0) - float(d.get("finanziato") or 0), 2)
+
+
 def controlla(d: dict, limite: float) -> None:
     from .carte_modelli import eur
     tot = totale(d)
     if float(d.get("sconto") or 0) and tot <= 0 and d.get("prezzo"):
         raise D.Errore("lo sconto è più alto del prezzo: ricontrollalo")
-    perm = float((d.get("permuta") or {}).get("valore") or 0)
-    saldo = round(tot - float(d.get("caparra") or 0) - perm - float(d.get("finanziato") or 0), 2)
-    if tot and saldo < 0 and d.get("finanziato"):
+    resto = saldo(d)
+    if tot and resto < 0 and d.get("finanziato"):
         raise D.Errore(f"caparra, permuta e finanziamento insieme superano il totale ({eur(tot)}): ricontrolla gli importi")
     div = d.get("saldo_diviso") or {}
     if div and tot:
-        if sum(div.values()) > saldo + 0.01 or (len(div) == 2 and abs(sum(div.values()) - saldo) > 0.01):
-            raise D.Errore(f"bonifico e contanti non tornano con il saldo di {eur(saldo)}: ricontrolla gli importi")
-    b, c = diviso(d, saldo)
+        if sum(div.values()) > resto + 0.01 or (len(div) == 2 and abs(sum(div.values()) - resto) > 0.01):
+            raise D.Errore(f"bonifico e contanti non tornano con il saldo di {eur(resto)}: ricontrolla gli importi")
+    b, c = diviso(d, resto)
     if c and c >= limite:
         raise D.Errore(f"{eur(c)} in contanti non si può: il limite di legge è sotto {eur(limite)} in tutto, anche a rate. Il resto dimmelo in bonifico")
     data, km = d.get("guasto_data"), d.get("guasto_km")
@@ -224,6 +229,32 @@ def degrado(d: dict) -> dict:
     return out
 
 
+# ================================================================== «Incolla il listino»
+_RIGA = re.compile(r"^(?P<nome>.*?\S)[\s:;=|–—-]+(?P<e>€|euro)?\s*(?P<n>\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d+(?:[.,]\d{1,2})?)\s*(?P<f>€|euro|eur)?\s*[.;,]?$", re.I)
+
+
+def riconosci(testo: str, listino: dict) -> dict:
+    """Righe «nome prezzo» -> le voci da far vedere PRIMA di salvare. Quello che non si capisce si rimanda indietro, mai indovinato."""
+    from .studio_carte import soldi
+    voci, no = [], []
+    for riga in str(testo or "").splitlines()[:200]:
+        riga = re.sub(r"\s+", " ", riga).strip(" \t•*·-–—")
+        if not riga:
+            continue
+        m = _RIGA.match(riga)
+        nome = re.sub(r"[\s:;=|–—-]+$", "", m["nome"]) if m else ""
+        # «Garanzia 24» senza euro: 24 sono i mesi, il prezzo manca
+        if not m or not re.search(r"\w", nome) or (_norma(nome) == "garanzia" and not (m["e"] or m["f"]) and "," not in m["n"] and float(m["n"]) <= 120):
+            no.append(riga[:120])
+            continue
+        nome = _pulito(nome)
+        gia = next((v for v in listino.get("voci") or [] if _norma(v["nome"]) == _norma(nome)), None)
+        nuova = {"nome": gia["nome"] if gia else nome[:1].upper() + nome[1:], "prezzo": soldi(m["n"], nome) or 0.0, **({"prima": gia["prezzo"]} if gia else {}),
+                 **({"sempre": True} if gia and gia.get("sempre") else {})}
+        voci = [v for v in voci if _norma(v["nome"]) != _norma(nuova["nome"])] + [nuova]      # ripetuta: vale l'ultima
+    return {"voci": voci[:VOCI_MAX], "non_capite": no[:30]}
+
+
 # ================================================================== lo strumento di Jarvis
 def t_voci(conn, user: dict, a: dict) -> dict:
     did, a = user["id"], dict(a or {})
@@ -233,6 +264,11 @@ def t_voci(conn, user: dict, a: dict) -> dict:
     if azione == "leggi":
         return {"ok": True, **x, "frase": f"Nel listino del contratto ci sono {len(x['voci'])} voci." if x["voci"] else
                 "Il listino del contratto è vuoto: dimmi le voci e i prezzi, anche con una foto."}
+    if azione == "ordina":                                                   # i nomi nell'ordine voluto; quelli non detti restano in fondo
+        posto = {_norma(v.get("nome")): i for i, v in reversed(list(enumerate(voci)))}
+        x["voci"].sort(key=lambda v: posto.get(_norma(v["nome"]), len(posto)))
+        _salva(conn, did, x)
+        return {"ok": True, **x, "frase": "Fatto: ordine del listino cambiato."}
     if not voci and not isinstance(a.get("degrado"), dict):
         raise D.Errore("dimmi quale voce" + ("" if azione == "togli" else " e a che prezzo"))
     fatto = []
@@ -250,8 +286,17 @@ def t_voci(conn, user: dict, a: dict) -> dict:
         if p is None:
             raise D.Errore(f"manca il prezzo di «{nome}»")
         m = v.get("mesi") or prima.get("mesi") or (_mesi(nome) if garanzia(nome) else None)
-        nuova = {"nome": prima.get("nome") or nome, "prezzo": p, **({"mesi": D.intero(m, "mesi", 1, 120)} if m else {}),
+        chiamata = _pulito(v["nuovo_nome"]) if v.get("nuovo_nome") else prima.get("nome") or nome
+        if any(k != i and _norma(y["nome"]) == _norma(chiamata) for k, y in enumerate(x["voci"])):
+            raise D.Errore(f"«{chiamata}» nel listino c'è già")
+        if _norma(chiamata) != _norma(nome):
+            m = v.get("mesi") or (_mesi(chiamata) if garanzia(chiamata) else None)
+        nuova = {"nome": chiamata, "prezzo": p, **({"mesi": D.intero(m, "mesi", 1, 120)} if m else {}),
                  **({"sempre": True} if (v["sempre"] if isinstance(v.get("sempre"), bool) else prima.get("sempre")) else {})}
+        if nuova.get("sempre") and garanzia(nuova):                          # una sola garanzia per contratto: sempre accesa può essercene una
+            for y in x["voci"]:
+                if garanzia(y):
+                    y.pop("sempre", None)
         if i is None:
             x["voci"].append(nuova)
         else:
@@ -285,8 +330,8 @@ _S, _N, _I, _B = "string", "number", "integer", "boolean"
 STRUMENTO = ("voci_contratto", "Il listino del salone per il CONTRATTO di vendita: garanzie a pagamento, messa su strada, minivoltura, supplementi (cambio automatico, 4x4), "
              "con i prezzi detti da lui o letti da una sua foto. sempre = va in ogni contratto. degrado = la sua regola del foglio degrado (condizioni = il testo suo, "
              "mai scritto da te). azione leggi / aggiungi (anche per cambiare un prezzo) / togli. I prezzi dell'officina sono un'altra cosa (prezzi_officina).",
-             {"azione": {"type": _S, "enum": ["leggi", "aggiungi", "togli"]},
+             {"azione": {"type": _S, "enum": ["leggi", "aggiungi", "togli", "ordina"]},
               "voci": {"type": "array", "items": {"type": "object", "properties": {
-                  "nome": {"type": _S}, "prezzo": {"type": _N}, "mesi": {"type": _I, "description": "solo per le garanzie"}, "sempre": {"type": _B}}, "required": ["nome"]}},
+                  "nome": {"type": _S}, "nuovo_nome": {"type": _S}, "prezzo": {"type": _N}, "mesi": {"type": _I, "description": "solo per le garanzie"}, "sempre": {"type": _B}}, "required": ["nome"]}},
               "degrado": {"type": "object", "properties": {"attivo": {"type": _B}, "perc_km": {"type": _N}, "ogni_km": {"type": _I}, "perc_mese": {"type": _N},
                                                            "condizioni": {"type": _S}}}}, [], False)

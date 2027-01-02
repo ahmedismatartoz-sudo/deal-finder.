@@ -300,7 +300,7 @@ def vendita(c: dict) -> dict:
     prezzo = CV.totale({"prezzo": solo_auto, "voci": voci, "sconto": sconto})            # con le voci è il totale pattuito
     vperm = float(perm.get("valore") or 0) if perm.get("presente") else 0.0
     vfin = float(ec.get("finanziato") or 0)
-    saldo = max(0.0, round(prezzo - caparra - vperm - vfin, 2))
+    saldo = max(0.0, CV.saldo({"prezzo": solo_auto, "voci": voci, "sconto": sconto, "caparra": caparra, "permuta": perm if perm.get("presente") else {}, "finanziato": vfin}))
     bonifico, contanti = CV.diviso(ec, saldo)
     tipo = ec.get("caparra_tipo")
     tipo_cap = {"confirmatoria": "caparra confirmatoria (art. 1385 c.c.)", "penitenziale": "caparra penitenziale (art. 1386 c.c.)"}.get(
@@ -398,6 +398,8 @@ def vendita(c: dict) -> dict:
               "In caso di inadempimento di una delle parti si applicano le norme del codice civile"
               + (" e, per la caparra confirmatoria, l'art. 1385 c.c." if caparra and tipo == "confirmatoria" else "."))]
     cl.append(_dati_personali("dal Venditore", "L'Acquirente"))
+    if c.get("privacy") in ("si", "no"):                       # solo la risposta che ha dato il cliente: niente risposta, niente riga
+        cl[-1]["testo"].append(f"Consenso dell'Acquirente al trattamento dei dati personali (Regolamento UE 2016/679): **{'sì' if c['privacy'] == 'si' else 'no'}**.")
     if consumatore:
         cl.append(_c("foro", "Foro competente", "Per ogni controversia è competente il giudice del luogo di residenza o di domicilio "
                                                 "dell'Acquirente consumatore (art. 66-bis del Codice del consumo)."))

@@ -212,6 +212,8 @@ def _applica(d: dict, a: dict, tipo: str, listino: dict | None = None) -> dict:
         if len(piu) == 1:                                      # «garanzia 36 mesi»: è quella a pagamento del suo listino, la legale resta la sua
             a = {**a, "garanzia_mesi": None, "voci": [*(a.get("voci") or []), piu[0]["nome"]]}
         CV.applica(d, a, listino or {}, soldi, _giorno)
+        from . import studio_contratto as SC
+        SC.interni(d, a)
     if a.get("garanzia_mesi") not in (None, ""):
         d["garanzia_mesi"] = D.intero(a["garanzia_mesi"], "mesi di garanzia", 1, 60)
         d.pop("garanzia_di_serie", None)
@@ -406,7 +408,7 @@ def costruisci(tipo: str, d: dict) -> dict:
     if tipo == "vendita":
         return CM.vendita({**{k: d.get(k) for k in ("numero", "data_contratto", "data_consegna", "luogo_consegna", "luogo_firma", "garanzia_mesi",
                                                     "passaggio_carico", "costo_passaggio", "clausole_extra", "foro", "voci", "degrado", "listino_nuovo",
-                                                    "guasto_data", "guasto_km")},
+                                                    "guasto_data", "guasto_km", "privacy")},
                            "dicitura_iva": CM.dicitura_iva(d.get("regime"), d.get("data_contratto")), "venditore": d["salone"],
                            "acquirente": d["cliente"], "auto": d["auto"], "permuta": d.get("permuta") or {}, "stato_note": d.get("difetti"),
                            "economico": {k: d.get(k) for k in ("prezzo", "caparra", "caparra_tipo", "pagamento", "pagamento_note", "sconto", "finanziato",
@@ -451,12 +453,18 @@ def consegna_file(conn, user: dict, doc: dict, tipo: str, dati: dict | None, aut
         nome = f"{base} (v{int(origine.get('versione') or 1) + 1}){ext}"
     else:
         nome = _nome_suo(conn, did, nome, genere, (dati or {}).get("numero"))
+    if tipo == "vendita" and dati is not None:                  # 02/01: il contratto è uno solo, qui e sulla schermata
+        from . import studio_contratto as SC
+        SC.tieni(conn, did, dati, modifiche, auto_id)
     out = CH._nuova_versione(conn, did, da, origine, genere, contenuto, nome, fatto=fatto)
     carta = json.loads(json.dumps({"tipo": tipo, "doc": doc, "dati": dati, "modifiche": modifiche or [], "auto_id": auto_id}, ensure_ascii=False, default=str))
     conn.execute("UPDATE studio_chat_file SET estratto = COALESCE(estratto, '{}'::jsonb) || %s::jsonb, scade = NULL WHERE id=%s AND dealer_id=%s",
                  (json.dumps({"carta": carta, "impronta": impronta}, ensure_ascii=False), out["file_id"], did))
     conn.commit()
     out.setdefault("documento", f"/api/studio/chat/file/{out['file_id']}")
+    if tipo == "vendita" and dati is not None:
+        SC.file_fatto(conn, did, dati, out["file_id"], doc)
+        out["_schermo"] = {**(out.get("_schermo") or {}), "contratto": dati["contratto_id"]}
     if auto_id and tipo in NEI_DOCUMENTI_AUTO:
         p = GP._pratica(conn, did, int(auto_id), crea=True)
         i = GP.salva_documento(conn, did, p["id"], NEI_DOCUMENTI_AUTO[tipo], out["nome"], CH.MIME[genere], contenuto)
@@ -521,7 +529,8 @@ def contratto_auto(conn, user: dict, a: dict) -> dict:
     tipo = TIPI.get(re.sub(r"[\s-]+", "_", str(a.get("tipo") or "").strip().lower()))
     if not tipo:
         raise D.Errore("che documento preparo? vendita, acquisto, caparra, conto vendita, incarico, procura, ricevuta, sollecito, diffida o lettera")
-    d, presi, auto_id = raccogli(conn, user, tipo, a)
+    from . import studio_contratto as SC
+    d, presi, auto_id = (SC.da_riprendere(conn, user, a) if tipo == "vendita" else None) or raccogli(conn, user, tipo, a)
     if tipo in CON_AUTO_DELLO_STOCK and not CM.veicolo(d["auto"]):
         raise D.Errore("per quale auto? dimmi marca e modello o la targa")
     if tipo == "ricevuta" and d.get("importo") and d.get("prezzo") and d.get("saldo") is None:
@@ -653,8 +662,9 @@ def _diverse(prima: dict, dopo: dict) -> list[str]:
 
 
 def correggi_documento(conn, user: dict, a: dict) -> dict:
+    from . import studio_contratto as SC
     a = dict(a or {})
-    f = _trova(conn, user, a)
+    f = SC.per_correggere(conn, user, a, lambda: _trova(conn, user, a))
     carta = f["estratto"]["carta"]
     tipo, prima = carta["tipo"], carta["doc"]
     doc, dati = copy.deepcopy(prima), copy.deepcopy(carta.get("dati"))
@@ -724,11 +734,14 @@ def correggi_documento(conn, user: dict, a: dict) -> dict:
         if m["azione"] == "cambia" and c and c.get("tabella") and testo:
             avviso = (avviso + "; " if avviso else "") + "la tabella di quella clausola è rimasta: i dati si cambiano con campi"
     cambiate = _diverse(prima, doc)
-    if not cambiate and formato == adesso:
+    interni = SC.solo_interni(conn, user, f, dati) if campi and not cambiate and formato == adesso else None
+    if interni:
+        return interni
+    if not cambiate and formato == adesso and f["id"]:
         return {"ok": False, "motivo": "è già scritto così: non ho cambiato niente", "file_id": f["id"], "nome": f["nome"]}
     doc["mancano"] = CM.mancano(doc)
     fatto = [f"cambiato: {'; '.join(cambiate)}"] if cambiate else ["stesso testo, altro formato"]
-    n = consegna_file(conn, user, doc, tipo, dati, carta.get("auto_id"), formato, origine=f, modifiche=modifiche, fatto=fatto)
+    n = consegna_file(conn, user, doc, tipo, dati, carta.get("auto_id"), formato, origine=f if f["id"] else None, modifiche=modifiche, fatto=fatto)
     frase = (f"Corretto: {'; '.join(cambiate)}. Il resto è rimasto identico." if cambiate else
              f"Ecco lo stesso documento in {'Word' if formato == 'word' else 'PDF'}.")
     if avviso:
@@ -907,6 +920,9 @@ _CAMPI = {
     "degrado": {"type": _B, "description": "vendita: metti (true) o togli (false) il foglio degrado"},
     "listino_nuovo": {"type": _N, "description": "foglio degrado: prezzo di listino dell'auto da nuova"},
     "data_guasto": {"type": _S}, "km_guasto": {"type": _I},
+    "stato_contratto": {"type": _S, "enum": ["bozza", "in_lavorazione", "firmato", "consegnato", "annullato"], "description": "vendita: a che punto è"},
+    "note_lavorazione": {"type": _S, "description": "vendita: cosa fare all'auto, promemoria (non va nel contratto)"},
+    "privacy": {"type": _S, "enum": ["si", "no"], "description": "vendita: il consenso ai dati, solo se ha detto lui che il cliente ha risposto"},
     "difetti": {"type": _S, "description": "difetti e danni dichiarati"}, "consegna": {"type": _S, "description": "giorno della consegna"},
     "entro": {"type": _S, "description": "giorno di scadenza (caparra, incarico, procura)"}, "ora": {"type": _S}, "chiavi": {"type": _S},
     "compenso": {"type": _S, "description": "conto vendita: es. 5% o 800"}, "assicurazione": {"type": _S, "description": "conto vendita: chi la paga"},
@@ -959,6 +975,6 @@ REGISTRA = {"voci_contratto": lambda a, o: None if str(a.get("azione") or "") ==
 PROMPT = ("Contratti e atti (vendita, acquisto da privato, caparra, conto vendita, incarico, procura, ricevuta, sollecito, diffida, lettera) = "
           "contratto_auto, subito, con quello che ha detto. Correzioni («cambia la clausola 3», «il prezzo è 14.500», «mettici il telaio», «in Word») = "
           "correggi_documento, mai rifarlo da capo. Garanzie a pagamento, messa su strada, minivoltura, sconto, metà bonifico e metà contanti = stesso contratto_auto (voci, sconto, "
-          "bonifico, contanti); i prezzi fissi che ti detta = voci_contratto. File già fatti = ritrova_documento. Slide e PowerPoint = crea_presentazione. "
+          "bonifico, contanti); i prezzi fissi che ti detta = voci_contratto. Il contratto di vendita è lo stesso della finestra Venduta: quello che cambi qui vale anche lì. File già fatti = ritrova_documento. Slide e PowerPoint = crea_presentazione. "
           "Excel di stock, vendute, magazzino, fatture, clienti = crea_excel con dati (i numeri li legge il server). Un contratto lo chiudi sempre "
           "dicendo cosa è rimasto in bianco e che va fatto vedere a un professionista: nella risposta, mai dentro il contratto.")

@@ -86,6 +86,8 @@ def _prepara_argomenti(conn, did: int, nome: str, a: dict) -> dict:
         a["id"] = g["id"]                                       # si conferma QUELLA auto, non "la prima che somiglia"
         if nome == "vendi_auto" and g.get("stato") == "venduta":           # mai vendere due volte
             raise D.Errore(f"la {g['marca']} {g['modello']} risulta già venduta")
+        if nome == "vendi_auto" and str((_facciata().FRASE.get() or {}).get("testo") or "").startswith("Ho premuto il tasto"):
+            a["dal_tasto"] = True                               # la sua regola del tasto: su Carmove ci va lei, non due volte
         campo = "prezzo_vendita" if nome == "vendi_auto" else "prezzo"
         if a.get(campo) in (None, ""):
             if nome == "cambia_prezzo":
@@ -179,6 +181,10 @@ def riassunto_azione(conn, did: int, nome: str, a: dict) -> str:
     try:
         if nome == "vendi_auto":                       # stessi controlli dell'esecuzione: l'errore si dice subito
             g, p = D.prepara_vendita(conn, did, a)
+            from . import studio_venduta as SV                  # 02/01: se si sa a chi, con il contratto: cliente, totale e conti detti prima del sì
+            con = SV.prepara_voce(conn, did, a, g)
+            if con:
+                return con
             return f"segno venduta la {D.nome_distinto(conn, did, g)}" + (f" a {_eur(p)}" if p else "") + \
                 " e la tolgo da tutti i portali"
         if nome == "cambia_prezzo":
