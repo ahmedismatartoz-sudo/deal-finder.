@@ -14,8 +14,46 @@ import re
 import shutil
 import subprocess
 import tempfile
+import threading
 
 _srv: dict = {}
+
+# 2/1: un psql acceso per ogni query costava 40-170 ms. Con psycopg installato lo stesso testo passa da una connessione tenuta aperta (1-2 ms), una per filo.
+# Quello che vive nella sessione (lucchetti, SET, tabelle temporanee) e i comandi sui database restano su un psql a sé, come prima.
+try:
+    import psycopg
+    from psycopg import pq
+except ImportError:
+    psycopg = None
+_aperte: dict = {}
+_DI_SESSIONE = re.compile(r"(?i)\badvisory|\bset\s+(?:local|session|role|time\s+zone|search_path)\b|\btemp(?:orary)?\b|set_config|\bconcurrently\b|"
+                          r"^\s*(?:set|reset|begin|commit|rollback|vacuum|create\s+database|drop\s+database|copy|lock|listen|notify)\b")
+
+
+def _chiudi(d: str, db: str | None = None) -> None:
+    for k in [k for k in list(_aperte) if k[0] == d and db in (None, k[1])]:
+        c = _aperte.pop(k, None)
+        if c is not None:
+            c.close()
+
+
+def _svelto(d: str, db: str, sql: str):
+    """Il risultato (pq) dello stesso testo su una connessione aperta; None = serve il psql di prima."""
+    if psycopg is None or os.environ.get("PG_VERO_PSQL") or _DI_SESSIONE.search(sql[:20_000]):
+        return None
+    vivi = {t.ident for t in threading.enumerate()}
+    for k in [k for k in list(_aperte) if k[3] not in vivi and k[2] == os.getpid()]:
+        c = _aperte.pop(k, None)
+        if c is not None:
+            c.close()
+    k = (d, db, os.getpid(), threading.get_ident())
+    c = _aperte.get(k)
+    if c is None or c.closed:
+        c = _aperte[k] = psycopg.connect(host=d, port=54329, user="postgres", dbname=db, autocommit=True)
+    r = c.pgconn.exec_(sql.encode())
+    if r.status == pq.ExecStatus.FATAL_ERROR:
+        raise RuntimeError((r.error_message or b"").decode(errors="replace").strip()[:500])
+    return r
 
 
 def _bin(nome: str) -> str | None:
@@ -92,6 +130,12 @@ def nuovo_db(nome: str) -> "Conn | None":
 
 
 def psql(d: str, db: str, sql: str) -> str:
+    if db == "postgres":
+        _chiudi(d)                               # CREATE/DROP DATABASE non vogliono connessioni aperte
+    elif re.match(r"(?i)\s*(select|with)\b", sql) and ";" not in sql.strip().rstrip(";"):
+        r = _svelto(d, db, sql)
+        if r is not None:
+            return "".join("|".join((r.get_value(i, j) or b"").decode() for j in range(r.nfields)) + "\n" for i in range(r.ntuples))
     base = ["psql", "-h", d, "-p", "54329", "-U", "postgres", "-d", db, "-X", "-q", "-t", "-A", "-v", "ON_ERROR_STOP=1"]
     if len(sql) > 100_000:          # 29/11: foto 4K in bytea oltre il limite degli argomenti: il testo da stdin
         r = subprocess.run(base + ["-1", "-f", "-"], input=sql, capture_output=True, text=True, timeout=120)
@@ -160,6 +204,10 @@ class Conn:
     def __init__(self, d: str, db: str):
         self.d, self.db, self.eseguite = d, db, []
 
+    def _json(self, testo: str) -> str:
+        r = _svelto(self.d, self.db, testo)
+        return (r.get_value(0, 0) or b"").decode() if r is not None and r.ntuples else psql(self.d, self.db, testo)
+
     def execute(self, sql, params=None):
         testo = componi(sql, params).strip().rstrip(";")
         self.eseguite.append(testo)
@@ -167,13 +215,16 @@ class Conn:
             return _Ris([], 0)
         low = testo.lower()
         if low.startswith(("select", "with")):
-            out = psql(self.d, self.db, f"SELECT coalesce(json_agg(_r_), '[]') FROM ({testo}) _r_")
+            out = self._json(f"SELECT coalesce(json_agg(_r_), '[]') FROM ({testo}) _r_")
             righe = [_da_json(r) for r in json.loads(out.strip() or "[]")]
             return _Ris(righe, len(righe))
         if re.search(r"(?is)\breturning\b", testo):
-            out = psql(self.d, self.db, f"WITH _r_ AS ({testo}) SELECT coalesce(json_agg(_r_), '[]') FROM _r_")
+            out = self._json(f"WITH _r_ AS ({testo}) SELECT coalesce(json_agg(_r_), '[]') FROM _r_")
             righe = [_da_json(r) for r in json.loads(out.strip() or "[]")]
             return _Ris(righe, len(righe))
+        x = _svelto(self.d, self.db, testo)
+        if x is not None:
+            return _Ris([], int(x.command_tuples or 0) if re.match(rb"(UPDATE|DELETE|INSERT)", x.command_status or b"") else 0)
         base = ["psql", "-h", self.d, "-p", "54329", "-U", "postgres", "-d", self.db, "-X", "-A", "-t", "-v",
                 "ON_ERROR_STOP=1"]
         if len(testo) > 100_000:      # 29/11: foto 4K in bytea oltre il limite degli argomenti: il testo da stdin

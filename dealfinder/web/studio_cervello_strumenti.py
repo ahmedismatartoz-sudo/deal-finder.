@@ -1011,7 +1011,7 @@ def frase_esito(nome: str, out: dict) -> str:
     if nome == "cambia_prezzo":
         from . import estensione_prezzi as EP
         f = EP.frase_portali(out.get("portali") or [])
-        return f"Fatto: {out['auto']} adesso a {_eur(out['adesso'])}." + (f" {f}" if f else "")
+        return f"Fatto: {out['auto']} adesso a {_eur(out['adesso'])}." + (f" {f}" if f else "") + (f" {out['carmove']}" if out.get("carmove") else "")
     if nome == "fattura_lavoro":
         return (f"Fattura {out['numero']} emessa" + (" e inviata allo SDI." if out.get("inviata_sdi") else
                                                       ": il file è pronto da scaricare sullo schermo."))

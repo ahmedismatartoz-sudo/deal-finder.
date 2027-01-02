@@ -627,6 +627,9 @@ def applica_piano(conn, user: dict, a: dict) -> dict:
             saltate.append({**r, "perche": "il prezzo è cambiato nel frattempo"})
     conn.execute("UPDATE studio_prezzi_piani SET applicati=%s WHERE id=%s", (D.J(fatti), p["id"]))
     conn.commit()
+    from . import studio_collegato as CO
+    for r in fatti:
+        CO.prezzo_cambiato(conn, did, r["auto_id"], r["prima"], r["dopo"])
     agg = _da_aggiornare(conn, did, {r["auto_id"]: {"prezzo": r["dopo"], "titolo": r["titolo"]} for r in fatti})
     # 12/12: con l'estensione attiva il prezzo sui portali si aggiorna da solo; altrimenti (o se il portale chiede
     # intervento) va fatto a mano dal link dell'annuncio (estensione_prezzi.portali_auto)
@@ -695,6 +698,9 @@ def annulla_ultimo_piano(conn, user: dict, a: dict | None = None) -> dict:
                           (int(x["prima"]), D.J(m) if m else None, x["auto_id"], did, int(x["dopo"]))).fetchone()
         (tornate if ok else lasciate).append(x)
     conn.commit()
+    from . import studio_collegato as CO
+    for x in tornate:
+        CO.prezzo_cambiato(conn, did, x["auto_id"], x["dopo"], x["prima"])
     agg = _da_aggiornare(conn, did, {x["auto_id"]: {"prezzo": x["prima"], "titolo": x["titolo"]} for x in tornate})
     log.info("STUDIO prezzi: salone %s piano %s annullato, %d auto tornate", did, p["id"], len(tornate))
     # 23/12: se nessun prezzo è tornato indietro (tutti cambiati di nuovo o venduti) non è «annullato»

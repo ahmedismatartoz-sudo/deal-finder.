@@ -475,6 +475,11 @@ def aggiorna_auto(conn, dealer_id: int, aid: int, data: dict, testo_da: str = "m
         conn.execute(f"UPDATE gestionale_auto SET {', '.join(sets)}, aggiornato=now() WHERE id=%s AND dealer_id=%s",
                      list(d.values()) + ([testo_da] if "testo_da=%s" in sets else []) + [aid, dealer_id])
         conn.commit()
+        from . import studio_collegato as CO
+        if prima["stato"] == "venduta" and d.get("stato"):        # 02/01: «non era venduta», da ogni strada: si ferma anche Carmove
+            CO.non_era_venduta(conn, dealer_id, aid)
+        if d.get("prezzo") and d["prezzo"] != prima["prezzo"]:    # 02/01: prezzo cambiato dal salone: anche su Carmove
+            CO.prezzo_cambiato(conn, dealer_id, aid, prima["prezzo"], d["prezzo"])
     return _mia(conn, dealer_id, aid)
 
 
