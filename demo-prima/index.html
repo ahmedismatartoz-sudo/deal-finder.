@@ -5,63 +5,58 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex,nofollow">
 <title>PR1MA, autosalone multimarche a Galliate (NO)</title>
-<meta name="description" content="Auto nuove, km 0 e usate garantite di tutte le marche a Galliate, tra Novara e Milano. Officina PuntoPro, centro revisioni e gomme nella stessa sede.">
-<meta name="theme-color" content="#e4e6e8">
-
+<meta name="description" content="Auto nuove, km 0 e usate di tutte le marche a Galliate, tra Novara e Milano. Officina PuntoPro, centro revisioni e gomme nella stessa sede.">
+<meta name="theme-color" content="#121417">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23c4000f'/%3E%3Cpath d='M10 11l7-5h4v20h-5V12l-6 4z' fill='%23fff'/%3E%3C/svg%3E">
+<script>document.documentElement.className = matchMedia("(prefers-reduced-motion:reduce)").matches || scrollY > 80 ? "" : "notte attesa"</script>
 <link rel="preload" href="a/mona.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="a/stile.css">
+<link rel="modulepreload" href="a/scena.js">
 </head>
 <body>
-<svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="pr1ma" viewBox="0 0 424 100">
-      <g transform="translate(26 0) skewX(-14)" fill="none" stroke="currentColor" stroke-width="15" stroke-linejoin="round">
-        <path d="M8 100V8h36a24 24 0 0 1 0 48H24"/>
-        <path d="M92 100V8h36a24 24 0 0 1 0 48h-20M124 56l24 44"/>
-        <path d="M172 40 200 6h16v94h-16V30l-18 20z" fill="#ff2d3a" stroke="none"/>
-        <path d="M236 100V8l32 54 32-54v92"/>
-        <path d="M316 100 351 8l35 92M342 72h36"/>
-      </g>
-    </symbol></svg>
-<p class="avviso">Anteprima preparata da Skovo per PR1MA Srl. Non è ancora il sito ufficiale.</p>
+<p class="avviso">Anteprima preparata da Skovo, non è il sito ufficiale</p>
+<div class="fondo" aria-hidden="true"><picture><source media="(max-aspect-ratio:9/10)" srcset="a/ferma-m.webp"><img src="a/ferma.webp" alt=""></picture><canvas id="tela"></canvas></div>
 <main id="su">
-<section class="apertura" id="apertura">
-  <header><a href="#su" aria-label="PR1MA, inizio pagina"><svg class="marchio" viewBox="0 0 424 100" aria-hidden="true"><use href="#pr1ma"/></svg></a><nav aria-label="Menu"><a href="#auto">Auto</a><a href="#dopo">Officina e servizi</a><a href="#dove">Dove siamo</a></nav><a class="tel" href="tel:+390321232898">0321 232898</a></header>
-  <div class="scena"><picture class="giorno"><source media="(max-width:760px)" srcset="a/giorno-m.webp"><img src="a/giorno.webp" alt="Un'auto scura davanti a un grande numero 1 rosso, vista in 3D" width="1920" height="1080" fetchpriority="high"></picture><picture class="notte"><source media="(max-width:760px)" srcset="a/notte-m.webp"><img src="a/notte.webp" alt="" width="1920" height="1080"></picture></div>
-  <div class="frase"><h1>Prima la scegli. Poi la curiamo noi.</h1><p>Auto nuove, km 0 e usate garantite di tutte le marche. Officina, revisioni e gomme nella stessa sede, a Galliate.</p><div class="azioni"><a class="bot rosso" href="#auto" id="quante">Vedi le auto</a><button class="bot filo" type="button" id="fari" aria-pressed="false">Accendi i fari</button></div><p class="stato" id="stato">Via Ticino 147, Galliate (NO)</p></div>
+<section class="apertura" data-posa="apertura">
+  <header><a class="nome" href="#su">Prima Srl</a><nav aria-label="Menu"><a href="#auto">Auto</a><a href="#dopo">Officina e servizi</a><a href="#dove">Dove siamo</a></nav><a class="tel" href="tel:+390321232898">0321 232898</a></header>
+  <div class="frase"><h1><span>Prima la scegli.</span> <span>Poi la curiamo noi.</span></h1><div><p>Auto nuove, km 0 e usate di tutte le marche. Officina, revisioni e gomme nella stessa sede, a Galliate.</p><div class="azioni"><a class="bot rosso" href="#auto" id="quante">Vedi le auto</a><button class="bot filo" type="button" id="fari" aria-pressed="false" hidden>Accendi i fari</button><button class="bot filo" type="button" id="porta" aria-pressed="false" hidden>Apri la porta</button></div><p class="piccola">L'auto rossa è un disegno in 3D, non è in vendita.</p></div></div>
 </section>
 
-<section class="salone" id="auto">
-  <div class="testa"><h2>In salone adesso</h2><div class="filtri" id="filtri" role="group" aria-label="Filtra le auto"></div></div>
+<section class="salone" id="auto" data-velo>
+  <div class="testa"><h2>In salone adesso</h2><div class="filtri"><label class="tetto" for="tetto"><output id="quanto" for="tetto">Qualsiasi prezzo</output><input type="range" id="tetto"></label><div class="carb" id="carb" role="group" aria-label="Alimentazione"></div></div></div>
   <div class="banco"><div class="palco" id="palco" aria-hidden="true"></div><ul class="lista" id="lista"></ul></div>
   <p class="nota" id="nota">Sto leggendo le auto in vendita.</p>
 </section>
 
-<section class="dopo" id="dopo">
-  <h2>Comprare l'auto è solo il primo giorno.</h2>
-  <dl>
-    <div><dt>Officina PuntoPro</dt><dd>Tagliandi e riparazioni di ogni marca, nella rete PuntoPro.</dd></div>
-    <div><dt>Centro revisioni</dt><dd>La revisione si fa qui in sede, senza appuntamenti altrove.</dd></div>
-    <div><dt>Gomme</dt><dd>Vendita, montaggio e cambio stagionale.</dd></div>
-    <div><dt>Cura dell'auto</dt><dd>Interni ed esterni rimessi a nuovo.</dd></div>
-    <div><dt>E-bike</dt><dd>Vendita e noleggio di bici elettriche, anche su progetto.</dd></div>
-  </dl>
-</section>
+<div id="dopo">
+<section class="passo largo" data-posa="dietro"><div><h2>Comprare l'auto è solo il primo giorno.</h2></div></section>
+<section class="passo" data-posa="officina"><div><h2>Officina PuntoPro</h2><p>Tagliandi e riparazioni di ogni marca, nella rete PuntoPro.</p><a class="bot filo" href="https://wa.me/393208919628?text=Buongiorno%2C%20vorrei%20portare%20l%27auto%20in%20officina.%20Quando%20posso%20venire%3F" target="_blank" rel="noopener">Scrivi all'officina</a></div></section>
+<section class="passo" data-posa="gomme"><div><h2>Gomme</h2><p>Le vendiamo, le montiamo e facciamo il cambio stagionale.</p><a class="bot filo" href="https://wa.me/393208919628?text=Buongiorno%2C%20vorrei%20un%20prezzo%20per%20le%20gomme.%20La%20misura%20%C3%A8%3A%20" target="_blank" rel="noopener">Chiedi il prezzo delle gomme</a></div></section>
+<section class="passo" data-posa="revisioni"><div><h2>Revisioni</h2><p>Il centro revisioni è qui in sede. Non devi portare l'auto altrove.</p><a class="bot filo" href="https://wa.me/393208919628?text=Buongiorno%2C%20devo%20fare%20la%20revisione.%20Quando%20posso%20venire%3F" target="_blank" rel="noopener">Chiedi quando venire</a></div></section>
+<section class="passo" data-posa="interni"><div><h2>Come nuova, dentro e fuori</h2><p>Puliamo e rimettiamo a nuovo interni e carrozzeria.</p><a class="bot filo" href="https://wa.me/393208919628?text=Buongiorno%2C%20vorrei%20far%20rimettere%20a%20nuovo%20la%20mia%20auto.%20Quanto%20costa%3F" target="_blank" rel="noopener">Chiedi quanto costa</a></div></section>
+</div>
 
-<section class="dove" id="dove">
-  <div><h2>Via Ticino&nbsp;147, Galliate</h2><p>Tra Novara e Milano, a pochi minuti dal Ticino.</p><div class="azioni"><a class="bot rosso" href="https://www.google.com/maps/dir/?api=1&amp;destination=Via+Ticino+147,+28066+Galliate+NO" target="_blank" rel="noopener">Portami lì</a><a class="bot filo" href="https://wa.me/393208919628" target="_blank" rel="noopener">WhatsApp 320 891 9628</a><a class="bot filo" href="mailto:info@primama.it">info@primama.it</a></div></div>
+<section class="dove" id="dove" data-velo>
+  <div><h2>Via Ticino&nbsp;147, Galliate</h2><p><span id="stato">Tra Novara e Milano, a pochi minuti dal Ticino.</span> In sede trovi anche le e-bike, da comprare o noleggiare.</p><div class="azioni"><a class="bot rosso" href="https://www.google.com/maps/dir/?api=1&amp;destination=Via+Ticino+147,+28066+Galliate+NO" target="_blank" rel="noopener">Apri le indicazioni</a><a class="bot filo" href="https://wa.me/393208919628" target="_blank" rel="noopener">WhatsApp 320 891 9628</a><a class="bot filo" href="mailto:info@primama.it">info@primama.it</a></div></div>
   <table><caption>Orari</caption><tbody><tr data-g="1-5"><th scope="row">Lunedì – venerdì</th><td>8:30 – 12:00<br>14:00 – 19:00</td></tr><tr data-g="6-6"><th scope="row">Sabato</th><td>9:00 – 12:00<br>15:00 – 18:15</td></tr><tr data-g="0-0"><th scope="row">Domenica</th><td>Chiuso</td></tr></tbody></table>
 </section>
 </main>
-<footer><svg class="marchio" viewBox="0 0 424 100" role="img" aria-label="PR1MA"><use href="#pr1ma"/></svg><p>Prima Srl. Sede operativa: Via Ticino 147, 28066 Galliate (NO). Sede legale: Via Cascina Gatta 8, 20029 Turbigo (MI). P.IVA e C.F. 09596390964</p><p>Scene 3D dimostrative. Modelli auto OpenX Assets, MPL 2.0 e CC BY 4.0, modificati.</p></footer>
+<footer><p>Prima Srl. Sede operativa: Via Ticino 147, 28066 Galliate (NO). Sede legale: Via Cascina Gatta 8, 20029 Turbigo (MI). P.IVA e C.F. 09596390964</p><p>Auto 3D dimostrativa, di fantasia: «Car Concept» di Eric Chadwick (DGG), <a href="https://creativecommons.org/licenses/by/4.0/deed.it" target="_blank" rel="noopener">CC BY 4.0</a>, modificata.</p></footer>
 <dialog id="scheda" aria-labelledby="titolo-scheda"></dialog>
 <script src="a/vetrina.js"></script>
-<script>
-{
-  const V = window.Vetrina, $ = i => document.getElementById(i), el = V.el, A = $("apertura");
-  const lv = [[8.5, 12], [14, 19]], s = V.stato({ 1: lv, 2: lv, 3: lv, 4: lv, 5: lv, 6: [[9, 12], [15, 18.25]], 0: [] });
-  $("stato").textContent = s.testo + ". Via Ticino 147, Galliate (NO).";
-  document.querySelectorAll("tr[data-g]").forEach(r => { const [a, b] = r.dataset.g.split("-"); if (s.giorno >= a && s.giorno <= b) r.className = "oggi"; });
-  const buio = v => { A.classList.toggle("sera", v); $("fari").textContent = v ? "Torna alla luce" : "Accendi i fari"; $("fari").setAttribute("aria-pressed", v); };
-  buio(!s.aperto); $("fari").onclick = () => buio(!A.classList.contains("sera"));
+<script type="module">
+const V = window.Vetrina, $ = i => document.getElementById(i), el = V.el, D = document.documentElement;
+/* Scena 3D: se non parte entro 8 secondi resta l'immagine ferma */
+const ripiego = setTimeout(() => D.className = "", 8000);
+import("./a/scena.js").then(m => m.avvia($("tela"), D)).then(s => {
+  clearTimeout(ripiego); D.classList.remove("attesa"); D.classList.add("viva"); document.title += ""; window.pronta = true;
+  const tasto = (id, si, no, f) => { const b = $(id); b.hidden = false; b.onclick = () => { const v = b.getAttribute("aria-pressed") !== "true"; b.setAttribute("aria-pressed", v); b.textContent = v ? no : si; f(v); }; };
+  tasto("fari", "Accendi i fari", "Spegni i fari", s.fari); tasto("porta", "Apri la porta", "Chiudi la porta", s.porta);
+}).catch(e => { clearTimeout(ripiego); D.className = ""; console.warn("3D non disponibile", e); });
+
+const lv = [[8.5, 12], [14, 19]], s = V.stato({ 1: lv, 2: lv, 3: lv, 4: lv, 5: lv, 6: [[9, 12], [15, 18.25]], 0: [] });
+$("stato").textContent = s.testo + ". Siamo tra Novara e Milano, a pochi minuti dal Ticino.";
+document.querySelectorAll("tr[data-g]").forEach(r => { const [a, b] = r.dataset.g.split("-"); if (s.giorno >= a && s.giorno <= b) r.className = "oggi"; });
   const P = "https://www.autoscout24.it/concessionari/prima-srl-galliate-novara";
   const RISERVA = [
     ["Smart", "ForTwo", "1.0 Passion", 4000, 144850, 2007, "Benzina", "Automatico", 71], ["Nissan", "Juke", "1.6 Tekna", 4300, 260000, 2011, "Benzina", "Manuale", 117],
@@ -70,26 +65,29 @@
     ["Citroën", "C3", "1.2 PureTech Shine", 8400, 114000, 2017, "Benzina", "Manuale", 82], ["Opel", "Mokka", "1.6", 8600, 127700, 2016, "Benzina", "Manuale", 116],
     ["Audi", "A3 Sportback", "1.6 TDI Ambition", 13600, 139000, 2016, "Diesel", "Manuale", 110]
   ].map(r => ({ marca: r[0], modello: r[1], versione: r[2], prezzo: r[3], km: r[4], anno: r[5], carburante: r[6], cambio: r[7], potenza: "(" + r[8] + " CV)" }));
-  V.carica("prima-srl-galliate-novara", RISERVA, (auto, vive) => {
-    auto = [...auto].sort((a, b) => (a.prezzo || 1e9) - (b.prezzo || 1e9)); const n = auto.length;
-    $("quante").textContent = n === 1 ? "Vedi l'auto in salone" : "Vedi le " + n + " auto in salone";
-    $("nota").replaceChildren(vive ? "Foto e prezzi arrivano dagli annunci su " : "Elenco del 28 dicembre 2026, prezzi e disponibilità si confermano in sede. Le foto sono su ");
-    const g = el("a", "", "AutoScout24"); g.href = P; g.target = "_blank"; g.rel = "noopener"; $("nota").append(g, ".");
-    const F = [["Tutte", () => 1], ...[...new Set(auto.map(a => a.carburante).filter(Boolean))].map(c => [c, a => a.carburante === c]), ["Fino a 6.000 €", a => a.prezzo && a.prezzo <= 6000]].filter(([, f], i) => { const q = auto.filter(f).length; return !i || q && q < n; });
-    const mostra = (a, r) => { $("palco").replaceChildren(V.foto(a)); document.querySelectorAll(".lista .ora").forEach(x => x.classList.remove("ora")); r.classList.add("ora"); };
-    const disegna = f => {
-      const L = $("lista"); L.replaceChildren();
-      auto.filter(f).forEach((a, i) => {
-        const li = el("li"), b = el("button"); b.type = "button"; const t = el("span", "t"); t.append(el("b", "", V.nome(a)), el("small", "", [a.anno, a.km != null && V.n(a.km) + " km", a.carburante, a.cambio].filter(Boolean).join(", ")));
-        b.append(V.foto(a), t, el("strong", "", V.prezzo(a))); li.append(b); L.append(li);
-        b.onpointerenter = b.onfocus = () => mostra(a, b); if (!i) mostra(a, b);
-        b.onclick = () => V.scheda(a, () => [["Chiedi su WhatsApp", "https://wa.me/393208919628?text=" + encodeURIComponent("Buongiorno, mi interessa la " + V.nome(a) + (a.prezzo ? " a " + V.n(a.prezzo) + " €" : "") + ". È ancora disponibile?"), "rosso"], ["Chiama 0321 232898", "tel:+390321232898", "filo"], ["Annuncio su AutoScout24", a.link || P, "filo"]]);
-      });
-    };
-    $("filtri").replaceChildren(...F.map(([k, f], i) => { const b = el("button", "", k); b.type = "button"; b.setAttribute("aria-pressed", !i); b.onclick = () => { $("filtri").querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", x === b)); disegna(f); }; return b; }));
-    disegna(F[0][1]);
-  });
-}
+
+V.carica("prima-srl-galliate-novara", RISERVA, (auto, vive) => {
+  auto = [...auto].sort((a, b) => (a.prezzo || 1e9) - (b.prezzo || 1e9)); const n = auto.length, cari = auto.map(a => a.prezzo).filter(Boolean);
+  $("quante").textContent = n === 1 ? "Vedi l'auto in salone" : "Vedi le " + n + " auto in salone";
+  $("nota").replaceChildren(vive ? "Foto e prezzi arrivano dagli annunci su " : "Elenco del 28 dicembre 2026, prezzi e disponibilità si confermano in sede. Le foto sono su ");
+  const g = el("a", "", "AutoScout24"); g.href = P; g.target = "_blank"; g.rel = "noopener"; $("nota").append(g, ".");
+  const T = $("tetto"); T.step = 500; T.min = Math.ceil(Math.min(...cari) / 500) * 500; T.max = Math.ceil(Math.max(...cari) / 500) * 500; T.value = T.max;
+  let carb = ""; const mostra = (a, r) => { $("palco").replaceChildren(V.foto(a)); document.querySelectorAll(".lista .ora").forEach(x => x.classList.remove("ora")); r.classList.add("ora"); };
+  const disegna = () => {
+    const L = $("lista"), tutto = +T.value >= +T.max, q = auto.filter(a => (!carb || a.carburante === carb) && (tutto || a.prezzo && a.prezzo <= +T.value));
+    $("quanto").textContent = (tutto ? "Qualsiasi prezzo" : "Fino a " + V.n(T.value) + " €") + ", " + q.length + " auto"; L.replaceChildren();
+    if (!q.length) { L.append(el("li", "vuoto", "Nessuna auto con questi filtri. Alza il prezzo o scegli un'altra alimentazione.")); $("palco").replaceChildren(); }
+    q.forEach((a, i) => {
+      const li = el("li"), b = el("button"), t = el("span", "t"); b.type = "button"; t.append(el("b", "", V.nome(a)), el("small", "", [a.anno, a.km != null && V.n(a.km) + " km", a.carburante, a.cambio].filter(Boolean).join(", ")));
+      b.append(V.foto(a), t, el("strong", "", V.prezzo(a))); li.append(b); L.append(li);
+      b.onpointerenter = b.onfocus = () => mostra(a, b); if (!i) mostra(a, b);
+      b.onclick = () => V.scheda(a, () => [["Chiedi su WhatsApp", "https://wa.me/393208919628?text=" + encodeURIComponent("Buongiorno, mi interessa la " + V.nome(a) + (a.prezzo ? " a " + V.n(a.prezzo) + " €" : "") + ". È ancora disponibile?"), "rosso"], ["Chiama 0321 232898", "tel:+390321232898", "filo"], ["Annuncio su AutoScout24", a.link || P, "filo"]]);
+    });
+  };
+  T.oninput = disegna;
+  $("carb").replaceChildren(...["", ...new Set(auto.map(a => a.carburante).filter(Boolean))].map(c => { const b = el("button", "", c || "Tutte"); b.type = "button"; b.setAttribute("aria-pressed", !c); b.onclick = () => { carb = c; $("carb").querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", x === b)); disegna(); }; return b; }));
+  disegna();
+});
 </script>
 </body>
 </html>
