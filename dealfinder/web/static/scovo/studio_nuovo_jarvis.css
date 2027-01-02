@@ -81,7 +81,7 @@ body[data-nxj="conferma"] .nxj-dice{--p:var(--nxj-si);background:var(--warn-soft
   .nxj-eroe{padding-top:0}.nxj-in{gap:12px}.nxj-centro .nxj-volto{width:98px;height:98px}
   .nx .nxj-frase{font-size:22px;line-height:27px;min-height:54px}.nx .nxj-saluto{margin-top:4px;font-size:13px;line-height:18px}
   .nxj-in>.nxj-mosse{flex-wrap:nowrap;justify-content:flex-start;overflow-x:auto;scrollbar-width:none;margin:0 -16px;padding:0 16px}.nxj-in>.nxj-mosse::-webkit-scrollbar{display:none}
-  .nxj-mossa{flex:none;min-height:42px}.nxj-mossa.si{margin-inline:auto}.nxj-invia{width:44px;height:44px;margin-top:-22px;right:2px}.nxj-allega{width:42px;height:42px;margin-top:-21px;right:45px}
+  .nxj-mossa{flex:none;min-height:42px}.nxj-mossa.si{margin-inline:auto}.nxj-invia{width:44px;height:44px;margin-top:-22px;right:2px}.nxj-allega{width:44px;height:44px;margin-top:-22px;right:46px}
   .nx .nxj-in>.nx-strip{gap:8px}.nxj-eroe .nx-metrica{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;gap:1px 6px;padding:9px 12px;border-radius:14px}.nxj-eroe .nx-metrica small{white-space:nowrap}
   .nxj-eroe .nx-metrica b{font-size:18px;line-height:24px;min-height:24px}.nxj-eroe .nx-metrica span{grid-column:1/-1;font-size:12px;line-height:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   /* telefono: il cerchio resta nella barra in basso; qui sopra compare solo quello che sta facendo */

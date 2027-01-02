@@ -610,7 +610,8 @@ def test_jarvis_come_vado_e_collega_con_conferma(db, monkeypatch):
     assert not db.execute("SELECT pagata FROM studio_fatture WHERE numero='50/2026'").fetchone()["pagata"]   # prima del sì: niente
 
 
-def test_api_import_e_isolamento(db):
+def test_api_import_e_isolamento(db, monkeypatch):
+    monkeypatch.setattr(K, "_oggi", lambda adesso=None: date(2026, 12, 12))      # l'estratto è di novembre 2026: «anno» è il 2026
     prima = (A.connect, A.richiede)
 
     def richiede(request, permesso):
@@ -636,13 +637,14 @@ def test_api_import_e_isolamento(db):
 
 
 # ------------------------------------------------------------------ la pagina vera nel browser (Playwright)
-def test_pagina_conti_nel_browser(db):
+def test_pagina_conti_nel_browser(db, monkeypatch):
     """La scheda Conti con il server vero (Postgres di prova): numero grande, nessuno scorrimento orizzontale sul
     telefono, categoria con un tocco, estratto conto caricato dal tasto, nessun errore JavaScript."""
     pw = pytest.importorskip("playwright.sync_api")
     import socket
     import threading
     import uvicorn
+    monkeypatch.setattr(K, "_oggi", lambda adesso=None: date(2026, 12, 12))
     from starlette.routing import Mount
     from starlette.staticfiles import StaticFiles
     novembre(db)

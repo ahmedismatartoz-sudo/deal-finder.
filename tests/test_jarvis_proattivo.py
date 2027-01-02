@@ -493,7 +493,8 @@ def test_tetti_una_al_giorno_e_cinque_attive(db):
     assert _n(db, "ricerche_salvate") == 5
 
 
-def test_non_mi_serve_la_toglie_e_non_la_ripropone_per_30_giorni(db, client):
+def test_non_mi_serve_la_toglie_e_non_la_ripropone_per_30_giorni(db, client, monkeypatch):
+    monkeypatch.setattr(D, "ora", lambda: GIORNO)                       # i 30 giorni partono dal giorno della prova
     for g in (5, 3, 1):
         _cerca(db, GIORNO - timedelta(days=g), marca="vw", modello="golf")
     assert PRO.controllo_abitudini(db, 1, GIORNO) == 1
