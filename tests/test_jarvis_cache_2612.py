@@ -34,7 +34,8 @@ def _chiedi(conn, testo, live=False, chat=None):
     return viste
 
 
-def test_prefisso_uguale_da_una_frase_all_altra(db):  # noqa: F811
+def test_prefisso_uguale_da_una_frase_all_altra(db, monkeypatch):  # noqa: F811
+    monkeypatch.setenv("STUDIO_STRUMENTI_A_RICHIESTA", "off")     # qui si misura l'elenco intero; con gli strumenti a richiesta prova test_studio_risparmio
     viste = _chiedi(db, "com'è messa l'officina") + _chiedi(db, "scrivi a Mario Rossi che la Golf è pronta", live=True) + _chiedi(db, "conviene comprare una BMW a 12000 euro?")
     db.execute("UPDATE gestionale_auto SET prezzo=14000 WHERE id=101")          # i dati del salone cambiano: la parte fissa no
     db.commit()
@@ -44,7 +45,8 @@ def test_prefisso_uguale_da_una_frase_all_altra(db):  # noqa: F811
         assert k["system"][0]["cache_control"] == ORA and k["tools"][-1]["cache_control"] == ORA and "cache_control" not in k["system"][1]
 
 
-def test_voce_e_chat_rileggono_gli_stessi_strumenti(db):  # noqa: F811
+def test_voce_e_chat_rileggono_gli_stessi_strumenti(db, monkeypatch):  # noqa: F811
+    monkeypatch.setenv("STUDIO_STRUMENTI_A_RICHIESTA", "off")     # qui si misura l'elenco intero; con gli strumenti a richiesta prova test_studio_risparmio
     voce = _chiedi(db, "com'è messa l'officina")[0]
     chat = _chiedi(db, "com'è messa l'officina", chat={"storia": [], "ctx": {}, "nota": "", "max_tokens": 1200})[0]
     n = len(voce["tools"])

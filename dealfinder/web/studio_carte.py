@@ -420,7 +420,8 @@ def _nome_suo(conn, did: int, nome: str, genere: str, numero=None) -> str:
     from . import studio_chat as CH
     gia = {r["nome"].lower() for r in conn.execute("SELECT DISTINCT nome FROM studio_chat_file WHERE dealer_id=%s AND genere=%s", (did, genere)).fetchall()}
     oggi = D.ora().astimezone(D.ROMA).strftime("%d-%m-%Y")
-    code = ["", *([" n. " + str(numero).replace("/", "-")] if numero else []), f" {oggi}", *(f" {oggi} - {i}" for i in range(2, 100))]
+    oggi = "" if oggi in nome else f" {oggi}"                # il preventivo ha già la data nel nome
+    code = ["", *([" n. " + str(numero).replace("/", "-")] if numero else []), oggi, *(f"{oggi} - {i}" for i in range(2, 100))]
     nomi = [CH.nome_file(nome[:85 if x else 110].strip() + x + CH.ESTENSIONE[genere], genere) for x in code]
     return next((n for n in nomi if n.lower() not in gia), nomi[-1])
 

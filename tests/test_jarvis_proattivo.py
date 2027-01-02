@@ -706,7 +706,8 @@ def test_nel_contesto_entrano_cose_fatte_fatti_e_ricerche(db):
     assert "cerca_clienti" in fisso and "Palma" in fisso and PRO.PROMPT in fisso
 
 
-def test_prompt_non_si_gonfia_e_la_cache_resta(db):
+def test_prompt_non_si_gonfia_e_la_cache_resta(db, monkeypatch):
+    monkeypatch.setenv("STUDIO_STRUMENTI_A_RICHIESTA", "off")     # qui si misura l'elenco intero; con gli strumenti a richiesta prova test_studio_risparmio
     fisso0, var0 = C._parti_system(db, 1, frase="ciao")
     _registro(db, 40, lungo=True)
     for i, (marca, modello) in enumerate([("Fiat", "Panda"), ("Opel", "Corsa"), ("Audi", "A3"), ("Renault", "Clio"),

@@ -264,7 +264,7 @@ def test_lo_stesso_pdf_non_si_rifa(db_q6):  # noqa: F811
         assert "già pronto" in due["frase"] and due["gia_pronto"] and due["totale"] == uno_["totale"] and "gia_pronto" not in uno_
         assert due["vai"] == uno_["vai"] and due["_schermo"]["file"]["id"] == uno_["file_id"]
         altro = PR.documento_pdf(db, U1, {**PREV, "voci": [{"descrizione": "Tagliando", "importo": 120}]})
-        assert altro["file_id"] != uno_["file_id"] and altro["nome"] == uno_["nome"] and "gia_pronto" not in altro
+        assert altro["file_id"] != uno_["file_id"] and altro["nome"] == uno_["nome"].replace(".pdf", " - 2.pdf") and "gia_pronto" not in altro
         db.execute("UPDATE studio_chat_file SET creato = now() - interval '25 hours' WHERE dealer_id=1")
         assert "gia_pronto" not in PR.documento_pdf(db, U1, dict(PREV)) and _quanti_file(db) == 3
     finally:

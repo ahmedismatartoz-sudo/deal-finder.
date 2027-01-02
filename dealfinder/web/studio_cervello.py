@@ -40,6 +40,7 @@ MANOPOLE = {
     "ANTHROPIC_API_KEY": ("studio_cervello", "", "la chiave AI: senza, Jarvis dice che non è attivo"),
     "STUDIO_MODEL": ("studio_cervello_percorso", "AI_MODEL_DEEP", "il modello forte di Jarvis"),
     "STUDIO_MODEL_VELOCE": ("studio_cervello_percorso", "AI_MODEL_FAST", "il modello veloce di Jarvis"),
+    "STUDIO_STRUMENTI_A_RICHIESTA": ("studio_cervello_prompt", "on", "on / off: gli strumenti rari si cercano quando servono, così ogni frase costa meno"),
     "STUDIO_VELOCE": ("studio_cervello_percorso", "off", "sempre / auto / off: quando parte il modello veloce"),
     "STUDIO_RISPOSTA_VELOCE": ("studio_cervello_percorso", "0", "0 = dopo le letture la risposta la scrive il forte"),
     "STUDIO_PARERE": ("studio_cervello_percorso", "on", "off = niente «pensa a fondo» (parere e controllo dei numeri)"),
