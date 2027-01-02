@@ -587,7 +587,9 @@ def _giornata(g: Giornata, ids: dict, tmp: str, fino: int):
         n0 = g.uno("SELECT count(*) AS n FROM ricerche_salvate WHERE dealer_id=1")["n"]
         r, ms = d.scrivi("Avvisami quando esce una Golf così")
         n1 = g.uno("SELECT count(*) AS n FROM ricerche_salvate WHERE dealer_id=1")["n"]
-        _vero(ris, n1 == n0 + 1, f"ricerca salvata non creata ({n0} -> {n1})")
+        # «Golf diesel fino a 15.000» ce l'ha già tra le ricerche salvate (stessi filtri): si riusa, mai una doppia
+        gia = g.tutti("SELECT attiva FROM ricerche_salvate WHERE dealer_id=1 AND filtri->>'modello' ILIKE 'golf' AND filtri->'carb' ? 'diesel'")
+        _vero(ris, n1 == n0 and len(gia) == 1 and gia[0]["attiva"], f"ricerca salvata doppia o spenta ({n0} -> {n1}): {gia}")
         _contiene(ris, r, "avviso")
         s0 = g.uno("SELECT count(*) AS n FROM gestionale_auto WHERE dealer_id=1")["n"]
         r, ms = d.scrivi("L'ho comprata la seconda a 13.400")
@@ -713,6 +715,10 @@ def _pomeriggio(g: Giornata, ids: dict, tmp: str, fino: int):
                         "AND stato='venduta' AND venduta_il >= date_trunc('month', now())")
         ris["vendute_mese"] = vendute
         d.tab("conti")
+        # la T-Roc è venduta 11 giorni fa: nei primi giorni del mese sta in «Mese scorso»
+        if not g.uno("SELECT 1 AS si FROM gestionale_auto WHERE dealer_id=1 AND modello='T-Roc' AND venduta_il >= date_trunc('month', now())"):
+            d.page.locator("[data-periodo='mese_scorso']").first.click()
+            d.page.wait_for_selector("[data-periodo='mese_scorso'][aria-pressed='true']", timeout=10000)
         txt = d.testo("#st-pannello")
         _contiene(ris, txt, "T-Roc", dove="sezione Conti (auto vendute del mese)")
     P(14, "15:00", "Titolare telefono: «come vado?» e sezione Conti", "titolare_tel", come_vado)

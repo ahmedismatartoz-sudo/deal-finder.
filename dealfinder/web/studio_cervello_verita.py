@@ -285,7 +285,7 @@ _TROVATE_RE = re.compile(r"(?i)\b(?:ho\s+trovato|ne\s+ho\s+trovat[ei]|te\s+ne\s+
 
 def _elenco_di(e: Esito) -> int | None:
     """Quanti risultati ha dato una lettura, None se non è un elenco (o non si sa)."""
-    if e.out.get("errore") or e.out.get("_tagliato"):
+    if e.out.get("errore") or e.out.get("_tagliato") or "utile" in e.out:      # «come vado?»: conti veri anche senza auto vendute
         return None
     ll = [len(e.out[k]) for k in _ELENCHI if isinstance(e.out.get(k), list)]
     if not ll:

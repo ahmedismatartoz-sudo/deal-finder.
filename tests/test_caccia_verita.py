@@ -162,6 +162,8 @@ BUONE = [
     ("mostrami le auto", "Ho trovato 3 auto, la migliore è la Golf a 9.000 euro.", [("cerca_affari", {}, AUTO3)]),
     ("mostrami le auto", "Ne ho trovate due buone: Golf e Polo.", [("cerca_affari", {}, AUTO3)]),
     ("come va l'officina e lo stock", "Eccoli: 3 auto in stock e nessuna scheda aperta.", [("stock", {}, AUTO3), ("lavori", {}, {"lavori": []})]),
+    ("come vado questo mese?", "Questo mese sei in utile di 432 euro: i dettagli sono sullo schermo.",      # i primi del mese: nessuna auto venduta
+     [("conto_economico", {}, {"utile": 432.0, "in_utile": True, "auto": [], "movimenti_periodo": 0})]),
     ("cosa ho domani", "Domani non hai niente in agenda.", [("agenda", {}, {"appuntamenti": []})]),
     ("pubblica il post su Instagram", "Sto aprendo Instagram: ti dico io com'è andata.", [("usa_browser", {}, BROWSER)]),
     ("pubblica il post su Instagram", "Fatto, è partito: lo vedi lavorare sul pannello e ti avviso quando è online.", [("usa_browser", {}, BROWSER)]),
