@@ -8,7 +8,7 @@
 <meta name="description" content="Auto nuove, km 0 e usate di tutte le marche a Galliate, tra Novara e Milano. Officina PuntoPro, centro revisioni e gomme nella stessa sede.">
 <meta name="theme-color" content="#121417">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23c4000f'/%3E%3Cpath d='M10 11l7-5h4v20h-5V12l-6 4z' fill='%23fff'/%3E%3C/svg%3E">
-<script>document.documentElement.className = matchMedia("(prefers-reduced-motion:reduce)").matches || scrollY > 80 ? "" : "notte attesa film"</script>
+<script>document.documentElement.className = scrollY > 80 ? "" : "notte attesa"</script>
 <link rel="preload" href="a/mona.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="a/stile.css">
 <link rel="modulepreload" href="a/scena.js">
@@ -17,12 +17,19 @@
 <p class="avviso">Anteprima preparata da Skovo, non è il sito ufficiale</p>
 <div class="fondo" aria-hidden="true"><picture><source media="(max-aspect-ratio:9/10)" srcset="a/ferma-m.webp"><img src="a/ferma.webp" alt=""></picture><canvas id="tela"></canvas></div>
 <main id="su">
+<div class="viaggio">
+<header><a class="nome" href="#su">Prima Srl</a><nav aria-label="Menu"><a href="#auto">Auto</a><a href="#dopo">Officina e servizi</a><a href="#dove">Dove siamo</a></nav><a class="tel" href="tel:+390321232898">0321 232898</a></header>
+<section class="tappa prima" data-posa="muso"><div><h1><span>Prima la scegli.</span> <span>Poi la curiamo noi.</span></h1><div class="azioni"><a class="bot rosso" href="#auto" id="quante">Vedi le auto</a></div></div><p class="scorri" aria-hidden="true">Scorri per partire</p></section>
+<section class="tappa" data-posa="faro"><p>Nuove, km&nbsp;0 e usate.</p></section>
+<section class="tappa" data-posa="cerchio"><p>Di tutte le marche.</p></section>
+<section class="tappa" data-posa="coda"><p>A Galliate, tra Novara e Milano.</p></section>
+<section class="tappa vuota" data-posa="corsa" aria-hidden="true"></section>
+<section class="tappa vuota" data-posa="volata" aria-hidden="true"></section>
 <section class="apertura" data-posa="apertura">
-  <header><a class="nome" href="#su">Prima Srl</a><nav aria-label="Menu"><a href="#auto">Auto</a><a href="#dopo">Officina e servizi</a><a href="#dove">Dove siamo</a></nav><a class="tel" href="tel:+390321232898">0321 232898</a></header>
-  <div class="frase"><h1><span>Prima la scegli.</span> <span>Poi la curiamo noi.</span></h1><div><p>Auto nuove, km 0 e usate di tutte le marche. Officina, revisioni e gomme nella stessa sede, a Galliate.</p><div class="azioni"><a class="bot rosso" href="#auto" id="quante">Vedi le auto</a><button class="bot filo" type="button" id="fari" aria-pressed="false" hidden>Accendi i fari</button><button class="bot filo" type="button" id="porta" aria-pressed="false" hidden>Apri la porta</button></div><p class="piccola">L'auto rossa è in 3D, non in vendita. <button type="button" id="rivedi" hidden>Rivedi il film</button></p></div></div>
+  <div class="frase"><p class="detto">Officina, revisioni e gomme nella stessa sede.</p><div><div class="azioni"><a class="bot rosso" href="#auto">Vedi le auto in salone</a><button class="bot filo" type="button" id="fari" aria-pressed="false" hidden>Accendi i fari</button><button class="bot filo" type="button" id="porta" aria-pressed="false" hidden>Apri la porta</button></div><p class="piccola">Trascina per girarla. È un'auto in 3D, non in vendita.</p></div></div>
 </section>
+</div>
 
-<button class="salta" type="button" id="salta">Salta</button>
 <section class="salone" id="auto" data-velo>
   <div class="testa"><h2>In salone adesso</h2><div class="filtri"><label class="tetto" for="tetto"><output id="quanto" for="tetto">Qualsiasi prezzo</output><input type="range" id="tetto"></label><div class="carb" id="carb" role="group" aria-label="Alimentazione"></div></div></div>
   <div class="banco"><div class="palco" id="palco" aria-hidden="true"></div><ul class="lista" id="lista"></ul></div>
@@ -48,13 +55,12 @@
 <script type="module">
 const V = window.Vetrina, $ = i => document.getElementById(i), el = V.el, D = document.documentElement;
 /* Scena 3D: se non parte entro 8 secondi resta l'immagine ferma */
-const ripiego = setTimeout(() => D.className = "", 8000);
+const ripiego = setTimeout(() => D.className = "ferma", 9000);
 import("./a/scena.js").then(m => m.avvia($("tela"), D)).then(s => {
   clearTimeout(ripiego); D.classList.remove("attesa"); D.classList.add("viva"); document.title += ""; window.pronta = true;
   const tasto = (id, si, no, f) => { const b = $(id); b.hidden = false; b.onclick = () => { const v = b.getAttribute("aria-pressed") !== "true"; b.setAttribute("aria-pressed", v); b.textContent = v ? no : si; f(v); }; };
   tasto("fari", "Accendi i fari", "Spegni i fari", s.fari); tasto("porta", "Apri la porta", "Chiudi la porta", s.porta);
-  $("rivedi").hidden = false; $("rivedi").onclick = () => { scrollTo({ top: 0, behavior: "instant" }); for (const i of ["fari", "porta"]) if ($(i).getAttribute("aria-pressed") === "true") $(i).click(); s.film(); };
-}).catch(e => { clearTimeout(ripiego); D.className = ""; console.warn("3D non disponibile", e); });
+}).catch(e => { clearTimeout(ripiego); D.className = "ferma"; console.warn("3D non disponibile", e); });
 
 const lv = [[8.5, 12], [14, 19]], s = V.stato({ 1: lv, 2: lv, 3: lv, 4: lv, 5: lv, 6: [[9, 12], [15, 18.25]], 0: [] });
 $("stato").textContent = s.testo + ". Siamo tra Novara e Milano, a pochi minuti dal Ticino.";
@@ -82,10 +88,11 @@ V.carica("prima-srl-galliate-novara", RISERVA, (auto, vive) => {
     q.forEach((a, i) => {
       const li = el("li"), b = el("button"), t = el("span", "t"); b.type = "button"; t.append(el("b", "", V.nome(a)), el("small", "", [a.anno, a.km != null && V.n(a.km) + " km", a.carburante, a.cambio].filter(Boolean).join(", ")));
       b.append(V.foto(a), t, el("strong", "", V.prezzo(a))); li.append(b); L.append(li);
-      b.onpointerenter = b.onfocus = () => mostra(a, b); if (!i) mostra(a, b);
+      b.onpointerenter = b.onfocus = () => mostra(a, b); b.addEventListener("mostra", b.onfocus); if (!i) mostra(a, b);
       b.onclick = () => V.scheda(a, () => [["Chiedi su WhatsApp", "https://wa.me/393208919628?text=" + encodeURIComponent("Buongiorno, mi interessa la " + V.nome(a) + (a.prezzo ? " a " + V.n(a.prezzo) + " €" : "") + ". È ancora disponibile?"), "rosso"], ["Chiama 0321 232898", "tel:+390321232898", "filo"], ["Annuncio su AutoScout24", a.link || P, "filo"]]);
     });
   };
+  addEventListener("scroll", () => { if (innerWidth < 1000) return; const m = innerHeight * .45, b = [...document.querySelectorAll(".lista button")].find(x => { const r = x.getBoundingClientRect(); return r.top <= m && r.bottom > m; }); if (b && !b.classList.contains("ora")) b.dispatchEvent(new Event("mostra")); }, { passive: true });
   T.oninput = disegna;
   $("carb").replaceChildren(...["", ...new Set(auto.map(a => a.carburante).filter(Boolean))].map(c => { const b = el("button", "", c || "Tutte"); b.type = "button"; b.setAttribute("aria-pressed", !c); b.onclick = () => { carb = c; $("carb").querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", x === b)); disegna(); }; return b; }));
   disegna();

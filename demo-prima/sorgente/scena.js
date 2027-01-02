@@ -7,11 +7,18 @@ const q = new URLSearchParams(location.search), fermo = matchMedia("(prefers-red
 const lerp = (a, b, k) => a + (b - a) * k, dolce = x => (x = Math.min(1, Math.max(0, x))) * x * (3 - 2 * x), esce = x => 1 - Math.pow(1 - Math.min(1, Math.max(0, x)), 4);
 
 /* Pose. az/al in gradi, d distanza, t punto guardato, sx/sy spostamento nel quadro; poi lo stato dell'auto. */
-const P = (o, v = {}) => ({ az: 38, al: 7, d: 8.2, tx: 0, ty: .62, tz: 0, sx: 0, sy: 0, ponte: 0, ruota: 0, porta: 0, notte: 0, ...o, v });
+const P = (o, v = {}) => ({ az: 38, al: 7, d: 8.2, tx: 0, ty: .62, tz: 0, sx: 0, sy: 0, ponte: 0, ruota: 0, porta: 0, notte: 0, luce: 1, amb: .2, giraX: 0, corsa: 78, port: 0, sale: 0, gira: 14, ...o, v });
 const POSE = {
-  apertura: P({ az: 40, al: 8.5, d: 9.4, sx: .11, sy: -.05 }, { d: 18.5, sx: .01, sy: -.115, az: 36, al: 8 }),
+  /* il viaggio nel buio: un solo giro intorno all'auto, guidato dallo scorrimento */
+  muso: P({ az: 24, al: 3, d: 7.6, ty: .55, tz: .6, sx: .13, sy: .02, notte: 1, amb: .2, corsa: 0, gira: 0 }, { d: 15, sx: 0, sy: -.13 }),
+  faro: P({ az: 50, al: 5, d: 2.5, tx: .6, ty: .68, tz: 2, sx: .12, notte: 1, amb: .1, corsa: 0, gira: 0 }, { d: 3.3, sx: 0, sy: -.12 }),
+  cerchio: P({ az: 84, al: 2, d: 2.9, tx: 1.05, ty: .42, tz: 1.5, sx: .17, notte: 1, amb: .24, giraX: .5, corsa: 0, gira: 12 }, { d: 3.7, sx: 0, sy: -.14 }),
+  coda: P({ az: 152, al: 11, d: 7.2, ty: .6, sx: .15, notte: 1, amb: .24, giraX: -.9, corsa: 0, gira: 14 }, { d: 16, sx: 0, sy: -.13 }),
+  corsa: P({ az: 206, al: 5, d: 7.4, ty: .7, notte: 1, amb: .26, giraX: -5, corsa: 26, port: 1 }, { d: 15, sy: -.06 }),
+  volata: P({ az: 332, al: 4, d: 6.6, ty: .65, tz: .6, sx: -.06, notte: 1, amb: .3, giraX: -12.57, corsa: 66, port: 1 }, { d: 14.5, sx: 0, sy: -.06 }),
+  apertura: P({ az: 400, sale: 1, giraX: -12.57, al: 8.5, d: 9.4, sx: .11, sy: -.05 }, { d: 18.5, sx: .01, sy: -.115, az: 396, al: 8 }),
   officina: P({ az: 52, al: 2, d: 9.4, ty: 1.15, sx: .17, ponte: 1 }, { d: 19.5, ty: 1, sx: 0, sy: -.2 }),
-  gomme: P({ az: 58, al: 3, d: 6, tx: 1, ty: 1.45, tz: .9, sx: .24, ponte: 1, ruota: 1 }, { d: 10.5, sx: 0, sy: -.2, tz: 1.1 }),
+  gomme: P({ az: 58, al: 3, d: 6, tx: 1, ty: 1.45, tz: .9, sx: .24, ponte: 1, ruota: 1, gira: 19 }, { d: 10.5, sx: 0, sy: -.2, tz: 1.1 }),
   revisioni: P({ az: 17, al: 6.5, d: 9, tz: 1.3, sx: .17, notte: 1 }, { d: 14, sx: 0, sy: -.22 }),
   dietro: P({ az: 146, al: 8, d: 11, sx: .2 }, { d: 19, sx: 0, sy: -.2 }),
   interni: P({ az: 98, al: 15, d: 9.3, tx: .5, ty: .55, tz: 0, sx: .215, porta: 1 }, { d: 15.5, sx: 0, sy: -.22 })
@@ -61,8 +68,8 @@ export async function avvia(tela, radice) {
   S.add(ponte);
 
   /* Portali di luce della corsa */
-  const portali = new T.Group(), mb = new T.MeshBasicMaterial({ color: new T.Color("#fff").multiplyScalar(2.2) }); portali.visible = false;
-  for (let i = 0; i < 16; i++) for (const k of [1, -1]) { const g = new T.Group(); g.position.z = i * 5.5 - 8; g.scale.y = k; for (const [w, h, x, y] of [[7.4, .05, 0, 3.7], [.05, 3.7, -3.7, 1.85], [.05, 3.7, 3.7, 1.85]]) { const b = new T.Mesh(new T.BoxGeometry(w, h, .05), mb); b.position.set(x, y, 0); g.add(b); } portali.add(g); }
+  const portali = new T.Group(), mb = new T.MeshBasicMaterial({ color: "#fff", transparent: true }); portali.visible = false;
+  for (let i = 0; i < 16; i++) for (const k of [1, -1]) { const g = new T.Group(); g.position.z = i * 5.5 - 38; g.scale.y = k; for (const [w, h, x, y] of [[7.4, .05, 0, 3.7], [.05, 3.7, -3.7, 1.85], [.05, 3.7, 3.7, 1.85]]) { const b = new T.Mesh(new T.BoxGeometry(w, h, .05), mb); b.position.set(x, y, 0); g.add(b); } portali.add(g); }
   S.add(portali);
 
   /* Pavimento: quasi opaco, lascia vedere il riflesso sotto */
@@ -81,80 +88,60 @@ export async function avvia(tela, radice) {
   auto.add(luci);
   const taglio = new T.DirectionalLight("#fff", 1.5); taglio.position.set(5, 7, 4); S.add(taglio);
 
-  let lucine = 1, alzata = 1, ambiente = null;
   /* Stato */
-  const CH = ["az", "al", "d", "tx", "ty", "tz", "sx", "sy", "ponte", "ruota", "porta", "notte"];
-  let W = 1, H = 1, vert = false, ora = null, meta = null, giro = 0, z = 0, tiro = 0, tiroM = 0, intro = 1, fariT = null, portaT = 0, sporco = true;
+  const CH = ["az", "al", "d", "tx", "ty", "tz", "sx", "sy", "ponte", "ruota", "porta", "notte", "luce", "amb", "giraX", "corsa", "port", "sale", "gira"];
+  let W = 1, H = 1, vert = false, ora = null, meta = null, giro = 0, tiro = 0, tiroM = 0, fariT = null, portaT = 0, sporco = true;
   const posa = n => { const p = POSE[n]; return vert ? { ...p, ...p.v } : p; };
   const misura = () => { W = tela.clientWidth; H = tela.clientHeight; vert = W / H < .9; R.setPixelRatio(Math.min(devicePixelRatio, vert ? 1.8 : 1.75)); R.setSize(W, H, false); cam.aspect = W / H; sporco = true; };
   const sez = [...document.querySelectorAll("[data-posa]")];
   const traguardo = () => {
     const c = innerHeight / 2; let a = sez[0], b = a, k = 0;
-    for (let i = 0; i < sez.length; i++) { const r = sez[i].getBoundingClientRect(), m = r.top + r.height / 2; if (m <= c) { a = b = sez[i]; if (sez[i + 1]) { const n = sez[i + 1].getBoundingClientRect(), mm = n.top + n.height / 2; b = sez[i + 1]; k = dolce(((c - m) / (mm - m) - .2) / .6); } } }
-    const A = posa(q.get("posa") || a.dataset.posa), B = posa(q.get("posa") || b.dataset.posa), o = {}; for (const c of CH) o[c] = lerp(A[c], B[c], k);
-    if (a === sez[0] && k < .5) { if (fariT != null) o.notte = fariT; o.porta = Math.max(o.porta, portaT); }
+    for (let i = 0; i < sez.length; i++) { const r = sez[i].getBoundingClientRect(), m = r.top + r.height / 2; if (m <= c) { a = b = sez[i]; if (sez[i + 1]) { const n = sez[i + 1].getBoundingClientRect(), mm = n.top + n.height / 2; b = sez[i + 1]; k = dolce(((c - m) / (mm - m) - .08) / .84); } } }
+    if (fermo) k = Math.round(k); const A = posa(q.get("posa") || a.dataset.posa), B = posa(q.get("posa") || b.dataset.posa), o = {}; for (const c of CH) o[c] = lerp(A[c], B[c], k);
+    const ap = (k < .5 ? a : b).dataset.posa === "apertura"; if (ap) { if (fariT != null) o.notte = fariT; o.porta = Math.max(o.porta, portaT); }
     return o;
   };
-  const metti = (o, dt) => {
+  const metti = o => {
     const v = a => a * Math.PI / 180, az = v(o.az + tiro), al = v(o.al), d = o.d * (vert ? Math.max(.82, .5 / (W / H)) : Math.max(1, 1.62 / (W / H)));
     const alza = o.ponte * 1.22;
-    auto.position.set(0, alza, z); specchio.position.set(0, -alza, z); specchio.visible = o.ponte < .6;
-    cam.position.set(o.tx + Math.sin(az) * Math.cos(al) * d, Math.max(.28, o.ty + Math.sin(al) * d), o.tz + Math.cos(az) * Math.cos(al) * d); cam.up.set(o.rollio || 0, 1, 0); cam.lookAt(o.tx, o.ty, o.tz);
+    auto.position.set(0, alza, 0); specchio.position.set(0, -alza, 0); specchio.visible = o.ponte < .6;
+    cam.position.set(o.tx + Math.sin(az) * Math.cos(al) * d, Math.max(.28, o.ty + Math.sin(al) * d), o.tz + Math.cos(az) * Math.cos(al) * d); cam.lookAt(o.tx, o.ty, o.tz);
     cam.setViewOffset(W, H, -o.sx * W, -o.sy * -H * -1, W, H);
-    for (const r of tutteRuote) r.rotation.x = giro; fuori.forEach(f => f.position.x = xRuota + o.ruota * .62);
+    giro = o.gira + o.corsa / .385; for (const r of tutteRuote) r.rotation.x = giro; portali.visible = o.port > .01; mb.opacity = dolce(o.port * 2 - 1); portali.position.z = -(o.corsa % 5.5); S.environmentRotation.set(o.giraX, 0, 0); fuori.forEach(f => f.position.x = xRuota + o.ruota * .62);
     porte.forEach(p => { p.rotation.y = -o.porta * 1.02; });
     ponte.visible = o.ponte > .02; piani.forEach(p => p.position.y = alza + .06); forbici.forEach(f => { f.position.y = .05 + alza / 2; f.rotation.x = f.userData * Math.asin(Math.min(.95, alza / L)); });
     /* la scritta sta sempre dietro, girata verso chi guarda nell'apertura */
     const pa = posa("apertura"), au = v(pa.az), cap = vert ? 2.75 : 2.05, w = vert ? .62 : LETTERE.w; lettere.forEach(g => { g.visible = !vert || g.userData.c === "1"; g.position.x = vert ? -.31 : g.userData.x - w / 2; });
     const lat = vert ? .1 : -1.2, ind = vert ? 3.6 : 4.2; uno.position.set(-Math.sin(au) * ind + Math.cos(au) * lat, 0, -Math.cos(au) * ind - Math.sin(au) * lat); uno.rotation.y = au;
-    const sp = alzata * (1 - dolce(Math.min(1, (o.ponte + Math.max(0, o.az - 70) / 20 + Math.max(0, 30 - o.az) / 10) * 2))); uno.visible = sp > .02; uno.scale.set(cap, cap * Math.max(.001, sp), cap); ou.visible = uno.visible; ou.material.opacity = .5 * sp; ou.position.set(uno.position.x, .004, uno.position.z); ou.rotation.z = au; ou.scale.set(vert ? .7 : 3.1, 1, 1);
+    const sp = dolce((o.sale - .55) / .45); uno.visible = sp > .02; uno.scale.set(cap, cap * Math.max(.001, sp), cap); ou.visible = uno.visible; ou.material.opacity = .5 * sp; ou.position.set(uno.position.x, .004, uno.position.z); ou.rotation.z = au; ou.scale.set(vert ? .7 : 3.1, 1, 1);
     const n = o.notte; fondo.copy(GIORNO).lerp(NOTTE, n); S.background = fondo; mf.color.copy(fondo); mf.opacity = lerp(.86, .8, n);
-    S.environmentIntensity = lerp(.84, ambiente ?? .2, n); taglio.intensity = lerp(1.5, .1, n); oa.position.z = z; oa.material.opacity = .92 * (1 - o.ponte * .62); oa.scale.setScalar(1 - o.ponte * .12);
-    const l = n * lucine; M.faro.emissiveIntensity = lerp(.25, 7, l); M.stop.emissiveIntensity = lerp(.25, 1.5, l); ml.opacity = l; mt.opacity = l * .8; luci.visible = l > .01; gesso.envMapIntensity = lerp(1.35, .45, n);
+    S.environmentIntensity = lerp(.84, o.amb, n); taglio.intensity = lerp(1.5, .1, n); oa.material.opacity = .92 * (1 - o.ponte * .62); oa.scale.setScalar(1 - o.ponte * .12);
+    const l = n * o.luce; M.faro.emissiveIntensity = lerp(.25, 7, l); M.stop.emissiveIntensity = lerp(.25, 1.5, l); ml.opacity = l; mt.opacity = l * .8; luci.visible = l > .01; gesso.envMapIntensity = lerp(1.35, .45, n);
     radice.classList.toggle("notte", n > .5);
     R.render(S, cam);
   };
   misura(); new ResizeObserver(misura).observe(tela);
   meta = traguardo(); ora = { ...meta };
 
-  /* Film d'apertura: cinque inquadrature, poi la scena resta ferma. Si salta col tasto, con Esc o scorrendo. */
-  const DUR = 10.4, FINE_TESTI = 8.9, vai = (t, a, b) => Math.min(1, Math.max(0, (t - a) / (b - a)));
-  const FILM = [
-    [0, t => { const k = vai(t, 0, 2); return { az: lerp(62, 48, k), al: 4, d: lerp(2.5, 2.1, k), tx: .62, ty: .68, tz: 2.1, sx: 0, luce: t < .75 ? 0 : t < .83 ? .9 : t < .95 ? .1 : t < 1.02 ? .7 : t < 1.1 ? .2 : 1, amb: .05, giraX: 0 }; }],
-    [2, t => { const k = vai(t, 2, 3.7); return { az: lerp(66, 88, k), al: 2, d: lerp(2.9, 2.5, k), tx: 1.05, ty: .42, tz: 1.5, luce: 1, amb: .16, giraX: lerp(-1.1, .5, k), vel: 16 * k * k }; }],
-    [3.7, t => { const k = vai(t, 3.7, 5.6); return { az: lerp(196, 148, k), al: lerp(22, 9, k), d: lerp(6.2, 7.4, k), tx: 0, ty: .6, tz: -.4, luce: 1, amb: .2, giraX: lerp(1.5, -.9, k) }; }],
-    [5.6, t => { const k = vai(t, 5.6, 7.5); return { az: lerp(38, 12, k), al: lerp(3, 9, k), d: lerp(6.4, 8.6, k), tx: 0, ty: .62, tz: .6, sx: lerp(-.1, .08, k), luce: 1, amb: .26, z: lerp(-8, 62, k), segue: 1, giraX: -t * 7, portali: 1, rollio: Math.sin(t * 23) * .012 }; }],
-    [7.5, t => { const m = posa("apertura"), k = esce((t - 7.55) / 1.9); return { az: m.az, al: lerp(2.5, m.al, dolce((t - 7.5) / 2.6)), d: m.d * lerp(.84, 1, dolce((t - 7.5) / 2.8)), tx: m.tx, ty: m.ty, tz: m.tz, sx: m.sx, sy: m.sy, luce: 1, amb: .2, z: lerp(-14, 0, k), notte: 1 - dolce((t - 8.55) / .9), sale: esce((t - 8.35) / 1.3), giraX: 0 }; }]
-  ];
-  let ft = 0; const salto = document.getElementById("salta"), chiudi = () => { intro = 1; z = 0; lucine = alzata = 1; portali.visible = false; ambiente = null; S.environmentRotation.set(0, 0, 0); radice.classList.remove("film"); sporco = true; };
-  const salta = () => { if (intro < 1) { ora = { ...traguardo() }; chiudi(); } };
-  const film = () => { ft = 0; intro = 0; fariT = null; portaT = tiro = tiroM = 0; radice.classList.add("film"); sporco = true; };
-  salto?.addEventListener("click", salta); addEventListener("keydown", e => e.key === "Escape" && salta()); addEventListener("scroll", () => scrollY > 60 && salta(), { passive: true });
-  if (q.has("t") || !(fermo || q.has("posa") || scrollY > 60)) film(); else chiudi();
-  const passo = (tt, dt) => {
-    meta = traguardo(); let muove = false;
-    if (intro < 1) {
-      ft = q.has("t") ? +q.get("t") : ft + dt; muove = true; const sc = FILM.findLast(f => ft >= f[0])[1](ft), nz = sc.z || 0;
-      giro += sc.z != null ? (nz - z) / .385 : (sc.vel || 0) * dt; z = nz; lucine = sc.luce; ambiente = sc.amb; alzata = sc.sale || 0; portali.visible = !!sc.portali; S.environmentRotation.set(sc.giraX, 0, 0);
-      ora = { ...meta, sx: 0, sy: 0, notte: 1, ponte: 0, ruota: 0, porta: 0, ...sc }; if (vert && ft < 7.5) { ora.d *= ft < 3.7 ? 1.25 : 2.1; ora.sy = -.04; } if (sc.segue) ora.tz += z;
-      radice.classList.toggle("film", ft < FINE_TESTI); if (ft >= DUR && !q.has("t")) { ora = { ...meta }; chiudi(); }
-    } else {
-      const k = fermo || q.has("posa") ? 1 : 1 - Math.exp(-dt * 7.5); tiro = lerp(tiro, tiroM, k); if (Math.abs(tiro - tiroM) > .01) muove = true;
-      for (const c of CH) { const e = meta[c] - ora[c]; if (Math.abs(e) > .0008) { muove = true; ora[c] += e * k; } else ora[c] = meta[c]; }
-      if (ora.ruota > .01 && ora.ruota < .99) giro += dt * 2;
-    }
-    if (muove || sporco) { sporco = false; metti(ora, dt); }
+  /* le frasi del viaggio compaiono e spariscono con lo scorrimento */
+  const frasi = [...document.querySelectorAll(".tappa > p:not(.scorri), .prima > *")], dissolvi = () => { const H = innerHeight; for (const f of frasi) { const r = f.parentElement.getBoundingClientRect(), x = f.closest(".prima") ? Math.max(0, -r.top) / H * 1.5 : Math.abs(r.top + r.height / 2 - H / 2) / H, v = 1 - dolce((x - .34) / .22); f.style.opacity = v; f.style.visibility = v < .02 ? "hidden" : ""; } };
+  addEventListener("scroll", dissolvi, { passive: true }); dissolvi();
+  const passo = dt => {
+    meta = traguardo(); let muove = false; const k = fermo || q.has("posa") ? 1 : 1 - Math.exp(-dt * 7);
+    tiro = lerp(tiro, tiroM, k); if (Math.abs(tiro - tiroM) > .01) muove = true;
+    for (const c of CH) { const e = meta[c] - ora[c]; if (Math.abs(e) > .0008) { muove = true; ora[c] += e * k; } else ora[c] = meta[c]; }
+    if (muove || sporco) { sporco = false; metti(ora); }
   };
   /* Disegna solo quando serve e quando si vede */
   let ult = 0, coperto = false; const veli = [...document.querySelectorAll("[data-velo]")];
-  const anello = tt => { const dt = Math.min(intro < 1 ? .3 : .05, (tt - ult) / 1000); ult = tt; coperto = veli.some(v => { const r = v.getBoundingClientRect(); return r.top <= 0 && r.bottom >= innerHeight; }); if (!coperto && !document.hidden) passo(tt, dt); requestAnimationFrame(anello); };
+  const anello = tt => { const dt = Math.min(.1, (tt - ult) / 1000); ult = tt; coperto = veli.some(v => { const r = v.getBoundingClientRect(); return r.top <= 0 && r.bottom >= innerHeight; }); if (!coperto && !document.hidden) passo(dt); requestAnimationFrame(anello); };
   await R.compileAsync(S, cam); requestAnimationFrame(anello);
 
   /* Trascina per girarle intorno */
-  const ap = sez[0]; let giu = null;
+  const ap = document.querySelector('[data-posa="apertura"]'); let giu = null;
   ap.addEventListener("pointerdown", e => { if (!e.target.closest("a,button")) giu = [e.clientX, tiroM]; });
   addEventListener("pointermove", e => { if (giu) tiroM = Math.max(-75, Math.min(60, giu[1] - (e.clientX - giu[0]) * .22)); });
   addEventListener("pointerup", () => giu = null); addEventListener("pointercancel", () => giu = null);
-  addEventListener("scroll", () => { if (scrollY > innerHeight * .6) tiroM = 0; }, { passive: true });
-  return { film, fari: v => { salta(); fariT = v ? 1 : 0; }, porta: v => { salta(); portaT = v ? 1 : 0; tiroM = v ? 28 : 0; } };
+  addEventListener("scroll", () => { const r = ap.getBoundingClientRect(); if (Math.abs(r.top) > innerHeight * .6) tiroM = 0; }, { passive: true });
+  return { fari: v => { fariT = v ? 1 : 0; }, porta: v => { portaT = v ? 1 : 0; tiroM = v ? 28 : 0; } };
 }
