@@ -111,7 +111,11 @@ DATE = {**{k: ("2026-12-23", "2026-12-23") for k in ("guide/esenzione-bollo-auto
         **{k: (OGGI, "2027-01-01") for k in ("assistente-ai-concessionarie", "guide/vendere-auto-con-finanziamento")},
         **{k: ("2026-12-27", "2027-01-01") for k in ("cybersicurezza", "cybersicurezza/email-aziendale-violata", "calcolo-clienti-persi-autosalone")},
         **{k: ("2026-12-28", "2027-01-01") for k in ("cybersicurezza/phishing-cosa-fare", "cybersicurezza/email-false-spf-dkim-dmarc", "guide/chiamate-ai-clienti-regole")},
-        "calcolo-estinzione-finanziamento-auto": ("2026-12-24", "2027-01-01")}
+        "calcolo-estinzione-finanziamento-auto": ("2026-12-24", "2027-01-01"),
+        **{k: ("2027-01-02", "2027-01-02") for k in ("cybersicurezza/falso-tecnico-accesso-remoto", "calcolo-costo-messaggi-whatsapp", "guide/incentivi-auto-2027-vendere-o-aspettare", "guide/contanti-autosalone-limite")},
+        **{k: (OGGI, "2027-01-02") for k in ("guide", "guide/vendere-o-demolire-auto", "guide/quanto-vale-la-mia-auto")},
+        "cybersicurezza": ("2026-12-27", "2027-01-02"), "guide/pagamento-auto-usata": ("2026-12-27", "2027-01-02"), "guide/whatsapp-autosalone": ("2026-12-24", "2027-01-02"),
+        "guide/chatbot-ai-whatsapp-regole": ("2026-12-31", "2027-01-02"), **{k: ("2026-12-28", "2027-01-02") for k in ("cybersicurezza/phishing-cosa-fare", "calcolo-costo-assistente-ai-autosalone")}}
 MESI = "gennaio febbraio marzo aprile maggio giugno luglio agosto settembre ottobre novembre dicembre".split()
 
 
