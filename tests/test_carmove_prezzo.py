@@ -158,7 +158,7 @@ def test_la_lettura_di_autoscout_non_rimette_il_prezzo_vecchio_e_non_gira_in_ton
 
 
 def test_senza_carmove_il_prezzo_cambia_e_basta(db, audi):  # noqa: F811
-    db.execute("DELETE FROM studio_impostazioni")
+    CO._salva(db, 1, {"carmove": False})
     assert "carmove" not in D.cambia_prezzo(db, 1, {"id": audi, "prezzo": 19000}) and auto(db, audi)["carmove_prezzo"] is None and auto(db, audi)["prezzo"] == 19000
 
 

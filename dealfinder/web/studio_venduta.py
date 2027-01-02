@@ -82,8 +82,8 @@ def _pronto(conn, did: int) -> dict:
     """{"collegato", "pronto", "testo"}: cosa succederà su Carmove alla conferma."""
     from . import studio_browser as B
     from . import studio_collegato as CO
-    if not CO.leggi(conn, did).get("carmove"):
-        return {"collegato": False, "pronto": False, "testo": "Carmove non è collegato: se confermi adesso non lo apro.", **({} if CO.leggi(conn, did).get("carmove") is False else {"chiedi": True})}
+    if CO.leggi(conn, did).get("carmove") is False:
+        return {"collegato": False, "pronto": False, "testo": ""}
     s = B.prontezza(conn, did)["stato"]
     return {"collegato": True, "pronto": s == "pronta", "testo": "Alla conferma apro Carmove e la segno venduta anche lì." if s == "pronta" else MANCA_CHROME.get(s, MANCA_CHROME["chiuso"]) + "."}
 
@@ -147,6 +147,7 @@ def vendi(conn, did: int, aid: int, a: dict, subito: bool, da_regola: bool = Fal
         CO._stato(conn, g["id"], {"stato": "regola", "quando": D.ora().isoformat(timespec="seconds")})
     elif subito:
         try:
+            CO.di_base(conn, did)
             CO.subito(conn, did, g["id"])
         except Exception as e:                                              # la vendita è fatta: Carmove riparte da solo col giro di ogni minuto
             conn.rollback()
@@ -193,7 +194,7 @@ def _passo_carmove(conn, did: int, g: dict) -> dict | None:
         return None                                                         # venduta prima del collegamento: non si tocca
     pr = B.prontezza(conn, did)["stato"]
     if pr != "pronta":
-        return p("attesa", MANCA_CHROME.get(pr, MANCA_CHROME["chiuso"]), "controlla")
+        return {**p("attesa", MANCA_CHROME.get(pr, MANCA_CHROME["chiuso"]), "controlla"), "chrome": False}
     return p("attesa", "Apro Carmove: parto tra pochi secondi" if st == "subito" else f"La segno venduta su Carmove tra {CO.ATTESA_VENDUTA_MIN} minuti")
 
 
@@ -213,7 +214,7 @@ def stato(conn, did: int, a: dict) -> dict:
             passi.append({"chiave": "portali", "stato": "in_corso", "testo": f"La tolgo da {n} portal{'e' if n == 1 else 'i'}"})
     c = _passo_carmove(conn, did, g)
     return {"ok": True, "auto": {"id": g["id"], "nome": _nome(g)}, "venduta": vend, "contratto_id": r["id"] if r else None, "passi": passi + ([c] if c else []),
-            "finito": not c or c["stato"] in ("fatto", "spento") or (c["stato"] == "errore"), **({} if vend else {"carmove": _pronto(conn, did)})}
+            "finito": not c or c["stato"] in ("fatto", "spento") or (c["stato"] == "errore")}
 
 
 def stato_prezzo(conn, did: int, a: dict) -> dict:
@@ -225,24 +226,16 @@ def stato_prezzo(conn, did: int, a: dict) -> dict:
         CO._stato_prezzo(conn, g["id"], {**CO._viaggio(g), "stato": "da_fare", "tentativi": 0})
         CO.porta_prezzi(conn, did)
         g = _auto(conn, did, a["id"])
-    elif a.get("azione") in ("collega", "no"):
-        SC.permesso(did, "cambia_prezzo")
-        CO.stock_collegato(conn, SC.utente(did), {"azione": "collega", "carmove": a["azione"] == "collega"})
-        if a["azione"] == "collega" and g["stato"] == "in_vendita" and g.get("prezzo"):
-            CO.prezzo_cambiato(conn, did, g["id"], None, g["prezzo"])
-        g = _auto(conn, did, a["id"])
     s, out = CO._viaggio(g), {"ok": True, "auto": {"id": g["id"], "nome": _nome(g)}, "prezzo": g.get("prezzo"), "passi": [], "finito": True}
     if not s:
         lg, p = CO.leggi(conn, did).get("carmove"), None
-        if lg is None and g["stato"] == "in_vendita":                         # mai detto se usa Carmove: si chiede qui, una volta sola
-            p = {"stato": "spento", "testo": "Su Carmove non l'ho cambiato: non è ancora collegato.", "azione": "collega", "anche": "no"}
-        elif lg and g["stato"] == "bozza":
+        if lg and g["stato"] == "bozza":
             p = {"stato": "spento", "testo": "Su Carmove non l'ho cambiato: qui l'auto è ancora in bozza, non in vendita."}
         return {**out, "collegato": bool(lg), "passi": [{"chiave": "prezzo", "stato": "fatto", "testo": f"Prezzo cambiato: {CM.eur(g['prezzo'])}"}, {"chiave": "carmove", **p}] if p and g.get("prezzo") else []}
     st, esito, pr = s["stato"], str(s.get("esito") or "").strip(), B.prontezza(conn, did)["stato"]
     c = {"fatto": {"stato": "fatto", "testo": "Prezzo nuovo su Carmove" + (f": {esito}" if esito else "")},
          "non_riuscito": {"stato": "errore", "testo": "Su Carmove non l'ho cambiato" + (f": {esito}" if esito else ""), "azione": "riprova"},
-         "da_fare": {"stato": "attesa", "testo": "Apro Carmove: parto tra poco" if pr == "pronta" else MANCA_CHROME.get(pr, MANCA_CHROME["chiuso"])}}.get(st) or _al_lavoro(did, s, "cambio il prezzo")
+         "da_fare": {"stato": "attesa", "testo": "Apro Carmove: parto tra poco" if pr == "pronta" else MANCA_CHROME.get(pr, MANCA_CHROME["chiuso"]), **({} if pr == "pronta" else {"chrome": False})}}.get(st) or _al_lavoro(did, s, "cambio il prezzo")
     return {**out, "collegato": True, "finito": st in ("fatto", "non_riuscito"),
             "passi": [{"chiave": "prezzo", "stato": "fatto", "testo": f"Prezzo cambiato: {CM.eur(g['prezzo'])}"}, {"chiave": "carmove", **c}]}
 
@@ -297,9 +290,9 @@ def carmove(conn, did: int, a: dict) -> dict:
     from . import studio_collegato as CO
     SC.permesso(did, "vendi_auto")
     g, az = _auto(conn, did, a["id"]), str(a.get("azione") or "")
-    if az in ("collega", "no"):
-        CO.stock_collegato(conn, SC.utente(did), {"azione": "collega", "carmove": az == "collega"})
-        if az == "collega" and g["stato"] == "venduta" and a.get("anche_questa"):
+    if az == "collega":
+        CO.stock_collegato(conn, SC.utente(did), {"azione": "collega", "carmove": True})
+        if g["stato"] == "venduta" and a.get("anche_questa"):
             CO.subito(conn, did, g["id"])
     elif az == "rimetti" and g["stato"] != "venduta" and _carmove(g).get("stato") == "da_rimettere":
         CO.rimetti(conn, did, g["id"])
@@ -353,7 +346,10 @@ def prepara_voce(conn, did: int, a: dict, g: dict) -> str | None:
 
 def da_voce(conn, did: int, a: dict) -> dict:
     """vendi_auto di Jarvis. Senza sapere a chi = la vendita di sempre, e si dice che manca il contratto."""
+    from . import studio_collegato as CO
     g = D._auto_salone(conn, did, a)
+    if g["stato"] != "venduta":
+        CO.di_base(conn, did)
     if g["stato"] == "venduta" or not _col_contratto(conn, did, g, a):
         out = D.vendi_auto(conn, did, {k: v for k, v in a.items() if k in ("id", "testo", "auto", "prezzo_vendita")})
         out["contratto"] = "non fatto: se dice a chi l'ha venduta lo preparo (contratto_auto)"
@@ -363,7 +359,6 @@ def da_voce(conn, did: int, a: dict) -> dict:
             raise D.Errore(f"la {_nome(g)} risulta già venduta")
         out = {**x, "contratto": f"in bozza per {x['cliente']}, totale {CM.eur(x['totale'])}, non l'ho mandato a nessuno", "_schermo": {"contratto": x["contratto_id"]}}
     if D.vero(a.get("dal_tasto")) and _regola(conn, did):                   # ho premuto il tasto: su Carmove ci va la sua regola
-        from . import studio_collegato as CO
         CO._stato(conn, g["id"], {"stato": "regola", "quando": D.ora().isoformat(timespec="seconds")})
     return out
 

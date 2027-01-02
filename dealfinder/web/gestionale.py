@@ -480,6 +480,8 @@ def aggiorna_auto(conn, dealer_id: int, aid: int, data: dict, testo_da: str = "m
             from . import studio_venduta as SV
             SV.non_era_venduta(conn, dealer_id, aid)
         if d.get("prezzo") and d["prezzo"] != prima["prezzo"]:    # 02/01: prezzo cambiato dal salone: anche su Carmove
+            if prima["stato"] == "in_vendita" and prima["prezzo"]:
+                CO.di_base(conn, dealer_id)
             CO.prezzo_cambiato(conn, dealer_id, aid, prima["prezzo"], d["prezzo"])
     return _mia(conn, dealer_id, aid)
 

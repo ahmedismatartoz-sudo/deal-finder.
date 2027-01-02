@@ -39,6 +39,18 @@ def _salva(conn, did: int, cosa: dict) -> None:
     conn.commit()
 
 
+def di_base(conn, did: int) -> bool:
+    """02/01: Carmove è acceso di base: alla prima vendita o al primo prezzo cambiato dal salone si collega da solo. Chi ha detto che non lo usa (False) resta fuori."""
+    try:
+        if leggi(conn, did).get("carmove") is None:
+            _salva(conn, did, {"carmove": True, "dal": D.ora().isoformat(timespec="seconds")})
+        return bool(leggi(conn, did).get("carmove"))
+    except Exception as e:                                                    # il prezzo o la vendita valgono lo stesso
+        conn.rollback()
+        log.warning("STUDIO collegato %s: Carmove di base non acceso (%s)", did, type(e).__name__)
+        return False
+
+
 def _nome(a: dict) -> str:
     return " ".join(str(x) for x in (a.get("marca"), a.get("modello"), a.get("anno")) if x)
 
@@ -521,7 +533,7 @@ def stock_collegato(conn, user: dict, a: dict) -> dict:
         if nuovo.get("as24"):
             threading.Thread(target=sincronizza, args=(did,), kwargs={"prima_volta": True}, daemon=True, name="stock-collegato").start()
     elif az == "scollega":
-        _salva(conn, did, {k: None for k in ((["as24"] if a.get("carmove") is not False else []) + ["carmove"])})
+        _salva(conn, did, {**({"as24": None} if a.get("carmove") is not False else {}), "carmove": False})
     elif az == "aggiorna":
         if not c.get("as24"):
             raise D.Errore("lo stock non è ancora collegato: dammi il link della pagina del salone su AutoScout24")

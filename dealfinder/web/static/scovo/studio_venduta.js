@@ -107,15 +107,13 @@ function disegna() {
       <label>Metodo di pagamento<select data-campo="pagamento"><option value="">Da scegliere</option>${[["bonifico", "Bonifico"], ["assegno_circolare", "Assegno circolare"], ["assegno", "Assegno"], ["carta", "Carta"], ["contanti", "Contanti"], ["finanziamento", "Finanziamento"]].map(([k, t]) => `<option value="${k}" ${c.pagamento === k ? "selected" : ""}>${t}</option>`).join("")}${c.pagamento && !/^(bonifico|assegno_circolare|assegno|carta|contanti|finanziamento)$/.test(c.pagamento) ? `<option selected value="${esc(c.pagamento)}">${esc(c.pagamento)}</option>` : ""}</select></label>
       <label>Finanziaria<input data-campo="finanziaria" autocomplete="off" maxlength="80" value="${esc(c.finanziaria || "")}"></label></div>
       ${v.proposte.passaggio ? `<button type="button" class="sv-l" data-sv="passaggio">Metti il passaggio calcolato: ${eur(v.proposte.passaggio)}</button>` : ""}</section>
-    <section id="sv-carmove">${carmove(S.d.carmove)}</section>
+    <p class="sv-nota" id="sv-carmove">${esc((S.d.carmove || {}).testo || "")}</p>
     ${v.listino_vuoto ? "" : `<div><button type="button" class="sv-l" data-sv="listino">Cambia garanzie, voci e prezzi del listino</button></div>`}`,
   `<p class="sv-male" role="alert"></p><div class="sv-tot" aria-live="polite"><div><small>Totale pattuito</small><b id="sv-totale"></b></div><div><small>Saldo</small><b id="sv-saldo"></b></div></div>
     <button type="button" class="sv-b" data-sv="conferma">Conferma vendita</button><button type="button" class="sv-l sv-senza" data-sv="senza">Segna venduta senza contratto</button>`);
   if (chiuso) dlg.querySelectorAll(".sv-body :is(input,select,button)").forEach(x => { x.disabled = true; });
   numeri();
 }
-/* Carmove non collegato si vede e si collega PRIMA di confermare */
-const carmove = c => `<h3>Carmove</h3><p class="${c && c.chiedi ? "sv-manca" : "sv-nota"}">${esc((c || {}).testo || "")}</p>${c && !c.collegato ? `<div class="sv-tasti" style="margin-top:12px"><button type="button" class="sv-b pic" data-sv="c-collega">Collega Carmove</button>${c.chiedi ? `<button type="button" class="sv-l" data-sv="c-no">Non uso Carmove</button>` : ""}</div>` : ""}`;
 function chi(v) {
   if (v.cliente.nome && !S.cerca) return `<div class="sv-chi"><b>${esc(v.cliente.nome)}${v.cliente.telefono ? `<small>${esc(v.cliente.telefono)}</small>` : ""}</b><button type="button" class="sv-b due pic" data-sv="altro">Cambia</button></div>
     ${v.cliente.id || S.cliente_id ? "" : `<label style="margin-top:12px">Il suo telefono, per salvarlo tra i clienti<input data-tel inputmode="tel" autocomplete="off" value="${esc(S.cliente_telefono || "")}"></label>`}`;
@@ -164,18 +162,20 @@ async function tocco(b) {
   if (k.startsWith("l-")) return toccoListino(k.slice(2), b);
   return toccoPassi(k, b);
 }
+/* Jarvis in Chrome non risponde: Carmove si apre lo stesso, qui accanto */
+const apriCarmove = d => { const c = L(d.passi).find(p => p.chiave === "carmove"); if (c && c.chrome === false) window.open("https://app.carmove.it/", "carmove"); };
 async function conferma(b, senza) {
   const s = S; clearTimeout(S.attesa); S.n++;
   if (!senza && !S.d.vendita.cliente.nome) { male("Scegli a chi la vendi. Se non lo sai ancora, segnala venduta senza contratto."); const q = $("#sv-q"); if (q) { q.scrollIntoView({block: "center"}); q.focus(); } return; }
   const scritta = b.textContent; dlg.querySelectorAll("footer button").forEach(x => { x.disabled = true; }); b.textContent = "Un attimo…";
   try { const d = await manda("/conferma", {...corpo(), ...(senza ? {senza_contratto: true} : {}), ...(S.cliente && S.cliente_telefono ? {cliente_telefono: S.cliente_telefono} : {})}); if (S !== s) return;
-    S.fatto = true; S.sporco = false; S.prima = d.stato_prima; passi(d); }
+    S.fatto = true; S.sporco = false; S.prima = d.stato_prima; passi(d); apriCarmove(d); }
   catch (e) { if (S === s) { b.textContent = scritta; dlg.querySelectorAll("footer button").forEach(x => { x.disabled = false; }); male(e.message); } }
 }
 
 /* ---------- dopo la conferma: i passi, e il contratto già aperto ---------- */
 const AZ = {riprova: "Riprova", rimetti: "Rimettila in vendita su Carmove", collega: "Collega Carmove", controlla: "Ho aperto Chrome"};
-const elencoPassi = d => `<ul class="sv-passi" aria-live="polite">${L(d.passi).map(p => `<li class="${esc(p.stato)}"><i>${p.stato === "in_corso" ? "" : ic(p.stato)}</i><div>${esc(p.testo)}${AZ[p.azione] ? `<br><button type="button" class="sv-b due pic" data-sv="c-${esc(p.azione)}">${AZ[p.azione]}</button>${p.anche ? ` <button type="button" class="sv-l" data-sv="c-${esc(p.anche)}">Non uso Carmove</button>` : ""}` : ""}</div></li>`).join("")}</ul>`;
+const elencoPassi = d => `<ul class="sv-passi" aria-live="polite">${L(d.passi).map(p => `<li class="${esc(p.stato)}"><i>${p.stato === "in_corso" ? "" : ic(p.stato)}</i><div>${esc(p.testo)}${AZ[p.azione] ? `<br><button type="button" class="sv-b due pic" data-sv="c-${esc(p.azione)}">${AZ[p.azione]}</button>` : ""}</div></li>`).join("")}</ul>`;
 function passi(d) {
   S.stato = d; const cid = d.contratto_id, t = d.venduta ? `${d.auto.nome}: venduta` : d.auto.nome;
   foglio(t, `<section id="sv-passi">${d.frase ? `<p style="margin-bottom:10px">${esc(d.frase)}</p>` : ""}${elencoPassi(d)}</section>${cid ? `<section><h3>Il contratto, in bozza</h3><div id="sv-contratto"><p class="sv-nota">Lo apro…</p></div></section>` : ""}`,
@@ -198,7 +198,7 @@ async function toccoPassi(k, b) {
     if (k === "pdf") { const t = b.textContent; b.textContent = "Lo preparo…"; try { const r = await S.chiama(`/api/studio/contratti/${d0.contratto_id}/pdf`, {}); await S.scarica(r.url, r.nome); } finally { if (S === s) b.textContent = t; } }
     else if (k === "sbagliato") { const ok = $("[data-conferma-sbaglio]"); if (!ok) { b.insertAdjacentHTML("beforebegin", `<button type="button" class="sv-b due pic" data-sv="sbagliato" data-conferma-sbaglio>Sì, annulla la vendita</button>`); b.remove(); return; }
       aggiorna(await manda("/annulla", S.prima ? {stato_prima: S.prima} : {})); }
-    else if (k.startsWith("c-")) { if (S.via) { S.stato = await S.chiama(S.via, {azione: k.slice(2)}); if (S !== s) return; if (!L(S.stato.passi).length) return chiudi(); prezzoPassi(S.stato); } else { const d = await manda("/carmove", {azione: k.slice(2), ...(k === "c-collega" ? {anche_questa: true} : {})}); if (S === s && $("#sv-carmove")) { S.d.carmove = d.carmove; $("#sv-carmove").innerHTML = carmove(d.carmove); } else if (S === s) { S.stato = d; const q = $("#sv-passi .sv-passi"); if (q) q.outerHTML = elencoPassi(d); segui(); } } }
+    else if (k.startsWith("c-")) { if (S.via) { S.stato = await S.chiama(S.via, {azione: k.slice(2)}); prezzoPassi(S.stato); } else { const d = await manda("/carmove", {azione: k.slice(2), ...(k === "c-collega" ? {anche_questa: true} : {})}); if (S === s) { S.stato = d; const q = $("#sv-passi .sv-passi"); if (q) q.outerHTML = elencoPassi(d); segui(); } } }
   } finally { if (b.isConnected) b.disabled = false; }
 }
 
@@ -206,7 +206,7 @@ async function toccoPassi(k, b) {
 function prezzoPassi(d) { foglio(`${d.auto.nome}: prezzo cambiato`, `<section id="sv-passi">${elencoPassi(d)}</section>`, `<p class="sv-male" role="alert"></p><p class="sv-nota">Puoi chiudere: vado avanti da solo e ti avviso.</p><button type="button" class="sv-b due" data-sv="chiudi">Chiudi</button>`); segui(); }
 async function dopoPrezzo({id, chiama}) {
   const via = `/api/studio/prezzo/${Number(id)}/stato`, d = await chiama(via).catch(() => null); if (!d || !L(d.passi).length) return false;
-  monta(); if (dlg.open) return false; S = {id: Number(id), chiama, via, stato: d, campi: {}, opzioni: {}, n: 0}; prezzoPassi(d); return true;
+  monta(); if (dlg.open) return false; S = {id: Number(id), chiama, via, stato: d, campi: {}, opzioni: {}, n: 0}; prezzoPassi(d); apriCarmove(d); return true;
 }
 
 /* ---------- il listino del salone ---------- */
