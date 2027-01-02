@@ -1628,9 +1628,11 @@ def scarica_ricevute(conn, did: int, provider=None, dal: str | None = None) -> d
     if provider is None and not F.provider_attivo():
         raise D.Errore("collegamento con il programma delle fatture non attivo (manca FATTURA_API_KEY): carica gli XML")
     if dal is None:
-        r = conn.execute("SELECT ricevute_il FROM studio_crm_stato WHERE dealer_id=%s", (did,)).fetchone()
-        ult = _giorno(r["ricevute_il"]) if r and r["ricevute_il"] else None
-        dal = ((ult - timedelta(days=30)) if ult else (_oggi() - timedelta(days=365))).isoformat()
+        r = conn.execute("SELECT ricevute_il, ricevute_esito FROM studio_crm_stato WHERE dealer_id=%s", (did,)).fetchone()
+        # ricevute_il avanza anche quando lo scarico fallisce: dopo un errore si riguarda l'anno intero, se no le fatture arrivate
+        # mentre il collegamento era fermo si perdono. 60 giorni: una fattura differita arriva anche 45 giorni dopo la sua data
+        ult = _giorno(r["ricevute_il"]) if r and r["ricevute_il"] and not str(r["ricevute_esito"] or "").startswith("errore") else None
+        dal = ((ult - timedelta(days=60)) if ult else (_oggi() - timedelta(days=365))).isoformat()
     try:
         docs = F.ricevute(dal, provider)
     except F.Errore as e:

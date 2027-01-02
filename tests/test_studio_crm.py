@@ -1249,8 +1249,9 @@ def test_avvisi_fatture_scadute_e_da_pagare(db):
 # ------------------------------------------------------------------ scarico dal programma delle fatture (finto)
 def test_scarico_ricevute_solo_per_il_salone_della_chiave(db, monkeypatch):
     monkeypatch.setenv("FATTURA_API_KEY", "finto")
-    monkeypatch.setattr(F._FINTO, "ricevute_finte", [_fic(1), _fic(2, type="passive_credit_note", amount_gross=24.4, amount_net=20,
-                                                                    amount_vat=4.4, payments_list=[])])
+    oggi = _oggi().isoformat()
+    monkeypatch.setattr(F._FINTO, "ricevute_finte", [_fic(1, date=oggi), _fic(2, type="passive_credit_note", amount_gross=24.4, amount_net=20,
+                                                                               amount_vat=4.4, payments_list=[], date=oggi)])
     with pytest.raises(D.Errore):
         CRM.scarica_ricevute(db, 1)                                          # nessun salone legato alla chiave
     monkeypatch.setenv(CRM.SALONE_RICEVUTE_ENV, "1")
@@ -1262,20 +1263,31 @@ def test_scarico_ricevute_solo_per_il_salone_della_chiave(db, monkeypatch):
     assert CRM.scarica_ricevute(db, 1)["gia_presenti"] == 2
     assert CRM.fatture(db, 1, {"filtro": "ricevute"})["trovate"] == 2 and CRM.fatture(db, 2, {})["trovate"] == 0
     # lo stesso documento caricato anche come XML non si raddoppia (stesso fornitore, numero e anno)
-    assert CRM.importa_xml(db, 1, fattura_xml(corpo(numero="FT/1")).encode())["gia_presenti"]
+    assert CRM.importa_xml(db, 1, fattura_xml(corpo(numero="FT/1", data_=oggi)).encode())["gia_presenti"]
 
 
 def test_scarico_automatico_ogni_qualche_ora(db, monkeypatch):
     monkeypatch.setenv("FATTURA_API_KEY", "finto")
     monkeypatch.setenv(CRM.SALONE_RICEVUTE_ENV, "1")
-    monkeypatch.setattr(F._FINTO, "ricevute_finte", [_fic(5)])
+    monkeypatch.setattr(F._FINTO, "ricevute_finte", [_fic(5, date=_oggi().isoformat())])
     adesso = D.ora()
     assert CRM.controllo_scarico(db, 1, adesso) == 1
-    monkeypatch.setattr(F._FINTO, "ricevute_finte", [_fic(5), _fic(6)])
+    monkeypatch.setattr(F._FINTO, "ricevute_finte", [_fic(5, date=_oggi().isoformat()), _fic(6, date=(_oggi() - timedelta(days=45)).isoformat())])
     assert CRM.controllo_scarico(db, 1, adesso) == 0                         # appena fatto: aspetta
     db.execute("UPDATE studio_crm_stato SET ricevute_il = now() - interval '7 hours'")
     assert CRM.controllo_scarico(db, 1, adesso) == 1 and CRM.controllo_scarico(db, 2, adesso) == 0
     assert CRM._info_crm(db, 1, {})["scarico_attivo"] and not CRM._info_crm(db, 2, {})["scarico_attivo"]
+
+
+def test_scarico_dopo_mesi_di_errori_non_perde_fatture(db, monkeypatch):
+    """Collegamento fermo da mesi (chiave scaduta): ogni giro a vuoto sposta ricevute_il, ma le fatture di quei mesi arrivano lo stesso."""
+    monkeypatch.setenv(CRM.SALONE_RICEVUTE_ENV, "1")
+    monkeypatch.setenv("FATTURA_API_KEY", "fattureincloud:1:tok")
+    with pytest.raises(D.Errore):
+        CRM.scarica_ricevute(db, 1, provider=F.FattureInCloudProvider("1:tok", client=_ClientFinto({}, status=403)))
+    monkeypatch.setenv("FATTURA_API_KEY", "finto")
+    monkeypatch.setattr(F._FINTO, "ricevute_finte", [_fic(7, date=(_oggi() - timedelta(days=100)).isoformat())])
+    assert len(CRM.scarica_ricevute(db, 1)["nuove"]) == 1
 
 
 def test_scarico_pagamenti_gia_fatti(db, monkeypatch):
