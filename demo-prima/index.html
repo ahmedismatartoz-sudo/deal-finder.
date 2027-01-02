@@ -8,7 +8,7 @@
 <meta name="description" content="Auto nuove, km 0 e usate di tutte le marche a Galliate, tra Novara e Milano. Officina PuntoPro, centro revisioni e gomme nella stessa sede.">
 <meta name="theme-color" content="#121417">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23c4000f'/%3E%3Cpath d='M10 11l7-5h4v20h-5V12l-6 4z' fill='%23fff'/%3E%3C/svg%3E">
-<script>document.documentElement.className = matchMedia("(prefers-reduced-motion:reduce)").matches || scrollY > 80 ? "" : "notte attesa"</script>
+<script>document.documentElement.className = matchMedia("(prefers-reduced-motion:reduce)").matches || scrollY > 80 ? "" : "notte attesa film"</script>
 <link rel="preload" href="a/mona.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="a/stile.css">
 <link rel="modulepreload" href="a/scena.js">
@@ -19,9 +19,10 @@
 <main id="su">
 <section class="apertura" data-posa="apertura">
   <header><a class="nome" href="#su">Prima Srl</a><nav aria-label="Menu"><a href="#auto">Auto</a><a href="#dopo">Officina e servizi</a><a href="#dove">Dove siamo</a></nav><a class="tel" href="tel:+390321232898">0321 232898</a></header>
-  <div class="frase"><h1><span>Prima la scegli.</span> <span>Poi la curiamo noi.</span></h1><div><p>Auto nuove, km 0 e usate di tutte le marche. Officina, revisioni e gomme nella stessa sede, a Galliate.</p><div class="azioni"><a class="bot rosso" href="#auto" id="quante">Vedi le auto</a><button class="bot filo" type="button" id="fari" aria-pressed="false" hidden>Accendi i fari</button><button class="bot filo" type="button" id="porta" aria-pressed="false" hidden>Apri la porta</button></div><p class="piccola">L'auto rossa è un disegno in 3D, non è in vendita.</p></div></div>
+  <div class="frase"><h1><span>Prima la scegli.</span> <span>Poi la curiamo noi.</span></h1><div><p>Auto nuove, km 0 e usate di tutte le marche. Officina, revisioni e gomme nella stessa sede, a Galliate.</p><div class="azioni"><a class="bot rosso" href="#auto" id="quante">Vedi le auto</a><button class="bot filo" type="button" id="fari" aria-pressed="false" hidden>Accendi i fari</button><button class="bot filo" type="button" id="porta" aria-pressed="false" hidden>Apri la porta</button></div><p class="piccola">L'auto rossa è in 3D, non in vendita. <button type="button" id="rivedi" hidden>Rivedi il film</button></p></div></div>
 </section>
 
+<button class="salta" type="button" id="salta">Salta</button>
 <section class="salone" id="auto" data-velo>
   <div class="testa"><h2>In salone adesso</h2><div class="filtri"><label class="tetto" for="tetto"><output id="quanto" for="tetto">Qualsiasi prezzo</output><input type="range" id="tetto"></label><div class="carb" id="carb" role="group" aria-label="Alimentazione"></div></div></div>
   <div class="banco"><div class="palco" id="palco" aria-hidden="true"></div><ul class="lista" id="lista"></ul></div>
@@ -52,6 +53,7 @@ import("./a/scena.js").then(m => m.avvia($("tela"), D)).then(s => {
   clearTimeout(ripiego); D.classList.remove("attesa"); D.classList.add("viva"); document.title += ""; window.pronta = true;
   const tasto = (id, si, no, f) => { const b = $(id); b.hidden = false; b.onclick = () => { const v = b.getAttribute("aria-pressed") !== "true"; b.setAttribute("aria-pressed", v); b.textContent = v ? no : si; f(v); }; };
   tasto("fari", "Accendi i fari", "Spegni i fari", s.fari); tasto("porta", "Apri la porta", "Chiudi la porta", s.porta);
+  $("rivedi").hidden = false; $("rivedi").onclick = () => { scrollTo({ top: 0, behavior: "instant" }); for (const i of ["fari", "porta"]) if ($(i).getAttribute("aria-pressed") === "true") $(i).click(); s.film(); };
 }).catch(e => { clearTimeout(ripiego); D.className = ""; console.warn("3D non disponibile", e); });
 
 const lv = [[8.5, 12], [14, 19]], s = V.stato({ 1: lv, 2: lv, 3: lv, 4: lv, 5: lv, 6: [[9, 12], [15, 18.25]], 0: [] });

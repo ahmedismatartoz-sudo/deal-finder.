@@ -14,7 +14,7 @@ a{color:inherit;text-underline-offset:.2em}img{display:block;max-width:100%}
 /* La scena resta ferma dietro; le sezioni piene le passano sopra */
 .fondo,.fondo canvas,.fondo img{position:fixed;inset:0;width:100%;height:100lvh}
 .fondo{z-index:-1;background:var(--luce);transition:background .5s}.notte .fondo{background:#090a0c}
-.fondo img{object-fit:cover}.fondo canvas{opacity:0;transition:opacity .5s}.viva canvas{opacity:1}.attesa .fondo img,.viva .fondo img{visibility:hidden}
+.fondo canvas{height:calc(100lvh + 48px)}.fondo img{object-fit:cover}.fondo canvas{opacity:0;transition:opacity .5s}.viva canvas{opacity:1}.attesa .fondo img,.viva .fondo img{visibility:hidden}
 
 .bot{display:inline-flex;align-items:center;justify-content:center;min-height:54px;padding:0 26px;border-radius:8px;border:1.5px solid currentColor;background:none;color:inherit;font:640 17px/1.15 Mona,sans-serif;text-decoration:none;cursor:pointer;transition:transform .16s var(--via),background-color .2s,color .2s,border-color .2s}
 .bot:active{transform:scale(.97)}
@@ -31,6 +31,9 @@ nav{display:flex;gap:30px;margin-left:auto}nav a,.tel{text-decoration:none;font-
 h1 span{display:inline-block;white-space:nowrap}h1{font-size:clamp(42px,min(5.3vw,9.4svh),92px)}
 .frase p{max-width:30em;margin-bottom:18px}.frase .piccola{font-size:15px;margin:14px 0 0}
 
+.frase,header{transition:opacity .7s,transform .9s var(--via)}.film .frase{opacity:0;transform:translateY(26px);visibility:hidden}.film header{opacity:0}
+.salta{position:fixed;z-index:4;right:max(18px,env(safe-area-inset-right,0px));bottom:max(18px,env(safe-area-inset-bottom,0px));min-height:46px;padding:0 20px;border-radius:8px;border:1.5px solid #ffffff80;background:#090a0c99;color:#fff;font:640 16px Mona,sans-serif;cursor:pointer;display:none}.film .salta{display:block}
+#rivedi{font:inherit;color:inherit;background:none;border:0;padding:14px 4px;margin:-14px 0;text-decoration:underline;text-underline-offset:.2em;cursor:pointer}
 section[data-velo]{background:#fff;position:relative;z-index:1}
 .salone{padding:clamp(64px,8vw,124px) var(--lato)}
 .testa{display:grid;grid-template-columns:1fr auto;gap:28px 60px;align-items:end;margin-bottom:44px}
@@ -71,5 +74,6 @@ dialog::backdrop{background:#090a0ccc}
 nav{display:none}.tel{margin-left:auto}header{padding-block:12px}
 .frase{grid-template-columns:1fr;gap:12px;padding-bottom:18px}h1{font-size:clamp(36px,min(10.6vw,6.2svh),84px)}.frase p{font-size:17px;line-height:1.4;margin-bottom:14px}.frase .piccola{font-size:14px;margin-top:10px}.frase .rosso{flex:1 1 100%}.frase .filo{flex:1 1 40%;min-height:48px;padding:0 10px;font-size:16px}
 .passo{align-items:flex-end;padding-bottom:13svh;min-height:125svh}.passo>div,.passo.largo>div{width:auto}.passo p{margin:12px 0 18px;max-width:30em}.passo.largo h2{font-size:clamp(40px,11.4vw,90px)}}
+@media(min-width:901px) and (max-height:700px){.frase p:not(.piccola){display:none}}
 @media(max-width:620px){.avviso{font-size:13px}.lista{grid-template-columns:1fr}.lista b,.lista strong{font-size:25px}.tetto{width:100%}.filtri{width:100%}.testo,.nav-foto{padding-inline:18px}.testo .bot,.dove .bot,.passo .bot{width:100%}.galleria .foto{aspect-ratio:4/3}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{transition-duration:.01ms!important}}
