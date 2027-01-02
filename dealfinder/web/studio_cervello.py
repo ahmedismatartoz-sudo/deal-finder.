@@ -319,7 +319,13 @@ def _chiedi(conn, user: dict, testo: str, gate=None, log_use=None, crea=None, al
         if out.get("ok") or out.get("provato"):             # 23/12: provato e non riuscito: si dice subito, col perché
             out, sch = M.estrai_schermo("annulla_ultima_azione", out)
             risposta = frase_esito("annulla_ultima_azione", out)
-            _salva_scambio(conn, did, testo, risposta)
+            ctx = dict(chat["ctx"]) if chat and isinstance(chat.get("ctx"), dict) else contesto(conn, did)
+            if (ctx.get("appuntamento") or {}).get("id"):   # «spostalo» detto dopo: l'appuntamento annullato si ricorda come annullato
+                r = conn.execute("SELECT stato FROM studio_agenda WHERE id=%s AND dealer_id=%s", (ctx["appuntamento"]["id"], did)).fetchone()
+                ctx["appuntamento"] = {**ctx["appuntamento"], **({"stato": r["stato"]} if r else {})}
+            if chat is not None:
+                chat["ctx_finale"] = ctx
+            _salva_scambio(conn, did, testo, risposta, ctx=ctx)
             res = {**vuoto, "risposta": risposta, "ok": bool(out.get("ok")), "passi": ["annulla_ultima_azione"],
                    "aggiorna": sorted({"stock", "officina"} | {sezione("annulla_ultima_azione")})}
             if sch:
