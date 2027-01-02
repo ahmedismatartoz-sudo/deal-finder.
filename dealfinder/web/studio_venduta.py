@@ -83,7 +83,7 @@ def _pronto(conn, did: int) -> dict:
     from . import studio_browser as B
     from . import studio_collegato as CO
     if not CO.leggi(conn, did).get("carmove"):
-        return {"collegato": False, "pronto": False, "testo": "Carmove non è collegato. Se lo usi, collegalo: quando confermi una vendita la segno venduta anche lì."}
+        return {"collegato": False, "pronto": False, "testo": "Carmove non è collegato: se confermi adesso non lo apro.", **({} if CO.leggi(conn, did).get("carmove") is False else {"chiedi": True})}
     s = B.prontezza(conn, did)["stato"]
     return {"collegato": True, "pronto": s == "pronta", "testo": "Alla conferma apro Carmove e la segno venduta anche lì." if s == "pronta" else MANCA_CHROME.get(s, MANCA_CHROME["chiuso"]) + "."}
 
@@ -184,7 +184,7 @@ def _passo_carmove(conn, did: int, g: dict) -> dict | None:
     if st == "non_riuscito":
         return p("errore", "Su Carmove non ci sono riuscito" + (f": {esito}" if esito else ""), "riprova")
     if st == "regola":
-        return p("in_corso", "Su Carmove ci pensa la tua regola del tasto Venduta")
+        return p("in_corso", "Su Carmove ci pensa la tua regola del tasto Venduta: parte appena chiudi questa finestra")
     if st == "in_corso":
         return {"chiave": "carmove", **_al_lavoro(did, s, "cerco l'auto")}
     if not c.get("carmove"):
@@ -213,7 +213,7 @@ def stato(conn, did: int, a: dict) -> dict:
             passi.append({"chiave": "portali", "stato": "in_corso", "testo": f"La tolgo da {n} portal{'e' if n == 1 else 'i'}"})
     c = _passo_carmove(conn, did, g)
     return {"ok": True, "auto": {"id": g["id"], "nome": _nome(g)}, "venduta": vend, "contratto_id": r["id"] if r else None, "passi": passi + ([c] if c else []),
-            "finito": not c or c["stato"] in ("fatto", "spento") or (c["stato"] == "errore")}
+            "finito": not c or c["stato"] in ("fatto", "spento") or (c["stato"] == "errore"), **({} if vend else {"carmove": _pronto(conn, did)})}
 
 
 def stato_prezzo(conn, did: int, a: dict) -> dict:
@@ -225,9 +225,20 @@ def stato_prezzo(conn, did: int, a: dict) -> dict:
         CO._stato_prezzo(conn, g["id"], {**CO._viaggio(g), "stato": "da_fare", "tentativi": 0})
         CO.porta_prezzi(conn, did)
         g = _auto(conn, did, a["id"])
+    elif a.get("azione") in ("collega", "no"):
+        SC.permesso(did, "cambia_prezzo")
+        CO.stock_collegato(conn, SC.utente(did), {"azione": "collega", "carmove": a["azione"] == "collega"})
+        if a["azione"] == "collega" and g["stato"] == "in_vendita" and g.get("prezzo"):
+            CO.prezzo_cambiato(conn, did, g["id"], None, g["prezzo"])
+        g = _auto(conn, did, a["id"])
     s, out = CO._viaggio(g), {"ok": True, "auto": {"id": g["id"], "nome": _nome(g)}, "prezzo": g.get("prezzo"), "passi": [], "finito": True}
     if not s:
-        return {**out, "collegato": bool(CO.leggi(conn, did).get("carmove"))}
+        lg, p = CO.leggi(conn, did).get("carmove"), None
+        if lg is None and g["stato"] == "in_vendita":                         # mai detto se usa Carmove: si chiede qui, una volta sola
+            p = {"stato": "spento", "testo": "Su Carmove non l'ho cambiato: non è ancora collegato.", "azione": "collega", "anche": "no"}
+        elif lg and g["stato"] == "bozza":
+            p = {"stato": "spento", "testo": "Su Carmove non l'ho cambiato: qui l'auto è ancora in bozza, non in vendita."}
+        return {**out, "collegato": bool(lg), "passi": [{"chiave": "prezzo", "stato": "fatto", "testo": f"Prezzo cambiato: {CM.eur(g['prezzo'])}"}, {"chiave": "carmove", **p}] if p and g.get("prezzo") else []}
     st, esito, pr = s["stato"], str(s.get("esito") or "").strip(), B.prontezza(conn, did)["stato"]
     c = {"fatto": {"stato": "fatto", "testo": "Prezzo nuovo su Carmove" + (f": {esito}" if esito else "")},
          "non_riuscito": {"stato": "errore", "testo": "Su Carmove non l'ho cambiato" + (f": {esito}" if esito else ""), "azione": "riprova"},
@@ -286,9 +297,9 @@ def carmove(conn, did: int, a: dict) -> dict:
     from . import studio_collegato as CO
     SC.permesso(did, "vendi_auto")
     g, az = _auto(conn, did, a["id"]), str(a.get("azione") or "")
-    if az == "collega":
-        CO.stock_collegato(conn, SC.utente(did), {"azione": "collega", "carmove": True})
-        if g["stato"] == "venduta" and a.get("anche_questa"):
+    if az in ("collega", "no"):
+        CO.stock_collegato(conn, SC.utente(did), {"azione": "collega", "carmove": az == "collega"})
+        if az == "collega" and g["stato"] == "venduta" and a.get("anche_questa"):
             CO.subito(conn, did, g["id"])
     elif az == "rimetti" and g["stato"] != "venduta" and _carmove(g).get("stato") == "da_rimettere":
         CO.rimetti(conn, did, g["id"])

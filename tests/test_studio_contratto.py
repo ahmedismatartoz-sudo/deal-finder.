@@ -350,3 +350,35 @@ def test_i_passi_del_prezzo(carmove, salone, audi):  # noqa: F811
     assert passo(x)["azione"] == "riprova" and "due Q5" in passo(x)["testo"] and x["finito"]
     SV.stato_prezzo(salone, 1, {"id": audi, "azione": "riprova"})
     assert len(carmove.fatti) == 2
+
+
+@pytest.fixture
+def zona(salone):  # noqa: F811
+    for c in ("lat double precision", "lon double precision", "pos_comune text", "pos_fonte text", "pos_at timestamptz"):
+        salone.execute(f"ALTER TABLE dealers ADD COLUMN IF NOT EXISTS {c}")
+    salone.commit()
+
+
+def test_carmove_si_collega_prima_di_confermare(zona, carmove, salone, audi, rossi):  # noqa: F811
+    CO.stock_collegato(salone, U1, {"azione": "scollega"})
+    f = SV.finestra(salone, 1, {"id": audi})["carmove"]
+    assert f["chiedi"] and not f["collegato"] and "non lo apro" in f["testo"]
+    x = SV.carmove(salone, 1, {"id": audi, "azione": "collega"})
+    assert x["carmove"]["collegato"] and x["carmove"]["pronto"] and not x["venduta"] and not carmove.fatti
+    confermo(salone, audi, cliente_id=rossi)
+    assert len(carmove.fatti) == 1
+
+
+def test_prezzo_senza_carmove_lo_dice_e_lo_collega(zona, carmove, salone, audi):  # noqa: F811
+    CO.stock_collegato(salone, U1, {"azione": "scollega"})
+    D.cambia_prezzo(salone, 1, {"id": audi, "prezzo": 18500})
+    x = SV.stato_prezzo(salone, 1, {"id": audi})
+    assert passo(x)["azione"] == "collega" and not carmove.fatti
+    x = SV.stato_prezzo(salone, 1, {"id": audi, "azione": "collega"})
+    assert x["collegato"] and passo(x)["stato"] == "in_corso" and len(carmove.fatti) == 1 and "18500" in carmove.fatti[0][1]
+
+
+def test_chi_non_usa_carmove_non_se_lo_sente_chiedere_piu(zona, salone, audi):  # noqa: F811
+    assert SV.stato_prezzo(salone, 1, {"id": audi, "azione": "no"})["passi"] == []
+    D.cambia_prezzo(salone, 1, {"id": audi, "prezzo": 18400})
+    assert SV.stato_prezzo(salone, 1, {"id": audi})["passi"] == [] and "chiedi" not in SV.finestra(salone, 1, {"id": audi})["carmove"]

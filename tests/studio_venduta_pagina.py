@@ -55,7 +55,7 @@ try:
             foto = lambda x, pg=pg, nome=nome: pg.screenshot(path=f"{CARTELLA}/{nome}_{x}.png")      # noqa: E731
             misura = lambda x, pg=pg, nome=nome: ok(f"{nome} {x}: niente fuori posto", not pg.evaluate(MISURE), pg.evaluate(MISURE))      # noqa: E731
             premi = lambda s, pg=pg, d=d: (pg.locator(s).first.scroll_into_view_if_needed(), pg.locator(s).first.tap() if d.ctx.pages and nome == "390" else pg.locator(s).first.click())      # noqa: E731
-            db.execute("UPDATE studio_impostazioni SET contratto_voci=NULL WHERE dealer_id=1")
+            db.execute("UPDATE studio_impostazioni SET contratto_voci=NULL, collegamento=NULL WHERE dealer_id=1")
             a = dict(db.execute("SELECT id, modello, prezzo FROM gestionale_auto WHERE dealer_id=1 AND stato='in_vendita' ORDER BY id DESC LIMIT 1").fetchone())
             d.apri()
             pg.evaluate("() => vaiA('stock')")
@@ -66,6 +66,12 @@ try:
             pg.wait_for_timeout(400)
             foto("1_listino_vuoto"), misura("prima volta")
             ok(nome + ": dice che il listino è vuoto", "Si fa una volta sola" in pg.inner_text("dialog.sv"))
+            ok(nome + ": Carmove non collegato si vede prima di confermare", "non lo apro" in pg.inner_text("#sv-carmove"))
+            pg.locator("#sv-carmove").scroll_into_view_if_needed()
+            foto("1b_collega"), misura("collega Carmove")
+            premi('#sv-carmove [data-sv="c-collega"]')
+            pg.wait_for_function("() => document.querySelector('#sv-carmove').textContent.includes('Alla conferma apro Carmove')", timeout=5000)
+            ok(nome + ": collegato dal tasto", CO.leggi(db, 1).get("carmove") is True)
             premi('[data-sv="listino"]')
             pg.fill("#sv-inc", LISTINO)
             premi('[data-sv="l-leggi"]')
