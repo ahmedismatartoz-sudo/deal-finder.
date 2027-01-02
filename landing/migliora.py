@@ -115,7 +115,11 @@ DATE = {**{k: ("2026-12-23", "2026-12-23") for k in ("guide/esenzione-bollo-auto
         **{k: ("2027-01-02", "2027-01-02") for k in ("cybersicurezza/falso-tecnico-accesso-remoto", "calcolo-costo-messaggi-whatsapp", "guide/incentivi-auto-2027-vendere-o-aspettare", "guide/contanti-autosalone-limite")},
         **{k: (OGGI, "2027-01-02") for k in ("guide", "guide/vendere-o-demolire-auto", "guide/quanto-vale-la-mia-auto")},
         "cybersicurezza": ("2026-12-27", "2027-01-02"), "guide/pagamento-auto-usata": ("2026-12-27", "2027-01-02"), "guide/whatsapp-autosalone": ("2026-12-24", "2027-01-02"),
-        "guide/chatbot-ai-whatsapp-regole": ("2026-12-31", "2027-01-02"), **{k: ("2026-12-28", "2027-01-02") for k in ("cybersicurezza/phishing-cosa-fare", "calcolo-costo-assistente-ai-autosalone")}}
+        "guide/chatbot-ai-whatsapp-regole": ("2026-12-31", "2027-01-02"), **{k: ("2026-12-28", "2027-01-02") for k in ("cybersicurezza/phishing-cosa-fare", "calcolo-costo-assistente-ai-autosalone")},
+        **{k: ("2027-01-02", "2027-01-02") for k in ("cybersicurezza/notifica-incidente-nis2-24-72-ore", "guide/cliente-non-risponde-preventivo", "guide/vendere-auto-200000-km", "guide/vendere-auto-una-sola-chiave")},
+        **{k: ("2026-12-27", "2027-01-02") for k in ("cybersicurezza/data-breach-72-ore", "calcolo-clienti-persi-autosalone", "guide/certificato-di-proprieta-smarrito")},
+        "cybersicurezza/nis2-chi-e-obbligato": ("2026-12-28", "2027-01-02"), "cybersicurezza/registrazione-nis2-portale-acn": ("2027-01-01", "2027-01-02"),
+        "guide/chilometri-scalati-auto-usata": ("2026-12-23", "2027-01-02"), "guide/documenti-per-vendere-auto": (OGGI, "2027-01-02")}
 MESI = "gennaio febbraio marzo aprile maggio giugno luglio agosto settembre ottobre novembre dicembre".split()
 
 
