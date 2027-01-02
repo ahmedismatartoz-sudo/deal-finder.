@@ -1093,15 +1093,14 @@ def annulla_vendita(conn, user: dict, a: dict) -> dict:
     st = "in_vendita" if a.get("stato") == "in_vendita" else "bozza"
     G.aggiorna_auto(conn, did, g["id"], {"stato": st})
     conn.execute("UPDATE gestionale_auto SET venduta_il=NULL, venduta_a=NULL, togli_ovunque_dal=NULL, sparita_il=NULL, togli_da=NULL, aggiornato=now() WHERE id=%s AND dealer_id=%s", (g["id"], did))
-    cm = g.get("carmove")
-    tolta = ((json.loads(cm) if isinstance(cm, str) else cm) or {}).get("stato") in ("in_corso", "fatto")
-    conn.execute("UPDATE gestionale_auto SET carmove=NULL WHERE id=%s AND dealer_id=%s", (g["id"], did))
+    # Carmove e il contratto nato dalla vendita li ferma già G.aggiorna_auto (studio_venduta.non_era_venduta)
+    tolta = bool(conn.execute("SELECT 1 AS x FROM gestionale_auto WHERE id=%s AND dealer_id=%s AND carmove->>'stato'='da_rimettere'", (g["id"], did)).fetchone())
     conn.execute("UPDATE studio_trattative SET stato='in_corso', chiuso_il=NULL, aggiornato=now() WHERE dealer_id=%s AND gestionale_auto_id=%s AND stato='vinto' AND chiuso_il >= %s::timestamptz - interval '1 minute'",
                  (did, g["id"], g.get("venduta_il")))      # la vendita è saltata: con quel cliente si riparte
     conn.commit()
     if tolta:
         return {"ok": True, "auto_id": g["id"], "auto": _nome(g), "adesso": "in vendita" if st == "in_vendita" else "in bozza",
-                "nota": "su Carmove l'avevo già tolta: chiedi se la rimetto in vendita lì"}
+                "nota": "su Carmove l'avevo già tolta: chiedi se la rimetto in vendita lì (stock_collegato, rimetti_carmove)"}
     return {"ok": True, "auto_id": g["id"], "auto": _nome(g), "adesso": "in vendita" if st == "in_vendita" else "in bozza", "nota": "se era sui portali e l'annuncio è già stato tolto, va ripubblicata"}
 
 

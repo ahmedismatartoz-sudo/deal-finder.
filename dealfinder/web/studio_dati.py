@@ -2911,6 +2911,9 @@ def cambia_prezzo(conn, did: int, a: dict) -> dict:
     conn.commit()
     out = {"ok": True, "auto": f"{g['marca']} {g['modello']}", "prima": g["prezzo"], "adesso": p,
            "automatici": "mini-sito e feed Google hanno già il prezzo nuovo" if g["stato"] == "in_vendita" else "è in bozza: non è online da nessuna parte"}
+    from . import studio_collegato as CO
+    if CO.prezzo_cambiato(conn, did, g["id"], g["prezzo"], p):
+        out["carmove"] = "Lo sto mettendo anche su Carmove, che lo porta su AutoScout24 e Subito."
     # 12/12: aggiorna prezzo sui portali. Per ogni portale dove è pubblicata: "si aggiorna da solo" (estensione attiva)
     # o "da fare a mano" con il link dell'annuncio (estensione_prezzi.portali_auto)
     from . import estensione_prezzi as EP

@@ -4,7 +4,9 @@ venduta Jarvis va su Carmove dal browser e la toglie»): lo stock di Skovo e que
 1. AutoScout24 -> Skovo, da solo ogni quarto d'ora di giorno: dalla pagina pubblica del salone. Auto nuova = scheda in vendita con gli stessi dati e le
    foto; prezzo cambiato lì = cambiato qui; annuncio sparito per due letture di fila = si chiede se è venduta (mai segnata venduta da sola).
 2. Skovo -> Carmove: l'auto segnata venduta (gestionale, Stock o a voce) la toglie Jarvis da Carmove, nel Chrome del salone già collegato. Carmove la leva
-   da AutoScout24 e Subito. Chrome chiuso = resta in attesa e parte appena si apre. Il passo nel browser lo decide Jarvis guardando la pagina.
+   da AutoScout24 e Subito. Dalla finestra «Venduta» (studio_venduta) parte subito: la finestra è già la conferma. Dalle altre strade dopo 2 minuti. Chrome chiuso = resta in attesa e parte appena si apre. Il passo nel browser lo decide Jarvis guardando la pagina.
+3. Il prezzo cambiato dal salone (tasto, voce, gestionale, piano prezzi) va subito su Carmove, che lo mette su AutoScout24 e Subito. Un prezzo arrivato
+   dalla lettura di AutoScout24 no: girerebbe in tondo. Finché Carmove non ha finito, la lettura non rimette il prezzo vecchio. Vale l'ultimo; la vendita vince.
 Una pagina letta a metà non fa sparire niente."""
 from __future__ import annotations
 
@@ -57,7 +59,7 @@ def allinea(conn, did: int, schede: list[dict], prima_volta: bool = False) -> di
     online = {s["origine_id"]: s for s in schede}
     if not online or (prezzi and len(online) < len(prezzi) * .6):           # pagina letta a metà: si aggiunge, non si toglie niente
         out["parziale"] = True
-    mie = [dict(r) for r in conn.execute("SELECT id, stato, marca, modello, anno, km, prezzo, origine, origine_id, venduta_il, carmove FROM gestionale_auto WHERE dealer_id=%s",
+    mie = [dict(r) for r in conn.execute("SELECT id, stato, marca, modello, anno, km, prezzo, origine, origine_id, venduta_il, carmove, carmove_prezzo FROM gestionale_auto WHERE dealer_id=%s",
                                          (did,)).fetchall()]
     per_id = {a["origine_id"]: a for a in mie if a["origine"] == "autoscout24" and a["origine_id"]}
     for sid, s in online.items():
@@ -94,7 +96,7 @@ def allinea(conn, did: int, schede: list[dict], prima_volta: bool = False) -> di
             if prima_volta and a["stato"] == "bozza":                          # collegare = quello che è online è in vendita
                 conn.execute("UPDATE gestionale_auto SET stato='in_vendita', aggiornato=now() WHERE id=%s AND dealer_id=%s", (a["id"], did))
             visto = prezzi.get(sid)
-            if s["prezzo"] and visto and visto != s["prezzo"] and a["prezzo"] != s["prezzo"]:   # cambiato lì: vale quello. Cambiato solo qui: resta il nostro
+            if s["prezzo"] and visto and visto != s["prezzo"] and a["prezzo"] != s["prezzo"] and not _prezzo_in_viaggio(a, s["prezzo"]):   # cambiato lì: vale quello. Cambiato solo qui: resta il nostro
                 conn.execute("UPDATE gestionale_auto SET prezzo=%s, mercato=NULL, mercato_at=NULL, as24_at=NULL, aggiornato=now() WHERE id=%s AND dealer_id=%s",
                              (s["prezzo"], a["id"], did))
                 out["prezzi"].append({"id": a["id"], "auto": _nome(a), "prima": a["prezzo"], "dopo": s["prezzo"]})
@@ -169,6 +171,115 @@ def obiettivo(a: dict) -> str:
             "e dimmi quali. Se è già tra le vendute o non c'è, va bene così: dimmelo. Alla fine controlla che non sia più tra quelle pubblicate.")
 
 
+def obiettivo_rimetti(a: dict) -> str:
+    return obiettivo(a).replace("segna come venduta la", "rimetti in vendita la").split(", così sparisce")[0] + (
+        ": era stata segnata venduta per sbaglio. Solo quella, allo stesso prezzo di prima: se più auto possono essere lei non toccare niente e dimmi quali. "
+        "Se è già in vendita va bene così: dimmelo. Alla fine controlla che sia tra quelle in vendita.")
+
+
+def toccato(c) -> bool:
+    """Il lavoro nel browser può già aver cambiato qualcosa su Carmove?"""
+    return bool(getattr(c, "toccato", False) or getattr(c, "cliccati", 0) or getattr(c, "premuti", 0))
+
+
+# ------------------------------------------------------------------ il prezzo nuovo su Carmove
+def _viaggio(a: dict) -> dict:
+    s = a.get("carmove_prezzo")
+    return (json.loads(s) if isinstance(s, str) else s) or {}
+
+
+def _prezzo_in_viaggio(a: dict, online) -> bool:
+    """Il salone l'ha cambiato qui e Carmove non l'ha ancora portato online (o la pagina mostra ancora quello di prima): vale il nostro."""
+    s = _viaggio(a)
+    if s.get("stato") in ("da_fare", "in_corso"):
+        return True
+    return s.get("stato") == "fatto" and online == s.get("prima") and D.ora() - datetime.fromisoformat(s["quando"]) < timedelta(hours=6)
+
+
+def _stato_prezzo(conn, aid: int, v: dict | None) -> None:
+    conn.execute("UPDATE gestionale_auto SET carmove_prezzo=%s::jsonb WHERE id=%s", (json.dumps({**v, "quando": D.ora().isoformat(timespec="seconds")}, ensure_ascii=False) if v else None, aid))
+    conn.commit()
+
+
+def _ferma_prezzo(conn, did: int, a: dict) -> None:
+    """Il lavoro sul prezzo di quest'auto non serve più (prezzo cambiato ancora, o venduta)."""
+    from . import studio_browser as B
+    s = _viaggio(a)
+    k = B.compito(s["compito"]) if s.get("stato") == "in_corso" and s.get("compito") else None
+    if s:
+        _stato_prezzo(conn, a["id"], None)
+    if k and k.dealer_id == did and not k.finito():
+        B.ferma(did, k.id, "Studio (c'è una cosa più nuova)")
+
+
+def obiettivo_prezzo(a: dict, prezzo: int, prima) -> str:
+    chi = ", ".join(x for x in (f"targa {a['targa']}" if a.get("targa") else "", str(a.get("versione") or "")[:60], f"{a['km']} km" if a.get("km") is not None else "",
+                                f"prima a {prima} €" if prima else "") if x)
+    return (f"In Carmove cambia il prezzo della {_nome(a)} ({chi}): mettila a {prezzo} €. Solo quella, riconosciuta da targa, modello e km: se più auto possono essere lei non toccare niente "
+            f"e dimmi quali. Salva e poi controlla che nella sua scheda risulti {prezzo} € e che sia pubblicata col prezzo nuovo su AutoScout24 e Subito; se per aggiornare gli annunci c'è da premere "
+            "qualcosa, fallo. Se ha già quel prezzo o non c'è, dimmelo.")
+
+
+def prezzo_cambiato(conn, did: int, aid: int, prima, dopo) -> bool:
+    """Chiamata da chi cambia il prezzo PER IL SALONE, a cambio già salvato. Torna True se Carmove lo farà. Mai un errore: il prezzo qui è già giusto."""
+    try:
+        if not dopo or (prima and int(prima) == int(dopo)) or not leggi(conn, did).get("carmove"):
+            return False
+        a = dict(conn.execute("SELECT id, stato, carmove_prezzo FROM gestionale_auto WHERE id=%s AND dealer_id=%s", (aid, did)).fetchone() or {})
+        if a.get("stato") != "in_vendita":
+            return False
+        s = _viaggio(a)
+        era = s.get("prima") if s.get("stato") in ("da_fare", "in_corso") else int(prima) if prima else None
+        _ferma_prezzo(conn, did, a)
+        if s.get("stato") == "da_fare" and era == int(dopo):                  # ci ha ripensato prima che partisse
+            return False
+        _stato_prezzo(conn, aid, {"stato": "da_fare", "prezzo": int(dopo), "prima": era})
+        porta_prezzi(conn, did)
+        return True
+    except Exception as e:
+        conn.rollback()
+        log.warning("STUDIO collegato %s: prezzo non mandato a Carmove (%s %s)", did, type(e).__name__, str(e)[:120])
+        return False
+
+
+def porta_prezzi(conn, did: int, parti=None) -> int:
+    """I prezzi nuovi da mettere su Carmove, uno alla volta. Prima le vendite. Chrome chiuso = parte appena si apre."""
+    from . import studio_browser as B
+    if not leggi(conn, did).get("carmove") or conn.execute("SELECT 1 AS x FROM gestionale_auto WHERE dealer_id=%s AND carmove->>'stato' IN ('in_corso','subito','rimetto') LIMIT 1", (did,)).fetchone():
+        return 0
+    for a in [dict(r) for r in conn.execute("SELECT id, marca, modello, versione, anno, km, targa, prezzo, carmove_prezzo FROM gestionale_auto WHERE dealer_id=%s AND stato='in_vendita' AND "
+                                            "carmove_prezzo->>'stato' IN ('da_fare','in_corso') ORDER BY (carmove_prezzo->>'stato'='in_corso') DESC, carmove_prezzo->>'quando', id LIMIT 10", (did,)).fetchall()]:
+        s = _viaggio(a)
+        n = int(s.get("tentativi") or 0)
+        if s["stato"] == "in_corso":
+            if D.ora() - datetime.fromisoformat(s["quando"]) < timedelta(minutes=RIPROVA_MIN):
+                return 0
+            if n >= TENTATIVI:
+                _prezzo_finito(conn, did, a, s, False, "il browser non ha risposto")
+                continue
+        if parti is None and B.prontezza(conn, did)["stato"] != "pronta":
+            D.avviso(conn, did, "stock", f"carmove_prezzo_attesa:{a['id']}:{s['prezzo']}", f"{_nome(a)}: il prezzo nuovo lo metto su Carmove appena posso",
+                     "Chrome sul PC del salone è chiuso o non è collegato: aprilo e lo faccio da solo.", {"auto_id": a["id"]})
+            conn.commit()
+            return 0
+        try:
+            k = (parti or (lambda o: B._parti(conn, did, o, "app.carmove.it", False, "estensione", preautorizzato=True)[0]))(obiettivo_prezzo(a, s["prezzo"], s.get("prima")))
+        except D.Errore as e:
+            log.info("STUDIO collegato %s: prezzo su Carmove rimandato (%s)", did, str(e)[:120])
+            return 0
+        k.carmove, k.di_prezzo = a["id"], True
+        _stato_prezzo(conn, a["id"], {**s, "stato": "in_corso", "tentativi": n + 1, "compito": getattr(k, "id", None)})
+        return 1
+    return 0
+
+
+def _prezzo_finito(conn, did: int, a: dict, s: dict, fatto: bool, esito: str) -> None:
+    _stato_prezzo(conn, a["id"], {**{k: s.get(k) for k in ("prezzo", "prima")}, "stato": "fatto" if fatto else "non_riuscito", "esito": str(esito or "")[:400]})
+    D.avviso(conn, did, "stock", f"carmove_prezzo:{a['id']}:{D.ora().isoformat(timespec='minutes')}", f"{_nome(a)}: " + (f"{s['prezzo']} € anche su Carmove" if fatto else "prezzo non cambiato su Carmove"),
+             str(esito or "")[:400] + ("" if fatto else " Cambialo tu o dimmi «riprova su Carmove»."), {"auto_id": a["id"]}, urgente=not fatto)
+    conn.commit()
+
+
 def _stato(conn, aid: int, v: dict | None) -> None:
     conn.execute("UPDATE gestionale_auto SET carmove=%s::jsonb WHERE id=%s", (json.dumps(v, ensure_ascii=False) if v else None, aid))
     conn.commit()
@@ -181,14 +292,14 @@ def togli_vendute(conn, did: int, adesso=None, parti=None) -> int:
     if not c.get("carmove"):
         return 0
     adesso = adesso or D.ora()
-    righe = [dict(r) for r in conn.execute("SELECT id, marca, modello, versione, anno, km, targa, prezzo, venduta_il, carmove FROM gestionale_auto WHERE dealer_id=%s AND "
-                                           "stato='venduta' AND venduta_il > %s::timestamptz AND COALESCE(carmove->>'stato','') NOT IN ('fatto','non_riuscito') "
-                                           "ORDER BY venduta_il LIMIT 10", (did, c.get("dal"))).fetchall()]
+    righe = [dict(r) for r in conn.execute("SELECT id, marca, modello, versione, anno, km, targa, prezzo, venduta_il, carmove, carmove_prezzo FROM gestionale_auto WHERE dealer_id=%s AND "
+                                           "stato='venduta' AND (venduta_il > %s::timestamptz OR carmove->>'stato'='subito') AND COALESCE(carmove->>'stato','') NOT IN ('fatto','non_riuscito','regola') "
+                                           "ORDER BY (COALESCE(carmove->>'stato','')='in_corso') DESC, (COALESCE(carmove->>'stato','')='subito') DESC, venduta_il LIMIT 10", (did, c.get("dal"))).fetchall()]
     n = 0
     for a in righe:
         s = a["carmove"] if isinstance(a["carmove"], dict) else json.loads(a["carmove"] or "null") or {}
         quando = a["venduta_il"] if isinstance(a["venduta_il"], datetime) else datetime.fromisoformat(str(a["venduta_il"]))
-        if adesso - quando < timedelta(minutes=ATTESA_VENDUTA_MIN):
+        if s.get("stato") != "subito" and adesso - quando < timedelta(minutes=ATTESA_VENDUTA_MIN):
             continue
         if s.get("stato") == "in_corso":
             if adesso - datetime.fromisoformat(s["quando"]) < timedelta(minutes=RIPROVA_MIN):
@@ -196,6 +307,7 @@ def togli_vendute(conn, did: int, adesso=None, parti=None) -> int:
             if int(s.get("tentativi") or 1) >= TENTATIVI:                     # il sito si è riavviato a metà o il browser non ha più risposto
                 _finito(conn, did, a["id"], False, "il browser non ha risposto")
                 continue
+        _ferma_prezzo(conn, did, a)                                           # cambio prezzo e poi venduta: la vendita vince
         pronta = B.prontezza(conn, did)["stato"]
         if pronta != "pronta" and parti is None:
             D.avviso(conn, did, "stock", f"carmove_attesa:{a['id']}", f"{_nome(a)} venduta: la tolgo da Carmove appena posso",
@@ -206,8 +318,9 @@ def togli_vendute(conn, did: int, adesso=None, parti=None) -> int:
         try:
             k = (parti or (lambda o: B._parti(conn, did, o, "app.carmove.it", False, "estensione", preautorizzato=True)[0]))(obiettivo(a))
             k.carmove = a["id"]
+            _stato(conn, a["id"], {"stato": "in_corso", "quando": adesso.isoformat(timespec="seconds"), "tentativi": int(s.get("tentativi") or 0) + 1, "compito": getattr(k, "id", None)})
         except D.Errore as e:
-            _stato(conn, a["id"], None)
+            _stato(conn, a["id"], s if s.get("stato") == "subito" else None)
             log.info("STUDIO collegato %s: Carmove rimandato (%s)", did, str(e)[:120])
         else:
             n += 1
@@ -223,11 +336,107 @@ def _finito(conn, did: int, aid: int, fatto: bool, esito: str) -> None:
     conn.commit()
 
 
-def compito_chiuso(c) -> None:
+def compito_chiuso(c, connetti=None) -> None:
     """Chiamato da studio_browser quando il lavoro su Carmove finisce."""
-    from .app import connect
-    with connect() as conn:
-        _finito(conn, c.dealer_id, int(c.carmove), c.stato == "finito", c.esito or c.motivo)
+    if connetti is None:
+        from .app import connect as connetti
+    did, aid, fatto, esito = c.dealer_id, int(c.carmove), c.stato == "finito", c.esito or c.motivo
+    with connetti() as conn:
+        a = dict(conn.execute("SELECT id, stato, carmove, carmove_prezzo, marca, modello, anno FROM gestionale_auto WHERE id=%s AND dealer_id=%s", (aid, did)).fetchone() or {})
+        if a and getattr(c, "di_prezzo", False):
+            v = _viaggio(a)
+            if v.get("stato") == "in_corso" and v.get("compito") == c.id:      # se no è un lavoro superato: prezzo cambiato ancora, o venduta
+                _prezzo_finito(conn, did, a, v, fatto, esito)
+            return
+        s = a.get("carmove") if isinstance(a.get("carmove"), dict) else json.loads(a.get("carmove") or "null") or {}
+        if not a:
+            return
+        if s.get("stato") == "rimetto":                                       # la stava rimettendo in vendita
+            if fatto:
+                _stato(conn, aid, None)
+                D.avviso(conn, did, "stock", f"carmove_rimessa:{aid}:{D.ora().isoformat(timespec='minutes')}", f"{_nome(a)}: di nuovo in vendita su Carmove", str(esito or "")[:400], {"auto_id": aid})
+                conn.commit()
+            else:
+                ancora_venduta_li(conn, did, aid, str(esito or ""))
+        elif a["stato"] != "venduta":                                         # «Ho sbagliato» mentre lavorava: mai segnarla fatta, se no alla vendita vera non la toglie
+            if fatto or toccato(c):
+                ancora_venduta_li(conn, did, aid)
+            elif s.get("stato") in ("in_corso", "subito"):
+                _stato(conn, aid, None)
+        else:
+            _finito(conn, did, aid, fatto, esito)
+
+
+def ancora_venduta_li(conn, did: int, aid: int, perche: str = "") -> None:
+    """Annullata qui ma su Carmove può essere rimasta venduta: resta scritto e si dice, finché non si rimette in vendita anche lì."""
+    a = dict(conn.execute("SELECT marca, modello, anno FROM gestionale_auto WHERE id=%s AND dealer_id=%s", (aid, did)).fetchone() or {})
+    _stato(conn, aid, {"stato": "da_rimettere", "quando": D.ora().isoformat(timespec="seconds"), "esito": perche[:300]})
+    D.avviso(conn, did, "stock", f"carmove_da_rimettere:{aid}:{D.ora().isoformat(timespec='minutes')}", f"{_nome(a)}: su Carmove risulta ancora venduta",
+             (perche[:300] + " " if perche else "") + "Qui l'ho rimessa com'era. Dimmi «rimettila in vendita anche su Carmove» e lo faccio io.", {"auto_id": aid}, urgente=True)
+    conn.commit()
+
+
+def non_era_venduta(conn, did: int, aid: int) -> str | None:
+    """Vendita annullata, da ogni strada (gestionale.aggiorna_auto): Carmove si ferma se non ha ancora toccato niente; se no resta scritto che lì è
+    ancora venduta. -> fermato | gia_fatta | None."""
+    from . import studio_browser as B
+    a = dict(conn.execute("SELECT * FROM gestionale_auto WHERE id=%s AND dealer_id=%s", (aid, did)).fetchone() or {})
+    s = a.get("carmove") if isinstance(a.get("carmove"), dict) else json.loads(a.get("carmove") or "null") or {}
+    if not s:
+        return None
+    gia = s.get("stato") == "fatto"
+    if s.get("stato") == "in_corso":
+        k = B.compito(s["compito"]) if s.get("compito") else None
+        finito = bool(k) and k.finito()
+        if k and not finito and k.dealer_id == did:
+            B.ferma(did, k.id, "Ho sbagliato")
+        gia = not k or toccato(k) or (finito and k.stato == "finito")        # il sito è ripartito a metà: non si sa, e non si tace
+    if gia:
+        ancora_venduta_li(conn, did, aid)
+    else:
+        _stato(conn, aid, None)
+    return "gia_fatta" if gia else "fermato"
+
+
+def subito(conn, did: int, aid: int) -> bool:
+    """Dalla finestra «Venduta»: niente 2 minuti di attesa. Chrome chiuso o un'altra auto in corso = parte da sola appena si può."""
+    if not leggi(conn, did).get("carmove"):
+        return False
+    _stato(conn, aid, {"stato": "subito", "quando": D.ora().isoformat(timespec="seconds")})
+    togli_vendute(conn, did)
+    return True
+
+
+def rimetti(conn, did: int, aid: int) -> None:
+    _stato(conn, aid, {"stato": "rimetti", "quando": D.ora().isoformat(timespec="seconds")})
+    rimetti_attese(conn, did)
+
+
+def rimetti_attese(conn, did: int, parti=None) -> int:
+    """Le auto da rimettere in vendita su Carmove (un tocco o una parola del titolare): una alla volta, quando Chrome c'è."""
+    from . import studio_browser as B
+    righe = [dict(r) for r in conn.execute("SELECT id, marca, modello, versione, anno, km, targa, prezzo, carmove FROM gestionale_auto WHERE dealer_id=%s AND stato<>'venduta' AND "
+                                           "carmove->>'stato' IN ('rimetti','rimetto') ORDER BY (carmove->>'stato'='rimetto') DESC, id LIMIT 5", (did,)).fetchall()]
+    for a in righe:
+        s = a["carmove"] if isinstance(a["carmove"], dict) else json.loads(a["carmove"])
+        if s["stato"] == "rimetto":
+            if D.ora() - datetime.fromisoformat(s["quando"]) < timedelta(minutes=RIPROVA_MIN):
+                return 0
+            ancora_venduta_li(conn, did, a["id"], "Il browser non ha risposto.")
+            continue
+        if parti is None and B.prontezza(conn, did)["stato"] != "pronta":
+            return 0
+        try:
+            _stato(conn, a["id"], {"stato": "rimetto", "quando": D.ora().isoformat(timespec="seconds")})
+            k = (parti or (lambda o: B._parti(conn, did, o, "app.carmove.it", False, "estensione", preautorizzato=True)[0]))(obiettivo_rimetti(a))
+            k.carmove = a["id"]
+            _stato(conn, a["id"], {"stato": "rimetto", "quando": D.ora().isoformat(timespec="seconds"), "compito": getattr(k, "id", None)})
+        except D.Errore as e:
+            _stato(conn, a["id"], s)
+            log.info("STUDIO collegato %s: Carmove rimandato (%s)", did, str(e)[:120])
+            return 0
+        return 1
+    return 0
 
 
 # ------------------------------------------------------------------ il giro
@@ -238,6 +447,7 @@ def giro(conn, adesso=None, sincro=None, vendute=None) -> int:
             c = leggi(conn, r["id"])
             if c.get("carmove"):
                 n += (vendute or togli_vendute)(conn, r["id"], adesso)
+                n += rimetti_attese(conn, r["id"]) + porta_prezzi(conn, r["id"]) if vendute is None else 0
             vecchio = not c.get("letto") or adesso - datetime.fromisoformat(c["letto"]) >= timedelta(minutes=OGNI_MIN)
             if c.get("as24") and vecchio and 7 <= adesso.hour < 22:
                 (sincro or (lambda d: threading.Thread(target=sincronizza, args=(d,), daemon=True, name="stock-collegato").start()))(r["id"])
@@ -316,8 +526,16 @@ def stock_collegato(conn, user: dict, a: dict) -> dict:
         if not c.get("as24"):
             raise D.Errore("lo stock non è ancora collegato: dammi il link della pagina del salone su AutoScout24")
         threading.Thread(target=sincronizza, args=(did,), daemon=True, name="stock-collegato").start()
+    elif az == "rimetti_carmove":
+        da = conn.execute("SELECT id FROM gestionale_auto WHERE dealer_id=%s AND stato<>'venduta' AND carmove->>'stato'='da_rimettere' ORDER BY id", (did,)).fetchall()
+        if not da:
+            raise D.Errore("non c'è nessuna auto da rimettere in vendita su Carmove")
+        for x in da:
+            _stato(conn, x["id"], {"stato": "rimetti", "quando": D.ora().isoformat(timespec="seconds")})
+        rimetti_attese(conn, did)
     elif az == "riprova_carmove":
-        conn.execute("UPDATE gestionale_auto SET carmove=NULL WHERE dealer_id=%s AND stato='venduta' AND carmove->>'stato'='non_riuscito' AND venduta_il > now() - interval '30 days'", (did,))
+        conn.execute("UPDATE gestionale_auto SET carmove=NULL WHERE dealer_id=%s AND stato='venduta' AND carmove->>'stato' IN ('non_riuscito','regola') AND venduta_il > now() - interval '30 days'", (did,))
+        conn.execute("UPDATE gestionale_auto SET carmove_prezzo=carmove_prezzo || '{\"stato\": \"da_fare\", \"tentativi\": 0}'::jsonb WHERE dealer_id=%s AND stato='in_vendita' AND carmove_prezzo->>'stato'='non_riuscito'", (did,))
         conn.commit()
     c = leggi(conn, did)
     attesa = conn.execute("SELECT count(*) AS n FROM gestionale_auto WHERE dealer_id=%s AND stato='venduta' AND venduta_il > %s::timestamptz AND COALESCE(carmove->>'stato','')<>'fatto'",
@@ -330,8 +548,8 @@ def stock_collegato(conn, user: dict, a: dict) -> dict:
 
 
 STRUMENTI = [("stock_collegato", "Lo stock collegato alla pagina AutoScout24 del salone e a Carmove. collega (link = pagina del salone su AutoScout24, carmove = true se usa Carmove): da lì le auto "
-              "nuove compaiono da sole nello stock con gli stessi dati, i prezzi si aggiornano e le auto segnate vendute le togli tu da Carmove. stato, aggiorna (leggi adesso), riprova_carmove, scollega.",
-              {"azione": {"type": "string", "enum": ["stato", "collega", "aggiorna", "riprova_carmove", "scollega"]}, "link": {"type": "string"}, "carmove": {"type": "boolean"},
+              "nuove compaiono da sole nello stock con gli stessi dati, i prezzi si aggiornano e le auto segnate vendute le togli tu da Carmove; un prezzo cambiato nello stock (cambia_prezzo) lo porti tu su Carmove, subito e da solo. stato, aggiorna (leggi adesso), riprova_carmove, rimetti_carmove (vendita annullata, lì risulta ancora venduta), scollega.",
+              {"azione": {"type": "string", "enum": ["stato", "collega", "aggiorna", "riprova_carmove", "rimetti_carmove", "scollega"]}, "link": {"type": "string"}, "carmove": {"type": "boolean"},
                "zona": {"type": "string", "description": "città del salone: gli affari del deal finder si cercano nei 100 km intorno (es. Cuneo)"}}, ["azione"], False)]
 GESTORI = {"stock_collegato": stock_collegato}
 SEZIONE = {"stock_collegato": "stock"}
